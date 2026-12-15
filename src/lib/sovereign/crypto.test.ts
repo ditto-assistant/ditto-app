@@ -1,5 +1,5 @@
 import "@/test/nodeWebCrypto"
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { fromHex, randomBytes, toB64, toHex, utf8 } from "./bytes"
 import {
   aesGcmOpen,
@@ -217,6 +217,38 @@ describe("root key wraps", () => {
     await expect(
       derivePassphraseKek(pass, argon, randomBytes(8), uid)
     ).rejects.toMatchObject({ code: "kdf_params_rejected" })
+  })
+})
+
+describe("passphrase KDF fallback", () => {
+  afterEach(() => {
+    vi.doUnmock("@noble/hashes/argon2")
+    vi.resetModules()
+  })
+
+  it.each([
+    [
+      "an allocation failure falls back to PBKDF2",
+      new RangeError("Array buffer allocation failed"),
+      "pbkdf2-sha256",
+    ],
+    [
+      "any other Argon2id failure is surfaced",
+      new TypeError("module failed to load"),
+      null,
+    ],
+  ])("%s", async (_name, failure, expected) => {
+    vi.resetModules()
+    vi.doMock("@noble/hashes/argon2", () => ({
+      argon2idAsync: async () => {
+        throw failure
+      },
+    }))
+    const { derivePassphraseKekWithFallback: derive } = await import("./crypto")
+    const run = derive("correct horse battery staple", "user-a")
+    if (expected)
+      await expect(run).resolves.toMatchObject({ params: { kind: expected } })
+    else await expect(run).rejects.toThrow("module failed to load")
   })
 })
 

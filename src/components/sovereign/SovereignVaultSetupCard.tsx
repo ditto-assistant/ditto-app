@@ -32,6 +32,7 @@ import {
 } from "@/lib/sovereign/passkey"
 import type { EnrollResult, PasskeyFactorInput } from "@/lib/sovereign/vault"
 import { queryData } from "@/lib/queryData"
+import { PasskeyPrfError } from "@/lib/webauthn"
 import SovereignRestoreForm from "./SovereignRestoreForm"
 import { sovereignErrorMessage } from "./sovereignErrors"
 
@@ -68,6 +69,8 @@ export default function SovereignVaultSetupCard(props: {
   const [step, setStepRaw] = createSignal<Step>("intro")
   const [passkey, setPasskey] = createSignal<PasskeyFactorInput | null>(null)
   const [passkeyBusy, setPasskeyBusy] = createSignal(false)
+  /** This authenticator made a credential without PRF: don't register again. */
+  const [prfUnsupported, setPrfUnsupported] = createSignal(false)
   const [passphrase, setPassphrase] = createSignal("")
   const [code, setCode] = createSignal("")
   const [saved, setSaved] = createSignal(false)
@@ -125,10 +128,10 @@ export default function SovereignVaultSetupCard(props: {
       }
       setPasskey(factor)
     } catch (err) {
-      if (!disposed)
-        setError(
-          sovereignErrorMessage(err, t, t(msg("Couldn't add a passkey")))
-        )
+      if (disposed) return
+      if (err instanceof PasskeyPrfError && err.code === "prf_unavailable")
+        setPrfUnsupported(true)
+      setError(sovereignErrorMessage(err, t, t(msg("Couldn't add a passkey"))))
     } finally {
       if (!disposed) setPasskeyBusy(false)
     }
@@ -271,7 +274,9 @@ export default function SovereignVaultSetupCard(props: {
                 type="button"
                 class="min-h-11"
                 data-testid="sovereign-passkey"
-                disabled={passkeyBusy() || passkey() !== null}
+                disabled={
+                  passkeyBusy() || passkey() !== null || prfUnsupported()
+                }
                 aria-busy={passkeyBusy() ? "true" : "false"}
                 onClick={() => void addPasskey()}
               >

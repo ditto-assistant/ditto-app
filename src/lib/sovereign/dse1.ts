@@ -207,7 +207,7 @@ class CborReader {
     const width = info === 24 ? 1 : info === 25 ? 2 : info === 26 ? 4 : 0
     if (info === 27) {
       const big = new DataView(copyBytes(this.take(8)).buffer).getBigUint64(0)
-      if (big > BigInt(Number.MAX_SAFE_INTEGER))
+      if (big > BigInt(Number.MAX_SAFE_INTEGER) || big < 0x100000000n)
         throw new SyncError("ERR_SYNC_MALFORMED")
       return { major, value: Number(big) }
     }
@@ -216,6 +216,11 @@ class CborReader {
     const bytes = this.take(width)
     let value = 0
     for (const byte of bytes) value = value * 256 + byte
+    // Only the shortest form is accepted: the envelope hash chains the exact
+    // bytes, so a relay re-encoding a signed envelope (same fields, longer
+    // heads) would otherwise break the next envelope's chain.
+    const floor = width === 1 ? 24 : width === 2 ? 0x100 : 0x10000
+    if (value < floor) throw new SyncError("ERR_SYNC_MALFORMED")
     return { major, value }
   }
 
@@ -244,12 +249,13 @@ export function decodeEnvelope(raw: Bytes): Dse1Envelope {
     throw new SyncError("ERR_SYNC_MALFORMED")
   const reader = new CborReader(raw)
   const map = reader.head()
-  if (map.major !== MAJOR_MAP || map.value > 16)
+  // Exactly the relay's 13 keys, in ascending order (core deterministic).
+  if (map.major !== MAJOR_MAP || map.value !== 13)
     throw new SyncError("ERR_SYNC_MALFORMED")
   const fields = new Map<number, CborValue>()
   for (let i = 0; i < map.value; i++) {
     const key = reader.head()
-    if (key.major !== MAJOR_UINT || key.value > 12 || fields.has(key.value))
+    if (key.major !== MAJOR_UINT || key.value !== i)
       throw new SyncError("ERR_SYNC_MALFORMED")
     fields.set(key.value, reader.value())
   }
@@ -449,6 +455,29 @@ export interface InnerPayload {
   ops: LogicalOp[]
 }
 
+/** The fields callers read; anything else is a malformed (if signed) envelope. */
+function isInnerPayload(value: unknown): value is InnerPayload {
+  const p = value as InnerPayload | null
+  return (
+    typeof p === "object" &&
+    p !== null &&
+    typeof p.hlc === "object" &&
+    p.hlc !== null &&
+    Number.isFinite(p.hlc.physicalMs) &&
+    typeof p.prevEnvHash === "string" &&
+    Array.isArray(p.ops) &&
+    p.ops.every(
+      (op) =>
+        typeof op === "object" &&
+        op !== null &&
+        typeof op.id === "string" &&
+        (op.value === null || typeof op.value === "object") &&
+        (op.at === undefined || Number.isFinite(op.at)) &&
+        (op.by === undefined || typeof op.by === "string")
+    )
+  )
+}
+
 /** ISO/IEC 7816-4 padding up to 256 B, then powers of two (max 1 MiB). */
 export function pad(data: Bytes): Bytes {
   let bucket = 256
@@ -644,6 +673,7 @@ export async function openEnvelope(
     } catch {
       throw new SyncError("ERR_SYNC_MALFORMED")
     }
+    if (!isInnerPayload(payload)) throw new SyncError("ERR_SYNC_MALFORMED")
   } finally {
     zeroize(chainKey, messageKey)
   }

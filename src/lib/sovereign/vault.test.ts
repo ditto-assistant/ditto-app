@@ -5,7 +5,7 @@ import {
   createMemoryDeviceStore,
   createMemoryRelay,
 } from "@/test/sovereignRelay"
-import { fromB64, randomBytes, toB64, toHex } from "./bytes"
+import { fromB64, fromB64u, randomBytes, toB64, toHex } from "./bytes"
 import {
   generateKemKey,
   generateRecoveryCode,
@@ -671,7 +671,99 @@ describe("revoke without namespaces", () => {
   })
 })
 
+describe("sync robustness", () => {
+  it("splits a delta batch larger than one envelope into several", async () => {
+    const { relay, laptop, code } = await enrolled()
+    const big = "x".repeat(300 * 1024)
+    await pushMemories({
+      uid,
+      transport: relay.transport,
+      store: laptop,
+      kgId: kg,
+      ops: ["a", "b", "c", "d", "e"].map((id) => ({ id, value: { big } })),
+    })
+    expect(relay.state.envelopes.length).toBeGreaterThan(1)
+    const fresh = createMemoryDeviceStore()
+    const { restored } = await restoreFromRecovery({
+      uid,
+      code,
+      transport: relay.transport,
+      store: fresh,
+      platform: "web",
+    })
+    expect(restored).toBe(5)
+  })
+
+  it("checkpoints a finished namespace before a later one fails", async () => {
+    const { relay, laptop } = await enrolled()
+    await push(relay, laptop, "kept", "kept across the failure")
+    const state = await laptop.loadState(uid)
+    const ns = Object.keys(state.epochs)[0]!
+    await laptop.saveState(uid, { ...state, cursors: {}, receivers: {} })
+    await laptop.writeMemories(uid, [])
+    const broken = "f".repeat(64)
+    const pull = relay.transport.pull
+    relay.transport.pull = async (namespaceId, after, limit) => {
+      if (namespaceId === broken) throw new Error("relay outage")
+      return pull(namespaceId, after, limit)
+    }
+    await expect(
+      pullAndMerge({
+        uid,
+        transport: relay.transport,
+        store: laptop,
+        epochKeys: new Map([
+          [ns, new Map([[1, fromB64u(state.epochs[ns]!.key)]])],
+          [broken, new Map([[1, randomBytes(32)]])],
+        ]),
+      })
+    ).rejects.toThrow("relay outage")
+    expect((await laptop.loadState(uid)).cursors[ns]).toBeGreaterThan(0)
+    expect(
+      (await laptop.readMemories(uid)).find((m) => m.id === "kept")
+    ).toBeTruthy()
+  })
+
+  it("drops a stale watermark when the roster has the device active again", async () => {
+    const { relay, laptop, code } = await enrolled()
+    const { phone, phoneId } = await addPhone(relay, code)
+    await push(relay, phone, "p", "from an active phone")
+    const state = await laptop.loadState(uid)
+    const ns = Object.keys(state.epochs)[0]!
+    const key = receiverKey(ns, 1, phoneId)
+    // A watermark left from an earlier enrollment of the same id.
+    await laptop.saveState(uid, { ...state, revokedCutoffs: { [key]: 0 } })
+    await pullAndMerge({ uid, transport: relay.transport, store: laptop })
+    expect((await laptop.loadState(uid)).revokedCutoffs[key]).toBeUndefined()
+    expect(
+      (await laptop.readMemories(uid)).find((m) => m.id === "p")?.value
+    ).toEqual({ text: "from an active phone" })
+  })
+})
+
 describe("shred", () => {
+  it("removes a shredded namespace from a pending revocation", async () => {
+    const { relay, laptop } = await enrolled()
+    const state = await laptop.loadState(uid)
+    const ns = Object.keys(state.epochs)[0]!
+    await laptop.saveState(uid, {
+      ...state,
+      pendingRotation: {
+        targetDeviceId: `dev_${"9".repeat(32)}`,
+        namespaces: [ns, "e".repeat(64)],
+      },
+    })
+    await shredNamespace({
+      uid,
+      transport: relay.transport,
+      store: laptop,
+      namespaceId: ns,
+    })
+    expect((await laptop.loadState(uid)).pendingRotation?.namespaces).toEqual([
+      "e".repeat(64),
+    ])
+  })
+
   it("removes the namespace on the relay and locally", async () => {
     const { relay, laptop } = await enrolled()
     await push(relay, laptop, "gone", "forget me")

@@ -269,7 +269,12 @@ async function opfsFile(
 // Store
 // ---------------------------------------------------------------------------
 
-type Sealed = { nonce: string; ciphertext: string }
+/** `writtenAt` orders the two memory copies; it is a timestamp, not a secret. */
+type Sealed = { nonce: string; ciphertext: string; writtenAt?: number }
+
+let lastWrite = 0
+/** Strictly increasing per tab, so two writes in one millisecond still order. */
+const nextWriteStamp = () => (lastWrite = Math.max(Date.now(), lastWrite + 1))
 
 export function createBrowserDeviceStore(): SovereignDeviceStore {
   return {
@@ -332,23 +337,35 @@ export function createBrowserDeviceStore(): SovereignDeviceStore {
       await idb(STATE, "readwrite", (store) => store.put(sealed, uid))
     },
     async readMemories(uid) {
+      // Both copies are read and the newer wins, so OPFS becoming briefly
+      // unavailable can never let an older copy shadow a newer write.
+      const copies: Sealed[] = []
+      const fromIdb = await idb<Sealed>(BLOBS, "readonly", (store) =>
+        store.get(uid)
+      )
+      if (fromIdb) copies.push(fromIdb)
       const root = await opfsRoot()
-      let sealed: Sealed | undefined
       if (root) {
         const handle = await opfsFile(root, uid, false)
         if (handle) {
           const text = await (await handle.getFile()).text()
-          sealed = text ? (JSON.parse(text) as Sealed) : undefined
+          if (text) copies.push(JSON.parse(text) as Sealed)
         }
-      } else {
-        sealed = await idb<Sealed>(BLOBS, "readonly", (store) => store.get(uid))
       }
-      return sealed
-        ? await openLocal<LocalMemory[]>(uid, "memories", sealed)
+      const newest = copies.sort(
+        (a, b) => (b.writtenAt ?? 0) - (a.writtenAt ?? 0)
+      )[0]
+      return newest
+        ? await openLocal<LocalMemory[]>(uid, "memories", newest)
         : []
     },
     async writeMemories(uid, memories) {
-      const sealed = await sealLocal(uid, "memories", memories)
+      const sealed: Sealed = {
+        ...(await sealLocal(uid, "memories", memories)),
+        writtenAt: nextWriteStamp(),
+      }
+      // IndexedDB always holds a copy; OPFS holds one too when available.
+      await idb(BLOBS, "readwrite", (store) => store.put(sealed, uid))
       const root = await opfsRoot()
       if (root) {
         const handle = await opfsFile(root, uid, true)
@@ -356,9 +373,7 @@ export function createBrowserDeviceStore(): SovereignDeviceStore {
         const writable = await handle.createWritable()
         await writable.write(JSON.stringify(sealed))
         await writable.close()
-        return
       }
-      await idb(BLOBS, "readwrite", (store) => store.put(sealed, uid))
     },
     async storageTier() {
       let persisted = false
@@ -374,17 +389,22 @@ export function createBrowserDeviceStore(): SovereignDeviceStore {
       }
     },
     async wipe(uid) {
-      for (const store of [DEVICES, LOCAL_KEYS, STATE, BLOBS])
-        await idb(store, "readwrite", (objectStore) => objectStore.delete(uid))
+      // Sealed memories go first: deleting the local key while their file
+      // survived would leave ciphertext no key can ever open again.
       const root = await opfsRoot()
       if (root) {
         try {
           const base = await root.getDirectoryHandle(OPFS_DIR)
           await base.removeEntry(await accountDir(uid), { recursive: true })
-        } catch {
-          // Nothing stored for this account.
+        } catch (error) {
+          if (
+            !(error instanceof DOMException && error.name === "NotFoundError")
+          )
+            throw error
         }
       }
+      for (const store of [BLOBS, STATE, DEVICES, LOCAL_KEYS])
+        await idb(store, "readwrite", (objectStore) => objectStore.delete(uid))
     },
   }
 }

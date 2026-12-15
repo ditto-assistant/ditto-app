@@ -1,9 +1,12 @@
 import "@/test/nodeWebCrypto"
 import { describe, expect, it } from "vitest"
-import { randomBytes, toB64, toHex, utf8 } from "./bytes"
+import { alloc, concat, randomBytes, toB64, toHex, utf8 } from "./bytes"
 import {
+  aesGcmSeal,
   generateKemKey,
   generateSigningKey,
+  sha256,
+  sign,
   type SigningKeyPair,
 } from "./crypto"
 import {
@@ -14,10 +17,12 @@ import {
   emptyRoster,
   encodeEnvelope,
   envelopeAAD,
+  initialChainKey,
   newSenderState,
   type OpenContext,
   openEnvelope,
   pad,
+  ratchetStep,
   receiverKey,
   type ReceiverState,
   sealEnvelope,
@@ -151,6 +156,54 @@ describe("dse1 envelopes", () => {
         encodeEnvelope({ ...envelopes[0]!, table: "users" as "opaque" })
       )
     ).toThrow(/ERR_SYNC_MALFORMED/)
+  })
+
+  it("accepts only the canonical encoding, so a relay cannot re-encode a signed envelope", async () => {
+    const { raws } = await setup()
+    const raw = raws[0]!
+    // Key 7 (seq) holds 0 as the one-byte head 0x00; widen it to 0x18 0x00.
+    const seqAt = raw.indexOf(0x07, 1)
+    const widened = new Uint8Array([
+      ...raw.subarray(0, seqAt + 1),
+      0x18,
+      ...raw.subarray(seqAt + 1),
+    ])
+    expect(() => decodeEnvelope(widened)).toThrow(/ERR_SYNC_MALFORMED/)
+    // Swap keys 0 and 1 by re-encoding the map out of order.
+    const reordered = new Uint8Array(raw)
+    expect(reordered[1]).toBe(0x00)
+    reordered[1] = 0x01
+    expect(() => decodeEnvelope(reordered)).toThrow(/ERR_SYNC_MALFORMED/)
+  })
+
+  it("rejects a correctly signed envelope whose payload lacks the fields callers read", async () => {
+    const { roster, ek, deviceId, device } = await setup()
+    const header = {
+      userId: uid,
+      namespaceId: ns,
+      epoch: 1,
+      deviceId,
+      seq: 0,
+      table: "memory_pairs" as const,
+      opKind: 1 as const,
+    }
+    const { messageKey } = await ratchetStep(
+      await initialChainKey(ek, uid, ns, 1, deviceId)
+    )
+    const aad = envelopeAAD(header)
+    const { nonce, ciphertext } = await aesGcmSeal(
+      messageKey,
+      pad(utf8(JSON.stringify({ prevEnvHash: "0".repeat(64), ops: [] }))),
+      aad
+    )
+    const deviceSig = await sign(
+      device.privateKey,
+      await sha256(concat(utf8("dse1-sig"), alloc(1), aad, nonce, ciphertext))
+    )
+    const raw = encodeEnvelope({ ...header, nonce, ciphertext, deviceSig })
+    await expect(openEnvelope(raw, context(roster, ek))).rejects.toMatchObject({
+      code: "ERR_SYNC_MALFORMED",
+    })
   })
 
   it("rejects an envelope from a device absent from the roster (ghost)", async () => {

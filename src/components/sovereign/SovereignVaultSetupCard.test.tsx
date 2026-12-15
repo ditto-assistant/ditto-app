@@ -27,6 +27,7 @@ const relayRef = vi.hoisted(() => ({
 const passkeyMock = vi.hoisted(() => ({
   prf: null as Uint8Array<ArrayBuffer> | null,
   calls: 0,
+  noPrf: false,
 }))
 
 vi.mock("@/lib/fetchDittoAPI", async () => {
@@ -53,6 +54,10 @@ vi.mock("@/lib/sovereign/passkey", async () => {
     passkeyVaultAvailable: () => true,
     setupVaultPasskey: async () => {
       passkeyMock.calls += 1
+      if (passkeyMock.noPrf) {
+        const { PasskeyPrfError } = await import("@/lib/webauthn")
+        throw new PasskeyPrfError("prf_unavailable")
+      }
       passkeyMock.prf = bytes.randomBytes(32)
       return {
         credentialId: bytes.toB64(bytes.randomBytes(16)),
@@ -85,6 +90,7 @@ beforeEach(() => {
   relayRef.current = createMemoryRelay(uid)
   passkeyMock.prf = null
   passkeyMock.calls = 0
+  passkeyMock.noPrf = false
 })
 
 afterEach(async () => {
@@ -248,6 +254,26 @@ describe("SovereignVaultSetupCard", () => {
     await expect(
       unlockRoot(keybag, uid, { kind: "passkey_prf", prfOutput: prf })
     ).resolves.toBeTruthy()
+  })
+
+  it("does not register passkey after passkey when the authenticator has no PRF", async () => {
+    passkeyMock.noPrf = true
+    mount(() => <SovereignVaultSetupCard />)
+    await fireEvent.click(await screen.findByTestId("sovereign-setup-start"))
+    await fireEvent.click(screen.getByTestId("sovereign-passkey"))
+    expect(
+      await screen.findByText(
+        "This passkey can't unlock a vault. Add a passphrase to continue."
+      )
+    ).toBeInTheDocument()
+    expect(screen.getByTestId("sovereign-passkey")).toBeDisabled()
+    await fireEvent.click(screen.getByTestId("sovereign-passkey"))
+    expect(passkeyMock.calls).toBe(1)
+    // The passphrase path still works.
+    await fireEvent.input(screen.getByLabelText("Vault passphrase"), {
+      target: { value: "correct horse battery staple" },
+    })
+    expect(screen.getByTestId("sovereign-continue")).toBeEnabled()
   })
 
   it("requires a 12-character passphrase when no passkey is used", async () => {

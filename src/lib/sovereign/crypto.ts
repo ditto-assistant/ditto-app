@@ -340,7 +340,8 @@ export async function derivePassphraseKek(
 
 /**
  * Argon2id first. A device that cannot allocate 64 MiB (old phones, some
- * WebViews) falls back to PBKDF2 and records that choice in the keybag.
+ * WebViews; a `RangeError` from the allocation) falls back to PBKDF2 and
+ * records that choice in the keybag.
  */
 export async function derivePassphraseKekWithFallback(
   passphrase: string,
@@ -355,11 +356,10 @@ export async function derivePassphraseKekWithFallback(
       salt,
     }
   } catch (error) {
-    if (
-      error instanceof SovereignCryptoError &&
-      error.code === "passphrase_too_short"
-    )
-      throw error
+    // Only a device that cannot allocate Argon2id's memory falls back. Any
+    // other failure (a module that did not load, a bad input) is surfaced,
+    // never silently traded for the weaker KDF.
+    if (!(error instanceof RangeError)) throw error
     const pbkdf2 = newPassphraseKdf("pbkdf2-sha256")
     return {
       kek: await derivePassphraseKek(passphrase, pbkdf2, salt, uid),

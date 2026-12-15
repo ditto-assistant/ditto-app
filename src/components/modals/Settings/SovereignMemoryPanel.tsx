@@ -27,6 +27,7 @@ import {
 } from "@/hooks/useSovereignMemory"
 import { msg, T, useT } from "@/i18n"
 import { queryData } from "@/lib/queryData"
+import { SyncError } from "@/lib/sovereign/dse1"
 import type { DevicePlatform } from "@/lib/sovereign/opfsStore"
 import type { EnrollResult, RestoreResult } from "@/lib/sovereign/vault"
 import { pinnedLaunchMeasure, shortMeasure } from "@/lib/sovereign/shamir"
@@ -230,16 +231,39 @@ export default function SovereignMemoryPanel() {
               <T>Signed device list</T>
             </h4>
             <Show when={roster.isError}>
-              <p
-                role="alert"
-                class="text-xs text-destructive"
-                data-testid="sovereign-roster-error"
+              <Show
+                when={roster.error instanceof SyncError}
+                fallback={
+                  <div
+                    role="alert"
+                    class="flex flex-wrap items-center gap-2"
+                    data-testid="sovereign-roster-unavailable"
+                  >
+                    <p class="text-xs text-destructive">
+                      <T>Couldn't check your memory protection.</T>
+                    </p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void roster.refetch()}
+                    >
+                      <T>Try again</T>
+                    </Button>
+                  </div>
+                }
               >
-                <T>
-                  The device list failed its signature check, so it isn't shown.
-                  Don't add devices until the list checks out again.
-                </T>
-              </p>
+                <p
+                  role="alert"
+                  class="text-xs text-destructive"
+                  data-testid="sovereign-roster-error"
+                >
+                  <T>
+                    The device list failed its signature check, so it isn't
+                    shown. Don't add devices until the list checks out again.
+                  </T>
+                </p>
+              </Show>
             </Show>
             <Show when={roster.isPending && !roster.isError}>
               <div class="h-16 w-full animate-pulse rounded-lg bg-muted/40" />

@@ -314,6 +314,19 @@ describe("SovereignMemoryPanel on Sovereign Memory", () => {
     expect(screen.queryAllByTestId("sovereign-roster-device")).toHaveLength(0)
   })
 
+  it("does not blame the signature check when the relay is unreachable", async () => {
+    await enrollThisBrowser()
+    const transport = relayRef.current!.transport
+    transport.keybag = async () => {
+      throw new Error("network down")
+    }
+    mount(() => <SovereignMemoryPanel />)
+    expect(
+      await screen.findByTestId("sovereign-roster-unavailable")
+    ).toHaveTextContent("Couldn't check your memory protection.")
+    expect(screen.queryByTestId("sovereign-roster-error")).toBeNull()
+  })
+
   it("says cloud answers can't use sealed memories and offers no unenforced mode switch", async () => {
     await enrollThisBrowser()
     mount(() => <SovereignMemoryPanel />)

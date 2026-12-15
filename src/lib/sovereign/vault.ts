@@ -663,17 +663,23 @@ async function sealAndPush(input: {
 
 /** Split memories into snapshot ops that each fit one envelope comfortably. */
 function snapshotChunks(memories: readonly LocalMemory[]): LogicalOp[][] {
-  const chunks: LogicalOp[][] = []
-  let current: LogicalOp[] = []
-  let size = 0
-  for (const memory of memories) {
-    const op: LogicalOp = {
+  return chunkOps(
+    memories.map((memory) => ({
       id: memory.id,
       value: memory.deleted ? null : memory.value,
       ...(memory.deleted ? { deleted: true } : {}),
       at: memory.updatedAt,
       by: memory.deviceId,
-    }
+    }))
+  )
+}
+
+/** Split ops into envelope-sized chunks (one op that alone is too big still fails). */
+function chunkOps(ops: readonly LogicalOp[]): LogicalOp[][] {
+  const chunks: LogicalOp[][] = []
+  let current: LogicalOp[] = []
+  let size = 0
+  for (const op of ops) {
     const opSize = utf8(JSON.stringify(op)).length
     if (current.length > 0 && size + opSize > SNAPSHOT_CHUNK_BYTES) {
       chunks.push(current)
@@ -739,7 +745,7 @@ export async function pushMemories(input: {
     namespaceId: ns,
     table: "memory_pairs",
     opKind: OP_DELTA_BATCH,
-    chunks: [input.ops],
+    chunks: chunkOps(input.ops),
     now,
   })
   const local = await input.store.readMemories(input.uid)
@@ -756,11 +762,19 @@ export async function pushMemories(input: {
  * refused even under an epoch key it still holds.
  */
 function recordRevocationWatermarks(state: VaultState, roster: VerifiedRoster) {
+  const devices = [...roster.devices.values()]
   const revoked = new Set(
-    [...roster.devices.values()]
-      .filter((device) => device.status !== "active")
-      .map((device) => device.deviceId)
+    devices.filter((d) => d.status !== "active").map((d) => d.deviceId)
   )
+  // A device id the roster added again is a new enrollment: its earlier
+  // watermark must not cap what it writes now, and a later revocation takes
+  // a fresh one.
+  const active = new Set(
+    devices.filter((d) => d.status === "active").map((d) => d.deviceId)
+  )
+  for (const key of Object.keys(state.revokedCutoffs))
+    if (active.has(key.slice(key.lastIndexOf(":") + 1)))
+      delete state.revokedCutoffs[key]
   for (const [key, receiver] of Object.entries(state.receivers))
     if (revoked.has(receiver.deviceId) && !(key in state.revokedCutoffs))
       state.revokedCutoffs[key] = receiver.nextSeq
@@ -835,9 +849,10 @@ export async function pullAndMerge(input: {
     }
 
     const receivers = new Map(Object.entries(state.receivers))
-    const incoming: LocalMemory[] = []
+    let merged = 0
     let skipped = 0
     for (const [ns, perNs] of keys) {
+      const incoming: LocalMemory[] = []
       const newest = Math.max(...perNs.keys())
       let after = state.cursors[ns] ?? 0
       for (;;) {
@@ -884,13 +899,18 @@ export async function pullAndMerge(input: {
         }
         after = page.nextCursor
       }
+      // Checkpoint each namespace: a later namespace failing must not send
+      // this one back to its old cursor (and re-decrypt its history).
+      const local = await input.store.readMemories(input.uid)
+      await input.store.writeMemories(input.uid, mergeMemories(local, incoming))
       state.cursors[ns] = after
+      state.receivers = Object.fromEntries(receivers)
+      await input.store.saveState(input.uid, state)
+      merged += incoming.length
     }
     state.receivers = Object.fromEntries(receivers)
     await input.store.saveState(input.uid, state)
-    const local = await input.store.readMemories(input.uid)
-    await input.store.writeMemories(input.uid, mergeMemories(local, incoming))
-    return { merged: incoming.length, skipped }
+    return { merged, skipped }
   } finally {
     for (const perNs of keys.values())
       for (const key of perNs.values()) zeroize(key)
@@ -1229,6 +1249,14 @@ export async function shredNamespace(input: {
       Object.entries(state.namespaces).filter(([, value]) => value !== ns)
     ),
     pendingSnapshots: state.pendingSnapshots.filter((value) => value !== ns),
+    // A shredded namespace must not be rotated (and so recreated) by a
+    // revocation that resumes later.
+    pendingRotation: state.pendingRotation && {
+      ...state.pendingRotation,
+      namespaces: state.pendingRotation.namespaces.filter(
+        (value) => value !== ns
+      ),
+    },
   }
   await input.store.saveState(input.uid, next)
   const local = await input.store.readMemories(input.uid)

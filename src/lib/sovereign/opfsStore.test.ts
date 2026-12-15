@@ -148,6 +148,64 @@ describe("browser device store with OPFS", () => {
   })
 })
 
+describe("browser device store when OPFS misbehaves", () => {
+  const memory = (text: string) => ({
+    id: "m1",
+    namespaceId: "n".repeat(64),
+    value: { text },
+    deleted: false,
+    updatedAt: 1,
+    deviceId: `dev_${"a".repeat(32)}`,
+  })
+
+  it("keeps the local key when the sealed memories cannot be removed", async () => {
+    const opfs = memoryOpfs()
+    const failing = {
+      ...opfs.root,
+      getDirectoryHandle: async (name: string) => ({
+        ...(await opfs.root.getDirectoryHandle(name, { create: true })),
+        removeEntry: async () => {
+          throw new DOMException("busy", "NoModificationAllowedError")
+        },
+      }),
+    } as unknown as FileSystemDirectoryHandle
+    vi.stubGlobal("navigator", {
+      storage: { getDirectory: async () => opfs.root },
+    })
+    const store = createBrowserDeviceStore()
+    await store.saveDevice(await device())
+    await store.writeMemories(uid, [memory("still readable")])
+    vi.stubGlobal("navigator", {
+      storage: { getDirectory: async () => failing },
+    })
+    await expect(store.wipe(uid)).rejects.toThrow("busy")
+    // Nothing was deleted, so the memories still open with their key.
+    vi.stubGlobal("navigator", {
+      storage: { getDirectory: async () => opfs.root },
+    })
+    expect((await store.readMemories(uid))[0]?.value).toEqual({
+      text: "still readable",
+    })
+  })
+
+  it("never lets an older OPFS copy shadow a write made while OPFS was unavailable", async () => {
+    const opfs = memoryOpfs()
+    vi.stubGlobal("navigator", {
+      storage: { getDirectory: async () => opfs.root },
+    })
+    const store = createBrowserDeviceStore()
+    await store.writeMemories(uid, [memory("old")])
+    vi.stubGlobal("navigator", { storage: {} })
+    await store.writeMemories(uid, [memory("new while OPFS was away")])
+    vi.stubGlobal("navigator", {
+      storage: { getDirectory: async () => opfs.root },
+    })
+    expect((await store.readMemories(uid))[0]?.value).toEqual({
+      text: "new while OPFS was away",
+    })
+  })
+})
+
 describe("browser device store without OPFS", () => {
   it("falls back to IndexedDB and says so", async () => {
     vi.stubGlobal("navigator", { storage: {} })
