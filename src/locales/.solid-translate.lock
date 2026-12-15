@@ -71313,6 +71313,142 @@
     "Work with browser tabs in Ditto Desktop": {
       "hash": "5b92c061d324f897",
       "source": "Work with browser tabs in Ditto Desktop"
+    },
+    "A smoother Ditto Desktop experience": {
+      "hash": "c0068c6c0ad58800",
+      "source": "A smoother Ditto Desktop experience"
+    },
+    "Add SRT captions to Video Studio exports": {
+      "hash": "97b3226e24aca6c2",
+      "source": "Add SRT captions to Video Studio exports"
+    },
+    "Complete the sign-in handoff more smoothly": {
+      "hash": "d858b51b043abfbc",
+      "source": "Complete the sign-in handoff more smoothly"
+    },
+    "Connect Google Search Console on Desktop": {
+      "hash": "54c08a865f15ca47",
+      "source": "Connect Google Search Console on Desktop"
+    },
+    "Connect services with Desktop sign-in": {
+      "hash": "48f11ae5df2eb1b0",
+      "source": "Connect services with Desktop sign-in"
+    },
+    "Connect X with a local browser session": {
+      "hash": "61209853b160b4be",
+      "source": "Connect X with a local browser session"
+    },
+    "Desktop now avoids unnecessary waits when a local session cannot provide a refreshed sign-in token, allowing Video Studio to continue with its available credentials.": {
+      "hash": "5a3a8e16fe921b84",
+      "source": "Desktop now avoids unnecessary waits when a local session cannot provide a refreshed sign-in token, allowing Video Studio to continue with its available credentials."
+    },
+    "Ditto Desktop now guides supported Google Workspace and other connected-service sign-ins through its desktop flow, including passkey guidance when needed.": {
+      "hash": "12f5d0042e352a0c",
+      "source": "Ditto Desktop now guides supported Google Workspace and other connected-service sign-ins through its desktop flow, including passkey guidance when needed."
+    },
+    "Get clearer feedback while recording": {
+      "hash": "00257bc67458b35a",
+      "source": "Get clearer feedback while recording"
+    },
+    "Handle simulator setup and screenshots more reliably": {
+      "hash": "f733624b52fa2dd2",
+      "source": "Handle simulator setup and screenshots more reliably"
+    },
+    "If an X post’s send status is unclear, Ditto keeps the draft protected across reloads so you can check before trying again.": {
+      "hash": "324e65f48f383381",
+      "source": "If an X post’s send status is unclear, Ditto keeps the draft protected across reloads so you can check before trying again."
+    },
+    "Improve local video recording": {
+      "hash": "226ce977c81e8912",
+      "source": "Improve local video recording"
+    },
+    "Keep local tool calls responsive": {
+      "hash": "bc2cff473b3ecfb7",
+      "source": "Keep local tool calls responsive"
+    },
+    "Keep long-running desktop sessions connected": {
+      "hash": "5f3b0b241eaaebfe",
+      "source": "Keep long-running desktop sessions connected"
+    },
+    "Keep native plans and trial status in sync": {
+      "hash": "5db4e47ec8f2309c",
+      "source": "Keep native plans and trial status in sync"
+    },
+    "Keep your X session on your device": {
+      "hash": "270ec8fc5a8a78b6",
+      "source": "Keep your X session on your device"
+    },
+    "Make Video Studio sessions more reliable": {
+      "hash": "bbd057a20a2ba78e",
+      "source": "Make Video Studio sessions more reliable"
+    },
+    "Recover more safely from uncertain sends": {
+      "hash": "11846db18e5db546",
+      "source": "Recover more safely from uncertain sends"
+    },
+    "Review and open X posts in chat": {
+      "hash": "10f038e5e425ff66",
+      "source": "Review and open X posts in chat"
+    },
+    "Review X media before sending": {
+      "hash": "b143c1e3746e6339",
+      "source": "Review X media before sending"
+    },
+    "Run Ditto’s interface from the desktop app": {
+      "hash": "a89f7dfb6e4c623d",
+      "source": "Run Ditto’s interface from the desktop app"
+    },
+    "Scene recording now reports page elements it can’t locate, and simulator startup gives a clearer result when a project is not ready to record.": {
+      "hash": "5777a91f812c41b4",
+      "source": "Scene recording now reports page elements it can’t locate, and simulator startup gives a clearer result when a project is not ready to record."
+    },
+    "See more reliable subscription details": {
+      "hash": "b3bc05031ed9965a",
+      "source": "See more reliable subscription details"
+    },
+    "See posts in a dedicated card": {
+      "hash": "1489db1887536f8c",
+      "source": "See posts in a dedicated card"
+    },
+    "Subscription settings now show the plans available to you and reflect trial and purchase status more reliably. Purchase errors also use localized guidance.": {
+      "hash": "ed346403e525df19",
+      "source": "Subscription settings now show the plans available to you and reflect trial and purchase status more reliably. Purchase errors also use localized guidance."
+    },
+    "The packaged Desktop app now includes Ditto’s interface, providing a more consistent app experience when signing in and connecting supported services.": {
+      "hash": "bc80c86251692a52",
+      "source": "The packaged Desktop app now includes Ditto’s interface, providing a more consistent app experience when signing in and connecting supported services."
+    },
+    "Video Studio can include an SRT caption file when delivering a video, so viewers can use subtitles alongside the finished cut.": {
+      "hash": "a588c573e1650596",
+      "source": "Video Studio can include an SRT caption file when delivering a video, so viewers can use subtitles alongside the finished cut."
+    },
+    "Video Studio now refreshes sign-in when it needs to access your library or voice tools during a long session. Canceling work also stops related recording and upload tasks more reliably.": {
+      "hash": "3c4888c79dfe5127",
+      "source": "Video Studio now refreshes sign-in when it needs to access your library or voice tools during a long session. Canceling work also stops related recording and upload tasks more reliably."
+    },
+    "Video Studio now supports simulators that need their own port and health-check page. It also preserves complete screenshots if a recording stops unexpectedly and handles canceled recordings more consistently.": {
+      "hash": "e0501742115e8097",
+      "source": "Video Studio now supports simulators that need their own port and health-check page. It also preserves complete screenshots if a recording stops unexpectedly and handles canceled recordings more consistently."
+    },
+    "When connecting Google Search Console in Ditto Desktop, the passkey sign-in handoff now returns to Ditto more reliably. You can also close the connection flow and start again if needed.": {
+      "hash": "9937cc3d42157ca9",
+      "source": "When connecting Google Search Console in Ditto Desktop, the passkey sign-in handoff now returns to Ditto more reliably. You can also close the connection flow and start again if needed."
+    },
+    "When the feature is available, X posts appear in a Tweet Card with their media and an option to open the post on X. The card works with your local X session after you connect it.": {
+      "hash": "fb8cfc78ed8d50c4",
+      "source": "When the feature is available, X posts appear in a Tweet Card with their media and an option to open the post on X. The card works with your local X session after you connect it."
+    },
+    "When this feature is available, connect an X account using a browser session stored in your device’s keychain. Your local session stays on that device.": {
+      "hash": "bba15cb4c977a4ee",
+      "source": "When this feature is available, connect an X account using a browser session stored in your device’s keychain. Your local session stays on that device."
+    },
+    "When X media tools are available, attach media to a post and review the approval card before Ditto sends it. Uploads use your device’s local X session.": {
+      "hash": "0637b1a19a8cfe26",
+      "source": "When X media tools are available, attach media to a post and review the approval card before Ditto sends it. Uploads use your device’s local X session."
+    },
+    "Work with X media and video captions": {
+      "hash": "f8ca3c51a3916a7f",
+      "source": "Work with X media and video captions"
     }
   }
 }
