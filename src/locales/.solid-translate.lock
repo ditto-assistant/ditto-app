@@ -74789,6 +74789,18 @@
     "Scout's eyes now stay solid while it reacts, keeping its expression clear.": {
       "hash": "78b83870820848f4",
       "source": "Scout's eyes now stay solid while it reacts, keeping its expression clear."
+    },
+    "Cleaner love reaction avatar": {
+      "hash": "84a22506595becc7",
+      "source": "Cleaner love reaction avatar"
+    },
+    "Polish the love reaction": {
+      "hash": "4f1a6c78981461ff",
+      "source": "Polish the love reaction"
+    },
+    "Removed the eyebrows from the love reaction, giving the avatar a cleaner look.": {
+      "hash": "d844ad22c99160e3",
+      "source": "Removed the eyebrows from the love reaction, giving the avatar a cleaner look."
     }
   }
 }
