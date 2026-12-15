@@ -1225,18 +1225,20 @@ export default function BotSidebar(props: {
                           </span>
                         </Show>
                       </span>
-                      <Show
-                        when={!isWorking(main()) && lastMessageTime(main())}
-                      >
-                        <span class="bot-row__time">
-                          {lastMessageTime(main())}
-                        </span>
-                      </Show>
-                      <NeedsYou agent={main()} />
-                      <UnreadCount agent={main()} />
-                      <Show when={isWorking(main())}>
-                        <WorkingLabel name={thinkingNameForAgent(main())} />
-                      </Show>
+                      <span class="bot-row__meta">
+                        <Show when={isWorking(main())}>
+                          <WorkingLabel name={thinkingNameForAgent(main())} />
+                        </Show>
+                        <Show
+                          when={!isWorking(main()) && lastMessageTime(main())}
+                        >
+                          <span class="bot-row__time">
+                            {lastMessageTime(main())}
+                          </span>
+                        </Show>
+                        <NeedsYou agent={main()} />
+                        <UnreadCount agent={main()} />
+                      </span>
                     </button>
                     <Show when={!props.mobile && !isStudent()}>
                       <AgentRowMenu
@@ -1599,23 +1601,25 @@ export default function BotSidebar(props: {
                                     </span>
                                   </Show>
                                 </span>
-                                <Show
-                                  when={
-                                    !isWorking(agent()) &&
-                                    lastMessageTime(agent())
-                                  }
-                                >
-                                  <span class="bot-row__time">
-                                    {lastMessageTime(agent())}
-                                  </span>
-                                </Show>
-                                <NeedsYou agent={agent()} />
-                                <UnreadCount agent={agent()} />
-                                <Show when={isWorking(agent())}>
-                                  <WorkingLabel
-                                    name={thinkingNameForAgent(agent())}
-                                  />
-                                </Show>
+                                <span class="bot-row__meta">
+                                  <Show when={isWorking(agent())}>
+                                    <WorkingLabel
+                                      name={thinkingNameForAgent(agent())}
+                                    />
+                                  </Show>
+                                  <Show
+                                    when={
+                                      !isWorking(agent()) &&
+                                      lastMessageTime(agent())
+                                    }
+                                  >
+                                    <span class="bot-row__time">
+                                      {lastMessageTime(agent())}
+                                    </span>
+                                  </Show>
+                                  <NeedsYou agent={agent()} />
+                                  <UnreadCount agent={agent()} />
+                                </span>
                               </button>
                               <Show
                                 when={
