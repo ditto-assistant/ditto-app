@@ -1,12 +1,18 @@
 import "@/test/nodeWebCrypto"
 import "fake-indexeddb/auto"
 /// <reference lib="dom" />
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { randomBytes, toB64u, toHex } from "@/lib/sovereign/bytes"
+import { randomBytes, toB64, toHex } from "@/lib/sovereign/bytes"
 import { createBrowserDeviceStore } from "@/lib/sovereign/opfsStore"
-import { pushMemories } from "@/lib/sovereign/vault"
+import { pushMemories, unlockRoot } from "@/lib/sovereign/vault"
 import { createMemoryRelay } from "@/test/sovereignRelay"
 import SovereignRestoreForm from "./SovereignRestoreForm"
 import SovereignVaultSetupCard from "./SovereignVaultSetupCard"
@@ -49,7 +55,7 @@ vi.mock("@/lib/sovereign/passkey", async () => {
       passkeyMock.calls += 1
       passkeyMock.prf = bytes.randomBytes(32)
       return {
-        credentialId: bytes.toB64u(bytes.randomBytes(16)),
+        credentialId: bytes.toB64(bytes.randomBytes(16)),
         salt: bytes.randomBytes(32),
         rpId: "localhost",
         prfOutput: bytes.copyBytes(passkeyMock.prf),
@@ -95,7 +101,7 @@ describe("SovereignVaultSetupCard", () => {
     ).toBeInTheDocument()
     await fireEvent.click(screen.getByTestId("sovereign-setup-skip"))
     expect(onSkip).toHaveBeenCalledOnce()
-    expect(relayRef.current!.state.keybag).toBeNull()
+    expect(relayRef.current!.state.root).toBeNull()
     expect(relayRef.current!.state.wire).toEqual([])
   })
 
@@ -135,15 +141,14 @@ describe("SovereignVaultSetupCard", () => {
     expect(document.body.textContent).not.toMatch(FORBIDDEN_COPY)
 
     const relay = relayRef.current!.state
-    expect(relay.serverRecoveryWrapDestroyed).toBe(true)
-    expect(relay.keybag?.factors.map((factor) => factor.kind).sort()).toEqual([
-      "passkey_prf",
-      "recovery",
-    ])
+    expect(relay.legacyServerWrapPresent).toBe(false)
+    expect(relay.root?.wrappedPasskeyPrf).toBeTruthy()
+    expect(relay.root?.wrappedRecovery).toBeTruthy()
+    expect(relay.root?.wrappedPassphrase).toBeUndefined()
     const wire = relay.wire.join("\n")
     expect(wire).not.toContain(code)
     expect(wire).not.toContain(code.slice("ditto_rec_".length))
-    expect(wire).not.toContain(toB64u(passkeyMock.prf!))
+    expect(wire).not.toContain(toB64(passkeyMock.prf!))
     expect(wire).not.toContain(toHex(passkeyMock.prf!))
 
     // This browser now writes an encrypted memory.
@@ -171,7 +176,7 @@ describe("SovereignVaultSetupCard", () => {
     expect(restored.find((memory) => memory.id === "m1")?.value).toEqual({
       text: "Seat 14A, aisle never",
     })
-    expect(relay.keybag?.roster).toHaveLength(2)
+    expect(relay.roster).toHaveLength(2)
     expect(relay.wire.join("\n")).not.toContain(code)
     expect(document.body.textContent).not.toMatch(FORBIDDEN_COPY)
   })
@@ -199,6 +204,50 @@ describe("SovereignVaultSetupCard", () => {
     expect(screen.getByTestId("sovereign-restore-error")).not.toHaveTextContent(
       "unwrap_failed"
     )
+  })
+
+  it("releases the recovery hold when it unmounts on the kit step", async () => {
+    const holds: boolean[] = []
+    const view = mount(() => (
+      <SovereignVaultSetupCard
+        onHoldChange={(holding) => holds.push(holding)}
+      />
+    ))
+    await fireEvent.click(await screen.findByTestId("sovereign-setup-start"))
+    await fireEvent.click(screen.getByTestId("sovereign-passkey"))
+    await screen.findByTestId("sovereign-passkey-ready")
+    await fireEvent.click(screen.getByTestId("sovereign-continue"))
+    await screen.findByTestId("mock-recovery-kit")
+    expect(holds.at(-1)).toBe(true)
+    view.unmount()
+    expect(holds.at(-1)).toBe(false)
+  })
+
+  it("keeps the passkey usable when the card unmounts while enrolling", async () => {
+    // Hold the relay's enroll call open so the card unmounts mid-flight.
+    let release: () => void = () => undefined
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    const transport = relayRef.current!.transport
+    const enroll = transport.enroll
+    transport.enroll = async (body) => {
+      await gate
+      return enroll(body)
+    }
+    const view = mount(() => <SovereignVaultSetupCard />)
+    await fireEvent.click(await screen.findByTestId("sovereign-setup-start"))
+    await fireEvent.click(screen.getByTestId("sovereign-passkey"))
+    await screen.findByTestId("sovereign-passkey-ready")
+    const prf = passkeyMock.prf!.slice()
+    await fireEvent.click(screen.getByTestId("sovereign-continue"))
+    await fireEvent.click(await screen.findByTestId("sovereign-kit-saved"))
+    await fireEvent.click(screen.getByTestId("sovereign-finish"))
+    view.unmount()
+    release()
+    await waitFor(() => expect(relayRef.current!.state.root).not.toBeNull())
+    const keybag = await transport.keybag()
+    await expect(
+      unlockRoot(keybag, uid, { kind: "passkey_prf", prfOutput: prf })
+    ).resolves.toBeTruthy()
   })
 
   it("requires a 12-character passphrase when no passkey is used", async () => {

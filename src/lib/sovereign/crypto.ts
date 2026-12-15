@@ -7,6 +7,12 @@
  * wrapped keybags, public keys and signed rosters, and nothing it holds can
  * decrypt a memory.
  *
+ * Every construction the relay or another client must reproduce follows the
+ * backend's reference (`pkg/services/sovereignsync/sovereigncrypto`): context
+ * strings are `bind()`-encoded, root wraps are `nonce || AES-256-GCM`, and the
+ * root-derived keys use the same `ditto-e2ee-*` HKDF labels. The golden
+ * vectors in `crypto.vectors.test.ts` come from that Go code.
+ *
  * Primitives (all WebCrypto except Argon2id):
  *   AES-256-GCM      key wraps and envelope bodies
  *   HKDF-SHA256      every derived key, with a distinct `ditto-sovereign-*` label
@@ -18,15 +24,18 @@
 import { parseRecoveryScan } from "@/lib/vaultRecoveryScanner"
 import {
   alloc,
+  Base64Error,
+  bind,
   type Bytes,
   concat,
   copyBytes,
+  fromB64,
   fromB64u,
   fromHex,
   randomBytes,
-  toB64u,
   toHex,
   u16be,
+  u32be,
   utf8,
   zeroize,
 } from "./bytes"
@@ -184,45 +193,47 @@ export type FactorKind = "passkey_prf" | "passphrase" | "recovery"
 
 export const generateRootKey = (): Bytes => randomBytes(KEY_BYTES)
 
-/** AAD = "dse1-root" 0x00 userId 0x00 factorKind 0x00 rootVersion. */
+/** AAD = Bind("dse1-root", userId, factorKind, u32(rootVersion)). */
 export const rootWrapAAD = (
   uid: string,
   factor: FactorKind,
   rootVersion: number
-): Bytes =>
-  concat(
-    utf8("dse1-root"),
-    Uint8Array.of(0),
-    utf8(uid),
-    Uint8Array.of(0),
-    utf8(factor),
-    Uint8Array.of(0),
-    utf8(String(rootVersion))
-  )
+): Bytes => bind("dse1-root", utf8(uid), utf8(factor), u32be(rootVersion))
 
-export interface WrappedKey {
-  nonce: string
-  ciphertext: string
-}
-
-export async function wrapKey(
+/** `nonce || AES-256-GCM(kek, key, aad)`, the relay's opaque wrapping blob. */
+export async function wrapRoot(
   kek: Bytes,
   key: Bytes,
   aad: Bytes
-): Promise<WrappedKey> {
+): Promise<Bytes> {
   const { nonce, ciphertext } = await aesGcmSeal(kek, key, aad)
-  return { nonce: toB64u(nonce), ciphertext: toB64u(ciphertext) }
+  return concat(nonce, ciphertext)
 }
 
-export async function unwrapKey(
+/**
+ * Open a `wrapRoot` blob, given as bytes or as the relay's base64 string.
+ * Every failure, including malformed base64 from the relay, is the typed
+ * `unwrap_failed`.
+ */
+export async function unwrapRoot(
   kek: Bytes,
-  wrapped: WrappedKey,
+  wrapped: Bytes | string,
   aad: Bytes
 ): Promise<Bytes> {
+  let blob: Bytes
+  try {
+    blob = typeof wrapped === "string" ? fromB64(wrapped) : wrapped
+  } catch (error) {
+    if (error instanceof Base64Error)
+      throw new SovereignCryptoError("unwrap_failed")
+    throw error
+  }
+  if (blob.length < NONCE_BYTES + 16)
+    throw new SovereignCryptoError("unwrap_failed")
   const key = await aesGcmOpen(
     kek,
-    fromB64u(wrapped.nonce),
-    fromB64u(wrapped.ciphertext),
+    blob.subarray(0, NONCE_BYTES),
+    blob.subarray(NONCE_BYTES),
     aad
   )
   if (key.length !== KEY_BYTES) throw new SovereignCryptoError("unwrap_failed")
@@ -233,9 +244,13 @@ export async function unwrapKey(
 // Passphrase KEK: Argon2id, PBKDF2-SHA256 fallback
 // ---------------------------------------------------------------------------
 
+/**
+ * Passphrase stretching parameters, stored in the keybag's `kdfParams` JSON.
+ * The salt travels separately as the relay's `passphraseSalt` bytes.
+ */
 export type PassphraseKdf =
-  | { kind: "argon2id"; t: number; m: number; p: number; salt: string }
-  | { kind: "pbkdf2-sha256"; iterations: number; salt: string }
+  | { kind: "argon2id"; t: number; m: number; p: number }
+  | { kind: "pbkdf2-sha256"; iterations: number }
 
 /** RFC 9106 second recommendation, as in the design doc: t=3, m=64 MiB, p=2. */
 export const ARGON2ID_DEFAULTS = { t: 3, m: 65_536, p: 2 } as const
@@ -244,13 +259,14 @@ export const MIN_PASSPHRASE_LENGTH = 12
 /** Refuse server-supplied params that would exhaust the device (1 GiB). */
 const MAX_ARGON2_KIB = 1_048_576
 
+export const PASSPHRASE_SALT_BYTES = 16
+
 export function newPassphraseKdf(
   kind: PassphraseKdf["kind"] = "argon2id"
 ): PassphraseKdf {
-  const salt = toB64u(randomBytes(16))
   return kind === "argon2id"
-    ? { kind, ...ARGON2ID_DEFAULTS, salt }
-    : { kind, iterations: PBKDF2_ITERATIONS, salt }
+    ? { kind, ...ARGON2ID_DEFAULTS }
+    : { kind, iterations: PBKDF2_ITERATIONS }
 }
 
 function checkKdf(params: PassphraseKdf) {
@@ -270,12 +286,14 @@ function checkKdf(params: PassphraseKdf) {
 export async function derivePassphraseKek(
   passphrase: string,
   params: PassphraseKdf,
+  salt: Bytes,
   uid: string
 ): Promise<Bytes> {
   if (passphrase.length < MIN_PASSPHRASE_LENGTH)
     throw new SovereignCryptoError("passphrase_too_short")
   checkKdf(params)
-  const salt = fromB64u(params.salt)
+  if (salt.length < 16 || salt.length > 64)
+    throw new SovereignCryptoError("kdf_params_rejected")
   const secret = utf8(passphrase.normalize("NFKC"))
   try {
     let stretched: Bytes
@@ -327,12 +345,14 @@ export async function derivePassphraseKek(
 export async function derivePassphraseKekWithFallback(
   passphrase: string,
   uid: string
-): Promise<{ kek: Bytes; params: PassphraseKdf }> {
+): Promise<{ kek: Bytes; params: PassphraseKdf; salt: Bytes }> {
+  const salt = randomBytes(PASSPHRASE_SALT_BYTES)
   const argon = newPassphraseKdf("argon2id")
   try {
     return {
-      kek: await derivePassphraseKek(passphrase, argon, uid),
+      kek: await derivePassphraseKek(passphrase, argon, salt, uid),
       params: argon,
+      salt,
     }
   } catch (error) {
     if (
@@ -342,8 +362,9 @@ export async function derivePassphraseKekWithFallback(
       throw error
     const pbkdf2 = newPassphraseKdf("pbkdf2-sha256")
     return {
-      kek: await derivePassphraseKek(passphrase, pbkdf2, uid),
+      kek: await derivePassphraseKek(passphrase, pbkdf2, salt, uid),
       params: pbkdf2,
+      salt,
     }
   }
 }
@@ -355,21 +376,19 @@ export async function derivePassphraseKekWithFallback(
 export const generateRecoveryCode = (): string =>
   `ditto_rec_${toHex(randomBytes(32))}`
 
-export async function deriveRecoveryKek(
-  code: string,
-  uid: string
-): Promise<Bytes> {
+/**
+ * The relay reference's `RecoveryKEK`: SHA-256("ditto-e2ee-recovery-v1" ||
+ * code). The code is canonicalised first (trimmed, `ditto_rec_` + 64 hex), and
+ * the account is bound by the wrap's AAD.
+ */
+export async function deriveRecoveryKek(code: string): Promise<Bytes> {
   const parsed = parseRecoveryScan(code)
   if (!parsed) throw new SovereignCryptoError("invalid_recovery_code")
-  const entropy = fromHex(parsed.slice("ditto_rec_".length))
+  const input = utf8(`ditto-e2ee-recovery-v1${parsed}`)
   try {
-    return await hkdf(
-      entropy,
-      utf8("ditto-sovereign-recovery-v1"),
-      `ditto-sovereign-recovery-kek-v1|${uid}`
-    )
+    return await sha256(input)
   } finally {
-    zeroize(entropy)
+    zeroize(input)
   }
 }
 
@@ -525,22 +544,25 @@ export interface RootKeys {
   metaKey: Bytes
 }
 
+/** HKDF salt the relay reference uses for every root-derived key. */
+export const ROOT_DERIVE_SALT = "ditto-e2ee-root-derive-v1"
+
 export async function deriveRootKeys(
   lfrk: Bytes,
   uid: string
 ): Promise<RootKeys> {
   if (lfrk.length !== KEY_BYTES)
     throw new SovereignCryptoError("bad_key_length")
-  const prk = await hkdfExtract(utf8("ditto-sovereign-root-derive-v1"), lfrk)
+  const prk = await hkdfExtract(utf8(ROOT_DERIVE_SALT), lfrk)
   try {
     const seed = await hkdfExpand(
       prk,
-      utf8(`ditto-sovereign-identity-v1|${uid}`),
+      utf8(`ditto-e2ee-identity-v1|${uid}`),
       32
     )
     const metaKey = await hkdfExpand(
       prk,
-      utf8(`ditto-sovereign-nsmeta-v1|${uid}`),
+      utf8(`ditto-e2ee-nsmeta-v1|${uid}`),
       32
     )
     try {
@@ -553,7 +575,7 @@ export async function deriveRootKeys(
   }
 }
 
-/** The relay sees `HMAC(metaKey, kgId)`, never a graph name. */
+/** The relay sees `HMAC(metaKey, kgId)` (lowercase hex), never a graph name. */
 export async function namespaceId(
   metaKey: Bytes,
   kgId: string
@@ -624,9 +646,9 @@ async function keySchedule(
 }
 
 export interface HpkeSealed {
-  /** Serialized ephemeral X25519 public key. */
-  enc: string
-  ciphertext: string
+  /** Serialized ephemeral X25519 public key (32 bytes). */
+  enc: Bytes
+  ciphertext: Bytes
 }
 
 /** Single-shot HPKE seal (sequence number 0). */
@@ -648,7 +670,7 @@ export async function hpkeSeal(
   const { key, baseNonce } = await keySchedule(shared, info, aead)
   try {
     const { ciphertext } = await aesGcmSeal(key, plaintext, aad, baseNonce)
-    return { enc: toB64u(ephemeral.publicKey), ciphertext: toB64u(ciphertext) }
+    return { enc: copyBytes(ephemeral.publicKey), ciphertext }
   } finally {
     zeroize(dh, shared, key)
   }
@@ -662,7 +684,7 @@ export async function hpkeOpen(
   options: { aead?: number } = {}
 ): Promise<Bytes> {
   const aead = options.aead ?? HPKE_AEAD_AES256GCM
-  const enc = fromB64u(sealed.enc)
+  const enc = sealed.enc
   if (enc.length !== 32) throw new SovereignCryptoError("unwrap_failed")
   let dh: Bytes
   try {
@@ -673,8 +695,101 @@ export async function hpkeOpen(
   const shared = await kemSharedSecret(dh, enc, recipient.publicKey)
   const { key, baseNonce } = await keySchedule(shared, info, aead)
   try {
-    return await aesGcmOpen(key, baseNonce, fromB64u(sealed.ciphertext), aad)
+    return await aesGcmOpen(key, baseNonce, sealed.ciphertext, aad)
   } finally {
     zeroize(dh, shared, key)
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Context strings shared with the relay and the MPC brokers
+// ---------------------------------------------------------------------------
+
+/** `sovereigncrypto.EpochKeybagInfo`: HPKE info for an epoch key sealed to a device. */
+export const epochKeybagInfo = (
+  uid: string,
+  namespaceId: Bytes,
+  epoch: number,
+  deviceId: string
+): Bytes =>
+  bind(
+    "ditto-sovereign-ek-v1",
+    utf8(uid),
+    namespaceId,
+    u32be(epoch),
+    utf8(deviceId)
+  )
+
+/**
+ * HPKE info for the `recoveryWrappedEk` blob: an epoch key sealed to the
+ * recovery X25519 key, whose private half only the root key can derive.
+ *
+ * The relay treats this blob as opaque. Its reference client wraps it with a
+ * symmetric key derived from the root; this client seals it to a public key
+ * instead, so a device can add recovery wraps for a new epoch without holding
+ * any secret that would let a later-revoked device open them.
+ */
+export const epochRecoveryInfo = (
+  uid: string,
+  namespaceId: Bytes,
+  epoch: number
+): Bytes =>
+  bind("ditto-sovereign-ek-recovery-v1", utf8(uid), namespaceId, u32be(epoch))
+
+/** `sovereigncrypto.MPCShareInfo`: binds a broker share to its quorum and root. */
+export const mpcShareInfo = (input: {
+  uid: string
+  namespaceId: Bytes
+  epoch: number
+  brokerId: string
+  threshold: number
+  total: number
+  pinnedMeasure: Bytes
+  rootIdentityPub: Bytes
+}): Bytes =>
+  bind(
+    "ditto-mpc-share-v1",
+    utf8(input.uid),
+    input.namespaceId,
+    u32be(input.epoch),
+    utf8(input.brokerId),
+    u32be(input.threshold),
+    u32be(input.total),
+    input.pinnedMeasure,
+    input.rootIdentityPub
+  )
+
+/** The recovery X25519 key pair, derivable only from the root key. */
+export async function deriveRecoveryKem(
+  lfrk: Bytes,
+  uid: string
+): Promise<KemKeyPair> {
+  const seed = await hkdf(
+    lfrk,
+    utf8(ROOT_DERIVE_SALT),
+    `ditto-sovereign-epoch-recovery-kem-v1|${uid}`
+  )
+  try {
+    return await x25519FromSeed(seed)
+  } finally {
+    zeroize(seed)
+  }
+}
+
+/** `enc || ciphertext`, the wire form of a single-shot HPKE seal. */
+export const hpkeBlob = (sealed: HpkeSealed): Bytes =>
+  concat(sealed.enc, sealed.ciphertext)
+
+export function hpkeFromBlob(blob: Bytes): HpkeSealed {
+  if (blob.length < 32 + 16) throw new SovereignCryptoError("unwrap_failed")
+  return { enc: blob.subarray(0, 32), ciphertext: blob.subarray(32) }
+}
+
+/** Decode relay base64; malformed input is the typed `unwrap_failed`. */
+export function wireBytes(value: string): Bytes {
+  try {
+    return fromB64(value)
+  } catch {
+    throw new SovereignCryptoError("unwrap_failed")
   }
 }

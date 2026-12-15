@@ -1,15 +1,27 @@
 import "@/test/nodeWebCrypto"
 import { describe, expect, it } from "vitest"
 import type { Broker } from "@/api/sovereignMemory"
-import { copyBytes, fromB64u, randomBytes, toB64u, toHex } from "./bytes"
-import { generateKemKey, hpkeOpen, type KemKeyPair } from "./crypto"
+import {
+  alloc,
+  copyBytes,
+  fromB64,
+  fromHex,
+  randomBytes,
+  toB64,
+  toHex,
+} from "./bytes"
+import {
+  generateKemKey,
+  hpkeOpen,
+  type KemKeyPair,
+  mpcShareInfo,
+} from "./crypto"
 import {
   buildQuorumEnrollment,
   combine,
+  decodeShare,
   gfDiv,
   gfMul,
-  shareAAD,
-  shareInfo,
   split,
 } from "./shamir"
 
@@ -59,115 +71,112 @@ describe("Shamir split/combine", () => {
 
 describe("Path B quorum enrollment", () => {
   const measure = "ab".repeat(48)
-  async function brokers(count: number) {
+  const ns = "c".repeat(64)
+  const zones = ["gcp-us-east1", "aws-eu-west-1", "hetzner-fsn1"]
+  async function brokers(count: number, zoneOf = (i: number) => zones[i % 3]!) {
     const keys: KemKeyPair[] = []
     const list: Broker[] = []
     for (let i = 0; i < count; i++) {
       const kem = await generateKemKey()
       keys.push(kem)
       list.push({
-        brokerId: `broker-${i}`,
-        region: "us-east",
-        status: "healthy",
-        kemPub: toB64u(kem.publicKey),
-        launchMeasure: measure,
-        attestedAt: "2026-12-15T00:00:00Z",
+        id: `broker-${i}`,
+        zone: zoneOf(i),
+        publicKey: toB64(kem.publicKey),
       })
     }
     return { keys, list }
   }
+  const identity = randomBytes(32)
+  const base = (list: Broker[], epochKey = randomBytes(32)) => ({
+    userId: "u",
+    namespaceId: ns,
+    epoch: 1,
+    epochKey,
+    threshold: 2,
+    brokers: list,
+    pinnedMeasure: measure,
+    rootIdentityPub: identity,
+  })
 
-  it("seals 2-of-3 shares that brokers open and recombine", async () => {
+  it("seals 2-of-3 shares that brokers open under MPCShareInfo and recombine", async () => {
     const { keys, list } = await brokers(3)
     const epochKey = randomBytes(32)
-    const request = await buildQuorumEnrollment({
-      userId: "u",
-      namespaceId: "c".repeat(64),
-      epoch: 1,
-      epochKey: copyBytes(epochKey),
+    const request = await buildQuorumEnrollment(base(list, copyBytes(epochKey)))
+    expect(request).toMatchObject({
       threshold: 2,
-      brokers: list,
-      reportedMeasure: measure,
-      pinnedMeasure: measure,
+      totalNodes: 3,
+      epoch: 1,
+      namespaceId: toB64(fromHex(ns)),
+      pinnedLaunchMeasure: toB64(fromHex(measure)),
     })
-    expect(request).toMatchObject({ threshold: 2, total: 3 })
-    expect(JSON.stringify(request)).not.toContain(toB64u(epochKey))
+    expect(Object.keys(request.shares[0]!).sort()).toEqual([
+      "brokerId",
+      "hpkeCt",
+      "hpkeEnc",
+    ])
+    expect(JSON.stringify(request)).not.toContain(toB64(epochKey))
+    const info = (brokerId: string) =>
+      mpcShareInfo({
+        uid: "u",
+        namespaceId: fromHex(ns),
+        epoch: 1,
+        brokerId,
+        threshold: 2,
+        total: 3,
+        pinnedMeasure: fromHex(measure),
+        rootIdentityPub: identity,
+      })
     const opened = await Promise.all(
-      request.shares.map(async (share, index) => ({
-        x: share.x,
-        y: await hpkeOpen(
-          keys[index]!,
-          share.sealed,
-          shareInfo(measure, share.brokerId),
-          shareAAD("u", "c".repeat(64), 1, share.x)
-        ),
-      }))
+      request.shares.map(async (share, index) =>
+        decodeShare(
+          await hpkeOpen(
+            keys[index]!,
+            { enc: fromB64(share.hpkeEnc), ciphertext: fromB64(share.hpkeCt) },
+            info(share.brokerId),
+            alloc(0)
+          )
+        )
+      )
     )
     expect(toHex(combine([opened[0]!, opened[2]!], 2))).toBe(toHex(epochKey))
     // A share opened under another broker's binding fails.
     await expect(
       hpkeOpen(
         keys[0]!,
-        request.shares[0]!.sealed,
-        shareInfo(measure, "broker-1"),
-        shareAAD("u", "c".repeat(64), 1, 1)
+        {
+          enc: fromB64(request.shares[0]!.hpkeEnc),
+          ciphertext: fromB64(request.shares[0]!.hpkeCt),
+        },
+        info("broker-1"),
+        alloc(0)
       )
     ).rejects.toMatchObject({ code: "unwrap_failed" })
-    expect(fromB64u(request.shares[0]!.sealed.enc)).toHaveLength(32)
+    expect(fromB64(request.shares[0]!.hpkeEnc)).toHaveLength(32)
   })
 
-  it("refuses an unpinned or mismatched launch measurement", async () => {
+  it("refuses a build that pins no 48-byte launch measurement", async () => {
     const { list } = await brokers(3)
-    const base = {
-      userId: "u",
-      namespaceId: "c".repeat(64),
-      epoch: 1,
-      epochKey: randomBytes(32),
-      threshold: 2,
-      brokers: list,
-    }
-    await expect(
-      buildQuorumEnrollment({
-        ...base,
-        reportedMeasure: measure,
-        pinnedMeasure: "",
-      })
-    ).rejects.toThrow(/untrusted_measure/)
-    await expect(
-      buildQuorumEnrollment({
-        ...base,
-        reportedMeasure: "cd".repeat(48),
-        pinnedMeasure: measure,
-      })
-    ).rejects.toThrow(/untrusted_measure/)
-    await expect(
-      buildQuorumEnrollment({
-        ...base,
-        brokers: [
-          ...list.slice(0, 2),
-          { ...list[2]!, launchMeasure: "ee".repeat(48) },
-        ],
-        reportedMeasure: measure,
-        pinnedMeasure: measure,
-      })
-    ).rejects.toThrow(/untrusted_measure/)
+    for (const pinnedMeasure of ["", "ab".repeat(32), "AB".repeat(48)])
+      await expect(
+        buildQuorumEnrollment({ ...base(list), pinnedMeasure })
+      ).rejects.toThrow(/untrusted_measure/)
   })
 
-  it("needs enough reachable brokers", async () => {
+  it("needs enough distinct brokers and refuses a zone holding a threshold", async () => {
     const { list } = await brokers(3)
     await expect(
-      buildQuorumEnrollment({
-        userId: "u",
-        namespaceId: "c".repeat(64),
-        epoch: 1,
-        epochKey: randomBytes(32),
-        threshold: 3,
-        brokers: list.map((b, i) =>
-          i === 0 ? { ...b, status: "offline" } : b
-        ),
-        reportedMeasure: measure,
-        pinnedMeasure: measure,
-      })
+      buildQuorumEnrollment({ ...base(list.slice(0, 1)) })
     ).rejects.toThrow(/not_enough_brokers/)
+    await expect(
+      buildQuorumEnrollment({ ...base(list), threshold: 4 })
+    ).rejects.toThrow(/not_enough_brokers/)
+    await expect(
+      buildQuorumEnrollment({ ...base([list[0]!, list[0]!, list[1]!]) })
+    ).rejects.toThrow(/not_enough_brokers/)
+    const sameZone = await brokers(3, (i) => (i < 2 ? "gcp" : "aws"))
+    await expect(buildQuorumEnrollment(base(sameZone.list))).rejects.toThrow(
+      /zone_concentration/
+    )
   })
 })

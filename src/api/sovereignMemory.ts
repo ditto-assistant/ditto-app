@@ -4,310 +4,315 @@ import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 /**
  * Sovereign Memory relay client: `/api/v6/sovereign/*` (DITTO-3566).
  *
- * The relay is an authenticated mailbox. Every body below is either public
- * key material, a signature, or AES-256-GCM / HPKE ciphertext produced on the
- * device by `src/lib/sovereign/`. No request ever carries a passphrase, a
- * recovery code, a passkey PRF output, the root key or an epoch key.
+ * The contract is the backend's `pkg/services/sovereignsync` handlers
+ * (backend PR #6205). The relay is an authenticated mailbox: every request
+ * body below is public key material, a signature, or AES-256-GCM / HPKE
+ * ciphertext made on the device by `src/lib/sovereign/`. No request carries a
+ * passphrase, a recovery code, a passkey PRF output, the root key or an epoch
+ * key. Every route answers 404 while the `sovereign_memory` flag is off.
  *
- * Wire conventions:
- *   - binary fields are base64url without padding (`b64u`)
- *   - `namespaceId` is 64 lowercase hex chars, HMAC-SHA256(metaKey, kgId)
- *   - `deviceId` is 32 lowercase hex chars (16 random bytes)
- *   - hashes are 64 lowercase hex chars (SHA-256)
+ * Wire conventions (Go `encoding/json`):
+ *   - binary fields are `[]byte`, so standard padded base64
+ *   - `deviceId` is `dev_` + 32 lowercase hex characters
+ *   - `namespaceId` is base64 in bodies, 64 lowercase hex in paths, queries
+ *     and `status`; roster heads are hex SHA-256
+ *   - request decoding uses `DisallowUnknownFields`, so a body must not carry
+ *     a field the handler does not declare
  *
- * Responses are parsed strictly: a shape this client does not understand is an
- * error, never "not enrolled".
+ * Responses are parsed strictly: a shape this client does not understand is
+ * an error, never "not enrolled".
  */
 
-const b64u = z.string().regex(/^[A-Za-z0-9_-]*$/)
+export const b64 = z
+  .string()
+  .regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/)
 const hex64 = z.string().regex(/^[0-9a-f]{64}$/)
-const deviceIdSchema = z.string().regex(/^[0-9a-f]{32}$/)
-/** SHA-384 launch measurement (AMD SEV-SNP / TDX style), lowercase hex. */
-const measureSchema = z.string().regex(/^[0-9a-f]{64,128}$/)
+export const deviceIdSchema = z.string().regex(/^dev_[0-9a-f]{32}$/)
+const count = z.number().int().nonnegative()
 
-export const DevicePlatformSchema = z.enum(["web", "desktop", "android", "ios"])
-export type DevicePlatform = z.infer<typeof DevicePlatformSchema>
-
-export const RosterEntrySchema = z.object({
-  seq: z.number().int().nonnegative(),
-  prevHash: hex64,
-  action: z.enum(["add", "revoke"]),
+/** `RosterEntryJSON`: one signed ADD or REVOKE. */
+export const RosterEntryWireSchema = z.object({
   deviceId: deviceIdSchema,
-  platform: DevicePlatformSchema,
-  signPub: b64u,
-  kemPub: b64u,
-  signerPub: b64u,
-  createdAt: z.string(),
-  signature: b64u,
+  action: z.enum(["ADD", "REVOKE"]),
+  prevHash: b64,
+  deviceSignPub: b64,
+  deviceKemPub: b64,
+  signerPub: b64,
+  signature: b64,
+  entrySeq: count,
 })
-export type RosterEntry = z.infer<typeof RosterEntrySchema>
+export type RosterEntryWire = z.infer<typeof RosterEntryWireSchema>
 
-export const WrappedKeySchema = z.object({
-  nonce: b64u,
-  ciphertext: b64u,
+/** `EpochKeybagJSON`: an epoch key HPKE-sealed to one active device. */
+export const EpochKeybagWireSchema = z.object({
+  targetDeviceId: deviceIdSchema,
+  hpkeEnc: b64,
+  hpkeCt: b64,
+  /** Opaque to the relay; this client seals it to the recovery key. */
+  recoveryWrappedEk: b64.optional(),
 })
+export type EpochKeybagWire = z.infer<typeof EpochKeybagWireSchema>
 
-export const PassphraseKdfSchema = z.discriminatedUnion("kind", [
-  z.object({
-    kind: z.literal("argon2id"),
-    t: z.number().int().positive(),
-    m: z.number().int().positive(),
-    p: z.number().int().positive(),
-    salt: b64u,
-  }),
-  z.object({
-    kind: z.literal("pbkdf2-sha256"),
-    iterations: z.number().int().positive(),
-    salt: b64u,
-  }),
-])
-
-export const KeybagFactorSchema = z.discriminatedUnion("kind", [
-  z.object({
-    kind: z.literal("passkey_prf"),
-    credentialId: b64u,
-    salt: b64u,
-    rpId: z.string(),
-    wrapped: WrappedKeySchema,
-  }),
-  z.object({
-    kind: z.literal("passphrase"),
-    kdf: PassphraseKdfSchema,
-    wrapped: WrappedKeySchema,
-  }),
-  z.object({ kind: z.literal("recovery"), wrapped: WrappedKeySchema }),
-])
-export type KeybagFactor = z.infer<typeof KeybagFactorSchema>
-
-const HpkeSealedSchema = z.object({ enc: b64u, ciphertext: b64u })
-
-/** An epoch key sealed (HPKE) to one device, or to the recovery key. */
-export const EpochKeyWrapSchema = z.object({
-  namespaceId: hex64,
+/** `EpochKeybagRow`: a stored epoch keybag as `GET /keybag` returns it. */
+export const EpochKeybagRowSchema = EpochKeybagWireSchema.extend({
+  namespaceId: b64,
+  rosterEntrySeq: count,
   epoch: z.number().int().positive(),
-  /** A device id, or `"recovery"` for the wrap only the root key can open. */
-  target: z.union([deviceIdSchema, z.literal("recovery")]),
-  sealed: HpkeSealedSchema,
 })
-export type EpochKeyWrap = z.infer<typeof EpochKeyWrapSchema>
+export type EpochKeybagRow = z.infer<typeof EpochKeybagRowSchema>
 
-export const KeybagSchema = z.object({
-  rootVersion: z.number().int().positive(),
-  identityPub: b64u,
-  recoveryKemPub: b64u,
-  factors: z.array(KeybagFactorSchema),
-  roster: z.array(RosterEntrySchema),
-  epochKeys: z.array(EpochKeyWrapSchema),
-})
-export type Keybag = z.infer<typeof KeybagSchema>
-
+/** `mpcbroker.BrokerInfo`. */
 export const BrokerSchema = z.object({
-  brokerId: z.string().min(1),
-  region: z.string(),
-  status: z.enum(["healthy", "degraded", "offline"]),
-  kemPub: b64u,
-  launchMeasure: measureSchema,
-  attestedAt: z.string().nullable(),
+  id: z.string().min(1),
+  zone: z.string(),
+  publicKey: b64,
 })
 export type Broker = z.infer<typeof BrokerSchema>
 
-export const EnclaveStatusSchema = z.object({
-  available: z.boolean(),
-  /** Measurement the relay reports for the running open-source enclave build. */
-  launchMeasure: measureSchema,
-  sourceUrl: z.string(),
-  mpcEnrolled: z.boolean(),
-  quorum: z.object({
-    threshold: z.number().int().positive(),
-    total: z.number().int().positive(),
-    brokers: z.array(BrokerSchema),
-  }),
-})
-export type EnclaveStatus = z.infer<typeof EnclaveStatusSchema>
-
-export const NamespaceStatusSchema = z.object({
-  namespaceId: hex64,
-  epoch: z.number().int().positive(),
-  envelopeCount: z.number().int().nonnegative(),
-  latestCursor: z.number().int().nonnegative(),
-})
-
+/** `GET /status` (`sovereignsync.Status`). */
 export const SovereignStatusSchema = z.object({
-  tier: z.enum(["standard", "sovereign"]),
+  serverRecoveryDestroyedAt: z.string().optional(),
+  rosterHead: hex64.optional(),
+  namespaces: z.array(
+    z.object({ namespaceId: hex64, epoch: z.number().int().positive() })
+  ),
+  mpcBrokers: z.array(BrokerSchema),
+  envelopes: count,
+  mpcQuorums: count,
+  activeDevices: count,
+  rootVersion: z.number().int().positive().optional(),
   enrolled: z.boolean(),
-  /** True once Ditto deleted its own recovery wrap for this account. */
-  serverRecoveryWrapDestroyed: z.boolean(),
-  rootVersion: z.number().int().nonnegative(),
-  activeDeviceCount: z.number().int().nonnegative(),
-  namespaces: z.array(NamespaceStatusSchema),
-  enclave: EnclaveStatusSchema.nullable(),
+  /** False for every enrolled user; the relay re-reads it on every call. */
+  legacyServerWrapPresent: z.boolean(),
+  mpcAvailable: z.boolean(),
 })
 export type SovereignStatus = z.infer<typeof SovereignStatusSchema>
 
-export const SYNC_TABLES = [
-  "memory_pairs",
-  "subjects",
-  "subject_memory_pair_links",
-  "local_channel_messages",
-  "tombstones",
-  "snapshot_chunk",
-  "device_roster",
-] as const
-export type SyncTable = (typeof SYNC_TABLES)[number]
+/** `POST /enroll` (`sovereignsync.EnrollRequest`). */
+export interface EnrollRequest {
+  /** Client-defined JSON (KDF parameters, passkey credential id). */
+  kdfParams?: Record<string, unknown>
+  genesis: RosterEntryWire
+  rootIdentityPub: string
+  wrappedPasskeyPrf?: string
+  passkeyPrfSalt?: string
+  wrappedPassphrase?: string
+  passphraseSalt?: string
+  wrappedRecovery: string
+  namespaceId: string
+  epochKeybags: EpochKeybagWire[]
+  rootVersion: number
+  /** Always true: Ditto will hold no key that can recover this account. */
+  acknowledgeServerRecoveryDestroyed: true
+}
 
-/** `dse1` envelope, JSON wire form of the RFC's CBOR map. */
-export const Dse1EnvelopeSchema = z.object({
-  magic: z.literal("dse1"),
-  version: z.literal(1),
-  cipherSuite: z.literal(1),
+/** `sovereignsync.Receipt`: everything in it is recomputable by the client. */
+export const EnrollReceiptSchema = z.object({
+  serverRecoveryDestroyedAt: z.string(),
+  issuedAt: z.string(),
+  version: z.literal("dsr1"),
   userId: z.string().min(1),
+  keybagCommitment: hex64,
+  rosterHead: hex64,
   namespaceId: hex64,
-  epoch: z.number().int().positive(),
-  deviceId: deviceIdSchema,
-  seq: z.number().int().nonnegative(),
-  table: z.enum(SYNC_TABLES),
-  opKind: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
-  nonce: b64u,
-  ciphertext: b64u,
-  deviceSig: b64u,
-})
-export type Dse1Envelope = z.infer<typeof Dse1EnvelopeSchema>
-
-export const EnrollRequestSchema = z.object({
   rootVersion: z.number().int().positive(),
-  identityPub: b64u,
-  recoveryKemPub: b64u,
-  factors: z.array(KeybagFactorSchema).min(1),
-  roster: z.array(RosterEntrySchema).length(1),
-  epochKeys: z.array(EpochKeyWrapSchema).min(1),
-  /** Always true: completing setup removes Ditto's own recovery wrap. */
-  destroyServerRecoveryWrap: z.literal(true),
+  epoch: z.number().int().positive(),
+  legacyServerWrapRemoved: z.boolean(),
+  serverWrapPresent: z.boolean(),
 })
-export type EnrollRequest = z.infer<typeof EnrollRequestSchema>
+export type EnrollReceipt = z.infer<typeof EnrollReceiptSchema>
 
-export const RosterAppendRequestSchema = z.object({
-  entry: RosterEntrySchema,
-  /** Epoch keys sealed to the device being added (empty for a revoke). */
-  epochKeys: z.array(EpochKeyWrapSchema),
+/** `GET /keybag` (`sovereignsync.KeybagResponse`). */
+export const KeybagSchema = z.object({
+  kdfParams: z.unknown(),
+  walletCryptoType: z.string(),
+  rootIdentityPub: b64,
+  wrappedPasskeyPrf: b64.optional(),
+  passkeyPrfSalt: b64.optional(),
+  wrappedPassphrase: b64.optional(),
+  passphraseSalt: b64.optional(),
+  wrappedRecovery: b64,
+  wrappedEd25519: b64.optional(),
+  walletPubKey: b64.optional(),
+  roster: z.array(RosterEntryWireSchema),
+  epochKeybags: z.array(EpochKeybagRowSchema),
+  rootVersion: z.number().int().positive(),
 })
-export type RosterAppendRequest = z.infer<typeof RosterAppendRequestSchema>
+export type Keybag = z.infer<typeof KeybagSchema>
 
-export const RosterResponseSchema = z.object({
-  roster: z.array(RosterEntrySchema),
+/** `POST /roster` answer (`sovereignsync.AppendResult`). */
+export const AppendResultSchema = z.object({
+  headHash: hex64,
+  entrySeq: count,
 })
+export type AppendResult = z.infer<typeof AppendResultSchema>
 
+/** `POST /sync/push` answer: one result per envelope, in order. */
 export const PushResponseSchema = z.object({
-  accepted: z.array(
+  results: z.array(
     z.object({
-      deviceId: deviceIdSchema,
-      seq: z.number().int().nonnegative(),
-      cursor: z.number().int().positive(),
+      relayCursor: z.number().int().positive(),
+      duplicate: z.boolean(),
     })
   ),
 })
 export type PushResponse = z.infer<typeof PushResponseSchema>
 
+export const SnapshotRefSchema = z.object({
+  storageKey: z.string(),
+  sha256: b64,
+  sizeBytes: z.number().int().positive(),
+  epoch: z.number().int().positive(),
+})
+
+/** `GET /sync/pull` answer (`sovereignsync.PullResult`). */
 export const PullResponseSchema = z.object({
+  latestSnapshot: SnapshotRefSchema.optional(),
   envelopes: z.array(
     z.object({
-      cursor: z.number().int().positive(),
-      envelope: Dse1EnvelopeSchema,
+      deviceId: deviceIdSchema,
+      table: z.string(),
+      /** The CBOR envelope bytes; the header fields alongside are routing only. */
+      envelope: b64,
+      relayCursor: z.number().int().positive(),
+      seq: count,
+      epoch: z.number().int().positive(),
+      opKind: z.number().int(),
     })
   ),
-  nextCursor: z.number().int().nonnegative(),
-  hasMore: z.boolean(),
+  nextCursor: count,
+  currentEpoch: count,
 })
 export type PullResponse = z.infer<typeof PullResponseSchema>
 
-export const RotateRequestSchema = z.object({
-  namespaceId: hex64,
+/** `POST /epochs/rotate` (`sovereignsync.RotateRequest`). */
+export interface RotateRequest {
+  revoke?: RosterEntryWire
+  namespaceId: string
+  keybags: EpochKeybagWire[]
+  newEpoch: number
+  purgeOldEnvelopes: false
+}
+
+export const RotateResultSchema = z.object({
+  rosterHead: hex64,
+  deletedEpochKeybags: count,
+  deletedEnvelopes: count,
+  deletedSnapshots: count,
+  deletedMpcQuorums: count,
   epoch: z.number().int().positive(),
-  revoke: RosterEntrySchema.nullable(),
-  epochKeys: z.array(EpochKeyWrapSchema).min(1),
 })
-export type RotateRequest = z.infer<typeof RotateRequestSchema>
+export type RotateResult = z.infer<typeof RotateResultSchema>
 
-export const RotateResponseSchema = z.object({
-  namespaceId: hex64,
-  epoch: z.number().int().positive(),
+/** `DELETE /namespaces/{ns}/shred` answer. A nil Go slice arrives as null. */
+export const ShredResultSchema = z.object({
+  snapshotStorageKeys: z.array(z.string()).nullable(),
+  envelopes: count,
+  snapshots: count,
+  epochKeybags: count,
+  mpcQuorums: count,
 })
+export type ShredResult = z.infer<typeof ShredResultSchema>
 
-export const ShredResponseSchema = z.object({
-  namespaceId: hex64,
-  shredded: z.literal(true),
-})
+/** `POST /mpc/enroll` (`sovereignsync.MPCEnrollRequest`). */
+export interface MpcEnrollRequest {
+  namespaceId: string
+  /** SHA-384 launch measurement (48 bytes) this build pins. */
+  pinnedLaunchMeasure: string
+  shares: { brokerId: string; hpkeEnc: string; hpkeCt: string }[]
+  epoch: number
+  threshold: number
+  totalNodes: number
+}
 
-export const MpcEnrollRequestSchema = z.object({
-  namespaceId: hex64,
+export const MpcEnrollResultSchema = z.object({
+  brokers: z.array(BrokerSchema),
   epoch: z.number().int().positive(),
   threshold: z.number().int().min(2),
   total: z.number().int().min(2),
-  launchMeasure: measureSchema,
-  shares: z.array(
-    z.object({
-      brokerId: z.string().min(1),
-      x: z.number().int().min(1).max(255),
-      sealed: HpkeSealedSchema,
-    })
-  ),
 })
-export type MpcEnrollRequest = z.infer<typeof MpcEnrollRequestSchema>
+export type MpcEnrollResult = z.infer<typeof MpcEnrollResultSchema>
 
-export const MpcEnrollResponseSchema = z.object({
-  mpcEnrolled: z.literal(true),
-  quorum: EnclaveStatusSchema.shape.quorum,
+/** `GET /hybrid/policy?model=`: 409 `sovereign_model_not_zdr` refuses. */
+export const HybridPolicySchema = z.object({
+  model: z.string(),
+  dataCollection: z.literal("deny"),
+  zdr: z.literal(true),
+  allowFallbacks: z.literal(false),
+  nativeVendorRoute: z.literal(false),
+  persistTrace: z.literal(false),
 })
-export type MpcEnrollResponse = z.infer<typeof MpcEnrollResponseSchema>
+export type HybridPolicy = z.infer<typeof HybridPolicySchema>
 
 export const SOVEREIGN_BASE = "/api/v6/sovereign"
 export const SOVEREIGN_STATUS_URL = `${SOVEREIGN_BASE}/status`
 export const SOVEREIGN_KEYBAG_URL = `${SOVEREIGN_BASE}/keybag`
 
+/** Relay error codes (`WithCode`) the client acts on. */
+export const SOVEREIGN_ERROR_CODES = [
+  "sovereign_invalid_request",
+  "sovereign_not_enrolled",
+  "sovereign_already_enrolled",
+  "sovereign_not_owner",
+  "sovereign_device_inactive",
+  "sovereign_bad_signature",
+  "sovereign_roster_rejected",
+  "sovereign_seq_conflict",
+  "sovereign_stale_epoch",
+  "sovereign_unknown_namespace",
+  "sovereign_mpc_unavailable",
+  "sovereign_mpc_quorum_exists",
+  "sovereign_mpc_no_quorum",
+  "sovereign_mpc_quorum_unavailable",
+  "sovereign_model_not_zdr",
+  "sovereign_failed",
+] as const
+export type SovereignErrorCode = (typeof SOVEREIGN_ERROR_CODES)[number]
+
 /**
- * The calls the vault engine makes. `sovereignHttpTransport` is the real one;
- * tests pass an in-memory relay that enforces the same contract.
+ * The calls the vault engine makes, in wire form. `sovereignHttpTransport` is
+ * the real one; tests pass an in-memory relay that enforces the same contract.
  */
 export interface SovereignTransport {
   status(): Promise<SovereignStatus>
-  enroll(body: EnrollRequest): Promise<SovereignStatus>
+  enroll(body: EnrollRequest): Promise<EnrollReceipt>
   keybag(): Promise<Keybag>
-  appendRoster(body: RosterAppendRequest): Promise<RosterEntry[]>
-  push(envelopes: Dse1Envelope[]): Promise<PushResponse>
+  appendRoster(entry: RosterEntryWire): Promise<AppendResult>
+  /** Base64 CBOR envelopes, at most 16 per call. */
+  push(envelopes: string[]): Promise<PushResponse>
   pull(
     namespaceId: string,
-    after: number,
+    afterCursor: number,
     limit?: number
   ): Promise<PullResponse>
-  rotate(body: RotateRequest): Promise<{ namespaceId: string; epoch: number }>
-  shred(namespaceId: string): Promise<void>
-  mpcEnroll(body: MpcEnrollRequest): Promise<MpcEnrollResponse>
+  rotate(body: RotateRequest): Promise<RotateResult>
+  shred(namespaceId: string): Promise<ShredResult>
+  mpcEnroll(body: MpcEnrollRequest): Promise<MpcEnrollResult>
+}
+
+const assertHexNamespace = (namespaceId: string) => {
+  if (!/^[0-9a-f]{64}$/.test(namespaceId)) throw new Error("bad namespace id")
 }
 
 export const getSovereignStatus = () =>
   fetchDittoAPIOrThrow(SOVEREIGN_STATUS_URL, SovereignStatusSchema)
 
 export const enrollSovereign = (body: EnrollRequest) =>
-  fetchDittoAPIOrThrow(`${SOVEREIGN_BASE}/enroll`, SovereignStatusSchema, {
+  fetchDittoAPIOrThrow(`${SOVEREIGN_BASE}/enroll`, EnrollReceiptSchema, {
     method: "POST",
-    body: EnrollRequestSchema.parse(body),
+    body,
   })
 
 export const getSovereignKeybag = () =>
   fetchDittoAPIOrThrow(SOVEREIGN_KEYBAG_URL, KeybagSchema)
 
-export const appendSovereignRoster = async (body: RosterAppendRequest) =>
-  (
-    await fetchDittoAPIOrThrow(
-      `${SOVEREIGN_BASE}/roster`,
-      RosterResponseSchema,
-      {
-        method: "POST",
-        body: RosterAppendRequestSchema.parse(body),
-      }
-    )
-  ).roster
+export const appendSovereignRoster = (entry: RosterEntryWire) =>
+  fetchDittoAPIOrThrow(`${SOVEREIGN_BASE}/roster`, AppendResultSchema, {
+    method: "POST",
+    body: RosterEntryWireSchema.parse(entry),
+  })
 
-export const pushSovereignEnvelopes = (envelopes: Dse1Envelope[]) =>
+export const pushSovereignEnvelopes = (envelopes: string[]) =>
   fetchDittoAPIOrThrow(`${SOVEREIGN_BASE}/sync/push`, PushResponseSchema, {
     method: "POST",
     body: { envelopes },
@@ -315,12 +320,13 @@ export const pushSovereignEnvelopes = (envelopes: Dse1Envelope[]) =>
 
 export const pullSovereignEnvelopes = (
   namespaceId: string,
-  after: number,
+  afterCursor: number,
   limit = 200
 ) => {
+  assertHexNamespace(namespaceId)
   const params = new URLSearchParams({
     ns: namespaceId,
-    after: String(after),
+    after_cursor: String(afterCursor),
     limit: String(limit),
   })
   return fetchDittoAPIOrThrow(
@@ -330,32 +336,30 @@ export const pullSovereignEnvelopes = (
 }
 
 export const rotateSovereignEpoch = (body: RotateRequest) =>
-  fetchDittoAPIOrThrow(
-    `${SOVEREIGN_BASE}/epochs/rotate`,
-    RotateResponseSchema,
-    {
-      method: "POST",
-      body: RotateRequestSchema.parse(body),
-    }
-  )
+  fetchDittoAPIOrThrow(`${SOVEREIGN_BASE}/epochs/rotate`, RotateResultSchema, {
+    method: "POST",
+    body,
+  })
 
-export const shredSovereignNamespace = async (namespaceId: string) => {
-  if (!/^[0-9a-f]{64}$/.test(namespaceId)) throw new Error("bad namespace id")
-  await fetchDittoAPIOrThrow(
+export const shredSovereignNamespace = (namespaceId: string) => {
+  assertHexNamespace(namespaceId)
+  return fetchDittoAPIOrThrow(
     `${SOVEREIGN_BASE}/namespaces/${namespaceId}/shred`,
-    ShredResponseSchema,
+    ShredResultSchema,
     { method: "DELETE" }
   )
 }
 
 export const enrollSovereignMpc = (body: MpcEnrollRequest) =>
+  fetchDittoAPIOrThrow(`${SOVEREIGN_BASE}/mpc/enroll`, MpcEnrollResultSchema, {
+    method: "POST",
+    body,
+  })
+
+export const getSovereignHybridPolicy = (model: string) =>
   fetchDittoAPIOrThrow(
-    `${SOVEREIGN_BASE}/mpc/enroll`,
-    MpcEnrollResponseSchema,
-    {
-      method: "POST",
-      body: MpcEnrollRequestSchema.parse(body),
-    }
+    `${SOVEREIGN_BASE}/hybrid/policy?${new URLSearchParams({ model })}`,
+    HybridPolicySchema
   )
 
 export const sovereignHttpTransport: SovereignTransport = {

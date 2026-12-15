@@ -62,7 +62,7 @@ const uid = "user-a"
 async function device(): Promise<DeviceRecord> {
   return {
     uid,
-    deviceId: "a".repeat(32),
+    deviceId: `dev_${"a".repeat(32)}`,
     platform: "web",
     signing: await generateSigningKey(),
     kem: await generateKemKey(),
@@ -120,7 +120,7 @@ describe("browser device store with OPFS", () => {
         value: { text: "Allergic to penicillin" },
         deleted: false,
         updatedAt: 1,
-        deviceId: "a".repeat(32),
+        deviceId: `dev_${"a".repeat(32)}`,
       },
     ])
     const onDisk = [...opfs.files.values()].join("")
@@ -159,7 +159,7 @@ describe("browser device store without OPFS", () => {
         value: { text: "kept" },
         deleted: false,
         updatedAt: 1,
-        deviceId: "a".repeat(32),
+        deviceId: `dev_${"a".repeat(32)}`,
       },
     ])
     expect((await store.readMemories(uid))[0]?.value).toEqual({ text: "kept" })

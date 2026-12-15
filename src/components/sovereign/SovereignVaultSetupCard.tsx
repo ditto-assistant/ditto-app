@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useAuth } from "@/hooks/useAuth"
 import {
+  quorumFromStatus,
   useEnrollSovereign,
   useSovereignStatus,
 } from "@/hooks/useSovereignMemory"
@@ -29,7 +30,6 @@ import {
   passkeyVaultAvailable,
   setupVaultPasskey,
 } from "@/lib/sovereign/passkey"
-import { pinnedLaunchMeasure } from "@/lib/sovereign/shamir"
 import type { EnrollResult, PasskeyFactorInput } from "@/lib/sovereign/vault"
 import { queryData } from "@/lib/queryData"
 import SovereignRestoreForm from "./SovereignRestoreForm"
@@ -46,8 +46,8 @@ type Step = "intro" | "unlock" | "kit" | "done" | "restore"
  * 2. Recovery: a 256-bit `ditto_rec_` code rendered on the device into the
  *    one-page Ditto Vault Recovery PDF. Saving it is required.
  * 3. Enroll: keys are generated here, Ditto's own recovery wrap is destroyed,
- *    this device joins the signed roster, and the optional 2-of-3 attested
- *    enclave quorum is set up.
+ *    this device joins the signed roster, and the optional attested enclave
+ *    quorum is set up.
  *
  * "Skip for now" leaves the account on Standard Protection.
  */
@@ -75,13 +75,17 @@ export default function SovereignVaultSetupCard(props: {
   const [error, setError] = createSignal<string | null>(null)
   const [mpcWarning, setMpcWarning] = createSignal<string | null>(null)
   let disposed = false
+  /** True while `enroll` may still be reading the passkey PRF buffer. */
+  let enrolling = false
 
   const setStep = (next: Step) => {
     setStepRaw(next)
     props.onHoldChange?.(next === "kit")
   }
   const wipe = () => {
-    passkey()?.prfOutput.fill(0)
+    // A pending enrollment still derives its key from this buffer; the
+    // enrollment's own settle handler zeroes it.
+    if (!enrolling) passkey()?.prfOutput.fill(0)
     setPasskey(null)
     setPassphrase("")
     setCode("")
@@ -89,21 +93,16 @@ export default function SovereignVaultSetupCard(props: {
   onCleanup(() => {
     disposed = true
     wipe()
+    // Release the parent's recovery hold if this card goes away mid-kit.
+    props.onHoldChange?.(false)
   })
 
   const statusData = createMemo(() => queryData(status))
-  const alreadySovereign = () => statusData()?.tier === "sovereign"
-  /** The quorum is offered only when this build pins the enclave build the relay reports. */
+  const alreadySovereign = () => statusData()?.enrolled === true
+  /** Offered only when the relay has brokers and this build pins an enclave image. */
   const quorumAvailable = createMemo(() => {
-    const enclave = statusData()?.enclave
-    const pinned = pinnedLaunchMeasure()
-    return (
-      !!enclave?.available &&
-      !!pinned &&
-      enclave.launchMeasure === pinned &&
-      enclave.quorum.brokers.filter((broker) => broker.status !== "offline")
-        .length >= 3
-    )
+    const data = statusData()
+    return !!data && quorumFromStatus(data) !== null
   })
   const passphraseOk = () =>
     passphrase().length === 0 || passphrase().length >= MIN_PASSPHRASE_LENGTH
@@ -145,12 +144,20 @@ export default function SovereignVaultSetupCard(props: {
   const finish = () => {
     if (!saved() || enroll.isPending) return
     setError(null)
+    const factor = passkey()
+    enrolling = true
     enroll
       .mutate({
         recoveryCode: code(),
         passphrase: passphrase() || undefined,
-        passkey: passkey() ?? undefined,
-        quorumThreshold: quorum() && quorumAvailable() ? 2 : undefined,
+        passkey: factor ?? undefined,
+        quorum: quorum() && quorumAvailable(),
+      })
+      .finally(() => {
+        enrolling = false
+        // On success the card wipes everything; on failure the user may
+        // retry, so the buffer survives unless the card is gone.
+        if (disposed) factor?.prfOutput.fill(0)
       })
       .then((result) => {
         if (disposed) return
@@ -422,6 +429,7 @@ export default function SovereignVaultSetupCard(props: {
               disabled={enroll.isPending}
               onClick={() => {
                 setSaved(false)
+                setError(null)
                 setStep("unlock")
               }}
             >

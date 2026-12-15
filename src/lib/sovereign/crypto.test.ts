@@ -1,6 +1,6 @@
 import "@/test/nodeWebCrypto"
 import { describe, expect, it } from "vitest"
-import { fromB64u, fromHex, randomBytes, toB64u, toHex, utf8 } from "./bytes"
+import { fromHex, randomBytes, toB64, toHex, utf8 } from "./bytes"
 import {
   aesGcmOpen,
   aesGcmSeal,
@@ -20,9 +20,9 @@ import {
   rootWrapAAD,
   sign,
   SovereignCryptoError,
-  unwrapKey,
+  unwrapRoot,
   verify,
-  wrapKey,
+  wrapRoot,
   x25519FromSeed,
 } from "./crypto"
 
@@ -82,8 +82,8 @@ describe("known-answer vectors", () => {
       aead: HPKE_AEAD_AES128GCM,
       ephemeral,
     })
-    expect(toHex(fromB64u(sealed.enc))).toBe(toHex(ephemeral.publicKey))
-    expect(toHex(fromB64u(sealed.ciphertext))).toBe(
+    expect(toHex(sealed.enc)).toBe(toHex(ephemeral.publicKey))
+    expect(toHex(sealed.ciphertext)).toBe(
       "f938558b5d72f1a23810b4be2ab4f84331acc02fc97babc53a52ae8218a355a96d8770ac83d07bea87e13c512a"
     )
     const opened = await hpkeOpen(recipient, sealed, info, aad, {
@@ -122,46 +122,62 @@ describe("HPKE AES-256-GCM", () => {
 describe("root key wraps", () => {
   const uid = "user-a"
 
-  it("unwraps with the recovery code and refuses another code", async () => {
+  it("unwraps with the recovery code and refuses another code or account", async () => {
     const code = generateRecoveryCode()
     expect(code).toMatch(/^ditto_rec_[0-9a-f]{64}$/)
     const lfrk = generateRootKey()
     const aad = rootWrapAAD(uid, "recovery", 1)
-    const wrapped = await wrapKey(await deriveRecoveryKek(code, uid), lfrk, aad)
+    const wrapped = await wrapRoot(await deriveRecoveryKek(code), lfrk, aad)
+    // nonce || AES-256-GCM(32-byte key): the relay requires at least 60 bytes.
+    expect(wrapped).toHaveLength(60)
     expect(
-      toHex(await unwrapKey(await deriveRecoveryKek(code, uid), wrapped, aad))
+      toHex(await unwrapRoot(await deriveRecoveryKek(code), wrapped, aad))
     ).toBe(toHex(lfrk))
+    // Leading or trailing whitespace from a scan is the same code.
+    expect(toHex(await deriveRecoveryKek(` ${code}\n`))).toBe(
+      toHex(await deriveRecoveryKek(code))
+    )
     await expect(
-      unwrapKey(
-        await deriveRecoveryKek(generateRecoveryCode(), uid),
-        wrapped,
-        aad
-      )
+      unwrapRoot(await deriveRecoveryKek(generateRecoveryCode()), wrapped, aad)
     ).rejects.toMatchObject({ code: "unwrap_failed" })
-    // The same code for a different account derives a different KEK.
+    // The wrap is bound to the account in its AAD.
     await expect(
-      unwrapKey(await deriveRecoveryKek(code, "user-b"), wrapped, aad)
+      unwrapRoot(
+        await deriveRecoveryKek(code),
+        wrapped,
+        rootWrapAAD("user-b", "recovery", 1)
+      )
     ).rejects.toMatchObject({ code: "unwrap_failed" })
   })
 
   it("rejects malformed recovery material", async () => {
-    await expect(deriveRecoveryKek("ditto_rec_123", uid)).rejects.toThrow(
+    await expect(deriveRecoveryKek("ditto_rec_123")).rejects.toThrow(
       SovereignCryptoError
     )
     await expect(
-      deriveRecoveryKek("https://evil.example/ditto_rec_" + "a".repeat(64), uid)
+      deriveRecoveryKek("https://evil.example/ditto_rec_" + "a".repeat(64))
     ).rejects.toMatchObject({ code: "invalid_recovery_code" })
+  })
+
+  it("maps malformed relay base64 to unwrap_failed", async () => {
+    const kek = randomBytes(32)
+    const aad = rootWrapAAD(uid, "recovery", 1)
+    for (const wrapped of ["A", "@@@@", "AAAA", toB64(randomBytes(59))])
+      await expect(unwrapRoot(kek, wrapped, aad)).rejects.toMatchObject({
+        name: "SovereignCryptoError",
+        code: "unwrap_failed",
+      })
   })
 
   it("binds the wrap to its factor kind and root version", async () => {
     const kek = randomBytes(32)
     const lfrk = generateRootKey()
-    const wrapped = await wrapKey(kek, lfrk, rootWrapAAD(uid, "passphrase", 1))
+    const wrapped = await wrapRoot(kek, lfrk, rootWrapAAD(uid, "passphrase", 1))
     await expect(
-      unwrapKey(kek, wrapped, rootWrapAAD(uid, "recovery", 1))
+      unwrapRoot(kek, wrapped, rootWrapAAD(uid, "recovery", 1))
     ).rejects.toMatchObject({ code: "unwrap_failed" })
     await expect(
-      unwrapKey(kek, wrapped, rootWrapAAD(uid, "passphrase", 2))
+      unwrapRoot(kek, wrapped, rootWrapAAD(uid, "passphrase", 2))
     ).rejects.toMatchObject({ code: "unwrap_failed" })
   })
 
@@ -176,31 +192,30 @@ describe("root key wraps", () => {
   })
 
   it("derives passphrase KEKs with Argon2id and PBKDF2", async () => {
-    const salt = toB64u(randomBytes(16))
-    const argon = { kind: "argon2id" as const, t: 1, m: 64, p: 1, salt }
-    const a = await derivePassphraseKek("correct horse battery", argon, uid)
+    const salt = randomBytes(16)
+    const argon = { kind: "argon2id" as const, t: 1, m: 64, p: 1 }
+    const pass = "correct horse battery"
+    const a = await derivePassphraseKek(pass, argon, salt, uid)
     expect(toHex(a)).toBe(
-      toHex(await derivePassphraseKek("correct horse battery", argon, uid))
+      toHex(await derivePassphraseKek(pass, argon, salt, uid))
     )
     expect(toHex(a)).not.toBe(
-      toHex(await derivePassphraseKek("correct horse battery!", argon, uid))
+      toHex(await derivePassphraseKek(`${pass}!`, argon, salt, uid))
     )
-    const pbkdf2 = {
-      kind: "pbkdf2-sha256" as const,
-      iterations: 100_000,
-      salt,
-    }
-    const b = await derivePassphraseKek("correct horse battery", pbkdf2, uid)
+    expect(toHex(a)).not.toBe(
+      toHex(await derivePassphraseKek(pass, argon, randomBytes(16), uid))
+    )
+    const pbkdf2 = { kind: "pbkdf2-sha256" as const, iterations: 100_000 }
+    const b = await derivePassphraseKek(pass, pbkdf2, salt, uid)
     expect(toHex(b)).not.toBe(toHex(a))
     await expect(
-      derivePassphraseKek("short", argon, uid)
+      derivePassphraseKek("short", argon, salt, uid)
     ).rejects.toMatchObject({ code: "passphrase_too_short" })
     await expect(
-      derivePassphraseKek(
-        "correct horse battery",
-        { ...argon, m: 4_000_000 },
-        uid
-      )
+      derivePassphraseKek(pass, { ...argon, m: 4_000_000 }, salt, uid)
+    ).rejects.toMatchObject({ code: "kdf_params_rejected" })
+    await expect(
+      derivePassphraseKek(pass, argon, randomBytes(8), uid)
     ).rejects.toMatchObject({ code: "kdf_params_rejected" })
   })
 })

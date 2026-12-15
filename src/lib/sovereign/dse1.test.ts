@@ -1,8 +1,6 @@
 import "@/test/nodeWebCrypto"
 import { describe, expect, it } from "vitest"
-import type { Dse1Envelope } from "@/api/sovereignMemory"
-import { Dse1EnvelopeSchema } from "@/api/sovereignMemory"
-import { randomBytes, toB64u, toHex, utf8 } from "./bytes"
+import { randomBytes, toB64, toHex, utf8 } from "./bytes"
 import {
   generateKemKey,
   generateSigningKey,
@@ -10,13 +8,20 @@ import {
 } from "./crypto"
 import {
   buildRosterEntry,
+  decodeEnvelope,
+  deviceIdFromBytes,
+  type Dse1Envelope,
   emptyRoster,
+  encodeEnvelope,
   envelopeAAD,
   newSenderState,
+  type OpenContext,
   openEnvelope,
   pad,
+  receiverKey,
   type ReceiverState,
   sealEnvelope,
+  type SenderState,
   unpad,
   type VerifiedRoster,
   verifyRoster,
@@ -29,19 +34,20 @@ async function setup() {
   const identity = await generateSigningKey()
   const device = await generateSigningKey()
   const kem = await generateKemKey()
-  const deviceId = toHex(randomBytes(16))
+  const deviceId = deviceIdFromBytes(randomBytes(16))
   const entry = await buildRosterEntry({
     roster: emptyRoster(),
-    action: "add",
+    userId: uid,
+    action: "ADD",
     deviceId,
-    platform: "web",
-    signPub: toB64u(device.publicKey),
-    kemPub: toB64u(kem.publicKey),
+    signPub: toB64(device.publicKey),
+    kemPub: toB64(kem.publicKey),
     signer: identity,
   })
-  const roster = await verifyRoster([entry], toB64u(identity.publicKey))
+  const roster = await verifyRoster([entry], identity.publicKey, uid)
   const ek = randomBytes(32)
-  let sender = await newSenderState(ek, uid, ns, 1, deviceId)
+  let sender: SenderState = await newSenderState(ek, uid, ns, 1, deviceId)
+  const raws: Uint8Array<ArrayBuffer>[] = []
   const envelopes: Dse1Envelope[] = []
   for (let i = 0; i < 3; i++) {
     const sealed = await sealEnvelope({
@@ -51,38 +57,52 @@ async function setup() {
       ops: [{ id: `m${i}`, value: { text: `memory ${i}` } }],
       now: 1_000 + i,
     })
+    raws.push(sealed.raw)
     envelopes.push(sealed.envelope)
     sender = sealed.sender
   }
-  return { identity, device, deviceId, roster, ek, envelopes, entries: [entry] }
+  return {
+    identity,
+    device,
+    deviceId,
+    roster,
+    ek,
+    raws,
+    envelopes,
+    sender,
+    entries: [entry],
+  }
 }
 
 const context = (
   roster: VerifiedRoster,
   ek: Uint8Array<ArrayBuffer>,
-  receivers = new Map<string, ReceiverState>()
-) => ({
+  receivers = new Map<string, ReceiverState>(),
+  cutoffs: Record<string, number> = {}
+): OpenContext => ({
   userId: uid,
   roster,
   epochKey: (epoch: number) => (epoch === 1 ? ek : undefined),
   receivers,
+  revokedCutoff: (key) => cutoffs[key],
 })
 
 describe("dse1 envelopes", () => {
-  it("round-trips in order and matches the wire schema", async () => {
-    const { roster, ek, envelopes } = await setup()
+  it("round-trips in order through the relay's CBOR encoding", async () => {
+    const { roster, ek, raws, envelopes } = await setup()
     const ctx = context(roster, ek)
-    for (let i = 0; i < envelopes.length; i++) {
-      expect(Dse1EnvelopeSchema.parse(envelopes[i])).toEqual(envelopes[i])
-      const payload = await openEnvelope(envelopes[i]!, ctx)
+    for (let i = 0; i < raws.length; i++) {
+      expect(decodeEnvelope(raws[i]!)).toEqual(envelopes[i])
+      expect(toHex(encodeEnvelope(envelopes[i]!))).toBe(toHex(raws[i]!))
+      const { payload } = await openEnvelope(raws[i]!, ctx)
       expect(payload.ops[0]).toEqual({
         id: `m${i}`,
         value: { text: `memory ${i}` },
       })
     }
     // The ciphertext carries no plaintext and uses a fresh key per envelope.
-    expect(JSON.stringify(envelopes)).not.toContain("memory 0")
-    expect(envelopes[0]!.nonce).not.toBe(envelopes[1]!.nonce)
+    expect(new TextDecoder().decode(raws[0])).not.toContain("memory 0")
+    expect(toHex(envelopes[0]!.nonce)).not.toBe(toHex(envelopes[1]!.nonce))
   })
 
   it.each([
@@ -93,12 +113,9 @@ describe("dse1 envelopes", () => {
     ["op kind", { opKind: 2 as const }],
   ])("rejects a tampered %s", async (_label, change) => {
     const { roster, ek, envelopes } = await setup()
-    const tampered = { ...envelopes[0]!, ...change }
+    const tampered = encodeEnvelope({ ...envelopes[0]!, ...change })
     await expect(
-      openEnvelope(tampered, {
-        ...context(roster, ek),
-        epochKey: () => ek,
-      })
+      openEnvelope(tampered, { ...context(roster, ek), epochKey: () => ek })
     ).rejects.toMatchObject({
       code: expect.stringMatching(/ERR_SYNC_(BAD_SIGNATURE|AAD_MISMATCH)/),
     })
@@ -111,26 +128,46 @@ describe("dse1 envelopes", () => {
       { seq: 9 },
       { table: "subjects" as const },
       { epoch: 7 },
-      { deviceId: "f".repeat(32) },
+      { deviceId: deviceIdFromBytes(randomBytes(16)) },
     ])
       expect(toHex(envelopeAAD({ ...envelopes[0]!, ...change }))).not.toBe(
         toHex(base)
       )
   })
 
+  it("refuses malformed CBOR the relay's parser refuses", async () => {
+    const { raws, envelopes } = await setup()
+    const truncated = raws[0]!.slice(0, raws[0]!.length - 1)
+    expect(() => decodeEnvelope(truncated)).toThrow(/ERR_SYNC_MALFORMED/)
+    const trailing = new Uint8Array([...raws[0]!, 0])
+    expect(() => decodeEnvelope(trailing)).toThrow(/ERR_SYNC_MALFORMED/)
+    expect(() =>
+      decodeEnvelope(
+        encodeEnvelope({ ...envelopes[0]!, nonce: randomBytes(11) })
+      )
+    ).toThrow(/ERR_SYNC_MALFORMED/)
+    expect(() =>
+      decodeEnvelope(
+        encodeEnvelope({ ...envelopes[0]!, table: "users" as "opaque" })
+      )
+    ).toThrow(/ERR_SYNC_MALFORMED/)
+  })
+
   it("rejects an envelope from a device absent from the roster (ghost)", async () => {
     const { roster, ek, envelopes } = await setup()
-    const ghost = { ...envelopes[0]!, deviceId: "e".repeat(32) }
+    const ghost = encodeEnvelope({
+      ...envelopes[0]!,
+      deviceId: deviceIdFromBytes(randomBytes(16)),
+    })
     await expect(
       openEnvelope(ghost, context(roster, ek))
     ).rejects.toMatchObject({ code: "ERR_SYNC_GHOST_DEVICE" })
   })
 
   it("rejects a re-signed envelope from a key the roster does not hold", async () => {
-    const { roster, ek, envelopes } = await setup()
+    const { roster, ek, deviceId } = await setup()
     // A relay that knows the epoch key still cannot sign for the device.
     const forger = await generateSigningKey()
-    const { deviceId } = envelopes[0]!
     const sealed = await sealEnvelope({
       header: { userId: uid, deviceId, table: "memory_pairs", opKind: 1 },
       sender: await newSenderState(ek, uid, ns, 1, deviceId),
@@ -138,22 +175,32 @@ describe("dse1 envelopes", () => {
       ops: [{ id: "forged", value: { text: "injected" } }],
     })
     await expect(
-      openEnvelope(sealed.envelope, context(roster, ek))
+      openEnvelope(sealed.raw, context(roster, ek))
     ).rejects.toMatchObject({ code: "ERR_SYNC_BAD_SIGNATURE" })
   })
 
   it("detects a withheld envelope and a replay", async () => {
-    const { roster, ek, envelopes } = await setup()
+    const { roster, ek, raws } = await setup()
     const ctx = context(roster, ek)
-    await openEnvelope(envelopes[0]!, ctx)
-    await expect(openEnvelope(envelopes[2]!, ctx)).rejects.toMatchObject({
+    await openEnvelope(raws[0]!, ctx)
+    await expect(openEnvelope(raws[2]!, ctx)).rejects.toMatchObject({
       code: "ERR_SYNC_CHAIN_GAP",
     })
-    await expect(openEnvelope(envelopes[0]!, ctx)).rejects.toMatchObject({
+    await expect(openEnvelope(raws[0]!, ctx)).rejects.toMatchObject({
       code: "ERR_SYNC_REPLAY",
     })
-    await openEnvelope(envelopes[1]!, ctx)
-    await openEnvelope(envelopes[2]!, ctx)
+    await openEnvelope(raws[1]!, ctx)
+    await openEnvelope(raws[2]!, ctx)
+  })
+
+  it("says which epoch key is missing", async () => {
+    const { roster, raws } = await setup()
+    await expect(
+      openEnvelope(raws[0]!, {
+        ...context(roster, randomBytes(32)),
+        epochKey: () => undefined,
+      })
+    ).rejects.toMatchObject({ code: "ERR_SYNC_NO_EPOCH_KEY" })
   })
 
   it("pads to buckets and unpads exactly", () => {
@@ -174,15 +221,15 @@ describe("signed device roster", () => {
     const relayKey = await generateSigningKey()
     const ghost = await buildRosterEntry({
       roster,
-      action: "add",
-      deviceId: "d".repeat(32),
-      platform: "desktop",
-      signPub: toB64u(relayKey.publicKey),
-      kemPub: toB64u((await generateKemKey()).publicKey),
+      userId: uid,
+      action: "ADD",
+      deviceId: deviceIdFromBytes(randomBytes(16)),
+      signPub: toB64(relayKey.publicKey),
+      kemPub: toB64((await generateKemKey()).publicKey),
       signer: relayKey,
     })
     await expect(
-      verifyRoster([...entries, ghost], toB64u(identity.publicKey))
+      verifyRoster([...entries, ghost], identity.publicKey, uid)
     ).rejects.toMatchObject({ code: "ERR_ROSTER_UNAUTHORIZED_SIGNER" })
   })
 
@@ -191,67 +238,93 @@ describe("signed device roster", () => {
     const device: SigningKeyPair = await generateSigningKey()
     const first = await buildRosterEntry({
       roster: emptyRoster(),
-      action: "add",
-      deviceId: "1".repeat(32),
-      platform: "web",
-      signPub: toB64u(device.publicKey),
-      kemPub: toB64u((await generateKemKey()).publicKey),
+      userId: uid,
+      action: "ADD",
+      deviceId: deviceIdFromBytes(randomBytes(16)),
+      signPub: toB64(device.publicKey),
+      kemPub: toB64((await generateKemKey()).publicKey),
       signer: device,
     })
     await expect(
-      verifyRoster([first], toB64u(identity.publicKey))
+      verifyRoster([first], identity.publicKey, uid)
     ).rejects.toMatchObject({ code: "ERR_ROSTER_UNAUTHORIZED_SIGNER" })
   })
 
   it("rejects reordering, dropped entries and edited fields", async () => {
     const { identity, entries, roster, device } = await setup()
+    const secondId = deviceIdFromBytes(randomBytes(16))
     const second = await buildRosterEntry({
       roster,
-      action: "add",
-      deviceId: "2".repeat(32),
-      platform: "android",
-      signPub: toB64u((await generateSigningKey()).publicKey),
-      kemPub: toB64u((await generateKemKey()).publicKey),
+      userId: uid,
+      action: "ADD",
+      deviceId: secondId,
+      signPub: toB64((await generateSigningKey()).publicKey),
+      kemPub: toB64((await generateKemKey()).publicKey),
       signer: device,
     })
-    const pub = toB64u(identity.publicKey)
-    const ok = await verifyRoster([...entries, second], pub)
+    const ok = await verifyRoster([...entries, second], identity.publicKey, uid)
     expect(ok.devices.size).toBe(2)
-    expect(ok.devices.get("2".repeat(32))?.addedByRoot).toBe(false)
-    await expect(verifyRoster([second], pub)).rejects.toMatchObject({
-      code: "ERR_ROSTER_BROKEN_CHAIN",
-    })
+    expect(ok.devices.get(secondId)?.addedByRoot).toBe(false)
     await expect(
-      verifyRoster([entries[0]!, { ...second, platform: "ios" }], pub)
+      verifyRoster([second], identity.publicKey, uid)
+    ).rejects.toMatchObject({ code: "ERR_ROSTER_BROKEN_CHAIN" })
+    await expect(
+      verifyRoster(
+        [
+          entries[0]!,
+          {
+            ...second,
+            deviceKemPub: toB64((await generateKemKey()).publicKey),
+          },
+        ],
+        identity.publicKey,
+        uid
+      )
     ).rejects.toMatchObject({ code: "ERR_ROSTER_BAD_SIGNATURE" })
   })
 
-  it("marks revoked devices and refuses their new-epoch envelopes", async () => {
-    const { identity, entries, roster, deviceId, device, ek, envelopes } =
+  it("refuses a revoked device's envelopes past this device's watermark, including backdated ones", async () => {
+    const { identity, entries, roster, deviceId, device, ek, raws, sender } =
       await setup()
     const revoke = await buildRosterEntry({
       roster,
-      action: "revoke",
+      userId: uid,
+      action: "REVOKE",
       deviceId,
-      platform: "web",
-      signPub: toB64u(device.publicKey),
+      signPub: toB64(device.publicKey),
       kemPub: roster.devices.get(deviceId)!.kemPub,
       signer: identity,
-      now: new Date(5_000),
     })
     const after = await verifyRoster(
       [...entries, revoke],
-      toB64u(identity.publicKey)
+      identity.publicKey,
+      uid
     )
     expect(after.devices.get(deviceId)?.status).toBe("revoked")
-    await expect(
-      openEnvelope(envelopes[0]!, { ...context(after, ek), latestEpoch: 1 })
-    ).rejects.toMatchObject({ code: "ERR_SYNC_REVOKED_DEVICE" })
-    // History from before the rotation still opens.
-    const payload = await openEnvelope(envelopes[0]!, {
-      ...context(after, ek),
-      latestEpoch: 2,
+    expect(after.devices.get(deviceId)?.revokedSeq).toBe(1)
+
+    // The watermark: three envelopes from it had been accepted when this
+    // device first saw the revocation. Those stay readable.
+    const key = receiverKey(ns, 1, deviceId)
+    const receivers = new Map<string, ReceiverState>()
+    const cutoffs: Record<string, number> = { [key]: 3 }
+    const ctx = context(after, ek, receivers, cutoffs)
+    for (const raw of raws) await openEnvelope(raw, ctx)
+    // The revoked device still holds epoch 1's key and its signing key, so it
+    // can seal a correctly chained envelope and claim an old timestamp.
+    const backdated = await sealEnvelope({
+      header: { userId: uid, deviceId, table: "memory_pairs", opKind: 1 },
+      sender,
+      signingKey: device,
+      ops: [{ id: "late", value: { text: "written after revocation" } }],
+      now: 1,
     })
-    expect(payload.ops[0]?.id).toBe("m0")
+    await expect(openEnvelope(backdated.raw, ctx)).rejects.toMatchObject({
+      code: "ERR_SYNC_REVOKED_DEVICE",
+    })
+    // No watermark at all means nothing from the revoked device is accepted.
+    await expect(
+      openEnvelope(raws[0]!, context(after, ek))
+    ).rejects.toMatchObject({ code: "ERR_SYNC_REVOKED_DEVICE" })
   })
 })

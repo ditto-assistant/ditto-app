@@ -10,15 +10,15 @@ import {
 } from "lucide-solid"
 import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js"
 import type { JSX } from "@solidjs/web"
-import type { DevicePlatform, EnclaveStatus } from "@/api/sovereignMemory"
+import type { SovereignStatus } from "@/api/sovereignMemory"
 import SovereignRestoreForm from "@/components/sovereign/SovereignRestoreForm"
 import SovereignVaultSetupCard from "@/components/sovereign/SovereignVaultSetupCard"
 import { sovereignErrorMessage } from "@/components/sovereign/sovereignErrors"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
+  DEFAULT_QUORUM_THRESHOLD,
   useLocalSovereignDevice,
   useRevokeSovereignDevice,
   useSovereignMemoryEnabled,
@@ -27,11 +27,7 @@ import {
 } from "@/hooks/useSovereignMemory"
 import { msg, T, useT } from "@/i18n"
 import { queryData } from "@/lib/queryData"
-import {
-  type InferenceMode,
-  readInferenceMode,
-  writeInferenceMode,
-} from "@/lib/sovereign/inferenceMode"
+import type { DevicePlatform } from "@/lib/sovereign/opfsStore"
 import { pinnedLaunchMeasure, shortMeasure } from "@/lib/sovereign/shamir"
 import { toast } from "@/lib/toast"
 
@@ -69,24 +65,15 @@ export function SovereignMemorySection() {
 
 export default function SovereignMemoryPanel() {
   const t = useT()
-  const { user } = useAuth()
   const status = useSovereignStatus(() => true)
   const statusData = createMemo(() => queryData(status))
-  const sovereign = () => statusData()?.tier === "sovereign"
+  const sovereign = () => statusData()?.enrolled === true
   const roster = useSovereignRoster(sovereign)
   const local = useLocalSovereignDevice(() => true)
   const localData = createMemo(() => queryData(local))
   const revoke = useRevokeSovereignDevice()
   const { showConfirmationDialog } = useConfirmationDialog()
   const headingId = createUniqueId()
-  const modeName = createUniqueId()
-  const [mode, setModeSignal] = createSignal<InferenceMode>(
-    readInferenceMode(user()?.uid ?? "")
-  )
-  const setMode = (next: InferenceMode) => {
-    setModeSignal(next)
-    writeInferenceMode(user()?.uid ?? "", next)
-  }
   const [revoking, setRevoking] = createSignal<string | null>(null)
 
   const localDeviceId = () => localData()?.deviceId ?? null
@@ -116,8 +103,16 @@ export default function SovereignMemoryPanel() {
       onConfirm: async () => {
         setRevoking(deviceId)
         try {
-          await revoke.mutate({ deviceId })
+          const result = await revoke.mutate({ deviceId })
           toast.success(t(msg("Device revoked. New keys are in place.")))
+          if (result.mpcErrors.length > 0)
+            toast.error(
+              sovereignErrorMessage(
+                result.mpcErrors[0],
+                t,
+                t(msg("Couldn't turn on 24/7 access"))
+              )
+            )
         } catch (error) {
           toast.error(
             sovereignErrorMessage(
@@ -172,39 +167,9 @@ export default function SovereignMemoryPanel() {
       </Show>
 
       <Show when={statusData()}>
-        <DataFlowContract sovereign={sovereign()} mode={mode()} />
+        <DataFlowContract sovereign={sovereign()} />
 
         <Show when={sovereign()} fallback={<SovereignVaultSetupCard />}>
-          <fieldset class="space-y-2" data-testid="sovereign-inference-mode">
-            <legend class="text-sm font-semibold">
-              <T>Where Ditto writes answers</T>
-            </legend>
-            <ModeOption
-              name={modeName}
-              value="local_only"
-              checked={mode() === "local_only"}
-              onSelect={setMode}
-              title={t(msg("Local AI Mode"))}
-              detail={t(
-                msg(
-                  "Retrieval and the answering model run on your devices. Nothing leaves them unencrypted."
-                )
-              )}
-            />
-            <ModeOption
-              name={modeName}
-              value="hybrid_zdr"
-              checked={mode() === "hybrid_zdr"}
-              onSelect={setMode}
-              title={t(msg("Fail-Closed Hybrid ZDR Mode"))}
-              detail={t(
-                msg(
-                  "Retrieval stays on your devices. Only the snippets a question needs go to a zero-data-retention AI provider. Without zero retention, the request is refused."
-                )
-              )}
-            />
-          </fieldset>
-
           <Show when={localData()?.platform === "web"}>
             <div
               class="rounded-xl border border-border bg-muted/30 p-3 text-xs text-muted-foreground"
@@ -255,6 +220,11 @@ export default function SovereignMemoryPanel() {
               <For each={devices()} keyed={(device) => device.deviceId}>
                 {(device) => {
                   const isThis = () => device().deviceId === localDeviceId()
+                  // A revocation this device started but did not finish
+                  // rotating keys for: the same button resumes it.
+                  const resumable = () =>
+                    device().status !== "active" &&
+                    device().deviceId === localData()?.pendingRevocation
                   return (
                     <li
                       class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3"
@@ -262,29 +232,48 @@ export default function SovereignMemoryPanel() {
                       data-device-id={device().deviceId}
                     >
                       <div class="flex min-w-0 items-center gap-2">
-                        <PlatformIcon platform={device().platform} />
+                        <Show
+                          when={isThis() && localData()}
+                          fallback={
+                            <KeyRound
+                              class="size-4 shrink-0"
+                              aria-hidden="true"
+                            />
+                          }
+                        >
+                          {(local) => (
+                            <PlatformIcon platform={local().platform} />
+                          )}
+                        </Show>
                         <div class="min-w-0">
-                          <p class="m-0 truncate text-sm font-medium">
-                            {platformLabel(device().platform, t)}
-                            <Show when={isThis()}>
-                              {" · "}
-                              <T>This device</T>
-                            </Show>
-                          </p>
+                          <Show when={isThis() && localData()}>
+                            {(local) => (
+                              <p class="m-0 truncate text-sm font-medium">
+                                {platformLabel(local().platform, t)}
+                                {" · "}
+                                <T>This device</T>
+                              </p>
+                            )}
+                          </Show>
                           <p class="m-0 font-mono text-xs text-muted-foreground">
-                            {`dev_${device().deviceId.slice(0, 8)}`}
+                            {device().deviceId.slice(0, 12)}
                           </p>
                         </div>
                       </div>
-                      <Show
-                        when={device().status === "active"}
-                        fallback={
+                      <div class="flex flex-wrap items-center gap-2">
+                        <Show when={device().status !== "active"}>
                           <Badge variant="outline">
                             <T>Revoked</T>
                           </Badge>
-                        }
-                      >
-                        <Show when={!isThis() && localEnrolled()}>
+                        </Show>
+                        <Show
+                          when={
+                            (device().status === "active" &&
+                              !isThis() &&
+                              localEnrolled()) ||
+                            resumable()
+                          }
+                        >
                           <Button
                             type="button"
                             variant="outline"
@@ -303,7 +292,7 @@ export default function SovereignMemoryPanel() {
                             <T>Revoke Device and Rotate Epoch</T>
                           </Button>
                         </Show>
-                      </Show>
+                      </div>
                     </li>
                   )
                 }}
@@ -323,8 +312,13 @@ export default function SovereignMemoryPanel() {
             </div>
           </Show>
 
-          <Show when={statusData()?.enclave}>
-            {(enclave) => <EnclaveStatusCard enclave={enclave()} />}
+          <Show
+            when={
+              statusData() &&
+              (statusData()!.mpcAvailable || statusData()!.mpcQuorums > 0)
+            }
+          >
+            <EnclaveStatusCard status={statusData()!} />
           </Show>
         </Show>
       </Show>
@@ -348,37 +342,6 @@ function platformLabel(
   }
 }
 
-function ModeOption(props: {
-  name: string
-  value: InferenceMode
-  checked: boolean
-  onSelect: (mode: InferenceMode) => void
-  title: string
-  detail: string
-}) {
-  const id = createUniqueId()
-  return (
-    <label
-      for={id}
-      class="flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border border-border p-3 has-[:checked]:border-primary"
-    >
-      <input
-        id={id}
-        type="radio"
-        name={props.name}
-        value={props.value}
-        class="mt-1 size-4"
-        checked={props.checked}
-        onChange={() => props.onSelect(props.value)}
-      />
-      <span>
-        <span class="block text-sm font-medium">{props.title}</span>
-        <span class="block text-xs text-muted-foreground">{props.detail}</span>
-      </span>
-    </label>
-  )
-}
-
 function ContractLine(props: {
   icon: JSX.Element
   label: string
@@ -398,7 +361,7 @@ function ContractLine(props: {
 }
 
 /** The three-line Data Flow Contract: what holds keys, data and the model. */
-function DataFlowContract(props: { sovereign: boolean; mode: InferenceMode }) {
+function DataFlowContract(props: { sovereign: boolean }) {
   const t = useT()
   return (
     <div
@@ -442,34 +405,28 @@ function DataFlowContract(props: { sovereign: boolean; mode: InferenceMode }) {
         icon={<Cpu class="size-4" aria-hidden="true" />}
         label={t(msg("Inference"))}
         text={
-          !props.sovereign
-            ? t(msg("Ditto's servers read your memories to answer you."))
-            : props.mode === "local_only"
-              ? t(msg("Runs on your devices. Prompts and memories stay there."))
-              : t(
-                  msg(
-                    "Only the snippets a question needs go to a zero-retention provider. No zero retention, no request."
-                  )
+          props.sovereign
+            ? t(
+                msg(
+                  "Ditto's servers can't read your memories, so cloud answers can't use them."
                 )
+              )
+            : t(msg("Ditto's servers read your memories to answer you."))
         }
       />
     </div>
   )
 }
 
-/** Path B: hardware-attested confidential memory and its key-broker quorum. */
-function EnclaveStatusCard(props: { enclave: EnclaveStatus }) {
+/**
+ * Path B: hardware-attested confidential memory and its key-broker quorum.
+ * The relay reports its brokers and how many quorums this account holds; the
+ * enclave image is the one this build pins, never one the relay names.
+ */
+function EnclaveStatusCard(props: { status: SovereignStatus }) {
   const t = useT()
   const pinned = pinnedLaunchMeasure()
-  const healthy = () =>
-    props.enclave.quorum.brokers.filter((broker) => broker.status === "healthy")
-      .length
-  const measureState = () =>
-    !pinned
-      ? "unpinned"
-      : props.enclave.launchMeasure === pinned
-        ? "match"
-        : "mismatch"
+  const enrolled = () => props.status.mpcQuorums > 0
   return (
     <div
       class="space-y-2 rounded-xl border border-border p-3"
@@ -481,10 +438,10 @@ function EnclaveStatusCard(props: { enclave: EnclaveStatus }) {
           <T>24/7 attested enclave</T>
         </h4>
         <Badge
-          variant={props.enclave.mpcEnrolled ? "success" : "secondary"}
+          variant={enrolled() ? "success" : "secondary"}
           data-testid="sovereign-enclave-enrolled"
         >
-          <Show when={props.enclave.mpcEnrolled} fallback={<T>Off</T>}>
+          <Show when={enrolled()} fallback={<T>Off</T>}>
             <T>On</T>
           </Show>
         </Badge>
@@ -499,40 +456,24 @@ function EnclaveStatusCard(props: { enclave: EnclaveStatus }) {
         <dt class="text-muted-foreground">
           <T>Launch measurement</T>
         </dt>
-        <dd class="m-0 font-mono" data-testid="sovereign-launch-measure">
-          {shortMeasure(props.enclave.launchMeasure)}
-        </dd>
-        <dt class="text-muted-foreground">
-          <T>Build check</T>
-        </dt>
-        <dd class="m-0" data-testid="sovereign-measure-state">
-          {measureState() === "match"
-            ? t(msg("Matches the open-source build this app pins"))
-            : measureState() === "mismatch"
-              ? t(msg("Doesn't match the build this app pins"))
-              : t(msg("This app version pins no enclave build"))}
+        <dd class="m-0" data-testid="sovereign-launch-measure">
+          <Show
+            when={pinned}
+            fallback={t(msg("This app version pins no enclave build"))}
+          >
+            <span class="font-mono">{shortMeasure(pinned)}</span>
+          </Show>
         </dd>
         <dt class="text-muted-foreground">
           <T>Broker quorum</T>
         </dt>
         <dd class="m-0" data-testid="sovereign-quorum-health">
-          {t(msg("{{threshold}} of {{total}} needed · {{healthy}} healthy"), {
-            threshold: props.enclave.quorum.threshold,
-            total: props.enclave.quorum.total,
-            healthy: healthy(),
+          {t(msg("{{threshold}} of {{total}} brokers needed"), {
+            threshold: DEFAULT_QUORUM_THRESHOLD,
+            total: props.status.mpcBrokers.length,
           })}
         </dd>
       </dl>
-      <Show when={props.enclave.sourceUrl.startsWith("https://")}>
-        <a
-          class="text-xs underline underline-offset-2"
-          href={props.enclave.sourceUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <T>View the enclave source</T>
-        </a>
-      </Show>
     </div>
   )
 }

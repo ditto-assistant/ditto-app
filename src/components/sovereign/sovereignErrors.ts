@@ -5,6 +5,7 @@ import { SyncError } from "@/lib/sovereign/dse1"
 import { ShamirError } from "@/lib/sovereign/shamir"
 import { VaultError } from "@/lib/sovereign/vault"
 import { PasskeyPrfError } from "@/lib/webauthn"
+import { DittoBackendError } from "@/types/errors"
 
 /**
  * Copy for a Sovereign Memory failure, chosen from the engine's machine code.
@@ -92,6 +93,24 @@ export function sovereignErrorMessage(
             "This device isn't in your vault yet. Restore it with your recovery PDF first."
           )
         )
+      case "rotation_incomplete":
+        return t(
+          msg(
+            "The device was removed, but some keys weren't rotated yet. Choose Revoke again to finish."
+          )
+        )
+      case "quorum_reseal_unavailable":
+        return t(
+          msg(
+            "Your 24/7 enclave access can't move to new keys right now, so nothing was changed. Try again later."
+          )
+        )
+      case "receipt_mismatch":
+        return t(
+          msg(
+            "Ditto's setup confirmation didn't match what this device sent. Send feedback before relying on this vault."
+          )
+        )
       default:
         return t(msg("Couldn't update your vault. Try again."))
     }
@@ -108,6 +127,23 @@ export function sovereignErrorMessage(
             "Not enough enclave brokers are reachable right now, so 24/7 access stayed off."
           )
         )
+  }
+  if (error instanceof DittoBackendError) {
+    switch (error.payload.code) {
+      case "sovereign_device_inactive":
+        return t(
+          msg(
+            "This device was removed from your vault. Restore it with your recovery PDF to use it again."
+          )
+        )
+      case "sovereign_mpc_unavailable":
+      case "sovereign_mpc_quorum_unavailable":
+        return t(
+          msg(
+            "Not enough enclave brokers are reachable right now, so 24/7 access stayed off."
+          )
+        )
+    }
   }
   return toUserFacingError(error, t, { operation }).message
 }

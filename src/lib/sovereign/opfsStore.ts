@@ -15,7 +15,6 @@
  * tab is open. `storageTier()` reports what this browser grants so the UI can
  * say so plainly. Desktop or mobile should hold primary custody.
  */
-import type { DevicePlatform } from "@/api/sovereignMemory"
 import type { ReceiverState, SenderState } from "./dse1"
 import {
   type Bytes,
@@ -41,13 +40,24 @@ const STATE = "state"
 const BLOBS = "blobs"
 const OPFS_DIR = "ditto-sovereign"
 
+/** Where this device runs. Kept locally; the signed roster has no platform. */
+export type DevicePlatform = "web" | "desktop" | "android" | "ios"
+
 export interface DeviceRecord {
   uid: string
+  /** `dev_` + 32 lowercase hex characters. */
   deviceId: string
+  /** Shown for this device only; the signed roster carries no platform. */
   platform: DevicePlatform
   signing: SigningKeyPair
   kem: KemKeyPair
+  /** Root identity Ed25519 public key (standard base64), pinned at enroll/restore. */
   identityPub: string
+  /**
+   * Recovery X25519 public key (standard base64), derived from the root key
+   * at enroll/restore. Lets this device seal new epoch keys for the recovery
+   * PDF without holding anything that opens them.
+   */
   recoveryKemPub: string
   createdAt: string
 }
@@ -61,6 +71,16 @@ export interface VaultState {
   cursors: Record<string, number>
   /** kgId → opaque namespace id, so a device without the root key can map them. */
   namespaces: Record<string, string>
+  /**
+   * Revocation watermarks, keyed like `receivers`: the first sequence number
+   * not accepted from a revoked device in that (namespace, epoch). Taken from
+   * this device's own receiver state when it first sees the revocation.
+   */
+  revokedCutoffs: Record<string, number>
+  /** A revocation whose namespace rotations have not all committed yet. */
+  pendingRotation: { targetDeviceId: string; namespaces: string[] } | null
+  /** Namespaces whose post-rotation snapshot still has to be pushed. */
+  pendingSnapshots: string[]
 }
 
 export interface LocalMemory {
@@ -98,6 +118,17 @@ export const emptyVaultState = (): VaultState => ({
   receivers: {},
   cursors: {},
   namespaces: {},
+  revokedCutoffs: {},
+  pendingRotation: null,
+  pendingSnapshots: [],
+})
+
+/** Fill fields a state saved by an older build does not have. */
+export const normalizeVaultState = (
+  state: Partial<VaultState>
+): VaultState => ({
+  ...emptyVaultState(),
+  ...state,
 })
 
 // ---------------------------------------------------------------------------
@@ -253,7 +284,8 @@ export function createBrowserDeviceStore(): SovereignDeviceStore {
         recoveryKemPub: string
         createdAt: string
       }>(DEVICES, "readonly", (store) => store.get(uid))
-      if (!raw) return null
+      // Records from before the relay contract used bare hex device ids.
+      if (!raw || !/^dev_[0-9a-f]{32}$/.test(raw.deviceId)) return null
       return {
         ...raw,
         signing: {
@@ -290,7 +322,9 @@ export function createBrowserDeviceStore(): SovereignDeviceStore {
         store.get(uid)
       )
       return sealed
-        ? await openLocal<VaultState>(uid, "state", sealed)
+        ? normalizeVaultState(
+            await openLocal<Partial<VaultState>>(uid, "state", sealed)
+          )
         : emptyVaultState()
     },
     async saveState(uid, state) {

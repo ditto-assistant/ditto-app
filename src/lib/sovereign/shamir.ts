@@ -14,13 +14,13 @@ import {
   type Bytes,
   concat,
   copyBytes,
-  fromB64u,
-  u32be,
+  fromB64,
+  fromHex,
+  toB64,
   u8,
-  utf8,
   zeroize,
 } from "./bytes"
-import { hpkeSeal } from "./crypto"
+import { hpkeSeal, mpcShareInfo } from "./crypto"
 
 // GF(256) with the AES polynomial x^8 + x^4 + x^3 + x + 1 (0x11b), generator 3.
 const EXP = new Uint8Array(512)
@@ -61,7 +61,8 @@ export class ShamirError extends Error {
       | "duplicate_share"
       | "share_length_mismatch"
       | "untrusted_measure"
-      | "not_enough_brokers",
+      | "not_enough_brokers"
+      | "zone_concentration",
     message: string = code
   ) {
     super(message)
@@ -80,7 +81,7 @@ export function split(
     !Number.isInteger(total) ||
     threshold < 2 ||
     total < threshold ||
-    total > 255
+    total > MAX_SHARES
   )
     throw new ShamirError("bad_threshold")
   const shares: Share[] = Array.from({ length: total }, (_, i) => ({
@@ -130,45 +131,42 @@ export function combine(shares: readonly Share[], threshold: number): Bytes {
 }
 
 // ---------------------------------------------------------------------------
-// Path B quorum enrollment
+// Path B quorum enrollment (`POST /mpc/enroll`)
 // ---------------------------------------------------------------------------
+
+/** SHA-384 launch measurement size, `sevsnp.MeasurementSize`. */
+export const MEASURE_BYTES = 48
+/** `mpcbroker.MaxShares`. */
+export const MAX_SHARES = 16
 
 /**
  * The enclave launch measurement this build trusts, from
  * `VITE_SOVEREIGN_LAUNCH_MEASURE` (lowercase hex SHA-384 of the reproducible,
  * open-source enclave image). Empty when the build pins none, in which case
- * quorum enrollment stays off: the client never takes the relay's word for
- * which code a broker runs.
+ * quorum enrollment stays off. The relay does not report a measurement: the
+ * client pins its own and binds it into every share, and each broker refuses
+ * an enclave whose attested measurement differs.
  */
 export function pinnedLaunchMeasure(): string {
   const value = (import.meta.env?.VITE_SOVEREIGN_LAUNCH_MEASURE ?? "") as string
-  return /^[0-9a-f]{64,128}$/.test(value) ? value : ""
+  return /^[0-9a-f]{96}$/.test(value) ? value : ""
 }
 
-export const shareInfo = (launchMeasure: string, brokerId: string) =>
-  utf8(`ditto-sovereign-mpc-v1|${launchMeasure}|${brokerId}`)
+/** A share on the wire: `x || y`, as `mpcbroker.Share` encodes it. */
+export const encodeShare = (share: Share): Bytes => concat(u8(share.x), share.y)
 
-export const shareAAD = (
-  userId: string,
-  namespaceId: string,
-  epoch: number,
-  x: number
-) =>
-  concat(
-    utf8("ditto-sovereign-mpc-share"),
-    alloc(1),
-    utf8(userId),
-    alloc(1),
-    utf8(namespaceId),
-    alloc(1),
-    u32be(epoch),
-    u8(x)
-  )
+export function decodeShare(bytes: Bytes): Share {
+  if (bytes.length < 2 || bytes[0] === 0)
+    throw new ShamirError("share_length_mismatch")
+  return { x: bytes[0]!, y: copyBytes(bytes.subarray(1)) }
+}
 
 /**
- * Split an epoch key t-of-n and seal each share to one attested broker.
- * Refuses unless the relay-reported measurement and every chosen broker's
- * measurement equal the build's pinned one, and enough healthy brokers exist.
+ * Split an epoch key t-of-n across every configured broker and HPKE-seal one
+ * share to each, bound (`MPCShareInfo`) to the quorum shape, the pinned
+ * enclave image and the root identity. Refuses, before anything is sent,
+ * unless this build pins a measurement, the brokers are distinct with valid
+ * keys, 2 <= t <= n <= 16, and no host zone would hold a threshold of shares.
  */
 export async function buildQuorumEnrollment(input: {
   userId: string
@@ -177,43 +175,70 @@ export async function buildQuorumEnrollment(input: {
   epochKey: Bytes
   threshold: number
   brokers: readonly Broker[]
-  reportedMeasure: string
   pinnedMeasure: string
+  rootIdentityPub: Bytes
 }): Promise<MpcEnrollRequest> {
-  const pinned = input.pinnedMeasure
-  if (!pinned || input.reportedMeasure !== pinned)
+  if (!/^[0-9a-f]{96}$/.test(input.pinnedMeasure))
     throw new ShamirError("untrusted_measure")
-  const eligible = input.brokers.filter(
-    (broker) => broker.status !== "offline" && broker.launchMeasure === pinned
+  const pinned = fromHex(input.pinnedMeasure)
+  const brokers = [...input.brokers]
+  const total = brokers.length
+  if (
+    total < 2 ||
+    total > MAX_SHARES ||
+    input.threshold > total ||
+    new Set(brokers.map((broker) => broker.id)).size !== total
   )
-  if (input.brokers.some((broker) => broker.launchMeasure !== pinned))
-    throw new ShamirError("untrusted_measure")
-  if (eligible.length < input.threshold || eligible.length < 2)
     throw new ShamirError("not_enough_brokers")
-  const shares = split(input.epochKey, input.threshold, eligible.length)
+  const perZone = new Map<string, number>()
+  for (const broker of brokers) {
+    const held = (perZone.get(broker.zone) ?? 0) + 1
+    if (held >= input.threshold) throw new ShamirError("zone_concentration")
+    perZone.set(broker.zone, held)
+  }
+  const keys = brokers.map((broker) => fromB64(broker.publicKey))
+  if (keys.some((key) => key.length !== 32))
+    throw new ShamirError("not_enough_brokers")
+  const nsBytes = fromHex(input.namespaceId)
+  const shares = split(input.epochKey, input.threshold, total)
   try {
     const sealed = await Promise.all(
       shares.map(async (share, index) => {
-        const broker = eligible[index]!
-        return {
-          brokerId: broker.brokerId,
-          x: share.x,
-          sealed: await hpkeSeal(
-            fromB64u(broker.kemPub),
-            shareInfo(pinned, broker.brokerId),
-            shareAAD(input.userId, input.namespaceId, input.epoch, share.x),
-            copyBytes(share.y)
-          ),
+        const broker = brokers[index]!
+        const plaintext = encodeShare(share)
+        try {
+          const { enc, ciphertext } = await hpkeSeal(
+            keys[index]!,
+            mpcShareInfo({
+              uid: input.userId,
+              namespaceId: nsBytes,
+              epoch: input.epoch,
+              brokerId: broker.id,
+              threshold: input.threshold,
+              total,
+              pinnedMeasure: pinned,
+              rootIdentityPub: input.rootIdentityPub,
+            }),
+            alloc(0),
+            plaintext
+          )
+          return {
+            brokerId: broker.id,
+            hpkeEnc: toB64(enc),
+            hpkeCt: toB64(ciphertext),
+          }
+        } finally {
+          zeroize(plaintext)
         }
       })
     )
     return {
-      namespaceId: input.namespaceId,
+      namespaceId: toB64(nsBytes),
+      pinnedLaunchMeasure: toB64(pinned),
+      shares: sealed,
       epoch: input.epoch,
       threshold: input.threshold,
-      total: eligible.length,
-      launchMeasure: pinned,
-      shares: sealed,
+      totalNodes: total,
     }
   } finally {
     for (const share of shares) zeroize(share.y)

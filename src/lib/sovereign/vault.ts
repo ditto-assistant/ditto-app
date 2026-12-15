@@ -1,40 +1,46 @@
 /**
  * Sovereign Memory vault engine (DITTO-3566): enrollment, unlock, sync,
- * fresh-device restore, revocation and epoch rotation.
+ * fresh-device restore, revocation and epoch rotation, against the relay
+ * contract in `@/api/sovereignMemory` (backend `pkg/services/sovereignsync`).
  *
  * Key tree (design doc section 2):
  *
  *   LFRK (32 random bytes, RAM only during setup / restore)
- *     ├─ wrapped by passkey PRF KEK, passphrase KEK, recovery-code KEK
- *     ├─ HKDF → root identity Ed25519 key (signs the device roster)
+ *     ├─ wrapped by the recovery-code KEK, passkey PRF KEK, passphrase KEK
+ *     ├─ HKDF → root identity Ed25519 key (signs the genesis roster entry)
  *     ├─ HKDF → metaKey (HMAC graph id → opaque namespace id)
  *     └─ HKDF → recovery X25519 key (any device can seal new epoch keys to it;
  *                only the root key can open them)
- *   EK[ns, epoch] (32 random bytes) sealed by HPKE to each active device and to
- *   the recovery key; each device ratchets its own send chain from it.
+ *   EK[ns, epoch] (32 random bytes) HPKE-sealed to each active device, with a
+ *   recovery wrap beside each; each device ratchets its own send chain from it.
  *
- * The transport is the relay contract in `@/api/sovereignMemory`; the store is
- * this device's keystore and local memory copy.
+ * The relay holds one namespace per account (the main memory graph); rotation
+ * deletes older epoch keybags, so the device that rotates re-publishes its
+ * merged memories as a snapshot in the new epoch.
  */
 import type {
   Broker,
-  DevicePlatform,
-  EpochKeyWrap,
+  EnrollReceipt,
+  EpochKeybagRow,
+  EpochKeybagWire,
   Keybag,
-  KeybagFactor,
-  MpcEnrollResponse,
-  RosterEntry,
-  SovereignStatus,
+  MpcEnrollRequest,
+  MpcEnrollResult,
+  RosterEntryWire,
   SovereignTransport,
 } from "@/api/sovereignMemory"
+import { z } from "zod"
 import {
   alloc,
+  bind,
   type Bytes,
-  concat,
   copyBytes,
+  equalBytes,
+  fromB64,
   fromB64u,
+  fromHex,
   randomBytes,
-  toB64u,
+  toB64,
   toHex,
   utf8,
   zeroize,
@@ -45,33 +51,46 @@ import {
   derivePassphraseKekWithFallback,
   derivePrfKek,
   deriveRecoveryKek,
+  deriveRecoveryKem,
   deriveRootKeys,
+  epochKeybagInfo,
+  epochRecoveryInfo,
   generateKemKey,
   generateRootKey,
   generateSigningKey,
-  hkdf,
+  hpkeBlob,
+  hpkeFromBlob,
   hpkeOpen,
   hpkeSeal,
   type KemKeyPair,
   KEY_BYTES,
+  type PassphraseKdf,
   type RootKeys,
   rootWrapAAD,
-  unwrapKey,
-  wrapKey,
-  x25519FromSeed,
+  sha256,
+  unwrapRoot,
+  wireBytes,
+  wrapRoot,
 } from "./crypto"
 import {
   buildRosterEntry,
+  deviceIdFromBytes,
   emptyRoster,
   type LogicalOp,
   newSenderState,
   OP_DELTA_BATCH,
+  OP_SNAPSHOT_CHUNK,
   openEnvelope,
+  receiverKey,
+  rosterEntryHash,
   sealEnvelope,
+  SyncError,
+  type SyncTable,
   type VerifiedRoster,
   verifyRoster,
 } from "./dse1"
 import {
+  type DevicePlatform,
   type DeviceRecord,
   emptyVaultState,
   type LocalMemory,
@@ -82,9 +101,14 @@ import {
 import { buildQuorumEnrollment } from "./shamir"
 
 export const ROOT_VERSION = 1
+/** `sovereignsync.MaxPushBatch`. */
+const MAX_PUSH_BATCH = 16
+/** Plaintext budget per snapshot envelope, well under the 1 MiB bucket. */
+const SNAPSHOT_CHUNK_BYTES = 256 * 1024
 
 export type VaultErrorCode =
   | "keybag_mismatch"
+  | "receipt_mismatch"
   | "no_matching_factor"
   | "not_enrolled_here"
   | "device_revoked"
@@ -92,113 +116,180 @@ export type VaultErrorCode =
   | "unknown_device"
   | "no_epoch_key"
   | "roster_rejected_new_device"
+  | "quorum_reseal_unavailable"
+  | "rotation_incomplete"
 
 export class VaultError extends Error {
   constructor(
     readonly code: VaultErrorCode,
-    message: string = code
+    options: { cause?: unknown } = {}
   ) {
-    super(message)
+    super(code, options)
     this.name = "VaultError"
   }
 }
 
 // ---------------------------------------------------------------------------
-// Epoch keys
+// Epoch keybags
 // ---------------------------------------------------------------------------
 
-const EPOCH_INFO = utf8("ditto-sovereign-epoch-v1")
-
-const epochAAD = (
-  uid: string,
-  namespaceId: string,
-  epoch: number,
-  target: string
-) =>
-  concat(
-    utf8("ditto-sovereign-epoch-key"),
-    alloc(1),
-    utf8(uid),
-    alloc(1),
-    utf8(namespaceId),
-    alloc(1),
-    utf8(String(epoch)),
-    alloc(1),
-    utf8(target)
-  )
-
-export async function sealEpochKey(input: {
+/**
+ * Seal an epoch key to one device (`EpochKeybagInfo`), with the recovery wrap
+ * beside it so the recovery PDF can open the epoch on a fresh device.
+ */
+export async function sealEpochKeybag(input: {
   uid: string
   namespaceId: string
   epoch: number
-  target: string
-  recipientKemPub: Bytes
+  targetDeviceId: string
+  targetKemPub: Bytes
+  recoveryKemPub: Bytes
   epochKey: Bytes
-}): Promise<EpochKeyWrap> {
+}): Promise<EpochKeybagWire> {
+  const ns = fromHex(input.namespaceId)
+  const sealed = await hpkeSeal(
+    input.targetKemPub,
+    epochKeybagInfo(input.uid, ns, input.epoch, input.targetDeviceId),
+    alloc(0),
+    input.epochKey
+  )
+  const recovery = await hpkeSeal(
+    input.recoveryKemPub,
+    epochRecoveryInfo(input.uid, ns, input.epoch),
+    alloc(0),
+    input.epochKey
+  )
   return {
-    namespaceId: input.namespaceId,
-    epoch: input.epoch,
-    target: input.target,
-    sealed: await hpkeSeal(
-      input.recipientKemPub,
-      EPOCH_INFO,
-      epochAAD(input.uid, input.namespaceId, input.epoch, input.target),
-      input.epochKey
-    ),
+    targetDeviceId: input.targetDeviceId,
+    hpkeEnc: toB64(sealed.enc),
+    hpkeCt: toB64(sealed.ciphertext),
+    recoveryWrappedEk: toB64(hpkeBlob(recovery)),
   }
 }
 
-export async function openEpochKey(
-  wrap: EpochKeyWrap,
+const rowNamespace = (row: EpochKeybagRow) => toHex(wireBytes(row.namespaceId))
+
+/** Open a keybag row sealed to this device. */
+export async function openEpochKeybag(
+  row: EpochKeybagRow,
   uid: string,
-  recipient: KemKeyPair
+  device: { deviceId: string; kem: KemKeyPair }
 ): Promise<Bytes> {
   const key = await hpkeOpen(
-    recipient,
-    wrap.sealed,
-    EPOCH_INFO,
-    epochAAD(uid, wrap.namespaceId, wrap.epoch, wrap.target)
+    device.kem,
+    { enc: wireBytes(row.hpkeEnc), ciphertext: wireBytes(row.hpkeCt) },
+    epochKeybagInfo(
+      uid,
+      wireBytes(row.namespaceId),
+      row.epoch,
+      device.deviceId
+    ),
+    alloc(0)
   )
   if (key.length !== KEY_BYTES) throw new VaultError("no_epoch_key")
   return key
 }
 
-/** The recovery X25519 key: derivable only from the root key. */
-async function deriveRecoveryKem(
-  lfrk: Bytes,
-  uid: string
-): Promise<KemKeyPair> {
-  const seed = await hkdf(
-    lfrk,
-    utf8("ditto-sovereign-root-derive-v1"),
-    `ditto-sovereign-epoch-recovery-v1|${uid}`
+/** Open a row's recovery wrap with the root-derived recovery key. */
+export async function openRecoveryWrap(
+  row: EpochKeybagRow,
+  uid: string,
+  recoveryKem: KemKeyPair
+): Promise<Bytes> {
+  if (!row.recoveryWrappedEk) throw new VaultError("no_epoch_key")
+  const key = await hpkeOpen(
+    recoveryKem,
+    hpkeFromBlob(wireBytes(row.recoveryWrappedEk)),
+    epochRecoveryInfo(uid, wireBytes(row.namespaceId), row.epoch),
+    alloc(0)
   )
-  try {
-    return await x25519FromSeed(seed)
-  } finally {
-    zeroize(seed)
-  }
+  if (key.length !== KEY_BYTES) throw new VaultError("no_epoch_key")
+  return key
 }
-
-const newDeviceId = () => toHex(randomBytes(16))
 
 async function newDevice(
   uid: string,
   platform: DevicePlatform,
-  identityPub: string,
-  recoveryKemPub: string,
+  identityPub: Bytes,
+  recoveryKemPub: Bytes,
   now: Date
 ): Promise<DeviceRecord> {
   return {
     uid,
-    deviceId: newDeviceId(),
+    deviceId: deviceIdFromBytes(randomBytes(16)),
     platform,
     signing: await generateSigningKey(),
     kem: await generateKemKey(),
-    identityPub,
-    recoveryKemPub,
+    identityPub: toB64(identityPub),
+    recoveryKemPub: toB64(recoveryKemPub),
     createdAt: now.toISOString(),
   }
+}
+
+// ---------------------------------------------------------------------------
+// Keybag parameters (`kdfParams`, client-defined JSON the relay stores)
+// ---------------------------------------------------------------------------
+
+const PassphraseKdfSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("argon2id"),
+    t: z.number().int().positive(),
+    m: z.number().int().positive(),
+    p: z.number().int().positive(),
+  }),
+  z.object({
+    kind: z.literal("pbkdf2-sha256"),
+    iterations: z.number().int().positive(),
+  }),
+])
+
+const KeybagParamsSchema = z.object({
+  v: z.literal(1),
+  passphrase: PassphraseKdfSchema.optional(),
+  passkey: z
+    .object({ credentialId: z.string().min(1), rpId: z.string().min(1) })
+    .optional(),
+})
+export type KeybagParams = z.infer<typeof KeybagParamsSchema>
+
+/** The keybag's client parameters, or `{ v: 1 }` when they don't parse. */
+export function keybagParams(keybag: Pick<Keybag, "kdfParams">): KeybagParams {
+  const parsed = KeybagParamsSchema.safeParse(keybag.kdfParams)
+  return parsed.success ? parsed.data : { v: 1 }
+}
+
+/**
+ * `sovereignsync.KeybagCommitment`: SHA-256 over every stored wrapping, so the
+ * client can check the relay stored exactly what it sent.
+ */
+export async function keybagCommitment(input: {
+  uid: string
+  rootVersion: number
+  rootIdentityPub: Bytes
+  wrappedPasskeyPrf?: Bytes
+  passkeyPrfSalt?: Bytes
+  wrappedPassphrase?: Bytes
+  passphraseSalt?: Bytes
+  wrappedRecovery: Bytes
+}): Promise<string> {
+  const empty = alloc(0)
+  return toHex(
+    await sha256(
+      bind(
+        "ditto-sovereign-keybag-v1",
+        utf8(input.uid),
+        utf8(String(input.rootVersion)),
+        input.rootIdentityPub,
+        input.wrappedPasskeyPrf ?? empty,
+        input.passkeyPrfSalt ?? empty,
+        input.wrappedPassphrase ?? empty,
+        input.passphraseSalt ?? empty,
+        input.wrappedRecovery,
+        empty,
+        empty
+      )
+    )
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -212,10 +303,11 @@ export interface PasskeyFactorInput {
   prfOutput: Bytes
 }
 
+/** Path B quorum: every configured broker gets one share. */
 export interface QuorumInput {
   threshold: number
   brokers: readonly Broker[]
-  reportedMeasure: string
+  /** Lowercase hex SHA-384 this build pins (`pinnedLaunchMeasure()`). */
   pinnedMeasure: string
 }
 
@@ -224,8 +316,8 @@ export interface EnrollInput {
   transport: SovereignTransport
   store: SovereignDeviceStore
   platform: DevicePlatform
-  /** Graph ids to protect; the first is the main memory graph. */
-  kgIds: string[]
+  /** The graph to protect: the main memory graph. */
+  kgId: string
   recoveryCode: string
   passphrase?: string
   passkey?: PasskeyFactorInput
@@ -234,167 +326,188 @@ export interface EnrollInput {
 }
 
 export interface EnrollResult {
-  status: SovereignStatus
+  receipt: EnrollReceipt
   deviceId: string
-  namespaces: Record<string, string>
-  mpc: MpcEnrollResponse | null
+  namespaceId: string
+  mpc: MpcEnrollResult | null
   /** Set when the vault enrolled but the optional quorum step failed. */
   mpcError: unknown
 }
 
 /**
- * Create the vault on this device and enroll it. The request tells the relay
- * to destroy Ditto's own recovery wrap, which is what makes this the
- * Sovereign tier rather than Standard Protection.
+ * Create the vault on this device and enroll it. The relay removes Ditto's
+ * own recovery wrap in the same transaction, which is what makes this the
+ * Sovereign tier rather than Standard Protection. The receipt is checked
+ * against what was sent.
  */
 export async function enrollSovereignVault(
   input: EnrollInput
 ): Promise<EnrollResult> {
+  // Copy the PRF output before the first await: the caller may wipe its own
+  // buffer (an unmounting setup card) while this function is still running.
+  const prfOutput = input.passkey ? copyBytes(input.passkey.prfOutput) : null
   const now = input.now ?? (() => new Date())
   const { uid } = input
   const lfrk = generateRootKey()
-  const kems: Bytes[] = []
+  const secrets: Bytes[] = [lfrk]
+  if (prfOutput) secrets.push(prfOutput)
+  let epochKey: Bytes | null = null
   try {
     const root = await deriveRootKeys(lfrk, uid)
+    secrets.push(root.metaKey)
     const recoveryKem = await deriveRecoveryKem(lfrk, uid)
-    const identityPub = toB64u(root.identity.publicKey)
-    const recoveryKemPub = toB64u(recoveryKem.publicKey)
+    const rootIdentityPub = root.identity.publicKey
 
-    const factors: KeybagFactor[] = []
-    const recoveryKek = await deriveRecoveryKek(input.recoveryCode, uid)
-    kems.push(recoveryKek)
-    factors.push({
-      kind: "recovery",
-      wrapped: await wrapKey(
-        recoveryKek,
+    const recoveryKek = await deriveRecoveryKek(input.recoveryCode)
+    secrets.push(recoveryKek)
+    const wrappedRecovery = await wrapRoot(
+      recoveryKek,
+      lfrk,
+      rootWrapAAD(uid, "recovery", ROOT_VERSION)
+    )
+    const params: KeybagParams = { v: 1 }
+    let wrappedPasskeyPrf: Bytes | undefined
+    let passkeyPrfSalt: Bytes | undefined
+    if (input.passkey && prfOutput) {
+      const kek = await derivePrfKek(prfOutput, uid)
+      secrets.push(kek)
+      wrappedPasskeyPrf = await wrapRoot(
+        kek,
         lfrk,
-        rootWrapAAD(uid, "recovery", ROOT_VERSION)
-      ),
-    })
-    if (input.passkey) {
-      const kek = await derivePrfKek(input.passkey.prfOutput, uid)
-      kems.push(kek)
-      factors.push({
-        kind: "passkey_prf",
+        rootWrapAAD(uid, "passkey_prf", ROOT_VERSION)
+      )
+      passkeyPrfSalt = copyBytes(input.passkey.salt)
+      params.passkey = {
         credentialId: input.passkey.credentialId,
-        salt: toB64u(input.passkey.salt),
         rpId: input.passkey.rpId,
-        wrapped: await wrapKey(
-          kek,
-          lfrk,
-          rootWrapAAD(uid, "passkey_prf", ROOT_VERSION)
-        ),
-      })
+      }
     }
+    let wrappedPassphrase: Bytes | undefined
+    let passphraseSalt: Bytes | undefined
     if (input.passphrase) {
-      const { kek, params } = await derivePassphraseKekWithFallback(
+      const derived = await derivePassphraseKekWithFallback(
         input.passphrase,
         uid
       )
-      kems.push(kek)
-      factors.push({
-        kind: "passphrase",
-        kdf: params,
-        wrapped: await wrapKey(
-          kek,
-          lfrk,
-          rootWrapAAD(uid, "passphrase", ROOT_VERSION)
-        ),
-      })
+      secrets.push(derived.kek)
+      wrappedPassphrase = await wrapRoot(
+        derived.kek,
+        lfrk,
+        rootWrapAAD(uid, "passphrase", ROOT_VERSION)
+      )
+      passphraseSalt = derived.salt
+      params.passphrase = derived.params
     }
 
     const device = await newDevice(
       uid,
       input.platform,
-      identityPub,
-      recoveryKemPub,
+      rootIdentityPub,
+      recoveryKem.publicKey,
       now()
     )
-    const entry = await buildRosterEntry({
+    const genesis = await buildRosterEntry({
       roster: emptyRoster(),
-      action: "add",
+      userId: uid,
+      action: "ADD",
       deviceId: device.deviceId,
-      platform: device.platform,
-      signPub: toB64u(device.signing.publicKey),
-      kemPub: toB64u(device.kem.publicKey),
+      signPub: toB64(device.signing.publicKey),
+      kemPub: toB64(device.kem.publicKey),
       signer: root.identity,
-      now: now(),
     })
-
-    let state = emptyVaultState()
-    const epochKeys: EpochKeyWrap[] = []
-    const epochKeysByNs = new Map<string, Bytes>()
-    for (const kgId of input.kgIds) {
-      const ns = await deriveNamespaceId(root.metaKey, kgId)
-      const ek = randomBytes(KEY_BYTES)
-      epochKeysByNs.set(ns, ek)
-      epochKeys.push(
-        await sealEpochKey({
-          uid,
+    const ns = await deriveNamespaceId(root.metaKey, input.kgId)
+    epochKey = randomBytes(KEY_BYTES)
+    const keybag = await sealEpochKeybag({
+      uid,
+      namespaceId: ns,
+      epoch: 1,
+      targetDeviceId: device.deviceId,
+      targetKemPub: device.kem.publicKey,
+      recoveryKemPub: recoveryKem.publicKey,
+      epochKey,
+    })
+    // Build (and so validate) the quorum before anything reaches the relay:
+    // a requested quorum that cannot be built stops enrollment here.
+    const mpcRequest: MpcEnrollRequest | null = input.quorum
+      ? await buildQuorumEnrollment({
+          userId: uid,
           namespaceId: ns,
           epoch: 1,
-          target: device.deviceId,
-          recipientKemPub: device.kem.publicKey,
-          epochKey: ek,
-        }),
-        await sealEpochKey({
-          uid,
-          namespaceId: ns,
-          epoch: 1,
-          target: "recovery",
-          recipientKemPub: recoveryKem.publicKey,
-          epochKey: ek,
+          epochKey,
+          rootIdentityPub,
+          ...input.quorum,
         })
-      )
-      state = storeEpochKey(state, ns, 1, ek)
-      state.senders[ns] = await newSenderState(ek, uid, ns, 1, device.deviceId)
-      state.namespaces[kgId] = ns
-    }
-    zeroize(root.metaKey)
+      : null
 
+    const state = storeEpochKey(emptyVaultState(), ns, 1, epochKey)
+    state.senders[ns] = await newSenderState(
+      epochKey,
+      uid,
+      ns,
+      1,
+      device.deviceId
+    )
+    state.namespaces[input.kgId] = ns
     // Persist the device before the relay call so a crash between the two
     // never leaves an enrolled roster entry whose private keys are gone.
     await input.store.saveDevice(device)
     await input.store.saveState(uid, state)
 
-    const status = await input.transport.enroll({
+    const receipt = await input.transport.enroll({
+      kdfParams: params,
+      genesis,
+      rootIdentityPub: toB64(rootIdentityPub),
+      wrappedPasskeyPrf: wrappedPasskeyPrf && toB64(wrappedPasskeyPrf),
+      passkeyPrfSalt: passkeyPrfSalt && toB64(passkeyPrfSalt),
+      wrappedPassphrase: wrappedPassphrase && toB64(wrappedPassphrase),
+      passphraseSalt: passphraseSalt && toB64(passphraseSalt),
+      wrappedRecovery: toB64(wrappedRecovery),
+      namespaceId: toB64(fromHex(ns)),
+      epochKeybags: [keybag],
       rootVersion: ROOT_VERSION,
-      identityPub,
-      recoveryKemPub,
-      factors,
-      roster: [entry],
-      epochKeys,
-      destroyServerRecoveryWrap: true,
+      acknowledgeServerRecoveryDestroyed: true,
     })
+    const expectedCommitment = await keybagCommitment({
+      uid,
+      rootVersion: ROOT_VERSION,
+      rootIdentityPub,
+      wrappedPasskeyPrf,
+      passkeyPrfSalt,
+      wrappedPassphrase,
+      passphraseSalt,
+      wrappedRecovery,
+    })
+    const { signature: _signature, ...unsignedGenesis } = genesis
+    const expectedHead = toHex(await rosterEntryHash(unsignedGenesis, uid))
+    if (
+      receipt.userId !== uid ||
+      receipt.namespaceId !== ns ||
+      receipt.epoch !== 1 ||
+      receipt.rootVersion !== ROOT_VERSION ||
+      receipt.serverWrapPresent ||
+      receipt.rosterHead !== expectedHead ||
+      receipt.keybagCommitment !== expectedCommitment
+    )
+      throw new VaultError("receipt_mismatch")
 
-    let mpc: MpcEnrollResponse | null = null
+    let mpc: MpcEnrollResult | null = null
     let mpcError: unknown = null
-    const mainNs = state.namespaces[input.kgIds[0] ?? ""]
-    if (input.quorum && mainNs) {
+    if (mpcRequest) {
       try {
-        mpc = await input.transport.mpcEnroll(
-          await buildQuorumEnrollment({
-            userId: uid,
-            namespaceId: mainNs,
-            epoch: 1,
-            epochKey: epochKeysByNs.get(mainNs)!,
-            ...input.quorum,
-          })
-        )
+        mpc = await input.transport.mpcEnroll(mpcRequest)
       } catch (error) {
         mpcError = error
       }
     }
-    for (const ek of epochKeysByNs.values()) zeroize(ek)
     return {
-      status,
+      receipt,
       deviceId: device.deviceId,
-      namespaces: { ...state.namespaces },
+      namespaceId: ns,
       mpc,
       mpcError,
     }
   } finally {
-    zeroize(lfrk, ...kems)
+    zeroize(...secrets, epochKey)
   }
 }
 
@@ -408,47 +521,52 @@ export type UnlockFactor =
   | { kind: "passkey_prf"; prfOutput: Bytes }
 
 /**
- * Unwrap the root key in RAM and check it matches the keybag's public keys,
+ * Unwrap the root key in RAM and check it matches the keybag's root identity,
  * so a relay cannot hand back a keybag built around a different root.
- * Callers must `zeroize` the returned key.
+ * Callers must `zeroize` the returned `lfrk` and `root.metaKey`.
  */
 export async function unlockRoot(
   keybag: Keybag,
   uid: string,
   factor: UnlockFactor
 ): Promise<{ lfrk: Bytes; root: RootKeys; recoveryKem: KemKeyPair }> {
-  const wrapped = keybag.factors.find((f) => f.kind === factor.kind)
-  if (!wrapped) throw new VaultError("no_matching_factor")
   let kek: Bytes
+  let wrapped: string | undefined
   if (factor.kind === "recovery") {
-    kek = await deriveRecoveryKek(factor.code, uid)
+    wrapped = keybag.wrappedRecovery
+    kek = await deriveRecoveryKek(factor.code)
   } else if (factor.kind === "passkey_prf") {
+    wrapped = keybag.wrappedPasskeyPrf
+    if (!wrapped) throw new VaultError("no_matching_factor")
     kek = await derivePrfKek(factor.prfOutput, uid)
   } else {
-    if (wrapped.kind !== "passphrase")
+    wrapped = keybag.wrappedPassphrase
+    const params: PassphraseKdf | undefined = keybagParams(keybag).passphrase
+    if (!wrapped || !keybag.passphraseSalt || !params)
       throw new VaultError("no_matching_factor")
-    kek = await derivePassphraseKek(factor.passphrase, wrapped.kdf, uid)
+    kek = await derivePassphraseKek(
+      factor.passphrase,
+      params,
+      wireBytes(keybag.passphraseSalt),
+      uid
+    )
   }
   let lfrk: Bytes
   try {
-    lfrk = await unwrapKey(
+    lfrk = await unwrapRoot(
       kek,
-      wrapped.wrapped,
+      wrapped,
       rootWrapAAD(uid, factor.kind, keybag.rootVersion)
     )
   } finally {
     zeroize(kek)
   }
   const root = await deriveRootKeys(lfrk, uid)
-  const recoveryKem = await deriveRecoveryKem(lfrk, uid)
-  if (
-    toB64u(root.identity.publicKey) !== keybag.identityPub ||
-    toB64u(recoveryKem.publicKey) !== keybag.recoveryKemPub
-  ) {
+  if (!equalBytes(root.identity.publicKey, wireBytes(keybag.rootIdentityPub))) {
     zeroize(lfrk, root.metaKey)
     throw new VaultError("keybag_mismatch")
   }
-  return { lfrk, root, recoveryKem }
+  return { lfrk, root, recoveryKem: await deriveRecoveryKem(lfrk, uid) }
 }
 
 // ---------------------------------------------------------------------------
@@ -486,14 +604,116 @@ const toLocal = (
     namespaceId,
     value: op.deleted ? null : op.value,
     deleted: op.deleted === true,
-    updatedAt,
-    deviceId,
+    updatedAt: typeof op.at === "number" ? op.at : updatedAt,
+    deviceId: typeof op.by === "string" ? op.by : deviceId,
   }))
 
 async function requireDevice(store: SovereignDeviceStore, uid: string) {
   const device = await store.loadDevice(uid)
   if (!device) throw new VaultError("not_enrolled_here")
   return device
+}
+
+/**
+ * Seal `ops` into as many envelopes as `chunks` says, advancing and saving
+ * the ratchet before the network call (a retry must never reuse a message
+ * key), then push them in relay-sized batches.
+ */
+async function sealAndPush(input: {
+  uid: string
+  transport: SovereignTransport
+  store: SovereignDeviceStore
+  device: DeviceRecord
+  state: VaultState
+  namespaceId: string
+  table: SyncTable
+  opKind: 1 | 3
+  chunks: LogicalOp[][]
+  now: number
+}): Promise<number> {
+  const raws: string[] = []
+  for (const ops of input.chunks) {
+    const sender = input.state.senders[input.namespaceId]
+    if (!sender) throw new VaultError("no_epoch_key")
+    const sealed = await sealEnvelope({
+      header: {
+        userId: input.uid,
+        deviceId: input.device.deviceId,
+        table: input.table,
+        opKind: input.opKind,
+      },
+      sender,
+      signingKey: input.device.signing,
+      ops,
+      now: input.now,
+    })
+    input.state.senders[input.namespaceId] = sealed.sender
+    raws.push(toB64(sealed.raw))
+  }
+  await input.store.saveState(input.uid, input.state)
+  let cursor = 0
+  for (let i = 0; i < raws.length; i += MAX_PUSH_BATCH) {
+    const { results } = await input.transport.push(
+      raws.slice(i, i + MAX_PUSH_BATCH)
+    )
+    cursor = Math.max(cursor, ...results.map((row) => row.relayCursor))
+  }
+  return cursor
+}
+
+/** Split memories into snapshot ops that each fit one envelope comfortably. */
+function snapshotChunks(memories: readonly LocalMemory[]): LogicalOp[][] {
+  const chunks: LogicalOp[][] = []
+  let current: LogicalOp[] = []
+  let size = 0
+  for (const memory of memories) {
+    const op: LogicalOp = {
+      id: memory.id,
+      value: memory.deleted ? null : memory.value,
+      ...(memory.deleted ? { deleted: true } : {}),
+      at: memory.updatedAt,
+      by: memory.deviceId,
+    }
+    const opSize = utf8(JSON.stringify(op)).length
+    if (current.length > 0 && size + opSize > SNAPSHOT_CHUNK_BYTES) {
+      chunks.push(current)
+      current = []
+      size = 0
+    }
+    current.push(op)
+    size += opSize
+  }
+  if (current.length > 0) chunks.push(current)
+  return chunks
+}
+
+/**
+ * Re-publish this device's merged memories for a namespace in its current
+ * epoch. Rotation deletes older epoch keybags on the relay, so without this a
+ * device restored later from the recovery PDF would see only new writes.
+ */
+async function pushSnapshot(input: {
+  uid: string
+  transport: SovereignTransport
+  store: SovereignDeviceStore
+  device: DeviceRecord
+  state: VaultState
+  namespaceId: string
+}) {
+  const memories = (await input.store.readMemories(input.uid)).filter(
+    (memory) => memory.namespaceId === input.namespaceId
+  )
+  await sealAndPush({
+    ...input,
+    table: "snapshot_chunk",
+    opKind: OP_SNAPSHOT_CHUNK,
+    chunks: snapshotChunks(memories),
+    now: Date.now(),
+  })
+  input.state.pendingSnapshots = input.state.pendingSnapshots.filter(
+    (ns) => ns !== input.namespaceId
+  )
+  await input.store.saveState(input.uid, input.state)
 }
 
 /** Seal one batch of memory ops for `kgId` and push it to the relay. */
@@ -508,104 +728,173 @@ export async function pushMemories(input: {
   const device = await requireDevice(input.store, input.uid)
   const state = await input.store.loadState(input.uid)
   const ns = state.namespaces[input.kgId]
-  const sender = ns ? state.senders[ns] : undefined
-  if (!ns || !sender) throw new VaultError("no_epoch_key")
+  if (!ns || !state.senders[ns]) throw new VaultError("no_epoch_key")
+  if (state.pendingSnapshots.includes(ns))
+    await pushSnapshot({ ...input, device, state, namespaceId: ns })
   const now = input.now?.() ?? Date.now()
-  const { envelope, sender: next } = await sealEnvelope({
-    header: {
-      userId: input.uid,
-      deviceId: device.deviceId,
-      table: "memory_pairs",
-      opKind: OP_DELTA_BATCH,
-    },
-    sender,
-    signingKey: device.signing,
-    ops: input.ops,
+  const cursor = await sealAndPush({
+    ...input,
+    device,
+    state,
+    namespaceId: ns,
+    table: "memory_pairs",
+    opKind: OP_DELTA_BATCH,
+    chunks: [input.ops],
     now,
   })
-  // Advance and persist the ratchet before the network call: a retry must
-  // never reuse a message key.
-  state.senders[ns] = next
-  await input.store.saveState(input.uid, state)
-  const result = await input.transport.push([envelope])
   const local = await input.store.readMemories(input.uid)
   await input.store.writeMemories(
     input.uid,
     mergeMemories(local, toLocal(ns, device.deviceId, now, input.ops))
   )
-  const accepted = result.accepted.find(
-    (row) => row.deviceId === device.deviceId && row.seq === envelope.seq
+  return { cursor }
+}
+
+/**
+ * First sighting of a revocation: freeze what this device already accepted
+ * from the revoked device, per (namespace, epoch). Anything later from it is
+ * refused even under an epoch key it still holds.
+ */
+function recordRevocationWatermarks(state: VaultState, roster: VerifiedRoster) {
+  const revoked = new Set(
+    [...roster.devices.values()]
+      .filter((device) => device.status !== "active")
+      .map((device) => device.deviceId)
   )
-  return { cursor: accepted?.cursor ?? 0 }
+  for (const [key, receiver] of Object.entries(state.receivers))
+    if (revoked.has(receiver.deviceId) && !(key in state.revokedCutoffs))
+      state.revokedCutoffs[key] = receiver.nextSeq
+}
+
+export interface PullResult {
+  merged: number
+  /** Envelopes skipped: unreadable older epochs, or a revoked device's. */
+  skipped: number
 }
 
 /**
  * Pull, verify and decrypt every new envelope for every namespace this
- * device holds a key for, and merge them into the local store.
+ * device holds a key for, and merge them into the local store. Adopts a
+ * newer epoch sealed to this device by another device's rotation.
  */
 export async function pullAndMerge(input: {
   uid: string
   transport: SovereignTransport
   store: SovereignDeviceStore
   keybag?: Keybag
-  /** Extra epoch keys (e.g. history unlocked by the root key on restore). */
+  /** Extra epoch keys (history unlocked by the root key on restore). */
   epochKeys?: Map<string, Map<number, Bytes>>
-}): Promise<{ merged: number }> {
+}): Promise<PullResult> {
   const device = await requireDevice(input.store, input.uid)
   const keybag = input.keybag ?? (await input.transport.keybag())
-  const roster = await verifyRoster(keybag.roster, device.identityPub)
+  const roster = await verifyRoster(
+    keybag.roster,
+    fromB64(device.identityPub),
+    input.uid
+  )
   const self = roster.devices.get(device.deviceId)
   if (!self) throw new VaultError("not_enrolled_here")
   if (self.status !== "active") throw new VaultError("device_revoked")
   const state = await input.store.loadState(input.uid)
+  recordRevocationWatermarks(state, roster)
 
-  // Epoch keys sealed to this device, plus any history the caller unlocked.
   const keys = new Map<string, Map<number, Bytes>>()
-  for (const [ns, epochs] of input.epochKeys ?? [])
-    keys.set(ns, new Map(epochs))
-  for (const wrap of keybag.epochKeys) {
-    if (wrap.target !== device.deviceId) continue
-    const perNs = keys.get(wrap.namespaceId) ?? new Map<number, Bytes>()
-    if (!perNs.has(wrap.epoch))
-      perNs.set(wrap.epoch, await openEpochKey(wrap, input.uid, device.kem))
-    keys.set(wrap.namespaceId, perNs)
-  }
-  for (const [ns, entry] of Object.entries(state.epochs)) {
+  const add = (ns: string, epoch: number, key: Bytes) => {
     const perNs = keys.get(ns) ?? new Map<number, Bytes>()
-    if (!perNs.has(entry.epoch)) perNs.set(entry.epoch, fromB64u(entry.key))
+    if (!perNs.has(epoch)) perNs.set(epoch, key)
+    else zeroize(key)
     keys.set(ns, perNs)
   }
-
-  const receivers = new Map(Object.entries(state.receivers))
-  const incoming: LocalMemory[] = []
-  for (const [ns, perNs] of keys) {
-    let after = state.cursors[ns] ?? 0
-    for (;;) {
-      const page = await input.transport.pull(ns, after)
-      for (const { cursor, envelope } of page.envelopes) {
-        const payload = await openEnvelope(envelope, {
-          userId: input.uid,
-          roster,
-          epochKey: (epoch) => perNs.get(epoch),
-          receivers,
-          latestEpoch: Math.max(...perNs.keys()),
-        })
-        incoming.push(
-          ...toLocal(ns, envelope.deviceId, payload.hlc.physicalMs, payload.ops)
+  try {
+    for (const [ns, epochs] of input.epochKeys ?? [])
+      for (const [epoch, key] of epochs) add(ns, epoch, copyBytes(key))
+    for (const row of keybag.epochKeybags)
+      if (row.targetDeviceId === device.deviceId)
+        add(
+          rowNamespace(row),
+          row.epoch,
+          await openEpochKeybag(row, input.uid, device)
         )
-        after = Math.max(after, cursor)
+    for (const [ns, entry] of Object.entries(state.epochs))
+      add(ns, entry.epoch, fromB64u(entry.key))
+
+    // Another device rotated: adopt the newest epoch sealed to this one.
+    for (const [ns, perNs] of keys) {
+      const newest = Math.max(...perNs.keys())
+      if (newest > (state.epochs[ns]?.epoch ?? 0)) {
+        const key = perNs.get(newest)!
+        Object.assign(state, storeEpochKey(state, ns, newest, key))
+        state.senders[ns] = await newSenderState(
+          key,
+          input.uid,
+          ns,
+          newest,
+          device.deviceId
+        )
       }
-      if (!page.hasMore || page.envelopes.length === 0) break
     }
-    state.cursors[ns] = after
+
+    const receivers = new Map(Object.entries(state.receivers))
+    const incoming: LocalMemory[] = []
+    let skipped = 0
+    for (const [ns, perNs] of keys) {
+      const newest = Math.max(...perNs.keys())
+      let after = state.cursors[ns] ?? 0
+      for (;;) {
+        const page = await input.transport.pull(ns, after)
+        if (page.envelopes.length === 0) break
+        if (page.nextCursor <= after)
+          throw new SyncError("ERR_SYNC_CURSOR_STALLED")
+        for (const row of page.envelopes) {
+          try {
+            const { envelope, payload } = await openEnvelope(
+              wireBytes(row.envelope),
+              {
+                userId: input.uid,
+                roster,
+                epochKey: (epoch) => perNs.get(epoch),
+                receivers,
+                revokedCutoff: (key) => state.revokedCutoffs[key],
+              }
+            )
+            if (envelope.namespaceId !== ns)
+              throw new SyncError("ERR_SYNC_AAD_MISMATCH")
+            incoming.push(
+              ...toLocal(
+                ns,
+                envelope.deviceId,
+                payload.hlc.physicalMs,
+                payload.ops
+              )
+            )
+          } catch (error) {
+            // History from before this device's oldest key (rotation deleted
+            // those keybags) and a revoked device's envelopes past its
+            // watermark are skipped; anything else stops the pull.
+            const oldEpoch =
+              error instanceof SyncError &&
+              error.code === "ERR_SYNC_NO_EPOCH_KEY" &&
+              row.epoch < newest
+            const revoked =
+              error instanceof SyncError &&
+              error.code === "ERR_SYNC_REVOKED_DEVICE"
+            if (!oldEpoch && !revoked) throw error
+            skipped += 1
+          }
+        }
+        after = page.nextCursor
+      }
+      state.cursors[ns] = after
+    }
+    state.receivers = Object.fromEntries(receivers)
+    await input.store.saveState(input.uid, state)
+    const local = await input.store.readMemories(input.uid)
+    await input.store.writeMemories(input.uid, mergeMemories(local, incoming))
+    return { merged: incoming.length, skipped }
+  } finally {
+    for (const perNs of keys.values())
+      for (const key of perNs.values()) zeroize(key)
   }
-  state.receivers = Object.fromEntries(receivers)
-  await input.store.saveState(input.uid, state)
-  const local = await input.store.readMemories(input.uid)
-  await input.store.writeMemories(input.uid, mergeMemories(local, incoming))
-  for (const perNs of keys.values())
-    for (const key of perNs.values()) zeroize(key)
-  return { merged: incoming.length }
 }
 
 // ---------------------------------------------------------------------------
@@ -620,9 +909,9 @@ export interface RestoreResult {
 
 /**
  * Restore on a device that has nothing: unwrap the root key from the
- * recovery code in RAM, verify the roster, enroll this device (signed by the
- * root identity), recover every epoch key from its recovery wrap, then pull
- * and decrypt the synced memories. The code never leaves this function.
+ * recovery code in RAM, verify the roster, recover the current epoch keys
+ * from their recovery wraps, add this device (signed by the root identity),
+ * then pull and decrypt. The code never leaves this function.
  */
 export async function restoreFromRecovery(input: {
   uid: string
@@ -642,47 +931,44 @@ export async function restoreFromRecovery(input: {
   })
   const history = new Map<string, Map<number, Bytes>>()
   try {
-    const roster = await verifyRoster(keybag.roster, keybag.identityPub)
-    for (const wrap of keybag.epochKeys) {
-      if (wrap.target !== "recovery") continue
-      const perNs = history.get(wrap.namespaceId) ?? new Map<number, Bytes>()
-      perNs.set(wrap.epoch, await openEpochKey(wrap, input.uid, recoveryKem))
-      history.set(wrap.namespaceId, perNs)
+    const roster = await verifyRoster(
+      keybag.roster,
+      root.identity.publicKey,
+      input.uid
+    )
+    for (const row of keybag.epochKeybags) {
+      const ns = rowNamespace(row)
+      const perNs = history.get(ns) ?? new Map<number, Bytes>()
+      if (!perNs.has(row.epoch) && row.recoveryWrappedEk)
+        perNs.set(
+          row.epoch,
+          await openRecoveryWrap(row, input.uid, recoveryKem)
+        )
+      history.set(ns, perNs)
     }
+    for (const [ns, perNs] of history) if (perNs.size === 0) history.delete(ns)
 
     const device = await newDevice(
       input.uid,
       input.platform,
-      keybag.identityPub,
-      keybag.recoveryKemPub,
+      root.identity.publicKey,
+      recoveryKem.publicKey,
       now()
     )
     const entry = await buildRosterEntry({
       roster,
-      action: "add",
+      userId: input.uid,
+      action: "ADD",
       deviceId: device.deviceId,
-      platform: device.platform,
-      signPub: toB64u(device.signing.publicKey),
-      kemPub: toB64u(device.kem.publicKey),
+      signPub: toB64(device.signing.publicKey),
+      kemPub: toB64(device.kem.publicKey),
       signer: root.identity,
-      now: now(),
     })
 
     let state = emptyVaultState()
-    const wraps: EpochKeyWrap[] = []
     for (const [ns, perNs] of history) {
       const latest = Math.max(...perNs.keys())
       const ek = perNs.get(latest)!
-      wraps.push(
-        await sealEpochKey({
-          uid: input.uid,
-          namespaceId: ns,
-          epoch: latest,
-          target: device.deviceId,
-          recipientKemPub: device.kem.publicKey,
-          epochKey: ek,
-        })
-      )
       state = storeEpochKey(state, ns, latest, ek)
       state.senders[ns] = await newSenderState(
         ek,
@@ -699,19 +985,23 @@ export async function restoreFromRecovery(input: {
 
     await input.store.saveDevice(device)
     await input.store.saveState(input.uid, state)
-    const updated = await input.transport.appendRoster({
-      entry,
-      epochKeys: wraps,
-    })
-    const verified = await verifyRoster(updated, keybag.identityPub)
-    if (verified.devices.get(device.deviceId)?.status !== "active")
+    const appended = await input.transport.appendRoster(entry)
+    const { signature: _signature, ...unsigned } = entry
+    if (
+      appended.entrySeq !== entry.entrySeq ||
+      appended.headHash !== toHex(await rosterEntryHash(unsigned, input.uid))
+    )
       throw new VaultError("roster_rejected_new_device")
 
     const { merged } = await pullAndMerge({
       uid: input.uid,
       transport: input.transport,
       store: input.store,
-      keybag: { ...keybag, roster: updated, epochKeys: [] },
+      keybag: {
+        ...keybag,
+        roster: [...keybag.roster, entry],
+        epochKeybags: [],
+      },
       epochKeys: history,
     })
     return {
@@ -730,78 +1020,148 @@ export async function restoreFromRecovery(input: {
 // Revoke + rotate, shred
 // ---------------------------------------------------------------------------
 
+export interface RevokeResult {
+  rotated: Record<string, number>
+  /** Quorum re-enrollment failures after a committed rotation. */
+  mpcErrors: unknown[]
+  /** Namespaces whose snapshot push failed; the next push retries it. */
+  pendingSnapshots: string[]
+}
+
 /**
- * Revoke a device and move every namespace this device holds to a fresh
- * epoch sealed only to the devices that remain (plus the recovery key). The
- * revoked device cannot read anything written after this.
+ * Revoke a device and move every namespace to a fresh epoch sealed only to
+ * the devices that remain, carrying the signed REVOKE in the first rotation
+ * so the relay applies both in one transaction. The revoked device cannot
+ * read anything written after this.
+ *
+ * Resumable: progress is saved per namespace, and calling again for a device
+ * this one already revoked finishes the namespaces still pending. When the
+ * account has an enclave quorum, each new epoch's shares are built before its
+ * rotation is sent; if they cannot be built nothing is rotated, because a
+ * rotation deletes the previous epoch's quorum.
  */
 export async function revokeDeviceAndRotate(input: {
   uid: string
   transport: SovereignTransport
   store: SovereignDeviceStore
   targetDeviceId: string
-  quorum?: QuorumInput & { enrolled: boolean }
-  now?: () => Date
-}): Promise<{ rotated: Record<string, number> }> {
-  const now = input.now ?? (() => new Date())
+  /** Required when the account has an enclave quorum (`mpcQuorums > 0`). */
+  quorum?: QuorumInput & { required: boolean }
+}): Promise<RevokeResult> {
   const device = await requireDevice(input.store, input.uid)
   if (input.targetDeviceId === device.deviceId)
     throw new VaultError("cannot_revoke_self")
+  if (input.quorum?.required === true && input.quorum.brokers.length === 0)
+    throw new VaultError("quorum_reseal_unavailable")
+
+  // Catch up first: the snapshot published after rotation should hold
+  // everything this device can read, and the epoch numbers must be current.
+  await pullAndMerge(input)
   const keybag = await input.transport.keybag()
-  const roster = await verifyRoster(keybag.roster, device.identityPub)
+  const identityPub = fromB64(device.identityPub)
+  const roster = await verifyRoster(keybag.roster, identityPub, input.uid)
   if (roster.devices.get(device.deviceId)?.status !== "active")
     throw new VaultError("device_revoked")
-  const target = roster.devices.get(input.targetDeviceId)
-  if (!target || target.status !== "active")
-    throw new VaultError("unknown_device")
-
-  let revoke: RosterEntry | null = await buildRosterEntry({
-    roster,
-    action: "revoke",
-    deviceId: target.deviceId,
-    platform: target.platform,
-    signPub: target.signPub,
-    kemPub: target.kemPub,
-    signer: device.signing,
-    now: now(),
-  })
-  const remaining = [...roster.devices.values()].filter(
-    (d) => d.status === "active" && d.deviceId !== target.deviceId
-  )
   const state = await input.store.loadState(input.uid)
-  const rotated: Record<string, number> = {}
-  for (const [ns, current] of Object.entries(state.epochs)) {
-    const epoch = current.epoch + 1
+  const target = roster.devices.get(input.targetDeviceId)
+  let revoke: RosterEntryWire | null = null
+  let namespaces: string[]
+  if (target?.status === "active") {
+    revoke = await buildRosterEntry({
+      roster,
+      userId: input.uid,
+      action: "REVOKE",
+      deviceId: target.deviceId,
+      signPub: target.signPub,
+      kemPub: target.kemPub,
+      signer: device.signing,
+    })
+    namespaces = Object.keys(state.epochs)
+  } else if (
+    target &&
+    state.pendingRotation?.targetDeviceId === target.deviceId
+  ) {
+    namespaces = [...state.pendingRotation.namespaces]
+  } else {
+    throw new VaultError("unknown_device")
+  }
+
+  // Freeze what this device accepted from the target before it goes.
+  for (const [key, receiver] of Object.entries(state.receivers))
+    if (
+      receiver.deviceId === input.targetDeviceId &&
+      !(key in state.revokedCutoffs)
+    )
+      state.revokedCutoffs[key] = receiver.nextSeq
+  state.pendingRotation = {
+    targetDeviceId: input.targetDeviceId,
+    namespaces,
+  }
+  await input.store.saveState(input.uid, state)
+
+  const remaining = [...roster.devices.values()].filter(
+    (d) => d.status === "active" && d.deviceId !== input.targetDeviceId
+  )
+  const recoveryKemPub = fromB64(device.recoveryKemPub)
+  const result: RevokeResult = {
+    rotated: {},
+    mpcErrors: [],
+    pendingSnapshots: [],
+  }
+  for (const ns of namespaces) {
+    const local = state.epochs[ns]?.epoch ?? 0
+    const relayEpoch = Math.max(
+      0,
+      ...keybag.epochKeybags
+        .filter((row) => rowNamespace(row) === ns)
+        .map((row) => row.epoch)
+    )
+    const epoch = Math.max(local, relayEpoch) + 1
     const ek = randomBytes(KEY_BYTES)
     try {
-      const epochKeys: EpochKeyWrap[] = []
+      const keybags: EpochKeybagWire[] = []
       for (const peer of remaining)
-        epochKeys.push(
-          await sealEpochKey({
+        keybags.push(
+          await sealEpochKeybag({
             uid: input.uid,
             namespaceId: ns,
             epoch,
-            target: peer.deviceId,
-            recipientKemPub: fromB64u(peer.kemPub),
+            targetDeviceId: peer.deviceId,
+            targetKemPub: fromB64(peer.kemPub),
+            recoveryKemPub,
             epochKey: ek,
           })
         )
-      epochKeys.push(
-        await sealEpochKey({
-          uid: input.uid,
-          namespaceId: ns,
-          epoch,
-          target: "recovery",
-          recipientKemPub: fromB64u(keybag.recoveryKemPub),
-          epochKey: ek,
+      let mpcRequest: MpcEnrollRequest | null = null
+      if (input.quorum) {
+        try {
+          mpcRequest = await buildQuorumEnrollment({
+            userId: input.uid,
+            namespaceId: ns,
+            epoch,
+            epochKey: ek,
+            rootIdentityPub: identityPub,
+            ...input.quorum,
+          })
+        } catch (error) {
+          if (input.quorum.required)
+            throw new VaultError("quorum_reseal_unavailable", { cause: error })
+        }
+      }
+      try {
+        await input.transport.rotate({
+          ...(revoke ? { revoke } : {}),
+          namespaceId: toB64(fromHex(ns)),
+          keybags,
+          newEpoch: epoch,
+          purgeOldEnvelopes: false,
         })
-      )
-      await input.transport.rotate({
-        namespaceId: ns,
-        epoch,
-        revoke,
-        epochKeys,
-      })
+      } catch (error) {
+        // Before the REVOKE commits, the caller can simply try again. After,
+        // the target is gone from the roster and only a resume finishes.
+        if (revoke) throw error
+        throw new VaultError("rotation_incomplete", { cause: error })
+      }
       revoke = null
       Object.assign(state, storeEpochKey(state, ns, epoch, ek))
       state.senders[ns] = await newSenderState(
@@ -811,27 +1171,37 @@ export async function revokeDeviceAndRotate(input: {
         epoch,
         device.deviceId
       )
-      rotated[ns] = epoch
-      if (input.quorum?.enrolled) {
-        await input.transport.mpcEnroll(
-          await buildQuorumEnrollment({
-            userId: input.uid,
-            namespaceId: ns,
-            epoch,
-            epochKey: ek,
-            ...input.quorum,
-          })
-        )
+      state.pendingRotation = {
+        targetDeviceId: input.targetDeviceId,
+        namespaces: (state.pendingRotation?.namespaces ?? []).filter(
+          (pending) => pending !== ns
+        ),
+      }
+      if (!state.pendingSnapshots.includes(ns)) state.pendingSnapshots.push(ns)
+      await input.store.saveState(input.uid, state)
+      result.rotated[ns] = epoch
+      // Optional follow-ups: the rotation is already durable here.
+      if (mpcRequest) {
+        try {
+          await input.transport.mpcEnroll(mpcRequest)
+        } catch (error) {
+          result.mpcErrors.push(error)
+        }
+      }
+      try {
+        await pushSnapshot({ ...input, device, state, namespaceId: ns })
+      } catch {
+        result.pendingSnapshots.push(ns)
       }
     } finally {
       zeroize(ek)
     }
-    await input.store.saveState(input.uid, state)
   }
   // No namespace to rotate here: the revoke still has to reach the roster.
-  if (revoke)
-    await input.transport.appendRoster({ entry: revoke, epochKeys: [] })
-  return { rotated }
+  if (revoke) await input.transport.appendRoster(revoke)
+  state.pendingRotation = null
+  await input.store.saveState(input.uid, state)
+  return result
 }
 
 /** Ask the relay to delete a namespace's ciphertext and drop it here too. */
@@ -843,35 +1213,45 @@ export async function shredNamespace(input: {
 }): Promise<void> {
   await input.transport.shred(input.namespaceId)
   const state = await input.store.loadState(input.uid)
+  const keep = <T>(record: Record<string, T>, drop: (key: string) => boolean) =>
+    Object.fromEntries(Object.entries(record).filter(([key]) => !drop(key)))
+  const ns = input.namespaceId
   const next: VaultState = {
     ...state,
-    epochs: Object.fromEntries(
-      Object.entries(state.epochs).filter(([ns]) => ns !== input.namespaceId)
-    ),
-    senders: Object.fromEntries(
-      Object.entries(state.senders).filter(([ns]) => ns !== input.namespaceId)
+    epochs: keep(state.epochs, (key) => key === ns),
+    senders: keep(state.senders, (key) => key === ns),
+    cursors: keep(state.cursors, (key) => key === ns),
+    receivers: keep(state.receivers, (key) => key.startsWith(`${ns}:`)),
+    revokedCutoffs: keep(state.revokedCutoffs, (key) =>
+      key.startsWith(`${ns}:`)
     ),
     namespaces: Object.fromEntries(
-      Object.entries(state.namespaces).filter(
-        ([, ns]) => ns !== input.namespaceId
-      )
+      Object.entries(state.namespaces).filter(([, value]) => value !== ns)
     ),
+    pendingSnapshots: state.pendingSnapshots.filter((value) => value !== ns),
   }
   await input.store.saveState(input.uid, next)
   const local = await input.store.readMemories(input.uid)
   await input.store.writeMemories(
     input.uid,
-    local.filter((memory) => memory.namespaceId !== input.namespaceId)
+    local.filter((memory) => memory.namespaceId !== ns)
   )
 }
 
-/** Verified roster for display, from this device's point of view. */
+/** Verified roster for display, against the root identity this device pinned. */
 export async function loadVerifiedRoster(
-  keybag: Keybag
+  keybag: Keybag,
+  uid: string,
+  pinnedIdentityPub?: string
 ): Promise<VerifiedRoster> {
-  return verifyRoster(keybag.roster, keybag.identityPub)
+  return verifyRoster(
+    keybag.roster,
+    fromB64(pinnedIdentityPub ?? keybag.rootIdentityPub),
+    uid
+  )
 }
 
+export { receiverKey }
+
 export const randomPrfSalt = (): Bytes => randomBytes(32)
-export const prfSaltFromWire = (salt: string): Bytes =>
-  copyBytes(fromB64u(salt))
+export const prfSaltFromWire = (salt: string): Bytes => copyBytes(fromB64(salt))

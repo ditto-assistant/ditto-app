@@ -2,9 +2,25 @@
   "version": 1,
   "sourceLocale": "en",
   "keys": {
-    "{{threshold}} of {{total}} needed · {{healthy}} healthy": {
-      "hash": "c7266621fd9bac63",
-      "source": "{{threshold}} of {{total}} needed · {{healthy}} healthy"
+    "{{threshold}} of {{total}} brokers needed": {
+      "hash": "16bc6e27d809aa1d",
+      "source": "{{threshold}} of {{total}} brokers needed"
+    },
+    "Ditto's servers can't read your memories, so cloud answers can't use them.": {
+      "hash": "1c62edd1c0042720",
+      "source": "Ditto's servers can't read your memories, so cloud answers can't use them."
+    },
+    "Ditto's setup confirmation didn't match what this device sent. Send feedback before relying on this vault.": {
+      "hash": "a433a659f3470322",
+      "source": "Ditto's setup confirmation didn't match what this device sent. Send feedback before relying on this vault."
+    },
+    "The device was removed, but some keys weren't rotated yet. Choose Revoke again to finish.": {
+      "hash": "c386d550ffdc8756",
+      "source": "The device was removed, but some keys weren't rotated yet. Choose Revoke again to finish."
+    },
+    "Your 24/7 enclave access can't move to new keys right now, so nothing was changed. Try again later.": {
+      "hash": "3110f06d680c3183",
+      "source": "Your 24/7 enclave access can't move to new keys right now, so nothing was changed. Try again later."
     },
     "24/7 attested enclave": {
       "hash": "4e34f3710eafdc64",
@@ -25,10 +41,6 @@
     "Broker quorum": {
       "hash": "144c892a13e20ca7",
       "source": "Broker quorum"
-    },
-    "Build check": {
-      "hash": "fb0849c63d8f9cbb",
-      "source": "Build check"
     },
     "Couldn't add a passkey": {
       "hash": "86a55798b84c4283",
@@ -78,10 +90,6 @@
       "hash": "585d2b3950bb76a1",
       "source": "Ditto's servers read your memories to answer you."
     },
-    "Doesn't match the build this app pins": {
-      "hash": "c372266815589a1d",
-      "source": "Doesn't match the build this app pins"
-    },
     "Encrypted at rest on Ditto's servers, which can read it to run search and cloud features.": {
       "hash": "c69c1146295480f2",
       "source": "Encrypted at rest on Ditto's servers, which can read it to run search and cloud features."
@@ -89,10 +97,6 @@
     "Encrypted on your devices. Ditto keeps ciphertext-only sync it can't read.": {
       "hash": "892ecb6af8718b27",
       "source": "Encrypted on your devices. Ditto keeps ciphertext-only sync it can't read."
-    },
-    "Fail-Closed Hybrid ZDR Mode": {
-      "hash": "ef83291ba37c08b2",
-      "source": "Fail-Closed Hybrid ZDR Mode"
     },
     "Hardware-attested confidential memory: your key is split across enclave brokers, and no single broker or Ditto server can rebuild it.": {
       "hash": "793b7c8514eb8c56",
@@ -118,14 +122,6 @@
       "hash": "220293e900aa06db",
       "source": "Launch measurement"
     },
-    "Local AI Mode": {
-      "hash": "7b47528bd5370906",
-      "source": "Local AI Mode"
-    },
-    "Matches the open-source build this app pins": {
-      "hash": "8d65a5cdbe978014",
-      "source": "Matches the open-source build this app pins"
-    },
     "No one can export the keys here, and this browser seals your memories in its private storage. Clearing site data removes them. For everyday custody use Ditto Desktop or the mobile app.": {
       "hash": "543859499d10ef18",
       "source": "No one can export the keys here, and this browser seals your memories in its private storage. Clearing site data removes them. For everyday custody use Ditto Desktop or the mobile app."
@@ -133,10 +129,6 @@
     "Not enough enclave brokers are reachable right now, so 24/7 access stayed off.": {
       "hash": "93dfa9d139231be9",
       "source": "Not enough enclave brokers are reachable right now, so 24/7 access stayed off."
-    },
-    "Only the snippets a question needs go to a zero-retention provider. No zero retention, no request.": {
-      "hash": "74ebd9af456a7bd6",
-      "source": "Only the snippets a question needs go to a zero-retention provider. No zero retention, no request."
     },
     "Passkey ready": {
       "hash": "6a07a09a8daa873b",
@@ -162,14 +154,6 @@
       "hash": "2d2f24d14d925f4b",
       "source": "Restore stopped because the vault on Ditto doesn't match this recovery code."
     },
-    "Retrieval and the answering model run on your devices. Nothing leaves them unencrypted.": {
-      "hash": "b7daf0353460ade8",
-      "source": "Retrieval and the answering model run on your devices. Nothing leaves them unencrypted."
-    },
-    "Retrieval stays on your devices. Only the snippets a question needs go to a zero-data-retention AI provider. Without zero retention, the request is refused.": {
-      "hash": "fb526c16db4f1ea9",
-      "source": "Retrieval stays on your devices. Only the snippets a question needs go to a zero-data-retention AI provider. Without zero retention, the request is refused."
-    },
     "Revoke device": {
       "hash": "548139b9e4bc6f9c",
       "source": "Revoke device"
@@ -185,10 +169,6 @@
     "Rotating keys…": {
       "hash": "821fedc077750378",
       "source": "Rotating keys…"
-    },
-    "Runs on your devices. Prompts and memories stay there.": {
-      "hash": "b12d9ba1faaaa73b",
-      "source": "Runs on your devices. Prompts and memories stay there."
     },
     "Save your Ditto Vault Recovery PDF. It's the only way back in if you lose every device. Ditto can't recover it for you.": {
       "hash": "e33e20cfc6f72000",
@@ -314,17 +294,9 @@
       "hash": "f0be185d99beeebe",
       "source": "Vault restored on this device. Memories decrypted here: {{count}}."
     },
-    "View the enclave source": {
-      "hash": "07b92728cc10450f",
-      "source": "View the enclave source"
-    },
     "Web browser": {
       "hash": "21d699ed42e38777",
       "source": "Web browser"
-    },
-    "Where Ditto writes answers": {
-      "hash": "44d3a958543f69be",
-      "source": "Where Ditto writes answers"
     },
     "You can't remove the device you're using right now.": {
       "hash": "420508fcfc1319e1",

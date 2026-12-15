@@ -5,12 +5,22 @@ import {
   createMemoryDeviceStore,
   createMemoryRelay,
 } from "@/test/sovereignRelay"
-import { fromB64u, randomBytes, toB64u, toHex } from "./bytes"
-import { generateRecoveryCode, generateSigningKey } from "./crypto"
-import { buildRosterEntry, verifyRoster } from "./dse1"
+import { fromB64, randomBytes, toB64, toHex } from "./bytes"
+import {
+  generateKemKey,
+  generateRecoveryCode,
+  generateSigningKey,
+} from "./crypto"
+import {
+  buildRosterEntry,
+  deviceIdFromBytes,
+  receiverKey,
+  verifyRoster,
+} from "./dse1"
 import {
   enrollSovereignVault,
-  openEpochKey,
+  keybagParams,
+  openEpochKeybag,
   pullAndMerge,
   pushMemories,
   restoreFromRecovery,
@@ -21,8 +31,8 @@ import {
 
 const uid = "user-a"
 const kg = `user_memories_${uid}`
-// Small Argon2 cost keeps the suite fast; production uses t=3, m=64 MiB, p=2.
 const passphrase = "correct horse battery staple"
+const measure = "ab".repeat(48)
 
 async function enrolled(
   options: { passphrase?: boolean; passkey?: Uint8Array<ArrayBuffer> } = {}
@@ -35,12 +45,12 @@ async function enrolled(
     transport: relay.transport,
     store: laptop,
     platform: "desktop",
-    kgIds: [kg],
+    kgId: kg,
     recoveryCode: code,
     passphrase: options.passphrase ? passphrase : undefined,
     passkey: options.passkey
       ? {
-          credentialId: toB64u(randomBytes(16)),
+          credentialId: toB64(randomBytes(16)),
           salt: randomBytes(32),
           rpId: "heyditto.ai",
           prfOutput: options.passkey,
@@ -50,26 +60,179 @@ async function enrolled(
   return { relay, laptop, code, result }
 }
 
+/** A second device, added the way a fresh browser is: from the recovery PDF. */
+async function addPhone(
+  relay: ReturnType<typeof createMemoryRelay>,
+  code: string
+) {
+  const phone = createMemoryDeviceStore()
+  const { deviceId } = await restoreFromRecovery({
+    uid,
+    code,
+    transport: relay.transport,
+    store: phone,
+    platform: "android",
+    kgIds: [kg],
+  })
+  return { phone, phoneId: deviceId }
+}
+
+async function brokers(count: number) {
+  return Promise.all(
+    Array.from({ length: count }, async (_, i) => ({
+      id: `broker-${i}`,
+      zone: `zone-${i}`,
+      publicKey: toB64((await generateKemKey()).publicKey),
+    }))
+  )
+}
+
+const push = (
+  relay: ReturnType<typeof createMemoryRelay>,
+  store: ReturnType<typeof createMemoryDeviceStore>,
+  id: string,
+  text: string,
+  now?: number
+) =>
+  pushMemories({
+    uid,
+    transport: relay.transport,
+    store,
+    kgId: kg,
+    ops: [{ id, value: { text } }],
+    now: now === undefined ? undefined : () => now,
+  })
+
 describe("enrollment", () => {
-  it("opts into sovereign mode and sends no secret to the relay", async () => {
+  it("opts into sovereign mode, checks the receipt and sends no secret", async () => {
     const prf = randomBytes(32)
     const { relay, code, result } = await enrolled({ passkey: prf })
-    expect(result.status).toMatchObject({
-      tier: "sovereign",
+    expect(result.receipt).toMatchObject({
+      userId: uid,
+      epoch: 1,
+      serverWrapPresent: false,
+      legacyServerWrapRemoved: true,
+    })
+    expect(relay.state.legacyServerWrapPresent).toBe(false)
+    expect(await relay.transport.status()).toMatchObject({
       enrolled: true,
-      serverRecoveryWrapDestroyed: true,
-      activeDeviceCount: 1,
+      activeDevices: 1,
+      legacyServerWrapPresent: false,
     })
     const wire = relay.state.wire.join("\n")
-    expect(wire).not.toContain(code)
-    expect(wire).not.toContain(code.slice("ditto_rec_".length))
-    expect(wire).not.toContain(toB64u(prf))
-    expect(wire).not.toContain(toHex(prf))
-    expect(wire).not.toContain(kg)
-    expect(relay.state.keybag?.factors.map((f) => f.kind)).toEqual([
-      "recovery",
-      "passkey_prf",
+    for (const secret of [
+      code,
+      code.slice("ditto_rec_".length),
+      toB64(prf),
+      toHex(prf),
+      kg,
     ])
+      expect(wire).not.toContain(secret)
+    expect(relay.state.root?.wrappedPasskeyPrf).toBeTruthy()
+    expect(relay.state.root?.wrappedPassphrase).toBeUndefined()
+  })
+
+  it("enrolls even if the caller wipes its PRF buffer mid-flight", async () => {
+    const relay = createMemoryRelay(uid)
+    const prf = randomBytes(32)
+    const copy = prf.slice()
+    const pending = enrollSovereignVault({
+      uid,
+      transport: relay.transport,
+      store: createMemoryDeviceStore(),
+      platform: "web",
+      kgId: kg,
+      recoveryCode: generateRecoveryCode(),
+      passkey: {
+        credentialId: "cred",
+        salt: randomBytes(32),
+        rpId: "heyditto.ai",
+        prfOutput: prf,
+      },
+    })
+    prf.fill(0) // an unmounting setup card
+    await pending
+    const keybag = await relay.transport.keybag()
+    await expect(
+      unlockRoot(keybag, uid, { kind: "passkey_prf", prfOutput: copy })
+    ).resolves.toBeTruthy()
+  })
+
+  it("refuses a receipt that does not match what was sent", async () => {
+    const relay = createMemoryRelay(uid)
+    const enroll = relay.transport.enroll
+    relay.transport.enroll = async (body) => ({
+      ...(await enroll(body)),
+      keybagCommitment: "0".repeat(64),
+    })
+    await expect(
+      enrollSovereignVault({
+        uid,
+        transport: relay.transport,
+        store: createMemoryDeviceStore(),
+        platform: "web",
+        kgId: kg,
+        recoveryCode: generateRecoveryCode(),
+        passphrase,
+      })
+    ).rejects.toMatchObject({ code: "receipt_mismatch" })
+  })
+
+  it("stops before the relay when a requested quorum cannot be built", async () => {
+    const relay = createMemoryRelay(uid)
+    await expect(
+      enrollSovereignVault({
+        uid,
+        transport: relay.transport,
+        store: createMemoryDeviceStore(),
+        platform: "web",
+        kgId: kg,
+        recoveryCode: generateRecoveryCode(),
+        passphrase,
+        quorum: { threshold: 2, brokers: await brokers(3), pinnedMeasure: "" },
+      })
+    ).rejects.toThrow(/untrusted_measure/)
+    expect(relay.state.root).toBeNull()
+    expect(relay.state.wire).toEqual([])
+  })
+
+  it("sets up the enclave quorum, and reports a relay refusal without undoing enrollment", async () => {
+    const relay = createMemoryRelay(uid)
+    relay.state.brokers = await brokers(3)
+    const quorum = {
+      threshold: 2,
+      brokers: relay.state.brokers,
+      pinnedMeasure: measure,
+    }
+    const ok = await enrollSovereignVault({
+      uid,
+      transport: relay.transport,
+      store: createMemoryDeviceStore(),
+      platform: "web",
+      kgId: kg,
+      recoveryCode: generateRecoveryCode(),
+      passphrase,
+      quorum,
+    })
+    expect(ok.mpc).toMatchObject({ threshold: 2, total: 3, epoch: 1 })
+    expect(relay.state.quorums).toHaveLength(1)
+
+    const other = createMemoryRelay(uid)
+    other.state.brokers = relay.state.brokers
+    other.state.failBefore.mpcEnroll = new Error("brokers unreachable")
+    const partial = await enrollSovereignVault({
+      uid,
+      transport: other.transport,
+      store: createMemoryDeviceStore(),
+      platform: "web",
+      kgId: kg,
+      recoveryCode: generateRecoveryCode(),
+      passphrase,
+      quorum,
+    })
+    expect(partial.mpc).toBeNull()
+    expect(partial.mpcError).toBeInstanceOf(Error)
+    expect(other.state.root).not.toBeNull()
   })
 })
 
@@ -95,7 +258,7 @@ describe("full roundtrip", () => {
       ops: [{ id: "m2", value: null, deleted: true }],
       now: () => 2_000,
     })
-    expect(JSON.stringify(relay.state.envelopes)).not.toContain("penicillin")
+    expect(JSON.stringify(relay.state)).not.toContain("penicillin")
 
     // A brand-new browser with nothing but the recovery code.
     const phone = createMemoryDeviceStore()
@@ -116,21 +279,17 @@ describe("full roundtrip", () => {
 
     // The restored device is in the signed roster and can write.
     const keybag = await relay.transport.keybag()
-    const roster = await verifyRoster(keybag.roster, keybag.identityPub)
+    const roster = await verifyRoster(
+      keybag.roster,
+      fromB64(keybag.rootIdentityPub),
+      uid
+    )
     expect(roster.devices.get(restored.deviceId)?.status).toBe("active")
-    await pushMemories({
-      uid,
-      transport: relay.transport,
-      store: phone,
-      kgId: kg,
-      ops: [{ id: "m3", value: { text: "From the phone" } }],
-      now: () => 3_000,
-    })
+    await push(relay, phone, "m3", "From the phone", 3_000)
     await pullAndMerge({ uid, transport: relay.transport, store: laptop })
-    const laptopMemories = await laptop.readMemories(uid)
-    expect(laptopMemories.find((m) => m.id === "m3")?.value).toEqual({
-      text: "From the phone",
-    })
+    expect(
+      (await laptop.readMemories(uid)).find((m) => m.id === "m3")?.value
+    ).toEqual({ text: "From the phone" })
   })
 
   it("refuses a wrong recovery code", async () => {
@@ -148,17 +307,21 @@ describe("full roundtrip", () => {
 
   it("stops restore when the relay injects a ghost device", async () => {
     const { relay, code } = await enrolled()
-    const keybag = relay.state.keybag!
-    const roster = await verifyRoster(keybag.roster, keybag.identityPub)
+    const keybag = await relay.transport.keybag()
+    const roster = await verifyRoster(
+      keybag.roster,
+      fromB64(keybag.rootIdentityPub),
+      uid
+    )
     const relayKey = await generateSigningKey()
-    keybag.roster.push(
+    relay.state.roster.push(
       await buildRosterEntry({
         roster,
-        action: "add",
-        deviceId: "9".repeat(32),
-        platform: "desktop",
-        signPub: toB64u(relayKey.publicKey),
-        kemPub: toB64u(randomBytes(32)),
+        userId: uid,
+        action: "ADD",
+        deviceId: deviceIdFromBytes(randomBytes(16)),
+        signPub: toB64(relayKey.publicKey),
+        kemPub: toB64(randomBytes(32)),
         signer: relayKey,
       })
     )
@@ -175,14 +338,7 @@ describe("full roundtrip", () => {
 
   it("detects a relay that withholds an envelope", async () => {
     const { relay, laptop, code } = await enrolled()
-    for (const id of ["a", "b", "c"])
-      await pushMemories({
-        uid,
-        transport: relay.transport,
-        store: laptop,
-        kgId: kg,
-        ops: [{ id, value: { text: id } }],
-      })
+    for (const id of ["a", "b", "c"]) await push(relay, laptop, id, id)
     relay.state.envelopes.splice(1, 1)
     await expect(
       restoreFromRecovery({
@@ -195,11 +351,28 @@ describe("full roundtrip", () => {
     ).rejects.toMatchObject({ code: "ERR_SYNC_CHAIN_GAP" })
   })
 
+  it("stops instead of looping when a page does not advance the cursor", async () => {
+    const { relay, laptop } = await enrolled()
+    await push(relay, laptop, "a", "a")
+    const pull = relay.transport.pull
+    relay.transport.pull = async (ns, after, limit) => ({
+      ...(await pull(ns, 0, limit)),
+      nextCursor: after,
+    })
+    const fresh = await laptop.loadState(uid)
+    await laptop.saveState(uid, { ...fresh, cursors: {}, receivers: {} })
+    await expect(
+      pullAndMerge({ uid, transport: relay.transport, store: laptop })
+    ).rejects.toMatchObject({ code: "ERR_SYNC_CURSOR_STALLED" })
+  })
+
   it("rejects a keybag swapped for another root", async () => {
     const a = await enrolled()
     const b = await enrolled()
-    const keybag = structuredClone(a.relay.state.keybag!)
-    keybag.identityPub = b.relay.state.keybag!.identityPub
+    const keybag: Keybag = {
+      ...(await a.relay.transport.keybag()),
+      rootIdentityPub: (await b.relay.transport.keybag()).rootIdentityPub,
+    }
     await expect(
       unlockRoot(keybag, uid, { kind: "recovery", code: a.code })
     ).rejects.toMatchObject({ code: "keybag_mismatch" })
@@ -238,27 +411,22 @@ describe("unlock factors", () => {
     ).rejects.toMatchObject({ code: "unwrap_failed" })
   })
 
-  it("records Argon2id parameters, never the passphrase", () => {
-    const factor = keybag.factors.find((f) => f.kind === "passphrase")
-    expect(factor).toMatchObject({
-      kdf: { kind: "argon2id", t: 3, m: 65_536, p: 2 },
+  it("records Argon2id parameters and the passkey id, never the passphrase", () => {
+    expect(keybagParams(keybag)).toMatchObject({
+      v: 1,
+      passphrase: { kind: "argon2id", t: 3, m: 65_536, p: 2 },
+      passkey: { rpId: "heyditto.ai" },
     })
+    expect(fromB64(keybag.passphraseSalt!)).toHaveLength(16)
     expect(JSON.stringify(keybag)).not.toContain(passphrase)
   })
 })
 
 describe("revoke device and rotate epoch", () => {
-  it("seals the new epoch only to remaining devices", async () => {
+  it("seals the new epoch only to remaining devices and keeps recovery whole", async () => {
     const { relay, laptop, code } = await enrolled()
-    const phone = createMemoryDeviceStore()
-    const { deviceId: phoneId } = await restoreFromRecovery({
-      uid,
-      code,
-      transport: relay.transport,
-      store: phone,
-      platform: "android",
-      kgIds: [kg],
-    })
+    await push(relay, laptop, "before", "before the revoke", 1_000)
+    const { phone, phoneId } = await addPhone(relay, code)
     await expect(
       revokeDeviceAndRotate({
         uid,
@@ -277,37 +445,36 @@ describe("revoke device and rotate epoch", () => {
     const [ns, epoch] = Object.entries(rotated)[0]!
     expect(epoch).toBe(2)
     const keybag = await relay.transport.keybag()
-    const roster = await verifyRoster(keybag.roster, keybag.identityPub)
-    expect(roster.devices.get(phoneId)?.status).toBe("revoked")
-    const epoch2 = keybag.epochKeys.filter(
-      (w) => w.namespaceId === ns && w.epoch === 2
+    const roster = await verifyRoster(
+      keybag.roster,
+      fromB64(keybag.rootIdentityPub),
+      uid
     )
-    expect(epoch2.map((w) => w.target)).not.toContain(phoneId)
-
-    // The revoked phone cannot open any epoch-2 wrap with its own key.
+    expect(roster.devices.get(phoneId)?.status).toBe("revoked")
+    // The relay deleted epoch 1's keybags; epoch 2 is not sealed to the phone.
+    expect(keybag.epochKeybags.map((row) => row.epoch)).toEqual([2])
+    expect(keybag.epochKeybags.map((row) => row.targetDeviceId)).not.toContain(
+      phoneId
+    )
     const phoneDevice = (await phone.loadDevice(uid))!
-    for (const wrap of epoch2)
-      await expect(openEpochKey(wrap, uid, phoneDevice.kem)).rejects.toThrow()
+    for (const row of keybag.epochKeybags)
+      await expect(
+        openEpochKeybag(row, uid, {
+          ...phoneDevice,
+          deviceId: row.targetDeviceId,
+        })
+      ).rejects.toThrow()
 
     // The relay refuses pushes from the revoked device.
-    await expect(
-      pushMemories({
-        uid,
-        transport: relay.transport,
-        store: phone,
-        kgId: kg,
-        ops: [{ id: "x", value: { text: "after revoke" } }],
-      })
-    ).rejects.toMatchObject({ code: "device_not_active" })
+    await expect(push(relay, phone, "x", "after revoke")).rejects.toMatchObject(
+      {
+        payload: { code: "sovereign_device_inactive" },
+      }
+    )
 
-    // The laptop keeps writing in epoch 2, and recovery still reads it all.
-    await pushMemories({
-      uid,
-      transport: relay.transport,
-      store: laptop,
-      kgId: kg,
-      ops: [{ id: "e2", value: { text: "epoch two" } }],
-    })
+    // The laptop keeps writing in epoch 2, and recovery still reads it all:
+    // the history the relay can no longer decrypt came back as a snapshot.
+    await push(relay, laptop, "e2", "epoch two")
     const fresh = createMemoryDeviceStore()
     await restoreFromRecovery({
       uid,
@@ -315,30 +482,177 @@ describe("revoke device and rotate epoch", () => {
       transport: relay.transport,
       store: fresh,
       platform: "web",
+      kgIds: [kg],
     })
+    const restored = await fresh.readMemories(uid)
+    expect(restored.find((m) => m.id === "e2")?.value).toEqual({
+      text: "epoch two",
+    })
+    expect(restored.find((m) => m.id === "before")).toMatchObject({
+      value: { text: "before the revoke" },
+      updatedAt: 1_000,
+    })
+    expect(ns).toMatch(/^[0-9a-f]{64}$/)
+  })
+
+  it("lets another device adopt the new epoch and keep syncing", async () => {
+    const { relay, laptop, code } = await enrolled()
+    const { phoneId } = await addPhone(relay, code)
+    const tablet = await addPhone(relay, code)
+    await revokeDeviceAndRotate({
+      uid,
+      transport: relay.transport,
+      store: laptop,
+      targetDeviceId: phoneId,
+    })
+    await pullAndMerge({ uid, transport: relay.transport, store: tablet.phone })
+    await push(relay, tablet.phone, "t", "from the tablet in epoch 2")
+    await pullAndMerge({ uid, transport: relay.transport, store: laptop })
     expect(
-      (await fresh.readMemories(uid)).find((m) => m.id === "e2")?.value
-    ).toEqual({ text: "epoch two" })
-    expect(fromB64u(keybag.recoveryKemPub)).toHaveLength(32)
+      (await laptop.readMemories(uid)).find((m) => m.id === "t")?.value
+    ).toEqual({ text: "from the tablet in epoch 2" })
+  })
+
+  it("freezes a revoked device's history at the watermark", async () => {
+    const { relay, laptop, code } = await enrolled()
+    const { phone, phoneId } = await addPhone(relay, code)
+    await push(relay, phone, "p1", "phone before revoke")
+    await revokeDeviceAndRotate({
+      uid,
+      transport: relay.transport,
+      store: laptop,
+      targetDeviceId: phoneId,
+    })
+    const state = await laptop.loadState(uid)
+    const ns = Object.keys(state.epochs)[0]!
+    expect(state.revokedCutoffs[receiverKey(ns, 1, phoneId)]).toBe(1)
+    expect(
+      (await laptop.readMemories(uid)).find((m) => m.id === "p1")?.value
+    ).toEqual({ text: "phone before revoke" })
+  })
+
+  it("does not strand a committed rotation when quorum re-enrollment fails", async () => {
+    const { relay, laptop, code } = await enrolled()
+    const { phoneId } = await addPhone(relay, code)
+    relay.state.brokers = await brokers(3)
+    relay.state.failBefore.mpcEnroll = new Error("broker outage")
+    const result = await revokeDeviceAndRotate({
+      uid,
+      transport: relay.transport,
+      store: laptop,
+      targetDeviceId: phoneId,
+      quorum: {
+        threshold: 2,
+        brokers: relay.state.brokers,
+        pinnedMeasure: measure,
+        required: true,
+      },
+    })
+    expect(Object.values(result.rotated)).toEqual([2])
+    expect(result.mpcErrors).toHaveLength(1)
+    const state = await laptop.loadState(uid)
+    expect(Object.values(state.epochs)[0]?.epoch).toBe(2)
+    expect(state.pendingRotation).toBeNull()
+    // The laptop can keep writing in the new epoch.
+    await push(relay, laptop, "after", "after the outage")
+  })
+
+  it("refuses to rotate when a required quorum cannot be resealed", async () => {
+    const { relay, laptop, code } = await enrolled()
+    const { phoneId } = await addPhone(relay, code)
+    let rotations = 0
+    const rotate = relay.transport.rotate
+    relay.transport.rotate = async (body) => {
+      rotations += 1
+      return rotate(body)
+    }
+    for (const quorum of [
+      { brokers: [], pinnedMeasure: measure },
+      { brokers: await brokers(3), pinnedMeasure: "" },
+    ])
+      await expect(
+        revokeDeviceAndRotate({
+          uid,
+          transport: relay.transport,
+          store: laptop,
+          targetDeviceId: phoneId,
+          quorum: { threshold: 2, required: true, ...quorum },
+        })
+      ).rejects.toMatchObject({ code: "quorum_reseal_unavailable" })
+    expect(rotations).toBe(0)
+    const keybag = await relay.transport.keybag()
+    const roster = await verifyRoster(
+      keybag.roster,
+      fromB64(keybag.rootIdentityPub),
+      uid
+    )
+    expect(roster.devices.get(phoneId)?.status).toBe("active")
+  })
+
+  it("resumes a revocation whose rotation committed but whose answer was lost", async () => {
+    const { relay, laptop, code } = await enrolled()
+    const { phoneId } = await addPhone(relay, code)
+    // First namespace rotation fails before commit: a plain retry works.
+    relay.state.failBefore.rotate = new Error("network")
+    await expect(
+      revokeDeviceAndRotate({
+        uid,
+        transport: relay.transport,
+        store: laptop,
+        targetDeviceId: phoneId,
+      })
+    ).rejects.toThrow("network")
+    // Now the relay commits the REVOKE and epoch 2, but the answer is lost.
+    relay.state.failAfter.rotate = new Error("connection reset")
+    await expect(
+      revokeDeviceAndRotate({
+        uid,
+        transport: relay.transport,
+        store: laptop,
+        targetDeviceId: phoneId,
+      })
+    ).rejects.toThrow("connection reset")
+    expect((await laptop.loadState(uid)).pendingRotation).toMatchObject({
+      targetDeviceId: phoneId,
+    })
+    // The phone is revoked on the relay, so only a resume can finish.
+    const resumed = await revokeDeviceAndRotate({
+      uid,
+      transport: relay.transport,
+      store: laptop,
+      targetDeviceId: phoneId,
+    })
+    expect(Object.values(resumed.rotated)).toEqual([3])
+    expect((await laptop.loadState(uid)).pendingRotation).toBeNull()
+    const keybag = await relay.transport.keybag()
+    expect(new Set(keybag.epochKeybags.map((row) => row.epoch))).toEqual(
+      new Set([3])
+    )
+    expect(keybag.epochKeybags.map((row) => row.targetDeviceId)).not.toContain(
+      phoneId
+    )
+    // A second call for the finished revocation is refused.
+    await expect(
+      revokeDeviceAndRotate({
+        uid,
+        transport: relay.transport,
+        store: laptop,
+        targetDeviceId: phoneId,
+      })
+    ).rejects.toMatchObject({ code: "unknown_device" })
   })
 })
 
 describe("revoke without namespaces", () => {
   it("still appends the signed revoke to the roster", async () => {
     const { relay, laptop, code } = await enrolled()
-    const phone = createMemoryDeviceStore()
-    const { deviceId: phoneId } = await restoreFromRecovery({
-      uid,
-      code,
-      transport: relay.transport,
-      store: phone,
-      platform: "android",
-    })
+    const { phoneId } = await addPhone(relay, code)
     // This laptop holds no namespace keys (e.g. after a shred).
-    await laptop.saveState(uid, {
-      ...(await laptop.loadState(uid)),
-      epochs: {},
-      senders: {},
+    await shredNamespace({
+      uid,
+      transport: relay.transport,
+      store: laptop,
+      namespaceId: Object.keys((await laptop.loadState(uid)).epochs)[0]!,
     })
     const { rotated } = await revokeDeviceAndRotate({
       uid,
@@ -348,7 +662,11 @@ describe("revoke without namespaces", () => {
     })
     expect(rotated).toEqual({})
     const keybag = await relay.transport.keybag()
-    const roster = await verifyRoster(keybag.roster, keybag.identityPub)
+    const roster = await verifyRoster(
+      keybag.roster,
+      fromB64(keybag.rootIdentityPub),
+      uid
+    )
     expect(roster.devices.get(phoneId)?.status).toBe("revoked")
   })
 })
@@ -356,13 +674,7 @@ describe("revoke without namespaces", () => {
 describe("shred", () => {
   it("removes the namespace on the relay and locally", async () => {
     const { relay, laptop } = await enrolled()
-    await pushMemories({
-      uid,
-      transport: relay.transport,
-      store: laptop,
-      kgId: kg,
-      ops: [{ id: "gone", value: { text: "forget me" } }],
-    })
+    await push(relay, laptop, "gone", "forget me")
     const ns = (await laptop.loadState(uid)).namespaces[kg]!
     await shredNamespace({
       uid,
@@ -372,6 +684,8 @@ describe("shred", () => {
     })
     expect(relay.state.shredded).toEqual([ns])
     expect(relay.state.envelopes).toHaveLength(0)
+    expect(relay.state.keybags).toHaveLength(0)
+    expect((await relay.transport.status()).namespaces).toEqual([])
     expect(await laptop.readMemories(uid)).toEqual([])
     expect((await laptop.loadState(uid)).epochs[ns]).toBeUndefined()
   })

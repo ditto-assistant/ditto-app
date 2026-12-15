@@ -94,6 +94,67 @@ export function fromHex(hex: string): Bytes {
 export const toB64u = (bytes: Uint8Array): string => encodeBase64URL(bytes)
 export const fromB64u = (value: string): Bytes => decodeBase64URL(value)
 
+/** Thrown for any malformed base64 input, so callers can map one error. */
+export class Base64Error extends Error {
+  constructor() {
+    super("invalid base64")
+    this.name = "Base64Error"
+  }
+}
+
+/**
+ * Standard, padded base64 (RFC 4648 §4). This is how Go's `encoding/json`
+ * writes and reads `[]byte`, so every binary field on the relay wire uses it.
+ */
+export function toB64(bytes: Uint8Array): string {
+  let binary = ""
+  for (let i = 0; i < bytes.length; i++)
+    binary += String.fromCharCode(bytes[i]!)
+  return btoa(binary)
+}
+
+const B64_PATTERN =
+  /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/
+
+export function fromB64(value: string): Bytes {
+  if (!B64_PATTERN.test(value)) throw new Base64Error()
+  let binary: string
+  try {
+    binary = atob(value)
+  } catch {
+    throw new Base64Error()
+  }
+  const out = alloc(binary.length)
+  for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i)
+  return out
+}
+
+/** Strict base64url decode: rejects lengths and characters `atob` would. */
+export function fromB64uStrict(value: string): Bytes {
+  if (!/^[A-Za-z0-9_-]*$/.test(value) || value.length % 4 === 1)
+    throw new Base64Error()
+  try {
+    return fromB64u(value)
+  } catch {
+    throw new Base64Error()
+  }
+}
+
+/**
+ * The relay's canonical context encoding (`sovereigncrypto.Bind`): the domain,
+ * then each part, each with a big-endian uint32 length prefix, so no two
+ * different tuples encode the same bytes. Used for HPKE info strings, AADs and
+ * roster hashes.
+ */
+export function bind(domain: string, ...parts: Uint8Array[]): Bytes {
+  const all = [utf8(domain), ...parts]
+  return concat(...all.flatMap((part) => [u32be(part.length), part]))
+}
+
+/** Lowercase hex check for fixed-size ids. */
+export const isHex = (value: string, bytes: number) =>
+  value.length === bytes * 2 && /^[0-9a-f]*$/.test(value)
+
 /** Constant-time over equal lengths; lengths are not secret here. */
 export function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
   if (a.length !== b.length) return false
