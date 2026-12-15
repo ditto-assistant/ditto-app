@@ -15,6 +15,15 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { useFeature } from "@/hooks/useFeatures"
+import { notifyError } from "@/lib/errors"
+import {
+  cachedStudentPrivateThreadId,
+  ensureStudentPrivateThread,
+  findStudentPrivateSessionForAgent,
+  getActiveStudentSpaceKgID,
+  invalidateStudentPrivateThreadQueries,
+  tryUseQueryClient,
+} from "@/lib/studentPrivateThread"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
@@ -79,6 +88,10 @@ const RAIL_DIRECTORY_REQUESTS = 6
  * shows its sections as icons. A chat app's chats need the pane's width, so picking one unfolds it.
  */
 export default function StudioRail(props: {
+  /** Student-role Space: hide builder tools and route agent clicks to private threads. */
+  student?: boolean
+  /** Active Space graph ID for scoping student private-thread lookups/creation. */
+  studentKgID?: string
   /** The space switcher, folded to its glyph, rendered by the sidebar. */
   space?: JSX.Element
   /** The account menu trigger, rendered for the rail by the sidebar. */
@@ -90,8 +103,11 @@ export default function StudioRail(props: {
   const threadsFolded = useFeature(FLAG_FOLD_THREADS)
   const surfaces = useSurfaceCoordinator()
   const navigation = useShellNavigation()
+  const isStudent = () => !!props.student
   const settingsActive = () => mainSurface() === "settings"
-  const codeActive = () => destinationForSurface(mainSurface()) === "code"
+  const filesActive = () => destinationForSurface(mainSurface()) === "files"
+  const codeActive = () =>
+    !isStudent() && destinationForSurface(mainSurface()) === "code"
   // The rail's scroller, handed to the agents so their read-ahead observer
   // has its root even when they are built before the rail is attached.
   const [scroller, setScroller] = createSignal<HTMLElement>()
@@ -113,7 +129,7 @@ export default function StudioRail(props: {
           <BrandIcon name="search" />
         </RailItem>
         {/* One chat per agent under fold_threads (DITTO-2110). */}
-        <Show when={!threadsFolded()}>
+        <Show when={!threadsFolded() && !isStudent()}>
           <RailItem
             label={t(msg("New chat"))}
             onClick={() => surfaces.openNewChat()}
@@ -122,21 +138,39 @@ export default function StudioRail(props: {
           </RailItem>
         </Show>
         <Launcher placement="right-start" onDrill={navigation.openSidebar} />
-        <RailItem
-          class="studio-rail__code"
-          label={t(msg("Code"))}
-          current={codeActive()}
-          onClick={() => surfaces.openPrimary("code")}
+        <Show
+          when={isStudent()}
+          fallback={
+            <RailItem
+              class="studio-rail__code"
+              label={t(msg("Code"))}
+              current={codeActive()}
+              onClick={() => surfaces.openPrimary("code")}
+            >
+              <BrandIcon name="code-mode" />
+            </RailItem>
+          }
         >
-          <BrandIcon name="code-mode" />
-        </RailItem>
+          <RailItem
+            class="studio-rail__lessons"
+            label={t(msg("Lessons"))}
+            current={filesActive()}
+            onClick={() => surfaces.openFiles({ workspaceId: null })}
+          >
+            <BrandIcon name="docs-folder" />
+          </RailItem>
+        </Show>
       </div>
       <div ref={setScroller} class="studio-rail__scroll">
         <Show
           when={settingsActive()}
           fallback={
             <Loading fallback={<RailSkeleton />}>
-              <RailAgents scroller={scroller} />
+              <RailAgents
+                scroller={scroller}
+                student={isStudent()}
+                studentKgID={props.studentKgID}
+              />
             </Loading>
           }
         >
@@ -149,11 +183,17 @@ export default function StudioRail(props: {
 }
 
 /** Ditto, the chat apps and the person's agents, as faces on the rail. */
-function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
+function RailAgents(props: {
+  scroller: () => HTMLElement | undefined
+  student?: boolean
+  studentKgID?: string
+}) {
   const t = useT()
   const surfaces = useSurfaceCoordinator()
   const navigation = useShellNavigation()
   const threads = useThreads()
+  const queryClient = tryUseQueryClient()
+  const isStudent = () => !!props.student
   const modal = useModal()
   const contextMenus = useSidebarContextMenus()
   const { streamingThreadIds, threadAgentId } = useThreadStreaming()
@@ -185,6 +225,8 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
     )
   })
 
+  const studentScopeKg = (agent: ChatAgent): string | undefined =>
+    props.studentKgID || getActiveStudentSpaceKgID() || agent.kgId || undefined
   const mainThreadOf = (agent: ChatAgent): string => mainThreadIdOf(agent)
   // The same rule as the pane's rows, so the rail marks the same agent.
   const isActive = (agent: ChatAgent): boolean => {
@@ -196,12 +238,54 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
       return true
     if (mainSurface() !== "chat") return false
     const active = threads.activeThreadId()
+    if (isStudent() && active) {
+      const kg = studentScopeKg(agent)
+      const priv = findStudentPrivateSessionForAgent(
+        agent.id,
+        threads.sessions(),
+        kg
+      )
+      if (
+        priv?.id === active ||
+        cachedStudentPrivateThreadId(kg, agent.id) === active
+      ) {
+        return true
+      }
+    }
     return agent.kind === "main"
       ? isMainAgentActiveThread(agent, active)
       : active === mainThreadOf(agent)
   }
   const openBot = (agent: ChatAgent): void => {
     announceSidebarBurrowIfSwitching(pixelStageKeyFor(agent))
+    if (isStudent()) {
+      const kg = studentScopeKg(agent)
+      const existing = findStudentPrivateSessionForAgent(
+        agent.id,
+        threads.sessions(),
+        kg
+      )
+      if (existing) {
+        threads.registerThreadMetadata(existing, [agent])
+        surfaces.openThread(existing.id)
+        return
+      }
+      if (kg) {
+        void ensureStudentPrivateThread(kg, agent.id).then((res) => {
+          if (!res.ok) {
+            notifyError(res.err, t, {
+              operation: t(msg("Couldn't open this chat")),
+              where: "Sidebar",
+            })
+            return
+          }
+          threads.registerThreadMetadata(res.ok, [agent])
+          invalidateStudentPrivateThreadQueries(queryClient, agent.id)
+          surfaces.openThread(res.ok.id)
+        })
+        return
+      }
+    }
     if (agent.kind === "main") surfaces.openMainAgent()
     else {
       threads.registerThreadMetadata(synthesizeAgentMainThread(agent), [agent])
@@ -405,7 +489,11 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
 
   return (
     <>
-      <Show when={primary()}>
+      <Show
+        when={
+          !isStudent() || pane.others().length === 0 ? primary() : undefined
+        }
+      >
         {(main) => (
           <RailItem
             class="studio-rail__agent studio-rail__ditto"
@@ -434,7 +522,7 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
           </RailItem>
         )}
       </Show>
-      <Show when={visibleRailApps().length > 0}>
+      <Show when={!isStudent() && visibleRailApps().length > 0}>
         <span class="studio-rail__divider" aria-hidden="true" />
         <For each={visibleRailApps()} keyed={(entry) => entry.key}>
           {(entry) => (

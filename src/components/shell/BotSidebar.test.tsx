@@ -115,6 +115,10 @@ const mocks = vi.hoisted(() => ({
     status: "main" | "resolved" | "loading" | "missing"
     label: string
     canWrite: boolean
+    canChat?: boolean
+    canAdminister?: boolean
+    role?: "owner" | "admin" | "editor" | "student" | "viewer"
+    isStudent?: boolean
     owned?: boolean
     mode?: "personal" | "company" | "shared"
     ready: boolean
@@ -2901,5 +2905,65 @@ describe("BotSidebar", () => {
     )
     expect(mocks.setMessage).not.toHaveBeenCalled()
     expect(mocks.focusMainInput).not.toHaveBeenCalled()
+  })
+
+  it("hides New agent and routes student agent clicks to their private thread", async () => {
+    mocks.graphState = {
+      alias: "test-org/test-course",
+      kgID: "app_test-course_owner",
+      status: "resolved",
+      label: "Test Course",
+      canWrite: false,
+      canChat: true,
+      canAdminister: false,
+      role: "student",
+      isStudent: true,
+      ready: true,
+    }
+    mocks.agents = () => [
+      agent("course-coach", {
+        name: "Course Coach",
+        mainThreadId: "coach-shared-main",
+        kgId: "app_test-course_owner",
+      }),
+    ]
+    mocks.sessions = [
+      {
+        id: "student-private-thread-1",
+        type: "chat",
+        title: "Course Coach",
+        status: "active",
+        pinned: false,
+        agentId: "course-coach",
+        threadKind: "normal",
+        visibility: "private",
+        kgID: "app_test-course_owner",
+        createdAt: "2026-12-15T10:00:00Z",
+        updatedAt: "2026-12-15T10:00:00Z",
+      },
+    ]
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <ContextMenuProvider>
+          <BotSidebar />
+        </ContextMenuProvider>
+      </QueryClientProvider>
+    ))
+    flush()
+
+    expect(screen.queryByRole("button", { name: /New agent/i })).toBeNull()
+    expect(screen.queryByText("Your agents")).toBeNull()
+    expect(screen.getByText("Course")).toBeTruthy()
+
+    fireEvent.click(screen.getByRole("button", { name: /^Course Coach$/i }))
+    flush()
+
+    await waitFor(() =>
+      expect(mocks.openThread).toHaveBeenCalledWith("student-private-thread-1")
+    )
+    expect(mocks.openThread).not.toHaveBeenCalledWith("coach-shared-main")
   })
 })

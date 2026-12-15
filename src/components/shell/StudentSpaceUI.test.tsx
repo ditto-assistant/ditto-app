@@ -1,0 +1,447 @@
+import {
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { createSignal, flush } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { type ChatAgent, ChatAgentSchema } from "@/api/chatAgents"
+import type { Session } from "@/api/sessions"
+import { clearStudentPrivateThreadCache } from "@/lib/studentPrivateThread"
+import { useStudentSpaceThreadRedirect } from "@/hooks/useStudentSpaceThreadRedirect"
+import { ShellNavigationContext } from "./ShellNavigationContext"
+import StudioSidebar from "./StudioSidebar"
+import StudioRail from "./StudioRail"
+
+const mocks = vi.hoisted(() => ({
+  isStudent: true,
+  kgID: "app_test-course_owner",
+  surface: "chat",
+  activeThreadId: null as string | null,
+  agents: [] as ChatAgent[],
+  sessions: [] as Session[],
+  threadsPending: false,
+  openFiles: vi.fn(),
+  openPrimary: vi.fn(),
+  openThread: vi.fn(),
+  openMainAgent: vi.fn(),
+  openNewChat: vi.fn(),
+  openSettings: vi.fn(),
+  openSidebar: vi.fn(),
+  openQuickSearch: vi.fn(),
+  registerThreadMetadata: vi.fn(),
+  createChatAgentThread: vi.fn(),
+  invalidateQueries: vi.fn(),
+  notifyError: vi.fn(),
+}))
+
+vi.mock("@/lib/errors", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/errors")>()
+  return {
+    ...actual,
+    notifyError: mocks.notifyError,
+  }
+})
+
+vi.mock("@/api/chatAgents", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/chatAgents")>()
+  return {
+    ...actual,
+    createChatAgentThread: mocks.createChatAgentThread,
+  }
+})
+
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => mocks.kgID,
+  useActiveGraphState: () => () => ({
+    alias: "test-org/test-course",
+    kgID: mocks.kgID,
+    status: "resolved" as const,
+    label: "Test Course",
+    canWrite: !mocks.isStudent,
+    canChat: true,
+    canAdminister: !mocks.isStudent,
+    role: mocks.isStudent ? ("student" as const) : ("owner" as const),
+    isStudent: mocks.isStudent,
+    ready: true,
+  }),
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => ({ uid: "student-user-1" }),
+    accountSessions: () => [],
+    activeAccountID: () => "student-user-1",
+    switchAccount: vi.fn(),
+    addAccount: vi.fn(),
+    signOut: vi.fn(),
+    signOutAll: vi.fn(),
+  }),
+}))
+
+vi.mock("@/hooks/useHomeScreen", () => ({
+  agentTasksView: () => "tasks",
+  mainSurface: () => mocks.surface,
+  settingsSurfaceTab: () => "account",
+  settingsReturnSurface: () => "chat",
+  returnFromSettings: vi.fn(),
+}))
+
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({
+    openFiles: mocks.openFiles,
+    openPrimary: mocks.openPrimary,
+    openThread: mocks.openThread,
+    openMainAgent: mocks.openMainAgent,
+    openNewChat: mocks.openNewChat,
+    openSettings: mocks.openSettings,
+  }),
+}))
+
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({
+    activeThreadId: () => mocks.activeThreadId,
+    sidebarAgents: () => mocks.agents,
+    sessions: () => mocks.sessions,
+    isPending: () => mocks.threadsPending,
+    registerThreadMetadata: mocks.registerThreadMetadata,
+    setEditingSession: vi.fn(),
+    isThreadUnread: () => false,
+    sidebarCounts: () => undefined,
+  }),
+}))
+
+vi.mock("@/hooks/useThreadStreaming", () => ({
+  useThreadStreaming: () => ({
+    isThreadStreaming: () => false,
+    streamingThreadIds: () => [],
+    threadAgentId: () => undefined,
+  }),
+}))
+
+vi.mock("@/hooks/useHasConnectedApps", () => ({
+  useHasConnectedApps: () => () => false,
+}))
+
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: () => () => false,
+  useFeatures: () => ({ dataUpdatedAt: 0 }),
+}))
+
+vi.mock("@/hooks/useModal", () => ({
+  ModalId: { newThread: 10 },
+  useModal: () => ({
+    createOpenHandler: () => vi.fn(),
+    getModalState: () => undefined,
+  }),
+}))
+
+vi.mock("@/hooks/usePendingAgentThread", () => ({
+  pendingAgentThread: () => null,
+}))
+
+vi.mock("@/hooks/useResourceBilling", () => ({
+  useResourceBilling: () => ({
+    query: { isSuccess: false, isRefetchError: false, data: undefined },
+  }),
+}))
+
+vi.mock("@/hooks/useUser", () => ({
+  useUser: () => ({ isPending: true, isError: false, data: undefined }),
+}))
+
+vi.mock("@/hooks/useStartFeedbackReport", () => ({
+  useStartFeedbackReport: () => vi.fn(),
+}))
+
+vi.mock("@tanstack/solid-query", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/solid-query")>()),
+  useQueryClient: () => ({
+    getQueryData: () => undefined,
+    invalidateQueries: mocks.invalidateQueries,
+  }),
+  useQuery: () => ({ isSuccess: false, data: undefined }),
+}))
+
+vi.mock("@/components/shell/WorkspaceStrip", () => ({
+  SidebarSpaceSwitcher: () => <button type="button">Test Course</button>,
+}))
+
+vi.mock("@/components/shell/Launcher", () => ({
+  default: () => <button type="button">Tools</button>,
+}))
+
+vi.mock("@/components/shell/BotSidebar", () => ({
+  default: () => (
+    <nav aria-label="Course agents">
+      <button type="button">Course Coach</button>
+    </nav>
+  ),
+}))
+
+vi.mock("./agentPane", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./agentPane")>()
+  return {
+    ...actual,
+    useAgentPaneDirectory: () => ({
+      directory: {
+        agents: () => mocks.agents,
+        hasNextPage: () => false,
+        isFetching: () => false,
+        isError: () => false,
+        fetchNextPage: vi.fn(),
+      },
+      agents: () => mocks.agents,
+      primary: () => mocks.agents.find((agent) => agent.kind === "main"),
+      others: () => mocks.agents.filter((agent) => agent.kind !== "main"),
+      apps: () => [],
+      aiApps: () => [],
+      clients: () => [],
+      routers: () => [],
+      unreadApps: () => 0,
+    }),
+  }
+})
+
+const coachAgent = ChatAgentSchema.parse({
+  id: "coach-agent-1",
+  name: "Course Coach",
+  kind: "agent",
+  mainThreadId: "coach-shared-main",
+  kgId: "app_test-course_owner",
+  metadata: { agentProfile: "course_coach" },
+})
+
+const privateCoachSession: Session = {
+  id: "student-private-thread-1",
+  type: "chat",
+  title: "Course Coach",
+  status: "active",
+  pinned: false,
+  agentId: "coach-agent-1",
+  threadKind: "normal",
+  visibility: "private",
+  kgID: "app_test-course_owner",
+  createdAt: "2026-12-15T10:00:00Z",
+  updatedAt: "2026-12-15T10:00:00Z",
+}
+
+describe("Student Space UI and private thread routing", () => {
+  beforeEach(() => {
+    clearStudentPrivateThreadCache()
+    mocks.isStudent = true
+    mocks.kgID = "app_test-course_owner"
+    mocks.surface = "chat"
+    mocks.activeThreadId = "coach-shared-main"
+    mocks.agents = [coachAgent]
+    mocks.sessions = []
+    mocks.threadsPending = false
+    mocks.openFiles.mockReset()
+    mocks.openPrimary.mockReset()
+    mocks.openThread.mockReset()
+    mocks.openMainAgent.mockReset()
+    mocks.openNewChat.mockReset()
+    mocks.openSettings.mockReset()
+    mocks.registerThreadMetadata.mockReset()
+    mocks.createChatAgentThread.mockReset()
+    mocks.invalidateQueries.mockReset()
+    mocks.notifyError.mockReset()
+  })
+
+  afterEach(() => {
+    cleanup()
+  })
+
+  it("hides Code and Connect apps for a student and exposes one-click Lessons in StudioSidebar", () => {
+    render(() => (
+      <ShellNavigationContext
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => true,
+          openQuickSearch: mocks.openQuickSearch,
+        }}
+      >
+        <StudioSidebar />
+      </ShellNavigationContext>
+    ))
+    flush()
+
+    expect(screen.queryByRole("button", { name: "Code" })).toBeNull()
+    expect(screen.queryByText("Connect apps")).toBeNull()
+    const lessonsBtn = screen.getByRole("button", { name: "Lessons" })
+    fireEvent.click(lessonsBtn)
+    expect(mocks.openFiles).toHaveBeenCalledWith({ workspaceId: null })
+  })
+
+  it("keeps Code and Connect apps visible for a Space owner", () => {
+    mocks.isStudent = false
+    render(() => (
+      <ShellNavigationContext
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => true,
+          openQuickSearch: mocks.openQuickSearch,
+        }}
+      >
+        <StudioSidebar />
+      </ShellNavigationContext>
+    ))
+    flush()
+
+    expect(screen.getByRole("button", { name: "Code" })).toBeTruthy()
+    expect(screen.getByText("Connect apps")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Lessons" })).toBeNull()
+  })
+
+  it("replaces Code with Lessons on StudioRail and opens the student private thread on agent click", async () => {
+    mocks.createChatAgentThread.mockResolvedValue({ ok: privateCoachSession })
+
+    render(() => (
+      <ShellNavigationContext
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: mocks.openQuickSearch,
+        }}
+      >
+        <StudioRail
+          student
+          account={<button type="button">Account</button>}
+          settingsNav={() => <nav />}
+        />
+      </ShellNavigationContext>
+    ))
+    flush()
+
+    expect(screen.queryByRole("button", { name: "Code" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "New chat" })).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "Lessons" }))
+    expect(mocks.openFiles).toHaveBeenCalledWith({ workspaceId: null })
+
+    fireEvent.click(screen.getByRole("button", { name: "Course Coach" }))
+    await waitFor(() => {
+      expect(mocks.createChatAgentThread).toHaveBeenCalledWith(
+        "coach-agent-1",
+        {},
+        "app_test-course_owner"
+      )
+      expect(mocks.openThread).toHaveBeenCalledWith("student-private-thread-1")
+    })
+    expect(mocks.invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["sessions"],
+    })
+    expect(mocks.invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["chatAgents"],
+    })
+    expect(mocks.invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["chatAgentThreads", "coach-agent-1"],
+    })
+    expect(mocks.openThread).not.toHaveBeenCalledWith("coach-shared-main")
+  })
+
+  it("surfaces errors via notifyError when student private thread creation fails on StudioRail", async () => {
+    mocks.createChatAgentThread.mockResolvedValue({
+      err: new Error("network failed"),
+    })
+
+    render(() => (
+      <ShellNavigationContext
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: mocks.openQuickSearch,
+        }}
+      >
+        <StudioRail
+          student
+          account={<button type="button">Account</button>}
+          settingsNav={() => <nav />}
+        />
+      </ShellNavigationContext>
+    ))
+    flush()
+
+    fireEvent.click(screen.getByRole("button", { name: "Course Coach" }))
+    await waitFor(() => {
+      expect(mocks.notifyError).toHaveBeenCalled()
+    })
+    expect(mocks.openThread).not.toHaveBeenCalled()
+  })
+
+  it("auto-redirects a student landing on a shared main thread to their private thread", async () => {
+    mocks.createChatAgentThread.mockResolvedValue({ ok: privateCoachSession })
+    const [tick] = createSignal(0)
+    renderHook(() => {
+      tick()
+      useStudentSpaceThreadRedirect()
+    })
+    flush()
+
+    await waitFor(() => {
+      expect(mocks.createChatAgentThread).toHaveBeenCalledWith(
+        "coach-agent-1",
+        {},
+        "app_test-course_owner"
+      )
+      expect(mocks.openThread).toHaveBeenCalledWith("student-private-thread-1")
+    })
+  })
+
+  it("does not redirect a student private-thread deep link while sessions are pending", async () => {
+    mocks.activeThreadId = "student-private-deep-link"
+    mocks.agents = [coachAgent]
+    mocks.sessions = []
+    mocks.threadsPending = true
+
+    const [tick] = createSignal(0)
+    renderHook(() => {
+      tick()
+      useStudentSpaceThreadRedirect()
+    })
+    flush()
+    await Promise.resolve()
+
+    expect(mocks.createChatAgentThread).not.toHaveBeenCalled()
+    expect(mocks.openThread).not.toHaveBeenCalled()
+  })
+
+  it("uses the active Space graph scope on StudioRail when ChatAgent.kgId is empty", () => {
+    const agentWithoutKg = ChatAgentSchema.parse({
+      id: "coach-agent-1",
+      name: "Course Coach",
+      kind: "agent",
+      mainThreadId: "coach-shared-main",
+      metadata: { agentProfile: "course_coach" },
+    })
+    mocks.agents = [agentWithoutKg]
+    mocks.sessions = [privateCoachSession]
+    mocks.activeThreadId = "student-private-thread-1"
+
+    render(() => (
+      <ShellNavigationContext
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: mocks.openQuickSearch,
+        }}
+      >
+        <StudioRail
+          student
+          studentKgID="app_test-course_owner"
+          account={<button type="button">Account</button>}
+          settingsNav={() => <nav />}
+        />
+      </ShellNavigationContext>
+    ))
+    flush()
+
+    const coachBtn = screen.getByRole("button", { name: "Course Coach" })
+    expect(coachBtn.getAttribute("aria-current")).toBe("page")
+    fireEvent.click(coachBtn)
+    expect(mocks.openThread).toHaveBeenCalledWith("student-private-thread-1")
+  })
+})
