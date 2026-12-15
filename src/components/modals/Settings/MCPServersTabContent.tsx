@@ -523,6 +523,13 @@ const ServerForm: Component<{
       : ""
   )
   const [enabled, setEnabled] = createSignal(props.server?.enabled ?? true)
+  let nameInput: HTMLInputElement | undefined
+
+  // The control that opened the form is gone or behind it, so keyboard and
+  // screen reader users land on the first field instead of <body>.
+  onSettled(() => {
+    nameInput?.focus()
+  })
 
   const buildHeaders = (): Record<string, string> | undefined => {
     const type = authType()
@@ -584,6 +591,9 @@ const ServerForm: Component<{
           <T>Name *</T>
         </label>
         <Input
+          ref={(element) => {
+            nameInput = element
+          }}
           id="server-name"
           placeholder={t(msg("My MCP Server"))}
           value={name()}
@@ -775,6 +785,31 @@ const MCPServersTabContent: Component = () => {
   >(new Set())
   const [showCreateForm, setShowCreateForm] = createSignal(false)
   const [editingServer, setEditingServer] = createSignal<MCPServer | null>(null)
+  // Where focus goes back to when the create/edit form closes. "Add Server"
+  // re-renders as a new node, so it is reached through its ref instead.
+  let formTrigger: HTMLElement | null = null
+  let addServerButton: HTMLButtonElement | undefined
+  const openServerForm = (server: MCPServer | null) => {
+    formTrigger =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null
+    if (server) setEditingServer(server)
+    else setShowCreateForm(true)
+  }
+  const closeServerForm = () => {
+    setShowCreateForm(false)
+    setEditingServer(null)
+    const trigger = formTrigger
+    formTrigger = null
+    requestAnimationFrame(() => {
+      // Only rescue focus the closing form dropped; never steal it.
+      const active = document.activeElement
+      if (active && active !== document.body && active.isConnected) return
+      const target = trigger?.isConnected ? trigger : addServerButton
+      target?.focus()
+    })
+  }
   const [expandedServerId, setExpandedServerId] = createSignal<string | null>(
     null
   )
@@ -1115,7 +1150,7 @@ const MCPServersTabContent: Component = () => {
       track("mcp_servers", { action: "create" })
       const created = await createServerMutation.mutate(request)
       createdServerId = created.id
-      setShowCreateForm(false)
+      closeServerForm()
       // A partner's own server is that partner's app: it lives on Connectors,
       // and its sign-in runs from there.
       if (created.connector) {
@@ -1152,7 +1187,7 @@ const MCPServersTabContent: Component = () => {
         id: server.id,
         request,
       })
-      setEditingServer(null)
+      closeServerForm()
     } catch {
       // Error handled by mutation hook
     }
@@ -1227,10 +1262,7 @@ const MCPServersTabContent: Component = () => {
                 onSubmit={
                   editingServer() ? handleUpdateServer : handleCreateServer
                 }
-                onCancel={() => {
-                  setShowCreateForm(false)
-                  setEditingServer(null)
-                }}
+                onCancel={closeServerForm}
                 isLoading={
                   createServerMutation.isPending ||
                   updateServerMutation.isPending
@@ -1281,9 +1313,12 @@ const MCPServersTabContent: Component = () => {
             action={
               <Show when={!showCreateForm() && !editingServer()}>
                 <Button
+                  ref={(element: HTMLButtonElement) => {
+                    addServerButton = element
+                  }}
                   variant="outline"
                   size="sm"
-                  onClick={() => setShowCreateForm(true)}
+                  onClick={() => openServerForm(null)}
                 >
                   <Plus class="h-4 w-4 mr-1" />
                   <T>Add Server</T>
@@ -1327,7 +1362,7 @@ const MCPServersTabContent: Component = () => {
                     {(server) => (
                       <ServerRow
                         server={server}
-                        onEdit={setEditingServer}
+                        onEdit={openServerForm}
                         onDelete={handleDeleteServer}
                         onToggleEnabled={handleToggleEnabled}
                         onToggleExpand={handleToggleExpand}

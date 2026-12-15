@@ -197,6 +197,47 @@ describe("MCPServersTabContent", () => {
     ).toBeInTheDocument()
   })
 
+  it("moves focus into the Create Server form and back to Add Server on Cancel", async () => {
+    renderTab()
+
+    const add = screen.getByRole("button", { name: "Add Server" })
+    add.focus()
+    fireEvent.click(add)
+    flush()
+
+    const name = await screen.findByLabelText("Name *")
+    await vi.waitFor(() => expect(document.activeElement).toBe(name))
+    expect(screen.queryByRole("button", { name: "Add Server" })).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    flush()
+
+    // Add Server comes back as a new node; focus lands on it, not <body>.
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Add Server" })
+      )
+    )
+  })
+
+  it("returns focus to the server's Edit button when the edit form is cancelled", async () => {
+    mocks.servers = [makeServer()]
+    renderTab()
+
+    const edit = screen.getByRole("button", { name: "Edit server" })
+    edit.focus()
+    fireEvent.click(edit)
+    flush()
+
+    const name = await screen.findByLabelText("Name *")
+    await vi.waitFor(() => expect(document.activeElement).toBe(name))
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    flush()
+
+    await vi.waitFor(() => expect(document.activeElement).toBe(edit))
+  })
+
   it("refreshes custom MCP server tools from both the row action and expanded panel with per-row loading state", async () => {
     let resolveRefresh!: (value: unknown) => void
     mocks.refreshTools.mockImplementation(
