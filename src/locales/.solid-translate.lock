@@ -74969,6 +74969,50 @@
     "On mobile, the time now sits beside the agent name, with unread and Needs you badges stacked below. This gives message previews more room and keeps the row easier to scan.": {
       "hash": "0b2d9eb98c8730ff",
       "source": "On mobile, the time now sits beside the agent name, with unread and Needs you badges stacked below. This gives message previews more room and keeps the row easier to scan."
+    },
+    "Context hint: “{{mention}}” likely refers to {{fullName}}": {
+      "hash": "810901f1290be66b",
+      "source": "Context hint: “{{mention}}” likely refers to {{fullName}}"
+    },
+    "See helpful context for memory matches": {
+      "hash": "63b6e1056658a2de",
+      "source": "See helpful context for memory matches"
+    },
+    "Surfaced alongside a relative timeline anchor in chronological order": {
+      "hash": "6ed0614a8aa34d21",
+      "source": "Surfaced alongside a relative timeline anchor in chronological order"
+    },
+    "Surfaced via relative timeline anchor (“{{term}}”)": {
+      "hash": "8fb0e9565a837b09",
+      "source": "Surfaced via relative timeline anchor (“{{term}}”)"
+    },
+    "The full-screen control now works for videos played in Ditto Desktop.": {
+      "hash": "2a54ca2fada439bf",
+      "source": "The full-screen control now works for videos played in Ditto Desktop."
+    },
+    "Timeline anchor": {
+      "hash": "bc32448508bd509e",
+      "source": "Timeline anchor"
+    },
+    "Timeline anchor · {{term}}": {
+      "hash": "865747372dc10c97",
+      "source": "Timeline anchor · {{term}}"
+    },
+    "Understand recalled memories": {
+      "hash": "638fd2bedb3bc0ad",
+      "source": "Understand recalled memories"
+    },
+    "Use full screen video playback": {
+      "hash": "bb71aa5606206783",
+      "source": "Use full screen video playback"
+    },
+    "Watch videos on desktop": {
+      "hash": "a10477b5bfca0fe7",
+      "source": "Watch videos on desktop"
+    },
+    "When available, recalled memories now clarify which person a name refers to and show timeline-anchor cues. Direct matches stay uncluttered.": {
+      "hash": "d839b16790e33d8f",
+      "source": "When available, recalled memories now clarify which person a name refers to and show timeline-anchor cues. Direct matches stay uncluttered."
     }
   }
 }

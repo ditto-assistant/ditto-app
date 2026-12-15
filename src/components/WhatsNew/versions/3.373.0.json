@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand recalled memories",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See helpful context for memory matches",
+          "description": "When available, recalled memories now clarify which person a name refers to and show timeline-anchor cues. Direct matches stay uncluttered."
+        }
+      ]
+    }
+  ]
+}
