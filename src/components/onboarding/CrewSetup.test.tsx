@@ -190,8 +190,8 @@ it("refuses invented instructions, unknown modes and noncanonical selections", (
 
 it("carries each selected Pixel appearance in order and rejects unsupported styles", () => {
   const id = "crew-v4-four-sales-0-gsm-weekly-p14"
-  expect(crewPlan(id)?.request).toContain("sky drop Pixel avatar for Research")
-  expect(crewPlan(id)?.request).toContain("signal tall Pixel avatar for Sales")
+  expect(crewPlan(id)?.request).toContain("sky drop avatar for Research")
+  expect(crewPlan(id)?.request).toContain("signal tall avatar for Sales")
   for (const suffix of ["1", "66", "000", "12-x"])
     expect(crewPlan(id.slice(0, -2) + suffix)).toBeNull()
 })

@@ -132,13 +132,7 @@ function worldPlan(intent: string) {
     members
       ?.map(
         ({ name, look }) =>
-          "Use a " +
-          look.color +
-          " " +
-          look.shape +
-          " Pixel avatar for " +
-          name +
-          "."
+          "Use a " + look.color + " " + look.shape + " avatar for " + name + "."
       )
       .join(" "),
     "Show me a preview with next steps. Ask before connecting, scheduling, sending or making changes.",
