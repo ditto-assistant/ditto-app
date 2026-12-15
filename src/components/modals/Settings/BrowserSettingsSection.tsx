@@ -1395,7 +1395,13 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
             </table>
           </div>
           <p class="text-[11px] text-muted-foreground">
-            <T>Only sites with custom permissions appear here.</T>
+            <T>
+              Only sites with custom permissions appear here. Adding a social
+              site such as x.com or instagram.com with Posting set to Always
+              allow enables unattended local posting on that site (subject to
+              each platform's automation rules); sign-in, 2FA, security
+              settings, and password fields still require confirmation.
+            </T>
           </p>
         </div>
       </SettingsGroup>

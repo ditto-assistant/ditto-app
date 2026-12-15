@@ -151,6 +151,9 @@ describe("BrowserSettingsSection", () => {
     ))
 
     await waitFor(() => expect(getSettings).toHaveBeenCalledTimes(1))
+    expect(
+      view.getByText(/enables unattended local posting on that site/i)
+    ).toBeTruthy()
 
     fireEvent.click(view.getByTestId("browser-permissions-add-btn"))
     const patternInput = (await waitFor(() =>

@@ -203,6 +203,7 @@ interface RegisterLocalBrowserOptions {
     activeTabIndices?: number[]
     taskLabel?: string
   }) => void
+  onAutonomousSocialOriginsChange?: (origins: string[]) => void
   trustedSender: (event: IpcMainInvokeEvent) => boolean
   isAppContents: (contents: WebContents) => boolean
   openExternal?: (url: string) => Promise<void>
@@ -430,8 +431,19 @@ export function registerLocalBrowser(
       settingsStore = new BrowserSettingsStore({
         dataDir: app.getPath("userData"),
       })
+      let lastSocialOriginsKey = settingsStore
+        .getAutonomousSocialOrigins()
+        .join(",")
       settingsStore.onChange((next) => {
         emitSettings(next)
+        const nextSocialOrigins = settingsStore
+          ? settingsStore.getAutonomousSocialOrigins()
+          : []
+        const nextSocialOriginsKey = nextSocialOrigins.join(",")
+        if (nextSocialOriginsKey !== lastSocialOriginsKey) {
+          lastSocialOriginsKey = nextSocialOriginsKey
+          options.onAutonomousSocialOriginsChange?.(nextSocialOrigins)
+        }
         const rtWithUpdates = runtime as
           | (BrowserRuntime & {
               setDeveloperFullCdp?: (enabled: boolean) => void
