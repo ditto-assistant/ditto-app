@@ -61,6 +61,7 @@ import {
 } from "./googleMessagesSignIn"
 import { GoogleMessagesSidecarManager } from "./googleMessagesSidecar"
 import { GoogleMessagesVault } from "./googleMessagesVault"
+import { LinkedInCdpDriver } from "./linkedinCdpDriver"
 import {
   DesktopSessionPersistence,
   hashDesktopAccountUid,
@@ -469,6 +470,11 @@ function getChannelRuntime() {
         },
         cancelSignIn: () => cancelGoogleMessagesSignIn("closed"),
       },
+      linkedinDeps: {
+        driver: new LinkedInCdpDriver({
+          getRuntime: () => localBrowserHandle.getRuntime(),
+        }),
+      },
       emit: (event: unknown) => {
         for (const window of BrowserWindow.getAllWindows())
           if (desktopAppWebContents.has(window.webContents))
@@ -481,7 +487,8 @@ function getChannelRuntime() {
         isClaimed: (service: unknown) =>
           service === "discord" ||
           service === "googlemessages" ||
-          service === "telegram"
+          service === "telegram" ||
+          service === "linkedin"
             ? getMachineConnectorGrants().isClaimed(service)
             : true,
         claim: (service: unknown, uid: unknown) =>

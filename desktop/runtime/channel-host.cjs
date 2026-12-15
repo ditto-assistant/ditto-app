@@ -68,6 +68,7 @@ const services = new Set([
   "discord",
   "telegram",
   "googlemessages",
+  "linkedin",
   ...(process.platform === "darwin"
     ? ["imessage", "slack"]
     : process.platform === "win32"
@@ -89,6 +90,7 @@ const MACHINE_CONNECTOR_SERVICES = new Set([
   "discord",
   "googlemessages",
   "telegram",
+  "linkedin",
 ])
 // Methods an account without a grant may still call. `status` is redacted;
 // `login` is refused while the computer already holds a session.
@@ -107,7 +109,9 @@ class ConnectorNotSharedError extends Error {
           ? "Discord"
           : service === "telegram"
             ? "Telegram"
-            : "This chat app"
+            : service === "linkedin"
+              ? "LinkedIn"
+              : "This chat app"
     super(`${name} on this computer is not shared with this Ditto account.`)
     this.code = "connector-not-shared"
   }
@@ -322,6 +326,8 @@ class ChannelRuntime {
     discordDeps = undefined,
     googleMessages = undefined,
     googleMessagesDeps = undefined,
+    linkedin = undefined,
+    linkedinDeps = undefined,
     localSlack = undefined,
     slackDataDirs = undefined,
     slackDownloadDirs = undefined,
@@ -383,7 +389,9 @@ class ChannelRuntime {
         emit({ service: event.service, event: event.event })
       if (
         event &&
-        (event.service === "discord" || event.service === "googlemessages") &&
+        (event.service === "discord" ||
+          event.service === "googlemessages" ||
+          event.service === "linkedin") &&
         [
           "login.completed",
           "connection.ready",
@@ -399,6 +407,8 @@ class ChannelRuntime {
       discordDeps,
       googleMessages,
       googleMessagesDeps,
+      linkedin,
+      linkedinDeps,
       localSlack,
       slackDataDirs,
       slackDownloadDirs,
