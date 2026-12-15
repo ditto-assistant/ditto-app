@@ -54,6 +54,9 @@ import { isDesktopApp } from "@/lib/platform"
 
 type Purpose = "sign-in" | "link"
 type MobileApprovalTarget = "subwallet" | "browser"
+type WalletProgress =
+  | { kind: "connecting"; wallet: InjectedWalletInfo | null }
+  | { kind: "approving"; source: string; name: string }
 
 export type BittensorWalletFlowProps = {
   purpose: Purpose
@@ -64,6 +67,25 @@ export type BittensorWalletFlowProps = {
   onCancel?: () => void
   /** Native mobile: resume an unexpired PKCE approval after app relaunch. */
   initialMobileApproval?: PendingMobileApproval | null
+  /** Omit the browser start-step intro when an enclosing dialog already carries it. */
+  hideIntro?: boolean
+}
+
+function WalletApprovalStatus(props: { purpose: Purpose; walletName: string }) {
+  return (
+    <Show
+      when={props.purpose === "link"}
+      fallback={
+        <T>
+          Approve the sign-in in <Var>{props.walletName}</Var>…
+        </T>
+      }
+    >
+      <T>
+        Approve the request in <Var>{props.walletName}</Var>…
+      </T>
+    </Show>
+  )
 }
 
 type Step =
@@ -96,8 +118,23 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
   const [pasted, setPasted] = createSignal("")
   const [copied, setCopied] = createSignal(false)
   const detectedWallets = useInjectedBittensorWallets()
-  const [connectingWallet, setConnectingWallet] =
-    createSignal<InjectedWalletInfo | null>(null)
+  const [walletProgress, setWalletProgress] =
+    createSignal<WalletProgress | null>(null)
+  const connectingWallet = () => {
+    const progress = walletProgress()
+    return progress?.kind === "connecting" ? progress.wallet : null
+  }
+  const approvingWallet = () => {
+    const progress = walletProgress()
+    return progress?.kind === "approving" ? progress : null
+  }
+  const activeWalletSource = () => {
+    const progress = walletProgress()
+    if (!progress) return null
+    return progress.kind === "connecting"
+      ? (progress.wallet?.source ?? null)
+      : progress.source
+  }
   // Undefined until the desktop shell answers whether btcli is installed:
   // neither the btcli path nor the no-btcli fallback is chosen before that.
   const [btcli, setBtcli] = createSignal<boolean | undefined>(
@@ -127,7 +164,7 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
       setError(ue)
     } finally {
       setBusy(false)
-      setConnectingWallet(null)
+      setWalletProgress(null)
     }
   }
 
@@ -142,6 +179,11 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
   }
 
   const signAccount = async (account: WalletAccount) => {
+    setWalletProgress({
+      kind: "approving",
+      source: account.source,
+      name: walletDisplayName(account.source),
+    })
     await finish(
       props.purpose === "link"
         ? await linkBrowserWallet(account)
@@ -151,7 +193,7 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
 
   const connect = (wallet?: InjectedWalletInfo) =>
     run(async () => {
-      setConnectingWallet(wallet ?? null)
+      setWalletProgress({ kind: "connecting", wallet: wallet ?? null })
       const accounts = wallet
         ? await connectWalletSource(wallet.source)
         : await connectWallets()
@@ -388,82 +430,122 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
     <div class="space-y-4">
       <Switch>
         <Match when={step().kind === "start" && !desktop && !native}>
-          <p class="text-sm text-muted-foreground">
-            {props.purpose === "link" ? (
-              <T>
-                Connect your Bittensor wallet (Taostats, Talisman, SubWallet or
-                Polkadot.js), choose your coldkey and approve the request.
-              </T>
-            ) : detectedWallets().length > 1 ? (
-              <T>
-                Choose a wallet extension to sign in with your Bittensor
-                coldkey. Ditto never sees your keys.
-              </T>
-            ) : (
-              <T>
-                Sign in with your Bittensor coldkey. No email needed. Your
-                wallet signs a one-time message; Ditto never sees your keys.
-              </T>
-            )}
-          </p>
+          <Show when={props.purpose === "link" || !props.hideIntro}>
+            <p class="text-sm text-muted-foreground">
+              {props.purpose === "link" ? (
+                <T>
+                  Connect your Bittensor wallet (Taostats, Talisman, SubWallet
+                  or Polkadot.js), choose your coldkey and approve the request.
+                </T>
+              ) : detectedWallets().length > 1 ? (
+                <T>
+                  Choose a wallet extension to sign in with your Bittensor
+                  coldkey. Ditto never sees your keys.
+                </T>
+              ) : (
+                <T>
+                  Sign in with your Bittensor coldkey. No email needed. Your
+                  wallet signs a one-time message; Ditto never sees your keys.
+                </T>
+              )}
+            </p>
+          </Show>
           <Show
             when={detectedWallets().length > 1}
             fallback={
               <Button
-                class="h-11 w-full"
+                class="h-auto min-h-11 w-full py-2.5 text-center whitespace-normal"
                 disabled={busy()}
                 onClick={() => void connect(detectedWallets()[0])}
               >
-                <Show when={busy()} fallback={<Wallet class="h-4 w-4" />}>
-                  <Loader2 class="h-4 w-4 animate-spin" />
-                </Show>
                 <Show
-                  when={busy() && connectingWallet()?.name}
-                  fallback={
-                    <Show
-                      when={detectedWallets().length === 1}
-                      fallback={<T>Connect wallet</T>}
-                    >
-                      <T>
-                        Connect <Var>{detectedWallets()[0]!.name}</Var>
-                      </T>
-                    </Show>
-                  }
+                  when={busy()}
+                  fallback={<Wallet class="h-4 w-4 shrink-0" />}
                 >
-                  <T>
-                    Connecting to <Var>{connectingWallet()!.name}</Var>…
-                  </T>
+                  <Loader2 class="h-4 w-4 shrink-0 animate-spin" />
                 </Show>
+                <span aria-live="polite">
+                  <Switch
+                    fallback={
+                      <Show
+                        when={detectedWallets().length === 1}
+                        fallback={<T>Connect wallet</T>}
+                      >
+                        <T>
+                          Connect <Var>{detectedWallets()[0]!.name}</Var>
+                        </T>
+                      </Show>
+                    }
+                  >
+                    <Match when={busy() && approvingWallet()}>
+                      {(wallet) => (
+                        <WalletApprovalStatus
+                          purpose={props.purpose}
+                          walletName={wallet().name}
+                        />
+                      )}
+                    </Match>
+                    <Match when={busy() && connectingWallet()}>
+                      {(wallet) => (
+                        <T>
+                          Connecting to <Var>{wallet().name}</Var>…
+                        </T>
+                      )}
+                    </Match>
+                  </Switch>
+                </span>
               </Button>
             }
           >
-            <ul class="space-y-2" aria-label={t(msg("Wallet extensions"))}>
-              <For each={detectedWallets()} keyed={(w) => w.source}>
-                {(wallet) => (
-                  <li>
-                    <Button
-                      variant="outline"
-                      class="h-11 w-full justify-start gap-3 rounded-md border-border bg-input px-3 font-medium shadow-none"
-                      disabled={busy()}
-                      onClick={() => void connect(wallet())}
-                    >
-                      <Show
-                        when={
-                          busy() &&
-                          connectingWallet()?.source === wallet().source
-                        }
-                        fallback={
-                          <Wallet class="h-4 w-4 shrink-0 text-muted-foreground" />
-                        }
+            <div class="space-y-3">
+              <ul class="space-y-2" aria-label={t(msg("Wallet extensions"))}>
+                <For each={detectedWallets()} keyed={(w) => w.source}>
+                  {(wallet) => (
+                    <li>
+                      <Button
+                        variant="outline"
+                        class="h-11 w-full justify-start gap-3 rounded-md border-border bg-input px-3 font-medium shadow-none"
+                        disabled={busy()}
+                        onClick={() => void connect(wallet())}
                       >
-                        <Loader2 class="h-4 w-4 shrink-0 animate-spin" />
-                      </Show>
-                      <span>{wallet().name}</span>
-                    </Button>
-                  </li>
-                )}
-              </For>
-            </ul>
+                        <Show
+                          when={
+                            busy() && activeWalletSource() === wallet().source
+                          }
+                          fallback={
+                            <Wallet class="h-4 w-4 shrink-0 text-muted-foreground" />
+                          }
+                        >
+                          <Loader2 class="h-4 w-4 shrink-0 animate-spin" />
+                        </Show>
+                        <span>{wallet().name}</span>
+                      </Button>
+                    </li>
+                  )}
+                </For>
+              </ul>
+              <Show when={busy() && (approvingWallet() || connectingWallet())}>
+                <p class="text-sm text-muted-foreground" aria-live="polite">
+                  <Switch>
+                    <Match when={approvingWallet()}>
+                      {(wallet) => (
+                        <WalletApprovalStatus
+                          purpose={props.purpose}
+                          walletName={wallet().name}
+                        />
+                      )}
+                    </Match>
+                    <Match when={connectingWallet()}>
+                      {(wallet) => (
+                        <T>
+                          Connecting to <Var>{wallet().name}</Var>…
+                        </T>
+                      )}
+                    </Match>
+                  </Switch>
+                </p>
+              </Show>
+            </div>
           </Show>
         </Match>
 
@@ -811,8 +893,18 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
                     class="flex items-center gap-2 text-sm text-muted-foreground"
                     aria-live="polite"
                   >
-                    <Loader2 class="h-4 w-4 animate-spin" />
-                    <T>Approve the request in your wallet…</T>
+                    <Loader2 class="h-4 w-4 shrink-0 animate-spin" />
+                    <Show
+                      when={approvingWallet()}
+                      fallback={<T>Approve the request in your wallet…</T>}
+                    >
+                      {(wallet) => (
+                        <WalletApprovalStatus
+                          purpose={props.purpose}
+                          walletName={wallet().name}
+                        />
+                      )}
+                    </Show>
                   </p>
                 </Show>
               </div>

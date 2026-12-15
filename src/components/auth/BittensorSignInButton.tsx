@@ -112,12 +112,16 @@ export function BittensorSignInButton(props: {
               <T>Sign in with TAO</T>
             </DialogTitle>
             <DialogDescription>
-              <T>Use your Bittensor coldkey. No email or ID needed.</T>
+              <T>
+                Sign in with your Bittensor coldkey. No email needed. Your
+                wallet signs a one-time message; Ditto never sees your keys.
+              </T>
             </DialogDescription>
           </DialogHeader>
           <Show when={open()}>
             <BittensorWalletFlow
               purpose="sign-in"
+              hideIntro
               initialMobileApproval={restoredApproval()}
               onCancel={() => handleOpenChange(false)}
               onSession={async (session) => {
