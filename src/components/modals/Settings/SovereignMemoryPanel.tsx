@@ -28,6 +28,7 @@ import {
 import { msg, T, useT } from "@/i18n"
 import { queryData } from "@/lib/queryData"
 import type { DevicePlatform } from "@/lib/sovereign/opfsStore"
+import type { EnrollResult, RestoreResult } from "@/lib/sovereign/vault"
 import { pinnedLaunchMeasure, shortMeasure } from "@/lib/sovereign/shamir"
 import { toast } from "@/lib/toast"
 
@@ -87,6 +88,33 @@ export default function SovereignMemoryPanel() {
       !!id && devices().some((d) => d.deviceId === id && d.status === "active")
     )
   })
+
+  // Setup and restore finish by refreshing status, which swaps the card or
+  // form for the enrolled panel before its own confirmation can render, so
+  // the panel confirms them instead.
+  const onEnrolled = (result: EnrollResult | null) => {
+    if (!result) return
+    toast.success(
+      t(msg("Sovereign Memory is on. Your devices now encrypt your memories."))
+    )
+    if (result.mpcError)
+      toast.error(
+        sovereignErrorMessage(
+          result.mpcError,
+          t,
+          t(msg("Couldn't turn on 24/7 access"))
+        )
+      )
+  }
+  const onRestored = (result: RestoreResult) =>
+    toast.success(
+      t(
+        msg(
+          "Vault restored on this device. Memories decrypted here: {{count}}."
+        ),
+        { count: result.restored }
+      )
+    )
 
   const confirmRevoke = (deviceId: string) => {
     showConfirmationDialog({
@@ -169,7 +197,10 @@ export default function SovereignMemoryPanel() {
       <Show when={statusData()}>
         <DataFlowContract sovereign={sovereign()} />
 
-        <Show when={sovereign()} fallback={<SovereignVaultSetupCard />}>
+        <Show
+          when={sovereign()}
+          fallback={<SovereignVaultSetupCard onComplete={onEnrolled} />}
+        >
           <Show when={localData()?.platform === "web"}>
             <div
               class="rounded-xl border border-border bg-muted/30 p-3 text-xs text-muted-foreground"
@@ -308,7 +339,7 @@ export default function SovereignMemoryPanel() {
                   recovery PDF to read and add memories here.
                 </T>
               </p>
-              <SovereignRestoreForm />
+              <SovereignRestoreForm onRestored={onRestored} />
             </div>
           </Show>
 

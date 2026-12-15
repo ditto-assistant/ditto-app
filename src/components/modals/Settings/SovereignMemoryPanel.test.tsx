@@ -23,6 +23,7 @@ import {
 import { createBrowserDeviceStore } from "@/lib/sovereign/opfsStore"
 import {
   enrollSovereignVault,
+  pushMemories,
   restoreFromRecovery,
 } from "@/lib/sovereign/vault"
 import { setTestFlags } from "@/test/featureFlags"
@@ -66,6 +67,25 @@ vi.mock("@/hooks/useConfirmationDialog", () => ({
   }),
 }))
 vi.mock("@/lib/toast", () => ({ toast: toastMock }))
+// A PRF-capable authenticator (jsdom has no WebAuthn).
+vi.mock("@/lib/sovereign/passkey", async () => {
+  const bytes = await import("@/lib/sovereign/bytes")
+  return {
+    passkeyVaultAvailable: () => true,
+    setupVaultPasskey: async () => ({
+      credentialId: bytes.toB64(bytes.randomBytes(16)),
+      salt: bytes.randomBytes(32),
+      rpId: "localhost",
+      prfOutput: bytes.randomBytes(32),
+    }),
+  }
+})
+// The kit's QR/PDF rendering has its own tests; show the code it was given.
+vi.mock("@/components/modals/Settings/secrets/RecoveryKit", () => ({
+  default: (props: { code: string }) => (
+    <p data-testid="mock-recovery-kit">{props.code}</p>
+  ),
+}))
 
 /** Never "end-to-end" or "E2E" in anything a customer can read. */
 const FORBIDDEN_COPY = /end[\s-]*to[\s-]*end|\bE2EE?\b/i
@@ -133,6 +153,59 @@ describe("SovereignMemoryPanel on Standard Protection", () => {
     expect(screen.getByTestId("sovereign-flow-inference")).toBeInTheDocument()
     expect(screen.getByTestId("sovereign-setup-start")).toBeInTheDocument()
     expect(document.body.textContent).not.toMatch(FORBIDDEN_COPY)
+  })
+})
+
+describe("SovereignMemoryPanel confirmations", () => {
+  it("confirms setup even though the enrolled view replaces the setup card", async () => {
+    mount(() => <SovereignMemoryPanel />)
+    await fireEvent.click(await screen.findByTestId("sovereign-setup-start"))
+    await fireEvent.click(screen.getByTestId("sovereign-passkey"))
+    await screen.findByTestId("sovereign-passkey-ready")
+    await fireEvent.click(screen.getByTestId("sovereign-continue"))
+    await fireEvent.click(await screen.findByTestId("sovereign-kit-saved"))
+    await fireEvent.click(screen.getByTestId("sovereign-finish"))
+    await waitFor(() =>
+      expect(toastMock.success).toHaveBeenCalledWith(
+        "Sovereign Memory is on. Your devices now encrypt your memories."
+      )
+    )
+    // The enrolled panel took over: the card and its own message are gone.
+    await screen.findByTestId("sovereign-roster")
+    expect(screen.queryByTestId("sovereign-setup")).toBeNull()
+  })
+
+  it("confirms a restore with the number of memories decrypted", async () => {
+    const { code } = await enrollThisBrowser()
+    // Another device wrote two memories; this browser then loses its keys.
+    const writer = createMemoryDeviceStore()
+    await restoreFromRecovery({
+      uid,
+      code,
+      transport: relayRef.current!.transport,
+      store: writer,
+      platform: "desktop",
+      kgIds: [`user_memories_${uid}`],
+    })
+    for (const id of ["a", "b"])
+      await pushMemories({
+        uid,
+        transport: relayRef.current!.transport,
+        store: writer,
+        kgId: `user_memories_${uid}`,
+        ops: [{ id, value: { text: id } }],
+      })
+    await createBrowserDeviceStore().wipe(uid)
+    mount(() => <SovereignMemoryPanel />)
+    await fireEvent.input(await screen.findByLabelText("Recovery code"), {
+      target: { value: code },
+    })
+    await fireEvent.click(screen.getByRole("button", { name: "Restore" }))
+    await waitFor(() =>
+      expect(toastMock.success).toHaveBeenCalledWith(
+        "Vault restored on this device. Memories decrypted here: 2."
+      )
+    )
   })
 })
 

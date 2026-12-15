@@ -47,9 +47,11 @@ export default function SovereignRestoreForm(props: {
     restore
       .mutate({ code: parsed })
       .then((restored) => {
-        if (disposed) return
-        setCode("")
-        setResult(restored)
+        if (!disposed) {
+          setCode("")
+          setResult(restored)
+        }
+        // The refreshed status can remove this form before it settles.
         props.onRestored?.(restored)
       })
       .catch((err: unknown) => {

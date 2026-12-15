@@ -160,18 +160,21 @@ export default function SovereignVaultSetupCard(props: {
         if (disposed) factor?.prfOutput.fill(0)
       })
       .then((result) => {
-        if (disposed) return
-        wipe()
-        setMpcWarning(
-          result.mpcError
-            ? sovereignErrorMessage(
-                result.mpcError,
-                t,
-                t(msg("Couldn't turn on 24/7 access"))
-              )
-            : null
-        )
-        setStep("done")
+        if (!disposed) {
+          wipe()
+          setMpcWarning(
+            result.mpcError
+              ? sovereignErrorMessage(
+                  result.mpcError,
+                  t,
+                  t(msg("Couldn't turn on 24/7 access"))
+                )
+              : null
+          )
+          setStep("done")
+        }
+        // Report completion even when the card is gone: in Settings the
+        // refreshed status swaps it for the enrolled panel before this runs.
         props.onComplete?.(result)
       })
       .catch((err: unknown) => {
