@@ -74677,6 +74677,18 @@
     "Navigate agent actions more clearly": {
       "hash": "922406087bc70ddf",
       "source": "Navigate agent actions more clearly"
+    },
+    "Keep keyboard focus in the server form": {
+      "hash": "66b9c3d8edaf4eb0",
+      "source": "Keep keyboard focus in the server form"
+    },
+    "Manage MCP servers more easily": {
+      "hash": "a59bd947873401d0",
+      "source": "Manage MCP servers more easily"
+    },
+    "Opening Add Server or Edit server now moves focus to the Name field. When you cancel or save, focus returns to the control that opened the form.": {
+      "hash": "2d279bce0fc9c6a1",
+      "source": "Opening Add Server or Edit server now moves focus to the Name field. When you cancel or save, focus returns to the control that opened the form."
     }
   }
 }
