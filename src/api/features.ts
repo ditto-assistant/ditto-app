@@ -364,6 +364,13 @@ export const FLAG_COMPOSER_FOCUS_ON_AGENT_SWITCH =
 // while unresolved.
 export const FLAG_DEFER_HIDDEN_CHAT_FEED = "defer_hidden_chat_feed"
 
+// Avoid redundant per-keystroke ProseMirror transactions, DOM attribute writes,
+// and repeated document serializations in ComposerRichEditor when reactive
+// props have not actually changed. Ships OFF globally; fails closed while
+// unresolved.
+export const FLAG_COMPOSER_RICH_EDITOR_PROP_SYNC =
+  "composer_rich_editor_prop_sync"
+
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),
 })

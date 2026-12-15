@@ -131,6 +131,12 @@ export interface ComposerRichEditorProps {
   maxInlinePasteLength?: number
   /** When true, pastes containing Ditto memory links are delegated to SendMessage's form `onPaste`. */
   memoryReferencesEnabled?: boolean
+  /**
+   * Feature flag: skip redundant per-keystroke DOM attribute writes, ProseMirror
+   * mention-meta dispatches, and repeated serializeEditorDoc walks when values
+   * have not changed. Defaults to false.
+   */
+  optimizePropSync?: boolean
   class?: string
   style?: Record<string, string | number | undefined>
   "aria-busy"?: "true" | undefined
@@ -188,6 +194,10 @@ export function ComposerRichEditor(props: ComposerRichEditorProps) {
   let bridgedEl: ComposerTextElement | undefined
   let applyingControlled = false
   let disposed = false
+  let lastSerializedDoc: ProseMirrorNode | undefined
+  let lastSerializedMap: ReturnType<typeof serializeEditorDoc> | undefined
+  let lastAppliedProps: ReturnType<typeof editorPropsMemo> | undefined
+  let lastDispatchedMentions: readonly ComposerContextMention[] | undefined
   const [editorReady, setEditorReady] = createSignal(false)
   const [isEmpty, setIsEmpty] = createSignal(true)
 
@@ -204,6 +214,7 @@ export function ComposerRichEditor(props: ComposerRichEditorProps) {
     isMobile: Boolean(props.isMobile),
     maxInlinePasteLength: props.maxInlinePasteLength,
     memoryReferencesEnabled: Boolean(props.memoryReferencesEnabled),
+    optimizePropSync: Boolean(props.optimizePropSync),
     mentions: props.mentions ?? [],
     className: props.class,
     style: props.style,
@@ -220,14 +231,27 @@ export function ComposerRichEditor(props: ComposerRichEditorProps) {
   }))
   const readProps = () => untrack(editorPropsMemo)
 
+  const getSerializedDoc = (doc: ProseMirrorNode) => {
+    if (readProps().optimizePropSync) {
+      if (lastSerializedDoc === doc && lastSerializedMap) {
+        return lastSerializedMap
+      }
+      const map = serializeEditorDoc(doc)
+      lastSerializedDoc = doc
+      lastSerializedMap = map
+      return map
+    }
+    return serializeEditorDoc(doc)
+  }
+
   const readMarkdown = (): string => {
     if (!editor || editor.isDestroyed) return ""
-    return serializeEditorDoc(editor.state.doc).value
+    return getSerializedDoc(editor.state.doc).value
   }
 
   const readSelectionOffsets = (): { start: number; end: number } => {
     if (!editor || editor.isDestroyed) return { start: 0, end: 0 }
-    const map = serializeEditorDoc(editor.state.doc)
+    const map = getSerializedDoc(editor.state.doc)
     const { from, to } = editor.state.selection
     const start = Math.max(
       0,
@@ -768,8 +792,62 @@ export function ComposerRichEditor(props: ComposerRichEditorProps) {
       instance.destroy()
       editor = undefined
       bridgedEl = undefined
+      lastSerializedDoc = undefined
+      lastSerializedMap = undefined
+      lastAppliedProps = undefined
+      lastDispatchedMentions = undefined
     }
   })
+
+  const styleObjectsEqual = (
+    a: Record<string, string | number | undefined> | undefined,
+    b: Record<string, string | number | undefined> | undefined
+  ): boolean => {
+    if (a === b) return true
+    if (!a || !b) return false
+    const aKeys = Object.keys(a)
+    const bKeys = Object.keys(b)
+    if (aKeys.length !== bKeys.length) return false
+    for (const k of aKeys) {
+      if (a[k] !== b[k]) return false
+    }
+    return true
+  }
+
+  const domAttributesEqual = (
+    prev: ReturnType<typeof editorPropsMemo> | undefined,
+    next: ReturnType<typeof editorPropsMemo>
+  ): boolean => {
+    if (!prev) return false
+    return (
+      prev.testId === next.testId &&
+      prev.className === next.className &&
+      prev.ariaLabel === next.ariaLabel &&
+      prev.ariaBusy === next.ariaBusy &&
+      prev.ariaKeyshortcuts === next.ariaKeyshortcuts &&
+      prev.ariaAutocomplete === next.ariaAutocomplete &&
+      prev.ariaControls === next.ariaControls &&
+      prev.ariaExpanded === next.ariaExpanded &&
+      prev.ariaActivedescendant === next.ariaActivedescendant &&
+      prev.ariaDescribedby === next.ariaDescribedby &&
+      prev.readonly === next.readonly &&
+      prev.hasMentions === next.hasMentions &&
+      prev.hasSuggestion === next.hasSuggestion &&
+      styleObjectsEqual(prev.style, next.style)
+    )
+  }
+
+  const mentionsEqual = (
+    prev: readonly ComposerContextMention[] | undefined,
+    next: readonly ComposerContextMention[]
+  ): boolean => {
+    if (prev === next) return true
+    if (!prev || prev.length !== next.length) return false
+    for (let i = 0; i < prev.length; i += 1) {
+      if (prev[i] !== next[i]) return false
+    }
+    return true
+  }
 
   // Keep attributes, editable state, and mention chip decorations in sync with reactive props.
   createEffect(
@@ -781,6 +859,21 @@ export function ComposerRichEditor(props: ComposerRichEditorProps) {
       if (!ready || !editor || editor.isDestroyed || !bridgedEl) return
       if (editor.isEditable !== next.editable) {
         editor.setEditable(next.editable, false)
+      }
+      if (next.optimizePropSync) {
+        if (!domAttributesEqual(lastAppliedProps, next)) {
+          applyDomAttributes(bridgedEl, next)
+          lastAppliedProps = next
+        }
+        if (!mentionsEqual(lastDispatchedMentions, next.mentions)) {
+          lastDispatchedMentions = next.mentions
+          editor.view.dispatch(
+            editor.state.tr
+              .setMeta(composerMentionsKey, next.mentions)
+              .setMeta("addToHistory", false)
+          )
+        }
+        return
       }
       applyDomAttributes(bridgedEl, next)
       editor.view.dispatch(

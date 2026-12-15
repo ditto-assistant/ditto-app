@@ -128,6 +128,7 @@ import {
   FLAG_CHAT_PLACEMENT,
   FLAG_CODE_TASK_FOLLOWUPS,
   FLAG_COMPOSER_FINISHED_STREAM_DRAFT_GUARD,
+  FLAG_COMPOSER_RICH_EDITOR_PROP_SYNC,
   FLAG_COMPOSER_SCROLL_FOLLOW,
   FLAG_COMPOSER_SINGLE_SEND_GUARD,
   FLAG_DOCX_ARTIFACTS,
@@ -1017,6 +1018,9 @@ export default function SendMessage(props: SendMessageProps) {
   const agentMentionsEnabled = useFeature(FLAG_AGENT_MENTIONS)
   const spaceMentionsEnabled = useFeature(FLAG_SPACE_MENTIONS)
   const composerScrollFollowEnabled = useFeature(FLAG_COMPOSER_SCROLL_FOLLOW)
+  const composerRichEditorPropSyncEnabled = useFeature(
+    FLAG_COMPOSER_RICH_EDITOR_PROP_SYNC
+  )
   const finishedStreamDraftGuardEnabled = useFeature(
     FLAG_COMPOSER_FINISHED_STREAM_DRAFT_GUARD
   )
@@ -11827,6 +11831,7 @@ export default function SendMessage(props: SendMessageProps) {
                     isCurrentPrincipal() &&
                     memoryReferencesEnabled()
                   }
+                  optimizePropSync={composerRichEditorPropSyncEnabled()}
                   onKeyDown={handleKeyDown}
                   onKeyUp={(event) =>
                     updatePromptSelection(event.currentTarget)
