@@ -1,0 +1,115 @@
+/// <reference lib="dom" />
+import { flush, Show } from "solid-js"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import {
+  resetNotificationsForTest,
+  toggleNotificationsPopover,
+} from "@/components/notifications/notificationList"
+import { cardSurfaceView, showChat } from "@/components/files/cardSurfaceState"
+import {
+  NotificationsPopover,
+  NotificationsSurface,
+} from "./NotificationsPanel"
+
+vi.mock("@/hooks/useAgentTaskNavigation", () => ({
+  requestAgentTask: vi.fn(),
+}))
+
+vi.mock("@/hooks/useHomeScreen", () => ({
+  requestAgentTasks: vi.fn(),
+  requestFileSuggestionReview: vi.fn(),
+  requestFriends: vi.fn(),
+  requestThread: vi.fn(),
+  requestSettings: vi.fn(),
+}))
+
+vi.mock("@/hooks/activeGraphParam", () => ({
+  setActiveGraphAlias: vi.fn(),
+}))
+
+vi.mock("@/hooks/useWorkspaceDirectory", () => ({
+  workspaceLabel: (workspace: { name?: string; alias: string }) =>
+    workspace.name ?? workspace.alias,
+  useWorkspaceDirectory: () => ({
+    activeWorkspace: () => undefined,
+    error: () => null,
+    isPending: () => false,
+    workspaces: () => [],
+    selectWorkspace: vi.fn(),
+  }),
+}))
+
+afterEach(() => {
+  toggleNotificationsPopover(false)
+  showChat()
+  resetNotificationsForTest()
+  flush()
+})
+
+function Harness() {
+  return (
+    <>
+      <button type="button" class="card-indicator-toggle">
+        Bell
+      </button>
+      <NotificationsPopover />
+      <Show when={cardSurfaceView() === "cards"}>
+        <NotificationsSurface onDone={() => void showChat()} />
+      </Show>
+    </>
+  )
+}
+
+describe("Notifications full view focus (DITTO-4020)", () => {
+  it("moves focus into the full view on View all and back to the bell on Done", async () => {
+    render(() => <Harness />)
+    toggleNotificationsPopover(true)
+    flush()
+
+    const viewAll = screen.getByRole("button", { name: "View all" })
+    viewAll.focus()
+    fireEvent.click(viewAll)
+    flush()
+
+    expect(cardSurfaceView()).toBe("cards")
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute("role")).toBe("tab")
+    )
+    expect(document.activeElement?.getAttribute("aria-selected")).toBe("true")
+    expect(
+      document.activeElement?.closest("#v2-attention-card-surface")
+    ).not.toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "Done" }))
+    flush()
+
+    expect(cardSurfaceView()).toBe("chat")
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        document.querySelector("button.card-indicator-toggle")
+      )
+    )
+  })
+
+  it("leaves focus alone on Done when it already moved somewhere real", async () => {
+    render(() => (
+      <>
+        <Harness />
+        <input aria-label="Elsewhere" />
+      </>
+    ))
+    toggleNotificationsPopover(true)
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "View all" }))
+    flush()
+    await screen.findByRole("button", { name: "Done" })
+
+    const elsewhere = screen.getByLabelText("Elsewhere")
+    fireEvent.click(screen.getByRole("button", { name: "Done" }))
+    elsewhere.focus()
+    flush()
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    expect(document.activeElement).toBe(elsewhere)
+  })
+})
