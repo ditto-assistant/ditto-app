@@ -71077,6 +71077,118 @@
     "When your account includes mobile egress, choose whether a cloud browser can use your phone’s network. You can require Wi-Fi or charging, set a daily data limit, and stop the relay from Settings.": {
       "hash": "2a852c335b4c1dff",
       "source": "When your account includes mobile egress, choose whether a cloud browser can use your phone’s network. You can require Wi-Fi or charging, set a daily data limit, and stop the relay from Settings."
+    },
+    "A clearer custom-domain publishing flow": {
+      "hash": "51b80d6fee1994eb",
+      "source": "A clearer custom-domain publishing flow"
+    },
+    "Automatically install updates when Ditto is idle": {
+      "hash": "e6ef63c858ff817d",
+      "source": "Automatically install updates when Ditto is idle"
+    },
+    "Could not check for desktop updates.": {
+      "hash": "9606187efd065a41",
+      "source": "Could not check for desktop updates."
+    },
+    "Could not restart Ditto to install update.": {
+      "hash": "9c077fbcbcc2cfd0",
+      "source": "Could not restart Ditto to install update."
+    },
+    "Could not update desktop auto-update preference.": {
+      "hash": "6b6001e8d954b07f",
+      "source": "Could not update desktop auto-update preference."
+    },
+    "Create and review videos in Video Studio": {
+      "hash": "e029cad3e972fec2",
+      "source": "Create and review videos in Video Studio"
+    },
+    "Desktop updates": {
+      "hash": "1431d40e7a222fb9",
+      "source": "Desktop updates"
+    },
+    "Discord accounts to mention": {
+      "hash": "ef7fdabce423b7d9",
+      "source": "Discord accounts to mention"
+    },
+    "Discord will post this exact text through a server webhook.": {
+      "hash": "50bbc8042792192b",
+      "source": "Discord will post this exact text through a server webhook."
+    },
+    "Follow a video from brief to finished cut": {
+      "hash": "2f06b79e997760f0",
+      "source": "Follow a video from brief to finished cut"
+    },
+    "Follow the text as you type or dictate": {
+      "hash": "1698da3794f65edb",
+      "source": "Follow the text as you type or dictate"
+    },
+    "For accounts in the custom-domain pilot, manage an app's domain from its project and follow publishing progress in the editor.": {
+      "hash": "d6e917449af87a58",
+      "source": "For accounts in the custom-domain pilot, manage an app's domain from its project and follow publishing progress in the editor."
+    },
+    "Keep your latest words in view": {
+      "hash": "6dee124d894cb90b",
+      "source": "Keep your latest words in view"
+    },
+    "Manage custom app domains": {
+      "hash": "5d9253404454c7b1",
+      "source": "Manage custom app domains"
+    },
+    "Manage Video Studio projects and setup": {
+      "hash": "baa3f98d85a078aa",
+      "source": "Manage Video Studio projects and setup"
+    },
+    "Prepare portrait and square video versions": {
+      "hash": "c65340f36933996d",
+      "source": "Prepare portrait and square video versions"
+    },
+    "Preview shared links": {
+      "hash": "3a45dddced2f0e0a",
+      "source": "Preview shared links"
+    },
+    "Quietly download verified desktop and browser engine updates and restart only after local tasks, browser tabs, renders, and chat bridges stop.": {
+      "hash": "8244f802031d770f",
+      "source": "Quietly download verified desktop and browser engine updates and restart only after local tasks, browser tabs, renders, and chat bridges stop."
+    },
+    "Restart to update": {
+      "hash": "451d3a714ec13a0f",
+      "source": "Restart to update"
+    },
+    "See link previews in chat": {
+      "hash": "6949038998d449d0",
+      "source": "See link previews in chat"
+    },
+    "Set up Video Studio on your Mac": {
+      "hash": "19b894f0d297c9ec",
+      "source": "Set up Video Studio on your Mac"
+    },
+    "The message composer now keeps the caret and newest words in view while you type or dictate, making it easier to follow longer messages.": {
+      "hash": "ab027a2537a648ba",
+      "source": "The message composer now keeps the caret and newest words in view while you type or dictate, making it easier to follow longer messages."
+    },
+    "These @names will appear as plain text.": {
+      "hash": "76960971dd64ed8b",
+      "source": "These @names will appear as plain text."
+    },
+    "This draft cannot mention someone. Select the person in Discord or ask Ditto for a plain text draft without mentions.": {
+      "hash": "76f78a3914f6a90a",
+      "source": "This draft cannot mention someone. Select the person in Discord or ask Ditto for a plain text draft without mentions."
+    },
+    "Video Studio's video tools can reframe a finished cut for portrait or square formats, adapt captions to the frame, and create cover images for sharing.": {
+      "hash": "ff82067103c16b73",
+      "source": "Video Studio's video tools can reframe a finished cut for portrait or square formats, adapt captions to the frame, and create cover images for sharing."
+    },
+    "When Ditto enables link previews for your account, supported links in chat can show a compact preview card with a page title and summary.": {
+      "hash": "0b02639b83cd914a",
+      "source": "When Ditto enables link previews for your account, supported links in chat can show a compact preview card with a page title and summary."
+    },
+    "When Video Studio is available, its settings show the project folders you added, whether each includes simulator setup, and which local tools are missing. Copy an install command or remove a project from the same place.": {
+      "hash": "0931e3dc95129f56",
+      "source": "When Video Studio is available, its settings show the project folders you added, whether each includes simulator setup, and which local tools are missing. Copy an install command or remove a project from the same place."
+    },
+    "When Video Studio is available, start a video from a project and hand its brief to a chat for storyboard approval. Track local jobs, preview the finished video with captions, review quality checks, and deliver it to your Library.": {
+      "hash": "0b958afe2fcc64f2",
+      "source": "When Video Studio is available, start a video from a project and hand its brief to a chat for storyboard approval. Track local jobs, preview the finished video with captions, review quality checks, and deliver it to your Library."
     }
   }
 }

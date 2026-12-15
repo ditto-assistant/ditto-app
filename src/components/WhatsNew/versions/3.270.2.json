@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your latest words in view",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Follow the text as you type or dictate",
+          "description": "The message composer now keeps the caret and newest words in view while you type or dictate, making it easier to follow longer messages."
+        }
+      ]
+    }
+  ]
+}

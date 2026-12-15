@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See link previews in chat",
+      "features": [
+        {
+          "type": "new",
+          "title": "Preview shared links",
+          "description": "When Ditto enables link previews for your account, supported links in chat can show a compact preview card with a page title and summary."
+        }
+      ]
+    }
+  ]
+}
