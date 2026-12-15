@@ -374,8 +374,9 @@ class ComputerService {
     }
   }
 
-  async prepareControl() {
+  async prepareControl(current = () => true) {
     const generation = this.generation;
+    if (!current()) throw new Error("Computer Use was stopped.");
     if (this.localPolicy?.status().localStopped) {
       throw new Error(
         "Local computer control is stopped on this Mac. Resume it locally on this Mac first.",
@@ -383,6 +384,7 @@ class ComputerService {
     }
     await this.prepare();
     const status = await this.status();
+    if (!current() || generation !== this.generation) throw new Error("Computer Use was stopped.");
     if (!status.accessibility || !status.screenRecording)
       throw new Error(
         "Allow Accessibility and Screen Recording for Ditto Computer Use, then restart the helper.",
@@ -406,7 +408,7 @@ class ComputerService {
       ).catch(() => {});
       throw error;
     }
-    if (generation !== this.generation || this.localPolicy?.status().localStopped)
+    if (!current() || generation !== this.generation || this.localPolicy?.status().localStopped)
       throw new Error("Computer Use was stopped.");
   }
 
@@ -414,7 +416,7 @@ class ComputerService {
   // remote sessions and future calls still see enabled=false.
   async prepareLiveCall(current) {
     const generation = this.generation;
-    await this.prepareControl();
+    await this.prepareControl(current);
     const active = () => generation === this.generation && !!this.runtime && current();
     return {
       get enabled() { return active(); },

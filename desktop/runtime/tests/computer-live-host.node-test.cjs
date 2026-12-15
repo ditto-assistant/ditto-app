@@ -646,3 +646,17 @@ test("spoken consent needs a visible call, is single-use and never enables ordin
   assert.equal((await host.handle("computer-session-start")).ok, false)
   await host.close()
 })
+
+test("flag loss during an offer prevents even preparing the helper", async () => {
+  const { host, computer } = setup()
+  let preparations = 0
+  computer.prepareLiveCall = async () => { preparations++ }
+  await host.handle("set-available", true)
+  await host.handle("set-signed-in", true)
+  await host.handle("overlay-open")
+  await host.handle("computer-voice", "offer")
+  await host.handle("set-available", false)
+  assert.equal((await host.handle("computer-voice", "accept")).ok, false)
+  assert.equal(preparations, 0)
+  await host.close()
+})

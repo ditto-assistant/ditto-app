@@ -671,3 +671,24 @@ test("human takeover allows repeated taps and agent navigation stays repeatable"
   assert.equal(f.requests.filter((r) => r.name === "click").length, 2);
   assert.equal(f.requests.filter((r) => r.name === "press_key").length, 2);
 });
+
+test("Live-only authorization cannot create general sessions or run after handback", async (t) => {
+  const f = await fixture(t);
+  let current = true;
+  const view = await f.service.prepareLiveCall(() => current);
+  assert.equal(f.service.enabled, false);
+  await assert.rejects(f.service.createSession(), /Enable Computer Use/);
+  const session = await view.createSession();
+  current = false;
+  await assert.rejects(session.call("computer_click", {}), /ended/);
+  await assert.rejects(view.createSession(), /Enable Computer Use/);
+  session.close();
+});
+
+test("voice approval cannot substitute for macOS permissions", async (t) => {
+  const f = await fixture(t, false);
+  await assert.rejects(f.service.prepareLiveCall(() => false), /stopped/);
+  assert.equal(f.config(), undefined);
+  await assert.rejects(f.service.prepareLiveCall(() => true), /Allow Accessibility/);
+  assert.equal(f.service.enabled, false);
+});

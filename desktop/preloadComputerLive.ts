@@ -105,8 +105,62 @@ export const computerLivePreload = Object.freeze({
   overlayClose: () => invoke("overlay-close"),
   overlayUpdate: (snapshot: unknown) => invoke("overlay-update", snapshot),
   focusMainWindow: () => invoke("focus-main"),
-  computerVoice: (step: "offer" | "accept" | "cancel") =>
-    invoke("computer-voice", step),
+  // A page cannot call "accept" through IPC. Issue a single-use function
+  // during synchronous delivery of the corresponding production server frame.
+  openVoiceSocket: (
+    url: string,
+    relay: (kind: string, data?: string, step?: () => Promise<unknown>) => void
+  ) => {
+    const target = new URL(url)
+    if (
+      target.origin !== "wss://api.heyditto.ai" ||
+      target.pathname !== "/api/v2/realtime/ws" ||
+      target.username ||
+      target.password ||
+      target.searchParams.get("client_caps") !== "delegated_task,desktop_offer"
+    )
+      return null
+    const socket = new WebSocket(target.href)
+    socket.onopen = () => relay("open")
+    socket.onerror = () => relay("error")
+    socket.onclose = (event) => relay("close", String(event.code))
+    socket.onmessage = (event) => {
+      if (typeof event.data !== "string") return
+      let type: unknown
+      try {
+        type = JSON.parse(event.data).type
+      } catch {
+        return
+      }
+      const step =
+        type === "desktop_offer"
+          ? "offer"
+          : type === "desktop_offer_accepted"
+            ? "accept"
+            : null
+      if (!step) {
+        relay("message", event.data)
+        return
+      }
+      let valid = true
+      try {
+        relay("message", event.data, async () => {
+          if (!valid || socket.readyState !== WebSocket.OPEN)
+            return { ok: false, code: "unavailable" }
+          valid = false
+          return invoke("computer-voice", step)
+        })
+      } finally {
+        valid = false
+      }
+    }
+    return {
+      readyState: () => socket.readyState,
+      bufferedAmount: () => socket.bufferedAmount,
+      send: (data: string) => socket.send(data),
+      close: () => socket.close(),
+    }
+  },
   computerSessionStart: () => invoke("computer-session-start"),
   computerSessionStop: (reason?: string) =>
     invoke(

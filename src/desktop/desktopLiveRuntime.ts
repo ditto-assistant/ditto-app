@@ -8,14 +8,14 @@ import { computerLiveValue } from "./desktopComputerLive"
 
 // Desktop Computer Use runtime extension for the unified LiveModeContext
 // session. Mirrors desktop/runtime/src/live/client/{frames,context,tools}.js
-// so unified Live Mode has identical cadence, backpressure, frontmost notes,
+// with the funded Live single-tile frame size and cadence, frontmost notes,
 // and serial tool execution guarantees on Ditto Desktop.
 
-export const DESKTOP_FRAME_INTERVAL_MS = 1000
+export const DESKTOP_FRAME_INTERVAL_MS = 2000
 export const DESKTOP_FRAME_IDLE_PAUSE_MS = 30_000
-export const DESKTOP_FRAME_MAX_WIDTH = 1280
+export const DESKTOP_FRAME_MAX_WIDTH = 768
 export const DESKTOP_MAX_BUFFERED_BYTES = 512 * 1024
-export const DESKTOP_POST_ACTION_FRAME_WAIT_MS = 1500
+export const DESKTOP_POST_ACTION_FRAME_WAIT_MS = 3000
 export const DESKTOP_FRONTMOST_POLL_MS = 1000
 export const DESKTOP_TOOL_TIMEOUT_MS = 25_000
 export const DESKTOP_MAX_QUEUED_TOOLS = 16
@@ -141,6 +141,7 @@ export function createDesktopLiveSessionExtension(
 
   // ---- Screen frame scheduler ----
   let frameTimer: ReturnType<typeof setInterval> | null = null
+  let nextFrameAt = 0
   let frameInFlight: Promise<void> | null = null
   let wantFreshFrame: { promise: Promise<void>; resolve: () => void } | null =
     null
@@ -154,6 +155,7 @@ export function createDesktopLiveSessionExtension(
     if (!running || !isOpen()) return
     if (bufferedAmount() > DESKTOP_MAX_BUFFERED_BYTES) return
     if (!frame.data) return
+    nextFrameAt = now() + frameIntervalMs
     send({
       type: "image",
       data: frame.data,
@@ -164,6 +166,11 @@ export function createDesktopLiveSessionExtension(
   function shootFrame(): Promise<void> {
     frameInFlight = (async () => {
       if (!bridge.captureScreen) return
+      // An early post-action frame would be dropped by funded voice. Hold the
+      // capture itself so it reflects the latest state when the slot opens.
+      const delay = nextFrameAt - now()
+      if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay))
+      if (!running) return
       try {
         const res = await bridge.captureScreen({
           maxWidth: DESKTOP_FRAME_MAX_WIDTH,
@@ -188,7 +195,7 @@ export function createDesktopLiveSessionExtension(
   }
 
   function frameTick(): void {
-    if (!running || frameInFlight || isFramePaused()) return
+    if (!running || draining || frameInFlight || isFramePaused()) return
     void shootFrame()
   }
 

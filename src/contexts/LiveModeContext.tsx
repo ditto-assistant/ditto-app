@@ -12,6 +12,11 @@ import {
   untrack,
   useContext,
 } from "solid-js"
+import {
+  type LiveSocket,
+  openLiveSocket,
+  type VoiceStep,
+} from "@/desktop/liveVoiceSocket"
 import { toast } from "@/lib/toast"
 import {
   canApproveByVoice,
@@ -603,7 +608,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   let desktopExt: DesktopLiveSessionExtension | null = null
   let desktopSessionOwned = false
   let voiceAccess = false
-  let voiceOffer: WebSocket | null = null
+  let voiceOffer: LiveSocket | null = null
   let unsubscribeVoice: (() => void) | undefined
   const offerId = "live-desktop-consent"
 
@@ -611,15 +616,21 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     if (!voiceOffer) return
     voiceOffer = null
     toast.dismiss(offerId)
-    void computerLiveBridge()
-      ?.computerVoice?.("cancel")
-      .catch(() => {})
+    if (!desktopSessionOwned)
+      void computerLiveBridge()
+        ?.computerSessionStop?.("offer-closed")
+        .catch(() => {})
   }
 
-  async function handleVoiceOffer(socket: WebSocket, accept: boolean) {
+  async function handleVoiceOffer(
+    socket: LiveSocket,
+    accept: boolean,
+    step?: VoiceStep
+  ) {
     const bridge = computerLiveBridge()
     if (
-      !bridge?.computerVoice ||
+      !bridge ||
+      !step ||
       !computerLiveAvailable() ||
       desktopComputerEnabled() ||
       !sessionEstablished ||
@@ -632,7 +643,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     if (accept && voiceOffer !== socket) return
     if (!accept) voiceOffer = socket
     try {
-      const result = await bridge.computerVoice(accept ? "accept" : "offer")
+      const result = await step()
       if (
         ws !== socket ||
         voiceOffer !== socket ||
@@ -969,7 +980,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   }
   onCleanup(dismissDelegatedTaskToasts)
 
-  let ws: WebSocket | null = null
+  let ws: LiveSocket | null = null
   let wakeLock: WakeLockSentinel | null = null
   let nativeAppStateListener: PluginListenerHandle | null = null
   let sessionStartedAt = 0
@@ -1002,13 +1013,13 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   // Polling timer for summary generation detection
   let summaryPollTimer: ReturnType<typeof setInterval> | null = null
   let summaryPollTimeout: ReturnType<typeof setTimeout> | null = null
-  const endingSockets = new Map<WebSocket, ReturnType<typeof setTimeout>>()
+  const endingSockets = new Map<LiveSocket, ReturnType<typeof setTimeout>>()
 
   // Voice orchestration (lib/liveClientActions.ts): `client_action` frames run
   // against the app through the in-router bridge, and `client_context` keeps
   // the server's view of the route and active agent current. Context only goes
   // to a socket whose session has started.
-  let contextSocket: WebSocket | null = null
+  let contextSocket: LiveSocket | null = null
   const clientActions = createLiveClientActions({
     driver: liveActionDriver,
     sessionReady: () =>
@@ -1145,7 +1156,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     return false
   }
 
-  function flushPendingClientMessages(socket: WebSocket): void {
+  function flushPendingClientMessages(socket: LiveSocket): void {
     for (const message of pendingClientMessages) {
       socket.send(JSON.stringify(message))
       if (
@@ -1350,7 +1361,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         platform: getPlatformString(),
         client_caps:
           config.mode === "live" &&
-          desktopBridge?.computerVoice &&
+          desktopBridge?.openVoiceSocket &&
           computerLiveAvailable() &&
           !wantDesktopComputer
             ? "delegated_task,desktop_offer"
@@ -1375,9 +1386,14 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         wsParams.set("resume_token", resumeToken)
       }
       const wsUrl = `${config.wsBase}/api/v2/realtime/ws?${wsParams.toString()}`
-      let socket: WebSocket
+      let socket: LiveSocket
       try {
-        socket = new WebSocket(wsUrl)
+        socket = openLiveSocket(
+          wsUrl,
+          wsParams.get("client_caps")?.includes("desktop_offer")
+            ? desktopBridge?.openVoiceSocket
+            : undefined
+        )
       } catch {
         stopDesktopExtension("Socket failed to open", true)
         if (generation === connectionGeneration && isActive()) {
@@ -1415,7 +1431,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         clearReconnectTimer()
       }
 
-      socket.onmessage = (event) => handleMessage(event, socket, isReconnect)
+      socket.onmessage = (event, step) =>
+        handleMessage(event, socket, isReconnect, step)
 
       socket.onerror = () => {
         // Browsers normally follow this with onclose, where we can distinguish
@@ -1532,8 +1549,9 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
   function handleMessage(
     event: MessageEvent,
-    socket: WebSocket,
-    isReconnect: boolean
+    socket: LiveSocket,
+    isReconnect: boolean,
+    step?: VoiceStep
   ) {
     if (ws !== socket) return
     let data: Record<string, unknown>
@@ -1548,13 +1566,13 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
     switch (type) {
       case "desktop_offer":
-        void handleVoiceOffer(socket, false)
+        void handleVoiceOffer(socket, false, step)
         break
       case "desktop_offer_closed":
         cancelVoiceOffer()
         break
       case "desktop_offer_accepted":
-        void handleVoiceOffer(socket, true)
+        void handleVoiceOffer(socket, true, step)
         break
       case "session_started": {
         if (isReconnect && resumeToken && data.resumed !== true) {
@@ -2383,7 +2401,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     }
   }
 
-  function closeEndingSocket(socket: WebSocket): void {
+  function closeEndingSocket(socket: LiveSocket): void {
     const timer = endingSockets.get(socket)
     if (timer === undefined) return
     clearTimeout(timer)

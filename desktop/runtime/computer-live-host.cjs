@@ -312,10 +312,12 @@ function createComputerLiveHost({
     },
   })
 
-  // Only the trusted main renderer can relay a completed Live consent exchange.
+  // The isolated preload relays a completed Live consent exchange.
   // The floating window must remain present so the user can stop control.
   async function voiceConsent(step) {
     if (
+      closed ||
+      !available ||
       !signedIn ||
       !overlayOpen ||
       !aura.window ||
