@@ -1,0 +1,1 @@
+Both fixed-size panels fit at 322 × 216 points. All three Ditto Display faces loaded. The cyan drag handle leads, with Finder and return actions below. Tested the installed bundle with an isolated drop receiver. Actual System Settings approval remains user-controlled.
