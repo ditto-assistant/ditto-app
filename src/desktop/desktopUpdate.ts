@@ -42,6 +42,14 @@ export function parseUpdateSnapshot(
     typeof v.percent === "number" && Number.isFinite(v.percent)
       ? Math.min(100, Math.max(0, v.percent))
       : null
+  const autoUpdateWhenIdle =
+    typeof v.autoUpdateWhenIdle === "boolean" ? v.autoUpdateWhenIdle : undefined
+  const idleRestartBlockedReasons = Array.isArray(v.idleRestartBlockedReasons)
+    ? v.idleRestartBlockedReasons.filter(
+        (reason): reason is string =>
+          typeof reason === "string" && reason.trim().length > 0
+      )
+    : undefined
   return {
     kind: v.kind as DittoDesktopUpdateSnapshot["kind"],
     version: typeof v.version === "string" ? v.version : null,
@@ -52,7 +60,59 @@ export function parseUpdateSnapshot(
     failed: v.failed === "check" || v.failed === "download" ? v.failed : null,
     checkedAt: typeof v.checkedAt === "number" ? v.checkedAt : null,
     seq: typeof v.seq === "number" && Number.isFinite(v.seq) ? v.seq : 0,
+    ...(autoUpdateWhenIdle !== undefined ? { autoUpdateWhenIdle } : {}),
+    ...(idleRestartBlockedReasons !== undefined
+      ? { idleRestartBlockedReasons }
+      : {}),
   }
+}
+
+/**
+ * Human-readable status summary for the opt-in idle-only auto-updater,
+ * surfacing any local workloads currently holding back an automatic restart.
+ */
+export function formatIdleUpdateStatus(
+  state: DittoDesktopUpdateSnapshot | null
+): string {
+  if (!state) return ""
+  const versionLabel = state.version ? `Update ${state.version}` : "Update"
+  const blockers = state.idleRestartBlockedReasons ?? []
+  if (state.kind === "ready") {
+    if (state.autoUpdateWhenIdle && blockers.length > 0) {
+      return `${versionLabel} ready: waiting for local services to stop (${blockers.join(", ")}).`
+    }
+    if (state.autoUpdateWhenIdle) {
+      return `${versionLabel} ready: will install automatically once Ditto is idle.`
+    }
+    return `${versionLabel} ready to install.`
+  }
+  if (state.kind === "downloading") {
+    const pct = state.percent !== null ? ` (${Math.round(state.percent)}%)` : ""
+    return `Downloading ${versionLabel.toLowerCase()}${pct}...`
+  }
+  if (state.kind === "available") {
+    return `${versionLabel} is available.`
+  }
+  if (state.kind === "checking") {
+    return "Checking for updates..."
+  }
+  if (state.kind === "current") {
+    return state.currentVersion
+      ? `Ditto Desktop ${state.currentVersion} is up to date.`
+      : "Ditto Desktop is up to date."
+  }
+  if (state.kind === "error") {
+    return state.failed === "download"
+      ? "Update download failed. Try again when ready."
+      : "Could not check for updates right now."
+  }
+  if (state.kind === "uncertain") {
+    return "Update status could not be confirmed. Restart when ready."
+  }
+  if (state.autoUpdateWhenIdle && blockers.length > 0) {
+    return `Idle auto-restart paused while active: ${blockers.join(", ")}.`
+  }
+  return state.currentVersion ? `Current version: ${state.currentVersion}` : ""
 }
 
 /**

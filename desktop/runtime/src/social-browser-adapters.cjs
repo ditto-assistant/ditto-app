@@ -225,7 +225,6 @@ function assertNoPageIssue(pageState, { platform, state, fsm }) {
 
 // --- X (Twitter) locale-independent DOM expressions ---
 
-const X_HOME_URL = "https://x.com/home";
 const X_COMPOSE_URL = "https://x.com/compose/post";
 
 const X_PROBE_SESSION_EXPRESSION = `(() => {
