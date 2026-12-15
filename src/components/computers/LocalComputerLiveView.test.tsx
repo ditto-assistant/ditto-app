@@ -293,6 +293,17 @@ describe("LocalComputerLiveView", () => {
     const notice = await screen.findByTestId("live-view-permissions-needed")
     expect(notice).toBeVisible()
     expect(notice).toHaveTextContent("Screen Recording permission needed")
+    expect(screen.getByTestId("live-view-take-over")).toBeVisible()
+    ws.emitMessage({
+      type: "ready",
+      controlState: "paused",
+      relayConnected: true,
+    })
+    expect(await screen.findByTestId("live-view-resume")).toBeVisible()
+    await fireEvent.click(screen.getByTestId("live-view-take-over"))
+    expect(await screen.findByTestId("live-view-hand-back")).toBeVisible()
+    expect(screen.getByTestId("live-view-keyboard-toggle")).toBeDisabled()
+    expect(screen.queryByText("You have control")).toBeNull()
   })
 
   it("shows Accessibility permissions_needed heading and fallback copy on live.status accessibility_missing", async () => {

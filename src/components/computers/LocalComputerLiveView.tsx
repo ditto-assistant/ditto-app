@@ -652,7 +652,7 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
       setControlState(updated.state)
       setPausedReason("")
       pushViewportHint()
-      toast.success(t(msg("You have control")))
+      if (hasLiveFrame()) toast.success(t(msg("You have control")))
     } catch (error) {
       notifyError(error, t, {
         operation: t(msg("Couldn't take over control")),
@@ -708,6 +708,10 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
 
   const hasLiveFrame = () =>
     streamState() === "streaming" && Boolean(frameSrc())
+
+  // Arbitration uses the control API even if macOS has paused capture.
+  const canChangeControl = () =>
+    hasLiveFrame() || streamState() === "permissions_needed"
 
   const dispatchInput = (
     action: ComputerLiveInputAction,
@@ -971,6 +975,8 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
 
   const controlBadgeLabel = () => {
     if (streamState() === "connecting") return t(msg("Connecting…"))
+    if (streamState() === "permissions_needed")
+      return t(msg("Permission needed"))
     if (!hasLiveFrame()) return t(msg("Disconnected"))
     switch (controlState()) {
       case "human":
@@ -1029,7 +1035,7 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
           </Show>
         </div>
 
-        <Show when={hasLiveFrame()}>
+        <Show when={canChangeControl()}>
           <div class="flex shrink-0 items-center gap-1.5">
             <Show when={controlState() === "agent"}>
               <Button
@@ -1077,6 +1083,7 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
                 class="h-7 gap-1 px-2 text-xs text-zinc-200 hover:bg-white/10 hover:text-white"
                 onClick={() => setKeyboardOpen((v) => !v)}
                 aria-pressed={keyboardOpen() ? "true" : "false"}
+                disabled={!hasLiveFrame()}
                 data-testid="live-view-keyboard-toggle"
               >
                 <Keyboard size={13} aria-hidden="true" />
@@ -1101,7 +1108,7 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
       {/* Optional hand-back note popover row */}
       <Show
         when={
-          hasLiveFrame() && showHandbackNote() && controlState() === "human"
+          canChangeControl() && showHandbackNote() && controlState() === "human"
         }
       >
         <div class="flex shrink-0 items-center gap-2 border-b border-white/10 bg-zinc-900 px-2.5 py-1.5">
