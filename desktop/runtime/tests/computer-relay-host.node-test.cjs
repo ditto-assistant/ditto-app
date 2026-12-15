@@ -283,7 +283,7 @@ test("computer-relay-host enforces strict API allowlist, local STOP, account swi
   assert.equal(unlinked.value.revoked, false);
 });
 
-test("live screen uses the enabled helper alone over an authenticated relay", async t => {
+test("live screen uses the enabled helper alone over an authenticated relay", { signal: AbortSignal.timeout(7000) }, async t => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-screen-"));
   const server = http.createServer();
   const wss = new WebSocketServer({ server });
@@ -327,7 +327,7 @@ test("live screen uses the enabled helper alone over an authenticated relay", as
   const linked = await host.handle("link", "user", "fixture-bearer-credential-123456", "http://127.0.0.1:" + server.address().port);
   assert.equal(linked.value.connected, true);
   const streamId = randomUUID();
-  const signal = AbortSignal.timeout(5000);
+  const signal = AbortSignal.any([t.signal, AbortSignal.timeout(5000)]);
   const next = async () => JSON.parse(String((await once(peer, "message", { signal }))[0]));
   peer.send(JSON.stringify({type:"live.start", streamId, maxWidth:1280, maxHeight:720, quality:65}));
   assert.equal((await next()).status, "streaming");
