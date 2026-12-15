@@ -1,5 +1,6 @@
 import { createRequire } from "node:module"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import computerLiveKeys from "../scripts/tests/desktop-computer-live-keys.json"
 
 const electron = vi.hoisted(() => {
   const handlers = new Map<string, (...args: unknown[]) => unknown>()
@@ -61,29 +62,7 @@ describe("Computer Use and Live preload", () => {
   it("exposes only the enumerated operations, each on the one channel", async () => {
     const { computerLivePreload } = await import("./preloadComputerLive")
     expect(Object.isFrozen(computerLivePreload)).toBe(true)
-    expect(Object.keys(computerLivePreload).sort()).toEqual([
-      "captureScreen",
-      "computerSessionStart",
-      "computerSessionStop",
-      "focusMainWindow",
-      "frontmost",
-      "liveClientContext",
-      "liveStatus",
-      "liveStop",
-      "liveToggle",
-      "liveTokenReply",
-      "onEvent",
-      "openSetup",
-      "openVoiceSocket",
-      "overlayClose",
-      "overlayOpen",
-      "overlayUpdate",
-      "revoke",
-      "runComputerTool",
-      "setAvailable",
-      "setSignedIn",
-      "status",
-    ])
+    expect(Object.keys(computerLivePreload).sort()).toEqual(computerLiveKeys)
     await computerLivePreload.status()
     await computerLivePreload.setAvailable(true)
     await computerLivePreload.setSignedIn(true)
@@ -99,7 +78,7 @@ describe("Computer Use and Live preload", () => {
     await computerLivePreload.focusMainWindow()
     expect(
       computerLivePreload.openVoiceSocket(
-        "wss://untrusted.invalid/api/v2/realtime/ws",
+        "wss://untrusted.invalid/api/v2/realtime/ws?client_caps=delegated_task,desktop_offer",
         () => {}
       )
     ).toBeNull()
