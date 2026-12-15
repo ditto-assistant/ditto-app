@@ -75041,6 +75041,18 @@
     "Open Billing when you run out of usage": {
       "hash": "3eaaa88b7837af12",
       "source": "Open Billing when you run out of usage"
+    },
+    "Chats with long histories now process plain-text tool results more efficiently, while keeping replies unchanged.": {
+      "hash": "ec681e0be0c1a11b",
+      "source": "Chats with long histories now process plain-text tool results more efficiently, while keeping replies unchanged."
+    },
+    "Handle tool results more efficiently": {
+      "hash": "8b1b0d4b87269f19",
+      "source": "Handle tool results more efficiently"
+    },
+    "Keep long chats running smoothly": {
+      "hash": "067645e1dcac284e",
+      "source": "Keep long chats running smoothly"
     }
   }
 }
