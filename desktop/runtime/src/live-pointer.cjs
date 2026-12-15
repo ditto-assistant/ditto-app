@@ -27,8 +27,8 @@ async function dispatchLivePointer(source, session, name, args) {
       x: Number(raw.x ?? raw.left), y: Number(raw.y ?? raw.top),
       width: Number(raw.width ?? raw.w), height: Number(raw.height ?? raw.h),
     }
-    return { bounds, pid: Number(win.pid), window_id: Number(win.window_id ?? win.windowId ?? win.id) }
-  })
+    return { bounds, z: Number.isFinite(win.z_index) ? win.z_index : 0, pid: Number(win.pid), window_id: Number(win.window_id ?? win.windowId ?? win.id) }
+  }).sort((a,b) => b.z - a.z)
   const hit = p => visible.find(win => {
     const b = win.bounds
     return b && Object.values(b).every(Number.isFinite) &&

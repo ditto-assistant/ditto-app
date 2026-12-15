@@ -861,10 +861,14 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
       pointerDownPoint = null
       return
     }
-    const start = mapPointerToMacCoords(pointerDownPoint.x, pointerDownPoint.y)
+    const down = pointerDownPoint
+    const start = mapPointerToMacCoords(down.x, down.y)
     pointerDownPoint = null
     if (!start || longPressFired) return
-    const end = mapPointerToMacCoords(event.clientX, event.clientY)
+    const drift = Math.hypot(event.clientX - down.x, event.clientY - down.y)
+    const end =
+      mapPointerToMacCoords(event.clientX, event.clientY) ??
+      (drift <= 8 ? start : null)
     if (!end) return
     if (event.button === 2) {
       clearTimeout(pendingClickTimer)

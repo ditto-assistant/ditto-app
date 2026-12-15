@@ -553,6 +553,21 @@ describe("LocalComputerLiveView", () => {
       action: "drag",
       args: { from_x: 200, from_y: 200, to_x: 240, to_y: 200 },
     })
+
+    fireEvent.pointerDown(stage, { clientX: 638, clientY: 100, button: 0 })
+    fireEvent.pointerUp(stage, { clientX: 642, clientY: 100, button: 0 })
+    await vi.advanceTimersByTimeAsync(350)
+    fireEvent.pointerDown(stage, { clientX: 638, clientY: 100, button: 0 })
+    fireEvent.pointerUp(stage, { clientX: 700, clientY: 100, button: 0 })
+    await vi.advanceTimersByTimeAsync(350)
+    const inputs = ws.sent
+      .map((raw) => JSON.parse(raw))
+      .filter((m) => m.type === "input")
+    expect(inputs).toHaveLength(3)
+    expect(inputs[2]).toMatchObject({
+      action: "click",
+      args: { x: 1276, y: 200 },
+    })
   })
 
   it("times out to error state and closes the socket when no live.status or frame arrives", async () => {

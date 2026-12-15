@@ -49,6 +49,9 @@ test("display geometry comes from helper capture and clears on stop", async () =
   })})}, {createFromBuffer:()=>image})
   await source.capture({maxWidth:3200,maxHeight:2000,quality:70})
   assert.deepEqual(source.display(),{width:1600,height:1000,scale:2})
+  image.toJPEG = () => Buffer.alloc(0)
+  await source.capture({maxWidth:3200,maxHeight:2000,quality:70})
+  assert.equal(source.display(),null)
   source.stop()
   assert.equal(source.display(),null)
 })
@@ -60,4 +63,13 @@ test("supports the same window identity and geometry aliases as ComputerService"
     : args}
   const click = await dispatchLivePointer(source,session,"computer_click",{liveFrame,x:300,y:150})
   assert.deepEqual([click.pid,click.window_id,click.x,click.y],[12,21,800,400])
+})
+
+test("highest z_index wins even if a lower overlapping window is returned first", async () => {
+  const {source} = fixture()
+  const session = {call: async (name, args) => name === "computer_list_windows"
+    ? {structuredContent:{windows:[{...windowInfo,z_index:2},{...windowInfo,pid:203,window_id:44,z_index:9}]}}
+    : args}
+  const args = await dispatchLivePointer(source,session,"computer_click",{liveFrame,x:300,y:150})
+  assert.deepEqual([args.pid,args.window_id],[203,44])
 })

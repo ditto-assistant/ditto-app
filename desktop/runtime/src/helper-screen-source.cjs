@@ -46,7 +46,10 @@ function createHelperScreenSource(service, nativeImage) {
       if (!ready()) return null
       const pending = (sessionPromise ??= service.createSession())
       const failed = () => {
-        if (pending === sessionPromise && ready()) failures++
+        if (pending === sessionPromise) {
+          display = null
+          if (ready()) failures++
+        }
         return null
       }
       try {
