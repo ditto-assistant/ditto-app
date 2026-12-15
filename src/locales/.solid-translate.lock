@@ -73861,6 +73861,30 @@
     "The model chip now stays alongside its label instead of spanning the composer toolbar, making it clear where to click to change models. The drawer shows the full model choice, and Escape closes it without interrupting an open dialog.": {
       "hash": "08b9c4b6c2f9bc02",
       "source": "The model chip now stays alongside its label instead of spanning the composer toolbar, making it clear where to click to change models. The drawer shows the full model choice, and Escape closes it without interrupting an open dialog."
+    },
+    "Find the right macOS permission entry": {
+      "hash": "e6b88116d6c63464",
+      "source": "Find the right macOS permission entry"
+    },
+    "Keep formatting clear in the composer": {
+      "hash": "77b5daf296e1518b",
+      "source": "Keep formatting clear in the composer"
+    },
+    "Keep paths and filenames as written": {
+      "hash": "7bdf12ca325b884e",
+      "source": "Keep paths and filenames as written"
+    },
+    "The composer now keeps names such as node_modules and /a/b_c/d_e.ts as literal text instead of treating their punctuation as italic markers. A leading underscore in a filename no longer changes the formatting of the text that follows.": {
+      "hash": "b8c0a49936f0044e",
+      "source": "The composer now keeps names such as node_modules and /a/b_c/d_e.ts as literal text instead of treating their punctuation as italic markers. A leading underscore in a filename no longer changes the formatting of the text that follows."
+    },
+    "Troubleshoot Computer Use permissions": {
+      "hash": "0eb0582c89b5821c",
+      "source": "Troubleshoot Computer Use permissions"
+    },
+    "When setting up Computer Use on Mac, Ditto now identifies the Ditto Computer Use entry in macOS permission lists and keeps the setup steps available if macOS turns off access. If older Ditto Desktop builds lose permission access, the guidance points you to check for an update.": {
+      "hash": "bc535396fd844423",
+      "source": "When setting up Computer Use on Mac, Ditto now identifies the Ditto Computer Use entry in macOS permission lists and keeps the setup steps available if macOS turns off access. If older Ditto Desktop builds lose permission access, the guidance points you to check for an update."
     }
   }
 }
