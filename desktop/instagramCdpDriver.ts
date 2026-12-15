@@ -790,7 +790,7 @@ export const CHECK_SHARE_OUTCOME_EXPRESSION = `(() => {
     dialog.querySelector('[data-testid="rate-limit-banner"]') ||
     text.includes("too many requests") ||
     text.includes("action blocked") ||
-    /\b(?:http|status)\s*429\b/i.test(text)
+    /\\b(?:http|status)\\s*429\\b/i.test(text)
   ) {
     return { status: "rate_limited", postUrl: "", signal: "rate_limit_notice" };
   }

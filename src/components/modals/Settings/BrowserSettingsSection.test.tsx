@@ -180,4 +180,76 @@ describe("BrowserSettingsSection", () => {
       expect(removeSitePermission).toHaveBeenCalledWith("x.com")
     )
   })
+
+  it("renders Desktop updates idle auto-update toggle, surfaces active blockers, and triggers install", async () => {
+    let updateState = {
+      kind: "ready" as const,
+      version: "1.9.0",
+      currentVersion: "1.8.0",
+      percent: 100,
+      manual: false,
+      failed: null,
+      checkedAt: 1_760_000_000_000,
+      seq: 3,
+      autoUpdateWhenIdle: false,
+      idleRestartBlockedReasons: ["Discord bridge", "1 browser tab"],
+    }
+    const setAutoUpdateWhenIdle = vi.fn(async (enabled: boolean) => {
+      updateState = { ...updateState, autoUpdateWhenIdle: enabled, seq: 4 }
+      return updateState
+    })
+    const install = vi.fn(async () => undefined)
+    const check = vi.fn(async () => updateState)
+    Object.defineProperty(window, "dittoDesktop", {
+      configurable: true,
+      value: {
+        localBrowser: {
+          getSettings,
+          updateSettings,
+          upsertSitePermission,
+          removeSitePermission,
+          clearBrowsingData,
+          pickDownloadDirectory,
+          onSettings: () => () => {},
+        },
+        updates: {
+          state: vi.fn(async () => updateState),
+          check,
+          download: vi.fn(async () => updateState),
+          install,
+          setAutoUpdateWhenIdle,
+          onState: () => () => {},
+        },
+      },
+    })
+
+    const view = render(() => (
+      <BrowserSettingsSection
+        browserControlEnabled={true}
+        onToggleBrowserControl={() => {}}
+      />
+    ))
+
+    const status = await waitFor(() =>
+      view.getByTestId("browser-settings-update-status")
+    )
+    expect(status.textContent).toContain("Update 1.9.0 ready")
+    expect(status.textContent).toContain("Discord bridge, 1 browser tab")
+
+    const idleToggle = view.getByRole("switch", {
+      name: /Automatically install updates when Ditto is idle/i,
+    }) as HTMLInputElement
+    await waitFor(() => expect(idleToggle.disabled).toBe(false))
+    fireEvent.click(idleToggle)
+    await waitFor(() =>
+      expect(setAutoUpdateWhenIdle).toHaveBeenCalledWith(true)
+    )
+
+    const restartBtn = view.getByTestId(
+      "browser-settings-restart-update-btn"
+    ) as HTMLButtonElement
+    await waitFor(() => expect(restartBtn.disabled).toBe(false))
+    fireEvent.click(restartBtn)
+    await waitFor(() => expect(install).toHaveBeenCalledTimes(1))
+  })
 })

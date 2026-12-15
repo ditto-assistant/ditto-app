@@ -12,18 +12,22 @@ import {
   PROBE_SESSION_EXPRESSION,
 } from "./instagramCdpDriver"
 
+function runPageExpression<T = unknown>(expression: string): T {
+  // oxlint-disable-next-line no-eval -- indirect eval runs the CDP page expression in global scope
+  return (0, eval)(expression) as T
+}
+
 function probe(body: string): {
   signedIn: boolean
   username: string
   displayName: string
 } {
   document.body.innerHTML = body
-  // oxlint-disable-next-line no-eval -- indirect eval runs the CDP page expression in global scope
-  return (0, eval)(PROBE_SESSION_EXPRESSION) as {
+  return runPageExpression<{
     signedIn: boolean
     username: string
     displayName: string
-  }
+  }>(PROBE_SESSION_EXPRESSION)
 }
 
 const NEW_POST = '<svg aria-label="New post"></svg>'
@@ -110,20 +114,18 @@ describe("Instagram session probe", () => {
   })
 
   it("detects CAPTCHA and challenge pages as human-takeover issues and classifies login pages before CAPTCHA", () => {
-    const captchaProbe = (0, eval)(PROBE_SESSION_EXPRESSION) as Record<
-      string,
-      unknown
-    >
+    const captchaProbe = runPageExpression<Record<string, unknown>>(
+      PROBE_SESSION_EXPRESSION
+    )
     expect(captchaProbe.signedIn).toBe(false)
 
     // Login path with embedded CAPTCHA markup classifies as login_required first
     window.history.replaceState(null, "", "/accounts/login/")
     document.body.innerHTML =
       '<input type="password" /><iframe src="https://www.google.com/recaptcha/api2/anchor"></iframe>'
-    const loginRes = (0, eval)(PROBE_SESSION_EXPRESSION) as Record<
-      string,
-      unknown
-    >
+    const loginRes = runPageExpression<Record<string, unknown>>(
+      PROBE_SESSION_EXPRESSION
+    )
     expect(loginRes).toMatchObject({
       signedIn: false,
       onLoginOrChallenge: true,
@@ -134,7 +136,9 @@ describe("Instagram session probe", () => {
     window.history.replaceState(null, "", "/")
     document.body.innerHTML =
       '<iframe src="https://www.google.com/recaptcha/api2/anchor"></iframe>'
-    const res = (0, eval)(PROBE_SESSION_EXPRESSION) as Record<string, unknown>
+    const res = runPageExpression<Record<string, unknown>>(
+      PROBE_SESSION_EXPRESSION
+    )
     expect(res).toMatchObject({
       signedIn: false,
       onLoginOrChallenge: true,
@@ -194,7 +198,7 @@ describe("Instagram locale-independent composer expressions (F5)", () => {
       document.getElementById("create-btn")!.addEventListener("click", () => {
         createClicked = true
       })
-      expect((0, eval)(OPEN_CREATE_TRIGGER_EXPRESSION)).toBe("clicked")
+      expect(runPageExpression(OPEN_CREATE_TRIGGER_EXPRESSION)).toBe("clicked")
       expect(createClicked).toBe(true)
 
       // Create submenu with zero English text
@@ -208,7 +212,7 @@ describe("Instagram locale-independent composer expressions (F5)", () => {
       document.getElementById("post-item")!.addEventListener("click", () => {
         submenuClicked = true
       })
-      expect((0, eval)(ENSURE_POST_MODAL_EXPRESSION)).toBe(
+      expect(runPageExpression(ENSURE_POST_MODAL_EXPRESSION)).toBe(
         "clicked_post_submenu"
       )
       expect(submenuClicked).toBe(true)
@@ -228,10 +232,10 @@ describe("Instagram locale-independent composer expressions (F5)", () => {
       document.getElementById("next-btn")!.addEventListener("click", () => {
         nextClicked = true
       })
-      expect((0, eval)(buildClickDialogButtonExpression("Share"))).toBe(
+      expect(runPageExpression(buildClickDialogButtonExpression("Share"))).toBe(
         "wrong_state"
       )
-      expect((0, eval)(buildClickDialogButtonExpression("Next"))).toBe(
+      expect(runPageExpression(buildClickDialogButtonExpression("Next"))).toBe(
         "clicked"
       )
       expect(nextClicked).toBe(true)
@@ -253,12 +257,12 @@ describe("Instagram locale-independent composer expressions (F5)", () => {
       document.getElementById("share-btn")!.addEventListener("click", () => {
         shareClicked = true
       })
-      expect((0, eval)(buildClickDialogButtonExpression("Next"))).toBe(
+      expect(runPageExpression(buildClickDialogButtonExpression("Next"))).toBe(
         "already_at_caption"
       )
       expect(shareClicked).toBe(false)
-      expect((0, eval)(FOCUS_CAPTION_EXPRESSION)).toBe("focused")
-      expect((0, eval)(buildClickDialogButtonExpression("Share"))).toBe(
+      expect(runPageExpression(FOCUS_CAPTION_EXPRESSION)).toBe("focused")
+      expect(runPageExpression(buildClickDialogButtonExpression("Share"))).toBe(
         "clicked"
       )
       expect(shareClicked).toBe(true)
@@ -271,7 +275,7 @@ describe("Instagram locale-independent composer expressions (F5)", () => {
           <a href="/p/LocPost123/">${loc.sharedHeading}</a>
         </div>
       `
-      expect((0, eval)(CHECK_SHARE_OUTCOME_EXPRESSION)).toMatchObject({
+      expect(runPageExpression(CHECK_SHARE_OUTCOME_EXPRESSION)).toMatchObject({
         status: "shared",
         postUrl: expect.stringContaining("/p/LocPost123/"),
       })
@@ -286,7 +290,7 @@ describe("Instagram locale-independent composer expressions (F5)", () => {
         <a href="/p/OldPost123/">Previous post</a>
       </div>
     `
-    expect((0, eval)(CHECK_SHARE_OUTCOME_EXPRESSION)).toMatchObject({
+    expect(runPageExpression(CHECK_SHARE_OUTCOME_EXPRESSION)).toMatchObject({
       status: "error",
       postUrl: "",
     })
@@ -298,7 +302,7 @@ describe("Instagram locale-independent composer expressions (F5)", () => {
         <a href="/p/AlertSuccess1/">View post</a>
       </div>
     `
-    expect((0, eval)(CHECK_SHARE_OUTCOME_EXPRESSION)).toMatchObject({
+    expect(runPageExpression(CHECK_SHARE_OUTCOME_EXPRESSION)).toMatchObject({
       status: "shared",
       postUrl: expect.stringContaining("/p/AlertSuccess1/"),
     })
@@ -309,7 +313,7 @@ describe("Instagram locale-independent composer expressions (F5)", () => {
         <input id="alt-field" type="text" placeholder="Write alt text..." />
       </div>
     `
-    expect((0, eval)(buildFillLocationExpression("Austin, TX"))).toBe(
+    expect(runPageExpression(buildFillLocationExpression("Austin, TX"))).toBe(
       "not_found"
     )
     expect(
@@ -323,11 +327,11 @@ describe("Instagram locale-independent composer expressions (F5)", () => {
       </main>
     `
     const existingCanonical = `${window.location.origin}/p/OlderDup/`
-    const stale = (0, eval)(
+    const stale = runPageExpression<{ verified: boolean; postUrl: string }>(
       buildProfileReadBackExpression("Lanzamiento de Ditto Browser", [
         existingCanonical,
       ])
-    ) as { verified: boolean; postUrl: string }
+    )
     expect(stale.verified).toBe(false)
     expect(stale.postUrl).toBe("")
 
@@ -337,11 +341,11 @@ describe("Instagram locale-independent composer expressions (F5)", () => {
         <a href="/p/OlderDup/"><img alt="Lanzamiento de Ditto Browser en Español" /></a>
       </main>
     `
-    const fresh = (0, eval)(
+    const fresh = runPageExpression<{ verified: boolean; postUrl: string }>(
       buildProfileReadBackExpression("Lanzamiento de Ditto Browser", [
         existingCanonical,
       ])
-    ) as { verified: boolean; postUrl: string }
+    )
     expect(fresh.verified).toBe(true)
     expect(fresh.postUrl).toContain("/p/Newest99/")
   })
