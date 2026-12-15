@@ -346,18 +346,27 @@ export function createBrowserDeviceStore(): SovereignDeviceStore {
       if (fromIdb) copies.push(fromIdb)
       const root = await opfsRoot()
       if (root) {
-        const handle = await opfsFile(root, uid, false)
-        if (handle) {
-          const text = await (await handle.getFile()).text()
+        // OPFS is a second copy: a file that cannot be read or parsed must
+        // not hide the IndexedDB copy.
+        try {
+          const handle = await opfsFile(root, uid, false)
+          const text = handle ? await (await handle.getFile()).text() : ""
           if (text) copies.push(JSON.parse(text) as Sealed)
+        } catch {
+          // fall through to the remaining copy
         }
       }
-      const newest = copies.sort(
-        (a, b) => (b.writtenAt ?? 0) - (a.writtenAt ?? 0)
-      )[0]
-      return newest
-        ? await openLocal<LocalMemory[]>(uid, "memories", newest)
-        : []
+      copies.sort((a, b) => (b.writtenAt ?? 0) - (a.writtenAt ?? 0))
+      let failure: unknown = null
+      for (const copy of copies) {
+        try {
+          return await openLocal<LocalMemory[]>(uid, "memories", copy)
+        } catch (error) {
+          failure ??= error
+        }
+      }
+      if (failure) throw failure
+      return []
     },
     async writeMemories(uid, memories) {
       const sealed: Sealed = {

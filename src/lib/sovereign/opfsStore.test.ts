@@ -206,6 +206,43 @@ describe("browser device store when OPFS misbehaves", () => {
   })
 })
 
+describe("browser device store with a damaged OPFS copy", () => {
+  it.each([
+    ["is not JSON", "{not json"],
+    [
+      "does not open",
+      JSON.stringify({
+        nonce: "AAAA",
+        ciphertext: "AAAA",
+        writtenAt: Number.MAX_SAFE_INTEGER,
+      }),
+    ],
+  ])(
+    "falls back to the IndexedDB copy when the OPFS file %s",
+    async (_case, damaged) => {
+      const opfs = memoryOpfs()
+      vi.stubGlobal("navigator", {
+        storage: { getDirectory: async () => opfs.root },
+      })
+      const store = createBrowserDeviceStore()
+      await store.writeMemories(uid, [
+        {
+          id: "m1",
+          namespaceId: "n".repeat(64),
+          value: { text: "intact" },
+          deleted: false,
+          updatedAt: 1,
+          deviceId: `dev_${"a".repeat(32)}`,
+        },
+      ])
+      for (const key of opfs.files.keys()) opfs.files.set(key, damaged)
+      expect((await store.readMemories(uid))[0]?.value).toEqual({
+        text: "intact",
+      })
+    }
+  )
+})
+
 describe("browser device store without OPFS", () => {
   it("falls back to IndexedDB and says so", async () => {
     vi.stubGlobal("navigator", { storage: {} })
