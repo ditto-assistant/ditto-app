@@ -328,7 +328,7 @@ test("live screen uses the enabled helper alone over an authenticated relay", as
   assert.equal(linked.value.connected, true);
   const streamId = randomUUID();
   // Buffer both events even if the status and first frame arrive together.
-  const messages = on(peer, "message");
+  const messages = on(peer, "message", { signal: AbortSignal.timeout(7000) });
   t.after(async () => { await messages.return(); });
   const next = async () => JSON.parse(String((await messages.next()).value[0]));
   peer.send(JSON.stringify({type:"live.start", streamId, maxWidth:1280, maxHeight:720, quality:65}));

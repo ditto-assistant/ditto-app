@@ -719,9 +719,12 @@ export class GoogleMessagesSidecarManager {
             hasher.update(buf)
             await file.writeFile(buf)
           }
-        } finally {
-          await file.close()
+        } catch (error) {
+          // Preserve the download failure if cleanup also fails.
+          await file.close().catch(() => {})
+          throw error
         }
+        await file.close()
       } catch (error) {
         await reader.cancel().catch(() => {})
         throw error
