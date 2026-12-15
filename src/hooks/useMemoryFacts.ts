@@ -13,7 +13,12 @@ import {
   undoMemoryFactRemoval,
 } from "@/api/memoryFacts"
 import { useAuth } from "@/hooks/useAuth"
-import { featuresLoaded, useFeature, useFeatures } from "@/hooks/useFeatures"
+import {
+  featuresLoaded,
+  useFeature,
+  useFeatures,
+  useFeaturesAnswer,
+} from "@/hooks/useFeatures"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 const QUERY_KEY = "memory-facts"
@@ -55,6 +60,7 @@ export function useMemoryFacts(): MemoryFactsController {
   const client = useQueryClient()
   const enabled = useFeature(FLAG_MEMORY_FACTS)
   const features = useFeatures()
+  const answer = useFeaturesAnswer()
   const query = useDittoQuery({
     // useDittoQuery appends the signed-in user's id, so the cached key is
     // [QUERY_KEY, uid]: the key refresh() invalidates below.
@@ -82,11 +88,10 @@ export function useMemoryFacts(): MemoryFactsController {
   // whenever the query is not pending.
   const cached = () => (query.isPending ? undefined : queryData(query))
 
-  // The flags request settled without flags: it failed (see featuresLoaded).
-  // isSuccess is a plain store property: reading it cannot suspend.
+  // A transient refresh error is still loading until the session has
+  // exhausted its shared retry budget.
   const flagKnown = () => featuresLoaded(features)
-  const flagsFailed = () =>
-    features.isError || (features.isSuccess && !flagKnown())
+  const flagsFailed = () => answer() === "unreadable"
 
   return {
     enabled,

@@ -3,13 +3,13 @@ import { cleanup, render, screen } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { FeatureSessionProvider } from "./FeatureSessionProvider"
+import { useMemoryFacts } from "./useMemoryFacts"
 import { FEATURES_RETRY_DELAYS_MS, useFeaturesAnswer } from "./useFeatures"
 
 /**
- * DITTO-3012: `useFeatures` caches its empty fallback map as a success when
- * the request fails. `useFeaturesAnswer` must wait on that map and re-read it
- * with a bounded backoff, never call it a current answer, and stop its timers
- * when the component goes away.
+ * DITTO-3012: retry failed reads with bounded backoff. A failed read must
+ * never count as an answer, and unmounting must cancel pending retries.
  */
 
 const { fetchFlags } = vi.hoisted(() => ({
@@ -83,12 +83,11 @@ afterEach(() => {
 })
 
 describe("useFeaturesAnswer after a failed flags request", () => {
-  it("waits on the empty map, re-reads it, and turns current on a real answer", async () => {
+  it("retries a failed read and turns current on a real answer", async () => {
     fetchFlags.mockImplementationOnce(offline).mockImplementation(answered)
     mount()
     await advance(0)
     expect(fetchFlags).toHaveBeenCalledTimes(1)
-    // The fallback's empty map is cached as a success: not an answer.
     expect(answer()).toBe("waiting")
 
     await advance(FEATURES_RETRY_DELAYS_MS[0] - 1)
@@ -187,4 +186,29 @@ describe("useFeaturesAnswer after a failed flags request", () => {
     await advance(60_000)
     expect(fetchFlags).toHaveBeenCalledTimes(1)
   })
+})
+
+it("keeps About you loading until the shared feature retries are exhausted", async () => {
+  fetchFlags.mockImplementation(offline)
+  const client = new QueryClient()
+  const Facts = () => {
+    const facts = useMemoryFacts()
+    return (
+      <span>
+        {facts.failed() ? "failed" : facts.loading() ? "loading" : "ready"}
+      </span>
+    )
+  }
+  const view = render(() => (
+    <QueryClientProvider client={client}>
+      <FeatureSessionProvider>
+        <Facts />
+      </FeatureSessionProvider>
+    </QueryClientProvider>
+  ))
+  await advance(0)
+  expect(view.container.textContent).toBe("loading")
+  for (const delay of FEATURES_RETRY_DELAYS_MS) await advance(delay)
+  expect(view.container.textContent).toBe("failed")
+  expect(fetchFlags).toHaveBeenCalledTimes(4)
 })

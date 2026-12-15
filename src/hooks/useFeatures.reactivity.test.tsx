@@ -7,9 +7,9 @@ import { createMemo, createSignal, For } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   featuresQueryKey,
+  useCachedFeature,
   useFeature,
   useFeatureFlags,
-  useCachedFeature,
   useFeaturesAnswer,
 } from "@/hooks/useFeatures"
 

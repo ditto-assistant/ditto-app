@@ -1,11 +1,12 @@
 import {
   type Accessor,
   createContext,
-  useContext,
   createEffect,
   createMemo,
   createSignal,
   onCleanup,
+  untrack,
+  useContext,
 } from "solid-js"
 import { useQueryClient } from "@tanstack/solid-query"
 import { useDittoQuery } from "@/lib/useDittoQuery"
@@ -47,7 +48,7 @@ function useFlagCache() {
       )
         return
       const key = event.query.queryKey
-      if (key[0] === FEATURES_QUERY_KEY && key[1] === user()?.uid)
+      if (key[0] === FEATURES_QUERY_KEY && key[1] === untrack(user)?.uid)
         bump((n) => n + 1)
     })
   )
