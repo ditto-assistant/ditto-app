@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Explain blocked actions",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Know when Ditto stops an action",
+          "description": "When a chat allows reading but not changes, Ditto now shows a subtle notice if it stops an unrequested action. This makes clear that the action did not go through, while leaving other chat turns unchanged."
+        }
+      ]
+    }
+  ]
+}
