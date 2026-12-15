@@ -172,12 +172,15 @@ describe("registerComputerPermissions", () => {
       }),
       enable,
     }
+    const dismiss = vi.fn()
+    const showPanel = vi.fn(() => dismiss)
     const reported: ({
       accessibility: boolean
       screenRecording: boolean
       checkedAt: string
     } | null)[] = []
     registerComputerPermissions({
+      showPanel,
       getComputerService: () => svc,
       trustedSender: () => true,
       isAppContents: () => true,
@@ -236,6 +239,12 @@ describe("registerComputerPermissions", () => {
       code: "invalid-operation",
     })
 
+    expect(showPanel.mock.calls).toEqual([
+      [undefined, "accessibility", svc.paths.app],
+      [undefined, "screenRecording", svc.paths.app],
+    ])
+    expect(dismiss).toHaveBeenCalledTimes(1)
+
     // Grant both and restart helper → capability callback flips.
     accessibility = true
     screenRecording = true
@@ -283,6 +292,7 @@ describe("registerComputerPermissions", () => {
       new Error("socket closed")
     )
     const afterError = await handler({}, "check")
+    expect(dismiss).toHaveBeenCalledTimes(2)
     expect(afterError).toMatchObject({
       ok: true,
       value: {
@@ -322,6 +332,7 @@ describe("registerComputerPermissions", () => {
       "open-settings",
       "screenRecording"
     )
+    expect(showPanel).toHaveBeenCalledTimes(2)
     expect(openEvenIfPrepFails).toMatchObject({ ok: true })
 
     // Concurrent restart-helper calls coalesce into one svc.restart() call.

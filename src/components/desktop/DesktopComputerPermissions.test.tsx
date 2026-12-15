@@ -132,7 +132,12 @@ describe("DesktopComputerPermissions", () => {
       expect.objectContaining({ accessibility: true, screenRecording: false })
     )
 
-    fireEvent.click(screen.getByTestId("open-settings-screen-recording"))
+    expect(
+      screen.getByTestId("desktop-computer-permissions-summary").textContent
+    ).toContain("floating panel")
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open Screen Recording settings" })
+    )
     await waitFor(() => {
       expect(raw.openSystemSettings).toHaveBeenCalledWith("screenRecording")
       expect(onPermissionsChange).toHaveBeenCalledTimes(2)
