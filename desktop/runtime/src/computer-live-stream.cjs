@@ -274,6 +274,12 @@ class ComputerLiveStreamManager {
     // A drop in idle time (e.g. from >=1s to 0s) outside a synthetic input window
     // indicates physical mouse/keyboard input at the Mac.
     if (prev !== null && idle < prev && idle <= 1) {
+      this.physicalInput(idle)
+    }
+  }
+
+  physicalInput(idle = 0) {
+    if (this.controlState === "agent") {
       this.controlState = "paused"
       this.emitIndicator()
       this.stopLocalInputMonitor()
@@ -281,7 +287,7 @@ class ComputerLiveStreamManager {
         type: "control.local_input",
         hostId: this.hostId,
         idleSeconds: idle,
-        detectedAt: nowMs,
+        detectedAt: this.now(),
       })
     }
   }

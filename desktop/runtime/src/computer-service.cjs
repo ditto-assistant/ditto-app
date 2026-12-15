@@ -35,6 +35,49 @@ const TOOLS = new Set([
   "zoom",
   "page",
 ]);
+const { isDeepStrictEqual } = require("node:util");
+const guardedInputs = new Set([
+  "computer_click", "computer_double_click", "computer_right_click",
+  "computer_type_text", "computer_type_text_chars", "computer_hotkey",
+  "computer_press_key", "computer_set_value", "computer_drag", "computer_drag_cursor",
+]);
+const highlightTool = {
+  name: "computer_highlight",
+  description: "After computer_get_desktop_state, show a temporary ring at global Mac logical coordinates. Use for pointing only. This session becomes observation-only.",
+  inputSchema: {
+    type: "object", additionalProperties: false, required: ["x", "y"],
+    properties: { x: { type: "integer" }, y: { type: "integer" } },
+  },
+  annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+};
+
+function watchInput(launcher, pulse) {
+  if (process.platform !== "darwin") return () => {};
+  const child = spawn(launcher, ["--watch-input"], { stdio: ["pipe", "pipe", "ignore"] });
+  // The relay's idle monitor remains active even if macOS denies monitoring.
+  child.on("error", () => {});
+  child.stdout.on("data", pulse);
+  return () => {
+    child.stdout.off("data", pulse);
+    child.kill();
+  };
+}
+
+function showRing(launcher, x, y) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(launcher, ["--highlight", String(x), String(y)], {
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    const timer = setTimeout(() => child.kill(), 6000);
+    child.once("error", reject);
+    child.once("close", () => {
+      clearTimeout(timer);
+      reject(new Error("Could not highlight this screen point."));
+    });
+    child.stdout.once("data", () => resolve(child));
+  });
+}
+
 const MAX_RESULT = 24 * 1024 * 1024;
 const MAX_OBSERVED_ENTRIES = 256;
 const secret = () => randomBytes(32).toString("hex");
@@ -132,7 +175,12 @@ class ComputerService {
     onChange = () => {},
     localPolicy = null,
     resolveTarget = null,
+    monitor = watchInput,
+    highlight = showRing,
   } = {}) {
+    this.monitor = monitor;
+    this.inputListeners = new Set();
+    this.highlight = highlight;
     this.paths = { ...paths };
     this.bundledApp = paths.app;
     this.install = () => install(this.bundledApp, path.join(dataDir, "computer-use"));
@@ -239,6 +287,8 @@ class ComputerService {
             openWorldHint: tool.open_world !== false,
           },
         }));
+      if (this.catalog.some((t) => t.name === "computer_get_desktop_state"))
+        this.catalog.push(highlightTool);
       this.onChange(await this.status());
     } catch (error) {
       if (this.runtime === runtime) this.runtime = null;
@@ -361,6 +411,7 @@ class ComputerService {
   }
 
   async stop() {
+    this.ring?.kill();
     ++this.generation;
     this.enabled = false;
     this.observations.clear();
@@ -656,7 +707,20 @@ class ComputerService {
     return { verified: false };
   }
 
-  async createSession() {
+  subscribeToInput(listener) {
+    this.inputListeners.add(listener);
+    if (this.inputListeners.size === 1) {
+      this.stopMonitor = this.monitor(this.paths.launcher, () => {
+        for (const notify of this.inputListeners) notify();
+      });
+    }
+    return () => {
+      this.inputListeners.delete(listener);
+      if (!this.inputListeners.size) this.stopMonitor();
+    };
+  }
+
+  async createSession({ onInput, canAct = () => true } = {}) {
     if (this.localPolicy?.status().localStopped)
       throw new Error(
         "Local computer control is stopped on this Mac. Resume it locally on this Mac first.",
@@ -670,6 +734,20 @@ class ComputerService {
     );
     let closed = false;
     let unverified;
+    let previous;
+    let pointing = false;
+    let desktopSeen = false;
+    let inputEpoch = 0;
+    let interrupted = false;
+    const stopWatching = this.subscribeToInput(() => {
+      if (closed) return;
+      inputEpoch++;
+      interrupted = true;
+      desktopSeen = false;
+      this.observations.clear();
+      onInput?.();
+    });
+    const refused = (text) => ({ isError: true, content: [{ type: "text", text }] });
     const check = () => {
       if (closed || generation !== this.generation || !this.enabled)
         throw new Error("This computer-use session has ended.");
@@ -677,9 +755,10 @@ class ComputerService {
     const session = {
       id,
       tools: this.catalog,
-      call: (name, args = {}) => {
+      call: (name, args = {}, human = false) => {
         // The helper's element cache is shared by all local and cloud sessions.
         // Serialize dispatch AND check observation ownership inside that queue.
+        const epoch = inputEpoch;
         const call = this.callTail.then(async () => {
           check();
           const tool = this.catalog.find((tool) => tool.name === name);
@@ -697,6 +776,13 @@ class ComputerService {
           // identity before dispatch and fail closed when a state-changing
           // targeted call cannot be verified.
           const action = !tool.annotations.readOnlyHint;
+          const marker = name === "computer_highlight";
+          if (marker) {
+            pointing = true;
+            if (!desktopSeen || !Number.isSafeInteger(args.x) || !Number.isSafeInteger(args.y) ||
+                Object.keys(args).some((k) => k !== "x" && k !== "y"))
+              return refused("Inspect the desktop first and supply only global x and y.");
+          }
           const isTargeted =
             args.pid != null ||
             args.window_id != null ||
@@ -711,7 +797,7 @@ class ComputerService {
               name,
               args,
               trustedTarget,
-              { requireVerifiedTarget: isTargeted && action },
+              { requireVerifiedTarget: isTargeted && (action || marker) },
             );
             if (!localDecision.allowed) {
               this.localPolicy.appendLog({
@@ -733,6 +819,21 @@ class ComputerService {
               };
             }
           }
+          if ((action || marker) && (epoch !== inputEpoch || (!human && interrupted) || !canAct(human)))
+            return refused("Local control changed. Wait for handback and inspect the screen again.");
+          if (action && pointing) return refused("Pointing sessions cannot send input.");
+          if (marker) {
+            this.ring?.kill();
+            this.ring = await this.highlight(this.paths.launcher, args.x, args.y);
+            if (closed || generation !== this.generation || epoch !== inputEpoch) {
+              this.ring.kill();
+              return refused("Highlight cancelled.");
+            }
+            this.localPolicy?.appendLog({ toolName: name, decision: "granted", outcome: "succeeded", args });
+            return { content: [{ type: "text", text: "Highlighted for four seconds." }] };
+          }
+          if (!human && !unverified && previous?.name === name && isDeepStrictEqual(previous.args, args))
+            return refused("Duplicate input skipped. Inspect the target before repeating.");
           // Changing background delivery to foreground must not repeat input
           // that may already have landed. Observe the target before retrying.
           if (unverified && action)
@@ -770,7 +871,14 @@ class ComputerService {
           }
           // A failed snapshot may still have replaced the native cache. Input
           // may also change the UI, so require a new observation after dispatch.
-          if (action) this.observations.clear();
+          if (action) {
+            desktopSeen = false;
+            this.observations.clear();
+            const navigation = name === "computer_press_key" && !args.modifiers?.length &&
+              /^(up|down|left|right|tab|pageup|pagedown|home|end)$/i.test(args.key);
+            previous = !human && !navigation && guardedInputs.has(name)
+              ? { name, args: structuredClone(args) } : null;
+          }
           if (name === "computer_get_window_state") this.observations.delete(target);
           // Keep the barrier if transport fails with an unknown outcome too.
           if (action) unverified = { pid: args.pid, window: args.window_id };
@@ -799,6 +907,19 @@ class ComputerService {
             args,
           });
           check();
+          if (epoch !== inputEpoch && (action || name === "computer_get_window_state"))
+            return refused("Local input detected. Inspect again after handback.");
+          if (epoch === inputEpoch && !result.isError && name === "computer_get_desktop_state" &&
+              result.content?.some((part) => part.type === "image")) {
+            desktopSeen = true;
+            interrupted = false;
+            previous = null;
+          }
+          if (!result.isError && name === "computer_get_window_state") {
+            interrupted = false;
+            if (previous?.args.pid === args.pid && previous?.args.window_id === args.window_id)
+              previous = null;
+          }
           if (!result.isError && result.structuredContent) {
             this.recordObservedTargets(result.structuredContent);
           }
@@ -835,7 +956,9 @@ class ComputerService {
         return call;
       },
       close: () => {
+        if (closed) return;
         closed = true;
+        stopWatching();
         socket.destroy();
         this.sessions.delete(id);
         for (const [target, observation] of this.observations)

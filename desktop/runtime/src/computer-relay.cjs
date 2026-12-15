@@ -381,7 +381,11 @@ class ComputerRelay {
     let computerError = null;
     if (this.service?.enabled) {
       try {
-        computer = await this.service.createSession();
+        computer = await this.service.createSession({
+          onInput: () => this.liveStream?.physicalInput?.(),
+          canAct: (human) => !this.liveStream?.controlState ||
+            this.liveStream.controlState === (human ? "human" : "agent"),
+        });
       } catch (error) {
         if (!video) throw error;
         computerError = error instanceof Error && error.message ? error.message : String(error);
@@ -392,14 +396,14 @@ class ComputerRelay {
     return {
       video,
       tools: [...(computer.tools || []), ...video.tools],
-      call: (name, args) => {
+      call: (name, args, human) => {
         if (isVideoToolName(name)) return video.call(name, args);
         if (computerError) {
           const err = new Error(computerError);
           err.code = "computer_startup_failed";
           throw err;
         }
-        return computer.call(name, args);
+        return computer.call(name, args, human);
       },
       close: () => {
         computer.close();
@@ -611,9 +615,11 @@ class ComputerRelay {
           let appliedSyntheticInput = true;
           try {
             const args = frame.params?.arguments;
+            const human = frame.params?.humanInput === true;
+            const caller = { call: (name, input) => session.call(name, input, human) };
             result = args?.liveFrame
-              ? await dispatchLivePointer(this.liveStream?.sources.get("screen"), session, toolName, args)
-              : await session.call(toolName, args);
+              ? await dispatchLivePointer(this.liveStream?.sources.get("screen"), caller, toolName, args)
+              : await caller.call(toolName, args);
             appliedSyntheticInput = !(
               result &&
               typeof result === "object" &&

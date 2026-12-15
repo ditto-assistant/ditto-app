@@ -593,3 +593,79 @@ test("revalidates PID and window IDs before every action so PID/window reuse can
   assert.equal(second.structuredContent?.code, "denied_locally");
   assert.equal(requests.filter((r) => r.name === "click").length, 1);
 });
+
+test("duplicate verified input waits for a matching observation, including reordered keys", async (t) => {
+  const f = await fixture(t, true, false, (req, result) =>
+    req.name === "click" ? { isError: false } : result);
+  await f.service.enable();
+  const session = await f.service.createSession();
+  const target = { pid: 42, window_id: 791 };
+  const click = () => session.call("computer_click", { ...target, x: 20, y: 30 });
+  await click();
+  const repeat = await session.call("computer_click", { y: 30, x: 20, ...target });
+  assert.match(repeat.content[0].text, /Duplicate/);
+  await session.call("computer_get_window_state", { ...target, window_id: 55 });
+  assert.equal((await click()).isError, true);
+  await session.call("computer_get_window_state", target);
+  assert.equal((await click()).isError, false);
+  assert.equal(f.requests.filter((r) => r.name === "click").length, 2);
+});
+
+test("physical input cancels queued work and a fresh observation allows handback", async (t) => {
+  const f = await fixture(t);
+  let pulse;
+  f.service.monitor = (_, cb) => { pulse = cb; return () => {}; };
+  await f.service.enable();
+  let owner = "agent";
+  const session = await f.service.createSession({
+    onInput: () => { owner = "paused"; },
+    canAct: (human) => owner === (human ? "human" : "agent"),
+  });
+  const target = { pid: 42, window_id: 791 };
+  const send = () => session.call("computer_press_key", { ...target, key: "enter" });
+  const queued = send();
+  pulse();
+  assert.equal((await queued).isError, true);
+  assert.equal(owner, "paused");
+  owner = "agent";
+  await send();
+  assert.equal(f.requests.some((r) => r.name === "press_key"), false);
+  await session.call("computer_get_window_state", target);
+  await send();
+  assert.equal(f.requests.filter((r) => r.name === "press_key").length, 1);
+});
+
+test("pointing permits only validated markers and never dispatches input", async (t) => {
+  const f = await fixture(t);
+  await f.service.enable();
+  f.service.catalog.push({ name: "computer_get_desktop_state", annotations: { readOnlyHint: true } });
+  f.service.catalog.push({ name: "computer_highlight", annotations: { readOnlyHint: true } });
+  f.service.resolveTarget = () => ({ appName: "Calculator" });
+  const points = [];
+  f.service.highlight = async (_, x, y) => { points.push([x, y]); return { kill() {} }; };
+  const session = await f.service.createSession();
+  const point = { x: 50, y: 40 };
+  assert.equal((await session.call("computer_highlight", point)).isError, true);
+  await session.call("computer_get_desktop_state");
+  assert.equal((await session.call("computer_highlight", { ...point, pid: 42 })).isError, true);
+  await session.call("computer_highlight", point);
+  assert.deepEqual(points, [[50, 40]]);
+  assert.equal((await session.call("computer_click", point)).isError, true);
+  assert.equal(f.requests.some((r) => ["click", "highlight"].includes(r.name)), false);
+});
+
+test("human takeover allows repeated taps and agent navigation stays repeatable", async (t) => {
+  const f = await fixture(t, true, false, () => ({ isError: false }));
+  await f.service.enable();
+  let owner = true;
+  const session = await f.service.createSession({ canAct: (human) => human === owner });
+  const target = { pid: 42, window_id: 791 };
+  for (let i = 0; i < 2; i++)
+    await session.call("computer_click", target, true);
+  assert.equal((await session.call("computer_click", target)).isError, true);
+  owner = false;
+  for (let i = 0; i < 2; i++)
+    await session.call("computer_press_key", { ...target, key: "down" });
+  assert.equal(f.requests.filter((r) => r.name === "click").length, 2);
+  assert.equal(f.requests.filter((r) => r.name === "press_key").length, 2);
+});
