@@ -147,6 +147,11 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
     }
   )
 
+  const applyUpdateSnapshot = (next: DittoDesktopUpdateSnapshot | null) => {
+    if (!next) return
+    setUpdateSnapshot((prev) => (prev && next.seq < prev.seq ? prev : next))
+  }
+
   createEffect(
     () => updatesApi(),
     (updates) => {
@@ -156,24 +161,27 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
         return
       }
       let cancelled = false
+      const unsub = updates.onState((raw) => {
+        if (cancelled) return
+        const parsed = parseUpdateSnapshot(raw)
+        if (parsed) {
+          applyUpdateSnapshot(parsed)
+          setUpdateLoaded(true)
+        }
+      })
       void Promise.resolve(updates.state())
         .then((raw) => {
           if (cancelled) return
-          setUpdateSnapshot(parseUpdateSnapshot(raw))
+          const parsed = parseUpdateSnapshot(raw)
+          if (parsed) {
+            applyUpdateSnapshot(parsed)
+          }
           setUpdateLoaded(true)
         })
         .catch(() => {
           if (cancelled) return
           setUpdateLoaded(true)
         })
-      const unsub = updates.onState((raw) => {
-        if (cancelled) return
-        const parsed = parseUpdateSnapshot(raw)
-        if (parsed) {
-          setUpdateSnapshot(parsed)
-          setUpdateLoaded(true)
-        }
-      })
       return () => {
         cancelled = true
         unsub()
@@ -187,10 +195,7 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
     setUpdateBusy(true)
     try {
       const raw = await updates.setAutoUpdateWhenIdle(enabled)
-      const parsed = parseUpdateSnapshot(raw)
-      if (parsed) {
-        setUpdateSnapshot(parsed)
-      }
+      applyUpdateSnapshot(parseUpdateSnapshot(raw))
     } catch (error) {
       toast.error(
         error instanceof Error
@@ -225,8 +230,7 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
     setUpdateBusy(true)
     try {
       const raw = await updates.check()
-      const parsed = parseUpdateSnapshot(raw)
-      if (parsed) setUpdateSnapshot(parsed)
+      applyUpdateSnapshot(parseUpdateSnapshot(raw))
     } catch (error) {
       toast.error(
         error instanceof Error

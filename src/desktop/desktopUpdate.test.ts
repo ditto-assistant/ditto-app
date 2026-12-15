@@ -40,6 +40,22 @@ describe("desktopUpdate idle auto-update parsing and formatting", () => {
       "Update 2.1.0 ready: waiting for local services to stop (Discord bridge, 1 browser tab)."
     )
 
+    const manualReadyWithActiveWork = parseUpdateSnapshot({
+      kind: "ready",
+      version: "2.1.0",
+      currentVersion: "2.0.0",
+      percent: 100,
+      manual: false,
+      failed: null,
+      checkedAt: 1,
+      seq: 3,
+      autoUpdateWhenIdle: false,
+      idleRestartBlockedReasons: ["Discord bridge"],
+    })
+    expect(formatIdleUpdateStatus(manualReadyWithActiveWork)).toBe(
+      "Update 2.1.0 ready to install."
+    )
+
     const unblocked = parseUpdateSnapshot({
       kind: "ready",
       version: "2.1.0",

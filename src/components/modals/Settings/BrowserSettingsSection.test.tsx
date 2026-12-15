@@ -233,8 +233,7 @@ describe("BrowserSettingsSection", () => {
     const status = await waitFor(() =>
       view.getByTestId("browser-settings-update-status")
     )
-    expect(status.textContent).toContain("Update 1.9.0 ready")
-    expect(status.textContent).toContain("Discord bridge, 1 browser tab")
+    expect(status.textContent).toBe("Update 1.9.0 ready to install.")
 
     const idleToggle = view.getByRole("switch", {
       name: /Automatically install updates when Ditto is idle/i,
@@ -244,6 +243,9 @@ describe("BrowserSettingsSection", () => {
     await waitFor(() =>
       expect(setAutoUpdateWhenIdle).toHaveBeenCalledWith(true)
     )
+    await waitFor(() =>
+      expect(status.textContent).toContain("Discord bridge, 1 browser tab")
+    )
 
     const restartBtn = view.getByTestId(
       "browser-settings-restart-update-btn"
@@ -251,5 +253,92 @@ describe("BrowserSettingsSection", () => {
     await waitFor(() => expect(restartBtn.disabled).toBe(false))
     fireEvent.click(restartBtn)
     await waitFor(() => expect(install).toHaveBeenCalledTimes(1))
+  })
+
+  it("ignores a stale initial update state that resolves after a newer onState push", async () => {
+    let resolveInitialState: ((value: unknown) => void) | undefined
+    const statePromise = new Promise((resolve) => {
+      resolveInitialState = resolve
+    })
+    let pushState: ((value: unknown) => void) | undefined
+    const callOrder: string[] = []
+    Object.defineProperty(window, "dittoDesktop", {
+      configurable: true,
+      value: {
+        localBrowser: {
+          getSettings,
+          updateSettings,
+          upsertSitePermission,
+          removeSitePermission,
+          clearBrowsingData,
+          pickDownloadDirectory,
+          onSettings: () => () => {},
+        },
+        updates: {
+          state: vi.fn(() => {
+            callOrder.push("state")
+            return statePromise
+          }),
+          check: vi.fn(async () => null),
+          download: vi.fn(async () => null),
+          install: vi.fn(async () => undefined),
+          setAutoUpdateWhenIdle: vi.fn(async () => null),
+          onState: vi.fn((cb: (value: unknown) => void) => {
+            callOrder.push("onState")
+            pushState = cb
+            return () => {}
+          }),
+        },
+      },
+    })
+
+    const view = render(() => (
+      <BrowserSettingsSection
+        browserControlEnabled={true}
+        onToggleBrowserControl={() => {}}
+      />
+    ))
+
+    await waitFor(() => expect(pushState).toBeDefined())
+    expect(callOrder).toEqual(["onState", "state"])
+
+    pushState?.({
+      kind: "ready",
+      version: "2.0.0",
+      currentVersion: "1.9.0",
+      percent: 100,
+      manual: false,
+      failed: null,
+      checkedAt: 1_760_000_000_000,
+      seq: 5,
+      autoUpdateWhenIdle: true,
+      idleRestartBlockedReasons: [],
+    })
+
+    const status = await waitFor(() =>
+      view.getByTestId("browser-settings-update-status")
+    )
+    expect(status.textContent).toBe(
+      "Update 2.0.0 ready: will install automatically once Ditto is idle."
+    )
+
+    resolveInitialState?.({
+      kind: "idle",
+      version: null,
+      currentVersion: "1.9.0",
+      percent: null,
+      manual: false,
+      failed: null,
+      checkedAt: 1_760_000_000_000,
+      seq: 2,
+      autoUpdateWhenIdle: false,
+      idleRestartBlockedReasons: [],
+    })
+
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(status.textContent).toBe(
+      "Update 2.0.0 ready: will install automatically once Ditto is idle."
+    )
   })
 })

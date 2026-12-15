@@ -78,7 +78,7 @@ export function formatIdleUpdateStatus(
   const versionLabel = state.version ? `Update ${state.version}` : "Update"
   const blockers = state.idleRestartBlockedReasons ?? []
   if (state.kind === "ready") {
-    if (blockers.length > 0) {
+    if (state.autoUpdateWhenIdle && blockers.length > 0) {
       return `${versionLabel} ready: waiting for local services to stop (${blockers.join(", ")}).`
     }
     if (state.autoUpdateWhenIdle) {
