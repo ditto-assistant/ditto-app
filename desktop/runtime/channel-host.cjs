@@ -658,7 +658,15 @@ class ChannelRuntime {
     if (method === "status") {
       const current = await this.call("status", service)
       const ownLogin = this.pendingLoginUid.get(service) === account
-      if (ownLogin) return current
+      if (ownLogin) {
+        if (service !== "linkedin") return current
+        // A previous account's metadata can outlive its browser session.
+        return {
+          connected: false,
+          loginPending: Boolean(current?.loginPending),
+          accounts: [],
+        }
+      }
       const signedIn = Boolean(current?.connected)
       const otherSignIn = !signedIn && Boolean(current?.loginPending)
       return {
@@ -684,7 +692,12 @@ class ChannelRuntime {
     }
     if (method === "login") {
       const current = await this.call("status", service)
-      if (current && (current.connected || current.loginPending))
+      if (current?.loginPending) throw new ConnectorNotSharedError(service)
+      if (
+        service === "linkedin"
+          ? !(await this.channels.linkedin?.confirmSignedOutForLogin?.())
+          : current?.connected
+      )
         throw new ConnectorNotSharedError(service)
       return this.loginAs(account, service, args)
     }

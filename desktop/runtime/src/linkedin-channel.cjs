@@ -218,6 +218,16 @@ class LinkedInChannel {
     }
   }
 
+  // Only an explicit login may check whether a saved session has expired.
+  async confirmSignedOutForLogin() {
+    if (!this.driver || this.loginPending) return false
+    const probe = await this.driver.probeSession()
+    if (probe?.signedIn !== false || !probe.currentUrl) return false
+    const url = new URL(assertAllowedLinkedInUrl(probe.currentUrl))
+    // A challenge or a partially loaded page is not proof of sign-out.
+    return /^\/(?:login|uas\/login|authwall)\/?$/.test(url.pathname) && !this.loginPending
+  }
+
   async startLogin(options = {}) {
     if (!this.driver) {
       throw new Error("Local LinkedIn Chrome driver is not configured in this build.")
