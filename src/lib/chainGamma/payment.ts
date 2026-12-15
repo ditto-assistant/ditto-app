@@ -39,6 +39,7 @@ import {
   type WalletTransactionSigner,
   walletTransactionSigner,
 } from "@/lib/bittensorWallet"
+import { getErrorStatus, isTerminalPollError } from "@/types/errors"
 import {
   ChainGammaError,
   type DepositOnChain,
@@ -139,13 +140,96 @@ export type PaymentDeps = {
   backendQuote(amountRao: bigint): Promise<ChainGammaQuote>
   /** The backend's quote for burning stake (`?amountAlpha=`). */
   backendStakeQuote(amountAlpha: bigint): Promise<ChainGammaQuote>
+  /** Overrideable wait for the post-spend credit poll (tests inject fast clocks). */
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>
+  /** Overrideable wall clock in ms for the post-spend credit wait bound. */
+  now?: () => number
+  /** Overrideable maximum wait in ms after spend_gamma finalizes (default 2 min). */
+  creditWaitMs?: number
+  /** Overrideable backoff schedule in ms between post-spend refreshes. */
+  creditPollDelaysMs?: readonly number[]
+  /** Overrideable interval in ms for quiet background refreshes after the active wait expires. */
+  backgroundPollMs?: number
 }
 
-export type PaymentResult = {
-  /** Status after the refresh; null when refresh failed (429, offline). */
-  status: ChainGammaStatus | null
+/**
+ * Facts recorded as soon as `spend_gamma` finalizes on chain, before the
+ * backend refresh confirms the credit. Used to verify credit arrival and to
+ * suppress stale "waiting to be added / Finish" UI for a deposit this session
+ * already spent.
+ */
+export type FinalizedSpend = {
+  keyAddress: string
   spentUnits: bigint
+  baselineCreditedUnits: bigint
+  baselineKeyCreditedUnits: bigint
+  /**
+   * Highest known deposit balance on `keyAddress` right before `spend_gamma`.
+   * A lagging status reporting a deposit at or below this figure is the same
+   * pre-spend deposit and must not be surfaced as Finish.
+   */
+  preSpendDepositUnits: bigint
+  /** Wall-clock ms when `spend_gamma` finalized. */
+  finalizedAt: number
+  /** True once a status or refresh confirmed the account's credit grew. */
+  credited?: boolean
+  /**
+   * True once a chain-available status read saw the deposit drop by at least
+   * `spentUnits`, meaning any later spendable deposit on this key is a new mint.
+   */
+  depositSeenCleared?: boolean
 }
+
+export type PaymentCallbacks = {
+  onPhase?: (phase: PaymentPhase) => void
+  /** Fires once a new mint finalizes on chain (clears stale spend tracking for that key). */
+  onMintFinalized?: (keyAddress: string) => void
+  /** Fires right after `spend_gamma` finalizes on chain, before crediting polls. */
+  onSpendFinalized?: (spend: FinalizedSpend) => void
+  /** Cancels the post-spend refresh wait (never aborts an on-chain tx). */
+  signal?: AbortSignal
+}
+
+export type PaymentPhaseInput =
+  | ((phase: PaymentPhase) => void)
+  | PaymentCallbacks
+
+export type PaymentResult = {
+  /** Latest status read from the backend; null when refresh failed (429, offline) or feature is off. */
+  status: ChainGammaStatus | null
+  /** Units submitted in `spend_gamma`. */
+  spentUnits: bigint
+  /**
+   * True only once a refresh observed the account's credited total grow for
+   * this spend. Never true while `creditedUnits` is unchanged.
+   */
+  credited: boolean
+  /** Real credited growth observed once `credited` is true; 0n otherwise. */
+  creditedUnits: bigint
+  /** Payment key address whose spend finalized. */
+  paymentKeyAddress: string
+  /** Finalized-spend facts for session suppression and quiet background polling. */
+  finalizedSpend: FinalizedSpend
+}
+
+/** Bounded post-spend polling budget (~2 minutes). */
+export const CREDIT_POLL_TIMEOUT_MS = 120_000
+/**
+ * Backoff between post-spend refreshes. The backend allows a burst of 4 then
+ * 1 refresh every 5 s (`Retry-After: 5`), and Bittensor blocks finalize ~12 s
+ * apart, so we probe quickly once then pace at >= 5 s up to 12 s.
+ */
+export const CREDIT_POLL_DELAYS_MS: readonly number[] = [
+  3_000, 5_000, 6_000, 8_000, 10_000, 12_000,
+]
+/** Documented minimum backoff after a 429 on `POST /api/v5/chain-gamma/refresh`. */
+export const CREDIT_RATE_LIMIT_FLOOR_MS = 5_000
+const CREDIT_RATE_LIMIT_CAP_MS = 15_000
+const MAX_CREDIT_POLL_ATTEMPTS = 24
+/** Quiet background poll cadence after the active wait bound expires. */
+export const BACKGROUND_CREDIT_POLL_MS = 15_000
+/** How long a session remembers a finalized spend before letting a deposit resurface. */
+export const FINALIZED_SPEND_TTL_MS = 15 * 60_000
 
 /** The status' chain endpoint, checked: Opentensor wss host, Finney genesis. */
 export function endpointOf(status: ChainGammaStatus): ChainEndpoint {
@@ -287,13 +371,330 @@ function spendableFrom(balance: bigint, spendable: bigint): bigint {
  *   `chain_gamma_deposit_unreadable` ("went through, use Finish"), never
  *   "too little" or "nothing to finish".
  */
+export type SpendCreditEvaluation = {
+  /** True only when `status` confirms this spend was actually credited. */
+  credited: boolean
+  /** Real credited growth since the pre-spend baseline (0n when unchanged). */
+  creditedUnits: bigint
+  /** True when a chain-available status read shows the deposit no longer holds the spent units. */
+  depositCleared: boolean
+}
+
+function isDepositClearedForSpend(
+  status: ChainGammaStatus,
+  spend: Pick<
+    FinalizedSpend,
+    "keyAddress" | "spentUnits" | "preSpendDepositUnits"
+  >
+): boolean {
+  if (!status.chainAvailable) return false
+  const linked = linkedKeyFor(status, { address: spend.keyAddress })
+  if (!linked) return false
+  const deposit = linked.deposit
+  if (!deposit) return true
+  const balance = parseUnitsString(deposit.balanceUnits) ?? 0n
+  const expectedRemaining =
+    spend.preSpendDepositUnits > spend.spentUnits
+      ? spend.preSpendDepositUnits - spend.spentUnits
+      : 0n
+  return balance <= expectedRemaining
+}
+
+/**
+ * Checks whether a refreshed status confirms that a finalized spend has
+ * actually been credited to the Ditto account.
+ *
+ * Credited is NEVER true while credited units are unchanged: even if the
+ * deposit looks empty (for example when the price guard paused or rolled back
+ * crediting to an older common block), the account balance has not moved yet.
+ */
+export function evaluateSpendCredit(
+  status: ChainGammaStatus,
+  spend: Pick<
+    FinalizedSpend,
+    | "keyAddress"
+    | "spentUnits"
+    | "baselineCreditedUnits"
+    | "baselineKeyCreditedUnits"
+    | "preSpendDepositUnits"
+  >
+): SpendCreditEvaluation {
+  const currentCredited = parseUnitsString(status.creditedUnits) ?? 0n
+  const accountDelta =
+    currentCredited > spend.baselineCreditedUnits
+      ? currentCredited - spend.baselineCreditedUnits
+      : 0n
+  const linked = linkedKeyFor(status, { address: spend.keyAddress })
+  const currentKeyCredited = linked
+    ? (parseUnitsString(linked.creditedUnits) ?? 0n)
+    : 0n
+  const keyDelta =
+    currentKeyCredited > spend.baselineKeyCreditedUnits
+      ? currentKeyCredited - spend.baselineKeyCreditedUnits
+      : 0n
+  const hasOtherKeys = status.keys.some(
+    (candidate) => !sameWalletKey(candidate.address, spend.keyAddress)
+  )
+  const creditedUnits =
+    linked && hasOtherKeys ? keyDelta : keyDelta > 0n ? keyDelta : accountDelta
+  const depositCleared = isDepositClearedForSpend(status, spend)
+  if (accountDelta <= 0n || creditedUnits <= 0n) {
+    return { credited: false, creditedUnits: 0n, depositCleared }
+  }
+  const uncredited = parseUnitsString(linked?.uncreditedUnits) ?? 0n
+  const minExpected = minAmountOut(spend.spentUnits)
+  const grewBySpent =
+    minExpected > 0n
+      ? creditedUnits >= minExpected
+      : creditedUnits >= spend.spentUnits
+  return {
+    credited: grewBySpent || (depositCleared && uncredited === 0n),
+    creditedUnits,
+    depositCleared,
+  }
+}
+
+/**
+ * True when `key`'s reported deposit is only the stale pre-spend snapshot of a
+ * spend this session already finalized, so the card must not show a false
+ * "Finish" recovery prompt or "Payment needs attention" badge.
+ */
+export function isStaleFinalizedDeposit(
+  key: ChainGammaKey | undefined,
+  spend: FinalizedSpend | null | undefined,
+  now: number = Date.now()
+): boolean {
+  if (!key?.deposit || !spend) return false
+  if (spend.depositSeenCleared) return false
+  if (!sameWalletKey(key.address, spend.keyAddress)) return false
+  if (now - spend.finalizedAt > FINALIZED_SPEND_TTL_MS) return false
+  const balance = parseUnitsString(key.deposit.balanceUnits) ?? 0n
+  if (balance <= 0n) return false
+  // A strictly larger balance means a new mint landed on top of the deposit.
+  if (balance > spend.preSpendDepositUnits) return false
+  const expectedRemaining =
+    spend.preSpendDepositUnits > spend.spentUnits
+      ? spend.preSpendDepositUnits - spend.spentUnits
+      : 0n
+  return balance > expectedRemaining
+}
+
+const FINALIZED_SPEND_STORAGE_PREFIX = "ditto.chainGammaFinalizedSpend:"
+
+function finalizedSpendStorageKey(uid: string): string {
+  return `${FINALIZED_SPEND_STORAGE_PREFIX}${uid}`
+}
+
+export function loadFinalizedSpend(
+  uid: string,
+  now: number = Date.now()
+): FinalizedSpend | null {
+  if (!uid) return null
+  try {
+    if (typeof sessionStorage === "undefined") return null
+    const raw = sessionStorage.getItem(finalizedSpendStorageKey(uid))
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      typeof parsed.keyAddress !== "string" ||
+      !parsed.keyAddress ||
+      typeof parsed.finalizedAt !== "number" ||
+      !Number.isFinite(parsed.finalizedAt)
+    ) {
+      sessionStorage.removeItem(finalizedSpendStorageKey(uid))
+      return null
+    }
+    if (now - parsed.finalizedAt > FINALIZED_SPEND_TTL_MS) {
+      sessionStorage.removeItem(finalizedSpendStorageKey(uid))
+      return null
+    }
+    const spentUnits = parseUnitsString(
+      typeof parsed.spentUnits === "string" ? parsed.spentUnits : null
+    )
+    const baselineCreditedUnits = parseUnitsString(
+      typeof parsed.baselineCreditedUnits === "string"
+        ? parsed.baselineCreditedUnits
+        : null
+    )
+    const baselineKeyCreditedUnits = parseUnitsString(
+      typeof parsed.baselineKeyCreditedUnits === "string"
+        ? parsed.baselineKeyCreditedUnits
+        : null
+    )
+    const preSpendDepositUnits = parseUnitsString(
+      typeof parsed.preSpendDepositUnits === "string"
+        ? parsed.preSpendDepositUnits
+        : null
+    )
+    if (
+      spentUnits === null ||
+      spentUnits <= 0n ||
+      baselineCreditedUnits === null ||
+      baselineKeyCreditedUnits === null ||
+      preSpendDepositUnits === null
+    ) {
+      sessionStorage.removeItem(finalizedSpendStorageKey(uid))
+      return null
+    }
+    return {
+      keyAddress: parsed.keyAddress,
+      spentUnits,
+      baselineCreditedUnits,
+      baselineKeyCreditedUnits,
+      preSpendDepositUnits,
+      finalizedAt: parsed.finalizedAt,
+      credited: parsed.credited === true,
+      depositSeenCleared: parsed.depositSeenCleared === true,
+    }
+  } catch {
+    return null
+  }
+}
+
+export function saveFinalizedSpend(uid: string, spend: FinalizedSpend): void {
+  if (!uid) return
+  try {
+    if (typeof sessionStorage === "undefined") return
+    sessionStorage.setItem(
+      finalizedSpendStorageKey(uid),
+      JSON.stringify({
+        keyAddress: spend.keyAddress,
+        spentUnits: spend.spentUnits.toString(),
+        baselineCreditedUnits: spend.baselineCreditedUnits.toString(),
+        baselineKeyCreditedUnits: spend.baselineKeyCreditedUnits.toString(),
+        preSpendDepositUnits: spend.preSpendDepositUnits.toString(),
+        finalizedAt: spend.finalizedAt,
+        credited: spend.credited === true,
+        depositSeenCleared: spend.depositSeenCleared === true,
+      })
+    )
+  } catch {
+    // Ignore storage errors in restricted environments.
+  }
+}
+
+export function clearFinalizedSpend(uid: string): void {
+  if (!uid) return
+  try {
+    if (typeof sessionStorage === "undefined") return
+    sessionStorage.removeItem(finalizedSpendStorageKey(uid))
+  } catch {
+    // Ignore storage errors in restricted environments.
+  }
+}
+
+/** Abortable delay shared by active credit polling and quiet background polling. */
+export function sleepAbortable(
+  ms: number,
+  signal?: AbortSignal
+): Promise<void> {
+  if (ms <= 0 || signal?.aborted) return Promise.resolve()
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer)
+      resolve()
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort)
+      resolve()
+    }, ms)
+    signal?.addEventListener("abort", onAbort, { once: true })
+  })
+}
+
+function readRetryAfterMs(error: unknown): number | null {
+  if (!error || typeof error !== "object") return null
+  const record = error as {
+    retryAfterMs?: unknown
+    payload?: { retryAfterMs?: unknown }
+  }
+  const raw =
+    typeof record.retryAfterMs === "number"
+      ? record.retryAfterMs
+      : typeof record.payload?.retryAfterMs === "number"
+        ? record.payload.retryAfterMs
+        : null
+  return raw !== null && Number.isFinite(raw) && raw > 0 ? raw : null
+}
+
+function errorHttpStatus(error: unknown): number | undefined {
+  const known = getErrorStatus(error)
+  if (known !== undefined) return known
+  if (
+    error &&
+    typeof error === "object" &&
+    "status" in error &&
+    typeof (error as { status?: unknown }).status === "number"
+  ) {
+    return (error as { status: number }).status
+  }
+  return undefined
+}
+
+/**
+ * Delay before the next refresh after a failed poll attempt. Respects 429
+ * rate limiting (`Retry-After` / `retryAfterMs`, minimum 5 s, escalating up
+ * to 15 s on consecutive 429s).
+ */
+export function nextRefreshDelayAfterError(
+  error: unknown,
+  baseDelayMs: number,
+  rateLimitStreak: number
+): { delayMs: number; rateLimitStreak: number } {
+  if (errorHttpStatus(error) === 429) {
+    const nextStreak = rateLimitStreak + 1
+    const retryAfterMs = readRetryAfterMs(error)
+    const floor = Math.min(
+      CREDIT_RATE_LIMIT_FLOOR_MS * nextStreak,
+      CREDIT_RATE_LIMIT_CAP_MS
+    )
+    return {
+      delayMs: Math.max(baseDelayMs, floor, retryAfterMs ?? 0),
+      rateLimitStreak: nextStreak,
+    }
+  }
+  return { delayMs: baseDelayMs, rateLimitStreak: 0 }
+}
+
+function normalizeCallbacks(input: PaymentPhaseInput): PaymentCallbacks {
+  return typeof input === "function" ? { onPhase: input } : input
+}
+
+function maxBigInt(a: bigint, b: bigint): bigint {
+  return a >= b ? a : b
+}
+
+type SpendableSnapshot = {
+  units: bigint
+  balance: bigint
+  baselineCreditedUnits: bigint
+  baselineKeyCreditedUnits: bigint
+}
+
 async function spendableNow(
   deps: PaymentDeps,
   chain: ChainGammaChain,
+  status: ChainGammaStatus,
   key: LocalPaymentKey,
   options: { afterMint: boolean }
-): Promise<bigint> {
+): Promise<SpendableSnapshot> {
   const fresh = await deps.refresh().catch(() => null)
+  const initialCredited = parseUnitsString(status.creditedUnits) ?? 0n
+  const freshCredited = parseUnitsString(fresh?.creditedUnits) ?? 0n
+  const baselineCreditedUnits = maxBigInt(initialCredited, freshCredited)
+
+  const initialKeyCredited =
+    parseUnitsString(linkedKeyFor(status, key)?.creditedUnits) ?? 0n
+  const freshKeyCredited = fresh
+    ? (parseUnitsString(linkedKeyFor(fresh, key)?.creditedUnits) ?? 0n)
+    : 0n
+  const baselineKeyCreditedUnits = maxBigInt(
+    initialKeyCredited,
+    freshKeyCredited
+  )
+
   const live = fresh ? linkedKeyFor(fresh, key)?.deposit : undefined
   const refreshed = live
     ? {
@@ -302,18 +703,33 @@ async function spendableNow(
       }
     : null
   if (refreshed && spendAllowed(refreshed.spendable, refreshed.balance)) {
-    return refreshed.spendable
+    return {
+      units: refreshed.spendable,
+      balance: refreshed.balance,
+      baselineCreditedUnits,
+      baselineKeyCreditedUnits,
+    }
   }
   const onChain = await chain.deposit(key.address).catch(() => null)
   if (onChain) {
     if (options.afterMint && onChain.balance === 0n) {
       throw new ChainGammaError("chain_gamma_deposit_unreadable")
     }
-    return spendableFrom(onChain.balance, onChain.spendable)
+    return {
+      units: spendableFrom(onChain.balance, onChain.spendable),
+      balance: onChain.balance,
+      baselineCreditedUnits,
+      baselineKeyCreditedUnits,
+    }
   }
   // Finish only: the refreshed answer is fresh, and it was not spendable.
   if (!options.afterMint && refreshed) {
-    return spendableFrom(refreshed.balance, refreshed.spendable)
+    return {
+      units: spendableFrom(refreshed.balance, refreshed.spendable),
+      balance: refreshed.balance,
+      baselineCreditedUnits,
+      baselineKeyCreditedUnits,
+    }
   }
   throw new ChainGammaError(
     options.afterMint
@@ -322,26 +738,117 @@ async function spendableNow(
   )
 }
 
-async function spendAndCredit(
+async function spendOnChain(
   deps: PaymentDeps,
   chain: ChainGammaChain,
   status: ChainGammaStatus,
   key: LocalPaymentKey,
-  units: bigint,
-  onPhase: (phase: PaymentPhase) => void
-): Promise<PaymentResult> {
-  onPhase("spending")
-  await chain.spend({ key, service: status.serviceHotkey!, units })
-  onPhase("crediting")
-  let next: ChainGammaStatus | null = null
-  try {
-    next = await deps.refresh()
-  } catch {
-    // The spend is final on chain; the backend's scan credits it anyway.
-    next = null
+  spendable: SpendableSnapshot,
+  callbacks: PaymentCallbacks
+): Promise<FinalizedSpend> {
+  callbacks.onPhase?.("spending")
+  await chain.spend({
+    key,
+    service: status.serviceHotkey!,
+    units: spendable.units,
+  })
+  const now = deps.now ?? Date.now
+  const finalizedSpend: FinalizedSpend = {
+    keyAddress: key.address,
+    spentUnits: spendable.units,
+    baselineCreditedUnits: spendable.baselineCreditedUnits,
+    baselineKeyCreditedUnits: spendable.baselineKeyCreditedUnits,
+    preSpendDepositUnits: spendable.balance,
+    finalizedAt: now(),
   }
-  onPhase("done")
-  return { status: next, spentUnits: units }
+  callbacks.onSpendFinalized?.(finalizedSpend)
+  callbacks.onPhase?.("crediting")
+  return finalizedSpend
+}
+
+async function waitForCredit(
+  deps: PaymentDeps,
+  finalizedSpend: FinalizedSpend,
+  callbacks: PaymentCallbacks
+): Promise<PaymentResult> {
+  const now = deps.now ?? Date.now
+  const sleep = deps.sleep ?? sleepAbortable
+  const timeoutMs = deps.creditWaitMs ?? CREDIT_POLL_TIMEOUT_MS
+  const delays =
+    deps.creditPollDelaysMs && deps.creditPollDelaysMs.length > 0
+      ? deps.creditPollDelaysMs
+      : CREDIT_POLL_DELAYS_MS
+
+  let lastStatus: ChainGammaStatus | null = null
+  let attempt = 0
+  let rateLimitStreak = 0
+  let waitedMs = 0
+  let depositSeenCleared = finalizedSpend.depositSeenCleared === true
+
+  while (attempt < MAX_CREDIT_POLL_ATTEMPTS && !callbacks.signal?.aborted) {
+    let delayMs: number
+    try {
+      const next = await deps.refresh()
+      rateLimitStreak = 0
+      if (next === null) {
+        // Feature turned off (404): stop polling immediately.
+        lastStatus = null
+        break
+      }
+      lastStatus = next
+      const evaluation = evaluateSpendCredit(next, finalizedSpend)
+      if (evaluation.depositCleared) {
+        depositSeenCleared = true
+      }
+      if (evaluation.credited) {
+        callbacks.onPhase?.("done")
+        return {
+          status: next,
+          spentUnits: finalizedSpend.spentUnits,
+          credited: true,
+          creditedUnits: evaluation.creditedUnits,
+          paymentKeyAddress: finalizedSpend.keyAddress,
+          finalizedSpend: {
+            ...finalizedSpend,
+            credited: true,
+            depositSeenCleared,
+          },
+        }
+      }
+      delayMs = delays[Math.min(attempt, delays.length - 1)]!
+    } catch (error) {
+      if (isTerminalPollError(error)) {
+        break
+      }
+      const baseDelay = delays[Math.min(attempt, delays.length - 1)]!
+      const next = nextRefreshDelayAfterError(error, baseDelay, rateLimitStreak)
+      delayMs = next.delayMs
+      rateLimitStreak = next.rateLimitStreak
+    }
+
+    attempt++
+    const elapsed = Math.max(now() - finalizedSpend.finalizedAt, waitedMs)
+    const remaining = timeoutMs - elapsed
+    if (remaining <= 0 || delayMs > remaining || callbacks.signal?.aborted) {
+      break
+    }
+    await sleep(delayMs, callbacks.signal)
+    waitedMs += delayMs
+  }
+
+  callbacks.onPhase?.("done")
+  return {
+    status: lastStatus,
+    spentUnits: finalizedSpend.spentUnits,
+    credited: false,
+    creditedUnits: 0n,
+    paymentKeyAddress: finalizedSpend.keyAddress,
+    finalizedSpend: {
+      ...finalizedSpend,
+      credited: false,
+      depositSeenCleared,
+    },
+  }
 }
 
 /** Mint with the wallet, then spend the deposit at Ditto and refresh. */
@@ -352,9 +859,10 @@ export async function payWithTao(
     account: WalletAccount
     amountRao: bigint
   },
-  onPhase: (phase: PaymentPhase) => void,
+  onPhaseOrCallbacks: PaymentPhaseInput,
   deps: PaymentDeps = defaultPaymentDeps
 ): Promise<PaymentResult> {
+  const callbacks = normalizeCallbacks(onPhaseOrCallbacks)
   const { status } = input
   if (paymentBlock(status)) {
     throw new ChainGammaError("chain_gamma_unavailable")
@@ -365,6 +873,7 @@ export async function payWithTao(
   const endpoint = endpointOf(status)
   let chain: ChainGammaChain | null = null
   const chainFor = async () => (chain ??= await deps.connect(endpoint))
+  let finalizedSpend: FinalizedSpend
   try {
     // Quote first: a refused mint should not link a key or open a wallet.
     const quote = await quoteMint(
@@ -374,12 +883,12 @@ export async function payWithTao(
     )
     const key = await deps.loadOrCreateKey(input.uid)
     if (!linkedKeyFor(status, key)) {
-      onPhase("linking")
+      callbacks.onPhase?.("linking")
       await deps.linkKey(key)
     }
     const signer = await deps.transactionSigner(input.account)
     const connected = await chainFor()
-    onPhase("wallet")
+    callbacks.onPhase?.("wallet")
     await connected.mint(
       {
         coldkey: input.account.address,
@@ -388,16 +897,25 @@ export async function payWithTao(
         amountRao: input.amountRao,
         minAmountOut: quote.minGammaUnits,
       },
-      () => onPhase("minting")
+      () => callbacks.onPhase?.("minting")
     )
-    onPhase("minted")
-    const units = await spendableNow(deps, connected, key, {
+    callbacks.onMintFinalized?.(key.address)
+    callbacks.onPhase?.("minted")
+    const spendable = await spendableNow(deps, connected, status, key, {
       afterMint: true,
     })
-    return await spendAndCredit(deps, connected, status, key, units, onPhase)
+    finalizedSpend = await spendOnChain(
+      deps,
+      connected,
+      status,
+      key,
+      spendable,
+      callbacks
+    )
   } finally {
     await (chain as ChainGammaChain | null)?.disconnect()
   }
+  return await waitForCredit(deps, finalizedSpend, callbacks)
 }
 
 /**
@@ -427,9 +945,10 @@ export async function payWithStake(
     originHotkey: string
     amountAlpha: bigint
   },
-  onPhase: (phase: PaymentPhase) => void,
+  onPhaseOrCallbacks: PaymentPhaseInput,
   deps: PaymentDeps = defaultPaymentDeps
 ): Promise<PaymentResult> {
+  const callbacks = normalizeCallbacks(onPhaseOrCallbacks)
   const { status } = input
   if (paymentBlock(status)) {
     throw new ChainGammaError("chain_gamma_unavailable")
@@ -446,6 +965,7 @@ export async function payWithStake(
   const endpoint = endpointOf(status)
   let chain: ChainGammaChain | null = null
   const chainFor = async () => (chain ??= await deps.connect(endpoint))
+  let finalizedSpend: FinalizedSpend
   try {
     const quote = await quoteMint(
       deps,
@@ -469,11 +989,11 @@ export async function payWithStake(
       throw new ChainGammaError("chain_gamma_stake_too_low")
     }
     if (!linkedKeyFor(status, key)) {
-      onPhase("linking")
+      callbacks.onPhase?.("linking")
       await deps.linkKey(key)
     }
     const signer = await deps.transactionSigner(input.account)
-    onPhase("wallet")
+    callbacks.onPhase?.("wallet")
     await connected.mintWithStake(
       {
         coldkey: input.account.address,
@@ -483,16 +1003,25 @@ export async function payWithStake(
         amountAlpha: input.amountAlpha,
         minAmountOut: quote.minGammaUnits,
       },
-      () => onPhase("minting")
+      () => callbacks.onPhase?.("minting")
     )
-    onPhase("minted")
-    const units = await spendableNow(deps, connected, key, {
+    callbacks.onMintFinalized?.(key.address)
+    callbacks.onPhase?.("minted")
+    const spendable = await spendableNow(deps, connected, status, key, {
       afterMint: true,
     })
-    return await spendAndCredit(deps, connected, status, key, units, onPhase)
+    finalizedSpend = await spendOnChain(
+      deps,
+      connected,
+      status,
+      key,
+      spendable,
+      callbacks
+    )
   } finally {
     await (chain as ChainGammaChain | null)?.disconnect()
   }
+  return await waitForCredit(deps, finalizedSpend, callbacks)
 }
 
 /**
@@ -502,9 +1031,10 @@ export async function payWithStake(
  */
 export async function finishPendingDeposit(
   input: { uid: string; status: ChainGammaStatus },
-  onPhase: (phase: PaymentPhase) => void,
+  onPhaseOrCallbacks: PaymentPhaseInput,
   deps: PaymentDeps = defaultPaymentDeps
 ): Promise<PaymentResult> {
+  const callbacks = normalizeCallbacks(onPhaseOrCallbacks)
   const { status } = input
   if (paymentBlock(status)) {
     throw new ChainGammaError("chain_gamma_unavailable")
@@ -514,12 +1044,23 @@ export async function finishPendingDeposit(
   const pending = pendingDeposit(status, key)
   if (!pending) throw new ChainGammaError("chain_gamma_nothing_pending")
   const chain = await deps.connect(endpointOf(status))
+  let finalizedSpend: FinalizedSpend
   try {
-    const units = await spendableNow(deps, chain, key, { afterMint: false })
-    return await spendAndCredit(deps, chain, status, key, units, onPhase)
+    const spendable = await spendableNow(deps, chain, status, key, {
+      afterMint: false,
+    })
+    finalizedSpend = await spendOnChain(
+      deps,
+      chain,
+      status,
+      key,
+      spendable,
+      callbacks
+    )
   } finally {
     await chain.disconnect()
   }
+  return await waitForCredit(deps, finalizedSpend, callbacks)
 }
 
 /**

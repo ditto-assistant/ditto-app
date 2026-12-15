@@ -21,15 +21,55 @@ export const CHAIN_GAMMA_FLAG = "chain_gamma_credits"
 
 const BASE = "/api/v5/chain-gamma"
 const UNITS = 1_000_000_000n
+const DEFAULT_SCAN_BLOCK = 5_120_000
 /** Fixture rate: credit (1e9 units per $1) per TAO, before the mint's spread. */
 export const SIMULATOR_GAMMA_PER_TAO = 400n * UNITS
 /** The share of a mint the chain credits after its spread, in basis points. */
 const MINT_BPS = 9_950n
 
+/**
+ * One step in a scripted `POST /api/v5/chain-gamma/refresh` sequence:
+ * - `"lagging"`: answers the current status unchanged (backend hasn't scanned the spend yet)
+ * - `"rate_limited"`: answers 429 `chain_gamma_rate_limited` with `retryAfterMs`
+ * - `{ creditUnits, keyAddress?, block? }`: credits `creditUnits`, clears the
+ *   spent deposit on the matching key, advances `lastScanBlock`, and answers
+ *   the updated status.
+ */
+export type ChainGammaRefreshStep =
+  | "lagging"
+  | "rate_limited"
+  | {
+      creditUnits: bigint
+      keyAddress?: string
+      block?: number
+    }
+
 let keys: ChainGammaStatus["keys"] = []
+let creditedUnits = 0n
+let lastScanBlock: number | null = DEFAULT_SCAN_BLOCK
+let refreshScript: ChainGammaRefreshStep[] = []
 
 export function resetChainGammaSimulatorState() {
   keys = []
+  creditedUnits = 0n
+  lastScanBlock = DEFAULT_SCAN_BLOCK
+  refreshScript = []
+}
+
+export function setChainGammaSimulatorState(next: {
+  keys?: ChainGammaStatus["keys"]
+  creditedUnits?: bigint
+  lastScanBlock?: number | null
+}) {
+  if (next.keys !== undefined) keys = next.keys
+  if (next.creditedUnits !== undefined) creditedUnits = next.creditedUnits
+  if (next.lastScanBlock !== undefined) lastScanBlock = next.lastScanBlock
+}
+
+export function setChainGammaRefreshScript(
+  steps: readonly ChainGammaRefreshStep[]
+) {
+  refreshScript = [...steps]
 }
 
 const status = (): ChainGammaStatus => ({
@@ -42,9 +82,9 @@ const status = (): ChainGammaStatus => ({
   servicePublished: true,
   gammaEnabled: true,
   tokensPerDollar: 1,
-  creditedGamma: "0",
-  creditedUnits: "0",
-  lastScanBlock: 5_120_000,
+  creditedGamma: gammaString(creditedUnits),
+  creditedUnits: creditedUnits.toString(),
+  lastScanBlock,
   keys,
 })
 
@@ -59,13 +99,68 @@ const gammaString = (units: bigint) => {
   return rest ? `${whole}.${rest}` : whole.toString()
 }
 
+function applyCreditStep(step: {
+  creditUnits: bigint
+  keyAddress?: string
+  block?: number
+}) {
+  const matchesKey = (key: ChainGammaStatus["keys"][number]) =>
+    step.keyAddress ? key.address === step.keyAddress : keys.length === 1
+  if (!keys.some(matchesKey)) return
+  creditedUnits += step.creditUnits
+  lastScanBlock = step.block ?? (lastScanBlock ?? DEFAULT_SCAN_BLOCK) + 10
+  keys = keys.map((key) => {
+    if (!matchesKey(key)) return key
+    const nextKeyCredited = BigInt(key.creditedUnits) + step.creditUnits
+    const remainingBalance = key.deposit
+      ? BigInt(key.deposit.balanceUnits) - step.creditUnits
+      : 0n
+    const nextDeposit =
+      key.deposit && remainingBalance > 0n
+        ? {
+            ...key.deposit,
+            balanceUnits: remainingBalance.toString(),
+            balanceGamma: gammaString(remainingBalance),
+            spendableUnits: remainingBalance.toString(),
+            spendableGamma: gammaString(remainingBalance),
+          }
+        : null
+    return {
+      ...key,
+      creditedUnits: nextKeyCredited.toString(),
+      creditedGamma: gammaString(nextKeyCredited),
+      uncreditedUnits: "0",
+      uncreditedGamma: "0",
+      deposit: nextDeposit,
+    }
+  })
+}
+
 export const chainGammaRoutes: SimulatorRoute[] = [
   route("GET", `${BASE}/status`, () =>
     simulatorFlagOn(CHAIN_GAMMA_FLAG) ? reply(status()) : off()
   ),
-  route("POST", `${BASE}/refresh`, () =>
-    simulatorFlagOn(CHAIN_GAMMA_FLAG) ? reply(status()) : off()
-  ),
+  route("POST", `${BASE}/refresh`, () => {
+    if (!simulatorFlagOn(CHAIN_GAMMA_FLAG)) return off()
+    const step = refreshScript.shift()
+    if (step === "rate_limited") {
+      return reply(
+        {
+          status: 429,
+          code: "chain_gamma_rate_limited",
+          action: "wait",
+          retryAfterMs: 5_000,
+          message: "Checking too often. Wait a few seconds and try again.",
+          error: "Checking too often. Wait a few seconds and try again.",
+        },
+        429
+      )
+    }
+    if (step && typeof step === "object") {
+      applyCreditStep(step)
+    }
+    return reply(status())
+  }),
   route("GET", `${BASE}/quote`, ({ query }) => {
     if (!simulatorFlagOn(CHAIN_GAMMA_FLAG)) return off()
     const rao = parseUnits(query.get("amountRao"))

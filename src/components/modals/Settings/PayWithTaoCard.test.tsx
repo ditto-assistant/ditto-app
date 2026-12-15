@@ -92,21 +92,35 @@ const localKey = {
 function fakeDeps(
   options: {
     refreshed?: ChainGammaStatus
+    refresh?: PaymentDeps["refresh"]
     backendQuote?: PaymentDeps["backendQuote"]
     positions?: { hotkey: string; alphaUnits: bigint }[]
+    depositAfterMint?: bigint
+    sleep?: PaymentDeps["sleep"]
+    now?: PaymentDeps["now"]
+    creditWaitMs?: number
+    creditPollDelaysMs?: readonly number[]
+    backgroundPollMs?: number
   } = {}
 ) {
+  let spentTotal = 0n
   const chain = {
     quote: vi.fn(async (rao: bigint) => rao * 2n),
-    deposit: vi.fn(async () => ({
-      balance: 300_000_000n,
-      spendable: 300_000_000n,
-    })),
+    deposit: vi.fn(async () => {
+      const units = options.depositAfterMint ?? 300_000_000n
+      return {
+        balance: units,
+        spendable: units,
+      }
+    }),
     mint: vi.fn(async (_input: unknown, onSubmitted?: () => void) => {
       onSubmitted?.()
       return { blockHash: "0x1" }
     }),
-    spend: vi.fn(async () => ({ blockHash: "0x2" })),
+    spend: vi.fn(async (input: { units: bigint }) => {
+      spentTotal += input.units
+      return { blockHash: "0x2" }
+    }),
     quoteWithStake: vi.fn(async (alpha: bigint) => alpha),
     stakePositions: vi.fn(
       async (
@@ -127,7 +141,18 @@ function fakeDeps(
     linkKey: vi.fn(async () => undefined),
     connect: vi.fn(async () => chain),
     transactionSigner: vi.fn(async () => ({ signPayload: vi.fn() })),
-    refresh: vi.fn(async () => options.refreshed ?? status()),
+    refresh: vi.fn(
+      options.refresh ??
+        (async () => {
+          if (spentTotal === 0n) return status()
+          return (
+            options.refreshed ??
+            status({
+              creditedUnits: (12_500_000_000n + spentTotal).toString(),
+            })
+          )
+        })
+    ),
     backendQuote: vi.fn(
       options.backendQuote ??
         (async (rao: bigint) => ({
@@ -140,6 +165,11 @@ function fakeDeps(
       gammaUnits: alpha / 4n,
       minGammaUnits: ((alpha / 4n) * 95n) / 100n,
     })),
+    sleep: options.sleep ?? vi.fn(async () => undefined),
+    now: options.now,
+    creditWaitMs: options.creditWaitMs,
+    creditPollDelaysMs: options.creditPollDelaysMs,
+    backgroundPollMs: options.backgroundPollMs,
   }
   return { chain, deps }
 }
@@ -148,15 +178,16 @@ function renderCard(props: Parameters<typeof PayWithTaoCard>[0]) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
-  render(() => (
+  const view = render(() => (
     <QueryClientProvider client={client}>
       <PayWithTaoCard {...props} />
     </QueryClientProvider>
   ))
-  return client
+  return Object.assign(client, { unmount: view.unmount })
 }
 
 beforeEach(() => {
+  sessionStorage.clear()
   api.fetchChainGammaStatus.mockReset()
   api.unlinkChainGammaKey.mockReset().mockResolvedValue(undefined)
   notices.notifyError.mockReset()
@@ -514,12 +545,19 @@ describe("PayWithTaoCard", () => {
 
   it("does not unlink a payment key while a payment is in flight", async () => {
     api.fetchChainGammaStatus.mockResolvedValue(status({ keys: [pendingKey] }))
-    const { chain, deps } = fakeDeps()
+    let spent = false
+    const { chain, deps } = fakeDeps({
+      refresh: async () =>
+        spent ? status({ creditedUnits: "12800000000" }) : status(),
+    })
     let release: () => void = () => undefined
     chain.spend = vi.fn(
       () =>
         new Promise<{ blockHash: string }>((resolve) => {
-          release = () => resolve({ blockHash: "0x2" })
+          release = () => {
+            spent = true
+            resolve({ blockHash: "0x2" })
+          }
         })
     )
     renderCard({ deps, desktop: false })
@@ -592,4 +630,473 @@ describe("PayWithTaoCard", () => {
       expect(screen.queryByTestId("pay-with-tao-stranded")).toBeNull()
     }
   )
+
+  it("waits through a lagging first refresh and shows Credit added with the real amount only once credited", async () => {
+    const spent = 2_180_899_698n
+    const brandNew = status({
+      creditedGamma: "0",
+      creditedUnits: "0",
+      keys: [],
+    })
+    const lagging = status({
+      creditedGamma: "0",
+      creditedUnits: "0",
+      keys: [
+        {
+          ...pendingKey,
+          creditedGamma: "0",
+          creditedUnits: "0",
+          deposit: {
+            coldkey: BOB,
+            balanceGamma: "2.180899698",
+            balanceUnits: spent.toString(),
+            spendableGamma: "2.180899698",
+            spendableUnits: spent.toString(),
+          },
+        },
+      ],
+    })
+    const credited = status({
+      creditedGamma: "2.180899698",
+      creditedUnits: spent.toString(),
+      lastScanBlock: 9_729_754,
+      keys: [
+        {
+          ...pendingKey,
+          creditedGamma: "2.180899698",
+          creditedUnits: spent.toString(),
+          deposit: null,
+        },
+      ],
+    })
+
+    api.fetchChainGammaStatus.mockResolvedValue(brandNew)
+    let refreshCount = 0
+    let releaseRetry: (() => void) | null = null
+    const { deps } = fakeDeps({
+      depositAfterMint: spent,
+      refresh: async () => {
+        refreshCount++
+        // 1: pre-spend deposit check; 2: lagging post-spend refresh; 3: credited.
+        return refreshCount <= 2 ? lagging : credited
+      },
+      sleep: async () =>
+        new Promise<void>((resolve) => {
+          releaseRetry = resolve
+        }),
+    })
+    // Brand-new account: no local key loaded before paying.
+    deps.loadKey = vi
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue(localKey)
+
+    const connectWallets = vi.fn(async () => [
+      {
+        address: BOB,
+        name: "Bob",
+        source: "polkadot-js",
+        cryptoType: "sr25519" as const,
+      },
+    ])
+    renderCard({ deps, connectWallets, desktop: false, collapsible: true })
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /Pay with crypto \(TAO \/ \$DITTO\)/,
+      })
+    )
+    fireEvent.input(await screen.findByLabelText("Amount in TAO"), {
+      target: { value: "0.015" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Connect wallet" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Pay" }))
+
+    // After the lagging first refresh, stay in "Almost done…" with no toast,
+    // no Finish block, and no "Payment needs attention" badge.
+    await waitFor(() => expect(releaseRetry).not.toBeNull())
+    expect(screen.getByTestId("pay-with-tao-phase")).toHaveTextContent(
+      "Almost done…"
+    )
+    expect(screen.queryByText("Credit added.")).toBeNull()
+    expect(notices.success).not.toHaveBeenCalled()
+    expect(screen.queryByTestId("pay-with-tao-pending")).toBeNull()
+    expect(screen.queryByText("Payment needs attention")).toBeNull()
+
+    // Once the retry observes the real credit, show "Credit added." and toast.
+    releaseRetry!()
+    expect(await screen.findByText("Credit added.")).toBeInTheDocument()
+    expect(notices.success).toHaveBeenCalledTimes(1)
+    expect(notices.success).toHaveBeenCalledWith("Added $2.18 in credit.")
+    expect(screen.getByTestId("pay-with-tao")).toHaveTextContent(
+      "Credit added with TAO so far: $2.18"
+    )
+    expect(screen.queryByTestId("pay-with-tao-pending")).toBeNull()
+    expect(screen.queryByText("Payment needs attention")).toBeNull()
+  })
+
+  it("shows Paid without toast or Finish when never credited in bound, then updates quietly in background", async () => {
+    const spent = 2_180_899_698n
+    const brandNew = status({
+      creditedGamma: "0",
+      creditedUnits: "0",
+      keys: [],
+    })
+    const lagging = status({
+      creditedGamma: "0",
+      creditedUnits: "0",
+      keys: [
+        {
+          ...pendingKey,
+          creditedGamma: "0",
+          creditedUnits: "0",
+          deposit: {
+            coldkey: BOB,
+            balanceGamma: "2.180899698",
+            balanceUnits: spent.toString(),
+            spendableGamma: "2.180899698",
+            spendableUnits: spent.toString(),
+          },
+        },
+      ],
+    })
+    const credited = status({
+      creditedGamma: "2.180899698",
+      creditedUnits: spent.toString(),
+      lastScanBlock: 9_729_754,
+      keys: [
+        {
+          ...pendingKey,
+          creditedGamma: "2.180899698",
+          creditedUnits: spent.toString(),
+          deposit: null,
+        },
+      ],
+    })
+
+    api.fetchChainGammaStatus.mockResolvedValue(brandNew)
+    let allowCredit = false
+    let releaseBackgroundTick: (() => void) | null = null
+    const { deps } = fakeDeps({
+      depositAfterMint: spent,
+      creditWaitMs: 6_000,
+      creditPollDelaysMs: [3_000],
+      backgroundPollMs: 15_000,
+      refresh: async () => (allowCredit ? credited : lagging),
+      sleep: async (ms: number, signal?: AbortSignal) => {
+        if (ms === 15_000) {
+          await new Promise<void>((resolve) => {
+            const onAbort = () => resolve()
+            signal?.addEventListener("abort", onAbort, { once: true })
+            releaseBackgroundTick = () => {
+              signal?.removeEventListener("abort", onAbort)
+              resolve()
+            }
+          })
+        }
+      },
+    })
+    deps.loadKey = vi
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue(localKey)
+
+    const connectWallets = vi.fn(async () => [
+      {
+        address: BOB,
+        name: "Bob",
+        source: "polkadot-js",
+        cryptoType: "sr25519" as const,
+      },
+    ])
+    const client = renderCard({
+      deps,
+      connectWallets,
+      desktop: false,
+      collapsible: true,
+    })
+    const invalidateSpy = vi.spyOn(client, "invalidateQueries")
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /Pay with crypto \(TAO \/ \$DITTO\)/,
+      })
+    )
+    fireEvent.input(await screen.findByLabelText("Amount in TAO"), {
+      target: { value: "0.015" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Connect wallet" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Pay" }))
+
+    expect(
+      await screen.findByText("Paid. Your credit will appear shortly.")
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Credit added.")).toBeNull()
+    expect(notices.success).not.toHaveBeenCalled()
+    expect(screen.queryByTestId("pay-with-tao-pending")).toBeNull()
+    expect(screen.queryByTestId("pay-with-tao-stranded")).toBeNull()
+    expect(screen.queryByText("Payment needs attention")).toBeNull()
+
+    // Background polling is armed while the card stays open; once credit lands
+    // the card and billing balance queries update quietly without a toast.
+    await waitFor(() => expect(releaseBackgroundTick).not.toBeNull())
+    invalidateSpy.mockClear()
+    allowCredit = true
+    releaseBackgroundTick!()
+
+    expect(await screen.findByText("Credit added.")).toBeInTheDocument()
+    expect(screen.getByTestId("pay-with-tao")).toHaveTextContent(
+      "Credit added with TAO so far: $2.18"
+    )
+    expect(invalidateSpy).toHaveBeenCalled()
+    expect(notices.success).not.toHaveBeenCalled()
+    expect(screen.queryByTestId("pay-with-tao-pending")).toBeNull()
+    expect(screen.queryByText("Payment needs attention")).toBeNull()
+
+    client.unmount()
+  })
+
+  it("keeps a finalized spend suppressed across remounts in the same session", async () => {
+    const spent = 2_180_899_698n
+    const lagging = status({
+      creditedGamma: "0",
+      creditedUnits: "0",
+      keys: [
+        {
+          ...pendingKey,
+          creditedGamma: "0",
+          creditedUnits: "0",
+          deposit: {
+            coldkey: BOB,
+            balanceGamma: "2.180899698",
+            balanceUnits: spent.toString(),
+            spendableGamma: "2.180899698",
+            spendableUnits: spent.toString(),
+          },
+        },
+      ],
+    })
+    api.fetchChainGammaStatus.mockResolvedValue(lagging)
+    const { deps } = fakeDeps({
+      depositAfterMint: spent,
+      creditWaitMs: 0,
+      backgroundPollMs: 60_000,
+      refresh: async () => lagging,
+      sleep: async (_ms, signal) =>
+        new Promise<void>((resolve) => {
+          signal?.addEventListener("abort", () => resolve(), { once: true })
+        }),
+    })
+    const connectWallets = vi.fn(async () => [
+      {
+        address: BOB,
+        name: "Bob",
+        source: "polkadot-js",
+        cryptoType: "sr25519" as const,
+      },
+    ])
+
+    const first = renderCard({
+      deps,
+      connectWallets,
+      desktop: false,
+      collapsible: true,
+    })
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /Pay with crypto \(TAO \/ \$DITTO\)/,
+      })
+    )
+    fireEvent.click(await screen.findByRole("button", { name: "Finish" }))
+    expect(
+      await screen.findByText("Paid. Your credit will appear shortly.")
+    ).toBeInTheDocument()
+    first.unmount()
+
+    // Reopen the card while backend status still lags: no Finish or attention badge.
+    const second = renderCard({
+      deps,
+      connectWallets,
+      desktop: false,
+      collapsible: true,
+    })
+    const trigger = await screen.findByRole("button", {
+      name: /Pay with crypto \(TAO \/ \$DITTO\)/,
+    })
+    expect(screen.queryByText("Payment needs attention")).toBeNull()
+    fireEvent.click(trigger)
+    expect(
+      await screen.findByText("Paid. Your credit will appear shortly.")
+    ).toBeInTheDocument()
+    expect(screen.queryByTestId("pay-with-tao-pending")).toBeNull()
+    second.unmount()
+  })
+
+  it("never claims Credit added while creditedUnits is unchanged even when deposit is empty", async () => {
+    const spent = 2_180_899_698n
+    const uncreditedButEmpty = status({
+      creditedGamma: "0",
+      creditedUnits: "0",
+      keys: [
+        {
+          ...pendingKey,
+          creditedGamma: "0",
+          creditedUnits: "0",
+          uncreditedGamma: "2.180899698",
+          uncreditedUnits: spent.toString(),
+          deposit: null,
+        },
+      ],
+    })
+    api.fetchChainGammaStatus.mockResolvedValue(
+      status({ creditedGamma: "0", creditedUnits: "0", keys: [] })
+    )
+    const { deps } = fakeDeps({
+      depositAfterMint: spent,
+      creditWaitMs: 3_000,
+      creditPollDelaysMs: [3_000],
+      backgroundPollMs: 60_000,
+      refresh: async () => uncreditedButEmpty,
+      sleep: async (ms: number, signal?: AbortSignal) => {
+        if (ms >= 60_000) {
+          await new Promise<void>((resolve) => {
+            signal?.addEventListener("abort", () => resolve(), { once: true })
+          })
+        }
+      },
+    })
+    const connectWallets = vi.fn(async () => [
+      {
+        address: BOB,
+        name: "Bob",
+        source: "polkadot-js",
+        cryptoType: "sr25519" as const,
+      },
+    ])
+    const client = renderCard({ deps, connectWallets, desktop: false })
+    fireEvent.input(await screen.findByLabelText("Amount in TAO"), {
+      target: { value: "0.015" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Connect wallet" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Pay" }))
+
+    expect(
+      await screen.findByText("Paid. Your credit will appear shortly.")
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Credit added.")).toBeNull()
+    expect(notices.success).not.toHaveBeenCalled()
+    expect(screen.queryByTestId("pay-with-tao-pending")).toBeNull()
+    client.unmount()
+  })
+
+  it("preserves accumulated 429 backoff when a status update marks the deposit cleared", async () => {
+    const spent = 2_180_899_698n
+    const lagging = status({
+      creditedGamma: "0",
+      creditedUnits: "0",
+      keys: [
+        {
+          ...pendingKey,
+          creditedGamma: "0",
+          creditedUnits: "0",
+          deposit: {
+            coldkey: BOB,
+            balanceGamma: "2.180899698",
+            balanceUnits: spent.toString(),
+            spendableGamma: "2.180899698",
+            spendableUnits: spent.toString(),
+          },
+        },
+      ],
+    })
+    const clearedUncredited = status({
+      creditedGamma: "0",
+      creditedUnits: "0",
+      keys: [
+        {
+          ...pendingKey,
+          creditedGamma: "0",
+          creditedUnits: "0",
+          uncreditedGamma: "2.180899698",
+          uncreditedUnits: spent.toString(),
+          deposit: null,
+        },
+      ],
+    })
+    const credited = status({
+      creditedGamma: "2.180899698",
+      creditedUnits: spent.toString(),
+      keys: [
+        {
+          ...pendingKey,
+          creditedGamma: "2.180899698",
+          creditedUnits: spent.toString(),
+          deposit: null,
+        },
+      ],
+    })
+
+    api.fetchChainGammaStatus.mockResolvedValue(lagging)
+    const backgroundDelays: number[] = []
+    let releaseSleep: (() => void) | null = null
+    let abortedCount = 0
+    let backgroundCalls = 0
+    let inBackground = false
+
+    const { deps } = fakeDeps({
+      depositAfterMint: spent,
+      creditWaitMs: 0,
+      backgroundPollMs: 4_000,
+      refresh: async () => {
+        if (!inBackground) return lagging
+        backgroundCalls++
+        if (backgroundCalls <= 2) {
+          throw Object.assign(new Error("429"), { status: 429 })
+        }
+        return credited
+      },
+      sleep: async (ms: number, signal?: AbortSignal) => {
+        backgroundDelays.push(ms)
+        await new Promise<void>((resolve) => {
+          const onAbort = () => {
+            abortedCount++
+            resolve()
+          }
+          signal?.addEventListener("abort", onAbort, { once: true })
+          releaseSleep = () => {
+            signal?.removeEventListener("abort", onAbort)
+            resolve()
+          }
+        })
+      },
+    })
+
+    const client = renderCard({ deps, desktop: false })
+    fireEvent.click(await screen.findByRole("button", { name: "Finish" }))
+    expect(
+      await screen.findByText("Paid. Your credit will appear shortly.")
+    ).toBeInTheDocument()
+
+    // Background poll starts with base 4 s wait -> first 429 escalates to 5 s.
+    inBackground = true
+    await waitFor(() => expect(backgroundDelays).toEqual([4_000]))
+    releaseSleep!()
+    await waitFor(() => expect(backgroundDelays).toEqual([4_000, 5_000]))
+
+    // While waiting on the 5 s backoff, a status update marks depositSeenCleared.
+    // The background poll must NOT abort/restart or lose its 429 streak.
+    client.setQueryData(["chainGammaStatus", "user-1"], clearedUncredited)
+    flush()
+    await new Promise<void>((resolve) => queueMicrotask(resolve))
+    expect(abortedCount).toBe(0)
+    expect(backgroundDelays).toEqual([4_000, 5_000])
+
+    // Next 429 continues the streak (10 s, not reset back to 5 s).
+    releaseSleep!()
+    await waitFor(() =>
+      expect(backgroundDelays).toEqual([4_000, 5_000, 10_000])
+    )
+    releaseSleep!()
+    expect(await screen.findByText("Credit added.")).toBeInTheDocument()
+    client.unmount()
+  })
 })
