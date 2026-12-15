@@ -154,12 +154,16 @@ it("keeps the Crew plan without saving campaign data under GPC", () => {
 
 it("preserves a world plan through attribution cleanup and only submits on approval", async () => {
   clearCrew("u1")
-  const plan = "crew-v4-four-sales-0-gsm-weekly"
+  const plan = "crew-v4-four-sales-0-gsm-weekly-p0123"
   rememberLanding("u1", { intent: plan, utm_campaign: "dec26_crew" })
   forgetLanding("u1")
   const handler = vi.fn(async () => ({ status: "queued" as const }))
   stop = onLivePromptRequest(handler)
   render(() => <CrewSetup uid="u1" />)
+  expect(pendingCrew("u1")?.team).toBe("Ditto + Research + Sales + Follow-up")
+  expect(pendingCrew("u1")?.request).toContain(
+    "violet wide avatar for Follow-up"
+  )
   expect(pendingCrew("u1")?.source).toBe("Gmail, Slack, Google Messages")
   expect(handler).not.toHaveBeenCalled()
   await fireEvent.click(screen.getByText("Ask Ditto to set up my team"))
@@ -186,4 +190,12 @@ it("refuses invented instructions, unknown modes and noncanonical selections", (
   expect(crewPlan("crew-v4-four-billing-1-c-once")?.request).toContain(
     "Verify payment"
   )
+})
+
+it("carries each selected Pixel appearance in order and rejects unsupported styles", () => {
+  const id = "crew-v4-four-sales-0-gsm-weekly-p14"
+  expect(crewPlan(id)?.request).toContain("sky drop avatar for Research")
+  expect(crewPlan(id)?.request).toContain("signal tall avatar for Sales")
+  for (const suffix of ["1", "66", "000", "12-x"])
+    expect(crewPlan(id.slice(0, -2) + suffix)).toBeNull()
 })

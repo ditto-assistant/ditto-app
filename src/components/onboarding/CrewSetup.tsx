@@ -1,4 +1,5 @@
-import { createSignal, onCleanup, Show } from "solid-js"
+import PixelAvatar from "@/components/shell/PixelAvatar"
+import { createSignal, For, onCleanup, Show } from "solid-js"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { useAuth } from "@/hooks/useAuth"
@@ -19,6 +20,10 @@ export default function CrewSetup(props: { uid: string }) {
   const held = useChatHeldForConsent()
   const ai = useAIDataConsent()
   const plan = () => pendingCrew(props.uid)
+  const members = () => {
+    const current = plan()
+    return current && "members" in current ? current.members : undefined
+  }
   const ready = () =>
     auth.user()?.uid === props.uid &&
     graph() === "" &&
@@ -73,6 +78,24 @@ export default function CrewSetup(props: { uid: string }) {
         <p class="text-sm text-muted-foreground">
           <T>Your team plan is ready</T>
         </p>
+        <Show when={members()}>
+          <div class="grid grid-cols-2 gap-2 my-2">
+            <For each={members()}>
+              {(member) => (
+                <div class="flex items-center gap-1">
+                  <PixelAvatar
+                    id={"crew-" + member.name}
+                    size={40}
+                    name={member.name}
+                    pixelLook={member.look}
+                    hideProp
+                  />
+                  <span class="text-xs break-words min-w-0">{member.name}</span>
+                </div>
+              )}
+            </For>
+          </div>
+        </Show>
         <h2 class="mt-1 text-lg font-semibold">{plan()?.team}</h2>
         <p class="my-3 text-sm">{plan()?.request}</p>
         <div class="flex flex-wrap gap-2">

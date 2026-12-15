@@ -1378,7 +1378,7 @@ describe("Login", () => {
     it.each([
       paid,
       "/onboarding?landing=home",
-      "/onboarding?landing=crew-private-b1&utm_source=x&utm_medium=paid_social&utm_campaign=dec26_crew&utm_content=xad-16k-s2&intent=crew-v4-four-support-1-gsm-weekly",
+      "/onboarding?landing=crew-private-b1&utm_source=x&utm_medium=paid_social&utm_campaign=dec26_crew&utm_content=xad-16k-s2&intent=crew-v4-four-support-1-gsm-weekly-p31",
       paid + "&intent=crew-v4-two-support-email",
     ])(
       "carries a Crew plan through email signup to the verified owner %s",
