@@ -22,7 +22,7 @@ import {
   extractReviewGuidance,
   validateRecovery,
 } from "./prepare-release-recovery"
-import { RELEASE_BOT } from "./auto-merge-release-notes.mjs"
+import { RELEASE_BOT, scopeProblem } from "./auto-merge-release-notes.mjs"
 import {
   purgeDefectiveTranslations,
   readHeadCatalog,
@@ -458,6 +458,30 @@ describe("verified translation reuse", () => {
         mode: "supersede",
       })
     ).toThrow(/Unsafe recovery scope/)
+
+    // A branch update merged main's new source string ahead of the lock and
+    // the catalog (#3776): in-place regeneration must accept it, not stall.
+    const drifted = {
+      ...snapshot,
+      translations: {
+        ...snapshot.translations,
+        "src/locales/en.json": { Hello: "Hello", Bye: "Bye" },
+        "src/locales/zh-CN.json": { Hello: "你好" },
+      },
+    }
+    expect(
+      validateRecovery(drifted as never, {
+        number: 4419,
+        head,
+        mode: "regenerate",
+      })
+    ).toEqual({
+      number: 4419,
+      head,
+      branch: "release-notes/v3.135.0",
+      mode: "regenerate",
+    })
+    expect(scopeProblem(drifted as never)).toBe("source and lock keys differ")
   })
 
   it("reads committed locale catalogs larger than Node's 1 MiB default maxBuffer", () => {
