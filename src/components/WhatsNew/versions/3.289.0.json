@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Review and open X posts in chat",
+      "features": [
+        {
+          "type": "new",
+          "title": "See posts in a dedicated card",
+          "description": "When the feature is available, X posts appear in a Tweet Card with their media and an option to open the post on X. The card works with your local X session after you connect it."
+        },
+        {
+          "type": "improved",
+          "title": "Recover more safely from uncertain sends",
+          "description": "If an X post’s send status is unclear, Ditto keeps the draft protected across reloads so you can check before trying again."
+        }
+      ]
+    }
+  ]
+}
