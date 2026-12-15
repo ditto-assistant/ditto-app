@@ -194,7 +194,15 @@ describe("PixelAvatar", () => {
     const largeRoot = large.querySelector(".pixel-avatar")!
     expect(largeRoot.getAttribute("data-pixel-tier")).toBe("detailed")
     expect(largeRoot.querySelector(".pixel-avatar__prop")).not.toBeNull()
-    expect(largeRoot.querySelector(".pixel-avatar__bits")).not.toBeNull()
+    for (const avatar of [smallRoot, largeRoot]) {
+      expect(avatar.querySelector(".pixel-avatar__face")).not.toBeNull()
+      expect(
+        avatar.querySelector(
+          "pattern, stop, .pixel-avatar__bits, .pixel-avatar__halo"
+        )
+      ).toBeNull()
+      expect(avatar.getAttribute("style")).toContain("--px-look-delay")
+    }
   })
 
   it("burrows down into the animated MemoryOrb when departed and rises back when returning", () => {
