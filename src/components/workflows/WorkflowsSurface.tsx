@@ -889,15 +889,38 @@ const WorkflowsSurface: Component = () => {
     }
   }
 
+  // Where focus goes back to when an editor opened by "New workflow" closes.
+  // The list (and the button with it) re-renders as new nodes, so the button
+  // is reached through its ref when the one that was pressed is gone.
+  let editorTrigger: HTMLElement | null = null
+  let newWorkflowButton: HTMLButtonElement | undefined
+  const setNewWorkflowButton = (el: HTMLButtonElement) => {
+    newWorkflowButton = el
+  }
   const openNew = () => {
+    editorTrigger =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null
     setEditLoad(null)
     setEditorSeed(null)
     setCreatingNew(true)
   }
   const closeEditor = () => {
+    const trigger = editorTrigger
+    editorTrigger = null
     setEditLoad(null)
     setCreatingNew(false)
     setEditorSeed(null)
+    if (!trigger) return
+    requestAnimationFrame(() => {
+      // Only rescue focus the closing editor dropped; never steal it (a
+      // navigation to a workflow's page lands focus where it lands).
+      const active = document.activeElement
+      if (active && active !== document.body && active.isConnected) return
+      const target = trigger.isConnected ? trigger : newWorkflowButton
+      if (target?.isConnected) target.focus()
+    })
   }
   // A template seeds the editor with its steps and, when it has one, the plan
   // they were assembled from, so it opens on its outline (templateEditorSeed).
@@ -1192,7 +1215,11 @@ const WorkflowsSurface: Component = () => {
                               <T>Show archived</T>
                             </label>
                             <Show when={!isEmpty()}>
-                              <PrimaryAction class="shrink-0" onClick={openNew}>
+                              <PrimaryAction
+                                ref={setNewWorkflowButton}
+                                class="shrink-0"
+                                onClick={openNew}
+                              >
                                 <T>New workflow</T>
                               </PrimaryAction>
                             </Show>
@@ -1344,7 +1371,10 @@ const WorkflowsSurface: Component = () => {
                                       yesterday."
                                     </T>
                                   </p>
-                                  <PrimaryAction onClick={openNew}>
+                                  <PrimaryAction
+                                    ref={setNewWorkflowButton}
+                                    onClick={openNew}
+                                  >
                                     <T>New workflow</T>
                                   </PrimaryAction>
                                 </div>
