@@ -5,6 +5,11 @@ import { clearAllGenUIDrafts } from "@/lib/genUIDrafts"
 import { onGenUIResponse } from "@/lib/genUIEvents"
 import { GenUICard, type GenUICardValue } from "./GenUICard"
 
+const copied = vi.hoisted(() => vi.fn(async () => true))
+const tracked = vi.hoisted(() => vi.fn())
+vi.mock("@/lib/clipboard", () => ({ copyTextToClipboard: copied }))
+vi.mock("@/lib/analytics", () => ({ track: tracked }))
+
 const invokeHost = vi.hoisted(() => ({
   openSettingsTab: vi.fn(),
   connectGitHub: vi.fn(),
@@ -1144,4 +1149,81 @@ describe("local card actions", () => {
       expect(invokeHost.cancelTask).toHaveBeenCalledExactlyOnceWith("job-1")
     )
   })
+})
+
+it("shows a ready reply, reveals its earlier source and asks in one tap", async () => {
+  const request = vi.fn(async () => ({
+    status: "queued" as const,
+    turnID: "turn",
+  }))
+  const stop = onGenUIResponse(request)
+  try {
+    const mount = () =>
+      render(() => (
+        <GenUICard
+          value={{
+            ...reviewCard,
+            uiId: "gmail-recall-mail-123",
+            state: "attention",
+            sections: [
+              {
+                type: "text",
+                title: "Suggested reply",
+                body: "I’ll include pricing on slide one.",
+                items: [],
+              },
+              {
+                type: "text",
+                title: "Dec 1 · Atlas",
+                body: "Please include pricing on slide one.",
+                items: [],
+              },
+            ],
+            actions: [
+              {
+                kind: "respond",
+                label: "What else should I know?",
+                response: "Show earlier context.",
+                style: "primary",
+                id: "recall_context",
+              },
+            ],
+          }}
+        />
+      ))
+    let view = mount()
+    expect(view.getByText("I’ll include pricing on slide one.")).toBeTruthy()
+    await fireEvent.click(view.getByText("Dec 1 · Atlas"))
+    expect(view.getByText("Please include pricing on slide one.")).toBeTruthy()
+    await fireEvent.click(view.getByRole("button", { name: "Edit" }))
+    flush()
+    await fireEvent.input(view.getByLabelText("Edit reply"), {
+      target: { value: "Unsent edit" },
+    })
+    flush()
+    view.unmount()
+    view = mount()
+    expect(view.getByText("Unsent edit")).toBeTruthy()
+    await fireEvent.click(view.getByText("Copy reply"))
+    await waitFor(() => expect(copied).toHaveBeenCalledWith("Unsent edit"))
+    expect(tracked).toHaveBeenCalledWith("Gmail Recall Copied", {
+      source: "mail",
+    })
+    expect(request).not.toHaveBeenCalled()
+    await fireEvent.click(view.getByText("What else should I know?"))
+    await waitFor(() =>
+      expect(tracked).toHaveBeenCalledWith("Gmail Recall Follow Up", {
+        source: "mail",
+      })
+    )
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actionId: "recall_context",
+        response: "Show earlier context.",
+      })
+    )
+  } finally {
+    stop()
+  }
 })
