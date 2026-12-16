@@ -21,6 +21,8 @@ import {
 import { msg, T, useT } from "@/i18n"
 import { Dynamic } from "@solidjs/web"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
+import { GmailRecall, recallSource } from "./GmailRecall"
+import { track } from "@/lib/analytics"
 import { requestGenUIResponse } from "@/lib/genUIEvents"
 import { genUIAnswerFor } from "@/lib/genUIAnswers"
 import {
@@ -629,6 +631,8 @@ export const GenUICard: Component<{
       receipt.status === "completed"
     ) {
       setSent(true)
+      const source = recallSource(props.value)
+      if (source) track("Gmail Recall Follow Up", { source })
       props.onSubmitted?.({
         receipt,
         actionId: submittedAs.id,
@@ -767,24 +771,34 @@ export const GenUICard: Component<{
               <T>Details</T>
             </summary>
           </Show>
-          <For each={props.value.sections}>
-            {(section) => (
-              <GenUISectionView
-                section={section}
-                onItemActivate={
-                  props.value.billingControl ? undefined : props.onItemActivate
-                }
-                selectable={
-                  !props.value.billingControl &&
-                  isChoiceSection(section) &&
-                  !isResolved() &&
-                  !sent()
-                }
-                isSelected={(itemId) => pickedItems().includes(itemId)}
-                onToggle={togglePicked}
-              />
-            )}
-          </For>
+          <Show
+            keyed
+            when={recallSource(props.value) && props.value.uiId}
+            fallback={
+              <For each={props.value.sections}>
+                {(section) => (
+                  <GenUISectionView
+                    section={section}
+                    onItemActivate={
+                      props.value.billingControl
+                        ? undefined
+                        : props.onItemActivate
+                    }
+                    selectable={
+                      !props.value.billingControl &&
+                      isChoiceSection(section) &&
+                      !isResolved() &&
+                      !sent()
+                    }
+                    isSelected={(itemId) => pickedItems().includes(itemId)}
+                    onToggle={togglePicked}
+                  />
+                )}
+              </For>
+            }
+          >
+            {(uiId) => <GmailRecall uiId={uiId} card={props.value} />}
+          </Show>
         </Dynamic>
       </Show>
 
@@ -911,7 +925,9 @@ export const GenUICard: Component<{
             >
               <span>
                 {sent()
-                  ? "Sent"
+                  ? recallSource(props.value)
+                    ? t(msg("Asked"))
+                    : "Sent"
                   : confirmationAction() === selectedAction()?.id &&
                       confirmationAction()
                     ? `Confirm ${selectedAction()?.label.toLowerCase()}`
