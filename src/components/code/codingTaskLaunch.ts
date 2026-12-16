@@ -179,15 +179,19 @@ export function defaultRoute(host: SessionHost, harness: string): string {
 }
 
 /**
- * Keep a cached inference route only while the host still offers it for this
- * harness; otherwise fall back to the harness's default (or "" when none).
+ * Keep a cached inference route while the host still offers it for this
+ * harness, or while a start with this route still has a pending idempotency
+ * key (so retrying reuses the original key instead of starting a duplicate).
+ * Otherwise fall back to the harness's default (or "" when none).
  */
 export function reconcileInferenceRoute(
   host: SessionHost,
   harness: string,
-  current: string
+  current: string,
+  hasPendingKey = false
 ): string {
   if (!current) return ""
+  if (hasPendingKey) return current
   const routes = harnessRoutes(host, harness)
   if (routes.includes(current)) return current
   const fallback = defaultRoute(host, harness)

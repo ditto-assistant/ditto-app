@@ -120,10 +120,26 @@ export function CodeTaskLauncher(): JSX.Element {
         resolved = { ...resolved, endpoint: fallback }
       }
       if (host && resolved.inference) {
+        const pendingFp = startFingerprint(
+          {
+            kind: "machine",
+            hostId,
+            name: hostLabel(host),
+            project: resolved.project,
+            harness: resolved.harness,
+            ...(machineNeedsEndpoint(host)
+              ? { endpoint: resolved.endpoint }
+              : {}),
+            inference: resolved.inference,
+          },
+          prompt(),
+          worktree()
+        )
         const nextInference = reconcileInferenceRoute(
           host,
           resolved.harness,
-          resolved.inference
+          resolved.inference,
+          pendingStartKeys.has(pendingFp)
         )
         if (nextInference !== resolved.inference) {
           resolved = { ...resolved, inference: nextInference }

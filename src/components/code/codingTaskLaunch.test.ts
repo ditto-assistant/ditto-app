@@ -137,6 +137,16 @@ describe("reconcileInferenceRoute", () => {
       reconcileInferenceRoute(withRoutes([]), "claude-code", "router")
     ).toBe("")
   })
+  it("keeps the original route while a start with it has a pending idempotency key", () => {
+    expect(
+      reconcileInferenceRoute(
+        withRoutes(["native"]),
+        "claude-code",
+        "router",
+        true
+      )
+    ).toBe("router")
+  })
 })
 
 describe("machineNeedsEndpoint", () => {
