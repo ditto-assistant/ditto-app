@@ -177,7 +177,13 @@ test("ElectronBrowserRuntime launches in-process via webContents.debugger with a
   const partitionDir = path.join(tmpDir, "userData", "Partitions", "ditto-browser");
   fs.mkdirSync(partitionDir, { recursive: true });
   fs.writeFileSync(path.join(partitionDir, "Cookies"), "dummy");
+  let manualWindows = null;
   const runtime = new ElectronBrowserRuntime({
+    installManualPasskeys: (session, windows) => {
+      assert.equal(session, fake.fakeSession);
+      manualWindows = windows;
+      return () => { manualWindows = null; };
+    },
     userDataDir: path.join(tmpDir, "userData"),
     profileDir: path.join(tmpDir, "profile"),
     downloadsDir: path.join(tmpDir, "downloads"),
@@ -345,17 +351,27 @@ test("ElectronBrowserRuntime launches in-process via webContents.debugger with a
   assert.equal(fake.createdWindows[0].isDestroyed(), false);
 
   // stopAutomation detaches debugger without destroying the user's window, and re-launch does not duplicate CDP listeners.
+  assert.equal(manualWindows, null);
+  for (const win of fake.createdWindows) win.isFocused = () => win === fake.createdWindows[0];
   await runtime.stopAutomation("user_pause");
+  assert.deepEqual(manualWindows(), [fake.createdWindows[0]]);
   assert.equal(runtime.isRunning(), false);
   assert.equal(fake.createdWindows[0].isDestroyed(), false);
   assert.equal(fake.createdWindows[0].webContents.debugger.isAttached(), false);
 
   await runtime.launch();
+  assert.equal(manualWindows, null);
   const reattachEvents = [];
   const unsubReattach = runtime.onCdpEvent("Page.loadEventFired", (p) => reattachEvents.push(p));
   fake.createdWindows[0].webContents.debugger.emit("message", {}, "Page.loadEventFired", { ts: 1 });
   unsubReattach();
   assert.equal(reattachEvents.length, 1);
+
+  await runtime.stopAutomation("user_pause");
+  assert.equal(typeof manualWindows, "function");
+  for (const win of fake.createdWindows) if (!win.isDestroyed()) win.destroy();
+  assert.equal(manualWindows, null);
+  await runtime.launch();
 
   // wipeProfile closes windows, clears Electron session storage/cache, and removes both profileDir and partition storage.
   const wiped = await runtime.wipeProfile();

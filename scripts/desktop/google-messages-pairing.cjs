@@ -147,6 +147,13 @@ function isPairingChild(runtime) {
 
 if (isPairingChild(process)) {
   showWindow().catch(() => require("electron").app.exit(1))
+} else if (
+  process.type === "browser" &&
+  process.versions.electron &&
+  process.argv[1] === __filename
+) {
+  console.error("Run this check with node.")
+  require("electron").app.exit(1)
 } else if (require.main === module && !process.versions.electron) {
   main().catch(() => {
     console.error(

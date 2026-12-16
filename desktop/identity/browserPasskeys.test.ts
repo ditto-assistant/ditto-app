@@ -14,10 +14,12 @@ function fixture() {
     webContents,
     isDestroyed: () => false,
   })
+  const popups = new Set<Electron.BrowserWindow>()
   bindBrowserPasskeys(
     session as Electron.Session,
     win as unknown as Electron.BrowserWindow,
-    GOOGLE_PASSKEY_ORIGINS
+    GOOGLE_PASSKEY_ORIGINS,
+    popups
   )
   function request(sender = frame) {
     const settled = Promise.withResolvers<string | undefined>()
@@ -39,7 +41,7 @@ function fixture() {
     )
     return done
   }
-  return { request, win, frame, session }
+  return { request, win, frame, session, popups }
 }
 
 it("uses only the requesting window and its exact top origin", async () => {
@@ -68,6 +70,10 @@ it("cancels a pending choice on navigation and detaches on close", async () => {
   show.mockReturnValue(answer.promise)
   const done = request()
   win.webContents.emit("did-start-navigation", { isMainFrame: false })
+  win.webContents.emit("did-start-navigation", {
+    isMainFrame: true,
+    isSameDocument: true,
+  })
   expect(done).not.toHaveBeenCalled()
   win.webContents.emit("did-start-navigation", { isMainFrame: true })
   expect(done).toHaveBeenCalledWith(undefined)
@@ -79,4 +85,19 @@ it("cancels a pending choice on navigation and detaches on close", async () => {
   await new Promise((resolve) => setImmediate(resolve))
   expect(done).toHaveBeenCalledOnce()
   expect(pending).toHaveBeenCalledOnce()
+})
+
+it("parents an allowed SSO prompt only to the registered popup", async () => {
+  const { request, popups } = fixture()
+  const frame = { origin: "https://accounts.google.com" }
+  const popup = Object.assign(new EventEmitter(), {
+    isDestroyed: () => false,
+    webContents: Object.assign(new EventEmitter(), { mainFrame: frame }),
+  })
+  popups.add(popup as unknown as Electron.BrowserWindow)
+  show.mockResolvedValue({ response: 0 })
+  expect(await request(frame).result).toBe("a")
+  expect(show).toHaveBeenCalledWith(popup, expect.anything())
+  popups.clear()
+  expect(await request(frame).result).toBeUndefined()
 })

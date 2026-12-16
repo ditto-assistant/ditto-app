@@ -105,7 +105,6 @@ function signInWithElectronFallback(
     },
   })
 
-  bindBrowserPasskeys(browserSession, window, ["https://x.com"])
   options.registerWebContents?.(window.webContents)
 
   return new Promise<XLocalSignInResult>((resolve) => {
@@ -113,6 +112,16 @@ function signInWithElectronFallback(
     let pollTimer: ReturnType<typeof setTimeout> | null = null
     let timeoutTimer: ReturnType<typeof setTimeout> | null = null
     const popupWindows = new Set<BrowserWindow>()
+    bindBrowserPasskeys(
+      browserSession,
+      window,
+      [
+        "https://x.com",
+        "https://accounts.google.com",
+        "https://appleid.apple.com",
+      ],
+      popupWindows
+    )
 
     const onClosed = () => finish({ ok: false, code: "closed" })
 

@@ -30,15 +30,27 @@ export async function promptForPasskey(
   return result.response === options.cancelId ? null : result.response
 }
 
-// Only for a dedicated interactive partition. Never attach to agent-controlled
-// browser targets or delegate a prompt to an unrelated focused window.
+// One listener per session, even when the sign-in flow opens SSO popups.
 export function bindBrowserPasskeys(
   partition: Session,
   owner: BrowserWindow,
-  origins: readonly string[]
+  origins: readonly string[],
+  popups?: ReadonlySet<BrowserWindow>
+) {
+  const dispose = installInteractivePicker(
+    partition,
+    () => [owner, ...(popups ?? [])],
+    origins
+  )
+  owner.once("closed", dispose)
+}
+
+export function installInteractivePicker(
+  partition: Session,
+  windows: () => BrowserWindow[],
+  origins?: readonly string[]
 ) {
   let pending: AbortController | undefined
-  const cancel = () => pending?.abort()
   const select = (
     _event: Electron.Event,
     details: Electron.SelectWebauthnAccountDetails,
@@ -47,25 +59,43 @@ export function bindBrowserPasskeys(
     if (pending) return callback()
     const request = new AbortController()
     pending = request
+    let cleanup = () => {}
     const finish = (id?: string) => {
       if (pending !== request) return
       pending = undefined
+      cleanup()
       callback(id)
     }
+    const cancel = () => request.abort()
     request.signal.addEventListener("abort", () => finish(), { once: true })
     const choose = async () => {
       const frame = details.frame
-      if (
-        !frame ||
-        owner.isDestroyed() ||
-        frame !== owner.webContents.mainFrame
+      if (!frame) return
+      const owner = windows().find(
+        (w) => !w.isDestroyed() && w.webContents.mainFrame === frame
       )
-        return
+      if (!owner) return
       const origin = frame.origin
+      if (!origin.startsWith("https://")) return
+      const wc = owner.webContents
+      const navigation = (event: {
+        isMainFrame: boolean
+        isSameDocument: boolean
+      }) => {
+        if (event.isMainFrame && !event.isSameDocument) cancel()
+      }
+      cleanup = () => {
+        wc.removeListener("did-start-navigation", navigation)
+        wc.removeListener("render-process-gone", cancel)
+        owner.removeListener("closed", cancel)
+      }
+      wc.on("did-start-navigation", navigation)
+      wc.on("render-process-gone", cancel)
+      owner.once("closed", cancel)
       const id = await choosePasskeyAccount({
         origin,
         desktopAppOrigin: "",
-        authProviderOrigins: origins,
+        authProviderOrigins: origins ?? [origin],
         relyingPartyId: details.relyingPartyId,
         accounts: details.accounts,
         ask: (rp, accounts) =>
@@ -74,7 +104,8 @@ export function bindBrowserPasskeys(
       if (
         !request.signal.aborted &&
         !owner.isDestroyed() &&
-        owner.webContents.mainFrame === frame &&
+        windows().includes(owner) &&
+        wc.mainFrame === frame &&
         frame.origin === origin
       )
         return id
@@ -85,12 +116,8 @@ export function bindBrowserPasskeys(
     })
   }
   partition.on("select-webauthn-account", select)
-  owner.webContents.on("did-start-navigation", (event) => {
-    if (event.isMainFrame) cancel()
-  })
-  owner.webContents.on("render-process-gone", cancel)
-  owner.once("closed", () => {
+  return () => {
     partition.removeListener("select-webauthn-account", select)
-    cancel()
-  })
+    pending?.abort()
+  }
 }
