@@ -76153,6 +76153,34 @@
     "When you switch agents, Ditto prioritizes the latest reply so it appears sooner. Ditto also loads only enough conversation history to fill a short screen.": {
       "hash": "1c126ce4045c2c34",
       "source": "When you switch agents, Ditto prioritizes the latest reply so it appears sooner. Ditto also loads only enough conversation history to fill a short screen."
+    },
+    "Browse long conversations more smoothly": {
+      "hash": "c23b477ed48c06dc",
+      "source": "Browse long conversations more smoothly"
+    },
+    "If you need to accept the Terms before chatting, select Review Terms from the held composer to open the consent step, even when you're in another chat. You can dismiss the step without agreeing.": {
+      "hash": "fda943e50fa8da67",
+      "source": "If you need to accept the Terms before chatting, select Review Terms from the held composer to open the consent step, even when you're in another chat. You can dismiss the step without agreeing."
+    },
+    "In long conversations, Ditto loads older messages in batches as you browse. Jumps to a reply bring its context into view while keeping the conversation history responsive.": {
+      "hash": "0968383232a1a0e7",
+      "source": "In long conversations, Ditto loads older messages in batches as you browse. Jumps to a reply bring its context into view while keeping the conversation history responsive."
+    },
+    "Open the Terms when chatting is on hold": {
+      "hash": "8aab0e92b6c09f55",
+      "source": "Open the Terms when chatting is on hold"
+    },
+    "Reveal older messages as you need them": {
+      "hash": "dbb76f58422d1642",
+      "source": "Reveal older messages as you need them"
+    },
+    "Review Terms": {
+      "hash": "c36db70cd0915707",
+      "source": "Review Terms"
+    },
+    "Review Terms from any chat": {
+      "hash": "b966f66380ab1465",
+      "source": "Review Terms from any chat"
     }
   }
 }
