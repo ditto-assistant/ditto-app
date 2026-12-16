@@ -54,11 +54,12 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
     openArchive: vi.fn(),
   }),
 }))
+// The real activeGraphIsStudent reads these fields.
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphState: () => () => ({ student: mocks.student }),
-}))
-vi.mock("@/lib/studentPrivateThread", () => ({
-  activeGraphIsStudent: (state: { student: boolean }) => state.student,
+  useActiveGraphState: () => () => ({
+    isStudent: mocks.student,
+    role: mocks.student ? "student" : "owner",
+  }),
 }))
 vi.mock("@/hooks/useHomeScreen", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/useHomeScreen")>()),
