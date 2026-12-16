@@ -14,6 +14,7 @@
  *   session cookies are returned, and the temporary browser/partition is
  *   immediately closed and wiped.
  */
+import { bindBrowserPasskeys } from "./identity/browserPasskeys"
 import { randomUUID } from "node:crypto"
 import { app, BrowserWindow, session as electronSession } from "electron"
 import type { WebContents } from "electron"
@@ -104,6 +105,7 @@ function signInWithElectronFallback(
     },
   })
 
+  bindBrowserPasskeys(browserSession, window, ["https://x.com"])
   options.registerWebContents?.(window.webContents)
 
   return new Promise<XLocalSignInResult>((resolve) => {

@@ -1,7 +1,6 @@
 import {
   app,
   BrowserWindow,
-  dialog,
   ipcMain,
   powerMonitor,
   safeStorage,
@@ -28,11 +27,8 @@ import {
   type DesktopPresenceState,
   IdentityError,
 } from "./identityService"
-import {
-  choosePasskeyAccount,
-  passkeyAccountLabel,
-  touchIdKeychainGroup,
-} from "./passkeys"
+import { choosePasskeyAccount, touchIdKeychainGroup } from "./passkeys"
+import { promptForPasskey } from "./browserPasskeys"
 import type { TailscaleControl } from "./tailnet"
 
 export const DESKTOP_IDENTITY_CHANNEL = "desktop:identity"
@@ -47,7 +43,7 @@ function installPasskeySupport(options: {
   log(message: string, error?: unknown): void
 }): void {
   const group = touchIdKeychainGroup(
-    process.env.DITTO_DESKTOP_WEBAUTHN_KEYCHAIN_GROUP ||
+    (!app.isPackaged && process.env.DITTO_DESKTOP_WEBAUTHN_KEYCHAIN_GROUP) ||
       (typeof __DITTO_DESKTOP_WEBAUTHN_KEYCHAIN_GROUP__ === "string"
         ? __DITTO_DESKTOP_WEBAUTHN_KEYCHAIN_GROUP__
         : undefined)
@@ -57,8 +53,8 @@ function installPasskeySupport(options: {
       app.configureWebAuthn({
         touchID: { keychainAccessGroup: group, promptReason: "sign in to $1" },
       })
-    } catch (error) {
-      options.log("Touch ID passkeys could not be enabled", error)
+    } catch {
+      options.log("Touch ID passkeys could not be enabled")
     }
   }
   session.defaultSession.on(
@@ -85,23 +81,10 @@ function installPasskeySupport(options: {
             return 0
           const window =
             BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-          const buttons = [...accounts.map(passkeyAccountLabel), "Cancel"]
-          const options_ = {
-            type: "question" as const,
-            title: "Choose a passkey",
-            message: `Sign in to ${relyingPartyId} with a passkey`,
-            buttons,
-            cancelId: buttons.length - 1,
-            defaultId: 0,
-            noLink: true,
-          }
-          const result = window
-            ? await dialog.showMessageBox(window, options_)
-            : await dialog.showMessageBox(options_)
-          return result.response === buttons.length - 1 ? null : result.response
+          return promptForPasskey(window, relyingPartyId, accounts)
         },
-      }).then(settle, (error) => {
-        options.log("Passkey chooser failed", error)
+      }).then(settle, () => {
+        options.log("Passkey chooser failed")
         settle()
       })
     }

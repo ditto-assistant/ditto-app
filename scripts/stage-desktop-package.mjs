@@ -13,7 +13,7 @@ import {
 import { createHash } from "node:crypto"
 import { createRequire } from "node:module"
 import { delimiter, dirname, join, relative, resolve } from "node:path"
-import { spawnSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import {
   bundleNativeRuntime,
   verifyNativeRuntime,
@@ -313,6 +313,18 @@ if (config.dmg) {
     badgeIcon: join(app, "public/icons/desktop/icon.icns"),
   }
 }
+const touchIdProfile = env.DITTO_DESKTOP_WEBAUTHN_PROFILE
+if (isMac && (touchIdProfile || env.DITTO_DESKTOP_WEBAUTHN_KEYCHAIN_GROUP)) {
+  if (
+    !release ||
+    !signing ||
+    !touchIdProfile ||
+    !env.DITTO_DESKTOP_WEBAUTHN_KEYCHAIN_GROUP
+  )
+    throw new Error(
+      "Touch ID requires a signed Mac release, profile and keychain group"
+    )
+}
 if (release) {
   // The native helpers are built for the host architecture only, so a release
   // is Apple silicon only until they are built universal.
@@ -329,6 +341,20 @@ if (release) {
       root,
       "desktop/entitlements.mac.plist"
     )
+    // Never give Electron helpers or sidecars the app's WebAuthn group.
+    if (touchIdProfile) {
+      const profile = join(snapshot, "touch-id.provisionprofile")
+      copy(touchIdProfile, profile)
+      const plist = join(snapshot, "touch-id.plist")
+      execFileSync("/usr/bin/python3", [
+        join(root, "scripts/desktop/touch_id_signing.py"),
+        "stage",
+        profile,
+        plist,
+      ])
+      config.mac.provisioningProfile = profile
+      config.mac.entitlements = plist
+    }
     // Sign Ditto Computer Use.app and every sidecar with minimal hardened-runtime
     // entitlements (desktop/entitlements.sidecar.plist) and staple the helper
     // before sealing the outer Ditto.app (DITTO-3255).

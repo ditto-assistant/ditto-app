@@ -142,6 +142,11 @@ expected_app_entitlements="$(printf '%s\n' \
   com.apple.security.cs.allow-unsigned-executable-memory \
   com.apple.security.cs.disable-library-validation \
   com.apple.security.device.audio-input)"
+if [ -n "${DITTO_DESKTOP_WEBAUTHN_KEYCHAIN_GROUP:-}" ]; then
+  /usr/bin/python3 "$script_dir/touch_id_signing.py" verify "$app/Contents/embedded.provisionprofile" "$app"
+  expected_app_entitlements="$(printf '%s\n' "$expected_app_entitlements" \
+    com.apple.application-identifier com.apple.developer.team-identifier keychain-access-groups | sort)"
+fi
 actual_app_entitlements="$(extract_entitlement_keys "$app")"
 [ "$actual_app_entitlements" = "$expected_app_entitlements" ] || fail "Ditto.app entitlements drifted: got [$(printf '%s' "$actual_app_entitlements" | tr '\n' ',')] expected [$(printf '%s' "$expected_app_entitlements" | tr '\n' ',')]"
 

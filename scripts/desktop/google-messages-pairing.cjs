@@ -69,6 +69,9 @@ async function showWindow() {
     closing = true
   })
   win.on("closed", () => app.quit())
+  win.center()
+  win.show()
+  win.focus()
   try {
     await contents.loadURL("https://messages.google.com/web/")
   } catch (error) {
@@ -132,17 +135,25 @@ async function main() {
   }
 }
 
-if (require.main === module) {
-  if (process.versions.electron) {
-    showWindow().catch(() => require("electron").app.exit(1))
-  } else {
-    main().catch(() => {
-      console.error(
-        "Pairing check failed. Check the Electron installation and temporary profile cleanup."
-      )
-      process.exitCode = 1
-    })
-  }
+// Electron can import the entry script from its own bootstrap module, so
+// require.main === module only identifies the Node side reliably.
+function isPairingChild(runtime) {
+  return Boolean(
+    runtime.versions.electron &&
+    runtime.type === "browser" &&
+    runtime.env.DITTO_GM_TEST_PROFILE
+  )
 }
 
-module.exports = { allowsNavigation, probe }
+if (isPairingChild(process)) {
+  showWindow().catch(() => require("electron").app.exit(1))
+} else if (require.main === module && !process.versions.electron) {
+  main().catch(() => {
+    console.error(
+      "Pairing check failed. Check the Electron installation and temporary profile cleanup."
+    )
+    process.exitCode = 1
+  })
+}
+
+module.exports = { allowsNavigation, isPairingChild, probe }
