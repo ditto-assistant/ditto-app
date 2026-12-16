@@ -451,6 +451,29 @@ describe("TeleportTabContent", () => {
     expect(screen.getByLabelText("Launch cloud session")).toBeDisabled()
   })
 
+  it("asks for a new selection when the displayed endpoint disappears", async () => {
+    const [ready, setReady] = createSignal(true)
+    mocks.ready = ready
+    mocks.capsules = [capsule]
+    renderTab()
+    fireEvent.click(screen.getByLabelText("Open heyditto-stack in Ditto Code"))
+    flush()
+    expect(await screen.findByLabelText("Launch cloud session")).toBeEnabled()
+    setReady(false)
+    flush()
+    mocks.endpoints.splice(0, 1)
+    setReady(true)
+    flush()
+    expect(
+      await screen.findByText(/selected endpoint is no longer available/)
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText("Inference endpoint")).toHaveTextContent(
+      "Choose another inference endpoint"
+    )
+    expect(screen.getByLabelText("Launch cloud session")).toBeDisabled()
+    expect(mocks.launch).not.toHaveBeenCalled()
+  })
+
   it("uses the first endpoint when it arrives after the dialog opens", async () => {
     const [ready, setReady] = createSignal(false)
     mocks.ready = ready

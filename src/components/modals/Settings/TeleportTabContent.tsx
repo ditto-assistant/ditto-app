@@ -750,7 +750,14 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
                 >
                   <ThemedSelect
                     id="teleport-endpoint"
-                    value={endpointId()}
+                    value={validEndpoint() ? endpointId() : ""}
+                    placeholder={t(msg("Choose another inference endpoint"))}
+                    aria-invalid={!validEndpoint()}
+                    aria-describedby={
+                      validEndpoint()
+                        ? undefined
+                        : "teleport-endpoint-unavailable"
+                    }
                     options={endpoints().map((endpoint) => ({
                       value: endpoint.id,
                       label: `${endpoint.slug} · ${endpoint.model}`,
@@ -758,6 +765,18 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
                     onChange={setEndpointId}
                     aria-label={t(msg("Inference endpoint"))}
                   />
+                  <Show when={!validEndpoint()}>
+                    <p
+                      role="alert"
+                      id="teleport-endpoint-unavailable"
+                      class="mt-2 text-sm text-destructive"
+                    >
+                      <T>
+                        The selected endpoint is no longer available. Choose
+                        another to launch.
+                      </T>
+                    </p>
+                  </Show>
                 </Show>
               </div>
             </div>
