@@ -49,7 +49,9 @@ export const SpaceStudentChatBillingSchema = z.union([
     students: z.array(CourseStudentUsageSchema),
   }),
   z.object({
-    role: z.string(),
+    role: z.string().refine((value) => value !== "manager", {
+      message: "manager responses must include settings and students",
+    }),
     appId: z.string(),
     mode: z.union([mode, z.literal("")]).default(""),
     leg: z.string().default(""),
@@ -102,8 +104,12 @@ export function updateCompanyStudentChatBilling(
 
 /** The Space app id inside a `app_<appId>_<ownerUid>` KG id, or "". */
 export function appIdFromSpaceKgID(kgID: string | undefined): string {
-  const match = /^app_([a-z0-9-]+)_.+$/.exec(kgID ?? "")
-  return match?.[1] ?? ""
+  const value = (kgID ?? "").trim()
+  if (!value.startsWith("app_")) return ""
+  const rest = value.slice(4)
+  const sep = rest.lastIndexOf("_")
+  if (sep <= 0 || sep >= rest.length - 1) return ""
+  return rest.slice(0, sep).trim()
 }
 
 export function formatCreditUnitsUSD(value: number): string {

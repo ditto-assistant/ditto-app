@@ -8,7 +8,8 @@ import {
 
 describe("student chat billing (DITTO-4055)", () => {
   it("reads the Space app id from a KG id", () => {
-    expect(appIdFromSpaceKgID("app_course-1_owner_uid")).toBe("course-1")
+    expect(appIdFromSpaceKgID("app_course-1_owneruid")).toBe("course-1")
+    expect(appIdFromSpaceKgID("app_my_course_owner123")).toBe("my_course")
     expect(appIdFromSpaceKgID("user_memories_x")).toBe("")
     expect(appIdFromSpaceKgID(undefined)).toBe("")
   })
@@ -51,6 +52,12 @@ describe("student chat billing (DITTO-4055)", () => {
     })
     expect(student.role).toBe("student")
     expect("leg" in student && student.leg).toBe("student")
+    expect(() =>
+      SpaceStudentChatBillingSchema.parse({
+        role: "manager",
+        appId: "course-1",
+      })
+    ).toThrow()
   })
 
   it("gives students course copy, never a license error", () => {

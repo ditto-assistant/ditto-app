@@ -324,12 +324,16 @@ export const OrgStudentChatBillingCard: Component<{ companyId: string }> = (
                 disabled={update.isPending}
                 aria-label={t(msg("Organization default for who pays"))}
                 data-testid="org-student-billing-mode"
-                onChange={(e) =>
-                  void update.mutate({
-                    mode: e.currentTarget.value as StudentChatBillingMode,
-                  })
-                }
+                onChange={(e) => {
+                  if (e.currentTarget.value === "")
+                    void update.mutate({ clearMode: true })
+                  else
+                    void update.mutate({
+                      mode: e.currentTarget.value as StudentChatBillingMode,
+                    })
+                }}
               >
+                <option value="">{t(msg("Reset to default"))}</option>
                 <For each={STUDENT_CHAT_BILLING_MODES}>
                   {(mode) => (
                     <option value={mode}>{t(MODE_LABELS[mode])}</option>
