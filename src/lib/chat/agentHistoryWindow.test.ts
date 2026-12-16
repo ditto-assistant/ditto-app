@@ -1,0 +1,85 @@
+import { describe, expect, it } from "vitest"
+import { agentHistoryWindow, hasHiddenReply } from "./agentHistoryWindow"
+
+const rows = Array.from({ length: 32 }, (_, i) => ({ id: String(i) }))
+const initial = { revision: 0 }
+const open = agentHistoryWindow(undefined, "a", true, rows, initial)
+describe("oversized agent history", () => {
+  it("mounts the newest two and reveals cached rows before paging", () => {
+    expect(open.start).toBe(30)
+    let state = open
+    for (let revision = 1; revision <= 6; revision++) {
+      state = agentHistoryWindow(state, "a", true, rows, {
+        revision,
+      })
+      expect(state.start).toBe(30 - 5 * revision)
+    }
+    expect(agentHistoryWindow(state, "b", true, rows, initial).start).toBe(30)
+  })
+
+  it("preserves the oldest visible turn on append and removal above it", () => {
+    const next = agentHistoryWindow(
+      open,
+      "a",
+      true,
+      [...rows.slice(1), { id: "new" }],
+      initial
+    )
+    expect(next.start).toBe(29)
+    expect(next.first).toBe(open.first)
+    expect(
+      agentHistoryWindow(next, "a", true, rows.slice(31), initial).start
+    ).toBe(0)
+  })
+
+  it("reveals only batches containing or preceding a hidden reply, never a missing one", () => {
+    expect(hasHiddenReply(rows, open.start, "missing")).toBe(false)
+    expect(hasHiddenReply(rows, open.start, "31")).toBe(false)
+    expect(hasHiddenReply(rows, open.start, "28")).toBe(true)
+    const expanded = agentHistoryWindow(open, "a", true, rows, { revision: 1 })
+    expect(expanded.start).toBe(25)
+    expect(hasHiddenReply(rows, expanded.start, "28")).toBe(false)
+    const trim = { revision: 2, trimTo: "29" }
+    expect(agentHistoryWindow(expanded, "a", true, rows, trim).start).toBe(29)
+    expect(agentHistoryWindow(expanded, "b", true, rows, trim).start).toBe(30)
+  })
+
+  it("keeps the current range if the visible trim target vanishes", () => {
+    const expanded = agentHistoryWindow(open, "a", true, rows, { revision: 1 })
+    const trim = { revision: 2, trimTo: "28" }
+    const remaining = rows.filter((row) => row.id !== "28")
+    expect(agentHistoryWindow(expanded, "a", true, remaining, trim).start).toBe(
+      25
+    )
+    expect(
+      agentHistoryWindow(expanded, "a", true, remaining.slice(1), trim).start
+    ).toBe(24)
+  })
+
+  it("bounds a lost anchor even when the page shrinks", () => {
+    const remaining = rows.slice(0, 24)
+    expect(agentHistoryWindow(open, "a", true, remaining, initial).start).toBe(
+      22
+    )
+    const trim = { revision: 1, trimTo: "31" }
+    expect(agentHistoryWindow(open, "a", true, remaining, trim).start).toBe(22)
+    expect(
+      agentHistoryWindow(open, "a", true, remaining.slice(0, 1), trim).start
+    ).toBe(0)
+  })
+
+  it("leaves Main, compact fills, and existing readers alone", () => {
+    expect(
+      agentHistoryWindow(undefined, "main", false, rows, initial).start
+    ).toBe(0)
+    const small = agentHistoryWindow(
+      undefined,
+      "a",
+      true,
+      rows.slice(0, 6),
+      initial
+    )
+    expect(small.start).toBe(0)
+    expect(agentHistoryWindow(small, "a", true, rows, initial).start).toBe(0)
+  })
+})
