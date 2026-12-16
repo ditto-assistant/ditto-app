@@ -982,6 +982,15 @@ describe("the plan comes first", () => {
     ).not.toHaveClass("hidden")
   })
 
+  it("lands focus on its title when it opens in place of what opened it", async () => {
+    render(() => <WorkflowEditor onDone={() => {}} />)
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", { name: "New workflow" })
+      )
+    )
+  })
+
   it("reads a draft opened again as a new workflow still to create", () => {
     render(() => (
       <WorkflowEditor

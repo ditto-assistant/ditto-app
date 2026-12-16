@@ -289,7 +289,9 @@ export const ConnectAppButton: Component<{
       variant="outline"
       class={
         props.size === "xs"
-          ? "h-6 gap-1 rounded-full px-2 text-[11px] font-medium"
+          ? // The shell's button reset (font: inherit) outranks a plain size
+            // utility here, so the chip grew to body text beside 11px chips.
+            "h-6 gap-1 rounded-full px-2 text-[11px]! font-medium!"
           : undefined
       }
       disabled={!props.requirement.connect || working()}

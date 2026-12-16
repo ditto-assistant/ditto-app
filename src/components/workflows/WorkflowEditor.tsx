@@ -1835,6 +1835,21 @@ export const WorkflowEditor: Component<{
   )
   const requestClose = () => runAfterSurfaceLeave(() => props.onDone())
 
+  // This view replaces whatever opened it (the list's "New workflow", a
+  // template card, a workflow's Edit), so that control is gone and focus
+  // falls to <body>. Land keyboard and screen reader users on the view's
+  // title instead. A field that took focus itself (a chat draft's "What
+  // should change?") keeps it.
+  let viewHeading: HTMLHeadingElement | undefined
+  onSettled(() => {
+    const frame = requestAnimationFrame(() => {
+      const active = document.activeElement
+      if (active && active !== document.body && active.isConnected) return
+      if (viewHeading?.isConnected) viewHeading.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(frame)
+  })
+
   const showRefusal = (err: unknown) => {
     const raw = workflowInvalidReason(err)
     if (!raw) {
@@ -3013,7 +3028,13 @@ export const WorkflowEditor: Component<{
             <Show
               when={fromChat()}
               fallback={
-                <h3 class={viewTitle}>
+                <h3
+                  ref={(el: HTMLHeadingElement) => {
+                    viewHeading = el
+                  }}
+                  tabindex={-1}
+                  class={cn(viewTitle, "focus:outline-none")}
+                >
                   {isEdit() && !continuing() ? (
                     <T>Edit workflow</T>
                   ) : (

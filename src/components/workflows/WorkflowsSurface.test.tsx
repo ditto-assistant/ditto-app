@@ -1022,6 +1022,30 @@ describe("WorkflowsSurface row actions", () => {
     expect(screen.queryByText(/Editor:/)).toBeNull()
   })
 
+  it("returns focus to New workflow when the editor it opened closes", async () => {
+    renderSurface(
+      new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    )
+
+    const newWorkflow = await screen.findByRole("button", {
+      name: "New workflow",
+    })
+    newWorkflow.focus()
+    fireEvent.click(newWorkflow)
+    flush()
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Editor cancels" })
+    )
+    flush()
+
+    // The list re-renders the button as a new node; focus finds it anyway.
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "New workflow" })
+      )
+    )
+  })
+
   it("lands on the live run after Run now", async () => {
     state.runAutomation.mockImplementation(async (_id: string) => ({
       id: "run-1",
