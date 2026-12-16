@@ -996,7 +996,10 @@ export function localConnectorMessage(
       (message.author?.isSelf ? "You" : "Unknown"),
     senderAvatarUrl: safeRemoteURL(message.author?.avatarUrl),
     text: displayText,
-    sentAt: timestamp(message.timestamp),
+    sentAt:
+      !message.timestamp && service === "googlemessages"
+        ? ""
+        : timestamp(message.timestamp),
     editedAt: message.editedAt ? timestamp(message.editedAt) : "",
     replyToMessageId: message.replyToId ? prefix + message.replyToId : "",
     reactions: (message.reactions ?? [])

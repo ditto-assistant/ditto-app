@@ -105,3 +105,32 @@ test("the read-only browser cannot claim or deliver a send", async t => {
   await assert.rejects(call("send","conv-1","text",actionId,"gm-web-1"), /Sending is unavailable/)
   assert.deepEqual(sends, [])
 })
+
+test("agent relay reads the chosen opaque Messages thread under its paired account", async t => {
+  const { ChannelRelay } = require("../src/channel-relay.cjs")
+  const { runtime, webConnector, sends } = fixture(t, true)
+  webConnector.readOnly = true
+  webConnector.conversations = async accountId => [
+    { id: "a_a=", title: "Example", accountId, readOnly: true },
+    { id: "b-b=", title: "Example", accountId, readOnly: true },
+  ]
+  webConnector.messages = async (id, limit, beforeId, accountId) => {
+    assert.equal(accountId, "gm-web-1")
+    assert.equal(id, "b-b=")
+    assert.equal(limit, 5)
+    return [{ id: "m_1=", channelId: id, accountId, content: "Synthetic", timestamp: "",
+      author: { displayName: "You", isSelf: true } }]
+  }
+  const relay = new ChannelRelay({ channelRuntime: runtime })
+  const dispatch = (action, params) => relay.dispatch("googlemessages", action, params)
+  const result = await dispatch("list_conversations", { query: "Example" })
+  assert.equal(result.conversations.length, 2)
+  const channelId = result.conversations[1].id
+  const page = await dispatch("read_messages", { channelId, limit: 5, accountId: "gm-web-1" })
+  assert.equal(page.messages[0].content, "Synthetic")
+  assert.equal(page.messages[0].channelId, channelId)
+  assert.equal(page.messages[0].author.isSelf, true)
+  assert.equal(page.messages[0].timestamp, "")
+  await assert.rejects(dispatch("read_messages", { channelId, accountId: "other" }))
+  assert.deepEqual(sends, [])
+})

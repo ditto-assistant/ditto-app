@@ -652,9 +652,12 @@ class ChannelRuntime {
         return this.cancelLoginAs(account, service, args)
       }
       const result = await this.call(method, service, ...args)
-      if (service === "googlemessages" &&
-          ["conversations", "messages", "fetch-attachment"].includes(method) &&
-          !this.accountMayUse(service, account)) throw new ConnectorNotSharedError(service)
+      if (
+        service === "googlemessages" &&
+        ["conversations", "messages", "fetch-attachment"].includes(method) &&
+        !this.accountMayUse(service, account)
+      )
+        throw new ConnectorNotSharedError(service)
       return result
     }
     if (!account || !UNGRANTED_METHODS.has(method))
@@ -940,7 +943,9 @@ class ChannelRuntime {
           throw new Error("Unsupported Google Messages sign-in method.")
         }
         const method =
-          options.method === "web" || options.method === "qr" || options.method === "google"
+          options.method === "web" ||
+          options.method === "qr" ||
+          options.method === "google"
             ? options.method
             : undefined
         if (addAccount) {
@@ -1129,7 +1134,10 @@ class ChannelRuntime {
           }
           // Verify the local sidecar is installed and healthy BEFORE recording
           // a SendClaims intent so pre-send startup failures stay retryable.
-          await this.channels.googleMessages.ensureReadyForSend(accountId, rawAttachments.length > 0)
+          await this.channels.googleMessages.ensureReadyForSend(
+            accountId,
+            rawAttachments.length > 0
+          )
           // The machine grant can change while waiting behind another send
           // or starting the bridge. Refuse before claiming this intent.
           if (typeof options.beforeSend === "function") options.beforeSend()
@@ -1156,7 +1164,9 @@ class ChannelRuntime {
                 service === "discord" || service === "googlemessages"
                   ? {
                       accountId,
-                      ...(service === "discord" ? { guildId, replyToId } : { beforeSend: options.beforeSend }),
+                      ...(service === "discord"
+                        ? { guildId, replyToId }
+                        : { beforeSend: options.beforeSend }),
                       attachmentPaths: staged.paths,
                       attachments: staged.items,
                     }
