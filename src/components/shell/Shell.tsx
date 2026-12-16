@@ -61,6 +61,7 @@ import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useAuth } from "@/hooks/useAuth"
 import { useChatAppsPrefsSync } from "@/hooks/useChatAppsPrefsSync"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useCourseHomeLanding } from "@/hooks/useCourseHomeLanding"
 import { useStudentSpaceThreadRedirect } from "@/hooks/useStudentSpaceThreadRedirect"
 import {
   agentTasksView,
@@ -281,6 +282,7 @@ export default function Shell(props: ShellProps) {
   const { user } = useAuth()
   useChatAppsPrefsSync()
   useStudentSpaceThreadRedirect()
+  useCourseHomeLanding()
   const { sidebarCounts } = useThreads()
   const activeKgID = useActiveGraphKgID()
   createEffect(

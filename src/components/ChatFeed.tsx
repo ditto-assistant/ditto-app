@@ -28,7 +28,8 @@ import { Portal } from "@solidjs/web"
 // DITTO-2802: surfaces that are not on screen until the reader opens them
 // stay out of the boot bundle (Files alone pulls in the TipTap document
 // editor). Each renders inside its own <Loading> in the surface <Switch>.
-const FilesSurface = lazy(() => import("@/components/files/FilesSurface"))
+// The Files destination: the Library, or a course Space's course home (DITTO-4054).
+const FilesSurface = lazy(() => import("@/components/course/CourseFilesGate"))
 const AccountSurface = lazy(() => import("@/components/shell/AccountSurface"))
 const FriendsSurface = lazy(() => import("@/components/shell/FriendsSurface"))
 const StudioEntrySurface = lazy(

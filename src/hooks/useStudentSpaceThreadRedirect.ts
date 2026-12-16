@@ -100,7 +100,10 @@ export function useStudentSpaceThreadRedirect(): void {
           !currentGraph.ready ||
           currentGraph.kgID !== kgID ||
           !activeGraphIsStudent(currentGraph) ||
-          currentThread !== expectedThread
+          currentThread !== expectedThread ||
+          // The student moved on (e.g. to the course home) while the private
+          // thread was being created; do not pull them back into chat.
+          !["chat", "new-chat"].includes(untrack(mainSurface))
         ) {
           return
         }
