@@ -1,0 +1,412 @@
+import "@/test/nodeWebCrypto"
+import "fake-indexeddb/auto"
+/// <reference lib="dom" />
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { fromB64, randomBytes, toB64 } from "@/lib/sovereign/bytes"
+import {
+  generateRecoveryCode,
+  generateSigningKey,
+} from "@/lib/sovereign/crypto"
+import {
+  buildRosterEntry,
+  deviceIdFromBytes,
+  verifyRoster,
+} from "@/lib/sovereign/dse1"
+import { createBrowserDeviceStore } from "@/lib/sovereign/opfsStore"
+import {
+  enrollSovereignVault,
+  pushMemories,
+  restoreFromRecovery,
+} from "@/lib/sovereign/vault"
+import { setTestFlags } from "@/test/featureFlags"
+import {
+  createMemoryDeviceStore,
+  createMemoryRelay,
+} from "@/test/sovereignRelay"
+import SovereignMemoryPanel, {
+  SovereignMemorySection,
+} from "./SovereignMemoryPanel"
+
+const uid = "panel-user"
+const relayRef = vi.hoisted(() => ({
+  current: null as null | ReturnType<
+    typeof import("@/test/sovereignRelay").createMemoryRelay
+  >,
+}))
+const toastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
+
+vi.mock("@/lib/fetchDittoAPI", async () => {
+  const { routeSovereignRequest: route } = await import("@/test/sovereignRelay")
+  return {
+    fetchDittoAPIOrThrow: (
+      url: string,
+      schema: { parse: (v: unknown) => unknown },
+      options?: { method?: string; body?: unknown }
+    ) => route(relayRef.current!.transport, url, schema, options),
+  }
+})
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ isLoading: () => false, user: () => ({ uid }) }),
+}))
+vi.mock(
+  "@/hooks/useFeatures",
+  async () => (await import("@/test/featureFlags")).featuresMock
+)
+vi.mock("@/hooks/useConfirmationDialog", () => ({
+  useConfirmationDialog: () => ({
+    showConfirmationDialog: (config: { onConfirm?: () => unknown }) =>
+      void config.onConfirm?.(),
+  }),
+}))
+vi.mock("@/lib/toast", () => ({ toast: toastMock }))
+// A PRF-capable authenticator (jsdom has no WebAuthn).
+vi.mock("@/lib/sovereign/passkey", async () => {
+  const bytes = await import("@/lib/sovereign/bytes")
+  return {
+    passkeyVaultAvailable: () => true,
+    setupVaultPasskey: async () => ({
+      credentialId: bytes.toB64(bytes.randomBytes(16)),
+      salt: bytes.randomBytes(32),
+      rpId: "localhost",
+      prfOutput: bytes.randomBytes(32),
+    }),
+  }
+})
+// The kit's QR/PDF rendering has its own tests; show the code it was given.
+vi.mock("@/components/modals/Settings/secrets/RecoveryKit", () => ({
+  default: (props: { code: string }) => (
+    <p data-testid="mock-recovery-kit">{props.code}</p>
+  ),
+}))
+
+/** Never "end-to-end" or "E2E" in anything a customer can read. */
+const FORBIDDEN_COPY = /end[\s-]*to[\s-]*end|\bE2EE?\b/i
+
+function mount(ui: () => import("@solidjs/web").JSX.Element) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+  return render(() => (
+    <QueryClientProvider client={client}>{ui()}</QueryClientProvider>
+  ))
+}
+
+beforeEach(() => {
+  relayRef.current = createMemoryRelay(uid)
+  setTestFlags({ sovereign_memory: true })
+  toastMock.success.mockReset()
+  toastMock.error.mockReset()
+})
+
+afterEach(async () => {
+  cleanup()
+  await createBrowserDeviceStore().wipe(uid)
+  localStorage.clear()
+})
+
+/** Enroll this browser through the same engine the setup card uses. */
+async function enrollThisBrowser() {
+  const code = generateRecoveryCode()
+  const result = await enrollSovereignVault({
+    uid,
+    transport: relayRef.current!.transport,
+    store: createBrowserDeviceStore(),
+    platform: "web",
+    kgId: `user_memories_${uid}`,
+    recoveryCode: code,
+    passkey: {
+      credentialId: toB64(randomBytes(16)),
+      salt: randomBytes(32),
+      rpId: "localhost",
+      prfOutput: randomBytes(32),
+    },
+  })
+  return { code, deviceId: result.deviceId }
+}
+
+describe("SovereignMemorySection", () => {
+  it("renders nothing while the sovereign_memory flag is off", () => {
+    setTestFlags({})
+    mount(() => <SovereignMemorySection />)
+    expect(screen.queryByTestId("sovereign-memory-panel")).toBeNull()
+  })
+})
+
+describe("SovereignMemoryPanel on Standard Protection", () => {
+  it("shows the tier, the data flow contract and the opt-in", async () => {
+    mount(() => <SovereignMemoryPanel />)
+    expect(await screen.findByTestId("sovereign-tier")).toHaveTextContent(
+      "Standard Protection"
+    )
+    expect(screen.getByTestId("sovereign-flow-credentials")).toHaveTextContent(
+      "Ditto keeps a recovery copy"
+    )
+    expect(screen.getByTestId("sovereign-flow-storage")).toBeInTheDocument()
+    expect(screen.getByTestId("sovereign-flow-inference")).toBeInTheDocument()
+    expect(screen.getByTestId("sovereign-setup-start")).toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(FORBIDDEN_COPY)
+  })
+})
+
+describe("SovereignMemoryPanel confirmations", () => {
+  it("confirms setup even though the enrolled view replaces the setup card", async () => {
+    mount(() => <SovereignMemoryPanel />)
+    await fireEvent.click(await screen.findByTestId("sovereign-setup-start"))
+    await fireEvent.click(screen.getByTestId("sovereign-passkey"))
+    await screen.findByTestId("sovereign-passkey-ready")
+    await fireEvent.click(screen.getByTestId("sovereign-continue"))
+    await fireEvent.click(await screen.findByTestId("sovereign-kit-saved"))
+    await fireEvent.click(screen.getByTestId("sovereign-finish"))
+    await waitFor(() =>
+      expect(toastMock.success).toHaveBeenCalledWith(
+        "Sovereign Memory is on. Your devices now encrypt your memories."
+      )
+    )
+    // The enrolled panel took over: the card and its own message are gone.
+    await screen.findByTestId("sovereign-roster")
+    expect(screen.queryByTestId("sovereign-setup")).toBeNull()
+  })
+
+  it("confirms a restore with the number of memories decrypted", async () => {
+    const { code } = await enrollThisBrowser()
+    // Another device wrote two memories; this browser then loses its keys.
+    const writer = createMemoryDeviceStore()
+    await restoreFromRecovery({
+      uid,
+      code,
+      transport: relayRef.current!.transport,
+      store: writer,
+      platform: "desktop",
+      kgIds: [`user_memories_${uid}`],
+    })
+    for (const id of ["a", "b"])
+      await pushMemories({
+        uid,
+        transport: relayRef.current!.transport,
+        store: writer,
+        kgId: `user_memories_${uid}`,
+        ops: [{ id, value: { text: id } }],
+      })
+    await createBrowserDeviceStore().wipe(uid)
+    mount(() => <SovereignMemoryPanel />)
+    await fireEvent.input(await screen.findByLabelText("Recovery code"), {
+      target: { value: code },
+    })
+    await fireEvent.click(screen.getByRole("button", { name: "Restore" }))
+    await waitFor(() =>
+      expect(toastMock.success).toHaveBeenCalledWith(
+        "Vault restored on this device. Memories decrypted here: 2."
+      )
+    )
+  })
+})
+
+describe("SovereignMemoryPanel on Sovereign Memory", () => {
+  it("lists the verified roster and revokes a device with an epoch rotation", async () => {
+    const { code, deviceId } = await enrollThisBrowser()
+    const phone = await restoreFromRecovery({
+      uid,
+      code,
+      transport: relayRef.current!.transport,
+      store: createMemoryDeviceStore(),
+      platform: "android",
+    })
+
+    mount(() => <SovereignMemoryPanel />)
+    expect(await screen.findByTestId("sovereign-tier")).toHaveTextContent(
+      "Sovereign Memory · Zero Ditto Keys"
+    )
+    expect(screen.getByTestId("sovereign-flow-credentials")).toHaveTextContent(
+      "Ditto holds none of them"
+    )
+    await waitFor(() =>
+      expect(screen.getAllByTestId("sovereign-roster-device")).toHaveLength(2)
+    )
+    const rows = screen.getAllByTestId("sovereign-roster-device")
+    const thisRow = rows.find((row) => row.dataset.deviceId === deviceId)!
+    const phoneRow = rows.find(
+      (row) => row.dataset.deviceId === phone.deviceId
+    )!
+    expect(thisRow).toHaveTextContent("This device")
+    expect(thisRow.querySelector("[data-testid=sovereign-revoke]")).toBeNull()
+    expect(screen.getByTestId("sovereign-web-ephemeral")).toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(FORBIDDEN_COPY)
+
+    await fireEvent.click(
+      phoneRow.querySelector<HTMLButtonElement>(
+        "[data-testid=sovereign-revoke]"
+      )!
+    )
+    await waitFor(() => expect(toastMock.success).toHaveBeenCalled())
+    const keybag = await relayRef.current!.transport.keybag()
+    const roster = await verifyRoster(
+      keybag.roster,
+      fromB64(keybag.rootIdentityPub),
+      uid
+    )
+    expect(roster.devices.get(phone.deviceId)?.status).toBe("revoked")
+    expect(keybag.epochKeybags.map((row) => row.epoch)).toEqual([2])
+    expect(
+      keybag.epochKeybags.some((row) => row.targetDeviceId === phone.deviceId)
+    ).toBe(false)
+    await waitFor(() =>
+      expect(
+        screen
+          .getAllByTestId("sovereign-roster-device")
+          .find((row) => row.dataset.deviceId === phone.deviceId)
+      ).toHaveTextContent("Revoked")
+    )
+  })
+
+  it("refuses to show a roster with a ghost device the relay added", async () => {
+    await enrollThisBrowser()
+    const keybag = await relayRef.current!.transport.keybag()
+    const roster = await verifyRoster(
+      keybag.roster,
+      fromB64(keybag.rootIdentityPub),
+      uid
+    )
+    const relayKey = await generateSigningKey()
+    relayRef.current!.state.roster.push(
+      await buildRosterEntry({
+        roster,
+        userId: uid,
+        action: "ADD",
+        deviceId: deviceIdFromBytes(randomBytes(16)),
+        signPub: toB64(relayKey.publicKey),
+        kemPub: toB64(randomBytes(32)),
+        signer: relayKey,
+      })
+    )
+    mount(() => <SovereignMemoryPanel />)
+    // The relay's own status check re-verifies the stored roster and refuses
+    // it, as the backend does; the client verifies it again on its own.
+    expect(
+      await screen.findByText("Couldn't check your memory protection.")
+    ).toBeInTheDocument()
+    expect(screen.queryAllByTestId("sovereign-roster-device")).toHaveLength(0)
+    // A relay that hides the break from status still cannot get the roster
+    // rendered: the client's verification of the keybag fails too.
+    const transport = relayRef.current!.transport
+    transport.status = async () => ({
+      namespaces: [],
+      mpcBrokers: [],
+      envelopes: 0,
+      mpcQuorums: 0,
+      activeDevices: 1,
+      enrolled: true,
+      legacyServerWrapPresent: false,
+      mpcAvailable: false,
+    })
+    cleanup()
+    mount(() => <SovereignMemoryPanel />)
+    expect(
+      await screen.findByTestId("sovereign-roster-error")
+    ).toBeInTheDocument()
+    expect(screen.queryAllByTestId("sovereign-roster-device")).toHaveLength(0)
+  })
+
+  it("does not blame the signature check when the relay is unreachable", async () => {
+    await enrollThisBrowser()
+    const transport = relayRef.current!.transport
+    transport.keybag = async () => {
+      throw new Error("network down")
+    }
+    mount(() => <SovereignMemoryPanel />)
+    expect(
+      await screen.findByTestId("sovereign-roster-unavailable")
+    ).toHaveTextContent("Couldn't check your memory protection.")
+    expect(screen.queryByTestId("sovereign-roster-error")).toBeNull()
+  })
+
+  it("says cloud answers can't use sealed memories and offers no unenforced mode switch", async () => {
+    await enrollThisBrowser()
+    mount(() => <SovereignMemoryPanel />)
+    expect(
+      await screen.findByTestId("sovereign-flow-inference")
+    ).toHaveTextContent("can't read your memories")
+    expect(screen.queryByTestId("sovereign-inference-mode")).toBeNull()
+    expect(screen.queryByRole("radio")).toBeNull()
+  })
+
+  it("offers to finish a revocation whose key rotation did not complete", async () => {
+    const { code } = await enrollThisBrowser()
+    const phone = await restoreFromRecovery({
+      uid,
+      code,
+      transport: relayRef.current!.transport,
+      store: createMemoryDeviceStore(),
+      platform: "android",
+    })
+    relayRef.current!.state.failAfter.rotate = new Error("connection reset")
+    mount(() => <SovereignMemoryPanel />)
+    const row = async () =>
+      (await screen.findAllByTestId("sovereign-roster-device")).find(
+        (item) => item.dataset.deviceId === phone.deviceId
+      )!
+    await waitFor(async () =>
+      expect(
+        (await row()).querySelector("[data-testid=sovereign-revoke]")
+      ).not.toBeNull()
+    )
+    await fireEvent.click(
+      (await row()).querySelector<HTMLButtonElement>(
+        "[data-testid=sovereign-revoke]"
+      )!
+    )
+    await waitFor(() => expect(toastMock.error).toHaveBeenCalled())
+    // The REVOKE committed: the row reads Revoked but keeps the button.
+    await waitFor(async () => expect(await row()).toHaveTextContent("Revoked"))
+    await fireEvent.click(
+      (await row()).querySelector<HTMLButtonElement>(
+        "[data-testid=sovereign-revoke]"
+      )!
+    )
+    await waitFor(() => expect(toastMock.success).toHaveBeenCalled())
+    const keybag = await relayRef.current!.transport.keybag()
+    expect(new Set(keybag.epochKeybags.map((r) => r.epoch))).toEqual(
+      new Set([3])
+    )
+    await waitFor(async () =>
+      expect(
+        (await row()).querySelector("[data-testid=sovereign-revoke]")
+      ).toBeNull()
+    )
+  })
+
+  it("shows the enclave quorum the relay reports and the build's own pin", async () => {
+    await enrollThisBrowser()
+    relayRef.current!.state.brokers = ["a", "b", "c"].map((id, index) => ({
+      id,
+      zone: `zone-${index}`,
+      publicKey: toB64(randomBytes(32)),
+    }))
+    mount(() => <SovereignMemoryPanel />)
+    expect(await screen.findByTestId("sovereign-enclave")).toBeInTheDocument()
+    expect(screen.getByTestId("sovereign-quorum-health")).toHaveTextContent(
+      "2 of 3 brokers needed"
+    )
+    expect(screen.getByTestId("sovereign-launch-measure")).toHaveTextContent(
+      "This app version pins no enclave build"
+    )
+    expect(screen.getByTestId("sovereign-enclave-enrolled")).toHaveTextContent(
+      "Off"
+    )
+    expect(document.body.textContent).not.toMatch(FORBIDDEN_COPY)
+  })
+
+  it("hides the enclave card while the relay has no brokers", async () => {
+    await enrollThisBrowser()
+    mount(() => <SovereignMemoryPanel />)
+    await screen.findByTestId("sovereign-roster")
+    expect(screen.queryByTestId("sovereign-enclave")).toBeNull()
+  })
+})

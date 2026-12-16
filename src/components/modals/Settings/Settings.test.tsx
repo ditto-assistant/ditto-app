@@ -303,6 +303,11 @@ vi.mock("@/components/modals/Settings/KnowledgeGraphsTabContent", () => ({
   ),
 }))
 
+// The Sovereign Memory section has its own tests (SovereignMemoryPanel.test).
+vi.mock("@/components/modals/Settings/SovereignMemoryPanel", () => ({
+  SovereignMemorySection: () => null,
+}))
+
 vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({
     showConfirmationDialog: mocks.showConfirmationDialog,

@@ -371,6 +371,12 @@ export const FLAG_DEFER_HIDDEN_CHAT_FEED = "defer_hidden_chat_feed"
 export const FLAG_COMPOSER_RICH_EDITOR_PROP_SYNC =
   "composer_rich_editor_prop_sync"
 
+// Sovereign Memory (DITTO-3566): client-held keys, passkey PRF + recovery PDF
+// vault setup, ciphertext-only sync relay (/api/v6/sovereign/*), signed device
+// roster and optional attested enclave quorum. Ships OFF globally; Standard
+// Protection is unchanged while it is off.
+export const FLAG_SOVEREIGN_MEMORY = "sovereign_memory"
+
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),
 })
