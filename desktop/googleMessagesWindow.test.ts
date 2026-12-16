@@ -18,6 +18,7 @@ vi.mock("electron", () => ({
         setPermissionRequestHandler: vi.fn(),
         setPermissionCheckHandler: vi.fn(),
         on: vi.fn(),
+        removeListener: vi.fn(),
         clearData: fake.clear,
       }
     },

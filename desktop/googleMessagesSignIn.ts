@@ -15,6 +15,10 @@
  * auth cookies are returned, the temporary browser/session is closed and wiped,
  * and no AGPL/libgm code runs in Ditto Desktop.
  */
+import {
+  bindBrowserPasskeys,
+  GOOGLE_PASSKEY_ORIGINS,
+} from "./identity/browserPasskeys"
 import { randomUUID } from "node:crypto"
 import { app, BrowserWindow, session as electronSession } from "electron"
 import type { WebContents } from "electron"
@@ -119,6 +123,7 @@ function signInWithElectronFallback(
     },
   })
 
+  bindBrowserPasskeys(browserSession, window, GOOGLE_PASSKEY_ORIGINS)
   options.registerWebContents?.(window.webContents)
 
   return new Promise<GoogleMessagesSignInResult>((resolve) => {

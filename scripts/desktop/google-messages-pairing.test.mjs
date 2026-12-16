@@ -71,3 +71,15 @@ test("cleanup after a launch error", async () => {
   )
   assert.equal(existsSync(dir), false)
 })
+
+test("Electron bootstrap imports launch only in the designated QA browser", () => {
+  const child = {
+    versions: { electron: "43.8.6" },
+    type: "browser",
+    env: { DITTO_GM_TEST_PROFILE: "/disposable/profile" },
+  }
+  assert.equal(pairing.isPairingChild(child), true)
+  assert.equal(pairing.isPairingChild({ ...child, versions: {} }), false)
+  assert.equal(pairing.isPairingChild({ ...child, env: {} }), false)
+  assert.equal(pairing.isPairingChild({ ...child, type: "renderer" }), false)
+})

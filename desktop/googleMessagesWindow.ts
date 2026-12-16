@@ -1,3 +1,7 @@
+import {
+  bindBrowserPasskeys,
+  GOOGLE_PASSKEY_ORIGINS,
+} from "./identity/browserPasskeys"
 import { randomUUID } from "node:crypto"
 import { BrowserWindow, session } from "electron"
 import type { WebContents } from "electron"
@@ -58,6 +62,7 @@ export class GoogleMessagesWindow {
         session: current.partition,
       },
     })
+    bindBrowserPasskeys(current.partition, win, GOOGLE_PASSKEY_ORIGINS)
     current.window = win
     const contents = win.webContents
     register(contents)

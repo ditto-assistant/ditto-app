@@ -1,3 +1,4 @@
+import { installInteractivePicker } from "./identity/browserPasskeys"
 import {
   app,
   BrowserWindow,
@@ -529,6 +530,7 @@ export function registerLocalBrowser(
           ) => BrowserRuntime
         }
         runtime = new ElectronBrowserRuntime({
+          installManualPasskeys: installInteractivePicker,
           ...commonOpts,
           downloadsDir:
             typeof currentSettings.downloadLocation === "string" &&

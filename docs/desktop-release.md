@@ -266,6 +266,23 @@ Add these repository secrets to ditto-app:
     `ditto-assistant/ditto-desktop-releases` only. Give it a bounded expiry and
     rotate the repository secret before it expires.
 
-Not configured yet: the passkey platform-authenticator entitlement
-(`DITTO_DESKTOP_WEBAUTHN_KEYCHAIN_GROUP`), Intel/universal macOS builds
+### Optional device-bound Touch ID passkeys
+
+The default release has no WebAuthn keychain group. For a signed Apple silicon
+release, provision the production app ID with Keychain Sharing and export its
+Developer ID distribution profile. Keep the profile outside the checkout.
+Set both variables before building the Electron main bundle and staging the release.
+
+- `DITTO_DESKTOP_WEBAUTHN_KEYCHAIN_GROUP=HS4W876DT9.ai.omniaura.ditto.desktop.webauthn`
+- `DITTO_DESKTOP_WEBAUTHN_PROFILE` points to the local `.provisionprofile`.
+
+Only the main app requests the dedicated group. Set the same group variable for
+every independent verification step, including the publisher. Run
+`bash scripts/desktop/verify-signatures.sh /path/to/Ditto.app` on the signed
+artifact. Enable the build and verifier settings together only after testing a
+signed build with a newly registered device-bound passkey. Existing iCloud
+passkeys for third-party domains require separate browser support and Apple
+authorization. This option does not enable that capability.
+
+Remaining targets include Intel/universal macOS builds
 (the native helpers are built for the host architecture), Windows ARM64, and Linux.

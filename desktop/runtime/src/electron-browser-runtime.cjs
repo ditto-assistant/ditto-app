@@ -183,11 +183,14 @@ class ElectronBrowserRuntime {
     showWindow = true,
     electronModules = null,
     browserSettings = null,
+    installManualPasskeys = null,
     confirmDownload = null,
     onChange = () => {},
     onDownloadComplete = () => {},
     logError = () => {},
   } = {}) {
+    this.installManualPasskeys = installManualPasskeys;
+    this.removeManualPasskeys = null;
     this.platform = platform;
     this.homeDir = homeDir;
     this.userDataDir = userDataDir;
@@ -768,6 +771,10 @@ class ElectronBrowserRuntime {
       }
     }
     this.targets.delete(targetId);
+    if (this.targets.size === 0) {
+      this.removeManualPasskeys?.();
+      this.removeManualPasskeys = null;
+    }
     this.isolatedContextIds.delete(targetId);
     this.targetNavEpochs.delete(targetId);
     this._emitCdpEvent("Target.targetDestroyed", { targetId }, "");
@@ -785,6 +792,8 @@ class ElectronBrowserRuntime {
   }
 
   async launch(options = {}) {
+    this.removeManualPasskeys?.();
+    this.removeManualPasskeys = null;
     if (this.isRunning()) {
       this.automationPaused = false;
       if (options.windowBounds) {
@@ -1231,6 +1240,8 @@ class ElectronBrowserRuntime {
   }
 
   async stopAutomation(_reason = "stopped", { closeBrowser = false } = {}) {
+    this.removeManualPasskeys?.();
+    this.removeManualPasskeys = null;
     this.automationPaused = true;
     this.generation += 1;
     this.launchPromise = null;
@@ -1250,6 +1261,15 @@ class ElectronBrowserRuntime {
       }
       entry.debuggerAttached = false;
     }
+    // Never let an attached or background target drive the native account picker.
+    if (this.installManualPasskeys && this.sessionRef && this.targets.size) {
+      this.removeManualPasskeys = this.installManualPasskeys(this.sessionRef, () => {
+        if (!this.automationPaused) return [];
+        return Array.from(this.targets.values())
+          .filter(({ win, webContents }) => !win.isDestroyed() && win.isFocused() && !webContents.debugger.isAttached())
+          .map(({ win }) => win);
+      });
+    }
     this.sessions.clear();
     if (this.state === "running" || this.state === "starting") {
       this.state = "stopped";
@@ -1259,6 +1279,8 @@ class ElectronBrowserRuntime {
   }
 
   async close(_reason = "closed") {
+    this.removeManualPasskeys?.();
+    this.removeManualPasskeys = null;
     this.generation += 1;
     this.launchPromise = null;
     const entries = Array.from(this.targets.values());
