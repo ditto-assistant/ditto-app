@@ -106,8 +106,6 @@ export default function StudioRail(props: {
   const isStudent = () => !!props.student
   const settingsActive = () => mainSurface() === "settings"
   const filesActive = () => destinationForSurface(mainSurface()) === "files"
-  const codeActive = () =>
-    !isStudent() && destinationForSurface(mainSurface()) === "code"
   // The rail's scroller, handed to the agents so their read-ahead observer
   // has its root even when they are built before the rail is attached.
   const [scroller, setScroller] = createSignal<HTMLElement>()
@@ -138,19 +136,8 @@ export default function StudioRail(props: {
           </RailItem>
         </Show>
         <Launcher placement="right-start" onDrill={navigation.openSidebar} />
-        <Show
-          when={isStudent()}
-          fallback={
-            <RailItem
-              class="studio-rail__code"
-              label={t(msg("Code"))}
-              current={codeActive()}
-              onClick={() => surfaces.openPrimary("code")}
-            >
-              <BrandIcon name="code-mode" />
-            </RailItem>
-          }
-        >
+        {/* Code is in the Tools launcher above. */}
+        <Show when={isStudent()}>
           <RailItem
             class="studio-rail__lessons"
             label={t(msg("Lessons"))}

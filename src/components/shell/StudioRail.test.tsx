@@ -195,7 +195,6 @@ describe("StudioRail", () => {
       "Search",
       "New chat",
       "Tools",
-      "Code",
       "Ditto, 120 unread messages",
       "Telegram, 98 unread messages",
       "GroupMe",
@@ -238,8 +237,8 @@ describe("StudioRail", () => {
       within(rail).getByRole("button", { name: "New agent" })
     )
     expect(mocks.openNewAgent).toHaveBeenCalledOnce()
-    await fireEvent.click(within(rail).getByRole("button", { name: "Code" }))
-    expect(mocks.openPrimary).toHaveBeenCalledWith("code")
+    // Code moved into the Tools launcher; the rail has no Code button.
+    expect(within(rail).queryByRole("button", { name: "Code" })).toBeNull()
   })
 
   it("marks the chat app whose chat is open, as the pane does", () => {

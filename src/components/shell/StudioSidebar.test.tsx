@@ -645,41 +645,23 @@ describe("Studio sidebar: the agents pane", () => {
     expect(
       await within(code).findByRole("navigation", { name: "Code tasks" })
     ).toBeVisible()
-    // Top-level Chat | Code mode toggle switches directly between modes without
-    // a redundant "Back to agents" bar on Code, using native button activation.
-    const modeGroup = within(code).getByRole("group", {
-      name: "Workspace mode",
-    })
-    const codeBtn = within(modeGroup).getByRole("button", { name: "Code" })
-    const chatBtn = within(modeGroup).getByRole("button", { name: "Chat" })
-    expect(codeBtn).toHaveAttribute("aria-pressed", "true")
-    expect(chatBtn).toHaveAttribute("aria-pressed", "false")
+    // Code is a tool like Library: no Chat | Code toggle, and the same way
+    // back to the agents.
     expect(
-      within(code).queryByRole("button", { name: "Back to agents" })
+      within(code).queryByRole("group", { name: "Workspace mode" })
     ).toBeNull()
     mocks.openPrimary.mockClear()
-    await fireEvent.keyDown(modeGroup, { key: "ArrowLeft" })
-    flush()
-    expect(mocks.openPrimary).not.toHaveBeenCalled()
-    await fireEvent.click(chatBtn)
+    await fireEvent.click(
+      within(code).getByRole("button", { name: "Back to agents" })
+    )
     flush()
     expect(mocks.openPrimary).toHaveBeenLastCalledWith("chats")
     cleanup()
 
-    // Mobile home exposes the same Chat | Code toggle, invokes onNavigate, and renders Code tasks inline.
-    const mobileNavigate = vi.fn()
+    // Mobile home has no Chat | Code toggle either; Code is in Tools.
     mocks.surface = "chat"
-    render(() => <StudioSidebar mobile onNavigate={mobileNavigate} />)
-    const mobileModes = screen.getByRole("group", { name: "Workspace mode" })
-    expect(
-      within(mobileModes).getByRole("button", { name: "Chat" })
-    ).toHaveAttribute("aria-pressed", "true")
-    await fireEvent.click(
-      within(mobileModes).getByRole("button", { name: "Code" })
-    )
-    flush()
-    expect(mocks.openPrimary).toHaveBeenLastCalledWith("code")
-    expect(mobileNavigate).toHaveBeenCalledOnce()
+    render(() => <StudioSidebar mobile />)
+    expect(screen.queryByRole("group", { name: "Workspace mode" })).toBeNull()
     cleanup()
 
     mocks.surface = "agent-tasks"
@@ -688,6 +670,7 @@ describe("Studio sidebar: the agents pane", () => {
     expect(
       await screen.findByRole("navigation", { name: "Code tasks" })
     ).toBeVisible()
+    expect(screen.getByRole("button", { name: "Back to agents" })).toBeVisible()
     cleanup()
 
     // A former Customize page is a Settings page: same panel, same way out.
