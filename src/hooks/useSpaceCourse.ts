@@ -160,6 +160,9 @@ export function useCourseFiles(
           })
         }
         if (!result.hasMore || !result.nextCursor) break
+        if (page === MAX_COURSE_FILE_PAGES - 1) {
+          throw new Error("Course file listing exceeded the 2000-file limit")
+        }
         cursor = result.nextCursor
       }
       return out

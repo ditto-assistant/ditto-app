@@ -87,9 +87,9 @@ export type SpaceLayoutResponse = z.infer<typeof SpaceLayoutResponseSchema>
 
 export const LessonProgressSchema = z.object({
   artifactId: z.string(),
-  positionSeconds: z.number().catch(0),
-  durationSeconds: z.number().catch(0),
-  completed: z.boolean().catch(false),
+  positionSeconds: z.number(),
+  durationSeconds: z.number(),
+  completed: z.boolean(),
   completedAt: text,
   updatedAt: text,
 })
@@ -179,7 +179,7 @@ const TranscriptChunkSchema = z.object({
 })
 
 const TranscriptListSchema = z.object({
-  items: z.array(TranscriptChunkSchema),
+  items: list(TranscriptChunkSchema),
 })
 
 export type CourseTranscriptChunk = z.infer<typeof TranscriptChunkSchema>

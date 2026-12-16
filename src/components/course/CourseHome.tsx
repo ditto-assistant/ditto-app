@@ -104,6 +104,7 @@ export default function CourseHome(props: { layout: SpaceLayoutResponse }) {
     if (!component) return false
     const visibility = component.visibility as Visibility
     if (visibility === "builder_only") return builderView()
+    if (visibility === "student_only") return !builderView()
     return true
   }
 
@@ -924,12 +925,19 @@ function LessonPage(props: {
       Math.abs(saved.position - latest.position) < 2
     )
       return
-    saved = { id: latest.id, position: latest.position }
+    const pending = {
+      id: latest.id,
+      position: latest.position,
+      duration: latest.duration,
+    }
     lastSaveAt = Date.now()
     void props
-      .save(latest.id, {
-        positionSeconds: latest.position,
-        durationSeconds: latest.duration,
+      .save(pending.id, {
+        positionSeconds: pending.position,
+        durationSeconds: pending.duration,
+      })
+      .then(() => {
+        saved = { id: pending.id, position: pending.position }
       })
       .catch(() => undefined)
   }
@@ -959,6 +967,13 @@ function LessonPage(props: {
         durationSeconds: duration ?? latest.duration,
         completed,
       })
+      if (completed) {
+        latest = {
+          id: props.lesson.file.id,
+          position: 0,
+          duration: duration ?? latest.duration,
+        }
+      }
       saved = {
         id: props.lesson.file.id,
         position: completed ? 0 : latest.position,
@@ -1037,8 +1052,12 @@ function LessonPage(props: {
           if (Date.now() - lastSaveAt >= PROGRESS_SAVE_INTERVAL_MS) flush()
         }}
         onEnded={(duration) => {
-          latest = { id: props.lesson.file.id, position: 0, duration }
-          if (!done()) void setCompleted(true, duration)
+          if (done()) {
+            latest = { id: props.lesson.file.id, position: 0, duration }
+          } else {
+            latest = { ...latest, id: props.lesson.file.id, duration }
+            void setCompleted(true, duration)
+          }
         }}
       />
 

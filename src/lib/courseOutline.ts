@@ -281,7 +281,14 @@ export function resumeLesson(outline: CourseOutline): {
   for (const lesson of outline.lessons) {
     const p = lesson.progress
     if (!p || p.completed || p.positionSeconds <= 0) continue
-    if (!latest || p.updatedAt > (latest.progress?.updatedAt ?? "")) {
+    const timestamp = Date.parse(p.updatedAt)
+    const latestTimestamp = Date.parse(latest?.progress?.updatedAt ?? "")
+    if (
+      !latest ||
+      (Number.isNaN(timestamp)
+        ? p.updatedAt > (latest.progress?.updatedAt ?? "")
+        : Number.isNaN(latestTimestamp) || timestamp > latestTimestamp)
+    ) {
       latest = lesson
     }
   }
