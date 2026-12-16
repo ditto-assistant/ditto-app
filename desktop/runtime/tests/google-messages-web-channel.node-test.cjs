@@ -94,3 +94,14 @@ test("pending pairing is fenced on cancellation and cannot overwrite a connected
   channel.native.status = () => ({connected:true})
   await assert.rejects(channel.startLogin({method:"web"}), /Disconnect/)
 })
+
+test("the read-only browser cannot claim or deliver a send", async t => {
+  const { call, webConnector, sends, runtime } = fixture(t, true)
+  webConnector.readOnly = true
+  const channel = runtime.channels.googleMessages
+  const actionId = randomUUID()
+  await assert.rejects(channel.ensureReadyForSend("gm-web-1", false), /Sending is unavailable/)
+  await assert.rejects(channel.send("conv-1","text",actionId,{accountId:"gm-web-1"}), /Sending is unavailable/)
+  await assert.rejects(call("send","conv-1","text",actionId,"gm-web-1"), /Sending is unavailable/)
+  assert.deepEqual(sends, [])
+})

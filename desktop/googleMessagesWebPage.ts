@@ -12,9 +12,11 @@ async function renderedMessages(request: MessagesRequest) {
   const match = route.exec(location.pathname)
   if (location.origin !== "https://messages.google.com" || !match) return null
   const prefix = location.pathname.split("/conversations")[0]
-  const list = document.querySelector(
+  const lists = document.querySelectorAll(
     "mws-conversations-list, mws-conversation-list"
   )
+  if (lists.length !== 1) return null
+  const list = lists[0]
   const valid = () =>
     list?.isConnected &&
     location.pathname.split("/conversations")[0] === prefix &&
@@ -29,6 +31,8 @@ async function renderedMessages(request: MessagesRequest) {
       !id ||
       url.origin !== location.origin ||
       url.pathname.split("/conversations")[0] !== prefix ||
+      url.username ||
+      url.password ||
       url.search ||
       url.hash ||
       link.target ||
@@ -66,7 +70,11 @@ async function renderedMessages(request: MessagesRequest) {
   for (let attempt = 0; attempt < 30; attempt++) {
     if (!valid()) return null
     if (route.exec(location.pathname)?.[1] === request.id) {
-      const pane = document.querySelector("mws-messages-list, mws-message-list")
+      const panes = document.querySelectorAll(
+        "mws-messages-list, mws-message-list"
+      )
+      if (panes.length > 1) return null
+      const pane = panes[0]
       if (
         pane?.getAttribute("data-conversation-id") === request.id &&
         !pane.matches('[aria-busy="true"]')
@@ -154,10 +162,18 @@ export async function probeMessagesPage(
           ")",
       },
     ])
+    if (contents.isDestroyed()) return unavailable()
+    const finalURL = new URL(contents.getURL())
     if (
-      contents.isDestroyed() ||
+      finalURL.pathname.split("/conversations")[0] !==
+        initial.pathname.split("/conversations")[0] ||
+      (request.op === "messages" &&
+        !finalURL.pathname
+          .replace(/\/$/, "")
+          .endsWith("/conversations/" + request.id)) ||
+      (request.op !== "messages" && finalURL.pathname !== initial.pathname) ||
       contents.mainFrame !== frame ||
-      new URL(contents.getURL()).origin !== initial.origin ||
+      finalURL.origin !== initial.origin ||
       !result
     )
       return unavailable()

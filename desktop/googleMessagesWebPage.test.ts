@@ -95,3 +95,37 @@ it("fails closed when pairing is interrupted or the route is unknown", async () 
     connected: false,
   })
 })
+it("selects by ID with duplicate names and preserves message direction", async () => {
+  const { contents } = fixture()
+  document
+    .querySelector("mws-conversations-list")!
+    .insertAdjacentHTML(
+      "beforeend",
+      '<a href="/web/u/0/conversations/43"><span class="conversation-name">Example</span></a>'
+    )
+  document
+    .querySelector("mws-messages-list")!
+    .insertAdjacentHTML(
+      "beforeend",
+      '<mws-message-wrapper class="outgoing" data-message-id="10"><time datetime="2026-01-02T01:00:00Z"></time><mws-text-message-part><span class="text-msg-content">Response</span></mws-text-message-part></mws-message-wrapper><textarea>Draft</textarea>'
+    )
+  expect(
+    await probeMessagesPage(contents, { op: "conversations" })
+  ).toMatchObject([{ id: "42" }, { id: "43" }])
+  expect(
+    await probeMessagesPage(contents, { op: "messages", id: "42", limit: 5 })
+  ).toMatchObject([{ author: { isSelf: false } }, { author: { isSelf: true } }])
+  expect(document.querySelector("textarea")!.value).toBe("Draft")
+})
+it("refuses duplicate panes and cross-account navigation", async () => {
+  const { contents } = fixture()
+  const pane = document.querySelector("mws-messages-list")!
+  pane.after(pane.cloneNode(true))
+  const read = () =>
+    probeMessagesPage(contents, { op: "messages", id: "42", limit: 1 })
+  await expect(read()).rejects.toThrow("verify")
+  pane.remove()
+  const result = read()
+  history.replaceState(null, "", "/web/u/2/conversations/42")
+  await expect(result).rejects.toThrow("verify")
+})

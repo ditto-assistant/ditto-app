@@ -1,9 +1,9 @@
 // @vitest-environment node
 import { EventEmitter } from "node:events"
-import { mkdtempSync, rmSync, readdirSync } from "node:fs"
+import { mkdtempSync, readdirSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { beforeEach, afterEach, it, expect, vi } from "vitest"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { GoogleMessagesWeb } from "./googleMessagesWeb"
 
 const fake = vi.hoisted(() => ({
