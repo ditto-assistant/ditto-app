@@ -326,6 +326,35 @@ describe("redacted foreground pushes (#2928)", () => {
     })
   })
 
+  it("lets the socket's share replace the generic toast when the row is missing", async () => {
+    await mount()
+
+    receiveRedacted("n-late", "file_shared")
+    await waitFor(() => expect(notificationPeekQueue()).toEqual(["srv:n-late"]))
+
+    // The same share then arrives over the WebSocket, through the real flow.
+    const { handleIncomingNotification: realHandle } = await vi.importActual<
+      typeof import("@/hooks/useNotifications")
+    >("@/hooks/useNotifications")
+    realHandle(
+      NotificationSchema.parse({
+        notificationId: "n-late",
+        type: "file_shared",
+        actorName: "Ada",
+        title: "Project notes",
+        artifactId: "artifact-1",
+      })
+    )
+    flush()
+
+    expect(notificationPeekQueue()).toEqual(["srv:n-late"])
+    expect(getNotification("srv:n-late")).toMatchObject({
+      title: "Ada shared a file",
+      body: "Project notes",
+      feedback: { actions: [{ id: "open", label: "View", role: "primary" }] },
+    })
+  })
+
   it("shows the inbox row's text instead of the generic copy", async () => {
     mocks.refreshInboxNotification.mockResolvedValue(
       NotificationSchema.parse({

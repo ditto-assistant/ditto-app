@@ -204,6 +204,74 @@ describe("foreground native notification policy", () => {
     expect(presentForegroundNotification(notification)).toBe(false)
     expect(notificationList()).toHaveLength(1)
   })
+
+  describe("provisional copy (#2928)", () => {
+    // A redacted push whose inbox row could not be read shows generic copy;
+    // the socket frame for the same id still brings the sender.
+    const generic = {
+      id: "n-share",
+      kind: "file_shared",
+      title: "A file was shared with you",
+      body: "Open Ditto to see it.",
+      provisional: true,
+    }
+    const hydrated = {
+      id: "n-share",
+      kind: "file_shared",
+      eyebrow: "Files",
+      title: "Ada shared a file",
+      body: "Project notes",
+      actionLabel: "View",
+      onAction: vi.fn(),
+    }
+
+    it("lets the real alert replace it in place", () => {
+      expect(presentForegroundNotification(generic)).toBe(true)
+      expect(notificationPeek()?.title).toBe("A file was shared with you")
+
+      expect(presentForegroundNotification(hydrated)).toBe(true)
+
+      expect(notificationList()).toHaveLength(1)
+      expect(notificationPeek()).toMatchObject({
+        id: "srv:n-share",
+        title: "Ada shared a file",
+        body: "Project notes",
+      })
+      expect(getNotification("srv:n-share")?.feedback?.actions).toEqual([
+        { id: "open", label: "View", role: "primary" },
+      ])
+      // The real alert claims the id like any other.
+      expect(presentForegroundNotification(hydrated)).toBe(false)
+    })
+
+    it("never shows twice, nor after the real alert", () => {
+      expect(presentForegroundNotification(generic)).toBe(true)
+      expect(presentForegroundNotification(generic)).toBe(false)
+
+      resetForegroundNotificationsForTest()
+      resetNotificationsForTest()
+      expect(presentForegroundNotification(hydrated)).toBe(true)
+      expect(presentForegroundNotification(generic)).toBe(false)
+      expect(notificationPeek()?.title).toBe("Ada shared a file")
+    })
+
+    it("keeps an existing entry's text for a real alert that upgrades nothing", () => {
+      // The inbox already holds the row; a late push for it must not
+      // overwrite the richer text with its own.
+      expect(
+        presentForegroundNotification({ ...hydrated, id: "n-inbox" })
+      ).toBe(true)
+      resetForegroundNotificationsForTest()
+      expect(
+        presentForegroundNotification({
+          ...hydrated,
+          id: "n-inbox",
+          title: "Someone shared a file",
+        })
+      ).toBe(true)
+      expect(getNotification("srv:n-inbox")?.title).toBe("Ada shared a file")
+    })
+  })
 })
 
 it.each([true, false])(
