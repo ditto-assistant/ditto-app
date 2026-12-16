@@ -71,6 +71,20 @@ describe("WelcomeModal", () => {
     expect(terms.accept).toHaveBeenCalledTimes(1)
   })
 
+  it("can be closed without agreeing when opened on request", async () => {
+    const onDone = vi.fn()
+    const onDismiss = vi.fn()
+    render(() => (
+      <WelcomeModal open needsTerms onDone={onDone} onDismiss={onDismiss} />
+    ))
+    await fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: "Escape",
+    })
+    await waitFor(() => expect(onDismiss).toHaveBeenCalled())
+    expect(onDone).not.toHaveBeenCalled()
+    expect(terms.accept).not.toHaveBeenCalled()
+  })
+
   it("carries the Terms consent when it is still owed, and records it first", async () => {
     const onDone = vi.fn()
     render(() => <WelcomeModal open needsTerms onDone={onDone} />)

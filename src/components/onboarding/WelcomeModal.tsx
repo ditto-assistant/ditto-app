@@ -46,6 +46,11 @@ export default function WelcomeModal(props: {
   open: boolean
   needsTerms: boolean
   onDone: (choice: WelcomeChoice) => void
+  /**
+   * Opened on request (the held composer's Review Terms): consent can be put
+   * off, so the × and Escape close it without recording anything.
+   */
+  onDismiss?: () => void
 }) {
   // An account that accepted an earlier version is re-accepting, not signing
   // up: the backend refuses signup email choices from it with a 400, which
@@ -139,12 +144,15 @@ export default function WelcomeModal(props: {
       open={props.open}
       onOpenChange={(open) => {
         // Consent cannot be dismissed past; everything else counts as seen.
-        if (!open && !props.needsTerms) props.onDone("chat")
+        // A step opened on request closes without recording anything.
+        if (open) return
+        if (props.onDismiss) props.onDismiss()
+        else if (!props.needsTerms) props.onDone("chat")
       }}
     >
       <DialogContent
         class="flex max-h-[calc(100dvh-1.5rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[520px]"
-        hideCloseButton={props.needsTerms}
+        hideCloseButton={props.needsTerms && !props.onDismiss}
         data-testid="welcome-modal"
         onOpenAutoFocus={(event) => {
           // Start at the top, on the heading: focusing the first control (the
