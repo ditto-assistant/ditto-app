@@ -44,6 +44,30 @@ describe("oversized agent history", () => {
     expect(agentHistoryWindow(expanded, "b", true, rows, trim).start).toBe(30)
   })
 
+  it("keeps the current range if the visible trim target vanishes", () => {
+    const expanded = agentHistoryWindow(open, "a", true, rows, { revision: 1 })
+    const trim = { revision: 2, trimTo: "28" }
+    const remaining = rows.filter((row) => row.id !== "28")
+    expect(agentHistoryWindow(expanded, "a", true, remaining, trim).start).toBe(
+      25
+    )
+    expect(
+      agentHistoryWindow(expanded, "a", true, remaining.slice(1), trim).start
+    ).toBe(24)
+  })
+
+  it("bounds a lost anchor even when the page shrinks", () => {
+    const remaining = rows.slice(0, 24)
+    expect(agentHistoryWindow(open, "a", true, remaining, initial).start).toBe(
+      22
+    )
+    const trim = { revision: 1, trimTo: "31" }
+    expect(agentHistoryWindow(open, "a", true, remaining, trim).start).toBe(22)
+    expect(
+      agentHistoryWindow(open, "a", true, remaining.slice(0, 1), trim).start
+    ).toBe(0)
+  })
+
   it("leaves Main, compact fills, and existing readers alone", () => {
     expect(
       agentHistoryWindow(undefined, "main", false, rows, initial).start

@@ -25,15 +25,22 @@ export function agentHistoryWindow(
       // A normal page (five) or a compact head plus its fill page (six)
       // already has a bounded mount cost.
       start = rows.length - 2
-    } else if (revision !== previous.revision && reveal.trimTo) {
-      const visible = rows.findIndex((row) => row.id === reveal.trimTo)
-      start = Math.max(0, Math.min(visible, rows.length - 2))
-    } else if (previous.start > 0) {
+    } else {
+      const changed = revision !== previous.revision
+      const trimTo = changed && reveal.trimTo
+      // A DOM anchor may have disappeared during cache reconciliation.
+      // Keep the current range instead of exposing every cached reply.
+      const anchor =
+        previous.start > 0
+          ? rows.findIndex((row) => row.id === previous.first)
+          : 0
+      const retained = anchor < 0 ? previous.start : anchor
+      const visible = trimTo ? rows.findIndex((row) => row.id === trimTo) : -1
       start = Math.max(
         0,
-        rows.findIndex((row) => row.id === previous.first)
+        Math.min(visible < 0 ? retained : visible, rows.length - 2)
       )
-      if (revision !== previous.revision) start = Math.max(0, start - 5)
+      if (changed && !trimTo) start = Math.max(0, start - 5)
     }
   }
   return { scope, windowed, revision, start, first: rows[start]?.id }
