@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Review TAO payments before signing",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Check your balance and network fees",
+          "description": "Payment settings now show your available TAO balance and ask you to choose a wallet. You can review network fees for TAO and stake payments before signing."
+        }
+      ]
+    }
+  ]
+}
