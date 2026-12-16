@@ -75653,6 +75653,446 @@
     "Use mute controls in narrow chat panels": {
       "hash": "51f47e59fdc06ec1",
       "source": "Use mute controls in narrow chat panels"
+    },
+    "· student paid {0}": {
+      "hash": "c706f4d5b8381ff0",
+      "source": "· student paid {0}"
+    },
+    "{{names}} has no default Ditto endpoint, and you have none to pick yet. Create one in Settings → Endpoints, or run heyditto endpoints use <endpoint> on that computer.": {
+      "hash": "dc81aa365149765a",
+      "source": "{{names}} has no default Ditto endpoint, and you have none to pick yet. Create one in Settings → Endpoints, or run heyditto endpoints use <endpoint> on that computer."
+    },
+    "Add credits to keep using the coach": {
+      "hash": "7f0f62814c90ece9",
+      "source": "Add credits to keep using the coach"
+    },
+    "Applies to every course Space this organization owns unless a Space overrides it.": {
+      "hash": "7e3670ad8b120ade",
+      "source": "Applies to every course Space this organization owns unless a Space overrides it."
+    },
+    "At limit": {
+      "hash": "cfac8a356cfedab1",
+      "source": "At limit"
+    },
+    "Built-in extensions load in Ditto Browser (Electron). Switch engines to load unpacked Chromium extensions directly inside Ditto.": {
+      "hash": "a7c73ac6ddbbd933",
+      "source": "Built-in extensions load in Ditto Browser (Electron). Switch engines to load unpacked Chromium extensions directly inside Ditto."
+    },
+    "Choose another inference endpoint": {
+      "hash": "04a5d85a361bba2e",
+      "source": "Choose another inference endpoint"
+    },
+    "Choose between System Chrome or Ditto's built-in Electron browser engine. Switches immediately when changed.": {
+      "hash": "e0815c2027fad159",
+      "source": "Choose between System Chrome or Ditto's built-in Electron browser engine. Switches immediately when changed."
+    },
+    "Choose who pays for Course Coach chats": {
+      "hash": "409e423068bffe23",
+      "source": "Choose who pays for Course Coach chats"
+    },
+    "Choose who pays when students chat with this Space's coach. Students see this before their first message. Editors and members keep their usual licenses.": {
+      "hash": "3c02df644db2a1a4",
+      "source": "Choose who pays when students chat with this Space's coach. Students see this before their first message. Editors and members keep their usual licenses."
+    },
+    "Clear saved browser data": {
+      "hash": "2d587e0381713f90",
+      "source": "Clear saved browser data"
+    },
+    "Coach billing changed": {
+      "hash": "1cdae06ee71646b7",
+      "source": "Coach billing changed"
+    },
+    "Coach usage is included by your instructor up to a monthly limit, then uses your Ditto credits.": {
+      "hash": "b605655b39fb14ab",
+      "source": "Coach usage is included by your instructor up to a monthly limit, then uses your Ditto credits."
+    },
+    "Coach usage is included by your instructor.": {
+      "hash": "a3531c264439dc7f",
+      "source": "Coach usage is included by your instructor."
+    },
+    "Coding tool on {{name}}": {
+      "hash": "20bdb7970e6987df",
+      "source": "Coding tool on {{name}}"
+    },
+    "Copy reply": {
+      "hash": "1b367321030ff389",
+      "source": "Copy reply"
+    },
+    "Could not list browser extensions.": {
+      "hash": "a20bc8f5a507b8da",
+      "source": "Could not list browser extensions."
+    },
+    "Could not load browser extension.": {
+      "hash": "11574e9422ad7a9e",
+      "source": "Could not load browser extension."
+    },
+    "Could not remove browser extension.": {
+      "hash": "71e87ef3d23f601b",
+      "source": "Could not remove browser extension."
+    },
+    "Couldn’t copy reply": {
+      "hash": "e13543cea9b6f132",
+      "source": "Couldn’t copy reply"
+    },
+    "Couldn't start there": {
+      "hash": "6ab21a930264b99b",
+      "source": "Couldn't start there"
+    },
+    "Course coach limit reached": {
+      "hash": "d26ab7604d90d500",
+      "source": "Course coach limit reached"
+    },
+    "Default monthly limit per student in dollars": {
+      "hash": "819affdfafe776a4",
+      "source": "Default monthly limit per student in dollars"
+    },
+    "Describe the task. It runs on each place you pick.": {
+      "hash": "60811e4291616510",
+      "source": "Describe the task. It runs on each place you pick."
+    },
+    "Desktop navigation now handles delayed requests more reliably. If a Teleport endpoint disappears while you’re choosing a workspace, Ditto prompts you to select another one.": {
+      "hash": "c55b814a5a2c8d1b",
+      "source": "Desktop navigation now handles delayed requests more reliably. If a Teleport endpoint disappears while you’re choosing a workspace, Ditto prompts you to select another one."
+    },
+    "Ditto Desktop now includes a browser toolbar for its built-in browser engine. Browser settings also let you manage the available browser options and related data.": {
+      "hash": "3207cfb6f45d1c6b",
+      "source": "Ditto Desktop now includes a browser toolbar for its built-in browser engine. Browser settings also let you manage the available browser options and related data."
+    },
+    "Ditto endpoint on {{name}}": {
+      "hash": "dcbbaa39d73ef5b4",
+      "source": "Ditto endpoint on {{name}}"
+    },
+    "Ditto Router · transcript here": {
+      "hash": "473cda97f73762f9",
+      "source": "Ditto Router · transcript here"
+    },
+    "does not take coding tasks yet. In Ditto Desktop, turn on “Let Ditto start coding sessions on this computer” and add a project.": {
+      "hash": "f7061f0e4535abc9",
+      "source": "does not take coding tasks yet. In Ditto Desktop, turn on “Let Ditto start coding sessions on this computer” and add a project."
+    },
+    "Edit reply": {
+      "hash": "cecc822675a0c011",
+      "source": "Edit reply"
+    },
+    "Extension removed.": {
+      "hash": "f22cb904ec5cd407",
+      "source": "Extension removed."
+    },
+    "For accounts with access to remote coding tasks, start a task on one or more of your connected computers and choose a project and coding setup. You can also start on Ditto Cloud, and open each result in its thread.": {
+      "hash": "b1c1369179826fda",
+      "source": "For accounts with access to remote coding tasks, start a task on one or more of your connected computers and choose a project and coding setup. You can also start on Ditto Cloud, and open each result in its thread."
+    },
+    "For accounts with Sovereign Memory enabled, set up a vault protected by your passkey or a recovery PDF. Restore it on a new device, review enrolled devices, and revoke a device from Settings.": {
+      "hash": "12d1257a1f681093",
+      "source": "For accounts with Sovereign Memory enabled, set up a vault protected by your passkey or a recovery PDF. Restore it on a new device, review enrolled devices, and revoke a device from Settings."
+    },
+    "Gmail replies can now show the email sources behind them, making it easier to review the information used in a response. Your unsent edits remain available when the card updates.": {
+      "hash": "3d52855e40396112",
+      "source": "Gmail replies can now show the email sources behind them, making it easier to review the information used in a response. Your unsent edits remain available when the card updates."
+    },
+    "Google Messages verification now opens in an isolated Ditto Desktop window, keeping sign-in separate from your conversations.": {
+      "hash": "b1f0b63a2e2e4616",
+      "source": "Google Messages verification now opens in an isolated Ditto Desktop window, keeping sign-in separate from your conversations."
+    },
+    "Handle passkeys in the active browser session": {
+      "hash": "d21807ece87e41c0",
+      "source": "Handle passkeys in the active browser session"
+    },
+    "has no coding tool signed in (Claude Code or Codex).": {
+      "hash": "075a4e36b351194c",
+      "source": "has no coding tool signed in (Claude Code or Codex)."
+    },
+    "has no project Ditto may start sessions in. Add one in Ditto Desktop, or run heyditto host --project <folder>.": {
+      "hash": "ee3bcd268e297c42",
+      "source": "has no project Ditto may start sessions in. Add one in Ditto Desktop, or run heyditto host --project <folder>."
+    },
+    "Hide suggestion": {
+      "hash": "c8973fe5a9a7dcbf",
+      "source": "Hide suggestion"
+    },
+    "Import failed: {{error}}": {
+      "hash": "1fdd7334295b28f7",
+      "source": "Import failed: {{error}}"
+    },
+    "Inference for {{name}}": {
+      "hash": "cd1961c7fc85c6a4",
+      "source": "Inference for {{name}}"
+    },
+    "is offline.": {
+      "hash": "459552e47b70f53d",
+      "source": "is offline."
+    },
+    "Keep browser sign-in prompts in context": {
+      "hash": "ba81eb192a62b02c",
+      "source": "Keep browser sign-in prompts in context"
+    },
+    "Keep verification apart from your chats": {
+      "hash": "8d4c3d06b34845e9",
+      "source": "Keep verification apart from your chats"
+    },
+    "Launch a prompt on your computer": {
+      "hash": "d0d38dfeecb14efd",
+      "source": "Launch a prompt on your computer"
+    },
+    "Load unpacked...": {
+      "hash": "9069ab067d9fdd54",
+      "source": "Load unpacked..."
+    },
+    "Loaded extension": {
+      "hash": "9142fa253b10bb02",
+      "source": "Loaded extension"
+    },
+    "loaded extensions": {
+      "hash": "cf7c015064e343f2",
+      "source": "loaded extensions"
+    },
+    "Loading extensions...": {
+      "hash": "87bdc53391a2f734",
+      "source": "Loading extensions..."
+    },
+    "Manage password extensions": {
+      "hash": "959ebd8dafe6a5db",
+      "source": "Manage password extensions"
+    },
+    "Manage your desktop browser": {
+      "hash": "b3e488caf1ab5513",
+      "source": "Manage your desktop browser"
+    },
+    "Mirror status unavailable.": {
+      "hash": "5e262b0873b14931",
+      "source": "Mirror status unavailable."
+    },
+    "Monthly limit per student": {
+      "hash": "bf2fc6be4f72c4b4",
+      "source": "Monthly limit per student"
+    },
+    "Monthly limit per student in dollars": {
+      "hash": "04d7b0b58d2b7890",
+      "source": "Monthly limit per student in dollars"
+    },
+    "Navigate desktop connections more reliably": {
+      "hash": "e2fc52c436fcbb25",
+      "source": "Navigate desktop connections more reliably"
+    },
+    "New git worktree on each machine": {
+      "hash": "5ed9d0e089411f63",
+      "source": "New git worktree on each machine"
+    },
+    "No built-in browser extensions loaded yet.": {
+      "hash": "fcaf82beffca5a81",
+      "source": "No built-in browser extensions loaded yet."
+    },
+    "No matching repositories. Try another name or paste a repository URL.": {
+      "hash": "a78fc01a3d6bf573",
+      "source": "No matching repositories. Try another name or paste a repository URL."
+    },
+    "Org paid {0} of {1}": {
+      "hash": "35163231b7e9afd5",
+      "source": "Org paid {0} of {1}"
+    },
+    "Organization default": {
+      "hash": "804a1f086aecaf75",
+      "source": "Organization default"
+    },
+    "Organization default for student coach billing": {
+      "hash": "58930d4c2c38e688",
+      "source": "Organization default for student coach billing"
+    },
+    "Organization default for who pays": {
+      "hash": "55d742078d981bd3",
+      "source": "Organization default for who pays"
+    },
+    "Organization owners and admins can choose whether the organization, student, or both pay for Course Coach chats, and set a monthly per-student limit. Course Spaces can override the organization’s rule, while students see who pays before sending a message.": {
+      "hash": "df83c2c8e8a42c50",
+      "source": "Organization owners and admins can choose whether the organization, student, or both pay for Course Coach chats, and set a monthly per-student limit. Course Spaces can override the organization’s rule, while students see who pays before sending a message."
+    },
+    "Organization pays up to the limit, then students' own credits": {
+      "hash": "faafc98bed7a6cf8",
+      "source": "Organization pays up to the limit, then students' own credits"
+    },
+    "Organization pays, up to a monthly limit per student": {
+      "hash": "9107d6ece95958ff",
+      "source": "Organization pays, up to a monthly limit per student"
+    },
+    "Own subscription": {
+      "hash": "810bf746f18c2ea2",
+      "source": "Own subscription"
+    },
+    "Passkey prompts are now tied to the browser window that started the sign-in, so choices stay with the right session. Ditto Desktop also supports manual sign-in prompts and cancels requests that are no longer active.": {
+      "hash": "2659ae003698b099",
+      "source": "Passkey prompts are now tied to the browser window that started the sign-in, so choices stay with the right session. Ditto Desktop also supports manual sign-in prompts and cancels requests that are no longer active."
+    },
+    "Per student, per Space, per billing period.": {
+      "hash": "a74cfa4edc0d7d62",
+      "source": "Per student, per Space, per billing period."
+    },
+    "Project on {{name}}": {
+      "hash": "2afb5a556410e5c4",
+      "source": "Project on {{name}}"
+    },
+    "Protect and recover Sovereign Memory": {
+      "hash": "bee76a2cb9a95c26",
+      "source": "Protect and recover Sovereign Memory"
+    },
+    "Recover when a connection changes": {
+      "hash": "374a1f70c5c5ff52",
+      "source": "Recover when a connection changes"
+    },
+    "Review sourced replies in chat": {
+      "hash": "80f879af1ee32fd2",
+      "source": "Review sourced replies in chat"
+    },
+    "Save student billing": {
+      "hash": "cf968638df62c3e6",
+      "source": "Save student billing"
+    },
+    "Saved logins stay inside Ditto Browser's isolated profile on this device (encrypted with your OS keychain). When an agent reaches a login form, Ditto hands off sign-in locally so raw passwords and one-time codes are never sent to AI models.": {
+      "hash": "1d8b3ece9b76ab4f",
+      "source": "Saved logins stay inside Ditto Browser's isolated profile on this device (encrypted with your OS keychain). When an agent reaches a login form, Ditto hands off sign-in locally so raw passwords and one-time codes are never sent to AI models."
+    },
+    "Search covers only the 100 archived agents shown here.": {
+      "hash": "ff8ac4351c4ccd61",
+      "source": "Search covers only the 100 archived agents shown here."
+    },
+    "See the source of Gmail replies": {
+      "hash": "c323e99f2050b118",
+      "source": "See the source of Gmail replies"
+    },
+    "Set billing rules for student chat": {
+      "hash": "2626b969291426cc",
+      "source": "Set billing rules for student chat"
+    },
+    "Set up a private memory vault": {
+      "hash": "3805cd6697aaff9c",
+      "source": "Set up a private memory vault"
+    },
+    "Show more capsules": {
+      "hash": "c77f0e1e45d52ae9",
+      "source": "Show more capsules"
+    },
+    "Show suggestion": {
+      "hash": "a8dd3b9dc5dad822",
+      "source": "Show suggestion"
+    },
+    "Start": {
+      "hash": "e4bb9f1ece9af926",
+      "source": "Start"
+    },
+    "Start a coding task on your machines": {
+      "hash": "26f774f4b8f2881c",
+      "source": "Start a coding task on your machines"
+    },
+    "Start coding tasks on your machines": {
+      "hash": "821ffada3a199402",
+      "source": "Start coding tasks on your machines"
+    },
+    "Start on {{count}}": {
+      "hash": "f93780d7fdea3bb1",
+      "source": "Start on {{count}}"
+    },
+    "Start on your machines": {
+      "hash": "8696e93ff8a5b2fe",
+      "source": "Start on your machines"
+    },
+    "Started · Open": {
+      "hash": "1496cc844534b89f",
+      "source": "Started · Open"
+    },
+    "Student coach billing": {
+      "hash": "2995513fc52c2d19",
+      "source": "Student coach billing"
+    },
+    "Students use their own Ditto credits": {
+      "hash": "ec7ba51541a360cc",
+      "source": "Students use their own Ditto credits"
+    },
+    "Suggested reply": {
+      "hash": "1fe0428ddc6ae875",
+      "source": "Suggested reply"
+    },
+    "Switched to Ditto Browser (Electron).": {
+      "hash": "340180b3fde35885",
+      "source": "Switched to Ditto Browser (Electron)."
+    },
+    "Switched to System Chrome.": {
+      "hash": "c41faf73d0b37d9b",
+      "source": "Switched to System Chrome."
+    },
+    "The selected endpoint is no longer available. Choose another to launch.": {
+      "hash": "2838a6758330e76a",
+      "source": "The selected endpoint is no longer available. Choose another to launch."
+    },
+    "This computer has no default Ditto endpoint, so pick the one the session runs against.": {
+      "hash": "50a4bb6a1996f183",
+      "source": "This computer has no default Ditto endpoint, so pick the one the session runs against."
+    },
+    "This course's coach billing changed. Send your message again.": {
+      "hash": "7c71db367ef3f09f",
+      "source": "This course's coach billing changed. Send your message again."
+    },
+    "This course's coach uses your Ditto credits.": {
+      "hash": "921963ada70a8962",
+      "source": "This course's coach uses your Ditto credits."
+    },
+    "This course's coach uses your Ditto credits. Add credits to keep using the coach.": {
+      "hash": "7f8faf325da24cdd",
+      "source": "This course's coach uses your Ditto credits. Add credits to keep using the coach."
+    },
+    "This Space overrides the organization default.": {
+      "hash": "c7b05d5eeb43be52",
+      "source": "This Space overrides the organization default."
+    },
+    "Use Ditto Browser (Electron)": {
+      "hash": "c293087507044649",
+      "source": "Use Ditto Browser (Electron)"
+    },
+    "Use org default": {
+      "hash": "a3e1be2b37bfed02",
+      "source": "Use org default"
+    },
+    "Use the browser toolbar and settings": {
+      "hash": "256cadd35eeeee21",
+      "source": "Use the browser toolbar and settings"
+    },
+    "Uses the repository picked in the composer, and asks you to approve.": {
+      "hash": "de5d0ae529b35d11",
+      "source": "Uses the repository picked in the composer, and asks you to approve."
+    },
+    "Using the organization default: {0}": {
+      "hash": "fa004f15e5fb8328",
+      "source": "Using the organization default: {0}"
+    },
+    "Verify Google Messages in a separate window": {
+      "hash": "92291302f32db7c1",
+      "source": "Verify Google Messages in a separate window"
+    },
+    "Waiting for your approval in Your tasks.": {
+      "hash": "606b1720a6351d70",
+      "source": "Waiting for your approval in Your tasks."
+    },
+    "What the organization covers for each student in this Space per billing period. Default {0}.": {
+      "hash": "6c1f4c8bb60080e1",
+      "source": "What the organization covers for each student in this Space per billing period. Default {0}."
+    },
+    "Where to run it": {
+      "hash": "21eda9032b290507",
+      "source": "Where to run it"
+    },
+    "Who pays": {
+      "hash": "c64a8d67fdd97a32",
+      "source": "Who pays"
+    },
+    "Who pays for student coach chat": {
+      "hash": "922908fe417ee8b9",
+      "source": "Who pays for student coach chat"
+    },
+    "You've reached this course's monthly coach limit. Ask your instructor for more.": {
+      "hash": "bd3221beab512144",
+      "source": "You've reached this course's monthly coach limit. Ask your instructor for more."
+    },
+    "Zero-secret credential handoff": {
+      "hash": "013ce257cc169312",
+      "source": "Zero-secret credential handoff"
     }
   }
 }
