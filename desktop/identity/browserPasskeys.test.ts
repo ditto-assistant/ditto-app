@@ -50,10 +50,7 @@ it("uses only the requesting window and its exact top origin", async () => {
   const other = request({ ...frame })
   const done = request()
   expect(await other.result).toBe(undefined)
-  expect(done).toHaveBeenCalledOnce()
-  expect(show).not.toHaveBeenCalled()
-  const chosen = request()
-  expect(await chosen.result).toBe("b")
+  expect(await done.result).toBe("b")
   expect(show).toHaveBeenCalledWith(
     win,
     expect.objectContaining({ buttons: ["one", "two", "Cancel"] })
@@ -89,14 +86,16 @@ it("cancels a pending choice on navigation and detaches on close", async () => {
 
 it("parents an allowed SSO prompt only to the registered popup", async () => {
   const { request, popups } = fixture()
-  const frame = { origin: "https://accounts.google.com" }
+  const frame = { origin: "https://accounts.google.ca" }
   const popup = Object.assign(new EventEmitter(), {
     isDestroyed: () => false,
     webContents: Object.assign(new EventEmitter(), { mainFrame: frame }),
   })
   popups.add(popup as unknown as Electron.BrowserWindow)
   show.mockResolvedValue({ response: 0 })
+  const main = request()
   expect(await request(frame).result).toBe("a")
+  expect(await main.result).toBe("a")
   expect(show).toHaveBeenCalledWith(popup, expect.anything())
   popups.clear()
   expect(await request(frame).result).toBeUndefined()

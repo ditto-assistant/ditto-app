@@ -5,7 +5,7 @@ import {
   type WebAuthnAccountChoice,
 } from "./passkeys"
 
-export const GOOGLE_PASSKEY_ORIGINS = ["https://accounts.google.com"] as const
+export { GOOGLE_PASSKEY_ORIGINS } from "../security"
 
 export async function promptForPasskey(
   parent: BrowserWindow | undefined,
@@ -50,19 +50,18 @@ export function installInteractivePicker(
   windows: () => BrowserWindow[],
   origins?: readonly string[]
 ) {
-  let pending: AbortController | undefined
+  const pending = new Map<BrowserWindow, AbortController>()
   const select = (
     _event: Electron.Event,
     details: Electron.SelectWebauthnAccountDetails,
     callback: (id?: string) => void
   ) => {
-    if (pending) return callback()
     const request = new AbortController()
-    pending = request
+    let settled = false
     let cleanup = () => {}
     const finish = (id?: string) => {
-      if (pending !== request) return
-      pending = undefined
+      if (settled) return
+      settled = true
       cleanup()
       callback(id)
     }
@@ -76,7 +75,12 @@ export function installInteractivePicker(
       )
       if (!owner) return
       const origin = frame.origin
-      if (!origin.startsWith("https://")) return
+      if (
+        !origin.startsWith("https://") ||
+        (origins && !origins.includes(origin)) ||
+        pending.has(owner)
+      )
+        return
       const wc = owner.webContents
       const navigation = (event: {
         isMainFrame: boolean
@@ -84,7 +88,9 @@ export function installInteractivePicker(
       }) => {
         if (event.isMainFrame && !event.isSameDocument) cancel()
       }
+      pending.set(owner, request)
       cleanup = () => {
+        pending.delete(owner)
         wc.removeListener("did-start-navigation", navigation)
         wc.removeListener("render-process-gone", cancel)
         owner.removeListener("closed", cancel)
@@ -118,6 +124,6 @@ export function installInteractivePicker(
   partition.on("select-webauthn-account", select)
   return () => {
     partition.removeListener("select-webauthn-account", select)
-    pending?.abort()
+    for (const request of [...pending.values()]) request.abort()
   }
 }

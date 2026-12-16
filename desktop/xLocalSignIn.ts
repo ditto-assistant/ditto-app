@@ -14,7 +14,10 @@
  *   session cookies are returned, and the temporary browser/partition is
  *   immediately closed and wiped.
  */
-import { bindBrowserPasskeys } from "./identity/browserPasskeys"
+import {
+  bindBrowserPasskeys,
+  GOOGLE_PASSKEY_ORIGINS,
+} from "./identity/browserPasskeys"
 import { randomUUID } from "node:crypto"
 import { app, BrowserWindow, session as electronSession } from "electron"
 import type { WebContents } from "electron"
@@ -115,11 +118,7 @@ function signInWithElectronFallback(
     bindBrowserPasskeys(
       browserSession,
       window,
-      [
-        "https://x.com",
-        "https://accounts.google.com",
-        "https://appleid.apple.com",
-      ],
+      ["https://x.com", ...GOOGLE_PASSKEY_ORIGINS, "https://appleid.apple.com"],
       popupWindows
     )
 
