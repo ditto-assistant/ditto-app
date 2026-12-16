@@ -1158,38 +1158,40 @@ it("shows a ready reply, reveals its earlier source and asks in one tap", async 
   }))
   const stop = onGenUIResponse(request)
   try {
-    const view = render(() => (
-      <GenUICard
-        value={{
-          ...reviewCard,
-          uiId: "gmail-recall-mail-123",
-          state: "attention",
-          sections: [
-            {
-              type: "text",
-              title: "Suggested reply",
-              body: "I’ll include pricing on slide one.",
-              items: [],
-            },
-            {
-              type: "text",
-              title: "Dec 1 · Atlas",
-              body: "Please include pricing on slide one.",
-              items: [],
-            },
-          ],
-          actions: [
-            {
-              kind: "respond",
-              label: "What else should I know?",
-              response: "Show earlier context.",
-              style: "primary",
-              id: "recall_context",
-            },
-          ],
-        }}
-      />
-    ))
+    const mount = () =>
+      render(() => (
+        <GenUICard
+          value={{
+            ...reviewCard,
+            uiId: "gmail-recall-mail-123",
+            state: "attention",
+            sections: [
+              {
+                type: "text",
+                title: "Suggested reply",
+                body: "I’ll include pricing on slide one.",
+                items: [],
+              },
+              {
+                type: "text",
+                title: "Dec 1 · Atlas",
+                body: "Please include pricing on slide one.",
+                items: [],
+              },
+            ],
+            actions: [
+              {
+                kind: "respond",
+                label: "What else should I know?",
+                response: "Show earlier context.",
+                style: "primary",
+                id: "recall_context",
+              },
+            ],
+          }}
+        />
+      ))
+    let view = mount()
     expect(view.getByText("I’ll include pricing on slide one.")).toBeTruthy()
     await fireEvent.click(view.getByText("Dec 1 · Atlas"))
     expect(view.getByText("Please include pricing on slide one.")).toBeTruthy()
@@ -1199,6 +1201,9 @@ it("shows a ready reply, reveals its earlier source and asks in one tap", async 
       target: { value: "Unsent edit" },
     })
     flush()
+    view.unmount()
+    view = mount()
+    expect(view.getByText("Unsent edit")).toBeTruthy()
     await fireEvent.click(view.getByText("Copy reply"))
     await waitFor(() => expect(copied).toHaveBeenCalledWith("Unsent edit"))
     expect(tracked).toHaveBeenCalledWith("Gmail Recall Copied", {

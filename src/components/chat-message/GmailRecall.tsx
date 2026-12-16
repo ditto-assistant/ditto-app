@@ -1,5 +1,6 @@
 import { createSignal, onCleanup, onSettled, Show } from "solid-js"
 import { msg, T, useT } from "@/i18n"
+import { genUIDraftFor, saveGenUIDraft } from "@/lib/genUIDrafts"
 import { track } from "@/lib/analytics"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import type { GenUICardValue } from "./genUIProtocol"
@@ -20,30 +21,38 @@ export function recallSource(card: GenUICardValue) {
   if (card.uiId.startsWith("gmail-recall-memory-")) return "memory"
 }
 
-// Never persist edits or include a card ID, sender, mail or draft in analytics.
+// Never include a card ID, sender, mail or draft in analytics.
 const seen = new Set<string>()
 export function GmailRecall(props: { uiId: string; card: GenUICardValue }) {
   const t = useT()
   const card = props.card
   const source = recallSource(card)
-  const [text, setText] = createSignal(card.sections[0]?.body ?? "")
+  const text = () =>
+    genUIDraftFor(props.uiId)?.gmailReply ?? card.sections[0]?.body ?? ""
   const [editing, setEditing] = createSignal(false)
   const [status, setStatus] = createSignal("")
   const [hidden, setHidden] = createSignal(false)
   let element: HTMLElement | undefined
   let observer: IntersectionObserver | undefined
   let visible = false
+  let recorded = false
   const impression = () => {
     if (
+      recorded ||
       !visible ||
       document.visibilityState !== "visible" ||
       seen.has(props.uiId)
     )
       return
-    if (seen.size >= 256) seen.clear()
+    if (seen.size >= 256) {
+      const oldest = seen.values().next().value
+      if (oldest !== undefined) seen.delete(oldest)
+    }
+    recorded = true
     seen.add(props.uiId)
     track("Gmail Recall Shown", { source })
     observer?.disconnect()
+    document.removeEventListener("visibilitychange", impression)
   }
   onSettled(() => {
     if (
@@ -103,7 +112,7 @@ export function GmailRecall(props: { uiId: string; card: GenUICardValue }) {
             aria-label={t(msg("Edit reply"))}
             value={text()}
             onInput={(e) => {
-              setText(e.currentTarget.value)
+              saveGenUIDraft(props.uiId, { gmailReply: e.currentTarget.value })
               setStatus("")
             }}
           />
