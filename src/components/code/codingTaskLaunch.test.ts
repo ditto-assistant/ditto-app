@@ -7,6 +7,7 @@ import {
   launchCodingTasks,
   machineDefaults,
   machineNeedsEndpoint,
+  reconcileInferenceRoute,
   startFingerprint,
   startOutcomeIsDefinite,
   taskTitleFor,
@@ -105,6 +106,36 @@ describe("defaultRoute", () => {
     ).toBe("cliproxy")
     expect(defaultRoute(withRoutes(["native"]), "claude-code")).toBe("native")
     expect(defaultRoute(withRoutes([]), "claude-code")).toBe("")
+  })
+})
+
+describe("reconcileInferenceRoute", () => {
+  const withRoutes = (inference: string[], defaultInference?: string) =>
+    host({
+      inventory: {
+        harnesses: [
+          { id: "claude-code", installed: true, startable: true, inference },
+        ],
+        projects: ["p"],
+        defaultInference,
+      },
+    })
+  it("keeps a cached route while the host still offers it", () => {
+    expect(
+      reconcileInferenceRoute(
+        withRoutes(["native", "router"]),
+        "claude-code",
+        "native"
+      )
+    ).toBe("native")
+  })
+  it("falls back when the host removes a cached route, or clears when none remain", () => {
+    expect(
+      reconcileInferenceRoute(withRoutes(["router"]), "claude-code", "cliproxy")
+    ).toBe("router")
+    expect(
+      reconcileInferenceRoute(withRoutes([]), "claude-code", "router")
+    ).toBe("")
   })
 })
 

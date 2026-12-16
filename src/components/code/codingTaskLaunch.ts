@@ -178,6 +178,22 @@ export function defaultRoute(host: SessionHost, harness: string): string {
   return routes[0] ?? ""
 }
 
+/**
+ * Keep a cached inference route only while the host still offers it for this
+ * harness; otherwise fall back to the harness's default (or "" when none).
+ */
+export function reconcileInferenceRoute(
+  host: SessionHost,
+  harness: string,
+  current: string
+): string {
+  if (!current) return ""
+  const routes = harnessRoutes(host, harness)
+  if (routes.includes(current)) return current
+  const fallback = defaultRoute(host, harness)
+  return routes.includes(fallback) ? fallback : ""
+}
+
 /** The project and harness a machine starts with until the person picks. */
 export function machineDefaults(host: SessionHost): {
   project: string

@@ -23,6 +23,7 @@ import {
   machineDefaults,
   machineNeedsEndpoint,
   pendingStartKeys,
+  reconcileInferenceRoute,
   startableHarnesses,
   startFingerprint,
   startOutcomeIsDefinite,
@@ -107,17 +108,28 @@ export function CodeTaskLauncher(): JSX.Element {
     const existing = choices()[hostId]
     const host = ready().find((h) => h.id === hostId)
     if (existing) {
+      let resolved = existing
       // A choice made while endpoints were loading picks up the default.
       const fallback = endpointSlugs()[0]
       if (
-        !existing.endpoint &&
+        !resolved.endpoint &&
         fallback &&
         host &&
         machineNeedsEndpoint(host)
       ) {
-        return { ...existing, endpoint: fallback }
+        resolved = { ...resolved, endpoint: fallback }
       }
-      return existing
+      if (host && resolved.inference) {
+        const nextInference = reconcileInferenceRoute(
+          host,
+          resolved.harness,
+          resolved.inference
+        )
+        if (nextInference !== resolved.inference) {
+          resolved = { ...resolved, inference: nextInference }
+        }
+      }
+      return resolved
     }
     const defaults = host
       ? machineDefaults(host)
