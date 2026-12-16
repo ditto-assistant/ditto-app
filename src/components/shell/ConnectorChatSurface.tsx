@@ -2469,6 +2469,7 @@ const PlatformMessageRow: Component<{
     if (
       event instanceof MouseEvent &&
       longPressOpenedAt !== null &&
+      contextPoint() &&
       performance.now() - longPressOpenedAt < LONG_PRESS_CONTEXTMENU_GRACE_MS
     ) {
       event.preventDefault()
