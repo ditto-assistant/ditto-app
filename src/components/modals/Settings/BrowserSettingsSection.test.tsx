@@ -397,8 +397,46 @@ describe("BrowserSettingsSection", () => {
 
     // Password manager button opens inline panel (no longer a dead no-op).
     fireEvent.click(view.getByTestId("browser-settings-passwords-btn"))
+    const passwordsPanel = await waitFor(() =>
+      view.getByTestId("browser-settings-passwords-panel")
+    )
+    expect(passwordsPanel).toBeTruthy()
+
+    // Clear saved browser data renders confirmation inline inside the passwords panel.
+    fireEvent.click(
+      view.getByTestId("browser-settings-passwords-clear-data-btn")
+    )
+    const inlineConfirm = await waitFor(() =>
+      view.getByTestId("browser-settings-passwords-clear-data-confirm")
+    )
+    expect(passwordsPanel.contains(inlineConfirm)).toBe(true)
+    expect(clearBrowsingData).not.toHaveBeenCalled()
+
+    // Cancel disarms confirmation without clearing.
+    fireEvent.click(
+      view.getByTestId("browser-settings-passwords-clear-data-cancel")
+    )
     await waitFor(() =>
-      expect(view.getByTestId("browser-settings-passwords-panel")).toBeTruthy()
+      expect(
+        view.getByTestId("browser-settings-passwords-clear-data-btn")
+      ).toBeTruthy()
+    )
+    expect(clearBrowsingData).not.toHaveBeenCalled()
+
+    // Confirming inside the passwords panel executes clearBrowsingData and disarms.
+    fireEvent.click(
+      view.getByTestId("browser-settings-passwords-clear-data-btn")
+    )
+    fireEvent.click(
+      await waitFor(() =>
+        view.getByTestId("browser-settings-passwords-clear-data-confirm")
+      )
+    )
+    await waitFor(() => expect(clearBrowsingData).toHaveBeenCalledTimes(1))
+    await waitFor(() =>
+      expect(
+        view.getByTestId("browser-settings-passwords-clear-data-btn")
+      ).toBeTruthy()
     )
 
     // Extension manager button is visible and loads installed extensions.

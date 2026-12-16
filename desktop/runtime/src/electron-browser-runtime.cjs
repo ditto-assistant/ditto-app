@@ -149,8 +149,10 @@ function normalizeToolbarUrlInput(raw) {
   if (!trimmed) return "";
   if (
     !/\s/.test(trimmed) &&
-    (/^localhost(?::\d+)?(\/|$)/i.test(trimmed) ||
-      /^127\.0\.0\.1(?::\d+)?(\/|$)/.test(trimmed))
+    (/^localhost(?::\d+)?(?:[/?#]|$)/i.test(trimmed) ||
+      /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?::\d+)?(?:[/?#]|$)/.test(
+        trimmed,
+      ))
   ) {
     const candidate = `http://${trimmed}`;
     return isAllowedBrowserUrl(candidate) ? candidate : "";

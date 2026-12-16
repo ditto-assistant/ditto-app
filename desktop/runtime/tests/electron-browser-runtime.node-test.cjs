@@ -439,10 +439,14 @@ test("ElectronBrowserRuntime discards stale isolated world IDs when navigation c
   await runtime.close("done");
 });
 
-test("normalizeToolbarUrlInput handles domains, localhost, searches, and blocks unsafe schemes", () => {
+test("normalizeToolbarUrlInput handles domains, localhost, IPv4, searches, and blocks unsafe schemes", () => {
   assert.equal(normalizeToolbarUrlInput("https://example.com/a"), "https://example.com/a");
   assert.equal(normalizeToolbarUrlInput("example.com"), "https://example.com");
   assert.equal(normalizeToolbarUrlInput("localhost:3000/app"), "http://localhost:3000/app");
+  assert.equal(normalizeToolbarUrlInput("127.0.0.1:8080/health"), "http://127.0.0.1:8080/health");
+  assert.equal(normalizeToolbarUrlInput("192.168.1.10"), "http://192.168.1.10");
+  assert.equal(normalizeToolbarUrlInput("192.168.1.10:8080/admin?tab=1"), "http://192.168.1.10:8080/admin?tab=1");
+  assert.equal(normalizeToolbarUrlInput("https://192.168.1.10"), "https://192.168.1.10");
   assert.equal(
     normalizeToolbarUrlInput("ditto browser"),
     "https://www.google.com/search?q=ditto%20browser",

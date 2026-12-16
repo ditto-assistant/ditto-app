@@ -706,11 +706,19 @@ export function registerLocalBrowser(
   }
 
   const swapEngineRuntimeIfNeeded = async (event?: IpcMainInvokeEvent) => {
+    if (revoking || closed) return
     const desiredEngine = resolveActiveEngine()
     if (!runtime || activeEngineKind === desiredEngine) return
     if (engineSwapOp) {
       await engineSwapOp
-      if (!runtime || activeEngineKind === resolveActiveEngine()) return
+      if (
+        revoking ||
+        closed ||
+        !runtime ||
+        activeEngineKind === resolveActiveEngine()
+      ) {
+        return
+      }
     }
     const runSwap = (async () => {
       const prevRuntime = runtime
@@ -2038,22 +2046,45 @@ export function registerLocalBrowser(
     const currentRuntime = runtime
     const currentCompanion = companion
     const pendingDockOps = Array.from(activeDockOps)
+    const pendingEngineSwap = engineSwapOp
     closePromise = (async () => {
-      if (currentCompanion) {
-        await currentCompanion.close().catch(() => {})
+      if (pendingEngineSwap) {
+        await pendingEngineSwap.catch(() => {})
       }
-      if (currentDriver) {
+      const swapDock = dock as DockControllerLike | undefined
+      if (swapDock && swapDock !== currentDock) {
+        dock = undefined
+        swapDock.dispose()
+      }
+      const companionsToClose = new Set(
+        [currentCompanion, companion].filter(
+          Boolean
+        ) as BrowserCompanionBridgeLike[]
+      )
+      for (const comp of companionsToClose) {
+        await comp.close().catch(() => {})
+      }
+      const driversToStop = new Set(
+        [currentDriver, driver].filter(Boolean) as LocalBrowserDriverLike[]
+      )
+      for (const drv of driversToStop) {
         await Promise.race([
-          currentDriver.stopAutomation("app_quit").catch(() => {}),
+          drv.stopAutomation("app_quit").catch(() => {}),
           new Promise<void>((resolveTimer) => {
             const t = setTimeout(resolveTimer, 2_000)
             t.unref?.()
           }),
         ])
       }
-      if (pendingDockOps.length > 0) {
+      const allPendingDockOps = Array.from(
+        new Set([...pendingDockOps, ...Array.from(activeDockOps)])
+      )
+      const runtimesToClose = new Set(
+        [currentRuntime, runtime].filter(Boolean) as BrowserRuntime[]
+      )
+      if (allPendingDockOps.length > 0) {
         let dockDrainSettled = false
-        const dockDrain = Promise.allSettled(pendingDockOps).finally(() => {
+        const dockDrain = Promise.allSettled(allPendingDockOps).finally(() => {
           dockDrainSettled = true
         })
         await Promise.race([
@@ -2063,16 +2094,18 @@ export function registerLocalBrowser(
             t.unref?.()
           }),
         ])
-        if (!dockDrainSettled && currentRuntime) {
+        if (!dockDrainSettled && runtimesToClose.size > 0) {
           void dockDrain.finally(() => {
-            if (closed || currentRuntime !== runtime) {
-              void currentRuntime.close("app_quit").catch(() => {})
+            for (const rt of runtimesToClose) {
+              if (closed || rt !== runtime) {
+                void rt.close("app_quit").catch(() => {})
+              }
             }
           })
         }
       }
-      if (currentRuntime) {
-        await currentRuntime.close("app_quit").catch(() => {})
+      for (const rt of runtimesToClose) {
+        await rt.close("app_quit").catch(() => {})
       }
     })()
     return closePromise
@@ -2081,13 +2114,19 @@ export function registerLocalBrowser(
   app.on("before-quit", (event) => {
     if (
       allowQuit ||
-      (!driver && !runtime && !companion && !dock && activeDockOps.size === 0)
+      (!driver &&
+        !runtime &&
+        !companion &&
+        !dock &&
+        !engineSwapOp &&
+        activeDockOps.size === 0)
     )
       return
     event.preventDefault()
     if (quitDrainScheduled) return
     quitDrainScheduled = true
-    const quitTimeoutMs = activeDockOps.size > 0 ? 15_000 : 5_000
+    const quitTimeoutMs =
+      activeDockOps.size > 0 || engineSwapOp ? 15_000 : 5_000
     void Promise.race([
       close(),
       new Promise<void>((resolveTimer) => {
@@ -2107,6 +2146,7 @@ export function registerLocalBrowser(
         quitDrainScheduled = false
         driver = undefined
         runtime = undefined
+        activeEngineKind = null
         // Always rebuild importer and companion alongside runtime; activeImportOp
         // already guards concurrency in this closure and retains the in-flight instance.
         importer = undefined

@@ -98,6 +98,8 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
   >([])
   const [showAddSite, setShowAddSite] = createSignal(false)
   const [confirmClearData, setConfirmClearData] = createSignal(false)
+  const [confirmPasswordClearData, setConfirmPasswordClearData] =
+    createSignal(false)
   const [newPattern, setNewPattern] = createSignal("")
   const [newRuleBrowsing, setNewRuleBrowsing] =
     createSignal<DesktopBrowserPermissionMode>("allow")
@@ -368,6 +370,7 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
       if (res.ok && res.value) {
         setSettings(res.value)
         setConfirmClearData(false)
+        setConfirmPasswordClearData(false)
         toast.success(t(msg("Cleared built-in browser data.")))
       } else if (!res.ok) {
         toast.error(res.error || t(msg("Could not clear browsing data.")))
@@ -789,7 +792,11 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
                 if (props.onOpenPasswords) {
                   props.onOpenPasswords()
                 } else {
-                  setShowPasswords((v) => !v)
+                  setShowPasswords((v) => {
+                    const next = !v
+                    if (!next) setConfirmPasswordClearData(false)
+                    return next
+                  })
                 }
               }}
             >
@@ -831,15 +838,44 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
               >
                 <T>Manage password extensions</T>
               </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={controlsDisabled()}
-                onClick={() => setConfirmClearData(true)}
+              <Show
+                when={confirmPasswordClearData()}
+                fallback={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={controlsDisabled()}
+                    data-testid="browser-settings-passwords-clear-data-btn"
+                    onClick={() => setConfirmPasswordClearData(true)}
+                  >
+                    <T>Clear saved browser data</T>
+                  </Button>
+                }
               >
-                <T>Clear saved browser data</T>
-              </Button>
+                <div class="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="sm"
+                    disabled={controlsDisabled()}
+                    data-testid="browser-settings-passwords-clear-data-confirm"
+                    onClick={() => void handleClearBrowsingData()}
+                  >
+                    <T>Confirm clear</T>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={controlsDisabled()}
+                    data-testid="browser-settings-passwords-clear-data-cancel"
+                    onClick={() => setConfirmPasswordClearData(false)}
+                  >
+                    <T>Cancel</T>
+                  </Button>
+                </div>
+              </Show>
             </div>
           </div>
         </Show>
