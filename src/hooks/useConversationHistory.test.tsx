@@ -2875,7 +2875,7 @@ describe("thread rehydration never shows another thread's messages", () => {
   const page = (ids: string[]) => ({ items: ids.map(pair), nextCursor: "" })
   const feedKey = (session: string) => ["conversations", "user-1", "", session]
 
-  it("requests one pair on a cold agent open and keeps normal paging and refresh windows", async () => {
+  it("preserves the compact agent head and normal older page size on refresh", async () => {
     activeThreadIdAccessor = () => "new-thread"
     const reads: Array<[string | null, string | null]> = []
     fetchMock.mockImplementation(async (url: () => string) => {
@@ -2897,7 +2897,8 @@ describe("thread rehydration never shows another thread's messages", () => {
     await waitFor(() => expect(ids()).toEqual(["newest", "older"]))
     expect(reads[1]).toEqual(["next", "5"])
     await ctx().refetch()
-    expect(reads[2]).toEqual([null, "5"])
+    expect(reads[2]).toEqual([null, "1"])
+    expect(reads[3]).toEqual(["next", "5"])
   })
 
   it.each([true, false])(

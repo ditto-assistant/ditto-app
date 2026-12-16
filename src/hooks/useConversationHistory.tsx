@@ -1824,8 +1824,15 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         : !cursor
           ? conversationRefreshBoundary(previous, 0)
           : undefined
-    const openingThread =
-      sessionID !== "main" && !cursor && !through && !previous?.pages.length
+    // Keep a compact head aligned with its older pages on refresh. Expanding
+    // it to five shifts page boundaries and can move the reader mid-scroll.
+    const compactHead =
+      sessionID !== "main" &&
+      !cursor &&
+      ((!through && !previous?.pages.length) ||
+        (previous &&
+          previous.pages.length > 1 &&
+          previous.pages[0].items.length === 1))
     const result: ConversationResponse = { items: [], nextCursor: "" }
     const visited = new Set<string>()
     const seen = new Set<string>()
@@ -1836,7 +1843,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       visited.add(cursor)
       // The bounded v5 feed, falling back to v2 on a backend without it.
       const page = await fetchConversationHistoryPage({
-        openingThread,
+        compactHead,
         uid,
         graphID,
         sessionID,
