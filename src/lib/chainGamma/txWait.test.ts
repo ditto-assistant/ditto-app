@@ -101,6 +101,27 @@ describe("sendUntilFinalized", () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
+  it.each([
+    ["tao", "chain_gamma_insufficient_balance"],
+    ["stake", "chain_gamma_stake_too_low"],
+  ] as const)(
+    "identifies insufficient funds for %s on dispatch",
+    async (funding, code) => {
+      await expect(
+        sendUntilFinalized(
+          async (callback) => {
+            callback({ status: statusOf("inBlock"), dispatchError: {} })
+            return () => undefined
+          },
+          {
+            funding,
+            describeFailure: () => "subtensorModule.NotEnoughBalanceToStake",
+          }
+        )
+      ).rejects.toMatchObject({ code })
+    }
+  )
+
   it("rejects a failed or dropped extrinsic with its own code", async () => {
     await expect(
       sendUntilFinalized(

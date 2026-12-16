@@ -45,7 +45,7 @@ describe("mint deadline", () => {
 
   // A fake extrinsic whose signAndSend asks the signer, as @polkadot/api
   // does, then hears nothing back from the node.
-  function withFakeMint() {
+  function withFakeMint(free = 1000000n) {
     const submitted = vi.fn()
     const signAndSend = vi.fn(
       async (
@@ -60,12 +60,35 @@ describe("mint deadline", () => {
     fake.create.mockResolvedValue({
       genesisHash: { toHex: () => FINNEY_GENESIS },
       disconnect: fake.apiDisconnect,
-      tx: { subtensorModule: { mintGamma: () => ({ signAndSend }) } },
+      query: {
+        system: {
+          account: { multi: async () => [{ data: { free, frozen: 1n } }] },
+        },
+      },
+      consts: { balances: { existentialDeposit: 2n } },
+      tx: {
+        subtensorModule: {
+          mintGamma: () => ({
+            signAndSend,
+            paymentInfo: async () => ({ partialFee: { toBigInt: () => 10n } }),
+          }),
+        },
+      },
       registry: {},
       call: {},
     })
     return { submitted }
   }
+
+  it("reserves the existential deposit and fee before asking for a signature", async () => {
+    const { submitted } = withFakeMint(12n)
+    const sign = vi.fn()
+    await expect(mintWith(sign)).rejects.toMatchObject({
+      code: "chain_gamma_insufficient_balance",
+    })
+    expect(sign).not.toHaveBeenCalled()
+    expect(submitted).not.toHaveBeenCalled()
+  })
 
   const mintWith = async (
     signPayload: () => Promise<{ id: number; signature: string }>
@@ -117,7 +140,11 @@ describe("mint deadline", () => {
 describe("stake calls", () => {
   it("sends mint_gamma_with_stake with v497 argument order and reads stake", async () => {
     const signAndSend = vi.fn(async () => () => undefined)
-    const mintGammaWithStake = vi.fn(() => ({ signAndSend }))
+    let free = 0n
+    const mintGammaWithStake = vi.fn(() => ({
+      signAndSend,
+      paymentInfo: async () => ({ partialFee: { toBigInt: () => 10n } }),
+    }))
     const getStakeInfoForColdkey = vi.fn(async () => ({
       toJSON: () => [
         { hotkey: VALIDATOR, coldkey: "5c", netuid: 118, stake: 7_000_000_000 },
@@ -127,6 +154,12 @@ describe("stake calls", () => {
     fake.create.mockResolvedValue({
       genesisHash: { toHex: () => FINNEY_GENESIS },
       disconnect: fake.apiDisconnect,
+      query: {
+        system: {
+          account: { multi: async () => [{ data: { free, frozen: 0n } }] },
+        },
+      },
+      consts: { balances: { existentialDeposit: 2n } },
       tx: { subtensorModule: { mintGammaWithStake } },
       registry: {},
       call: { stakeInfoRuntimeApi: { getStakeInfoForColdkey } },
@@ -136,6 +169,19 @@ describe("stake calls", () => {
       { hotkey: VALIDATOR, alphaUnits: 7_000_000_000n },
     ])
     expect(getStakeInfoForColdkey).toHaveBeenCalledWith("5coldkey")
+    await expect(
+      chain.mintWithStake({
+        coldkey: "5coldkey",
+        signer: { signPayload: vi.fn() },
+        hotkey: PAYMENT_KEY,
+        originHotkey: VALIDATOR,
+        amountAlpha: 1n,
+        minAmountOut: 1n,
+      })
+    ).rejects.toMatchObject({ code: "chain_gamma_insufficient_balance" })
+    expect(signAndSend).not.toHaveBeenCalled()
+    mintGammaWithStake.mockClear()
+    free = 12n
     void chain.mintWithStake({
       coldkey: "5coldkey",
       signer: { signPayload: vi.fn() },

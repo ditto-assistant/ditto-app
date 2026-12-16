@@ -5,6 +5,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  createUniqueId,
   For,
   Match,
   onCleanup,
@@ -178,6 +179,11 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
     activeRunController?.abort()
     activeRunController = null
     setBusy(false)
+    setAccounts(null)
+    setSelected("")
+    setBalances(null)
+    setAmount("")
+    setMode("tao")
     setLocalAddress(null)
     setPhase(null)
     setLastResult(null)
@@ -523,13 +529,82 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
   const account = () =>
     accounts()?.find((candidate) => candidate.address === selected())
 
+  const walletGroup = createUniqueId()
+  const [balances, setBalances] = createSignal<Map<string, bigint> | null>(null)
+  const [revision, refreshBalances] = createSignal(0)
+  createEffect(
+    () => ({
+      list: accounts(),
+      current: status(),
+      revision: revision(),
+      busy: busy(),
+    }),
+    ({ list, current, busy: pending }) => {
+      if (!list || !current || pending) return
+      let live = true
+      const read = async () => {
+        try {
+          const result = await quoterFor(current).balances(
+            list.map((wallet) => wallet.address)
+          )
+          if (live) setBalances(result)
+        } catch {
+          if (live) setBalances(new Map())
+        }
+      }
+      void read()
+      return () => {
+        live = false
+      }
+    }
+  )
+  const [fee, setFee] = createSignal<bigint | null>(null)
+  createEffect(
+    () => ({
+      coldkey: selected(),
+      current: status(),
+      funding: mode(),
+      revision: revision(),
+      pending: busy(),
+    }),
+    ({ coldkey, current, funding, pending }) => {
+      if (pending) return
+      setFee(null)
+      if (!coldkey || !current) return
+      let live = true
+      const read = async () => {
+        try {
+          const estimate = await quoterFor(current).mintFee(coldkey, funding)
+          if (live) setFee(estimate)
+        } catch {
+          // An unavailable estimate is checked again on the real call before signing.
+        }
+      }
+      void read()
+      return () => {
+        live = false
+      }
+    }
+  )
+  const insufficient = () => {
+    const available = balances()?.get(selected())
+    const units = amountUnits()
+    return (
+      available !== undefined &&
+      units !== null &&
+      (mode() === "tao" ? units : 0n) + (fee() ?? 1n) > available
+    )
+  }
+
   const connect = async () => {
     if (busy()) return
+    const owner = uid()
     setBusy(true)
     try {
       const found = await connectWallets()()
+      if (uid() !== owner) return
       setAccounts(found)
-      setSelected(found[0]?.address ?? "")
+      setSelected(found.length === 1 ? found[0].address : "")
     } catch (error) {
       if (getErrorCode(error) === "bittensor_wallet_no_extension") {
         setBtcliOpen(true)
@@ -539,7 +614,7 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
         where: WHERE,
       })
     } finally {
-      setBusy(false)
+      if (uid() === owner) setBusy(false)
     }
   }
 
@@ -684,7 +759,7 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
   const pay = () => {
     const chosen = account()
     const units = amountUnits()
-    if (!chosen || !units) return
+    if (!chosen || !units || insufficient()) return
     if (mode() === "stake") {
       const from = position()
       if (!from || units > from.alphaUnits) return
@@ -886,7 +961,10 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
                             value={option.id}
                             class="sr-only"
                             checked={mode() === option.id}
-                            onChange={() => setMode(option.id)}
+                            onChange={() => {
+                              setAmount("")
+                              setMode(option.id)
+                            }}
                           />
                           {option.label}
                         </label>
@@ -1014,30 +1092,130 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
                 >
                   {(list) => (
                     <div class="space-y-3">
-                      <div class="space-y-1">
-                        <Label for="pay-with-tao-account">
+                      <fieldset class="min-w-0 space-y-2">
+                        <legend class="w-full text-sm font-medium">
                           <T>Pay from</T>
-                        </Label>
-                        <select
-                          id="pay-with-tao-account"
-                          class="border-input h-11 w-full rounded-md border bg-transparent px-3 text-sm"
-                          value={selected()}
-                          onChange={(e) => setSelected(e.currentTarget.value)}
-                        >
+                        </legend>
+                        <div class="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                          <T>Available TAO before network fees</T>
+                          <button
+                            type="button"
+                            class="min-h-8 underline underline-offset-4 hover:text-foreground"
+                            onClick={() => {
+                              setBalances(null)
+                              refreshBalances((v) => v + 1)
+                            }}
+                          >
+                            <T>Refresh</T>
+                          </button>
+                        </div>
+                        <div class="max-h-64 space-y-2 overflow-y-auto p-1">
                           <For each={list()}>
-                            {(option) => (
-                              <option value={option.address}>
-                                {option.name} ({shortAddress(option.address)})
-                              </option>
-                            )}
+                            {(wallet) => {
+                              const active = () => selected() === wallet.address
+                              const available = () =>
+                                balances()?.get(wallet.address)
+                              return (
+                                <label
+                                  class={cn(
+                                    "flex min-h-14 cursor-pointer items-center gap-3 rounded-xl border px-3 py-2 text-sm transition-colors focus-within:ring-2 focus-within:ring-ring",
+                                    active()
+                                      ? "border-foreground bg-muted"
+                                      : "border-border hover:bg-muted/50"
+                                  )}
+                                >
+                                  <input
+                                    class="sr-only"
+                                    type="radio"
+                                    name={walletGroup}
+                                    value={wallet.address}
+                                    checked={active()}
+                                    onChange={() => {
+                                      setSelected(wallet.address)
+                                      setPositions([])
+                                      setOrigin("")
+                                      if (mode() === "stake") setAmount("")
+                                      setMode("tao")
+                                    }}
+                                  />
+                                  <span
+                                    aria-hidden="true"
+                                    class={cn(
+                                      "flex size-5 shrink-0 items-center justify-center rounded-full border",
+                                      active()
+                                        ? "border-foreground bg-foreground text-background"
+                                        : "border-input"
+                                    )}
+                                  >
+                                    <Show when={active()}>
+                                      <Check class="size-3.5" />
+                                    </Show>
+                                  </span>
+                                  <span class="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                                    <span class="min-w-0">
+                                      <span class="block truncate font-medium">
+                                        {wallet.name || wallet.source}
+                                      </span>
+                                      <span
+                                        class="block font-mono text-xs text-muted-foreground"
+                                        title={wallet.address}
+                                      >
+                                        {shortAddress(wallet.address)}
+                                      </span>
+                                    </span>
+                                    <span class="text-sm font-medium tabular-nums">
+                                      <Switch>
+                                        <Match when={!balances()}>
+                                          <T>Checking…</T>
+                                        </Match>
+                                        <Match when={available() === undefined}>
+                                          <T>Balance unavailable</T>
+                                        </Match>
+                                        <Match when={available() !== undefined}>
+                                          {formatCoinUnits(available() ?? 0n)}{" "}
+                                          TAO
+                                        </Match>
+                                      </Switch>
+                                    </span>
+                                  </span>
+                                </label>
+                              )
+                            }}
                           </For>
-                        </select>
-                      </div>
+                        </div>
+                        <Show when={fee() !== null}>
+                          <p class="text-xs text-muted-foreground">
+                            <T>
+                              Estimated network fee:{" "}
+                              <Var>{formatCoinUnits(fee() ?? 0n)}</Var> TAO
+                            </T>
+                          </p>
+                        </Show>
+                        <Show when={insufficient()}>
+                          <p role="alert" class="text-sm text-destructive">
+                            <Show
+                              when={mode() === "tao"}
+                              fallback={
+                                <T>
+                                  Insufficient TAO for the network fee. Choose
+                                  another wallet.
+                                </T>
+                              }
+                            >
+                              <T>
+                                Insufficient TAO. Choose another wallet or lower
+                                the amount to leave room for the network fee.
+                              </T>
+                            </Show>
+                          </p>
+                        </Show>
+                      </fieldset>
                       <Button
                         type="button"
                         class="min-h-11"
                         disabled={
                           !account() ||
+                          insufficient() ||
                           !amountUnits() ||
                           overStake() ||
                           (mode() === "stake" && !position())

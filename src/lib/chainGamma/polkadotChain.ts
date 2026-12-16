@@ -69,7 +69,8 @@ function sendSignedByWallet(
   api: ApiPromise,
   tx: SubmittableExtrinsic<"promise">,
   input: { coldkey: string; signer: WalletTransactionSigner },
-  onSubmitted?: () => void
+  onSubmitted: (() => void) | undefined,
+  funding: "tao" | "stake" = "tao"
 ): Promise<{ blockHash: string }> {
   return sendUntilFinalized<SubmittableResult>(
     (callback, deadline) => {
@@ -96,7 +97,11 @@ function sendSignedByWallet(
         callback
       )
     },
-    { onSubmitted, describeFailure: (result) => failureName(api, result) }
+    {
+      funding,
+      onSubmitted,
+      describeFailure: (result) => failureName(api, result),
+    }
   )
 }
 
@@ -129,7 +134,58 @@ export async function connectChainGamma(
   }
   const netuid = endpoint.netuid
 
+  async function balances(addresses: string[]) {
+    const accounts = await api.query.system.account.multi(addresses)
+    const minimum = BigInt(api.consts.balances.existentialDeposit.toString())
+    const result = new Map<string, bigint>()
+    accounts.forEach((account, index) => {
+      const { free, frozen } = (
+        account as unknown as { data: { free: bigint; frozen: bigint } }
+      ).data
+      const locked = BigInt(frozen)
+      const available = BigInt(free) - (locked > minimum ? locked : minimum)
+      result.set(addresses[index], available > 0n ? available : 0n)
+    })
+    return result
+  }
+
+  async function checkFunds(
+    tx: SubmittableExtrinsic<"promise">,
+    coldkey: string,
+    amountRao: bigint
+  ) {
+    // Recheck at signing time. The list can be stale and excludes network fees.
+    const [wallets, fee] = await Promise.all([
+      balances([coldkey]),
+      tx.paymentInfo(coldkey),
+    ]).catch(() => {
+      throw new ChainGammaError("chain_gamma_unavailable")
+    })
+    const available = wallets.get(coldkey)
+    if (available === undefined)
+      throw new ChainGammaError("chain_gamma_unavailable")
+    if (available < amountRao + fee.partialFee.toBigInt()) {
+      throw new ChainGammaError("chain_gamma_insufficient_balance")
+    }
+  }
   return {
+    // Fixed-width call fields. Use the selected signer for nonce sizing and
+    // placeholders for the fee query only, before a payment key exists.
+    async mintFee(coldkey, mode) {
+      const tx =
+        mode === "tao"
+          ? subtensorTx(api, "mintGamma")(coldkey, netuid, 1n, 1n, null)
+          : subtensorTx(api, "mintGammaWithStake")(
+              coldkey,
+              coldkey,
+              netuid,
+              1n,
+              1n,
+              null
+            )
+      return (await tx.paymentInfo(coldkey)).partialFee.toBigInt()
+    },
+    balances,
     async quote(amountRao) {
       // The backend quote comes first (payment.ts); this is its fallback.
       const call = runtimeCall(api, "simMintGamma")
@@ -157,6 +213,7 @@ export async function connectChainGamma(
           minAmountOut: input.minAmountOut,
         })
       )
+      await checkFunds(tx, input.coldkey, input.amountRao)
       return sendSignedByWallet(api, tx, input, onSubmitted)
     },
 
@@ -195,7 +252,8 @@ export async function connectChainGamma(
           minAmountOut: input.minAmountOut,
         })
       )
-      return sendSignedByWallet(api, tx, input, onSubmitted)
+      await checkFunds(tx, input.coldkey, 0n)
+      return sendSignedByWallet(api, tx, input, onSubmitted, "stake")
     },
 
     async spend(input, onSubmitted) {

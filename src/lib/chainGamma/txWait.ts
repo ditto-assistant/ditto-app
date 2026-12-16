@@ -63,6 +63,7 @@ export function sendUntilFinalized<R extends TxResult>(
   options: {
     onSubmitted?: () => void
     describeFailure: (result: R) => string
+    funding?: "tao" | "stake"
     timeoutMs?: number
     /** The extrinsic is signed as soon as `send` runs (a local key). */
     signed?: boolean
@@ -113,11 +114,16 @@ export function sendUntilFinalized<R extends TxResult>(
           options.onSubmitted?.()
         }
         if (result.dispatchError) {
+          const detail = options.describeFailure(result)
           finish(() =>
             reject(
               new ChainGammaError(
-                "chain_gamma_tx_failed",
-                options.describeFailure(result)
+                /^subtensorModule[.]NotEnoughBalanceToStake$/i.test(detail)
+                  ? options.funding === "stake"
+                    ? "chain_gamma_stake_too_low"
+                    : "chain_gamma_insufficient_balance"
+                  : "chain_gamma_tx_failed",
+                detail
               )
             )
           )
