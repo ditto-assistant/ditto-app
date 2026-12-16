@@ -494,6 +494,8 @@ export interface HostSessionStartRequest {
   worktree?: string | true
   /** Ditto endpoint slug; required when the machine has no default one. */
   endpoint?: string
+  /** router | cliproxy | native; omitted uses the machine's default. */
+  inference?: string
   /** Idempotency key: the same id returns the same session. */
   requestId: string
 }

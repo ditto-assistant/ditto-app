@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest"
 import type { HostSessionStartRequest, SessionHost } from "@/api/sessionControl"
 import {
   blockedMachines,
+  defaultRoute,
   launchableMachines,
   launchCodingTasks,
   machineDefaults,
@@ -70,11 +71,40 @@ describe("launchableMachines", () => {
 })
 
 describe("machineDefaults", () => {
-  it("picks the first project and first startable harness", () => {
+  it("picks the first project, first startable harness and its route", () => {
     expect(machineDefaults(host({}))).toEqual({
       project: "heyditto-stack",
       harness: "claude-code",
+      inference: "",
     })
+  })
+})
+
+describe("defaultRoute", () => {
+  const withRoutes = (inference: string[], defaultInference?: string) =>
+    host({
+      inventory: {
+        harnesses: [
+          { id: "claude-code", installed: true, startable: true, inference },
+        ],
+        projects: ["p"],
+        defaultInference,
+      },
+    })
+  it("prefers Ditto Router, whose transcript the app can show", () => {
+    expect(defaultRoute(withRoutes(["native", "router"]), "claude-code")).toBe(
+      "router"
+    )
+  })
+  it("falls back to the machine default, then the first route", () => {
+    expect(
+      defaultRoute(
+        withRoutes(["native", "cliproxy"], "cliproxy"),
+        "claude-code"
+      )
+    ).toBe("cliproxy")
+    expect(defaultRoute(withRoutes(["native"]), "claude-code")).toBe("native")
+    expect(defaultRoute(withRoutes([]), "claude-code")).toBe("")
   })
 })
 
@@ -180,6 +210,7 @@ describe("launchCodingTasks", () => {
           project: "p",
           harness: "codex",
           endpoint: "local-subscriptions",
+          inference: "native",
         },
         { kind: "cloud" },
       ],
@@ -194,6 +225,7 @@ describe("launchCodingTasks", () => {
     expect(startHost.mock.calls[0]![1]).not.toHaveProperty("worktree")
     expect(startHost.mock.calls[0]![1]).toMatchObject({
       endpoint: "local-subscriptions",
+      inference: "native",
     })
     expect(results[1]).toMatchObject({ status: "failed" })
   })

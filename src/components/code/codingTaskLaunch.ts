@@ -24,6 +24,8 @@ export type CodingTaskTarget =
       harness: string
       /** Set when the machine has no default Ditto endpoint. */
       endpoint?: string
+      /** router | cliproxy | native; omitted uses the machine's default. */
+      inference?: string
     }
   | { kind: "cloud" }
 
@@ -92,6 +94,7 @@ export function startFingerprint(
     target.harness,
     target.project,
     target.endpoint ?? "",
+    target.inference ?? "",
     worktree,
     prompt.trim(),
   ])
@@ -155,14 +158,37 @@ export function machineNeedsEndpoint(host: SessionHost): boolean {
   return !host.inventory?.router?.endpoint?.trim()
 }
 
+/** The inference routes a harness on this machine can run on. */
+export function harnessRoutes(host: SessionHost, harness: string): string[] {
+  return (
+    host.inventory?.harnesses.find((h) => h.id === harness)?.inference ?? []
+  )
+}
+
+/**
+ * The route a launch uses until the person picks: Ditto Router when the
+ * harness supports it (the only route whose transcript the app can show,
+ * billed in Ditto credits), else the machine's default, else the first.
+ */
+export function defaultRoute(host: SessionHost, harness: string): string {
+  const routes = harnessRoutes(host, harness)
+  if (routes.includes("router")) return "router"
+  const machineDefault = host.inventory?.defaultInference ?? ""
+  if (machineDefault && routes.includes(machineDefault)) return machineDefault
+  return routes[0] ?? ""
+}
+
 /** The project and harness a machine starts with until the person picks. */
 export function machineDefaults(host: SessionHost): {
   project: string
   harness: string
+  inference: string
 } {
+  const harness = startableHarnesses(host)[0] ?? ""
   return {
     project: host.inventory?.projects[0] ?? "",
-    harness: startableHarnesses(host)[0] ?? "",
+    harness,
+    inference: harness ? defaultRoute(host, harness) : "",
   }
 }
 
@@ -229,6 +255,7 @@ export async function launchCodingTasks(
             ? { worktree: worktreeBranchFor(text, requestId) }
             : {}),
           ...(target.endpoint ? { endpoint: target.endpoint } : {}),
+          ...(target.inference ? { inference: target.inference } : {}),
         })
         return { target, status: "started", threadId: res.threadId, requestId }
       } catch (error) {

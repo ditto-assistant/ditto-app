@@ -15,6 +15,8 @@ import {
   blockedMachines,
   type CodingTaskLaunchResult,
   type CodingTaskTarget,
+  defaultRoute,
+  harnessRoutes,
   hostLabel,
   launchableMachines,
   launchCodingTasks,
@@ -32,6 +34,7 @@ type MachineChoice = {
   project: string
   harness: string
   endpoint: string
+  inference: string
 }
 
 const HARNESS_NAMES: Record<string, string> = {
@@ -45,6 +48,24 @@ const HARNESS_NAMES: Record<string, string> = {
 
 function harnessName(id: string): string {
   return HARNESS_NAMES[id] ?? id
+}
+
+/**
+ * Route names as the person sees them. Only Ditto Router puts the session's
+ * transcript in Ditto (and bills Ditto credits); the others run on the
+ * machine's own subscription or CLIProxy and show controls only.
+ */
+function routeLabel(route: string, t: ReturnType<typeof useT>): string {
+  switch (route) {
+    case "router":
+      return t(msg("Ditto Router · transcript here"))
+    case "native":
+      return t(msg("Own subscription"))
+    case "cliproxy":
+      return t(msg("CLIProxy"))
+    default:
+      return route
+  }
 }
 
 function newRequestId(): string {
@@ -98,7 +119,9 @@ export function CodeTaskLauncher(): JSX.Element {
       }
       return existing
     }
-    const defaults = host ? machineDefaults(host) : { project: "", harness: "" }
+    const defaults = host
+      ? machineDefaults(host)
+      : { project: "", harness: "", inference: "" }
     // A machine without a default Ditto endpoint starts on the first one.
     const endpoint =
       host && machineNeedsEndpoint(host) ? (endpointSlugs()[0] ?? "") : ""
@@ -129,6 +152,7 @@ export function CodeTaskLauncher(): JSX.Element {
           project: c.project,
           harness: c.harness,
           ...(needsEndpoint ? { endpoint: c.endpoint } : {}),
+          ...(c.inference ? { inference: c.inference } : {}),
         })
       }
     }
@@ -312,15 +336,44 @@ export function CodeTaskLauncher(): JSX.Element {
                       name: hostLabel(host),
                     })}
                     value={choice().harness}
-                    onChange={(e) =>
-                      updateChoice(host.id, { harness: e.currentTarget.value })
-                    }
+                    onChange={(e) => {
+                      const harness = e.currentTarget.value
+                      // A new tool may not run on the route picked for the
+                      // last one: start it on its own default.
+                      updateChoice(host.id, {
+                        harness,
+                        inference: defaultRoute(host, harness),
+                      })
+                    }}
                   >
                     <For each={startableHarnesses(host)}>
                       {(id) => <option value={id}>{harnessName(id)}</option>}
                     </For>
                   </select>
-                  <Show when={machineNeedsEndpoint(host)}>
+                  <Show when={harnessRoutes(host, choice().harness).length > 0}>
+                    <select
+                      aria-label={t(msg("Inference for {{name}}"), {
+                        name: hostLabel(host),
+                      })}
+                      value={choice().inference}
+                      onChange={(e) =>
+                        updateChoice(host.id, {
+                          inference: e.currentTarget.value,
+                        })
+                      }
+                    >
+                      <For each={harnessRoutes(host, choice().harness)}>
+                        {(route) => (
+                          <option value={route}>{routeLabel(route, t)}</option>
+                        )}
+                      </For>
+                    </select>
+                  </Show>
+                  <Show
+                    when={
+                      machineNeedsEndpoint(host) && endpointSlugs().length > 0
+                    }
+                  >
                     <select
                       aria-label={t(msg("Ditto endpoint on {{name}}"), {
                         name: hostLabel(host),
