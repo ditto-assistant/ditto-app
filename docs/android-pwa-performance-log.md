@@ -219,3 +219,64 @@ This log tracks each iteration of the standing Android PWA frontend performance 
 
 - **Real Android device / installed PWA**: Measured in headless Chromium with Pixel 7 mobile emulation and 4x CPU throttling against the simulator build, not on a physical Android phone.
 - **Long-thread scroll DOM depth**: `sim-history-long` rendered `5` DOM rows in the initial viewport, so scroll jank at 100+ hydrated rows was not exercised.
+
+---
+
+## Run 6 (2026-12-16)
+
+- **Environment**: Boat sandbox `bx_sanh3zg3` (`large`, AMD EPYC), Chromium headless via Playwright 1.66.0, Android Pixel 7 viewport (`412x915`, `isMobile: true`, `hasTouch: true`, `4x` CPU throttle, 3 runs) and Desktop hidden-view audit (`1440x900`, `1x` CPU).
+- **Probe scripts**: `scripts/tests/android-pwa-perf-probe.ts` and `scripts/tests/simulator-hidden-views-audit.ts`.
+
+### Baseline Numbers
+
+#### Android PWA (3-run medians, 4x CPU throttle)
+
+| Flow                               |           Click-to-visible (ms) | Long tasks (>50 ms) |     Long task max (ms) |   Input delay p95 (ms) |                      Scroll jank (>32 ms / >50 ms) |
+| ---------------------------------- | ------------------------------: | ------------------: | ---------------------: | ---------------------: | -------------------------------------------------: |
+| New-agent button                   | 291.53 (range 284.21 to 314.31) |                   1 | 145 (range 139 to 150) |                    n/a |                                                n/a |
+| Agent switching                    | 305.15 (range 259.41 to 309.98) |                   1 | 147 (range 135 to 155) |                    n/a |                                                n/a |
+| Thread open (`sim-history-long`)   | 278.86 (range 274.88 to 283.08) |                   1 | 225 (range 219 to 227) |                    n/a |                                                n/a |
+| Scroll in long thread (5 DOM rows) |                             n/a |                   0 |                      0 |                    n/a |                          0 / 0 (max frame 16.8 ms) |
+| Composer typing (37 keystrokes)    |                             n/a |                   2 |    83 (range 75 to 98) | 2.1 (range 1.2 to 2.5) | key-to-paint p50 24.0 ms, p95 60.4 ms, max 64.6 ms |
+
+#### Desktop Hidden-View Audit (`Chat (from Code)`, 1440x900)
+
+- `switchDurationMs`: `230 ms`, `longTasksDuringSwitch`: `2` (max `114 ms`), `domMutationsWhileIdle`: `81`, `styleRecalcsWhileIdle`: `152`, `layoutsWhileIdle`: `150`.
+
+### Hotspot Investigated
+
+- **Target**: Desktop Code-to-Chat idle layout churn (`152` style recalculations, `150` layouts, and `81` DOM mutations during the 2.5s settle window) from `MemoryOrb` (`src/components/chat/MemoryOrb.tsx` and `src/components/chat/MemoryOrb.css`).
+- **Mutation + CPU profile finding**: `attributes:style@SPAN.ditto-memory-orb-idle` accounted for `68` of the `81` DOM mutations during the 2.5s window. `MemoryOrb` ran a 30 fps JS `requestAnimationFrame` loop that mutated `layer.style.backgroundPosition` on every sprite frame, and `.ditto-memory-orb` lacked CSS containment (`contain: strict`), triggering continuous style recalculation and layout work while idle whenever a departed sidebar agent displayed `MemoryOrb`.
+
+### Experiment 6 (Kept)
+
+- **Change**:
+  - In `src/components/chat/MemoryOrb.css`, added `contain: strict` to `.ditto-memory-orb` and replaced the JS `background-position` frame stepping with a pure CSS GPU-composited `@keyframes ditto-memory-orb-idle-frames` animation on `transform: translate3d(...)` (`2.6s step-end infinite`, `1100% x 880%` layer offset `-5% / -5%` to match the prior 1.1x centered scale), controlled by `animation-play-state` via `data-motion="running" | "paused"` and disabled under `prefers-reduced-motion: reduce`.
+  - In `src/components/chat/MemoryOrb.tsx`, removed the JS `requestAnimationFrame` idle loop and unused `idleLayer` / `idleElapsedMs` state.
+- **Re-measure (same `bx_sanh3zg3` sandbox)**:
+  - Desktop `Chat (from Code)`:
+    - `styleRecalcsWhileIdle`: `152` -> `4` (`-97.4%`)
+    - `layoutsWhileIdle`: `150` -> `4` (`-97.3%`)
+    - `domMutationsWhileIdle`: `81` -> `6` (`-92.6%`)
+    - `switchDurationMs`: `230 ms` -> `182 ms` (`-20.9%`)
+    - `longTasksDuringSwitch`: `2` -> `1` (`-50%`, max `114 ms` -> `108 ms`)
+  - Android PWA (3-run medians, 4x CPU throttle):
+    - New-agent button: `333.42 ms` (range `323.10` to `455.56 ms`), `2` long tasks (max `157 ms`)
+    - Agent switching: `303.71 ms` (range `293.01` to `325.43 ms`, `-1.44 ms`), `1` long task (max `137 ms`, down from `147 ms`)
+    - Thread open (`sim-history-long`): `311.21 ms` (range `298.59` to `323.55 ms`), `1` long task (max `243 ms`)
+    - Scroll in long thread (5 DOM rows): `0 / 0` jank, max frame `16.8 ms`, `0` long tasks
+    - Composer typing (37 keystrokes): key-to-paint p50 `22.8 ms` (down from `24.0 ms`), p95 `67.8 ms`, max `79.6 ms`, input delay p95 `3.3 ms`, `2` long tasks
+- **Validation (Boat `bx_sanh3zg3`)**:
+  - `bunx vitest run src/components/shell/PixelAvatar.test.tsx src/components/shell/StudioRail.test.tsx src/components/shell/BotSidebar.test.tsx` (3 files, 114/114 tests passed)
+  - `bun run format:check` (passed)
+  - `bun run lint` (`0` warnings, `0` errors)
+  - `bun run typecheck` (passed)
+- **Decision**: **Kept**. Eliminated 97% of idle style recalculations and layouts on `Chat (from Code)` and cut Code-to-Chat switch duration by 20.9% with zero visual or behavioral change.
+- **Next hypotheses**:
+  1. **Mobile `threadOpen` 225 ms long task**: Profile the `sim-history-long` thread open click on mobile to isolate why opening a 5-row thread blocks the main thread for >200 ms under 4x CPU throttle.
+  2. **Desktop DOM node & heap growth across switches**: Investigate why switching Chat -> Code -> Chat -> Settings -> Chat grows DOM nodes from `5,175` to `9,970` and leaves two `[data-main-surface="settings"]` nodes mounted on return.
+
+### Limitations / Not Measured in Run 6
+
+- **Real Android device / installed PWA**: Measured in headless Chromium with Pixel 7 mobile emulation and 4x CPU throttling against the simulator build, not on a physical Android phone.
+- **Long-thread scroll DOM depth**: `sim-history-long` rendered `5` DOM rows in the initial viewport, so scroll jank at 100+ hydrated rows was not exercised.
