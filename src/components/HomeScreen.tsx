@@ -27,12 +27,12 @@ import {
   useTermsSendState,
 } from "@/components/onboarding/conversationalOnboardingState"
 import TermsReadHint from "@/components/onboarding/TermsReadHint"
+import TermsConsentComposerHold from "@/components/onboarding/TermsConsentComposerHold"
 import OnboardingGate from "@/components/onboarding/OnboardingGate"
 import PageLoader from "@/components/ui/loading/PageLoader"
 import SendMessage from "@/components/SendMessage"
 import CodeThreadStatusBar from "@/components/CodeThreadStatusBar"
 import { Eye } from "@/components/shell/AppIcons"
-import { BrandIcon } from "@/components/shell/Brand"
 import { FilesDirectoryProvider } from "@/components/files/FilesDirectory"
 import Shell from "@/components/shell/Shell"
 import { activeGraphCanChat, useActiveGraphState } from "@/hooks/useActiveGraph"
@@ -332,15 +332,7 @@ export default function HomeScreen() {
                                 consentInChat() || termsSendState() === "owed"
                               }
                             >
-                              <div
-                                class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground"
-                                data-testid="composer-awaiting-consent"
-                              >
-                                <BrandIcon name="lock" size={16} />
-                                <span>
-                                  <T>Agree to the Terms to start chatting.</T>
-                                </span>
-                              </div>
+                              <TermsConsentComposerHold class="flex w-full flex-wrap items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground" />
                             </Match>
                             <Match when={termsSendState() === "error"}>
                               <TermsReadHint class="flex w-full items-center justify-center gap-1 border-t border-border px-3 py-3 text-sm text-muted-foreground" />
