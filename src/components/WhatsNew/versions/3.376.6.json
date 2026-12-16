@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Meet Ditto",
+      "features": [
+        {
+          "type": "improved",
+          "title": "A clearer introduction to Ditto",
+          "description": "Signup and sign-in now describe Ditto as one agent that runs everything, matching Ditto's messaging elsewhere. Specialized signup experiences keep their tailored descriptions."
+        }
+      ]
+    }
+  ]
+}
