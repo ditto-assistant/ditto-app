@@ -76133,6 +76133,26 @@
     "The network rejected the transaction. Check your wallet before trying again.": {
       "hash": "a20dfe70690a664c",
       "source": "The network rejected the transaction. Check your wallet before trying again."
+    },
+    "Conversation history remains scrollable, and refreshing keeps your place.": {
+      "hash": "f2c54671ff4d42fa",
+      "source": "Conversation history remains scrollable, and refreshing keeps your place."
+    },
+    "Get back to conversations faster": {
+      "hash": "f48e96fdc8eaec55",
+      "source": "Get back to conversations faster"
+    },
+    "Keep your place in conversation history": {
+      "hash": "704d3220cf678b3e",
+      "source": "Keep your place in conversation history"
+    },
+    "See the latest reply sooner": {
+      "hash": "bdcb04692db7b8eb",
+      "source": "See the latest reply sooner"
+    },
+    "When you switch agents, Ditto prioritizes the latest reply so it appears sooner. Ditto also loads only enough conversation history to fill a short screen.": {
+      "hash": "1c126ce4045c2c34",
+      "source": "When you switch agents, Ditto prioritizes the latest reply so it appears sooner. Ditto also loads only enough conversation history to fill a short screen."
     }
   }
 }
