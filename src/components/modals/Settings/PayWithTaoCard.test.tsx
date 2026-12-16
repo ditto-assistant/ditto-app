@@ -122,6 +122,7 @@ function fakeDeps(
       return { blockHash: "0x2" }
     }),
     quoteWithStake: vi.fn(async (alpha: bigint) => alpha),
+    mintFee: async () => 663046n,
     balances: vi.fn(
       async () =>
         new Map([
@@ -259,6 +260,12 @@ describe("PayWithTaoCard", () => {
     expect(await screen.findByText(/Insufficient TAO/)).toBeInTheDocument()
     expect(pay).toBeDisabled()
     expect(chain.mint).not.toHaveBeenCalled()
+    const amount = screen.getByLabelText("Amount in TAO")
+    fireEvent.input(amount, { target: { value: "0.163560901" } })
+    await waitFor(() => expect(pay).toBeEnabled())
+    fireEvent.input(amount, { target: { value: "0.163560902" } })
+    await waitFor(() => expect(pay).toBeDisabled())
+    fireEvent.input(amount, { target: { value: "0.2" } })
     fireEvent.click(
       screen.getByRole("radio", { name: /Miner Fees.*34.9542961 TAO/ })
     )

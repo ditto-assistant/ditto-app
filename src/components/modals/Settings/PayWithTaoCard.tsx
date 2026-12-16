@@ -558,14 +558,41 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
       }
     }
   )
+  const [fee, setFee] = createSignal<bigint | null>(null)
+  createEffect(
+    () => ({
+      coldkey: selected(),
+      current: status(),
+      funding: mode(),
+      revision: revision(),
+      pending: busy(),
+    }),
+    ({ coldkey, current, funding, pending }) => {
+      if (pending) return
+      setFee(null)
+      if (!coldkey || !current) return
+      let live = true
+      const read = async () => {
+        try {
+          const estimate = await quoterFor(current).mintFee(coldkey, funding)
+          if (live) setFee(estimate)
+        } catch {
+          // An unavailable estimate is checked again on the real call before signing.
+        }
+      }
+      void read()
+      return () => {
+        live = false
+      }
+    }
+  )
   const insufficient = () => {
     const available = balances()?.get(selected())
     const units = amountUnits()
     return (
-      mode() === "tao" &&
       available !== undefined &&
       units !== null &&
-      units >= available
+      (mode() === "tao" ? units : 0n) + (fee() ?? 1n) > available
     )
   }
 
@@ -1156,12 +1183,30 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
                             }}
                           </For>
                         </div>
+                        <Show when={fee() !== null}>
+                          <p class="text-xs text-muted-foreground">
+                            <T>
+                              Estimated network fee:{" "}
+                              <Var>{formatCoinUnits(fee() ?? 0n)}</Var> TAO
+                            </T>
+                          </p>
+                        </Show>
                         <Show when={insufficient()}>
                           <p role="alert" class="text-sm text-destructive">
-                            <T>
-                              Insufficient TAO. Choose another wallet or lower
-                              the amount to leave room for the network fee.
-                            </T>
+                            <Show
+                              when={mode() === "tao"}
+                              fallback={
+                                <T>
+                                  Insufficient TAO for the network fee. Choose
+                                  another wallet.
+                                </T>
+                              }
+                            >
+                              <T>
+                                Insufficient TAO. Choose another wallet or lower
+                                the amount to leave room for the network fee.
+                              </T>
+                            </Show>
                           </p>
                         </Show>
                       </fieldset>

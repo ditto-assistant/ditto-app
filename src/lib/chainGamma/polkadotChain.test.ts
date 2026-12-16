@@ -140,7 +140,11 @@ describe("mint deadline", () => {
 describe("stake calls", () => {
   it("sends mint_gamma_with_stake with v497 argument order and reads stake", async () => {
     const signAndSend = vi.fn(async () => () => undefined)
-    const mintGammaWithStake = vi.fn(() => ({ signAndSend }))
+    let free = 0n
+    const mintGammaWithStake = vi.fn(() => ({
+      signAndSend,
+      paymentInfo: async () => ({ partialFee: { toBigInt: () => 10n } }),
+    }))
     const getStakeInfoForColdkey = vi.fn(async () => ({
       toJSON: () => [
         { hotkey: VALIDATOR, coldkey: "5c", netuid: 118, stake: 7_000_000_000 },
@@ -150,6 +154,12 @@ describe("stake calls", () => {
     fake.create.mockResolvedValue({
       genesisHash: { toHex: () => FINNEY_GENESIS },
       disconnect: fake.apiDisconnect,
+      query: {
+        system: {
+          account: { multi: async () => [{ data: { free, frozen: 0n } }] },
+        },
+      },
+      consts: { balances: { existentialDeposit: 2n } },
       tx: { subtensorModule: { mintGammaWithStake } },
       registry: {},
       call: { stakeInfoRuntimeApi: { getStakeInfoForColdkey } },
@@ -159,6 +169,19 @@ describe("stake calls", () => {
       { hotkey: VALIDATOR, alphaUnits: 7_000_000_000n },
     ])
     expect(getStakeInfoForColdkey).toHaveBeenCalledWith("5coldkey")
+    await expect(
+      chain.mintWithStake({
+        coldkey: "5coldkey",
+        signer: { signPayload: vi.fn() },
+        hotkey: PAYMENT_KEY,
+        originHotkey: VALIDATOR,
+        amountAlpha: 1n,
+        minAmountOut: 1n,
+      })
+    ).rejects.toMatchObject({ code: "chain_gamma_insufficient_balance" })
+    expect(signAndSend).not.toHaveBeenCalled()
+    mintGammaWithStake.mockClear()
+    free = 12n
     void chain.mintWithStake({
       coldkey: "5coldkey",
       signer: { signPayload: vi.fn() },

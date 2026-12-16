@@ -124,6 +124,7 @@ function fakeChain(options: { depositAfterMint?: bigint } = {}) {
       return { blockHash: "0xmint" }
     }),
     quoteWithStake: vi.fn(async () => 3_000_000_000n),
+    mintFee: async () => 663046n,
     balances: async () => new Map<string, bigint>(),
     stakePositions: vi.fn(async () => [
       { hotkey: VALIDATOR, alphaUnits: 50_000_000_000n },

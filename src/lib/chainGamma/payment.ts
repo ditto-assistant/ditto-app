@@ -64,6 +64,7 @@ type TxProgress = () => void
 
 /** What the payment steps need from the chain; faked in tests. */
 export interface ChainGammaChain {
+  mintFee(coldkey: string, mode: "tao" | "stake"): Promise<bigint>
   /** Withdrawable RAO before the transaction fee, keyed by wallet address. */
   balances(addresses: string[]): Promise<Map<string, bigint>>
   /**
@@ -1089,7 +1090,8 @@ export function createQuoter(
   return {
     quote: (source: MintSource): Promise<ChainGammaQuote> =>
       quoteMint(deps, source, chainFor),
-    /** The coldkey's SN118 positions, over the same lazy connection. */
+    mintFee: async (coldkey: string, mode: "tao" | "stake") =>
+      (await chainFor()).mintFee(coldkey, mode),
     balances: async (addresses: string[]) =>
       (await chainFor()).balances(addresses),
     stakePositions: async (
