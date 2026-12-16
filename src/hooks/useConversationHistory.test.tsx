@@ -2875,6 +2875,31 @@ describe("thread rehydration never shows another thread's messages", () => {
   const page = (ids: string[]) => ({ items: ids.map(pair), nextCursor: "" })
   const feedKey = (session: string) => ["conversations", "user-1", "", session]
 
+  it("requests one pair on a cold agent open and keeps normal paging and refresh windows", async () => {
+    activeThreadIdAccessor = () => "new-thread"
+    const reads: Array<[string | null, string | null]> = []
+    fetchMock.mockImplementation(async (url: () => string) => {
+      const params = new URL(url(), "https://example.test").searchParams
+      const cursor = params.get("cursor")
+      reads.push([cursor, params.get("limit")])
+      return cursor
+        ? page(["older"])
+        : { ...page(["newest"]), nextCursor: "next" }
+    })
+    const ctx = renderProvider()
+    const ids = () =>
+      ctx()
+        .messages()
+        .map((m) => m.id)
+    await waitFor(() => expect(ids()).toEqual(["newest"]))
+    expect(reads).toEqual([[null, "1"]])
+    expect(await ctx().fetchNextPageIfIdle()).toBe(true)
+    await waitFor(() => expect(ids()).toEqual(["newest", "older"]))
+    expect(reads[1]).toEqual(["next", "5"])
+    await ctx().refetch()
+    expect(reads[2]).toEqual([null, "5"])
+  })
+
   /** Serve the older thread at once; hold the new thread's first page. */
   const holdNewThread = () => {
     let release!: () => void

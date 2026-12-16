@@ -2923,14 +2923,14 @@ export default function SendMessage(props: SendMessageProps) {
       setDismissedMentionAtPos(null)
     }
   )
-  // Proactively warm @ mention tools/sources in browser idle time when the
-  // active account/space/thread settles, so switching threads or spaces primes
-  // connected apps, MCP servers, repos, workflows, files, and the thread's
-  // tool policy without enabling reactive observers or blocking UI rendering.
+  // An agent switch can focus the composer programmatically. Reading a
+  // thread should not fetch its 200-file catalog, tool policy and tools.
+  // Warm them on typing instead. Opening the picker still reads directly.
   const currentMentionPrefetchScope = (): MentionPrefetchScope | null => {
     const uid = authUser()?.uid
     const graph = activeGraph()
     if (!uid || !graph.ready || accountTransitionMasked()) return null
+    if (activeThreadId() && !composerText()) return null
     const pendingAgent = pendingAgentThread()
     return {
       uid,

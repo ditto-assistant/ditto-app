@@ -85,6 +85,20 @@ describe("retainHeadsOfUnwatchedFeeds", () => {
     ).toEqual([""])
   })
 
+  it("keeps one fill page and its cursor with a compact agent head", async () => {
+    const { client, observe, pagesOf } = setup()
+    const data = feed(9)
+    Object.assign(data.pages[0], { compactHead: true })
+    client.setQueryData(feedKey("a"), data)
+    const { unsubscribe } = observe("a")
+    unsubscribe()
+    await nextTask()
+    expect(pagesOf("a")).toEqual(data.pages.slice(0, 2))
+    expect(
+      client.getQueryData<InfiniteData<Page, string>>(feedKey("a"))?.pageParams
+    ).toEqual(["", "1"])
+  })
+
   // A socket frame marks an unwatched feed invalidated; releasing its pages
   // must not make it look fresh, or reopening it would skip the refetch.
   it("keeps the feed's freshness: dataUpdatedAt and invalidation", async () => {

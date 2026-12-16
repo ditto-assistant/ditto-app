@@ -6,7 +6,7 @@ import type { InfiniteData, Query, QueryCache } from "@tanstack/solid-query"
  * the whole session (CONVERSATION_GC_TIME_MS). Pages nobody can see are now
  * released, newest-first pages are always kept:
  *
- * - a feed nobody is showing keeps its head page (switching back opens it at
+ * - a feed nobody is showing keeps its head (switching back opens it at
  *   its newest page anyway, see `visiblePageCount`);
  * - the feed on screen keeps SETTLED_FEED_PAGES once its reader is back at
  *   the latest message after reading more than COLLAPSE_AFTER_PAGES back.
@@ -74,7 +74,13 @@ export function retainHeadsOfUnwatchedFeeds(cache: QueryCache): () => void {
     const timer = setTimeout(() => {
       timers.delete(timer)
       scheduled.delete(query)
-      if (query.getObserversCount() === 0) retainNewestPages(query, 1)
+      if (query.getObserversCount() !== 0) return
+      // A single-pair opening page can leave the viewport underfilled.
+      // Keep its first fill page too, so returning does not re-download it.
+      const data = query.state.data as
+        | InfiniteData<{ compactHead?: boolean }>
+        | undefined
+      retainNewestPages(query, data?.pages?.[0]?.compactHead ? 2 : 1)
     }, 0)
     timers.add(timer)
   })

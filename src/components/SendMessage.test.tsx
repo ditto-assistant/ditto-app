@@ -5698,7 +5698,7 @@ describe("SendMessage", () => {
       expect(screen.queryByTestId("composer-space-scope-chip")).toBeNull()
     })
 
-    it("proactively schedules non-blocking idle warming on scope changes and composer focus without enabling lazy observers", () => {
+    it("warms mentions on Main but waits for typing after an agent switch", () => {
       const scheduled = new Map<number, IdleRequestCallback>()
       let nextHandle = 1
       const originalIdle = window.requestIdleCallback
@@ -5736,17 +5736,18 @@ describe("SendMessage", () => {
         expect(prefetchQuery).not.toHaveBeenCalled()
         expect(prefetchInfiniteQuery).not.toHaveBeenCalled()
 
-        // Switching threads cancels the stale idle task and schedules the new thread scope.
+        // Switching threads cancels the stale idle task.
         mockActiveThreadId[1]("thread-42")
         flush()
         expect(window.cancelIdleCallback).toHaveBeenCalledWith(1)
-        expect(window.requestIdleCallback).toHaveBeenCalledTimes(2)
-
-        // Focusing the composer cancels the pending scope idle task and schedules one idle refresh while closed.
         const textarea = screen.getByTestId("chat-composer-textarea")
         fireEvent.focus(textarea)
-        expect(window.cancelIdleCallback).toHaveBeenCalledWith(2)
-        expect(window.requestIdleCallback).toHaveBeenCalledTimes(3)
+        expect(window.requestIdleCallback).toHaveBeenCalledTimes(1)
+        expect(scheduled.size).toBe(0)
+
+        fireEvent.input(textarea, { target: { value: "Check" } })
+        flush()
+        expect(window.requestIdleCallback).toHaveBeenCalledTimes(2)
         expect(scheduled.size).toBe(1)
         expect(prefetchQuery).not.toHaveBeenCalled()
       } finally {

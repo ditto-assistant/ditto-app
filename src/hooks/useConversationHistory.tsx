@@ -160,7 +160,9 @@ export const ConversationResponseSchema = z.object({
   items: z.array(MemorySchema),
   nextCursor: z.string().optional().default(""),
 })
-type ConversationResponse = z.infer<typeof ConversationResponseSchema>
+type ConversationResponse = z.infer<typeof ConversationResponseSchema> & {
+  compactHead?: boolean
+}
 
 // Command turns are driven by the websocket rather than the local SSE prompt
 // lifecycle. Keep their confirmed outgoing rows outside ConversationProvider so
@@ -1822,6 +1824,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         : !cursor
           ? conversationRefreshBoundary(previous, 0)
           : undefined
+    const openingThread =
+      sessionID !== "main" && !cursor && !through && !previous?.pages.length
     const result: ConversationResponse = { items: [], nextCursor: "" }
     const visited = new Set<string>()
     const seen = new Set<string>()
@@ -1832,6 +1836,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       visited.add(cursor)
       // The bounded v5 feed, falling back to v2 on a backend without it.
       const page = await fetchConversationHistoryPage({
+        openingThread,
         uid,
         graphID,
         sessionID,
@@ -1864,7 +1869,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         ) {
           writeMainFeedSnapshot(uid, result)
         }
-        return result
+        return openingThread ? { ...result, compactHead: true } : result
       }
       cursor = page.nextCursor
     }
@@ -2299,7 +2304,17 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const [visiblePageCount, setVisiblePageCount] = createSignal(1)
   // Reset page reveal when the account, graph, or thread changes.
   createEffect(currentConversationScopeKey, () => {
-    setVisiblePageCount(1)
+    // Reveal the cached fill page in the same commit as the compact head.
+    const key = untrack(() =>
+      conversationKeys.list(
+        user()?.uid ?? "",
+        activeConversationGraphID(),
+        currentConversationSessionId()
+      )
+    )
+    const pages =
+      queryClient.getQueryData<InfiniteData<ConversationResponse>>(key)?.pages
+    setVisiblePageCount(pages?.[0]?.compactHead && pages.length > 1 ? 2 : 1)
   })
 
   // Keep query resource reads out of render tracking. A persisted feed can
