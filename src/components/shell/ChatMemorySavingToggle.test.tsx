@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs"
 import {
   cleanup,
   fireEvent,
@@ -413,6 +414,26 @@ describe("ChatMemorySavingToggle thread mute controls", () => {
     mocks.notifyError.mockReset()
   })
   afterEach(cleanup)
+
+  it("lets mute actions wrap before they squeeze the chat description", async () => {
+    mocks.listMutedThreads.mockResolvedValue({ ok: [] })
+    renderToggle(dittoChat)
+    const button = await screen.findByRole("button", { name: "Mute" })
+    const row = button.closest(".settings-row")!
+    const style = document.createElement("style")
+    style.textContent = readFileSync(
+      "src/components/shell/ConversationContext.css",
+      "utf8"
+    )
+    document.head.append(style)
+    try {
+      expect(getComputedStyle(row).flexWrap).toBe("wrap")
+      const copy = row.querySelector(".settings-row-copy")!
+      expect(getComputedStyle(copy).flexBasis).toBe("16rem")
+    } finally {
+      style.remove()
+    }
+  })
 
   it("shows Mute and Snooze 24h controls when thread_mute flag is enabled", async () => {
     mocks.listMutedThreads.mockResolvedValue({ ok: [] })
