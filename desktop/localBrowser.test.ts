@@ -668,6 +668,34 @@ describe("registerLocalBrowser revocation and dock coordination", () => {
     let chromeRunning = true
 
     const fakeNativeRequire = (id: string): unknown => {
+      if (id.endsWith("electron-browser-runtime.cjs")) {
+        return {
+          ElectronBrowserRuntime: class {
+            status = () => ({
+              engine: "ditto-electron",
+              running: true,
+              state: "running",
+            })
+            isRunning = () => true
+            discoverBrowsers = () => ({ all: [] })
+            launch = vi.fn(async () => {
+              events.push("electron.launch")
+              return this.status()
+            })
+            ensureRunning = vi.fn(async () => this.status())
+            relaunch = vi.fn(async () => this.status())
+            getWindowBounds = vi.fn()
+            setWindowBounds = vi.fn()
+            setWindowState = vi.fn()
+            stopAutomation = vi.fn(async () => {})
+            close = vi.fn(async (reason?: string) => {
+              events.push(`electron.close:${reason ?? ""}`)
+            })
+            wipeProfile = vi.fn()
+            getProfileDir = () => join(userDataDir, "browser-profile")
+          },
+        }
+      }
       if (id.endsWith("browser-runtime.cjs")) {
         return {
           SystemChromeCdpRuntime: class {
@@ -692,34 +720,6 @@ describe("registerLocalBrowser revocation and dock coordination", () => {
             close = vi.fn(async (reason?: string) => {
               chromeRunning = false
               events.push(`chrome.close:${reason ?? ""}`)
-            })
-            wipeProfile = vi.fn()
-            getProfileDir = () => join(userDataDir, "browser-profile")
-          },
-        }
-      }
-      if (id.endsWith("electron-browser-runtime.cjs")) {
-        return {
-          ElectronBrowserRuntime: class {
-            status = () => ({
-              engine: "ditto-electron",
-              running: true,
-              state: "running",
-            })
-            isRunning = () => true
-            discoverBrowsers = () => ({ all: [] })
-            launch = vi.fn(async () => {
-              events.push("electron.launch")
-              return this.status()
-            })
-            ensureRunning = vi.fn(async () => this.status())
-            relaunch = vi.fn(async () => this.status())
-            getWindowBounds = vi.fn()
-            setWindowBounds = vi.fn()
-            setWindowState = vi.fn()
-            stopAutomation = vi.fn(async () => {})
-            close = vi.fn(async (reason?: string) => {
-              events.push(`electron.close:${reason ?? ""}`)
             })
             wipeProfile = vi.fn()
             getProfileDir = () => join(userDataDir, "browser-profile")
