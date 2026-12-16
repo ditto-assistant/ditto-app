@@ -8,6 +8,7 @@ const readline = require("node:readline");
 const QRCode = require("qrcode");
 const { imessageText } = require("./imessage-text.cjs");
 const { LocalSlackReader } = require("./local-slack.cjs");
+const { GoogleMessagesWebChannel } = require("./google-messages-web-channel.cjs");
 const { GoogleMessagesChannel } = require("./google-messages-channel.cjs");
 const { LinkedInChannel } = require("./linkedin-channel.cjs");
 const {
@@ -446,6 +447,13 @@ class LocalChannels {
             onEvent: gmHooks.onEvent,
           })
         : null);
+    if (options?.googleMessagesDeps?.webConnector) {
+      this.googleMessages = new GoogleMessagesWebChannel(
+        this.googleMessages,
+        options.googleMessagesDeps.webConnector,
+        gmHooks.onEvent,
+      );
+    }
     const liHooks = hooks("linkedin");
     this.linkedin =
       options?.linkedin ||
@@ -831,8 +839,9 @@ class LocalChannels {
         throw new Error("Multi-account login is not yet available for googlemessages.");
       }
       this.invalidateConversations(service);
-      const method =
-        options && typeof options === "object" && options.method === "qr" ? "qr" : "google";
+      if (options?.method === "web" && !(this.googleMessages instanceof GoogleMessagesWebChannel))
+        throw new Error("Google Messages web pairing is unavailable.");
+      const method = options?.method === "web" ? "web" : options?.method === "qr" ? "qr" : "google";
       return this.googleMessages.startLogin({ method });
     }
     if (service === "linkedin") {
@@ -1001,7 +1010,8 @@ class LocalChannels {
     const safeAccountId = validateAccountId(accountId);
     const key = safeAccountId ? this.mux.cacheKey(service, safeAccountId) : service;
     const cached = this.cache.get(key);
-    if (cached && Date.now() - cached.at < 15000) return cached.value;
+    if (!(service === "googlemessages" && this.googleMessages instanceof GoogleMessagesWebChannel) &&
+        cached && Date.now() - cached.at < 15000) return cached.value;
     const serviceAuthVersion = this.serviceAuthVersions.get(service) || 0;
     const scopedVersion = this.conversationVersions.get(key) || 0;
     const scopedCacheVersion = this.cacheVersions.get(key) || 0;
@@ -1174,6 +1184,8 @@ class LocalChannels {
       if (typeof actionId !== "string" || !/^[a-f0-9-]{36}$/i.test(actionId))
         throw new Error("A local send needs a stable intent identity.");
       return this.googleMessages.send(conversationId, text, actionId, {
+        accountId: safeAccountId,
+        beforeSend: options?.beforeSend,
         attachmentPaths,
         attachments,
       });

@@ -1,0 +1,149 @@
+// @vitest-environment node
+import { EventEmitter } from "node:events"
+import { mkdtempSync, rmSync, readdirSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { beforeEach, afterEach, it, expect, vi } from "vitest"
+import { GoogleMessagesWeb } from "./googleMessagesWeb"
+
+const fake = vi.hoisted(() => ({
+  clear: vi.fn().mockResolvedValue(undefined),
+  probe: vi.fn(),
+  windows: [] as any[],
+  partitions: [] as string[],
+  url: "https://messages.google.com/web/conversations",
+}))
+vi.mock("./identity/browserPasskeys", () => ({
+  bindBrowserPasskeys: vi.fn(),
+  GOOGLE_PASSKEY_ORIGINS: [],
+}))
+vi.mock("./googleMessagesWebPage", () => ({ probeMessagesPage: fake.probe }))
+vi.mock("electron", () => ({
+  session: {
+    fromPartition: (key: string) => {
+      fake.partitions.push(key)
+      return {
+        setPermissionRequestHandler: vi.fn(),
+        setPermissionCheckHandler: vi.fn(),
+        on: vi.fn(),
+        clearData: fake.clear,
+      }
+    },
+  },
+  BrowserWindow: class extends EventEmitter {
+    webContents = Object.assign(new EventEmitter(), {
+      loadURL: vi.fn().mockResolvedValue(undefined),
+      getURL: () => fake.url,
+      setWindowOpenHandler: vi.fn(),
+    })
+    focus = vi.fn()
+    show = vi.fn()
+    hide = vi.fn()
+    isMinimized = () => false
+    isDestroyed = () => this.destroyed
+    destroyed = false
+    destroy() {
+      this.destroyed = true
+      this.emit("closed")
+    }
+    constructor(readonly options: unknown) {
+      super()
+      fake.windows.push(this)
+    }
+  },
+}))
+
+let dir: string
+let owner: string | null
+function host() {
+  return new GoogleMessagesWeb(
+    () => owner,
+    () => dir,
+    vi.fn()
+  )
+}
+beforeEach(() => {
+  vi.clearAllMocks()
+  owner = "first"
+  dir = mkdtempSync(join(tmpdir(), "gm-test-"))
+  fake.url = "https://messages.google.com/web/conversations"
+  fake.windows.length = 0
+  fake.partitions.length = 0
+  fake.probe.mockResolvedValue({ connected: true })
+})
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true })
+})
+
+it("restores a paired session hidden, only for the same owner", async () => {
+  const first = host()
+  expect(first.active()).toBe(false)
+  expect((await first.startLogin()).loginPending).toBe(true)
+  expect(fake.windows[0].show).toHaveBeenCalled()
+  const paired = await first.status()
+  expect(paired).toMatchObject({ connected: true, readOnly: true })
+  expect(fake.windows[0].hide).toHaveBeenCalled()
+  first.close()
+  const restored = host()
+  owner = "other"
+  expect(restored.active()).toBe(false)
+  owner = "first"
+  fake.probe.mockResolvedValueOnce({ connected: false })
+  expect(await restored.status()).toMatchObject({
+    connected: false,
+    restoring: true,
+  })
+  expect(await restored.status()).toEqual(paired)
+  expect(fake.partitions[1]).toBe("persist:" + paired.user?.id)
+  expect(fake.windows[1].show).not.toHaveBeenCalled()
+  await restored.forget(owner)
+  expect(restored.active()).toBe(false)
+  expect(readdirSync(dir)).toHaveLength(0)
+})
+
+it("does not probe authentication pages and revokes a closed pairing", async () => {
+  const connector = host()
+  fake.url = "https://accounts.google.com/"
+  await connector.startLogin()
+  expect((await connector.status()).connected).toBe(false)
+  expect(fake.probe).not.toHaveBeenCalled()
+  const blocked = vi.fn()
+  fake.windows[0].webContents.emit(
+    "will-redirect",
+    { preventDefault: blocked },
+    "https://messages.google.com.example.org/web/"
+  )
+  expect(blocked).toHaveBeenCalled()
+  fake.clear.mockRejectedValueOnce(new Error("temporary"))
+  fake.windows[0].destroy()
+  expect(connector.active()).toBe(false)
+  await vi.waitFor(() => expect(readdirSync(dir)).toHaveLength(0))
+  expect(fake.clear).toHaveBeenCalledTimes(2)
+})
+
+it("rotates the account after unpair and drops stale reads during a switch", async () => {
+  const connector = host()
+  await connector.startLogin()
+  const previous = (await connector.status()).user!.id
+  fake.probe.mockResolvedValueOnce({ connected: false })
+  await connector.status()
+  await connector.startLogin()
+  const current = (await connector.status()).user!.id
+  expect(current).not.toBe(previous)
+  expect(() => connector.conversations(previous)).toThrow()
+  fake.probe.mockResolvedValueOnce([{ id: "123" }])
+  expect(await connector.messages("42", 900, "", current)).toEqual([
+    { id: "123", accountId: current },
+  ])
+  expect(fake.probe).toHaveBeenLastCalledWith(expect.anything(), {
+    op: "messages",
+    id: "42",
+    limit: 100,
+  })
+  fake.probe.mockImplementationOnce(async () => {
+    owner = "other"
+    connector.detach()
+    return [{ id: "old" }]
+  })
+  await expect(connector.conversations(current)).rejects.toThrow()
+})

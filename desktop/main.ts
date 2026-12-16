@@ -60,6 +60,7 @@ import {
   signInToGoogleMessages,
 } from "./googleMessagesSignIn"
 import { GoogleMessagesSidecarManager } from "./googleMessagesSidecar"
+import { GoogleMessagesWeb } from "./googleMessagesWeb"
 import { GoogleMessagesWindow } from "./googleMessagesWindow"
 import { GoogleMessagesVault } from "./googleMessagesVault"
 import { LinkedInCdpDriver } from "./linkedinCdpDriver"
@@ -286,9 +287,20 @@ function machineChatConnectorsEnabled(): boolean {
 let activeDesktopUid: string | null = null
 const messagesWindow = new GoogleMessagesWindow()
 let messagesOwner: string | null = null
+declare const __DITTO_MESSAGES_CONNECTOR_QA__: boolean
+const messagesConnectorQA =
+  typeof __DITTO_MESSAGES_CONNECTOR_QA__ !== "undefined" &&
+  __DITTO_MESSAGES_CONNECTOR_QA__
+
+const messagesWeb = new GoogleMessagesWeb(
+  () => (messagesOwner === activeDesktopUid ? messagesOwner : null),
+  getLocalChannelsDir,
+  (contents) => googleMessagesSignInWebContents.add(contents)
+)
 
 function endMessagesSession() {
   messagesOwner = null
+  messagesWeb.detach()
   void messagesWindow.clear().catch(() => {
     logDesktopError(
       "Failed to clear private Messages session",
@@ -445,6 +457,7 @@ function getChannelRuntime() {
         cancelCaptcha: () => cancelDiscordCaptcha("closed"),
       },
       googleMessagesDeps: {
+        webConnector: messagesConnectorQA ? messagesWeb : undefined,
         sidecar: googleMessagesSidecar,
         vault: googleMessagesVault,
         isSessionPersistenceEnabled: () =>
@@ -1426,6 +1439,12 @@ desktopIdentityHandle = registerDesktopIdentity({
   },
   onAccountForgotten: async (uid) => {
     if (messagesOwner === uid) endMessagesSession()
+    void messagesWeb.forget(uid).catch(() => {
+      logDesktopError(
+        "Failed to remove Google Messages browser data",
+        new Error("Profile cleanup failed")
+      )
+    })
     // Signing an account out of this computer removes its access, not the
     // computer's connector sessions. Stored grants are revoked even while
     // machine mode is off, so turning it back on cannot revive them.
@@ -2094,6 +2113,16 @@ function createMainWindow(): BrowserWindow {
     }),
   })
   desktopAppWebContents.add(mainWindow.webContents)
+  mainWindow.once("closed", () => {
+    if (
+      !BrowserWindow.getAllWindows().some(
+        (win) =>
+          !win.isDestroyed() && desktopAppWebContents.has(win.webContents)
+      )
+    ) {
+      messagesWeb.detach()
+    }
+  })
 
   // Keep the native window title independent of the web page's title.
   mainWindow.on("page-title-updated", (event) => event.preventDefault())

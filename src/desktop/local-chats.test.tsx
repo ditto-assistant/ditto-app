@@ -7,7 +7,7 @@ import {
 } from "@solidjs/testing-library"
 import { createSignal, flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import type { LocalConversation } from "./local-chat-model"
+import { type LocalConversation, sendLocalMessage } from "./local-chat-model"
 import { setTestFlags } from "@/test/featureFlags"
 
 const {
@@ -185,6 +185,7 @@ import {
   DISCORD_BOT_ACCOUNT_FILTER,
   discordAccountFilter,
   initializeLocalChannels,
+  localConnection,
   localHeaderSession,
   localSelection,
   localSessions,
@@ -1324,6 +1325,10 @@ describe("Local Discord organized directory UI", () => {
       const open = window.dittoDesktop!.openExternal
       vi.mocked(open).mockClear()
       const privateWindow = { name: "Open private Messages window" }
+      expect(surface.queryByRole("button", privateWindow)).toBeNull()
+      await fireEvent.click(
+        await surface.findByRole("button", { name: "Other ways to connect" })
+      )
       await fireEvent.click(await surface.findByRole("button", privateWindow))
       expect(channelLogin).not.toHaveBeenCalled()
       channelLogin.mockRejectedValueOnce(
@@ -1334,14 +1339,125 @@ describe("Local Discord organized directory UI", () => {
       await fireEvent.click(
         surface.getByRole("button", { name: "Sign in with Google" })
       )
-      expect(
-        await surface.findByText(/Native chat sync remains disconnected/)
-      ).toBeTruthy()
+      expect(await surface.findByText(/Google sign-in worked/)).toBeTruthy()
       expect(openPrivateWindow).toHaveBeenCalledTimes(1)
+      expect(surface.queryByRole("button", privateWindow)).toBeNull()
+      expect(
+        surface
+          .getByRole("button", { name: "Try pairing again" })
+          .classList.contains("ditto-local-primary-action")
+      ).toBe(true)
+      await fireEvent.click(
+        surface.getByRole("button", { name: "Other ways to connect" })
+      )
       await fireEvent.click(surface.getByRole("button", privateWindow))
       expect(openPrivateWindow).toHaveBeenCalledTimes(2)
       expect(channelLogin).toHaveBeenCalledTimes(1)
       expect(open).not.toHaveBeenCalled()
+    } finally {
+      desktop.googleMessages = original
+    }
+  })
+
+  it.each([
+    { sessionReadOnly: true, chatReadOnly: false },
+    { sessionReadOnly: false, chatReadOnly: true },
+  ])(
+    "disables Google Messages replies with %o",
+    async ({ sessionReadOnly, chatReadOnly }) => {
+      const conversation = {
+        id: "101",
+        title: "Test",
+        kind: "direct",
+        readOnly: chatReadOnly,
+      }
+      channelStatus.mockResolvedValue({
+        connected: true,
+        configured: true,
+        readOnly: sessionReadOnly,
+      })
+      channelConversations.mockResolvedValue([conversation])
+      await refreshChannel("googlemessages")
+      const selection = { service: "googlemessages", conversation } as const
+      setLocalSelection(selection)
+      const DummySurface = (() => null) as unknown as Parameters<
+        typeof LocalChatSurface
+      >[0]["surface"]
+      const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+      const reply = await surface.findByRole("button", {
+        name: "Reply in Google Messages as yourself",
+      })
+      expect(reply.hasAttribute("disabled")).toBe(true)
+      expect(
+        localConnection(localHeaderSession()!)?.capabilities
+      ).toMatchObject({
+        canSend: false,
+        sendHint: expect.stringContaining("Read-only"),
+      })
+      if (chatReadOnly) {
+        const channelSend = vi.fn()
+        await expect(
+          sendLocalMessage({ channelSend }, selection, "hello")
+        ).rejects.toThrow(/read-only/)
+        expect(channelSend).not.toHaveBeenCalled()
+      }
+    }
+  )
+
+  it("offers agent pairing after verification fails and cancels the pending request", async () => {
+    channelStatus.mockResolvedValue({ connected: false, configured: true })
+    channelConversations.mockResolvedValue([])
+    await refreshChannel("googlemessages")
+    setLocalSelection({ service: "googlemessages" })
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const desktop = window.dittoDesktop!
+    const original = desktop.googleMessages
+    desktop.googleMessages = {
+      signIn: vi.fn(),
+      cancelSignIn: vi.fn(),
+      supportsWebPairing: true,
+    }
+    try {
+      const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+      const pair = { name: "Pair with Google" }
+      expect(surface.queryByRole("button", pair)).toBeNull()
+      channelLogin.mockRejectedValueOnce(
+        new Error(
+          "Google requires an extra security check before it can show your phone."
+        )
+      )
+      await fireEvent.click(
+        await surface.findByRole("button", { name: "Sign in with Google" })
+      )
+      const action = await surface.findByRole("button", pair)
+      expect(
+        surface.getByText(
+          /authorized agents get read-only access to recent texts.*Attachments are unavailable.*mark it as read/
+        )
+      ).toBeTruthy()
+      expect(
+        surface.getByText(/browser profile stays on this Mac/)
+      ).toBeTruthy()
+      expect(channelLogin).toHaveBeenCalledTimes(1)
+      const pending = Promise.withResolvers<{ connected: false }>()
+      channelLogin.mockReturnValueOnce(pending.promise)
+      await fireEvent.click(action)
+      expect(channelLogin).toHaveBeenLastCalledWith("googlemessages", {
+        method: "web",
+      })
+      expect(surface.queryByRole("button", pair)).toBeNull()
+      expect(
+        surface.getByText(/Finish pairing in the Google Messages window/)
+      ).toBeTruthy()
+      await fireEvent.click(
+        surface.getByRole("button", { name: "Cancel sign-in" })
+      )
+      expect(desktop.channels!.channelCancelLogin).toHaveBeenCalledWith(
+        "googlemessages"
+      )
+      pending.resolve({ connected: false })
     } finally {
       desktop.googleMessages = original
     }
@@ -1373,7 +1489,7 @@ describe("Local Discord organized directory UI", () => {
     expect(surface.queryByText(/Pair Ditto with a QR code/)).toBeNull()
     expect(surface.queryByText(/tap the matching emoji/)).toBeNull()
     expect(
-      surface.getByRole("button", { name: "Sign in with Google" })
+      surface.getByRole("button", { name: "Try pairing again" })
     ).toBeTruthy()
     await fireEvent.click(
       surface.getByRole("button", { name: "Other ways to connect" })
@@ -1452,9 +1568,7 @@ describe("Local Discord organized directory UI", () => {
         surface.getByRole("button", { name: "Sign in with Google" })
       ).toBeTruthy()
       expect(
-        surface.getByText(
-          /open Google Messages → account menu → Device pairing/
-        )
+        surface.getByText(/Use the Google Account on your Android phone/)
       ).toBeTruthy()
       expect(
         surface.getByText("On-demand only (default; stays on this device)")
@@ -1467,6 +1581,12 @@ describe("Local Discord organized directory UI", () => {
       ).toBeTruthy()
     })
 
+    const privacy = surface
+      .getByTestId("local-channel-data-flow-contract")
+      .closest("details")
+    expect(privacy?.open).toBe(false)
+    await fireEvent.click(surface.getByText("Privacy"))
+    expect(privacy?.open).toBe(true)
     // Primary flow: Sign in with Google -> emoji pairing card.
     channelLogin.mockResolvedValueOnce({
       connected: false,
@@ -3167,6 +3287,19 @@ describe("Google Messages unified sidebar list", () => {
     } finally {
       window.dittoDesktop = prevDesktop
     }
+  })
+
+  it("hides stale Messages rows and search after disconnect", () => {
+    setChannels({
+      googlemessages: {
+        status: { connected: false, configured: true },
+        rows: [{ id: "stale", kind: "direct", title: "Old phone chat" }],
+      },
+    })
+    const view = render(() => <LocalChatRows provider="googlemessages" />)
+    flush()
+    expect(view.queryByLabelText("Search Google Messages chats")).toBeNull()
+    expect(view.queryByText("Old phone chat")).toBeNull()
   })
 
   it("shows reconnect state only for an invalidated Google Messages session while keeping Discord connected", async () => {

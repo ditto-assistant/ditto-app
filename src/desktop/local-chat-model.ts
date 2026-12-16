@@ -105,6 +105,7 @@ export interface LocalGuildEmoji {
 
 export interface LocalConversation {
   id: string
+  readOnly?: boolean
   accountId?: string
   title: string
   kind: string
@@ -214,7 +215,7 @@ export interface LocalStatus {
   multiAccountSupported?: boolean
   multiAccountEnabled?: boolean
   pairingEmoji?: string
-  pairingMethod?: "google" | "qr"
+  pairingMethod?: "google" | "qr" | "web"
   qrDataUrl?: string
   qrExpiresAt?: string
   captchaExpiresAt?: string
@@ -346,8 +347,13 @@ export const localError = (error: unknown) =>
     /^Error invoking remote method '[^']+': (?:Error: )?/,
     ""
   )
-export const canSendLocally = (selection: LocalSelection) =>
+export const canSendLocally = (
+  selection: LocalSelection,
+  status?: LocalStatus
+) =>
   !!selection.conversation &&
+  !selection.conversation.readOnly &&
+  !(selection.service === "googlemessages" && status?.readOnly) &&
   selection.service !== "slack" &&
   (selection.service !== "imessage" ||
     (selection.conversation.kind === "direct" &&

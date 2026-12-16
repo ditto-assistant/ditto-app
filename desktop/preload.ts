@@ -57,6 +57,11 @@ ipcRenderer.on(
   }
 )
 
+declare const __DITTO_MESSAGES_CONNECTOR_QA__: boolean
+const messagesConnectorQA =
+  typeof __DITTO_MESSAGES_CONNECTOR_QA__ !== "undefined" &&
+  __DITTO_MESSAGES_CONNECTOR_QA__
+
 contextBridge.exposeInMainWorld("dittoDesktop", {
   platform: "electron",
   releaseChannel: desktopReleaseChannel,
@@ -96,7 +101,7 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
     ) => channelCall("files", service, options),
     channelLogin: (
       service: string,
-      options?: { addAccount?: boolean; method?: "google" | "qr" }
+      options?: { addAccount?: boolean; method?: "google" | "qr" | "web" }
     ) => channelCall("login", service, options),
     channelCancelLogin: (service: string) =>
       channelCall("cancel-login", service),
@@ -315,6 +320,7 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
   edgeNode: edgeNodePreload,
   egressTunnel: egressTunnelPreload,
   googleMessages: {
+    supportsWebPairing: messagesConnectorQA,
     openPrivateWindow: () =>
       ipcRenderer.invoke("desktop:google-messages-window"),
     signIn: () => ipcRenderer.invoke("desktop:google-messages-sign-in"),

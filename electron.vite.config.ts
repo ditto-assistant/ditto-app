@@ -13,6 +13,10 @@ const desktopReleaseChannel =
 export default defineConfig({
   main: {
     define: {
+      __DITTO_MESSAGES_CONNECTOR_QA__: JSON.stringify(
+        process.env.DITTO_MESSAGES_CONNECTOR_QA === "true" &&
+          process.env.DITTO_DESKTOP_REQUIRE_SIGNING !== "true"
+      ),
       __DITTO_DESKTOP_RELEASE_CHANNEL__: JSON.stringify(desktopReleaseChannel),
       __DITTO_DESKTOP_SIGNED_RELEASE__: JSON.stringify(
         process.env.DITTO_DESKTOP_REQUIRE_SIGNING === "true"
@@ -53,6 +57,10 @@ export default defineConfig({
   },
   preload: {
     define: {
+      __DITTO_MESSAGES_CONNECTOR_QA__: JSON.stringify(
+        process.env.DITTO_MESSAGES_CONNECTOR_QA === "true" &&
+          process.env.DITTO_DESKTOP_REQUIRE_SIGNING !== "true"
+      ),
       __DITTO_DESKTOP_RELEASE_CHANNEL__: JSON.stringify(desktopReleaseChannel),
     },
     plugins: [externalizeDepsPlugin()],
