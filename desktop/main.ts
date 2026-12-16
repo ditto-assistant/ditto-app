@@ -1110,31 +1110,7 @@ const computerKillSwitch = registerComputerKillSwitch({
       await sharedComputerService.stop()
     }
   },
-  openSafetySettings: () => {
-    const focusedCandidate = BrowserWindow.getFocusedWindow()
-    const focused =
-      (focusedCandidate &&
-      !focusedCandidate.isDestroyed() &&
-      desktopAppWebContents.has(focusedCandidate.webContents)
-        ? focusedCandidate
-        : null) ??
-      BrowserWindow.getAllWindows().find(
-        (win) =>
-          !win.isDestroyed() && desktopAppWebContents.has(win.webContents)
-      )
-    if (focused && !focused.isDestroyed()) {
-      focused.show()
-      focused.focus()
-      focused.webContents.send("desktop:command", "settings")
-      return
-    }
-    const created = createMainWindow()
-    created.webContents.once("did-finish-load", () => {
-      if (!created.isDestroyed()) {
-        created.webContents.send("desktop:command", "settings")
-      }
-    })
-  },
+  openSafetySettings: () => sendDesktopCommand("settings"),
   trustedSender,
   isAppContents: (contents) => desktopAppWebContents.has(contents),
   logError: logDesktopError,
@@ -2026,9 +2002,34 @@ function installSessionGuards(): void {
 }
 
 function sendDesktopCommand(command: DesktopCommand): void {
-  const focusedWindow = BrowserWindow.getFocusedWindow()
-  if (!focusedWindow || focusedWindow.isDestroyed()) return
-  focusedWindow.webContents.send("desktop:command", command)
+  const focusedCandidate = BrowserWindow.getFocusedWindow()
+  const focused =
+    (focusedCandidate &&
+    !focusedCandidate.isDestroyed() &&
+    desktopAppWebContents.has(focusedCandidate.webContents)
+      ? focusedCandidate
+      : null) ??
+    BrowserWindow.getAllWindows().find(
+      (win) => !win.isDestroyed() && desktopAppWebContents.has(win.webContents)
+    )
+  if (focused && !focused.isDestroyed()) {
+    focused.show()
+    focused.focus()
+  }
+  const target = focused ?? createMainWindow()
+  const deliver = () => {
+    if (
+      !target.isDestroyed() &&
+      desktopAppWebContents.has(target.webContents)
+    ) {
+      target.webContents.send("desktop:command", command)
+    }
+  }
+  if (!focused || target.webContents.isLoadingMainFrame()) {
+    target.webContents.once("did-finish-load", deliver)
+  } else {
+    deliver()
+  }
 }
 
 let menuStopped = false

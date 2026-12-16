@@ -1,4 +1,4 @@
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   targetsError: false,
   targetsPending: false,
   endpointsError: false,
+  ready: (): boolean => true,
   planTier: 3,
   endpoints: [
     { id: "ep-1", slug: "work", model: "openai/gpt-5.6-luna" },
@@ -83,8 +84,12 @@ vi.mock("@/hooks/useInferenceEndpoints", () => ({
           data: undefined,
         }
       : {
-          isSuccess: true,
-          isPending: false,
+          get isSuccess() {
+            return mocks.ready()
+          },
+          get isPending() {
+            return !mocks.ready()
+          },
           isError: false,
           data: {
             endpoints: mocks.endpoints,
@@ -303,6 +308,7 @@ describe("TeleportTabContent", () => {
     mocks.targetsError = false
     mocks.targetsPending = false
     mocks.endpointsError = false
+    mocks.ready = () => true
     mocks.planTier = 3
     mocks.endpoints = [
       { id: "ep-1", slug: "work", model: "openai/gpt-5.6-luna" },
@@ -443,6 +449,28 @@ describe("TeleportTabContent", () => {
     flush()
     await screen.findByText("Could not load inference endpoints.")
     expect(screen.getByLabelText("Launch cloud session")).toBeDisabled()
+  })
+
+  it("uses the first endpoint when it arrives after the dialog opens", async () => {
+    const [ready, setReady] = createSignal(false)
+    mocks.ready = ready
+    mocks.capsules = [capsule]
+    mocks.launch.mockResolvedValue({
+      ok: { jobId: "job-1", threadId: "thread-9", agentId: "agent-1" },
+    })
+    renderTab()
+    fireEvent.click(screen.getByLabelText("Open heyditto-stack in Ditto Code"))
+    flush()
+    expect(await screen.findByLabelText("Launch cloud session")).toBeDisabled()
+    setReady(true)
+    flush()
+    fireEvent.click(screen.getByLabelText("Launch cloud session"))
+    await waitFor(() =>
+      expect(mocks.launch).toHaveBeenCalledWith(
+        "cap-1",
+        expect.objectContaining({ endpointId: "ep-1" })
+      )
+    )
   })
 
   it("launches a cloud session with the chosen harness, endpoint and prompt, then opens the thread", async () => {

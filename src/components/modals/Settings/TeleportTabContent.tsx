@@ -393,7 +393,10 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
       : BASE_HARNESSES
   )
   const [harness, setHarness] = createSignal<TeleportHarness>("claude-code")
-  const [endpointId, setEndpointId] = createSignal("")
+  const [chosenEndpoint, setEndpointId] = createSignal("")
+  const endpointId = () => chosenEndpoint() || endpoints()[0]?.id || ""
+  const validEndpoint = () =>
+    endpoints().some((endpoint) => endpoint.id === endpointId())
   const [prompt, setPrompt] = createSignal("")
   const [copied, setCopied] = createSignal(false)
 
@@ -430,7 +433,7 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
 
   const launch = async () => {
     const capsule = cloudCapsule()
-    if (!capsule) return
+    if (!capsule || !validEndpoint()) return
     try {
       const selectedHarness =
         harness() === "pi" && !handoffEnabled() && capsule.harnessKind !== "pi"
@@ -440,7 +443,7 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
         id: capsule.id,
         session: {
           harness: selectedHarness,
-          endpointId: endpointId() || undefined,
+          endpointId: endpointId(),
           prompt: prompt(),
         },
       })
@@ -780,7 +783,7 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
             </Button>
             <Button
               onClick={launch}
-              disabled={launchMutation.isPending || endpoints().length === 0}
+              disabled={launchMutation.isPending || !validEndpoint()}
               aria-label={t(msg("Launch cloud session"))}
             >
               <Show

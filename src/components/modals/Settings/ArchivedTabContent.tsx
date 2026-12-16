@@ -194,6 +194,11 @@ const ArchivedTabContent: Component = () => {
           />
         </div>
 
+        <Show when={archivedSessions.length >= 100}>
+          <p class="text-sm text-muted-foreground">
+            <T>Search covers only the 100 archived agents shown here.</T>
+          </p>
+        </Show>
         <Switch>
           {/* Error state — gated on "nothing to show" so a failed background
                 refetch keeps the last-known list on screen. */}

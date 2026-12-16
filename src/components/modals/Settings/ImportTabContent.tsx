@@ -154,7 +154,7 @@ export default function ImportTabContent() {
       if (result.err) {
         return {
           vendors: [],
-          error: result.err.message,
+          error: toUserFacingError(result.err, t).message,
         }
       }
       return {
@@ -444,7 +444,7 @@ export default function ImportTabContent() {
       }
       const result = await uploadPassportImport(vendor, file, target.kgID)
       if (result.err || !result.ok) {
-        const errText = result.err?.message ?? t(msg("Unknown error"))
+        const errText = toUserFacingError(result.err, t).message
         setErrorMessage(errText)
         toast.error(t(msg("Upload failed: {{error}}"), { error: errText }))
         return
@@ -493,9 +493,9 @@ export default function ImportTabContent() {
     try {
       const result = await commitPassportImport(current.id, {}, target.kgID)
       if (result.err || !result.ok) {
-        const errText = result.err?.message ?? t(msg("Unknown error"))
+        const errText = toUserFacingError(result.err, t).message
         setErrorMessage(errText)
-        toast.error(t(msg("Commit failed: {{error}}"), { error: errText }))
+        toast.error(t(msg("Import failed: {{error}}"), { error: errText }))
         return
       }
       setJob(result.ok)
