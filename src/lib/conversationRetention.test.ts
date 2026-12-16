@@ -6,6 +6,7 @@ import {
 } from "@tanstack/solid-query"
 import {
   createReleaseScheduler,
+  markViewportFill,
   retainHeadsOfUnwatchedFeeds,
   retainNewestPages,
 } from "./conversationRetention"
@@ -83,6 +84,20 @@ describe("retainHeadsOfUnwatchedFeeds", () => {
     expect(
       client.getQueryData<InfiniteData<Page, string>>(feedKey("a"))?.pageParams
     ).toEqual([""])
+  })
+
+  it("keeps one fill page and its cursor with a compact agent head", async () => {
+    const { client, observe, pagesOf } = setup()
+    const data = feed(9)
+    markViewportFill(data.pages[1])
+    client.setQueryData(feedKey("a"), data)
+    const { unsubscribe } = observe("a")
+    unsubscribe()
+    await nextTask()
+    expect(pagesOf("a")).toEqual(data.pages.slice(0, 2))
+    expect(
+      client.getQueryData<InfiniteData<Page, string>>(feedKey("a"))?.pageParams
+    ).toEqual(["", "1"])
   })
 
   // A socket frame marks an unwatched feed invalidated; releasing its pages

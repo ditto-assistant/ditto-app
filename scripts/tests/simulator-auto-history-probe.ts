@@ -25,7 +25,7 @@ const rows = Array.from({ length: 20 }, (_, i) => ({
     `auto-pair-${i}`,
     `Synthetic question ${i}`,
     Array.from(
-      { length: 24 },
+      { length: 120 },
       (_, j) =>
         `Paragraph ${j} of synthetic answer ${i}. This text makes the page tall enough to scroll.`
     ).join("\n\n")
@@ -58,7 +58,7 @@ try {
   const scroller = page.locator(".messages-scroll-view")
   await page.waitForFunction(
     () =>
-      document.querySelectorAll(".message-pair[data-message-id]").length === 5,
+      document.querySelectorAll(".message-pair[data-message-id]").length === 1,
     undefined,
     { timeout: 90_000 }
   )

@@ -6,7 +6,7 @@ import type { InfiniteData, Query, QueryCache } from "@tanstack/solid-query"
  * the whole session (CONVERSATION_GC_TIME_MS). Pages nobody can see are now
  * released, newest-first pages are always kept:
  *
- * - a feed nobody is showing keeps its head page (switching back opens it at
+ * - a feed nobody is showing keeps its head (switching back opens it at
  *   its newest page anyway, see `visiblePageCount`);
  * - the feed on screen keeps SETTLED_FEED_PAGES once its reader is back at
  *   the latest message after reading more than COLLAPSE_AFTER_PAGES back.
@@ -20,6 +20,19 @@ import type { InfiniteData, Query, QueryCache } from "@tanstack/solid-query"
 export const SETTLED_FEED_PAGES = 2
 /** A short look back keeps its pages, so it does not refetch on every peek. */
 export const COLLAPSE_AFTER_PAGES = 4
+
+// Remember only pages actually needed to fill a short viewport. A manual
+// scroll in a long chat must not make subsequent opens mount its older rows.
+// Object identity keeps this hint local to the cached page and out of storage.
+const viewportFills = new WeakSet<object>()
+export function markViewportFill(page: object) {
+  viewportFills.add(page)
+}
+
+export function retainedHeadPages(data?: InfiniteData<object>) {
+  const second = data?.pages?.[1]
+  return second && viewportFills.has(second) ? 2 : 1
+}
 
 const isConversationFeed = (query: Query) =>
   query.queryKey[0] === "conversations"
@@ -74,7 +87,9 @@ export function retainHeadsOfUnwatchedFeeds(cache: QueryCache): () => void {
     const timer = setTimeout(() => {
       timers.delete(timer)
       scheduled.delete(query)
-      if (query.getObserversCount() === 0) retainNewestPages(query, 1)
+      if (query.getObserversCount() !== 0) return
+      const data = query.state.data as InfiniteData<object> | undefined
+      retainNewestPages(query, retainedHeadPages(data))
     }, 0)
     timers.add(timer)
   })

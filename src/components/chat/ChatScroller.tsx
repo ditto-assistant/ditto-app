@@ -136,10 +136,15 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
         isStreaming: !!props.isStreaming,
       })
     )
+    // A single gallery can overflow by only a few pixels. Load enough
+    // history for a real scroll gesture without treating it as the top.
     const underfilled =
-      metrics.maxScroll === 0 &&
-      !!contentRef.querySelector(".message-pair[data-message-id]")
-    setAtTop(metrics.atOldest || underfilled)
+      metrics.maxScroll <= 16 &&
+      (metrics.maxScroll === 0
+        ? !!contentRef.querySelector(".message-pair[data-message-id]")
+        : contentRef.querySelectorAll(".message-pair[data-message-id]")
+            .length === 1)
+    setAtTop(metrics.atOldest || (underfilled && metrics.maxScroll === 0))
     if (underfilled) props.onUnderfilled?.()
     if (
       (movingOlder || grew) &&

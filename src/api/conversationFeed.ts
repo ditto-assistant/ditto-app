@@ -114,6 +114,8 @@ function needsSharedOwnerWaitForFeed(
 }
 
 export async function fetchConversationHistoryPage(options: {
+  /** Start or preserve a single-pair head ahead of older history. */
+  compactHead?: boolean
   uid: string
   graphID: string
   sessionID: string
@@ -125,7 +127,10 @@ export async function fetchConversationHistoryPage(options: {
   if (needsSharedOwnerWaitForFeed(graphID, sessionID)) {
     await waitForSharedAgentsRegistry(undefined, signal)
   }
-  const params = new URLSearchParams({ limit: "5" })
+  // Resolve the latest answer before downloading and mounting older Markdown.
+  // The scroller fills a short viewport through the normal server cursor.
+  const compact = options.compactHead && !cursor && sessionID !== "main"
+  const params = new URLSearchParams({ limit: compact ? "1" : "5" })
   if (cursor) params.set("cursor", cursor)
   if (sessionID !== "main") params.set("session_id", sessionID)
   if (options.excludeConnectorBatches)

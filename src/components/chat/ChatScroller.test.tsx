@@ -48,6 +48,28 @@ describe("ChatScroller", () => {
     await waitFor(() => expect(atTop).toHaveBeenLastCalledWith(true))
   })
 
+  it("fills a single gallery with only a few pixels of overflow", async () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      }
+    )
+    const underfilled = vi.fn()
+    render(() => (
+      <ChatScroller onUnderfilled={underfilled}>
+        <div class="message-pair" data-message-id="gallery" />
+      </ChatScroller>
+    ))
+    const view = document.querySelector<HTMLElement>(".chat-scroll-view")!
+    Object.defineProperties(view, {
+      scrollHeight: { configurable: true, value: 509 },
+      clientHeight: { configurable: true, value: 500 },
+    })
+    await waitFor(() => expect(underfilled).toHaveBeenCalled())
+  })
+
   it("does not carry a prior thread's scroll intent into the next thread", async () => {
     vi.stubGlobal(
       "ResizeObserver",
