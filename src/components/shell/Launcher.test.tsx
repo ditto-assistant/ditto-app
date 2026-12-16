@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
     | "googlemessages"
   )[],
   openPrimary: vi.fn(),
+  student: false,
 }))
 
 // Settings entry points read the onboarding stage, scoped to this account.
@@ -53,6 +54,12 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
     openArchive: vi.fn(),
   }),
 }))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => () => ({ student: mocks.student }),
+}))
+vi.mock("@/lib/studentPrivateThread", () => ({
+  activeGraphIsStudent: (state: { student: boolean }) => state.student,
+}))
 vi.mock("@/hooks/useHomeScreen", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/useHomeScreen")>()),
   mainSurface: () => "chats",
@@ -64,6 +71,7 @@ afterEach(() => {
   mocks.apps = []
   mocks.localServices = []
   mocks.openPrimary.mockClear()
+  mocks.student = false
   delete (window as { dittoDesktop?: unknown }).dittoDesktop
 })
 
@@ -91,6 +99,29 @@ describe("Tools launcher", () => {
         /router-|^Slack$|^Settings$|^Ditto Code$|^Connect apps$/
       )
     ).toBeNull()
+  })
+
+  it("opens Code from Tools, where the Chat/Code toggle used to be", async () => {
+    render(() => <Launcher />)
+    const menu = await openLauncher()
+    const items = within(menu)
+      .getAllByRole("menuitem")
+      .map((item) => item.textContent?.trim())
+    expect(items[0]).toBe("Code")
+    const code = within(menu).getByRole("menuitem", { name: "Code" })
+    await fireEvent.pointerDown(code, { pointerType: "mouse", button: 0 })
+    await fireEvent.pointerUp(code, { pointerType: "mouse", button: 0 })
+    await fireEvent.click(code)
+    flush()
+    expect(mocks.openPrimary).toHaveBeenCalledWith("code")
+  })
+
+  it("leaves Code out of a student space's Tools", async () => {
+    mocks.student = true
+    render(() => <Launcher />)
+    const menu = await openLauncher()
+    expect(within(menu).queryByRole("menuitem", { name: "Code" })).toBeNull()
+    expect(within(menu).getByText("Library")).toBeVisible()
   })
 
   it("does not duplicate Discord under On this Mac when desktop channels are available", async () => {

@@ -276,7 +276,7 @@ describe("Student Space UI and private thread routing", () => {
     expect(mocks.openFiles).toHaveBeenCalledWith({ workspaceId: null })
   })
 
-  it("keeps Code and Connect apps visible for a Space owner", () => {
+  it("keeps Connect apps visible for a Space owner, with Code in Tools", () => {
     mocks.isStudent = false
     render(() => (
       <ShellNavigationContext
@@ -291,7 +291,8 @@ describe("Student Space UI and private thread routing", () => {
     ))
     flush()
 
-    expect(screen.getByRole("button", { name: "Code" })).toBeTruthy()
+    // Code moved from the rail into the Tools launcher.
+    expect(screen.getByRole("button", { name: "Tools" })).toBeTruthy()
     expect(screen.getByText("Connect apps")).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Lessons" })).toBeNull()
   })
