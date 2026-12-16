@@ -75273,6 +75273,26 @@
     "Workflow editor": {
       "hash": "a166c6d07b5fd7d7",
       "source": "Workflow editor"
+    },
+    "Couldn't remove their access": {
+      "hash": "cab08430b4d2df24",
+      "source": "Couldn't remove their access"
+    },
+    "Couldn't share with them": {
+      "hash": "28bfb89682fb0d71",
+      "source": "Couldn't share with them"
+    },
+    "Share files": {
+      "hash": "cb8e65c438a13696",
+      "source": "Share files"
+    },
+    "Share files with friends without usernames": {
+      "hash": "efea9e8a814a84c1",
+      "source": "Share files with friends without usernames"
+    },
+    "You can now grant a friend access to a shared file even if they haven’t set a username. If sharing fails, Ditto explains the issue and keeps the selection in sync with the saved access.": {
+      "hash": "361e63f158dd0c3d",
+      "source": "You can now grant a friend access to a shared file even if they haven’t set a username. If sharing fails, Ditto explains the issue and keeps the selection in sync with the saved access."
     }
   }
 }

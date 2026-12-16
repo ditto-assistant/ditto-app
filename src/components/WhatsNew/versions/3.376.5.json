@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Share files",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Share files with friends without usernames",
+          "description": "You can now grant a friend access to a shared file even if they haven’t set a username. If sharing fails, Ditto explains the issue and keeps the selection in sync with the saved access."
+        }
+      ]
+    }
+  ]
+}
