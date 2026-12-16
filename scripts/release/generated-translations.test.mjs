@@ -159,6 +159,10 @@ test("recovery scope tolerates catalog drift but never malformed or forged data"
     (s) => {
       s["src/locales/fr.json"] = null
     },
+    // Every lock entry retired: an empty map is still well formed.
+    (s) => {
+      s["src/locales/.solid-translate.lock"].keys = {}
+    },
   ]
   const withFr = { ...config, targetLocales: ["es", "fr"] }
   for (const change of drifted) {
@@ -188,6 +192,11 @@ test("recovery scope tolerates catalog drift but never malformed or forged data"
     (s) => {
       s["src/locales/.solid-translate.lock"].version = 2
     },
+    // `Object.entries` of a primitive is empty, so these would pass the
+    // per-entry checks without ever being a lock map.
+    ...[true, 1, "keys"].map((keys) => (s) => {
+      s["src/locales/.solid-translate.lock"].keys = keys
+    }),
     (s) => {
       s["src/locales/es.json"].Hello = ""
     },

@@ -82,6 +82,7 @@ export function translationProblem(
     lock?.version !== 1 ||
     lock.sourceLocale !== config.sourceLocale ||
     !lock.keys ||
+    typeof lock.keys !== "object" ||
     Array.isArray(lock.keys)
   )
     return "invalid translation lock"
