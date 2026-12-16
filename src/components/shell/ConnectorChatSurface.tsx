@@ -197,7 +197,9 @@ import {
 } from "@/lib/groupMeMessageParts"
 import { useConnectorAvatar } from "@/hooks/useConnectorAvatar"
 import {
+  CONNECTOR_LONG_PRESS_MS,
   CONNECTOR_SWIPE_COMMIT_PX,
+  CONNECTOR_TAP_SLOP_PX,
   connectorGestureTargetIsInteractive,
   connectorQuickReactionEmoji,
   type ConnectorTapPoint,
@@ -301,6 +303,13 @@ function noteGesture(entry: string): void {
  * The legacy ~300ms delay is covered; any fresh input disarms it immediately.
  */
 const QUICK_REACTION_CLICK_SHIELD_MS = 500
+
+/**
+ * How long after a hold opened the menu a `contextmenu` for that same hold is
+ * still treated as its echo (Android fires one ~500ms into a hold) rather than
+ * a new request.
+ */
+const LONG_PRESS_CONTEXTMENU_GRACE_MS = 1500
 
 /** How far a click may sit from the tap before it is a different gesture. */
 const CLICK_SHIELD_RADIUS_PX = 32
@@ -2440,6 +2449,18 @@ const PlatformMessageRow: Component<{
       return
     }
     if (!rowIsActionable()) return
+    // Android fires `contextmenu` for the same hold the row's own timer has
+    // already turned into a menu. That menu owns the press: swallow the
+    // browser's event rather than re-placing the menu and buzzing again.
+    if (
+      event instanceof MouseEvent &&
+      longPressOpenedAt !== null &&
+      performance.now() - longPressOpenedAt < LONG_PRESS_CONTEXTMENU_GRACE_MS
+    ) {
+      event.preventDefault()
+      event.stopPropagation()
+      return
+    }
     // A long press that the browser turned into `contextmenu` has already
     // decided; the deferred tap must not open a second menu behind it.
     taps.abort()
@@ -2741,6 +2762,91 @@ const PlatformMessageRow: Component<{
   /** Whether the tap recognizer saw this press go down. */
   let tapTracked = false
 
+  /**
+   * Press and hold → the menu, opened while the finger is still down.
+   *
+   * The row times the hold itself rather than waiting for `contextmenu`,
+   * which WebKit on iPhone never fires for touch: there a hold did nothing
+   * until release, and on text the touch was lost to native selection. The
+   * timer is armed only for a press the tap recognizer accepted, and any
+   * movement past the tap slop (a scroll, a swipe) or a cancel disarms it.
+   */
+  let longPressTimer: number | undefined
+  let longPressStart: { x: number; y: number } | null = null
+  /** When the current hold opened the menu; null when no hold has. */
+  let longPressOpenedAt: number | null = null
+  let clearLongPressClickGuard: (() => void) | undefined
+
+  const cancelLongPress = (): void => {
+    window.clearTimeout(longPressTimer)
+    longPressTimer = undefined
+    longPressStart = null
+  }
+
+  const armLongPress = (point: { x: number; y: number }): void => {
+    cancelLongPress()
+    longPressOpenedAt = null
+    longPressStart = { x: point.x, y: point.y }
+    longPressTimer = window.setTimeout(() => {
+      longPressTimer = undefined
+      const at = longPressStart
+      longPressStart = null
+      if (!at || activePointerId === null || contextPoint()) return
+      // The hold has decided: the release must not also count as a tap, and
+      // the row must not start following the finger as a swipe.
+      taps.abort("long-press")
+      swipe.abort()
+      noteGesture("long-press")
+      longPressOpenedAt = performance.now()
+      openContextAt(at)
+    }, CONNECTOR_LONG_PRESS_MS)
+  }
+
+  /**
+   * The menu opens under the finger, so the release can be followed by
+   * compatibility mouse events on whatever is now beneath it: a mousedown
+   * that moves focus out of the just-opened menu (which closes it) and a
+   * click on a menu item. Swallow both, near the release point and briefly;
+   * the menu is outside the transcript, so this listens on the document.
+   */
+  const armLongPressClickGuard = (near: { x: number; y: number }): void => {
+    clearLongPressClickGuard?.()
+    const ownerDocument = row?.ownerDocument
+    if (!ownerDocument) return
+    const swallow = (event: MouseEvent): void => {
+      if (
+        event.detail === 0 ||
+        Math.hypot(event.clientX - near.x, event.clientY - near.y) >
+          CLICK_SHIELD_RADIUS_PX
+      ) {
+        return
+      }
+      clear()
+      event.preventDefault()
+      event.stopPropagation()
+    }
+    const blockFocusSteal = (event: MouseEvent): void => {
+      if (
+        Math.hypot(event.clientX - near.x, event.clientY - near.y) <=
+        CLICK_SHIELD_RADIUS_PX
+      ) {
+        event.preventDefault()
+      }
+    }
+    const clear = (): void => {
+      window.clearTimeout(timer)
+      ownerDocument.removeEventListener("mousedown", blockFocusSteal, true)
+      ownerDocument.removeEventListener("click", swallow, true)
+      ownerDocument.removeEventListener("pointerdown", clear, true)
+      clearLongPressClickGuard = undefined
+    }
+    const timer = window.setTimeout(clear, QUICK_REACTION_CLICK_SHIELD_MS)
+    ownerDocument.addEventListener("mousedown", blockFocusSteal, true)
+    ownerDocument.addEventListener("click", swallow, true)
+    ownerDocument.addEventListener("pointerdown", clear, true)
+    clearLongPressClickGuard = clear
+  }
+
   const isTouchGesture = (event: PointerEvent): boolean =>
     event.pointerType === "touch" || event.pointerType === "pen"
 
@@ -2756,6 +2862,8 @@ const PlatformMessageRow: Component<{
   })
 
   onCleanup(() => {
+    cancelLongPress()
+    clearLongPressClickGuard?.()
     taps.abort()
     swipe.abort()
     window.clearTimeout(swipeSettleTimer)
@@ -2885,6 +2993,7 @@ const PlatformMessageRow: Component<{
         if (!tapTracked) return
         noteGesture(`down accepted pending=${taps.isPending()}`)
         taps.down(gesturePoint(event))
+        armLongPress({ x: event.clientX, y: event.clientY })
       }}
       onPointerMove={(event) => {
         if (!isTouchGesture(event)) return
@@ -2892,6 +3001,15 @@ const PlatformMessageRow: Component<{
         // not part of the gesture being followed.
         if (activePointerId === null || event.pointerId !== activePointerId) {
           return
+        }
+        if (
+          longPressStart &&
+          Math.hypot(
+            event.clientX - longPressStart.x,
+            event.clientY - longPressStart.y
+          ) > CONNECTOR_TAP_SLOP_PX
+        ) {
+          cancelLongPress()
         }
         if (tapTracked) taps.move(gesturePoint(event))
         if (!swipe.move(gesturePoint(event)) || swipeCaptured) return
@@ -2916,6 +3034,14 @@ const PlatformMessageRow: Component<{
           return
         }
         activePointerId = null
+        cancelLongPress()
+        if (longPressOpenedAt !== null) {
+          // The hold already opened the menu; this release ends it, nothing
+          // more. Not a tap, not a swipe, and not a click on the menu.
+          swipe.abort()
+          armLongPressClickGuard({ x: event.clientX, y: event.clientY })
+          return
+        }
         if (swipe.isSwiping()) {
           swipe.up()
           armSwipeClickGuard()
@@ -2935,6 +3061,7 @@ const PlatformMessageRow: Component<{
           return
         }
         activePointerId = null
+        cancelLongPress()
         swipe.abort()
         taps.abort("pointercancel")
       }}

@@ -34,6 +34,18 @@ export const CONNECTOR_TAP_SLOP_PX = 10
  */
 export const CONNECTOR_DOUBLE_TAP_MS = 260
 
+/**
+ * How long a still finger must stay down before the press opens the menu.
+ *
+ * The row runs its own timer instead of waiting for the browser's
+ * `contextmenu`: WebKit on iPhone (Safari and the home-screen app) never fires
+ * `contextmenu` for a touch hold, so a hold there did nothing until release,
+ * or lost the touch to native text selection. Shorter than the ~500ms iOS
+ * text-selection delay so the menu wins wherever selection is still allowed,
+ * and long enough that a deliberate tap (well under 300ms) never reaches it.
+ */
+export const CONNECTOR_LONG_PRESS_MS = 450
+
 /** Two taps further apart than this are two separate taps, not a double tap. */
 export const CONNECTOR_DOUBLE_TAP_SLOP_PX = 32
 
