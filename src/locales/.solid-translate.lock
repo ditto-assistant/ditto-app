@@ -75293,6 +75293,26 @@
     "You can now grant a friend access to a shared file even if they haven’t set a username. If sharing fails, Ditto explains the issue and keeps the selection in sync with the saved access.": {
       "hash": "361e63f158dd0c3d",
       "source": "You can now grant a friend access to a shared file even if they haven’t set a username. If sharing fails, Ditto explains the issue and keeps the selection in sync with the saved access."
+    },
+    "A clearer introduction to Ditto": {
+      "hash": "df744eeb8176a14b",
+      "source": "A clearer introduction to Ditto"
+    },
+    "Continue to Ditto.": {
+      "hash": "d890682bc49786e3",
+      "source": "Continue to Ditto."
+    },
+    "Create your free account and give Ditto its first job.": {
+      "hash": "6c3b2a017870b74f",
+      "source": "Create your free account and give Ditto its first job."
+    },
+    "One agent that runs everything.": {
+      "hash": "8ac3326d4cdedc20",
+      "source": "One agent that runs everything."
+    },
+    "Signup and sign-in now describe Ditto as one agent that runs everything, matching Ditto's messaging elsewhere. Specialized signup experiences keep their tailored descriptions.": {
+      "hash": "4c579bf1067a0984",
+      "source": "Signup and sign-in now describe Ditto as one agent that runs everything, matching Ditto's messaging elsewhere. Specialized signup experiences keep their tailored descriptions."
     }
   }
 }
