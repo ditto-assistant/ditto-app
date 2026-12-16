@@ -3131,6 +3131,26 @@ function LocalChatSurfaceInner(props: {
     clearTimeout(loginTimer)
     clearTimeout(qrExpiryTimer)
   })
+  const needsGoogleVerification = () =>
+    service() === "googlemessages" &&
+    Boolean(window.dittoDesktop?.googleMessages?.openPrivateWindow) &&
+    (error() || state()?.error || state()?.status?.detail || "").includes(
+      "Google requires an extra security check"
+    )
+
+  const openPrivateMessages = async () => {
+    try {
+      const result =
+        await window.dittoDesktop?.googleMessages?.openPrivateWindow?.()
+      if (result?.ok) return
+    } catch {
+      // Never show navigation errors, which can contain account details.
+    }
+    toast.error(
+      "Couldn’t open the private Messages window. Check your Ditto sign-in."
+    )
+  }
+
   const openGoogleMessagesWeb = async () => {
     try {
       const result = await window.dittoDesktop?.openExternal(
@@ -4092,13 +4112,15 @@ function LocalChatSurfaceInner(props: {
                 : `${localServiceName(service())} on this Mac`}
             </h2>
             <p role="status">
-              {formatLocalStatusDetail(
-                service(),
-                error() ||
-                  state()?.error ||
-                  state()?.status?.detail ||
-                  "Checking local connection…"
-              )}
+              {needsGoogleVerification()
+                ? "Google needs to verify this device. Sign in and match the emoji in a private Ditto window. You can use Messages there until you quit Ditto or switch accounts. Native chat sync remains disconnected."
+                : formatLocalStatusDetail(
+                    service(),
+                    error() ||
+                      state()?.error ||
+                      state()?.status?.detail ||
+                      "Checking local connection…"
+                  )}
             </p>
             <Show
               when={state()?.status?.connected}
@@ -4607,26 +4629,63 @@ function LocalChatSurfaceInner(props: {
                   state()?.status?.configured !== false
                 }
               >
+                <Show when={needsGoogleVerification()}>
+                  <button
+                    type="button"
+                    class="ditto-local-primary-action"
+                    onClick={() => void openPrivateMessages()}
+                  >
+                    Open private Messages window
+                  </button>
+                </Show>
                 <button
                   type="button"
-                  class="ditto-local-primary-action"
+                  class={
+                    needsGoogleVerification()
+                      ? undefined
+                      : "ditto-local-primary-action"
+                  }
                   disabled={busy()}
                   onClick={() => void connect()}
                 >
                   {busy()
                     ? "Waiting for sign-in…"
-                    : state()?.status?.reconnectRequired
-                      ? service() === "discord"
-                        ? "Reconnect Discord account (QR code)"
-                        : service() === "googlemessages"
-                          ? "Reconnect with Google"
-                          : `Reconnect ${localServiceName(service())}`
-                      : service() === "discord"
-                        ? "Connect Discord account (QR code)"
-                        : service() === "googlemessages"
-                          ? "Sign in with Google"
-                          : "Connect on this Mac"}
+                    : needsGoogleVerification()
+                      ? "Retry native sync"
+                      : state()?.status?.reconnectRequired
+                        ? service() === "discord"
+                          ? "Reconnect Discord account (QR code)"
+                          : service() === "googlemessages"
+                            ? "Reconnect with Google"
+                            : `Reconnect ${localServiceName(service())}`
+                        : service() === "discord"
+                          ? "Connect Discord account (QR code)"
+                          : service() === "googlemessages"
+                            ? "Sign in with Google"
+                            : "Connect on this Mac"}
                 </button>
+                <Show
+                  when={
+                    service() === "googlemessages" &&
+                    !busy() &&
+                    !needsGoogleVerification() &&
+                    Boolean(
+                      window.dittoDesktop?.googleMessages?.openPrivateWindow
+                    )
+                  }
+                >
+                  <button
+                    type="button"
+                    onClick={() => void openPrivateMessages()}
+                  >
+                    Open private Messages window
+                  </button>
+                  <p>
+                    Sign in directly with Google in Ditto. This window stays
+                    separate from native sync and clears when you quit or switch
+                    accounts.
+                  </p>
+                </Show>
                 <Show when={service() === "googlemessages" && !busy()}>
                   <button
                     type="button"
