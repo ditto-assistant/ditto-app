@@ -79,6 +79,10 @@ import { GraphEncryptionPanel } from "@/components/modals/Settings/GraphEncrypti
 import MobileEgressTunnel from "@/components/mobile/MobileEgressTunnel"
 import { CompanyShowcaseHandoffCard } from "@/components/modals/Settings/CompanyShowcaseHandoffCard"
 import { SpaceMCPServersPanel } from "@/components/modals/Settings/SpaceMCPServersPanel"
+import {
+  OrgStudentChatBillingCard,
+  SpaceStudentChatBillingCard,
+} from "@/components/modals/Settings/StudentChatBillingCard"
 import { SpaceTemplatesSection } from "@/components/spaceTemplates/SpaceTemplatesSection"
 import SpaceMergeDialog from "@/components/merge/SpaceMergeDialog"
 import type { ManagedSpace } from "@/components/spaceTemplates/SpaceTemplatePublishCard"
@@ -1818,9 +1822,15 @@ export default function KnowledgeGraphsTabContent(props: {
             <Show when={selectedAppId()}>
               <SpaceMCPServersPanel appId={selectedAppId} />
               <SpaceThreadPrivacyCard appId={selectedAppId} />
+              <SpaceStudentChatBillingCard appId={selectedAppId} />
             </Show>
             <Show when={managedCompany()}>
               {(company) => <CompanyShowcaseHandoffCard company={company()} />}
+            </Show>
+            <Show when={managedCompany()?.id} keyed>
+              {(companyId) => (
+                <OrgStudentChatBillingCard companyId={companyId} />
+              )}
             </Show>
             <SubscribersList kg={selectedAppId} />
             <Show when={archivableGraph()}>

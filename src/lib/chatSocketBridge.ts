@@ -1046,6 +1046,12 @@ export function streamErrorDisplayMessage(event: ChatSocketEvent): string {
       return "**Your subscription has expired.** Renew it in Settings → Usage to continue."
     case "resource_payment_hold":
       return "**Your billing needs attention.** Resolve the payment hold in Settings → Usage to continue."
+    case "course_coach_limit_reached":
+      return "**You've reached this course's monthly coach limit.** Ask your instructor for more."
+    case "course_coach_credits_required":
+      return "**This course's coach uses your Ditto credits.** Add credits in Settings → Usage to keep using the coach."
+    case "course_coach_billing_refused":
+      return "**This course's coach billing changed.** Send your message again."
     case "resource_spend_limit_reached":
       return "**Monthly spending limit reached.** An owner or admin can raise it in Settings → Usage."
     case "wallet_funds_exhausted":
