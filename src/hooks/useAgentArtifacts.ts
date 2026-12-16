@@ -9,6 +9,7 @@ import {
   useQueryClient,
 } from "@tanstack/solid-query"
 import type { Accessor } from "solid-js"
+import { notifyError } from "@/lib/errors"
 import { toast } from "@/lib/toast"
 import {
   type AgentProject,
@@ -1651,20 +1652,28 @@ export function useGrantShareAccess() {
     mutationFn: (input: {
       shareId: string
       username?: string
+      userId?: string
       groupId?: string
     }) =>
       grantShareAccess(input.shareId, {
         username: input.username,
+        userId: input.userId,
         groupId: input.groupId,
       }),
-    onSuccess: (_, input) => {
-      queryClient.invalidateQueries({
-        queryKey: agentArtifactKeys.shareAccess(input.shareId, authUser()?.uid),
-      })
+    onSuccess: (grant, input) => {
+      const key = agentArtifactKeys.shareAccess(input.shareId, authUser()?.uid)
+      // Show the grant right away; the refetch below confirms it.
+      queryClient.setQueryData<ShareAccessGrant[]>(key, (current) => [
+        ...(current ?? []).filter((entry) => entry.id !== grant.id),
+        grant,
+      ])
+      queryClient.invalidateQueries({ queryKey: key })
     },
     onError: (error) => {
-      console.error("Failed to grant share access:", error)
-      toast.error(t(msg("Failed to update access")))
+      notifyError(error, t, {
+        operation: t(msg("Couldn't share with them")),
+        where: "share-access-grant",
+      })
     },
   }))
 }
@@ -1678,13 +1687,17 @@ export function useRevokeShareAccess() {
     mutationFn: (input: { shareId: string; accessId: string }) =>
       revokeShareAccess(input.shareId, input.accessId),
     onSuccess: (_, input) => {
-      queryClient.invalidateQueries({
-        queryKey: agentArtifactKeys.shareAccess(input.shareId, authUser()?.uid),
-      })
+      const key = agentArtifactKeys.shareAccess(input.shareId, authUser()?.uid)
+      queryClient.setQueryData<ShareAccessGrant[]>(key, (current) =>
+        (current ?? []).filter((entry) => entry.id !== input.accessId)
+      )
+      queryClient.invalidateQueries({ queryKey: key })
     },
     onError: (error) => {
-      console.error("Failed to revoke share access:", error)
-      toast.error(t(msg("Failed to remove friend access")))
+      notifyError(error, t, {
+        operation: t(msg("Couldn't remove their access")),
+        where: "share-access-revoke",
+      })
     },
   }))
 }

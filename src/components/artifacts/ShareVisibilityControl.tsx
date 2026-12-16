@@ -126,12 +126,15 @@ function ShareAccessDialog(props: {
     )
   const accessBusy = () => grantAccess.isPending || revokeAccess.isPending
 
+  // Friends who never claimed a username are granted by uid (FB-153).
   const toggleFriend = (uid: string, username: string) => {
     const grant = grantForUid(uid)
     if (grant) {
       revokeAccess.mutate({ shareId: props.shareId, accessId: grant.id })
-    } else {
+    } else if (username) {
       grantAccess.mutate({ shareId: props.shareId, username })
+    } else {
+      grantAccess.mutate({ shareId: props.shareId, userId: uid })
     }
   }
   const toggleGroup = (appID: string, kgID: string) => {
@@ -192,10 +195,15 @@ function ShareAccessDialog(props: {
                               type="checkbox"
                               class="h-4 w-4 accent-primary"
                               checked={!!grantForUid(user().uid)}
-                              disabled={accessBusy() || !user().username}
-                              onChange={() =>
+                              disabled={accessBusy()}
+                              onChange={(event) => {
+                                // The grants list owns this box: undo the
+                                // browser's toggle until the server answers.
+                                event.currentTarget.checked = !!grantForUid(
+                                  user().uid
+                                )
                                 toggleFriend(user().uid, user().username ?? "")
-                              }
+                              }}
                             />
                             <span class="min-w-0 flex-1 truncate">
                               {friendDisplayName(user())}
@@ -234,7 +242,13 @@ function ShareAccessDialog(props: {
                         class="h-4 w-4 accent-primary"
                         checked={!!grantForGroup(group.appID, group.kgID)}
                         disabled={accessBusy()}
-                        onChange={() => toggleGroup(group.appID, group.kgID)}
+                        onChange={(event) => {
+                          event.currentTarget.checked = !!grantForGroup(
+                            group.appID,
+                            group.kgID
+                          )
+                          toggleGroup(group.appID, group.kgID)
+                        }}
                       />
                       <span
                         class="min-w-0 flex-1 truncate"
