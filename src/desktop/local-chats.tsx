@@ -3159,12 +3159,10 @@ function LocalChatSurfaceInner(props: {
   const supportsWebPairing = () =>
     canPairMessages() &&
     window.dittoDesktop?.googleMessages?.supportsWebPairing === true
-  const preferWebPairing = () =>
-    supportsWebPairing() && needsGoogleVerification()
   const webPairingNotice =
-    "Ditto and authorized agents get read-only access to recent texts through this Mac. Attachments are unavailable. Opening a chat can mark it as read."
+    "Ditto and authorized agents can read recent texts and request sends. You confirm each send on this Mac. Opening a chat can mark it as read. Attachments are unavailable."
   const webPairingStorage =
-    "Your browser profile stays on this Mac. Pairing survives restarts until you disconnect."
+    "Ditto saves a separate browser profile on this Mac so you stay paired after restarting. Disconnect to remove it."
   const openPrivateMessages = async () => {
     try {
       const result =
@@ -4137,7 +4135,7 @@ function LocalChatSurfaceInner(props: {
           >
             <ConnectorLogo provider={service()} size={42} />
             <h2>
-              {preferWebPairing()
+              {needsGoogleVerification() && supportsWebPairing()
                 ? "Finish pairing your phone"
                 : needsGoogleVerification()
                   ? "Phone pairing didn’t start"
@@ -4150,7 +4148,7 @@ function LocalChatSurfaceInner(props: {
                       : `${localServiceName(service())} on this Mac`}
             </h2>
             <p role="status">
-              {preferWebPairing()
+              {needsGoogleVerification() && supportsWebPairing()
                 ? "Google sign-in worked, but Google blocked direct pairing. Continue in Ditto and match the emoji on your phone."
                 : needsGoogleVerification()
                   ? "Google sign-in worked, but an extra security check blocked pairing. Ditto agents can’t access your phone’s messages yet."
@@ -4279,7 +4277,9 @@ function LocalChatSurfaceInner(props: {
                       {service() === "googlemessages"
                         ? state()?.status?.readOnly
                           ? "Choose a chat to read recent texts. Opening a chat can mark it as read. Sending and attachments are unavailable."
-                          : "Choose a conversation in the sidebar."
+                          : state()?.status?.pairingMethod === "web"
+                            ? "Choose a chat to read recent texts. You confirm each send on this Mac. Attachments are unavailable."
+                            : "Choose a conversation in the sidebar."
                         : "Choose a server channel or DM in the sidebar."}
                     </p>
                     <Show
@@ -4641,7 +4641,7 @@ function LocalChatSurfaceInner(props: {
                 />
               )}
             </Show>
-            <Show when={preferWebPairing()}>
+            <Show when={supportsWebPairing() && !busy()}>
               <p class="ditto-gm-consent">{webPairingNotice}</p>
             </Show>
             <div class="ditto-local-setup-actions">
@@ -4660,10 +4660,13 @@ function LocalChatSurfaceInner(props: {
                     class="ditto-local-primary-action"
                     disabled={busy()}
                     onClick={() =>
-                      void connect(false, preferWebPairing() ? "web" : "google")
+                      void connect(
+                        false,
+                        supportsWebPairing() ? "web" : "google"
+                      )
                     }
                   >
-                    {preferWebPairing()
+                    {supportsWebPairing()
                       ? "Pair with Google"
                       : busy()
                         ? "Waiting for sign-in…"
@@ -4739,7 +4742,11 @@ function LocalChatSurfaceInner(props: {
                 when={
                   service() !== "imessage" &&
                   service() !== "slack" &&
-                  state()?.status?.connected &&
+                  (state()?.status?.connected ||
+                    (canPairMessages() &&
+                      state()?.status?.pairingMethod === "web" &&
+                      !state()?.status?.loginPending &&
+                      !state()?.status?.restoring)) &&
                   !(
                     service() === "discord" &&
                     (multiAccountFlag() || connectedAccounts().length > 1)
@@ -4758,7 +4765,7 @@ function LocalChatSurfaceInner(props: {
               </Show>
             </div>
             <Show when={messagesSetup() && !busy()}>
-              <Show when={preferWebPairing()}>
+              <Show when={supportsWebPairing()}>
                 <p class="ditto-gm-profile">{webPairingStorage}</p>
               </Show>
               <div class="ditto-gm-options">
@@ -4774,20 +4781,11 @@ function LocalChatSurfaceInner(props: {
                   </button>
                   <Show when={showAlternatives()}>
                     <div class="ditto-gm-alternatives">
-                      <Show when={preferWebPairing()}>
+                      <Show when={supportsWebPairing()}>
                         <button type="button" onClick={() => void connect()}>
-                          Retry direct pairing
-                        </button>
-                      </Show>
-                      <Show when={supportsWebPairing() && !preferWebPairing()}>
-                        <p>
-                          {webPairingNotice} {webPairingStorage}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => void connect(false, "web")}
-                        >
-                          Pair with Google
+                          {needsGoogleVerification()
+                            ? "Retry direct pairing"
+                            : "Use direct pairing"}
                         </button>
                       </Show>
                       <p>

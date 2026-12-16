@@ -287,11 +287,6 @@ function machineChatConnectorsEnabled(): boolean {
 let activeDesktopUid: string | null = null
 const messagesWindow = new GoogleMessagesWindow()
 let messagesOwner: string | null = null
-declare const __DITTO_MESSAGES_CONNECTOR_QA__: boolean
-const messagesConnectorQA =
-  typeof __DITTO_MESSAGES_CONNECTOR_QA__ !== "undefined" &&
-  __DITTO_MESSAGES_CONNECTOR_QA__
-
 const messagesWeb = new GoogleMessagesWeb(
   () => (messagesOwner === activeDesktopUid ? messagesOwner : null),
   getLocalChannelsDir,
@@ -457,7 +452,7 @@ function getChannelRuntime() {
         cancelCaptcha: () => cancelDiscordCaptcha("closed"),
       },
       googleMessagesDeps: {
-        webConnector: messagesConnectorQA ? messagesWeb : undefined,
+        webConnector: messagesWeb,
         sidecar: googleMessagesSidecar,
         vault: googleMessagesVault,
         isSessionPersistenceEnabled: () =>

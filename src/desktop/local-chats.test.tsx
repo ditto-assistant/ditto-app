@@ -1404,7 +1404,58 @@ describe("Local Discord organized directory UI", () => {
     }
   )
 
-  it("offers agent pairing after verification fails and cancels the pending request", async () => {
+  it("allows confirmed texts but rejects files before sending on Google Messages Web", async () => {
+    const conversation = {
+      id: "102",
+      title: "Test",
+      kind: "direct",
+      pairingMethod: "web" as const,
+      readOnly: false,
+    }
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      pairingMethod: "web",
+      readOnly: false,
+    })
+    channelConversations.mockResolvedValue([conversation])
+    await refreshChannel("googlemessages")
+    const selection = { service: "googlemessages", conversation } as const
+    setLocalSelection(selection)
+    flush()
+    expect(localConnection(localHeaderSession()!)?.capabilities).toMatchObject({
+      canSend: true,
+      sendHint: expect.stringContaining("Confirm each send"),
+    })
+    const channelSend = vi.fn()
+    await expect(
+      sendLocalMessage({ channelSend }, selection, "hello", {
+        files: [new File(["test"], "test.txt")],
+      })
+    ).rejects.toThrow(/text only/)
+    expect(channelSend).not.toHaveBeenCalled()
+  })
+
+  it("can disconnect an expired Web profile before switching pairing methods", async () => {
+    channelStatus.mockResolvedValue({
+      connected: false,
+      configured: true,
+      pairingMethod: "web",
+    })
+    channelConversations.mockResolvedValue([])
+    await refreshChannel("googlemessages")
+    setLocalSelection({ service: "googlemessages" })
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+    await fireEvent.click(
+      await surface.findByRole("button", { name: "Disconnect this computer" })
+    )
+    expect(channelLogout).toHaveBeenCalledWith("googlemessages")
+  })
+
+  it("offers agent pairing first, preserves direct pairing and cancels the pending request", async () => {
     channelStatus.mockResolvedValue({ connected: false, configured: true })
     channelConversations.mockResolvedValue([])
     await refreshChannel("googlemessages")
@@ -1422,23 +1473,35 @@ describe("Local Discord organized directory UI", () => {
     try {
       const surface = render(() => <LocalChatSurface surface={DummySurface} />)
       const pair = { name: "Pair with Google" }
-      expect(surface.queryByRole("button", pair)).toBeNull()
+      expect(await surface.findByRole("button", pair)).toBeTruthy()
+      expect(channelLogin).not.toHaveBeenCalled()
+      await fireEvent.click(
+        surface.getByRole("button", { name: "Other ways to connect" })
+      )
       channelLogin.mockRejectedValueOnce(
         new Error(
           "Google requires an extra security check before it can show your phone."
         )
       )
       await fireEvent.click(
-        await surface.findByRole("button", { name: "Sign in with Google" })
+        await surface.findByRole("button", { name: "Use direct pairing" })
+      )
+      expect(channelLogin).toHaveBeenLastCalledWith("googlemessages", {
+        method: "google",
+      })
+      await surface.findByText(
+        /Google sign-in worked, but Google blocked direct pairing/
       )
       const action = await surface.findByRole("button", pair)
       expect(
         surface.getByText(
-          /authorized agents get read-only access to recent texts.*Attachments are unavailable.*mark it as read/
+          /authorized agents can read recent texts and request sends.*confirm each send.*mark it as read.*Attachments are unavailable/
         )
       ).toBeTruthy()
       expect(
-        surface.getByText(/browser profile stays on this Mac/)
+        surface.getByText(
+          /browser profile on this Mac.*stay paired after restarting.*Disconnect to remove it/
+        )
       ).toBeTruthy()
       expect(channelLogin).toHaveBeenCalledTimes(1)
       const pending = Promise.withResolvers<{ connected: false }>()

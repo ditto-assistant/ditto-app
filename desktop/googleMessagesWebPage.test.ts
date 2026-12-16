@@ -46,7 +46,8 @@ it.each(["/web/conversations/42", "/web/u/1/conversations/42"])(
         title: "Example",
         kind: "direct",
         archived: false,
-        readOnly: true,
+        pairingMethod: "web",
+        readOnly: false,
       },
     ])
     expect(

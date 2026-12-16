@@ -105,6 +105,7 @@ export interface LocalGuildEmoji {
 
 export interface LocalConversation {
   id: string
+  pairingMethod?: "google" | "qr" | "web"
   readOnly?: boolean
   accountId?: string
   title: string
@@ -1094,13 +1095,23 @@ export async function sendLocalMessage(
   const { service, conversation } = selection
   const files = options?.files ?? []
   if (service === "googlemessages") {
+    if (
+      conversation?.pairingMethod === "web" &&
+      (files.length || options?.replyToMessageId || options?.mentions?.length)
+    ) {
+      throw new Error("This Google Messages session supports text only.")
+    }
     if (options?.replyToMessageId || options?.mentions?.length)
       throw new Error(
         "Google Messages currently supports text and attachments. Remove replies or mentions before sending."
       )
     const content = text.trim()
     if (!content && files.length === 0)
-      throw new Error("Enter a message or attach a file.")
+      throw new Error(
+        conversation?.pairingMethod === "web"
+          ? "Enter a message."
+          : "Enter a message or attach a file."
+      )
     if (content.length > 8000)
       throw new Error("Enter a message under 8,000 characters.")
     if (files.length > MAX_GOOGLE_MESSAGES_ATTACHMENTS)

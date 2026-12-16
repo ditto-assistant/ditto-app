@@ -3,6 +3,7 @@ import type { WebContents } from "electron"
 export type MessagesRequest =
   | { op: "status" }
   | { op: "conversations" }
+  | { op: "select"; id: string }
   | { op: "messages"; id: string; limit: number }
 
 // Serialized into an isolated world. Keep all selectors and helpers local.
@@ -57,12 +58,13 @@ async function renderedMessages(request: MessagesRequest) {
         title: title.slice(0, 512),
         kind: link.querySelector("mws-group-avatar") ? "group" : "direct",
         archived: false,
-        readOnly: true,
+        pairingMethod: "web",
+        readOnly: false,
       })
     }
     return items.length ? items : null
   }
-  if (request.op !== "messages") return null
+  if (request.op !== "messages" && request.op !== "select") return null
   const link = rows.get(request.id)
   if (!link || !link.isConnected) return null
   if (match[1] !== request.id) return { navigate: true }
@@ -87,6 +89,12 @@ async function renderedMessages(request: MessagesRequest) {
               location.pathname) &&
         !pane.matches('[aria-busy="true"]')
       ) {
+        if (request.op === "select") {
+          const title = link
+            .querySelector(".conversation-name")
+            ?.textContent?.trim()
+          return title && title.length <= 512 ? [{ title }] : null
+        }
         const messages = []
         const seen = new Set<string>()
         for (const row of Array.from(
@@ -154,17 +162,19 @@ export async function probeMessagesPage(
   }
   try {
     const initial = new URL(contents.getURL())
+    const thread = request.op === "messages" || request.op === "select"
     if (
       initial.origin !== "https://messages.google.com" ||
       !initial.pathname.startsWith("/web/")
     )
       return unavailable()
     if (
-      request.op === "messages" &&
+      thread &&
       (!/^[\w=-]{1,256}$/.test(request.id) ||
-        !Number.isSafeInteger(request.limit) ||
-        request.limit < 1 ||
-        request.limit > 100)
+        (request.op === "messages" &&
+          (!Number.isSafeInteger(request.limit) ||
+            request.limit < 1 ||
+            request.limit > 100)))
     )
       return unavailable()
     let frame = contents.mainFrame
@@ -180,7 +190,7 @@ export async function probeMessagesPage(
         },
       ])
     let result = await inspect()
-    if (request.op === "messages" && result?.navigate === true) {
+    if (thread && result?.navigate === true) {
       // Google does not identify its message pane. A full document load
       // discards any previous rows before trusting the selected sidebar link.
       if (
@@ -210,20 +220,17 @@ export async function probeMessagesPage(
         await new Promise((resolve) => setTimeout(resolve, 150))
       }
     }
-    if (
-      contents.isDestroyed() ||
-      (request.op === "messages" && !Array.isArray(result))
-    )
+    if (contents.isDestroyed() || (thread && !Array.isArray(result)))
       return unavailable()
     const finalURL = new URL(contents.getURL())
     if (
       finalURL.pathname.split("/conversations")[0] !==
         initial.pathname.split("/conversations")[0] ||
-      (request.op === "messages" &&
+      (thread &&
         !finalURL.pathname
           .replace(/\/$/, "")
           .endsWith("/conversations/" + request.id)) ||
-      (request.op !== "messages" && finalURL.pathname !== initial.pathname) ||
+      (!thread && finalURL.pathname !== initial.pathname) ||
       contents.mainFrame !== frame ||
       finalURL.origin !== initial.origin ||
       !result

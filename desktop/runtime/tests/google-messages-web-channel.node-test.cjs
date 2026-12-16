@@ -4,6 +4,7 @@ const { randomUUID } = require("node:crypto")
 const fs = require("node:fs")
 const os = require("node:os")
 const path = require("node:path")
+const { ChannelRelay } = require("../src/channel-relay.cjs")
 const { ChannelRuntime } = require("../channel-host.cjs")
 const { GoogleMessagesWebChannel } = require("../src/google-messages-web-channel.cjs")
 
@@ -14,17 +15,18 @@ function fixture(t, restored = false) {
   let active = restored
   const webConnector = {
     active: () => active,
+    activeAccountId: () => active ? "gm-web-1" : undefined,
     status: () => ({ connected: active, configured: true, loginPending: false,
       user: { id: "gm-web-1", displayName: "Test" } }),
     startLogin() { active = true; return this.status() },
     logout() { active = false },
     close() {},
     conversations: async accountId => [{ id: "conv-1", accountId }],
-    messages: async (id, limit, beforeId, accountId) => [{ id: "msg-1", accountId, conversationId: id }],
+    messages: async (id, limit, beforeId, accountId) => [{ id: "msg-1", accountId, channelId: id }],
     send: async (id, text, actionId, options) => {
       options.beforeSend()
       sends.push({ id, text, actionId, accountId: options.accountId })
-      return { id: "ack-1", content: text }
+      return { id: "ack-1", content: text, channelId: id, accountId: options.accountId, nonce: actionId, author: {isSelf:true} }
     },
   }
   const runtime = new ChannelRuntime({
@@ -55,7 +57,10 @@ test("web pairing uses the normal Google Messages account and send-claim pipelin
   }
   assert.deepEqual(sends, [{id:"conv-1", text:"hello", actionId:action, accountId:account}])
   await assert.rejects(call("send", "conv-1", "hello", randomUUID(), "wrong"))
-  await call("logout")
+  await assert.rejects(call("logout", "gm-web-other"), /account changed/)
+  assert.equal((await call("status")).connected, true)
+  await call("logout", account)
+  await assert.rejects(call("logout", account), /account changed/)
   assert.equal((await call("status")).connected, false)
 })
 
@@ -107,7 +112,6 @@ test("the read-only browser cannot claim or deliver a send", async t => {
 })
 
 test("agent relay reads the chosen opaque Messages thread under its paired account", async t => {
-  const { ChannelRelay } = require("../src/channel-relay.cjs")
   const { runtime, webConnector, sends } = fixture(t, true)
   webConnector.readOnly = true
   webConnector.conversations = async accountId => [
@@ -133,4 +137,74 @@ test("agent relay reads the chosen opaque Messages thread under its paired accou
   assert.equal(page.messages[0].timestamp, "")
   await assert.rejects(dispatch("read_messages", { channelId, accountId: "other" }))
   assert.deepEqual(sends, [])
+})
+
+test("agent lists, reads and sends to the exact paired thread once across relay retries", async t => {
+  const { runtime, sends } = fixture(t, true)
+  const relay = new ChannelRelay({ channelRuntime: runtime, canUseService: () => true })
+  const rpc = (action, params) => relay.dispatch("googlemessages", action, params, randomUUID(), Date.now()/1000 + 30)
+  const list = await rpc("list_conversations", {})
+  const accountId = list.accountId
+  const channelId = list.conversations[0].id
+  const params = { accountId, channelId, content: "test", actionId: randomUUID() }
+  assert.equal((await rpc("read_messages", params)).messages[0].channelId, channelId)
+  await assert.rejects(rpc("read_messages", {channelId}), /accountId/)
+  await assert.rejects(rpc("send_message", {...params,accountId:""}), /accountId/)
+  await assert.rejects(rpc("send_message", {...params,actionId:null}), /actionId/)
+  await assert.rejects(rpc("send_message", {...params,attachments:[{}]}), /text only/)
+  assert.equal(sends.length, 0)
+  assert.equal((await rpc("send_message", params)).message.id, "ack-1")
+  assert.equal((await rpc("send_message", params)).message.id, "ack-1")
+  await assert.rejects(rpc("send_message", {...params,channelId:"other"}), /different message/)
+  assert.equal(sends.length, 1)
+})
+
+test("a queued relay send rechecks the grant, deadline, lease and browser identity at click", async t => {
+  const { runtime, webConnector } = fixture(t, true)
+  let granted = true
+  let now = 1000
+  const relay = new ChannelRelay({channelRuntime:runtime, canUseService:()=>granted, now:()=>now})
+  let clicks = 0
+  const rpc = () => relay.dispatch("googlemessages","send_message",{
+    channelId:"c1",accountId:"gm-web-1",content:"test",actionId:randomUUID()
+  },randomUUID(), 5)
+  const queue = change => {
+    webConnector.send = async (_id, _text, _action, options) => {
+      change()
+      options.beforeSend()
+      clicks++
+    }
+  }
+  queue(() => {granted=false})
+  await assert.rejects(rpc(), /not shared/)
+  granted = true
+  queue(() => {now=5000})
+  await assert.rejects(rpc(), /Timed out/)
+  now = 1000
+  queue(() => {relay.leaseID=randomUUID()})
+  await assert.rejects(rpc(), /disconnected/)
+  queue(() => {webConnector.activeAccountId=()=>"gm-web-2"})
+  await assert.rejects(rpc(), /account changed/)
+  assert.equal(clicks,0)
+})
+
+test("an unverified click cannot be retried or delegated to a native session", async t => {
+  const { runtime, webConnector, call } = fixture(t,true)
+  const action = randomUUID()
+  let clicks = 0
+  webConnector.send = async (id,text,nonce,{accountId,beforeSend}) => {
+    beforeSend()
+    clicks++
+    assert.throws(beforeSend, /account changed/)
+    return {id:"wrong",content:text,channelId:id+"x",nonce,accountId,author:{isSelf:true}}
+  }
+  const send = () => call("send","c1","test",action,"gm-web-1")
+  await assert.rejects(send(), /uncertain/)
+  await assert.rejects(send(), /uncertain/)
+  assert.equal(clicks,1)
+  webConnector.logout()
+  const channel = runtime.channels.googleMessages
+  await assert.rejects(channel.send("c1","test",action,{accountId:"gm-web-1"}),/account changed/)
+  await assert.rejects(channel.messages("c1",5,"","gm-web-1"),/account changed/)
+  await assert.rejects(channel.conversations("gm-web-1"),/account changed/)
 })

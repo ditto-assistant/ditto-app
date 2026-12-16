@@ -14,6 +14,7 @@ import {
 } from "./identity/browserPasskeys"
 import { createSecureWebPreferences } from "./security"
 import { messagesOrigin } from "./googleMessagesWindow"
+import { sendWebText } from "./googleMessagesWebSend"
 import { probeMessagesPage } from "./googleMessagesWebPage"
 
 type Profile = {
@@ -40,7 +41,7 @@ const changed = () =>
 // Only Chromium manages the session. The marker holds a random local account
 // identifier, never Google identity, page content, cookies or credentials.
 export class GoogleMessagesWeb {
-  readonly readOnly = true
+  readonly readOnly = false
   private profile?: Profile
   private secured = new WeakSet<Electron.Session>()
 
@@ -173,7 +174,7 @@ export class GoogleMessagesWeb {
   private state(profile: Profile) {
     return {
       configured: true,
-      readOnly: true,
+      readOnly: false,
       connected: profile.connected,
       restoring: profile.restoringUntil > Date.now(),
       loginPending: profile.pending,
@@ -275,6 +276,44 @@ export class GoogleMessagesWeb {
     const count =
       Number.isSafeInteger(limit) && limit > 0 ? Math.min(100, limit) : 50
     return this.read(accountId, { op: "messages", id, limit: count })
+  }
+
+  send(
+    id: string,
+    text: string,
+    actionId: string,
+    options: { accountId: string; beforeSend: () => void }
+  ) {
+    const profile = this.current()
+    const win = profile.win
+    if (
+      !win ||
+      profile.id !== options.accountId ||
+      !actionId ||
+      typeof options.beforeSend !== "function"
+    )
+      throw changed()
+    const verify = () => {
+      this.check(profile, win)
+      if (
+        !profile.connected ||
+        profile.pending ||
+        win.isVisible() ||
+        !onMessages(win.webContents)
+      )
+        throw changed()
+    }
+    return this.serialize(profile, async () => {
+      const ack = await sendWebText(
+        win.webContents,
+        id,
+        text,
+        verify,
+        options.beforeSend
+      )
+      verify()
+      return { ...ack, accountId: profile.id, nonce: actionId }
+    })
   }
 
   detach() {

@@ -124,88 +124,97 @@ describe("ConnectorChatSurface no-sign-in local Google Messages send", () => {
     setChannels({})
   })
 
-  it("submits through the real composer and useComposerDraft with no signed-in Ditto user", async () => {
-    const conversation = {
-      id: "conv-sms-1",
-      accountId: "gm-pixel-9",
-      title: "Mom",
-      kind: "direct" as const,
-    }
-    setChannels({
-      googlemessages: {
-        status: {
-          connected: true,
-          configured: true,
-          user: { id: "gm-pixel-9", displayName: "Pixel 9" },
-          accounts: [
-            {
-              accountId: "gm-pixel-9",
-              connected: true,
-              user: { id: "gm-pixel-9", displayName: "Pixel 9" },
-            },
-          ],
+  it.each(["web", "google"] as const)(
+    "sends via %s without Ditto sign-in",
+    async (pairingMethod) => {
+      const conversation = {
+        id: "conv-sms-1",
+        accountId: "gm-pixel-9",
+        title: "Mom",
+        kind: "direct" as const,
+        pairingMethod,
+      }
+      setChannels({
+        googlemessages: {
+          status: {
+            connected: true,
+            configured: true,
+            pairingMethod,
+            user: { id: "gm-pixel-9", displayName: "Pixel 9" },
+            accounts: [
+              {
+                accountId: "gm-pixel-9",
+                connected: true,
+                user: { id: "gm-pixel-9", displayName: "Pixel 9" },
+              },
+            ],
+          },
+          rows: [conversation],
         },
-        rows: [conversation],
-      },
-    })
-    setLocalSelection({
-      service: "googlemessages",
-      conversation,
-    })
-    flush()
+      })
+      setLocalSelection({
+        service: "googlemessages",
+        conversation,
+      })
+      flush()
 
-    const canonical = {
-      id: "gm-sent-42",
-      channelId: "conv-sms-1",
-      content: "Heading over now",
-      timestamp: "2026-11-29T18:00:00.000Z",
-      author: { id: "self", displayName: "You", isSelf: true },
-      attachments: [],
+      const canonical = {
+        id: "gm-sent-42",
+        channelId: "conv-sms-1",
+        content: "Heading over now",
+        timestamp: "2026-11-29T18:00:00.000Z",
+        author: { id: "self", displayName: "You", isSelf: true },
+        attachments: [],
+      }
+      mocks.channelMessages
+        .mockResolvedValueOnce([])
+        .mockResolvedValue([canonical])
+      mocks.channelSend.mockResolvedValueOnce(canonical)
+
+      const session: Session = localSessions()[0]!
+      expect(session).toBeDefined()
+      const view = render(() => (
+        <QueryClientProvider client={queryClient}>
+          <ConnectorChatSurface session={session} />
+        </QueryClientProvider>
+      ))
+
+      const textbox = (await view.findByRole("textbox")) as HTMLTextAreaElement
+      await fireEvent.input(textbox, { target: { value: "Heading over now" } })
+      flush()
+
+      const sendButton = view.getByRole("button", { name: /send/i })
+      await waitFor(() => {
+        expect((sendButton as HTMLButtonElement).disabled).toBe(false)
+      })
+      const attach = view.getByTestId("composer-attach")
+      expect(
+        attach.getAttribute("title") === "Local chats currently send text only"
+      ).toBe(pairingMethod === "web")
+      await fireEvent.click(sendButton)
+
+      await waitFor(() => {
+        expect(mocks.channelSend).toHaveBeenCalledTimes(1)
+      })
+      expect(mocks.channelSend.mock.calls[0][0]).toBe("googlemessages")
+      expect(mocks.channelSend.mock.calls[0][1]).toBe("conv-sms-1")
+      expect(mocks.channelSend.mock.calls[0][2]).toBe("Heading over now")
+      expect(mocks.channelSend.mock.calls[0][4]).toMatch(/^[a-f0-9-]{36}$/i)
+      expect(mocks.channelSend.mock.calls[0][5]).toBe("gm-pixel-9")
+
+      await waitFor(() => {
+        expect(textbox.value).toBe("")
+        expect(view.getByText("Heading over now")).toBeTruthy()
+      })
+
+      const draftAfterSend = readLocalDraft({
+        accountVersion: 0,
+        uid: "local:googlemessages:gm-pixel-9",
+        agentID: localSessionID("googlemessages", "conv-sms-1", "gm-pixel-9"),
+        kgID: null,
+        localOnly: true,
+      })
+      expect(draftAfterSend).toBeNull()
     }
-    mocks.channelMessages
-      .mockResolvedValueOnce([])
-      .mockResolvedValue([canonical])
-    mocks.channelSend.mockResolvedValueOnce(canonical)
-
-    const session: Session = localSessions()[0]!
-    expect(session).toBeDefined()
-    const view = render(() => (
-      <QueryClientProvider client={queryClient}>
-        <ConnectorChatSurface session={session} />
-      </QueryClientProvider>
-    ))
-
-    const textbox = (await view.findByRole("textbox")) as HTMLTextAreaElement
-    await fireEvent.input(textbox, { target: { value: "Heading over now" } })
-    flush()
-
-    const sendButton = view.getByRole("button", { name: /send/i })
-    await waitFor(() => {
-      expect((sendButton as HTMLButtonElement).disabled).toBe(false)
-    })
-    await fireEvent.click(sendButton)
-
-    await waitFor(() => {
-      expect(mocks.channelSend).toHaveBeenCalledTimes(1)
-    })
-    expect(mocks.channelSend.mock.calls[0][0]).toBe("googlemessages")
-    expect(mocks.channelSend.mock.calls[0][1]).toBe("conv-sms-1")
-    expect(mocks.channelSend.mock.calls[0][2]).toBe("Heading over now")
-    expect(mocks.channelSend.mock.calls[0][4]).toMatch(/^[a-f0-9-]{36}$/i)
-    expect(mocks.channelSend.mock.calls[0][5]).toBe("gm-pixel-9")
-
-    await waitFor(() => {
-      expect(textbox.value).toBe("")
-      expect(view.getByText("Heading over now")).toBeTruthy()
-    })
-
-    const draftAfterSend = readLocalDraft({
-      accountVersion: 0,
-      uid: "local:googlemessages:gm-pixel-9",
-      agentID: localSessionID("googlemessages", "conv-sms-1", "gm-pixel-9"),
-      kgID: null,
-      localOnly: true,
-    })
-    expect(draftAfterSend).toBeNull()
-  })
+  )
 })

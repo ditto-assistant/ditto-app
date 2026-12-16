@@ -835,9 +835,13 @@ export function localConnection(session: Session): Connection | null {
     ? selection.service === "googlemessages"
       ? "Read-only access to recent texts. Attachments are unavailable."
       : `This ${localServiceName(selection.service)} group is read-only on ${deviceNoun}`
-    : connected.length > 1 && shortLabel
-      ? `Sends as ${shortLabel} from ${deviceNoun}`
-      : `Sends as you from ${deviceNoun}`
+    : selection.service === "googlemessages" &&
+        (status?.pairingMethod === "web" ||
+          selection.conversation.pairingMethod === "web")
+      ? "Text only. Confirm each send on this Mac."
+      : connected.length > 1 && shortLabel
+        ? `Sends as ${shortLabel} from ${deviceNoun}`
+        : `Sends as you from ${deviceNoun}`
   return {
     id: targetAccountId
       ? `desktop-local:${selection.service}:${targetAccountId}`

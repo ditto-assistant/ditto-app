@@ -935,7 +935,7 @@ class LocalChannels {
     if (service === "googlemessages") {
       this.invalidateConversations(service);
       this.loginCodes.delete(service);
-      return this.googleMessages ? this.googleMessages.logout() : { connected: false };
+      return this.googleMessages ? this.googleMessages.logout(accountId) : { connected: false };
     }
     if (service === "linkedin") {
       this.invalidateConversations(service);

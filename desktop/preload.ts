@@ -57,11 +57,6 @@ ipcRenderer.on(
   }
 )
 
-declare const __DITTO_MESSAGES_CONNECTOR_QA__: boolean
-const messagesConnectorQA =
-  typeof __DITTO_MESSAGES_CONNECTOR_QA__ !== "undefined" &&
-  __DITTO_MESSAGES_CONNECTOR_QA__
-
 contextBridge.exposeInMainWorld("dittoDesktop", {
   platform: "electron",
   releaseChannel: desktopReleaseChannel,
@@ -320,7 +315,7 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
   edgeNode: edgeNodePreload,
   egressTunnel: egressTunnelPreload,
   googleMessages: {
-    supportsWebPairing: messagesConnectorQA,
+    supportsWebPairing: true,
     openPrivateWindow: () =>
       ipcRenderer.invoke("desktop:google-messages-window"),
     signIn: () => ipcRenderer.invoke("desktop:google-messages-sign-in"),

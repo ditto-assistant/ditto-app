@@ -5415,7 +5415,11 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
   // -------------------------------------------------------------- composer
 
   const localSupportsAttachments = () =>
-    !local() || platform() === "discord" || platform() === "googlemessages"
+    !local() ||
+    platform() === "discord" ||
+    (platform() === "googlemessages" &&
+      localSelection()?.conversation?.pairingMethod !== "web" &&
+      localChannels().googlemessages?.status?.pairingMethod !== "web")
 
   /** Stages files for the next message sent to the connector thread. */
   const attachFiles = (incoming: readonly File[]): void => {
@@ -5618,6 +5622,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       )
     if (pendingReattach().length > 0) return false
     if (platform() === "groupme" && groupMeParts() === null) return false
+    if (files().length > 0 && !localSupportsAttachments()) return false
     return draft().trim().length > 0 || files().length > 0
   }
 

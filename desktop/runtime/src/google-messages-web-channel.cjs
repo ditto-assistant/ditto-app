@@ -1,5 +1,7 @@
 const { validateAccountId } = require("./account-mux.cjs")
 
+const isWebAccount = id => typeof id === "string" && id.startsWith("gm-web-")
+const validThread = id => typeof id === "string" && /^[\w=-]{1,256}$/.test(id)
 const changed = () => new Error("Google Messages account changed. Refresh before continuing.")
 
 // Keep the existing host's grant, account mux and send-claim checks in front
@@ -87,7 +89,10 @@ class GoogleMessagesWebChannel {
     return status
   }
 
-  async logout() {
+  async logout(accountId) {
+    if (accountId && (this.web.active() || isWebAccount(accountId))) {
+      this.assertAccount(accountId, this.generation)
+    }
     const generation = this.reset()
     if (!this.web.active()) return this.native.logout()
     await this.web.logout()
@@ -96,11 +101,17 @@ class GoogleMessagesWebChannel {
     return data
   }
 
+  assertAccount(id, generation) {
+    this.assertCurrent(generation, true)
+    if (!isWebAccount(id) || this.web.activeAccountId() !== id) throw changed()
+  }
+
   async account(expected, generation) {
     const status = await this.web.status()
     this.assertCurrent(generation, true)
     const account = validateAccountId(status.user?.id)
-    if (!status.connected || !account || (expected && account !== expected)) throw changed()
+    if (!status.connected || status.loginPending || status.restoring || (expected && account !== expected)) throw changed()
+    this.assertAccount(account, generation)
     return account
   }
 
@@ -112,47 +123,87 @@ class GoogleMessagesWebChannel {
     return result
   }
 
+  // A request resolved against a paired web account must never fall back to
+  // a sidecar session after logout, owner change, or an in-flight restore.
+  async nativeRead(accountId, request) {
+    if (isWebAccount(accountId)) throw changed()
+    const generation = this.generation
+    const result = await request()
+    this.assertCurrent(generation, false)
+    return result
+  }
+
   async conversations(accountId) {
-    if (!this.web.active()) return this.native.conversations(accountId)
+    if (!this.web.active()) return this.nativeRead(accountId, () => this.native.conversations(accountId))
     return this.read(accountId, account => this.web.conversations(account))
   }
 
   async messages(id, limit, beforeId, accountId) {
-    if (!this.web.active()) return this.native.messages(id, limit, beforeId, accountId)
+    if (!this.web.active()) return this.nativeRead(accountId, () => this.native.messages(id, limit, beforeId, accountId))
+    if (!validThread(id) || !isWebAccount(accountId)) throw changed()
     if (beforeId) throw new Error("Older Google Messages pages are unavailable in this session.")
-    return this.read(accountId, account => this.web.messages(id, limit, "", account))
+    return this.read(accountId, async account => {
+      const rows = await this.web.messages(id, limit, "", account)
+      if (!Array.isArray(rows) || rows.some(row => row?.channelId !== id || row.accountId !== account)) throw changed()
+      return rows
+    })
   }
 
   async fetchAttachment(...args) {
     if (this.web.active()) throw new Error("Google Messages attachments are unavailable in this session.")
-    return this.native.fetchAttachment(...args)
+    return this.nativeRead(args[3], () => this.native.fetchAttachment(...args))
   }
 
-  async ensureReadyForSend(accountId, hasAttachments) {
-    if (!this.web.active()) return this.native.ensureReadyForSend(accountId)
-    if (this.web.readOnly) throw new Error("Sending is unavailable in this Google Messages session.")
+  async ensureReadyForSend(accountId, hasAttachments, id) {
+    if (!this.web.active()) {
+      if (isWebAccount(accountId)) throw changed()
+      const generation = this.generation
+      await this.native.ensureReadyForSend(accountId)
+      this.assertCurrent(generation, false)
+      return
+    }
+    if (this.web.readOnly || typeof this.web.send !== "function") throw new Error("Sending is unavailable in this Google Messages session.")
     if (hasAttachments) throw new Error("This Google Messages session supports text only.")
+    if (!validThread(id) || !isWebAccount(accountId)) throw changed()
     await this.account(accountId, this.generation)
   }
 
   async send(id, text, actionId, options) {
-    if (!this.web.active()) {
-      await this.native.ensureReadyForSend(options.accountId)
-      options.beforeSend?.()
+    const generation = this.generation
+    const { accountId, beforeSend } = options
+    const web = this.web.active()
+    await this.ensureReadyForSend(accountId, options.attachments?.length || options.attachmentPaths?.length, id)
+    this.assertCurrent(generation, web)
+    if (!web) {
+      beforeSend?.()
       return this.native.send(id, text, actionId, options)
     }
-    if (this.web.readOnly) throw new Error("Sending is unavailable in this Google Messages session.")
-    if (!options.accountId || options.attachments?.length || options.attachmentPaths?.length) {
-      throw new Error("Google Messages needs a connected account and text only.")
+    // This synchronous, one-shot authorization is called by the host only
+    // after verifying the destination and draft, immediately before clicking.
+    let attempted = false
+    let authorized = false
+    const authorize = () => {
+      if (attempted) throw changed()
+      attempted = true
+      this.assertAccount(accountId, generation)
+      beforeSend?.()
+      authorized = true
     }
-    const generation = this.generation
-    await this.account(options.accountId, generation)
-    const beforeSend = () => {
-      this.assertCurrent(generation, true)
-      options.beforeSend?.()
+    try {
+      const receipt = await this.web.send(id, text, actionId, { accountId, beforeSend: authorize })
+      // Match the relay's SendMessage receipt contract before committing a
+      // durable success. A draft or pending bubble is not an acknowledgement.
+      if (!authorized || typeof receipt?.id !== "string" || !receipt.id.trim() ||
+          receipt.accountId !== accountId || receipt.channelId !== id ||
+          receipt.nonce !== actionId || receipt.content !== text ||
+          receipt.author?.isSelf !== true || receipt.status || receipt.queued) throw changed()
+      return receipt
+    } catch (error) {
+      if (!authorized) throw error
+      throw new Error("Google Messages delivery is uncertain. Check the thread and do not resend under a new intent.")
+    } finally {
+      attempted = true
     }
-    beforeSend()
-    return this.web.send(id, text, actionId, { ...options, beforeSend })
   }
 
   stopSidecar() {

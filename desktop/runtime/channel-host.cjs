@@ -1136,7 +1136,8 @@ class ChannelRuntime {
           // a SendClaims intent so pre-send startup failures stay retryable.
           await this.channels.googleMessages.ensureReadyForSend(
             accountId,
-            rawAttachments.length > 0
+            rawAttachments.length > 0,
+            id
           )
           // The machine grant can change while waiting behind another send
           // or starting the bridge. Refuse before claiming this intent.

@@ -81,7 +81,11 @@ it("restores a paired session hidden, only for the same owner", async () => {
   expect((await first.startLogin()).loginPending).toBe(true)
   expect(fake.windows[0].show).toHaveBeenCalled()
   const paired = await first.status()
-  expect(paired).toMatchObject({ connected: true, readOnly: true })
+  expect(paired).toMatchObject({
+    connected: true,
+    pairingMethod: "web",
+    readOnly: false,
+  })
   expect(fake.windows[0].hide).toHaveBeenCalled()
   first.close()
   const restored = host()
