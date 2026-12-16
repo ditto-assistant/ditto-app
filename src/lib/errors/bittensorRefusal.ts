@@ -275,13 +275,23 @@ export function bittensorRefusal(
         "retry",
         true
       )
+    case "chain_gamma_insufficient_balance":
+      return verdict(
+        t(msg("Insufficient TAO")),
+        t(
+          msg(
+            "Choose another wallet or lower the amount to leave enough TAO for the network fee."
+          )
+        ),
+        "fix_input"
+      )
     case "chain_gamma_tx_failed":
     case "chain_gamma_tx_dropped":
       return verdict(
         t(msg("The payment didn't go through")),
         t(
           msg(
-            "The network refused it, often because the price moved. Check your wallet, then try again."
+            "The network rejected the transaction. Check your wallet before trying again."
           )
         ),
         "retry",

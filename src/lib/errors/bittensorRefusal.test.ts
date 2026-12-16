@@ -143,6 +143,17 @@ describe("Pay with TAO error copy", () => {
     }
   })
 
+  it("explains insufficient TAO without guessing at price movement", () => {
+    const shown = toUserFacingError(
+      chainError("chain_gamma_insufficient_balance")
+    )
+    expect(shown.message).toMatch(/network fee/i)
+    expect(shown.action).toBe("fix_input")
+    expect(
+      toUserFacingError(chainError("chain_gamma_tx_failed")).message
+    ).not.toMatch(/price moved/i)
+  })
+
   it("keeps a retry for a node that is only unreachable", () => {
     const shown = toUserFacingError(chainError("chain_gamma_unavailable"))
     expect(shown.retryable).toBe(true)

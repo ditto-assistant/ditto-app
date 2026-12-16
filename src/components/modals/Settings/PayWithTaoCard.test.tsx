@@ -122,6 +122,13 @@ function fakeDeps(
       return { blockHash: "0x2" }
     }),
     quoteWithStake: vi.fn(async (alpha: bigint) => alpha),
+    balances: vi.fn(
+      async () =>
+        new Map([
+          [ALICE, 164223947n],
+          [BOB, 34954296100n],
+        ])
+    ),
     stakePositions: vi.fn(
       async (
         _coldkey: string,
@@ -224,6 +231,45 @@ describe("PayWithTaoCard", () => {
     expect(
       screen.getByRole("button", { name: "Connect wallet" })
     ).toBeDisabled()
+  })
+
+  it("requires a choice, blocks insufficient TAO and signs with the selected wallet", async () => {
+    api.fetchChainGammaStatus.mockResolvedValue(status())
+    const { chain, deps } = fakeDeps({
+      refreshed: status({ creditedUnits: "13500000000" }),
+    })
+    const connectWallets = async () =>
+      [ALICE, BOB].map((address, i) => ({
+        address,
+        name: i ? "Miner Fees" : "Personal",
+        source: "talisman",
+        cryptoType: "sr25519" as const,
+      }))
+    renderCard({ deps, connectWallets, desktop: false })
+    fireEvent.input(await screen.findByLabelText("Amount in TAO"), {
+      target: { value: "0.2" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Connect wallet" }))
+    const pay = await screen.findByRole("button", { name: "Pay" })
+    expect(pay).toBeDisabled()
+    const low = await screen.findByRole("radio", {
+      name: /Personal.*0.164223947 TAO/,
+    })
+    fireEvent.click(low)
+    expect(await screen.findByText(/Insufficient TAO/)).toBeInTheDocument()
+    expect(pay).toBeDisabled()
+    expect(chain.mint).not.toHaveBeenCalled()
+    fireEvent.click(
+      screen.getByRole("radio", { name: /Miner Fees.*34.9542961 TAO/ })
+    )
+    await waitFor(() => expect(pay).toBeEnabled())
+    fireEvent.click(pay)
+    await waitFor(() =>
+      expect(chain.mint).toHaveBeenCalledWith(
+        expect.objectContaining({ coldkey: BOB, amountRao: 200000000n }),
+        expect.any(Function)
+      )
+    )
   })
 
   it("quotes, connects the wallet, pays, spends and shows the credit", async () => {

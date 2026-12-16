@@ -45,7 +45,7 @@ describe("mint deadline", () => {
 
   // A fake extrinsic whose signAndSend asks the signer, as @polkadot/api
   // does, then hears nothing back from the node.
-  function withFakeMint() {
+  function withFakeMint(free = 1000000n) {
     const submitted = vi.fn()
     const signAndSend = vi.fn(
       async (
@@ -60,12 +60,35 @@ describe("mint deadline", () => {
     fake.create.mockResolvedValue({
       genesisHash: { toHex: () => FINNEY_GENESIS },
       disconnect: fake.apiDisconnect,
-      tx: { subtensorModule: { mintGamma: () => ({ signAndSend }) } },
+      query: {
+        system: {
+          account: { multi: async () => [{ data: { free, frozen: 1n } }] },
+        },
+      },
+      consts: { balances: { existentialDeposit: 2n } },
+      tx: {
+        subtensorModule: {
+          mintGamma: () => ({
+            signAndSend,
+            paymentInfo: async () => ({ partialFee: { toBigInt: () => 10n } }),
+          }),
+        },
+      },
       registry: {},
       call: {},
     })
     return { submitted }
   }
+
+  it("reserves the existential deposit and fee before asking for a signature", async () => {
+    const { submitted } = withFakeMint(12n)
+    const sign = vi.fn()
+    await expect(mintWith(sign)).rejects.toMatchObject({
+      code: "chain_gamma_insufficient_balance",
+    })
+    expect(sign).not.toHaveBeenCalled()
+    expect(submitted).not.toHaveBeenCalled()
+  })
 
   const mintWith = async (
     signPayload: () => Promise<{ id: number; signature: string }>

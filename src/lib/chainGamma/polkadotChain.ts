@@ -129,7 +129,23 @@ export async function connectChainGamma(
   }
   const netuid = endpoint.netuid
 
+  async function balances(addresses: string[]) {
+    const accounts = await api.query.system.account.multi(addresses)
+    const minimum = BigInt(api.consts.balances.existentialDeposit.toString())
+    const result = new Map<string, bigint>()
+    accounts.forEach((account, index) => {
+      const { free, frozen } = (
+        account as unknown as { data: { free: bigint; frozen: bigint } }
+      ).data
+      const locked = BigInt(frozen)
+      const available = BigInt(free) - (locked > minimum ? locked : minimum)
+      result.set(addresses[index], available > 0n ? available : 0n)
+    })
+    return result
+  }
+
   return {
+    balances,
     async quote(amountRao) {
       // The backend quote comes first (payment.ts); this is its fallback.
       const call = runtimeCall(api, "simMintGamma")
@@ -157,6 +173,19 @@ export async function connectChainGamma(
           minAmountOut: input.minAmountOut,
         })
       )
+      // Recheck at signing time. The list can be stale and excludes network fees.
+      const [wallets, fee] = await Promise.all([
+        balances([input.coldkey]),
+        tx.paymentInfo(input.coldkey),
+      ]).catch(() => {
+        throw new ChainGammaError("chain_gamma_unavailable")
+      })
+      const available = wallets.get(input.coldkey)
+      if (available === undefined)
+        throw new ChainGammaError("chain_gamma_unavailable")
+      if (available < input.amountRao + fee.partialFee.toBigInt()) {
+        throw new ChainGammaError("chain_gamma_insufficient_balance")
+      }
       return sendSignedByWallet(api, tx, input, onSubmitted)
     },
 

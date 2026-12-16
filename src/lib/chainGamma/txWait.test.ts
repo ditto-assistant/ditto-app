@@ -101,6 +101,18 @@ describe("sendUntilFinalized", () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
+  it("identifies insufficient TAO on dispatch", async () => {
+    await expect(
+      sendUntilFinalized(
+        async (callback) => {
+          callback({ status: statusOf("inBlock"), dispatchError: {} })
+          return () => undefined
+        },
+        { describeFailure: () => "subtensorModule.NotEnoughBalanceToStake" }
+      )
+    ).rejects.toMatchObject({ code: "chain_gamma_insufficient_balance" })
+  })
+
   it("rejects a failed or dropped extrinsic with its own code", async () => {
     await expect(
       sendUntilFinalized(

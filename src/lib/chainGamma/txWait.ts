@@ -113,11 +113,14 @@ export function sendUntilFinalized<R extends TxResult>(
           options.onSubmitted?.()
         }
         if (result.dispatchError) {
+          const detail = options.describeFailure(result)
           finish(() =>
             reject(
               new ChainGammaError(
-                "chain_gamma_tx_failed",
-                options.describeFailure(result)
+                /^subtensorModule[.]NotEnoughBalanceToStake$/i.test(detail)
+                  ? "chain_gamma_insufficient_balance"
+                  : "chain_gamma_tx_failed",
+                detail
               )
             )
           )

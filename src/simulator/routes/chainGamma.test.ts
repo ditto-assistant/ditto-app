@@ -191,6 +191,7 @@ describe("simulator Pay with TAO", () => {
       deposit: vi.fn(async () => ({ balance: spent, spendable: spent })),
       mint: vi.fn(async () => ({ blockHash: "0x1" })),
       quoteWithStake: vi.fn(async () => spent),
+      balances: async () => new Map<string, bigint>(),
       stakePositions: vi.fn(async () => []),
       mintWithStake: vi.fn(async () => ({ blockHash: "0x2" })),
       spend: vi.fn(async () => ({ blockHash: "0x3" })),
