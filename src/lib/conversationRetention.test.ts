@@ -6,6 +6,7 @@ import {
 } from "@tanstack/solid-query"
 import {
   createReleaseScheduler,
+  markViewportFill,
   retainHeadsOfUnwatchedFeeds,
   retainNewestPages,
 } from "./conversationRetention"
@@ -88,7 +89,7 @@ describe("retainHeadsOfUnwatchedFeeds", () => {
   it("keeps one fill page and its cursor with a compact agent head", async () => {
     const { client, observe, pagesOf } = setup()
     const data = feed(9)
-    Object.assign(data.pages[0], { compactHead: true })
+    markViewportFill(data.pages[1])
     client.setQueryData(feedKey("a"), data)
     const { unsubscribe } = observe("a")
     unsubscribe()

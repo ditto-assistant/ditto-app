@@ -2900,6 +2900,39 @@ describe("thread rehydration never shows another thread's messages", () => {
     expect(reads[2]).toEqual([null, "5"])
   })
 
+  it.each([true, false])(
+    "restores a second page on return only for viewport fill (underfill=%s)",
+    async (underfill) => {
+      const [thread, setThread] = createSignal<string | null>("new-thread")
+      activeThreadIdAccessor = thread
+      fetchMock.mockImplementation(async (url: () => string) => {
+        const params = new URL(url(), "https://example.test").searchParams
+        if (params.get("session_id") !== "new-thread") return page(["away"])
+        return params.has("cursor")
+          ? page(["older"])
+          : { ...page(["head"]), nextCursor: "next" }
+      })
+      const ctx = renderProvider()
+      const ids = () =>
+        ctx()
+          .messages()
+          .map((m) => m.id)
+      await waitFor(() => expect(ids()).toEqual(["head"]))
+      expect(await ctx().fetchNextPageIfIdle(underfill)).toBe(true)
+      await waitFor(() => expect(ids()).toEqual(["head", "older"]))
+      setThread("other")
+      flush()
+      await waitFor(() => expect(ids()).toEqual(["away"]))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      setThread("new-thread")
+      flush()
+      await waitFor(() =>
+        expect(ids()).toEqual(underfill ? ["head", "older"] : ["head"])
+      )
+      expect(fetchMock).toHaveBeenCalledTimes(3)
+    }
+  )
+
   /** Serve the older thread at once; hold the new thread's first page. */
   const holdNewThread = () => {
     let release!: () => void

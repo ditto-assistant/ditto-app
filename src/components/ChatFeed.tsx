@@ -1356,7 +1356,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     let succeeded = false
     let failed = false
     try {
-      succeeded = await conversationHistory.fetchNextPageIfIdle()
+      succeeded = await conversationHistory.fetchNextPageIfIdle(underfill)
       if (succeeded) {
         if (olderLoadError()?.scope === scope) setOlderLoadError(null)
         if (resumeOlderPage === scope) {

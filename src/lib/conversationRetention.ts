@@ -21,6 +21,19 @@ export const SETTLED_FEED_PAGES = 2
 /** A short look back keeps its pages, so it does not refetch on every peek. */
 export const COLLAPSE_AFTER_PAGES = 4
 
+// Remember only pages actually needed to fill a short viewport. A manual
+// scroll in a long chat must not make subsequent opens mount its older rows.
+// Object identity keeps this hint local to the cached page and out of storage.
+const viewportFills = new WeakSet<object>()
+export function markViewportFill(page: object) {
+  viewportFills.add(page)
+}
+
+export function retainedHeadPages(data?: InfiniteData<object>) {
+  const second = data?.pages?.[1]
+  return second && viewportFills.has(second) ? 2 : 1
+}
+
 const isConversationFeed = (query: Query) =>
   query.queryKey[0] === "conversations"
 
@@ -75,12 +88,8 @@ export function retainHeadsOfUnwatchedFeeds(cache: QueryCache): () => void {
       timers.delete(timer)
       scheduled.delete(query)
       if (query.getObserversCount() !== 0) return
-      // A single-pair opening page can leave the viewport underfilled.
-      // Keep its first fill page too, so returning does not re-download it.
-      const data = query.state.data as
-        | InfiniteData<{ compactHead?: boolean }>
-        | undefined
-      retainNewestPages(query, data?.pages?.[0]?.compactHead ? 2 : 1)
+      const data = query.state.data as InfiniteData<object> | undefined
+      retainNewestPages(query, retainedHeadPages(data))
     }, 0)
     timers.add(timer)
   })

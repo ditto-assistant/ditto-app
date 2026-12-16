@@ -67,6 +67,8 @@ import {
 } from "@/lib/pendingMessageDeletes"
 import {
   COLLAPSE_AFTER_PAGES,
+  markViewportFill,
+  retainedHeadPages,
   retainHeadsOfUnwatchedFeeds,
   retainNewestPages,
   SETTLED_FEED_PAGES,
@@ -160,9 +162,7 @@ export const ConversationResponseSchema = z.object({
   items: z.array(MemorySchema),
   nextCursor: z.string().optional().default(""),
 })
-type ConversationResponse = z.infer<typeof ConversationResponseSchema> & {
-  compactHead?: boolean
-}
+type ConversationResponse = z.infer<typeof ConversationResponseSchema>
 
 // Command turns are driven by the websocket rather than the local SSE prompt
 // lifecycle. Keep their confirmed outgoing rows outside ConversationProvider so
@@ -496,7 +496,7 @@ interface ConversationContextType {
   hasUnrevealedPages: Accessor<boolean>
   fetchNextPage: () => Promise<void>
   /** Automatic paging must not cancel an in-flight conversation refresh. */
-  fetchNextPageIfIdle: () => Promise<boolean>
+  fetchNextPageIfIdle: (underfill?: boolean) => Promise<boolean>
   /**
    * The reader left before the older page arrived: abort that request and
    * keep the pages already held. A head refresh is never cancelled here.
@@ -1869,7 +1869,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         ) {
           writeMainFeedSnapshot(uid, result)
         }
-        return openingThread ? { ...result, compactHead: true } : result
+        return result
       }
       cursor = page.nextCursor
     }
@@ -2312,9 +2312,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         currentConversationSessionId()
       )
     )
-    const pages =
-      queryClient.getQueryData<InfiniteData<ConversationResponse>>(key)?.pages
-    setVisiblePageCount(pages?.[0]?.compactHead && pages.length > 1 ? 2 : 1)
+    const data =
+      queryClient.getQueryData<InfiniteData<ConversationResponse>>(key)
+    setVisiblePageCount(retainedHeadPages(data))
   })
 
   // Keep query resource reads out of render tracking. A persisted feed can
@@ -2672,7 +2672,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // The older page `loadMore` is waiting on; `cancelOlderPageFetch` marks it.
   let olderPageInFlight: { cancelled: boolean } | undefined
   // Smart "load more" that reveals cached pages first, then fetches from server
-  const loadMore = async (throwOnError = false): Promise<boolean> => {
+  const loadMore = async (
+    throwOnError = false,
+    underfill = false
+  ): Promise<boolean> => {
     const scopeKey = currentConversationScopeKey()
     const queryKey = conversationKeys.list(
       user()?.uid ?? "",
@@ -2747,9 +2750,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     } finally {
       if (olderPageInFlight === attempt) olderPageInFlight = undefined
     }
-    const pagesAfter =
+    const after =
       queryClient.getQueryData<InfiniteData<ConversationResponse>>(queryKey)
-        ?.pages.length ?? 0
+    const pagesAfter = after?.pages.length ?? 0
     if (attempt.cancelled || pagesAfter <= pagesBefore) {
       // Either cancelOlderPageFetch aborted this page, or a head refetch
       // silently superseded it without appending an older page. Keep the held
@@ -2757,12 +2760,19 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       restoreVisiblePageCount()
       return false
     }
+    if (
+      underfill &&
+      pagesBefore === 1 &&
+      after?.pages[1] &&
+      after.pages[0].items.length === 1
+    )
+      markViewportFill(after.pages[1])
     return true
   }
 
-  const loadMoreIfIdle = async (): Promise<boolean> => {
+  const loadMoreIfIdle = async (underfill = false): Promise<boolean> => {
     if (isFetchingFeed()) return false
-    return loadMore(true)
+    return loadMore(true, underfill)
   }
 
   // DITTO-2802: an older page nobody will see is not worth finishing. Only a
