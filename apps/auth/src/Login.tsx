@@ -105,7 +105,7 @@ export default function Login(props: { page: AuthPageData }) {
         return <T>Sign in to create your workflow.</T>
       case "signup":
       case "app_signin":
-        return <T>Continue to your memories.</T>
+        return <T>Continue to Ditto.</T>
     }
   }
   return (
