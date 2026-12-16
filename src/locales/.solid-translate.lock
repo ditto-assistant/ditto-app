@@ -75313,6 +75313,18 @@
     "Signup and sign-in now describe Ditto as one agent that runs everything, matching Ditto's messaging elsewhere. Specialized signup experiences keep their tailored descriptions.": {
       "hash": "4c579bf1067a0984",
       "source": "Signup and sign-in now describe Ditto as one agent that runs everything, matching Ditto's messaging elsewhere. Specialized signup experiences keep their tailored descriptions."
+    },
+    "Analytics respects your privacy settings": {
+      "source": "Analytics respects your privacy settings",
+      "hash": "32be6baaa221bcf7"
+    },
+    "Your privacy choices": {
+      "source": "Your privacy choices",
+      "hash": "f6a8e96ba0248fbf"
+    },
+    "When you opt out of analytics or your browser sends a Do Not Track or Global Privacy Control signal, Ditto no longer sends analytics events to its analytics services.": {
+      "hash": "531d4db95c619463",
+      "source": "When you opt out of analytics or your browser sends a Do Not Track or Global Privacy Control signal, Ditto no longer sends analytics events to its analytics services."
     }
   }
 }
