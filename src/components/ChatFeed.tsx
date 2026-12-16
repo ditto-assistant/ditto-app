@@ -237,6 +237,10 @@ import {
   useSenderTagResolver,
 } from "@/hooks/useSenderTagResolver"
 import { useThreads } from "@/hooks/useThreads"
+import {
+  agentHistoryWindow,
+  type AgentHistoryWindow,
+} from "@/lib/chat/agentHistoryWindow"
 import { shouldDeferHiddenChatWork } from "@/lib/chat/hiddenChatFeedGate"
 import { useFeature } from "@/hooks/useFeatures"
 import {
@@ -811,6 +815,15 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     }
 
     let targetEl = findReplyTargetElement(view, target)
+    // A jump may target any row already in memory. Reveal it before using
+    // the remote pagination budget or declaring the message unavailable.
+    if (!targetEl && hasLocalHistory()) {
+      revealLocalHistory(true)
+      await waitForPaintFrame()
+      if (runId !== replyJumpRunId || feedKey() !== scope || !view.isConnected)
+        return
+      targetEl = findReplyTargetElement(view, target)
+    }
     let pagesLoaded = 0
     let busyWaits = 0
     const MAX_BUSY_WAITS = 10
@@ -1349,14 +1362,19 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       autoLoadFailed.has(scope) ||
       conversationHistory.isLoading() ||
       conversationHistory.isFetchingNextPage() ||
-      !conversationHistory.hasNextPage()
+      (!hasLocalHistory() && !conversationHistory.hasNextPage())
     )
       return
     autoLoadPending.add(scope)
     let succeeded = false
     let failed = false
     try {
-      succeeded = await conversationHistory.fetchNextPageIfIdle(underfill)
+      if (hasLocalHistory()) {
+        revealLocalHistory(false)
+        succeeded = true
+      } else {
+        succeeded = await conversationHistory.fetchNextPageIfIdle(underfill)
+      }
       if (succeeded) {
         if (olderLoadError()?.scope === scope) setOlderLoadError(null)
         if (resumeOlderPage === scope) {
@@ -1529,7 +1547,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       autoLoadFailed.has(scope) ||
       conversationHistory.isLoading() ||
       conversationHistory.isFetchingNextPage() ||
-      !conversationHistory.hasNextPage()
+      (!hasLocalHistory() && !conversationHistory.hasNextPage())
     )
       return
     void fetchApproachingOlderMessages(false, true)
@@ -2068,6 +2086,25 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     () =>
       `${authUser()?.uid ?? ""}:${activeKgID()}:${activeThreadId() ?? "main"}`
   )
+
+  const [reveal, setReveal] = createSignal({ revision: 0, all: false })
+  const renderWindow = createMemo((previous?: AgentHistoryWindow) =>
+    agentHistoryWindow(
+      previous,
+      feedKey(),
+      !!activeThreadId(),
+      chatDisplayMessages(),
+      reveal()
+    )
+  )
+  const renderedMessages = createMemo(() => {
+    const start = renderWindow().start
+    const rows = chatDisplayMessages()
+    return start ? rows.slice(start) : rows
+  })
+  const hasLocalHistory = () => renderWindow().start > 0
+  const revealLocalHistory = (all: boolean) =>
+    setReveal((current) => ({ revision: current.revision + 1, all }))
 
   // DITTO-2802: "If it is not visible, don't load it." Older history is paged
   // only into a transcript the reader can see. Memories, Files, Settings and
@@ -2754,7 +2791,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                             <HistoryImportContext value={historyChat}>
                               <MessagesList
                                 reserveLatestTurn={reserveLatestTurn()}
-                                messages={chatDisplayMessages()}
+                                messages={renderedMessages()}
                                 failedPrompts={visibleFailedPrompts()}
                                 streamingAssistant={streamingAssistant()}
                                 userAvatarSrc={userAvatarSrc()}
@@ -2775,6 +2812,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                                 isStreaming={!!streamingAssistant()}
                                 isSummarizing={liveMode.isSummarizing()}
                                 hasEarlierMessages={
+                                  hasLocalHistory() ||
                                   conversationHistory.hasNextPage() ||
                                   conversationHistory.hasUnrevealedPages()
                                 }
