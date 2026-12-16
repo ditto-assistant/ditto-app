@@ -21,6 +21,9 @@ const { BrowserExtensionManager } = require("./browser-extension-manager.cjs");
 const DEFAULT_ELECTRON_PARTITION = "persist:ditto-browser";
 const DEFAULT_WINDOW_WIDTH = 1280;
 const DEFAULT_WINDOW_HEIGHT = 800;
+const CHROME_TOOLBAR_HEIGHT = 76;
+const CHROME_ACTION_CHANNEL = "ditto-browser-chrome:action";
+const CHROME_STATE_CHANNEL = "ditto-browser-chrome:state";
 const CDP_PROTOCOL_VERSION = "1.3";
 const MAX_RECENT_DOWNLOADS = 50;
 
@@ -140,6 +143,28 @@ function isAllowedBrowserUrl(raw) {
   }
 }
 
+function normalizeToolbarUrlInput(raw) {
+  if (typeof raw !== "string") return "";
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (
+    !/\s/.test(trimmed) &&
+    (/^localhost(?::\d+)?(\/|$)/i.test(trimmed) ||
+      /^127\.0\.0\.1(?::\d+)?(\/|$)/.test(trimmed))
+  ) {
+    const candidate = `http://${trimmed}`;
+    return isAllowedBrowserUrl(candidate) ? candidate : "";
+  }
+  if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed)) {
+    return isAllowedBrowserUrl(trimmed) ? trimmed : "";
+  }
+  if (!/\s/.test(trimmed) && trimmed.includes(".")) {
+    const candidate = `https://${trimmed}`;
+    return isAllowedBrowserUrl(candidate) ? candidate : "";
+  }
+  return `https://www.google.com/search?q=${encodeURIComponent(trimmed)}`;
+}
+
 function sanitizeDownloadFilename(rawName) {
   // oxlint-disable-next-line no-control-regex -- strip ASCII control characters from downloaded filenames
   const base = path.basename(String(rawName || "download")).replace(/[\u0000-\u001f<>:"/\\|?*]+/g, "_").trim();
@@ -242,6 +267,8 @@ class ElectronBrowserRuntime {
     this.nextSessionSeq = 1;
     this.nextWindowId = 1;
     this.activeTargetId = "";
+    this.shellWin = null;
+    this.shellChromeHandlerBound = false;
     this.sessionRef = null;
     this.downloadHandlerBound = false;
     this.inFlightDownloadPaths = new Set();
@@ -603,6 +630,284 @@ class ElectronBrowserRuntime {
     return sess;
   }
 
+  _supportsSharedShell(electron) {
+    return (
+      typeof electron?.WebContentsView === "function" &&
+      typeof electron?.BrowserWindow === "function"
+    );
+  }
+
+  _buildChromeState() {
+    const tabs = [];
+    for (const entry of this.targets.values()) {
+      const wc = entry.webContents;
+      const url = typeof wc?.getURL === "function" ? String(wc.getURL() || "") : "";
+      const title = typeof wc?.getTitle === "function" ? String(wc.getTitle() || "") : "";
+      let host = "";
+      try {
+        if (url && url !== "about:blank") host = new URL(url).hostname;
+      } catch {
+        host = "";
+      }
+      tabs.push({
+        targetId: entry.targetId,
+        title: title || host || "New Tab",
+        url: url || "about:blank",
+        host,
+      });
+    }
+    const active = this._resolveEntry({});
+    const activeWc = active?.webContents;
+    const navHistory = activeWc?.navigationHistory;
+    const canGoBack =
+      typeof navHistory?.canGoBack === "function"
+        ? Boolean(navHistory.canGoBack())
+        : typeof activeWc?.canGoBack === "function"
+          ? Boolean(activeWc.canGoBack())
+          : false;
+    const canGoForward =
+      typeof navHistory?.canGoForward === "function"
+        ? Boolean(navHistory.canGoForward())
+        : typeof activeWc?.canGoForward === "function"
+          ? Boolean(activeWc.canGoForward())
+          : false;
+    const showFullUrl =
+      typeof this.browserSettings?.getSettings === "function"
+        ? Boolean(this.browserSettings.getSettings()?.showFullUrl)
+        : true;
+    return {
+      tabs,
+      activeTargetId: active?.targetId || "",
+      url: typeof activeWc?.getURL === "function" ? String(activeWc.getURL() || "") : "",
+      canGoBack,
+      canGoForward,
+      loading: typeof activeWc?.isLoading === "function" ? Boolean(activeWc.isLoading()) : false,
+      showFullUrl,
+    };
+  }
+
+  refreshChromeState() {
+    this._broadcastChromeState();
+  }
+
+  _broadcastChromeState() {
+    if (!this.shellWin || this.appMode) return;
+    if (typeof this.shellWin.isDestroyed === "function" && this.shellWin.isDestroyed()) return;
+    try {
+      this.shellWin.webContents?.send?.(CHROME_STATE_CHANNEL, this._buildChromeState());
+    } catch {
+      // Ignore send errors while toolbar window is tearing down.
+    }
+  }
+
+  _layoutShellViews() {
+    if (!this.shellWin) return;
+    if (typeof this.shellWin.isDestroyed === "function" && this.shellWin.isDestroyed()) return;
+    const size =
+      typeof this.shellWin.getContentSize === "function"
+        ? this.shellWin.getContentSize()
+        : [DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT];
+    const cw = Math.max(0, Number(size?.[0]) || DEFAULT_WINDOW_WIDTH);
+    const ch = Math.max(0, Number(size?.[1]) || DEFAULT_WINDOW_HEIGHT);
+    const topOffset = this.appMode ? 0 : CHROME_TOOLBAR_HEIGHT;
+    const contentHeight = Math.max(0, ch - topOffset);
+    for (const entry of this.targets.values()) {
+      if (!entry.view) continue;
+      const isActive = entry.targetId === this.activeTargetId;
+      if (isActive) {
+        entry.view.setBounds?.({ x: 0, y: topOffset, width: cw, height: contentHeight });
+        entry.view.setVisible?.(true);
+      } else {
+        entry.view.setVisible?.(false);
+      }
+    }
+  }
+
+  _unregisterShellChromeIpc() {
+    if (!this.shellChromeHandlerBound) return;
+    this.shellChromeHandlerBound = false;
+    try {
+      const electron = resolveElectronModules(this._electronModules);
+      electron?.ipcMain?.removeHandler?.(CHROME_ACTION_CHANNEL);
+    } catch {
+      // Ignore cleanup errors.
+    }
+  }
+
+  async _handleChromeAction(payload) {
+    if (!payload || typeof payload !== "object") return this._buildChromeState();
+    const type = typeof payload.type === "string" ? payload.type : "";
+    const active = this._resolveEntry({});
+    const activeWc = active?.webContents;
+    switch (type) {
+      case "get-state":
+        return this._buildChromeState();
+      case "activate-tab": {
+        const targetId = typeof payload.targetId === "string" ? payload.targetId : "";
+        if (targetId && this.targets.has(targetId)) {
+          this.activeTargetId = targetId;
+          this._layoutShellViews();
+          this._broadcastChromeState();
+        }
+        return this._buildChromeState();
+      }
+      case "close-tab": {
+        const targetId = typeof payload.targetId === "string" ? payload.targetId : "";
+        const entry = targetId ? this.targets.get(targetId) : null;
+        if (entry) {
+          this._closeTargetEntry(entry);
+        }
+        return this._buildChromeState();
+      }
+      case "new-tab": {
+        if (this.state === "running") {
+          await this._createTargetWindow("about:blank", {
+            show: this.showWindow,
+            expectedGen: this.generation,
+          });
+        }
+        return this._buildChromeState();
+      }
+      case "navigate": {
+        const nextUrl = normalizeToolbarUrlInput(payload.url);
+        if (nextUrl && activeWc && typeof activeWc.loadURL === "function") {
+          await activeWc.loadURL(nextUrl);
+        }
+        return this._buildChromeState();
+      }
+      case "back": {
+        if (activeWc?.navigationHistory?.canGoBack?.()) {
+          activeWc.navigationHistory.goBack();
+        } else if (activeWc?.canGoBack?.()) {
+          activeWc.goBack();
+        }
+        return this._buildChromeState();
+      }
+      case "forward": {
+        if (activeWc?.navigationHistory?.canGoForward?.()) {
+          activeWc.navigationHistory.goForward();
+        } else if (activeWc?.canGoForward?.()) {
+          activeWc.goForward();
+        }
+        return this._buildChromeState();
+      }
+      case "reload": {
+        activeWc?.reload?.();
+        return this._buildChromeState();
+      }
+      case "stop": {
+        activeWc?.stop?.();
+        return this._buildChromeState();
+      }
+      default:
+        return this._buildChromeState();
+    }
+  }
+
+  _handleShellWindowClosed() {
+    this._unregisterShellChromeIpc();
+    this.shellWin = null;
+    const ids = Array.from(this.targets.keys());
+    for (const id of ids) {
+      this._removeTargetEntry(id);
+    }
+  }
+
+  async _ensureShellWindow(electron, { windowBounds = null, show = this.showWindow } = {}) {
+    if (
+      this.shellWin &&
+      (typeof this.shellWin.isDestroyed !== "function" || !this.shellWin.isDestroyed())
+    ) {
+      return this.shellWin;
+    }
+    const geometry = windowBounds ? normalizeWindowBoundsInput(windowBounds).geometry : {};
+    const winOpts = {
+      width: geometry.width ?? DEFAULT_WINDOW_WIDTH,
+      height: geometry.height ?? DEFAULT_WINDOW_HEIGHT,
+      ...(geometry.left !== undefined ? { x: geometry.left } : {}),
+      ...(geometry.top !== undefined ? { y: geometry.top } : {}),
+      show: Boolean(show),
+      ...(this.appMode ? { frame: false } : {}),
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        preload: path.join(__dirname, "browser-chrome-preload.cjs"),
+      },
+    };
+    const win = new electron.BrowserWindow(winOpts);
+    this.shellWin = win;
+
+    if (electron.ipcMain && typeof electron.ipcMain.handle === "function") {
+      try {
+        electron.ipcMain.removeHandler?.(CHROME_ACTION_CHANNEL);
+      } catch {
+        // Ignore if no previous handler exists.
+      }
+      this.shellChromeHandlerBound = true;
+      electron.ipcMain.handle(CHROME_ACTION_CHANNEL, async (event, payload) => {
+        if (!this.shellWin || event?.sender !== this.shellWin.webContents) {
+          throw new Error("Unauthorized browser chrome action sender.");
+        }
+        return this._handleChromeAction(payload);
+      });
+    }
+
+    if (typeof win.on === "function") {
+      win.on("resize", () => {
+        this._layoutShellViews();
+      });
+      win.on("closed", () => {
+        if (this.shellWin === win) {
+          this._handleShellWindowClosed();
+        }
+      });
+    }
+
+    if (!this.appMode && typeof win.loadFile === "function") {
+      const toolbarPath = path.join(__dirname, "browser-chrome-toolbar.html");
+      await win.loadFile(toolbarPath).catch((err) => {
+        this.logError("Failed to load Ditto Browser standalone toolbar", err);
+      });
+    }
+
+    return win;
+  }
+
+  _closeTargetEntry(entry) {
+    if (!entry) return;
+    const wasSharedView = Boolean(entry.view);
+    this._removeTargetEntry(entry.targetId);
+    if (wasSharedView) {
+      try {
+        this.shellWin?.contentView?.removeChildView?.(entry.view);
+      } catch {
+        // Ignore if shell window is already closing.
+      }
+      try {
+        entry.webContents?.close?.();
+      } catch {
+        // Ignore already closed WebContents.
+      }
+      if (this.targets.size > 0) {
+        this._layoutShellViews();
+        this._broadcastChromeState();
+      } else if (
+        this.shellWin &&
+        (typeof this.shellWin.isDestroyed !== "function" || !this.shellWin.isDestroyed())
+      ) {
+        this._unregisterShellChromeIpc();
+        const win = this.shellWin;
+        this.shellWin = null;
+        win.destroy?.();
+      }
+      return;
+    }
+    if (typeof entry.win.isDestroyed === "function" ? !entry.win.isDestroyed() : true) {
+      entry.win.destroy?.();
+    }
+  }
+
   async _createTargetWindow(
     initialUrl = "about:blank",
     { windowBounds = null, show = this.showWindow, expectedGen = null } = {},
@@ -614,26 +919,59 @@ class ElectronBrowserRuntime {
       this._configureSession(electron);
     }
 
-    const geometry = windowBounds ? normalizeWindowBoundsInput(windowBounds).geometry : {};
-    const winOpts = {
-      width: geometry.width ?? DEFAULT_WINDOW_WIDTH,
-      height: geometry.height ?? DEFAULT_WINDOW_HEIGHT,
-      ...(geometry.left !== undefined ? { x: geometry.left } : {}),
-      ...(geometry.top !== undefined ? { y: geometry.top } : {}),
-      show: Boolean(show),
-      webPreferences: {
-        partition: this.partition,
-        contextIsolation: true,
-        nodeIntegration: false,
-        sandbox: true,
-        spellcheck: true,
-      },
-    };
+    const useSharedShell = this._supportsSharedShell(electron);
+    let win;
+    let view = null;
+    let wc;
+    if (useSharedShell) {
+      win = await this._ensureShellWindow(electron, { windowBounds, show });
+      if (createGen !== this.generation) {
+        throw new Error("Browser launch cancelled.");
+      }
+      view = new electron.WebContentsView({
+        webPreferences: {
+          partition: this.partition,
+          contextIsolation: true,
+          nodeIntegration: false,
+          sandbox: true,
+          spellcheck: true,
+        },
+      });
+      wc = view.webContents;
+      win.contentView?.addChildView?.(view);
+    } else {
+      const geometry = windowBounds ? normalizeWindowBoundsInput(windowBounds).geometry : {};
+      const winOpts = {
+        width: geometry.width ?? DEFAULT_WINDOW_WIDTH,
+        height: geometry.height ?? DEFAULT_WINDOW_HEIGHT,
+        ...(geometry.left !== undefined ? { x: geometry.left } : {}),
+        ...(geometry.top !== undefined ? { y: geometry.top } : {}),
+        show: Boolean(show),
+        webPreferences: {
+          partition: this.partition,
+          contextIsolation: true,
+          nodeIntegration: false,
+          sandbox: true,
+          spellcheck: true,
+        },
+      };
+      win = new electron.BrowserWindow(winOpts);
+      wc = win.webContents;
+    }
 
-    const win = new electron.BrowserWindow(winOpts);
-    const wc = win.webContents;
     const targetId = `ditto-tab-${this.nextTargetSeq++}`;
     const windowId = typeof win.id === "number" ? win.id : this.nextWindowId++;
+
+    const entry = {
+      targetId,
+      windowId,
+      win,
+      view,
+      webContents: wc,
+      debuggerAttached: false,
+      messageHandler: null,
+      detachHandler: null,
+    };
 
     // Enforce strict http(s) navigation gate inside the renderer process too.
     if (typeof wc.on === "function") {
@@ -642,6 +980,16 @@ class ElectronBrowserRuntime {
           event.preventDefault?.();
         }
       });
+      const notifyTabChange = () => {
+        if (!this.targets.has(targetId)) return;
+        this._emitCdpEvent("Target.targetInfoChanged", { targetInfo: this._targetInfo(entry) }, "");
+        this._broadcastChromeState();
+      };
+      wc.on("did-navigate", notifyTabChange);
+      wc.on("did-navigate-in-page", notifyTabChange);
+      wc.on("page-title-updated", notifyTabChange);
+      wc.on("did-start-loading", notifyTabChange);
+      wc.on("did-stop-loading", notifyTabChange);
     }
     if (typeof wc.setWindowOpenHandler === "function") {
       wc.setWindowOpenHandler(({ url }) => {
@@ -662,17 +1010,7 @@ class ElectronBrowserRuntime {
       });
     }
 
-    const entry = {
-      targetId,
-      windowId,
-      win,
-      webContents: wc,
-      debuggerAttached: false,
-      messageHandler: null,
-      detachHandler: null,
-    };
-
-    if (typeof win.on === "function") {
+    if (!useSharedShell && typeof win.on === "function") {
       win.on("closed", () => {
         this._removeTargetEntry(targetId);
       });
@@ -680,23 +1018,29 @@ class ElectronBrowserRuntime {
 
     this.targets.set(targetId, entry);
     this.activeTargetId = targetId;
+    if (useSharedShell) {
+      this._layoutShellViews();
+      this._broadcastChromeState();
+    }
     this._emitCdpEvent("Target.targetCreated", { targetInfo: this._targetInfo(entry) }, "");
 
-    if (typeof win.loadURL === "function") {
-      await win.loadURL(safeUrl);
+    const loader = useSharedShell ? wc : win;
+    if (typeof loader.loadURL === "function") {
+      await loader.loadURL(safeUrl);
     }
     // Cancellation guard: if stopAutomation() or close() bumped generation while
     // loadURL() was awaiting, never attach the debugger afterwards.
     if (createGen !== this.generation) {
       if (!this.automationPaused) {
-        this._removeTargetEntry(targetId);
-        if (typeof win.isDestroyed === "function" ? !win.isDestroyed() : true) {
-          win.destroy?.();
-        }
+        this._closeTargetEntry(entry);
       }
       throw new Error("Browser launch cancelled.");
     }
     await this._ensureDebuggerAttached(entry);
+    if (useSharedShell) {
+      this._layoutShellViews();
+      this._broadcastChromeState();
+    }
     this._emitCdpEvent("Target.targetInfoChanged", { targetInfo: this._targetInfo(entry) }, "");
     return entry;
   }
@@ -851,9 +1195,14 @@ class ElectronBrowserRuntime {
         const activeEntry = this._resolveEntry({});
         if (activeEntry && initialUrl && initialUrl !== "about:blank") {
           const safeResumeUrl = validateAppModeUrl(initialUrl);
-          if (typeof activeEntry.win.loadURL === "function") {
-            await activeEntry.win.loadURL(safeResumeUrl);
+          const resumeLoader = activeEntry.view ? activeEntry.webContents : activeEntry.win;
+          if (typeof resumeLoader?.loadURL === "function") {
+            await resumeLoader.loadURL(safeResumeUrl);
           }
+        }
+        if (this.shellWin) {
+          this._layoutShellViews();
+          this._broadcastChromeState();
         }
       }
 
@@ -1017,6 +1366,10 @@ class ElectronBrowserRuntime {
         const entry = this._resolveEntry({ targetId: params.targetId });
         if (!entry) throw new Error(`Cannot activate unknown target: ${params.targetId || "(none)"}`);
         this.activeTargetId = entry.targetId;
+        if (entry.view) {
+          this._layoutShellViews();
+          this._broadcastChromeState();
+        }
         if (typeof entry.win.focus === "function" && this.showWindow) {
           entry.win.focus();
         }
@@ -1026,10 +1379,7 @@ class ElectronBrowserRuntime {
       case "Target.closeTarget": {
         const entry = this._resolveEntry({ targetId: params.targetId });
         if (!entry) return { success: false };
-        this._removeTargetEntry(entry.targetId);
-        if (typeof entry.win.isDestroyed === "function" ? !entry.win.isDestroyed() : true) {
-          entry.win.destroy?.();
-        }
+        this._closeTargetEntry(entry);
         return { success: true };
       }
 
@@ -1261,15 +1611,40 @@ class ElectronBrowserRuntime {
   async close(_reason = "closed") {
     this.generation += 1;
     this.launchPromise = null;
+    this._unregisterShellChromeIpc();
     const entries = Array.from(this.targets.values());
     for (const entry of entries) {
       this._removeTargetEntry(entry.targetId);
+      if (entry.view) {
+        try {
+          this.shellWin?.contentView?.removeChildView?.(entry.view);
+        } catch {
+          // Ignore teardown errors.
+        }
+        try {
+          entry.webContents?.close?.();
+        } catch {
+          // Ignore already closed WebContents.
+        }
+      } else {
+        try {
+          if (typeof entry.win.isDestroyed === "function" ? !entry.win.isDestroyed() : true) {
+            entry.win.destroy?.();
+          }
+        } catch {
+          // Ignore already destroyed window.
+        }
+      }
+    }
+    if (this.shellWin) {
+      const win = this.shellWin;
+      this.shellWin = null;
       try {
-        if (typeof entry.win.isDestroyed === "function" ? !entry.win.isDestroyed() : true) {
-          entry.win.destroy?.();
+        if (typeof win.isDestroyed === "function" ? !win.isDestroyed() : true) {
+          win.destroy?.();
         }
       } catch {
-        // Ignore already destroyed window.
+        // Ignore already destroyed shell window.
       }
     }
     this.targets.clear();
@@ -1339,6 +1714,9 @@ class ElectronBrowserRuntime {
 
 module.exports = {
   CDP_PROTOCOL_VERSION,
+  CHROME_ACTION_CHANNEL,
+  CHROME_STATE_CHANNEL,
+  CHROME_TOOLBAR_HEIGHT,
   DEFAULT_ALLOWED_CDP_METHODS,
   DEFAULT_ELECTRON_PARTITION,
   DEFAULT_PROFILE_DIRNAME,
@@ -1346,5 +1724,6 @@ module.exports = {
   SENSITIVE_CDP_DENYLIST,
   buildCleanChromeUserAgent,
   isAllowedBrowserUrl,
+  normalizeToolbarUrlInput,
   sanitizeDownloadFilename,
 };

@@ -342,4 +342,96 @@ describe("BrowserSettingsSection", () => {
       "Update 2.0.0 ready: will install automatically once Ditto is idle."
     )
   })
+
+  it("opens inline Password manager and Extension manager panels and loads/removes extensions", async () => {
+    let installed = [
+      {
+        id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        name: "Test Helper",
+        version: "1.0.0",
+        manifestVersion: 3,
+      },
+    ]
+    const listExtensions = vi.fn(async () => ({ ok: true, value: installed }))
+    const loadUnpackedExtension = vi.fn(async () => {
+      const added = {
+        id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        name: "New Ext",
+        version: "2.0.0",
+        manifestVersion: 3,
+      }
+      installed = [...installed, added]
+      return { ok: true, value: added }
+    })
+    const removeExtension = vi.fn(async (id: string) => {
+      installed = installed.filter((e) => e.id !== id)
+      return { ok: true, value: { removed: true, id } }
+    })
+    state = makeSettings({ engine: "ditto-electron" })
+    Object.defineProperty(window, "dittoDesktop", {
+      configurable: true,
+      value: {
+        localBrowser: {
+          getSettings,
+          updateSettings,
+          upsertSitePermission,
+          removeSitePermission,
+          clearBrowsingData,
+          pickDownloadDirectory,
+          listExtensions,
+          loadUnpackedExtension,
+          removeExtension,
+          onSettings: () => () => {},
+        },
+      },
+    })
+
+    const view = render(() => (
+      <BrowserSettingsSection
+        browserControlEnabled={true}
+        onToggleBrowserControl={() => {}}
+      />
+    ))
+
+    await waitFor(() => expect(getSettings).toHaveBeenCalledTimes(1))
+
+    // Password manager button opens inline panel (no longer a dead no-op).
+    fireEvent.click(view.getByTestId("browser-settings-passwords-btn"))
+    await waitFor(() =>
+      expect(view.getByTestId("browser-settings-passwords-panel")).toBeTruthy()
+    )
+
+    // Extension manager button is visible and loads installed extensions.
+    fireEvent.click(view.getByTestId("browser-settings-extensions-btn"))
+    await waitFor(() => expect(listExtensions).toHaveBeenCalledTimes(1))
+    await waitFor(() =>
+      expect(
+        view.getByTestId(
+          "browser-extension-row-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        )
+      ).toBeTruthy()
+    )
+
+    // Load unpacked extension and remove an extension.
+    fireEvent.click(view.getByTestId("browser-settings-extensions-load-btn"))
+    await waitFor(() => expect(loadUnpackedExtension).toHaveBeenCalledTimes(1))
+    await waitFor(() =>
+      expect(
+        view.getByTestId(
+          "browser-extension-row-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        )
+      ).toBeTruthy()
+    )
+
+    fireEvent.click(
+      view.getByTestId(
+        "browser-extension-remove-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      )
+    )
+    await waitFor(() =>
+      expect(removeExtension).toHaveBeenCalledWith(
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      )
+    )
+  })
 })
