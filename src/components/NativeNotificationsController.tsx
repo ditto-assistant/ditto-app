@@ -201,7 +201,8 @@ export default function NativeNotificationsController() {
 
   /**
    * Present one foreground push. `parsed` is the notification as the inbox
-   * knows it, when there is one, and `copy` is the text the toast shows.
+   * knows it, when there is one, and `copy` is the text the toast shows. It
+   * does not write the notification center; each caller does that its own way.
    */
   const presentPush = (
     push: PushNotification,
@@ -209,15 +210,12 @@ export default function NativeNotificationsController() {
     copy: { title?: string; body?: string }
   ): void => {
     const data = notificationData(push.data)
-    if (parsed) {
-      ingestSocketNotification(
-        { type: "notification", data: parsed, createdAt: parsed.createdAt },
-        { userId: auth.user()?.uid ?? "" }
-      )
-      if (parsed.type === "file_shared" || parsed.type === "friend_request") {
-        handleIncomingNotification(parsed)
-        return
-      }
+    if (
+      parsed &&
+      (parsed.type === "file_shared" || parsed.type === "friend_request")
+    ) {
+      handleIncomingNotification(parsed)
+      return
     }
     const jobTarget = jobTargetFromData(push.data)
     const id =
@@ -262,13 +260,23 @@ export default function NativeNotificationsController() {
    * was shared with you", and the store's id dedupe would then drop the real
    * socket frame. So read the row from the refreshed inbox and present that;
    * whichever of this and the socket frame lands second is deduplicated by id.
+   *
+   * The refresh itself puts the authoritative row in the notification center,
+   * with the decision fields (`approvalId`, `actionable`) a socket projection
+   * lacks, so nothing is ingested here. The result is only presented if the
+   * account that received the push is still the active one.
    */
   const receiveRedactedPush = async (push: PushNotification): Promise<void> => {
     const data = notificationData(push.data)
     const id = dataString(data, "notificationId", "notification_id")
-    const row = id ? await refreshInboxNotification(id) : undefined
-    if (!id) refreshNotificationInbox()
-    if (disposed) return
+    const uid = auth.user()?.uid ?? ""
+    if (!id || !uid) {
+      refreshNotificationInbox()
+      presentPush(push, undefined, push)
+      return
+    }
+    const row = await refreshInboxNotification(id, uid)
+    if (disposed || auth.user()?.uid !== uid) return
     // Without the row the generic copy is still true, just uninformative.
     presentPush(push, row, row ?? push)
   }
@@ -330,7 +338,17 @@ export default function NativeNotificationsController() {
             event.notification.body,
             event.notification.data
           )
-          if (parsed.success) refreshNotificationInbox()
+          if (parsed.success) {
+            ingestSocketNotification(
+              {
+                type: "notification",
+                data: parsed.data,
+                createdAt: parsed.data.createdAt,
+              },
+              { userId: auth.user()?.uid ?? "" }
+            )
+            refreshNotificationInbox()
+          }
           presentPush(
             event.notification,
             parsed.success ? parsed.data : undefined,

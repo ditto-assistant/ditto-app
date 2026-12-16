@@ -34,9 +34,9 @@ const shareRow: InboxRow = {
 let unsubscribe: (() => void) | undefined
 
 /** Mount the inbox the way the shell does, served by `serve` on each fetch. */
-function mountInbox(serve: () => Promise<{ items: InboxRow[] }>) {
+function mountInbox(serve: () => Promise<{ items: InboxRow[] }>, uid = "qa") {
   const observer = new QueryObserver(queryClient, {
-    queryKey: [...notificationInboxKey, "qa"],
+    queryKey: [...notificationInboxKey, uid],
     queryFn: serve,
     staleTime: 0,
     retry: false,
@@ -66,7 +66,7 @@ describe("refreshInboxNotification", () => {
       )
     )
 
-    const notification = await refreshInboxNotification("n-share")
+    const notification = await refreshInboxNotification("n-share", "qa")
 
     expect(serve).toHaveBeenCalledTimes(2)
     expect(notification).toMatchObject({
@@ -81,7 +81,20 @@ describe("refreshInboxNotification", () => {
   it("returns undefined when the newest page does not hold the row", async () => {
     mountInbox(async () => ({ items: [shareRow] }))
 
-    await expect(refreshInboxNotification("n-other")).resolves.toBeUndefined()
+    await expect(
+      refreshInboxNotification("n-other", "qa")
+    ).resolves.toBeUndefined()
+  })
+
+  it("reads only the receiving account's page", async () => {
+    // Switching accounts keeps the other account's page in the cache; its
+    // private rows must never answer a push for this one.
+    mountInbox(async () => ({ items: [shareRow] }), "other-account")
+    queryClient.setQueryData([...notificationInboxKey, "qa"], { items: [] })
+
+    await expect(
+      refreshInboxNotification("n-share", "qa")
+    ).resolves.toBeUndefined()
   })
 
   it("returns undefined instead of throwing when the refetch fails", async () => {
@@ -89,6 +102,8 @@ describe("refreshInboxNotification", () => {
       throw new Error("offline")
     })
 
-    await expect(refreshInboxNotification("n-share")).resolves.toBeUndefined()
+    await expect(
+      refreshInboxNotification("n-share", "qa")
+    ).resolves.toBeUndefined()
   })
 })

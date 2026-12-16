@@ -616,22 +616,23 @@ function refetchNotificationInbox(): Promise<void> {
 }
 
 /**
- * Refresh the inbox and return one row from it in the realtime frame's shape,
- * or undefined when the newest page does not hold it. A redacted device push
- * carries only the row's id, so this is where its sender and text come from.
+ * Refresh the inbox and return one row from `uid`'s page in the realtime
+ * frame's shape, or undefined when that page does not hold it. A redacted
+ * device push carries only the row's id, so this is where its sender and text
+ * come from. Only the receiving account's page is read: account switching
+ * keeps the other accounts' pages in the cache.
  */
 export async function refreshInboxNotification(
-  id: string
+  id: string,
+  uid: string
 ): Promise<FileNotification | undefined> {
   await refetchNotificationInbox().catch(() => undefined)
-  const pages = queryClient.getQueriesData<{ items?: InboxRow[] }>({
-    queryKey: notificationInboxKey,
-  })
-  for (const [, page] of pages) {
-    const row = page?.items?.find((item) => item.id === id)
-    if (row) return normalizeInboxRow(row)
-  }
-  return undefined
+  const page = queryClient.getQueryData<{ items?: InboxRow[] }>([
+    ...notificationInboxKey,
+    uid,
+  ])
+  const row = page?.items?.find((item) => item.id === id)
+  return row ? normalizeInboxRow(row) : undefined
 }
 
 /**
