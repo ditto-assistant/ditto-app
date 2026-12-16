@@ -93,3 +93,48 @@ it("does not report a prior identical message as a receipt or retry automaticall
   await result
   expect(clicked).toHaveBeenCalledTimes(1)
 })
+it("does not consume send authorization when the button stays disabled", async () => {
+  vi.useFakeTimers()
+  const { button, field, clicked, before, send } = fixture()
+  button.disabled = true
+  const result = expect(send()).rejects.toThrow("not sent")
+  await vi.runAllTimersAsync()
+  await result
+  expect(before).not.toHaveBeenCalled()
+  expect(clicked).not.toHaveBeenCalled()
+  expect(field.textContent).toBe("")
+})
+it("waits for readiness, then verifies the outgoing row even after a reply", async () => {
+  vi.useFakeTimers()
+  const { button, field, clicked, before, send } = fixture()
+  const list = document.querySelector("mws-messages-list")!
+  list.innerHTML = '<mws-message-wrapper msg-id="old"></mws-message-wrapper>'
+  button.disabled = true
+  button.onclick = () => {
+    field.textContent = ""
+    list.insertAdjacentHTML(
+      "beforeend",
+      '<mws-message-wrapper is-outgoing="true" msg-id="new"><mws-text-message-part><span class="text-msg-content">hello</span></mws-text-message-part></mws-message-wrapper><mws-message-wrapper msg-id="reply"></mws-message-wrapper>'
+    )
+  }
+  const result = send()
+  await vi.advanceTimersByTimeAsync(650)
+  expect(before).not.toHaveBeenCalled()
+  button.disabled = false
+  await vi.runAllTimersAsync()
+  expect(await result).toMatchObject({ id: "new" })
+  expect(clicked).toHaveBeenCalledTimes(1)
+})
+it("does not accept pending outgoing rows", async () => {
+  vi.useFakeTimers()
+  const { button, field, clicked, send } = fixture()
+  button.onclick = () => {
+    field.textContent = ""
+    document.querySelector("mws-messages-list")!.innerHTML =
+      '<mws-message-wrapper class="pending" is-outgoing="true" msg-id="new"><mws-text-message-part><span class="text-msg-content">hello</span></mws-text-message-part></mws-message-wrapper>'
+  }
+  const result = expect(send()).rejects.toThrow("unknown")
+  await vi.runAllTimersAsync()
+  await result
+  expect(clicked).toHaveBeenCalledTimes(1)
+})

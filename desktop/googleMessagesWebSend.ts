@@ -2,7 +2,7 @@ import { dialog, type WebContents } from "electron"
 import { probeMessagesPage } from "./googleMessagesWebPage"
 
 type Action = {
-  op: "stage" | "click" | "check" | "clear"
+  op: "stage" | "ready" | "click" | "check" | "clear"
   path: string
   title: string
   text: string
@@ -54,20 +54,36 @@ function composer(action: Action) {
     panes[0].querySelectorAll("mws-message-wrapper[msg-id]")
   )
   if (action.op === "check") {
-    const last = rows.at(-1)
-    const id = last?.getAttribute("msg-id")
+    if (field.textContent || !action.previous) return null
+    // Only accept rows appended after our pre-click boundary. An incoming
+    // reply can arrive before our first poll, or history can be prepended.
+    const boundary = action.previous.at(-1)
+    const index = boundary
+      ? rows.findIndex((row) => row.getAttribute("msg-id") === boundary)
+      : -1
+    if (boundary && index < 0) return null
+    const matches = rows
+      .slice(index + 1)
+      .filter(
+        (row) =>
+          row.matches('[is-outgoing="true"]') &&
+          row.querySelector("mws-text-message-part .text-msg-content")
+            ?.textContent === action.text
+      )
+    const row = matches[0]
+    const id = row?.getAttribute("msg-id")
+    const blocked =
+      '[role="alert"],[aria-busy="true"],.pending,.sending,.failed,.error'
     if (
-      !field.textContent &&
-      id &&
-      /^[\w=-]{1,256}$/.test(id) &&
-      !action.previous?.includes(id) &&
-      last?.matches('[is-outgoing="true"]') &&
-      last.querySelector("mws-text-message-part .text-msg-content")
-        ?.textContent === action.text &&
-      !last.querySelector('[role="alert"],.failed,.error')
+      matches.length !== 1 ||
+      !id ||
+      !/^[\w=-]{1,256}$/.test(id) ||
+      action.previous.includes(id) ||
+      row.matches(blocked) ||
+      row.querySelector(blocked)
     )
-      return { id }
-    return null
+      return null
+    return { id }
   }
   if (
     action.op !== "clear" &&
@@ -111,7 +127,7 @@ function composer(action: Action) {
     set("")
     return null
   }
-  if (action.op !== "click") return null
+  if (action.op !== "click" && action.op !== "ready") return null
   const buttons = Array.from(
     form.querySelectorAll<HTMLButtonElement>(
       "mws-message-send-button button.send-button"
@@ -125,6 +141,7 @@ function composer(action: Action) {
     !button.getClientRects().length
   )
     return null
+  if (action.op === "ready") return { ready: true }
   const previous = rows.map((row) => row.getAttribute("msg-id")!)
   button.click()
   return { previous }
@@ -180,7 +197,16 @@ export async function sendWebText(
   try {
     if (!(await run("stage"))?.staged) throw new Error()
     staged = true
-    await new Promise((resolve) => setTimeout(resolve, 200))
+    // Rendering can lag input. Poll readiness only, never the click.
+    let ready = false
+    for (let n = 0; n < 10; n++) {
+      await new Promise((resolve) => setTimeout(resolve, 200))
+      if ((await run("ready"))?.ready) {
+        ready = true
+        break
+      }
+    }
+    if (!ready) throw new Error()
     const pending = run("click")
     attempted = true
     const clicked = await pending
