@@ -7,9 +7,12 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const {
+  CHROME_ACTION_CHANNEL,
+  CHROME_TOOLBAR_HEIGHT,
   ElectronBrowserRuntime,
   buildCleanChromeUserAgent,
   isAllowedBrowserUrl,
+  normalizeToolbarUrlInput,
 } = require("../src/electron-browser-runtime.cjs");
 
 function createFakeElectron() {
@@ -450,4 +453,172 @@ test("ElectronBrowserRuntime discards stale isolated world IDs when navigation c
   assert.equal(evalOk.result.value, "ok");
 
   await runtime.close("done");
+});
+
+test("normalizeToolbarUrlInput handles domains, localhost, IPv4, searches, and blocks unsafe schemes", () => {
+  assert.equal(normalizeToolbarUrlInput("https://example.com/a"), "https://example.com/a");
+  assert.equal(normalizeToolbarUrlInput("example.com"), "https://example.com");
+  assert.equal(normalizeToolbarUrlInput("localhost:3000/app"), "http://localhost:3000/app");
+  assert.equal(normalizeToolbarUrlInput("127.0.0.1:8080/health"), "http://127.0.0.1:8080/health");
+  assert.equal(normalizeToolbarUrlInput("192.168.1.10"), "http://192.168.1.10");
+  assert.equal(normalizeToolbarUrlInput("192.168.1.10:8080/admin?tab=1"), "http://192.168.1.10:8080/admin?tab=1");
+  assert.equal(normalizeToolbarUrlInput("https://192.168.1.10"), "https://192.168.1.10");
+  assert.equal(
+    normalizeToolbarUrlInput("ditto browser"),
+    "https://www.google.com/search?q=ditto%20browser",
+  );
+  assert.equal(normalizeToolbarUrlInput("chrome://settings"), "");
+  assert.equal(normalizeToolbarUrlInput("file:///etc/passwd"), "");
+  assert.equal(normalizeToolbarUrlInput("javascript:alert(1)"), "");
+});
+
+test("ElectronBrowserRuntime uses shared multi-tab WebContentsView shell with toolbar IPC and appMode dock layout", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-ebr-shell-"));
+  const fake = createFakeElectron();
+  const createdViews = [];
+  const ipcHandlers = new Map();
+  const sentChromeStates = [];
+
+  class FakeWebContentsView {
+    constructor(opts) {
+      this.opts = opts;
+      this.bounds = { x: 0, y: 0, width: 0, height: 0 };
+      this.visible = false;
+      this.closed = false;
+      this.currentUrl = "about:blank";
+      this.currentTitle = "Blank";
+      const dbgEmitter = new EventEmitter();
+      let attached = false;
+      const wcEmitter = new EventEmitter();
+      this.webContents = Object.assign(wcEmitter, {
+        getURL: () => this.currentUrl,
+        getTitle: () => this.currentTitle,
+        isLoading: () => false,
+        canGoBack: () => false,
+        canGoForward: () => false,
+        loadURL: async (url) => {
+          this.currentUrl = url;
+          this.currentTitle = `Title:${url}`;
+          wcEmitter.emit("did-navigate", {}, url);
+        },
+        close: () => {
+          this.closed = true;
+        },
+        setWindowOpenHandler: () => {},
+        debugger: Object.assign(dbgEmitter, {
+          isAttached: () => attached,
+          attach: () => {
+            attached = true;
+          },
+          detach: () => {
+            attached = false;
+          },
+          sendCommand: async () => ({}),
+        }),
+      });
+      createdViews.push(this);
+    }
+    setBounds(b) {
+      this.bounds = { ...b };
+    }
+    setVisible(v) {
+      this.visible = Boolean(v);
+    }
+  }
+
+  class ShellBrowserWindow extends fake.electron.BrowserWindow {
+    constructor(opts) {
+      super(opts);
+      this.loadedFiles = [];
+      this.childViews = [];
+      this.contentView = {
+        addChildView: (v) => this.childViews.push(v),
+        removeChildView: (v) => {
+          this.childViews = this.childViews.filter((item) => item !== v);
+        },
+      };
+      this.webContents.send = (channel, payload) => {
+        sentChromeStates.push({ channel, payload });
+      };
+    }
+    getContentSize() {
+      return [this.bounds.width, this.bounds.height];
+    }
+    async loadFile(filePath) {
+      this.loadedFiles.push(filePath);
+    }
+  }
+
+  const electronWithShell = {
+    ...fake.electron,
+    BrowserWindow: ShellBrowserWindow,
+    WebContentsView: FakeWebContentsView,
+    ipcMain: {
+      handle: (channel, fn) => ipcHandlers.set(channel, fn),
+      removeHandler: (channel) => ipcHandlers.delete(channel),
+    },
+  };
+
+  try {
+    const runtime = new ElectronBrowserRuntime({
+      profileDir: path.join(tmpDir, "profile"),
+      electronModules: electronWithShell,
+      showWindow: false,
+    });
+
+    await runtime.launch({ initialUrl: "https://example.com/" });
+    assert.equal(fake.createdWindows.length, 1);
+    assert.equal(createdViews.length, 1);
+    assert.equal(fake.createdWindows[0].loadedFiles.length, 1);
+    assert.match(fake.createdWindows[0].loadedFiles[0], /browser-chrome-toolbar\.html$/);
+    assert.equal(createdViews[0].visible, true);
+    assert.equal(createdViews[0].bounds.y, CHROME_TOOLBAR_HEIGHT);
+
+    // Second tab reuses the SAME shell window and activates view #2.
+    const tab2 = await runtime.sendCdp("Target.createTarget", { url: "https://example.org/" });
+    assert.equal(fake.createdWindows.length, 1);
+    assert.equal(createdViews.length, 2);
+    assert.equal(createdViews[0].visible, false);
+    assert.equal(createdViews[1].visible, true);
+
+    // Untrusted web tab sender cannot invoke toolbar IPC.
+    const handler = ipcHandlers.get(CHROME_ACTION_CHANNEL);
+    assert.equal(typeof handler, "function");
+    await assert.rejects(
+      () => handler({ sender: createdViews[0].webContents }, { type: "new-tab" }),
+      /Unauthorized browser chrome action sender/,
+    );
+
+    // Trusted toolbar sender can navigate active tab and switch tabs.
+    await handler(
+      { sender: fake.createdWindows[0].webContents },
+      { type: "navigate", url: "iana.org" },
+    );
+    assert.equal(createdViews[1].currentUrl, "https://iana.org");
+
+    const targetsBeforeClose = (await runtime.sendCdp("Target.getTargets")).targetInfos;
+    assert.equal(targetsBeforeClose.length, 2);
+
+    // Closing tab 2 keeps shell window alive with tab 1 active.
+    await runtime.sendCdp("Target.closeTarget", { targetId: tab2.targetId });
+    assert.equal(createdViews[1].closed, true);
+    assert.equal(createdViews[0].visible, true);
+    assert.equal(fake.createdWindows[0].destroyed, false);
+    assert.equal(sentChromeStates.length > 0, true);
+
+    // Closing the last tab tears down shell window and cleans up IPC handler.
+    await runtime.close("done");
+    assert.equal(ipcHandlers.has(CHROME_ACTION_CHANNEL), false);
+    assert.equal(fake.createdWindows[0].destroyed, true);
+
+    // Docked appMode uses frameless window and y=0 (no duplicate toolbar).
+    await runtime.launch({ appMode: "https://example.com/" });
+    const dockedWin = fake.createdWindows[fake.createdWindows.length - 1];
+    assert.equal(dockedWin.opts.frame, false);
+    assert.equal(dockedWin.loadedFiles.length, 0);
+    assert.equal(createdViews[createdViews.length - 1].bounds.y, 0);
+    await runtime.close("done-docked");
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

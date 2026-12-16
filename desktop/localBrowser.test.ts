@@ -63,6 +63,7 @@ vi.mock("electron", () => ({
   screen: {},
   session: { fromPartition: vi.fn() },
   shell: { openExternal: vi.fn() },
+  WebContentsView: class {},
   systemPreferences: {
     subscribeWorkspaceNotification: (...args: unknown[]) =>
       mockState.subscribeWorkspaceNotification(...args),
@@ -657,5 +658,333 @@ describe("registerLocalBrowser revocation and dock coordination", () => {
         DITTO_BROWSER_ENGINE: "ditto_electron",
       })
     ).toThrow(/Unknown browser engine/)
+  })
+
+  it("hot-swaps active browser runtime immediately when settings-update switches engine", async () => {
+    const userDataDir = makeTempDir("ditto-engine-swap-")
+    mockState.setUserDataDir(userDataDir)
+    const events: string[] = []
+    let persistedEngine = "system-chrome"
+    let chromeRunning = true
+
+    const fakeNativeRequire = (id: string): unknown => {
+      if (id.endsWith("electron-browser-runtime.cjs")) {
+        return {
+          ElectronBrowserRuntime: class {
+            status = () => ({
+              engine: "ditto-electron",
+              running: true,
+              state: "running",
+            })
+            isRunning = () => true
+            discoverBrowsers = () => ({ all: [] })
+            launch = vi.fn(async () => {
+              events.push("electron.launch")
+              return this.status()
+            })
+            ensureRunning = vi.fn(async () => this.status())
+            relaunch = vi.fn(async () => this.status())
+            getWindowBounds = vi.fn()
+            setWindowBounds = vi.fn()
+            setWindowState = vi.fn()
+            stopAutomation = vi.fn(async () => {})
+            close = vi.fn(async (reason?: string) => {
+              events.push(`electron.close:${reason ?? ""}`)
+            })
+            wipeProfile = vi.fn()
+            getProfileDir = () => join(userDataDir, "browser-profile")
+          },
+        }
+      }
+      if (id.endsWith("browser-runtime.cjs")) {
+        return {
+          SystemChromeCdpRuntime: class {
+            status = () => ({
+              engine: "system-chrome",
+              running: chromeRunning,
+              state: chromeRunning ? "running" : "stopped",
+            })
+            isRunning = () => chromeRunning
+            discoverBrowsers = () => ({ all: [] })
+            launch = vi.fn(async () => {
+              chromeRunning = true
+              events.push("chrome.launch")
+              return this.status()
+            })
+            ensureRunning = vi.fn(async () => this.status())
+            relaunch = vi.fn(async () => this.status())
+            getWindowBounds = vi.fn()
+            setWindowBounds = vi.fn()
+            setWindowState = vi.fn()
+            stopAutomation = vi.fn(async () => {})
+            close = vi.fn(async (reason?: string) => {
+              chromeRunning = false
+              events.push(`chrome.close:${reason ?? ""}`)
+            })
+            wipeProfile = vi.fn()
+            getProfileDir = () => join(userDataDir, "browser-profile")
+          },
+        }
+      }
+      if (id.endsWith("local-browser-driver.cjs")) {
+        return {
+          LocalBrowserDriver: class {
+            stopAutomation = vi.fn(async (reason?: string) => {
+              events.push(`driver.stop:${reason ?? ""}`)
+            })
+          },
+        }
+      }
+      if (id.endsWith("browser-importer.cjs")) {
+        return { BrowserProfileImporter: class {} }
+      }
+      if (id.endsWith("browser-companion-bridge.cjs")) {
+        return {
+          BrowserCompanionBridge: class {
+            status = () => ({})
+            close = vi.fn(async () => {
+              events.push("companion.close")
+            })
+            updateRuntimeStatus = vi.fn()
+            updateLocalPolicyState = vi.fn()
+          },
+        }
+      }
+      if (id.endsWith("browser-settings-store.cjs")) {
+        return {
+          BrowserSettingsStore: class {
+            getSettings = () => ({
+              engine: persistedEngine,
+              developerFullCdp: false,
+            })
+            updateSettings = (patch: Record<string, unknown>) => {
+              if (typeof patch.engine === "string") {
+                persistedEngine = patch.engine
+              }
+              return { engine: persistedEngine, developerFullCdp: false }
+            }
+            getAutonomousSocialOrigins = () => []
+            onChange = () => () => {}
+          },
+        }
+      }
+      if (id.endsWith("browser-dock-controller.cjs")) {
+        return {
+          DockController: class {
+            getPreference = () => ({ dockEnabled: false })
+            status = () => ({
+              mode: "idle",
+              docked: false,
+              dockEnabled: false,
+            })
+            dispose = vi.fn(() => {
+              events.push("dock.dispose")
+            })
+          },
+        }
+      }
+      throw new Error(`Unexpected module require: ${id}`)
+    }
+
+    registerLocalBrowser({
+      desktopMainDir: userDataDir,
+      nativeRequire: fakeNativeRequire,
+      getLocalPolicy: () => ({ status: () => ({}) }),
+      trustedSender: () => true,
+      isAppContents: () => true,
+      logError: vi.fn(),
+    })
+
+    const invoke = mockState.handlers.get(LOCAL_BROWSER_CHANNEL)!
+    const before = (await invoke({ sender: {} }, "status")) as {
+      ok: boolean
+      value?: { engine?: string }
+    }
+    expect(before.ok).toBe(true)
+    expect(before.value?.engine).toBe("system-chrome")
+
+    const updated = (await invoke({ sender: {} }, "settings-update", {
+      engine: "ditto-electron",
+    })) as { ok: boolean; value?: { engine?: string } }
+    expect(updated.ok).toBe(true)
+    expect(updated.value?.engine).toBe("ditto-electron")
+    expect(events).toContain("chrome.close:engine_switched")
+    expect(events).toContain("electron.launch")
+
+    const after = (await invoke({ sender: {} }, "status")) as {
+      ok: boolean
+      value?: { engine?: string }
+    }
+    expect(after.ok).toBe(true)
+    expect(after.value?.engine).toBe("ditto-electron")
+  })
+
+  it("holds before-quit until an in-flight engine swap drains and prevents relaunching during shutdown", async () => {
+    const userDataDir = makeTempDir("ditto-engine-swap-quit-")
+    mockState.setUserDataDir(userDataDir)
+    let persistedEngine = "system-chrome"
+    let resolveChromeClose!: () => void
+    const chromeCloseGate = new Promise<void>((resolve) => {
+      resolveChromeClose = resolve
+    })
+    let chromeCloseStarted!: () => void
+    const chromeCloseStartedPromise = new Promise<void>((resolve) => {
+      chromeCloseStarted = resolve
+    })
+    const electronLaunchMock = vi.fn(async () => ({
+      engine: "ditto-electron",
+      running: true,
+      state: "running",
+    }))
+    let electronConstructed = 0
+
+    const fakeNativeRequire = (id: string): unknown => {
+      if (id.endsWith("electron-browser-runtime.cjs")) {
+        return {
+          ElectronBrowserRuntime: class {
+            constructor() {
+              electronConstructed += 1
+            }
+            status = () => ({
+              engine: "ditto-electron",
+              running: false,
+              state: "stopped",
+            })
+            isRunning = () => false
+            discoverBrowsers = () => ({ all: [] })
+            launch = electronLaunchMock
+            ensureRunning = vi.fn(async () => this.status())
+            relaunch = vi.fn(async () => this.status())
+            getWindowBounds = vi.fn()
+            setWindowBounds = vi.fn()
+            setWindowState = vi.fn()
+            stopAutomation = vi.fn(async () => {})
+            close = vi.fn(async () => {})
+            wipeProfile = vi.fn()
+            getProfileDir = () => join(userDataDir, "browser-profile")
+          },
+        }
+      }
+      if (id.endsWith("browser-runtime.cjs")) {
+        return {
+          SystemChromeCdpRuntime: class {
+            status = () => ({
+              engine: "system-chrome",
+              running: true,
+              state: "running",
+            })
+            isRunning = () => true
+            discoverBrowsers = () => ({ all: [] })
+            launch = vi.fn(async () => this.status())
+            ensureRunning = vi.fn(async () => this.status())
+            relaunch = vi.fn(async () => this.status())
+            getWindowBounds = vi.fn()
+            setWindowBounds = vi.fn()
+            setWindowState = vi.fn()
+            stopAutomation = vi.fn(async () => {})
+            close = vi.fn(async () => {
+              chromeCloseStarted()
+              await chromeCloseGate
+            })
+            wipeProfile = vi.fn()
+            getProfileDir = () => join(userDataDir, "browser-profile")
+          },
+        }
+      }
+      if (id.endsWith("local-browser-driver.cjs")) {
+        return {
+          LocalBrowserDriver: class {
+            stopAutomation = vi.fn(async () => {})
+          },
+        }
+      }
+      if (id.endsWith("browser-importer.cjs")) {
+        return { BrowserProfileImporter: class {} }
+      }
+      if (id.endsWith("browser-companion-bridge.cjs")) {
+        return {
+          BrowserCompanionBridge: class {
+            status = () => ({})
+            close = vi.fn(async () => {})
+            updateRuntimeStatus = vi.fn()
+            updateLocalPolicyState = vi.fn()
+          },
+        }
+      }
+      if (id.endsWith("browser-settings-store.cjs")) {
+        return {
+          BrowserSettingsStore: class {
+            getSettings = () => ({
+              engine: persistedEngine,
+              developerFullCdp: false,
+            })
+            updateSettings = (patch: Record<string, unknown>) => {
+              if (typeof patch.engine === "string") {
+                persistedEngine = patch.engine
+              }
+              return { engine: persistedEngine, developerFullCdp: false }
+            }
+            getAutonomousSocialOrigins = () => []
+            onChange = () => () => {}
+          },
+        }
+      }
+      if (id.endsWith("browser-dock-controller.cjs")) {
+        return {
+          DockController: class {
+            getPreference = () => ({ dockEnabled: false })
+            status = () => ({
+              mode: "idle",
+              docked: false,
+              dockEnabled: false,
+            })
+            dispose = vi.fn()
+          },
+        }
+      }
+      throw new Error(`Unexpected module require: ${id}`)
+    }
+
+    registerLocalBrowser({
+      desktopMainDir: userDataDir,
+      nativeRequire: fakeNativeRequire,
+      getLocalPolicy: () => ({ status: () => ({}) }),
+      trustedSender: () => true,
+      isAppContents: () => true,
+      logError: vi.fn(),
+    })
+
+    const invoke = mockState.handlers.get(LOCAL_BROWSER_CHANNEL)!
+    await invoke({ sender: {} }, "status")
+
+    // Start engine swap; it pauses while tearing down system-chrome after clearing refs.
+    const swapPromise = invoke({ sender: {} }, "settings-update", {
+      engine: "ditto-electron",
+    })
+    await chromeCloseStartedPromise
+
+    const beforeQuitListeners = mockState.appListeners.get("before-quit") ?? []
+    expect(beforeQuitListeners.length).toBeGreaterThan(0)
+    const preventDefault = vi.fn()
+    beforeQuitListeners[beforeQuitListeners.length - 1]!({ preventDefault })
+    expect(preventDefault).toHaveBeenCalledTimes(1)
+
+    for (let i = 0; i < 6; i += 1) {
+      await Promise.resolve()
+    }
+    expect(mockState.appQuit).not.toHaveBeenCalled()
+
+    const quitCalled = Promise.withResolvers<void>()
+    mockState.appQuit.mockImplementationOnce(() => {
+      quitCalled.resolve()
+    })
+
+    resolveChromeClose()
+    await swapPromise
+    await quitCalled.promise
+
+    expect(mockState.appQuit).toHaveBeenCalledTimes(1)
+    expect(electronConstructed).toBe(0)
+    expect(electronLaunchMock).not.toHaveBeenCalled()
   })
 })
