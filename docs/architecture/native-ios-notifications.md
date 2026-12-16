@@ -184,9 +184,11 @@ The app treats any `schemaVersion` of 2 or more as redacted
 (`isRedactedPush`). It never reads the sender, title or body from such a push or
 from its generic copy. In the foreground it refetches the inbox and presents the
 row with the same `notificationId` (`refreshInboxNotification`), falling back
-to the generic copy only when that row is not in the newest page. The websocket
-frame for the same id still carries the full text, and whichever of the two
-lands second is dropped by the id dedupe.
+to the generic copy only when that row is not in the newest page or the refetch
+fails. The websocket frame for the same id still carries the full text. When
+both carry the real text, whichever lands second is dropped by the id dedupe.
+The generic fallback is a provisional presentation instead: it does not claim
+the id, so the websocket alert still shows and replaces it in place.
 
 Generic agent-job notifications may include `jobId` and `kgId`; tapping them
 opens the existing Agents task surface.

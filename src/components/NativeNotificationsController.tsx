@@ -203,11 +203,14 @@ export default function NativeNotificationsController() {
    * Present one foreground push. `parsed` is the notification as the inbox
    * knows it, when there is one, and `copy` is the text the toast shows. It
    * does not write the notification center; each caller does that its own way.
+   * `provisional` marks copy that stands in for content still to come, so the
+   * real alert for the same id replaces this toast instead of being dropped.
    */
   const presentPush = (
     push: PushNotification,
     parsed: FileNotification | undefined,
-    copy: { title?: string; body?: string }
+    copy: { title?: string; body?: string },
+    { provisional = false } = {}
   ): void => {
     const data = notificationData(push.data)
     if (
@@ -251,6 +254,7 @@ export default function NativeNotificationsController() {
               ? handleNotificationTap({ id, title, body, data })
               : openNotificationFromData(push.data, parsed)
         : undefined,
+      provisional,
     })
   }
 
@@ -260,6 +264,8 @@ export default function NativeNotificationsController() {
    * was shared with you", and the store's id dedupe would then drop the real
    * socket frame. So read the row from the refreshed inbox and present that;
    * whichever of this and the socket frame lands second is deduplicated by id.
+   * Without the row, the generic toast is provisional, and the socket frame's
+   * alert replaces it.
    *
    * The refresh itself puts the authoritative row in the notification center,
    * with the decision fields (`approvalId`, `actionable`) a socket projection
@@ -272,13 +278,15 @@ export default function NativeNotificationsController() {
     const uid = auth.user()?.uid ?? ""
     if (!id || !uid) {
       refreshNotificationInbox()
-      presentPush(push, undefined, push)
+      presentPush(push, undefined, push, { provisional: true })
       return
     }
     const row = await refreshInboxNotification(id, uid)
     if (disposed || auth.user()?.uid !== uid) return
-    // Without the row the generic copy is still true, just uninformative.
-    presentPush(push, row, row ?? push)
+    // Without the row the generic copy is still true, just uninformative. The
+    // socket frame for the same id can still bring the sender and text, so the
+    // toast must not claim the id that alert is deduplicated by.
+    presentPush(push, row, row ?? push, { provisional: !row })
   }
 
   onSettled(() => {
