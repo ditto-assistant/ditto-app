@@ -14,6 +14,7 @@ import {
   resetNotificationsForTest,
   setVisibleThread,
   unreadNotificationCount,
+  upsertNotification,
 } from "./notifications/notificationList"
 import {
   presentForegroundNotification,
@@ -27,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   listeners: new Map<string, (event: any) => void>(),
   markRead: vi.fn(),
   refreshInboxNotification: vi.fn(),
+  uid: "qa",
   addListener: vi.fn(async (name: string, callback: (event: any) => void) => {
     mocks.listeners.set(name, callback)
     return { remove: vi.fn() }
@@ -59,7 +61,7 @@ vi.mock("@/lib/platform", () => ({
   isNativeAndroidPlatform: () => false,
 }))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "qa" }) }),
+  useAuth: () => ({ user: () => ({ uid: mocks.uid }) }),
 }))
 vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
   useAccessibleKnowledgeGraphs: () => ({ isPending: true }),
@@ -93,6 +95,7 @@ beforeEach(() => {
   mocks.registerDevice.mockResolvedValue(undefined)
   mocks.markRead.mockResolvedValue(undefined)
   mocks.refreshInboxNotification.mockResolvedValue(undefined)
+  mocks.uid = "qa"
   mocks.listeners.clear()
   resetActivityIslandPresentationForTests(true)
   resetNotificationsForTest()
@@ -304,7 +307,7 @@ describe("redacted foreground pushes (#2928)", () => {
     await waitFor(() =>
       expect(handleIncomingNotification).toHaveBeenCalledWith(row)
     )
-    expect(mocks.refreshInboxNotification).toHaveBeenCalledWith("n-share")
+    expect(mocks.refreshInboxNotification).toHaveBeenCalledWith("n-share", "qa")
     expect(handleIncomingNotification).toHaveBeenCalledTimes(1)
   })
 
@@ -345,5 +348,70 @@ describe("redacted foreground pushes (#2928)", () => {
         body: "Three quotes are ready.",
       })
     )
+  })
+
+  it("presents nothing when the account changed while the row loaded", async () => {
+    let finish!: (row: unknown) => void
+    mocks.refreshInboxNotification.mockReturnValue(
+      new Promise((resolve) => (finish = resolve))
+    )
+    await mount()
+
+    receiveRedacted("n-share", "file_shared")
+    mocks.uid = "other-account"
+    finish(
+      NotificationSchema.parse({
+        notificationId: "n-share",
+        type: "file_shared",
+        actorName: "Ada",
+      })
+    )
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(handleIncomingNotification).not.toHaveBeenCalled()
+    expect(notificationPeekQueue()).toEqual([])
+  })
+
+  it("keeps the inbox's decision fields on the presented entry", async () => {
+    // The refresh hydrates the authoritative row before the toast; the push
+    // must not replace it with a projection that drops Allow / Don't run.
+    mocks.refreshInboxNotification.mockImplementation(async () => {
+      upsertNotification({
+        ...getNotification("srv:n-approval"),
+        id: "srv:n-approval",
+        serverId: "n-approval",
+        kind: "tool_approval",
+        title: "Allow send_email?",
+        body: "Ditto wants to send an email.",
+        timestamp: Date.now(),
+        approvalId: "approval-1",
+        actionable: true,
+      } as Parameters<typeof upsertNotification>[0])
+      return NotificationSchema.parse({
+        notificationId: "n-approval",
+        type: "tool_approval_requested",
+        kind: "tool_approval_requested",
+        title: "Allow send_email?",
+        body: "Ditto wants to send an email.",
+        resourceType: "tool_approval",
+        resourceId: "approval-1",
+        actionable: true,
+      })
+    })
+    await mount()
+
+    receiveRedacted("n-approval", "tool_approval_requested", {
+      kind: "tool_approval_requested",
+    })
+
+    await waitFor(() =>
+      expect(notificationPeekQueue()).toEqual(["srv:n-approval"])
+    )
+    expect(getNotification("srv:n-approval")).toMatchObject({
+      approvalId: "approval-1",
+      actionable: true,
+      title: "Allow send_email?",
+    })
   })
 })
