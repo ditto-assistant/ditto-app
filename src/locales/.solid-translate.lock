@@ -76181,6 +76181,18 @@
     "Review Terms from any chat": {
       "hash": "b966f66380ab1465",
       "source": "Review Terms from any chat"
+    },
+    "Code is now available from the Tools launcher instead of the Chat and Code workspace toggle. Use Back to agents to return to your agents; student spaces keep their Chat and Lessons switch.": {
+      "hash": "cd89b728c9485baf",
+      "source": "Code is now available from the Tools launcher instead of the Chat and Code workspace toggle. Use Back to agents to return to your agents; student spaces keep their Chat and Lessons switch."
+    },
+    "Find Code in the Tools launcher": {
+      "hash": "4128b3e83ba62dab",
+      "source": "Find Code in the Tools launcher"
+    },
+    "Open Code from Tools": {
+      "hash": "f3b4216bebf842ee",
+      "source": "Open Code from Tools"
     }
   }
 }
