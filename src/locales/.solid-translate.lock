@@ -75241,6 +75241,38 @@
     "Skill and project dialogs now open above the agent editor, and slash-command results wait for fresh search results so you can choose the right item.": {
       "hash": "5eecb03274b3cd89",
       "source": "Skill and project dialogs now open above the agent editor, and slash-command results wait for fresh search results so you can choose the right item."
+    },
+    "Archiving an agent or undoing that action now stays scoped to the space where the action started.": {
+      "hash": "b72af274b708539e",
+      "source": "Archiving an agent or undoing that action now stays scoped to the space where the action started."
+    },
+    "Files and spaces": {
+      "hash": "1fde8432681f3d2f",
+      "source": "Files and spaces"
+    },
+    "Identify PDF previews correctly": {
+      "hash": "4c4aafa81dc9b15a",
+      "source": "Identify PDF previews correctly"
+    },
+    "Keep archive actions in the original space": {
+      "hash": "8025227909b51d70",
+      "source": "Keep archive actions in the original space"
+    },
+    "Keep keyboard focus in the workflow editor": {
+      "hash": "ab4d0488aabf11f6",
+      "source": "Keep keyboard focus in the workflow editor"
+    },
+    "Opening the editor moves focus to its title, and Cancel returns focus to the New workflow button. Connection labels on template cards also stay compact and aligned with the other chips.": {
+      "hash": "74b4cb9702caa3ac",
+      "source": "Opening the editor moves focus to its title, and Cancel returns focus to the New workflow button. Connection labels on template cards also stay compact and aligned with the other chips."
+    },
+    "PDF previews now show the correct file type when Ditto opens a saved file.": {
+      "hash": "cbb9b9ca0509571b",
+      "source": "PDF previews now show the correct file type when Ditto opens a saved file."
+    },
+    "Workflow editor": {
+      "hash": "a166c6d07b5fd7d7",
+      "source": "Workflow editor"
     }
   }
 }
