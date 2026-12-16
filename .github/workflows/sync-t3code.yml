@@ -1,0 +1,90 @@
+name: Sync T3 Code ports
+# Weekly: rebuild the code ported from T3 Code (pingdotgg/t3code, MIT) from
+# upstream main with scripts/t3code/sync.py, and open a pull request when the
+# ported sections changed or a marker moved. The report also lists how the
+# vendored provider runtime (desktop/runtime/vendor/provider-t3) drifts from
+# upstream; that tree carries Ditto changes, so it is reported, not copied.
+on:
+  schedule:
+    - cron: "23 13 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: sync-t3code
+
+jobs:
+  sync:
+    if: github.repository == 'ditto-assistant/ditto-app' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Fetch upstream T3 Code
+        run: git clone --depth 1 --branch main https://github.com/pingdotgg/t3code.git "$RUNNER_TEMP/t3code"
+      - id: sync
+        name: Rebuild ports from upstream
+        run: |
+          set +e
+          python3 -I scripts/t3code/sync.py --upstream "$RUNNER_TEMP/t3code" --report "$RUNNER_TEMP/t3code-report.md"
+          code=$?
+          set -e
+          if [[ $code -gt 2 ]]; then exit "$code"; fi
+          echo "status=$code" >> "$GITHUB_OUTPUT"
+          echo "revision=$(git -C "$RUNNER_TEMP/t3code" rev-parse --short=12 HEAD)" >> "$GITHUB_OUTPUT"
+          if [[ -n "$(git status --porcelain -- src/lib/t3code)" ]]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+          cat "$RUNNER_TEMP/t3code-report.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Mint repository-scoped token
+        if: steps.sync.outputs.changed == 'true' && steps.sync.outputs.status != '0'
+        id: app
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          app-id: ${{ secrets.RELEASE_NOTES_GITHUB_APP_ID }}
+          private-key: ${{ secrets.RELEASE_NOTES_GITHUB_APP_PRIVATE_KEY }}
+          owner: ditto-assistant
+          repositories: ditto-app
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Propose the upstream sync for review
+        if: steps.sync.outputs.changed == 'true' && steps.sync.outputs.status != '0'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          REVISION: ${{ steps.sync.outputs.revision }}
+          STATUS: ${{ steps.sync.outputs.status }}
+        run: |
+          gh auth setup-git
+          branch="maintenance/t3code-$REVISION"
+          body="$RUNNER_TEMP/t3code-pr.md"
+          {
+            echo "Weekly sync of the code ported from [T3 Code](https://github.com/pingdotgg/t3code) (MIT, see src/lib/t3code/LICENSE)."
+            if [[ "$STATUS" == "2" ]]; then
+              echo
+              echo "> An upstream marker moved, so a ported section could not be rebuilt. Update the markers in src/lib/t3code/UPSTREAM.json (or port the change by hand) before merging."
+            fi
+            echo
+            echo "Run \`bun run test src/lib/t3code\` and the affected Code surface tests before merging."
+            echo
+            cat "$RUNNER_TEMP/t3code-report.md"
+          } > "$body"
+          if git ls-remote --exit-code origin "refs/heads/$branch" >/dev/null; then
+            echo "Branch already exists. Leaving review changes intact."
+          else
+            git switch -c "$branch"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add src/lib/t3code
+            git commit -m "chore(t3code): sync ports with upstream $REVISION"
+            git push origin "$branch"
+          fi
+          open_pr=$(gh pr list --head "$branch" --base main --state open --json number --jq '.[0].number // empty')
+          if [[ -z "$open_pr" ]]; then
+            gh pr create --head "$branch" --base main \
+              --title "chore(t3code): sync ports with upstream $REVISION" \
+              --body-file "$body"
+          fi
