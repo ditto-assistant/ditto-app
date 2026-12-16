@@ -75325,6 +75325,18 @@
     "When you opt out of analytics or your browser sends a Do Not Track or Global Privacy Control signal, Ditto no longer sends analytics events to its analytics services.": {
       "hash": "531d4db95c619463",
       "source": "When you opt out of analytics or your browser sends a Do Not Track or Global Privacy Control signal, Ditto no longer sends analytics events to its analytics services."
+    },
+    "In connected chats, press and hold a message to open its menu on your phone. The reaction picker also stays clear of the composer, so you can reach every reaction.": {
+      "hash": "1c96fd0823315687",
+      "source": "In connected chats, press and hold a message to open its menu on your phone. The reaction picker also stays clear of the composer, so you can reach every reaction."
+    },
+    "Open message actions with a press and hold": {
+      "hash": "1d8718299221b9af",
+      "source": "Open message actions with a press and hold"
+    },
+    "Use connected chats on your phone": {
+      "hash": "be229689f7eb9cc4",
+      "source": "Use connected chats on your phone"
     }
   }
 }
