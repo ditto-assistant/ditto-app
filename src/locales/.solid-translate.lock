@@ -76093,6 +76093,46 @@
     "Zero-secret credential handoff": {
       "hash": "013ce257cc169312",
       "source": "Zero-secret credential handoff"
+    },
+    "Available TAO before network fees": {
+      "hash": "4f11e349117bfb56",
+      "source": "Available TAO before network fees"
+    },
+    "Check your balance and network fees": {
+      "hash": "04e9d86d1a8a99fa",
+      "source": "Check your balance and network fees"
+    },
+    "Choose another wallet or lower the amount to leave enough TAO for the network fee.": {
+      "hash": "297241f48b521ea8",
+      "source": "Choose another wallet or lower the amount to leave enough TAO for the network fee."
+    },
+    "Estimated network fee: {0} TAO": {
+      "hash": "49285945aa7070e1",
+      "source": "Estimated network fee: {0} TAO"
+    },
+    "Insufficient TAO": {
+      "hash": "8670980d5ef8d308",
+      "source": "Insufficient TAO"
+    },
+    "Insufficient TAO for the network fee. Choose another wallet.": {
+      "hash": "ae50442dd3315d88",
+      "source": "Insufficient TAO for the network fee. Choose another wallet."
+    },
+    "Insufficient TAO. Choose another wallet or lower the amount to leave room for the network fee.": {
+      "hash": "0544652d86d5b75a",
+      "source": "Insufficient TAO. Choose another wallet or lower the amount to leave room for the network fee."
+    },
+    "Payment settings now show your available TAO balance and ask you to choose a wallet. You can review network fees for TAO and stake payments before signing.": {
+      "hash": "77ffff6508ae2da8",
+      "source": "Payment settings now show your available TAO balance and ask you to choose a wallet. You can review network fees for TAO and stake payments before signing."
+    },
+    "Review TAO payments before signing": {
+      "hash": "ff45e04d102c8638",
+      "source": "Review TAO payments before signing"
+    },
+    "The network rejected the transaction. Check your wallet before trying again.": {
+      "hash": "a20dfe70690a664c",
+      "source": "The network rejected the transaction. Check your wallet before trying again."
     }
   }
 }
