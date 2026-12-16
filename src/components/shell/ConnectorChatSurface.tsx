@@ -1632,6 +1632,20 @@ const MessageActions: Component<{
       const syncPickerViewport = (): void => {
         if (!picker?.isConnected) return
         const viewport = connectorMenuViewport()
+        // Sit the phone sheet above the composer dock, not over it. The sheet
+        // is fixed but lives inside the transcript's stacking context, so the
+        // dock's "Reply in <app> / Ask Ditto privately" toggle painted on top
+        // of its last row and hid those reactions (DITTO-4061).
+        const history = picker
+          .closest(".connector-chat")
+          ?.querySelector(".connector-chat-scroll")
+          ?.getBoundingClientRect()
+        if (history && history.height > 0) {
+          viewport.bottom = Math.min(
+            viewport.bottom,
+            history.bottom - MENU_EDGE_GAP_PX
+          )
+        }
         const height = Math.max(1, viewport.bottom - viewport.top)
         picker.style.setProperty(
           "--app-connector-picker-left",
