@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest"
-import { agentHistoryWindow } from "./agentHistoryWindow"
+import { agentHistoryWindow, hasHiddenReply } from "./agentHistoryWindow"
 
 const rows = Array.from({ length: 32 }, (_, i) => ({ id: String(i) }))
-const initial = { revision: 0, all: false }
+const initial = { revision: 0 }
 const open = agentHistoryWindow(undefined, "a", true, rows, initial)
 describe("oversized agent history", () => {
   it("mounts the newest two and reveals cached rows before paging", () => {
@@ -11,7 +11,6 @@ describe("oversized agent history", () => {
     for (let revision = 1; revision <= 6; revision++) {
       state = agentHistoryWindow(state, "a", true, rows, {
         revision,
-        all: false,
       })
       expect(state.start).toBe(30 - 5 * revision)
     }
@@ -33,11 +32,16 @@ describe("oversized agent history", () => {
     ).toBe(0)
   })
 
-  it("reveals all cached candidates for a reply jump and resets on account changes", () => {
-    const jump = { revision: 1, all: true }
-    const expanded = agentHistoryWindow(open, "a", true, rows, jump)
-    expect(expanded.start).toBe(0)
-    expect(agentHistoryWindow(expanded, "b", true, rows, jump).start).toBe(30)
+  it("reveals only batches containing or preceding a hidden reply, never a missing one", () => {
+    expect(hasHiddenReply(rows, open.start, "missing")).toBe(false)
+    expect(hasHiddenReply(rows, open.start, "31")).toBe(false)
+    expect(hasHiddenReply(rows, open.start, "28")).toBe(true)
+    const expanded = agentHistoryWindow(open, "a", true, rows, { revision: 1 })
+    expect(expanded.start).toBe(25)
+    expect(hasHiddenReply(rows, expanded.start, "28")).toBe(false)
+    const trim = { revision: 2, trimTo: "29" }
+    expect(agentHistoryWindow(expanded, "a", true, rows, trim).start).toBe(29)
+    expect(agentHistoryWindow(expanded, "b", true, rows, trim).start).toBe(30)
   })
 
   it("leaves Main, compact fills, and existing readers alone", () => {

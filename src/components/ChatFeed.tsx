@@ -240,6 +240,7 @@ import { useThreads } from "@/hooks/useThreads"
 import {
   agentHistoryWindow,
   type AgentHistoryWindow,
+  hasHiddenReply,
 } from "@/lib/chat/agentHistoryWindow"
 import { shouldDeferHiddenChatWork } from "@/lib/chat/hiddenChatFeedGate"
 import { useFeature } from "@/hooks/useFeatures"
@@ -815,27 +816,37 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     }
 
     let targetEl = findReplyTargetElement(view, target)
-    // A jump may target any row already in memory. Reveal it before using
-    // the remote pagination budget or declaring the message unavailable.
-    if (!targetEl && hasLocalHistory()) {
-      revealLocalHistory(true)
-      await waitForPaintFrame()
-      if (runId !== replyJumpRunId || feedKey() !== scope || !view.isConnected)
-        return
-      targetEl = findReplyTargetElement(view, target)
-    }
     let pagesLoaded = 0
     let busyWaits = 0
     const MAX_BUSY_WAITS = 10
     while (
       !targetEl &&
-      pagesLoaded < MAX_REPLY_JUMP_PAGES &&
       runId === replyJumpRunId &&
       feedKey() === scope &&
-      view.isConnected &&
-      (conversationHistory.hasUnrevealedPages() ||
-        conversationHistory.hasNextPage())
+      view.isConnected
     ) {
+      // Check IDs before mounting history. A missing target can go directly
+      // to pagination. Recheck after each fetch as those rows may now be local.
+      const start = renderWindow().start
+      if (hasHiddenReply(chatDisplayMessages(), start, target.pairID)) {
+        revealLocalHistory()
+        await waitForPaintFrame()
+        if (
+          runId !== replyJumpRunId ||
+          feedKey() !== scope ||
+          !view.isConnected
+        )
+          return
+        targetEl = findReplyTargetElement(view, target)
+        if (!targetEl && renderWindow().start >= start) break
+        continue
+      }
+      if (
+        pagesLoaded >= MAX_REPLY_JUMP_PAGES ||
+        (!conversationHistory.hasUnrevealedPages() &&
+          !conversationHistory.hasNextPage())
+      )
+        break
       let progressed = false
       try {
         progressed = await conversationHistory.fetchNextPageIfIdle()
@@ -900,13 +911,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       if (runId !== replyJumpRunId || feedKey() !== scope || !view.isConnected)
         return
       targetEl = findReplyTargetElement(view, target)
-      if (
-        !targetEl &&
-        !conversationHistory.hasUnrevealedPages() &&
-        !conversationHistory.hasNextPage()
-      ) {
-        break
-      }
     }
 
     if (runId !== replyJumpRunId || feedKey() !== scope || !view.isConnected) {
@@ -1369,15 +1373,17 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     let succeeded = false
     let failed = false
     try {
-      if (hasLocalHistory()) {
-        revealLocalHistory(false)
+      const local = hasLocalHistory()
+      if (local) {
+        revealLocalHistory()
         succeeded = true
       } else {
         succeeded = await conversationHistory.fetchNextPageIfIdle(underfill)
       }
       if (succeeded) {
-        if (olderLoadError()?.scope === scope) setOlderLoadError(null)
-        if (resumeOlderPage === scope) {
+        // A local reveal cannot satisfy a deferred server read or reply jump.
+        if (!local && olderLoadError()?.scope === scope) setOlderLoadError(null)
+        if (!local && resumeOlderPage === scope) {
           resumeOlderPage = undefined
           resumeOlderPageStaleCursor = false
         }
@@ -1529,8 +1535,10 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       if (feedKey() !== scope || !view?.isConnected) return "done"
       if (!feedScroll?.metrics().atLatest) return "done"
       const oldest = oldestVisibleMessageId(view)
-      if (!oldest || conversationHistory.releaseScrolledHistory(oldest))
-        return "done"
+      if (!oldest) return "done"
+      if (renderWindow().windowed && !conversationHistory.releaseBlocked())
+        revealLocalHistory(oldest)
+      if (conversationHistory.releaseScrolledHistory(oldest)) return "done"
       return conversationHistory.releaseBlocked() ? "busy" : "done"
     })
   }
@@ -2087,7 +2095,10 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       `${authUser()?.uid ?? ""}:${activeKgID()}:${activeThreadId() ?? "main"}`
   )
 
-  const [reveal, setReveal] = createSignal({ revision: 0, all: false })
+  const [reveal, setReveal] = createSignal<{
+    revision: number
+    trimTo?: string
+  }>({ revision: 0 })
   const renderWindow = createMemo((previous?: AgentHistoryWindow) =>
     agentHistoryWindow(
       previous,
@@ -2103,8 +2114,8 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     return start ? rows.slice(start) : rows
   })
   const hasLocalHistory = () => renderWindow().start > 0
-  const revealLocalHistory = (all: boolean) =>
-    setReveal((current) => ({ revision: current.revision + 1, all }))
+  const revealLocalHistory = (trimTo?: string) =>
+    setReveal((current) => ({ revision: current.revision + 1, trimTo }))
 
   // DITTO-2802: "If it is not visible, don't load it." Older history is paged
   // only into a transcript the reader can see. Memories, Files, Settings and
