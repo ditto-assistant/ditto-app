@@ -269,7 +269,21 @@ const CapsuleCard: Component<{
                 fallback={
                   <Show
                     when={status.isSuccess}
-                    fallback={<T>Checking mirrors…</T>}
+                    fallback={
+                      <Show
+                        when={status.isError}
+                        fallback={<T>Checking mirrors…</T>}
+                      >
+                        <T>Mirror status unavailable.</T>{" "}
+                        <button
+                          class="underline"
+                          type="button"
+                          onClick={() => void status.refetch()}
+                        >
+                          <T>Try again</T>
+                        </button>
+                      </Show>
+                    }
                   >
                     <T>No mirrors recorded yet.</T>
                   </Show>
@@ -316,7 +330,6 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
   const t = useT()
   const capsulesQuery = useTeleportCapsules()
   const targetsQuery = useTeleportTargets()
-  const endpointsQuery = useInferenceEndpoints()
   const userQuery = useUser()
   const handoffEnabled = useFeature(FLAG_TELEPORT_SESSION_HANDOFF)
   const tierName = usePlanTierName(TELEPORT_TIER)
@@ -354,6 +367,14 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
   const quotaGb = createMemo(() =>
     targetsQuery.isSuccess ? (queryData(targetsQuery)?.quotaGb ?? 0) : 0
   )
+  const endpointsQuery = useInferenceEndpoints(
+    undefined,
+    () =>
+      targetsQuery.isSuccess &&
+      !locked() &&
+      capsules().some((c) => c.headGeneration > 0)
+  )
+  const [pageSize, setPageSize] = createSignal(8)
   const endpoints = createMemo(() =>
     endpointsQuery.isSuccess ? (queryData(endpointsQuery)?.endpoints ?? []) : []
   )
@@ -372,7 +393,10 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
       : BASE_HARNESSES
   )
   const [harness, setHarness] = createSignal<TeleportHarness>("claude-code")
-  const [endpointId, setEndpointId] = createSignal("")
+  const [chosenEndpoint, setEndpointId] = createSignal("")
+  const endpointId = () => chosenEndpoint() || endpoints()[0]?.id || ""
+  const validEndpoint = () =>
+    endpoints().some((endpoint) => endpoint.id === endpointId())
   const [prompt, setPrompt] = createSignal("")
   const [copied, setCopied] = createSignal(false)
 
@@ -409,7 +433,7 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
 
   const launch = async () => {
     const capsule = cloudCapsule()
-    if (!capsule) return
+    if (!capsule || !validEndpoint()) return
     try {
       const selectedHarness =
         harness() === "pi" && !handoffEnabled() && capsule.harnessKind !== "pi"
@@ -419,7 +443,7 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
         id: capsule.id,
         session: {
           harness: selectedHarness,
-          endpointId: endpointId() || undefined,
+          endpointId: endpointId(),
           prompt: prompt(),
         },
       })
@@ -565,7 +589,7 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
               </div>
             }
           >
-            <For each={capsules()}>
+            <For each={capsules().slice(0, pageSize())}>
               {(capsule) => (
                 <CapsuleCard
                   capsule={capsule}
@@ -577,6 +601,14 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
                 />
               )}
             </For>
+            <Show when={capsules().length > pageSize()}>
+              <Button
+                variant="outline"
+                onClick={() => setPageSize((n) => n + 8)}
+              >
+                <T>Show more capsules</T>
+              </Button>
+            </Show>
           </Show>
         </Show>
       </section>
@@ -718,7 +750,14 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
                 >
                   <ThemedSelect
                     id="teleport-endpoint"
-                    value={endpointId()}
+                    value={validEndpoint() ? endpointId() : ""}
+                    placeholder={t(msg("Choose another inference endpoint"))}
+                    aria-invalid={!validEndpoint()}
+                    aria-describedby={
+                      validEndpoint()
+                        ? undefined
+                        : "teleport-endpoint-unavailable"
+                    }
                     options={endpoints().map((endpoint) => ({
                       value: endpoint.id,
                       label: `${endpoint.slug} · ${endpoint.model}`,
@@ -726,6 +765,18 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
                     onChange={setEndpointId}
                     aria-label={t(msg("Inference endpoint"))}
                   />
+                  <Show when={!validEndpoint()}>
+                    <p
+                      role="alert"
+                      id="teleport-endpoint-unavailable"
+                      class="mt-2 text-sm text-destructive"
+                    >
+                      <T>
+                        The selected endpoint is no longer available. Choose
+                        another to launch.
+                      </T>
+                    </p>
+                  </Show>
                 </Show>
               </div>
             </div>
@@ -751,7 +802,7 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
             </Button>
             <Button
               onClick={launch}
-              disabled={launchMutation.isPending || endpoints().length === 0}
+              disabled={launchMutation.isPending || !validEndpoint()}
               aria-label={t(msg("Launch cloud session"))}
             >
               <Show

@@ -30,3 +30,27 @@ it("closes the repository search on one Escape during hydration", async () => {
   await waitFor(() => expect(trigger).toHaveAttribute("aria-expanded", "false"))
   expect(onChange).not.toHaveBeenCalled()
 })
+
+it("does not announce a missing option or clear on unmatched Enter", async () => {
+  const onChange = vi.fn()
+  render(() => (
+    <CodeWorkspacePicker
+      value={{ repos: [] }}
+      pinned={[]}
+      githubReady={false}
+      onChange={onChange}
+    />
+  ))
+  fireEvent.click(screen.getByTestId("code-workspace-picker"))
+  flush()
+  const search = await screen.findByRole("combobox")
+  fireEvent.input(search, { target: { value: "zzzero123xyz" } })
+  flush()
+  expect(screen.getByText(/No matching repositories/)).toBeInTheDocument()
+  expect(search).not.toHaveAttribute("aria-activedescendant")
+  fireEvent.keyDown(search, { key: "Enter" })
+  fireEvent.keyDown(search, { key: "ArrowUp" })
+  flush()
+  fireEvent.keyDown(search, { key: "Enter", isComposing: true })
+  expect(onChange).not.toHaveBeenCalled()
+})

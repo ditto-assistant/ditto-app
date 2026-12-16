@@ -703,7 +703,9 @@ describe("FilesDirectory", () => {
     expect(directory.categoryError()).toBe(true)
     expect(directory.filterDraining()).toBe(false)
     expect(mocks.feed.fetches).toBe(0)
-    expect(directory.hasMoreFiles()).toBe(true)
+    expect(directory.hasMoreFiles()).toBe(false)
+    await waitFor(() => expect(directory.hasMoreFiles()).toBe(true))
+    expect(mocks.feed.fetches).toBe(0)
     mocks.refetchLibrary.mockImplementationOnce(() => {
       mocks.libraryError = false
       mocks.feed.bump()
@@ -1094,6 +1096,39 @@ describe("FilesDirectory", () => {
     expect(
       screen.getByRole("button", { name: "Open QA1620 Grape Label" })
     ).toBe(cardButton)
+  })
+
+  it("settles only the final search prefix and clears immediately", () => {
+    vi.useFakeTimers()
+    try {
+      let directory!: ReturnType<typeof useFilesDirectory>
+      const Capture = () => {
+        directory = useFilesDirectory()
+        return null
+      }
+      render(() => (
+        <FilesDirectoryProvider>
+          <Capture />
+        </FilesDirectoryProvider>
+      ))
+      const options = mocks.useArtifacts.mock.lastCall![0]
+      for (const term of ["c", "ca", "calendar"]) {
+        directory.setQuery(term)
+        flush()
+        expect(directory.query()).toBe(term)
+        expect(options.query()).toBe("")
+        expect(options.enabled()).toBe(false)
+        vi.advanceTimersByTime(100)
+      }
+      vi.advanceTimersByTime(150)
+      flush()
+      expect(options.query()).toBe("calendar")
+      directory.setQuery("")
+      flush()
+      expect(options.query()).toBe("")
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("narrows the Library Folders tab by the search box and shows an empty state with no match (DITTO-3980)", () => {

@@ -637,6 +637,27 @@ describe("useChatApps connector thread refresh", () => {
     expect(mocks.invalidateQueries).toHaveBeenCalledTimes(3)
   })
 
+  it("spares fresh live sidebar reads after sync but refreshes stale or hydrated lists", async () => {
+    const now = Date.now()
+    mocks.listConnections.mockResolvedValue({
+      ok: [{ ...connection, lastSyncedAt: new Date(now - 5000) }],
+    })
+    function Probe() {
+      const chat = useChatApps()
+      return <p>{chat.loading() ? "loading" : "ready"}</p>
+    }
+    render(() => <Probe />)
+    await screen.findByText("ready")
+    const { predicate } = mocks.invalidateQueries.mock.calls[0]![0]
+    const state = { dataUpdatedAt: now, dataUpdateCount: 1, status: "success" }
+    expect(predicate({ state })).toBe(false)
+    expect(predicate({ state: { ...state, dataUpdateCount: 0 } })).toBe(true)
+    expect(predicate({ state: { ...state, dataUpdatedAt: now - 9000 } })).toBe(
+      true
+    )
+    expect(predicate({ state: { ...state, isInvalidated: true } })).toBe(true)
+  })
+
   it("refreshes sessions for an already-paired connection on Apps load", async () => {
     mocks.listConnections.mockResolvedValue({ ok: [connection] })
 

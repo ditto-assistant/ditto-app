@@ -136,6 +136,14 @@ export function useChatApps(
   createEffect(
     () => ({
       uid: user()?.uid,
+      lastSync: Math.max(
+        0,
+        ...connections()
+          .filter((c) => c.status !== "disconnected")
+          .map((c) =>
+            c.lastSyncedAt instanceof Date ? c.lastSyncedAt.getTime() : Infinity
+          )
+      ),
       signature: connections()
         .filter((connection) => connection.status !== "disconnected")
         .map((connection) =>
@@ -150,7 +158,7 @@ export function useChatApps(
         .sort()
         .join("|"),
     }),
-    ({ uid, signature }) => {
+    ({ uid, signature, lastSync }) => {
       if (!uid || !signature) {
         observed = undefined
         return
@@ -167,6 +175,22 @@ export function useChatApps(
       )
         return
       recentRefresh.set(queryClient, { uid, signature, at })
+      // Opening Settings should not reload a live sidebar just fetched after
+      // the latest sync. Keep the full refresh for changes, unknown timestamps,
+      // persisted data (zero updates), invalidations and older lists.
+      if (!previous && Number.isFinite(lastSync) && lastSync > 0) {
+        void queryClient.invalidateQueries({
+          queryKey: ["sessions"],
+          predicate: ({ state }) =>
+            state.isInvalidated ||
+            !state.dataUpdateCount ||
+            state.status !== "success" ||
+            state.dataUpdatedAt <= lastSync ||
+            state.dataUpdatedAt > at ||
+            at - state.dataUpdatedAt >= REFRESH_WINDOW_MS,
+        })
+        return
+      }
       void queryClient.invalidateQueries({ queryKey: ["sessions"] })
     }
   )

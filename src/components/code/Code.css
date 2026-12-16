@@ -2191,6 +2191,7 @@
 .code-start:has(.personal-prs[data-focused])
   > :is(
     .code-start-header,
+    .code-launcher,
     .code-start-status,
     .code-gate,
     .code-gate-hint,

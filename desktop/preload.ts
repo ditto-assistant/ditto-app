@@ -39,6 +39,24 @@ const desktopReleaseChannel =
 
 const DESKTOP_COMMANDS = new Set<DesktopCommand>(["new-chat", "settings"])
 
+// FullApp can finish mounting after did-finish-load on a cold window.
+// Retain just the latest navigation until the renderer is listening.
+const commandHandlers = new Set<(command: DesktopCommand) => void>()
+let pendingCommand: DesktopCommand | undefined
+ipcRenderer.on(
+  "desktop:command",
+  (_event: IpcRendererEvent, value: unknown) => {
+    if (
+      typeof value !== "string" ||
+      !DESKTOP_COMMANDS.has(value as DesktopCommand)
+    )
+      return
+    const command = value as DesktopCommand
+    if (!commandHandlers.size) pendingCommand = command
+    else for (const handler of commandHandlers) handler(command)
+  }
+)
+
 contextBridge.exposeInMainWorld("dittoDesktop", {
   platform: "electron",
   releaseChannel: desktopReleaseChannel,
@@ -469,18 +487,14 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
     return ipcRenderer.invoke("desktop:smoke-persist-window-state")
   },
   onCommand(callback: (command: DesktopCommand) => void): () => void {
-    const handler = (_event: IpcRendererEvent, command: unknown) => {
-      if (
-        typeof command === "string" &&
-        DESKTOP_COMMANDS.has(command as DesktopCommand)
-      ) {
-        callback(command as DesktopCommand)
-      }
+    commandHandlers.add(callback)
+    if (pendingCommand) {
+      const command = pendingCommand
+      pendingCommand = undefined
+      callback(command)
     }
-
-    ipcRenderer.on("desktop:command", handler)
     return () => {
-      ipcRenderer.removeListener("desktop:command", handler)
+      commandHandlers.delete(callback)
     }
   },
 })

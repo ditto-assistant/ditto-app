@@ -79,6 +79,22 @@ describe("ImportTabContent layout", () => {
     })
   })
 
+  it("keeps vendor diagnostics out of the retry message", async () => {
+    passportMocks.listVendors.mockResolvedValue({
+      err: new Error("INTERNAL debug vendor trace"),
+    })
+    render(() => (
+      <TestRouter
+        url="/"
+        routes={[{ path: "*", component: ImportTabContent }]}
+      />
+    ))
+    expect(
+      await screen.findByText(/Import sources could not be loaded/)
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/debug vendor trace/)).toBeNull()
+  })
+
   it("offers a single Claude picker accepting JSON exports and Code transcripts", async () => {
     passportMocks.listVendors.mockResolvedValue({
       ok: [

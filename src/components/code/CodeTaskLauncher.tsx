@@ -89,7 +89,9 @@ export function CodeTaskLauncher(): JSX.Element {
 
   const ready = createMemo(() => launchableMachines(hostsState.hosts()))
   const blocked = createMemo(() => blockedMachines(hostsState.hosts()))
-  const endpointsQuery = useInferenceEndpoints()
+  const endpointsQuery = useInferenceEndpoints(undefined, () =>
+    ready().some(machineNeedsEndpoint)
+  )
   // Plain slugs, never the query's live rows.
   const endpointSlugs = createMemo(() =>
     endpointsQuery.isSuccess
@@ -481,7 +483,24 @@ export function CodeTaskLauncher(): JSX.Element {
           </ul>
         </Show>
 
-        <Show when={missingEndpoint().length > 0}>
+        <Show when={missingEndpoint().length > 0 && endpointsQuery.isPending}>
+          <p role="status">
+            <T>Loading inference endpoints…</T>
+          </p>
+        </Show>
+        <Show when={missingEndpoint().length > 0 && endpointsQuery.isError}>
+          <p role="alert">
+            <T>Could not load inference endpoints.</T>{" "}
+            <button
+              type="button"
+              class="underline"
+              onClick={() => void endpointsQuery.refetch()}
+            >
+              <T>Try again</T>
+            </button>
+          </p>
+        </Show>
+        <Show when={missingEndpoint().length > 0 && endpointsQuery.isSuccess}>
           <p class="code-launcher-error" role="alert">
             {t(
               msg(

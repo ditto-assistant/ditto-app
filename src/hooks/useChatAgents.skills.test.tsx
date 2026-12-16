@@ -53,3 +53,29 @@ it("keeps rejected owner lookups in the real query's retry UI without replacing 
   expect(mocks.fetch).toHaveBeenCalledTimes(2)
   client.clear()
 })
+
+it("bounds cold artifact owner lookups and returns all matches", async () => {
+  let inFlight = 0,
+    peak = 0
+  mocks.fetch.mockReset().mockImplementation(async () => {
+    peak = Math.max(peak, ++inFlight)
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    inFlight--
+    return { agents: [], item: { id: "main", title: "Owner" } }
+  })
+  const client = new QueryClient()
+  const ids = Array.from({ length: 12 }, (_, i) => String(i))
+  function Picker() {
+    const query = useArtifactOwnerAgents(() => ids)
+    return <p>{query.isSuccess ? query.data.length : 0} owners</p>
+  }
+  render(() => (
+    <QueryClientProvider client={client}>
+      <Picker />
+    </QueryClientProvider>
+  ))
+  await screen.findByText("12 owners")
+  expect(peak).toBe(4)
+  expect(mocks.fetch).toHaveBeenCalledTimes(12)
+  client.clear()
+})

@@ -140,44 +140,46 @@ export function useArtifactOwnerAgents(
         ids.join("|"),
         !!options.rejectLookupErrors,
       ],
-      queryFn: async () => {
-        const resolved = await Promise.all(
-          ids.map(async (id): Promise<ChatAgent | null> => {
-            try {
-              const response = await fetchDittoAPIOrThrow(
-                () => chatSidebarItemUrl(uid, id, kgID ?? ""),
-                ChatSidebarSelectedItemSchema
-              )
-              const authoritative = response.agents.find(
-                (agent) => agent.id === id
-              )
-              if (authoritative) return authoritative
-              const item = response.item
-              const provider = item.metadata?.provider?.trim() ?? ""
-              return {
-                id,
-                kind:
-                  item.type === "external" && provider && provider !== "ditto"
-                    ? "connector"
-                    : "chat",
-                name: item.title.trim(),
-                mainThreadId: item.id,
-                kgId: kgID ?? "",
-                status: item.status,
-                pinned: item.pinned,
-                threadCount: 1,
-                lastActivityAt: item.updatedAt
-                  ? new Date(item.updatedAt)
-                  : null,
-                metadata: item.metadata ?? {},
-                connections: [],
-              }
-            } catch (error) {
-              if (options.rejectLookupErrors) throw error
-              return null
+      queryFn: async ({ signal }) => {
+        // Preserve roster order, but bound simultaneous single-owner reads.
+        const lookup = async (id: string): Promise<ChatAgent | null> => {
+          try {
+            const response = await fetchDittoAPIOrThrow(
+              () => chatSidebarItemUrl(uid, id, kgID ?? ""),
+              ChatSidebarSelectedItemSchema
+            )
+            const authoritative = response.agents.find(
+              (agent) => agent.id === id
+            )
+            if (authoritative) return authoritative
+            const item = response.item
+            const provider = item.metadata?.provider?.trim() ?? ""
+            return {
+              id,
+              kind:
+                item.type === "external" && provider && provider !== "ditto"
+                  ? "connector"
+                  : "chat",
+              name: item.title.trim(),
+              mainThreadId: item.id,
+              kgId: kgID ?? "",
+              status: item.status,
+              pinned: item.pinned,
+              threadCount: 1,
+              lastActivityAt: item.updatedAt ? new Date(item.updatedAt) : null,
+              metadata: item.metadata ?? {},
+              connections: [],
             }
-          })
-        )
+          } catch (error) {
+            if (options.rejectLookupErrors) throw error
+            return null
+          }
+        }
+        const resolved: (ChatAgent | null)[] = []
+        for (let i = 0; i < ids.length; i += 4) {
+          signal.throwIfAborted()
+          resolved.push(...(await Promise.all(ids.slice(i, i + 4).map(lookup))))
+        }
         return resolved.filter((agent): agent is ChatAgent => agent !== null)
       },
       enabled:
