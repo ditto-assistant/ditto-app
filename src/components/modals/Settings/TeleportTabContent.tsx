@@ -269,7 +269,21 @@ const CapsuleCard: Component<{
                 fallback={
                   <Show
                     when={status.isSuccess}
-                    fallback={<T>Checking mirrors…</T>}
+                    fallback={
+                      <Show
+                        when={status.isError}
+                        fallback={<T>Checking mirrors…</T>}
+                      >
+                        <T>Mirror status unavailable.</T>{" "}
+                        <button
+                          class="underline"
+                          type="button"
+                          onClick={() => void status.refetch()}
+                        >
+                          <T>Try again</T>
+                        </button>
+                      </Show>
+                    }
                   >
                     <T>No mirrors recorded yet.</T>
                   </Show>
@@ -316,7 +330,6 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
   const t = useT()
   const capsulesQuery = useTeleportCapsules()
   const targetsQuery = useTeleportTargets()
-  const endpointsQuery = useInferenceEndpoints()
   const userQuery = useUser()
   const handoffEnabled = useFeature(FLAG_TELEPORT_SESSION_HANDOFF)
   const tierName = usePlanTierName(TELEPORT_TIER)
@@ -354,6 +367,14 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
   const quotaGb = createMemo(() =>
     targetsQuery.isSuccess ? (queryData(targetsQuery)?.quotaGb ?? 0) : 0
   )
+  const endpointsQuery = useInferenceEndpoints(
+    undefined,
+    () =>
+      targetsQuery.isSuccess &&
+      !locked() &&
+      capsules().some((c) => c.headGeneration > 0)
+  )
+  const [pageSize, setPageSize] = createSignal(8)
   const endpoints = createMemo(() =>
     endpointsQuery.isSuccess ? (queryData(endpointsQuery)?.endpoints ?? []) : []
   )
@@ -565,7 +586,7 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
               </div>
             }
           >
-            <For each={capsules()}>
+            <For each={capsules().slice(0, pageSize())}>
               {(capsule) => (
                 <CapsuleCard
                   capsule={capsule}
@@ -577,6 +598,14 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
                 />
               )}
             </For>
+            <Show when={capsules().length > pageSize()}>
+              <Button
+                variant="outline"
+                onClick={() => setPageSize((n) => n + 8)}
+              >
+                <T>Show more capsules</T>
+              </Button>
+            </Show>
           </Show>
         </Show>
       </section>

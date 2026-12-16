@@ -908,11 +908,11 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
             variant="outline"
             class="min-h-11"
             onClick={() => {
-              chat.retryLists()
-              void githubStatus.refetch()
-              void googleStatus.refetch()
-              workspace.refetch()
-              officialMcp.retry()
+              if (chat.error()) chat.retryLists()
+              if (githubStatus.isError) void githubStatus.refetch()
+              if (googleStatus.isError) void googleStatus.refetch()
+              if (workspace.isError()) workspace.refetch()
+              if (officialMcp.isError()) officialMcp.retry()
             }}
           >
             <T>Try again</T>

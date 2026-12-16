@@ -476,6 +476,7 @@ describe("Official MCP apps", () => {
     expect(banner.textContent).toContain("couldn't be refreshed")
     await fireEvent.click(screen.getByRole("button", { name: "Try again" }))
     expect(state.retryOfficialMcp).toHaveBeenCalledOnce()
+    expect(state.retryChatLists).not.toHaveBeenCalled()
     await fireEvent.click(
       screen.getByRole("button", { name: "Retry linked connector" })
     )

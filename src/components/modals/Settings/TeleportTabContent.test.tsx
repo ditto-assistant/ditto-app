@@ -317,6 +317,19 @@ describe("TeleportTabContent", () => {
     mocks.navigate.mockReset()
   })
 
+  it("mounts only the first eight capsule cards until expanded", () => {
+    mocks.capsules = Array.from({ length: 10 }, (_, i) => ({
+      ...capsule,
+      id: `c-${i}`,
+    }))
+    renderTab()
+    expect(screen.getByTestId("teleport-capsule-c-7")).toBeInTheDocument()
+    expect(screen.queryByTestId("teleport-capsule-c-8")).toBeNull()
+    fireEvent.click(screen.getByText("Show more capsules"))
+    flush()
+    expect(screen.getByTestId("teleport-capsule-c-9")).toBeInTheDocument()
+  })
+
   it("shows the CLI empty state when there are no capsules", () => {
     renderTab()
     expect(screen.getByTestId("teleport-empty")).toBeInTheDocument()
