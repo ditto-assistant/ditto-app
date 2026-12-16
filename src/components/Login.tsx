@@ -2365,7 +2365,7 @@ const LoginForm = (props: LoginFormProps) => {
                   <T>Sign in to Ditto</T>
                 </h1>
                 <p class="mx-auto mt-1.5 max-w-xs text-center text-sm leading-5 text-muted-foreground sm:mt-2 sm:leading-6">
-                  <T>Continue to your memories.</T>
+                  <T>Continue to Ditto.</T>
                 </p>
               </>
             }
@@ -2468,9 +2468,9 @@ const LoginForm = (props: LoginFormProps) => {
                   start.
                 </T>
               ) : isCreatingAccount() ? (
-                <T>Create your account to start building memory with Ditto.</T>
+                <T>Create your free account and give Ditto its first job.</T>
               ) : (
-                <T>Continue to your memories.</T>
+                <T>Continue to Ditto.</T>
               )}
             </p>
           </Loading>
@@ -2484,7 +2484,7 @@ const LoginForm = (props: LoginFormProps) => {
             }
           >
             <p class="mx-auto mt-2 max-w-xs text-center text-xs leading-5 text-muted-foreground/80">
-              <T>The AI assistant that remembers you across every chat.</T>
+              <T>One agent that runs everything.</T>
             </p>
           </Show>
         </div>
