@@ -75337,6 +75337,14 @@
     "Use connected chats on your phone": {
       "hash": "be229689f7eb9cc4",
       "source": "Use connected chats on your phone"
+    },
+    "Mute controls now wrap to fit narrow chat details panels, so they remain accessible when space is limited.": {
+      "hash": "4784b2ffc294660c",
+      "source": "Mute controls now wrap to fit narrow chat details panels, so they remain accessible when space is limited."
+    },
+    "Use mute controls in narrow chat panels": {
+      "hash": "51f47e59fdc06ec1",
+      "source": "Use mute controls in narrow chat panels"
     }
   }
 }
