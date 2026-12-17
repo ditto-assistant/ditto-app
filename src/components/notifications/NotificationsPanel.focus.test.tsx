@@ -166,7 +166,7 @@ describe("Notifications drawer Escape (DITTO-4089)", () => {
       <>
         <Harness />
         <div
-          contentEditable
+          contenteditable="true"
           aria-label="Composer"
           onKeyDown={(event) => {
             if (event.key === "Escape") event.preventDefault()
