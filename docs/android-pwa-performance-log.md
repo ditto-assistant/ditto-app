@@ -276,7 +276,52 @@ This log tracks each iteration of the standing Android PWA frontend performance 
   1. **Mobile `threadOpen` 225 ms long task**: Profile the `sim-history-long` thread open click on mobile to isolate why opening a 5-row thread blocks the main thread for >200 ms under 4x CPU throttle.
   2. **Desktop DOM node & heap growth across switches**: Investigate why switching Chat -> Code -> Chat -> Settings -> Chat grows DOM nodes from `5,175` to `9,970` and leaves two `[data-main-surface="settings"]` nodes mounted on return.
 
+## Run 6 (2026-12-17)
+
+- **Environment**: Boat sandbox `bx_6xvue8p6` (`ditto-build-peyton-xlarge`, 16 vCPU, AMD EPYC), Chromium headless via Playwright 1.66.0, Android Pixel 7 viewport (`412x915`, `isMobile: true`, `hasTouch: true`), `4x` CPU throttle (`Emulation.setCPUThrottlingRate`), 3 runs per measurement.
+- **Probe scripts**: `scripts/tests/android-pwa-perf-probe.ts` and `scripts/tests/simulator-hidden-views-audit.ts` (1440x900 desktop viewport).
+
+### Baseline Numbers (3-run medians)
+
+| Flow                               |             Click-to-visible (ms) | Long tasks (>50 ms) |     Long task max (ms) |     Input delay p95 (ms) |                        Scroll jank (>32 ms / >50 ms) |
+| ---------------------------------- | --------------------------------: | ------------------: | ---------------------: | -----------------------: | ---------------------------------------------------: |
+| New-agent button                   | 1005.60 (range 860.26 to 1033.56) |                   3 | 384 (range 342 to 405) |                      n/a |                                                  n/a |
+| Agent switching                    |   733.74 (range 707.53 to 757.56) |                   3 | 279 (range 258 to 314) |                      n/a |                                                  n/a |
+| Thread open (`sim-history-long`)   |  865.03 (range 810.13 to 1112.08) |                   2 | 534 (range 505 to 702) |                      n/a |                                                  n/a |
+| Scroll in long thread (6 DOM rows) |                               n/a |                   0 |                      0 |                      n/a |                            0 / 0 (max frame 16.8 ms) |
+| Composer typing (37 keystrokes)    |                               n/a |                   2 | 204 (range 189 to 237) | 12.6 (range 8.4 to 16.8) | key-to-paint p50 27.7 ms, p95 141.5 ms, max 197.6 ms |
+
+### Desktop Hidden-Views Audit Baseline (1440x900, Flag OFF)
+
+| View             | Switch time (ms) | Long tasks >= 50 ms (switch) | Max long task (ms) | DOM mutations (idle 2.5s) | Style recalcs / Layouts (idle) | JS Heap Used (MB) | DOM Nodes |
+| ---------------- | ---------------: | ---------------------------: | -----------------: | ------------------------: | -----------------------------: | ----------------: | --------: |
+| Chat (initial)   |              n/a |                            0 |                  0 |                         6 |                          7 / 7 |              42.8 |      4873 |
+| Code             |              189 |                            1 |                 57 |                         9 |                          3 / 0 |              54.0 |      5700 |
+| Chat (from Code) |              431 |                            2 |                250 |                        84 |                      146 / 143 |              64.2 |      7402 |
+| Settings         |              880 |                            3 |                178 |                         9 |                          3 / 0 |              52.9 |      7921 |
+| Chat (return)    |              128 |                            1 |                 52 |                         9 |                          3 / 0 |              68.6 |      9547 |
+
+Note: `Chat (from Code)` still exhibits `146` style recalcs / `143` layouts during the 2.5s idle settle window; `MemoryOrb` idle rAF work is already addressed in open PR `#5563` and was not touched in this run.
+
+### Hotspots Profiled (CDP CPU + Performance.getMetrics, 4x CPU throttle)
+
+- **New-agent button**: `RecalcStyleCount=31` (`268.5 ms`), `LayoutCount=25` (`34.4 ms`), `ScriptDuration=254.1 ms`; top app frame `isFocusable` (`src/lib/modal-accessibility.ts`, `73.5 ms`).
+- **Thread open (`sim-history-long`)**: `RecalcStyleCount=20` (`212.1 ms`), `ScriptDuration=702.4 ms`; top non-devtools app frames `readChatScroll` (`55.7 ms`) and `eq` (`52.8 ms`).
+- **Composer typing (20 chars)**: `RecalcStyleCount=45` (`162.9 ms`), **`LayoutCount=64`** (`50.7 ms`), `ScriptDuration=433.0 ms`; top app frames `publishComposerGrowth` (`27.2 ms`), `matchQuery` (`21.4 ms`), `serializePersistedCache` (`11.4 ms`), `measureComposerTextWidth` (`5.9 ms`).
+
+### Experiment 6 (Reverted)
+
+- **Hypothesis**: In `src/components/SendMessage.tsx`, `publishComposerGrowth` runs on every mobile keystroke via a `createEffect` subscribed to `composerText()` and reads `form.offsetHeight`, forcing a synchronous layout even while the composer is a fixed-height compact pill (`!composerExpanded && !isVoiceRecording && !hasComposerAttachments` with `measuredCompactFormHeight !== null`). Short-circuiting to `--composer-growth: 0px` in that compact state should avoid forced layouts during compact typing.
+- **Re-measure (3-run medians, same `bx_6xvue8p6` sandbox)**:
+  - Composer typing: key-to-paint p50 `27.7 ms` -> `25.9 ms` (range `24.9` to `28.9 ms` vs baseline `25.3` to `28.3 ms`), p95 `141.5 ms` -> `139.1 ms` (range `138.9` to `163.9 ms` vs baseline `130.8` to `157.5 ms`), max `197.6 ms` -> `167.6 ms` (range `144.4` to `184.9 ms` vs baseline `173.2` to `218.5 ms`), long tasks `2` -> `2` (max `204 ms` -> `190 ms`, total `380 ms` -> `365 ms`).
+  - Other flows: New-agent `824.04 ms`, Agent switching `684.34 ms`, Thread open `901.76 ms`, Scroll `0 / 0` jank.
+- **Decision**: **Reverted**. Every `composerTyping` metric range overlapped with the baseline (e.g., p95 `138.9 to 163.9 ms` vs `130.8 to 157.5 ms`, max `144.4 to 184.9 ms` vs `173.2 to 218.5 ms`, and the two ~180 to 230 ms long tasks remained). Those two blocking long tasks come from the compact-to-expanded transition (`playComposerMorph`) and post-expansion `useAutoResizeTextarea` / query cache serialization rather than compact-pill `form.offsetHeight` reads.
+- **Next hypotheses**:
+  1. **Composer typing long tasks (2x ~190 ms)**: Profile the exact frames inside the two >150 ms long tasks during `composerTyping` (`playComposerMorph` / `captureComposerMorph` on compact-to-expanded transition and `serializePersistedCache` / `matchQuery` triggered during typing).
+  2. **Desktop hidden-views audit**: Once `#5563` lands, re-measure `Chat (from Code)` and target `Settings` open (`880 ms`, 3 long tasks, max `178 ms`) and DOM node growth (`4873` -> `9547`).
+
 ### Limitations / Not Measured in Run 6
 
 - **Real Android device / installed PWA**: Measured in headless Chromium with Pixel 7 mobile emulation and 4x CPU throttling against the simulator build, not on a physical Android phone.
 - **Long-thread scroll DOM depth**: `sim-history-long` rendered `5` DOM rows in the initial viewport, so scroll jank at 100+ hydrated rows was not exercised.
+- **Long-thread scroll DOM depth**: `sim-history-long` rendered `6` DOM rows in the initial viewport, so scroll jank at 100+ hydrated rows was not exercised.
