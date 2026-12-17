@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose whether to link a Play campaign",
+      "features": [
+        {
+          "type": "new",
+          "title": "Review campaign linking for new accounts",
+          "description": "On Android, choose whether to link a Google Play campaign to a new account. Ditto saves your choice for that campaign, so it won't prompt you again."
+        }
+      ]
+    }
+  ]
+}
