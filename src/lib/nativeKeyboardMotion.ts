@@ -34,6 +34,14 @@ export function installNativeKeyboardMotion() {
     | ReturnType<typeof createIOSKeyboardPaddingTracker>
     | undefined
   const android = getPlatformInfo().isAndroid
+  let sizedShell: HTMLElement | null = null
+  let previousHeight = ""
+  let appliedHeight = ""
+  const restoreShell = () => {
+    if (sizedShell && sizedShell.style.height === appliedHeight)
+      sizedShell.style.height = previousHeight
+    sizedShell = null
+  }
   let ownsAndroidKeyboard = false
   let ownsGeometry = false
   let ownsIOSGeometry = false
@@ -46,8 +54,11 @@ export function installNativeKeyboardMotion() {
     ownsGeometry = false
     iosPaddingTracker = undefined
     document.body.classList.remove("native-keyboard-motion", "kb-open")
-    document.documentElement.style.removeProperty("--native-keyboard-height")
-    document.documentElement.style.removeProperty("--keyboard-height")
+    if (android) restoreShell()
+    else {
+      document.documentElement.style.removeProperty("--native-keyboard-height")
+      document.documentElement.style.removeProperty("--keyboard-height")
+    }
     if (ownsIOSGeometry) {
       ownsIOSGeometry = false
       document.body.classList.remove("ios-keyboard-open")
@@ -144,15 +155,29 @@ export function installNativeKeyboardMotion() {
     appliedViewportWidth = viewportWidth
     document.body.classList.add("native-keyboard-motion")
     document.body.classList.toggle("kb-open", open)
-    root.style.setProperty("--native-keyboard-height", `${end}px`)
-    root.style.setProperty("--keyboard-height", `${keyboardHeight}px`)
+    const shell = document.querySelector<HTMLElement>(".product-shell")
+    // On Android only the shell needs the height. Inherited root variables
+    // invalidate styles down the whole transcript on every keyboard change.
+    if (android) {
+      if (shell !== sizedShell) {
+        restoreShell()
+        sizedShell = shell
+        previousHeight = shell?.style.height ?? ""
+      }
+      if (shell) {
+        shell.style.height = `${end}px`
+        appliedHeight = shell.style.height
+      }
+    } else {
+      root.style.setProperty("--native-keyboard-height", `${end}px`)
+      root.style.setProperty("--keyboard-height", `${keyboardHeight}px`)
+    }
     if (document.body.classList.contains("platform-ios")) {
       ownsIOSGeometry = true
       document.body.classList.toggle("ios-keyboard-open", open)
       root.style.setProperty("--ios-keyboard-height", `${keyboardHeight}px`)
     }
 
-    const shell = document.querySelector<HTMLElement>(".product-shell")
     // Reconcile the clocks at delivery: performance.now() can pause while the
     // device sleeps, so timeOrigin is no longer the native wall-clock offset.
     const startTime = performance.now() - (Date.now() - motion.startedAt)
@@ -200,7 +225,7 @@ export function installNativeKeyboardMotion() {
     const footer = shell.querySelector<HTMLElement>(".mobile-command-region")
     const moveFooter =
       footer && window.matchMedia("(max-width: 1023px)").matches
-    // Android already commits the target viewport via --native-keyboard-height.
+    // Android already commits the target height directly on the shell.
     // Reflowing the entire transcript on every IME frame competes with typing.
     // Let the composited footer track the IME and own completion instead.
     const layout =
