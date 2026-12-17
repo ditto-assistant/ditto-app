@@ -76809,6 +76809,42 @@
     "Stay focused on the subject you opened": {
       "hash": "aa1576e932be3414",
       "source": "Stay focused on the subject you opened"
+    },
+    "A more responsive composer": {
+      "hash": "5ed4bd8d2ad82aa1",
+      "source": "A more responsive composer"
+    },
+    "Configure email for agents": {
+      "hash": "f64bb0cd8ac6f550",
+      "source": "Configure email for agents"
+    },
+    "If your account has access to this feature, you can claim an email address for an agent, set its sender policy, and review recent messages and plan limits from the agent’s settings.": {
+      "hash": "edce57965bf1adf4",
+      "source": "If your account has access to this feature, you can claim an email address for an agent, set its sender policy, and review recent messages and plan limits from the agent’s settings."
+    },
+    "Keep financial connections on your device": {
+      "hash": "3af4523112e62995",
+      "source": "Keep financial connections on your device"
+    },
+    "Manage an agent’s email address and preferences": {
+      "hash": "9159c2942fc3990f",
+      "source": "Manage an agent’s email address and preferences"
+    },
+    "Manage local-only Plaid data": {
+      "hash": "8b369e20e43e8308",
+      "source": "Manage local-only Plaid data"
+    },
+    "Reduce unnecessary updates while you type": {
+      "hash": "7f5d5d3d0dcf332c",
+      "source": "Reduce unnecessary updates while you type"
+    },
+    "The rich-text composer can skip redundant work when its settings and mentions have not changed, helping keep typing responsive.": {
+      "hash": "0aeaba51526fafc8",
+      "source": "The rich-text composer can skip redundant work when its settings and mentions have not changed, helping keep typing responsive."
+    },
+    "When the feature is available for your account, Ditto stores Plaid account and transaction data on your device in encrypted storage. You can manage the connection in Settings and revoke it, which also removes its local data.": {
+      "hash": "26af071cf20bc8cc",
+      "source": "When the feature is available for your account, Ditto stores Plaid account and transaction data on your device in encrypted storage. You can manage the connection in Settings and revoke it, which also removes its local data."
     }
   }
 }
