@@ -100,11 +100,11 @@ import {
 import { CloudDiscordPane } from "./CloudDiscordDirectory"
 import {
   APP_LABELS,
+  createAgentMembership,
   isMainAgentActiveThread,
   isOtherAppsContainer,
   mainThreadIdOf,
   recentThreadsByAgent,
-  sameAgentIds,
   setSidebarDrill,
   sidebarAppDisplayName,
   sidebarAppMeta,
@@ -297,21 +297,18 @@ export default function BotSidebar(props: {
   // Every agent with a reply in flight animates, not just the open one. A
   // fallback Main (Personal or a fresh Space) is not in the directory yet, so
   // include it explicitly while its first reply streams (DITTO-2163).
-  const working = createMemo(
-    () => {
-      const ids = streamingThreadIds()
-      if (!ids.length) return new Set<string>()
-      const main = primary()
-      const list = agents()
-      return workingAgentIds(
-        ids,
-        threads.sessions(),
-        main && !list.includes(main) ? [main, ...list] : list,
-        threadAgentId
-      )
-    },
-    { equals: sameAgentIds }
-  )
+  const working = createAgentMembership(() => {
+    const ids = streamingThreadIds()
+    if (!ids.length) return new Set<string>()
+    const main = primary()
+    const list = agents()
+    return workingAgentIds(
+      ids,
+      threads.sessions(),
+      main && !list.includes(main) ? [main, ...list] : list,
+      threadAgentId
+    )
+  })
   const isWorking = (agent: ChatAgent): boolean => working().has(agent.id)
   const updateAgent = useUpdateChatAgent()
   const sections = useChatSections()

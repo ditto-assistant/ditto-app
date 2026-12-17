@@ -1,15 +1,16 @@
+import { createMemo, createRoot, createSignal, flush } from "solid-js"
 import { describe, expect, it } from "vitest"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import {
   appProviderOfThread,
+  createAgentMembership,
   fallbackMainAgent,
   isCodingClient,
   isFirstPartySidebarApp,
   isMainAgentActiveThread,
   isMCPContainer,
   isPaneAgent,
-  sameAgentIds,
   sidebarAppDisplayName,
   sidebarAppMeta,
   workingAgentIds,
@@ -33,12 +34,34 @@ const agent = (id: string, extra: Partial<ChatAgent> = {}): ChatAgent => ({
 const session = (id: string, agentId: string): Session =>
   ({ id, agentId, title: id, status: "active", type: "chat" }) as Session
 
-it("ignores session reordering but updates rows on agent swaps and stream completion", () => {
-  const ids = new Set(["ops", "research"])
-  expect(sameAgentIds(ids, new Set(["research", "ops"]))).toBe(true)
-  expect(sameAgentIds(ids, new Set(["ops", "planning"]))).toBe(false)
-  expect(sameAgentIds(ids, new Set(["ops"]))).toBe(false)
-  expect(sameAgentIds(new Set(), ids)).toBe(false)
+it("skips directory work on reorder but updates on agent swaps and stream completion", () => {
+  let runs = 0
+  const { dispose, showOps, setIds, members } = createRoot((dispose) => {
+    const [ids, setIds] = createSignal(["ops", "research"])
+    const members = createAgentMembership(() => new Set(ids()))
+    const showOps = createMemo(() => {
+      runs++
+      return members().has("ops")
+    })
+    return { dispose, showOps, setIds, members }
+  })
+  try {
+    expect(showOps()).toBe(true)
+    setIds(["research", "ops"])
+    flush()
+    expect(showOps()).toBe(true)
+    expect(runs).toBe(1)
+    setIds(["research", "planning"])
+    flush()
+    expect(showOps()).toBe(false)
+    setIds([])
+    flush()
+    expect(members().size).toBe(0)
+    expect(showOps()).toBe(false)
+    expect(runs).toBe(3)
+  } finally {
+    dispose()
+  }
 })
 
 describe("workingAgentIds", () => {

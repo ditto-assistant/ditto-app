@@ -320,13 +320,15 @@ export function isPaneAgent(agent: ChatAgent): boolean {
 
 // Selecting a thread updates the session list. Only membership changes in
 // these projections affect the directory and its per-row activity indicators.
-export function sameAgentIds(
-  a: ReadonlySet<string>,
-  b: ReadonlySet<string>
-): boolean {
+function sameAgentIds(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
   if (a.size !== b.size) return false
   for (const id of a) if (!b.has(id)) return false
   return true
+}
+
+export function createAgentMembership(read: () => Set<string>) {
+  // Solid 2 takes memo options second (see @solidjs/signals signals.d.ts).
+  return createMemo(read, { equals: sameAgentIds })
 }
 
 /** The agent directory split into agents, coding clients and apps. */
@@ -348,9 +350,9 @@ export function useAgentPaneDirectory() {
   // apps lane move into Code instead of disappearing.
   // A legacy Ditto Code endpoint has no system-kind marker and is known only
   // by owning a Ditto Code session, so the loaded sessions vouch for it.
-  const codeAgents = createMemo(() => dittoCodeAgentIds(threads.sessions()), {
-    equals: sameAgentIds,
-  })
+  const codeAgents = createAgentMembership(() =>
+    dittoCodeAgentIds(threads.sessions())
+  )
   const listed = createMemo(() =>
     active().filter(
       (agent) =>
