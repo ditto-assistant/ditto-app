@@ -113,6 +113,8 @@ import { isNativePlatform } from "@/lib/platform"
 
 export const kindIcon = (entry: Notification) => {
   if (entry.feedback?.status === "loading") return LoaderCircle
+  if (closedWorkflowRequest(entry) && entry.severity === "warning")
+    return Workflow
   // A failure reads as a failure regardless of which family it came from —
   // "your agent task failed" should not wear the same neutral robot as
   // "your agent task finished".
@@ -237,7 +239,14 @@ function closedWorkflowRequest(entry: Notification): boolean {
 
 // The inbox has no separate name field. Keep only the quoted workflow
 // name from known question/approval templates. Never replay unknown demands.
-function historicalWorkflowName(body: string): string {
+function historicalWorkflowName({ title, body }: Notification): string {
+  // Pending decisions use the workflow name as their title. An answer
+  // accepted in this drawer still has that shape until the inbox refreshes.
+  if (
+    body === "Waiting for your answer" ||
+    body === "Waiting for your approval"
+  )
+    return title
   return (
     /^"(.+)" (?:has a question for you |paused at step )/u.exec(body)?.[1] ?? ""
   )
@@ -1004,7 +1013,7 @@ export const NotificationList: Component<{
                     <Show when={!expanded()}>
                       <span>
                         {closedWorkflowRequest(entry())
-                          ? historicalWorkflowName(entry().body)
+                          ? historicalWorkflowName(entry())
                           : (getNotificationContent(entry().id)?.description ??
                             notificationPreviewText(entry()))}
                       </span>
@@ -1024,7 +1033,8 @@ export const NotificationList: Component<{
                       datetime={new Date(entry().timestamp).toISOString()}
                       title={new Date(entry().timestamp).toLocaleString()}
                     >
-                      {entry().serverKind === "workflow_needs_you"
+                      {entry().serverKind === "workflow_needs_you" ||
+                      entry().serverKind === "workflow_run_finished"
                         ? requestTime.format(entry().timestamp)
                         : timeAgo(entry().timestamp)}
                     </time>

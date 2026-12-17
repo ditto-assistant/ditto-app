@@ -130,14 +130,16 @@ describe("V2 notification workflow questions", () => {
   it("separates past and current requests for the same workflow", () => {
     const current = {
       ...question(),
-      title: "Workflow has a question for you",
-      body: '"Weekly brief" has a question for you (Tone). It will not continue until you answer.',
+      title: "Weekly brief",
+      body: "Waiting for your answer",
       timestamp: new Date(2026, 11, 16, 9, 30, 47).getTime(),
     }
     replaceServerNotifications([
       current,
       {
         ...current,
+        title: "Workflow has a question for you",
+        body: '"Weekly brief" has a question for you (Tone). It will not continue until you answer.',
         id: "srv:old",
         serverId: "old",
         actionable: false,
@@ -148,9 +150,9 @@ describe("V2 notification workflow questions", () => {
     ])
     flush()
     render(() => <NotificationList />)
-    expect(screen.getAllByText(/will not continue/)).toHaveLength(1)
-    expect(screen.getAllByText(current.title)).toHaveLength(1)
-    expect(screen.getByText("Weekly brief")).toBeVisible()
+    expect(screen.queryByText(/will not continue/)).toBeNull()
+    expect(screen.queryByText("Workflow has a question for you")).toBeNull()
+    expect(screen.getAllByText(current.title)).toHaveLength(2)
     expect(screen.getAllByRole("button", { name: "Send answer" })).toHaveLength(
       1
     )
@@ -160,7 +162,11 @@ describe("V2 notification workflow questions", () => {
 
   it("does not reopen an accepted answer on stale inbox replay", async () => {
     mocks.answer.mockResolvedValue(undefined)
-    seed()
+    upsertNotification({
+      ...question(),
+      title: "Weekly brief",
+      body: "Waiting for your answer",
+    })
     flush()
     render(() => <NotificationList />)
     sendAnswer()
@@ -177,6 +183,8 @@ describe("V2 notification workflow questions", () => {
     replaceServerNotifications([question()])
     flush()
     expect(needsYouList()).toHaveLength(0)
+    expect(screen.getByText("Weekly brief")).toBeVisible()
+    expect(screen.queryByText("Waiting for your answer")).toBeNull()
     const next = question()
     replaceServerNotifications([
       {
