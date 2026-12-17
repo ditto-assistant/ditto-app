@@ -357,13 +357,13 @@ export const TelegramSendApproval: Component<{
       ? props.confirmed()
       : chatSendConfirmed(provider(), props.result(), delivery()))
 
-  let heading: HTMLHeadingElement | undefined
-  useSendProgress(() => ({
+  const review = useSendProgress(() => ({
     id: props.approvalId,
     state: props.state(),
     confirmed: sent(),
     failedDelivery: delivery()?.status === "failed",
-    heading: () => heading,
+    app: app(),
+    destination: [recipient(), channelContext()].filter(Boolean).join(" · "),
   }))
 
   // The message itself can't be changed here (Slack blocks, GroupMe reminder
@@ -645,7 +645,7 @@ export const TelegramSendApproval: Component<{
     </DecidedApprovalShell>
   )
 
-  return (
+  return review(() => (
     <Show when={!collapse.collapsible()} fallback={decidedView()}>
       <div
         class="my-2 rounded-lg border border-border bg-card p-4"
@@ -659,8 +659,6 @@ export const TelegramSendApproval: Component<{
           <div class="min-w-0 flex-1">
             <h3
               class="rounded-sm focus:outline-2 focus:outline-offset-2 focus:outline-ring font-medium leading-tight [overflow-wrap:anywhere]"
-              ref={heading}
-              tabindex={-1}
               data-tool-approval-title
             >
               {recipient()}
@@ -1221,7 +1219,7 @@ export const TelegramSendApproval: Component<{
         {props.footer}
       </div>
     </Show>
-  )
+  ))
 }
 
 export const ChatSendApproval = TelegramSendApproval
