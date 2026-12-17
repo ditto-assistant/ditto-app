@@ -77029,6 +77029,30 @@
     "Open Library filters and use Tab to move through the controls without the menu closing. When you’re done, closing it returns focus to the button that opened it.": {
       "hash": "0c6728d62fb2a14d",
       "source": "Open Library filters and use Tab to move through the controls without the menu closing. When you’re done, closing it returns focus to the button that opened it."
+    },
+    "A smoother interface": {
+      "hash": "2dfc2a9e7d6120f9",
+      "source": "A smoother interface"
+    },
+    "Better campaign measurement": {
+      "hash": "079912509be4e844",
+      "source": "Better campaign measurement"
+    },
+    "Lighter avatar animations": {
+      "hash": "f015e40ab2ae2f58",
+      "source": "Lighter avatar animations"
+    },
+    "Measure signups and purchases with your consent": {
+      "hash": "4d079a3221c7fda7",
+      "source": "Measure signups and purchases with your consent"
+    },
+    "Pixel avatars now use fewer resources while idle, helping keep the interface responsive.": {
+      "hash": "235bb24fdc9e37e8",
+      "source": "Pixel avatars now use fewer resources while idle, helping keep the interface responsive."
+    },
+    "When you opt in to ad measurement, Ditto attributes a signup or purchase to its campaign. Ditto pauses conversion measurement when you turn off analytics.": {
+      "hash": "2e17ac353409baef",
+      "source": "When you opt in to ad measurement, Ditto attributes a signup or purchase to its campaign. Ditto pauses conversion measurement when you turn off analytics."
     }
   }
 }
