@@ -79,8 +79,11 @@ export function useChatGPTScope() {
     cancel()
     controller = new AbortController()
     const { signal } = controller
-    const rows = await conversations(file, signal)
-    if (signal.aborted) return
+    const rows = await conversations(file, signal).catch((error) => {
+      if (!signal.aborted) throw error
+      return undefined
+    })
+    if (!rows || signal.aborted) return
     if (rows === "claude" && vendor === "claude") return file
     if (rows === "claude" || vendor !== "chatgpt")
       throw new Error("Source mismatch")

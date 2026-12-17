@@ -156,6 +156,47 @@ afterEach(() => {
 })
 
 describe("passport workspace safety", () => {
+  it.each([false, true])(
+    "reports broken ZIPs only in the original workspace (changed=%s)",
+    async (changed) => {
+      passportMocks.listVendors.mockResolvedValue({
+        ok: [{ id: "chatgpt", label: "ChatGPT" }],
+      })
+      const { container } = render(() => (
+        <TestRouter
+          url="/settings?source=chatgpt"
+          routes={[{ path: "*", component: ImportTabContent }]}
+        />
+      ))
+      await screen.findByText(/Drop your ChatGPT/)
+      const file = new File(["bad"], "export.zip")
+      const read = deferred<ArrayBuffer>()
+      const open = vi.spyOn(file, "arrayBuffer").mockReturnValue(read.promise)
+      fireEvent.change(container.querySelector('input[type="file"]')!, {
+        target: { files: [file] },
+      })
+      await screen.findByText("export.zip")
+      const choose = screen.getByRole("button", {
+        name: "Choose conversations",
+      })
+      fireEvent.click(choose)
+      await waitFor(() => expect(open).toHaveBeenCalled())
+      if (changed) {
+        setActiveGraph({
+          ...activeGraph(),
+          alias: "other",
+          kgID: "other",
+          status: "resolved",
+        })
+        flush()
+      }
+      read.resolve(new ArrayBuffer(3))
+      await screen.findByText("Choose conversations")
+      expect(!!screen.queryByText(/Can’t preview this ZIP/)).toBe(!changed)
+      expect(passportMocks.upload).not.toHaveBeenCalled()
+    }
+  )
+
   it("keeps export estimates beside the download and discloses technical details", async () => {
     const { container } = render(() => <PassportTabContent />)
 

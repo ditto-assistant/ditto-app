@@ -458,6 +458,7 @@ export default function ImportTabContent() {
       if (!stillCurrent()) return
       if (needsReview) {
         const subset = await local.choose(file, vendor).catch(() => {
+          if (!stillCurrent()) return
           setErrorMessage(
             t(
               msg(
