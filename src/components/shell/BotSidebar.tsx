@@ -654,12 +654,12 @@ export default function BotSidebar(props: {
   // the second one, so it must not cancel it.
   let atClick = ""
   const queueAgentOpen = (agent: ChatAgent, open: () => void): void => {
-    setPendingAgentId(agent.id)
-    pendingStageToken = beginPixelStageSwitch(agent)
     pendingOpen = open
     atClick = navigationState()
-    if (cancelPendingOpen) return
-    cancelPendingOpen = scheduleOpen(() => {
+    // Queue navigation before the preview signals schedule Solid's flush.
+    // Desktop can commit the transcript and the orb in the same microtask
+    // checkpoint. Mobile keeps its separate post-paint navigation.
+    cancelPendingOpen ??= scheduleOpen(() => {
       const run = pendingOpen
       const token = pendingStageToken
       pendingOpen = undefined
@@ -687,6 +687,8 @@ export default function BotSidebar(props: {
         }
       }
     })
+    setPendingAgentId(agent.id)
+    pendingStageToken = beginPixelStageSwitch(agent)
   }
   // Any other open from this pane supersedes a pending agent open;
   // otherwise that callback would reopen the agent over it.
