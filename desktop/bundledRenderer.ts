@@ -12,6 +12,9 @@ export const BUNDLED_APP_SCHEME_PRIVILEGE = {
   scheme: BUNDLED_APP_SCHEME,
   privileges: {
     allowServiceWorkers: false,
+    // Reuse compiled JS for the local renderer across restarts. This does
+    // not cache conversation responses or bypass asset validation.
+    codeCache: true,
     corsEnabled: true,
     secure: true,
     standard: true,
