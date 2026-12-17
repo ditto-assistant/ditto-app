@@ -215,6 +215,25 @@ describe("linking the browser payment key", () => {
 })
 
 describe("payWithTao", () => {
+  it("stops before the wallet when a fresh quote lowers the reviewed minimum", async () => {
+    const chain = fakeChain()
+    const d = deps(chain)
+    await expect(
+      payWithTao(
+        {
+          uid: "user-1",
+          status: status(),
+          account,
+          amountRao: 1000000000n,
+          reviewedMinimum: 1900000001n,
+        },
+        {},
+        d
+      )
+    ).rejects.toMatchObject({ code: "chain_gamma_quote_failed" })
+    expect(d.transactionSigner).not.toHaveBeenCalled()
+    expect(chain.mint).not.toHaveBeenCalled()
+  })
   it("links, mints with 95% min-out, spends what the deposit holds, then refreshes", async () => {
     const chain = fakeChain()
     const d = deps(chain)
@@ -696,6 +715,13 @@ describe("payWithStake (use my $DITTO)", () => {
     ...overrides,
   })
 
+  it("rejects stake below the reviewed minimum before signing", async () => {
+    const d = deps(fakeChain())
+    await expect(
+      payWithStake(stakeInput({ reviewedMinimum: 3800000001n }), {}, d)
+    ).rejects.toMatchObject({ code: "chain_gamma_quote_failed" })
+    expect(d.transactionSigner).not.toHaveBeenCalled()
+  })
   it("burns stake into the payment key's deposit, then spends and credits as for TAO", async () => {
     const chain = fakeChain()
     const d = deps(chain)

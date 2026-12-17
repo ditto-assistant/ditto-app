@@ -203,6 +203,77 @@ beforeEach(() => {
 })
 
 describe("PayWithTaoCard", () => {
+  it("offers status instead of another payment after a submitted mint reload", async () => {
+    const key = "ditto:tao-pending:user-1"
+    localStorage.setItem(key, "0x" + "a".repeat(64))
+    try {
+      api.fetchChainGammaStatus.mockResolvedValue(status())
+      const { deps, chain } = fakeDeps()
+      renderCard({ deps, desktop: false, onContinue: vi.fn() })
+      expect(
+        await screen.findByRole("button", { name: "Check status" })
+      ).toBeEnabled()
+      expect(
+        screen.getByRole("link", { name: /View transaction/ })
+      ).toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", { name: "Connect wallet" })
+      ).toBeNull()
+      expect(chain.mint).not.toHaveBeenCalled()
+    } finally {
+      localStorage.removeItem(key)
+    }
+  })
+  it("resizes the input when an exact quote has price impact", async () => {
+    api.fetchChainGammaStatus.mockResolvedValue(status())
+    const { deps } = fakeDeps({
+      backendQuote: async (rao) => {
+        const gammaUnits = rao === 10000000n ? rao * 2n : rao
+        return { gammaUnits, minGammaUnits: (gammaUnits * 95n) / 100n }
+      },
+    })
+    renderCard({ deps, desktop: false, onContinue: vi.fn() })
+    await screen.findByTestId("pay-with-tao-quote", {}, { timeout: 3500 })
+    expect(deps.backendQuote).toHaveBeenCalledWith(5000000000n)
+    expect(screen.getByTestId("pay-with-tao-quote")).toHaveTextContent(
+      "About $5.00"
+    )
+  })
+  it("quotes the selected USD amount and returns only on explicit continue", async () => {
+    api.fetchChainGammaStatus.mockResolvedValue(status())
+    const { chain, deps } = fakeDeps({ depositAfterMint: 10000000000n })
+    const onContinue = vi.fn()
+    renderCard({
+      deps,
+      desktop: false,
+      onContinue,
+      connectWallets: async () => [
+        {
+          address: BOB,
+          name: "Main",
+          source: "talisman",
+          cryptoType: "sr25519" as const,
+        },
+      ],
+    })
+    fireEvent.click(await screen.findByRole("button", { name: "$10" }))
+    fireEvent.click(screen.getByRole("button", { name: "Connect wallet" }))
+    const pay = await screen.findByRole(
+      "button",
+      { name: "Pay 5 TAO" },
+      { timeout: 3000 }
+    )
+    await waitFor(() => expect(pay).toBeEnabled(), { timeout: 3000 })
+    fireEvent.click(pay)
+    const resume = await screen.findByRole("button", {
+      name: "Continue chatting",
+    })
+    expect(chain.mint).toHaveBeenCalledTimes(1)
+    expect(onContinue).not.toHaveBeenCalled()
+    fireEvent.click(resume)
+    expect(onContinue).toHaveBeenCalledTimes(1)
+    expect(chain.mint).toHaveBeenCalledTimes(1)
+  })
   it("renders nothing when the feature is off (404)", async () => {
     api.fetchChainGammaStatus.mockResolvedValue(null)
     const { deps } = fakeDeps()

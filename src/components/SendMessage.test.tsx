@@ -117,20 +117,28 @@ const spaceMentionsFeature = vi.hoisted(() => ({ enabled: false }))
 const composerScrollFollowFeature = vi.hoisted(() => ({ enabled: false }))
 const finishedStreamDraftGuardFeature = vi.hoisted(() => ({ enabled: false }))
 const composerSingleSendGuardFeature = vi.hoisted(() => ({ enabled: false }))
+const walletCheckout = vi.hoisted(() => ({ enabled: false }))
+vi.mock("./TaoCheckout", () => ({
+  default: (props: { resume: () => void }) => (
+    <button onClick={props.resume}>Continue chatting</button>
+  ),
+}))
 const resolveMockFeature = (key: string) =>
-  key === "code_task_followups"
-    ? localCards.codeFollowups
-    : (key === "chat_placement" && homePlacement.enabled) ||
-      (key === "bittensor_inference" && bittensorInference.enabled) ||
-      (key === "agent_mentions" && agentMentionsFeature.enabled) ||
-      (key === "space_mentions" && spaceMentionsFeature.enabled) ||
-      (key === "composer_scroll_follow" &&
-        composerScrollFollowFeature.enabled) ||
-      (key === "composer_finished_stream_draft_guard" &&
-        finishedStreamDraftGuardFeature.enabled) ||
-      (key === "composer_single_send_guard" &&
-        (composerSingleSendGuardFeature.enabled ||
-          mockComposerSingleSendGuardEnabled[0]()))
+  key === "chain_gamma_credits"
+    ? walletCheckout.enabled
+    : key === "code_task_followups"
+      ? localCards.codeFollowups
+      : (key === "chat_placement" && homePlacement.enabled) ||
+        (key === "bittensor_inference" && bittensorInference.enabled) ||
+        (key === "agent_mentions" && agentMentionsFeature.enabled) ||
+        (key === "space_mentions" && spaceMentionsFeature.enabled) ||
+        (key === "composer_scroll_follow" &&
+          composerScrollFollowFeature.enabled) ||
+        (key === "composer_finished_stream_draft_guard" &&
+          finishedStreamDraftGuardFeature.enabled) ||
+        (key === "composer_single_send_guard" &&
+          (composerSingleSendGuardFeature.enabled ||
+            mockComposerSingleSendGuardEnabled[0]()))
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: (key: string) => () => resolveMockFeature(key),
   useCachedFeature: (key: string) => () => resolveMockFeature(key),
@@ -959,6 +967,7 @@ vi.mock("@/lib/memoryEvents", () => ({
 }))
 
 vi.mock("@/lib/platform", () => ({
+  isCryptoPurchaseSurface: () => !mockIsNativePlatform,
   getPlatformInfo: () => mockPlatformInfo,
   isNativePlatform: () => mockIsNativePlatform,
 }))
@@ -16408,6 +16417,22 @@ describe("SendMessage", () => {
   // BYOK Required
   // --------------------------------------------------------------------------
   describe("out-of-usage card", () => {
+    it("wallet checkout keeps the draft and never resends on return", async () => {
+      walletCheckout.enabled = true
+      sessionStorage.setItem("ditto:tao-login", mockAuthUser[0]()!.uid)
+      try {
+        Object.assign(mockUserData, { balance: 0, planTier: 0 })
+        mockMessage[1]("my draft")
+        renderSendMessage()
+        fireEvent.click(screen.getByLabelText("Send message"))
+        fireEvent.click(await screen.findByText("Continue chatting"))
+        expect(mockPrompt).not.toHaveBeenCalled()
+        expect(mockMessage[0]()).toBe("my draft")
+      } finally {
+        walletCheckout.enabled = false
+        sessionStorage.removeItem("ditto:tao-login")
+      }
+    })
     it("shows the out-of-tokens card when balance is zero", () => {
       Object.assign(mockUserData, { balance: 0, planTier: 0 })
       renderSendMessage()

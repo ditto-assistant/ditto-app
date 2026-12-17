@@ -60,7 +60,7 @@ export type ChainEndpoint = {
   netuid: number
 }
 
-type TxProgress = () => void
+type TxProgress = (hash?: string) => void
 
 /** What the payment steps need from the chain; faked in tests. */
 export interface ChainGammaChain {
@@ -79,6 +79,7 @@ export interface ChainGammaChain {
     input: {
       coldkey: string
       signer: WalletTransactionSigner
+      onSigned?: () => void
       hotkey: string
       amountRao: bigint
       minAmountOut: bigint
@@ -100,6 +101,7 @@ export interface ChainGammaChain {
     input: {
       coldkey: string
       signer: WalletTransactionSigner
+      onSigned?: () => void
       /** The payment key whose deposit is credited (destination). */
       hotkey: string
       /** The validator hotkey the burned stake is on. */
@@ -184,6 +186,8 @@ export type FinalizedSpend = {
 }
 
 export type PaymentCallbacks = {
+  onSigned?: () => void
+  onSubmitted?: TxProgress
   onPhase?: (phase: PaymentPhase) => void
   /** Fires once a new mint finalizes on chain (clears stale spend tracking for that key). */
   onMintFinalized?: (keyAddress: string) => void
@@ -861,6 +865,7 @@ export async function payWithTao(
     status: ChainGammaStatus
     account: WalletAccount
     amountRao: bigint
+    reviewedMinimum?: bigint
   },
   onPhaseOrCallbacks: PaymentPhaseInput,
   deps: PaymentDeps = defaultPaymentDeps
@@ -884,6 +889,12 @@ export async function payWithTao(
       { kind: "tao", amountRao: input.amountRao },
       chainFor
     )
+    if (
+      input.reviewedMinimum !== undefined &&
+      quote.minGammaUnits < input.reviewedMinimum
+    ) {
+      throw new ChainGammaError("chain_gamma_quote_failed")
+    }
     const key = await deps.loadOrCreateKey(input.uid)
     if (!linkedKeyFor(status, key)) {
       callbacks.onPhase?.("linking")
@@ -891,16 +902,21 @@ export async function payWithTao(
     }
     const signer = await deps.transactionSigner(input.account)
     const connected = await chainFor()
+    callbacks.signal?.throwIfAborted()
     callbacks.onPhase?.("wallet")
     await connected.mint(
       {
         coldkey: input.account.address,
         signer,
+        onSigned: callbacks.onSigned,
         hotkey: key.address,
         amountRao: input.amountRao,
         minAmountOut: quote.minGammaUnits,
       },
-      () => callbacks.onPhase?.("minting")
+      (hash) => {
+        callbacks.onSubmitted?.(hash)
+        callbacks.onPhase?.("minting")
+      }
     )
     callbacks.onMintFinalized?.(key.address)
     callbacks.onPhase?.("minted")
@@ -947,6 +963,7 @@ export async function payWithStake(
     account: WalletAccount
     originHotkey: string
     amountAlpha: bigint
+    reviewedMinimum?: bigint
   },
   onPhaseOrCallbacks: PaymentPhaseInput,
   deps: PaymentDeps = defaultPaymentDeps
@@ -975,6 +992,11 @@ export async function payWithStake(
       { kind: "stake", amountAlpha: input.amountAlpha },
       chainFor
     )
+    if (
+      input.reviewedMinimum !== undefined &&
+      quote.minGammaUnits < input.reviewedMinimum
+    )
+      throw new ChainGammaError("chain_gamma_quote_failed")
     const key = await deps.loadOrCreateKey(input.uid)
     if (sameWalletKey(key.address, input.originHotkey)) {
       throw new ChainGammaError("chain_gamma_stake_origin_invalid")
@@ -996,17 +1018,22 @@ export async function payWithStake(
       await deps.linkKey(key)
     }
     const signer = await deps.transactionSigner(input.account)
+    callbacks.signal?.throwIfAborted()
     callbacks.onPhase?.("wallet")
     await connected.mintWithStake(
       {
         coldkey: input.account.address,
         signer,
+        onSigned: callbacks.onSigned,
         hotkey: key.address,
         originHotkey: position.hotkey,
         amountAlpha: input.amountAlpha,
         minAmountOut: quote.minGammaUnits,
       },
-      () => callbacks.onPhase?.("minting")
+      (hash) => {
+        callbacks.onSubmitted?.(hash)
+        callbacks.onPhase?.("minting")
+      }
     )
     callbacks.onMintFinalized?.(key.address)
     callbacks.onPhase?.("minted")

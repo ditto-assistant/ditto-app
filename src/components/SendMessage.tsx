@@ -125,6 +125,7 @@ import {
 import { AgentArtifactSchema } from "@/api/agentArtifacts"
 import {
   FLAG_AGENT_MENTIONS,
+  FLAG_CHAIN_GAMMA_CREDITS,
   FLAG_CHAT_PLACEMENT,
   FLAG_CODE_TASK_FOLLOWUPS,
   FLAG_COMPOSER_FINISHED_STREAM_DRAFT_GUARD,
@@ -201,6 +202,8 @@ import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
 import DictationRecoveryNotice from "@/components/DictationRecoveryNotice"
 import CourseBillingNotice from "@/components/CourseBillingNotice"
 import { ProviderKeyRecoveryDialog } from "@/components/ProviderKeyRecoveryDialog"
+import { lazy } from "solid-js"
+import { isCryptoPurchaseSurface } from "@/lib/platform"
 import { UsageLimitDialog } from "@/components/UsageLimitDialog"
 import { useTheme } from "@/components/theme-provider"
 import { BrandIcon } from "@/components/shell/Brand"
@@ -2314,6 +2317,25 @@ export default function SendMessage(props: SendMessageProps) {
   const [paymentError, setPaymentError] = createSignal(false)
   const [usageLimitCardDismissed, setUsageLimitCardDismissed] =
     createSignal(false)
+  const gammaEnabled = useFeature(FLAG_CHAIN_GAMMA_CREDITS)
+  const taoEnabled = () => gammaEnabled() && isCryptoPurchaseSurface()
+  const walletFirst = () => {
+    try {
+      return (
+        taoEnabled() &&
+        !!authUser()?.uid &&
+        sessionStorage.getItem("ditto:tao-login") === authUser()?.uid
+      )
+    } catch {
+      return false
+    }
+  }
+  const TaoCheckout = lazy(() => import("./TaoCheckout"))
+  const [checkoutOwner, setCheckoutOwner] = createSignal<string>()
+  const openCheckout = () => {
+    setUsageLimitDialogOpen(false)
+    setCheckoutOwner(authUser()?.uid)
+  }
   const [usageLimitDialogOpen, setUsageLimitDialogOpen] = createSignal(false)
   const [providerKeyRecoveryDialogOpen, setProviderKeyRecoveryDialogOpen] =
     createSignal(false)
@@ -2596,7 +2618,7 @@ export default function SendMessage(props: SendMessageProps) {
   )
 
   const showSalesPitch = createMemo(() => {
-    if (selectedModelBYOKEnabled()) return false
+    if (selectedModelBYOKEnabled() || walletFirst()) return false
     return paymentError() || (userBalance() ?? 1_000_000_000) <= 0
   })
   const showUsageLimitCard = createMemo(
@@ -6313,6 +6335,15 @@ export default function SendMessage(props: SendMessageProps) {
       toast.info(codeReplyBlocked)
       return { status: "blocked", reason: codeReplyBlocked }
     }
+    // Keep the draft and attachments mounted until the user explicitly sends again.
+    if (
+      walletFirst() &&
+      !selectedModelBYOKEnabled() &&
+      (userBalance() ?? 1) <= 0
+    ) {
+      openCheckout()
+      return { status: "blocked", reason: "Add credits to continue." }
+    }
     // On Temporary Chats, submitting sends into the local temporary chat
     // rather than starting a saved turn. The surface owns the turn (see
     // useTemporaryChatTurn); handing the text over keeps this composer's
@@ -8259,7 +8290,8 @@ export default function SendMessage(props: SendMessageProps) {
           setPaymentError(true)
           restoreInputAfterError()
           finishSubmissionWaiting()
-          setUsageLimitDialogOpen(true)
+          if (walletFirst()) openCheckout()
+          else setUsageLimitDialogOpen(true)
           if (!user.isLoading) {
             user.refetch()
           }
@@ -11179,7 +11211,28 @@ export default function SendMessage(props: SendMessageProps) {
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
+      <Show
+        when={
+          checkoutOwner() && checkoutOwner() === authUser()?.uid && taoEnabled()
+        }
+      >
+        <TaoCheckout
+          model={currentModelLabel()}
+          balance={user.isFetching ? undefined : userBalance()}
+          close={() => setCheckoutOwner(undefined)}
+          other={() => {
+            setCheckoutOwner(undefined)
+            setUsageLimitDialogOpen(true)
+          }}
+          resume={() => {
+            setCheckoutOwner(undefined)
+            void user.refetch()
+            handleDismissUsageCard()
+          }}
+        />
+      </Show>
       <UsageLimitDialog
+        onTao={taoEnabled() ? openCheckout : undefined}
         open={usageLimitDialogOpen()}
         modelName={currentModelLabel()}
         showPlanOption={showUpgradeCta()}
@@ -11443,9 +11496,20 @@ export default function SendMessage(props: SendMessageProps) {
                     </T>
                   </CardContent>
                   <CardFooter class="flex-col items-stretch gap-2 p-3 pt-0">
+                    <Show when={taoEnabled()}>
+                      <Button
+                        type="button"
+                        class="min-h-11 w-full justify-start"
+                        variant={walletFirst() ? "default" : "outline"}
+                        onClick={openCheckout}
+                      >
+                        <Coins class="mr-2 h-4 w-4" />
+                        <T>Pay with TAO</T>
+                      </Button>
+                    </Show>
                     <Button
                       type="button"
-                      variant="default"
+                      variant={walletFirst() ? "outline" : "default"}
                       size="sm"
                       class="w-full justify-start"
                       onClick={handleBuyTokens}
