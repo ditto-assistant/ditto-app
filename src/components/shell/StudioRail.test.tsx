@@ -342,7 +342,7 @@ describe("StudioRail", () => {
     expect(faces()).toBe(24)
   })
 
-  it("renders the animated MemoryOrb in the departed selected agent slot without disturbing badges", () => {
+  it("keeps the selected agent avatar visible without disturbing badges", () => {
     claimPixelStage("romanee")
     renderRail()
     const rail = screen.getByRole("navigation", { name: "Collapsed sidebar" })
@@ -351,6 +351,9 @@ describe("StudioRail", () => {
     expect(romanee).toHaveAttribute("aria-current", "page")
     expect(
       romanee.querySelector('[data-testid="sidebar-memory-orb"]')
+    ).toBeNull()
+    expect(
+      romanee.querySelector(".pixel-avatar--active .pixel-avatar__svg")
     ).not.toBeNull()
     expect(ditto.querySelector('[data-testid="sidebar-memory-orb"]')).toBeNull()
     expect(ditto.querySelector(".studio-rail__badge")).toHaveTextContent("99+")
@@ -369,6 +372,9 @@ describe("StudioRail", () => {
     expect(activeDitto).toHaveAttribute("aria-current", "page")
     expect(
       activeDitto.querySelector('[data-testid="sidebar-memory-orb"]')
+    ).toBeNull()
+    expect(
+      activeDitto.querySelector(".pixel-avatar--active .pixel-avatar__svg")
     ).not.toBeNull()
     expect(activeDitto.querySelector(".studio-rail__badge")).toHaveTextContent(
       "99+"

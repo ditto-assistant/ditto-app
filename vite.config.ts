@@ -605,6 +605,29 @@ export default defineConfig(({ mode }) => ({
         ),
       },
       output: {
+        // The signed desktop reads hundreds of tiny modules through the main
+        // process protocol handler. Group only the static dependencies of the
+        // two shells. Keep index.jsx (boot marker and top-level await) outside
+        // these groups so dependencies cannot wait on their own entry point.
+        codeSplitting:
+          process.env.DITTO_DESKTOP_RENDERER === "1"
+            ? {
+                groups: [
+                  {
+                    name: "desktop-core",
+                    test: /[/\\]src[/\\](?:App\.tsx|lib[/\\]firebase\.ts)$/,
+                    priority: 2,
+                    includeDependenciesRecursively: true,
+                  },
+                  {
+                    name: "desktop-shell",
+                    test: /[/\\]src[/\\]FullApp\.tsx$/,
+                    priority: 1,
+                    includeDependenciesRecursively: true,
+                  },
+                ],
+              }
+            : undefined,
         chunkFileNames: (chunk) =>
           releaseNotesChunkFileName(chunk.facadeModuleId),
         entryFileNames: "assets/[name]-[hash].js",

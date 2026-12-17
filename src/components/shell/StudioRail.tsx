@@ -32,15 +32,12 @@ import { useThreads } from "@/hooks/useThreads"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { msg, useT } from "@/i18n"
-import { memoryOrbPulseCount } from "@/lib/chatEmote"
 import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
 import { keyboardShortcut, shortcutDisplayParts } from "@/lib/keyboardShortcuts"
 import { mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import {
   announceSidebarBurrowIfSwitching,
-  pendingPixelStage,
   pixelStageKeyFor,
-  stagedPixelAgentId,
 } from "@/lib/pixelStage"
 import { destinationForSurface, shouldShowChatHistory } from "@/lib/shell"
 import AgentAvatar from "./AgentAvatar"
@@ -279,16 +276,6 @@ function RailAgents(props: {
       surfaces.openThread(mainThreadOf(agent))
     }
   }
-  const isDeparted = (agent: ChatAgent): boolean => {
-    if (
-      typeof agent.metadata.logoKey === "string" &&
-      agent.metadata.logoKey.length > 0
-    )
-      return false
-    if (!isActive(agent)) return false
-    const key = pixelStageKeyFor(agent)
-    return pendingPixelStage()?.agentKey === key || stagedPixelAgentId() === key
-  }
   const agentName = (agent: ChatAgent): string =>
     agent.kind === "main"
       ? mainAgentVisibleName(agent.name, t(msg("Ditto")))
@@ -500,11 +487,6 @@ function RailAgents(props: {
               size={32}
               working={working().has(main().id)}
               active={isActive(main())}
-              departed={isDeparted(main())}
-              memoryPulse={memoryOrbPulseCount(
-                main().kgId || null,
-                mainThreadOf(main())
-              )}
             />
           </RailItem>
         )}
@@ -612,11 +594,6 @@ function RailAgents(props: {
               size={32}
               working={working().has(agent().id)}
               active={isActive(agent())}
-              departed={isDeparted(agent())}
-              memoryPulse={memoryOrbPulseCount(
-                agent().kgId || null,
-                mainThreadOf(agent())
-              )}
             />
           </RailItem>
         )}
