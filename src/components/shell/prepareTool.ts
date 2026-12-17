@@ -29,6 +29,8 @@ export function prepareTool(tool: Tool) {
       if (connection?.saveData || connection?.effectiveType?.includes("2g"))
         return
     }
+    // Solid 2 clears the in-flight promise on rejection. Catch the
+    // speculative failure here and let the next render retry the loader.
     void quickTools[tool].preload().catch(() => {})
   } else if (isDesktopApp()) {
     void loaders[tool]?.().catch(() => {})
