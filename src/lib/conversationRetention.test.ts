@@ -71,6 +71,19 @@ function setup() {
 }
 
 describe("retainHeadsOfUnwatchedFeeds", () => {
+  it("bounds retained pages for an entire history of scheduled saves", async () => {
+    const { client, pagesOf } = setup()
+    client.setQueryData(feedKey("saved-only"), {
+      ...feed(20),
+      pages: feed(20).pages.map((page) => ({
+        ...page,
+        items: [{ agentSaved: true }],
+      })),
+    })
+    await nextTask()
+    expect(pagesOf("saved-only")).toHaveLength(6)
+  })
+
   it.each([1, 2])(
     "retains the reply after a background write replaces the fill behind %i saves",
     async (count) => {

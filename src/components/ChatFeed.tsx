@@ -111,7 +111,10 @@ import {
   foldedThreadMarkers,
 } from "@/lib/foldedThreads"
 import { movedFromOrigin } from "@/lib/conversationMove"
-import { createReleaseScheduler } from "@/lib/conversationRetention"
+import {
+  createReleaseScheduler,
+  MAX_INITIAL_SAVES,
+} from "@/lib/conversationRetention"
 import { resolveMainAgentIdentity } from "@/lib/mainAgentIdentity"
 import { useHeldConversationMove } from "@/hooks/useHeldConversationMove"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
@@ -2104,7 +2107,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     let count = 0
     // Bound the first mount even for agents with only scheduled activity.
     while (
-      count < 5 &&
+      count < MAX_INITIAL_SAVES &&
       count < rows.length &&
       isAgentSavedMemoryPair(rows[rows.length - 1 - count]!)
     )

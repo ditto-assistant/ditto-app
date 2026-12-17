@@ -19,6 +19,7 @@ import type { InfiniteData, Query, QueryCache } from "@tanstack/solid-query"
  * cursor (see the head-repair effect in useConversationHistory). Scrolling
  * back after a release fetches the same pages again from the kept cursor.
  */
+export const MAX_INITIAL_SAVES = 5
 export const SETTLED_FEED_PAGES = 2
 /** A short look back keeps its pages, so it does not refetch on every peek. */
 export const COLLAPSE_AFTER_PAGES = 4
@@ -43,14 +44,17 @@ export function retainedHeadPages(
   // feed is unobserved. Keep the page containing the actual reply even
   // before a scope-change effect has a chance to see the new objects.
   let count = 1
-  while (count < data.pages.length) {
+  let remaining = MAX_INITIAL_SAVES
+  while (count < data.pages.length && remaining > 0) {
     const rows = (data.pages[count - 1] as { items?: Memory[] } | undefined)
       ?.items
     if (
       !rows?.length ||
+      rows.length > remaining ||
       !rows.every((row) => row && isAgentSavedMemoryPair(row))
     )
       break
+    remaining -= rows.length
     count++
   }
   return Math.max(count, minimum)
