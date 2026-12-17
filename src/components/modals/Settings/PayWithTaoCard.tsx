@@ -274,6 +274,7 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
       )
       return {
         owner,
+        current,
         spend,
         evaluation,
         stillStale,
@@ -286,6 +287,17 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
       const depositCleared =
         spend.depositSeenCleared === true || evaluation.depositCleared
       const credited = spend.credited === true || evaluation.credited
+      if (props.onContinue && !spend.credited && evaluation.credited) {
+        setPhase("done")
+        setLastResult({
+          status: reconcile.current,
+          spentUnits: spend.spentUnits,
+          credited: true,
+          creditedUnits: evaluation.creditedUnits,
+          paymentKeyAddress: spend.keyAddress,
+          finalizedSpend: spend,
+        })
+      }
       if (credited && (depositCleared || !stillStale)) {
         recordFinalizedSpend(owner, null)
         if (!spend.credited) {
@@ -472,14 +484,23 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
   const [refreshPrice, setRefreshPrice] = createSignal(0)
   const [conversionFailed, setConversionFailed] = createSignal(false)
   const dollars = () => mode() === "tao" && target() !== null
+  let adjustments = 0
   // The chain prices exact inputs only. Use a small live probe to size the
   // input, then quote that exact amount separately, including price impact.
   createEffect(
-    () => [target(), mode(), status(), refreshPrice()] as const,
-    ([text, kind, current]) => {
-      if (text === null || kind !== "tao") return
+    () =>
+      [
+        target(),
+        mode(),
+        status(),
+        refreshPrice(),
+        unresolved() || !!phase() || !!pending(),
+      ] as const,
+    ([text, kind, current, , hold]) => {
+      if (hold || text === null || kind !== "tao") return
       setAmount("")
       setConversionFailed(false)
+      adjustments = 0
       const wanted = parseCoinUnits(text)
       if (!current || !wanted || block()) return
       let live = true
@@ -490,7 +511,8 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
             kind: "tao",
             amountRao: probe,
           })
-          const units = (wanted * probe) / price.gammaUnits
+          const units =
+            (wanted * probe + price.gammaUnits - 1n) / price.gammaUnits
           if (units <= 0n || units > 18446744073709551615n)
             throw new Error("Invalid amount")
           if (live) setAmount(formatCoinUnits(units))
@@ -553,7 +575,7 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
       revision: refreshPrice(),
       rao: amountUnits(),
       kind: mode(),
-      open: !block() && !!status() && !overStake(),
+      open: !block() && !!status() && !overStake() && !unresolved(),
     }),
     ({ rao, kind, open }) => {
       if (!rao || !open) {
@@ -580,6 +602,28 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
         pendingQuote.then(
           (answer) => {
             if (!live) return
+            // Adjust for price impact using the exact-input quote. Never
+            // enable payment if the credit misses the target or overshoots
+            // by a cent. Bound requests even when the market is moving.
+            const wanted =
+              kind === "tao" ? parseCoinUnits(target() ?? "") : null
+            if (
+              wanted &&
+              (answer.gammaUnits < wanted ||
+                answer.gammaUnits - wanted >= 10_000_000n)
+            ) {
+              const next =
+                (rao * wanted + answer.gammaUnits - 1n) / answer.gammaUnits
+              if (
+                ++adjustments > 3 ||
+                next === rao ||
+                next > 18446744073709551615n
+              ) {
+                setConversionFailed(true)
+                setQuote({ state: "error" })
+              } else setAmount(formatCoinUnits(next))
+              return
+            }
             setQuote({
               state: "ready",
               rao,
@@ -850,7 +894,6 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
       if (code === "chain_gamma_tx_pending") remember(receipt() || "submitted")
       if (
         code === "chain_gamma_tx_failed" ||
-        code === "chain_gamma_tx_dropped" ||
         code === "chain_gamma_insufficient_balance"
       )
         remember(null)
@@ -918,6 +961,20 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
     } catch {
       /* In-memory checks still apply. */
     }
+    const reviewed = quote()
+    if (
+      props.onContinue &&
+      (reviewed.state !== "ready" ||
+        reviewed.rao !== units ||
+        reviewed.until <= Date.now())
+    ) {
+      setRefreshPrice((n) => n + 1)
+      return
+    }
+    const reviewedMinimum =
+      props.onContinue && reviewed.state === "ready"
+        ? reviewed.minimum
+        : undefined
     if (mode() === "stake") {
       const from = position()
       if (!from || units > from.alphaUnits) return
@@ -931,21 +988,12 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
               account: chosen,
               originHotkey: from.hotkey,
               amountAlpha: units,
+              reviewedMinimum,
             },
             callbacks,
             deps()
           )
       )
-    }
-    const reviewed = quote()
-    if (
-      props.onContinue &&
-      (reviewed.state !== "ready" ||
-        reviewed.rao !== units ||
-        reviewed.until <= Date.now())
-    ) {
-      setRefreshPrice((n) => n + 1)
-      return
     }
     return run(t(msg("Couldn't pay with TAO")), (owner, current, callbacks) =>
       payWithTao(
@@ -954,10 +1002,7 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
           status: current,
           account: chosen,
           amountRao: units,
-          reviewedMinimum:
-            props.onContinue && reviewed.state === "ready"
-              ? reviewed.minimum
-              : undefined,
+          reviewedMinimum,
         },
         callbacks,
         deps()
@@ -1204,7 +1249,9 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
                 !desktop &&
                 !(
                   props.onContinue &&
-                  (phase() ||
+                  (unresolved() ||
+                    lastResult()?.credited ||
+                    phase() ||
                     pending() ||
                     (finalizedSpend() && !finalizedSpend()?.credited))
                 )
@@ -1393,7 +1440,10 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
                   >
                     <Switch>
                       <Match
-                        when={conversionFailed() || quote().state === "expired"}
+                        when={
+                          (dollars() && conversionFailed()) ||
+                          quote().state === "expired"
+                        }
                       >
                         <Button
                           type="button"
@@ -1599,9 +1649,7 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
                         type="button"
                         class="min-h-11 w-full"
                         disabled={
-                          (!!props.onContinue &&
-                            mode() === "tao" &&
-                            quote().state !== "ready") ||
+                          (!!props.onContinue && quote().state !== "ready") ||
                           !account() ||
                           insufficient() ||
                           !amountUnits() ||

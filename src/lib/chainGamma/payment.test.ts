@@ -715,6 +715,13 @@ describe("payWithStake (use my $DITTO)", () => {
     ...overrides,
   })
 
+  it("rejects stake below the reviewed minimum before signing", async () => {
+    const d = deps(fakeChain())
+    await expect(
+      payWithStake(stakeInput({ reviewedMinimum: 3800000001n }), {}, d)
+    ).rejects.toMatchObject({ code: "chain_gamma_quote_failed" })
+    expect(d.transactionSigner).not.toHaveBeenCalled()
+  })
   it("burns stake into the payment key's deposit, then spends and credits as for TAO", async () => {
     const chain = fakeChain()
     const d = deps(chain)

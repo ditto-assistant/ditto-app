@@ -963,6 +963,7 @@ export async function payWithStake(
     account: WalletAccount
     originHotkey: string
     amountAlpha: bigint
+    reviewedMinimum?: bigint
   },
   onPhaseOrCallbacks: PaymentPhaseInput,
   deps: PaymentDeps = defaultPaymentDeps
@@ -991,6 +992,11 @@ export async function payWithStake(
       { kind: "stake", amountAlpha: input.amountAlpha },
       chainFor
     )
+    if (
+      input.reviewedMinimum !== undefined &&
+      quote.minGammaUnits < input.reviewedMinimum
+    )
+      throw new ChainGammaError("chain_gamma_quote_failed")
     const key = await deps.loadOrCreateKey(input.uid)
     if (sameWalletKey(key.address, input.originHotkey)) {
       throw new ChainGammaError("chain_gamma_stake_origin_invalid")

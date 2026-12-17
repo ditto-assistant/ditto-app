@@ -11218,7 +11218,7 @@ export default function SendMessage(props: SendMessageProps) {
       >
         <TaoCheckout
           model={currentModelLabel()}
-          balance={userBalance()}
+          balance={user.isFetching ? undefined : userBalance()}
           close={() => setCheckoutOwner(undefined)}
           other={() => {
             setCheckoutOwner(undefined)

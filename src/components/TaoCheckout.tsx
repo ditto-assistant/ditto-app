@@ -35,7 +35,10 @@ export default function TaoCheckout(props: {
             <DialogDescription>
               <T>Your draft stays here. Send it when you’re ready.</T>{" "}
               {props.model} ·{" "}
-              <Show when={props.balance != null}>
+              <Show
+                when={props.balance != null}
+                fallback={<T>Refreshing balance…</T>}
+              >
                 <T>
                   Balance: <Var>{formatDollarBalance(props.balance ?? 0)}</Var>
                 </T>
