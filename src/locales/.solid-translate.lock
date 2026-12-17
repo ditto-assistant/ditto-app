@@ -76665,6 +76665,42 @@
     "Screen readers now announce the visible details for each folder in Library, such as its graph count or agent runs. Ditto also avoids repeating a Space label or announcing the wrong Space.": {
       "hash": "1f503bb408142714",
       "source": "Screen readers now announce the visible details for each folder in Library, such as its graph count or agent runs. Ditto also avoids repeating a Space label or announcing the wrong Space."
+    },
+    "Agent replies stay visible while Ditto checks which knowledge graphs you can access. Switching chats is also less likely to be interrupted by background updates.": {
+      "hash": "77729c66434a465d",
+      "source": "Agent replies stay visible while Ditto checks which knowledge graphs you can access. Switching chats is also less likely to be interrupted by background updates."
+    },
+    "Edit grouped send approvals in one place": {
+      "hash": "3655d1e9148e4994",
+      "source": "Edit grouped send approvals in one place"
+    },
+    "Keep agent replies in view": {
+      "hash": "f18d1d0c15891e57",
+      "source": "Keep agent replies in view"
+    },
+    "Review destination": {
+      "hash": "59808b005daf518a",
+      "source": "Review destination"
+    },
+    "Review messages": {
+      "hash": "d6c60caf51542b11",
+      "source": "Review messages"
+    },
+    "Review messages before sending": {
+      "hash": "f297cdfc678b3189",
+      "source": "Review messages before sending"
+    },
+    "Stay in your conversation while access updates": {
+      "hash": "44b7f6ae299180a8",
+      "source": "Stay in your conversation while access updates"
+    },
+    "Unconfirmed": {
+      "hash": "3229d16ca643cb86",
+      "source": "Unconfirmed"
+    },
+    "When Ditto asks you to approve several messages, you can review them together and edit each draft inline before sending. Your review stays organized as you expand or collapse the group, and the destination remains selected if a send needs another try.": {
+      "hash": "09d61559dd9dde42",
+      "source": "When Ditto asks you to approve several messages, you can review them together and edit each draft inline before sending. Your review stays organized as you expand or collapse the group, and the destination remains selected if a send needs another try."
     }
   }
 }
