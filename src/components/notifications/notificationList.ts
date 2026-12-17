@@ -1037,6 +1037,22 @@ function replaceServerNotificationsImpl(
       if (!entry.serverId || serverArrivals.has(id)) next.set(id, entry)
     }
     for (const row of rows) {
+      // A fetch started before answer acceptance may still say this exact
+      // question is open. A later step, even in the same run, is independent.
+      const previous = current.get(row.id)
+      if (
+        previous?.done &&
+        previous.workflowQuestion &&
+        row.serverKind === "workflow_needs_you" &&
+        ((!row.workflowQuestion && row.actionable === false) ||
+          (row.workflowQuestion?.runId === previous.workflowQuestion.runId &&
+            row.workflowQuestion.stepRunId ===
+              previous.workflowQuestion.stepRunId &&
+            needsYou(row)))
+      ) {
+        next.set(row.id, previous)
+        continue
+      }
       const localFeedback = runtimes.has(row.id)
         ? current.get(row.id)?.feedback
         : undefined
