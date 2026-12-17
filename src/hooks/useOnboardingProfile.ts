@@ -10,7 +10,10 @@ import {
 } from "@/api/onboardingProfile"
 import { useAuth } from "@/hooks/useAuth"
 import { rememberOnboardingPatch } from "@/lib/onboardingLocalState"
-import { untrackedQueryData } from "@/lib/untrackedQueryData"
+import {
+  untrackedQueryData,
+  withCachedQueryData,
+} from "@/lib/untrackedQueryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 export const onboardingProfileBaseKey = ["onboarding-profile"] as const
@@ -27,7 +30,8 @@ export const onboardingProfileBaseKey = ["onboarding-profile"] as const
 export function useOnboardingProfile(
   options: { enabled?: () => boolean } = {}
 ) {
-  const query = useDittoQuery({
+  const { user } = useAuth()
+  const observer = useDittoQuery({
     queryKey: onboardingProfileBaseKey[0],
     url: ONBOARDING_PROFILE_PATH,
     schema: OnboardingProfileSchema,
@@ -42,6 +46,10 @@ export function useOnboardingProfile(
     enabled: options.enabled,
   })
 
+  const query = withCachedQueryData(observer, () => [
+    ...onboardingProfileBaseKey,
+    user()?.uid,
+  ])
   return {
     query,
     /** The profile, read without registering a Suspense boundary. */

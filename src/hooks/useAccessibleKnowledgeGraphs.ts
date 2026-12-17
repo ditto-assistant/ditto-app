@@ -21,7 +21,10 @@ import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { getErrorMessage } from "@/types/errors"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
-import { useQueryCacheRevision } from "@/lib/untrackedQueryData"
+import {
+  useQueryCacheRevision,
+  withCachedQueryData,
+} from "@/lib/untrackedQueryData"
 
 export const ACCESSIBLE_GRAPH_ACCESS_REFRESH_MS = 15 * 1000
 
@@ -81,6 +84,19 @@ export function useAccessibleKnowledgeGraphs() {
     useContext(AccessibleKnowledgeGraphsContext) ??
     createAccessibleKnowledgeGraphsQuery()
   )
+}
+
+// A new message row has no previously committed value for latest() to
+// return. Reading the observer's data here can hold the entire navigation
+// until a background access poll finishes. Share one UID-scoped cache
+// projection for the feed, retaining the live observer and its status flags.
+export function useFeedAccessibleKnowledgeGraphs() {
+  const { user } = useAuth()
+  const query = useAccessibleKnowledgeGraphs()
+  return withCachedQueryData(query, () => [
+    "accessibleKnowledgeGraphs",
+    user()?.uid,
+  ])
 }
 
 /**
