@@ -33,7 +33,8 @@ vi.mock("@/lib/toast", async (original) => ({
 
 vi.mock("@/i18n", () => ({
   msg: (text: string) => text,
-  useT: () => (text: string) => text,
+  useT: () => (text: string, vars?: Record<string, unknown>) =>
+    text.replace(/\{\{(\w+)\}\}/g, (_, key: string) => String(vars?.[key])),
   T: (props: { children: JSX.Element }) => props.children,
   Var: (props: { children: JSX.Element }) => props.children,
   Plural: () => null,
@@ -269,17 +270,18 @@ describe("V2 notification workflow questions", () => {
     flush()
     fireEvent.keyDown(all, { key: "ArrowLeft" })
     flush()
-    expect(screen.getByRole("tab", { name: /Needs you\s*1/ })).toHaveFocus()
+    expect(
+      screen.getByRole("tab", { name: "Needs you, 1 waiting" })
+    ).toHaveFocus()
     expect(screen.queryByText("File ready")).toBeNull()
     expect(screen.getByRole("radio", { name: "Warm" })).toBe(warm)
     fireEvent.click(screen.getByRole("button", { name: "Send answer" }))
     await Promise.resolve()
     flush()
     expect(mocks.answer).toHaveBeenCalledTimes(1)
-    expect(screen.getByRole("tab", { name: /Needs you\s*0/ })).toHaveAttribute(
-      "aria-selected",
-      "true"
-    )
+    expect(
+      screen.getByRole("tab", { name: "Needs you, 0 waiting" })
+    ).toHaveAttribute("aria-selected", "true")
     expect(screen.getByText("You're all caught up")).toBeVisible()
     fireEvent.click(all)
     flush()

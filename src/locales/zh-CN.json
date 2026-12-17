@@ -19150,5 +19150,7 @@
   "Zoom In": "放大",
   "Zoom level": "缩放级别",
   "Zoom out": "缩小",
-  "Zoom Out": "缩小"
+  "Zoom Out": "缩小",
+  "Needs you, {{count}} waiting": "需要您，{{count}} 项等待中",
+  "{{count}} waiting for you": "{{count}} 项等待您处理"
 }

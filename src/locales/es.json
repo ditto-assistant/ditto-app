@@ -19150,5 +19150,7 @@
   "Zoom In": "Acercar",
   "Zoom level": "Nivel de zoom",
   "Zoom out": "Alejar",
-  "Zoom Out": "Alejar"
+  "Zoom Out": "Alejar",
+  "Needs you, {{count}} waiting": "Te necesita, {{count}} en espera",
+  "{{count}} waiting for you": "{{count}} esperándote"
 }

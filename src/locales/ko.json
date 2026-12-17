@@ -19150,5 +19150,7 @@
   "Zoom In": "확대",
   "Zoom level": "확대/축소 수준",
   "Zoom out": "축소",
-  "Zoom Out": "축소"
+  "Zoom Out": "축소",
+  "Needs you, {{count}} waiting": "필요함, {{count}}개 대기 중",
+  "{{count}} waiting for you": "{{count}}개가 기다리고 있음"
 }
