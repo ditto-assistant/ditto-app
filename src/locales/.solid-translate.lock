@@ -76193,6 +76193,18 @@
     "Open Code from Tools": {
       "hash": "f3b4216bebf842ee",
       "source": "Open Code from Tools"
+    },
+    "Keep the composer responsive": {
+      "hash": "70b134845ecd5cc6",
+      "source": "Keep the composer responsive"
+    },
+    "The message composer now responds more reliably to desktop viewport changes, keeping its layout in sync as you resize the window.": {
+      "hash": "17824ab90517126a",
+      "source": "The message composer now responds more reliably to desktop viewport changes, keeping its layout in sync as you resize the window."
+    },
+    "Update the composer as your window changes": {
+      "hash": "24c620814e5e934d",
+      "source": "Update the composer as your window changes"
     }
   }
 }
