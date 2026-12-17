@@ -1,3 +1,4 @@
+import { useSendProgress } from "./SendProgress"
 import {
   Check,
   Copy,
@@ -356,6 +357,15 @@ export const TelegramSendApproval: Component<{
       ? props.confirmed()
       : chatSendConfirmed(provider(), props.result(), delivery()))
 
+  let heading: HTMLHeadingElement | undefined
+  useSendProgress(() => ({
+    id: props.approvalId,
+    state: props.state(),
+    confirmed: sent(),
+    failedDelivery: delivery()?.status === "failed",
+    heading: () => heading,
+  }))
+
   // The message itself can't be changed here (Slack blocks, GroupMe reminder
   // or mentions); it is shown and sent exactly as drafted.
   const readOnlyReason = () => {
@@ -648,7 +658,9 @@ export const TelegramSendApproval: Component<{
           <ConnectorLogo provider={provider()} size={28} class="shrink-0" />
           <div class="min-w-0 flex-1">
             <h3
-              class="font-medium leading-tight [overflow-wrap:anywhere]"
+              class="rounded-sm focus:outline-2 focus:outline-offset-2 focus:outline-ring font-medium leading-tight [overflow-wrap:anywhere]"
+              ref={heading}
+              tabindex={-1}
               data-tool-approval-title
             >
               {recipient()}

@@ -1,3 +1,4 @@
+import { SendProgress } from "./SendProgress"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import {
   cleanup,
@@ -288,6 +289,64 @@ describe("Bespoke chat approval cards across all 7 chat apps", () => {
     cleanup()
     clearHydratedChatCardStates()
     clearAllGenUIDrafts()
+  })
+
+  it("reviews seven destinations without dispatching or replaying decisions", async () => {
+    const app = ALL_CHAT_APPS[0]!
+    const rows = Array.from({ length: 7 }, (_, index) =>
+      makeRow(
+        { ...app, recipient: "#room-" + index },
+        { id: "approval-chat-" + index }
+      )
+    )
+    api.get.mockImplementation(async (url: string) =>
+      rows.find((row) => url.includes(row.id))
+    )
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <Loading>
+          <SendProgress>
+            {rows.map((row) => {
+              const proposal = envelope(app.toolName, app.args)
+              return (
+                <ToolApprovalCard
+                  proposal={{
+                    ...proposal,
+                    spec: { ...proposal.spec, approvalId: row.id },
+                  }}
+                />
+              )
+            })}
+          </SendProgress>
+        </Loading>
+      </QueryClientProvider>
+    ))
+    const next = await screen.findByRole("button", { name: "Next pending" })
+    await screen.findByText("7 pending")
+    fireEvent.click(next)
+    expect(document.activeElement).toHaveTextContent("#room-0")
+    fireEvent.click(next)
+    expect(document.activeElement).toHaveTextContent("#room-1")
+    expect(api.approve).not.toHaveBeenCalled()
+    expect(api.reject).not.toHaveBeenCalled()
+    const send = screen.getAllByRole("button", { name: "Send" })[1]!
+    rows[1] = { ...rows[1]!, status: "applied", result: app.appliedResult }
+    api.approve.mockResolvedValue({ ok: rows[1] })
+    fireEvent.click(send)
+    fireEvent.click(send)
+    await screen.findByText("1 completed")
+    rows[0] = { ...rows[0]!, status: "rejected" }
+    api.reject.mockResolvedValue({ ok: rows[0] })
+    fireEvent.click(screen.getAllByRole("button", { name: "Don't send" })[0]!)
+    await screen.findByText("1 skipped")
+    await screen.findByText("5 pending")
+    fireEvent.click(next)
+    expect(document.activeElement).toHaveTextContent("#room-2")
+    expect(api.approve).toHaveBeenCalledTimes(1)
+    expect(api.reject).toHaveBeenCalledTimes(1)
   })
 
   for (const app of ALL_CHAT_APPS) {
