@@ -874,3 +874,64 @@ it("loads another scope even when its revision is lower than the current one", a
     )
   )
 })
+
+it("summarizes a profile and preserves the exact instruction when disabled", async () => {
+  const text =
+    '{"big-five":{"dimensionScores":{"o":{"name":"Openness","level":"High","score":3.75}}},"mbti":{"personalityType":"ISTJ"},"disc":"Steady"}'
+  const data = initial()
+  Object.assign(data.settings.extensions[0], {
+    key: "personality",
+    origin: "personality",
+    title: "Profile",
+    text,
+  })
+  mocks.data = data
+  mocks.save.mockImplementation(() => new Promise(() => {}))
+  mount()
+  expect(await screen.findByText("High · 3.75")).toBeVisible()
+  expect(screen.getByText("ISTJ")).toBeVisible()
+  expect(screen.getByText("Steady")).toBeVisible()
+  const editor = screen.getByLabelText("Profile", { selector: "textarea" })
+  expect(editor).not.toBeVisible()
+  press(screen.getByRole("switch", { name: "Enable Profile" }))
+  fireEvent.click(screen.getByRole("button", { name: "Save instructions" }))
+  flush()
+  await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce())
+  expect(mocks.save.mock.calls[0][1].extensions[0]).toMatchObject({
+    enabled: false,
+    text,
+  })
+})
+
+it("keeps a disabled user-owned profile readable and editable", async () => {
+  const data = initial()
+  Object.assign(data.settings.extensions[0], {
+    key: "personality",
+    enabled: false,
+    title: "Profile",
+    text: JSON.stringify({
+      disc: {
+        primaryStyle: { name: "Dominance" },
+        secondaryStyle: { name: "Influence" },
+      },
+    }),
+  })
+  mocks.data = data
+  mocks.save.mockImplementation(() => new Promise(() => {}))
+  mount()
+  expect(await screen.findByText("Dominance")).toBeVisible()
+  expect(screen.getByText("Influence")).toBeVisible()
+  press(screen.getByRole("switch", { name: "Enable Profile" }))
+  fireEvent.click(screen.getByText("Edit profile instruction"))
+  const editor = screen.getByRole("textbox", { name: "Profile" })
+  fireEvent.input(editor, { target: { value: "Keep answers short" } })
+  flush()
+  expect(editor).toBeVisible()
+  fireEvent.click(screen.getByRole("button", { name: "Save instructions" }))
+  flush()
+  await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce())
+  expect(mocks.save.mock.calls[0][1].extensions[0]).toMatchObject({
+    enabled: true,
+    text: "Keep answers short",
+  })
+})
