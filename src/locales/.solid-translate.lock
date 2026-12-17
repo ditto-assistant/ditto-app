@@ -76885,6 +76885,30 @@
     "Open agents and tools sooner": {
       "hash": "f06717227a776698",
       "source": "Open agents and tools sooner"
+    },
+    "Ditto Desktop now prepares Temporary Chat and Memory when you open Tools, so they can be ready sooner when selected.": {
+      "source": "Ditto Desktop now prepares Temporary Chat and Memory when you open Tools, so they can be ready sooner when selected.",
+      "hash": "9bc4b75cb4a80395"
+    },
+    "Open Desktop tools faster": {
+      "source": "Open Desktop tools faster",
+      "hash": "73b5e3811a9f65a5"
+    },
+    "Prepare bundled tools as the menu opens": {
+      "source": "Prepare bundled tools as the menu opens",
+      "hash": "1576a82f53520714"
+    },
+    "Close notifications with Escape": {
+      "hash": "70652a79082ba222",
+      "source": "Close notifications with Escape"
+    },
+    "Escape closes the notifications drawer": {
+      "hash": "805c88d177484858",
+      "source": "Escape closes the notifications drawer"
+    },
+    "Pressing Escape now closes the notifications drawer, including when you opened it from Settings or a chat.": {
+      "hash": "9750f702b8081620",
+      "source": "Pressing Escape now closes the notifications drawer, including when you opened it from Settings or a chat."
     }
   }
 }
