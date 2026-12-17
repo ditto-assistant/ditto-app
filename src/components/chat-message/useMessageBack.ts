@@ -10,6 +10,8 @@ let remove: (() => void) | undefined
 
 export function useMessageBack(open: () => boolean) {
   if (Capacitor.getPlatform() !== "android") return
+  // Solid 2 (solid-js 2.0.0-rc.19) takes compute, effectFn. The second
+  // callback installs the listener and returns its cleanup on close/unmount.
   createEffect(open, (visible) => {
     if (!visible) return
     if (++activeLayers === 1) {
