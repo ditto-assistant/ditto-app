@@ -9,6 +9,7 @@ import {
 } from "solid-js"
 import { type JSX, Portal } from "@solidjs/web"
 import { msg, T, useT } from "@/i18n"
+import { revealElement } from "@/lib/chat/scrollController"
 import type { TelegramCardState } from "./TelegramSendApproval"
 
 type Entry = {
@@ -46,7 +47,14 @@ export function useSendProgress(read: () => Entry) {
         <Show when={group.host()}>
           {(host) => (
             <Portal mount={host()}>
-              <div hidden={group.selected() !== instance}>{render()}</div>
+              <div
+                data-current-send={
+                  group.selected() === instance ? "true" : undefined
+                }
+                hidden={group.selected() !== instance}
+              >
+                {render()}
+              </div>
             </Portal>
           )}
         </Show>
@@ -114,6 +122,8 @@ export function SendProgress(props: { children: JSX.Element }) {
     const request = choice()
     const list = rows()
     if (list.length < 2) return
+    if ("id" in request && !request.id && !count("pending"))
+      return { choice: request }
     const manual = request !== previous?.choice
     const id = manual ? request.id : previous?.id
     let card = list.find((row) => row.read().id === id)
@@ -142,7 +152,7 @@ export function SendProgress(props: { children: JSX.Element }) {
   // An immediate response can put the next recipient's Send or Don't send
   // under the same finger before a double tap finishes. Catch the second
   // pointer click before it can reach either native decision handler.
-  let lastTap = -Infinity
+  let lastTap: { at: number; x: number; y: number } | undefined
   function guardDecision(event: MouseEvent) {
     if (
       !event.detail ||
@@ -151,12 +161,31 @@ export function SendProgress(props: { children: JSX.Element }) {
     )
       return
     const now = performance.now()
-    const repeat = now - lastTap < 500
-    lastTap = now
+    const repeat =
+      lastTap &&
+      now - lastTap.at < 500 &&
+      Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) <= 20
+    lastTap = { at: now, x: event.clientX, y: event.clientY }
     if (repeat) {
       event.preventDefault()
       event.stopPropagation()
     }
+  }
+  function nextPending() {
+    const next = pendingAfter(active())
+    if (!next) return
+    const id = next.read().id
+    choose({ id })
+    requestAnimationFrame(() => {
+      if (active()?.read().id !== id) return
+      const heading = host()?.querySelector<HTMLElement>(
+        "[data-current-send] [data-tool-approval-title]"
+      )
+      if (!heading?.isConnected) return
+      heading.tabIndex = -1
+      heading.focus({ preventScroll: true })
+      revealElement(heading, { block: "nearest" })
+    })
   }
   const panel = () => (
     <section
@@ -211,7 +240,7 @@ export function SendProgress(props: { children: JSX.Element }) {
             <button
               type="button"
               class="min-h-11 shrink-0 rounded-md px-2 text-sm font-medium hover:bg-muted focus-visible:ring-2"
-              onClick={() => choose({ id: pendingAfter(active())?.read().id })}
+              onClick={nextPending}
             >
               <T>Next pending</T>
             </button>

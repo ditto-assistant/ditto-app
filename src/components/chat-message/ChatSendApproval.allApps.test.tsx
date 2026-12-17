@@ -339,6 +339,9 @@ describe("Bespoke chat approval cards across all 7 chat apps", () => {
     })
     fireEvent.click(next)
     flush()
+    await waitFor(() =>
+      expect(document.activeElement).toHaveTextContent("#room-1")
+    )
     expect(screen.getByRole("heading", { name: "#room-1" })).toBeVisible()
     expect(screen.getByRole("textbox")).toHaveValue(app.draftText)
     expect(api.approve).not.toHaveBeenCalled()
@@ -361,7 +364,10 @@ describe("Bespoke chat approval cards across all 7 chat apps", () => {
     expect(screen.getByRole("textbox")).toHaveValue("Only room zero")
     rows[0] = { ...rows[0]!, status: "rejected" }
     api.reject.mockResolvedValue({ ok: rows[0] })
-    fireEvent.click(screen.getAllByRole("button", { name: "Don't send" })[0]!)
+    fireEvent.click(screen.getByRole("button", { name: "Don't send" }), {
+      detail: 1,
+      clientX: 100,
+    })
     await screen.findByText("1 skipped")
     await screen.findByText("5 pending")
     expect(screen.getByRole("heading", { name: "#room-2" })).toBeVisible()
@@ -420,8 +426,13 @@ describe("Bespoke chat approval cards across all 7 chat apps", () => {
     fireEvent.click(screen.getByRole("button", { name: "Next pending" }))
     flush()
     expect(screen.getByRole("heading", { name: "Plans" })).toBeVisible()
-    setChat("rejected")
     setEmail("applied")
+    flush()
+    expect(screen.getByRole("heading", { name: "#releases" })).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Collapse" }))
+    flush()
+    expect(screen.queryByRole("combobox")).toBeNull()
+    setChat("rejected")
     flush()
     expect(screen.getByText("1 completed")).toBeVisible()
     expect(screen.getByText("1 skipped")).toBeVisible()
