@@ -1,6 +1,12 @@
 import { Buffer } from "node:buffer"
 import { readFileSync } from "node:fs"
-import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@solidjs/testing-library"
 import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
@@ -1170,6 +1176,30 @@ describe("FilesDirectory", () => {
     expect(
       screen.getByRole("button", { name: "Open Docs folder" })
     ).toBeInTheDocument()
+  })
+
+  it("keeps each Library folder's visible detail as its accessible description (DITTO-4080)", () => {
+    let directory!: ReturnType<typeof useFilesDirectory>
+    const Capture = () => {
+      directory = useFilesDirectory()
+      return <Library onOpenMemories={vi.fn()} />
+    }
+    render(() => (
+      <FilesDirectoryProvider>
+        <Capture />
+      </FilesDirectoryProvider>
+    ))
+    directory.selectCategory("folders")
+    flush()
+    const group = screen.getByRole("group", { name: "File folders" })
+    const buttons = within(group).getAllByRole("button")
+    expect(buttons.length).toBeGreaterThan(0)
+    for (const button of buttons) {
+      const detail = button.querySelector("small")
+      expect(detail?.textContent?.trim()).toBeTruthy()
+      expect(button).toHaveAccessibleDescription(detail!.textContent!.trim())
+    }
+    expect(group.querySelector(".sr-only")).toBeNull()
   })
 
   it("opens a task's Projects directory instead of retaining an old file preview", async () => {
