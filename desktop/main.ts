@@ -2096,7 +2096,7 @@ function createMainWindow(): BrowserWindow {
   })
   desktopAppWebContents.add(mainWindow.webContents)
 
-  // Local opt-in only. The isolated preload sends five numeric timings.
+  // Local opt-in only. The isolated preload sends only numeric timings.
   if (
     process.platform === "darwin" &&
     existsSync(join(app.getPath("logs"), "agent-paint.enabled"))
