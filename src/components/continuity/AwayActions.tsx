@@ -6,6 +6,7 @@ import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useAuth } from "@/hooks/useAuth"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import { cn } from "@/lib/utils"
 import { msg, useAppLocale } from "@/i18n"
 
 const actionSchema = z.object({
@@ -41,6 +42,11 @@ export default function AwayActions(props: {
   const data = () => local() ?? props.snapshot
   const count = () => data().actions.length
   const current = createMemo(() => data().actions[index()])
+  // The feed pins the bottom edge. Reserve the same space for receipts,
+  // loading states and drafts so paging doesn't move the arrows.
+  const hasPagedApproval = createMemo(
+    () => count() > 1 && data().actions.some((item) => item.kind === "approval")
+  )
   let lock = false
   let start: { x: number; y: number } | undefined
   function move(delta: number) {
@@ -153,7 +159,10 @@ export default function AwayActions(props: {
       <Show when={!data().dismissed && current()} keyed>
         {(item) => (
           <div
-            class="min-w-0 touch-pan-y border-t border-border pt-3"
+            class={cn(
+              "min-w-0 touch-pan-y border-t border-border pt-3",
+              hasPagedApproval() && "h-[min(22rem,45dvh)] overflow-y-auto"
+            )}
             onTouchStart={(event) => {
               const point = event.touches[0]
               start =
