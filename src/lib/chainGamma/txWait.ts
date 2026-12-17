@@ -14,6 +14,7 @@ export const TX_DEADLINE_MS = 10 * 60_000
 
 /** The parts of `SubmittableResult` this reads. */
 export type TxResult = {
+  txHash?: { toHex(): string }
   status: {
     type: string
     isReady: boolean
@@ -61,7 +62,7 @@ export function sendUntilFinalized<R extends TxResult>(
     deadline: TxDeadline
   ) => Promise<() => void>,
   options: {
-    onSubmitted?: () => void
+    onSubmitted?: (hash?: string) => void
     describeFailure: (result: R) => string
     funding?: "tao" | "stake"
     timeoutMs?: number
@@ -111,7 +112,7 @@ export function sendUntilFinalized<R extends TxResult>(
           (status.isReady || status.isBroadcast || status.isInBlock)
         ) {
           announced = true
-          options.onSubmitted?.()
+          options.onSubmitted?.(result.txHash?.toHex())
         }
         if (result.dispatchError) {
           const detail = options.describeFailure(result)
