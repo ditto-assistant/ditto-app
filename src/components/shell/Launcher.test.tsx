@@ -106,6 +106,13 @@ describe("Tools launcher", () => {
     ).toBeNull()
   })
 
+  it("prepares Code on opening Tools without navigating", async () => {
+    render(() => <Launcher />)
+    await openLauncher()
+    expect(mocks.prepare).toHaveBeenCalledWith("code")
+    expect(mocks.openPrimary).not.toHaveBeenCalled()
+  })
+
   it("prepares only the pointed route without navigating", async () => {
     render(() => <Launcher />)
     const menu = await openLauncher()
@@ -137,6 +144,7 @@ describe("Tools launcher", () => {
     render(() => <Launcher />)
     const menu = await openLauncher()
     expect(within(menu).queryByRole("menuitem", { name: "Code" })).toBeNull()
+    expect(mocks.prepare).not.toHaveBeenCalledWith("code")
     expect(within(menu).getByText("Library")).toBeVisible()
   })
 

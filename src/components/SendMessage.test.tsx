@@ -406,6 +406,8 @@ const mockQueryClient = {
     (...args: Parameters<QueryClient["invalidateQueries"]>) =>
       mockCacheClient.invalidateQueries(...args)
   ),
+  defaultQueryOptions:
+    mockCacheClient.defaultQueryOptions.bind(mockCacheClient),
   getQueryCache: () => mockCacheClient.getQueryCache(),
   cancelQueries: vi.fn((...args: Parameters<QueryClient["cancelQueries"]>) =>
     mockCacheClient.cancelQueries(...args)

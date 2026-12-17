@@ -1,3 +1,8 @@
+import {
+  CodeSurface,
+  MemoriesSurface,
+  TemporaryChatSurface,
+} from "./shell/lazyTools"
 import { createPRHandoff } from "./code/prHandoff"
 import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import { useChatQueueSnapshot } from "@/lib/chatQueueSnapshot"
@@ -34,9 +39,6 @@ const FriendsSurface = lazy(() => import("@/components/shell/FriendsSurface"))
 const StudioEntrySurface = lazy(
   () => import("@/components/shell/StudioEntrySurface")
 )
-const TemporaryChatSurface = lazy(
-  () => import("@/components/shell/TemporaryChatSurface")
-)
 const AgentTasksSurface = lazy(() =>
   import("@/components/agent-tasks/AgentTasksSurface").then((module) => ({
     default: module.AgentTasksSurface,
@@ -45,17 +47,11 @@ const AgentTasksSurface = lazy(() =>
 // A connector chat (Telegram, Slack, GroupMe, ...), the Code surface and
 // Memories are only on screen once opened; each renders inside its own
 // <Loading>.
-const MemoriesSurface = lazy(() => import("@/components/MemoriesSurface"))
 const ConnectorChatSurface = lazy(
   () => import("@/components/shell/ConnectorChatSurface")
 )
 const GroupChatSurface = lazy(
   () => import("@/components/group-chat/GroupChatSurface")
-)
-const CodeSurface = lazy(() =>
-  import("@/components/code/CodeSurface").then((module) => ({
-    default: module.CodeSurface,
-  }))
 )
 import { createHotkey } from "@/lib/hotkeys"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
