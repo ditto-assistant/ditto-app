@@ -9,9 +9,9 @@ import {
   isMainAgentActiveThread,
   isMCPContainer,
   isPaneAgent,
+  sameAgentIds,
   sidebarAppDisplayName,
   sidebarAppMeta,
-  sameAgentIds,
   workingAgentIds,
 } from "./agentPane"
 

@@ -104,13 +104,13 @@ import {
   isOtherAppsContainer,
   mainThreadIdOf,
   recentThreadsByAgent,
+  sameAgentIds,
   setSidebarDrill,
   sidebarAppDisplayName,
   sidebarAppMeta,
   sidebarDrill,
   type SidebarDrill,
   useAgentPaneDirectory,
-  sameAgentIds,
   workingAgentIds,
 } from "./agentPane"
 import "./BotSidebar.css"
