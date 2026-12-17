@@ -266,7 +266,8 @@ export function useRecipeRunDetail(runId: () => string | undefined) {
  */
 export function useRecipeByKey(
   key: () => string | undefined,
-  enabled?: () => boolean
+  enabled?: () => boolean,
+  options?: { refreshOnOpen?: boolean }
 ) {
   const { user } = useAuth()
   return useQuery<Recipe | null>(() => {
@@ -275,6 +276,9 @@ export function useRecipeByKey(
     return {
       queryKey: ["recipe-by-key", k ?? "", uid],
       queryFn: () => getRecipeByKey(uid as string, k as string),
+      // An email can reopen in another tab before the original tab persists
+      // the saved workflow. Revalidate even a recently cached 404 on open.
+      refetchOnMount: options?.refreshOnOpen ? "always" : true,
       enabled: !!uid && !!k && (enabled ? enabled() : true),
       staleTime: 5 * 60_000,
       refetchOnWindowFocus: false,
