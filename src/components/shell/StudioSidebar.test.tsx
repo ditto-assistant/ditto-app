@@ -917,6 +917,32 @@ describe("mobile pane omits deprecated Home row", () => {
     expect(screen.queryByRole("button", { name: "Home" })).toBeNull()
   })
 
+  it("returns from Code to Agents without opening Main Ditto on mobile", async () => {
+    mocks.surface = "agent-tasks"
+    codeView.value = "code"
+    const navigate = vi.fn()
+    const [returned, setReturned] = createSignal(false)
+    render(() => (
+      <StudioSidebar
+        mobile
+        returningToAgents={returned()}
+        onLeaveCodeList={() => setReturned(true)}
+        onNavigate={navigate}
+      />
+    ))
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Back to agents" })
+    )
+    flush()
+    expect(screen.getByRole("heading", { name: "Agents" })).toBeVisible()
+    expect(navigate).not.toHaveBeenCalled()
+    expect(mocks.openPrimary).not.toHaveBeenCalled()
+    cleanup()
+    render(() => <StudioSidebar mobile returningToAgents />)
+    expect(screen.getByRole("heading", { name: "Agents" })).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Back to agents" })).toBeNull()
+  })
+
   it("heads the phone home with the space and an Agents title, and opens search from the bottom dock", async () => {
     mocks.surface = "chat"
     render(() => <StudioSidebar mobile />)

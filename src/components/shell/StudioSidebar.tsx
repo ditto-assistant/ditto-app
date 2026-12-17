@@ -83,6 +83,8 @@ export default function StudioSidebar(props: {
   /** Folded on desktop: show the icon rail in place of the panel. */
   rail?: boolean
   mobile?: boolean
+  returningToAgents?: boolean
+  onLeaveCodeList?: () => void
   onToggle?: () => void
   onNavigate?: () => void
 }) {
@@ -100,10 +102,16 @@ export default function StudioSidebar(props: {
   const surfaces = useSurfaceCoordinator()
   const activeGraph = useActiveGraphState()
   const isStudent = () => activeGraphIsStudent(activeGraph())
-  const showChatHistory = () => shouldShowChatHistory(mainSurface())
+  // A history pop returns to Agents. Opening the sidebar explicitly still
+  // exposes the Code task list. Neither path needs to open a different chat.
+  const agentsFromCode = () =>
+    destination() === "code" && props.returningToAgents
+  const showChatHistory = () =>
+    agentsFromCode() || shouldShowChatHistory(mainSurface())
   const destination = () => destinationForSurface(mainSurface())
   const filesActive = () => destination() === "files"
-  const codeActive = () => !isStudent() && destination() === "code"
+  const codeActive = () =>
+    !isStudent() && destination() === "code" && !agentsFromCode()
   const navigate = (action: () => void) => {
     action()
     props.onNavigate?.()
@@ -184,7 +192,10 @@ export default function StudioSidebar(props: {
       </Show>
       <div class="studio-sidebar-scroll">
         <Show when={!showChatHistory() || codeActive()}>
-          <BackToAgents onNavigate={props.onNavigate} />
+          <BackToAgents
+            onBack={codeActive() ? props.onLeaveCodeList : undefined}
+            onNavigate={props.onNavigate}
+          />
         </Show>
         <Show
           when={codeActive()}
