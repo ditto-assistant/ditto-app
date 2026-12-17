@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Make folder details easier to hear",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Hear which folder you’re opening",
+          "description": "Screen readers now announce the visible details for each folder in Library, such as its graph count or agent runs. Ditto also avoids repeating a Space label or announcing the wrong Space."
+        }
+      ]
+    }
+  ]
+}
