@@ -6101,7 +6101,11 @@ export default function SendMessage(props: SendMessageProps) {
       )
         setPromptSuggestionCardLatch(true)
       if (next === prev) return
-      const snap = captureComposerMorph(composerBodyRef)
+      // Code replaces the composer controls. A FLIP snapshot of the old
+      // chat controls forces layout for elements that are leaving the page.
+      const snap = untrack(codeComposerActive)
+        ? null
+        : captureComposerMorph(composerBodyRef)
       setComposerExpanded(next)
       queueMicrotask(() => {
         playComposerMorph(snap)
@@ -11329,6 +11333,7 @@ export default function SendMessage(props: SendMessageProps) {
               draftText={composerText()}
               isStreaming={pixelEmoteStreaming()}
               hasMessages={pixelCompanionHasMessages()}
+              liveCallActive={liveMode.isActive()}
               liveState={liveDockView() === "pixel" ? liveMode.state() : null}
               liveActing={
                 liveDockView() === "pixel" && !!liveMode.desktopActing?.()

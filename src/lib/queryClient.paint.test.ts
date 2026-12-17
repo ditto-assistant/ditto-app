@@ -76,3 +76,30 @@ it("restores a large unicode snapshot after a cache write", async () => {
   const restored = await persister.restoreClient()
   expect(restored?.buster === client.buster).toBe(true)
 })
+
+it("gives lazy routes another frame and retires a pending cache before encoding", async () => {
+  const persister = await setup()
+  const { QueryClient, dehydrate } = await import("@tanstack/solid-query")
+  const cache = new QueryClient()
+  cache.setQueryData(["large"], [{ created: new Date(1) }])
+  const clientState = dehydrate(cache)
+  const read = vi.fn(() => 1)
+  vi.spyOn(performance, "now").mockReturnValue(0)
+  const write = persister.persistClient({
+    ...snapshot(),
+    clientState,
+    get timestamp() {
+      return read()
+    },
+  })
+  frames.shift()!()
+  await Promise.resolve()
+  expect(read).not.toHaveBeenCalled()
+  expect(frames).toHaveLength(1)
+  await persister.removeClient()
+  frames.shift()!()
+  await write
+  expect(read).not.toHaveBeenCalled()
+  expect(await persister.restoreClient()).toBeUndefined()
+  cache.clear()
+})
