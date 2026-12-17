@@ -197,16 +197,25 @@ export function installNativeKeyboardMotion() {
       easing: "linear",
       fill: "both",
     }
-    const layout = shell.animate(
-      heights.map((height) => ({ height: `${height}px` })),
-      options
-    )
+    const footer = shell.querySelector<HTMLElement>(".mobile-command-region")
+    const moveFooter =
+      footer && window.matchMedia("(max-width: 1023px)").matches
+    // Android already commits the target viewport via --native-keyboard-height.
+    // Reflowing the entire transcript on every IME frame competes with typing.
+    // Let the composited footer track the IME and own completion instead.
+    const layout =
+      android && moveFooter
+        ? undefined
+        : shell.animate(
+            heights.map((height) => ({ height: `${height}px` })),
+            options
+          )
     // currentTime alone starts playback on a later browser frame. Absolute
     // startTime preserves the native clock even if bridge delivery is delayed.
-    layout.startTime = startTime
+    if (layout) layout.startTime = startTime
+    let timeline = layout
     let restoreComposer: (() => void) | undefined
-    const footer = shell.querySelector<HTMLElement>(".mobile-command-region")
-    if (footer && window.matchMedia("(max-width: 1023px)").matches) {
+    if (moveFooter) {
       // Keep the focused DOM node mounted, reserving its normal flow space.
       // Transform motion is composited independently of transcript layout.
       const spacer = document.createElement("div")
@@ -248,6 +257,7 @@ export function installNativeKeyboardMotion() {
           options
         )
       moving.startTime = startTime
+      timeline ??= moving
       restoreComposer = () => {
         moving.cancel()
         iosMotion?.cancel()
@@ -257,12 +267,12 @@ export function installNativeKeyboardMotion() {
       }
     }
     const cancel = () => {
-      layout.cancel()
+      layout?.cancel()
       restoreComposer?.()
       document.body.classList.remove("native-keyboard-animating")
     }
     cancelMotion = cancel
-    void layout.finished.then(
+    void timeline?.finished.then(
       () => {
         if (cancelMotion === cancel) {
           cancel()

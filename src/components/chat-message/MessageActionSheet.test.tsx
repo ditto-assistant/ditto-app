@@ -5,6 +5,9 @@ import {
   screen,
   within,
 } from "@solidjs/testing-library"
+import { Capacitor } from "@capacitor/core"
+import { App } from "@capacitor/app"
+import * as platform from "@/lib/platform"
 import { flush } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -22,6 +25,8 @@ const {
   trackMock: vi.fn(),
   submitFlagMock: vi.fn(async () => true),
 }))
+
+vi.mock("@capacitor/app", () => ({ App: { addListener: vi.fn() } }))
 
 vi.mock("@/lib/haptics", () => ({
   HapticPattern: { Light: "light" },
@@ -186,6 +191,7 @@ describe("MessageActionSheet menu items with real MessageActions", () => {
 
   afterEach(() => {
     cleanup()
+    vi.restoreAllMocks()
     vi.useRealTimers()
     setPhone(false)
   })
@@ -308,6 +314,68 @@ describe("MessageActionSheet menu items with real MessageActions", () => {
       "Report response",
       "More actions",
     ])
+  })
+
+  it("offers Android reporting without a long press or mounting the sheet", async () => {
+    setPhone(true)
+    vi.spyOn(platform, "getPlatformInfo").mockReturnValue({
+      ...platform.getPlatformInfo(),
+      isAndroid: true,
+    })
+    submitFlagMock.mockClear()
+    render(() => (
+      <ChatMessage
+        outputParts={[{ type: "text", content: "An answer" }]}
+        timestamp={new Date()}
+        isUser={false}
+        menuProps={{ id: "pair-1" }}
+        kgID="app_1_user"
+      />
+    ))
+    screen.getByRole("button", { name: "Report response" }).click()
+    await settle()
+    expect(screen.queryByTestId("message-action-sheet")).toBeNull()
+    screen.getByRole("button", { name: "Harmful" }).click()
+    flush()
+    screen.getByRole("button", { name: "Submit report" }).click()
+    await settle()
+    expect(submitFlagMock).toHaveBeenCalledWith("harmful", "")
+    expect(screen.queryByRole("dialog")).toBeNull()
+  })
+
+  it("uses one Android Back listener to dismiss the top layer and releases it", async () => {
+    setPhone(true)
+    vi.spyOn(Capacitor, "getPlatform").mockReturnValue("android")
+    const remove = vi.fn(async () => {})
+    const listen = vi.spyOn(App, "addListener").mockResolvedValue({ remove })
+    render(() => (
+      <ChatMessage
+        outputParts={[{ type: "text", content: "An answer" }]}
+        timestamp={new Date()}
+        isUser={false}
+        menuProps={{ id: "pair-1" }}
+        kgID="app_1_user"
+      />
+    ))
+    expect(listen).not.toHaveBeenCalled()
+    screen.getByTestId("message-action-sheet-trigger").click()
+    await settle()
+    screen.getByTestId("message-action-sheet-report").click()
+    await settle()
+    expect(listen).toHaveBeenCalledTimes(1)
+    expect(
+      screen.getByRole("dialog", { name: "Report response" })
+    ).toBeInTheDocument()
+    const back = listen.mock.calls[0][1] as () => void
+    back()
+    await settle()
+    expect(screen.queryByRole("dialog", { name: "Report response" })).toBeNull()
+    expect(screen.getByTestId("message-action-sheet")).toBeInTheDocument()
+    expect(remove).not.toHaveBeenCalled()
+    back()
+    await settle()
+    expect(screen.queryByTestId("message-action-sheet")).toBeNull()
+    expect(remove).toHaveBeenCalledTimes(1)
   })
 
   it("opens Report response from the action sheet and submits the chosen reason", async () => {
