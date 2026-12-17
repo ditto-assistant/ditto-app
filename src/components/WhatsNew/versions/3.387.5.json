@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Open desktop tools faster",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Prepare a tool as you navigate to it",
+          "description": "On desktop, Ditto can start loading a tool when you point to it or focus it in the Tools menu, helping the selected view open sooner."
+        }
+      ]
+    }
+  ]
+}

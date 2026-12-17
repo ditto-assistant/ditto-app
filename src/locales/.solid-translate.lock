@@ -76749,6 +76749,30 @@
     "When Ditto saves several memories in a row, its reply can appear without waiting for the sequence to finish. Chat also skips layout work the composer and drawer don’t need, keeping interactions more responsive.": {
       "hash": "127a90583a54cc76",
       "source": "When Ditto saves several memories in a row, its reply can appear without waiting for the sequence to finish. Chat also skips layout work the composer and drawer don’t need, keeping interactions more responsive."
+    },
+    "On desktop, Ditto can start loading a tool when you point to it or focus it in the Tools menu, helping the selected view open sooner.": {
+      "source": "On desktop, Ditto can start loading a tool when you point to it or focus it in the Tools menu, helping the selected view open sooner.",
+      "hash": "620256a7d1674caa"
+    },
+    "Open desktop tools faster": {
+      "source": "Open desktop tools faster",
+      "hash": "96f0172953cee75c"
+    },
+    "Prepare a tool as you navigate to it": {
+      "source": "Prepare a tool as you navigate to it",
+      "hash": "21f043276e63f8e4"
+    },
+    "Ditto now processes large saved-data updates in smaller steps, helping the app stay responsive while your data loads.": {
+      "hash": "dabdd3b45edc7e20",
+      "source": "Ditto now processes large saved-data updates in smaller steps, helping the app stay responsive while your data loads."
+    },
+    "Keep the app responsive": {
+      "hash": "174d3c8a4ad90ef9",
+      "source": "Keep the app responsive"
+    },
+    "Stay responsive while loading saved data": {
+      "hash": "b1369fb0dd15a77a",
+      "source": "Stay responsive while loading saved data"
     }
   }
 }
