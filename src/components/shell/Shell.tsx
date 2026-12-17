@@ -119,7 +119,11 @@ import {
   activateModalFocusTrap,
   restoreFocusAfterModalClose,
 } from "@/lib/modal-accessibility"
-import { DESKTOP_MEDIA_QUERY, panelShowsChats } from "@/lib/shell"
+import {
+  DESKTOP_MEDIA_QUERY,
+  destinationForSurface,
+  panelShowsChats,
+} from "@/lib/shell"
 import { isMobileHomePath } from "@/lib/viewRoutes"
 export { isMobileHomePath }
 import {
@@ -245,6 +249,7 @@ export default function Shell(props: ShellProps) {
     typeof window !== "undefined" &&
     isMobileHomePath(window.location.pathname)
   const [sidebarOpen, setSidebarOpen] = createSignal(initialMobileHomeOpen)
+  const [returningToAgents, setReturningToAgents] = createSignal(false)
   const [sidebarInstantOpen, setSidebarInstantOpen] = createSignal(
     initialMobileHomeOpen
   )
@@ -396,6 +401,7 @@ export default function Shell(props: ShellProps) {
       return
     }
     const wasOpen = sidebarOpen()
+    if (!wasOpen) setReturningToAgents(!!options?.fromHistory)
     clearSidebarCloseTimer()
     sidebarTouchOpenGesture = null
     sidebarReturnFocus =
@@ -841,14 +847,21 @@ export default function Shell(props: ShellProps) {
     sidebarReturnFocus = null
   })
 
+  // The explicitly opened Code list is a drill, even though it has no
+  // chat provider. Popping it must leave the underlying Code task intact.
+  const codeListOpen = () =>
+    sidebarOpen() &&
+    !returningToAgents() &&
+    destinationForSurface(mainSurface()) === "code"
   // Keep mobile sidebar drill views (Chat Apps, agent history) in browser
   // history as a single `drill` entry above `home` so Android/browser Back
   // returns to the mobile Agents home screen instead of exiting the app.
   createEffect(
-    () => [!isDesktop(), sidebarOpen(), sidebarDrill()] as const,
-    ([mobile, open, drill]) => {
+    () =>
+      [!isDesktop(), sidebarOpen(), sidebarDrill(), codeListOpen()] as const,
+    ([mobile, open, drill, codeList]) => {
       if (!mobile || !open || typeof window === "undefined") return
-      if (drill) {
+      if (drill || codeList) {
         lastMobileDrill = drill
         if (pendingProgrammaticDrillPop || pendingProgrammaticStagePop) {
           reopenDrillAfterPop = true
@@ -978,7 +991,7 @@ export default function Shell(props: ShellProps) {
           pendingProgrammaticStagePop = false
           pendingProgrammaticDrillPop = false
           reopenDrillAfterPop = false
-          if (sidebarOpen() && sidebarDrill()) {
+          if (sidebarOpen() && (sidebarDrill() || codeListOpen())) {
             pushMobileDrillHistoryEntry()
           }
           return
@@ -992,6 +1005,7 @@ export default function Shell(props: ShellProps) {
           return
         }
         if (sidebarOpen()) {
+          if (codeListOpen()) setReturningToAgents(true)
           if (sidebarDrill()) {
             setSidebarDrill(null)
           }
@@ -1345,6 +1359,8 @@ export default function Shell(props: ShellProps) {
 
         <Show when={sidebarMounted()}>
           <MobileSidebar
+            returningToAgents={returningToAgents()}
+            onLeaveCodeList={() => setReturningToAgents(true)}
             open={sidebarOpen()}
             instant={sidebarInstantOpen()}
             onClose={() => closeSidebar()}
@@ -2426,6 +2442,8 @@ function ShellHeader(props: {
   )
 }
 function MobileSidebar(props: {
+  returningToAgents: boolean
+  onLeaveCodeList: () => void
   onClose: () => void
   open: boolean
   instant?: boolean
@@ -2466,7 +2484,11 @@ function MobileSidebar(props: {
         aria-label={t(msg("App menu"))}
         tabindex="-1"
       >
-        <MobileAppMenu onClose={props.onClose} />
+        <MobileAppMenu
+          returningToAgents={props.returningToAgents}
+          onLeaveCodeList={props.onLeaveCodeList}
+          onClose={props.onClose}
+        />
       </div>
     </div>
   )
