@@ -221,7 +221,7 @@ import { useChatSocket } from "@/contexts/ChatSocketContext"
 import { useLiveMode } from "@/contexts/LiveModeContext"
 import {
   AccessibleKnowledgeGraphsContext,
-  useAccessibleKnowledgeGraphs,
+  useFeedAccessibleKnowledgeGraphs,
 } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
@@ -1252,7 +1252,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     }
   )
 
-  const accessibleGraphs = useAccessibleKnowledgeGraphs()
+  const accessibleGraphs = useFeedAccessibleKnowledgeGraphs()
   const companies = useCompanies()
   const canModerateActiveGraph = createChatFeedModeration(
     accessibleGraphs,
