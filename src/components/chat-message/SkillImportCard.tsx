@@ -13,6 +13,7 @@ import { z } from "zod"
 import {
   AgentSkillsSchema,
   agentSkillsUrl,
+  availableSkills,
   saveAgentSkills,
   writeSkillFolder,
 } from "@/api/agentSkills"
@@ -326,6 +327,7 @@ const SavedSkill: Component<{
         `${accountScopedStateVersion()}:${user()?.uid}` ||
       compose.editingMessage() ||
       !data ||
+      catalog.isFetching ||
       undo.isPending
     )
       return false
@@ -334,7 +336,8 @@ const SavedSkill: Component<{
       : data.skills.find((item) => item.name === receipt.name)
     return (
       skill?.enabled &&
-      skill.name === receipt.name &&
+      availableSkills(data).find((item) => item.name === receipt.name) ===
+        skill &&
       receipt.invocation === "/" + skill.name
     )
   }
@@ -371,7 +374,7 @@ const SavedSkill: Component<{
         <Show when={!undone() && !removed()}>
           <ActionRow class="mt-3" aria-live="polite">
             <Show
-              when={canUse()}
+              when={compose && props.inScope()}
               fallback={
                 <>
                   <div class="text-sm">
@@ -393,9 +396,32 @@ const SavedSkill: Component<{
                 </>
               }
             >
-              <PrimaryAction onClick={useInChat}>
-                <T>Use in chat</T>
-              </PrimaryAction>
+              <Show
+                when={canUse()}
+                fallback={
+                  <span class={helperText}>
+                    <Show
+                      when={catalog.isFetching}
+                      fallback={
+                        <Show
+                          when={compose?.editingMessage()}
+                          fallback={
+                            <T>This skill is unavailable in this chat.</T>
+                          }
+                        >
+                          <T>Finish editing to use this skill.</T>
+                        </Show>
+                      }
+                    >
+                      <T>Checking skill…</T>
+                    </Show>
+                  </span>
+                }
+              >
+                <PrimaryAction onClick={useInChat}>
+                  <T>Use in chat</T>
+                </PrimaryAction>
+              </Show>
             </Show>
             <Show when={receipt.folderId && props.inScope()}>
               <SecondaryAction onClick={() => setManage(true)}>

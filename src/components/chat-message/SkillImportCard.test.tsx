@@ -135,7 +135,9 @@ describe("chat skill imports", () => {
   })
 
   it("prefills once, preserves notes and focuses without running", async () => {
-    mount({ limitations: ["No tools added."] })
+    const client = mount({ limitations: ["No tools added."] })
+    expect(screen.getByText("Checking skill…")).toBeTruthy()
+    expect(screen.queryByText("Copy command")).toBeNull()
     const button = await screen.findByRole("button", { name: "Use in chat" })
     fireEvent.click(button)
     expect(mocks.setMessage).toHaveBeenCalledWith("/weekly-report Notes")
@@ -145,6 +147,13 @@ describe("chat skill imports", () => {
     expect(mocks.focusMainInput).toHaveBeenCalledTimes(2)
     expect(mocks.run).not.toHaveBeenCalled()
     expect(mocks.copy).not.toHaveBeenCalled()
+    expect(
+      client.getQueryState(["threadSkills", "t1", "", "user-1"])?.isInvalidated
+    ).toBe(true)
+    expect(
+      client.getQueryState(["threadSkills", "t1", "", "other-user"])
+        ?.isInvalidated
+    ).toBe(false)
     expect(screen.getByText("No tools added.").closest("details")).toBeNull()
   })
 
@@ -168,23 +177,41 @@ describe("chat skill imports", () => {
     expect(mocks.setMessage).not.toHaveBeenCalled()
   })
 
+  it.each([true, false])(
+    "checks folder precedence when shadowed=%s",
+    async (shadowed) => {
+      const id = "7db2bc50-e317-48e2-8373-9ed74cf4fee2"
+      mocks.fetch.mockResolvedValue({
+        ...catalog,
+        skills: shadowed ? [skill] : [],
+        folders: [
+          {
+            id,
+            owner: "user-1",
+            home: receipt.kgId,
+            revision: 7,
+            files: {},
+            skill: { ...skill },
+          },
+        ],
+      })
+      mount({ folderId: id, owner: "user-1" })
+      await screen.findByText("Undo import")
+      expect(!!screen.queryByText("Use in chat")).toBe(!shadowed)
+      expect(screen.queryByText("Copy command")).toBeNull()
+    }
+  )
+
   it("copies the exact command without sending a prompt or running anything", async () => {
-    mocks.fetch.mockResolvedValue({ ...catalog, skills: [] })
+    mocks.graph = () => ({ ready: true, canWrite: false, kgID: "" })
     mocks.copy.mockResolvedValueOnce(true)
-    const client = mount()
+    mount()
     expect(screen.getByText(/SKILL.md/)).not.toHaveTextContent("private")
     expect(screen.queryByRole("link")).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Copy command" }))
     expect(await screen.findByText("Copied")).toBeTruthy()
     expect(mocks.copy).toHaveBeenCalledWith("/weekly-report")
     expect(mocks.run).not.toHaveBeenCalled()
-    expect(
-      client.getQueryState(["threadSkills", "t1", "", "user-1"])?.isInvalidated
-    ).toBe(true)
-    expect(
-      client.getQueryState(["threadSkills", "t1", "", "other-user"])
-        ?.isInvalidated
-    ).toBe(false)
   })
 
   it.each([receipt.kgId, ""])(
