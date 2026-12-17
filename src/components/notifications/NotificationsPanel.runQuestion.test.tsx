@@ -127,6 +127,75 @@ describe("V2 notification workflow questions", () => {
     flush()
   }
 
+  it("separates past and current requests for the same workflow", () => {
+    const current = {
+      ...question(),
+      title: "Weekly brief",
+      body: "Waiting for your answer",
+      timestamp: new Date(2026, 11, 16, 9, 30, 47).getTime(),
+    }
+    replaceServerNotifications([
+      current,
+      {
+        ...current,
+        title: "Workflow has a question for you",
+        body: '"Weekly brief" has a question for you (Tone). It will not continue until you answer.',
+        id: "srv:old",
+        serverId: "old",
+        actionable: false,
+        workflowQuestion: undefined,
+        href: "/ai/workflows?r=r1&run=old",
+        timestamp: new Date(2026, 11, 15, 9, 30).getTime(),
+      },
+    ])
+    flush()
+    render(() => <NotificationList />)
+    expect(screen.queryByText(/will not continue/)).toBeNull()
+    expect(screen.queryByText("Workflow has a question for you")).toBeNull()
+    expect(screen.getAllByText(current.title)).toHaveLength(2)
+    expect(screen.getAllByRole("button", { name: "Send answer" })).toHaveLength(
+      1
+    )
+    expect(screen.getByText(/Dec 15.*9:30/)).toBeVisible()
+    expect(screen.getByText(/Dec 16.*9:30:47/)).toBeVisible()
+  })
+
+  it("does not reopen an accepted answer on stale inbox replay", async () => {
+    mocks.answer.mockResolvedValue(undefined)
+    upsertNotification({
+      ...question(),
+      title: "Weekly brief",
+      body: "Waiting for your answer",
+    })
+    flush()
+    render(() => <NotificationList />)
+    sendAnswer()
+    await Promise.resolve()
+    flush()
+    replaceServerNotifications([question()])
+    flush()
+    expect(needsYouList()).toHaveLength(0)
+    expect(screen.queryByRole("button", { name: "Send answer" })).toBeNull()
+    replaceServerNotifications([
+      { ...question(), actionable: false, workflowQuestion: undefined },
+    ])
+    flush()
+    replaceServerNotifications([question()])
+    flush()
+    expect(needsYouList()).toHaveLength(0)
+    expect(screen.getByText("Weekly brief")).toBeVisible()
+    expect(screen.queryByText("Waiting for your answer")).toBeNull()
+    const next = question()
+    replaceServerNotifications([
+      {
+        ...next,
+        workflowQuestion: { ...next.workflowQuestion!, stepRunId: "s2" },
+      },
+    ])
+    flush()
+    expect(needsYouList()).toHaveLength(1)
+  })
+
   it("marks the row read once its question is answered there", async () => {
     mocks.answer.mockResolvedValue(undefined)
     seed()
@@ -215,7 +284,7 @@ describe("V2 notification workflow questions", () => {
     fireEvent.click(all)
     flush()
     expect(screen.getByText("File ready")).toBeVisible()
-    expect(screen.getByText("Weekly brief needs you")).toBeVisible()
+    expect(screen.getByText("Workflow run")).toBeVisible()
     expect(screen.queryByRole("button", { name: "Send answer" })).toBeNull()
   })
 

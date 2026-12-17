@@ -113,6 +113,8 @@ import { isNativePlatform } from "@/lib/platform"
 
 export const kindIcon = (entry: Notification) => {
   if (entry.feedback?.status === "loading") return LoaderCircle
+  if (closedWorkflowRequest(entry) && entry.severity === "warning")
+    return Workflow
   // A failure reads as a failure regardless of which family it came from —
   // "your agent task failed" should not wear the same neutral robot as
   // "your agent task finished".
@@ -181,7 +183,7 @@ const WorkflowQuestionActions: Component<{
       ...current,
       actionable: false,
       done: true,
-      workflowQuestion: undefined,
+      // Keep the answered step identity to reject a late inbox response.
       thread: undefined,
       threadKey: undefined,
     })
@@ -220,6 +222,33 @@ const WorkflowQuestionActions: Component<{
         </Show>
       </div>
     </div>
+  )
+}
+
+const requestTime = new Intl.DateTimeFormat(undefined, {
+  dateStyle: "medium",
+  timeStyle: "medium",
+})
+
+function closedWorkflowRequest(entry: Notification): boolean {
+  return (
+    entry.serverKind === "workflow_needs_you" &&
+    (entry.done === true || entry.actionable === false)
+  )
+}
+
+// The inbox has no separate name field. Keep only the quoted workflow
+// name from known question/approval templates. Never replay unknown demands.
+function historicalWorkflowName({ title, body }: Notification): string {
+  // Pending decisions use the workflow name as their title. An answer
+  // accepted in this drawer still has that shape until the inbox refreshes.
+  if (
+    body === "Waiting for your answer" ||
+    body === "Waiting for your approval"
+  )
+    return title
+  return (
+    /^"(.+)" (?:has a question for you |paused at step )/u.exec(body)?.[1] ?? ""
   )
 }
 
@@ -976,13 +1005,17 @@ export const NotificationList: Component<{
                   </span>
                   <span class="notification-copy">
                     <strong>
-                      {getNotificationContent(entry().id)?.title ??
-                        entry().title}
+                      {closedWorkflowRequest(entry())
+                        ? t(msg("Workflow run"))
+                        : (getNotificationContent(entry().id)?.title ??
+                          entry().title)}
                     </strong>
                     <Show when={!expanded()}>
                       <span>
-                        {getNotificationContent(entry().id)?.description ??
-                          notificationPreviewText(entry())}
+                        {closedWorkflowRequest(entry())
+                          ? historicalWorkflowName(entry())
+                          : (getNotificationContent(entry().id)?.description ??
+                            notificationPreviewText(entry()))}
                       </span>
                     </Show>
                   </span>
@@ -1000,7 +1033,10 @@ export const NotificationList: Component<{
                       datetime={new Date(entry().timestamp).toISOString()}
                       title={new Date(entry().timestamp).toLocaleString()}
                     >
-                      {timeAgo(entry().timestamp)}
+                      {entry().serverKind === "workflow_needs_you" ||
+                      entry().serverKind === "workflow_run_finished"
+                        ? requestTime.format(entry().timestamp)
+                        : timeAgo(entry().timestamp)}
                     </time>
                     <Show when={isNotificationUnread(entry().id)}>
                       <span class="notification-unread-dot">
