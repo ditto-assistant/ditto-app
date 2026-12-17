@@ -1,7 +1,7 @@
 import type { MessageContext } from "@/types/messageContext"
 import type { MentionChain, RespondingAgent } from "@/api/LLM"
 import { agentSaveSourceLabel } from "@/lib/memory-utils"
-import { Bot, Flag, Pencil } from "@/components/shell/AppIcons"
+import { Bot, Pencil } from "@/components/shell/AppIcons"
 import {
   type Accessor,
   createContext,
@@ -36,8 +36,6 @@ import {
   triggerGestureHaptic,
   triggerHaptic,
 } from "@/lib/haptics"
-import FeedbackFlagDialog from "./FeedbackFlagDialog"
-import { usePairFeedback } from "@/hooks/usePairFeedback"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { formatChatTimestamp } from "@/lib/time"
@@ -547,32 +545,6 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   const usesActionSheet = () =>
     usesPhoneLayout() && !props.isOptimistic && !isStreaming()
   const [actionSheetOpen, setActionSheetOpen] = createSignal(false)
-  // Keep the feedback mutation and modal out of the hot path for long feeds.
-  const [directReport, setDirectReport] = createSignal(false)
-  let reportButton: HTMLButtonElement | undefined
-  const DirectReport = () => {
-    const feedback = usePairFeedback({
-      pairId: props.menuProps.id,
-      kgID: props.kgID,
-      initialFeedbackType: props.feedbackType,
-      initialFeedbackComment: props.feedbackComment,
-    })
-    return (
-      <FeedbackFlagDialog
-        open
-        onClose={() => setDirectReport(false)}
-        returnFocus={() => reportButton}
-        onSubmit={async (reason, details) => {
-          const ok = await feedback.submitFlag(reason, details)
-          if (ok) {
-            setDirectReport(false)
-            toast.success(t(msg("Report submitted. Thank you.")))
-          }
-          return ok
-        }}
-      />
-    )
-  }
   // The report dialog lives in MessageActions, which only exists while the
   // sheet is open. A setter function would be treated as an updater, so the
   // opener is stored by returning it from one.
@@ -829,7 +801,6 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   createEffect(usesActionSheet, (uses) => {
     if (uses) return
     cancelPress()
-    setDirectReport(false)
     setActionSheetOpen(false)
     swallowNextClick = false
     clearTimeout(swallowReset)
@@ -1629,36 +1600,6 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
 
       <Show when={!usesRendererFooter() && !usesPhoneLayout()}>
         <MessageUtility />
-      </Show>
-      <Show
-        when={
-          usesPhoneLayout() &&
-          getPlatformInfo().isAndroid &&
-          canReportResponse()
-        }
-      >
-        {/* Reserve the tap target while streaming to avoid moving the feed at settlement. */}
-        <button
-          ref={reportButton}
-          type="button"
-          class={cn(
-            "inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-sm text-muted-foreground active:bg-muted",
-            !usesActionSheet() && "invisible"
-          )}
-          disabled={!usesActionSheet()}
-          aria-haspopup="dialog"
-          data-testid="android-report-response"
-          onClick={() => {
-            triggerHaptic(HapticPattern.Light)
-            setDirectReport(true)
-          }}
-        >
-          <Flag aria-hidden="true" class="size-4" />
-          <T>Report response</T>
-        </button>
-        <Show when={directReport()}>
-          <DirectReport />
-        </Show>
       </Show>
       <Show when={usesActionSheet() && actionSheetOpen()}>
         <MessageActionSheet

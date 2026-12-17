@@ -316,13 +316,12 @@ describe("MessageActionSheet menu items with real MessageActions", () => {
     ])
   })
 
-  it("offers Android reporting without a long press or mounting the sheet", async () => {
+  it("keeps Android reporting in the message action sheet only", async () => {
     setPhone(true)
     vi.spyOn(platform, "getPlatformInfo").mockReturnValue({
       ...platform.getPlatformInfo(),
       isAndroid: true,
     })
-    submitFlagMock.mockClear()
     render(() => (
       <ChatMessage
         outputParts={[{ type: "text", content: "An answer" }]}
@@ -332,15 +331,14 @@ describe("MessageActionSheet menu items with real MessageActions", () => {
         kgID="app_1_user"
       />
     ))
-    screen.getByRole("button", { name: "Report response" }).click()
-    await settle()
+    expect(screen.queryByText("Report response")).toBeNull()
     expect(screen.queryByTestId("message-action-sheet")).toBeNull()
-    screen.getByRole("button", { name: "Harmful" }).click()
-    flush()
-    screen.getByRole("button", { name: "Submit report" }).click()
+    screen.getByTestId("message-action-sheet-trigger").click()
     await settle()
-    expect(submitFlagMock).toHaveBeenCalledWith("harmful", "")
-    expect(screen.queryByRole("dialog")).toBeNull()
+    const sheet = screen.getByTestId("message-action-sheet")
+    expect(
+      within(sheet).getByRole("button", { name: "Report response" })
+    ).toBeVisible()
   })
 
   it("uses one Android Back listener to dismiss the top layer and releases it", async () => {
