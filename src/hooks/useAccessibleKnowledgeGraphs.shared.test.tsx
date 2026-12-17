@@ -5,8 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   AccessibleKnowledgeGraphsContext,
   useAccessibleKnowledgeGraphs,
-  useSelectedKgWritable,
   useFeedAccessibleKnowledgeGraphs,
+  useSelectedKgWritable,
 } from "./useAccessibleKnowledgeGraphs"
 
 const mocks = vi.hoisted(() => ({

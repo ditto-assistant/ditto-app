@@ -22,8 +22,8 @@ import { useDittoQuery } from "@/lib/useDittoQuery"
 import { getErrorMessage } from "@/types/errors"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import {
-  withCachedQueryData,
   useQueryCacheRevision,
+  withCachedQueryData,
 } from "@/lib/untrackedQueryData"
 
 export const ACCESSIBLE_GRAPH_ACCESS_REFRESH_MS = 15 * 1000
