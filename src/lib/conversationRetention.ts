@@ -37,17 +37,23 @@ export function retainedHeadPages(
 ) {
   const second = data?.pages?.[1]
   if (!second) return 1
-  if (viewportFills.has(second)) return 2
+  const minimum = viewportFills.has(second) ? 2 : 1
+  if (typeof session !== "string" || session === "main") return minimum
   // Both hydration and a refetch can replace the fill object while the
   // feed is unobserved. Keep the page containing the actual reply even
   // before a scope-change effect has a chance to see the new objects.
-  const head = (data?.pages[0] as { items?: Memory[] } | undefined)?.items
-  return typeof session === "string" &&
-    session !== "main" &&
-    head?.length &&
-    head.every((row) => row && isAgentSavedMemoryPair(row))
-    ? 2
-    : 1
+  let count = 1
+  while (count < data.pages.length) {
+    const rows = (data.pages[count - 1] as { items?: Memory[] } | undefined)
+      ?.items
+    if (
+      !rows?.length ||
+      !rows.every((row) => row && isAgentSavedMemoryPair(row))
+    )
+      break
+    count++
+  }
+  return Math.max(count, minimum)
 }
 
 const isConversationFeed = (query: Query) =>

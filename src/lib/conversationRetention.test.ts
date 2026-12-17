@@ -86,9 +86,18 @@ describe("retainHeadsOfUnwatchedFeeds", () => {
         ],
       })
       client.setQueryData(feedKey("a"), saved())
+      client.setQueryData(feedKey("multi"), {
+        ...saved(),
+        pages: [
+          saved().pages[0],
+          { ...saved().pages[0], nextCursor: "2" },
+          ...feed(4).pages.slice(2),
+        ],
+      })
       client.setQueryData(feedKey("main"), saved())
       await nextTask()
       expect(pagesOf("a")).toHaveLength(2)
+      expect(pagesOf("multi")).toHaveLength(3)
       expect(pagesOf("main")).toHaveLength(1)
       client.setQueryData(feedKey("a"), {
         ...saved(),

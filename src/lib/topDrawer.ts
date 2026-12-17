@@ -131,12 +131,16 @@ export function observeTopDrawerGeometry(): () => void {
   const observer = new MutationObserver(() => {
     if (
       root.querySelector(
-        ".top-drawer-peek, .top-drawer-backdrop, [role=dialog], [role=alertdialog]"
+        ':is(.top-drawer-peek, .top-drawer-backdrop, [role=dialog], [role=alertdialog]):not([inert], [hidden], [aria-hidden="true"])'
       )
     )
       schedule()
   })
-  observer.observe(root, { childList: true, subtree: true })
+  observer.observe(root, {
+    childList: true,
+    subtree: true,
+    attributeFilter: ["inert", "hidden", "aria-hidden"],
+  })
   const app = document.getElementById("root")
   if (app) observer.observe(app, { childList: true, subtree: true })
   const theme = new MutationObserver(schedule)
