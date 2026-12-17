@@ -664,6 +664,48 @@ describe("PayWithTaoCard", () => {
   })
 
   it.each(["pending", "stranded"] as const)(
+    "keeps sub-cent %s balances accessible without raising a recovery alert",
+    async (kind) => {
+      const units = "2228906"
+      api.fetchChainGammaStatus.mockResolvedValue(
+        status({
+          keys: [
+            {
+              ...pendingKey,
+              deposit: {
+                ...pendingKey.deposit,
+                balanceUnits: units,
+                spendableUnits: units,
+                balanceGamma: "0.002228906",
+                spendableGamma: "0.002228906",
+              },
+            },
+          ],
+        })
+      )
+      const { deps } = fakeDeps()
+      if (kind === "stranded") deps.loadKey = vi.fn(async () => null)
+      renderCard({ deps, desktop: false, collapsible: true })
+      const trigger = await screen.findByRole("button", {
+        name: /Pay with crypto/,
+      })
+      flush()
+      expect(trigger).not.toHaveTextContent("Payment needs attention")
+      fireEvent.click(trigger)
+      const keys = await screen.findByRole("list", { name: "Payment keys" })
+      expect(screen.queryByText(/is waiting on payment key/)).toBeNull()
+      expect(screen.queryByTestId("pay-with-tao-pending")).toBeNull()
+      expect(screen.queryByTestId("pay-with-tao-stranded")).toBeNull()
+      const summary = await screen.findByText(/Balance under one cent/)
+      expect(keys).toContainElement(summary)
+      fireEvent.click(summary)
+      expect(keys).toHaveTextContent("0.002228906")
+      if (kind === "stranded") expect(keys).toHaveTextContent("btcli gamma move")
+      else expect(keys).toHaveTextContent("Finish")
+    }
+  )
+
+  it.each(["pending", "stranded"] as const)(
     "surfaces a recovery indicator on the collapsed trigger for %s payments",
     async (kind) => {
       api.fetchChainGammaStatus.mockResolvedValue(
