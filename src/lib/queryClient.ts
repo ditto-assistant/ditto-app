@@ -12,7 +12,7 @@ import { clearAllMainFeedSnapshots } from "@/lib/mainFeedSnapshot"
 import { clearAllTermsConsentSnapshots } from "@/lib/tosConsentSnapshot"
 import {
   deserializePersistedCache,
-  serializePersistedCache,
+  serializeQuerySnapshot,
 } from "@/lib/persistedCacheSerializer"
 import { isTerminalPollError } from "@/types/errors"
 import {
@@ -244,9 +244,21 @@ function createCacheWriter(generation: number) {
         await new Promise<void>((resolve) => afterNextPaint(resolve))
       }
       // A retired writer cannot store this result. Avoid walking its data.
-      return generation === cacheGeneration
-        ? serializePersistedCache(client)
-        : ""
+      if (generation !== cacheGeneration) return ""
+      const value = await serializeQuerySnapshot(
+        client,
+        () => generation === cacheGeneration
+      )
+      // IndexedDB can itself take tens of milliseconds to clone a large
+      // string. Give pending input a turn between the final slice and put.
+      if (
+        value.length >= 256 * 1024 &&
+        typeof document !== "undefined" &&
+        document.visibilityState === "visible"
+      ) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 0))
+      }
+      return value
     },
     deserialize: deserializePersistedCache,
   })

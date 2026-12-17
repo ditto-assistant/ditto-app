@@ -20,18 +20,66 @@ const FORMAT_PREFIX = "DPC1\n"
 type PathSegment = string
 
 export function serializePersistedCache(value: unknown): string {
-  const paths = new Map<object, PathSegment[]>()
   const datePaths: PathSegment[][] = []
-  if (value !== null && typeof value === "object") paths.set(value, [])
-  const json = JSON.stringify(
+  const json = encode(value, datePaths, [])
+  return format(datePaths, json)
+}
+
+function format(paths: PathSegment[][], json: string) {
+  return `${FORMAT_PREFIX}${JSON.stringify(paths)}\n${json}`
+}
+
+// Preserve the DPC1 envelope. Only the query array is split, so a single
+// query and its Date paths are always serialized in the same task.
+export async function serializeQuerySnapshot(
+  client: { clientState: { queries: readonly unknown[] } },
+  current: () => boolean,
+  yieldTask: () => Promise<void> = () =>
+    new Promise((resolve) => setTimeout(resolve, 0))
+): Promise<string> {
+  const { clientState } = client
+  const { queries } = clientState
+  const dates: PathSegment[][] = []
+  const shell = encode(client, dates, [], clientState)
+  const slot = '"queries":[]'
+  const at = shell.indexOf(slot)
+  // A custom dehydration envelope could contain a second queries property.
+  if (at < 0 || at !== shell.lastIndexOf(slot))
+    return serializePersistedCache(client)
+  const parts: string[] = []
+  let start = performance.now()
+  for (let i = 0; i < queries.length; i++) {
+    if (performance.now() - start >= 4) {
+      await yieldTask()
+      if (!current()) return ""
+      start = performance.now()
+    }
+    parts.push(
+      encode(queries[i], dates, ["clientState", "queries", String(i)]) ?? "null"
+    )
+  }
+  const end = at + slot.length - 1
+  return format(dates, shell.slice(0, end) + parts.join(",") + shell.slice(end))
+}
+
+function encode(
+  value: unknown,
+  datePaths: PathSegment[][],
+  prefix: PathSegment[],
+  skipQueries?: object
+) {
+  const paths = new Map<object, PathSegment[]>()
+  if (value !== null && typeof value === "object") paths.set(value, prefix)
+  return JSON.stringify(
     value,
     function (this: Record<string, unknown>, key: string, out: unknown) {
       if (key === "" && this[key] === value) {
         // A root toJSON() may hand back a different object; that is the one
         // JSON.stringify walks next.
-        if (out !== null && typeof out === "object") paths.set(out, [])
+        if (out !== null && typeof out === "object") paths.set(out, prefix)
         return out
       }
+      if (this === skipQueries && key === "queries") return []
       const original = this[key]
       const parent = paths.get(this)
       if (original instanceof Date) {
@@ -49,7 +97,6 @@ export function serializePersistedCache(value: unknown): string {
       return out
     }
   )
-  return `${FORMAT_PREFIX}${JSON.stringify(datePaths)}\n${json}`
 }
 
 export function deserializePersistedCache<T = unknown>(raw: string): T {
