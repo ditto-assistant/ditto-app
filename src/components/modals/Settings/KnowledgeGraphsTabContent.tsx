@@ -22,6 +22,7 @@ import {
   For,
   Match,
   Switch as MatchSwitch,
+  onCleanup,
   Show,
   snapshot,
 } from "solid-js"
@@ -307,14 +308,36 @@ function FriendShareManager(props: {
   const [username, setUsername] = createSignal("")
   const normalized = () => username().trim().replace(/^@/, "")
 
+  // A dialog can outlive the settings panel that opened it.
+  let active = true
+  onCleanup(() => {
+    active = false
+  })
+
   const submit = () => {
-    if (!normalized() || share.isPending) return
-    void share
-      .mutate(normalized())
-      .then(() => {
+    const friend = normalized()
+    if (!friend || share.isPending || props.kg() !== "") return
+    showConfirmationDialog({
+      title: t(msg("Share your entire Personal Space?")),
+      content: t(
+        msg(
+          "@{{username}} gets read-only access immediately. They can read and search existing and future memories in your Personal Space. If they subscribe, Ditto includes this Space in memory searches. To stop sharing, choose Revoke beside their name in Spaces & sharing."
+        ),
+        { username: friend }
+      ),
+      confirmLabel: t(msg("Share entire Space")),
+      onConfirm: async () => {
+        if (
+          !active ||
+          props.kg() !== "" ||
+          normalized() !== friend ||
+          share.isPending
+        )
+          return
+        await share.mutate(friend)
         setUsername("")
-      })
-      .catch(() => {})
+      },
+    })
   }
 
   const confirmRevoke = (s: KnowledgeGraphFriendShare) => {
@@ -325,15 +348,27 @@ function FriendShareManager(props: {
       }),
       confirmLabel: t(msg("Revoke")),
       variant: "destructive",
-      onConfirm: () => revoke.mutate(s.friendUsername),
+      onConfirm: () => {
+        if (active && props.kg() === "") return revoke.mutate(s.friendUsername)
+      },
     })
   }
 
   return (
     <div class="mt-4 space-y-3">
-      <div class="flex max-w-md gap-2">
+      <p class="text-sm">
+        <T>
+          Sharing one tip? Use Copy on the chat message and send just the tip
+          without granting access to your Space.
+        </T>
+      </p>
+      <p class="text-sm font-medium">
+        <T>Accepted friend’s @handle</T>
+      </p>
+      <div class="flex max-w-md flex-col gap-2 sm:flex-row">
         <UsernameAutocomplete
           value={username()}
+          aria-label={t(msg("Accepted friend’s @handle"))}
           placeholder={t(msg("@friend"))}
           onInput={setUsername}
           onSelect={setUsername}
@@ -346,7 +381,7 @@ function FriendShareManager(props: {
           >
             <Loader2 class="h-4 w-4 animate-spin" />
           </Show>
-          <T>Share</T>
+          <T>Review access</T>
         </Button>
       </div>
       <MatchSwitch>
@@ -1079,18 +1114,22 @@ function SharedWithYouPanel() {
           </h3>
           <p class="mt-1 text-sm text-muted-foreground">
             <T>
-              A friend shared their Space with you. Subscribe to include it in
-              memory search, or dismiss the invitation.
+              Subscribe to include this Space in memory searches. Dismiss hides
+              the invitation without removing access.
             </T>
           </p>
         </div>
         <ul class="space-y-2" aria-label={t(msg("Spaces shared with you"))}>
           <For each={shares} keyed={(item) => item.id}>
             {(s) => (
-              <li class="flex items-center justify-between gap-3 rounded-lg border bg-card p-3">
-                <div class="min-w-0 flex-1">
+              <li class="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-3">
+                <div class="min-w-0 flex-1 basis-40">
                   <p class="truncate text-sm font-medium">
-                    {shareToMeDisplayName(s())}
+                    {s().kgId === `user_memories_${s().graphUserId}` ? (
+                      <T>Personal Space</T>
+                    ) : (
+                      shareToMeDisplayName(s())
+                    )}
                   </p>
                   <p class="truncate text-xs text-muted-foreground">
                     @{s().graphUsername}
@@ -1104,7 +1143,7 @@ function SharedWithYouPanel() {
                 <div class="flex shrink-0 gap-2">
                   <Button
                     size="sm"
-                    disabled={subscribe.isPending}
+                    disabled={subscribe.isPending || dismiss.isPending}
                     onClick={() => subscribe.mutate(s())}
                   >
                     <Show
@@ -1118,7 +1157,7 @@ function SharedWithYouPanel() {
                   <Button
                     size="sm"
                     variant="outline"
-                    disabled={dismiss.isPending}
+                    disabled={subscribe.isPending || dismiss.isPending}
                     onClick={() => dismiss.mutate(s())}
                   >
                     <T>Dismiss</T>
@@ -1895,6 +1934,10 @@ export default function KnowledgeGraphsTabContent(props: {
           </>
         }
       >
+        <SharedWithYouPanel />
+        <SubscribePanel />
+        <SubscriptionsList />
+
         {/* Outside the managed-Space gate: anyone can start a Space from a
           template; only a Space the caller manages gets the publish card. */}
         <SpaceTemplatesSection managedSpace={managedTemplateSpace} />
@@ -1903,19 +1946,7 @@ export default function KnowledgeGraphsTabContent(props: {
           are found and restored. Hidden when there are none. */}
         <ArchivedSpacesPanel />
 
-        {/* Less frequent subscription controls stay available without crowding
-          the selected Memory's settings or the user's own Memory list. */}
-        <details class="border-t pt-4">
-          <summary class="cursor-pointer py-3 text-sm font-semibold">
-            <T>Shared memories</T>
-          </summary>
-          <div class="space-y-6 pt-3">
-            <SharedWithYouPanel />
-            <SubscribePanel />
-            <SubscriptionsList />
-            <AppGraphsPanel />
-          </div>
-        </details>
+        <AppGraphsPanel />
       </Show>
     </SettingsPage>
   )
