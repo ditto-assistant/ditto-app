@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep the app responsive",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Stay responsive while loading saved data",
+          "description": "Ditto now processes large saved-data updates in smaller steps, helping the app stay responsive while your data loads."
+        }
+      ]
+    }
+  ]
+}
