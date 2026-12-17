@@ -76909,6 +76909,82 @@
     "Pressing Escape now closes the notifications drawer, including when you opened it from Settings or a chat.": {
       "hash": "9750f702b8081620",
       "source": "Pressing Escape now closes the notifications drawer, including when you opened it from Settings or a chat."
+    },
+    "Add to my workflows": {
+      "source": "Add to my workflows",
+      "hash": "d4e7bea11ad0ab57"
+    },
+    "Check the last 14 days of Ditto memories for promises you made. Get a private alert if any still look open.": {
+      "source": "Check the last 14 days of Ditto memories for promises you made. Get a private alert if any still look open.",
+      "hash": "0040793a43e532b2"
+    },
+    "Draft my weekly update": {
+      "source": "Draft my weekly update",
+      "hash": "2672fdac087eeb22"
+    },
+    "Find my open promises": {
+      "source": "Find my open promises",
+      "hash": "e55cec7e7ea6d1e3"
+    },
+    "Get seven dinners and one grocery list grouped by aisle. Ditto uses food preferences you’ve shared or starts with simple meals.": {
+      "source": "Get seven dinners and one grocery list grouped by aisle. Ditto uses food preferences you’ve shared or starts with simple meals.",
+      "hash": "927392c3a427cf09"
+    },
+    "Keep away summaries easy to navigate": {
+      "source": "Keep away summaries easy to navigate",
+      "hash": "b813f63323af0247"
+    },
+    "Keep summary controls steady between approvals": {
+      "source": "Keep summary controls steady between approvals",
+      "hash": "ae841fdc160433fc"
+    },
+    "Open my workflow": {
+      "source": "Open my workflow",
+      "hash": "4fe511844e64c8c0"
+    },
+    "Plan my dinners for the week": {
+      "source": "Plan my dinners for the week",
+      "hash": "2a15ae8343ec434c"
+    },
+    "Switch to your personal space to add this workflow.": {
+      "source": "Switch to your personal space to add this workflow.",
+      "hash": "618a54eba95de318"
+    },
+    "This workflow is unavailable right now.": {
+      "source": "This workflow is unavailable right now.",
+      "hash": "3f6407f71d655196"
+    },
+    "Turn the last 7 days of Ditto memories into a draft with what you finished, what’s in progress and where you need help.": {
+      "source": "Turn the last 7 days of Ditto memories into a draft with what you finished, what’s in progress and where you need help.",
+      "hash": "d3afef13cc2f592c"
+    },
+    "When an away summary includes multiple actions, approval details now scroll within a fixed-height area. The navigation and dismiss controls stay in place as you move between actions.": {
+      "source": "When an away summary includes multiple actions, approval details now scroll within a fixed-height area. The navigation and dismiss controls stay in place as you move between actions.",
+      "hash": "7d5f277df44da259"
+    },
+    "You choose when to run it. Nothing gets sent to anyone else.": {
+      "source": "You choose when to run it. Nothing gets sent to anyone else.",
+      "hash": "516ae103f786d880"
+    },
+    "Add a workflow from a shared link": {
+      "hash": "1df3a13246e1f726",
+      "source": "Add a workflow from a shared link"
+    },
+    "Open a workflow starter shared with you and add it to your personal workflows. Choose when to run it; adding a starter won’t schedule it or send anything on your behalf.": {
+      "hash": "8d66d39bcaaf669a",
+      "source": "Open a workflow starter shared with you and add it to your personal workflows. Choose when to run it; adding a starter won’t schedule it or send anything on your behalf."
+    },
+    "Plan your dinners for the week": {
+      "hash": "e03206d2dd629070",
+      "source": "Plan your dinners for the week"
+    },
+    "Returning users can add a dinner-planning workflow that creates seven dinner ideas and a grocery list grouped by aisle, using food preferences you’ve shared when available.": {
+      "hash": "c668885a1c09463e",
+      "source": "Returning users can add a dinner-planning workflow that creates seven dinner ideas and a grocery list grouped by aisle, using food preferences you’ve shared when available."
+    },
+    "Start a personal workflow": {
+      "hash": "6f938d8a070c3ada",
+      "source": "Start a personal workflow"
     }
   }
 }
