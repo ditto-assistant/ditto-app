@@ -76985,6 +76985,22 @@
     "Start a personal workflow": {
       "hash": "6f938d8a070c3ada",
       "source": "Start a personal workflow"
+    },
+    "Loading newer messages…": {
+      "hash": "168a9b854c6a874b",
+      "source": "Loading newer messages…"
+    },
+    "See when newer messages arrive": {
+      "hash": "efd8d335ccc973f1",
+      "source": "See when newer messages arrive"
+    },
+    "Stay up to date while chat refreshes": {
+      "hash": "c2f0547917a4a7aa",
+      "source": "Stay up to date while chat refreshes"
+    },
+    "When a cached conversation is refreshing, a clear indicator lets you know that newer messages are available. Your reading position stays in place while the chat updates.": {
+      "hash": "5741a7092c967176",
+      "source": "When a cached conversation is refreshing, a clear indicator lets you know that newer messages are available. Your reading position stays in place while the chat updates."
     }
   }
 }
