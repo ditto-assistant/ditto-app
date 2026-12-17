@@ -26,7 +26,10 @@ const mocks = vi.hoisted(() => ({
   )[],
   openPrimary: vi.fn(),
   student: false,
+  prepare: vi.fn(),
 }))
+
+vi.mock("./prepareTool", () => ({ prepareTool: mocks.prepare }))
 
 // Settings entry points read the onboarding stage, scoped to this account.
 vi.mock("@/hooks/useAuth", () => ({
@@ -72,6 +75,7 @@ afterEach(() => {
   mocks.apps = []
   mocks.localServices = []
   mocks.openPrimary.mockClear()
+  mocks.prepare.mockClear()
   mocks.student = false
   delete (window as { dittoDesktop?: unknown }).dittoDesktop
 })
@@ -100,6 +104,17 @@ describe("Tools launcher", () => {
         /router-|^Slack$|^Settings$|^Ditto Code$|^Connect apps$/
       )
     ).toBeNull()
+  })
+
+  it("prepares only the pointed route without navigating", async () => {
+    render(() => <Launcher />)
+    const menu = await openLauncher()
+    mocks.prepare.mockClear()
+    await fireEvent.pointerEnter(
+      within(menu).getByRole("menuitem", { name: "Library" })
+    )
+    expect(mocks.prepare.mock.calls).toEqual([["files"]])
+    expect(mocks.openPrimary).not.toHaveBeenCalled()
   })
 
   it("opens Code from Tools, where the Chat/Code toggle used to be", async () => {
