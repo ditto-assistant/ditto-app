@@ -626,18 +626,21 @@ export default function BotSidebar(props: {
 
   const mainThreadOf = (agent: ChatAgent): string => mainThreadIdOf(agent)
   const onChat = () => mainSurface() === "chat"
-  // DITTO-2802: an agent row shows its selection in the click's own frame;
-  // opening the agent's chat (composer, transcript, queries) runs right after
-  // that frame paints. Doing both in one flush kept the row unselected for
-  // the whole surface mount (~75 ms at native speed, ~4x that on a slow
-  // phone). The latest click wins; the navigation is still guarded, and if
-  // the guard keeps the reader where they are the row falls back to the real
-  // active state.
-  //
-  // Any navigation that lands before the paint wins over the pending open,
-  // wherever it came from (a recent chat, a remote session, the header, a
-  // shortcut, the address bar): the open runs only if the surface and the
-  // active chat are still what they were at the click.
+  // Start the orb immediately. On desktop, coalesce the click in a microtask
+  // so the transcript and its first read don't wait for a sidebar-only frame
+  // (animation frames can stall in a background desktop window). On mobile
+  // paint the selection first to keep slow surface mounts off the tap frame.
+  // Navigation elsewhere still wins over a pending open.
+  const scheduleOpen = (open: () => void): (() => void) => {
+    if (props.mobile) return afterNextPaint(open)
+    let cancelled = false
+    queueMicrotask(() => {
+      if (!cancelled) open()
+    })
+    return () => {
+      cancelled = true
+    }
+  }
   const [pendingAgentId, setPendingAgentId] = createSignal<string | null>(null)
   let pendingStageToken: number | undefined
   let pendingOpen: (() => void) | undefined
@@ -647,13 +650,13 @@ export default function BotSidebar(props: {
   // Taken at the LATEST click: a navigation between two clicks belongs before
   // the second one, so it must not cancel it.
   let atClick = ""
-  const openAfterPaint = (agent: ChatAgent, open: () => void): void => {
+  const queueAgentOpen = (agent: ChatAgent, open: () => void): void => {
     setPendingAgentId(agent.id)
     pendingStageToken = beginPixelStageSwitch(agent)
     pendingOpen = open
     atClick = navigationState()
     if (cancelPendingOpen) return
-    cancelPendingOpen = afterNextPaint(() => {
+    cancelPendingOpen = scheduleOpen(() => {
       const run = pendingOpen
       const token = pendingStageToken
       pendingOpen = undefined
@@ -682,8 +685,8 @@ export default function BotSidebar(props: {
       }
     })
   }
-  // Any other open from this pane supersedes an agent open still waiting for
-  // the paint; otherwise that callback would reopen the agent over it.
+  // Any other open from this pane supersedes a pending agent open;
+  // otherwise that callback would reopen the agent over it.
   const dropPendingOpen = (): void => {
     cancelPendingOpen?.()
     cancelPendingOpen = undefined
@@ -766,7 +769,7 @@ export default function BotSidebar(props: {
   // the ··· menu) or opened from the list (DITTO-1753).
   const openBot = (agent: ChatAgent): void => {
     const switchingAgent = !isActive(agent)
-    openAfterPaint(agent, () => {
+    queueAgentOpen(agent, () => {
       if (isStudent()) {
         const currentKg = kgID()
         const existing = findStudentPrivateSessionForAgent(
@@ -2047,7 +2050,7 @@ function BotThreads(props: {
   drill: SidebarDrill
   mobile?: boolean
   onBack: () => void
-  /** Drops an agent open of the parent pane still waiting for the paint. */
+  /** Drops an agent open still pending in the parent pane. */
   onBeforeOpen?: () => void
   onNavigate?: () => void
   isStreaming: (threadId: string) => boolean
