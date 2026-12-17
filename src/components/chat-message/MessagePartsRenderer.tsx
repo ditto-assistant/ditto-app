@@ -224,6 +224,7 @@ import {
   resolveChatAppLink,
 } from "@/lib/chatAppLinks"
 import { OpenInChatAppButton } from "./OpenInChatAppButton"
+import { SendProgress } from "./SendProgress"
 import { CardOutcomeProvider } from "./cardOutcome"
 import {
   ChatAccountConnectionCard,
@@ -5237,103 +5238,106 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           </Show>
 
           {/* Render non-image parts, grouping activity details into one compact row. */}
-          <For each={answerItems()} keyed={(item) => item.key}>
-            {(item) => {
-              const activity = () => {
-                const value = item()
-                return value.type === "activity" ? value : undefined
-              }
-              // Read refinements through the keyed row accessor instead of
-              // rebuilding the component each time its part is replaced.
-              const panel = () => {
-                const value = item()
-                return value.type === "panel" ? value.card : undefined
-              }
-              if (untrack(panel)) return <PRConversationCard card={panel()!} />
-              const standalonePart = () => {
-                const value = item()
-                return value.type === "part" ? (
-                  <RenderedPart
-                    part={value.part}
-                    index={value.index}
-                    inAnswer
-                  />
-                ) : null
-              }
-              // A text part is the answer: it keeps ONE MarkdownRenderer for
-              // as long as its slot holds text, reading the latest part's
-              // content. Re-creating it whenever the item object changes (a
-              // finished reply swaps the stream's parts for the saved ones)
-              // rebuilt every rendered block of the reply.
-              const textItem = createMemo(() => {
-                const value = item()
-                return (
-                  value.type === "part" &&
-                  value.part.type === "text" &&
-                  !value.part.deferred
-                )
-              })
-              const textSource = () => {
-                const value = item()
-                return value.type === "part"
-                  ? textPartSource(value.part) + feedTextTail(value.part)
-                  : ""
-              }
-              const truncatedPart = () => {
-                const value = item()
-                return props.feed &&
-                  value.type === "part" &&
-                  value.part.truncated
-                  ? value.part
-                  : undefined
-              }
-              return (
-                <Show
-                  when={activity()}
-                  fallback={
-                    <Show when={textItem()} fallback={standalonePart()}>
-                      <MarkdownRenderer
-                        math
-                        streaming={props.isMessageStreaming}
-                        linkPreviews
-                        class={
-                          item().key === answerBubbleKey()
-                            ? "chat-answer-bubble"
-                            : undefined
-                        }
-                      >
-                        {textSource()}
-                      </MarkdownRenderer>
-                      <Show when={truncatedPart()}>
-                        {(part) => (
-                          <FeedTextTail
-                            address={props.feed!.address}
-                            part={part()}
-                            side={props.feed!.side}
-                            onText={(text) => {
-                              const index = part().index
-                              if (index === undefined) return
-                              setTextTails((tails) => ({
-                                ...tails,
-                                [index]: text,
-                              }))
-                            }}
-                          />
-                        )}
-                      </Show>
-                    </Show>
-                  }
-                >
-                  {(group) => (
-                    <ActivityGroup
-                      groupKey={group().key}
-                      items={group().items}
+          <SendProgress>
+            <For each={answerItems()} keyed={(item) => item.key}>
+              {(item) => {
+                const activity = () => {
+                  const value = item()
+                  return value.type === "activity" ? value : undefined
+                }
+                // Read refinements through the keyed row accessor instead of
+                // rebuilding the component each time its part is replaced.
+                const panel = () => {
+                  const value = item()
+                  return value.type === "panel" ? value.card : undefined
+                }
+                if (untrack(panel))
+                  return <PRConversationCard card={panel()!} />
+                const standalonePart = () => {
+                  const value = item()
+                  return value.type === "part" ? (
+                    <RenderedPart
+                      part={value.part}
+                      index={value.index}
+                      inAnswer
                     />
-                  )}
-                </Show>
-              )
-            }}
-          </For>
+                  ) : null
+                }
+                // A text part is the answer: it keeps ONE MarkdownRenderer for
+                // as long as its slot holds text, reading the latest part's
+                // content. Re-creating it whenever the item object changes (a
+                // finished reply swaps the stream's parts for the saved ones)
+                // rebuilt every rendered block of the reply.
+                const textItem = createMemo(() => {
+                  const value = item()
+                  return (
+                    value.type === "part" &&
+                    value.part.type === "text" &&
+                    !value.part.deferred
+                  )
+                })
+                const textSource = () => {
+                  const value = item()
+                  return value.type === "part"
+                    ? textPartSource(value.part) + feedTextTail(value.part)
+                    : ""
+                }
+                const truncatedPart = () => {
+                  const value = item()
+                  return props.feed &&
+                    value.type === "part" &&
+                    value.part.truncated
+                    ? value.part
+                    : undefined
+                }
+                return (
+                  <Show
+                    when={activity()}
+                    fallback={
+                      <Show when={textItem()} fallback={standalonePart()}>
+                        <MarkdownRenderer
+                          math
+                          streaming={props.isMessageStreaming}
+                          linkPreviews
+                          class={
+                            item().key === answerBubbleKey()
+                              ? "chat-answer-bubble"
+                              : undefined
+                          }
+                        >
+                          {textSource()}
+                        </MarkdownRenderer>
+                        <Show when={truncatedPart()}>
+                          {(part) => (
+                            <FeedTextTail
+                              address={props.feed!.address}
+                              part={part()}
+                              side={props.feed!.side}
+                              onText={(text) => {
+                                const index = part().index
+                                if (index === undefined) return
+                                setTextTails((tails) => ({
+                                  ...tails,
+                                  [index]: text,
+                                }))
+                              }}
+                            />
+                          )}
+                        </Show>
+                      </Show>
+                    }
+                  >
+                    {(group) => (
+                      <ActivityGroup
+                        groupKey={group().key}
+                        items={group().items}
+                      />
+                    )}
+                  </Show>
+                )
+              }}
+            </For>
+          </SendProgress>
           <Show
             when={
               props.hideToolDetails &&
