@@ -76909,6 +76909,62 @@
     "Pressing Escape now closes the notifications drawer, including when you opened it from Settings or a chat.": {
       "hash": "9750f702b8081620",
       "source": "Pressing Escape now closes the notifications drawer, including when you opened it from Settings or a chat."
+    },
+    "Add to my workflows": {
+      "hash": "d4e7bea11ad0ab57",
+      "source": "Add to my workflows"
+    },
+    "Check the last 14 days of Ditto memories for promises you made. Get a private alert if any still look open.": {
+      "hash": "0040793a43e532b2",
+      "source": "Check the last 14 days of Ditto memories for promises you made. Get a private alert if any still look open."
+    },
+    "Draft my weekly update": {
+      "hash": "2672fdac087eeb22",
+      "source": "Draft my weekly update"
+    },
+    "Find my open promises": {
+      "hash": "e55cec7e7ea6d1e3",
+      "source": "Find my open promises"
+    },
+    "Get seven dinners and one grocery list grouped by aisle. Ditto uses food preferences you’ve shared or starts with simple meals.": {
+      "hash": "927392c3a427cf09",
+      "source": "Get seven dinners and one grocery list grouped by aisle. Ditto uses food preferences you’ve shared or starts with simple meals."
+    },
+    "Keep away summaries easy to navigate": {
+      "hash": "b813f63323af0247",
+      "source": "Keep away summaries easy to navigate"
+    },
+    "Keep summary controls steady between approvals": {
+      "hash": "ae841fdc160433fc",
+      "source": "Keep summary controls steady between approvals"
+    },
+    "Open my workflow": {
+      "hash": "4fe511844e64c8c0",
+      "source": "Open my workflow"
+    },
+    "Plan my dinners for the week": {
+      "hash": "2a15ae8343ec434c",
+      "source": "Plan my dinners for the week"
+    },
+    "Switch to your personal space to add this workflow.": {
+      "hash": "618a54eba95de318",
+      "source": "Switch to your personal space to add this workflow."
+    },
+    "This workflow is unavailable right now.": {
+      "hash": "3f6407f71d655196",
+      "source": "This workflow is unavailable right now."
+    },
+    "Turn the last 7 days of Ditto memories into a draft with what you finished, what’s in progress and where you need help.": {
+      "hash": "d3afef13cc2f592c",
+      "source": "Turn the last 7 days of Ditto memories into a draft with what you finished, what’s in progress and where you need help."
+    },
+    "When an away summary includes multiple actions, approval details now scroll within a fixed-height area. The navigation and dismiss controls stay in place as you move between actions.": {
+      "hash": "7d5f277df44da259",
+      "source": "When an away summary includes multiple actions, approval details now scroll within a fixed-height area. The navigation and dismiss controls stay in place as you move between actions."
+    },
+    "You choose when to run it. Nothing gets sent to anyone else.": {
+      "hash": "516ae103f786d880",
+      "source": "You choose when to run it. Nothing gets sent to anyone else."
     }
   }
 }
