@@ -114,7 +114,11 @@ export default function Launcher(props: {
   return (
     <DropdownMenu
       open={menuOpen()}
-      onOpenChange={setMenuOpen}
+      onOpenChange={(open) => {
+        setMenuOpen(open)
+        // The first item can be activated immediately from the keyboard.
+        if (open && tools()[0] === "code") prepareTool("code")
+      }}
       modal={false}
       placement={props.placement ?? "bottom-start"}
       gutter={6}

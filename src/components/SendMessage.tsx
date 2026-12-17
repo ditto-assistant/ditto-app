@@ -5845,8 +5845,9 @@ export default function SendMessage(props: SendMessageProps) {
     const updateComposerWidth = () =>
       setComposerWidth(composerBodyRef?.getBoundingClientRect().width ?? null)
     const observer = new ResizeObserver(updateComposerWidth)
+    // The observer delivers the initial size before paint. Reading geometry
+    // here would force layout midway through mounting Temporary Chat.
     observer.observe(composerBodyRef)
-    updateComposerWidth()
     return () => observer.disconnect()
   })
   // Adaptive SMS-pill <-> expanded two-row card shape.

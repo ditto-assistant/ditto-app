@@ -1,3 +1,4 @@
+import { appendFileSync } from "node:fs"
 import assert from "node:assert/strict"
 import { chromium } from "playwright"
 import { preview } from "vite"
@@ -121,7 +122,7 @@ try {
               frame = performance.now()
             })
             const marker = "budget-" + name
-            const changes = new MutationObserver(() => {
+            const mark = () => {
               for (const el of document.querySelectorAll(destination)) {
                 if (!el.textContent.trim() || el.hasAttribute("elementtiming"))
                   continue
@@ -133,7 +134,11 @@ try {
                 ready ??= performance.now()
                 el.setAttribute("elementtiming", marker)
               }
-            })
+            }
+            // Menu items can mount their destination on pointerup, before the
+            // click listener. Tag those nodes before their first paint too.
+            mark()
+            const changes = new MutationObserver(mark)
             changes.observe(document.body, {
               childList: true,
               subtree: true,
@@ -166,6 +171,9 @@ try {
                   name,
                   ms: Math.round(entry.renderTime - start),
                   dom: Math.round(ready - start),
+                  presentationGap: entry.paintTime
+                    ? Math.round(entry.renderTime - entry.paintTime)
+                    : null,
                   blocked: window.writes.some((t) => t >= start && t < frame),
                 }
                 paints.disconnect()
@@ -246,7 +254,7 @@ try {
         : root + " :is(h1,h2,h3,p)"
     )
   }
-  await page.keyboard.press("Control+,")
+  await page.keyboard.press("ControlOrMeta+,")
   await page
     .locator('[data-settings-tab="general"] :is(h1,h2,h3,p,label):visible')
     .first()
@@ -282,6 +290,27 @@ try {
       root + " :is(h1,h2,h3,p,label)"
     )
   }
+  const misses = results.filter((sample) => sample.ms >= 100)
+  const summary = [
+    "## Offline navigation",
+    results.length - misses.length + "/" + results.length + " under 100 ms",
+    "",
+    "| Action | Visible ms | DOM ms | Paint to presentation ms | Requests | Response bytes |",
+    "|---|---:|---:|---:|---:|---:|",
+    ...results.map(({ name, ms, dom, presentationGap, requests, bytes }) =>
+      ["", name, ms, dom, presentationGap ?? "n/a", requests, bytes, ""].join(
+        "|"
+      )
+    ),
+    "",
+  ].join("\n")
+  if (process.env.GITHUB_STEP_SUMMARY)
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary)
+  console.log(
+    "At or over 100 ms",
+    misses.map(({ name, ms }) => name + " " + ms + " ms")
+  )
+
   // Shared Linux runners have variable scheduling overhead. Keep hard work
   // invariants alongside broad timing ceilings and log the user-facing targets.
   for (const [group, samples, medianLimit, peakLimit] of [

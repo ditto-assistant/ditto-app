@@ -147,6 +147,15 @@
   }
 }
 
+/* In a long agent list, dozens of infinite SVG transforms keep the
+   compositor busy even between blinks. Keep idle motion on interaction,
+   working agents and the selected avatar. The orb and burrow stay live. */
+.bot-row__open:not(:hover):not(:focus-visible)
+  .pixel-avatar:not(.pixel-avatar--active):not(.pixel-avatar--working)
+  :is(.pixel-avatar__face, .pixel-avatar__eyes) {
+  animation: none;
+}
+
 /* Subtle, snappy hover perk-up when pointing at a sidebar row or rail item. */
 :is(
     .bot-primary__card:hover,

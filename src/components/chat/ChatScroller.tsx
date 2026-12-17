@@ -208,7 +208,9 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
       setAwayFromLatest(false)
       openPending = true
       // Before the first settle there is no controller yet; onSettled flushes.
-      queueMicrotask(flushOpen)
+      // Let sibling effects finish their queued DOM writes before the
+      // controller reads scrollTop. Still restore before the first paint.
+      queueMicrotask(() => queueMicrotask(flushOpen))
     }
   )
 

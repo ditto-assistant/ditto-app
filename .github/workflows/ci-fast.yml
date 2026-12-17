@@ -99,5 +99,4 @@ jobs:
         if: ${{ steps.changed.outputs.js == 'true' && steps.changed.outputs.browser == 'true' }}
         run: |
           bunx playwright install chromium --only-shell
-          bun run build:simulator
-          node scripts/tests/navigation-budget.mjs
+          bun run perf:navigation

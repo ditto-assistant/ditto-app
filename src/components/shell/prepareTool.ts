@@ -1,24 +1,36 @@
+import { CodeSurface, MemoriesSurface, TemporaryChatSurface } from "./lazyTools"
 import { isDesktopApp } from "@/lib/platform"
 import type { PrimaryDestination } from "@/lib/shell"
 
 export type Tool = PrimaryDestination | "memories" | "archived"
 
-// These are local, signed renderer chunks in Desktop. Do not speculatively
-// transfer them on the web. Import only the selected route's code, without
-// mounting the surface or starting its queries.
+// The first Code item and individually targeted routes can prepare their
+// modules without mounting their views or starting any account queries.
+const quickTools = {
+  code: CodeSurface,
+  temporary: TemporaryChatSurface,
+  memories: MemoriesSurface,
+}
 const loaders: Partial<Record<Tool, () => Promise<unknown>>> = {
-  code: () => import("@/components/code/CodeSurface"),
   files: () => import("@/components/files/FilesSurface"),
   studio: () => import("@/components/shell/StudioEntrySurface"),
   friends: () => import("@/components/shell/FriendsSurface"),
-  temporary: () => import("@/components/shell/TemporaryChatSurface"),
-  memories: () => import("@/components/MemoriesSurface"),
   archived: () => import("@/components/modals/Settings/ArchivedTabContent"),
 }
 
 export function prepareTool(tool: Tool) {
-  if (!isDesktopApp()) return
-  // Dynamic import shares in-flight work. Keep a failed speculative load
-  // separate from the lazy component's own retry and error boundary.
-  void loaders[tool]?.().catch(() => {})
+  if (tool === "code" || tool === "temporary" || tool === "memories") {
+    if (!isDesktopApp()) {
+      const connection = (
+        navigator as Navigator & {
+          connection?: { saveData?: boolean; effectiveType?: string }
+        }
+      ).connection
+      if (connection?.saveData || connection?.effectiveType?.includes("2g"))
+        return
+    }
+    void quickTools[tool].preload().catch(() => {})
+  } else if (isDesktopApp()) {
+    void loaders[tool]?.().catch(() => {})
+  }
 }

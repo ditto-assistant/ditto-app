@@ -11,6 +11,8 @@ Deep reference docs (load only when working on those areas):
 
 Heavy PR CI (unit tests, simulators, native mobile, knip, faircopy) remains paused (`.yml.disabled`); `.github/workflows/ci-fast.yml` runs `oxfmt --check`, `oxlint`, and `tsgo` on PRs. Run affected unit/contract tests on an Omni Aura Boat sandbox and record scope/results in the PR.
 
+For navigation, feed, composer or shell work, compare `bun run perf:navigation` before and after on the same machine. Install Chromium once with `bunx playwright install chromium --only-shell`. The command builds the simulator and checks 25 switches offline with a seeded cache. To repeat against that build, run `node scripts/tests/navigation-budget.mjs`. Compare visible text presentation, DOM readiness, request counts and simulated response bytes. Investigate actions at or above 100 ms and report outliers separately. Shared CI uses wider failure ceilings. See Daily navigation performance in Actions for the scheduled run and manual dispatch. The simulator cannot verify installed Mac presentation.
+
 The core `main` validation baseline is maintained **green** (treat failures on your branch as real regressions):
 
 - `bun run typecheck` (`tsgo -p . && tsgo -p apps/auth`, covers `src/` and `scripts/`)
