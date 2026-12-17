@@ -1,3 +1,5 @@
+import type { Memory } from "@/api/memories"
+import { isAgentSavedMemoryPair } from "@/lib/memory-utils"
 import type { InfiniteData, Query, QueryCache } from "@tanstack/solid-query"
 
 /**
@@ -29,9 +31,24 @@ export function markViewportFill(page: object) {
   viewportFills.add(page)
 }
 
-export function retainedHeadPages(data?: InfiniteData<object>) {
+export function retainedHeadPages(
+  data?: InfiniteData<object>,
+  session?: unknown
+) {
   const second = data?.pages?.[1]
-  return second && viewportFills.has(second) ? 2 : 1
+  if (!second) return 1
+  if (viewportFills.has(second)) return 2
+  // Both hydration and a refetch can replace the fill object while the
+  // feed is unobserved. Keep the page containing the actual reply even
+  // before a scope-change effect has a chance to see the new objects.
+  const head = (data?.pages[0] as { items?: Memory[] } | undefined)?.items
+  return typeof session === "string" &&
+    session !== "main" &&
+    head?.length === 1 &&
+    head[0] &&
+    isAgentSavedMemoryPair(head[0])
+    ? 2
+    : 1
 }
 
 const isConversationFeed = (query: Query) =>
@@ -89,7 +106,7 @@ export function retainHeadsOfUnwatchedFeeds(cache: QueryCache): () => void {
       scheduled.delete(query)
       if (query.getObserversCount() !== 0) return
       const data = query.state.data as InfiniteData<object> | undefined
-      retainNewestPages(query, retainedHeadPages(data))
+      retainNewestPages(query, retainedHeadPages(data, query.queryKey[3]))
     }, 0)
     timers.add(timer)
   })
