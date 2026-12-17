@@ -76217,6 +76217,362 @@
     "Starting a conversation with an agent on desktop no longer waits for the sidebar to finish painting, so your chat opens sooner.": {
       "hash": "8f3d29474053e051",
       "source": "Starting a conversation with an agent on desktop no longer waits for the sidebar to finish painting, so your chat opens sooner."
+    },
+    "{{count}} of {{total}} selected": {
+      "source": "{{count}} of {{total}} selected",
+      "hash": "8f449c7aa3d228e4"
+    },
+    "{0} added": {
+      "source": "{0} added",
+      "hash": "378ab845066d9600"
+    },
+    "@{{username}} gets read-only access immediately. They can read and search existing and future memories in your Personal Space. If they subscribe, Ditto includes this Space in memory searches. To stop sharing, choose Revoke beside their name in Spaces & sharing.": {
+      "source": "@{{username}} gets read-only access immediately. They can read and search existing and future memories in your Personal Space. If they subscribe, Ditto includes this Space in memory searches. To stop sharing, choose Revoke beside their name in Spaces & sharing.",
+      "hash": "093fcb9f68cb3710"
+    },
+    "+ estimated fee {0} TAO": {
+      "source": "+ estimated fee {0} TAO",
+      "hash": "0d855393e9d8a6d5"
+    },
+    "A smoother experience on Android": {
+      "source": "A smoother experience on Android",
+      "hash": "f124c818b418482e"
+    },
+    "Accepted friend’s @handle": {
+      "source": "Accepted friend’s @handle",
+      "hash": "56ad6290b4d4e9de"
+    },
+    "Add credits and bring your skills into chat": {
+      "source": "Add credits and bring your skills into chat",
+      "hash": "46d93ca92aebe60d"
+    },
+    "Add credits with TAO from chat": {
+      "source": "Add credits with TAO from chat",
+      "hash": "29aead15ef5c5acf"
+    },
+    "After importing a skill, use it in the current chat directly from its receipt. Ditto checks that the skill is still available and lets you retry the check if needed.": {
+      "source": "After importing a skill, use it in the current chat directly from its receipt. Ditto checks that the skill is still available and lets you retry the check if needed.",
+      "hash": "644eb0bff7c6eddc"
+    },
+    "All memories, including those outside the sample, will be saved permanently in your Personal Space. Duplicates are skipped. You can’t undo this import.": {
+      "source": "All memories, including those outside the sample, will be saved permanently in your Personal Space. Duplicates are skipped. You can’t undo this import.",
+      "hash": "c41e3f710cc9906b"
+    },
+    "Another payment is in progress. Check your wallet.": {
+      "source": "Another payment is in progress. Check your wallet.",
+      "hash": "3fb4a1a221388bf0"
+    },
+    "Balance under one cent": {
+      "source": "Balance under one cent",
+      "hash": "097a174c426ce290"
+    },
+    "Balance: {0}": {
+      "source": "Balance: {0}",
+      "hash": "da9817118d69a2b6"
+    },
+    "Browse your Code inbox on mobile": {
+      "source": "Browse your Code inbox on mobile",
+      "hash": "c8dab2c25fad73e7"
+    },
+    "Can’t preview this ZIP. Check the source and choose an export with up to 64 MiB of uncompressed conversations.": {
+      "source": "Can’t preview this ZIP. Check the source and choose an export with up to 64 MiB of uncompressed conversations.",
+      "hash": "da6b54aa4f9302fd"
+    },
+    "Check status": {
+      "source": "Check status",
+      "hash": "69cd3590300a68c6"
+    },
+    "Checking payment status…": {
+      "source": "Checking payment status…",
+      "hash": "32e480999abedbf1"
+    },
+    "Checking skill…": {
+      "source": "Checking skill…",
+      "hash": "6132f26bc8696b5f"
+    },
+    "Choose ChatGPT conversations": {
+      "source": "Choose ChatGPT conversations",
+      "hash": "6b3c0321d0ae0e14"
+    },
+    "Choose ChatGPT conversations before importing": {
+      "source": "Choose ChatGPT conversations before importing",
+      "hash": "4896881785f514a4"
+    },
+    "Choose conversations": {
+      "source": "Choose conversations",
+      "hash": "948dbe330bfbda1b"
+    },
+    "Choose conversations on this device before uploading.": {
+      "source": "Choose conversations on this device before uploading.",
+      "hash": "4afd9641d391dce4"
+    },
+    "Confirm access before sharing your Personal Space": {
+      "source": "Confirm access before sharing your Personal Space",
+      "hash": "b28e4b377ef76b3d"
+    },
+    "Continue chatting": {
+      "source": "Continue chatting",
+      "hash": "398035b6e42cfacc"
+    },
+    "Conversation {{number}}": {
+      "source": "Conversation {{number}}",
+      "hash": "3e3f6f0b6c10263c"
+    },
+    "Couldn’t check this skill.": {
+      "source": "Couldn’t check this skill.",
+      "hash": "83af41a1d8f78dcd"
+    },
+    "Ditto now checks access to your Personal Space before you share it, and refreshes incoming shares when you open Spaces & sharing or return to the app.": {
+      "source": "Ditto now checks access to your Personal Space before you share it, and refreshes incoming shares when you open Spaces & sharing or return to the app.",
+      "hash": "97deb349b03eaf5e"
+    },
+    "Enter a positive amount.": {
+      "source": "Enter a positive amount.",
+      "hash": "8164872b175e6bdb"
+    },
+    "Enter TAO": {
+      "source": "Enter TAO",
+      "hash": "de5738c6de4168d2"
+    },
+    "Enter USD": {
+      "source": "Enter USD",
+      "hash": "56974bed10570711"
+    },
+    "Find sub-cent balances in payment details": {
+      "source": "Find sub-cent balances in payment details",
+      "hash": "5b6a6ee5698fd9cd"
+    },
+    "Finish editing to use this skill.": {
+      "source": "Finish editing to use this skill.",
+      "hash": "28ef9f64ebc07a2d"
+    },
+    "Follow progress across send approvals": {
+      "source": "Follow progress across send approvals",
+      "hash": "4a72a0bc24ed9b7a"
+    },
+    "I verified the outcome. Reset form": {
+      "source": "I verified the outcome. Reset form",
+      "hash": "5e56fb872664059e"
+    },
+    "If your wallet still shows a pending payment, wait. Only reset after verifying the transaction failed or your credit arrived.": {
+      "source": "If your wallet still shows a pending payment, wait. Only reset after verifying the transaction failed or your credit arrived.",
+      "hash": "553693a5d6f7337d"
+    },
+    "Keep the Code inbox heading on its own row": {
+      "source": "Keep the Code inbox heading on its own row",
+      "hash": "1e330af58a6da5a8"
+    },
+    "Keep workflow questions and answers together": {
+      "source": "Keep workflow questions and answers together",
+      "hash": "9def33811b89283c"
+    },
+    "Minimum {0} · Refresh by {1}": {
+      "source": "Minimum {0} · Refresh by {1}",
+      "hash": "1ce16b93344473b5"
+    },
+    "Next pending": {
+      "source": "Next pending",
+      "hash": "74c33cc39d4d8951"
+    },
+    "No memories were saved. The uploaded preview is still available.": {
+      "source": "No memories were saved. The uploaded preview is still available.",
+      "hash": "fe23d9deb2462f11"
+    },
+    "Nothing uploaded yet. Only checked conversations, including all their branches, go to Ditto for preview. Profile and attachment files stay on this device.": {
+      "source": "Nothing uploaded yet. Only checked conversations, including all their branches, go to Ditto for preview. Profile and attachment files stay on this device.",
+      "hash": "0c218567c85bf005"
+    },
+    "Other payment methods": {
+      "source": "Other payment methods",
+      "hash": "747447b0ae0061a5"
+    },
+    "Pay {0} TAO": {
+      "source": "Pay {0} TAO",
+      "hash": "5dd064a1ea9f8586"
+    },
+    "Pay with TAO is unavailable.": {
+      "source": "Pay with TAO is unavailable.",
+      "hash": "c22f6a47ac51b9b2"
+    },
+    "Payment declined. No TAO was sent.": {
+      "source": "Payment declined. No TAO was sent.",
+      "hash": "c1f4121dd631a6d4"
+    },
+    "Payment may still confirm. Check your wallet before paying again.": {
+      "source": "Payment may still confirm. Check your wallet before paying again.",
+      "hash": "bbaa3011c71352b5"
+    },
+    "Personality settings now summarize available Big Five, DISC, and MBTI results before the profile instruction. If Big Five scores are missing, Ditto makes that clear.": {
+      "source": "Personality settings now summarize available Big Five, DISC, and MBTI results before the profile instruction. If Big Five scores are missing, Ditto makes that clear.",
+      "hash": "bf74c054227d2b56"
+    },
+    "Preparing conversations…": {
+      "source": "Preparing conversations…",
+      "hash": "79b04435939e374d"
+    },
+    "Preparing preview…": {
+      "source": "Preparing preview…",
+      "hash": "11e66e1bb9b76293"
+    },
+    "Read personality results before editing": {
+      "source": "Read personality results before editing",
+      "hash": "08369fa7138055b0"
+    },
+    "Recover small TAO credit balances": {
+      "source": "Recover small TAO credit balances",
+      "hash": "57572d8c766bde04"
+    },
+    "Refresh quote": {
+      "source": "Refresh quote",
+      "hash": "0acd5b8550ccaf02"
+    },
+    "Refreshing balance…": {
+      "source": "Refreshing balance…",
+      "hash": "e05f1ae7b522795a"
+    },
+    "Removing skill…": {
+      "source": "Removing skill…",
+      "hash": "033695d59b01f356"
+    },
+    "Responses to a Report action now appear under the relevant chat reply. On Android, Back also dismisses message overlays, and the keyboard moves more smoothly as you chat.": {
+      "source": "Responses to a Report action now appear under the relevant chat reply. On Android, Back also dismisses message overlays, and the keyboard moves more smoothly as you chat.",
+      "hash": "e7cc8ca598887646"
+    },
+    "Review on this device": {
+      "source": "Review on this device",
+      "hash": "7e41b857634eaded"
+    },
+    "Review your sharing and profile settings": {
+      "source": "Review your sharing and profile settings",
+      "hash": "2e77c58d605e19ba"
+    },
+    "Sample conversations": {
+      "source": "Sample conversations",
+      "hash": "5dd45a778b735d4d"
+    },
+    "See reports beneath the replies they describe": {
+      "source": "See reports beneath the replies they describe",
+      "hash": "75984d3c77319256"
+    },
+    "See what needs your attention": {
+      "source": "See what needs your attention",
+      "hash": "c0d788ea2c27bbbf"
+    },
+    "Select all {{total}}": {
+      "source": "Select all {{total}}",
+      "hash": "30eb42331eb6ea05"
+    },
+    "Share entire Space": {
+      "source": "Share entire Space",
+      "hash": "a092fce523e6cf78"
+    },
+    "Share your entire Personal Space?": {
+      "source": "Share your entire Personal Space?",
+      "hash": "30f1b5acc509932b"
+    },
+    "Sharing one tip? Use Copy on the chat message and send just the tip without granting access to your Space.": {
+      "source": "Sharing one tip? Use Copy on the chat message and send just the tip without granting access to your Space.",
+      "hash": "2b546255d3f4b1aa"
+    },
+    "Sign a message. No payment.": {
+      "source": "Sign a message. No payment.",
+      "hash": "e16921ab119d08f3"
+    },
+    "Small Gamma balances now stay available in payment key details for recovery, without triggering a payment alert that rounds the balance down to zero.": {
+      "source": "Small Gamma balances now stay available in payment key details for recovery, without triggering a payment alert that rounds the balance down to zero.",
+      "hash": "5a99a096239650ad"
+    },
+    "Source · {0}": {
+      "source": "Source · {0}",
+      "hash": "5e4b2ee6a5aa1b3c"
+    },
+    "Subscribe to include this Space in memory searches. Dismiss hides the invitation without removing access.": {
+      "source": "Subscribe to include this Space in memory searches. Dismiss hides the invitation without removing access.",
+      "hash": "1d178acd0daa231d"
+    },
+    "Target credit in USD": {
+      "source": "Target credit in USD",
+      "hash": "254946892d59a184"
+    },
+    "The Code inbox heading now has a dedicated row on mobile, making it easier to scan the inbox.": {
+      "source": "The Code inbox heading now has a dedicated row on mobile, making it easier to scan the inbox.",
+      "hash": "4c15f93114f9183b"
+    },
+    "The full import covers {0} memories across {1} sessions. Sample shows {2} for context. Cancel closes this preview without importing. It does not delete the upload.": {
+      "source": "The full import covers {0} memories across {1} sessions. Sample shows {2} for context. Cancel closes this preview without importing. It does not delete the upload.",
+      "hash": "b38f5816bb8df9b7"
+    },
+    "This skill is unavailable in this chat.": {
+      "source": "This skill is unavailable in this chat.",
+      "hash": "4d7ca9f432293080"
+    },
+    "Try an imported skill from its chat receipt": {
+      "source": "Try an imported skill from its chat receipt",
+      "hash": "702d6d2f6d35f657"
+    },
+    "unconfirmed": {
+      "source": "unconfirmed",
+      "hash": "c78a686d7cf52249"
+    },
+    "Upload {{count}} for preview": {
+      "source": "Upload {{count}} for preview",
+      "hash": "59d0fc03522239c0"
+    },
+    "Uploading for preview does not save memories. Importing is permanent.": {
+      "source": "Uploading for preview does not save memories. Importing is permanent.",
+      "hash": "a1b755b6129f46f1"
+    },
+    "Use in chat": {
+      "source": "Use in chat",
+      "hash": "b4426965260b82fd"
+    },
+    "View transaction": {
+      "source": "View transaction",
+      "hash": "5e377bdb4e78ab5e"
+    },
+    "When a reply includes multiple send approvals, see how many are pending, completed, skipped, or failed, and jump to another approval that still needs a decision.": {
+      "source": "When a reply includes multiple send approvals, see how many are pending, completed, skipped, or failed, and jump to another approval that still needs a decision.",
+      "hash": "68cbe20ce6db4dda"
+    },
+    "When importing a ChatGPT export from chat, select the conversations you want on your device before you upload the export for preview.": {
+      "source": "When importing a ChatGPT export from chat, select the conversations you want on your device before you upload the export for preview.",
+      "hash": "ab86b11c02262846"
+    },
+    "When Pay with TAO is available for your account, you can add credits from the chat usage prompt and return to your saved draft afterward.": {
+      "source": "When Pay with TAO is available for your account, you can add credits from the chat usage prompt and return to your saved draft afterward.",
+      "hash": "a04bfc8faedb793f"
+    },
+    "Workflow requests in Needs you now show their date and stay closed after you accept an answer, even as the inbox refreshes. Completed rows also retain the workflow name and show when you answered.": {
+      "source": "Workflow requests in Needs you now show their date and stay closed after you accept an answer, even as the inbox refreshes. Completed rows also retain the workflow name and show when you answered.",
+      "hash": "02ee1a61c7cd55b8"
+    },
+    "Your draft stays here. Send it when you’re ready.": {
+      "source": "Your draft stays here. Send it when you’re ready.",
+      "hash": "dcce89db2ba78e3e"
+    },
+    "Android now limits keyboard-height updates to the app shell, helping keep the interface responsive as the keyboard opens and changes size.": {
+      "hash": "41a11bdaef26d2d8",
+      "source": "Android now limits keyboard-height updates to the app shell, helping keep the interface responsive as the keyboard opens and changes size."
+    },
+    "Improve keyboard responsiveness on Android": {
+      "hash": "4423f2949e6498c3",
+      "source": "Improve keyboard responsiveness on Android"
+    },
+    "Move between Code and Agents on mobile": {
+      "hash": "1b5d58e874fd5f60",
+      "source": "Move between Code and Agents on mobile"
+    },
+    "Reduce unnecessary layout updates as you type": {
+      "hash": "4127fb38b3c3e9e7",
+      "source": "Reduce unnecessary layout updates as you type"
+    },
+    "Return from Code without opening Main Ditto": {
+      "hash": "4307001036bafc52",
+      "source": "Return from Code without opening Main Ditto"
+    },
+    "When you leave Code on mobile, returning to Agents no longer opens Main Ditto first.": {
+      "hash": "2bc271e7fd57e495",
+      "source": "When you leave Code on mobile, returning to Agents no longer opens Main Ditto first."
     }
   }
 }

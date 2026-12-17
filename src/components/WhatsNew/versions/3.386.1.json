@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A smoother experience on Android",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See reports beneath the replies they describe",
+          "description": "Responses to a Report action now appear under the relevant chat reply. On Android, Back also dismisses message overlays, and the keyboard moves more smoothly as you chat."
+        }
+      ]
+    }
+  ]
+}

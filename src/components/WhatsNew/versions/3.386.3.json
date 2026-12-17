@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Browse your Code inbox on mobile",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep the Code inbox heading on its own row",
+          "description": "The Code inbox heading now has a dedicated row on mobile, making it easier to scan the inbox."
+        }
+      ]
+    }
+  ]
+}
