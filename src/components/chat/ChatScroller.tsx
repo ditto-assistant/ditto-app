@@ -44,6 +44,8 @@ interface ChatScrollerProps {
   /** Consulted once per resetKey: a saved position to resume instead. */
   resumeReadingPosition?: () => ChatScrollPosition | null
   isStreaming?: boolean
+  /** Refreshing the latest page over a visible cached transcript. */
+  loadingNewer?: boolean
   /** Hide the jump control (e.g. while another surface covers the feed). */
   jumpHidden?: boolean
   onAtTopChange?: (atTop: boolean) => void
@@ -226,6 +228,22 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
 
   const jumpPress = createJumpLatestPress()
 
+  // Fast cache checks should not flash a status. Reset the delay on a
+  // thread change even when the next conversation is refreshing too.
+  const [showRefresh, setShowRefresh] = createSignal(false)
+  createEffect(
+    () =>
+      props.loadingNewer && !props.isStreaming && !props.jumpHidden
+        ? (props.resetKey ?? "")
+        : null,
+    (key) => {
+      setShowRefresh(false)
+      if (key === null) return
+      const timer = setTimeout(() => setShowRefresh(true), 120)
+      return () => clearTimeout(timer)
+    }
+  )
+
   const jumpLabel = () =>
     props.isStreaming
       ? t(msg("Assistant is responding — jump to latest"))
@@ -350,6 +368,12 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
           controller?.toOffset(nativeTop, { smooth: true }),
         scrollToLatest: jumpToLatest,
       })}
+
+      <Show when={showRefresh()}>
+        <div class="chat-refresh-status" role="status" aria-atomic="true">
+          {t(msg("Loading newer messages…"))}
+        </div>
+      </Show>
 
       <Show when={awayFromLatest() && !props.jumpHidden}>
         <button

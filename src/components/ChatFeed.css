@@ -389,6 +389,32 @@ html
   );
 }
 
+/* Keep refresh feedback outside the measured scroll content. */
+.chat-refresh-status {
+  position: absolute;
+  inset-inline: 12px;
+  bottom: calc(var(--chat-feed-bottom-reserve, 0px) + 12px);
+  z-index: 20;
+  margin-inline: auto;
+  width: fit-content;
+  max-width: calc(100% - 24px);
+  padding: 4px 10px;
+  border-radius: 14px;
+  background: var(--popover);
+  color: var(--muted-foreground);
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 2px 8px rgba(0, 0, 0, 0.12);
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+  pointer-events: none;
+}
+
+.chat-refresh-status:has(+ .chat-jump-latest) {
+  bottom: calc(var(--chat-feed-bottom-reserve, 0px) + 52px);
+}
+
 /* Jump to latest: an overlay over the bottom of the scroller, never part of
    the composer, so the composer's height cannot depend on scroll position. */
 .chat-jump-latest {
