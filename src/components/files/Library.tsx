@@ -2,6 +2,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  createUniqueId,
   For,
   lazy,
   Loading,
@@ -64,10 +65,7 @@ import {
   requestSettings,
   requestThread,
 } from "@/hooks/useHomeScreen"
-import {
-  useWorkspaceDirectory,
-  workspaceLabel,
-} from "@/hooks/useWorkspaceDirectory"
+import { useWorkspaceDirectory } from "@/hooks/useWorkspaceDirectory"
 import { msg, useT } from "@/i18n"
 import { libraryThumbnailURL } from "./libraryThumbnail"
 import { copyTextToClipboard } from "@/lib/clipboard"
@@ -492,6 +490,7 @@ function LibraryFolders(props: { onOpenMemories: () => void }) {
   const t = useT()
   const directory = useFilesDirectory()
   const workspaces = useWorkspaceDirectory()
+  const detailIdPrefix = createUniqueId()
   const graphCount = () => workspaces.workspaces().length
   const drive = () => {
     const source = directory.driveSource()
@@ -604,6 +603,10 @@ function LibraryFolders(props: { onOpenMemories: () => void }) {
               aria-label={t(msg("Open {{folder}} folder"), {
                 folder: t(folder.label),
               })}
+              // The label names the action; the visible detail ("17 graphs",
+              // "Agent runs") stays available to screen readers as the
+              // button's description instead of being masked by the label.
+              aria-describedby={`${detailIdPrefix}-${folder.id}`}
               onClick={folder.open}
             >
               <span class="library-folder-art" aria-hidden="true">
@@ -616,20 +619,13 @@ function LibraryFolders(props: { onOpenMemories: () => void }) {
               </span>
               <span class="library-folder-copy">
                 <strong>{t(folder.label)}</strong>
-                <small>{t(folder.detail)}</small>
+                <small id={`${detailIdPrefix}-${folder.id}`}>
+                  {t(folder.detail)}
+                </small>
               </span>
             </button>
           )}
         </For>
-        <Show when={workspaces.workspaces()[0]}>
-          {(graph) => (
-            <p class="sr-only">
-              {t(msg("Personal Space: {{name}}"), {
-                name: workspaceLabel(graph()),
-              })}
-            </p>
-          )}
-        </Show>
       </div>
     </Show>
   )
