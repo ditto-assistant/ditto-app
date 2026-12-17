@@ -110,6 +110,7 @@ import {
   sidebarDrill,
   type SidebarDrill,
   useAgentPaneDirectory,
+  sameAgentIds,
   workingAgentIds,
 } from "./agentPane"
 import "./BotSidebar.css"
@@ -296,16 +297,21 @@ export default function BotSidebar(props: {
   // Every agent with a reply in flight animates, not just the open one. A
   // fallback Main (Personal or a fresh Space) is not in the directory yet, so
   // include it explicitly while its first reply streams (DITTO-2163).
-  const working = createMemo(() => {
-    const main = primary()
-    const list = agents()
-    return workingAgentIds(
-      streamingThreadIds(),
-      threads.sessions(),
-      main && !list.includes(main) ? [main, ...list] : list,
-      threadAgentId
-    )
-  })
+  const working = createMemo(
+    () => {
+      const ids = streamingThreadIds()
+      if (!ids.length) return new Set<string>()
+      const main = primary()
+      const list = agents()
+      return workingAgentIds(
+        ids,
+        threads.sessions(),
+        main && !list.includes(main) ? [main, ...list] : list,
+        threadAgentId
+      )
+    },
+    { equals: sameAgentIds }
+  )
   const isWorking = (agent: ChatAgent): boolean => working().has(agent.id)
   const updateAgent = useUpdateChatAgent()
   const sections = useChatSections()

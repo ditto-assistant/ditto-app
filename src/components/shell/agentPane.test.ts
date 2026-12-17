@@ -11,6 +11,7 @@ import {
   isPaneAgent,
   sidebarAppDisplayName,
   sidebarAppMeta,
+  sameAgentIds,
   workingAgentIds,
 } from "./agentPane"
 
@@ -31,6 +32,14 @@ const agent = (id: string, extra: Partial<ChatAgent> = {}): ChatAgent => ({
 
 const session = (id: string, agentId: string): Session =>
   ({ id, agentId, title: id, status: "active", type: "chat" }) as Session
+
+it("ignores session reordering but updates rows on agent swaps and stream completion", () => {
+  const ids = new Set(["ops", "research"])
+  expect(sameAgentIds(ids, new Set(["research", "ops"]))).toBe(true)
+  expect(sameAgentIds(ids, new Set(["ops", "planning"]))).toBe(false)
+  expect(sameAgentIds(ids, new Set(["ops"]))).toBe(false)
+  expect(sameAgentIds(new Set(), ids)).toBe(false)
+})
 
 describe("workingAgentIds", () => {
   const agents = [

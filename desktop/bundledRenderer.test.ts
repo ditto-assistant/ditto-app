@@ -76,6 +76,7 @@ describe("bundled desktop renderer protocol", () => {
       scheme: "ditto-desktop",
       privileges: {
         allowServiceWorkers: false,
+        codeCache: true,
         corsEnabled: true,
         secure: true,
         standard: true,
