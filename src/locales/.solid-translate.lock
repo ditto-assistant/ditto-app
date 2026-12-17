@@ -76205,6 +76205,18 @@
     "Update the composer as your window changes": {
       "hash": "24c620814e5e934d",
       "source": "Update the composer as your window changes"
+    },
+    "Open agent chats faster": {
+      "hash": "f32349f5e53566b7",
+      "source": "Open agent chats faster"
+    },
+    "Start desktop conversations sooner": {
+      "hash": "466fb15a7fe2c0ac",
+      "source": "Start desktop conversations sooner"
+    },
+    "Starting a conversation with an agent on desktop no longer waits for the sidebar to finish painting, so your chat opens sooner.": {
+      "hash": "8f3d29474053e051",
+      "source": "Starting a conversation with an agent on desktop no longer waits for the sidebar to finish painting, so your chat opens sooner."
     }
   }
 }
