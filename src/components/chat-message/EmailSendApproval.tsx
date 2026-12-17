@@ -1,3 +1,4 @@
+import { useSendProgress } from "./SendProgress"
 import {
   Check,
   CornerUpLeft,
@@ -382,6 +383,14 @@ export const EmailSendApproval: Component<{
       ? t(msg("Email to {{recipient}}"), { recipient: first })
       : t(msg("Email"))
   }
+
+  const review = useSendProgress(() => ({
+    id: props.approvalId,
+    app: app(),
+    destination: to().join(", ") || heading(),
+    state: props.state(),
+    confirmed: props.state() === "applied" && props.outcome() === "sent",
+  }))
 
   const statusLine = () => {
     switch (props.state()) {
@@ -777,7 +786,7 @@ export const EmailSendApproval: Component<{
     </DecidedApprovalShell>
   )
 
-  return (
+  return review(() => (
     <Show when={!collapse.collapsible()} fallback={decidedView()}>
       <div
         class="my-2 rounded-lg border border-border bg-card p-4"
@@ -1198,6 +1207,7 @@ export const EmailSendApproval: Component<{
               <Button
                 size="sm"
                 class="min-h-11 sm:min-h-9"
+                data-send-decision
                 onClick={send}
                 disabled={!canSend()}
                 data-email-send
@@ -1215,6 +1225,7 @@ export const EmailSendApproval: Component<{
               size="sm"
               variant="ghost"
               class="min-h-11 sm:min-h-9"
+              data-send-decision
               onClick={() => props.onDiscard()}
               disabled={props.state() !== "pending" || !!props.savingDraft?.()}
             >
@@ -1311,5 +1322,5 @@ export const EmailSendApproval: Component<{
         {props.footer}
       </div>
     </Show>
-  )
+  ))
 }

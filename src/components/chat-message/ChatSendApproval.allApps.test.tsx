@@ -1,3 +1,8 @@
+import { EmailSendApproval } from "./EmailSendApproval"
+import {
+  type TelegramCardState,
+  TelegramSendApproval,
+} from "./TelegramSendApproval"
 import { SendProgress } from "./SendProgress"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import {
@@ -7,7 +12,7 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import { flush, Loading } from "solid-js"
+import { createSignal, flush, Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ToolApproval } from "@/api/chatToolApprovals"
 import { clearHydratedChatCardStates } from "@/lib/chatCardState"
@@ -326,27 +331,122 @@ describe("Bespoke chat approval cards across all 7 chat apps", () => {
     ))
     const next = await screen.findByRole("button", { name: "Next pending" })
     await screen.findByText("7 pending")
+    const picker = screen.getByRole("combobox", { name: "Review destination" })
+    expect(screen.getAllByRole("textbox")).toHaveLength(1)
+    expect(screen.getByRole("heading", { name: "#room-0" })).toBeVisible()
+    fireEvent.input(screen.getByRole("textbox"), {
+      target: { value: "Only room zero" },
+    })
     fireEvent.click(next)
-    expect(document.activeElement).toHaveTextContent("#room-0")
-    fireEvent.click(next)
-    expect(document.activeElement).toHaveTextContent("#room-1")
+    flush()
+    await waitFor(() =>
+      expect(document.activeElement).toHaveTextContent("#room-1")
+    )
+    expect(screen.getByRole("heading", { name: "#room-1" })).toBeVisible()
+    expect(screen.getByRole("textbox")).toHaveValue(app.draftText)
     expect(api.approve).not.toHaveBeenCalled()
     expect(api.reject).not.toHaveBeenCalled()
-    const send = screen.getAllByRole("button", { name: "Send" })[1]!
+    const send = screen.getByRole("button", { name: "Send" })
     rows[1] = { ...rows[1]!, status: "applied", result: app.appliedResult }
     api.approve.mockResolvedValue({ ok: rows[1] })
-    fireEvent.click(send)
-    fireEvent.click(send)
+    fireEvent.click(send, { detail: 1 })
+    fireEvent.click(send, { detail: 2 })
     await screen.findByText("1 completed")
+    expect(screen.getByRole("heading", { name: "#room-2" })).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Send" }), { detail: 1 })
+    fireEvent.click(screen.getByRole("button", { name: "Don't send" }), {
+      detail: 1,
+    })
+    expect(api.approve).toHaveBeenCalledTimes(1)
+    expect(api.reject).not.toHaveBeenCalled()
+    fireEvent.change(picker, { target: { value: "0" } })
+    flush()
+    expect(screen.getByRole("textbox")).toHaveValue("Only room zero")
     rows[0] = { ...rows[0]!, status: "rejected" }
     api.reject.mockResolvedValue({ ok: rows[0] })
-    fireEvent.click(screen.getAllByRole("button", { name: "Don't send" })[0]!)
+    fireEvent.click(screen.getByRole("button", { name: "Don't send" }), {
+      detail: 1,
+      clientX: 100,
+    })
     await screen.findByText("1 skipped")
     await screen.findByText("5 pending")
-    fireEvent.click(next)
-    expect(document.activeElement).toHaveTextContent("#room-2")
+    expect(screen.getByRole("heading", { name: "#room-2" })).toBeVisible()
     expect(api.approve).toHaveBeenCalledTimes(1)
     expect(api.reject).toHaveBeenCalledTimes(1)
+    rows[2] = { ...rows[2]!, status: "failed" }
+    api.approve.mockResolvedValue({ ok: rows[2] })
+    fireEvent.click(screen.getByRole("button", { name: "Send" }))
+    await screen.findByText("1 failed")
+    expect(screen.getByRole("heading", { name: "#room-2" })).toBeVisible()
+    expect(screen.getByRole("combobox")).toHaveValue("2")
+  })
+
+  it("groups email and chat, keeps failures visible, and reopens a settled receipt", async () => {
+    const [chat, setChat] = createSignal<TelegramCardState>("pending")
+    const [email, setEmail] = createSignal<TelegramCardState>("pending")
+    const common = {
+      decisionError: () => "",
+      onDiscard: vi.fn(),
+      onSend: vi.fn(),
+      setDraft: vi.fn(),
+      onReload: vi.fn(),
+      setStatusRef: vi.fn(),
+    }
+    render(() => (
+      <SendProgress>
+        <TelegramSendApproval
+          {...common}
+          approvalId="chat"
+          state={chat}
+          provider="discord"
+          presentation={() => makeRow(ALL_CHAT_APPS[0]!).presentation!}
+          draft={() => undefined}
+          placeholderText={() => ""}
+          result={() => undefined}
+        />
+        <EmailSendApproval
+          {...common}
+          approvalId="email"
+          state={email}
+          presentation={() => ({
+            kind: "email_send",
+            provider: "gmail",
+            sender: "me@example.com",
+            to: ["sam@example.com"],
+            subject: "Plans",
+            body: "Hi Sam",
+            hasSubject: true,
+            editable: true,
+            editableFields: ["body"],
+          })}
+          draft={() => ({})}
+          outcome={() => "sent"}
+        />
+      </SendProgress>
+    ))
+    await screen.findByText("2 pending")
+    setChat("failed")
+    flush()
+    expect(screen.getByText("1 failed")).toBeVisible()
+    expect(screen.getByRole("heading", { name: "#releases" })).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Next pending" }))
+    flush()
+    expect(screen.getByRole("heading", { name: "Plans" })).toBeVisible()
+    setEmail("applied")
+    flush()
+    expect(screen.getByRole("heading", { name: "#releases" })).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Collapse" }))
+    flush()
+    expect(screen.queryByRole("combobox")).toBeNull()
+    setChat("rejected")
+    flush()
+    expect(screen.getByText("1 completed")).toBeVisible()
+    expect(screen.getByText("1 skipped")).toBeVisible()
+    expect(screen.queryByRole("combobox")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Review messages" }))
+    flush()
+    expect(screen.getByRole("combobox")).toBeVisible()
+    expect(common.onSend).not.toHaveBeenCalled()
   })
 
   for (const app of ALL_CHAT_APPS) {
