@@ -76617,6 +76617,42 @@
     "{{count}} waiting for you": {
       "hash": "d638b4d62ff1dfd5",
       "source": "{{count}} waiting for you"
+    },
+    "Keep conversations feeling quick": {
+      "source": "Keep conversations feeling quick",
+      "hash": "33e274dff1548911"
+    },
+    "Return to recent agent replies faster": {
+      "source": "Return to recent agent replies faster",
+      "hash": "3cc76f83bfe7774b"
+    },
+    "Switching between agents now keeps their latest conversation pages ready while releasing older pages you are not viewing. This helps preserve a quick return to recent replies without holding on to as much conversation history.": {
+      "source": "Switching between agents now keeps their latest conversation pages ready while releasing older pages you are not viewing. This helps preserve a quick return to recent replies without holding on to as much conversation history.",
+      "hash": "5cbfebcda45160a4"
+    },
+    "Ditto Desktop's Telegram connection now uses an updated security component to address a vulnerability in how it handles message data.": {
+      "hash": "38b4239865a6076b",
+      "source": "Ditto Desktop's Telegram connection now uses an updated security component to address a vulnerability in how it handles message data."
+    },
+    "Hear the Needs you count clearly": {
+      "hash": "51e89956fcca0c47",
+      "source": "Hear the Needs you count clearly"
+    },
+    "Make waiting requests easier to understand": {
+      "hash": "5785d47bf97334ab",
+      "source": "Make waiting requests easier to understand"
+    },
+    "Strengthen security for Telegram connections": {
+      "hash": "13bf4202ac0052b1",
+      "source": "Strengthen security for Telegram connections"
+    },
+    "The Needs you tab now has an accessible name that includes how many requests are waiting. Screen readers also hear count changes as a separate status update.": {
+      "hash": "c8a22336682094d6",
+      "source": "The Needs you tab now has an accessible name that includes how many requests are waiting. Screen readers also hear count changes as a separate status update."
+    },
+    "Update Telegram connection security": {
+      "hash": "e06b03f9fbdce087",
+      "source": "Update Telegram connection security"
     }
   }
 }
