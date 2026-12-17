@@ -121,7 +121,7 @@ import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
 import { wasTurnStopRequested } from "@/lib/stopRequestedTurns"
 import { wasUnreadableThreadReported } from "@/lib/chat/unreadableThreads"
 import { announceStrongestModel } from "@/lib/strongestModelNotice"
-import { applyChatEmoteEvent, notifyMemoryOrbPulse } from "@/lib/chatEmote"
+import { applyChatEmoteEvent } from "@/lib/chatEmote"
 import {
   applyChatProgressEvent,
   beginChatProgressTurn,
@@ -1131,7 +1131,6 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
               streamPlan.identity
             )
           } else if (streamPlan.phase === "seed-memories") {
-            notifyMemoryOrbPulse(streamPlan.graphId, streamPlan.sessionId)
             conversation.addRemoteSeedMemories(
               streamPlan.sessionId,
               streamPlan.data,

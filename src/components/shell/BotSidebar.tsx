@@ -54,14 +54,12 @@ import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
-import { activeChatEmote, memoryOrbPulseCount } from "@/lib/chatEmote"
+import { activeChatEmote } from "@/lib/chatEmote"
 import {
   announceSidebarBurrowIfSwitching,
   beginPixelStageSwitch,
   clearPendingPixelStage,
-  pendingPixelStage,
   pixelStageKeyFor,
-  stagedPixelAgentId,
 } from "@/lib/pixelStage"
 import { thinkingNameForAgent } from "@/components/shell/thinkingAgentName"
 import { mainAgentVisibleName } from "@/lib/mainAgentIdentity"
@@ -712,7 +710,7 @@ export default function BotSidebar(props: {
   /**
    * The row's selection: a click not yet opened wins over the open chat.
    * Phone home is a full-screen inbox (not a pane beside an open chat), so no
-   * agent row is marked selected or departed there.
+   * agent row is marked selected there.
    */
   const isShownActive = (agent: ChatAgent): boolean => {
     if (props.mobile) return false
@@ -752,22 +750,6 @@ export default function BotSidebar(props: {
     agent.kind === "main"
       ? mainAgentVisibleName(agent.name, t(msg("Ditto")))
       : agent.name
-
-  const isDeparted = (agent: ChatAgent): boolean => {
-    if (props.mobile) return false
-    if (
-      typeof agent.metadata.logoKey === "string" &&
-      agent.metadata.logoKey.length > 0
-    )
-      return false
-    if (!isShownActive(agent)) return false
-    const key = pixelStageKeyFor(agent)
-    return (
-      pendingAgentId() === agent.id ||
-      pendingPixelStage()?.agentKey === key ||
-      stagedPixelAgentId() === key
-    )
-  }
 
   // Every agent, Ditto included, opens on its conversation's latest messages;
   // no thread is created. Threads are started only on purpose (New Thread in
@@ -1219,11 +1201,6 @@ export default function BotSidebar(props: {
                         size={props.mobile ? 44 : 40}
                         working={isWorking(main())}
                         active={isShownActive(main())}
-                        departed={isDeparted(main())}
-                        memoryPulse={memoryOrbPulseCount(
-                          main().kgId || null,
-                          mainThreadOf(main())
-                        )}
                         mood={
                           activeChatEmote(
                             main().kgId || null,
@@ -1602,11 +1579,6 @@ export default function BotSidebar(props: {
                                   size={props.mobile ? 44 : 36}
                                   working={isWorking(agent())}
                                   active={isShownActive(agent())}
-                                  departed={isDeparted(agent())}
-                                  memoryPulse={memoryOrbPulseCount(
-                                    agent().kgId || null,
-                                    mainThreadOf(agent())
-                                  )}
                                 />
                                 <span class="bot-row__copy">
                                   <span class="bot-row__name">

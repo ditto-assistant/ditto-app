@@ -33,13 +33,6 @@ export default function AgentAvatar(props: {
   working?: boolean
   /** Currently open agent. */
   active?: boolean
-  /**
-   * Sidebar/rail slot only: this agent has burrowed down out of its slot
-   * because its live Pixel companion is currently on stage in the chat.
-   */
-  departed?: boolean
-  /** Incrementing pulse counter for memory recall highlights on the sidebar orb. */
-  memoryPulse?: number
   /** Optional live emotive mood (e.g. from the active Jev emote stream). */
   mood?: ChatEmoteMood
 }) {
@@ -105,8 +98,6 @@ export default function AgentAvatar(props: {
             pixelLook={storedPixelLook(props.agent.metadata.avatar)}
             working={props.working}
             active={props.active}
-            departed={props.departed}
-            memoryPulse={props.memoryPulse}
             mood={props.mood}
           />
         }

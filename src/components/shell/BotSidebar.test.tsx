@@ -2228,14 +2228,15 @@ describe("BotSidebar", () => {
     expect(mocks.refetch).toHaveBeenCalled()
   })
 
-  it("renders the animated MemoryOrb in the departed selected agent slot for Main Ditto and custom agents", () => {
+  it("keeps the selected agent avatar visible for Main Ditto and custom agents", () => {
     claimPixelStage("main")
     render(() => <BotSidebar />)
     const ditto = screen.getByRole("button", { name: "Ditto" })
     const ops = screen.getByRole("button", { name: /^Ops agent Keeps/ })
     expect(ditto).toHaveAttribute("aria-current", "page")
+    expect(ditto.querySelector('[data-testid="sidebar-memory-orb"]')).toBeNull()
     expect(
-      ditto.querySelector('[data-testid="sidebar-memory-orb"]')
+      ditto.querySelector(".pixel-avatar--active .pixel-avatar__svg")
     ).not.toBeNull()
     expect(ops).not.toHaveAttribute("aria-current")
     expect(ops.querySelector('[data-testid="sidebar-memory-orb"]')).toBeNull()
@@ -2249,6 +2250,9 @@ describe("BotSidebar", () => {
     expect(activeOps).toHaveAttribute("aria-current", "page")
     expect(
       activeOps.querySelector('[data-testid="sidebar-memory-orb"]')
+    ).toBeNull()
+    expect(
+      activeOps.querySelector(".pixel-avatar--active .pixel-avatar__svg")
     ).not.toBeNull()
     expect(inactiveDitto).not.toHaveAttribute("aria-current")
     expect(
@@ -2265,12 +2269,13 @@ describe("BotSidebar", () => {
     flush()
 
     // On the click frame itself (before navigation fires navigation), the
-    // sidebar row is already selected/departed AND the companion stage preview
+    // sidebar row is already selected AND the companion stage preview
     // + burrow timestamp are already set so the bottom-right companion starts
     // switching in the same frame.
     expect(ops).toHaveAttribute("aria-current", "page")
+    expect(ops.querySelector('[data-testid="sidebar-memory-orb"]')).toBeNull()
     expect(
-      ops.querySelector('[data-testid="sidebar-memory-orb"]')
+      ops.querySelector(".pixel-avatar--active .pixel-avatar__svg")
     ).not.toBeNull()
     expect(pendingPixelStage()?.agentKey).toBe("ops")
     expect(latestSidebarBurrow()?.agentId).toBe("ops")

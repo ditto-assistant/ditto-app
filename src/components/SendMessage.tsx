@@ -506,6 +506,7 @@ import { useAgentTools } from "@/hooks/useAgentTools"
 import { useThreadToolPolicy } from "@/hooks/useThreadToolPolicy"
 import { useArtifactOwnerAgents, useChatAgents } from "@/hooks/useChatAgents"
 import { useCachedAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
+import { useMentionFileTerm } from "@/hooks/useMentionFileTerm"
 import { useMentionableParticipants } from "@/hooks/useMentionableParticipants"
 import {
   buildSpaceMentionOptions,
@@ -2994,6 +2995,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   // The mention catalog is ONE narrow request, not the agent's whole corpus
   // paged to exhaustion. Bookmarks/memories are excluded server-side.
+  const fileTerm = useMentionFileTerm(mentionQuery, contextPickerActive)
   const mentionFiles = useAgentMentionArtifacts(
     () => activeThreadId() ?? MAIN_SESSION_ID,
     {
@@ -3001,7 +3003,7 @@ export default function SendMessage(props: SendMessageProps) {
       // The typed term goes to the server, so a file older than the newest
       // page is still findable. The client-side fuzzy rank still runs over
       // whatever comes back, which is what keeps typing responsive.
-      query: () => mentionQuery(),
+      query: fileTerm,
     }
   )
   // No paging effect: the mention catalog is a single bounded request now,
@@ -3243,13 +3245,13 @@ export default function SendMessage(props: SendMessageProps) {
   let retainedMentionScope = ""
   let retainedMentionItems: MentionOption[] = []
   const mentionItems = createMemo<MentionOption[]>(() => {
-    const scope = `${authUser()?.uid ?? ""}\0${activeGraph().kgID}\0${
+    const scope = `${accountScopedStateVersion()}\0${authUser()?.uid ?? ""}\0${activeGraph().kgID}\0${
       activeThreadId() ?? MAIN_SESSION_ID
     }`
-    // `mentionFiles`'s query key embeds the typed term; with the `.data` read
-    // untracked below, THIS read is what makes each keystroke re-rank the
-    // mention list. Tracked here in the same scope, per the helper's contract.
-    void mentionQuery()
+    // Rebuild the catalog on server query changes, not every keystroke.
+    // mentionFiltered reads the live query for immediate local ranking.
+    void fileTerm()
+    void mentionFiles.dataUpdatedAt
     if (!mentionActive()) {
       if (retainedMentionScope !== scope) {
         retainedMentionScope = scope
@@ -3279,9 +3281,9 @@ export default function SendMessage(props: SendMessageProps) {
     // that `data` is present, so the reads also carry `?? []` (#2713 shape).
     //
     // Key tracking per the helper's contract: `mentionFiles`'s key embeds the
-    // typed `mentionQuery()`, `agentId`, `uid`, `kg` and thread (the last
+    // settled `fileTerm()`, `agentId`, `uid`, `kg` and thread (the last
     // four via `scope` above); `githubRepos`'s key embeds `uid` only. Both
-    // are tracked in this scope, so a keystroke or an account/thread switch
+    // are tracked in this scope, so a term or an account/thread switch
     // re-runs the memo and re-reads the (possibly new) entry.
     const connectedApps =
       composioApps.status !== "success"
@@ -3423,22 +3425,29 @@ export default function SendMessage(props: SendMessageProps) {
               },
             }
           })
-    const files: MentionOption[] =
-      mentionFiles.status !== "success" || pendingAgentThread()
-        ? []
-        : (untrackedQueryData(mentionFiles) ?? []).map((file) => {
-            const token = artifactMentionToken(file.path, file.id)
-            return {
-              key: `artifact:${file.id}`,
-              kind: "artifact",
-              label: file.title || file.path,
-              displayLabel: file.path,
-              detail: file.path,
-              token,
-              trailing: file.fileType,
-              contextMention: { type: "artifact", id: file.id, token },
-            }
-          })
+    // Keep already shown files searchable while the next server term
+    // resolves. Never borrow rows across users, spaces, or threads.
+    const files: MentionOption[] = pendingAgentThread()
+      ? []
+      : mentionFiles.status === "pending" &&
+          retainedMentionScope === scope &&
+          fileTerm()
+        ? retainedMentionItems.filter((item) => item.kind === "artifact")
+        : mentionFiles.status !== "success"
+          ? []
+          : (untrackedQueryData(mentionFiles) ?? []).map((file) => {
+              const token = artifactMentionToken(file.path, file.id)
+              return {
+                key: `artifact:${file.id}`,
+                kind: "artifact",
+                label: file.title || file.path,
+                displayLabel: file.path,
+                detail: file.path,
+                token,
+                trailing: file.fileType,
+                contextMention: { type: "artifact", id: file.id, token },
+              }
+            })
     const policy = mentionPolicy()
     retainedMentionScope = scope
     // Saved workflows that can be started by hand right now. Picking one and
@@ -3484,7 +3493,6 @@ export default function SendMessage(props: SendMessageProps) {
 
   const mentionFiltered = createMemo(() => {
     const q = mentionQuery().trim().toLowerCase()
-    const matches = (item: MentionOption) => mentionMatchesQuery(item, q)
     if (skillPickerActive()) {
       if (threadPolicyPending() || skillPolicyError()) return []
       const allowed = activeAllowedTools()
@@ -3540,25 +3548,29 @@ export default function SendMessage(props: SendMessageProps) {
       "mcp_server",
       "repository",
     ]
+    // Score each candidate once. Recomputing fuzzy matches inside the
+    // sort comparator multiplies that work on every keystroke.
+    const groups = new Map<
+      MentionOption["kind"],
+      { item: MentionOption; score: number }[]
+    >()
+    for (const item of mentionItems()) {
+      let score = 0
+      if (item.kind === "artifact") {
+        score = fuzzyFileScore(q, `${item.label} ${item.detail}`)
+        if (!Number.isFinite(score)) continue
+      } else if (q) {
+        if (!mentionMatchesQuery(item, q)) continue
+        score = mentionMatchScore(item, q)
+      }
+      const group = groups.get(item.kind)
+      if (group) group.push({ item, score })
+      else groups.set(item.kind, [{ item, score }])
+    }
     return kinds.flatMap((kind) => {
-      const matching = mentionItems()
-        .filter(
-          (item) =>
-            item.kind === kind &&
-            (kind === "artifact"
-              ? Number.isFinite(
-                  fuzzyFileScore(q, `${item.label} ${item.detail}`)
-                )
-              : matches(item))
-        )
-        .sort((a, b) =>
-          kind === "artifact"
-            ? fuzzyFileScore(q, `${a.label} ${a.detail}`) -
-              fuzzyFileScore(q, `${b.label} ${b.detail}`)
-            : q
-              ? mentionMatchScore(a, q) - mentionMatchScore(b, q)
-              : 0
-        )
+      const matching = (groups.get(kind) ?? [])
+        .sort((a, b) => a.score - b.score)
+        .map((entry) => entry.item)
       if (kind !== "app") return matching.slice(0, maxPerGroup)
       const expanded = mentionAppsExpanded()
       const apps = expanded ? matching : matching.slice(0, maxPerGroup)
@@ -11946,6 +11958,7 @@ export default function SendMessage(props: SendMessageProps) {
                                 (mentionPolicy().kind === "pending" &&
                                   !agentToolCatalogError() &&
                                   activeGraph().canWrite))) ||
+                            fileTerm() !== mentionQuery().trim() ||
                             mentionFiles.isFetching
                           )
                     }

@@ -148,9 +148,6 @@ function emoteScopeKey(graphId?: string | null, sessionId?: string | null) {
 const [emotesByScope, setEmotesByScope] = createSignal<
   Record<string, ChatEmoteState>
 >({})
-const [memoryPulseByScope, setMemoryPulseByScope] = createSignal<
-  Record<string, number>
->({})
 
 let nextSeq = 0
 let nextDraftSeq = 0
@@ -268,32 +265,9 @@ export function activeChatEmote(
   return emotesByScope()[emoteScopeKey(graphId, sessionId)]
 }
 
-/**
- * Trigger a Memory Orb glow pulse for the given thread when memories are
- * recalled or saved.
- */
-export function notifyMemoryOrbPulse(
-  graphId?: string | null,
-  sessionId?: string | null
-): void {
-  const key = emoteScopeKey(graphId, sessionId)
-  setMemoryPulseByScope((prev) => ({
-    ...prev,
-    [key]: (prev[key] ?? 0) + 1,
-  }))
-}
-
-export function memoryOrbPulseCount(
-  graphId?: string | null,
-  sessionId?: string | null
-): number {
-  return memoryPulseByScope()[emoteScopeKey(graphId, sessionId)] ?? 0
-}
-
 /** Test / sign-out reset helper. */
 export function resetChatEmotes(): void {
   setEmotesByScope({})
-  setMemoryPulseByScope({})
   activeDraftSeqByScope.clear()
   appliedDraftSeqByScope.clear()
   nextSeq = 0
