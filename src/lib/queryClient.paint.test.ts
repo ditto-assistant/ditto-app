@@ -66,3 +66,13 @@ it("does not wait for a frame in a background tab", async () => {
   expect(frames).toHaveLength(0)
   expect(await persister.restoreClient()).toEqual(snapshot())
 })
+
+it("restores a large unicode snapshot after a cache write", async () => {
+  const persister = await setup()
+  const client = { ...snapshot(), buster: "你好💬".repeat(75000) }
+  const write = persister.persistClient(client)
+  frames.shift()!()
+  await write
+  const restored = await persister.restoreClient()
+  expect(restored?.buster === client.buster).toBe(true)
+})
