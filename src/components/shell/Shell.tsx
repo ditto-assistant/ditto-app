@@ -1217,9 +1217,15 @@ export default function Shell(props: ShellProps) {
         }}
         data-app-shell="v2"
       >
+        {/* Skip links set aria-current="false" on purpose. The router marks
+            every plain anchor whose href resolves to the current location as
+            aria-current="page", and a hash-only href always does, so screen
+            readers announced "Skip to main content, current page" (DITTO-4081).
+            The router never overwrites an aria-current the author set. */}
         <a
           href="#main-content"
           class="skip-link"
+          aria-current="false"
           aria-hidden={sidebarMounted() ? "true" : undefined}
           tabindex={sidebarMounted() ? -1 : undefined}
           onClick={(event) => {
@@ -1233,6 +1239,7 @@ export default function Shell(props: ShellProps) {
           <a
             href="#chat-composer"
             class="skip-link skip-link-composer"
+            aria-current="false"
             aria-hidden={sidebarMounted() ? "true" : undefined}
             tabindex={sidebarMounted() ? -1 : undefined}
             onClick={(event) => {
