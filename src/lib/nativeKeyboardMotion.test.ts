@@ -115,6 +115,33 @@ describe("native keyboard timeline ownership", () => {
     dispose = undefined
     expectReleased()
   })
+  it("animates the Android composer without reflowing the shell on every frame", () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      }
+    )
+    mocks.android = true
+    document.body.className = "platform-native platform-android"
+    const shell = document.querySelector<HTMLElement>(".product-shell")!
+    const footer = document.querySelector<HTMLElement>(
+      ".mobile-command-region"
+    )!
+    shell.append(footer)
+    document.querySelector<HTMLElement>("#composer")!.focus()
+    dispose = installNativeKeyboardMotion()
+    send()
+    expect(animations).toHaveLength(1)
+    expect(vi.mocked(footer.animate).mock.contexts[0]).toBe(footer)
+    expect(footer.hasAttribute("data-native-keyboard-animating")).toBe(true)
+    send(0)
+    expect(animations[0].cancel).toHaveBeenCalledTimes(1)
+    expect(footer.hasAttribute("data-native-keyboard-animating")).toBe(false)
+    expect(shell.childElementCount).toBe(1)
+  })
+
   it("hands Android back to viewport resizing and can reopen the composer", () => {
     mocks.android = true
     document.body.className = "platform-native platform-android"
