@@ -183,6 +183,7 @@ declare global {
   interface Window {
     __dittoSimulator?: {
       openThread: (threadId: string | null) => void
+      seedNavigationCache: () => void
       openMainThread: () => void
       openNewChat: () => void
       openFilesSurface: () => void
@@ -613,6 +614,18 @@ export function installSimulatorControls(
       requestMainAgent()
       threads.setActiveThreadId(threadId === "main" ? null : threadId)
     }),
+    // A large restored account can force a Date-aware cache write during
+    // an otherwise local navigation. Keep this fixture out of normal boot.
+    seedNavigationCache: () => {
+      queryClient.setQueryData(
+        ["simulator-navigation-cache"],
+        Array.from({ length: 24000 }, (_, id) => ({
+          id,
+          created: new Date(1700000000000 + id),
+          text: "A representative cached record for navigation testing",
+        }))
+      )
+    },
     openMainThread: navigationCommand(() => {
       clearPendingAgentThread()
       requestMainAgent()

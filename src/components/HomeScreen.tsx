@@ -121,7 +121,12 @@ export default function HomeScreen() {
 
   // Prefetch lazy-loaded modal chunks after app is interactive
   onSettled(() => {
-    if (import.meta.env.VITE_SIMULATOR) return
+    // Offline navigation benchmarks should exercise the production preload.
+    if (
+      import.meta.env.VITE_SIMULATOR &&
+      !new URLSearchParams(window.location.search).has("simPrefetch")
+    )
+      return
     prefetchModals()
   })
 

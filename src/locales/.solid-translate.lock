@@ -76725,6 +76725,30 @@
     "The browser tab title now reflects the chat, Library tab, or Settings page you’re viewing, making it easier to identify where you are when navigating between tabs.": {
       "hash": "770ec79007d4588c",
       "source": "The browser tab title now reflects the chat, Library tab, or Settings page you’re viewing, making it easier to identify where you are when navigating between tabs."
+    },
+    "Match Settings tab titles": {
+      "source": "Match Settings tab titles",
+      "hash": "ab3372c194842a62"
+    },
+    "The browser tab now uses the same page title shown in Settings navigation, so pages such as Privacy & security and Account are easier to recognize.": {
+      "source": "The browser tab now uses the same page title shown in Settings navigation, so pages such as Privacy & security and Account are easier to recognize.",
+      "hash": "443da94834cc47cb"
+    },
+    "Use the Settings page heading in the browser tab": {
+      "source": "Use the Settings page heading in the browser tab",
+      "hash": "638c73c9c920344b"
+    },
+    "Keep chat replies visible during consecutive saves": {
+      "hash": "a97979413f5f703a",
+      "source": "Keep chat replies visible during consecutive saves"
+    },
+    "See replies sooner": {
+      "hash": "fced124c770710f7",
+      "source": "See replies sooner"
+    },
+    "When Ditto saves several memories in a row, its reply can appear without waiting for the sequence to finish. Chat also skips layout work the composer and drawer don’t need, keeping interactions more responsive.": {
+      "hash": "127a90583a54cc76",
+      "source": "When Ditto saves several memories in a row, its reply can appear without waiting for the sequence to finish. Chat also skips layout work the composer and drawer don’t need, keeping interactions more responsive."
     }
   }
 }
