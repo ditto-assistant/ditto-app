@@ -337,6 +337,7 @@ import { NotificationsSurface } from "@/components/notifications/NotificationsPa
 import {
   getNotification,
   ingestSocketNotification,
+  notificationsPopoverOpen,
   removeNotification,
   setNotificationScope,
   upsertNotification,
@@ -3042,7 +3043,14 @@ const SettingsEscapeHotkey: Component = () => {
   createHotkey(
     "Escape",
     (event: KeyboardEvent) => {
-      if (event.defaultPrevented || hasOpenModal() || hasActiveModalRoot()) {
+      // An open header drawer (notifications) owns Escape: it closes
+      // itself and Settings stays put (DITTO-4089).
+      if (
+        event.defaultPrevented ||
+        hasOpenModal() ||
+        hasActiveModalRoot() ||
+        notificationsPopoverOpen()
+      ) {
         return
       }
       event.preventDefault()
