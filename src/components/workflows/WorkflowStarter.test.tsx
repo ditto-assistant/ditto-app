@@ -27,7 +27,7 @@ vi.mock("@/hooks/useRecipes", () => ({
 }))
 
 function mount(
-  id: "weekly-wins" | "follow-up-tracker" = "weekly-wins",
+  id: "weekly-meal-plan" | "weekly-wins" | "follow-up-tracker" = "weekly-wins",
   personal = true
 ) {
   const open = vi.fn()
@@ -61,7 +61,7 @@ describe("shared workflow starters", () => {
       expect(starterId(value)).toBeNull()
     }
   })
-  it.each(["weekly-wins", "follow-up-tracker"] as const)(
+  it.each(["weekly-meal-plan", "weekly-wins", "follow-up-tracker"] as const)(
     "only applies %s on click and opens the saved workflow",
     async (id) => {
       expect(starterId(id)).toBe(id)

@@ -6,7 +6,11 @@ import { queryData } from "@/lib/queryData"
 import { PrimaryAction, SecondaryAction } from "./WorkflowActions"
 
 export function starterId(value: unknown) {
-  return value === "weekly-wins" || value === "follow-up-tracker" ? value : null
+  return value === "weekly-meal-plan" ||
+    value === "weekly-wins" ||
+    value === "follow-up-tracker"
+    ? value
+    : null
 }
 
 // Links identify a curated catalog entry only. Opening a link (including an
@@ -28,19 +32,26 @@ export function WorkflowStarter(props: {
   onCleanup(() => {
     disposed = true
   })
+  const meals = () => props.id === "weekly-meal-plan"
   const weekly = () => props.id === "weekly-wins"
   const description = () =>
-    weekly()
+    meals()
       ? t(
           msg(
-            "Turn the last 7 days of Ditto memories into a draft with what you finished, what’s in progress and where you need help."
+            "Get seven dinners and one grocery list grouped by aisle. Ditto uses food preferences you’ve shared or starts with simple meals."
           )
         )
-      : t(
-          msg(
-            "Check the last 14 days of Ditto memories for promises you made. Get a private alert if any still look open."
+      : weekly()
+        ? t(
+            msg(
+              "Turn the last 7 days of Ditto memories into a draft with what you finished, what’s in progress and where you need help."
+            )
           )
-        )
+        : t(
+            msg(
+              "Check the last 14 days of Ditto memories for promises you made. Get a private alert if any still look open."
+            )
+          )
   const offer = () =>
     queryData(catalog)?.templates.find(
       (item) =>
@@ -84,9 +95,11 @@ export function WorkflowStarter(props: {
   return (
     <section class="mb-4 space-y-3 rounded-xl border border-border bg-card p-4 sm:p-5">
       <h2 class="text-lg font-semibold">
-        {weekly()
-          ? t(msg("Draft my weekly update"))
-          : t(msg("Find my open promises"))}
+        {meals()
+          ? t(msg("Plan my dinners for the week"))
+          : weekly()
+            ? t(msg("Draft my weekly update"))
+            : t(msg("Find my open promises"))}
       </h2>
       <p class="max-w-prose text-sm">{description()}</p>
       <Show
