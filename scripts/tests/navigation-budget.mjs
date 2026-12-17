@@ -243,7 +243,7 @@ try {
       pick,
       name === "memories"
         ? ".memory-graph-header h1, [data-main-surface=memories] h1"
-        : root + " :is(h1,h2,p)"
+        : root + " :is(h1,h2,h3,p)"
     )
   }
   await page.keyboard.press("Control+,")
