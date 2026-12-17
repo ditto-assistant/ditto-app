@@ -1,3 +1,4 @@
+import { ChatGPTScope } from "./ChatGPTScope"
 import { CheckCircle2, FileUp, Loader2 } from "lucide-solid"
 import { For, Match, Show, Switch } from "solid-js"
 import type { PassportJob, PassportVendorID } from "@/api/passport"
@@ -37,6 +38,9 @@ function Samples(props: { job: PassportJob }) {
         </p>
       </Show>
       <Show when={props.job.sample.length > 0}>
+        <p>
+          <T>Sample conversations</T>
+        </p>
         <div class="divide-y divide-border rounded-xl border border-border px-3">
           <For each={props.job.sample.slice(0, 5)}>
             {(sample, index) => (
@@ -71,8 +75,9 @@ function Samples(props: { job: PassportJob }) {
       >
         <p class="leading-relaxed">
           <T>
-            All memories in this export will be saved permanently in your
-            Personal Space. Duplicates are skipped. You can’t undo this import.
+            All memories, including those outside the sample, will be saved
+            permanently in your Personal Space. Duplicates are skipped. You
+            can’t undo this import.
           </T>
         </p>
       </Show>
@@ -109,6 +114,8 @@ export default function HistoryImportCard(props: HistoryImportProps) {
           read: card.packing()?.filesRead ?? 0,
           total: card.packing()?.totalFiles ?? 0,
         })
+      case "choosing":
+        return t(msg("Review on this device"))
       case "uploading":
         return t(msg("Uploading for preview…"))
       case "parsing":
@@ -137,6 +144,7 @@ export default function HistoryImportCard(props: HistoryImportProps) {
   }
   const busy = () =>
     [
+      "choosing",
       "loading",
       "checking",
       "packing",
@@ -145,6 +153,7 @@ export default function HistoryImportCard(props: HistoryImportProps) {
       "committing",
     ].includes(phase())
   const canCancel = () =>
+    (phase() === "choosing" && !card.choice()) ||
     ["pick", "packing", "uploading", "parsing", "preview_ready"].includes(
       phase()
     )
@@ -190,6 +199,14 @@ export default function HistoryImportCard(props: HistoryImportProps) {
         </div>
 
         <Switch>
+          <Match when={phase() === "choosing"}>
+            <Show
+              when={card.choice()}
+              fallback={<T>Preparing conversations…</T>}
+            >
+              {(choice) => <ChatGPTScope choice={choice()} />}
+            </Show>
+          </Match>
           <Match when={phase() === "pick"}>
             <label class="block space-y-1">
               <span class="font-medium">
@@ -300,10 +317,19 @@ export default function HistoryImportCard(props: HistoryImportProps) {
                     )}
                   </Show>
                   <p class="text-muted-foreground">
-                    <T>
-                      Preview uploads your file to Ditto. You decide whether to
-                      save any memories.
-                    </T>
+                    <Show
+                      when={vendor() === "chatgpt"}
+                      fallback={
+                        <T>
+                          Preview uploads your file to Ditto. You decide whether
+                          to save any memories.
+                        </T>
+                      }
+                    >
+                      <T>
+                        Choose conversations on this device before uploading.
+                      </T>
+                    </Show>
                   </p>
                 </div>
               )}
@@ -333,7 +359,9 @@ export default function HistoryImportCard(props: HistoryImportProps) {
           </Match>
           <Match when={phase() === "cancelled"}>
             <p>
-              <T>No memories were saved. You can review this preview again.</T>
+              <T>
+                No memories were saved. The uploaded preview is still available.
+              </T>
             </p>
           </Match>
           <Match when={phase() === "error"}>
