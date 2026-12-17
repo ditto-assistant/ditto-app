@@ -10,10 +10,10 @@ export function replyTurn(list: Element) {
   // Timeline order can differ from page order after reconciliation.
   const rows = Array.from(list.querySelectorAll(".message-pair"))
   const latest = rows.find((row) => row.hasAttribute("data-latest-turn"))
-  const saved = (row: Element) =>
-    row.querySelector('.agent-activity-note[data-kind="saved"]')
-  if (!latest || !saved(latest)) return latest
-  return rows.reverse().find((row) => !saved(row))
+  const activity = (row: Element) => row.querySelector(".agent-activity-note")
+  if (!latest || !activity(latest)) return latest
+  const turn = rows.reverse().find((row) => !activity(row))
+  return turn?.querySelector(body) ? turn : undefined
 }
 
 type TextPaint = PerformanceEntry & {

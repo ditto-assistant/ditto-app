@@ -21,18 +21,23 @@ it("logs only bounded integer timings including missing paint", () => {
     expect(formatAgentPaint(bad)).toBeUndefined()
 })
 
-it("only looks past trailing saved notes on a settled feed", () => {
-  const row = (latest: boolean, saved = false) => ({
+it("only looks past trailing activity notes on a settled feed", () => {
+  const row = (latest: boolean, kind = "reply") => ({
     hasAttribute: (key: string) => latest && key === "data-latest-turn",
     querySelector: (selector: string) =>
-      saved && selector === '.agent-activity-note[data-kind="saved"]',
+      selector === ".agent-activity-note"
+        ? kind === "exchange" || kind === "saved"
+        : selector === '[data-reply-role="assistant"] .markdown-content' &&
+          kind === "reply",
   })
   const read = (...rows: ReturnType<typeof row>[]) =>
     replyTurn({ querySelectorAll: () => rows } as unknown as Element)
   const answer = row(false)
-  const note = row(true, true)
-  const pending = row(true)
-  expect(read(answer, row(false, true), note)).toBe(answer)
+  const note = row(true, "saved")
+  const pending = row(true, "pending")
+  expect(read(answer, row(false, "exchange"), note)).toBe(answer)
+  expect(read(answer, row(false, "pending"), note)).toBeUndefined()
+  expect(read(answer, row(false, "saved"), note)).toBe(answer)
   expect(read(answer, pending)).toBe(pending)
   expect(read(note, answer)).toBe(answer)
   expect(read(note)).toBeUndefined()
