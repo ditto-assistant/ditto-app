@@ -76885,6 +76885,30 @@
     "Open agents and tools sooner": {
       "hash": "f06717227a776698",
       "source": "Open agents and tools sooner"
+    },
+    "Ditto Desktop now prepares Temporary Chat and Memory when you open Tools, so they can be ready sooner when selected.": {
+      "hash": "9bc4b75cb4a80395",
+      "source": "Ditto Desktop now prepares Temporary Chat and Memory when you open Tools, so they can be ready sooner when selected."
+    },
+    "Ditto now limits avatar clipping and ripple effects to when the avatar is away, reducing background rendering work while keeping the animation for when it matters.": {
+      "hash": "5c32cf58beab179b",
+      "source": "Ditto now limits avatar clipping and ripple effects to when the avatar is away, reducing background rendering work while keeping the animation for when it matters."
+    },
+    "Keep the app feeling responsive": {
+      "hash": "fb54ff62f45400b9",
+      "source": "Keep the app feeling responsive"
+    },
+    "Open Desktop tools faster": {
+      "hash": "73b5e3811a9f65a5",
+      "source": "Open Desktop tools faster"
+    },
+    "Prepare bundled tools as the menu opens": {
+      "hash": "1576a82f53520714",
+      "source": "Prepare bundled tools as the menu opens"
+    },
+    "Reduce unnecessary avatar animation work": {
+      "hash": "d678b8896d06c92e",
+      "source": "Reduce unnecessary avatar animation work"
     }
   }
 }
