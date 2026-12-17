@@ -1,3 +1,5 @@
+import { hasConversationArchive } from "@/lib/chatHistoryIntent"
+import { useChatGPTScope } from "./ChatGPTScope"
 import { createEffect, createSignal, untrack } from "solid-js"
 import {
   commitPassportImport,
@@ -63,6 +65,7 @@ type Phase =
   | "loading"
   | "pick"
   | "packing"
+  | "choosing"
   | "uploading"
   | "checking"
   | "parsing"
@@ -75,6 +78,7 @@ type Phase =
 
 export function useHistoryImport(props: HistoryImportProps) {
   const t = useT()
+  const local = useChatGPTScope()
   const auth = useAuth()
   const consent = useAIDataConsent()
   const graph = useActiveGraphState()
@@ -409,7 +413,7 @@ export function useHistoryImport(props: HistoryImportProps) {
         return
       }
     }
-    const signal = begin("uploading")
+    const signal = begin(provider === "chatgpt" ? "choosing" : "uploading")
     const request = { user: actor, signal }
     try {
       payload = await prepareHistoryImportFile(payload, provider)
@@ -474,6 +478,25 @@ export function useHistoryImport(props: HistoryImportProps) {
         )
         setPhase("pick")
         return
+      }
+      if (provider === "chatgpt" || (await hasConversationArchive(payload))) {
+        if (!valid(signal)) return
+        setPhase("choosing")
+        signal.addEventListener("abort", local.cancel, { once: true })
+        const subset = await local.choose(payload, provider).catch(() => {
+          if (valid(signal))
+            setMessage(
+              t(
+                msg(
+                  "Can’t preview this ZIP. Check the source and choose an export with up to 64 MiB of uncompressed conversations."
+                )
+              )
+            )
+        })
+        if (!valid(signal)) return
+        if (!subset) return setPhase("pick")
+        payload = subset
+        setPhase("uploading")
       }
       if (!(await permitted(signal, "pick")) || !valid(signal)) return
       if (provider === "ditto" && credential()) {
@@ -620,6 +643,7 @@ export function useHistoryImport(props: HistoryImportProps) {
 
   return {
     current,
+    choice: local.choice,
     phase,
     job,
     vendor,

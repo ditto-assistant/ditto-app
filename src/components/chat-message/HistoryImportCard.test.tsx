@@ -64,7 +64,15 @@ vi.mock("@/lib/analytics", () => ({ track: mocks.track }))
 const scope = "one/main/chat"
 const archive = () =>
   new File(
-    [zipSync({ "conversations.json": strToU8("[]") }).slice()],
+    [
+      zipSync({
+        "conversations.json": strToU8('[{"title":"Garden","mapping":{}}]'),
+        "conversations-001.json": strToU8(
+          '[{"title":"Excluded","mapping":{}}]'
+        ),
+        "user.json": strToU8('{"bio":"PRIVATE"}'),
+      }).slice(),
+    ],
     "private-export.zip"
   )
 const sources = {
@@ -112,6 +120,11 @@ const click = async (name: string) => {
   fireEvent.click(await screen.findByRole("button", { name }))
   flush()
 }
+async function selectGarden() {
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Garden" }))
+  flush()
+  await click("Upload 1 for preview")
+}
 const requests = () => mocks.request.mock.calls.map(([url]) => url)
 const opts = (call: number) =>
   mocks.request.mock.calls[call][2] as FetchDittoAPIOptions
@@ -130,6 +143,25 @@ afterEach(() => {
 })
 
 describe("private history import", () => {
+  it("does not upload a ChatGPT archive as Claude", async () => {
+    mount({
+      initialFile: archive(),
+      initialVendor: "claude",
+      autoPreview: true,
+    })
+    await screen.findByRole("alert")
+    expect(requests()).toHaveLength(1)
+  })
+
+  it("cancels automatic preview locally without an upload", async () => {
+    mount({ initialFile: archive(), autoPreview: true })
+    await screen.findByText("0 of 2 selected")
+    await click("Cancel")
+    await screen.findByText("Preview import")
+    expect(requests()).toEqual(["/api/v5/passport/vendors"])
+    expect(hasHistoryImport(scope)).toBe(false)
+  })
+
   it("holds a drop for preview, cancels without writing, then resumes after reload and commits once", async () => {
     mocks.request
       .mockResolvedValueOnce({ ok: { ...preview, status: "parsing" } })
@@ -143,12 +175,17 @@ describe("private history import", () => {
     await screen.findByText("private-export.zip")
     expect(requests()).toEqual(["/api/v5/passport/vendors"])
     await click("Preview import")
+    expect(await screen.findByText("0 of 2 selected")).toBeTruthy()
+    expect(requests()).toHaveLength(1)
+    await selectGarden()
     await screen.findByText("3 sessions · 7 memories")
     expect(opts(1).method).toBe("POST")
-    expect((opts(1).body as FormData).get("file")).toMatchObject({
-      name: file.name,
-      size: file.size,
-    })
+    const uploaded = (opts(1).body as FormData).get("file") as File
+    const entries = unzipSync(new Uint8Array(await uploaded.arrayBuffer()))
+    expect(Object.keys(entries)).toEqual(["conversations.json"])
+    expect(JSON.parse(strFromU8(entries["conversations.json"]))).toEqual([
+      { title: "Garden", mapping: {} },
+    ])
     expect(opts(1).user?.uid).toBe("one")
     expect(mocks.consumed).toHaveBeenCalledOnce()
     expect(
@@ -202,6 +239,7 @@ describe("private history import", () => {
       .mockResolvedValueOnce({ err: new Error("PRIVATE-VALUE") })
       .mockResolvedValueOnce({ ok: done })
     mount({ initialFile: archive(), autoPreview: true })
+    await selectGarden()
     await click("Import 7 memories")
     await screen.findByRole("alert")
     expect(screen.queryByText(/PRIVATE-VALUE/)).toBeNull()
@@ -219,6 +257,7 @@ describe("private history import", () => {
       })
     )
     mount({ initialFile: archive(), autoPreview: true })
+    await selectGarden()
     await waitFor(() => expect(mocks.ensure).toHaveBeenCalledWith("chat_send"))
     setGraph({
       ...personal,
@@ -235,6 +274,7 @@ describe("private history import", () => {
   it("hides the preview and invalidates its action on account change", async () => {
     mocks.request.mockResolvedValueOnce({ ok: preview })
     mount({ initialFile: archive(), autoPreview: true })
+    await selectGarden()
     const action = await screen.findByRole("button", {
       name: "Import 7 memories",
     })
@@ -400,6 +440,7 @@ describe("private history import", () => {
       .mockResolvedValueOnce({ err: new DittoHTTPError(413, "PRIVATE") })
       .mockResolvedValueOnce(sources)
     const first = mount({ initialFile: archive(), autoPreview: true })
+    await selectGarden()
     await screen.findByRole("alert")
     expect(hasHistoryImport(scope)).toBe(false)
     expect(screen.queryByText(/PRIVATE/)).toBeNull()
@@ -417,6 +458,7 @@ describe("private history import", () => {
       else mocks.request.mockResolvedValueOnce({ err: error })
       mocks.request.mockResolvedValueOnce(sources)
       const first = mount({ initialFile: archive(), autoPreview: true })
+      await selectGarden()
       await screen.findByRole("alert")
       expect(hasHistoryImport(scope)).toBe(true)
       first.unmount()
@@ -436,6 +478,7 @@ describe("private history import", () => {
       )
       .mockResolvedValueOnce(sources)
     const first = mount({ initialFile: archive(), autoPreview: true })
+    await selectGarden()
     await waitFor(() => expect(requests()).toHaveLength(2))
     first.unmount()
     expect(opts(1).signal?.aborted).toBe(true)
@@ -473,6 +516,7 @@ describe("private history import", () => {
       },
     })
     mount({ initialFile: archive(), autoPreview: true })
+    await selectGarden()
     await screen.findByText("Import failed")
     expect(screen.getByRole("alert").textContent).toContain("couldn’t read")
     expect(screen.queryByText(/PRIVATE REPORT/)).toBeNull()
@@ -520,11 +564,15 @@ describe("private history import", () => {
     const value = "My export\n```json\n" + json + "\n```"
     fireEvent.input(await screen.findByLabelText(field), { target: { value } })
     await click("Preview import")
+    await click("Select all 1")
+    await click("Upload 1 for preview")
     await screen.findByRole("alert")
     expect((screen.getByLabelText(field) as HTMLTextAreaElement).value).toBe(
       value
     )
     await click("Preview import")
+    await click("Select all 1")
+    await click("Upload 1 for preview")
     await screen.findByText("Review your history")
     expect(requests().slice(1)).toEqual([
       "/api/v5/passport/import?vendor=chatgpt",
