@@ -41,7 +41,15 @@ function summary(text: string) {
     const big = data["big-five"]
     const traits =
       typeof big === "string"
-        ? [{ label: "Big Five", value: big }]
+        ? [
+            {
+              label: "Big Five",
+              value:
+                big.trim() === "Your Big Five personality profile:"
+                  ? "Scores weren’t included in this instruction."
+                  : big,
+            },
+          ]
         : Object.values(big?.dimensionScores ?? {}).map(
             ({ name, level, score }) => ({
               label: name,

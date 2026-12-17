@@ -935,3 +935,20 @@ it("keeps a disabled user-owned profile readable and editable", async () => {
     text: "Keep answers short",
   })
 })
+
+it("does not imply scores when the server only sends a Big Five heading", async () => {
+  const data = initial()
+  Object.assign(data.settings.extensions[0], {
+    key: "personality",
+    text: JSON.stringify({
+      "big-five": "Your Big Five personality profile:",
+      mbti: "ISTJ",
+    }),
+  })
+  mocks.data = data
+  mount()
+  expect(
+    await screen.findByText("Scores weren’t included in this instruction.")
+  ).toBeVisible()
+  expect(screen.getByText("ISTJ")).toBeVisible()
+})
