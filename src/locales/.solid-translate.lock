@@ -76749,6 +76749,54 @@
     "When Ditto saves several memories in a row, its reply can appear without waiting for the sequence to finish. Chat also skips layout work the composer and drawer don’t need, keeping interactions more responsive.": {
       "hash": "127a90583a54cc76",
       "source": "When Ditto saves several memories in a row, its reply can appear without waiting for the sequence to finish. Chat also skips layout work the composer and drawer don’t need, keeping interactions more responsive."
+    },
+    "Ditto now processes large saved-data updates in smaller steps, helping the app stay responsive while your data loads.": {
+      "source": "Ditto now processes large saved-data updates in smaller steps, helping the app stay responsive while your data loads.",
+      "hash": "dabdd3b45edc7e20"
+    },
+    "Keep agent renames out of your message editor": {
+      "source": "Keep agent renames out of your message editor",
+      "hash": "93d0e37802332485"
+    },
+    "Keep the app responsive": {
+      "source": "Keep the app responsive",
+      "hash": "174d3c8a4ad90ef9"
+    },
+    "Keep your draft steady": {
+      "source": "Keep your draft steady",
+      "hash": "2a329e721281db14"
+    },
+    "On desktop, Ditto can start loading a tool when you point to it or focus it in the Tools menu, helping the selected view open sooner.": {
+      "source": "On desktop, Ditto can start loading a tool when you point to it or focus it in the Tools menu, helping the selected view open sooner.",
+      "hash": "620256a7d1674caa"
+    },
+    "Open desktop tools faster": {
+      "source": "Open desktop tools faster",
+      "hash": "96f0172953cee75c"
+    },
+    "Prepare a tool as you navigate to it": {
+      "source": "Prepare a tool as you navigate to it",
+      "hash": "21f043276e63f8e4"
+    },
+    "Stay responsive while loading saved data": {
+      "source": "Stay responsive while loading saved data",
+      "hash": "b1369fb0dd15a77a"
+    },
+    "When you rename an agent, the message editor stays untouched, helping keep your writing area stable while you work.": {
+      "source": "When you rename an agent, the message editor stays untouched, helping keep your writing area stable while you work.",
+      "hash": "921bd20d8667792c"
+    },
+    "Keep keyboard focus when opening a subject": {
+      "hash": "52be1f9bb2055052",
+      "source": "Keep keyboard focus when opening a subject"
+    },
+    "Keep your place in the Library": {
+      "hash": "8485ec91fc3ae79a",
+      "source": "Keep your place in the Library"
+    },
+    "When you open a subject from the Library, keyboard focus now moves to that subject in the new view instead of dropping away. Subject details also remain available to assistive technologies.": {
+      "hash": "13fe4004dda46fe1",
+      "source": "When you open a subject from the Library, keyboard focus now moves to that subject in the new view instead of dropping away. Subject details also remain available to assistive technologies."
     }
   }
 }
