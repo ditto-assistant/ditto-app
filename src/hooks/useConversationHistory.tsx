@@ -1,3 +1,4 @@
+import { isAgentSavedMemoryPair } from "@/lib/memory-utils"
 import type { MessageContext } from "@/types/messageContext"
 import { queryData } from "@/lib/queryData"
 import { latestStoreSnapshot } from "@/lib/latestStoreSnapshot"
@@ -2321,6 +2322,18 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     )
     const data =
       queryClient.getQueryData<InfiniteData<ConversationResponse>>(key)
+    // A restored compact page containing only a saved note has no reply.
+    // WeakSet membership does not survive persistence. Recover just the
+    // already-cached fill for this feed so reopening needs no cursor read.
+    const head = data?.pages[0]?.items
+    if (
+      key[3] !== "main" &&
+      head?.length === 1 &&
+      data?.pages[1] &&
+      isAgentSavedMemoryPair(head[0])
+    ) {
+      markViewportFill(data.pages[1])
+    }
     setVisiblePageCount(retainedHeadPages(data))
   })
 

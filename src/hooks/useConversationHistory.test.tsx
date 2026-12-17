@@ -2934,6 +2934,33 @@ describe("thread rehydration never shows another thread's messages", () => {
     }
   )
 
+  it("reopens a persisted saved-note head with its reply but no third page", async () => {
+    const [thread, setThread] = createSignal<string | null>("other")
+    activeThreadIdAccessor = thread
+    fetchMock.mockResolvedValue(page(["away"]))
+    const ctx = renderProvider()
+    const ids = () =>
+      ctx()
+        .messages()
+        .map((m) => m.id)
+    await waitFor(() => expect(ids()).toEqual(["away"]))
+    queryClient.setQueryData(feedKey("new-thread"), {
+      pages: [
+        {
+          items: [{ ...pair("note"), agentSaved: true, output: [] }],
+          nextCursor: "next",
+        },
+        { ...page(["reply"]), nextCursor: "more" },
+        page(["old"]),
+      ],
+      pageParams: ["", "next", "more"],
+    })
+    setThread("new-thread")
+    flush()
+    await waitFor(() => expect(ids()).toEqual(["note", "reply"]))
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
   /** Serve the older thread at once; hold the new thread's first page. */
   const holdNewThread = () => {
     let release!: () => void

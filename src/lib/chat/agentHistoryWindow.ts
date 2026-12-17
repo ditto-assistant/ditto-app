@@ -14,16 +14,26 @@ export function agentHistoryWindow(
   scope: string,
   agent: boolean,
   rows: readonly { id: string }[],
-  reveal: { revision: number; trimTo?: string }
+  reveal: { revision: number; trimTo?: string },
+  savedTail = false
 ): AgentHistoryWindow {
   const revision = reveal.revision
-  const opening = previous?.scope !== scope || !previous.first
-  const windowed = agent && (opening ? rows.length > 6 : previous.windowed)
+  // A one-row saved note can arrive a commit before its cached fill.
+  const opening =
+    previous?.scope !== scope ||
+    !previous.first ||
+    (savedTail &&
+      previous.first === rows.at(-1)?.id &&
+      rows.length > 1 &&
+      previous.start === 0 &&
+      previous.revision === revision)
+  const windowed =
+    agent && (opening ? rows.length > (savedTail ? 2 : 6) : previous.windowed)
   let start = 0
   if (windowed && rows.length) {
     if (opening) {
-      // A normal page (five) or a compact head plus its fill page (six)
-      // already has a bounded mount cost.
+      // Show the note and newest answer first. The normal underfill path
+      // reveals more cached rows if they fit, without a network read.
       start = rows.length - 2
     } else {
       const changed = revision !== previous.revision
