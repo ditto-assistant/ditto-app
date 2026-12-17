@@ -76845,6 +76845,46 @@
     "When the feature is available for your account, Ditto stores Plaid account and transaction data on your device in encrypted storage. You can manage the connection in Settings and revoke it, which also removes its local data.": {
       "hash": "26af071cf20bc8cc",
       "source": "When the feature is available for your account, Ditto stores Plaid account and transaction data on your device in encrypted storage. You can manage the connection in Settings and revoke it, which also removes its local data."
+    },
+    "Choose whether to link a Play campaign": {
+      "source": "Choose whether to link a Play campaign",
+      "hash": "5f53c814fb104aa8"
+    },
+    "May Ditto link this X ad to your account?": {
+      "source": "May Ditto link this X ad to your account?",
+      "hash": "221214db5e9814ee"
+    },
+    "No thanks": {
+      "source": "No thanks",
+      "hash": "49780701dc2d7cc6"
+    },
+    "On Android, choose whether to link a Google Play campaign to a new account. Ditto saves your choice for that campaign, so it won't prompt you again.": {
+      "source": "On Android, choose whether to link a Google Play campaign to a new account. Ditto saves your choice for that campaign, so it won't prompt you again.",
+      "hash": "60636b7f8c92a133"
+    },
+    "Review campaign linking for new accounts": {
+      "source": "Review campaign linking for new accounts",
+      "hash": "de0690dea610a6b3"
+    },
+    "To measure how our ads perform, Ditto would save the campaign name and check whether you make a Google Play purchase in your first 30 days. We delete this link after 120 days or when you delete your account. We share nothing with X or other advertisers. Saying no won’t affect your access.": {
+      "source": "To measure how our ads perform, Ditto would save the campaign name and check whether you make a Google Play purchase in your first 30 days. We delete this link after 120 days or when you delete your account. We share nothing with X or other advertisers. Saying no won’t affect your access.",
+      "hash": "46a47c88962c8240"
+    },
+    "Yes, link the ad": {
+      "source": "Yes, link the ad",
+      "hash": "098bfc0e8367fcc7"
+    },
+    "Agent and Tools navigation now does less work before the screen appears, helping you get where you want to go sooner.": {
+      "hash": "42fb25990e1199d3",
+      "source": "Agent and Tools navigation now does less work before the screen appears, helping you get where you want to go sooner."
+    },
+    "Get to your destination faster": {
+      "hash": "165ef9a7935b9f46",
+      "source": "Get to your destination faster"
+    },
+    "Open agents and tools sooner": {
+      "hash": "f06717227a776698",
+      "source": "Open agents and tools sooner"
     }
   }
 }
