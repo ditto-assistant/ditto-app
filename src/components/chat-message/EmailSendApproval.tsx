@@ -1207,6 +1207,7 @@ export const EmailSendApproval: Component<{
               <Button
                 size="sm"
                 class="min-h-11 sm:min-h-9"
+                data-send-decision
                 onClick={send}
                 disabled={!canSend()}
                 data-email-send
@@ -1224,6 +1225,7 @@ export const EmailSendApproval: Component<{
               size="sm"
               variant="ghost"
               class="min-h-11 sm:min-h-9"
+              data-send-decision
               onClick={() => props.onDiscard()}
               disabled={props.state() !== "pending" || !!props.savingDraft?.()}
             >

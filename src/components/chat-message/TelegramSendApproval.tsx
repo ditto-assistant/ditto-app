@@ -982,6 +982,7 @@ export const TelegramSendApproval: Component<{
             <Button
               size="sm"
               class="min-h-11 sm:min-h-9"
+              data-send-decision
               onClick={() => props.onSend()}
               disabled={!canSend()}
               data-telegram-send
@@ -995,6 +996,7 @@ export const TelegramSendApproval: Component<{
               size="sm"
               variant="ghost"
               class="min-h-11 sm:min-h-9"
+              data-send-decision
               onClick={() => props.onDiscard()}
               disabled={props.state() !== "pending"}
             >

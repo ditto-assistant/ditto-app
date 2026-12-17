@@ -139,6 +139,25 @@ export function SendProgress(props: { children: JSX.Element }) {
     unconfirmed: t(msg("Unconfirmed")),
     unavailable: t(msg("Unavailable")),
   })
+  // An immediate response can put the next recipient's Send or Don't send
+  // under the same finger before a double tap finishes. Catch the second
+  // pointer click before it can reach either native decision handler.
+  let lastTap = -Infinity
+  function guardDecision(event: MouseEvent) {
+    if (
+      !event.detail ||
+      !(event.target instanceof Element) ||
+      !event.target.closest("[data-send-decision]")
+    )
+      return
+    const now = performance.now()
+    const repeat = now - lastTap < 500
+    lastTap = now
+    if (repeat) {
+      event.preventDefault()
+      event.stopPropagation()
+    }
+  }
   const panel = () => (
     <section
       data-send-progress
@@ -233,7 +252,10 @@ export function SendProgress(props: { children: JSX.Element }) {
         </div>
       </div>
       <div
-        ref={setHost}
+        ref={(element: HTMLDivElement) => {
+          element.addEventListener("click", guardDecision, true)
+          setHost(element)
+        }}
         class="[&_[data-tool-approval]]:my-0 [&_[data-tool-approval]]:border-x-0 [&_[data-tool-approval]]:border-b-0"
       />
     </section>

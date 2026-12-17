@@ -346,10 +346,16 @@ describe("Bespoke chat approval cards across all 7 chat apps", () => {
     const send = screen.getByRole("button", { name: "Send" })
     rows[1] = { ...rows[1]!, status: "applied", result: app.appliedResult }
     api.approve.mockResolvedValue({ ok: rows[1] })
-    fireEvent.click(send)
-    fireEvent.click(send)
+    fireEvent.click(send, { detail: 1 })
+    fireEvent.click(send, { detail: 2 })
     await screen.findByText("1 completed")
     expect(screen.getByRole("heading", { name: "#room-2" })).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Send" }), { detail: 1 })
+    fireEvent.click(screen.getByRole("button", { name: "Don't send" }), {
+      detail: 1,
+    })
+    expect(api.approve).toHaveBeenCalledTimes(1)
+    expect(api.reject).not.toHaveBeenCalled()
     fireEvent.change(picker, { target: { value: "0" } })
     flush()
     expect(screen.getByRole("textbox")).toHaveValue("Only room zero")
