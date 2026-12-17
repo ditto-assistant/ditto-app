@@ -3180,6 +3180,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
   return (
     <div
       class="messages-list"
+      data-agent-thread={props.sessionId}
       data-reserve-latest={props.reserveLatestTurn ? "true" : undefined}
     >
       <Show when={props.foldedThreadOrigin && props.onBackToMainChat}>

@@ -1,3 +1,4 @@
+import { observeAgentPaint } from "./agentPaint"
 import { contextBridge, ipcRenderer } from "electron"
 import type { IpcRendererEvent } from "electron"
 import { BROWSER_SIGN_IN_PROVIDERS } from "./browserSignInProviders"
@@ -36,6 +37,12 @@ const desktopReleaseChannel =
     ? __DITTO_DESKTOP_RELEASE_CHANNEL__
     : "") ||
   "production"
+
+ipcRenderer.once("desktop:observe-agent-paint", () => {
+  observeAgentPaint((sample) => {
+    void ipcRenderer.invoke("desktop:agent-paint", sample).catch(() => {})
+  })
+})
 
 const DESKTOP_COMMANDS = new Set<DesktopCommand>(["new-chat", "settings"])
 

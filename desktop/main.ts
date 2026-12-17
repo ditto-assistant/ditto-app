@@ -119,6 +119,7 @@ import {
   CLIPBOARD_READ_PROMPT_COPY,
   createClipboardReadConsent,
 } from "./clipboardReadConsent"
+import { formatAgentPaint } from "./agentPaint"
 import { DesktopFileLogger, sanitizeDesktopLogValue } from "./logging"
 import {
   type ActivityLeaseHandle,
@@ -2094,6 +2095,24 @@ function createMainWindow(): BrowserWindow {
     }),
   })
   desktopAppWebContents.add(mainWindow.webContents)
+
+  // Local opt-in only. The isolated preload sends five numeric timings.
+  if (
+    process.platform === "darwin" &&
+    existsSync(join(app.getPath("logs"), "agent-paint.enabled"))
+  ) {
+    mainWindow.webContents.ipc.handle(
+      "desktop:agent-paint",
+      (event, sample: unknown) => {
+        if (!trustedSender(event)) return
+        const message = formatAgentPaint(sample)
+        if (message) desktopLogger.log(message)
+      }
+    )
+    mainWindow.webContents.on("dom-ready", () => {
+      mainWindow.webContents.send("desktop:observe-agent-paint")
+    })
+  }
 
   // Keep the native window title independent of the web page's title.
   mainWindow.on("page-title-updated", (event) => event.preventDefault())

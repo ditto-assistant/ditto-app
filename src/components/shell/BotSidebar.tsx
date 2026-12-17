@@ -1570,6 +1570,7 @@ export default function BotSidebar(props: {
                                 aria-current={
                                   isShownActive(agent()) ? "page" : undefined
                                 }
+                                data-agent-thread={mainThreadOf(agent())}
                                 data-unread={
                                   unreadOf(agent()) > 0 ? "" : undefined
                                 }
