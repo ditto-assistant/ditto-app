@@ -109,7 +109,21 @@ describe("Tools launcher", () => {
   it("prepares Code on opening Tools without navigating", async () => {
     render(() => <Launcher />)
     await openLauncher()
-    expect(mocks.prepare).toHaveBeenCalledWith("code")
+    expect(mocks.prepare.mock.calls).toEqual([["code"]])
+    expect(mocks.openPrimary).not.toHaveBeenCalled()
+  })
+
+  it("warms bundled Temporary Chat and Memory on desktop menu open", async () => {
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+      platform: "electron",
+    }
+    render(() => <Launcher />)
+    await openLauncher()
+    expect(mocks.prepare.mock.calls).toEqual([
+      ["code"],
+      ["temporary"],
+      ["memories"],
+    ])
     expect(mocks.openPrimary).not.toHaveBeenCalled()
   })
 

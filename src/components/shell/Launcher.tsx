@@ -20,6 +20,7 @@ import {
   type PrimaryDestination,
   shouldShowChatHistory,
 } from "@/lib/shell"
+import { isDesktopApp } from "@/lib/platform"
 import { prepareTool, type Tool } from "./prepareTool"
 import { BrandIcon, type IconName } from "./Brand"
 import { useSidebarContextMenus } from "./contextMenus/useSidebarContextMenus"
@@ -116,8 +117,15 @@ export default function Launcher(props: {
       open={menuOpen()}
       onOpenChange={(open) => {
         setMenuOpen(open)
+        if (!open) return
         // The first item can be activated immediately from the keyboard.
-        if (open && tools()[0] === "code") prepareTool("code")
+        if (tools()[0] === "code") prepareTool("code")
+        // Electron ships these modules locally. On the web, wait for
+        // pointer or keyboard intent before downloading either surface.
+        if (isDesktopApp()) {
+          if (tools().includes("temporary")) prepareTool("temporary")
+          prepareTool("memories")
+        }
       }}
       modal={false}
       placement={props.placement ?? "bottom-start"}
