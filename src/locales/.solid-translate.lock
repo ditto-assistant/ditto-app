@@ -76653,6 +76653,18 @@
     "Update Telegram connection security": {
       "hash": "e06b03f9fbdce087",
       "source": "Update Telegram connection security"
+    },
+    "Hear which folder you’re opening": {
+      "hash": "c3a2f91b378d1eea",
+      "source": "Hear which folder you’re opening"
+    },
+    "Make folder details easier to hear": {
+      "hash": "875d6a344494949d",
+      "source": "Make folder details easier to hear"
+    },
+    "Screen readers now announce the visible details for each folder in Library, such as its graph count or agent runs. Ditto also avoids repeating a Space label or announcing the wrong Space.": {
+      "hash": "1f503bb408142714",
+      "source": "Screen readers now announce the visible details for each folder in Library, such as its graph count or agent runs. Ditto also avoids repeating a Space label or announcing the wrong Space."
     }
   }
 }
