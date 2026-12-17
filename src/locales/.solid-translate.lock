@@ -76797,6 +76797,18 @@
     "When you open a subject from the Library, keyboard focus now moves to that subject in the new view instead of dropping away. Subject details also remain available to assistive technologies.": {
       "hash": "13fe4004dda46fe1",
       "source": "When you open a subject from the Library, keyboard focus now moves to that subject in the new view instead of dropping away. Subject details also remain available to assistive technologies."
+    },
+    "Keep your place in Memories": {
+      "hash": "3886183aa18fa981",
+      "source": "Keep your place in Memories"
+    },
+    "Keyboard focus now stays on the subject you opened even as the Memories view updates. It moves on when you interact elsewhere or open another subject.": {
+      "hash": "57e9741a71ab3db2",
+      "source": "Keyboard focus now stays on the subject you opened even as the Memories view updates. It moves on when you interact elsewhere or open another subject."
+    },
+    "Stay focused on the subject you opened": {
+      "hash": "aa1576e932be3414",
+      "source": "Stay focused on the subject you opened"
     }
   }
 }
