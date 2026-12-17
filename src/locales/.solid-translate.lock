@@ -76713,6 +76713,18 @@
     "Links that let you jump directly to the main content no longer announce themselves as the current page, making their purpose clearer to screen reader users.": {
       "hash": "dd844e3e14dc9cd4",
       "source": "Links that let you jump directly to the main content no longer announce themselves as the current page, making their purpose clearer to screen reader users."
+    },
+    "Navigate more easily": {
+      "hash": "4459bfa7e8798bd0",
+      "source": "Navigate more easily"
+    },
+    "See your current view in the browser tab": {
+      "hash": "f64c73a61e7d84d2",
+      "source": "See your current view in the browser tab"
+    },
+    "The browser tab title now reflects the chat, Library tab, or Settings page you’re viewing, making it easier to identify where you are when navigating between tabs.": {
+      "hash": "770ec79007d4588c",
+      "source": "The browser tab title now reflects the chat, Library tab, or Settings page you’re viewing, making it easier to identify where you are when navigating between tabs."
     }
   }
 }
