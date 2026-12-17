@@ -140,25 +140,33 @@ vi.mock("@revenuecat/purchases-capacitor", () => ({
   Purchases: mocks.purchases,
 }))
 
-vi.mock("@tanstack/solid-query", () => ({
-  useQuery: (factory: () => { queryKey: unknown[] }) => {
-    const options = factory()
-    if (options.queryKey[0] === "revenuecat-customer-info") {
-      return mocks.customerInfoQuery
-    }
-    if (options.queryKey[0] === "creditPacks") return mocks.creditPacksQuery
-    if (options.queryKey[0] === "revenuecat-credit-products") {
-      return mocks.creditProductsQuery
-    }
-    if (options.queryKey[0] === "billingResources") {
-      return mocks.billingResourcesQuery
-    }
-    if (options.queryKey[0] === "resourceBillingPlans") {
-      return mocks.resourceBillingPlansQuery
-    }
-    return mocks.plansQuery
-  },
-}))
+vi.mock("@tanstack/solid-query", async (importOriginal) => {
+  const { QueryClient } =
+    await importOriginal<typeof import("@tanstack/solid-query")>()
+  // useResourceBilling subscribes to the cache, even when the observer
+  // provides the only result. Keep one empty cache for these observers.
+  const client = new QueryClient()
+  return {
+    useQueryClient: () => client,
+    useQuery: (factory: () => { queryKey: unknown[] }) => {
+      const options = factory()
+      if (options.queryKey[0] === "revenuecat-customer-info") {
+        return mocks.customerInfoQuery
+      }
+      if (options.queryKey[0] === "creditPacks") return mocks.creditPacksQuery
+      if (options.queryKey[0] === "revenuecat-credit-products") {
+        return mocks.creditProductsQuery
+      }
+      if (options.queryKey[0] === "billingResources") {
+        return mocks.billingResourcesQuery
+      }
+      if (options.queryKey[0] === "resourceBillingPlans") {
+        return mocks.resourceBillingPlansQuery
+      }
+      return mocks.plansQuery
+    },
+  }
+})
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => mocks.authUser }),
