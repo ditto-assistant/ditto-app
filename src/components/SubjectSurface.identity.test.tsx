@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { flush, Show } from "solid-js"
+import { createSignal, flush, Show } from "solid-js"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Subject } from "@/types/common"
@@ -321,13 +321,18 @@ it.each([true, false])(
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
+    // Stands in for the Loading boundary / settled query that replaces the
+    // browser after it first mounted (QA-35 re-check on prod).
+    const [browserMounted, setBrowserMounted] = createSignal(true)
     const view = render(() => (
       <QueryClientProvider client={client}>
         <Show
           when={mainSurface() === "memories"}
           fallback={<SubjectDirectory fileTray />}
         >
-          <SubjectBrowser onBack={() => setActiveSubject(null)} />
+          <Show when={browserMounted()}>
+            <SubjectBrowser onBack={() => setActiveSubject(null)} />
+          </Show>
         </Show>
       </QueryClientProvider>
     ))
@@ -341,15 +346,38 @@ it.each([true, false])(
     expect(trayRow.isConnected).toBe(false)
     await nextFrame()
     await nextFrame()
-    const focused = document.activeElement as HTMLElement
-    if (desktop) {
-      expect(focused).toHaveAttribute("data-subject-id", "subject-1")
-      expect(focused).toHaveAttribute("aria-current", "page")
-      expect(focused.closest(".subject-browser")).not.toBeNull()
-    } else {
-      expect(focused).toHaveRole("heading")
-      expect(focused).toHaveTextContent("Library subject")
+    const expectSubjectFocused = () => {
+      const focused = document.activeElement as HTMLElement
+      if (desktop) {
+        expect(focused).toHaveAttribute("data-subject-id", "subject-1")
+        expect(focused).toHaveAttribute("aria-current", "page")
+        expect(focused.closest(".subject-browser")).not.toBeNull()
+      } else {
+        expect(focused).toHaveRole("heading")
+        expect(focused).toHaveTextContent("Library subject")
+      }
     }
+    expectSubjectFocused()
+
+    // The browser is replaced once more after focus landed: focus returns to
+    // the opened subject instead of staying on <body>.
+    setBrowserMounted(false)
+    flush()
+    expect(document.activeElement).toBe(document.body)
+    setBrowserMounted(true)
+    flush()
+    await nextFrame()
+    expectSubjectFocused()
+
+    // Once the person acts, a later remount leaves focus where it falls.
+    await fireEvent.keyDown(document.activeElement!, { key: "Tab" })
+    setBrowserMounted(false)
+    flush()
+    setBrowserMounted(true)
+    flush()
+    await nextFrame()
+    await nextFrame()
+    expect(document.activeElement).toBe(document.body)
     view.unmount()
     client.clear()
     setActiveSubject(null)

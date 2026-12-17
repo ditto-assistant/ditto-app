@@ -7,7 +7,6 @@ import {
   For,
   Match,
   onCleanup,
-  onSettled,
   Show,
   Switch,
   untrack,
@@ -111,11 +110,20 @@ function getMemoryHeadline(detail: {
 }
 
 // Opening a subject from the Library tray swaps the tray out for the Memories
-// subject browser, which mounts a beat later behind a Loading boundary. Hand
-// keyboard focus to the opened subject's row in the new list (or, on the
-// single-panel mobile layout, to the subject heading) once it exists (QA-35).
-const SUBJECT_FOCUS_TIMEOUT_MS = 5000
-let pendingSubjectFocus: { id: string; expiresAt: number } | null = null
+// subject browser, which mounts a beat later behind a Loading boundary and can
+// remount again when its queries settle (the first focused row is replaced, so
+// focus falls to <body> once more). For a short window, keep handing keyboard
+// focus to the opened subject's row in the list (or, on the single-panel mobile
+// layout, to the subject heading) whenever focus has been dropped (QA-35).
+// The request ends early once the person presses a key or a pointer, opens a
+// different subject, or the window runs out.
+const SUBJECT_FOCUS_WINDOW_MS = 5000
+let pendingSubjectFocus: {
+  id: string
+  expiresAt: number
+  frame: number | undefined
+  opened: boolean
+} | null = null
 
 /** Focus fell out of the page, or still sits in the tray being replaced. */
 function subjectFocusWasDropped(): boolean {
@@ -140,34 +148,49 @@ function subjectFocusTarget(id: string): HTMLElement | null {
   )
 }
 
-function focusPendingSubject(): void {
+function endSubjectFocus(): void {
   const pending = pendingSubjectFocus
   if (!pending) return
-  // Expired, or a different subject was opened since: drop the request.
-  if (
-    Date.now() > pending.expiresAt ||
-    untrack(activeSubjectData)?.id !== pending.id
-  ) {
-    pendingSubjectFocus = null
-    return
-  }
-  const target = subjectFocusTarget(pending.id)
-  if (!target) return
   pendingSubjectFocus = null
-  if (subjectFocusWasDropped()) target.focus()
+  if (pending.frame !== undefined) cancelAnimationFrame(pending.frame)
+  document.removeEventListener("keydown", endSubjectFocus, true)
+  document.removeEventListener("pointerdown", endSubjectFocus, true)
 }
 
-function scheduleSubjectFocus(): void {
-  if (pendingSubjectFocus) requestAnimationFrame(focusPendingSubject)
+function watchSubjectFocus(): void {
+  const pending = pendingSubjectFocus
+  if (!pending) return
+  pending.frame = undefined
+  // The open can wait on a surface-leave guard, so the subject may not be
+  // active yet. Once it has been, a different active subject ends the request.
+  const activeId = untrack(activeSubjectData)?.id
+  if (activeId === pending.id) pending.opened = true
+  if (
+    Date.now() > pending.expiresAt ||
+    (pending.opened && activeId !== pending.id)
+  ) {
+    endSubjectFocus()
+    return
+  }
+  if (subjectFocusWasDropped()) {
+    const target = subjectFocusTarget(pending.id)
+    if (target) target.focus()
+  }
+  pending.frame = requestAnimationFrame(watchSubjectFocus)
 }
 
 function openSubjectFromTray(subject: ActiveSubjectData): void {
+  endSubjectFocus()
   pendingSubjectFocus = {
     id: subject.id,
-    expiresAt: Date.now() + SUBJECT_FOCUS_TIMEOUT_MS,
+    expiresAt: Date.now() + SUBJECT_FOCUS_WINDOW_MS,
+    frame: undefined,
+    opened: false,
   }
+  document.addEventListener("keydown", endSubjectFocus, true)
+  document.addEventListener("pointerdown", endSubjectFocus, true)
   requestSubjectView(subject)
-  scheduleSubjectFocus()
+  pendingSubjectFocus.frame = requestAnimationFrame(watchSubjectFocus)
 }
 
 /**
@@ -524,9 +547,6 @@ const SubjectList: Component<{
                           if (props.fileTray) openSubjectFromTray(target)
                           else setActiveSubject(target)
                         }}
-                        ref={() => {
-                          if (!props.fileTray) scheduleSubjectFocus()
-                        }}
                         data-subject-id={subject().id}
                         aria-current={isSelected() ? "page" : undefined}
                         aria-label={`View memory subject: ${subject().subjectText}`}
@@ -620,11 +640,6 @@ const SubjectDetail: Component<{
   }
   onCleanup(() => {
     if (focusFrame !== undefined) cancelAnimationFrame(focusFrame)
-  })
-  // Mounting late (behind Loading) still picks up a focus request from the
-  // Library tray.
-  onSettled(() => {
-    scheduleSubjectFocus()
   })
 
   // Inline editing state
