@@ -19150,5 +19150,7 @@
   "Zoom In": "ズームイン",
   "Zoom level": "ズームレベル",
   "Zoom out": "ズームアウト",
-  "Zoom Out": "ズームアウト"
+  "Zoom Out": "ズームアウト",
+  "Needs you, {{count}} waiting": "あなたが必要です、{{count}} 件待機中",
+  "{{count}} waiting for you": "{{count}} 件があなたを待っています"
 }

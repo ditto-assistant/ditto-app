@@ -1375,6 +1375,13 @@ export const NotificationsSurface: Component<{ onDone?: () => void }> = (
                 id={`notifications-${filter}`}
                 aria-controls="notifications-panel"
                 aria-selected={tab() === filter ? "true" : "false"}
+                aria-label={
+                  filter === "needs"
+                    ? t(msg("Needs you, {{count}} waiting"), {
+                        count: needsYouList().length,
+                      })
+                    : undefined
+                }
                 tabindex={tab() === filter ? 0 : -1}
                 onClick={() => setTab(filter)}
                 onKeyDown={(event) => {
@@ -1397,11 +1404,7 @@ export const NotificationsSurface: Component<{ onDone?: () => void }> = (
               >
                 <Show when={filter === "needs"} fallback={t(msg("All"))}>
                   {t(msg("Needs you"))}
-                  <span
-                    class="notifications-count"
-                    aria-live="polite"
-                    aria-atomic="true"
-                  >
+                  <span class="notifications-count" aria-hidden="true">
                     {needsYouList().length}
                   </span>
                 </Show>
@@ -1409,6 +1412,11 @@ export const NotificationsSurface: Component<{ onDone?: () => void }> = (
             )}
           </For>
         </div>
+        <span class="sr-only" role="status" aria-atomic="true">
+          {t(msg("{{count}} waiting for you"), {
+            count: needsYouList().length,
+          })}
+        </span>
         <button
           type="button"
           class="notifications-view-all"

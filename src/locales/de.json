@@ -19150,5 +19150,7 @@
   "Zoom In": "Vergrößern",
   "Zoom level": "Zoomstufe",
   "Zoom out": "Verkleinern",
-  "Zoom Out": "Verkleinern"
+  "Zoom Out": "Verkleinern",
+  "Needs you, {{count}} waiting": "Braucht Sie, {{count}} warten",
+  "{{count}} waiting for you": "{{count}} warten auf Sie"
 }

@@ -19150,5 +19150,7 @@
   "Zoom In": "Zoom In",
   "Zoom level": "Zoom level",
   "Zoom out": "Zoom out",
-  "Zoom Out": "Zoom Out"
+  "Zoom Out": "Zoom Out",
+  "Needs you, {{count}} waiting": "Needs you, {{count}} waiting",
+  "{{count}} waiting for you": "{{count}} waiting for you"
 }

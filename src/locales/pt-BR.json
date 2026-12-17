@@ -19150,5 +19150,7 @@
   "Zoom In": "Aumentar Zoom",
   "Zoom level": "Nível de zoom",
   "Zoom out": "Diminuir zoom",
-  "Zoom Out": "Diminuir Zoom"
+  "Zoom Out": "Diminuir Zoom",
+  "Needs you, {{count}} waiting": "Precisa de você, {{count}} aguardando",
+  "{{count}} waiting for you": "{{count}} aguardando você"
 }
