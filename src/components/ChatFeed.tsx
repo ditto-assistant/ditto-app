@@ -2698,6 +2698,14 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                       takeChatSurfaceReturn(feedKey())
                     }
                     isStreaming={!!streamingAssistant()}
+                    loadingNewer={
+                      transcriptShown() &&
+                      conversationHistory.isFetching() &&
+                      !conversationHistory.isFetchingNextPage() &&
+                      !showLoadingSkeleton() &&
+                      !conversationHistory.hasActivePendingMessage() &&
+                      displayMessages().length > 0
+                    }
                     jumpHidden={showHome() || cardSurfaceView() === "cards"}
                     onController={(controller) => {
                       feedScroll = controller
