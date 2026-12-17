@@ -9,12 +9,21 @@ const mocks = vi.hoisted(() => ({
   isCurrentPrincipal: vi.fn(() => true),
   graph: () => ({ ready: true, canWrite: true, kgID: "" }),
   copy: vi.fn(),
+  appliedAccountScope: () => "0:user-1",
+  editingMessage: vi.fn(() => null),
+  message: vi.fn(() => "Notes"),
+  setMessage: vi.fn(),
+  focusMainInput: vi.fn(),
   fetch: vi.fn(),
   errors: vi.fn(),
   run: vi.fn(),
 }))
+vi.mock("@/contexts/ComposeContext", () => ({
+  useOptionalComposeContext: () => mocks,
+}))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
+    accountScopedStateVersion: () => 0,
     user: () => ({ uid: mocks.uid() }),
     isCurrentPrincipal: mocks.isCurrentPrincipal,
   }),
@@ -125,12 +134,45 @@ describe("chat skill imports", () => {
       ).toBe(false)
   })
 
+  it("prefills once, preserves notes and focuses without running", async () => {
+    mount({ limitations: ["No tools added."] })
+    const button = await screen.findByRole("button", { name: "Use in chat" })
+    fireEvent.click(button)
+    expect(mocks.setMessage).toHaveBeenCalledWith("/weekly-report Notes")
+    mocks.message.mockReturnValueOnce("/weekly-report Notes")
+    fireEvent.click(button)
+    expect(mocks.setMessage).toHaveBeenCalledTimes(1)
+    expect(mocks.focusMainInput).toHaveBeenCalledTimes(2)
+    expect(mocks.run).not.toHaveBeenCalled()
+    expect(mocks.copy).not.toHaveBeenCalled()
+    expect(screen.getByText("No tools added.").closest("details")).toBeNull()
+  })
+
+  it("leaves room for input without enabling a skill or sending", async () => {
+    mocks.message.mockReturnValueOnce("")
+    mount()
+    fireEvent.click(await screen.findByRole("button", { name: "Use in chat" }))
+    expect(mocks.setMessage).toHaveBeenCalledWith("/weekly-report ")
+    expect(mocks.fetch).toHaveBeenCalledTimes(1)
+    expect(mocks.run).not.toHaveBeenCalled()
+  })
+
+  it("keeps disabled skills out of the composer", async () => {
+    mocks.fetch.mockResolvedValue({
+      ...catalog,
+      skills: [{ ...skill, enabled: false }],
+    })
+    mount()
+    await screen.findByText("Undo import")
+    expect(screen.queryByText("Use in chat")).toBeNull()
+    expect(mocks.setMessage).not.toHaveBeenCalled()
+  })
+
   it("copies the exact command without sending a prompt or running anything", async () => {
+    mocks.fetch.mockResolvedValue({ ...catalog, skills: [] })
     mocks.copy.mockResolvedValueOnce(true)
     const client = mount()
-    expect(screen.getByText(/github.com\/example/)).not.toHaveTextContent(
-      "private"
-    )
+    expect(screen.getByText(/SKILL.md/)).not.toHaveTextContent("private")
     expect(screen.queryByRole("link")).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Copy command" }))
     expect(await screen.findByText("Copied")).toBeTruthy()

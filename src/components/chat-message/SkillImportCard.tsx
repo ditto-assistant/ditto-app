@@ -25,6 +25,7 @@ import {
   PrimaryAction,
   SecondaryAction,
 } from "@/components/workflows/WorkflowActions"
+import { useOptionalComposeContext } from "@/contexts/ComposeContext"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
@@ -92,18 +93,40 @@ function sourceLabel(source: string) {
   return source
 }
 
-const ImportDetails: Component<{ receipt: Receipt }> = (props) => (
-  <div class="mt-1 space-y-1 wrap-anywhere">
-    <div class={cn(helperText, "break-all")}>
-      <T>
-        From <Var>{sourceLabel(props.receipt.source)}</Var>
-      </T>
+const ImportDetails: Component<{ receipt: Receipt }> = (props) => {
+  const source = () => sourceLabel(props.receipt.source)
+  const summary = () =>
+    source()
+      .split("/")
+      .slice(0, source().startsWith("github.com/") ? 3 : 1)
+      .join("/") || "…"
+  return (
+    <div class="mt-1 space-y-1 wrap-anywhere">
+      <Show
+        when={source() !== summary()}
+        fallback={
+          <div class={helperText}>
+            <T>
+              From <Var>{source()}</Var>
+            </T>
+          </div>
+        }
+      >
+        <details class={helperText}>
+          <summary class="cursor-pointer">
+            <T>
+              Source · <Var>{summary()}</Var>
+            </T>
+          </summary>
+          <div class="select-text break-all">{source()}</div>
+        </details>
+      </Show>
+      <For each={props.receipt.limitations ?? []}>
+        {(line) => <div class="text-sm">{line}</div>}
+      </For>
     </div>
-    <For each={props.receipt.limitations ?? []}>
-      {(line) => <div class="text-sm">{line}</div>}
-    </For>
-  </div>
-)
+  )
+}
 
 export const SkillImportCard: Component<{ receipt: Receipt }> = (props) => {
   const client = useQueryClient()
@@ -169,7 +192,7 @@ const SavedSkill: Component<{
 }> = (props) => {
   const t = useT()
   const client = useQueryClient()
-  const { user, isCurrentPrincipal } = useAuth()
+  const { user, isCurrentPrincipal, accountScopedStateVersion } = useAuth()
   const receipt = props.receipt
   const agent = receipt.agentId
   const kg = receipt.kgId === "user_memories_" + user()?.uid ? "" : receipt.kgId
@@ -294,6 +317,36 @@ const SavedSkill: Component<{
       })
     },
   }))
+  const compose = useOptionalComposeContext()
+  const canUse = () => {
+    const data = view()
+    if (
+      !compose ||
+      compose.appliedAccountScope() !==
+        `${accountScopedStateVersion()}:${user()?.uid}` ||
+      compose.editingMessage() ||
+      !data ||
+      undo.isPending
+    )
+      return false
+    const skill = receipt.folderId
+      ? data.folders?.find((folder) => folder.id === receipt.folderId)?.skill
+      : data.skills.find((item) => item.name === receipt.name)
+    return (
+      skill?.enabled &&
+      skill.name === receipt.name &&
+      receipt.invocation === "/" + skill.name
+    )
+  }
+  const useInChat = () => {
+    if (!compose || !stillInScope() || !latest(canUse)) return
+    const draft = latest(compose.message)
+    const command = receipt.invocation
+    if (draft === command) compose.setMessage(command + " ")
+    else if (draft.split(/\s/, 1)[0] !== command)
+      compose.setMessage(command + " " + draft)
+    compose.focusMainInput()
+  }
   const [copied, setCopied] = createSignal<boolean>()
   return (
     <div class={cn("my-2 flex items-start gap-3 wrap-anywhere", cardBox)}>
@@ -316,22 +369,34 @@ const SavedSkill: Component<{
         </Show>
         <ImportDetails receipt={receipt} />
         <Show when={!undone() && !removed()}>
-          <div class="mt-3 text-sm">
-            <T>Try it here</T>{" "}
-            <code class="select-all rounded bg-muted px-1.5 py-0.5">
-              {receipt.invocation}
-            </code>
-          </div>
           <ActionRow class="mt-3" aria-live="polite">
-            <PrimaryAction
-              onClick={async () =>
-                setCopied(await copyTextToClipboard(receipt.invocation))
+            <Show
+              when={canUse()}
+              fallback={
+                <>
+                  <div class="text-sm">
+                    <T>Try it here</T>{" "}
+                    <code class="select-all rounded bg-muted px-1.5 py-0.5">
+                      {receipt.invocation}
+                    </code>
+                  </div>
+
+                  <PrimaryAction
+                    onClick={async () =>
+                      setCopied(await copyTextToClipboard(receipt.invocation))
+                    }
+                  >
+                    <Show when={copied()} fallback={<T>Copy command</T>}>
+                      <T>Copied</T>
+                    </Show>
+                  </PrimaryAction>
+                </>
               }
             >
-              <Show when={copied()} fallback={<T>Copy command</T>}>
-                <T>Copied</T>
-              </Show>
-            </PrimaryAction>
+              <PrimaryAction onClick={useInChat}>
+                <T>Use in chat</T>
+              </PrimaryAction>
+            </Show>
             <Show when={receipt.folderId && props.inScope()}>
               <SecondaryAction onClick={() => setManage(true)}>
                 <T>Manage sharing</T>
