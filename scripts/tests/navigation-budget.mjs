@@ -181,7 +181,7 @@ try {
       { name, destination }
     )
     const offset = await page.evaluate(() => window.__dittoSimRequests.length)
-    await page.locator(source).click()
+    await source.click()
     await page
       .waitForFunction(() => window.sample !== null, null, { timeout: 4000 })
       .catch(() => {
@@ -205,7 +205,7 @@ try {
     if (i) await page.locator(".bot-primary__card").click()
     await page.locator(paragraph).first().waitFor({ state: "detached" })
     await page.waitForTimeout(1250)
-    await measure("agent" + i, button, paragraph)
+    await measure("agent" + i, page.locator(button), paragraph)
   }
   await page.waitForTimeout(1200)
   const data = await page.evaluate(() => ({
@@ -225,6 +225,27 @@ try {
     0,
     "cached switch fetched history"
   )
+  const tools = page.getByRole("button", { name: "Tools", exact: true })
+  const entries = [
+    ["Code", "code"],
+    ["Library", "files"],
+    ["Friends", "friends"],
+    ["Temporary chat", "temporary"],
+    ["Memory", "memories"],
+    ["Archive", "archived"],
+  ]
+  for (const [label, name] of entries) {
+    await tools.click()
+    const pick = page.getByRole("menuitem", { name: label, exact: true })
+    const root = '[data-main-surface="' + name + '"]'
+    await measure(
+      name,
+      pick,
+      name === "memories"
+        ? ".memory-graph-header h1, [data-main-surface=memories] h1"
+        : root + " :is(h1,h2,p)"
+    )
+  }
   await page.keyboard.press("Control+,")
   await page
     .locator('[data-settings-tab="general"] :is(h1,h2,h3,p,label):visible')
@@ -257,7 +278,7 @@ try {
     const root = '[data-settings-tab="' + tab + '"]'
     await measure(
       tab,
-      "#studio-settings-tab-" + tab,
+      page.locator("#studio-settings-tab-" + tab),
       root + " :is(h1,h2,h3,p,label)"
     )
   }
@@ -265,7 +286,8 @@ try {
   // invariants alongside broad timing ceilings and log the user-facing targets.
   for (const [group, samples, medianLimit, peakLimit] of [
     ["agents", results.slice(0, 6), 180, 350],
-    ["settings", results.slice(6), 150, 400],
+    ["tools", results.slice(6, 6 + entries.length), 220, 500],
+    ["settings", results.slice(6 + entries.length), 150, 400],
   ]) {
     const times = samples.map((r) => r.ms).sort((a, b) => a - b)
     const median =
@@ -283,7 +305,8 @@ try {
       total: times.length,
     })
     const requestLimit = group === "agents" ? 5 : 20
-    const byteLimit = group === "agents" ? 24576 : 131072
+    const byteLimit =
+      group === "agents" ? 24576 : group === "tools" ? 262144 : 131072
     for (const sample of samples) {
       assert.ok(
         sample.requests <= requestLimit && sample.bytes <= byteLimit,
