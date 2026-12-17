@@ -13,6 +13,21 @@ function fixture() {
   const button = document.querySelectorAll("button")[1]
   Object.defineProperty(button, "getClientRects", { value: () => [{}] })
   Object.defineProperty(field, "getClientRects", { value: () => [{}] })
+  field.tabIndex = 0
+  Object.defineProperty(document, "elementFromPoint", {
+    configurable: true,
+    value: () => button,
+  })
+  Object.defineProperty(document, "execCommand", {
+    configurable: true,
+    value: (name: string, _ui: boolean, text: string) => {
+      if (name !== "insertText" || document.activeElement !== field)
+        return false
+      field.textContent = text
+      field.dispatchEvent(new InputEvent("input", { bubbles: true }))
+      return true
+    },
+  })
   const clicked = vi.fn()
   button.addEventListener("click", clicked)
   const contents = {
@@ -29,8 +44,19 @@ function fixture() {
   } as unknown as WebContents
   confirm.mockResolvedValue({ response: 1 })
   const before = vi.fn()
-  const send = () => sendWebText(contents, "abc=", "hello", () => {}, before)
-  return { field, button, clicked, send, before }
+  const review = vi.fn(() => button.click())
+  const send = () =>
+    sendWebText(
+      contents,
+      "abc=",
+      "hello",
+      () => {},
+      () => {
+        before()
+        review()
+      }
+    )
+  return { field, button, clicked, send, before, review }
 }
 afterEach(() => {
   vi.useRealTimers()
@@ -53,7 +79,11 @@ it("sends once to the selected recipient after consent and a final grant check",
   })
   expect(clicked).toHaveBeenCalledTimes(1)
   expect(confirm).toHaveBeenCalledWith(
-    expect.objectContaining({ detail: "hello", defaultId: 0 })
+    expect.objectContaining({
+      detail: expect.stringContaining("hello"),
+      buttons: ["Cancel", "Review draft"],
+      defaultId: 0,
+    })
   )
 })
 it("preserves existing drafts, rejects media and respects cancellation", async () => {
@@ -137,4 +167,15 @@ it("does not accept pending outgoing rows", async () => {
   await vi.runAllTimersAsync()
   await result
   expect(clicked).toHaveBeenCalledTimes(1)
+})
+
+it("never clicks Send itself or reports success when the user takes no action", async () => {
+  vi.useFakeTimers()
+  const { review, clicked, send } = fixture()
+  review.mockImplementation(() => {})
+  const result = expect(send()).rejects.toThrow("unknown")
+  await vi.runAllTimersAsync()
+  await result
+  expect(review).toHaveBeenCalledTimes(1)
+  expect(clicked).not.toHaveBeenCalled()
 })

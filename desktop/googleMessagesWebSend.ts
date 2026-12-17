@@ -2,7 +2,7 @@ import { dialog, type WebContents } from "electron"
 import { probeMessagesPage } from "./googleMessagesWebPage"
 
 type Action = {
-  op: "stage" | "ready" | "click" | "check" | "clear"
+  op: "stage" | "ready" | "check" | "clear"
   path: string
   title: string
   text: string
@@ -10,7 +10,7 @@ type Action = {
 }
 
 // Runs synchronously in the connector's isolated world. Revalidate the
-// selected chat and the entire draft again in the same task as the click.
+// selected chat and the entire draft before showing Google’s own composer.
 function composer(action: Action) {
   if (
     location.origin !== "https://messages.google.com" ||
@@ -55,7 +55,7 @@ function composer(action: Action) {
   )
   if (action.op === "check") {
     if (field.textContent || !action.previous) return null
-    // Only accept rows appended after our pre-click boundary. An incoming
+    // Only accept rows appended after our pre-handoff boundary. An incoming
     // reply can arrive before our first poll, or history can be prepended.
     const boundary = action.previous.at(-1)
     const index = boundary
@@ -107,27 +107,34 @@ function composer(action: Action) {
     )
   )
     return null
-  const set = (value: string) => {
-    field.textContent = value
-    field.dispatchEvent(
-      new InputEvent("input", {
-        bubbles: true,
-        inputType: "insertText",
-        data: value,
-      })
-    )
-  }
   if (action.op === "stage") {
     if (field.textContent || field.querySelector(":not(br)")) return null
-    set(action.text)
+    // Use Chromium's editor so the page receives a real editing operation.
+    field.focus({ preventScroll: true })
+    if (
+      document.activeElement !== field ||
+      field.textContent ||
+      !field.isConnected
+    )
+      return null
+    const selection = document.getSelection()
+    if (!selection) return null
+    selection.collapse(field, 0)
+    if (!document.execCommand("insertText", false, action.text)) return null
     return { staged: field.textContent === action.text }
   }
   if (field.textContent !== action.text) return null
   if (action.op === "clear") {
-    set("")
+    field.textContent = ""
+    field.dispatchEvent(
+      new InputEvent("input", {
+        bubbles: true,
+        inputType: "deleteContentBackward",
+      })
+    )
     return null
   }
-  if (action.op !== "click" && action.op !== "ready") return null
+  if (action.op !== "ready") return null
   const buttons = Array.from(
     form.querySelectorAll<HTMLButtonElement>(
       "mws-message-send-button button.send-button"
@@ -141,9 +148,17 @@ function composer(action: Action) {
     !button.getClientRects().length
   )
     return null
-  if (action.op === "ready") return { ready: true }
+  const rect = button.getBoundingClientRect()
+  if (
+    !button.contains(
+      document.elementFromPoint(
+        rect.left + rect.width / 2,
+        rect.top + rect.height / 2
+      )
+    )
+  )
+    return null
   const previous = rows.map((row) => row.getAttribute("msg-id")!)
-  button.click()
   return { previous }
 }
 
@@ -152,7 +167,7 @@ export async function sendWebText(
   id: string,
   text: string,
   verify: () => void,
-  beforeSend: () => void
+  presentDraft: () => void
 ) {
   if (
     !text.trim() ||
@@ -177,9 +192,11 @@ export async function sendWebText(
   const result = await dialog.showMessageBox({
     type: "question",
     title: "Ditto • Google Messages",
-    message: "Send a Google Message to " + title + "?",
-    detail: text,
-    buttons: ["Cancel", "Send"],
+    message: "Review a draft for " + title + " in Google Messages?",
+    detail:
+      text +
+      "\n\nCheck the recipient and press Send in Google Messages to finish.",
+    buttons: ["Cancel", "Review draft"],
     defaultId: 0,
     cancelId: 0,
     noLink: true,
@@ -189,7 +206,6 @@ export async function sendWebText(
     check()
     const action: Action = { op, path: url.pathname, title, text, previous }
     const code = "(" + composer.toString() + ")(" + JSON.stringify(action) + ")"
-    if (op === "click") beforeSend()
     return contents.executeJavaScriptInIsolatedWorld(997, [{ code }])
   }
   let staged = false
@@ -197,26 +213,20 @@ export async function sendWebText(
   try {
     if (!(await run("stage"))?.staged) throw new Error()
     staged = true
-    // Rendering can lag input. Poll readiness only, never the click.
-    let ready = false
+    let previous: string[] | undefined
     for (let n = 0; n < 10; n++) {
       await new Promise((resolve) => setTimeout(resolve, 200))
-      if ((await run("ready"))?.ready) {
-        ready = true
-        break
-      }
+      previous = (await run("ready"))?.previous
+      if (previous) break
     }
-    if (!ready) throw new Error()
-    const pending = run("click")
+    if (!previous) throw new Error()
+    check()
+    presentDraft()
     attempted = true
-    const clicked = await pending
-    if (!clicked?.previous) {
-      attempted = false
-      throw new Error()
-    }
-    for (let n = 0; n < 30; n++) {
+    // Only the user presses Send. Never click or synthesize a key event.
+    for (let n = 0; n < 600; n++) {
       await new Promise((resolve) => setTimeout(resolve, 200))
-      const ack = await run("check", clicked.previous)
+      const ack = await run("check", previous)
       check()
       if (ack?.id)
         return {

@@ -293,26 +293,30 @@ export class GoogleMessagesWeb {
       typeof options.beforeSend !== "function"
     )
       throw changed()
+    let presented = false
     const verify = () => {
       this.check(profile, win)
       if (
         !profile.connected ||
         profile.pending ||
-        win.isVisible() ||
+        (!presented && win.isVisible()) ||
         !onMessages(win.webContents)
       )
         throw changed()
     }
     return this.serialize(profile, async () => {
-      const ack = await sendWebText(
-        win.webContents,
-        id,
-        text,
-        verify,
-        options.beforeSend
-      )
-      verify()
-      return { ...ack, accountId: profile.id, nonce: actionId }
+      try {
+        const ack = await sendWebText(win.webContents, id, text, verify, () => {
+          options.beforeSend()
+          presented = true
+          win.show()
+          win.focus()
+        })
+        verify()
+        return { ...ack, accountId: profile.id, nonce: actionId }
+      } finally {
+        if (presented && !win.isDestroyed()) win.hide()
+      }
     })
   }
 

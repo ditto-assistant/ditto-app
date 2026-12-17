@@ -179,7 +179,7 @@ class GoogleMessagesWebChannel {
       return this.native.send(id, text, actionId, options)
     }
     // This synchronous, one-shot authorization is called by the host only
-    // after verifying the destination and draft, immediately before clicking.
+    // after verifying the destination and draft, immediately before showing the composer.
     let attempted = false
     let authorized = false
     const authorize = () => {
