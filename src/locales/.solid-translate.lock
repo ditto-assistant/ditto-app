@@ -76585,6 +76585,18 @@
     "Update the agent sidebar only when it changes": {
       "hash": "900247d61bbb50fa",
       "source": "Update the agent sidebar only when it changes"
+    },
+    "Find message actions where you expect them": {
+      "hash": "c4520547de7d0716",
+      "source": "Find message actions where you expect them"
+    },
+    "On Android, Report response is now available from a message's long-press menu, keeping it alongside the other message actions.": {
+      "hash": "458b7298cbc89063",
+      "source": "On Android, Report response is now available from a message's long-press menu, keeping it alongside the other message actions."
+    },
+    "Report a response from its long-press menu": {
+      "hash": "e1c773c222d46957",
+      "source": "Report a response from its long-press menu"
     }
   }
 }
