@@ -125,7 +125,18 @@ export function observeTopDrawerGeometry(): () => void {
     if (!frame) frame = requestAnimationFrame(measure)
   }
   const resize = new ResizeObserver(schedule)
-  const observer = new MutationObserver(schedule)
+  // A transcript replacement can dirty layout for thousands of nodes.
+  // Do not synchronously measure it for an empty drawer. Portal insertion
+  // schedules a fresh measurement even if the shell changed while hidden.
+  const observer = new MutationObserver(() => {
+    if (
+      root.querySelector(
+        ".top-drawer-peek, .top-drawer-backdrop, [role=dialog], [role=alertdialog]"
+      )
+    )
+      schedule()
+  })
+  observer.observe(root, { childList: true, subtree: true })
   const app = document.getElementById("root")
   if (app) observer.observe(app, { childList: true, subtree: true })
   const theme = new MutationObserver(schedule)

@@ -76,18 +76,36 @@ describe("oversized agent history", () => {
       true,
       fill.slice(-1),
       initial,
-      true
+      1
     )
     for (const prev of [undefined, note]) {
-      const state = agentHistoryWindow(prev, "a", true, fill, initial, true)
+      const state = agentHistoryWindow(prev, "a", true, fill, initial, 1)
       expect(state.start).toBe(4)
       expect(
-        agentHistoryWindow(state, "a", true, fill, { revision: 1 }, true).start
+        agentHistoryWindow(state, "a", true, fill, { revision: 1 }, 1).start
       ).toBe(0)
     }
     expect(
-      agentHistoryWindow(undefined, "main", false, fill, initial, true).start
+      agentHistoryWindow(undefined, "main", false, fill, initial, 1).start
     ).toBe(0)
+  })
+
+  it("includes the answer behind multiple saves without mounting older replies", () => {
+    const notes = agentHistoryWindow(
+      undefined,
+      "a",
+      true,
+      rows.slice(-2),
+      initial,
+      2
+    )
+    for (const previous of [undefined, notes]) {
+      const state = agentHistoryWindow(previous, "a", true, rows, initial, 2)
+      expect(state.start).toBe(29)
+      expect(
+        agentHistoryWindow(state, "a", true, rows, { revision: 1 }, 2).start
+      ).toBe(24)
+    }
   })
 
   it("leaves Main, compact fills, and existing readers alone", () => {

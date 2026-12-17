@@ -15,26 +15,32 @@ export function agentHistoryWindow(
   agent: boolean,
   rows: readonly { id: string }[],
   reveal: { revision: number; trimTo?: string },
-  savedTail = false
+  savedCount = 0
 ): AgentHistoryWindow {
   const revision = reveal.revision
-  // A one-row saved note can arrive a commit before its cached fill.
+  // Consecutive scheduled saves can fill the entire compact head. Mount
+  // the preceding turn with them instead of forcing a second reveal frame.
+  const initialCount = Math.max(2, savedCount + 1)
+  // A note-only head can arrive a commit before its cached fill.
   const opening =
     previous?.scope !== scope ||
     !previous.first ||
-    (savedTail &&
-      previous.first === rows.at(-1)?.id &&
-      rows.length > 1 &&
+    (savedCount > 0 &&
+      rows.length > savedCount &&
+      rows.slice(-savedCount).some((row) => row.id === previous.first) &&
       previous.start === 0 &&
       previous.revision === revision)
   const windowed =
-    agent && (opening ? rows.length > (savedTail ? 2 : 6) : previous.windowed)
+    agent &&
+    (opening
+      ? rows.length > (savedCount ? initialCount : 6)
+      : previous.windowed)
   let start = 0
   if (windowed && rows.length) {
     if (opening) {
       // Show the note and newest answer first. The normal underfill path
       // reveals more cached rows if they fit, without a network read.
-      start = rows.length - 2
+      start = rows.length - initialCount
     } else {
       const changed = revision !== previous.revision
       const trimTo = changed && reveal.trimTo
@@ -48,7 +54,7 @@ export function agentHistoryWindow(
       const visible = trimTo ? rows.findIndex((row) => row.id === trimTo) : -1
       start = Math.max(
         0,
-        Math.min(visible < 0 ? retained : visible, rows.length - 2)
+        Math.min(visible < 0 ? retained : visible, rows.length - initialCount)
       )
       if (changed && !trimTo) start = Math.max(0, start - 5)
     }

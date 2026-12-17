@@ -2099,9 +2099,17 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     revision: number
     trimTo?: string
   }>({ revision: 0 })
-  const hasSavedTail = () => {
-    const tail = chatDisplayMessages().at(-1)
-    return !!tail && isAgentSavedMemoryPair(tail)
+  const savedTailCount = () => {
+    const rows = chatDisplayMessages()
+    let count = 0
+    // Bound the first mount even for agents with only scheduled activity.
+    while (
+      count < 5 &&
+      count < rows.length &&
+      isAgentSavedMemoryPair(rows[rows.length - 1 - count]!)
+    )
+      count++
+    return count
   }
   const renderWindow = createMemo((previous?: AgentHistoryWindow) =>
     agentHistoryWindow(
@@ -2110,7 +2118,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       !!activeThreadId(),
       chatDisplayMessages(),
       reveal(),
-      hasSavedTail()
+      savedTailCount()
     )
   )
   const renderedMessages = createMemo(() => {

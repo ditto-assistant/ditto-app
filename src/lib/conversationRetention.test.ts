@@ -71,32 +71,38 @@ function setup() {
 }
 
 describe("retainHeadsOfUnwatchedFeeds", () => {
-  it("retains the reply after a background write replaces the saved note fill", async () => {
-    const { client, pagesOf } = setup()
-    const saved = () => ({
-      ...feed(4),
-      pages: [
-        { items: [{ agentSaved: true }], nextCursor: "1" },
-        ...feed(4).pages.slice(1),
-      ],
-    })
-    client.setQueryData(feedKey("a"), saved())
-    client.setQueryData(feedKey("main"), saved())
-    await nextTask()
-    expect(pagesOf("a")).toHaveLength(2)
-    expect(pagesOf("main")).toHaveLength(1)
-    client.setQueryData(feedKey("a"), {
-      ...saved(),
-      pages: [
-        saved().pages[0],
-        { items: ["replacement"], nextCursor: "2" },
-        ...feed(4).pages.slice(2),
-      ],
-    })
-    await nextTask()
-    expect(pagesOf("a")?.[1].items).toEqual(["replacement"])
-    expect(pagesOf("a")).toHaveLength(2)
-  })
+  it.each([1, 2])(
+    "retains the reply after a background write replaces the fill behind %i saves",
+    async (count) => {
+      const { client, pagesOf } = setup()
+      const saved = () => ({
+        ...feed(4),
+        pages: [
+          {
+            items: Array.from({ length: count }, () => ({ agentSaved: true })),
+            nextCursor: "1",
+          },
+          ...feed(4).pages.slice(1),
+        ],
+      })
+      client.setQueryData(feedKey("a"), saved())
+      client.setQueryData(feedKey("main"), saved())
+      await nextTask()
+      expect(pagesOf("a")).toHaveLength(2)
+      expect(pagesOf("main")).toHaveLength(1)
+      client.setQueryData(feedKey("a"), {
+        ...saved(),
+        pages: [
+          saved().pages[0],
+          { items: ["replacement"], nextCursor: "2" },
+          ...feed(4).pages.slice(2),
+        ],
+      })
+      await nextTask()
+      expect(pagesOf("a")?.[1].items).toEqual(["replacement"])
+      expect(pagesOf("a")).toHaveLength(2)
+    }
+  )
 
   it("keeps the head page once a feed's last observer leaves", async () => {
     const { client, observe, pagesOf } = setup()

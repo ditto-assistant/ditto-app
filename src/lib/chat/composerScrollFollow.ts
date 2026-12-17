@@ -242,7 +242,9 @@ export function createComposerScrollFollow(
       return
     }
     const shouldPreserve = pausedByUser && maxScrollOf(element) > 0
-    const savedScrollTop = element.scrollTop
+    // scrollTop forces layout of the whole newly selected transcript.
+    // A reset (including a scope switch) has no user offset to restore.
+    const savedScrollTop = shouldPreserve ? element.scrollTop : 0
     inProgrammaticWrite = true
     try {
       write()

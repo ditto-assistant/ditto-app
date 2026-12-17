@@ -78,6 +78,19 @@ describe("composerScrollFollow", () => {
     vi.restoreAllMocks()
   })
 
+  it("does not force layout to snapshot a reset field on a thread change", () => {
+    const { el } = createMockComposerElement()
+    const controller = createComposerScrollFollow()
+    controller.reset()
+    const reads = (["clientHeight", "scrollHeight", "scrollTop"] as const).map(
+      (key) => vi.spyOn(el, key, "get")
+    )
+    const write = vi.fn()
+    controller.preserveScrollAcrossWrite(el, write)
+    expect(write).toHaveBeenCalledOnce()
+    for (const read of reads) expect(read).not.toHaveBeenCalled()
+  })
+
   it("does not touch scrollTop or layout for a short non-overflowing prompt", () => {
     const mock = createMockComposerElement({
       value: "Short prompt",

@@ -44,9 +44,8 @@ export function retainedHeadPages(
   const head = (data?.pages[0] as { items?: Memory[] } | undefined)?.items
   return typeof session === "string" &&
     session !== "main" &&
-    head?.length === 1 &&
-    head[0] &&
-    isAgentSavedMemoryPair(head[0])
+    head?.length &&
+    head.every((row) => row && isAgentSavedMemoryPair(row))
     ? 2
     : 1
 }
