@@ -71,7 +71,7 @@ import {
   settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import { FILE_CATEGORIES } from "@/components/files/filesState"
-import { settingsNavTitleForTab } from "@/components/modals/Settings/settingsNav"
+import { settingsHeadingForTab } from "@/components/modals/Settings/settingsNav"
 import { DEFAULT_DOCUMENT_TITLE, shellDocumentTitle } from "@/lib/documentTitle"
 import { settingsReturnLabel } from "@/lib/settingsReturnLabel"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
@@ -2054,7 +2054,7 @@ function ShellHeader(props: {
       headerTitle: headerTitle(),
       settingsTabTitle:
         surface === "settings"
-          ? t(settingsNavTitleForTab(settingsSurfaceTab()))
+          ? t(settingsHeadingForTab(settingsSurfaceTab()))
           : "",
       settingsLabel: t(msg("Settings")),
       libraryTabLabel: libraryList
