@@ -348,3 +348,29 @@ it("skips redundant DOM attribute writes per keystroke when optimizePropSync is 
   expect(setAttrSpy).toHaveBeenCalledWith("aria-busy", "true")
   expect(field).toHaveAttribute("aria-busy", "true")
 })
+
+it.each([true, false])(
+  "renames the textbox without mutating the editor root (optimized %s)",
+  (optimized) => {
+    const [name, setName] = createSignal("Message Ditto")
+    render(() => (
+      <ComposerRichEditor aria-label={name()} optimizePropSync={optimized} />
+    ))
+    const field = screen.getByRole("textbox", { name: "Message Ditto" })
+    const observe = new MutationObserver(() => {})
+    observe.observe(field, { attributes: true })
+    try {
+      setName("Message Research")
+      flush()
+      expect(screen.getByRole("textbox", { name: "Message Research" })).toBe(
+        field
+      )
+      expect(observe.takeRecords()).toHaveLength(0)
+      setName("")
+      flush()
+      expect(field).not.toHaveAttribute("aria-labelledby")
+    } finally {
+      observe.disconnect()
+    }
+  }
+)

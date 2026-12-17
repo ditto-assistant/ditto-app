@@ -8,6 +8,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  createUniqueId,
   onSettled,
   Show,
   untrack,
@@ -203,6 +204,8 @@ export function ComposerRichEditor(props: ComposerRichEditorProps) {
 
   // Eagerly capture all reactive props in component scope (SolidJS 2.0 forbids
   // initializing lazy prop memos for the first time inside onSettled/effects).
+  const labelId = createUniqueId()
+  const hasLabel = createMemo(() => Boolean(props["aria-label"]))
   const editorPropsMemo = createMemo(() => ({
     testId: props["data-testid"] ?? "chat-composer-textarea",
     editable: !props.disabled && !props.readonly,
@@ -218,7 +221,7 @@ export function ComposerRichEditor(props: ComposerRichEditorProps) {
     mentions: props.mentions ?? [],
     className: props.class,
     style: props.style,
-    ariaLabel: props["aria-label"],
+    hasLabel: hasLabel(),
     ariaBusy: props["aria-busy"],
     ariaKeyshortcuts: props["aria-keyshortcuts"],
     ariaAutocomplete: props["aria-autocomplete"],
@@ -336,7 +339,7 @@ export function ComposerRichEditor(props: ComposerRichEditorProps) {
       if (val !== undefined) dom.setAttribute(attr, val)
       else dom.removeAttribute(attr)
     }
-    setOrRemove("aria-label", p.ariaLabel)
+    setOrRemove("aria-labelledby", p.hasLabel ? labelId : undefined)
     setOrRemove("aria-busy", p.ariaBusy)
     setOrRemove("aria-keyshortcuts", p.ariaKeyshortcuts)
     setOrRemove("aria-autocomplete", p.ariaAutocomplete)
@@ -822,7 +825,7 @@ export function ComposerRichEditor(props: ComposerRichEditorProps) {
     return (
       prev.testId === next.testId &&
       prev.className === next.className &&
-      prev.ariaLabel === next.ariaLabel &&
+      prev.hasLabel === next.hasLabel &&
       prev.ariaBusy === next.ariaBusy &&
       prev.ariaKeyshortcuts === next.ariaKeyshortcuts &&
       prev.ariaAutocomplete === next.ariaAutocomplete &&
@@ -886,6 +889,11 @@ export function ComposerRichEditor(props: ComposerRichEditorProps) {
 
   return (
     <div class="composer-rich-editor-shell">
+      {/* Keep the changing name outside ProseMirror. Mutating the editor
+          root wakes its selection observer and forces transcript layout. */}
+      <span hidden id={labelId}>
+        {props["aria-label"]}
+      </span>
       <Show when={isEmpty() && Boolean(props.placeholder)}>
         <div
           aria-hidden="true"
