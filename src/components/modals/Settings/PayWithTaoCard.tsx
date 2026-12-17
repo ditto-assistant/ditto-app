@@ -79,6 +79,7 @@ import {
 import {
   formatCoinUnits,
   formatGammaUsd,
+  GAMMA_UNITS_PER_CENT,
   parseCoinUnits,
   parseUnitsString,
 } from "@/lib/chainGamma/units"
@@ -211,7 +212,7 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
     const address = localAddress()
     return address ? { address } : null
   }
-  const pending = () => {
+  const localRecovery = () => {
     const current = status()
     if (!current) return undefined
     const waiting = pendingDeposit(current, local())
@@ -223,7 +224,7 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
 
   // Linked keys holding gamma that this browser cannot sign for (cleared
   // site data, another browser, btcli). The deposit's coldkey can move it.
-  const stranded = () => {
+  const externalRecovery = createMemo(() => {
     const current = status()
     if (!current) return []
     const mine = linkedKeyFor(current, local())?.id
@@ -235,6 +236,29 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
         unitsOf(key.deposit?.balanceUnits) > 0n &&
         !isStaleFinalizedDeposit(key, spend, now())
     )
+  })
+
+  // Recovery can still empty a sub-cent deposit. Keep its action under the
+  // key instead of prompting for a payment that displays as $0.00.
+  const pending = () => {
+    const key = localRecovery()
+    return unitsOf(key?.deposit?.spendableUnits) >= GAMMA_UNITS_PER_CENT
+      ? key
+      : undefined
+  }
+  const stranded = () =>
+    externalRecovery().filter(
+      (key) => unitsOf(key.deposit?.balanceUnits) >= GAMMA_UNITS_PER_CENT
+    )
+  const smallRecovery = (key: ChainGammaKey) => {
+    const local = !block() && localRecovery()?.id === key.id
+    const units = unitsOf(
+      local ? key.deposit?.spendableUnits : key.deposit?.balanceUnits
+    )
+    if (units === 0n || units >= GAMMA_UNITS_PER_CENT) return
+    if (local || externalRecovery().some((other) => other.id === key.id)) {
+      return { local, units }
+    }
   }
 
   // Reconcile a session finalized spend against any status update (such as
@@ -1321,6 +1345,37 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
                           </div>
                         </Show>
                       </div>
+                      <Show when={smallRecovery(key())}>
+                        {(recovery) => (
+                          <details class="mt-2 space-y-2 text-xs text-muted-foreground">
+                            <summary class="cursor-pointer">
+                              <T>Balance under one cent</T>
+                            </summary>
+                            <p>{formatCoinUnits(recovery().units)} Gamma</p>
+                            <Show
+                              when={recovery().local}
+                              fallback={
+                                <CommandBlock
+                                  command={btcliMoveCommand(
+                                    key().address,
+                                    localAddress()
+                                  )}
+                                  testId="pay-with-tao-small-move"
+                                />
+                              }
+                            >
+                              <Button
+                                type="button"
+                                size="sm"
+                                disabled={busy()}
+                                onClick={finish}
+                              >
+                                <T>Finish</T>
+                              </Button>
+                            </Show>
+                          </details>
+                        )}
+                      </Show>
                       <Show when={confirming() === key().id}>
                         <p class="mt-2 text-xs text-muted-foreground">
                           <T>

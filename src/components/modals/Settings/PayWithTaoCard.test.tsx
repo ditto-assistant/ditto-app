@@ -690,7 +690,7 @@ describe("PayWithTaoCard", () => {
         name: /Pay with crypto/,
       })
       flush()
-      expect(trigger).not.toHaveTextContent("Payment needs attention")
+      expect(screen.queryByText("Payment needs attention")).toBeNull()
       fireEvent.click(trigger)
       const keys = await screen.findByRole("list", { name: "Payment keys" })
       expect(screen.queryByText(/is waiting on payment key/)).toBeNull()
@@ -700,7 +700,8 @@ describe("PayWithTaoCard", () => {
       expect(keys).toContainElement(summary)
       fireEvent.click(summary)
       expect(keys).toHaveTextContent("0.002228906")
-      if (kind === "stranded") expect(keys).toHaveTextContent("btcli gamma move")
+      if (kind === "stranded")
+        expect(keys).toHaveTextContent("btcli gamma move")
       else expect(keys).toHaveTextContent("Finish")
     }
   )
@@ -709,7 +710,20 @@ describe("PayWithTaoCard", () => {
     "surfaces a recovery indicator on the collapsed trigger for %s payments",
     async (kind) => {
       api.fetchChainGammaStatus.mockResolvedValue(
-        status({ keys: [pendingKey] })
+        status({
+          keys: [
+            {
+              ...pendingKey,
+              deposit: {
+                ...pendingKey.deposit,
+                balanceUnits: "10000000",
+                spendableUnits: "10000000",
+                balanceGamma: "0.01",
+                spendableGamma: "0.01",
+              },
+            },
+          ],
+        })
       )
       const { deps } = fakeDeps()
       if (kind === "stranded") deps.loadKey = vi.fn(async () => null)
@@ -723,6 +737,10 @@ describe("PayWithTaoCard", () => {
       ).toBeInTheDocument()
       expect(screen.queryByTestId("pay-with-tao-pending")).toBeNull()
       expect(screen.queryByTestId("pay-with-tao-stranded")).toBeNull()
+      fireEvent.click(trigger)
+      expect(
+        await screen.findByTestId("pay-with-tao-" + kind)
+      ).toHaveTextContent("$0.01")
     }
   )
 
