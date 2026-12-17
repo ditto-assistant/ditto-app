@@ -205,16 +205,17 @@ export function SendProgress(props: { children: JSX.Element }) {
             <select
               aria-label={t(msg("Review destination"))}
               class="min-h-11 flex-1 min-w-0 truncate rounded-md border border-border bg-background px-2 text-sm"
-              value={String(rows().indexOf(active()!))}
               onChange={(event) =>
                 choose({
                   id: rows()[Number(event.currentTarget.value)]?.read().id,
                 })
               }
             >
-              <For each={rows()} keyed={(card) => card}>
+              {/* A decision can replace the mounted card without changing
+                  the selected approval. Keep the native option stable. */}
+              <For each={rows()} keyed={(card) => card.read().id}>
                 {(row, index) => (
-                  <option value={String(index())}>
+                  <option value={String(index())} selected={row() === active()}>
                     {index() + 1}/{rows().length} · {row().read().app} ·{" "}
                     {row().read().destination} —{" "}
                     {labels()[bucket(row().read())]}

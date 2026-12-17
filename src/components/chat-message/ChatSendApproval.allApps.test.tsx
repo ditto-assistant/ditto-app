@@ -373,6 +373,12 @@ describe("Bespoke chat approval cards across all 7 chat apps", () => {
     expect(screen.getByRole("heading", { name: "#room-2" })).toBeVisible()
     expect(api.approve).toHaveBeenCalledTimes(1)
     expect(api.reject).toHaveBeenCalledTimes(1)
+    rows[2] = { ...rows[2]!, status: "failed" }
+    api.approve.mockResolvedValue({ ok: rows[2] })
+    fireEvent.click(screen.getByRole("button", { name: "Send" }))
+    await screen.findByText("1 failed")
+    expect(screen.getByRole("heading", { name: "#room-2" })).toBeVisible()
+    expect(screen.getByRole("combobox")).toHaveValue("2")
   })
 
   it("groups email and chat, keeps failures visible, and reopens a settled receipt", async () => {
