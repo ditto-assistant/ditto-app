@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep Ditto Desktop feeling responsive",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Update the agent sidebar only when it changes",
+          "description": "Ditto Desktop now avoids unnecessary agent sidebar updates when its contents haven't changed, helping the interface stay responsive as you work."
+        }
+      ]
+    }
+  ]
+}
