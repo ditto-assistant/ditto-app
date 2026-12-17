@@ -241,7 +241,20 @@ function createCacheWriter(generation: number) {
         typeof requestAnimationFrame === "function" &&
         generation === cacheGeneration
       ) {
+        const queued = performance.now()
         await new Promise<void>((resolve) => afterNextPaint(resolve))
+        // A lazy page can still be loading at the first frame. Give its
+        // module one more frame to mount before a large synchronous encode.
+        // Do not extend a stalled frame or delay a hidden tab's flush.
+        if (
+          client.clientState.queries.length &&
+          generation === cacheGeneration &&
+          document.visibilityState === "visible" &&
+          performance.now() - queued < 80
+        )
+          await new Promise<void>((resolve) =>
+            afterNextPaint(resolve, { lastResortMs: 80 })
+          )
       }
       // A retired writer cannot store this result. Avoid walking its data.
       if (generation !== cacheGeneration) return ""

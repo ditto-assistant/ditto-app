@@ -34,7 +34,9 @@ function setHostVisible(el: HTMLElement, visible: boolean): void {
  * owner's lifetime, counted only while it is visible in the viewport. Call it
  * in the component body and pass the result: `ref={pixelLiveHostRef()}`.
  */
-export function pixelLiveHostRef(): (el: HTMLElement) => void {
+export function pixelLiveHostRef(
+  needsImmediateVisibility: Accessor<boolean> = () => true
+): (el: HTMLElement) => void {
   let element: HTMLElement | undefined
   onSettled(() => {
     const el = element
@@ -43,7 +45,13 @@ export function pixelLiveHostRef(): (el: HTMLElement) => void {
     // no boxes. The observer's first callback is async, and until then the
     // orb would otherwise flash over Pixel or Pixel's controls would mount
     // hidden.
-    setHostVisible(el, el.getClientRects().length > 0)
+    // Without a live call the observer can provide the first measurement.
+    // Avoid forcing the entire new surface through layout on mount.
+    if (
+      typeof IntersectionObserver === "undefined" ||
+      needsImmediateVisibility()
+    )
+      setHostVisible(el, el.getClientRects().length > 0)
     if (typeof IntersectionObserver === "undefined") {
       return () => setHostVisible(el, false)
     }
