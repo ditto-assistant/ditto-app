@@ -19,6 +19,7 @@ import type { InfiniteData, Query, QueryCache } from "@tanstack/solid-query"
  * cursor (see the head-repair effect in useConversationHistory). Scrolling
  * back after a release fetches the same pages again from the kept cursor.
  */
+export const MAX_INITIAL_SAVES = 5
 export const SETTLED_FEED_PAGES = 2
 /** A short look back keeps its pages, so it does not refetch on every peek. */
 export const COLLAPSE_AFTER_PAGES = 4
@@ -37,18 +38,26 @@ export function retainedHeadPages(
 ) {
   const second = data?.pages?.[1]
   if (!second) return 1
-  if (viewportFills.has(second)) return 2
+  const minimum = viewportFills.has(second) ? 2 : 1
+  if (typeof session !== "string" || session === "main") return minimum
   // Both hydration and a refetch can replace the fill object while the
   // feed is unobserved. Keep the page containing the actual reply even
   // before a scope-change effect has a chance to see the new objects.
-  const head = (data?.pages[0] as { items?: Memory[] } | undefined)?.items
-  return typeof session === "string" &&
-    session !== "main" &&
-    head?.length === 1 &&
-    head[0] &&
-    isAgentSavedMemoryPair(head[0])
-    ? 2
-    : 1
+  let count = 1
+  let remaining = MAX_INITIAL_SAVES
+  while (count < data.pages.length && remaining > 0) {
+    const rows = (data.pages[count - 1] as { items?: Memory[] } | undefined)
+      ?.items
+    if (
+      !rows?.length ||
+      rows.length > remaining ||
+      !rows.every((row) => row && isAgentSavedMemoryPair(row))
+    )
+      break
+    remaining -= rows.length
+    count++
+  }
+  return Math.max(count, minimum)
 }
 
 const isConversationFeed = (query: Query) =>
