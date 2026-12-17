@@ -3,11 +3,14 @@ import {
   type Component,
   createMemo,
   createSignal,
+  createUniqueId,
   For,
   Match,
   onCleanup,
+  onSettled,
   Show,
   Switch,
+  untrack,
 } from "solid-js"
 import { useQuery } from "@tanstack/solid-query"
 import { Check, FileText, Loader2, Pencil, X } from "lucide-solid"
@@ -105,6 +108,66 @@ function getMemoryHeadline(detail: {
   if (detail.preview.trim()) return truncate(detail.preview)
   if (detail.description.trim()) return truncate(detail.description)
   return "Untitled memory"
+}
+
+// Opening a subject from the Library tray swaps the tray out for the Memories
+// subject browser, which mounts a beat later behind a Loading boundary. Hand
+// keyboard focus to the opened subject's row in the new list (or, on the
+// single-panel mobile layout, to the subject heading) once it exists (QA-35).
+const SUBJECT_FOCUS_TIMEOUT_MS = 5000
+let pendingSubjectFocus: { id: string; expiresAt: number } | null = null
+
+/** Focus fell out of the page, or still sits in the tray being replaced. */
+function subjectFocusWasDropped(): boolean {
+  const active = document.activeElement
+  return (
+    !active ||
+    active === document.body ||
+    !active.isConnected ||
+    !!active.closest("[inert], .memory-directory.is-file-tray")
+  )
+}
+
+function subjectFocusTarget(id: string): HTMLElement | null {
+  const escaped = CSS.escape(id)
+  return (
+    document.querySelector<HTMLElement>(
+      `.subject-browser .memory-subject-row[data-subject-id="${escaped}"]`
+    ) ??
+    document.querySelector<HTMLElement>(
+      `.subject-browser.is-mobile [data-subject-heading="${escaped}"]`
+    )
+  )
+}
+
+function focusPendingSubject(): void {
+  const pending = pendingSubjectFocus
+  if (!pending) return
+  // Expired, or a different subject was opened since: drop the request.
+  if (
+    Date.now() > pending.expiresAt ||
+    untrack(activeSubjectData)?.id !== pending.id
+  ) {
+    pendingSubjectFocus = null
+    return
+  }
+  const target = subjectFocusTarget(pending.id)
+  if (!target) return
+  pendingSubjectFocus = null
+  if (subjectFocusWasDropped()) target.focus()
+}
+
+function scheduleSubjectFocus(): void {
+  if (pendingSubjectFocus) requestAnimationFrame(focusPendingSubject)
+}
+
+function openSubjectFromTray(subject: ActiveSubjectData): void {
+  pendingSubjectFocus = {
+    id: subject.id,
+    expiresAt: Date.now() + SUBJECT_FOCUS_TIMEOUT_MS,
+  }
+  requestSubjectView(subject)
+  scheduleSubjectFocus()
 }
 
 /**
@@ -406,6 +469,7 @@ const SubjectList: Component<{
               <For each={baseSubjects()} keyed={(subject) => subject.id}>
                 {(subject) => {
                   const isSelected = () => selected()?.id === subject().id
+                  const detailId = createUniqueId()
                   const detail = () => {
                     const count = subject().pairCount
                     const countLabel =
@@ -457,18 +521,23 @@ const SubjectList: Component<{
                           // holds for an ingesting subject too: it and its
                           // memories already exist, only its atlas edges are
                           // still being built (DITTO-3868).
-                          if (props.fileTray) requestSubjectView(target)
+                          if (props.fileTray) openSubjectFromTray(target)
                           else setActiveSubject(target)
                         }}
+                        ref={() => {
+                          if (!props.fileTray) scheduleSubjectFocus()
+                        }}
+                        data-subject-id={subject().id}
                         aria-current={isSelected() ? "page" : undefined}
                         aria-label={`View memory subject: ${subject().subjectText}`}
+                        aria-describedby={detailId}
                       >
                         <span class="subject-kind">
                           <BrandIcon name="subject" size={32} />
                         </span>
                         <span class="person-copy">
                           <strong>{subject().subjectText}</strong>
-                          <small>{detail()}</small>
+                          <small id={detailId}>{detail()}</small>
                         </span>
                         <BrandIcon name="forward" />
                       </button>
@@ -551,6 +620,11 @@ const SubjectDetail: Component<{
   }
   onCleanup(() => {
     if (focusFrame !== undefined) cancelAnimationFrame(focusFrame)
+  })
+  // Mounting late (behind Loading) still picks up a focus request from the
+  // Library tray.
+  onSettled(() => {
+    scheduleSubjectFocus()
   })
 
   // Inline editing state
@@ -697,7 +771,11 @@ const SubjectDetail: Component<{
           when={editingName()}
           fallback={
             <div class="flex items-center gap-2 min-w-0">
-              <h2 class="text-xl font-semibold leading-tight text-foreground">
+              <h2
+                class="text-xl font-semibold leading-tight text-foreground focus:outline-none"
+                tabindex="-1"
+                data-subject-heading={props.subject.id}
+              >
                 {props.subject.name}
               </h2>
               <Show when={writable()}>

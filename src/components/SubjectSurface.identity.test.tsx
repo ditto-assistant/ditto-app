@@ -303,3 +303,66 @@ it("clamps a long subject description behind Show more", async () => {
   setActiveSubject(null)
   flush()
 })
+
+// QA-35: opening a subject from the Library tray swaps the tray for the
+// subject browser in place. Keyboard focus moves to the opened subject's row
+// in the new list (desktop) or to its heading (mobile), not to <body>.
+const nextFrame = () =>
+  new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+
+it.each([true, false])(
+  "keeps keyboard focus on the subject opened from the Library tray (desktop=%s)",
+  async (desktop) => {
+    browserHost.desktop = desktop
+    requestFiles()
+    flush()
+    setActiveSubject(null)
+    flush()
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const view = render(() => (
+      <QueryClientProvider client={client}>
+        <Show
+          when={mainSurface() === "memories"}
+          fallback={<SubjectDirectory fileTray />}
+        >
+          <SubjectBrowser onBack={() => setActiveSubject(null)} />
+        </Show>
+      </QueryClientProvider>
+    ))
+    const trayRow = screen.getByRole("button", {
+      name: "View memory subject: Library subject",
+    })
+    trayRow.focus()
+    await fireEvent.click(trayRow)
+    flush()
+    expect(mainSurface()).toBe("memories")
+    expect(trayRow.isConnected).toBe(false)
+    await nextFrame()
+    await nextFrame()
+    const focused = document.activeElement as HTMLElement
+    if (desktop) {
+      expect(focused).toHaveAttribute("data-subject-id", "subject-1")
+      expect(focused).toHaveAttribute("aria-current", "page")
+      expect(focused.closest(".subject-browser")).not.toBeNull()
+    } else {
+      expect(focused).toHaveRole("heading")
+      expect(focused).toHaveTextContent("Library subject")
+    }
+    view.unmount()
+    client.clear()
+    setActiveSubject(null)
+    flush()
+  }
+)
+
+it("describes each subject row with its visible count and description", () => {
+  setActiveSubject(null)
+  flush()
+  render(() => <SubjectDirectory />)
+  const row = screen.getByRole("button", {
+    name: "View memory subject: Library subject",
+  })
+  expect(row).toHaveAccessibleDescription("2 memories · description-2")
+})
