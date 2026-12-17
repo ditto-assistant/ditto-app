@@ -99,6 +99,7 @@ import {
 import { msg, useT } from "@/i18n"
 import { createRetainedOpen } from "@/lib/deferredOpen"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import { hasActiveModalRoot } from "@/lib/modal-accessibility"
 import { openMCPReconnect } from "@/lib/mcpReconnect"
 import { notificationGraphId } from "@/lib/notificationPresence"
 import {
@@ -1228,10 +1229,18 @@ export const NotificationsPopover: Component<{
       if (revision === focusRevision && active())
         panelRef?.focus({ preventScroll: true })
     })
+    // Capture phase: the open drawer is the top layer, so Escape closes it
+    // before any page-level handler sees the press. In bubble phase the
+    // Settings Escape hotkey (registered earlier on document) left Settings
+    // first, and on /chat the composer editor consumes Escape (ProseMirror
+    // prevents default), so the drawer never closed (DITTO-4089).
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.isComposing || event.defaultPrevented)
         return
+      // A modal above the drawer owns Escape (it closes first).
+      if (hasActiveModalRoot()) return
       event.preventDefault()
+      event.stopPropagation()
       closeAndRestoreFocus()
     }
     const onPointerDown = (event: PointerEvent) => {
@@ -1252,10 +1261,10 @@ export const NotificationsPopover: Component<{
         return
       toggleNotificationsPopover(false)
     }
-    document.addEventListener("keydown", onKeyDown)
+    document.addEventListener("keydown", onKeyDown, true)
     document.addEventListener("pointerdown", onPointerDown)
     return () => {
-      document.removeEventListener("keydown", onKeyDown)
+      document.removeEventListener("keydown", onKeyDown, true)
       document.removeEventListener("pointerdown", onPointerDown)
     }
   })
