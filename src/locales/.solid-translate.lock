@@ -76701,6 +76701,18 @@
     "When Ditto asks you to approve several messages, you can review them together and edit each draft inline before sending. Your review stays organized as you expand or collapse the group, and the destination remains selected if a send needs another try.": {
       "hash": "09d61559dd9dde42",
       "source": "When Ditto asks you to approve several messages, you can review them together and edit each draft inline before sending. Your review stays organized as you expand or collapse the group, and the destination remains selected if a send needs another try."
+    },
+    "Identify navigation links accurately": {
+      "hash": "c3ffcf20e8fe4d77",
+      "source": "Identify navigation links accurately"
+    },
+    "Improve screen reader navigation": {
+      "hash": "07f8f06494b17b59",
+      "source": "Improve screen reader navigation"
+    },
+    "Links that let you jump directly to the main content no longer announce themselves as the current page, making their purpose clearer to screen reader users.": {
+      "hash": "dd844e3e14dc9cd4",
+      "source": "Links that let you jump directly to the main content no longer announce themselves as the current page, making their purpose clearer to screen reader users."
     }
   }
 }
