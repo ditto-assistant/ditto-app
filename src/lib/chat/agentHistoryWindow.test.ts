@@ -68,6 +68,28 @@ describe("oversized agent history", () => {
     ).toBe(0)
   })
 
+  it("shows a saved note and its answer first even if the fill lands a commit later", () => {
+    const fill = rows.slice(-6)
+    const note = agentHistoryWindow(
+      undefined,
+      "a",
+      true,
+      fill.slice(-1),
+      initial,
+      true
+    )
+    for (const prev of [undefined, note]) {
+      const state = agentHistoryWindow(prev, "a", true, fill, initial, true)
+      expect(state.start).toBe(4)
+      expect(
+        agentHistoryWindow(state, "a", true, fill, { revision: 1 }, true).start
+      ).toBe(0)
+    }
+    expect(
+      agentHistoryWindow(undefined, "main", false, fill, initial, true).start
+    ).toBe(0)
+  })
+
   it("leaves Main, compact fills, and existing readers alone", () => {
     expect(
       agentHistoryWindow(undefined, "main", false, rows, initial).start

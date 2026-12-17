@@ -2099,13 +2099,18 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     revision: number
     trimTo?: string
   }>({ revision: 0 })
+  const hasSavedTail = () => {
+    const tail = chatDisplayMessages().at(-1)
+    return !!tail && isAgentSavedMemoryPair(tail)
+  }
   const renderWindow = createMemo((previous?: AgentHistoryWindow) =>
     agentHistoryWindow(
       previous,
       feedKey(),
       !!activeThreadId(),
       chatDisplayMessages(),
-      reveal()
+      reveal(),
+      hasSavedTail()
     )
   )
   const renderedMessages = createMemo(() => {
