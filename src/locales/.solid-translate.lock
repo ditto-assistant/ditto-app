@@ -76573,6 +76573,18 @@
     "When you leave Code on mobile, returning to Agents no longer opens Main Ditto first.": {
       "hash": "2bc271e7fd57e495",
       "source": "When you leave Code on mobile, returning to Agents no longer opens Main Ditto first."
+    },
+    "Ditto Desktop now avoids unnecessary agent sidebar updates when its contents haven't changed, helping the interface stay responsive as you work.": {
+      "hash": "e9dd7ffb639e03d2",
+      "source": "Ditto Desktop now avoids unnecessary agent sidebar updates when its contents haven't changed, helping the interface stay responsive as you work."
+    },
+    "Keep Ditto Desktop feeling responsive": {
+      "hash": "d91de745d06f9654",
+      "source": "Keep Ditto Desktop feeling responsive"
+    },
+    "Update the agent sidebar only when it changes": {
+      "hash": "900247d61bbb50fa",
+      "source": "Update the agent sidebar only when it changes"
     }
   }
 }
