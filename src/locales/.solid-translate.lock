@@ -76725,6 +76725,18 @@
     "The browser tab title now reflects the chat, Library tab, or Settings page you’re viewing, making it easier to identify where you are when navigating between tabs.": {
       "hash": "770ec79007d4588c",
       "source": "The browser tab title now reflects the chat, Library tab, or Settings page you’re viewing, making it easier to identify where you are when navigating between tabs."
+    },
+    "Match Settings tab titles": {
+      "hash": "ab3372c194842a62",
+      "source": "Match Settings tab titles"
+    },
+    "The browser tab now uses the same page title shown in Settings navigation, so pages such as Privacy & security and Account are easier to recognize.": {
+      "hash": "443da94834cc47cb",
+      "source": "The browser tab now uses the same page title shown in Settings navigation, so pages such as Privacy & security and Account are easier to recognize."
+    },
+    "Use the Settings page heading in the browser tab": {
+      "hash": "638c73c9c920344b",
+      "source": "Use the Settings page heading in the browser tab"
     }
   }
 }
