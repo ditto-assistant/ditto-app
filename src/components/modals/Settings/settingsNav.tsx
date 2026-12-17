@@ -900,6 +900,25 @@ export const settingsSectionLabel = (section: SettingsSection): string => {
   }
 }
 
+/**
+ * What the open Settings page is called on screen, as its heading
+ * (SettingsPageTabs) and its navigation entry name it: the page's label, or a
+ * quiet destination's own name when it has no strip tab to sit under (Delete
+ * account). The browser tab title uses this so it matches what the person
+ * sees, not a tab's older standalone name ("Encryption", "Profile").
+ */
+export const settingsHeadingForTab = (tab: SettingsSurfaceTab): string => {
+  const page = settingsPages().find(
+    (candidate) =>
+      candidate.tabs.includes(tab) || candidate.quietTabs?.includes(tab)
+  )
+  if (!page) return settingsNavTitleForTab(tab)
+  if (page.quietTabs?.includes(tab) && !page.quietUnder?.[tab]) {
+    return settingsTabLabel(tab)
+  }
+  return page.label
+}
+
 export const settingsNavTitleForTab = (tab: SettingsSurfaceTab): string => {
   const item = settingsNavItems().find((navItem) => navItem.id === tab)
   return item?.pageTitle ?? item?.label ?? msg("Account Controls")

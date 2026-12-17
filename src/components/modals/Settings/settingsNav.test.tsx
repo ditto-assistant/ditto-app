@@ -2,6 +2,7 @@ import { render } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   SETTINGS_SECTION_ORDER,
+  settingsHeadingForTab,
   settingsNavItems,
   settingsNavTitleForTab,
   settingsPageIdForTab,
@@ -32,6 +33,36 @@ beforeEach(() => {
 
 afterEach(() => {
   delete window.dittoDesktop
+})
+
+describe("settingsHeadingForTab", () => {
+  it("names each tab by the page heading the nav shows (QA-34)", () => {
+    expect(settingsHeadingForTab("preferences")).toBe("General")
+    expect(settingsHeadingForTab("general")).toBe("Account")
+    expect(settingsHeadingForTab("usage")).toBe("Billing")
+    expect(settingsHeadingForTab("receipts")).toBe("Billing")
+    expect(settingsHeadingForTab("passport")).toBe("Data controls")
+    expect(settingsHeadingForTab("security")).toBe("Privacy & security")
+    expect(settingsHeadingForTab("secrets")).toBe("Privacy & security")
+    expect(settingsHeadingForTab("consoles")).toBe("Developer")
+    expect(settingsHeadingForTab("feedback")).toBe("Help & feedback")
+    expect(settingsHeadingForTab("apps")).toBe("Connectors")
+  })
+
+  it("matches the heading for quiet destinations", () => {
+    // Delete account has no strip tab, so its heading is its own name.
+    expect(settingsHeadingForTab("danger")).toBe(settingsTabLabel("danger"))
+    // Agents opens under "Use Ditto in other apps", so it keeps the page name.
+    expect(settingsHeadingForTab("agents")).toBe("Connectors")
+  })
+
+  it("titles every page by its navigation entry", () => {
+    for (const item of visibleSettingsTabItems(() => true)) {
+      for (const tab of item.tabs ?? []) {
+        expect(settingsHeadingForTab(tab)).toBe(item.label)
+      }
+    }
+  })
 })
 
 describe("settingsNavTitleForTab", () => {
