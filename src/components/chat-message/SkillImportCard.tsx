@@ -5,9 +5,11 @@ import {
   For,
   latest,
   lazy,
+  Match,
   onSettled,
   Show,
   snapshot,
+  Switch,
 } from "solid-js"
 import { z } from "zod"
 import {
@@ -396,32 +398,46 @@ const SavedSkill: Component<{
                 </>
               }
             >
-              <Show
-                when={canUse()}
+              <Switch
                 fallback={
                   <span class={helperText}>
-                    <Show
-                      when={catalog.isFetching}
-                      fallback={
-                        <Show
-                          when={compose?.editingMessage()}
-                          fallback={
-                            <T>This skill is unavailable in this chat.</T>
-                          }
-                        >
-                          <T>Finish editing to use this skill.</T>
-                        </Show>
-                      }
-                    >
-                      <T>Checking skill…</T>
-                    </Show>
+                    <T>This skill is unavailable in this chat.</T>
                   </span>
                 }
               >
-                <PrimaryAction onClick={useInChat}>
-                  <T>Use in chat</T>
-                </PrimaryAction>
-              </Show>
+                <Match when={undo.isPending}>
+                  <span class={helperText}>
+                    <T>Removing skill…</T>
+                  </span>
+                </Match>
+                <Match when={catalog.isFetching}>
+                  <span class={helperText}>
+                    <T>Checking skill…</T>
+                  </span>
+                </Match>
+                <Match when={catalog.isError}>
+                  <span class={helperText}>
+                    <T>Couldn’t check this skill.</T>
+                  </span>
+                  <SecondaryAction
+                    onClick={() => {
+                      if (stillInScope()) void catalog.refetch()
+                    }}
+                  >
+                    <T>Try again</T>
+                  </SecondaryAction>
+                </Match>
+                <Match when={compose?.editingMessage()}>
+                  <span class={helperText}>
+                    <T>Finish editing to use this skill.</T>
+                  </span>
+                </Match>
+                <Match when={canUse()}>
+                  <PrimaryAction onClick={useInChat}>
+                    <T>Use in chat</T>
+                  </PrimaryAction>
+                </Match>
+              </Switch>
             </Show>
             <Show when={receipt.folderId && props.inScope()}>
               <SecondaryAction onClick={() => setManage(true)}>

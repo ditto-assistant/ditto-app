@@ -166,6 +166,19 @@ describe("chat skill imports", () => {
     expect(mocks.run).not.toHaveBeenCalled()
   })
 
+  it("retries a failed catalog check without modifying the draft", async () => {
+    mocks.fetch.mockRejectedValueOnce(new Error("offline"))
+    mount()
+    const retry = await screen.findByRole("button", { name: "Try again" })
+    expect(
+      screen.queryByText("This skill is unavailable in this chat.")
+    ).toBeNull()
+    fireEvent.click(retry)
+    expect(await screen.findByText("Use in chat")).toBeTruthy()
+    expect(mocks.fetch).toHaveBeenCalledTimes(2)
+    expect(mocks.setMessage).not.toHaveBeenCalled()
+  })
+
   it("keeps disabled skills out of the composer", async () => {
     mocks.fetch.mockResolvedValue({
       ...catalog,
