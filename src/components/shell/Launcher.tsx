@@ -20,6 +20,7 @@ import {
   type PrimaryDestination,
   shouldShowChatHistory,
 } from "@/lib/shell"
+import { prepareTool, type Tool } from "./prepareTool"
 import { BrandIcon, type IconName } from "./Brand"
 import { useSidebarContextMenus } from "./contextMenus/useSidebarContextMenus"
 import { destinationIcon } from "./MobileNavigation"
@@ -85,11 +86,22 @@ export default function Launcher(props: {
     props.onDrill?.()
   }
   const Cell = (cell: {
+    tool?: Tool
     label: string
     onSelect: () => void
     icon: () => JSX.Element
   }) => (
-    <DropdownMenuItem class="launcher__cell" onSelect={cell.onSelect}>
+    <DropdownMenuItem
+      class="launcher__cell"
+      onSelect={cell.onSelect}
+      onPointerEnter={() => {
+        if (cell.tool) prepareTool(cell.tool)
+      }}
+      onFocus={(event) => {
+        if (cell.tool && event.currentTarget.matches(":focus-visible"))
+          prepareTool(cell.tool)
+      }}
+    >
       <span class="launcher__icon" aria-hidden="true">
         {cell.icon()}
       </span>
@@ -172,6 +184,7 @@ export default function Launcher(props: {
             <For each={tools()}>
               {(id) => (
                 <Cell
+                  tool={id}
                   label={toolLabel(id)}
                   icon={() => (
                     <BrandIcon
@@ -190,11 +203,13 @@ export default function Launcher(props: {
               )}
             </For>
             <Cell
+              tool="memories"
               label={t(msg("Memory"))}
               icon={() => <BrandIcon name="memory-settings" size={20} />}
               onSelect={() => go(() => surfaces.openMemories())}
             />
             <Cell
+              tool="archived"
               label={t(msg("Archive"))}
               icon={() => <BrandIcon name="folder" size={20} />}
               onSelect={() => go(() => surfaces.openArchive())}
