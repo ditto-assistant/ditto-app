@@ -23,7 +23,11 @@ vi.mock("@/hooks/useWorkflowTemplates", () => ({
 }))
 vi.mock("@/hooks/useRecipes", () => ({
   useCreateRecipe: () => ({ mutate: create }),
-  useRecipeByKey: () => ({ isSuccess: true, data: existing }),
+  useRecipeByKey: () => ({
+    isSuccess: true,
+    isFetchedAfterMount: true,
+    data: existing,
+  }),
 }))
 
 function mount(

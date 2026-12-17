@@ -24,7 +24,10 @@ export function WorkflowStarter(props: {
   const t = useT()
   const catalog = useWorkflowTemplates(() => props.personal)
   const key = () => `personal-starter:${props.id}`
-  const previous = useRecipeByKey(key, () => props.personal)
+  const previous = useRecipeByKey(key, () => props.personal, {
+    refreshOnOpen: true,
+  })
+  const checking = () => !previous.isFetchedAfterMount && !previous.isError
   const existing = () => queryData(previous)?.id
   const create = useCreateRecipe()
   const [busy, setBusy] = createSignal(false)
@@ -63,7 +66,7 @@ export function WorkflowStarter(props: {
     )
   let saving = false
   async function add() {
-    if (disposed || saving || !props.personal) return
+    if (disposed || saving || !props.personal || checking()) return
     const saved = existing()
     if (saved) return props.onOpen(saved)
     const template = snapshot(offer())
@@ -137,12 +140,17 @@ export function WorkflowStarter(props: {
               </T>
             </p>
           </Show>
-          <PrimaryAction disabled={busy()} onClick={() => void add()}>
-            {busy()
-              ? t(msg("Adding…"))
-              : existing()
-                ? t(msg("Open my workflow"))
-                : t(msg("Add to my workflows"))}
+          <PrimaryAction
+            disabled={busy() || checking()}
+            onClick={() => void add()}
+          >
+            {checking()
+              ? t(msg("Checking…"))
+              : busy()
+                ? t(msg("Adding…"))
+                : existing()
+                  ? t(msg("Open my workflow"))
+                  : t(msg("Add to my workflows"))}
           </PrimaryAction>
         </Show>
       </Show>
