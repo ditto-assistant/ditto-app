@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Start a personal workflow",
+      "features": [
+        {
+          "type": "new",
+          "title": "Add a workflow from a shared link",
+          "description": "Open a workflow starter shared with you and add it to your personal workflows. Choose when to run it; adding a starter won’t schedule it or send anything on your behalf."
+        },
+        {
+          "type": "new",
+          "title": "Plan your dinners for the week",
+          "description": "Returning users can add a dinner-planning workflow that creates seven dinner ideas and a grocery list grouped by aisle, using food preferences you’ve shared when available."
+        }
+      ]
+    }
+  ]
+}
