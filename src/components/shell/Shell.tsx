@@ -65,10 +65,14 @@ import { useStudentSpaceThreadRedirect } from "@/hooks/useStudentSpaceThreadRedi
 import {
   agentTasksView,
   filesMemoryView,
+  filesRouteState,
   mainSurface,
   settingsReturnSurface,
   settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
+import { FILE_CATEGORIES } from "@/components/files/filesState"
+import { settingsNavTitleForTab } from "@/components/modals/Settings/settingsNav"
+import { DEFAULT_DOCUMENT_TITLE, shellDocumentTitle } from "@/lib/documentTitle"
 import { settingsReturnLabel } from "@/lib/settingsReturnLabel"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { createHotkey } from "@/lib/hotkeys"
@@ -2038,6 +2042,32 @@ function ShellHeader(props: {
     return isBotMainThread(bot, id) || threadTitle === bot.name
       ? bot.name
       : `${bot.name} · ${threadTitle}`
+  })
+
+  // Every view names the browser tab too (WCAG 2.4.2), so tabs, history,
+  // bookmarks and screen readers can tell an agent chat from Settings.
+  const documentTitle = createMemo(() => {
+    const surface = mainSurface()
+    const libraryList = surface === "files" && filesMemoryView() === "closed"
+    return shellDocumentTitle({
+      surface,
+      headerTitle: headerTitle(),
+      settingsTabTitle:
+        surface === "settings"
+          ? t(settingsNavTitleForTab(settingsSurfaceTab()))
+          : "",
+      settingsLabel: t(msg("Settings")),
+      libraryTabLabel: libraryList
+        ? FILE_CATEGORIES.find((item) => item.id === filesRouteState().category)
+            ?.label
+        : undefined,
+    })
+  })
+  createEffect(documentTitle, (title) => {
+    if (document.title !== title) document.title = title
+  })
+  onCleanup(() => {
+    document.title = DEFAULT_DOCUMENT_TITLE
   })
 
   // Settings names its section in the bar, as its switcher.
