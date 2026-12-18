@@ -1,6 +1,7 @@
-import { createSignal, flush, onCleanup } from "solid-js"
+import { createEffect, createSignal, flush, onCleanup } from "solid-js"
 import { cleanup, render, screen } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { DEFAULT_DOCUMENT_TITLE } from "@/lib/documentTitle"
 import { setTestFlags } from "@/test/featureFlags"
 import ShellRoute from "./ShellRoute"
 
@@ -26,7 +27,17 @@ vi.mock("@solidjs/router", () => ({
 vi.mock("@/components/HomeScreen", () => ({
   default: () => {
     mocks.homeMounts++
-    onCleanup(() => mocks.homeUnmounts++)
+    // Like Shell: names the tab in an effect, restores the default on cleanup.
+    createEffect(
+      () => "Main Ditto · Ditto",
+      (title) => {
+        document.title = title
+      }
+    )
+    onCleanup(() => {
+      mocks.homeUnmounts++
+      document.title = DEFAULT_DOCUMENT_TITLE
+    })
     return <div data-testid="home" />
   },
 }))
@@ -71,6 +82,7 @@ afterEach(() => {
   mocks.homeUnmounts = 0
   mocks.urlSyncMounts = 0
   mocks.errorHostUnmounts = 0
+  document.title = DEFAULT_DOCUMENT_TITLE
 })
 
 describe("ShellRoute (DITTO-1771)", () => {
@@ -175,5 +187,30 @@ describe("ShellRoute (DITTO-1771)", () => {
     flush()
     expect(screen.getByTestId("home")).toBeTruthy()
     expect(mocks.homeMounts).toBe(1)
+  })
+
+  it("names the tab on a not-found page (WCAG 2.4.2)", () => {
+    setPathname("/totally-unknown-route")
+    flush()
+    render(() => <ShellRoute />)
+    flush()
+    expect(document.title).toBe("Page not found · Ditto")
+  })
+
+  it("keeps the not-found title when leaving the shell for a broken link, and hands the tab back to the shell", () => {
+    setPathname("/chat")
+    flush()
+    render(() => <ShellRoute />)
+    flush()
+    expect(document.title).toBe("Main Ditto · Ditto")
+
+    setPathname("/files/memories/does-not-exist-123")
+    flush()
+    expect(screen.getByRole("heading", { name: "Page not found" })).toBeTruthy()
+    expect(document.title).toBe("Page not found · Ditto")
+
+    setPathname("/chat")
+    flush()
+    expect(document.title).toBe("Main Ditto · Ditto")
   })
 })
