@@ -1618,6 +1618,7 @@ vi.mock("@/components/composer/ComposerRichEditor", async () => {
       onSelect?: (e: Event) => void
       onCompositionStart?: (e: CompositionEvent) => void
       onCompositionEnd?: (e: CompositionEvent) => void
+      onMouseDown?: (e: MouseEvent) => void
       onInput?: (e: Event) => void
       onScroll?: (e: Event) => void
       onFocus?: (e: FocusEvent) => void
@@ -1689,6 +1690,7 @@ vi.mock("@/components/composer/ComposerRichEditor", async () => {
           <textarea
             ref={setRef}
             data-testid="chat-composer-textarea"
+            onMouseDown={props.onMouseDown}
             onKeyDown={props.onKeyDown}
             onKeyUp={props.onKeyUp}
             onSelect={props.onSelect}
@@ -5707,6 +5709,33 @@ describe("SendMessage", () => {
       fireEvent.click(removeBtn)
       flush()
       expect(screen.queryByTestId("composer-space-scope-chip")).toBeNull()
+    })
+
+    it("warms scoped mentions on editor press but not agent autofocus", async () => {
+      const sources = await import("@/lib/prefetchMentionSources")
+      const warm = vi
+        .spyOn(sources, "prefetchScopedMentionSources")
+        .mockImplementation(() => {})
+      try {
+        renderSendMessage()
+        mockActiveThreadId[1]("thread-42")
+        flush()
+        const editor = screen.getByTestId("chat-composer-textarea")
+        fireEvent.focus(editor)
+        fireEvent.mouseDown(editor, { button: 2 })
+        expect(warm).not.toHaveBeenCalled()
+        fireEvent.mouseDown(editor, { button: 0 })
+        expect(warm).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({
+            threadId: "thread-42",
+            includeFiles: true,
+            includeWorkflows: false,
+          }),
+          expect.anything()
+        )
+      } finally {
+        warm.mockRestore()
+      }
     })
 
     it("warms mentions on Main but waits for typing after an agent switch", () => {

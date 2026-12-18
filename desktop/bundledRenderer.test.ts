@@ -281,6 +281,27 @@ describe("bundled desktop renderer protocol", () => {
     expect(await head.text()).toBe("")
   })
 
+  it("streams large startup bundles in bounded blocks and preserves the tail", async () => {
+    const source = "a".repeat(2 * 1024 * 1024 + 17)
+    writeFileSync(join(root, "assets", "app.js"), source)
+    const handler = createBundledRendererHandler({ rendererRoot: root })
+    const response = await handler(
+      new Request("ditto-desktop://app/assets/app.js")
+    )
+    const reader = response.body!.getReader()
+    let text = ""
+    let count = 0
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) break
+      expect(value.byteLength).toBeLessThanOrEqual(512 * 1024)
+      text += new TextDecoder().decode(value)
+      count++
+    }
+    expect(text).toBe(source)
+    expect(count).toBeLessThanOrEqual(6)
+  })
+
   it("logs stream read failures that occur after stat succeeds", async () => {
     const streamError = new Error("simulated disk read failure")
     const logError = vi.fn()

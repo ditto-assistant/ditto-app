@@ -494,6 +494,7 @@ import { getModelIcon } from "@/lib/vendor-utils"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import {
   type MentionPrefetchScope,
+  prefetchScopedMentionSources,
   scheduleMentionSourcesPrefetch,
 } from "@/lib/prefetchMentionSources"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
@@ -2948,12 +2949,14 @@ export default function SendMessage(props: SendMessageProps) {
   )
   // An agent switch can focus the composer programmatically. Reading a
   // thread should not fetch its 200-file catalog, tool policy and tools.
-  // Warm them on typing instead. Opening the picker still reads directly.
-  const currentMentionPrefetchScope = (): MentionPrefetchScope | null => {
+  // Warm them on an editor press or typing. Opening the picker still reads directly.
+  const currentMentionPrefetchScope = (
+    editorPress = false
+  ): MentionPrefetchScope | null => {
     const uid = authUser()?.uid
     const graph = activeGraph()
     if (!uid || !graph.ready || accountTransitionMasked()) return null
-    if (activeThreadId() && !composerText()) return null
+    if (!editorPress && activeThreadId() && !composerText()) return null
     const pendingAgent = pendingAgentThread()
     return {
       uid,
@@ -3556,7 +3559,7 @@ export default function SendMessage(props: SendMessageProps) {
     >()
     for (const item of mentionItems()) {
       let score = 0
-      if (item.kind === "artifact") {
+      if (q && item.kind === "artifact") {
         score = fuzzyFileScore(q, `${item.label} ${item.detail}`)
         if (!Number.isFinite(score)) continue
       } else if (q) {
@@ -3568,10 +3571,11 @@ export default function SendMessage(props: SendMessageProps) {
       else groups.set(item.kind, [{ item, score }])
     }
     return kinds.flatMap((kind) => {
-      const matching = (groups.get(kind) ?? [])
-        .sort((a, b) => a.score - b.score)
-        .map((entry) => entry.item)
-      if (kind !== "app") return matching.slice(0, maxPerGroup)
+      const group = groups.get(kind) ?? []
+      if (q) group.sort((a, b) => a.score - b.score)
+      if (kind !== "app")
+        return group.slice(0, maxPerGroup).map((entry) => entry.item)
+      const matching = group.map((entry) => entry.item)
       const expanded = mentionAppsExpanded()
       const apps = expanded ? matching : matching.slice(0, maxPerGroup)
       // A next page may contain eligible matches even when this page has none.
@@ -12083,6 +12087,25 @@ export default function SendMessage(props: SendMessageProps) {
                       ? "composer-workspace-status message-edit-status"
                       : "composer-workspace-status"
                   }
+                  onMouseDown={(event) => {
+                    // Auto-focus on a thread switch is not user intent. Warm
+                    // files and any thread policy on a real editor press instead.
+                    if (
+                      event.button !== 0 ||
+                      composerText() ||
+                      mentionActive() ||
+                      temporaryComposerActive() ||
+                      codeChromeActive() ||
+                      pendingAgentThread()
+                    )
+                      return
+                    const scope = currentMentionPrefetchScope(true)
+                    if (scope)
+                      prefetchScopedMentionSources(
+                        { ...scope, includeWorkflows: false },
+                        queryClient
+                      )
+                  }}
                   onInput={handleTextareaChange}
                   onScroll={(event) => {
                     setComposerScrollTop(event.currentTarget.scrollTop)
