@@ -578,9 +578,11 @@ export function mergeMemories(
   current: readonly LocalMemory[],
   incoming: readonly LocalMemory[]
 ): LocalMemory[] {
-  const byId = new Map(current.map((memory) => [memory.id, memory]))
+  const key = (memory: LocalMemory) =>
+    JSON.stringify([memory.namespaceId, memory.id])
+  const byId = new Map(current.map((memory) => [key(memory), memory]))
   for (const memory of incoming) {
-    const existing = byId.get(memory.id)
+    const existing = byId.get(key(memory))
     if (
       !existing ||
       memory.updatedAt > existing.updatedAt ||
@@ -588,7 +590,7 @@ export function mergeMemories(
         (memory.deleted ||
           (!existing.deleted && memory.deviceId > existing.deviceId)))
     )
-      byId.set(memory.id, memory)
+      byId.set(key(memory), memory)
   }
   return [...byId.values()]
 }
@@ -956,8 +958,10 @@ export async function restoreFromRecovery(input: {
       root.identity.publicKey,
       input.uid
     )
+    const latestEpoch = new Map<string, number>()
     for (const row of keybag.epochKeybags) {
       const ns = rowNamespace(row)
+      latestEpoch.set(ns, Math.max(latestEpoch.get(ns) ?? 0, row.epoch))
       const perNs = history.get(ns) ?? new Map<number, Bytes>()
       if (!perNs.has(row.epoch) && row.recoveryWrappedEk)
         perNs.set(
@@ -966,7 +970,8 @@ export async function restoreFromRecovery(input: {
         )
       history.set(ns, perNs)
     }
-    for (const [ns, perNs] of history) if (perNs.size === 0) history.delete(ns)
+    for (const [ns, epoch] of latestEpoch)
+      if (!history.get(ns)?.has(epoch)) throw new VaultError("no_epoch_key")
 
     const device = await newDevice(
       input.uid,
@@ -1003,8 +1008,38 @@ export async function restoreFromRecovery(input: {
       if (history.has(ns)) state.namespaces[kgId] = ns
     }
 
-    await input.store.saveDevice(device)
+    // Verify every page before joining. A partial pull must leave the
+    // restore form available and must not checkpoint into the real store.
+    let memories: LocalMemory[] = []
+    const staged: SovereignDeviceStore = {
+      ...input.store,
+      loadDevice: async () => device,
+      loadState: async () => state,
+      saveState: async (_, next) => {
+        state = next
+      },
+      readMemories: async () => memories,
+      writeMemories: async (_, next) => {
+        memories = next
+      },
+    }
+    await pullAndMerge({
+      uid: input.uid,
+      transport: input.transport,
+      store: staged,
+      keybag: {
+        ...keybag,
+        roster: [...keybag.roster, entry],
+        epochKeybags: [],
+      },
+      epochKeys: history,
+    })
+    // Keep the private keys durable before the relay can accept the ADD,
+    // including when the response is lost. A quota error must not add a peer.
+    const local = await input.store.readMemories(input.uid)
+    await input.store.writeMemories(input.uid, mergeMemories(local, memories))
     await input.store.saveState(input.uid, state)
+    await input.store.saveDevice(device)
     const appended = await input.transport.appendRoster(entry)
     const { signature: _signature, ...unsigned } = entry
     if (
@@ -1013,20 +1048,9 @@ export async function restoreFromRecovery(input: {
     )
       throw new VaultError("roster_rejected_new_device")
 
-    const { merged } = await pullAndMerge({
-      uid: input.uid,
-      transport: input.transport,
-      store: input.store,
-      keybag: {
-        ...keybag,
-        roster: [...keybag.roster, entry],
-        epochKeybags: [],
-      },
-      epochKeys: history,
-    })
     return {
       deviceId: device.deviceId,
-      restored: merged,
+      restored: memories.filter((memory) => !memory.deleted).length,
       namespaces: [...history.keys()],
     }
   } finally {
