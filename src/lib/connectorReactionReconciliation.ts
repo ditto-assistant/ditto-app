@@ -288,6 +288,13 @@ export function failConnectorReactionIntent(
   const key = scopeKey(scope)
   const intent = intents.get(key)
   if (!intent || intent.sequence !== sequence) return null
+  // TLA+ counterexample (noRollbackAfterExpiry):
+  // State 1 (init) -> State 2 (tapA: seq=1, desired="A", previous="")
+  // -> State 3 (expireTimer: now >= expiresAt) -> State 4 (failHttp1: rolled back
+  // to stale previous snapshot). Match reconcileConnectorReactionMessage by
+  // ignoring late HTTP failures after expiry so the expiry refresh settles state.
+  if (now >= intent.expiresAt)
+    return intent.acknowledged ? { acknowledged: true, rollback: null } : null
   // A confirming row proves the provider accepted the reaction even if the
   // HTTP response was lost. Keep that acknowledged intent until the existing
   // TTL so the invalidation triggered by the transport error cannot let an
