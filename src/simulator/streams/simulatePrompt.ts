@@ -44,6 +44,7 @@ import {
 import { runScriptedStream, scriptedStreamFor } from "./scriptedStreams"
 import { streamChunks } from "./streamChunks"
 import { shareMemoryTurn } from "@/simulator/scenarios/shareMemory"
+import { noveltySearchTurn } from "@/simulator/scenarios/noveltySearch"
 import { personalityReadTurn } from "@/simulator/scenarios/personalityRead"
 import { simulatorKGSubscriptions } from "@/simulator/mockFetchDittoAPI"
 import {
@@ -238,6 +239,17 @@ export async function simulatePrompt(opts: PromptOptions): Promise<string> {
       simulatorKGSubscriptions.some((g) => g.graphUsername === username)
   )
   if (shared !== undefined) return shared
+
+  // ?scenario=novelty-search: asking about episode 100 through the public
+  // @heydittoai/novelty-search Space once subscribed.
+  const novelty = await noveltySearchTurn(
+    opts,
+    inputText,
+    recordSimulatorTurn,
+    (username) =>
+      simulatorKGSubscriptions.some((g) => g.graphUsername === username)
+  )
+  if (novelty !== undefined) return novelty
 
   // ?scenario=personality-read: a brief, direct answer for a profile that is
   // high in conscientiousness and low in agreeableness.

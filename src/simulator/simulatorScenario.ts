@@ -92,6 +92,11 @@ import { isSimulatorTermsName, type SimulatorTermsName } from "./termsState"
  * short job that completes with Big Five, DISC and MBTI results (see
  * scenarios/personalityRead.ts).
  *
+ * `?scenario=novelty-search` is Maya's account with no Space subscriptions,
+ * for the Novelty Search Space demo: she subscribes to
+ * @heydittoai/novelty-search and asks her Ditto about episode 100
+ * (see scenarios/noveltySearch.ts).
+ *
  * The choice is persisted in sessionStorage so reloads and OAuth-style
  * redirects inside the tab keep the scenario.
  */
@@ -121,6 +126,7 @@ export type SimulatorScenario =
   | "oaxaca-trip"
   | "publish-a-link"
   | "personality-read"
+  | "novelty-search"
 
 const SCENARIOS: readonly SimulatorScenario[] = [
   "default",
@@ -147,6 +153,7 @@ const SCENARIOS: readonly SimulatorScenario[] = [
   "oaxaca-trip",
   "publish-a-link",
   "personality-read",
+  "novelty-search",
 ]
 
 const isScenario = (value: string | null): value is SimulatorScenario =>
