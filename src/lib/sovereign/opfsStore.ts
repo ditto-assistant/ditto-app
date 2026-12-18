@@ -63,6 +63,8 @@ export interface DeviceRecord {
 }
 
 export interface VaultState {
+  /** Ciphertext saved with its advanced sender chain until the relay acknowledges it. */
+  pendingDelta?: { namespace: string; epoch: number; envelopes: string[] }
   /** Epoch keys this device holds, per namespace (b64u, sealed at rest). */
   epochs: Record<string, { epoch: number; key: string }>
   senders: Record<string, SenderState>

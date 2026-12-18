@@ -229,14 +229,28 @@ export default function SovereignVaultSetupCard(props: {
             </T>
           </p>
           <div class="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              class="min-h-11"
-              data-testid="sovereign-setup-start"
-              onClick={() => setStep("unlock")}
-            >
-              <T>Set up Sovereign Memory</T>
-            </Button>
+            <Show when={status.isError}>
+              <p role="alert">
+                <T>Couldn't check your memory protection.</T>
+              </p>
+              <Button
+                type="button"
+                data-testid="sovereign-status-retry"
+                onClick={() => void status.refetch()}
+              >
+                <T>Try again</T>
+              </Button>
+            </Show>
+            <Show when={status.isSuccess && statusData()?.enrolled === false}>
+              <Button
+                type="button"
+                class="min-h-11"
+                data-testid="sovereign-setup-start"
+                onClick={() => setStep("unlock")}
+              >
+                <T>Set up Sovereign Memory</T>
+              </Button>
+            </Show>
             <Show when={props.onSkip}>
               <Button
                 type="button"
@@ -262,7 +276,7 @@ export default function SovereignVaultSetupCard(props: {
           data-testid="sovereign-restore-open"
           onClick={() => setStep("restore")}
         >
-          <T>Restore from Ditto Vault Recovery PDF</T>
+          <T>Restore Sovereign Memory</T>
         </Button>
       </Show>
 

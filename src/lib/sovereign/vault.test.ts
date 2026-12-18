@@ -20,6 +20,7 @@ import {
 import {
   enrollSovereignVault,
   keybagParams,
+  mergeMemories,
   openEpochKeybag,
   pullAndMerge,
   pushMemories,
@@ -270,7 +271,8 @@ describe("full roundtrip", () => {
       platform: "web",
       kgIds: [kg],
     })
-    expect(restored.restored).toBe(3)
+    // Two writes and one deletion leave one live memory.
+    expect(restored.restored).toBe(1)
     const memories = await phone.readMemories(uid)
     expect(memories.find((m) => m.id === "m1")?.value).toEqual({
       text: "Allergic to penicillin",
@@ -339,16 +341,72 @@ describe("full roundtrip", () => {
   it("detects a relay that withholds an envelope", async () => {
     const { relay, laptop, code } = await enrolled()
     for (const id of ["a", "b", "c"]) await push(relay, laptop, id, id)
-    relay.state.envelopes.splice(1, 1)
+    const [missing] = relay.state.envelopes.splice(1, 1)
+    const store = createMemoryDeviceStore()
+    const restore = () =>
+      restoreFromRecovery({
+        uid,
+        code,
+        transport: relay.transport,
+        store,
+        platform: "web",
+      })
+    await expect(restore()).rejects.toMatchObject({
+      code: "ERR_SYNC_CHAIN_GAP",
+    })
+    expect(relay.state.roster).toHaveLength(1)
+    expect(await store.loadDevice(uid)).toBeNull()
+    expect(await store.readMemories(uid)).toEqual([])
+    relay.state.envelopes.splice(1, 0, missing!)
+    await expect(restore()).resolves.toMatchObject({ restored: 3 })
+    expect(relay.state.roster).toHaveLength(2)
+  })
+
+  it("keeps matching memory ids in separate namespaces when one is deleted", () => {
+    const first = {
+      id: "shared",
+      namespaceId: "a",
+      deviceId: "one",
+      updatedAt: 1,
+      value: { text: "keep" },
+      deleted: false,
+    }
+    const second = {
+      ...first,
+      namespaceId: "b",
+      updatedAt: 2,
+      value: null,
+      deleted: true,
+    }
+    expect(mergeMemories([first], [second])).toEqual([first, second])
+  })
+
+  it("leaves the roster unchanged when local storage is full", async () => {
+    const { relay, code } = await enrolled()
+    const store = createMemoryDeviceStore()
+    store.writeMemories = async () => {
+      throw new Error("quota")
+    }
     await expect(
       restoreFromRecovery({
         uid,
         code,
         transport: relay.transport,
-        store: createMemoryDeviceStore(),
+        store,
         platform: "web",
       })
-    ).rejects.toMatchObject({ code: "ERR_SYNC_CHAIN_GAP" })
+    ).rejects.toThrow("quota")
+    expect(await store.loadDevice(uid)).toBeNull()
+    expect(relay.state.roster).toHaveLength(1)
+  })
+
+  it("does not join a vault with a missing recovery wrap", async () => {
+    const { relay, code } = await enrolled()
+    relay.state.keybags[0]!.recoveryWrappedEk = ""
+    await expect(addPhone(relay, code)).rejects.toMatchObject({
+      code: "no_epoch_key",
+    })
+    expect(relay.state.roster).toHaveLength(1)
   })
 
   it("stops instead of looping when a page does not advance the cursor", async () => {

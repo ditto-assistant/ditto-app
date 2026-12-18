@@ -73,6 +73,12 @@ export function sovereignErrorMessage(
   }
   if (error instanceof VaultError) {
     switch (error.code) {
+      case "no_matching_factor":
+        return t(
+          msg(
+            "This vault does not have a matching unlock method. Try your recovery PDF."
+          )
+        )
       case "keybag_mismatch":
         return t(
           msg(
