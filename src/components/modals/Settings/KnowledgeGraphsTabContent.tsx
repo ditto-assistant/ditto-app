@@ -27,6 +27,13 @@ import {
   snapshot,
 } from "solid-js"
 import { createStore, reconcile } from "solid-js"
+import { usePublicSpaceSummary } from "@/hooks/usePublicSpaceSummary"
+import { copyTextToClipboard } from "@/lib/clipboard"
+import {
+  shareableAppOrigin,
+  subscriptionDestination,
+  subscriptionHandle,
+} from "@/lib/spaceLink"
 import { toast } from "@/lib/toast"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import type { AppResponse, GraphShare } from "@/api/appStore"
@@ -824,7 +831,11 @@ const GroupAccessManager: Component<{ appId: Accessor<string> }> = (props) => {
 
 // Exported for tests (zero-mutation guarantees while source queries are
 // pending/error); rendered via KnowledgeGraphsTabContent in the app.
-export function GraphSharingPanel(props: { kg: Accessor<string> }) {
+export function GraphSharingPanel(props: {
+  kg: Accessor<string>
+  appId?: Accessor<string>
+  handle?: string
+}) {
   const t = useT()
   const settingsQuery = useKnowledgeGraphSharingSettings(props.kg)
   const updateSettings = useUpdateKnowledgeGraphSharingSettings(props.kg)
@@ -1045,6 +1056,37 @@ export function GraphSharingPanel(props: { kg: Accessor<string> }) {
         {activeDescription() && t(activeDescription())}
       </p>
 
+      <Show
+        when={
+          isPublic() &&
+          mode() === "public" &&
+          subscriptionHandle(props.handle ?? "")
+        }
+        keyed
+      >
+        {(handle) => {
+          // Only offer a link that the public page can resolve. Check before
+          // the click so the clipboard write keeps the browser user gesture.
+          const info = usePublicSpaceSummary(() => handle)
+          return (
+            <Show when={info.isSuccess && queryData(info)}>
+              <Button
+                variant="outline"
+                onClick={async () => {
+                  const link =
+                    shareableAppOrigin() + subscriptionDestination(handle)
+                  if (await copyTextToClipboard(link))
+                    toast.success(t(msg("Subscription link copied")))
+                  else toast.error(t(msg("Could not copy the link")))
+                }}
+              >
+                <T>Copy subscription link</T>
+              </Button>
+            </Show>
+          )
+        }}
+      </Show>
+
       <Show when={props.kg() === "" && mode() === "friends"}>
         <FriendShareManager shares={shares()} kg={props.kg} />
       </Show>
@@ -1052,7 +1094,7 @@ export function GraphSharingPanel(props: { kg: Accessor<string> }) {
       {/* People and group access — dedicated graphs only; main memory (kg="")
           has no app to share. Organization access is managed in the Admin
           console. */}
-      <Show when={props.kg() !== ""}>
+      <Show when={(props.appId ?? props.kg)() !== ""}>
         <div class="space-y-3 border-t border-border/60 pt-4">
           <div>
             <h3 class="text-sm font-semibold">
@@ -1065,8 +1107,8 @@ export function GraphSharingPanel(props: { kg: Accessor<string> }) {
               </T>
             </p>
           </div>
-          <PeopleAccessManager appId={props.kg} />
-          <GroupAccessManager appId={props.kg} />
+          <PeopleAccessManager appId={props.appId ?? props.kg} />
+          <GroupAccessManager appId={props.appId ?? props.kg} />
           <p class="text-xs text-muted-foreground">
             <T>
               To share this group with an organization, use the{" "}
@@ -1647,6 +1689,14 @@ export default function KnowledgeGraphsTabContent(props: {
     return accessibleGraphToApp(graph)
   })
   const selectedAppId = createMemo<string>(() => selectedGraph()?.appID ?? "")
+  const publicHandle = () => {
+    const graph = activeAccessGraph()
+    const company = managedCompany()
+    if (!graph || !company) return
+    if (graph.isCompanyMain) return company.slug
+    const leaf = graph.graphSlug || graph.appID
+    return leaf ? company.slug + "/" + leaf : undefined
+  }
   const metricsURL = createMemo(() => {
     const company = managedMainCompany()
     if (company)
@@ -1785,8 +1835,7 @@ export default function KnowledgeGraphsTabContent(props: {
           }
         >
           {/* Encryption lives on Privacy & security (DITTO-2597); Spaces &
-              sharing points there. Encryption routes require the actual
-              kg_id, not the app id used for sharing. */}
+              sharing points there. Encryption and visibility use the full kg_id. */}
           <Show
             when={isEncryptionView()}
             fallback={
@@ -1857,7 +1906,15 @@ export default function KnowledgeGraphsTabContent(props: {
             <Show when={metricsURL()} keyed>
               {(url) => <SpaceAdoption url={url} />}
             </Show>
-            <GraphSharingPanel kg={selectedAppId} />
+            <GraphSharingPanel
+              kg={() =>
+                selectedAppId() || managedMainCompany()
+                  ? (activeAccessGraph()?.kgID ?? "")
+                  : ""
+              }
+              appId={selectedAppId}
+              handle={publicHandle()}
+            />
             <Show when={selectedAppId()}>
               <SpaceMCPServersPanel appId={selectedAppId} />
               <SpaceThreadPrivacyCard appId={selectedAppId} />
