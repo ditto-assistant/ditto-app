@@ -63,10 +63,12 @@ import { useChatAppsPrefsSync } from "@/hooks/useChatAppsPrefsSync"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useStudentSpaceThreadRedirect } from "@/hooks/useStudentSpaceThreadRedirect"
 import {
+  activeSubjectData,
   agentTasksView,
   filesMemoryView,
   filesRouteState,
   mainSurface,
+  memoriesTab,
   settingsReturnSurface,
   settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
@@ -2049,6 +2051,7 @@ function ShellHeader(props: {
   const documentTitle = createMemo(() => {
     const surface = mainSurface()
     const libraryList = surface === "files" && filesMemoryView() === "closed"
+    const subject = activeSubjectData()
     return shellDocumentTitle({
       surface,
       headerTitle: headerTitle(),
@@ -2061,6 +2064,12 @@ function ShellHeader(props: {
         ? FILE_CATEGORIES.find((item) => item.id === filesRouteState().category)
             ?.label
         : undefined,
+      memoriesLabel:
+        surface === "files" && !libraryList ? t(msg("Memories")) : undefined,
+      subjectName:
+        surface === "memories" && memoriesTab() === "subjects" && subject?.id
+          ? subject.name
+          : undefined,
     })
   })
   createEffect(documentTitle, (title) => {

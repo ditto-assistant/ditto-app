@@ -66,10 +66,33 @@ describe("shellDocumentTitle", () => {
     ).toBe("Folders · Library · Ditto")
   })
 
-  it("names Memory under /files without a Library tab", () => {
+  it("names Memories under /files as its heading does", () => {
     expect(
-      shellDocumentTitle({ ...base, surface: "files", headerTitle: "Memory" })
-    ).toBe("Memory · Ditto")
+      shellDocumentTitle({
+        ...base,
+        surface: "files",
+        headerTitle: "Memory",
+        memoriesLabel: "Memories",
+      })
+    ).toBe("Memories · Ditto")
+  })
+
+  it("names the open memory subject before Memories", () => {
+    expect(
+      shellDocumentTitle({
+        ...base,
+        surface: "memories",
+        headerTitle: "Memories",
+        subjectName: "Omar",
+      })
+    ).toBe("Omar · Memories · Ditto")
+    expect(
+      shellDocumentTitle({
+        ...base,
+        surface: "memories",
+        headerTitle: "Memories",
+      })
+    ).toBe("Memories · Ditto")
   })
 
   it("names other surfaces by their header", () => {
