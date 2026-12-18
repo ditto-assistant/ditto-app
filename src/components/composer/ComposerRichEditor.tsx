@@ -3,6 +3,7 @@ import { Paragraph } from "@tiptap/extension-paragraph"
 import { newlineInCode, splitBlockKeepMarks } from "@tiptap/pm/commands"
 import { Fragment, type Node as ProseMirrorNode, Slice } from "@tiptap/pm/model"
 import { NodeSelection, TextSelection } from "@tiptap/pm/state"
+import { isDesktopApp } from "@/lib/platform"
 import StarterKit from "@tiptap/starter-kit"
 import {
   createEffect,
@@ -76,6 +77,14 @@ const SURROUND_CLOSE: Record<string, string> = {
   "«": "»",
   "*": "*",
   _: "_",
+}
+
+function isEmptyParagraphDoc(doc: ProseMirrorNode) {
+  return (
+    doc.childCount === 1 &&
+    doc.firstChild?.type.name === "paragraph" &&
+    doc.firstChild.content.size === 0
+  )
 }
 
 function createComposerExtensions() {
@@ -599,6 +608,28 @@ export function ComposerRichEditor(props: ComposerRichEditorProps) {
 
           // Delegate remaining keys (Escape, ArrowUp edit-last, Backspace mention removal, Cmd+Enter, etc.)
           props.onKeyDown?.(event)
+          // Avoid the native DOM write and subsequent ProseMirror reparse for
+          // the initial desktop trigger. Keep history and onUpdate on the same
+          // transaction path as other editor commands.
+          if (
+            event.key === "@" &&
+            event.cancelable &&
+            !event.defaultPrevented &&
+            !event.altKey &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            isDesktopApp() &&
+            currentProps.editable &&
+            view.editable &&
+            !view.composing &&
+            view.state.selection instanceof TextSelection &&
+            view.state.selection.empty &&
+            isEmptyParagraphDoc(view.state.doc)
+          ) {
+            event.preventDefault()
+            view.dispatch(view.state.tr.insertText("@"))
+            return true
+          }
           return event.defaultPrevented
         },
         handleTextInput: (view, from, to, text) => {
@@ -683,6 +714,23 @@ export function ComposerRichEditor(props: ComposerRichEditorProps) {
           return false
         },
         handleDOMEvents: {
+          // Native focus already places the caret at the only valid position.
+          // Skip ProseMirror hit testing without cancelling the browser event.
+          mousedown: (view, event) => {
+            const { doc } = view.state
+            return (
+              isDesktopApp() &&
+              view.editable &&
+              !view.composing &&
+              event.button === 0 &&
+              event.detail === 1 &&
+              !event.shiftKey &&
+              !event.altKey &&
+              !event.metaKey &&
+              !event.ctrlKey &&
+              isEmptyParagraphDoc(doc)
+            )
+          },
           copy: (view, event) => {
             const { from, to, empty } = view.state.selection
             if (empty || !event.clipboardData) return false
