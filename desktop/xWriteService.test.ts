@@ -143,10 +143,10 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
     })
 
     expect(X_WEB_CREATE_TWEET_URL).toBe(
-      `https://x.com/i/api/graphql/${X_CREATE_TWEET_QUERY_ID}/CreateTweet`
+      `https://api.x.com/graphql/${X_CREATE_TWEET_QUERY_ID}/CreateTweet`
     )
     expect(X_WEB_CREATE_RETWEET_URL).toBe(
-      `https://x.com/i/api/graphql/${X_CREATE_RETWEET_QUERY_ID}/CreateRetweet`
+      `https://api.x.com/graphql/${X_CREATE_RETWEET_QUERY_ID}/CreateRetweet`
     )
     // The placeholder ids x.com never served must not come back.
     expect(X_WEB_CREATE_TWEET_URL).not.toContain("/CreateTweet/CreateTweet")
@@ -168,7 +168,7 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
         ...X_TWEET_MUTATION_PROVIDED_VARIABLES,
       },
     })
-    expect(Object.keys(X_TWEET_MUTATION_PROVIDED_VARIABLES)).toHaveLength(8)
+    expect(Object.keys(X_TWEET_MUTATION_PROVIDED_VARIABLES)).toHaveLength(12)
 
     // Above the standard limit, posts go through the long-post mutation and
     // its `notetweet_create` response still yields the post id.
@@ -197,7 +197,9 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
       const url = typeof input === "string" ? input : input.toString()
       urls.push(url)
       bodies.push(JSON.parse(String(init?.body)))
-      if (url.includes(`/${X_CREATE_TWEET_QUERY_ID}/`)) {
+      if (
+        url !== "https://api.x.com/graphql/NewRotatedCreateTweetId1/CreateTweet"
+      ) {
         return new Response("", { status: 404 })
       }
       return new Response(
@@ -226,15 +228,19 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
     })
     const receipt = await service.execute({
       proposalId: "prop-rotated-1",
-      action: "create_post",
+      action: "reply_post",
+      targetPostId: "2130000000000000001",
       text: "after an x.com deploy",
     })
     expect(receipt.postId).toBe("77")
     expect(resolve).toHaveBeenCalledTimes(1)
     expect(urls).toEqual([
       X_WEB_CREATE_TWEET_URL,
-      "https://x.com/i/api/graphql/NewRotatedCreateTweetId1/CreateTweet",
+      "https://api.x.com/graphql/NewRotatedCreateTweetId1/CreateTweet",
     ])
+    expect(bodies[1]!.variables).toMatchObject({
+      reply: { in_reply_to_tweet_id: "2130000000000000001" },
+    })
     expect(bodies[1]!.queryId).toBe("NewRotatedCreateTweetId1")
     expect(ledger.get("prop-rotated-1")?.outcome).toBe("confirmed")
 
@@ -283,7 +289,7 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
     expect(receipt.postId).toBe("88")
     expect(urls).toEqual([
       X_WEB_CREATE_TWEET_URL,
-      "https://x.com/i/api/graphql/RotatedByOtherWrite0001/CreateTweet",
+      "https://api.x.com/graphql/RotatedByOtherWrite0001/CreateTweet",
     ])
     expect(resolve).toHaveBeenCalledTimes(1)
   })
@@ -327,7 +333,7 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
     }
   })
 
-  it("reproduces reply_post HTTP 404 after CreateTweet rotation when x.com/i/api/graphql rejects the refreshed id and omits new providedVariables", async () => {
+  it("stops after a second reply 404 and preserves the target and Relay variables", async () => {
     const calls: Array<{ url: string; body: Record<string, unknown> }> = []
     const logs: string[] = []
     const rotatedCreateTweetId = "NwgCWZ8TWUGzqDDvW7Mutg"
@@ -375,16 +381,14 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
     })
 
     // First attempt hits the stale pinned id, then refreshes and retries once
-    // on x.com/i/api/graphql (not api.x.com/graphql).
     expect(resolve).toHaveBeenCalledTimes(1)
     expect(calls.map((c) => c.url)).toEqual([
       X_WEB_CREATE_TWEET_URL,
-      `https://x.com/i/api/graphql/${rotatedCreateTweetId}/CreateTweet`,
+      `https://api.x.com/graphql/${rotatedCreateTweetId}/CreateTweet`,
     ])
 
     // Both attempts preserve the 19-digit target post ID as a string, omit
-    // conversation_control, and still send only the 8 hardcoded provided
-    // variables (missing the 9th live x-web variable composerv2).
+    // conversation_control, and include the current Relay flags.
     const retryVariables = calls[1]!.body.variables as Record<string, unknown>
     expect(calls[1]!.body.queryId).toBe(rotatedCreateTweetId)
     expect(retryVariables.reply).toEqual({
@@ -396,9 +400,13 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
       possibly_sensitive: false,
     })
     expect(retryVariables).not.toHaveProperty("conversation_control")
-    expect(retryVariables).not.toHaveProperty(
-      "__relay_internal__pv__composerv2enabledrelayprovider"
-    )
+    expect(retryVariables).toMatchObject({
+      __relay_internal__pv__composerv2enabledrelayprovider: false,
+      __relay_internal__pv__brandpartnerlabelenabledrelayprovider: false,
+      __relay_internal__pv__brandpartnerreviewenabledrelayprovider: false,
+      __relay_internal__pv__xclientsfeaturestweetcomponentsmediavideochaptersfetchenabledrelayprovider: false,
+    })
+    expect(calls[0]!.body.variables).toEqual(retryVariables)
 
     // Explicit 404 releases the proposal ledger entry so nothing is locked as sent.
     expect(ledger.get("prop-reply-404-repro")).toBeNull()
@@ -427,12 +435,12 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
     expect(resolve).toHaveBeenCalledTimes(1)
     expect(calls).toHaveLength(3)
     expect(calls[2]!.url).toBe(
-      `https://x.com/i/api/graphql/${rotatedCreateTweetId}/CreateTweet`
+      `https://api.x.com/graphql/${rotatedCreateTweetId}/CreateTweet`
     )
     expect(ledger.get("prop-reply-404-repro")).toBeNull()
   })
 
-  it("enforces main-process confirmation under always_ask and runs all 5 X writes strictly to x.com", async () => {
+  it("enforces main-process confirmation under always_ask and routes GraphQL and REST writes to their respective X hosts", async () => {
     const calls: Array<{
       url: string
       method: string
@@ -587,9 +595,11 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
     expect(dmJson).not.toContain(AUTH_TOKEN_COOKIE)
     expect(dmJson).not.toContain(CT0_COOKIE)
 
-    // Every single HTTP request went strictly to https://x.com with local cookies attached in main process
+    // Only persisted mutations use the API origin.
     for (const c of calls) {
-      expect(new URL(c.url).origin).toBe("https://x.com")
+      expect(new URL(c.url).origin).toBe(
+        c.url.includes("/graphql/") ? "https://api.x.com" : "https://x.com"
+      )
       expect(c.cookie).toContain(AUTH_TOKEN_COOKIE)
       expect(c.csrf).toBe(CT0_COOKIE)
     }

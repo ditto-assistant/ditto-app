@@ -2,7 +2,7 @@
  * Runtime resolution of x.com's Relay persisted GraphQL operation ids.
  *
  * x.com's web client sends `{ queryId, variables }` to
- * `/i/api/graphql/<id>/<name>`, where `<id>` is a persisted-operation hash
+ * `https://api.x.com/graphql/<id>/<name>`, where `<id>` is a persisted-operation hash
  * that changes when x.com deploys. Shipping only the ids that were current at
  * release time would break posting on the next x.com deploy, so Ditto Desktop
  * starts from the last ids it knew and, when X answers that an id is unknown,
@@ -18,15 +18,16 @@ export type XGraphqlOperationName =
   | "createTweetNoteTweetMutation"
   | "CreateRetweet"
 
-/** Ids read from x.com's `x-web` bundle on 2026-12-10. */
+/** Ids read from x.com's `x-web` bundle on 2026-12-18. */
 export const PINNED_X_GRAPHQL_OPERATION_IDS: Readonly<
   Record<XGraphqlOperationName, string>
 > = {
-  CreateTweet: "r2zHGqOuTq7pBQryDaETVA",
-  createTweetNoteTweetMutation: "k1-hWverdCAFbrv3nGzp4w",
+  CreateTweet: "oKlYZV1KHeYaWdjAe3eDWQ",
+  createTweetNoteTweetMutation: "pbgK9H5EcmgC_3jp0_k4hg",
   CreateRetweet: "lBRHQaQKWQwF0eaGzH209w",
 }
 
+export const X_GRAPHQL_BASE_URL = "https://api.x.com/graphql"
 export const X_WEB_LANDING_URL = "https://x.com/"
 export const X_WEB_BUNDLE_BASE_URL = "https://abs.twimg.com/x-web/x-web/"
 
@@ -340,7 +341,7 @@ export class XGraphqlOperationIds {
   }
 
   url(name: XGraphqlOperationName): string {
-    return `https://x.com/i/api/graphql/${this.current[name]}/${name}`
+    return `${X_GRAPHQL_BASE_URL}/${this.current[name]}/${name}`
   }
 
   /**
