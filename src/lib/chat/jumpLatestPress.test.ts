@@ -59,4 +59,66 @@ describe("createJumpLatestPress", () => {
     handlers.release()
     expect(document.activeElement).toBe(button)
   })
+
+  describe("keyboard activation (DITTO-4100)", () => {
+    const layout = () => {
+      const shell = document.createElement("main")
+      shell.tabIndex = -1
+      const feed = document.createElement("div")
+      const pill = document.createElement("button")
+      feed.append(pill)
+      const composer = document.createElement("div")
+      composer.setAttribute("contenteditable", "true")
+      composer.dataset.testid = "chat-composer-textarea"
+      shell.append(feed, composer)
+      document.body.append(shell)
+      return { shell, pill, composer }
+    }
+
+    const activate = (pill: HTMLElement) => {
+      pill.focus()
+      // Enter or Space: no pointer events before the click.
+      createJumpLatestPress().release(pill)
+    }
+
+    it("moves focus from the focused pill to the message input", () => {
+      const { pill, composer } = layout()
+      activate(pill)
+      expect(document.activeElement).toBe(composer)
+    })
+
+    it("moves focus to the connector composer field", () => {
+      const { pill, composer } = layout()
+      composer.remove()
+      const field = document.createElement("textarea")
+      field.className = "connector-composer-field"
+      pill.parentElement?.parentElement?.append(field)
+      activate(pill)
+      expect(document.activeElement).toBe(field)
+    })
+
+    it("skips a disabled or hidden input and falls back to the region", () => {
+      const { shell, pill, composer } = layout()
+      composer.setAttribute("contenteditable", "false")
+      const hidden = document.createElement("textarea")
+      hidden.className = "connector-composer-field"
+      const wrapper = document.createElement("div")
+      wrapper.setAttribute("aria-hidden", "true")
+      wrapper.append(hidden)
+      shell.append(wrapper)
+      activate(pill)
+      expect(document.activeElement).toBe(shell)
+    })
+
+    it("does not move focus when a pointer press left the pill unfocused", () => {
+      const { pill, composer } = layout()
+      const other = document.createElement("button")
+      document.body.append(other)
+      other.focus()
+      const { handlers } = press("mouse")
+      handlers.release(pill)
+      expect(document.activeElement).toBe(other)
+      expect(document.activeElement).not.toBe(composer)
+    })
+  })
 })

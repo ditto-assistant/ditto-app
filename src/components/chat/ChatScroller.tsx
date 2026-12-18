@@ -391,7 +391,7 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
           onClick={(event) => {
             event.preventDefault()
             jumpToLatest()
-            jumpPress.release()
+            jumpPress.release(event.currentTarget)
           }}
         >
           <ChevronDown size={16} aria-hidden="true" />
