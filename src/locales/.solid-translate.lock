@@ -40350,6 +40350,10 @@
       "hash": "4f8d4e2b9eb88646",
       "source": "Couldn't update your handle"
     },
+    "Couldn't update your name": {
+      "hash": "2bd2b5fc2e5183c4",
+      "source": "Couldn't update your name"
+    },
     "If your handle is reserved, already in use, invalid, or still in its change cooldown, Settings and onboarding explain why you can’t use it. The profile field also limits handles to 20 characters.": {
       "hash": "7e28c0cbd2fc2c46",
       "source": "If your handle is reserved, already in use, invalid, or still in its change cooldown, Settings and onboarding explain why you can’t use it. The profile field also limits handles to 20 characters."
