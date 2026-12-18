@@ -450,9 +450,26 @@ describe("chat link preview cards", () => {
       // Before intersection, zero cards are mounted and zero fetches fire
       expect(screen.queryByTestId("link-preview-card")).not.toBeInTheDocument()
       expect(fetchDittoAPIMock).not.toHaveBeenCalled()
-      expect(observed.length).toBe(10)
+      expect(observed).toHaveLength(8)
+      const slots = document.querySelectorAll(".chat-link-preview-slot")
+      expect(observed).toEqual(Array.from(slots).slice(0, 8))
+      expect(slots[7]).toHaveClass("is-preview-reserved")
+      expect(slots[8]).not.toHaveClass("is-preview-reserved")
+      expect(slots[8].querySelector("a")).toHaveAttribute("href", urls[8])
 
-      // Admit all 10 as intersecting; cap keeps concurrently mounted cards <= 8
+      // Enter the reply from below, then scroll up past the earlier links.
+      observerCallback!(
+        [
+          {
+            target: observed[7],
+            isIntersecting: true,
+          } as IntersectionObserverEntry,
+        ],
+        {} as IntersectionObserver
+      )
+      const lastCard = await screen.findByTestId("link-preview-card")
+      expect(slots[7]).toContainElement(lastCard)
+
       observerCallback!(
         observed.map(
           (target) =>
@@ -467,6 +484,7 @@ describe("chat link preview cards", () => {
       await waitFor(() => {
         expect(screen.getAllByTestId("link-preview-card")).toHaveLength(8)
       })
+      expect(slots[7]).toContainElement(lastCard)
       expect(fetchDittoAPIMock).toHaveBeenCalledTimes(8)
     } finally {
       globalThis.IntersectionObserver = origIO
