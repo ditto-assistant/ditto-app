@@ -1,3 +1,4 @@
+import { isWorkflowReceipt } from "@/lib/workflowCompletion"
 import { messageRenderKey } from "./messageRenderKeys"
 import type { ChatSocketEvent } from "@/api/chatSocket"
 import {
@@ -126,11 +127,12 @@ export function buildChatTimeline(
       return turnID ? [turnRowKey(`remote-${turnID}`)] : []
     })
   )
-  const visibleMessages = failedLiveRowKeys.size
-    ? messages.filter(
-        (message) => !failedLiveRowKeys.has(turnRowKey(message.id))
-      )
-    : messages
+  const visibleMessages = messages.filter(
+    (message) =>
+      !isWorkflowReceipt(message) &&
+      (!failedLiveRowKeys.size ||
+        !failedLiveRowKeys.has(turnRowKey(message.id)))
+  )
   // Messages arrive in oldest-first causal order from the conversation feed
   // (older server pages -> newer server pairs -> live/queued turns). A turn
   // queued while an earlier turn is still streaming carries its client send

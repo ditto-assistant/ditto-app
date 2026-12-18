@@ -1,3 +1,4 @@
+import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { queryData } from "@/lib/queryData"
 import { modelRoutingSummary } from "@/lib/autoModel"
 import { ArrowLeft, Check, X } from "lucide-solid"
@@ -123,22 +124,6 @@ export const AutomationRunDetail: Component<{
               </Show>
             </span>
           </div>
-
-          {/* Usage metrics */}
-          <div class="grid grid-cols-3 gap-2 text-sm">
-            <Metric
-              label={t(msg("Cost"))}
-              value={fmtCost(run()!.costMillicents)}
-            />
-            <Metric
-              label={t(msg("Input tokens"))}
-              value={run()!.inputTokens.toLocaleString()}
-            />
-            <Metric
-              label={t(msg("Output tokens"))}
-              value={run()!.outputTokens.toLocaleString()}
-            />
-          </div>
         </Show>
 
         <Show when={run()!.errorMessage}>
@@ -203,9 +188,9 @@ export const AutomationRunDetail: Component<{
                 <h4 class="mb-1 text-sm font-medium">
                   <T>Output</T>
                 </h4>
-                <pre class="max-h-64 overflow-auto whitespace-pre-wrap rounded-md border border-border bg-muted/40 p-3 text-sm">
-                  {run()!.output}
-                </pre>
+                <div class="text-base leading-relaxed wrap-anywhere">
+                  <MarkdownRenderer>{run()!.output}</MarkdownRenderer>
+                </div>
               </section>
             </Show>
           }
@@ -216,6 +201,24 @@ export const AutomationRunDetail: Component<{
             runId={dispatchedRunId()!}
             trigger={run()!.trigger}
           />
+        </Show>
+
+        <Show when={!dispatchedRunId()}>
+          {/* Usage metrics */}
+          <div class="grid grid-cols-3 gap-2 text-sm">
+            <Metric
+              label={t(msg("Cost"))}
+              value={fmtCost(run()!.costMillicents)}
+            />
+            <Metric
+              label={t(msg("Input tokens"))}
+              value={run()!.inputTokens.toLocaleString()}
+            />
+            <Metric
+              label={t(msg("Output tokens"))}
+              value={run()!.outputTokens.toLocaleString()}
+            />
+          </div>
         </Show>
 
         {/* Resolved actions (audit) */}

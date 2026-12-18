@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+import { consumeWorkflowTarget } from "@/components/workflows/workflowNavigation"
 import { render } from "@solidjs/testing-library"
 import { createSignal, flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -8,6 +9,8 @@ type GraphsStatus = "pending" | "success" | "error"
 
 const mocks = vi.hoisted(() => ({
   requestThread: vi.fn(),
+  markRead: vi.fn(),
+  requestSettings: vi.fn(),
   setActiveGraphAlias: vi.fn(),
   toastInfo: vi.fn(),
 }))
@@ -49,6 +52,7 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   requestFileSuggestionReview: vi.fn(),
   requestFriends: vi.fn(),
   requestThread: mocks.requestThread,
+  requestSettings: mocks.requestSettings,
 }))
 vi.mock("@/lib/toast", () => ({
   toast: { info: mocks.toastInfo },
@@ -199,3 +203,32 @@ describe("useNotificationTapRouter turn replies", () => {
     })
   })
 })
+
+vi.mock("@/api/notifications", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/notifications")>()),
+  markNotificationRead: mocks.markRead,
+}))
+it.each(["", "/chat/main"])(
+  "resolves a completion push with missing or stale link %s from its read receipt",
+  async (href) => {
+    const opened = Promise.withResolvers<void>()
+    mocks.requestSettings.mockImplementationOnce(() => opened.resolve())
+    mocks.markRead.mockResolvedValue({
+      id: "n",
+      type: "workflow_run_finished",
+      resourceId: "run",
+      metadata: { recipeId: "recipe" },
+    })
+    mountRouter().handleNotificationTap({
+      id: "n",
+      data: { kind: "workflow_run_finished", href },
+    })
+    await opened.promise
+    expect(mocks.requestSettings).toHaveBeenCalledWith("workflows")
+    expect(consumeWorkflowTarget()).toEqual({
+      recipeId: "recipe",
+      runId: "run",
+    })
+    expect(mocks.requestThread).not.toHaveBeenCalled()
+  }
+)

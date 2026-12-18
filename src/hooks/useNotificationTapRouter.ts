@@ -1,3 +1,4 @@
+import { workflowCompletionHref } from "@/lib/workflowCompletion"
 import { queryData } from "@/lib/queryData"
 import { createEffect, createSignal } from "solid-js"
 import {
@@ -5,7 +6,7 @@ import {
   workflowRunFromHref,
 } from "@/components/workflows/workflowNavigation"
 import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
-import { markNotificationRead } from "@/api/notifications"
+import { InboxRowSchema, markNotificationRead } from "@/api/notifications"
 import { type FileNotification, NotificationSchema } from "@/api/notifications"
 import {
   fileSuggestionTargetFromNotification,
@@ -338,7 +339,9 @@ export function useNotificationTapRouter() {
     return true
   }
 
+  let latestTap = 0
   const handleNotificationTap = (tap: NotificationTap): void => {
+    const tapNumber = ++latestTap
     const parsed = parseNotification(tap.id, tap.title, tap.body, tap.data)
     const data = notificationData(tap.data)
     const notificationID =
@@ -346,7 +349,18 @@ export function useNotificationTapRouter() {
       dataString(data, "notificationId", "notification_id") ||
       tap.id ||
       ""
-    if (parsed.success) {
+    const completion =
+      dataString(data, "kind", "type", "notificationType") ===
+      "workflow_run_finished"
+    const link = resolveNativeNotificationHref(
+      dataString(data, "href"),
+      window.location
+    )
+    // Encrypted pushes omit href. Older pushes can point to Main. Use the
+    // authenticated read response, never open the stale thread in the meantime.
+    const resolveRun =
+      completion && !(link && workflowRunFromHref(new URL(link.url)))
+    if (parsed.success && !resolveRun) {
       ingestSocketNotification(
         {
           type: "notification",
@@ -360,10 +374,25 @@ export function useNotificationTapRouter() {
       suppressForegroundNotification(notificationID)
       markNotificationSeen(`srv:${notificationID}`)
       // A tap made offline still refreshes the inbox; the next sync marks it.
-      void markNotificationRead(notificationID)
+      const read = markNotificationRead(notificationID)
         .catch(() => undefined)
         .finally(() => refreshNotificationInbox())
+      if (resolveRun) {
+        const uid = auth.user()?.uid
+        void read.then((result) => {
+          if (latestTap !== tapNumber || auth.user()?.uid !== uid) return
+          const row = InboxRowSchema.safeParse(result)
+          const href =
+            row.success &&
+            row.data.id === notificationID &&
+            workflowCompletionHref(row.data)
+          if (href) openNotificationFromData({ href })
+          else toggleNotificationsPopover(true)
+        })
+        return
+      }
     }
+    if (resolveRun) return toggleNotificationsPopover(true)
     openNotificationFromData(tap.data, parsed.success ? parsed.data : undefined)
   }
 
