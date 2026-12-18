@@ -293,7 +293,8 @@ export function failConnectorReactionIntent(
   // -> State 3 (expireTimer: now >= expiresAt) -> State 4 (failHttp1: rolled back
   // to stale previous snapshot). Match reconcileConnectorReactionMessage by
   // ignoring late HTTP failures after expiry so the expiry refresh settles state.
-  if (now >= intent.expiresAt) return null
+  if (now >= intent.expiresAt)
+    return intent.acknowledged ? { acknowledged: true, rollback: null } : null
   // A confirming row proves the provider accepted the reaction even if the
   // HTTP response was lost. Keep that acknowledged intent until the existing
   // TTL so the invalidation triggered by the transport error cannot let an
