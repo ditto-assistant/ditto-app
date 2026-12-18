@@ -1283,4 +1283,54 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
       })
     }
   })
+
+  it("isolates concurrent replies and never falls back to a different sender", async () => {
+    const vault = new XLocalVault(makeTempDir(), makeFakeCipher(), "darwin")
+    for (const id of ["111", "222"])
+      vault.save({
+        connectedAt: new Date().toISOString(),
+        account: { id, username: "user" + id, name: "Test" },
+        cookies: { auth_token: "secret-" + id, ct0: CT0_COOKIE },
+        policy: {
+          ...DEFAULT_X_LOCAL_POLICY,
+          writeApprovalMode: id === "111" ? "always_ask" : "allow_autonomous",
+        },
+      })
+    const sent: string[] = []
+    const authManager = new XLocalAuthManager({
+      vault,
+      runSignIn: async () => ({ ok: false, code: "closed" }),
+      fetchImpl: async (_, init) => {
+        const body = JSON.parse(String(init?.body))
+        const cookie = new Headers(init?.headers).get("cookie")
+        sent.push(
+          body.variables.tweet_text +
+            "-" +
+            cookie?.includes("secret-" + body.variables.tweet_text)
+        )
+        return Response.json({
+          data: {
+            create_tweet: { tweet_results: { result: { rest_id: "777" } } },
+          },
+        })
+      },
+    })
+    const confirmWriteAction = vi.fn(async () => true)
+    const service = new XWriteService({ authManager, confirmWriteAction })
+    const reply = (id: string) =>
+      service.execute({
+        senderAccountId: id,
+        action: "reply_post",
+        targetPostId: "123456",
+        text: id,
+      })
+    await Promise.all([reply("111"), reply("222")])
+    expect(confirmWriteAction).toHaveBeenCalledTimes(1)
+    expect(confirmWriteAction).toHaveBeenCalledWith(
+      expect.objectContaining({ accountHandle: "user111" })
+    )
+    expect(authManager.status().account?.id).toBe("222")
+    await expect(reply("333")).rejects.toMatchObject({ code: "not_connected" })
+    expect(sent.sort()).toEqual(["111-true", "222-true"])
+  })
 })

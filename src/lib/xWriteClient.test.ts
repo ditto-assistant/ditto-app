@@ -134,6 +134,7 @@ describe("xWriteClient (Option 2 Desktop bridge + policy enforcement)", () => {
     )
     expect(receipt.postId).toBe("999888777")
     expect(executeSpy).toHaveBeenCalledWith({
+      senderAccountId: "100200300",
       proposalId: "prop-1",
       action: "create_post",
       text: "Initial draft",
@@ -215,6 +216,7 @@ describe("xWriteClient (Option 2 Desktop bridge + policy enforcement)", () => {
     )
     expect(receipt.postId).toBe("123456")
     expect(executeSpy).toHaveBeenCalledWith({
+      senderAccountId: "100200300",
       proposalId: "prop-1",
       action: "create_post",
       text: "Edited tweet text!",

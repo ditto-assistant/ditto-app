@@ -1033,4 +1033,95 @@ describe("XLocalAuthManager (device-only local x.com browser session)", () => {
     })
     expect(promptCount).toBe(1)
   })
+
+  it("keeps distinct logins, policies and the selected account across restarts and removes only the selected login", async () => {
+    const vault = makeVault()
+    let id = "111"
+    const manager = new XLocalAuthManager({
+      vault,
+      runSignIn: async () => ({
+        ok: true,
+        cookies: {
+          auth_token: "secret-" + id,
+          ct0: CT0_SECRET,
+          twid: "u%3D" + id,
+        },
+      }),
+      confirmPolicyDowngrade: async () => {},
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            id_str: id,
+            screen_name: "user" + id,
+            name: "Test",
+          }),
+          { status: 200 }
+        ),
+    })
+    await manager.connect()
+    await manager.updatePolicy({ writeApprovalMode: "allow_autonomous" })
+    id = "222"
+    await manager.connect()
+    const status = await manager.connect()
+    expect(status.accounts?.map((item) => item.id)).toEqual(["222", "111"])
+    expect(JSON.stringify(status)).not.toContain("secret-")
+    expect(status.policy.writeApprovalMode).toBe("always_ask")
+    expect(manager.selectAccount("111").policy.writeApprovalMode).toBe(
+      "allow_autonomous"
+    )
+    await expect(manager.disconnect("222")).rejects.toMatchObject({
+      code: "not_connected",
+    })
+    await expect(
+      manager.updatePolicy({ accountId: "222", requireUserPresence: true })
+    ).rejects.toMatchObject({ code: "not_connected" })
+    const reopened = new XLocalVault(vault.dir, makeFakeCipher(), "darwin")
+    expect(reopened.read()?.account.id).toBe("111")
+    await manager.disconnect()
+    expect(reopened.readAll().map((item) => item.account.id)).toEqual(["222"])
+    expect(() => manager.selectAccount("111")).toThrow()
+    await manager.clearForSignOut()
+    expect(reopened.readAll()).toEqual([])
+  })
+
+  it("keeps an explicit sender across default changes and cancels only the removed sender", async () => {
+    const vault = makeVault()
+    for (const id of ["111", "222"])
+      vault.save({
+        account: { id, username: "user" + id, name: "Test" },
+        cookies: { auth_token: id, ct0: CT0_SECRET },
+        connectedAt: new Date().toISOString(),
+        policy: DEFAULT_X_LOCAL_POLICY,
+      })
+    const signals: AbortSignal[] = []
+    const manager = new XLocalAuthManager({
+      vault,
+      runSignIn: async () => ({ ok: false, code: "closed" }),
+      fetchImpl: async (url, init) => {
+        if (String(url).endsWith("/test")) signals.push(init!.signal!)
+        return new Response("ok")
+      },
+    })
+    const request = () =>
+      manager.executeAuthorizedXRequest({ url: "https://api.x.com/test" })
+    await manager.withSender("222", async () => {
+      await request()
+      manager.selectAccount("111")
+      await manager.withSender("111", async () => {
+        await request()
+        const original = vault.read()!
+        await manager.disconnect("111")
+        vault.save(original)
+        await expect(manager.withSender("111", request)).rejects.toMatchObject({
+          code: "cancelled",
+        })
+        expect(signals[1]?.aborted).toBe(true)
+        await expect(request()).rejects.toMatchObject({ code: "cancelled" })
+      })
+      expect(signals[0]?.aborted).toBe(false)
+      await request()
+      await manager.clearForSignOut()
+      expect(signals[2]?.aborted).toBe(true)
+    })
+  })
 })

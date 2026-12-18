@@ -150,6 +150,7 @@ export type XReplySettings =
   | "verified"
 
 export interface XWriteExecuteRequest {
+  readonly senderAccountId?: string
   readonly proposalId?: string
   readonly idempotencyKey?: string
   readonly action: XWriteActionType
@@ -473,6 +474,7 @@ function sanitizeReceiptForLedger(raw: Record<string, unknown>): XWriteReceipt {
 export interface XWriteServiceOptions {
   readonly authManager: Pick<
     XLocalAuthManager,
+    | "withSender"
     | "executeAuthorizedXRequest"
     | "readSessionCookiesForMainProcess"
     | "getSessionPolicy"
@@ -983,6 +985,26 @@ export class XWriteService {
   }
 
   async execute(request: XWriteExecuteRequest): Promise<XWriteReceipt> {
+    const status = this.authManager.status()
+    const id = request.senderAccountId ?? status.account?.id
+    if (
+      !id ||
+      !(status.accounts ?? (status.account ? [status.account] : [])).some(
+        (account) => account.id === id
+      )
+    ) {
+      throw new XWriteServiceError(
+        "not_connected",
+        "The selected X account is no longer connected.",
+        true
+      )
+    }
+    return this.authManager.withSender(id, () => this.executeForSender(request))
+  }
+
+  private async executeForSender(
+    request: XWriteExecuteRequest
+  ): Promise<XWriteReceipt> {
     const proposalId = (request.proposalId ?? "").trim()
     if (proposalId && !PROPOSAL_ID_REGEX.test(proposalId)) {
       throw new XWriteServiceError(
@@ -1781,6 +1803,10 @@ export function registerXWriteService(
         // Note: renderer-supplied `userApproved` is intentionally ignored.
         // Main process owns confirmation under `always_ask`.
         const receipt = await service.execute({
+          senderAccountId:
+            typeof raw.senderAccountId === "string"
+              ? raw.senderAccountId
+              : undefined,
           proposalId:
             typeof raw.proposalId === "string" ? raw.proposalId : undefined,
           idempotencyKey:

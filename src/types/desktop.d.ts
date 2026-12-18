@@ -1745,6 +1745,9 @@ export interface DesktopXLocalStatus {
   readonly pendingAuth: boolean
   readonly userPresenceSupported: boolean
   readonly account: DesktopXLocalAccount | null
+  readonly accounts?: readonly (DesktopXLocalAccount & {
+    readonly policy: DesktopXLocalPolicy
+  })[]
   readonly connectedAt: string | null
   readonly policy: DesktopXLocalPolicy
 }
@@ -1760,11 +1763,15 @@ export type DesktopXLocalResult<T> =
   | { ok: false; code: DesktopXLocalAuthErrorCode }
 
 export interface DittoDesktopXLocalAuthAPI {
+  selectAccount(id: string): Promise<DesktopXLocalResult<DesktopXLocalStatus>>
   status(): Promise<DesktopXLocalResult<DesktopXLocalStatus>>
   connect(): Promise<DesktopXLocalResult<DesktopXLocalStatus>>
   cancel(): Promise<DesktopXLocalResult<boolean>>
-  disconnect(): Promise<DesktopXLocalResult<DesktopXLocalDisconnect>>
+  disconnect(
+    accountId?: string
+  ): Promise<DesktopXLocalResult<DesktopXLocalDisconnect>>
   updatePolicy(patch: {
+    accountId?: string
     requireUserPresence?: boolean
     writeApprovalMode?: DesktopXWriteApprovalMode
   }): Promise<DesktopXLocalResult<DesktopXLocalStatus>>
@@ -1785,6 +1792,7 @@ export type DesktopXReplySettings =
   | "verified"
 
 export interface DesktopXWriteRequest {
+  readonly senderAccountId?: string
   readonly proposalId?: string
   readonly idempotencyKey?: string
   readonly action: DesktopXWriteAction
@@ -1908,6 +1916,7 @@ export interface DittoDesktopInstagramLocalAuthAPI {
     DesktopInstagramLocalResult<DesktopInstagramLocalDisconnect>
   >
   updatePolicy(patch: {
+    accountId?: string
     requireUserPresence?: boolean
     writeApprovalMode?: DesktopInstagramWriteApprovalMode
   }): Promise<DesktopInstagramLocalResult<DesktopInstagramLocalStatus>>

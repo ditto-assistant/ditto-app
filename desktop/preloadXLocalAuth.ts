@@ -44,6 +44,9 @@ export interface DesktopXLocalStatus {
   readonly pendingAuth: boolean
   readonly userPresenceSupported: boolean
   readonly account: DesktopXLocalAccount | null
+  readonly accounts?: readonly (DesktopXLocalAccount & {
+    readonly policy: DesktopXLocalPolicy
+  })[]
   readonly connectedAt: string | null
   readonly policy: DesktopXLocalPolicy
 }
@@ -134,6 +137,14 @@ function sanitizeStatus(raw: unknown): DesktopXLocalStatus | null {
     pendingAuth: r.pendingAuth === true,
     userPresenceSupported: r.userPresenceSupported === true,
     account: sanitizeAccount(r.account),
+    accounts: Array.isArray(r.accounts)
+      ? r.accounts.flatMap((item) => {
+          const account = sanitizeAccount(item)
+          return account
+            ? [{ ...account, policy: sanitizePolicy(item.policy) }]
+            : []
+        })
+      : undefined,
     connectedAt: typeof r.connectedAt === "string" ? r.connectedAt : null,
     policy: sanitizePolicy(r.policy),
   }
@@ -169,6 +180,20 @@ export const xLocalAuthPreload = Object.freeze({
     }
     return { ok: false, code: toCode(raw?.code) }
   },
+  async selectAccount(
+    id: string
+  ): Promise<DesktopXLocalResult<DesktopXLocalStatus>> {
+    const raw = (await ipcRenderer.invoke(CHANNEL, "select-account", id)) as {
+      ok?: unknown
+      value?: unknown
+      code?: unknown
+    } | null
+    if (raw?.ok === true) {
+      const value = sanitizeStatus(raw.value)
+      if (value) return { ok: true, value }
+    }
+    return { ok: false, code: toCode(raw?.code) }
+  },
   async connect(): Promise<DesktopXLocalResult<DesktopXLocalStatus>> {
     const raw = (await ipcRenderer.invoke(CHANNEL, "connect")) as {
       ok?: unknown
@@ -192,8 +217,14 @@ export const xLocalAuthPreload = Object.freeze({
     }
     return { ok: false, code: toCode(raw?.code) }
   },
-  async disconnect(): Promise<DesktopXLocalResult<DesktopXLocalDisconnect>> {
-    const raw = (await ipcRenderer.invoke(CHANNEL, "disconnect")) as {
+  async disconnect(
+    accountId?: string
+  ): Promise<DesktopXLocalResult<DesktopXLocalDisconnect>> {
+    const raw = (await ipcRenderer.invoke(
+      CHANNEL,
+      "disconnect",
+      accountId
+    )) as {
       ok?: unknown
       value?: unknown
       code?: unknown
@@ -205,6 +236,7 @@ export const xLocalAuthPreload = Object.freeze({
     return { ok: false, code: toCode(raw?.code) }
   },
   async updatePolicy(patch: {
+    accountId?: string
     requireUserPresence?: boolean
     writeApprovalMode?: DesktopXWriteApprovalMode
   }): Promise<DesktopXLocalResult<DesktopXLocalStatus>> {
