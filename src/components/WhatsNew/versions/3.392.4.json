@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Recognize saved X accounts",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Show account handles when available",
+          "description": "Ditto Desktop now resolves saved X account IDs to their handles when possible, making it easier to recognize which account you’re using."
+        }
+      ]
+    }
+  ]
+}
