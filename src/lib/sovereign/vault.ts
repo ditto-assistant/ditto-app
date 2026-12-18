@@ -652,12 +652,44 @@ async function sealAndPush(input: {
     input.state.senders[input.namespaceId] = sealed.sender
     raws.push(toB64(sealed.raw))
   }
+  if (input.opKind === OP_DELTA_BATCH) {
+    input.state.pendingDelta = {
+      namespace: input.namespaceId,
+      epoch: input.state.epochs[input.namespaceId]!.epoch,
+      envelopes: raws,
+    }
+    await input.store.saveState(input.uid, input.state)
+    return flushDelta(input, input.state)
+  }
   await input.store.saveState(input.uid, input.state)
+  return sendBatches(input.transport, raws)
+}
+
+async function flushDelta(
+  input: {
+    uid: string
+    store: SovereignDeviceStore
+    transport: SovereignTransport
+  },
+  state: VaultState
+) {
+  const pending = state.pendingDelta
+  if (!pending) return 0
+  // Re-send identical ciphertext after an ambiguous response. The relay
+  // deduplicates by sequence and digest. Never reuse the message key.
+  const cursor = await sendBatches(input.transport, pending.envelopes)
+  delete state.pendingDelta
+  await input.store.saveState(input.uid, state)
+  return cursor
+}
+
+async function sendBatches(transport: SovereignTransport, raws: string[]) {
   let cursor = 0
   for (let i = 0; i < raws.length; i += MAX_PUSH_BATCH) {
-    const { results } = await input.transport.push(
-      raws.slice(i, i + MAX_PUSH_BATCH)
-    )
+    const batch = raws.slice(i, i + MAX_PUSH_BATCH)
+    const { results } = await transport.push(batch)
+    if (results.length !== batch.length)
+      throw new VaultError("receipt_mismatch")
     cursor = Math.max(cursor, ...results.map((row) => row.relayCursor))
   }
   return cursor
@@ -737,6 +769,7 @@ export async function pushMemories(input: {
   const state = await input.store.loadState(input.uid)
   const ns = state.namespaces[input.kgId]
   if (!ns || !state.senders[ns]) throw new VaultError("no_epoch_key")
+  await flushDelta(input, state)
   if (state.pendingSnapshots.includes(ns))
     await pushSnapshot({ ...input, device, state, namespaceId: ns })
   const now = input.now?.() ?? Date.now()
@@ -850,6 +883,11 @@ export async function pullAndMerge(input: {
       }
     }
 
+    const pending = state.pendingDelta
+    if (pending && state.epochs[pending.namespace]?.epoch !== pending.epoch) {
+      // Rotation retired the old sender. Never upload a stale epoch.
+      delete state.pendingDelta
+    } else await flushDelta(input, state)
     const receivers = new Map(Object.entries(state.receivers))
     let merged = 0
     let skipped = 0
@@ -935,22 +973,36 @@ export interface RestoreResult {
  * from their recovery wraps, add this device (signed by the root identity),
  * then pull and decrypt. The code never leaves this function.
  */
-export async function restoreFromRecovery(input: {
+interface RestoreInput {
   uid: string
-  code: string
   transport: SovereignTransport
   store: SovereignDeviceStore
   platform: DevicePlatform
   /** Known graph ids, to map namespaces back to graphs on this device. */
   kgIds?: string[]
   now?: () => Date
-}): Promise<RestoreResult> {
-  const now = input.now ?? (() => new Date())
-  const keybag = await input.transport.keybag()
-  const { lfrk, root, recoveryKem } = await unlockRoot(keybag, input.uid, {
+}
+
+export async function restoreFromRecovery(
+  input: RestoreInput & { code: string }
+) {
+  return restoreWithFactor(input, await input.transport.keybag(), {
     kind: "recovery",
     code: input.code,
   })
+}
+
+export async function restoreWithFactor(
+  input: RestoreInput,
+  keybag: Keybag,
+  factor: UnlockFactor
+): Promise<RestoreResult> {
+  const now = input.now ?? (() => new Date())
+  const { lfrk, root, recoveryKem } = await unlockRoot(
+    keybag,
+    input.uid,
+    factor
+  )
   const history = new Map<string, Map<number, Bytes>>()
   try {
     const roster = await verifyRoster(
@@ -1282,6 +1334,7 @@ export async function shredNamespace(input: {
       ),
     },
   }
+  if (next.pendingDelta?.namespace === ns) delete next.pendingDelta
   await input.store.saveState(input.uid, next)
   const local = await input.store.readMemories(input.uid)
   await input.store.writeMemories(

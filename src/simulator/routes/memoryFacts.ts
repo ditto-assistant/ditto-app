@@ -4,28 +4,10 @@
  * keeps its newest value, a several-values topic keeps them side by side, and
  * a removal hides the fact without touching any memory.
  */
-import type {
-  MemoryFact,
-  MemoryFactPast,
-  MemoryFactTopic,
-} from "@/api/memoryFacts"
+import type { MemoryFact, MemoryFactPast } from "@/api/memoryFacts"
+import { MEMORY_FACT_TOPICS as TOPICS } from "@/lib/memoryFactTopics"
 import { simulatorFlagOn } from "../simulatorFlags"
 import { failure, noContent, reply, route, type SimulatorRoute } from "./router"
-
-const TOPICS: MemoryFactTopic[] = [
-  { key: "name", label: "Names", multiple: false },
-  { key: "home", label: "Home", multiple: false },
-  { key: "employer", label: "Work", multiple: false },
-  { key: "occupation", label: "Role", multiple: false },
-  { key: "birthday", label: "Birthdays", multiple: false },
-  { key: "pronouns", label: "Pronouns", multiple: false },
-  { key: "language", label: "Language", multiple: false },
-  { key: "diet", label: "Diet", multiple: false },
-  { key: "relationship_status", label: "Relationship", multiple: false },
-  { key: "preference", label: "Preferences", multiple: false },
-  { key: "health", label: "Health", multiple: true },
-  { key: "hobby", label: "Hobbies", multiple: true },
-]
 
 /** What the seeded facts held before: a move and a hobby given up. */
 const PAST: MemoryFactPast[] = [

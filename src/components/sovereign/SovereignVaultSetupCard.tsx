@@ -276,7 +276,7 @@ export default function SovereignVaultSetupCard(props: {
           data-testid="sovereign-restore-open"
           onClick={() => setStep("restore")}
         >
-          <T>Restore from Ditto Vault Recovery PDF</T>
+          <T>Restore Sovereign Memory</T>
         </Button>
       </Show>
 
