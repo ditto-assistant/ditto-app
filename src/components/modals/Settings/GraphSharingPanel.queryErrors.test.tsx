@@ -40,6 +40,8 @@ vi.mock("lucide-solid", () => {
     Users: Icon,
   }
 })
+const publicSummary = vi.hoisted(() => vi.fn())
+vi.mock("@/lib/fetchDittoAPI", () => ({ fetchDittoAPIOrThrow: publicSummary }))
 const copyLink = vi.hoisted(() => vi.fn().mockResolvedValue(true))
 vi.mock("@/lib/clipboard", () => ({ copyTextToClipboard: copyLink }))
 vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn() } }))
@@ -141,11 +143,17 @@ describe("GraphSharingPanel with a refused friend-shares read", () => {
     expect(screen.queryByText("boundary tripped")).not.toBeInTheDocument()
     expect(screen.getByText("General access")).toBeInTheDocument()
     expect(screen.queryByText("Copy subscription link")).toBeNull()
+    publicSummary.mockRejectedValueOnce(new Error("unavailable"))
     client.setQueryData(["sharing-settings"], {
       publicSubscriptionsEnabled: true,
       title: "",
       description: "",
     })
+    const key = ["public-space", "studio/episodes"]
+    await waitFor(() => expect(client.getQueryState(key)?.status).toBe("error"))
+    expect(screen.queryByText("Copy subscription link")).toBeNull()
+    publicSummary.mockResolvedValue({ title: "Episodes", description: "" })
+    await client.refetchQueries({ queryKey: key })
     fireEvent.click(await screen.findByText("Copy subscription link"))
     expect(copyLink).toHaveBeenCalledWith(
       window.location.origin + "/?subscribe=@studio/episodes"

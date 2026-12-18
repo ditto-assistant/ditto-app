@@ -27,6 +27,7 @@ import {
   snapshot,
 } from "solid-js"
 import { createStore, reconcile } from "solid-js"
+import { usePublicSpaceSummary } from "@/hooks/usePublicSpaceSummary"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import {
   shareableAppOrigin,
@@ -1063,20 +1064,27 @@ export function GraphSharingPanel(props: {
         }
         keyed
       >
-        {(handle) => (
-          <Button
-            variant="outline"
-            onClick={async () => {
-              const link =
-                shareableAppOrigin() + subscriptionDestination(handle)
-              if (await copyTextToClipboard(link))
-                toast.success(t(msg("Subscription link copied")))
-              else toast.error(t(msg("Could not copy the link")))
-            }}
-          >
-            <T>Copy subscription link</T>
-          </Button>
-        )}
+        {(handle) => {
+          // Only offer a link that the public page can resolve. Check before
+          // the click so the clipboard write keeps the browser user gesture.
+          const info = usePublicSpaceSummary(() => handle)
+          return (
+            <Show when={info.isSuccess && queryData(info)}>
+              <Button
+                variant="outline"
+                onClick={async () => {
+                  const link =
+                    shareableAppOrigin() + subscriptionDestination(handle)
+                  if (await copyTextToClipboard(link))
+                    toast.success(t(msg("Subscription link copied")))
+                  else toast.error(t(msg("Could not copy the link")))
+                }}
+              >
+                <T>Copy subscription link</T>
+              </Button>
+            </Show>
+          )
+        }}
       </Show>
 
       <Show when={props.kg() === "" && mode() === "friends"}>

@@ -1,36 +1,20 @@
-import { useQuery } from "@tanstack/solid-query"
 import { useNavigate } from "@solidjs/router"
 import { BookOpen, Check } from "lucide-solid"
 import { Match, Show, Switch } from "solid-js"
-import { z } from "zod"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { useAuth } from "@/hooks/useAuth"
 import { useSubscribeKnowledgeGraph } from "@/hooks/useKnowledgeGraphs"
 import { T } from "@/i18n"
-import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { usePublicSpaceSummary } from "@/hooks/usePublicSpaceSummary"
 import { queryData } from "@/lib/queryData"
 import { subscriptionDestination, subscriptionHandle } from "@/lib/spaceLink"
-
-const summary = z.object({ title: z.string(), description: z.string() })
 
 export default function PublicSpace(props: { handle: string }) {
   const { user, isLoading } = useAuth()
   const navigate = useNavigate()
   const handle = () => subscriptionHandle(props.handle)
-  const info = useQuery(() => ({
-    queryKey: ["public-space", handle()],
-    enabled: Boolean(handle()),
-    queryFn: () =>
-      fetchDittoAPIOrThrow(
-        "/api/v4/public-spaces/summary?" +
-          new URLSearchParams({ handle: handle() ?? "" }),
-        summary,
-        { method: "GET" }
-      ),
-    retry: false,
-    gcTime: 0,
-  }))
+  const info = usePublicSpaceSummary(handle)
   const subscribe = useSubscribeKnowledgeGraph()
   const submit = () => {
     const target = handle()
