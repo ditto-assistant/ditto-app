@@ -37,6 +37,13 @@ export interface ShellDocumentTitleInput {
   settingsLabel: string
   /** The open Library tab ("Folders"), when the Library list is showing. */
   libraryTabLabel?: string
+  /**
+   * "Memories", translated, when /files shows the memory list or graph. The
+   * page's heading and the sidebar call it Memories, so the tab does too.
+   */
+  memoriesLabel?: string
+  /** The memory subject open on the Memories surface ("Omar"). */
+  subjectName?: string
 }
 
 /**
@@ -48,7 +55,12 @@ export function shellDocumentTitle(input: ShellDocumentTitleInput): string {
     case "settings":
       return composeDocumentTitle([input.settingsTabTitle, input.settingsLabel])
     case "files":
-      return composeDocumentTitle([input.libraryTabLabel, input.headerTitle])
+      return composeDocumentTitle([
+        input.libraryTabLabel,
+        input.memoriesLabel || input.headerTitle,
+      ])
+    case "memories":
+      return composeDocumentTitle([input.subjectName, input.headerTitle])
     default:
       return composeDocumentTitle([input.headerTitle])
   }
