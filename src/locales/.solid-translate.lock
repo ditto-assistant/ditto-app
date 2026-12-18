@@ -77345,6 +77345,18 @@
     "Prevent duplicate messages after reconnecting": {
       "hash": "463658763ac24204",
       "source": "Prevent duplicate messages after reconnecting"
+    },
+    "Ditto Desktop now resolves saved X account IDs to their handles when possible, making it easier to recognize which account you’re using.": {
+      "hash": "f761e6420e150c21",
+      "source": "Ditto Desktop now resolves saved X account IDs to their handles when possible, making it easier to recognize which account you’re using."
+    },
+    "Recognize saved X accounts": {
+      "hash": "69dccd9689b1928d",
+      "source": "Recognize saved X accounts"
+    },
+    "Show account handles when available": {
+      "hash": "053bfb35cd6590be",
+      "source": "Show account handles when available"
     }
   }
 }
