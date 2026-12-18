@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { render, screen, waitFor } from "@solidjs/testing-library"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { Errored } from "solid-js"
 
 import { describe, expect, it, vi } from "vitest"
@@ -40,6 +40,8 @@ vi.mock("lucide-solid", () => {
     Users: Icon,
   }
 })
+const copyLink = vi.hoisted(() => vi.fn().mockResolvedValue(true))
+vi.mock("@/lib/clipboard", () => ({ copyTextToClipboard: copyLink }))
 vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn() } }))
 vi.mock("@/api/knowledgeGraphs", () => ({
   friendShareDisplayName: (share: { friendUsername: string }) =>
@@ -115,7 +117,7 @@ function renderWithBoundary(kg: string) {
   render(() => (
     <QueryClientProvider client={client}>
       <Errored fallback={() => <p>boundary tripped</p>}>
-        <GraphSharingPanel kg={() => kg} />
+        <GraphSharingPanel kg={() => kg} handle="studio/episodes" />
       </Errored>
     </QueryClientProvider>
   ))
@@ -138,6 +140,16 @@ describe("GraphSharingPanel with a refused friend-shares read", () => {
 
     expect(screen.queryByText("boundary tripped")).not.toBeInTheDocument()
     expect(screen.getByText("General access")).toBeInTheDocument()
+    expect(screen.queryByText("Copy subscription link")).toBeNull()
+    client.setQueryData(["sharing-settings"], {
+      publicSubscriptionsEnabled: true,
+      title: "",
+      description: "",
+    })
+    fireEvent.click(await screen.findByText("Copy subscription link"))
+    expect(copyLink).toHaveBeenCalledWith(
+      window.location.origin + "/?subscribe=@studio/episodes"
+    )
     // Group visibility only needs the settings read, so it stays editable.
     expect(screen.getByRole("radio", { name: "Public" })).not.toBeDisabled()
   })

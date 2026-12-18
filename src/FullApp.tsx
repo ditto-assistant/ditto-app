@@ -2,6 +2,7 @@ import {
   createRouter,
   hashHistory,
   type RouteSectionProps,
+  useLocation,
 } from "@solidjs/router"
 import { Briefcase, Image, UserCheck } from "lucide-solid"
 import {
@@ -146,6 +147,7 @@ const PeerTalk = lazy(() => import("@/screens/PeerTalk"))
 const TermsConsentRequest = lazy(() => import("@/screens/TermsConsentRequest"))
 const AppInviteAccept = lazy(() => import("@/screens/AppInviteAccept"))
 const CampaignReward = lazy(() => import("@/screens/CampaignReward"))
+const PublicSpace = lazy(() => import("@/screens/PublicSpace"))
 const CompanyInviteAccept = lazy(() => import("@/screens/CompanyInviteAccept"))
 const TryoutAccept = lazy(() => import("@/screens/TryoutAccept"))
 const GraphTransfers = lazy(() => import("@/screens/GraphTransfers"))
@@ -748,7 +750,24 @@ const FullAppRouter = createRouter({
 
         {
           path: "*",
-          component: () => <MainAppEntry />,
+          component: () => {
+            const location = useLocation()
+            const target = () =>
+              location.pathname === "/"
+                ? new URLSearchParams(location.search).get("subscribe")
+                : null
+            return (
+              <Show when={target()} keyed fallback={<MainAppEntry />}>
+                {(handle) => (
+                  <Loading fallback={<PageLoader />}>
+                    <Layout class="device-auth-layout">
+                      <PublicSpace handle={handle} />
+                    </Layout>
+                  </Loading>
+                )}
+              </Show>
+            )
+          },
         },
       ],
     },
