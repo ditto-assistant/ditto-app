@@ -539,6 +539,51 @@ describe("RepoMentionPopover", () => {
     }
   )
 
+  it("waits for initial row layout before measuring the mention panel", async () => {
+    let notify: (() => void) | undefined
+    const observe = vi.fn()
+    const disconnect = vi.fn()
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          notify = callback
+        }
+        observe = observe
+        disconnect = disconnect
+      }
+    )
+    const row = document.createElement("div")
+    row.className = "composer-message-box-row relative"
+    document.body.append(row)
+    const measure = vi
+      .spyOn(row, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(100, 600, 500, 40))
+    try {
+      const view = render(
+        () => (
+          <RepoMentionPopover
+            items={[app]}
+            visible
+            isLoading={false}
+            selectedIndex={0}
+            onSelect={vi.fn()}
+          />
+        ),
+        { container: row }
+      )
+      await waitFor(() => expect(observe).toHaveBeenCalledWith(row))
+      expect(measure).not.toHaveBeenCalled()
+      notify?.()
+      await waitFor(() => expect(measure).toHaveBeenCalled())
+      view.unmount()
+      expect(disconnect).toHaveBeenCalled()
+    } finally {
+      row.remove()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it("positions the desktop popover above the composer without overlapping input text or Tab/Esc hint chips", async () => {
     vi.stubGlobal("innerWidth", 1280)
     vi.stubGlobal("innerHeight", 800)

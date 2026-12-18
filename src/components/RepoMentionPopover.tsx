@@ -185,7 +185,6 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
         queueMicrotask(updatePosition)
       }
 
-      schedulePosition()
       const resizeObserver =
         typeof ResizeObserver === "undefined"
           ? undefined
@@ -202,10 +201,17 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
 
       queueMicrotask(() => {
         if (disposed || !popoverEl?.isConnected) return
-        const row =
-          popoverEl.offsetParent instanceof HTMLElement
+        // The composer row is the positioned parent. Reading offsetParent
+        // here would flush styles during keydown, then again after placement.
+        // A newly observed row reports its initial size before the first paint.
+        const parent = popoverEl.parentElement
+        const anchored = parent?.classList.contains("composer-message-box-row")
+        const row = anchored
+          ? parent
+          : popoverEl.offsetParent instanceof HTMLElement
             ? popoverEl.offsetParent
-            : popoverEl.parentElement
+            : parent
+        if (!resizeObserver || !anchored) schedulePosition()
         const composer = row?.closest<HTMLElement>(".composer-form-body") ?? row
         if (resizeObserver) {
           if (row) resizeObserver.observe(row)
