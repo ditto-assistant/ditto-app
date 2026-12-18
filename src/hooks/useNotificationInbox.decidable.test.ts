@@ -190,3 +190,21 @@ describe("Needs you projection", () => {
     expect(rows).toHaveLength(4)
   })
 })
+
+it("replaces old completion chat links with the exact run", () => {
+  const rows = ["recipeId", "automationId"].map((key) =>
+    InboxRowSchema.parse({
+      id: key,
+      type: "workflow_run_finished",
+      resourceType: "recipe_run",
+      resourceId: "run/9",
+      agentId: "main",
+      metadata: { [key]: "a+b", href: "/chat/main" },
+    })
+  )
+  const entries = inboxEntries(rows, "person", [], useT())
+  expect(entries.map((entry) => entry.href)).toEqual([
+    "/settings/workflows?r=a%2Bb&run=run%2F9",
+    "/settings/workflows?a=a%2Bb&run=run%2F9",
+  ])
+})
