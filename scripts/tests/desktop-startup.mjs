@@ -29,6 +29,22 @@ try {
         },
         true
       )
+      // Measure a presented, selectable label. The loading skeleton and
+      // listbox mount do not tell us when a result becomes usable.
+      new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) {
+          if (entry.identifier !== "mention-label" || !entry.renderTime)
+            continue
+          const label = entry.element
+          const rect = entry.intersectionRect
+          if (!label?.isConnected || !rect.width || !rect.height) continue
+          const hit = document.elementFromPoint(
+            rect.x + rect.width / 2,
+            rect.y + rect.height / 2
+          )
+          if (label.contains(hit)) metrics.presented ??= entry.renderTime
+        }
+      }).observe({ type: "element", buffered: true })
       new MutationObserver(() => {
         if (
           !metrics.editor &&
@@ -45,6 +61,17 @@ try {
           ...document.querySelectorAll('[id^="composer-mention-option-"]'),
         ]
         if (choices.length) metrics.first ??= performance.now()
+        if (!metrics.presented) {
+          for (const option of choices) {
+            if (option.getAttribute("aria-disabled") === "true") continue
+            const label = option.querySelector("span.font-medium")
+            if (
+              label?.textContent.trim() &&
+              !label.hasAttribute("elementtiming")
+            )
+              label.setAttribute("elementtiming", "mention-label")
+          }
+        }
         if (choices.some((e) => e.textContent.includes("notes/ditto-app/")))
           metrics.file ??= performance.now()
       }).observe(document, { childList: true, subtree: true })
@@ -56,7 +83,11 @@ try {
     await page.evaluate(() => window.__dittoSimulator.openNewChat())
     const editor = page.getByTestId("chat-composer-textarea")
     await editor.click()
-    await page.keyboard.type("@ditto-ap", { delay: 38 })
+    await page.keyboard.type("@")
+    await page.waitForFunction(() => window.desktopProbe.presented, null, {
+      timeout: 5000,
+    })
+    await page.keyboard.type("ditto-ap", { delay: 38 })
     await page
       .locator('[id^="composer-mention-option-"]')
       .filter({ hasText: "notes/ditto-app/" })
@@ -84,6 +115,7 @@ try {
       return {
         shellDomMs: Math.round(m.editor),
         scripts: m.scripts,
+        firstOptionPaintMs: Math.round(m.presented - m.at),
         firstOptionDomMs: Math.round(m.first - m.at),
         firstMatchingFileFromAtMs: Math.round(m.file - m.at),
         searches: searches.length,
@@ -91,6 +123,10 @@ try {
       }
     })
     console.log(JSON.stringify(sample))
+    assert.ok(
+      sample.firstOptionPaintMs > 0 && sample.firstOptionPaintMs < 250,
+      "mention label paint exceeded the offline budget"
+    )
     assert.equal(sample.finalTerm, "ditto-ap")
     assert.ok(
       sample.searches <= 3,
