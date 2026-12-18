@@ -282,11 +282,13 @@ function normalize(data: SpaceGraphData): KGGraph {
 }
 const SpaceGraph: Component<{
   data?: SpaceGraphData
+  memoryEdges?: boolean
   host?: GraphHost
   compactSmallGraph?: boolean
   onSelect?: (node: SpaceNode | null) => void
 }> = (props) => {
   const host = props.host
+  const memoryEdges = () => !!host || !!props.memoryEdges
   const data = host?.data ?? { state: "ready", error: undefined }
   const memoryCount = host?.memoryCount ?? { loading: false, count: 0 }
   const refetch = host?.refetch
@@ -1815,11 +1817,15 @@ const SpaceGraph: Component<{
                                   {node.title}
                                 </strong>
                                 <span class="mt-1 block text-xs text-muted-foreground">
-                                  <Plural
-                                    n={node.pairCount}
-                                    one="1 memory"
-                                    other="{n} memories"
-                                  />
+                                  <Show
+                                    when={memoryEdges() || node.pairCount > 0}
+                                  >
+                                    <Plural
+                                      n={node.pairCount}
+                                      one="1 memory"
+                                      other="{n} memories"
+                                    />
+                                  </Show>
                                 </span>
                               </span>
                               <ArrowRight
@@ -1895,46 +1901,56 @@ const SpaceGraph: Component<{
                   data-map-overlay="top"
                   class="memory-map-controls absolute left-3 top-3 flex flex-col gap-1.5"
                 >
-                  <div
-                    role="group"
-                    aria-label={t(msg("Filter connections"))}
-                    class="flex items-center gap-0.5 rounded-md border border-border bg-background/90 p-0.5 text-xs shadow-sm backdrop-blur"
+                  <Show
+                    when={memoryEdges()}
+                    fallback={
+                      <span class="self-center rounded-lg bg-background/90 p-2 text-xs">
+                        <T>Links show words in common</T>
+                      </span>
+                    }
                   >
-                    <For each={EDGE_FILTERS}>
-                      {(f) => (
-                        <button
-                          type="button"
-                          onClick={() => setEdgeFilter(f.id)}
-                          aria-pressed={
-                            edgeFilter() === f.id ? "true" : "false"
-                          }
-                          title={
-                            f.id === "semantic"
-                              ? t(
-                                  msg(
-                                    "Links between subjects with similar meaning"
-                                  )
-                                )
-                              : f.id === "cooccur"
+                    {" "}
+                    <div
+                      role="group"
+                      aria-label={t(msg("Filter connections"))}
+                      class="flex items-center gap-0.5 rounded-md border border-border bg-background/90 p-0.5 text-xs shadow-sm backdrop-blur"
+                    >
+                      <For each={EDGE_FILTERS}>
+                        {(f) => (
+                          <button
+                            type="button"
+                            onClick={() => setEdgeFilter(f.id)}
+                            aria-pressed={
+                              edgeFilter() === f.id ? "true" : "false"
+                            }
+                            title={
+                              f.id === "semantic"
                                 ? t(
                                     msg(
-                                      "Links between subjects that share memories"
+                                      "Links between subjects with similar meaning"
                                     )
                                   )
-                                : t(msg("Show all connections"))
-                          }
-                          class={cn(
-                            "flex min-h-11 items-center justify-center rounded px-3 py-1 transition-colors",
-                            edgeFilter() === f.id
-                              ? "bg-muted text-foreground"
-                              : "text-muted-foreground hover:text-foreground"
-                          )}
-                        >
-                          {t(f.label)}
-                        </button>
-                      )}
-                    </For>
-                  </div>
+                                : f.id === "cooccur"
+                                  ? t(
+                                      msg(
+                                        "Links between subjects that share memories"
+                                      )
+                                    )
+                                  : t(msg("Show all connections"))
+                            }
+                            class={cn(
+                              "flex min-h-11 items-center justify-center rounded px-3 py-1 transition-colors",
+                              edgeFilter() === f.id
+                                ? "bg-muted text-foreground"
+                                : "text-muted-foreground hover:text-foreground"
+                            )}
+                          >
+                            {t(f.label)}
+                          </button>
+                        )}
+                      </For>
+                    </div>
+                  </Show>{" "}
                   <div
                     role="group"
                     aria-label={t(msg("Layout"))}
@@ -2060,30 +2076,38 @@ const SpaceGraph: Component<{
                       legendOpen() ? "flex" : "hidden"
                     )}
                   >
-                    <div class="flex items-center gap-1.5">
-                      <span class="inline-block h-2.5 w-2.5 rounded-full bg-primary/70 ring-2 ring-amber-400" />
-                      <T>Key subject</T>
-                    </div>
-                    <div class="flex items-center gap-1.5">
-                      <span
-                        class="inline-block h-[2px] w-4 rounded"
-                        style={{ "background-color": SEMANTIC_SWATCH }}
-                      />
-                      <T>Similar meaning</T>{" "}
-                      <span class="opacity-70">
-                        <T>(on select)</T>
-                      </span>
-                    </div>
-                    <div class="flex items-center gap-1.5">
-                      <span
-                        class="inline-block h-[2px] w-4 rounded"
-                        style={{ "background-color": COOCCUR_SWATCH }}
-                      />
-                      <T>Shared memories</T>{" "}
-                      <span class="opacity-70">
-                        <T>(on select)</T>
-                      </span>
-                    </div>
+                    <Show
+                      when={memoryEdges()}
+                      fallback={
+                        <T>Links connect titles with words in common.</T>
+                      }
+                    >
+                      {" "}
+                      <div class="flex items-center gap-1.5">
+                        <span class="inline-block h-2.5 w-2.5 rounded-full bg-primary/70 ring-2 ring-amber-400" />
+                        <T>Key subject</T>
+                      </div>
+                      <div class="flex items-center gap-1.5">
+                        <span
+                          class="inline-block h-[2px] w-4 rounded"
+                          style={{ "background-color": SEMANTIC_SWATCH }}
+                        />
+                        <T>Similar meaning</T>{" "}
+                        <span class="opacity-70">
+                          <T>(on select)</T>
+                        </span>
+                      </div>
+                      <div class="flex items-center gap-1.5">
+                        <span
+                          class="inline-block h-[2px] w-4 rounded"
+                          style={{ "background-color": COOCCUR_SWATCH }}
+                        />
+                        <T>Shared memories</T>{" "}
+                        <span class="opacity-70">
+                          <T>(on select)</T>
+                        </span>
+                      </div>
+                    </Show>{" "}
                     <Show
                       when={(graphModel()?.regions.length ?? 0) > 0}
                       fallback={
@@ -2188,11 +2212,13 @@ const SpaceGraph: Component<{
                             {s().title}
                           </h3>
                           <p class="mt-0.5 text-xs text-muted-foreground">
-                            <Plural
-                              n={s().pairCount}
-                              one="1 memory"
-                              other="{n} memories"
-                            />
+                            <Show when={memoryEdges() || s().pairCount > 0}>
+                              <Plural
+                                n={s().pairCount}
+                                one="1 memory"
+                                other="{n} memories"
+                              />
+                            </Show>
                             <Show when={s().isKey}>
                               {" · "}
                               <T>key subject</T>
@@ -2230,12 +2256,20 @@ const SpaceGraph: Component<{
                             <T>Connected</T>
                           </h4>
                           <p class="mb-2 text-[11px] leading-snug text-muted-foreground">
-                            <T>
-                              Relevance is each link's strength — semantic
-                              similarity (how close two subjects' meanings are),
-                              or shared memories (how often they're tagged
-                              together). Higher means more related.
-                            </T>
+                            <Show
+                              when={memoryEdges()}
+                              fallback={
+                                <T>These titles have words in common.</T>
+                              }
+                            >
+                              {" "}
+                              <T>
+                                Relevance is each link's strength — semantic
+                                similarity (how close two subjects' meanings
+                                are), or shared memories (how often they're
+                                tagged together). Higher means more related.
+                              </T>
+                            </Show>{" "}
                           </p>
                           <ul class="flex flex-col gap-0.5">
                             <For each={selectedNeighbors()}>

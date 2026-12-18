@@ -4,6 +4,7 @@ import solidPlugin from "@solidjs/vite-plugin"
 import { resolve } from "node:path"
 await build({
   configFile: false,
+  publicDir: false,
   resolve: { alias: { "@": resolve("src") } },
   plugins: [
     solidPlugin(),
