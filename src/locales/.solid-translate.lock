@@ -77129,6 +77129,14 @@
     "Review attachments before sending": {
       "hash": "2f3f49280151a299",
       "source": "Review attachments before sending"
+    },
+    "Keep keyboard focus after jumping to the latest": {
+      "hash": "d2348af09a872cc7",
+      "source": "Keep keyboard focus after jumping to the latest"
+    },
+    "Using the Jump to latest control with your keyboard now moves focus to the nearest message input or chat region, so you can continue navigating without losing your place.": {
+      "hash": "8006354dcfebea60",
+      "source": "Using the Jump to latest control with your keyboard now moves focus to the nearest message input or chat region, so you can continue navigating without losing your place."
     }
   }
 }
