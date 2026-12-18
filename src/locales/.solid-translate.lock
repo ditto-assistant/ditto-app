@@ -77249,6 +77249,18 @@
     "Typing in the message composer no longer triggers unnecessary restyling of the app shell, helping keep the interface responsive as you write.": {
       "hash": "5617d4b68e1ff321",
       "source": "Typing in the message composer no longer triggers unnecessary restyling of the app shell, helping keep the interface responsive as you write."
+    },
+    "Catch up on chat more smoothly": {
+      "hash": "e50a6f7bce89b9e1",
+      "source": "Catch up on chat more smoothly"
+    },
+    "Finish catching up when new replies arrive": {
+      "hash": "f3a4ed7fdf4ac6fc",
+      "source": "Finish catching up when new replies arrive"
+    },
+    "When a new reply arrives while chat history is catching up, the status now clears as soon as the latest messages are available. Ditto also avoids repeating unnecessary history requests during the update.": {
+      "hash": "822265409dae6f2f",
+      "source": "When a new reply arrives while chat history is catching up, the status now clears as soon as the latest messages are available. Ditto also avoids repeating unnecessary history requests during the update."
     }
   }
 }
