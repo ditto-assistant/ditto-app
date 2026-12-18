@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Join Spaces from a link",
+      "features": [
+        {
+          "type": "new",
+          "title": "Preview and subscribe to a published Space",
+          "description": "Open a shared Space link to preview its details, then subscribe to the Space from its public page. In Settings, copy a link when the published Space is available to share."
+        }
+      ]
+    }
+  ]
+}

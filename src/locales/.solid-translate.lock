@@ -77129,6 +77129,66 @@
     "Review attachments before sending": {
       "hash": "2f3f49280151a299",
       "source": "Review attachments before sending"
+    },
+    "Choose a local agent sooner": {
+      "source": "Choose a local agent sooner",
+      "hash": "5a2834b17e68aaf1"
+    },
+    "Find agents while sources load": {
+      "source": "Find agents while sources load",
+      "hash": "b144199a3830fa3d"
+    },
+    "In Ditto Desktop, local agents are available in the mention picker while connected sources load. The picker keeps options steady as results arrive and reserves space until the catalog is ready.": {
+      "source": "In Ditto Desktop, local agents are available in the mention picker while connected sources load. The picker keeps options steady as results arrive and reserves space until the catalog is ready.",
+      "hash": "a9c3d0f63d06eec6"
+    },
+    "Keep keyboard focus after jumping to the latest": {
+      "source": "Keep keyboard focus after jumping to the latest",
+      "hash": "d2348af09a872cc7"
+    },
+    "Using the Jump to latest control with your keyboard now moves focus to the nearest message input or chat region, so you can continue navigating without losing your place.": {
+      "source": "Using the Jump to latest control with your keyboard now moves focus to the nearest message input or chat region, so you can continue navigating without losing your place.",
+      "hash": "8006354dcfebea60"
+    },
+    "Check the link or ask the owner if the Space is still public.": {
+      "hash": "c187c0ddd401bde1",
+      "source": "Check the link or ask the owner if the Space is still public."
+    },
+    "Copy subscription link": {
+      "hash": "11492952590f112b",
+      "source": "Copy subscription link"
+    },
+    "Ditto Space": {
+      "hash": "94f6396cbb8c0d02",
+      "source": "Ditto Space"
+    },
+    "Join Spaces from a link": {
+      "hash": "ec0ac337a1f82e56",
+      "source": "Join Spaces from a link"
+    },
+    "Open a shared Space link to preview its details, then subscribe to the Space from its public page. In Settings, copy a link when the published Space is available to share.": {
+      "hash": "3ce40a7fe9e385a5",
+      "source": "Open a shared Space link to preview its details, then subscribe to the Space from its public page. In Settings, copy a link when the published Space is available to share."
+    },
+    "Preview and subscribe to a published Space": {
+      "hash": "aa87fbb5a956b05a",
+      "source": "Preview and subscribe to a published Space"
+    },
+    "Sign in to subscribe": {
+      "hash": "ea262222d5e25a17",
+      "source": "Sign in to subscribe"
+    },
+    "Subscription link copied": {
+      "hash": "208cf1b6f9e7412b",
+      "source": "Subscription link copied"
+    },
+    "This Space is unavailable": {
+      "hash": "0ae78bd48f73aded",
+      "source": "This Space is unavailable"
+    },
+    "Your agents can search this Space’s existing and future notes. You can unsubscribe in Settings.": {
+      "hash": "ebf01fc5d61cef26",
+      "source": "Your agents can search this Space’s existing and future notes. You can unsubscribe in Settings."
     }
   }
 }
