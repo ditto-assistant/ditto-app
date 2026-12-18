@@ -2875,6 +2875,60 @@ describe("thread rehydration never shows another thread's messages", () => {
   const page = (ids: string[]) => ({ items: ids.map(pair), nextCursor: "" })
   const feedKey = (session: string) => ["conversations", "user-1", "", session]
 
+  it.each([
+    { unread: 1, byteCap: 20, expected: [6] },
+    { unread: 500, byteCap: 20, expected: [20] },
+    { unread: 1, byteCap: 4, expected: [6, 5] },
+  ])(
+    "refreshes through the cached boundary without a second read for acknowledgement ($unread unread, byte cap after $byteCap pairs)",
+    async ({ unread, byteCap, expected }) => {
+      activeThreadIdAccessor = () => "new-thread"
+      const cached = ["a", "b", "c", "d", "e"]
+      queryClient.setQueryData(
+        feedKey("new-thread"),
+        {
+          pages: [page(cached)],
+          pageParams: [""],
+        },
+        { updatedAt: 1 }
+      )
+      setSelectedReadState({
+        sessionId: "new-thread",
+        readToken: "seen-before-request",
+        unread: true,
+        unreadMessages: unread,
+      })
+      flush()
+      const ids = ["arrival", ...cached]
+      const reads: number[] = []
+      fetchMock.mockImplementation(async (url: () => string) => {
+        const params = new URL(url(), "https://example.test").searchParams
+        const start = Number(params.get("cursor"))
+        const limit = Number(params.get("limit"))
+        reads.push(limit)
+        const end = start + Math.min(limit, byteCap)
+        return {
+          ...page(ids.slice(start, end)),
+          nextCursor: end < ids.length ? String(end) : "",
+        }
+      })
+      const ctx = renderProvider()
+      await waitFor(() =>
+        expect(threadMocks.acknowledgeSelectedThreadRead).toHaveBeenCalledWith(
+          "new-thread",
+          "seen-before-request"
+        )
+      )
+      expect(
+        ctx()
+          .messages()
+          .map((item) => item.id)
+      ).toEqual(ids)
+      expect(ctx().isFetching()).toBe(false)
+      expect(reads).toEqual(expected)
+    }
+  )
+
   it("preserves the compact agent head and normal older page size on refresh", async () => {
     activeThreadIdAccessor = () => "new-thread"
     const reads: Array<[string | null, string | null]> = []
