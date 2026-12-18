@@ -30,6 +30,7 @@ import {
 } from "solid-js"
 import { createStore } from "solid-js"
 import { toast } from "@/lib/toast"
+import { cn } from "@/lib/utils"
 import {
   AI_DATA_CONSENT_PRIVACY_POLICY_URL,
   AI_DATA_CONSENT_VERSION,
@@ -236,6 +237,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
   // Why the backend refused the last handle, shown under the field.
   const [handleError, setHandleError] = createSignal("")
   const handleErrorId = createUniqueId()
+  const descriptionCountId = createUniqueId()
   // A successful field write advances the baseline without replacing the
   // mounted form or overwriting other unsaved fields.
   const [baseline, setBaseline] = createSignal(snapshot(props.user))
@@ -257,6 +259,8 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
   const descriptionLength = createMemo(
     () => [...profileForm.profileDescription].length
   )
+  const descriptionTooLong = () =>
+    descriptionLength() > MAX_PROFILE_DESCRIPTION_LENGTH
   const currentHandle = () => userHandle(baseline())
   // Checked as the person types, against the same rule the backend applies.
   // The saved handle is not re-judged, and an empty field is only a problem
@@ -336,7 +340,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
       handleInput?.focus()
       return
     }
-    if (descriptionLength() > MAX_PROFILE_DESCRIPTION_LENGTH) {
+    if (descriptionTooLong()) {
       toast.error(t(msg("Profile description is too long")))
       return
     }
@@ -568,13 +572,14 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
               <T>Description</T>
             </Label>
             <span
-              class={[
-                "text-xs text-muted-foreground",
-                {
-                  "text-destructive":
-                    descriptionLength() > MAX_PROFILE_DESCRIPTION_LENGTH,
-                },
-              ]}
+              id={descriptionCountId}
+              class={cn(
+                "text-xs",
+                descriptionTooLong()
+                  ? "text-destructive"
+                  : "text-muted-foreground"
+              )}
+              data-testid="settings-description-count"
             >
               {descriptionLength()}/{MAX_PROFILE_DESCRIPTION_LENGTH}
             </span>
@@ -584,6 +589,8 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
             value={profileForm.profileDescription}
             maxlength={MAX_PROFILE_DESCRIPTION_LENGTH + 20}
             rows={3}
+            aria-invalid={descriptionTooLong() ? "true" : undefined}
+            aria-describedby={descriptionCountId}
             onInput={(event) => {
               const value = event.currentTarget.value
               setProfileForm((form) => {
