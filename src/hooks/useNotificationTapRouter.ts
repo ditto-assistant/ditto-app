@@ -352,10 +352,9 @@ export function useNotificationTapRouter() {
     const completion =
       dataString(data, "kind", "type", "notificationType") ===
       "workflow_run_finished"
-    const link = resolveNativeNotificationHref(
-      dataString(data, "href"),
-      window.location
-    )
+    const href = dataString(data, "href").trim()
+    const link =
+      completion && href && resolveNativeNotificationHref(href, window.location)
     // Encrypted pushes omit href. Older pushes can point to Main. Use the
     // authenticated read response, never open the stale thread in the meantime.
     const resolveRun =

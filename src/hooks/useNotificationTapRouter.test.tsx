@@ -208,7 +208,7 @@ vi.mock("@/api/notifications", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/notifications")>()),
   markNotificationRead: mocks.markRead,
 }))
-it.each(["", "/chat/main"])(
+it.each(["", "  ", "/chat/main"])(
   "resolves a completion push with missing or stale link %s from its read receipt",
   async (href) => {
     const opened = Promise.withResolvers<void>()
