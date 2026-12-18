@@ -157,11 +157,11 @@ function writeCollapsed(ids: ReadonlySet<string>): void {
   }
 }
 
-function WorkingLabel(props: { name: string }) {
+function WorkingLabel(props: { name: string; needsYou?: boolean }) {
   const t = useT()
   return (
     <span
-      class="bot-row__working"
+      class={props.needsYou ? "sr-only" : "bot-row__working"}
       aria-label={t(msg("{{name}} is thinking…"), { name: props.name })}
     >
       <span class="bot-row__live" />
@@ -1220,7 +1220,10 @@ export default function BotSidebar(props: {
                       </span>
                       <span class="bot-row__meta">
                         <Show when={isWorking(main())}>
-                          <WorkingLabel name={thinkingNameForAgent(main())} />
+                          <WorkingLabel
+                            name={thinkingNameForAgent(main())}
+                            needsYou={needsYouOf(main()) > 0}
+                          />
                         </Show>
                         <Show
                           when={!isWorking(main()) && lastMessageTime(main())}
@@ -1594,6 +1597,7 @@ export default function BotSidebar(props: {
                                   <Show when={isWorking(agent())}>
                                     <WorkingLabel
                                       name={thinkingNameForAgent(agent())}
+                                      needsYou={needsYouOf(agent()) > 0}
                                     />
                                   </Show>
                                   <Show

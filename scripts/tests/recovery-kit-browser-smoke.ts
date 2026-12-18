@@ -87,7 +87,7 @@ try {
     await welcome.waitFor({ state: "detached" })
     await page.waitForFunction(() => Boolean(window.__dittoSimulator))
     await page.evaluate(() =>
-      window.__dittoSimulator!.openSettingsTab("groups")
+      window.__dittoSimulator!.openSettingsTab("security")
     )
     const panel = page.getByTestId("memory-encryption-settings")
     const encrypt = panel.getByRole("button", {

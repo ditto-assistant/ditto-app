@@ -177,19 +177,21 @@ try {
     const name = await row
       .locator(".bot-row__name, .bot-primary__name")
       .boundingBox()
-    const working = await row.locator(".bot-row__working").boundingBox()
     const approval = await row.locator(".bot-row__needs-you").boundingBox()
+    assert(name && approval, agent + ": missing name or approval")
     assert(
-      name && working && approval,
-      agent + ": missing agent name or status"
+      name.width > 0 && name.x + name.width <= approval.x,
+      agent + ": approval obscures the name"
     )
+    const working = await row.getByLabel(/is thinking…/).boundingBox()
     assert(
-      name.width > 0 && name.x + name.width <= Math.min(working.x, approval.x),
-      agent + ": statuses obscure the name"
+      working && working.width <= 1 && working.height <= 1,
+      agent + ": working status should be available only to screen readers"
     )
-    assert(
-      working.y + working.height <= approval.y,
-      agent + ": working and approval compete for the same line"
+    assert.equal(
+      await row.locator(".agent-avatar[data-working]").count(),
+      1,
+      agent + ": lost working indicator"
     )
     // An idle avatar with a pending approval has its own nudge animation.
     await page.evaluate(
@@ -197,6 +199,7 @@ try {
       agent
     )
     await row.locator(".bot-row__needs-you").waitFor({ state: "detached" })
+    await row.locator(".bot-row__working").waitFor({ timeout: 5000 })
   }
 
   // Off screen: a paused working avatar (paper face or Ditto's mark) must
