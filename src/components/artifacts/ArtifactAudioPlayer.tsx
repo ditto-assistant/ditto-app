@@ -65,6 +65,16 @@ export interface ArtifactAudioPlayerProps {
   downloading?: boolean
   onDownload?: () => void
   class?: string
+  /** Secondary line under the filename (defaults to "Streamed audio"). */
+  subtitle?: string
+  /** Resume position applied once when this artifact's metadata loads. */
+  startAtSeconds?: number
+  /** Imperative seek target (increment `seq` to seek to `seconds`). */
+  seekRequest?: { seconds: number; seq: number } | null
+  /** Playback position updates (timeupdate, pause, seek). */
+  onProgress?: (positionSeconds: number, durationSeconds: number) => void
+  /** Fired when playback reaches the end. */
+  onEnded?: (durationSeconds: number) => void
 }
 
 /**
@@ -98,6 +108,8 @@ const ArtifactAudioPlayer: Component<ArtifactAudioPlayerProps> = (props) => {
   let refreshingForError = false
   let pendingRestore: { time: number; play: boolean; rate: number } | null =
     null
+  // One-shot resume position for the current artifact (props.startAtSeconds).
+  let initialSeek = 0
   let currentTarget = {
     agentId: "",
     artifactId: "",
@@ -210,6 +222,7 @@ const ArtifactAudioPlayer: Component<ArtifactAudioPlayerProps> = (props) => {
         kg: target.kg,
       }
       pendingRestore = null
+      initialSeek = Math.max(0, props.startAtSeconds ?? 0)
       refreshingForError = false
       setStreamURL("")
       setExpiresAtMs(0)
@@ -251,6 +264,15 @@ const ArtifactAudioPlayer: Component<ArtifactAudioPlayerProps> = (props) => {
       setDuration(audio.duration)
     }
     audio.playbackRate = playbackRate()
+    if (!pendingRestore && initialSeek > 0 && Number.isFinite(audio.duration)) {
+      // Resume where the listener left off, unless they had nearly finished.
+      const target = initialSeek
+      initialSeek = 0
+      if (target < audio.duration - 5) {
+        audio.currentTime = target
+        setCurrentTime(target)
+      }
+    }
     if (pendingRestore) {
       const restore = pendingRestore
       pendingRestore = null
@@ -272,6 +294,7 @@ const ArtifactAudioPlayer: Component<ArtifactAudioPlayerProps> = (props) => {
     const audio = audioRef
     if (!audio || scrubbing()) return
     setCurrentTime(audio.currentTime)
+    props.onProgress?.(audio.currentTime, duration())
   }
 
   const handlePlay = () => {
@@ -281,11 +304,31 @@ const ArtifactAudioPlayer: Component<ArtifactAudioPlayerProps> = (props) => {
     if (audioRef) audioRef.playbackRate = playbackRate()
   }
 
-  const handlePause = () => setIsPlaying(false)
+  // Seek when a parent requests jumping to a timestamp (e.g. clicking a
+  // synced transcript chunk).
+  createEffect(
+    () => props.seekRequest,
+    (req) => {
+      if (!req || !audioRef) return
+      const target = Math.max(0, req.seconds)
+      const dur = audioRef.duration
+      const clamped =
+        Number.isFinite(dur) && dur > 0 ? Math.min(target, dur) : target
+      audioRef.currentTime = clamped
+      setCurrentTime(clamped)
+      props.onProgress?.(clamped, Number.isFinite(dur) && dur > 0 ? dur : 0)
+    }
+  )
+
+  const handlePause = () => {
+    setIsPlaying(false)
+    if (audioRef) props.onProgress?.(audioRef.currentTime, duration())
+  }
 
   const handleEnded = () => {
     setIsPlaying(false)
     setCurrentTime(0)
+    props.onEnded?.(duration())
   }
 
   const handleAudioError = () => {
@@ -419,7 +462,9 @@ const ArtifactAudioPlayer: Component<ArtifactAudioPlayerProps> = (props) => {
             <div class="min-w-0 flex-1">
               <p class="truncate text-base font-semibold">{props.filename}</p>
               <p class="mt-1 text-xs text-muted-foreground">
-                <T>Streamed audio</T>
+                <Show when={props.subtitle} fallback={<T>Streamed audio</T>}>
+                  {props.subtitle}
+                </Show>
               </p>
             </div>
           </div>

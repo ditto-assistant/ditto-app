@@ -257,6 +257,7 @@ vi.mock("@/components/shell/CreateSheet", () => ({
   default: () => <button type="button">Create</button>,
 }))
 vi.mock("@/components/files/FilesSurface", () => ({
+  default: () => <div data-testid="files-surface" />,
   FilesSidebarDirectory: () => <nav aria-label="File folders" />,
 }))
 
