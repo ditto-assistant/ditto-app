@@ -77349,6 +77349,50 @@
     "Prevent duplicate messages after reconnecting": {
       "hash": "463658763ac24204",
       "source": "Prevent duplicate messages after reconnecting"
+    },
+    "Ditto Desktop now resolves saved X account IDs to their handles when possible, making it easier to recognize which account you’re using.": {
+      "source": "Ditto Desktop now resolves saved X account IDs to their handles when possible, making it easier to recognize which account you’re using.",
+      "hash": "f761e6420e150c21"
+    },
+    "Recognize saved X accounts": {
+      "source": "Recognize saved X accounts",
+      "hash": "69dccd9689b1928d"
+    },
+    "Show account handles when available": {
+      "source": "Show account handles when available",
+      "hash": "053bfb35cd6590be"
+    },
+    "Check the draft, original post and account on X before sending. Your browser may be signed in to a different account.": {
+      "hash": "a20f67ab65bcb506",
+      "source": "Check the draft, original post and account on X before sending. Your browser may be signed in to a different account."
+    },
+    "Ditto Browser is unavailable. Use Finish on X instead.": {
+      "hash": "b596149267f5a51f",
+      "source": "Ditto Browser is unavailable. Use Finish on X instead."
+    },
+    "Ditto now reserves space for previews for the first eight standalone links in a message, helping keep the chat steady as you scroll. Other links remain usable, and their preview details load when they’re near the screen.": {
+      "hash": "fc5b2df9e0a65e70",
+      "source": "Ditto now reserves space for previews for the first eight standalone links in a message, helping keep the chat steady as you scroll. Other links remain usable, and their preview details load when they’re near the screen."
+    },
+    "Finish on X": {
+      "hash": "2d8ec2fc1c0a3fe0",
+      "source": "Finish on X"
+    },
+    "Intended sender": {
+      "hash": "1a5ae7b6141ddcd3",
+      "source": "Intended sender"
+    },
+    "Keep chat in place as previews load": {
+      "hash": "01f3ce34edcdaa8a",
+      "source": "Keep chat in place as previews load"
+    },
+    "Open in Ditto Browser": {
+      "hash": "f14abd3c900a2c31",
+      "source": "Open in Ditto Browser"
+    },
+    "Steadier link previews while scrolling": {
+      "hash": "4c7ba45a71c9a68e",
+      "source": "Steadier link previews while scrolling"
     }
   }
 }
