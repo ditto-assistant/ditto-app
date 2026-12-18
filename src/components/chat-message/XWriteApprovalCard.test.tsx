@@ -964,4 +964,66 @@ describe("XWriteApprovalCard", () => {
       )
     )
   })
+
+  it.each([false, true])(
+    "offers a user-initiated composer for explicit reply 404s (restored %s)",
+    async (restored) => {
+      const message = "X rejected the request: HTTP 404"
+      const execute = vi.fn(async () => ({
+        ok: false as const,
+        code: "x_api_error",
+        message,
+      }))
+      const adapter: XWriteBridgeAdapter = {
+        getStatus: async () => makeStatus(),
+        execute,
+        getProposalStatus: async (proposalId) => ({
+          ok: true,
+          status: { proposalId, executed: false, outcome: "pending" },
+        }),
+      }
+      const proposal = fixture({
+        action: "reply_post",
+        toolName: "x_reply_post",
+        targetPostId: "2130000000000000001",
+      })
+      render(() => (
+        <XWriteApprovalCard
+          proposal={proposal}
+          executeOptions={{ adapter }}
+          persistence={{
+            loadStatus: async () =>
+              restored
+                ? {
+                    status: "failed",
+                    outcome: "failed",
+                    errorCode: "x_api_error",
+                    error: message,
+                  }
+                : "pending",
+            saveStatus: async () => {},
+          }}
+        />
+      ))
+      if (!restored) {
+        const btn = screen.getByTestId(
+          "x-write-approve-button"
+        ) as HTMLButtonElement
+        await waitFor(() => expect(btn.disabled).toBe(false))
+        expect(screen.queryByText("Finish on X")).toBeNull()
+        fireEvent.click(btn)
+      }
+      const link = await screen.findByRole("link", { name: "Finish on X" })
+      const edited = "a & b + c? #idea 🚀"
+      fireEvent.input(screen.getByTestId("x-write-draft-textarea"), {
+        target: { value: edited },
+      })
+      flush()
+      const url = new URL((link as HTMLAnchorElement).href)
+      expect(url.origin + url.pathname).toBe("https://x.com/intent/post")
+      expect(url.searchParams.get("text")).toBe(edited)
+      expect(url.searchParams.get("in_reply_to")).toBe("2130000000000000001")
+      expect(execute).toHaveBeenCalledTimes(restored ? 0 : 1)
+    }
+  )
 })

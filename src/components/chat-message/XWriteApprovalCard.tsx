@@ -161,6 +161,10 @@ export interface XWriteCardPersistResult {
   postUrl?: string
 }
 
+// Earlier Desktop versions only persisted the generic X error code and text.
+// Only a known rejection is safe to hand off. Never treat a timeout as one.
+const X_REPLY_404 = "X rejected the request: HTTP 404"
+
 const STALE_APPLYING_RECOVERY_MS = 10 * 60_000
 const DEFAULT_POLL_INTERVAL_MS = 3_000
 
@@ -174,6 +178,8 @@ export type XWriteCardLoadedStatus =
   | {
       status: string
       outcome?: string
+      error?: string
+      errorCode?: string
       postId?: string
       postUrl?: string
     }
@@ -410,6 +416,8 @@ export const XWriteApprovalCard: Component<{
             loaded = {
               status: res.ok.status,
               outcome: res.ok.outcome,
+              error: res.ok.error,
+              errorCode: res.ok.errorCode,
               postId: res.ok.postId,
               postUrl: res.ok.postUrl,
             }
@@ -433,6 +441,17 @@ export const XWriteApprovalCard: Component<{
             ) {
               applyingObservedSinceMs = null
               setCardState("uncertain")
+            } else if (
+              loadedObj.status === "failed" &&
+              loadedObj.outcome === "failed" &&
+              spec().action === "reply_post" &&
+              loadedObj.errorCode === "x_api_error" &&
+              loadedObj.error === X_REPLY_404 &&
+              !localExecuting
+            ) {
+              applyingObservedSinceMs = null
+              setCardState("error")
+              setErrorMsg(X_REPLY_404)
             } else if (loadedObj.status === "applying") {
               setCardState("submitting")
               if (!localExecuting) {
@@ -811,6 +830,24 @@ export const XWriteApprovalCard: Component<{
       !isEmptyText() &&
       pinValid()
   )
+
+  const replyIntent = createMemo(() => {
+    const target = spec().targetPostId
+    if (
+      cardState() !== "error" ||
+      errorMsg() !== X_REPLY_404 ||
+      spec().action !== "reply_post" ||
+      !target ||
+      !/^[1-9][0-9]{0,19}$/.test(target) ||
+      spec().mediaAttachments?.length ||
+      !canApprove()
+    )
+      return undefined
+    const url = new URL("https://x.com/intent/post")
+    url.searchParams.set("in_reply_to", target)
+    url.searchParams.set("text", draftText())
+    return url.href
+  })
 
   const dmRecipientDisplay = createMemo(() => {
     if (spec().recipientHandle) return spec().recipientHandle!
@@ -1573,6 +1610,27 @@ export const XWriteApprovalCard: Component<{
               </div>
             </Show>
 
+            <Show when={replyIntent()}>
+              {(url) => (
+                <div class="space-y-2 rounded-lg border border-border p-3 text-sm">
+                  <p>
+                    <T>
+                      Check the account and original post on X before sending.
+                      Your browser may be signed in to a different account.
+                    </T>
+                  </p>
+                  <a
+                    href={url()}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="inline-flex items-center gap-1.5 font-medium text-primary hover:underline"
+                  >
+                    <T>Finish on X</T>
+                    <ExternalLink size={14} aria-hidden="true" />
+                  </a>
+                </div>
+              )}
+            </Show>
             {/* Approval-gated action buttons */}
             <div class="flex flex-wrap items-center gap-2 pt-1">
               <Button
