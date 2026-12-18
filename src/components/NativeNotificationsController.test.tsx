@@ -4,6 +4,8 @@ import { resetActivityIslandPresentationForTests } from "@/lib/activityIslandDev
 import { render, waitFor } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { nativeNotificationPermission } from "@/lib/nativeNotificationPermission"
+import { NotificationSchema } from "@/api/notifications"
+import { handleIncomingNotification } from "@/hooks/useNotifications"
 import NativeNotificationsController from "./NativeNotificationsController"
 import {
   getNotification,
@@ -12,6 +14,7 @@ import {
   resetNotificationsForTest,
   setVisibleThread,
   unreadNotificationCount,
+  upsertNotification,
 } from "./notifications/notificationList"
 import {
   presentForegroundNotification,
@@ -24,6 +27,8 @@ const mocks = vi.hoisted(() => ({
   registerDevice: vi.fn(),
   listeners: new Map<string, (event: any) => void>(),
   markRead: vi.fn(),
+  refreshInboxNotification: vi.fn(),
+  uid: "qa",
   addListener: vi.fn(async (name: string, callback: (event: any) => void) => {
     mocks.listeners.set(name, callback)
     return { remove: vi.fn() }
@@ -56,7 +61,7 @@ vi.mock("@/lib/platform", () => ({
   isNativeAndroidPlatform: () => false,
 }))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "qa" }) }),
+  useAuth: () => ({ user: () => ({ uid: mocks.uid }) }),
 }))
 vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
   useAccessibleKnowledgeGraphs: () => ({ isPending: true }),
@@ -66,6 +71,7 @@ vi.mock("@/lib/useDittoQuery", () => ({
 }))
 vi.mock("@/hooks/useNotificationInbox", () => ({
   refreshNotificationInbox: vi.fn(),
+  refreshInboxNotification: mocks.refreshInboxNotification,
 }))
 vi.mock("@/api/notifications", async (importActual) => ({
   ...(await importActual<typeof import("@/api/notifications")>()),
@@ -88,6 +94,8 @@ beforeEach(() => {
   mocks.getToken.mockResolvedValue({ token: "same-token" })
   mocks.registerDevice.mockResolvedValue(undefined)
   mocks.markRead.mockResolvedValue(undefined)
+  mocks.refreshInboxNotification.mockResolvedValue(undefined)
+  mocks.uid = "qa"
   mocks.listeners.clear()
   resetActivityIslandPresentationForTests(true)
   resetNotificationsForTest()
@@ -266,5 +274,173 @@ describe("native permission changes in device settings", () => {
     resolveToken({ token: "late-token" })
     await Promise.resolve()
     expect(mocks.registerDevice).not.toHaveBeenCalled()
+  })
+})
+
+// backend#2833: a redacted push says "A file was shared with you" / "Open Ditto
+// to see it." and carries identifiers only. Its text must come from the inbox.
+describe("redacted foreground pushes (#2928)", () => {
+  function receiveRedacted(id: string, type: string, extra = {}) {
+    mocks.listeners.get("notificationReceived")!({
+      notification: {
+        id: `fcm-${id}`,
+        title: "A file was shared with you",
+        body: "Open Ditto to see it.",
+        data: { notificationId: id, type, schemaVersion: "2", ...extra },
+      },
+    })
+  }
+
+  it("hands a share to the in-app flow with its sender from the inbox row", async () => {
+    const row = NotificationSchema.parse({
+      notificationId: "n-share",
+      type: "file_shared",
+      actorName: "Ada",
+      title: "Project notes",
+      artifactId: "artifact-1",
+    })
+    mocks.refreshInboxNotification.mockResolvedValue(row)
+    await mount()
+
+    receiveRedacted("n-share", "file_shared", { artifactId: "artifact-1" })
+
+    await waitFor(() =>
+      expect(handleIncomingNotification).toHaveBeenCalledWith(row)
+    )
+    expect(mocks.refreshInboxNotification).toHaveBeenCalledWith("n-share", "qa")
+    expect(handleIncomingNotification).toHaveBeenCalledTimes(1)
+  })
+
+  it("never seeds the share flow from the generic copy when the row is missing", async () => {
+    await mount()
+
+    receiveRedacted("n-missing", "file_shared")
+
+    await waitFor(() =>
+      expect(notificationPeekQueue()).toEqual(["srv:n-missing"])
+    )
+    expect(handleIncomingNotification).not.toHaveBeenCalled()
+    // The generic copy is still true, so it is what the toast says.
+    expect(getNotification("srv:n-missing")).toMatchObject({
+      title: "A file was shared with you",
+    })
+  })
+
+  it("lets the socket's share replace the generic toast when the row is missing", async () => {
+    await mount()
+
+    receiveRedacted("n-late", "file_shared")
+    await waitFor(() => expect(notificationPeekQueue()).toEqual(["srv:n-late"]))
+
+    // The same share then arrives over the WebSocket, through the real flow.
+    const { handleIncomingNotification: realHandle } = await vi.importActual<
+      typeof import("@/hooks/useNotifications")
+    >("@/hooks/useNotifications")
+    realHandle(
+      NotificationSchema.parse({
+        notificationId: "n-late",
+        type: "file_shared",
+        actorName: "Ada",
+        title: "Project notes",
+        artifactId: "artifact-1",
+      })
+    )
+    flush()
+
+    expect(notificationPeekQueue()).toEqual(["srv:n-late"])
+    expect(getNotification("srv:n-late")).toMatchObject({
+      title: "Ada shared a file",
+      body: "Project notes",
+      feedback: { actions: [{ id: "open", label: "View", role: "primary" }] },
+    })
+  })
+
+  it("shows the inbox row's text instead of the generic copy", async () => {
+    mocks.refreshInboxNotification.mockResolvedValue(
+      NotificationSchema.parse({
+        notificationId: "n-done",
+        type: "agent_job_completed",
+        kind: "agent_job_completed",
+        title: "Research suppliers finished",
+        body: "Three quotes are ready.",
+      })
+    )
+    await mount()
+
+    receiveRedacted("n-done", "agent_job_completed", {
+      kind: "agent_job_completed",
+    })
+
+    await waitFor(() =>
+      expect(getNotification("srv:n-done")).toMatchObject({
+        title: "Research suppliers finished",
+        body: "Three quotes are ready.",
+      })
+    )
+  })
+
+  it("presents nothing when the account changed while the row loaded", async () => {
+    let finish!: (row: unknown) => void
+    mocks.refreshInboxNotification.mockReturnValue(
+      new Promise((resolve) => (finish = resolve))
+    )
+    await mount()
+
+    receiveRedacted("n-share", "file_shared")
+    mocks.uid = "other-account"
+    finish(
+      NotificationSchema.parse({
+        notificationId: "n-share",
+        type: "file_shared",
+        actorName: "Ada",
+      })
+    )
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(handleIncomingNotification).not.toHaveBeenCalled()
+    expect(notificationPeekQueue()).toEqual([])
+  })
+
+  it("keeps the inbox's decision fields on the presented entry", async () => {
+    // The refresh hydrates the authoritative row before the toast; the push
+    // must not replace it with a projection that drops Allow / Don't run.
+    mocks.refreshInboxNotification.mockImplementation(async () => {
+      upsertNotification({
+        ...getNotification("srv:n-approval"),
+        id: "srv:n-approval",
+        serverId: "n-approval",
+        kind: "tool_approval",
+        title: "Allow send_email?",
+        body: "Ditto wants to send an email.",
+        timestamp: Date.now(),
+        approvalId: "approval-1",
+        actionable: true,
+      } as Parameters<typeof upsertNotification>[0])
+      return NotificationSchema.parse({
+        notificationId: "n-approval",
+        type: "tool_approval_requested",
+        kind: "tool_approval_requested",
+        title: "Allow send_email?",
+        body: "Ditto wants to send an email.",
+        resourceType: "tool_approval",
+        resourceId: "approval-1",
+        actionable: true,
+      })
+    })
+    await mount()
+
+    receiveRedacted("n-approval", "tool_approval_requested", {
+      kind: "tool_approval_requested",
+    })
+
+    await waitFor(() =>
+      expect(notificationPeekQueue()).toEqual(["srv:n-approval"])
+    )
+    expect(getNotification("srv:n-approval")).toMatchObject({
+      approvalId: "approval-1",
+      actionable: true,
+      title: "Allow send_email?",
+    })
   })
 })

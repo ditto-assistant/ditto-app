@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 import { useMutation, useQuery } from "@tanstack/solid-query"
 import {
   dismissNotification,
+  type FileNotification,
   getNotificationPreferences,
   type InboxRow,
   InboxRowSchema,
@@ -594,7 +595,14 @@ export function useNotificationInbox() {
  * the write closes that window.
  */
 export function refreshNotificationInbox(): void {
-  void queryClient.invalidateQueries({ queryKey: notificationInboxKey })
+  void refetchNotificationInbox()
+}
+
+/** `refreshNotificationInbox`, resolving once the mounted inbox has refetched. */
+function refetchNotificationInbox(): Promise<void> {
+  const inbox = queryClient.invalidateQueries({
+    queryKey: notificationInboxKey,
+  })
   // The open-approvals set too: a decision does not change the notification
   // row at all, only whether it is still answerable, so invalidating the inbox
   // alone would re-render the same live buttons on a settled approval.
@@ -603,6 +611,27 @@ export function refreshNotificationInbox(): void {
   // and the agent that parked a call is the one that was just active, so the
   // directory's first page is enough.
   void refreshAgentDirectoryHeads(queryClient)
+  return inbox
+}
+
+/**
+ * Refresh the inbox and return one row from `uid`'s page in the realtime
+ * frame's shape, or undefined when that page does not hold it. A redacted
+ * device push carries only the row's id, so this is where its sender and text
+ * come from. Only the receiving account's page is read: account switching
+ * keeps the other accounts' pages in the cache.
+ */
+export async function refreshInboxNotification(
+  id: string,
+  uid: string
+): Promise<FileNotification | undefined> {
+  await refetchNotificationInbox().catch(() => undefined)
+  const page = queryClient.getQueryData<{ items?: InboxRow[] }>([
+    ...notificationInboxKey,
+    uid,
+  ])
+  const row = page?.items?.find((item) => item.id === id)
+  return row ? normalizeInboxRow(row) : undefined
 }
 
 /**
