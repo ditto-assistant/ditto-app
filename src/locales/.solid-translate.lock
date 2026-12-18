@@ -77237,6 +77237,18 @@
     "Save only when agent details change": {
       "hash": "a3d280972d6dc767",
       "source": "Save only when agent details change"
+    },
+    "Avoid unnecessary shell updates in the composer": {
+      "hash": "824add2918d2d6d0",
+      "source": "Avoid unnecessary shell updates in the composer"
+    },
+    "Keep the interface steady while you type": {
+      "hash": "73592edfa07bcc8d",
+      "source": "Keep the interface steady while you type"
+    },
+    "Typing in the message composer no longer triggers unnecessary restyling of the app shell, helping keep the interface responsive as you write.": {
+      "hash": "5617d4b68e1ff321",
+      "source": "Typing in the message composer no longer triggers unnecessary restyling of the app shell, helping keep the interface responsive as you write."
     }
   }
 }
