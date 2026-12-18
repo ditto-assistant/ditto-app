@@ -77201,6 +77201,18 @@
     "Wrap long text in settings and approvals": {
       "hash": "40bf83a3d6f38c1e",
       "source": "Wrap long text in settings and approvals"
+    },
+    "Insert the first @ without interrupting your flow": {
+      "hash": "56f94c48866a476e",
+      "source": "Insert the first @ without interrupting your flow"
+    },
+    "Start a mention more smoothly": {
+      "hash": "c6e132b6592a6c31",
+      "source": "Start a mention more smoothly"
+    },
+    "Starting an @ mention now avoids extra layout work while opening the picker. Keep typing and using the composer normally as you choose who to mention.": {
+      "hash": "7a5087bd0d7d2908",
+      "source": "Starting an @ mention now avoids extra layout work while opening the picker. Keep typing and using the composer normally as you choose who to mention."
     }
   }
 }
