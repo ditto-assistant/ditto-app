@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Steadier link previews while scrolling",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep chat in place as previews load",
+          "description": "Ditto now reserves space for previews for the first eight standalone links in a message, helping keep the chat steady as you scroll. Other links remain usable, and their preview details load when they’re near the screen."
+        }
+      ]
+    }
+  ]
+}
