@@ -17,8 +17,6 @@ const IDLE_SHEET: SpriteSheetSpec = {
   fps: 30,
 }
 
-const idleRows = Math.ceil(IDLE_SHEET.frames / IDLE_SHEET.cols)
-
 const RECALL_SHEET: SpriteSheetSpec = {
   src: "/assets/pixel/orb_recall_sheet.jpg",
   frames: 102,
@@ -129,13 +127,11 @@ export interface MemoryOrbProps {
  * memories are remembered or saved.
  */
 export function MemoryOrb(props: MemoryOrbProps) {
-  let idleLayer: HTMLSpanElement | undefined
   let recallCanvas: HTMLCanvasElement | undefined
   const [lit, setLit] = createSignal(false)
   const [held, setHeld] = createSignal(false)
 
   let recallImg: SpriteSource | null = null
-  let idleElapsedMs = 0
   let recallRaf = 0
   let settleTimer: ReturnType<typeof setTimeout> | undefined
   let isPaused = false
@@ -291,38 +287,6 @@ export function MemoryOrb(props: MemoryOrbProps) {
     }
   )
 
-  createEffect(
-    () => [!!props.loopIdle, !!props.paused] as const,
-    ([loopIdle, paused]) => {
-      const layer = idleLayer
-      if (!loopIdle || paused || reducedMotion() || !layer) return
-      let raf = 0
-      let lastFrame = 0
-      const baseMs = idleElapsedMs
-      const t0 = performance.now()
-      const step = (now: number) => {
-        if (disposed) return
-        idleElapsedMs = baseMs + (now - t0)
-        const frame =
-          Math.floor((idleElapsedMs / 1000) * IDLE_SHEET.fps) %
-          IDLE_SHEET.frames
-        if (frame !== lastFrame) {
-          lastFrame = frame
-          // Background percentages are relative to the extra space beyond
-          // one visible cell. The last column and row align at 100%.
-          const x = ((frame % IDLE_SHEET.cols) * 100) / (IDLE_SHEET.cols - 1)
-          const y = (Math.floor(frame / IDLE_SHEET.cols) * 100) / (idleRows - 1)
-          layer.style.backgroundPosition = `${x}% ${y}%`
-        }
-        raf = requestAnimationFrame(step)
-      }
-      raf = requestAnimationFrame(step)
-      return () => {
-        if (raf) cancelAnimationFrame(raf)
-      }
-    }
-  )
-
   onCleanup(() => {
     disposed = true
     cancelRecall()
@@ -341,12 +305,9 @@ export function MemoryOrb(props: MemoryOrbProps) {
     >
       {/* A synchronous drawImage on each new canvas stalls agent switches. */}
       <span
-        ref={idleLayer}
         class="ditto-memory-orb-idle"
         style={{
           "background-image": `url(${IDLE_SHEET.src})`,
-          "background-size": `${IDLE_SHEET.cols * 100}% ${idleRows * 100}%`,
-          "background-repeat": "no-repeat",
         }}
       />
       <canvas
