@@ -2867,6 +2867,35 @@ describe("Google Messages unified sidebar list", () => {
     channelConversations.mockResolvedValue(mockConversations)
   })
 
+  it("keeps cloud messages searchable when Google Messages is disconnected", async () => {
+    channelStatus.mockResolvedValue({ connected: false, configured: true })
+    await refreshChannel("googlemessages")
+    const cloud: Session = {
+      id: "cloud-only",
+      type: "external",
+      title: "Cloud chat",
+      status: "active",
+      pinned: false,
+      createdAt: "2026-12-02T10:00:00Z",
+      updatedAt: "2026-12-02T10:00:00Z",
+      metadata: { provider: "googlemessages", threadId: "gm-cloud-only" },
+    }
+    const view = render(() => (
+      <LocalChatRows
+        provider="googlemessages"
+        botSessions={[cloud]}
+        onOpenBotSession={vi.fn()}
+      />
+    ))
+    await waitFor(() => expect(view.getByText("Cloud chat")).toBeTruthy())
+    const search = view.getByLabelText("Search Google Messages chats")
+    await fireEvent.input(search, { target: { value: "no match" } })
+    await waitFor(() => expect(view.queryByText("Cloud chat")).toBeNull())
+    expect(view.getByLabelText("Search Google Messages chats")).toBe(search)
+    await fireEvent.input(search, { target: { value: "" } })
+    await waitFor(() => expect(view.getByText("Cloud chat")).toBeTruthy())
+  })
+
   it("folds cloud Google Messages chats into the main conversation list without a Cloud history section", async () => {
     const localRows: LocalConversation[] = [
       {

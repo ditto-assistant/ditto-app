@@ -1096,8 +1096,11 @@ export async function sendLocalMessage(
   const { service, conversation } = selection
   const files = options?.files ?? []
   if (service === "googlemessages") {
+    const webPairing =
+      conversation?.pairingMethod === "web" ||
+      options?.status?.pairingMethod === "web"
     if (
-      conversation?.pairingMethod === "web" &&
+      webPairing &&
       (files.length || options?.replyToMessageId || options?.mentions?.length)
     ) {
       throw new Error("This Google Messages session supports text only.")
@@ -1109,9 +1112,7 @@ export async function sendLocalMessage(
     const content = text.trim()
     if (!content && files.length === 0)
       throw new Error(
-        conversation?.pairingMethod === "web"
-          ? "Enter a message."
-          : "Enter a message or attach a file."
+        webPairing ? "Enter a message." : "Enter a message or attach a file."
       )
     if (content.length > 8000)
       throw new Error("Enter a message under 8,000 characters.")

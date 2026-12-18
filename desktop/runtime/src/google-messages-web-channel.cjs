@@ -182,12 +182,19 @@ class GoogleMessagesWebChannel {
     // after verifying the destination and draft, immediately before showing the composer.
     let attempted = false
     let authorized = false
+    let authorizationError
     const authorize = () => {
       if (attempted) throw changed()
       attempted = true
-      this.assertAccount(accountId, generation)
-      beforeSend?.()
-      authorized = true
+      try {
+        this.assertAccount(accountId, generation)
+        beforeSend?.()
+        authorized = true
+      } catch (error) {
+        // The editor may replace errors while clearing a staged draft.
+        authorizationError = error
+        throw error
+      }
     }
     try {
       const receipt = await this.web.send(id, text, actionId, { accountId, beforeSend: authorize })
@@ -199,7 +206,7 @@ class GoogleMessagesWebChannel {
           receipt.author?.isSelf !== true || receipt.status || receipt.queued) throw changed()
       return receipt
     } catch (error) {
-      if (!authorized) throw error
+      if (!authorized) throw authorizationError ?? error
       throw new Error("Google Messages delivery is uncertain. Check the thread and do not resend under a new intent.")
     } finally {
       attempted = true

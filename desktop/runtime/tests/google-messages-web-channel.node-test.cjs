@@ -171,7 +171,11 @@ test("a queued relay send rechecks the grant, deadline, lease and browser identi
   const queue = change => {
     webConnector.send = async (_id, _text, _action, options) => {
       change()
-      options.beforeSend()
+      try {
+        options.beforeSend()
+      } catch {
+        throw new Error("Message not sent.")
+      }
       clicks++
     }
   }

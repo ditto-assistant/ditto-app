@@ -228,7 +228,9 @@ export class GoogleMessagesWeb {
         const state = await probeMessagesPage(contents, { op: "status" })
         connected = state?.connected === true
       } catch {
-        // Login redirects can interrupt a probe.
+        // A probe interruption is inconclusive. The origin check below
+        // still disconnects immediately if the window navigated away.
+        connected = profile.connected
       }
     }
     this.check(profile, win)

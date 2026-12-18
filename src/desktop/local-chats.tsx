@@ -2210,8 +2210,12 @@ export function LocalChatRows(props: {
     if (props.onSearchChange) props.onSearchChange(value)
     else setLocalSearch(value)
   }
+  const localRows = () =>
+    service() === "googlemessages" && state()?.status?.connected === false
+      ? []
+      : (state()?.rows ?? [])
   const rows = createMemo(() => {
-    const source = state()?.rows ?? []
+    const source = localRows()
     const needle = effectiveSearch().toLowerCase()
     if (!needle) return source
     return source.filter((row) =>
@@ -2236,7 +2240,7 @@ export function LocalChatRows(props: {
     if (service() !== "googlemessages") return []
     if (isWaitingForInitialLocalRows()) return []
     const needle = effectiveSearch().trim().toLowerCase()
-    const localIds = new Set((state()?.rows ?? []).map((r) => r.id))
+    const localIds = new Set(localRows().map((r) => r.id))
     return (props.botSessions ?? []).filter((session) => {
       const tid = String(session.metadata?.threadId || "").trim()
       if (tid && localIds.has(tid)) return false
@@ -2313,8 +2317,13 @@ export function LocalChatRows(props: {
       props.onLoadMoreBotSessions?.()
     }
   }
+  // Keep search mounted even if the current filter matches no cloud rows.
+  const hasCloudMessages = () =>
+    service() === "googlemessages" && Boolean(props.botSessions?.length)
   const messagesOffline = () =>
-    service() === "googlemessages" && state()?.status?.connected === false
+    service() === "googlemessages" &&
+    state()?.status?.connected === false &&
+    !hasCloudMessages()
   const isUnifiedHeaderService = () =>
     service() === "discord" || service() === "googlemessages"
   const open = (conversation?: LocalConversation) => {
@@ -2483,7 +2492,7 @@ export function LocalChatRows(props: {
           (state()?.status?.connected ||
             (state()?.rows?.length ?? 0) > 0 ||
             hasCloudBot() ||
-            cloudGoogleMessages().length > 0)
+            hasCloudMessages())
         }
       >
         <div class="ditto-discord-search">
@@ -2627,7 +2636,7 @@ export function LocalChatRows(props: {
                   !state()?.error &&
                   activeRows().length === 0 &&
                   archivedRows().length === 0 &&
-                  cloudGoogleMessages().length === 0
+                  !hasCloudMessages()
                 }
               >
                 <div

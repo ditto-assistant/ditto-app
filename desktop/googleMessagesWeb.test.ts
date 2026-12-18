@@ -179,3 +179,15 @@ it("retries failed purges after restart for only the original owner", async () =
   expect(fake.clear).toHaveBeenCalledTimes(3)
   expect(readdirSync(dir)).toHaveLength(0)
 })
+it("retains an established connection on transient errors only on Messages", async () => {
+  const connector = host()
+  await connector.startLogin()
+  expect((await connector.status()).connected).toBe(true)
+  fake.probe.mockRejectedValueOnce(new Error("temporary"))
+  expect((await connector.status()).connected).toBe(true)
+  fake.probe.mockImplementationOnce(async () => {
+    fake.url = "https://accounts.google.com/"
+    throw new Error("redirect")
+  })
+  expect((await connector.status()).connected).toBe(false)
+})
