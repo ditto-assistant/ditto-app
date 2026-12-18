@@ -4,6 +4,25 @@
   max-width: 100%;
 }
 
+/* Allow two title lines, description, domain and padding before metadata
+   arrives. Keep long labels accessible and let larger text grow naturally. */
+.chat-link-preview-slot.is-preview-reserved,
+.chat-link-preview-slot .link-preview-card-wrap {
+  min-height: 86px;
+}
+
+.chat-link-preview-slot.is-preview-reserved > .chat-link-preview-placeholder {
+  display: flex;
+  align-items: center;
+  min-height: inherit;
+  overflow-wrap: anywhere;
+}
+
+.chat-link-preview-slot:has(.link-preview-card-wrap)
+  > .chat-link-preview-placeholder {
+  display: none;
+}
+
 .link-preview-card-wrap {
   display: flex;
   align-items: stretch;
