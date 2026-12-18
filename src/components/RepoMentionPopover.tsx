@@ -244,10 +244,14 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
       }
     }
   )
+  let lastListbox: HTMLElement | undefined
   createEffect(
     () => (props.visible ? props.items[props.selectedIndex]?.key : undefined),
     (key) => {
-      if (!key) return
+      if (!key) {
+        lastListbox = undefined
+        return
+      }
       // The keyed rows settle after this effect. Scroll only the picker, so an
       // expanded app list cannot move the conversation or the composer.
       queueMicrotask(() => {
@@ -256,6 +260,11 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
           props.items[props.selectedIndex]?.key !== key
         )
           return
+        // A newly mounted list starts at the top. Avoid measuring the first
+        // option before paint, but still scroll on subsequent keyboard moves.
+        const first = lastListbox !== listbox
+        lastListbox = listbox
+        if (first && props.selectedIndex === 0 && !props.filesError) return
         const option = listbox.querySelector<HTMLElement>(
           `#composer-mention-option-${props.selectedIndex}`
         )

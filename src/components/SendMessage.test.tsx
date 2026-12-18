@@ -5589,7 +5589,16 @@ describe("SendMessage", () => {
           flush()
         }
         const sources = mockUseMCPServersList.mock.calls[0]![0]!
+        const rect = vi.spyOn(editor, "getBoundingClientRect")
+        const height = vi.fn(() => 40)
+        Object.defineProperty(editor, "scrollHeight", {
+          configurable: true,
+          get: height,
+        })
+        composerScrollFollowFeature.enabled = true
         enter("@")
+        expect(height).not.toHaveBeenCalled()
+        expect(rect).not.toHaveBeenCalled()
         expect(
           mockRepoMentionPopover.mock.calls
             .at(-1)?.[0]
@@ -5605,6 +5614,7 @@ describe("SendMessage", () => {
         enter("")
         expect(sources()).toBe(false)
       } finally {
+        composerScrollFollowFeature.enabled = false
         Object.assign(mockPlatformInfo, { isDesktopApp: false })
       }
     })

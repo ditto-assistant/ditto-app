@@ -6107,6 +6107,9 @@ export default function SendMessage(props: SendMessageProps) {
       }
       const prev = untrack(composerExpanded)
       const isForced = forced || suggestionForced
+      // A bare trigger fits in the compact slot. Measuring it would force
+      // layout after the editor write and before the first picker paint.
+      if (isDesktopApp && draft === "@" && !prev && !isForced && !ghost) return
       const needsWidthMeasure = (value: string, force: boolean) =>
         !force && value.length > 0 && !value.includes("\n")
       const shouldMeasure =
@@ -9619,7 +9622,11 @@ export default function SendMessage(props: SendMessageProps) {
     const val = e.currentTarget.value
     setComposerText(val)
     updatePromptSelection(e.currentTarget)
-    if (composerScrollFollowEnabled()) {
+    // The first @ in an empty editor cannot overflow the viewport.
+    if (
+      composerScrollFollowEnabled() &&
+      !(isDesktopApp && !prevVal && val === "@")
+    ) {
       composerScrollFollow.onInput(e.currentTarget)
     }
     // Keep the same list while every mention is still in the text: a new

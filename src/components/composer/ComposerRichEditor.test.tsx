@@ -1,4 +1,5 @@
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
+import { EditorView } from "@tiptap/pm/view"
 import { createSignal, flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -10,6 +11,74 @@ import type { ComposerContextMention } from "@/lib/contextMentions"
 afterEach(() => cleanup())
 
 describe("ComposerRichEditor", () => {
+  it("inserts a single initial desktop @ with normal selection and undo", () => {
+    vi.stubGlobal("dittoDesktop", { platform: "electron" })
+    try {
+      const onInput = vi.fn()
+      render(() => <ComposerRichEditor onInput={onInput} />)
+      const field = screen.getByTestId(
+        "chat-composer-textarea"
+      ) as ComposerTextElement
+      const key = (extra: KeyboardEventInit = {}) =>
+        field.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "@",
+            code: "Digit2",
+            shiftKey: true,
+            bubbles: true,
+            cancelable: true,
+            ...extra,
+          })
+        )
+      expect(key({ isComposing: true })).toBe(true)
+      expect(key({ altKey: true })).toBe(true)
+      expect(field.value).toBe("")
+      expect(key()).toBe(false)
+      expect(field.value).toBe("@")
+      expect(field.selectionStart).toBe(1)
+      expect(onInput).toHaveBeenCalledOnce()
+      expect(key()).toBe(true)
+      expect(
+        key({ key: "z", code: "KeyZ", ctrlKey: true, shiftKey: false })
+      ).toBe(false)
+      expect(field.value).toBe("")
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("keeps native focus and skips caret hit testing only in the empty desktop paragraph", () => {
+    const hit = vi
+      .spyOn(EditorView.prototype, "posAtCoords")
+      .mockReturnValue(null)
+    const onMouseDown = vi.fn()
+    vi.stubGlobal("dittoDesktop", { platform: "electron" })
+    try {
+      render(() => <ComposerRichEditor onMouseDown={onMouseDown} />)
+      const field = screen.getByTestId(
+        "chat-composer-textarea"
+      ) as ComposerTextElement
+      const press = () =>
+        field.dispatchEvent(
+          new MouseEvent("mousedown", {
+            bubbles: true,
+            cancelable: true,
+            button: 0,
+            detail: 1,
+          })
+        )
+      expect(press()).toBe(true)
+      expect(onMouseDown).toHaveBeenCalledOnce()
+      expect(hit).not.toHaveBeenCalled()
+      field.value = "Hello"
+      press()
+      expect(hit).toHaveBeenCalled()
+    } finally {
+      hit.mockRestore()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it("mounts a TipTap contenteditable textbox with textarea-compatible value/selection bridge and placeholder", async () => {
     let field: ComposerTextElement | undefined
     const onInput = vi.fn()
