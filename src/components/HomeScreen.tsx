@@ -234,18 +234,21 @@ export default function HomeScreen() {
     aiDataConsent.isLoading() ||
     !aiDataConsent.hasAccepted()
 
-  const readerKey = createMemo(() => {
-    const kg = readerSpace(activeGraph())
-    const uid = user()?.uid
-    return kg &&
-      uid &&
-      ["chat", "new-chat"].includes(mainSurface()) &&
-      !consentPending() &&
-      !consentInChat() &&
-      termsSendState() === "accepted"
-      ? { uid, kg }
-      : null
-  })
+  const readerKey = createMemo(
+    () => {
+      const kg = readerSpace(activeGraph())
+      const uid = user()?.uid
+      return kg &&
+        uid &&
+        ["chat", "new-chat"].includes(mainSurface()) &&
+        !consentPending() &&
+        !consentInChat() &&
+        termsSendState() === "accepted"
+        ? { uid, kg }
+        : null
+    },
+    { equals: (prev, next) => prev?.uid === next?.uid && prev?.kg === next?.kg }
+  )
   const handleNativeCameraOpen = async () => {
     if (isCapturingNativeCamera()) return
 
