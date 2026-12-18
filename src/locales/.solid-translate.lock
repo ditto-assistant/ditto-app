@@ -77321,6 +77321,18 @@
     "When an agent is waiting for your approval, the sidebar now shows that status instead of the number of unread messages. You can spot decisions that need your attention and open the agent to review them.": {
       "hash": "c88a6c969a54cd10",
       "source": "When an agent is waiting for your approval, the sidebar now shows that status instead of the number of unread messages. You can spot decisions that need your attention and open the agent to review them."
+    },
+    "Get straight to workflow results": {
+      "hash": "84786935e304220a",
+      "source": "Get straight to workflow results"
+    },
+    "Open completed workflow runs from notifications": {
+      "hash": "2d3bd07957470e53",
+      "source": "Open completed workflow runs from notifications"
+    },
+    "Tap a workflow completion notification to open that run's details and see its output. Older workflow receipt messages are also hidden from chat, keeping the result from appearing twice.": {
+      "hash": "170bf3f60b220287",
+      "source": "Tap a workflow completion notification to open that run's details and see its output. Older workflow receipt messages are also hidden from chat, keeping the result from appearing twice."
     }
   }
 }

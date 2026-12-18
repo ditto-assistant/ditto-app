@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Get straight to workflow results",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open completed workflow runs from notifications",
+          "description": "Tap a workflow completion notification to open that run's details and see its output. Older workflow receipt messages are also hidden from chat, keeping the result from appearing twice."
+        }
+      ]
+    }
+  ]
+}
