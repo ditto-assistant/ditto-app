@@ -1109,7 +1109,12 @@ describe("XLocalAuthManager (device-only local x.com browser session)", () => {
       manager.selectAccount("111")
       await manager.withSender("111", async () => {
         await request()
+        const original = vault.read()!
         await manager.disconnect("111")
+        vault.save(original)
+        await expect(manager.withSender("111", request)).rejects.toMatchObject({
+          code: "cancelled",
+        })
         expect(signals[1]?.aborted).toBe(true)
         await expect(request()).rejects.toMatchObject({ code: "cancelled" })
       })

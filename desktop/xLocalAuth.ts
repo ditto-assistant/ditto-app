@@ -511,6 +511,8 @@ export class XLocalAuthManager {
   }
 
   withSender<T>(id: string, action: () => Promise<T>): Promise<T> {
+    if (this.sender.getStore()?.signal.aborted)
+      return Promise.reject(new XLocalAuthError("cancelled"))
     const controller = this.senderControllers.get(id) ?? new AbortController()
     this.senderControllers.set(id, controller)
     return this.sender.run({ id, signal: controller.signal }, action)

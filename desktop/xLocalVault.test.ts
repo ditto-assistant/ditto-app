@@ -175,4 +175,19 @@ describe("XLocalVault (device-only x.com session cookies)", () => {
     expect(vault.select(SAMPLE_RECORD.account.id)).toBe(true)
     expect(vault.read()).toEqual(SAMPLE_RECORD)
   })
+
+  it("preserves a damaged sibling when saving or removing another account", () => {
+    const vault = new XLocalVault(makeDir(), makeFakeCipher(), "darwin")
+    vault.save(SAMPLE_RECORD)
+    const read = () => JSON.parse(readFileSync(vault.file, "utf8"))
+    const damaged = { ...read(), account: null }
+    writeFileSync(vault.file, JSON.stringify({ ...read(), others: [damaged] }))
+    vault.save(SAMPLE_RECORD)
+    expect(read().others).toEqual([damaged])
+    vault.remove(SAMPLE_RECORD.account.id)
+    expect(read().others).toEqual([damaged])
+    expect(vault.readAll()).toEqual([])
+    vault.clear()
+    expect(vault.read()).toBeNull()
+  })
 })

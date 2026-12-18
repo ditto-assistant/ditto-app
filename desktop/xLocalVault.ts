@@ -178,6 +178,7 @@ export class XLocalVault {
   private envelopes(): {
     active?: StoredXSessionEnvelope
     entries: StoredXSessionEnvelope[]
+    damaged?: unknown[]
   } {
     let raw: string
     try {
@@ -200,12 +201,15 @@ export class XLocalVault {
     }
     if (!parsed || typeof parsed !== "object") return { entries: [] }
     const { others, ...active } = parsed as StoredXSessionEnvelope
-    const siblings = Array.isArray(others)
-      ? others.filter(isStoredXSessionEnvelope)
-      : []
-    return isStoredXSessionEnvelope(active)
-      ? { active, entries: [active, ...siblings] }
-      : { entries: siblings }
+    // Preserve opaque damaged siblings across unrelated writes, but never
+    // expose them as usable sessions or promote one to the default.
+    const siblings = Array.isArray(others) ? others : []
+    const entries = siblings.filter(isStoredXSessionEnvelope)
+    const damaged = siblings.filter((item) => !isStoredXSessionEnvelope(item))
+    if (isStoredXSessionEnvelope(active))
+      return { active, entries: [active, ...entries], damaged }
+    if ("sealed" in active) damaged.push(active)
+    return { entries, damaged }
   }
 
   snapshot(): {
@@ -339,33 +343,37 @@ export class XLocalVault {
       sealed,
     }
 
-    const others = this.envelopes().entries.filter(
+    const { entries, damaged } = this.envelopes()
+    const others = entries.filter(
       (item) => item.account.id !== envelope.account.id
     )
-    this.write([envelope, ...others])
+    this.write([envelope, ...others], damaged)
   }
 
   select(id: string): boolean {
-    const { entries } = this.envelopes()
+    const { entries, damaged } = this.envelopes()
     const selected = entries.find((entry) => entry.account.id === id)
     if (!selected || !this.unseal(selected)) return false
-    this.write([
-      selected,
-      ...entries.filter((entry) => entry.account.id !== id),
-    ])
+    this.write(
+      [selected, ...entries.filter((entry) => entry.account.id !== id)],
+      damaged
+    )
     return true
   }
 
   remove(id: string): void {
-    const remaining = this.envelopes().entries.filter(
-      (entry) => entry.account.id !== id
-    )
-    if (remaining.length) this.write(remaining)
+    const { entries, damaged } = this.envelopes()
+    const remaining = entries.filter((entry) => entry.account.id !== id)
+    if (remaining.length || damaged?.length) this.write(remaining, damaged)
     else this.clear()
   }
 
-  private write([active, ...others]: StoredXSessionEnvelope[]): void {
-    if (!active || lstatSync(this.dir).isSymbolicLink())
+  private write(
+    [active, ...siblings]: StoredXSessionEnvelope[],
+    damaged: unknown[] = []
+  ): void {
+    const others = [...siblings, ...damaged]
+    if ((!active && !others.length) || lstatSync(this.dir).isSymbolicLink())
       throw new Error("Invalid X vault")
     const envelope = others.length ? { ...active, others } : active
     const tempFile = `${this.file}.${randomUUID()}.tmp`
