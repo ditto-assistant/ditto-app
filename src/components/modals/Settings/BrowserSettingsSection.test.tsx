@@ -367,6 +367,20 @@ describe("BrowserSettingsSection", () => {
       installed = installed.filter((e) => e.id !== id)
       return { ok: true, value: { removed: true, id } }
     })
+    const installWebStoreExtension = vi.fn(async (raw: string) => {
+      const added = {
+        id: "ddkjiahejlhfcafbddmgiahcphecmpfh",
+        name: `Store (${raw})`,
+        version: "3.0.0",
+        manifestVersion: 3,
+      }
+      installed = [...installed, added]
+      return { ok: true, value: added }
+    })
+    const openChromeWebStore = vi.fn(async () => ({
+      ok: true,
+      value: { opened: true, url: "https://chromewebstore.google.com/" },
+    }))
     state = makeSettings({ engine: "ditto-electron" })
     Object.defineProperty(window, "dittoDesktop", {
       configurable: true,
@@ -380,6 +394,8 @@ describe("BrowserSettingsSection", () => {
           pickDownloadDirectory,
           listExtensions,
           loadUnpackedExtension,
+          installWebStoreExtension,
+          openChromeWebStore,
           removeExtension,
           onSettings: () => () => {},
         },
@@ -470,6 +486,39 @@ describe("BrowserSettingsSection", () => {
       expect(removeExtension).toHaveBeenCalledWith(
         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       )
+    )
+
+    // Open Chrome Web Store and install an extension by ID/URL.
+    const openStoreBtn = view.getByTestId(
+      "browser-settings-extensions-open-store-btn"
+    ) as HTMLButtonElement
+    await waitFor(() => expect(openStoreBtn.disabled).toBe(false))
+    fireEvent.click(openStoreBtn)
+    await waitFor(() => expect(openChromeWebStore).toHaveBeenCalledTimes(1))
+
+    const storeInput = view.getByTestId(
+      "browser-settings-extensions-webstore-input"
+    ) as HTMLInputElement
+    const installStoreBtn = view.getByTestId(
+      "browser-settings-extensions-webstore-install-btn"
+    ) as HTMLButtonElement
+    await waitFor(() => expect(storeInput.disabled).toBe(false))
+    fireEvent.input(storeInput, {
+      target: { value: "ddkjiahejlhfcafbddmgiahcphecmpfh" },
+    })
+    await waitFor(() => expect(installStoreBtn.disabled).toBe(false))
+    fireEvent.click(installStoreBtn)
+    await waitFor(() =>
+      expect(installWebStoreExtension).toHaveBeenCalledWith(
+        "ddkjiahejlhfcafbddmgiahcphecmpfh"
+      )
+    )
+    await waitFor(() =>
+      expect(
+        view.getByTestId(
+          "browser-extension-row-ddkjiahejlhfcafbddmgiahcphecmpfh"
+        )
+      ).toBeTruthy()
     )
   })
 })

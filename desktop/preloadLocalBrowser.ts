@@ -91,6 +91,10 @@ export const localBrowserPreload = Object.freeze({
   pickDownloadDirectory: () => invoke("settings-pick-download-dir"),
   listExtensions: () => invoke("extensions-list"),
   loadUnpackedExtension: () => invoke("extensions-load-unpacked"),
+  installWebStoreExtension: (extensionIdOrUrl: string) =>
+    invoke("extensions-install-web-store", extensionIdOrUrl),
+  openChromeWebStore: (extensionId?: string) =>
+    invoke("extensions-open-web-store", extensionId ?? ""),
   removeExtension: (extensionId: string) =>
     invoke("extensions-remove", extensionId),
   listStagedDownloads: () => invoke("download-staging-list"),

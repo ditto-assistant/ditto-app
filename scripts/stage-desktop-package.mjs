@@ -266,6 +266,11 @@ for (const dependency of [
   "lodash.isequal",
   "semver",
   "tiny-typed-emitter",
+  "electron-chrome-extensions",
+  "electron-chrome-web-store",
+  "adm-zip",
+  "debug",
+  "pbf",
 ]) {
   const directory = resolve("node_modules", dependency)
   for (const name of ["LICENSE", "LICENSE.md", "LICENSE.txt"]) {

@@ -55,17 +55,23 @@ export default defineConfig({
     define: {
       __DITTO_DESKTOP_RELEASE_CHANNEL__: JSON.stringify(desktopReleaseChannel),
     },
-    plugins: [externalizeDepsPlugin()],
+    plugins: [
+      externalizeDepsPlugin({ exclude: ["electron-chrome-extensions"] }),
+    ],
     build: {
       outDir: "dist-electron/preload",
-      lib: {
-        entry: resolve(configDir, "desktop/preload.ts"),
-        formats: ["cjs"],
-      },
       rollupOptions: {
+        input: {
+          preload: resolve(configDir, "desktop/preload.ts"),
+          "browser-chrome-preload": resolve(
+            configDir,
+            "desktop/browserChromePreload.ts"
+          ),
+        },
         external: ["electron"],
         output: {
-          entryFileNames: "preload.cjs",
+          format: "cjs",
+          entryFileNames: "[name].cjs",
         },
       },
     },

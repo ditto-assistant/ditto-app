@@ -28,8 +28,28 @@ export async function bundleNativeRuntime(root, app) {
       legalComments: "eof",
     })
   }
+  await build({
+    entryPoints: [
+      resolve(root, "desktop/runtime/src/browser-extensions-bridge.cjs"),
+    ],
+    outfile: join(app, "desktop/runtime/src/browser-extensions-bridge.cjs"),
+    bundle: true,
+    platform: "node",
+    format: "cjs",
+    target: "node22",
+    external: ["electron"],
+    legalComments: "eof",
+  })
   const require = createRequire(
     resolve(root, "desktop/runtime/src/omnisynth-relay.cjs")
+  )
+  cpSync(
+    require.resolve("electron-chrome-extensions/preload"),
+    join(app, "desktop/runtime/src/chrome-extension-api.preload.js")
+  )
+  cpSync(
+    require.resolve("electron-chrome-web-store/preload"),
+    join(app, "desktop/runtime/src/chrome-web-store.preload.js")
   )
   const license = join(dirname(require.resolve("ws/package.json")), "LICENSE")
   mkdirSync(join(app, "desktop/runtime/licenses"), { recursive: true })
@@ -67,6 +87,7 @@ export function verifyNativeRuntime(app) {
           'const { LocalRuntime } = require(process.argv[4]); if (typeof LocalRuntime !== "function") throw new Error("Missing local runtime host");',
           'const { ComputerRelay } = require(process.argv[5]); if (typeof ComputerRelay !== "function") throw new Error("Missing computer relay");',
           'const { createSecurityKeyHost } = require(process.argv[6]); if (typeof createSecurityKeyHost !== "function") throw new Error("Missing security key host");',
+          'const { parseChromeExtensionId } = require(process.argv[7]); if (typeof parseChromeExtensionId !== "function") throw new Error("Missing browser extensions bridge");',
         ].join(" "),
         join(isolated, "runtime/capability-host.cjs"),
         join(isolated, "runtime/channel-host.cjs"),
@@ -74,6 +95,7 @@ export function verifyNativeRuntime(app) {
         join(isolated, "runtime/host.cjs"),
         join(isolated, "runtime/src/computer-relay.cjs"),
         join(isolated, "runtime/security-key-host.cjs"),
+        join(isolated, "runtime/src/browser-extensions-bridge.cjs"),
       ],
       { cwd: isolated, env, encoding: "utf8" }
     )
