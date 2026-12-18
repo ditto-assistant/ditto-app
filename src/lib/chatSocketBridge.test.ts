@@ -2317,6 +2317,21 @@ describe("queueSnapshotCompletedPairs", () => {
             id: "turn-2",
             messageID: "turn-2",
             status: "running",
+            metadata: { resultPairID: "pair-running-ignored" },
+          },
+          {
+            type: "message",
+            id: "turn-failed",
+            messageID: "turn-failed",
+            status: "failed",
+            metadata: { resultPairID: "pair-failed-ignored" },
+          },
+          {
+            type: "message",
+            id: "turn-canceled",
+            messageID: "turn-canceled",
+            status: "canceled",
+            metadata: { resultPairID: "pair-canceled-ignored" },
           },
           {
             type: "message",

@@ -3958,10 +3958,24 @@ describe("remote stream ingestion", () => {
     }
   })
 
-  it("preserves an already-hydrated durable pair when adoptQueuedTurnPair settles an open partial slot", async () => {
+  it("preserves and refreshes a cached durable pair when adoptQueuedTurnPair settles an open partial slot", async () => {
+    const input = [{ type: "text" as const, content: "Long question" }]
+    fetchMock.mockResolvedValue({
+      items: [
+        {
+          id: "pair-durable-1",
+          input,
+          output: [{ type: "text", content: "Complete durable reply" }],
+          timestamp: new Date().toISOString(),
+          score: 0,
+          vector_distance: 0,
+          depth: 0,
+        },
+      ],
+      nextCursor: "",
+    })
     const get = renderProvider()
     const queryKey = ["conversations", "user-1", "", "main"]
-    const input = [{ type: "text" as const, content: "Long question" }]
     get().addCommandMessage(input, "main", "turn-partial-open")
     get().startRemoteStream("main", "Long question", "", {
       streamID: "stream-partial-open",
@@ -3976,7 +3990,7 @@ describe("remote stream ingestion", () => {
     )
     flush()
 
-    // Durable pair is already in cache with the full answer while the open slot
+    // Cache holds a partial durable pair fetched mid-turn while the open slot
     // only saw seed_memories before backgrounding.
     queryClient.setQueryData(queryKey, {
       pages: [
@@ -3985,7 +3999,7 @@ describe("remote stream ingestion", () => {
             {
               id: "pair-durable-1",
               input,
-              output: [{ type: "text", content: "Complete durable reply" }],
+              output: [{ type: "text", content: "Partial cached reply" }],
               timestamp: new Date(),
               score: 0,
               vector_distance: 0,
@@ -4010,6 +4024,44 @@ describe("remote stream ingestion", () => {
       expect(current[0]?.output).toEqual([
         { type: "text", content: "Complete durable reply" },
       ])
+    })
+  })
+
+  it("does not clear or finish a different live Router stream when adopting a queued turn's pair", async () => {
+    const get = renderProvider()
+    const queuedInput = [{ type: "text" as const, content: "Queued prompt" }]
+    get().addCommandMessage(queuedInput, "main", "queue-turn-1")
+    get().markCommandMessageRunning("main", "", "queue-turn-1")
+    // Router stream adopts queue-turn-1 under its own distinct remoteTurnID.
+    get().startRemoteStream("main", "Harness prompt", "", {
+      streamID: "router-stream-2",
+      turnID: "router-turn-2",
+      sourceContext: "inference:claude-code",
+    })
+    flush()
+    get().appendRemoteStream("main", "Live router output", "", {
+      streamID: "router-stream-2",
+      turnID: "router-turn-2",
+    })
+    flush()
+
+    get().adoptQueuedTurnPair("main", "", "queue-turn-1", "pair-queued-1")
+    flush()
+
+    // Active Router stream must remain intact; only the queued command row finalizes.
+    expect(get().streamingAssistant()?.pendingMessageId).toBe(
+      "remote-router-turn-2"
+    )
+    expect(get().streamingAssistant()?.output).toEqual([
+      { type: "text", content: "Live router output" },
+    ])
+    await waitFor(() => {
+      const ids = get()
+        .messages()
+        .map((message) => message.id)
+      expect(ids).toContain("remote-router-turn-2")
+      expect(ids).toContain("pair-queued-1")
+      expect(ids).not.toContain("remote-queue-turn-1")
     })
   })
 

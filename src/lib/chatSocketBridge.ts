@@ -1664,7 +1664,12 @@ export function queueSnapshotCompletedPairs(
     const turnID = row.turnID || row.messageID || row.id
     const pairID = (row.metadata as { resultPairID?: unknown } | null)
       ?.resultPairID
-    if (turnID && typeof pairID === "string" && pairID) {
+    if (
+      turnID &&
+      row.status === "completed" &&
+      typeof pairID === "string" &&
+      pairID
+    ) {
       links.push({
         graphID: row.graphID || event.graphID,
         agentID: row.agentID || agentID,

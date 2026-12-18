@@ -3446,16 +3446,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     flush()
     const streamKey = getConversationStreamKey(cacheSessionId, graphID)
     const slot = latestStoreSnapshot(() => streamingStore.bySession[streamKey])
-    const slotMatches =
-      !!slot && (slot.remoteTurnID === turnID || slot.queueTurnID === turnID)
-    const retired =
-      findRetiredRemoteStream({ turnID }) ??
-      [...new Set(retiredRemoteStreams.values())].find(
-        (candidate) =>
-          candidate.sessionID === cacheSessionId &&
-          candidate.graphID === graphID &&
-          candidate.queueTurnID === turnID
-      )
+    const slotMatches = !!slot && slot.remoteTurnID === turnID
+    const retired = findRetiredRemoteStream({ turnID })
     if (!hasCommandRow && !slotMatches && !retired) return
 
     const queryKey = conversationKeys.list(uid, graphID, cacheSessionId)
@@ -3482,13 +3474,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         if (pendingMessageId !== slot.pendingMessageId) {
           discardCommandRow(cacheSessionId, graphID, pendingMessageId)
         }
+        // A cached row matched by ID alone may be a partial pair fetched
+        // mid-turn; refresh so the authoritative final durable output loads.
+        invalidateConversation(cacheSessionId, graphID)
         return
       }
-      const slotIdentity: RemoteStreamIdentity =
-        slot.queueTurnID === turnID && slot.remoteTurnID !== turnID
-          ? { streamID: slot.remoteStreamID, turnID: slot.remoteTurnID }
-          : { turnID }
-      finishRemoteStream(cacheSessionId, pairID, graphID, slotIdentity)
+      finishRemoteStream(cacheSessionId, pairID, graphID, { turnID })
       invalidateConversation(cacheSessionId, graphID)
       return
     }
