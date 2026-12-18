@@ -1124,4 +1124,111 @@ describe("XLocalAuthManager (device-only local x.com browser session)", () => {
       expect(signals[2]?.aborted).toBe(true)
     })
   })
+  it("resolves existing fallback accounts once across simultaneous readers without sending credentials or switching accounts", async () => {
+    const vault = makeVault()
+    for (const id of ["111", "222"])
+      vault.save({
+        account: twidFallbackAccount(id)!,
+        connectedAt: new Date().toISOString(),
+        policy: DEFAULT_X_LOCAL_POLICY,
+        cookies: { auth_token: AUTH_TOKEN_SECRET, ct0: CT0_SECRET },
+      })
+    const fetchImpl = vi.fn(async (url: string | URL, init?: RequestInit) => {
+      expect(init?.method).toBe("HEAD")
+      expect(init?.credentials).toBe("omit")
+      expect(init?.redirect).toBe("manual")
+      expect(init?.headers).toBeUndefined()
+      return new Response(null, {
+        status: 307,
+        headers: {
+          location: String(url).endsWith("/111")
+            ? "/first_user"
+            : "https://x.com/SecondUser",
+        },
+      })
+    })
+    const manager = new XLocalAuthManager({ vault, fetchImpl })
+    const [first, second] = await Promise.all([
+      manager.statusWithHandles(),
+      manager.statusWithHandles(),
+    ])
+    expect(first).toEqual(second)
+    expect(first.account?.username).toBe("SecondUser")
+    expect(first.accounts?.map((account) => account.username)).toEqual([
+      "SecondUser",
+      "first_user",
+    ])
+    expect(manager.status({ stored: true }).account?.username).toBe("id:222")
+    expect(vault.read()?.account.username).toBe("id:222")
+    expect(manager.selectAccount("111").account?.username).toBe("first_user")
+    expect((await manager.statusWithHandles()).account?.id).toBe("111")
+    expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual([
+      "https://x.com/i/user/222",
+      "https://x.com/i/user/111",
+    ])
+  })
+
+  it.each([
+    "/login",
+    "/i/flow/login",
+    "/home",
+    "https://example.org/fake",
+    "//x.com/fake",
+    "/invalid-name",
+    "/123",
+    "/fake?next=/login",
+    "/too_long_handle_123",
+  ])(
+    "ignores non-profile redirects to %s and retries after a cooldown",
+    async (location) => {
+      const vault = makeVault()
+      vault.save({
+        account: twidFallbackAccount("111")!,
+        connectedAt: new Date().toISOString(),
+        policy: DEFAULT_X_LOCAL_POLICY,
+        cookies: { auth_token: AUTH_TOKEN_SECRET, ct0: CT0_SECRET },
+      })
+      let now = 0
+      const fetchImpl = vi.fn(
+        async () =>
+          new Response(null, {
+            status: 307,
+            headers: { location: now ? "/verified_user" : location },
+          })
+      )
+      const manager = new XLocalAuthManager({
+        vault,
+        fetchImpl,
+        now: () => now,
+      })
+      expect((await manager.statusWithHandles()).account?.username).toBe(
+        "id:111"
+      )
+      await manager.statusWithHandles()
+      expect(fetchImpl).toHaveBeenCalledTimes(1)
+      now = 31_000
+      expect((await manager.statusWithHandles()).account?.username).toBe(
+        "verified_user"
+      )
+    }
+  )
+
+  it("does not resurrect accounts disconnected during lookup", async () => {
+    const vault = makeVault()
+    vault.save({
+      account: twidFallbackAccount("111")!,
+      connectedAt: new Date().toISOString(),
+      policy: DEFAULT_X_LOCAL_POLICY,
+      cookies: { auth_token: AUTH_TOKEN_SECRET, ct0: CT0_SECRET },
+    })
+    const manager = new XLocalAuthManager({
+      vault,
+      fetchImpl: async () =>
+        new Response(null, { status: 307, headers: { location: "/former" } }),
+    })
+    const pending = manager.statusWithHandles()
+    await manager.clearForSignOut()
+    expect((await pending).account).toBeNull()
+    expect(manager.status().accounts).toEqual([])
+  })
 })

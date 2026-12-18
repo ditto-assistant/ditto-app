@@ -1150,7 +1150,10 @@ export class XWriteService {
 
   private deriveFallbackIdempotencyKey(request: XWriteExecuteRequest): string {
     if (!VALID_ACTIONS.has(request.action)) return ""
-    const account = (this.authManager.status().account?.username ?? "")
+    // Resolving a display handle must not change a pending write’s deduplication key.
+    const account = (
+      this.authManager.status({ stored: true }).account?.username ?? ""
+    )
       .trim()
       .toLowerCase()
     // SHA-256 is one-way so DM drafts never appear in ledger keys.
