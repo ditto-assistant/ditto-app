@@ -230,19 +230,21 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
 
   // Fast cache checks should not flash a status. Reset the delay on a
   // thread change even when the next conversation is refreshing too.
-  const [showRefresh, setShowRefresh] = createSignal(false)
-  createEffect(
-    () =>
-      props.loadingNewer && !props.isStreaming && !props.jumpHidden
-        ? (props.resetKey ?? "")
-        : null,
-    (key) => {
-      setShowRefresh(false)
-      if (key === null) return
-      const timer = setTimeout(() => setShowRefresh(true), 120)
-      return () => clearTimeout(timer)
-    }
-  )
+  const refreshKey = () =>
+    props.loadingNewer && !props.isStreaming && !props.jumpHidden
+      ? (props.resetKey ?? "")
+      : null
+  const [delayedKey, setDelayedKey] = createSignal<string | null>(null)
+  createEffect(refreshKey, (key) => {
+    setDelayedKey(null)
+    if (key === null) return
+    const timer = setTimeout(() => setDelayedKey(key), 120)
+    return () => clearTimeout(timer)
+  })
+  // Delay only the entrance. Remove the status in the same render as
+  // the new messages, without waiting for the timer effect to reset.
+  const showRefresh = () =>
+    delayedKey() !== null && delayedKey() === refreshKey()
 
   const jumpLabel = () =>
     props.isStreaming

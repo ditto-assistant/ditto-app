@@ -1103,7 +1103,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
   type BodyEvidence = { kind: "read"; sequence: number } | { kind: "manual" }
   let bodyEvidence = new WeakMap<object, WeakMap<object, BodyEvidence>>()
-  let pageReadAttempts = new WeakMap<object, Map<string, number>>()
+  type PageReadAttempt = { sequences: Map<string, number>; headToken?: string }
+  let pageReadAttempts = new WeakMap<object, PageReadAttempt>()
   let contentObservations = new WeakMap<
     object,
     { scope: string; output: string; sequence: number }
@@ -1700,6 +1701,34 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     })
   )
 
+  const [selectedReadBodyProofKey, setSelectedReadBodyProofKey] =
+    createSignal("")
+  // Bind a read token to this exact fetch attempt. A later token, a
+  // cancelled request, or a manual cache write cannot prove a body read.
+  const selectedUnread = (key: readonly unknown[]) => {
+    const uid = user()?.uid
+    const graph = activeKgID()
+    const session = currentConversationSessionId()
+    if (
+      !uid ||
+      graph === undefined ||
+      key[1] !== uid ||
+      key[2] !== graph ||
+      key[3] !== session ||
+      key[4] !== conversationKeys.list(uid, graph, session)[4]
+    )
+      return
+    const state = selectedReadState()
+    if (
+      state?.sessionId !== session ||
+      (!state.unread && !state.unreadMessages)
+    )
+      return
+    return {
+      token: `${uid}\u0000${graph}\u0000${session}\u0000${state.readToken}`,
+      count: Math.max(1, state.unreadMessages),
+    }
+  }
   const unsubscribeRecoveryReads = queryClient
     .getQueryCache()
     .subscribe((event) => {
@@ -1715,7 +1744,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       )
         return
       if (event.action.type === "fetch") {
-        pageReadAttempts.set(event.query, new Map())
+        pageReadAttempts.set(event.query, { sequences: new Map() })
         return
       }
       if (event.action.type === "error") {
@@ -1731,7 +1760,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       if (!evidence) bodyEvidence.set(event.query, (evidence = new WeakMap()))
       for (const [index, page] of (data?.pages ?? []).entries()) {
         const sequence = !event.action.manual
-          ? attempts?.get(JSON.stringify(data?.pageParams[index] ?? ""))
+          ? attempts?.sequences.get(
+              JSON.stringify(data?.pageParams[index] ?? "")
+            )
           : undefined
         for (const row of page.items) {
           if (sequence !== undefined)
@@ -1747,6 +1778,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       // Recovery admission still requires a post-completion head commit;
       // tail page observations above do not qualify it.
       if (event.action.manual || event.query.state.fetchMeta?.fetchMore) return
+      const token = attempts?.headToken
+      if (token && token === untrack(() => selectedUnread(queryKey)?.token)) {
+        setSelectedReadBodyProofKey(token)
+      }
       const streamKey = getConversationStreamKey(
         String(queryKey[3]),
         String(queryKey[2])
@@ -1833,6 +1868,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         (previous &&
           previous.pages.length > 1 &&
           previous.pages[0].items.length === 1))
+    const unread = !cursor ? untrack(() => selectedUnread(queryKey)) : undefined
+    const cachedSize = previous?.pages[0]?.items.length ?? 0
+    const refreshSize =
+      through && !cursor && cachedSize
+        ? cachedSize + (unread?.count ?? 0)
+        : undefined
     const result: ConversationResponse = { items: [], nextCursor: "" }
     const visited = new Set<string>()
     const seen = new Set<string>()
@@ -1844,6 +1885,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       // The bounded v5 feed, falling back to v2 on a backend without it.
       const page = await fetchConversationHistoryPage({
         compactHead,
+        refreshSize,
         uid,
         graphID,
         sessionID,
@@ -1865,7 +1907,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         !page.nextCursor ||
         reachesConversationBoundary(page, through)
       ) {
-        attempt?.set(JSON.stringify(pageParam ?? ""), readSequence)
+        attempt?.sequences.set(JSON.stringify(pageParam ?? ""), readSequence)
+        if (attempt && !pageParam) attempt.headToken = unread?.token
         if (
           graphID === "" &&
           sessionID === "main" &&
@@ -2152,8 +2195,6 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   let inFlightSelectedReadBodyKey = ""
   let failedSelectedReadBodyKey = ""
   let failedSelectedReadBodyDataUpdatedAt = 0
-  const [selectedReadBodyProofKey, setSelectedReadBodyProofKey] =
-    createSignal("")
   const [selectedReadRetryVersion, setSelectedReadRetryVersion] =
     createSignal(0)
   createEffect(
@@ -2297,13 +2338,20 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       const scopeKey = `${accountScopedStateVersion()}:${uid ?? ""}`
       if (!uid || initialRefreshScopeKey === scopeKey) return
       initialRefreshScopeKey = scopeKey
-      void queryClient.invalidateQueries({
-        queryKey: conversationKeys.list(
-          uid,
-          activeConversationGraphID(),
-          currentConversationSessionId()
-        ),
-      })
+      const queryKey = conversationKeys.list(
+        uid,
+        activeConversationGraphID(),
+        currentConversationSessionId()
+      )
+      // Join the mount read instead of cancelling it to load the same head.
+      // An older-page fetch cannot substitute for a fresh head.
+      const fetchingOlder =
+        queryClient.getQueryState(queryKey)?.fetchMeta?.fetchMore?.direction ===
+        "forward"
+      void queryClient.invalidateQueries(
+        { queryKey, exact: true },
+        { cancelRefetch: fetchingOlder }
+      )
     }
   )
 
