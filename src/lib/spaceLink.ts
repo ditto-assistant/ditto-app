@@ -77,6 +77,20 @@ export function subscriptionHandle(value: string): string | null {
     : null
 }
 
-export function subscriptionDestination(handle: string): string {
-  return "/?subscribe=@" + handle
+function campaignSuffix(search: string) {
+  const tags = new URLSearchParams()
+  for (const [key, value] of new URLSearchParams(search)) {
+    if (/^(utm_[a-z0-9_]+|twclid|gclid|fbclid|msclkid)$/i.test(key)) {
+      tags.append(key, value)
+    }
+  }
+  return tags.size ? "&" + tags.toString() : ""
+}
+
+export function subscriptionDestination(handle: string, search = ""): string {
+  return "/?subscribe=@" + handle + campaignSuffix(search)
+}
+
+export function subscribedSpaceDestination(alias: string, search: string) {
+  return "/?" + new URLSearchParams({ graph: alias }) + campaignSuffix(search)
 }

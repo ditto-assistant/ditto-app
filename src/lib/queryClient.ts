@@ -320,6 +320,9 @@ const NON_PERSISTED_QUERY_ROOTS: ReadonlySet<string> = new Set([
   "agent-artifacts",
   // The approval preview contains the complete unpublished HTML source.
   "page-link-preview",
+  // Always recheck publication before showing an external Space.
+  "public-space",
+  "public-space-graph",
   "memory-search",
   "memory-graph",
   "memory-facts",
