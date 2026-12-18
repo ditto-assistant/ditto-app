@@ -77273,6 +77273,34 @@
     "When X changes its reply process, Ditto Desktop retrieves X's latest requirements and retries the reply.": {
       "hash": "596b9c88c68c1090",
       "source": "When X changes its reply process, Ditto Desktop retrieves X's latest requirements and retries the reply."
+    },
+    "Add X account": {
+      "hash": "26e48f367788f9d6",
+      "source": "Add X account"
+    },
+    "Choose a connected X account": {
+      "hash": "fcca6067f51fd66a",
+      "source": "Choose a connected X account"
+    },
+    "Default X account": {
+      "hash": "ef49a0b490aa21eb",
+      "source": "Default X account"
+    },
+    "Keep activity labels alongside agent names": {
+      "hash": "041c3eb91bdfb012",
+      "source": "Keep activity labels alongside agent names"
+    },
+    "Send from": {
+      "hash": "e35897f16fa1bff6",
+      "source": "Send from"
+    },
+    "Use saved account": {
+      "hash": "28d24f38c9a20087",
+      "source": "Use saved account"
+    },
+    "Working and approval labels now stack neatly beside each agent’s name, making activity easier to scan in the sidebar.": {
+      "hash": "3a7a5bad24ed1eae",
+      "source": "Working and approval labels now stack neatly beside each agent’s name, making activity easier to scan in the sidebar."
     }
   }
 }

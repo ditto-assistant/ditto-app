@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Agent sidebar",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep activity labels alongside agent names",
+          "description": "Working and approval labels now stack neatly beside each agent’s name, making activity easier to scan in the sidebar."
+        }
+      ]
+    }
+  ]
+}
