@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep Live mode responsive",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Limit background layout work",
+          "description": "Live mode now limits dock measurements and repositioning to times when the memory indicator is on screen, reducing background layout work."
+        }
+      ]
+    }
+  ]
+}
