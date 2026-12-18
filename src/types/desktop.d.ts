@@ -1600,6 +1600,18 @@ export interface DittoDesktopLocalBrowserAPI {
       permissions?: string[]
     }>
   >
+  installWebStoreExtension?(extensionIdOrUrl: string): Promise<
+    DesktopLocalBrowserResult<{
+      id: string
+      name: string
+      version: string
+      manifestVersion?: number
+      path?: string
+    }>
+  >
+  openChromeWebStore?(
+    extensionId?: string
+  ): Promise<DesktopLocalBrowserResult<{ opened: boolean; url: string }>>
   removeExtension?(
     extensionId: string
   ): Promise<DesktopLocalBrowserResult<{ removed: boolean; id: string }>>

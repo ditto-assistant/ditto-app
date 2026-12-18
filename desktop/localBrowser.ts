@@ -287,6 +287,7 @@ export function registerLocalBrowser(
   let engineSwapOp: Promise<void> | null = null
   let revoking = false
   let closed = false
+  let automationDriving = false
 
   const trackDockOp = <T>(promise: Promise<T>): Promise<T> => {
     activeDockOps.add(promise)
@@ -572,6 +573,32 @@ export function registerLocalBrowser(
             if (revoking || closed) return false
             return result.response === 1
           },
+          isAutomationDriving: () => automationDriving,
+          confirmExtensionInstall: async (details?: {
+            id?: string
+            localizedName?: string
+          }) => {
+            if (revoking || closed || automationDriving) return false
+            const extLabel =
+              typeof details?.localizedName === "string" &&
+              details.localizedName.trim()
+                ? details.localizedName.trim()
+                : typeof details?.id === "string" && details.id.trim()
+                  ? details.id.trim()
+                  : "this Chrome Web Store extension"
+            const result = await dialog.showMessageBox({
+              type: "question",
+              buttons: ["Cancel", "Install extension"],
+              defaultId: 0,
+              cancelId: 0,
+              title: "Install browser extension?",
+              message: `Install "${extLabel}" in Ditto Browser?`,
+              detail:
+                "Extensions run inside Ditto Browser's isolated profile and can read pages you visit.",
+            })
+            if (revoking || closed || automationDriving) return false
+            return result.response === 1
+          },
           onDownloadComplete: (record: Record<string, unknown>) => {
             if (record?.state !== "completed") return
             const savedPath =
@@ -622,6 +649,7 @@ export function registerLocalBrowser(
           activeTabIndices?: number[]
           taskLabel?: string
         }) => {
+          automationDriving = Boolean(activity?.driving)
           companion?.updateDriverActivity(activity)
           options.onActivity?.(activity)
         },
@@ -880,6 +908,7 @@ export function registerLocalBrowser(
 
   const handleDeviceRevoked = () => {
     revoking = true
+    automationDriving = false
     options.onActivity?.({ driving: false })
     launcherCoordinator.clearPending()
     try {
@@ -1987,6 +2016,62 @@ export function registerLocalBrowser(
               value: await rtWithExt.removeExtension(extensionId),
             }
           }
+          case "extensions-install-web-store": {
+            if (revoking) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot install browser extensions while this device is being revoked.",
+              }
+            }
+            const rtWithExt = rt as BrowserRuntime & {
+              installWebStoreExtension?: (
+                extensionIdOrUrl: string
+              ) => Promise<unknown>
+            }
+            if (typeof rtWithExt.installWebStoreExtension !== "function") {
+              return {
+                ok: false,
+                code: "extensions_unsupported",
+                error:
+                  "Active browser runtime does not support installing Chrome Web Store extensions.",
+              }
+            }
+            const extensionIdOrUrl =
+              typeof args[0] === "string" ? args[0].trim() : ""
+            return {
+              ok: true,
+              value: await rtWithExt.installWebStoreExtension(extensionIdOrUrl),
+            }
+          }
+          case "extensions-open-web-store": {
+            if (revoking) {
+              return {
+                ok: false,
+                code: "device_revoked",
+                error:
+                  "Cannot open the Chrome Web Store while this device is being revoked.",
+              }
+            }
+            const rtWithExt = rt as BrowserRuntime & {
+              openChromeWebStore?: (extensionId?: string) => Promise<unknown>
+            }
+            if (typeof rtWithExt.openChromeWebStore !== "function") {
+              return {
+                ok: false,
+                code: "extensions_unsupported",
+                error:
+                  "Switch to Ditto Browser (Electron) to browse and install extensions from the Chrome Web Store.",
+              }
+            }
+            const extensionId =
+              typeof args[0] === "string" ? args[0].trim() : ""
+            return {
+              ok: true,
+              value: await rtWithExt.openChromeWebStore(extensionId),
+            }
+          }
           case "download-staging-list": {
             return {
               ok: true,
@@ -2197,6 +2282,7 @@ export function registerLocalBrowser(
       } else if (runtime) {
         await runtime.stopAutomation(reason)
       }
+      automationDriving = false
       options.onActivity?.({ driving: false })
       companion?.updateLocalPolicyState()
     },

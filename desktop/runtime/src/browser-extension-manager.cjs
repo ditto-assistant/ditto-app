@@ -2,6 +2,12 @@
 
 const fsp = require("node:fs/promises");
 const path = require("node:path");
+const {
+  installWebStoreExtension: bridgeInstallWebStoreExtension,
+  parseChromeExtensionId,
+  uninstallWebStoreExtension: bridgeUninstallWebStoreExtension,
+  updateWebStoreExtensions: bridgeUpdateWebStoreExtensions,
+} = require("./browser-extensions-bridge.cjs");
 
 const CHROME_EXTENSION_ID_RE = /^[a-p]{32}$/;
 const MAX_MANIFEST_BYTES = 256 * 1024;
@@ -11,8 +17,8 @@ function isValidChromeExtensionId(raw) {
 }
 
 function getChromeWebStoreInstallUrl(extensionId) {
-  const clean = typeof extensionId === "string" ? extensionId.trim().toLowerCase() : "";
-  if (!isValidChromeExtensionId(clean)) {
+  const clean = parseChromeExtensionId(extensionId);
+  if (!clean) {
     const err = new Error("Invalid Chrome Web Store extension ID (expected 32 lowercase characters a-p).");
     err.code = "invalid_extension_id";
     throw err;
@@ -120,17 +126,26 @@ function summarizeExtension(ext) {
 class BrowserExtensionManager {
   constructor({
     getSession,
+    getExtensionsDir = null,
     createChromeExtensionsAdapter = null,
+    chromeWebStoreModule = null,
     logError = () => {},
   } = {}) {
     if (typeof getSession !== "function") {
       throw new Error("BrowserExtensionManager requires a getSession() callback.");
     }
     this.getSession = getSession;
+    this.getExtensionsDir = typeof getExtensionsDir === "function" ? getExtensionsDir : null;
     this.createChromeExtensionsAdapter =
       typeof createChromeExtensionsAdapter === "function" ? createChromeExtensionsAdapter : null;
+    this.chromeWebStoreModule = chromeWebStoreModule || null;
     this.logError = typeof logError === "function" ? logError : () => {};
     this._chromeExtensionsAdapter = null;
+  }
+
+  _resolveExtensionsDir() {
+    const raw = typeof this.getExtensionsDir === "function" ? this.getExtensionsDir() : "";
+    return typeof raw === "string" && raw.trim() ? path.resolve(raw.trim()) : "";
   }
 
   _extensionApi(session) {
@@ -192,6 +207,51 @@ class BrowserExtensionManager {
     };
   }
 
+  async installWebStoreExtension(extensionIdOrUrl, { allowFileAccess = false } = {}) {
+    const cleanId = parseChromeExtensionId(extensionIdOrUrl);
+    if (!cleanId) {
+      const err = new Error(
+        "Invalid Chrome Web Store extension ID or URL (expected a 32-character extension ID or chromewebstore.google.com link).",
+      );
+      err.code = "invalid_extension_id";
+      throw err;
+    }
+    const sess = this.getSession();
+    if (!sess) {
+      const err = new Error("Active browser runtime does not expose an Electron session for extensions.");
+      err.code = "extensions_unsupported";
+      throw err;
+    }
+    this.ensureChromeExtensionsAttached();
+    const extensionsPath = this._resolveExtensionsDir();
+    const installed = await bridgeInstallWebStoreExtension(cleanId, {
+      session: sess,
+      extensionsPath,
+      loadExtensionOptions: { allowFileAccess: Boolean(allowFileAccess) },
+      chromeWebStoreModule: this.chromeWebStoreModule,
+    });
+    const summary = summarizeExtension(installed);
+    if (summary) return summary;
+    const found = this.listExtensions().find((ext) => ext.id === cleanId);
+    return (
+      found || {
+        id: cleanId,
+        name: cleanId,
+        version: "",
+        manifestVersion: 3,
+        path: extensionsPath ? path.join(extensionsPath, cleanId) : "",
+      }
+    );
+  }
+
+  async updateWebStoreExtensions() {
+    const sess = this.getSession();
+    if (!sess) return false;
+    return bridgeUpdateWebStoreExtensions(sess, {
+      chromeWebStoreModule: this.chromeWebStoreModule,
+    });
+  }
+
   async removeExtension(extensionId) {
     const cleanId = typeof extensionId === "string" ? extensionId.trim() : "";
     if (!cleanId) {
@@ -206,7 +266,25 @@ class BrowserExtensionManager {
       err.code = "extensions_unsupported";
       throw err;
     }
-    await api.removeExtension(cleanId);
+    const extensionsPath = this._resolveExtensionsDir();
+    if (extensionsPath && parseChromeExtensionId(cleanId)) {
+      try {
+        await bridgeUninstallWebStoreExtension(cleanId, {
+          session: sess,
+          extensionsPath,
+          chromeWebStoreModule: this.chromeWebStoreModule,
+        });
+      } catch (err) {
+        this.logError("Failed to uninstall extension via Chrome Web Store helper; falling back to session removal", err);
+      }
+    }
+    const stillLoaded =
+      typeof api.getExtension === "function"
+        ? Boolean(api.getExtension(cleanId))
+        : true;
+    if (stillLoaded) {
+      await api.removeExtension(cleanId);
+    }
     return { removed: true, id: cleanId };
   }
 }
@@ -215,5 +293,6 @@ module.exports = {
   BrowserExtensionManager,
   getChromeWebStoreInstallUrl,
   isValidChromeExtensionId,
+  parseChromeExtensionId,
   validateUnpackedExtensionDir,
 };
