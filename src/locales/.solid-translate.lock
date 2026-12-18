@@ -77129,6 +77129,26 @@
     "Review attachments before sending": {
       "hash": "2f3f49280151a299",
       "source": "Review attachments before sending"
+    },
+    "Keep keyboard focus after jumping to the latest": {
+      "source": "Keep keyboard focus after jumping to the latest",
+      "hash": "d2348af09a872cc7"
+    },
+    "Using the Jump to latest control with your keyboard now moves focus to the nearest message input or chat region, so you can continue navigating without losing your place.": {
+      "source": "Using the Jump to latest control with your keyboard now moves focus to the nearest message input or chat region, so you can continue navigating without losing your place.",
+      "hash": "8006354dcfebea60"
+    },
+    "Choose a local agent sooner": {
+      "hash": "5a2834b17e68aaf1",
+      "source": "Choose a local agent sooner"
+    },
+    "Find agents while sources load": {
+      "hash": "b144199a3830fa3d",
+      "source": "Find agents while sources load"
+    },
+    "In Ditto Desktop, local agents are available in the mention picker while connected sources load. The picker keeps options steady as results arrive and reserves space until the catalog is ready.": {
+      "hash": "a9c3d0f63d06eec6",
+      "source": "In Ditto Desktop, local agents are available in the mention picker while connected sources load. The picker keeps options steady as results arrive and reserves space until the catalog is ready."
     }
   }
 }
