@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A clearer page title",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Recognize unavailable pages",
+          "description": "The browser tab now shows a clear title for unavailable pages, making them easier to identify when you have several tabs open."
+        }
+      ]
+    }
+  ]
+}

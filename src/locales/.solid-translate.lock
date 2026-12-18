@@ -77053,6 +77053,18 @@
     "When you opt in to ad measurement, Ditto attributes a signup or purchase to its campaign. Ditto pauses conversion measurement when you turn off analytics.": {
       "hash": "2e17ac353409baef",
       "source": "When you opt in to ad measurement, Ditto attributes a signup or purchase to its campaign. Ditto pauses conversion measurement when you turn off analytics."
+    },
+    "A clearer page title": {
+      "hash": "d6bc157ea5c37210",
+      "source": "A clearer page title"
+    },
+    "Recognize unavailable pages": {
+      "hash": "c0af42f05b738bb0",
+      "source": "Recognize unavailable pages"
+    },
+    "The browser tab now shows a clear title for unavailable pages, making them easier to identify when you have several tabs open.": {
+      "hash": "7b2c8c6bd28ac527",
+      "source": "The browser tab now shows a clear title for unavailable pages, making them easier to identify when you have several tabs open."
     }
   }
 }
