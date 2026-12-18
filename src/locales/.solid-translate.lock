@@ -77189,6 +77189,18 @@
     "Your agents can search this Space’s existing and future notes. You can unsubscribe in Settings.": {
       "hash": "ebf01fc5d61cef26",
       "source": "Your agents can search this Space’s existing and future notes. You can unsubscribe in Settings."
+    },
+    "Keep long text within its field": {
+      "hash": "218cfe09a4f7dd67",
+      "source": "Keep long text within its field"
+    },
+    "Long text in the Account description and message approval fields now wraps instead of stretching the page sideways. The character limit also has a clearer visual and accessible error state.": {
+      "hash": "bd3b21053bb0f589",
+      "source": "Long text in the Account description and message approval fields now wraps instead of stretching the page sideways. The character limit also has a clearer visual and accessible error state."
+    },
+    "Wrap long text in settings and approvals": {
+      "hash": "40bf83a3d6f38c1e",
+      "source": "Wrap long text in settings and approvals"
     }
   }
 }
