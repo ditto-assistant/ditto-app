@@ -72,7 +72,7 @@ class GoogleMessagesWebChannel {
           this.assertCurrent(generation, true)
           this.observe(next, generation, expected)
         } catch {
-          this.observe({}, generation, expected)
+          this.observe({ loginPending: true }, generation, expected)
         }
       }, 1500)
       this.timer.unref?.()

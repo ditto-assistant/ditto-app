@@ -7,7 +7,7 @@ const confirm = vi.hoisted(() => vi.fn())
 vi.mock("electron", () => ({ dialog: { showMessageBox: confirm } }))
 function fixture() {
   document.body.innerHTML = `<mws-conversations-list><a class="selected" aria-selected="true" href="/web/u/0/conversations/abc="><span class="conversation-name">Example</span></a></mws-conversations-list>
- <mws-messages-list></mws-messages-list>
+ <mws-messages-list><mws-message-wrapper msg-id="baseline"></mws-message-wrapper></mws-messages-list>
  <mws-message-compose><mws-autosize-textarea><div contenteditable="true" role="textbox"></div></mws-autosize-textarea><mws-message-send-button><button class="send-button" hidden></button><button class="send-button"></button></mws-message-send-button></mws-message-compose>`
   const field = document.querySelector("div")!
   const button = document.querySelectorAll("button")[1]
@@ -68,7 +68,7 @@ it("sends once to the selected recipient after consent and a final grant check",
     expect(before).toHaveBeenCalledTimes(1)
     expect(field.textContent).toBe("hello")
     field.textContent = ""
-    document.querySelector("mws-messages-list")!.innerHTML =
+    document.querySelector("mws-messages-list")!.innerHTML +=
       '<mws-message-wrapper is-outgoing="true" msg-id="new"><mws-text-message-part><span class="text-msg-content">hello</span></mws-text-message-part></mws-message-wrapper>'
   }
   expect(await send()).toMatchObject({
@@ -160,7 +160,7 @@ it("does not accept pending outgoing rows", async () => {
   const { button, field, clicked, send } = fixture()
   button.onclick = () => {
     field.textContent = ""
-    document.querySelector("mws-messages-list")!.innerHTML =
+    document.querySelector("mws-messages-list")!.innerHTML +=
       '<mws-message-wrapper class="pending" is-outgoing="true" msg-id="new"><mws-text-message-part><span class="text-msg-content">hello</span></mws-text-message-part></mws-message-wrapper>'
   }
   const result = expect(send()).rejects.toThrow("unknown")
@@ -178,4 +178,14 @@ it("never clicks Send itself or reports success when the user takes no action", 
   await result
   expect(review).toHaveBeenCalledTimes(1)
   expect(clicked).not.toHaveBeenCalled()
+})
+it("does not offer a send without a receipt boundary", async () => {
+  vi.useFakeTimers()
+  const { review, send, before } = fixture()
+  document.querySelector("mws-messages-list")!.replaceChildren()
+  const result = expect(send()).rejects.toThrow("not sent")
+  await vi.runAllTimersAsync()
+  await result
+  expect(review).not.toHaveBeenCalled()
+  expect(before).not.toHaveBeenCalled()
 })

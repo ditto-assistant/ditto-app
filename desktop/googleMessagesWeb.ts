@@ -1,12 +1,13 @@
 import { createHash, randomUUID } from "node:crypto"
 import {
   mkdirSync,
+  readdirSync,
   readFileSync,
   renameSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs"
-import { join } from "node:path"
+import { basename, join } from "node:path"
 import { BrowserWindow, session, type WebContents } from "electron"
 import {
   bindBrowserPasskeys,
@@ -61,7 +62,10 @@ export class GoogleMessagesWeb {
   private saved(owner: string) {
     try {
       const id = readFileSync(this.marker(owner), "utf8")
-      if (!/^gm-web-[a-f0-9]{32}$/.test(id)) throw changed()
+      if (!/^gm-web-[a-f0-9]{32}$/.test(id)) {
+        unlinkSync(this.marker(owner))
+        return undefined
+      }
       return id
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
@@ -333,14 +337,35 @@ export class GoogleMessagesWeb {
   async forget(owner: string) {
     if (this.profile?.owner === owner) this.detach()
     const id = this.saved(owner)
-    if (!id) return
-    // Revoke synchronously, then clear the old profile before removing its
-    // tombstone. A slow purge must never unlink a newer login's marker.
-    const revoked = this.marker(owner) + ".revoked-" + id
-    renameSync(this.marker(owner), revoked)
-    const partition = session.fromPartition("persist:" + id)
-    await partition.clearData().catch(() => partition.clearData())
-    unlinkSync(revoked)
+    // Revoke synchronously. Retry abandoned purges even after a restart.
+    const marker = this.marker(owner)
+    const prefix = basename(marker) + ".revoked-"
+    if (id) renameSync(marker, marker + ".revoked-" + id)
+    let names: string[]
+    try {
+      names = readdirSync(this.root())
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return
+      throw error
+    }
+    const revoked = names.filter(
+      (name) =>
+        name.startsWith(prefix) &&
+        /^gm-web-[a-f0-9]{32}$/.test(name.slice(prefix.length))
+    )
+    await Promise.all(
+      revoked.map(async (name) => {
+        const partition = session.fromPartition(
+          "persist:" + name.slice(prefix.length)
+        )
+        await partition.clearData().catch(() => partition.clearData())
+        try {
+          unlinkSync(join(this.root(), name))
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
+        }
+      })
+    )
   }
 
   logout() {

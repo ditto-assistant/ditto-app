@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { EventEmitter } from "node:events"
-import { mkdtempSync, readdirSync, rmSync } from "node:fs"
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
@@ -150,4 +150,32 @@ it("rotates the account after unpair and drops stale reads during a switch", asy
     return [{ id: "old" }]
   })
   await expect(connector.conversations(current)).rejects.toThrow()
+})
+it("recovers a partial pairing marker", async () => {
+  const first = host()
+  await first.startLogin()
+  const marker = join(dir, readdirSync(dir)[0])
+  await first.status()
+  first.close()
+  writeFileSync(marker, "gm-web-")
+  const next = host()
+  expect(next.active()).toBe(false)
+  await next.startLogin()
+  expect(next.activeAccountId()).toMatch(/^gm-web-[a-f0-9]{32}$/)
+})
+it("retries failed purges after restart for only the original owner", async () => {
+  const first = host()
+  await first.startLogin()
+  await first.status()
+  fake.clear
+    .mockRejectedValueOnce(new Error("temporary"))
+    .mockRejectedValueOnce(new Error("again"))
+  await expect(first.forget("first")).rejects.toThrow("again")
+  const next = host()
+  expect(next.active()).toBe(false)
+  await next.forget("second")
+  expect(fake.clear).toHaveBeenCalledTimes(2)
+  await next.forget("first")
+  expect(fake.clear).toHaveBeenCalledTimes(3)
+  expect(readdirSync(dir)).toHaveLength(0)
 })

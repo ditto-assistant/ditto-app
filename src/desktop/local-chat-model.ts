@@ -1084,9 +1084,10 @@ export async function sendLocalMessage(
     }[]
     retryActionId?: string
     localAccountId?: string
+    status?: LocalStatus
   }
 ) {
-  if (!canSendLocally(selection))
+  if (!canSendLocally(selection, options?.status))
     throw new Error(
       selection.service === "googlemessages"
         ? "This conversation is read-only on this computer."

@@ -1010,7 +1010,9 @@ class LocalChannels {
     const safeAccountId = validateAccountId(accountId);
     const key = safeAccountId ? this.mux.cacheKey(service, safeAccountId) : service;
     const cached = this.cache.get(key);
-    if (!(service === "googlemessages" && this.googleMessages instanceof GoogleMessagesWebChannel) &&
+    const webSession = service === "googlemessages" && this.googleMessages instanceof GoogleMessagesWebChannel &&
+      (this.googleMessages.web.active() || safeAccountId.startsWith("gm-web-"));
+    if (!webSession &&
         cached && Date.now() - cached.at < 15000) return cached.value;
     const serviceAuthVersion = this.serviceAuthVersions.get(service) || 0;
     const scopedVersion = this.conversationVersions.get(key) || 0;
@@ -1059,7 +1061,7 @@ class LocalChannels {
     // Only populate the short-lived cache if no directory/message event invalidated
     // this key while the request was in flight; still return the fetched rows.
     if (
-      scopedCacheVersion === (this.cacheVersions.get(key) || 0) &&
+      !webSession && scopedCacheVersion === (this.cacheVersions.get(key) || 0) &&
       serviceCacheVersion === (this.serviceCacheVersions.get(service) || 0)
     ) {
       this.cache.set(key, { at: Date.now(), value });

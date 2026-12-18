@@ -58,10 +58,11 @@ function composer(action: Action) {
     // Only accept rows appended after our pre-handoff boundary. An incoming
     // reply can arrive before our first poll, or history can be prepended.
     const boundary = action.previous.at(-1)
-    const index = boundary
-      ? rows.findIndex((row) => row.getAttribute("msg-id") === boundary)
-      : -1
-    if (boundary && index < 0) return null
+    if (!boundary) return null
+    const index = rows.findIndex(
+      (row) => row.getAttribute("msg-id") === boundary
+    )
+    if (index < 0) return null
     const matches = rows
       .slice(index + 1)
       .filter(
@@ -159,7 +160,7 @@ function composer(action: Action) {
   )
     return null
   const previous = rows.map((row) => row.getAttribute("msg-id")!)
-  return { previous }
+  return previous.at(-1) ? { previous } : null
 }
 
 export async function sendWebText(

@@ -208,3 +208,26 @@ test("an unverified click cannot be retried or delegated to a native session", a
   await assert.rejects(channel.messages("c1",5,"","gm-web-1"),/account changed/)
   await assert.rejects(channel.conversations("gm-web-1"),/account changed/)
 })
+
+test("native sessions retain conversation caching alongside web support", async t => {
+  const {runtime} = fixture(t)
+  let calls = 0
+  runtime.channels.googleMessages.native.conversations = async () => { calls++; return [] }
+  await runtime.channels.conversations("googlemessages")
+  await runtime.channels.conversations("googlemessages")
+  assert.equal(calls, 1)
+})
+
+test("transient status rejection keeps the pairing poll active", async t => {
+  const {runtime, webConnector, events} = fixture(t,true)
+  const channel = runtime.channels.googleMessages
+  const status = webConnector.status
+  webConnector.status = async () => {
+    webConnector.status = status
+    throw new Error("temporary")
+  }
+  channel.observe({loginPending:true}, channel.generation)
+  await new Promise(resolve => setTimeout(resolve, 3300))
+  assert.ok(events.some(event => event.event === "login.completed"))
+  assert.ok(!events.some(event => event.event === "login.failed"))
+})
