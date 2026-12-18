@@ -1145,4 +1145,39 @@ describe("unified floating Pixel avatar in LiveModeDock", () => {
     expect(orb.contains(badge)).toBe(true)
     expect(orb.style.getPropertyValue("--live-pixel-tint")).toBe("#F5C451")
   })
+
+  it("does not attach ResizeObserver while hidden and attaches when orb is active", () => {
+    const observe = vi.fn()
+    const disconnect = vi.fn()
+    const prevResizeObserver = globalThis.ResizeObserver
+    globalThis.ResizeObserver = class MockResizeObserver {
+      observe = observe
+      unobserve = vi.fn()
+      disconnect = disconnect
+    } as unknown as typeof ResizeObserver
+    try {
+      setActive(false)
+      flush()
+      render(() => <LiveModeDock />)
+      expect(screen.getByTestId("live-dock")).toHaveAttribute(
+        "data-view",
+        "none"
+      )
+      expect(observe).not.toHaveBeenCalled()
+
+      setActive(true)
+      flush()
+      expect(screen.getByTestId("live-dock")).toHaveAttribute(
+        "data-view",
+        "orb"
+      )
+      expect(observe).toHaveBeenCalled()
+
+      setActive(false)
+      flush()
+      expect(disconnect).toHaveBeenCalled()
+    } finally {
+      globalThis.ResizeObserver = prevResizeObserver
+    }
+  })
 })
