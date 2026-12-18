@@ -1,0 +1,689 @@
+<!doctype html>
+<!--
+  mockup-picker HTML shell. Do not edit the chrome per set: copy this file,
+  then only fill <template data-version> blocks (and optional data-script).
+
+  Each version:
+    <template data-version="slug" data-label="Short label" data-idea="One sentence.">
+      ...markup...
+    </template>
+
+  Playback (optional): a version may define window.mockup.timeline(stage) in a
+  <script> inside its template, returning [{ at: ms, run: () => {} }, ...].
+  The shell re-renders the template on Reset, so steps mutate fresh DOM.
+
+  URL: #/<slug>  (reload-safe). Keys: ←/→ switch, Space play/pause.
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Mockups</title>
+    <style>
+      :root {
+        --bg: oklch(0.985 0.003 250);
+        --fg: oklch(0.22 0.01 250);
+        --muted: oklch(0.52 0.01 250);
+        --line: oklch(0.9 0.005 250);
+        --accent: oklch(0.55 0.15 255);
+        --accent-fg: white;
+        color-scheme: light dark;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: oklch(0.17 0.005 250);
+          --fg: oklch(0.94 0.005 250);
+          --muted: oklch(0.68 0.01 250);
+          --line: oklch(0.3 0.008 250);
+          --accent: oklch(0.72 0.13 255);
+          --accent-fg: oklch(0.17 0.005 250);
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+      }
+      body {
+        background: var(--bg);
+        color: var(--fg);
+        font:
+          14px/1.5 system-ui,
+          sans-serif;
+        display: flex;
+        flex-direction: column;
+      }
+      .mp-bar {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 12px;
+        align-items: center;
+        padding: 10px 16px;
+        border-bottom: 1px solid var(--line);
+        background: color-mix(in oklch, var(--bg) 92%, transparent);
+        backdrop-filter: blur(10px);
+        font-size: 13px;
+      }
+      .mp-title {
+        font-weight: 600;
+      }
+      .mp-versions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        margin-inline: auto;
+      }
+      .mp-bar button,
+      .mp-bar select,
+      .mp-bar a.mp-v {
+        min-height: 32px;
+        padding: 4px 12px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+        text-decoration: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .mp-bar a.mp-v[aria-current="page"],
+      .mp-play {
+        background: var(--accent) !important;
+        border-color: var(--accent) !important;
+        color: var(--accent-fg) !important;
+      }
+      .mp-idea {
+        flex-basis: 100%;
+        margin: 0;
+        color: var(--muted);
+      }
+      .mp-time {
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+        min-width: 90px;
+      }
+      .mp-stage {
+        flex: 1;
+        overflow: auto;
+      }
+      .mp-frame {
+        margin-inline: auto;
+        min-height: 100%;
+      }
+      body[data-viewport="mobile"] .mp-frame {
+        width: 390px;
+        max-width: 100%;
+        border-inline: 1px solid var(--line);
+      }
+      :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+    </style>
+    <link rel="stylesheet" href="../src/styles/brand-kit-themes.css" />
+    <style>
+      @font-face {
+        font-family: Ditto;
+        src: url(../public/assets/brand-kit/fonts/DittoBrandLocal-Regular.woff2);
+      }
+      @font-face {
+        font-family: Ditto;
+        src: url(../public/assets/brand-kit/fonts/DittoBrandLocal-Medium.woff2);
+        font-weight: 600;
+      }
+      @font-face {
+        font-family: Ditto;
+        src: url(../public/assets/brand-kit/fonts/DittoBrandLocal-Bold.woff2);
+        font-weight: 800;
+      }
+      .mp-frame {
+        container-type: inline-size;
+        display: grid;
+      }
+      .flow {
+        color-scheme: light;
+        background: var(--ditto-canvas);
+        color: var(--ditto-ink);
+        font:
+          16px/1.5 Ditto,
+          system-ui;
+        display: flex;
+        flex-direction: column;
+        padding: 22px max(18px, calc((100% - 610px) / 2)) 38px;
+      }
+      .flow button,
+      .flow textarea {
+        font: inherit;
+        color: inherit;
+      }
+      .flow button,
+      .flow summary,
+      .flow label {
+        cursor: pointer;
+      }
+      .flow button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        min-height: 46px;
+        padding: 10px 18px;
+        border: 0;
+        border-radius: 24px;
+        background: var(--ditto-action);
+        color: var(--ditto-action-ink);
+        font-weight: 600;
+      }
+      .flow button:hover {
+        filter: brightness(1.2);
+      }
+      .flow .quiet {
+        color: var(--ditto-muted);
+        background: transparent;
+        font-size: 14px;
+        padding: 8px;
+      }
+      .flow .secondary {
+        background: var(--ditto-surface);
+        color: var(--ditto-action);
+        border: 1px solid var(--ditto-rule);
+      }
+      .flow header,
+      .flow .row,
+      .flow footer {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .flow header {
+        justify-content: space-between;
+        margin-bottom: clamp(22px, 6vh, 74px);
+      }
+      .flow small,
+      .flow .meta {
+        color: var(--ditto-muted);
+        font-size: 14px;
+      }
+      .flow img {
+        width: 20px;
+        display: block;
+      }
+      .flow img.face {
+        width: 42px;
+        border-radius: 50%;
+      }
+      .flow h1 {
+        font-size: 32px;
+        font-weight: 800;
+        line-height: 1.17;
+        letter-spacing: -0.035em;
+        margin: 14px 0;
+      }
+      .flow p {
+        margin: 10px 0;
+      }
+      .flow article {
+        padding: 22px 24px;
+        background: var(--ditto-surface);
+        border-radius: 20px;
+        margin: 18px 0 10px;
+        box-shadow: 0 2px 5px #1434420a;
+      }
+      .flow .mail {
+        margin: 7px 0 0;
+      }
+      .flow hr {
+        border: 0;
+        border-top: 1px solid var(--ditto-raised);
+        margin: 18px 0;
+      }
+      .flow mark {
+        background: var(--ditto-selection);
+        color: inherit;
+        border-radius: 4px;
+      }
+      .flow summary {
+        color: var(--ditto-action);
+        font-size: 14px;
+        min-height: 44px;
+        padding: 10px 0;
+      }
+      .flow details {
+        margin-top: 6px;
+      }
+      .flow blockquote {
+        border-left: 3px solid var(--ditto-rule);
+        padding-left: 14px;
+        margin: 4px 0 12px;
+        font-size: 15px;
+      }
+      .flow footer {
+        margin-top: 18px;
+      }
+      .flow .question {
+        margin: 20px 0 18px auto;
+        display: block;
+        width: fit-content;
+        text-align: left;
+        background: var(--ditto-raised);
+        color: var(--ditto-action);
+        padding: 13px 18px;
+        border-radius: 20px 20px 4px 20px;
+      }
+      .flow textarea {
+        display: block;
+        width: 100%;
+        border: 1px solid var(--ditto-rule);
+        border-radius: 12px;
+        resize: vertical;
+        background: white;
+        padding: 12px;
+        margin: 12px 0;
+      }
+      .flow label {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 46px;
+      }
+      .flow input {
+        height: 20px;
+        width: 20px;
+        accent-color: var(--ditto-action);
+      }
+      .flow input:checked + span {
+        text-decoration: line-through;
+        color: var(--ditto-muted);
+      }
+      .flow .date {
+        text-align: center;
+        min-width: 54px;
+        border-radius: 12px;
+        background: var(--ditto-raised);
+        padding: 5px;
+        font-size: 13px;
+      }
+      .flow .date b {
+        display: block;
+        font-size: 22px;
+        line-height: 1.1;
+      }
+      .flow .row small:last-child {
+        margin-left: auto;
+      }
+      @container (max-width:510px) {
+        .flow {
+          padding-top: 8px;
+          font-size: 15px;
+        }
+        .flow header {
+          margin-bottom: 16px;
+        }
+        .flow h1 {
+          font-size: 26px;
+        }
+        .flow article {
+          padding: 17px;
+        }
+        .flow small,
+        .flow summary,
+        .flow .meta {
+          font-size: 13px;
+        }
+        .flow footer {
+          gap: 5px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="mp-bar">
+      <span class="mp-title" id="mp-title">Mockups</span>
+      <nav class="mp-versions" id="mp-versions" aria-label="Versions"></nav>
+      <span id="mp-playback" hidden>
+        <button type="button" class="mp-play" id="mp-play">Play</button>
+        <button type="button" id="mp-restart">Restart</button>
+        <span class="mp-time" id="mp-time"></span>
+      </span>
+      <button type="button" id="mp-viewport" aria-pressed="false">
+        Desktop
+      </button>
+      <p class="mp-idea" id="mp-idea"></p>
+    </header>
+    <main class="mp-stage"><div class="mp-frame" id="mp-frame"></div></main>
+
+    <!-- SET: title, then one <template data-version> per version. -->
+    <script>
+      window.MOCKUP_TITLE = "First memory"
+    </script>
+    <script>
+      function preview(kind) {
+        const root = document.querySelector(".flow")
+        const gmail =
+          '<img src="../src/components/apps/google-icons/gmail.svg" alt="Gmail">'
+        const face =
+          '<img class="face" src="../public/assets/brand-kit/svg/ditto-avatar-light.svg" alt="Ditto">'
+        const source =
+          '<details><summary>From Lena’s email · Nov 24</summary><blockquote><strong>Atlas review guidelines</strong><br>“Please send Atlas decks as PDFs with pricing on the first slide. Our reviewers can’t open Figma.”</blockquote><button class="quiet" data-do="forget">Don’t use this email</button></details>'
+        const email =
+          '<div class="row">' +
+          gmail +
+          '<strong>Lena Park</strong><small>Today · 9:14 AM</small></div><p class="mail">How are you sharing the deck for Friday’s Atlas review?</p>'
+        const reply =
+          "Hi Lena, I’ll send a <mark>PDF with pricing on the first slide</mark> for Friday’s review."
+        const question = "What format did Lena ask for?"
+        const button = (action, label, style = "") =>
+          '<button class="' +
+          style +
+          '" data-do="' +
+          action +
+          '">' +
+          label +
+          "</button>"
+        const skip = button("done", "Continue", "quiet")
+        const reset = button("start", "Start over", "quiet")
+        const original = kind
+        let state
+        function show(next) {
+          state = next
+          let status = gmail + " Gmail connected"
+          let content = ""
+          switch (next) {
+            case "start":
+              kind = original
+              status = "Setup"
+              content =
+                "<h1>What needs your attention?</h1><p>I can check your recent mail and use past emails to help with replies.</p><footer>" +
+                button("scan", gmail + " Connect Gmail", "secondary") +
+                button("done", "Skip", "quiet") +
+                "</footer>"
+              break
+            case "scan":
+              content =
+                "<h1>Looking through your inbox…</h1><p>You can keep going. I’ll bring anything useful into chat.</p><footer>" +
+                button("done", "Continue to chat") +
+                "</footer>"
+              break
+            case "today":
+              content =
+                "<h1>Gmail is connected.</h1><p>Scanning your recent inbox now — the first pass usually takes 15–30 seconds.</p><footer>" +
+                button("inbox", "View inbox suggestions") +
+                skip +
+                "</footer>"
+              break
+            case "inbox":
+            case "forget":
+              content =
+                "<h1>Lena’s waiting on a reply.</h1><article>" +
+                email +
+                "</article><footer>" +
+                button("editEmpty", "Write a reply") +
+                skip +
+                "</footer>"
+              break
+            case "reply":
+              content =
+                "<h1>Lena asked for a PDF last time.</h1><article>" +
+                email +
+                '<hr><div class="meta">Suggested reply</div><p>' +
+                reply +
+                "</p>" +
+                source +
+                "</article><footer>" +
+                button("edit", "Review draft") +
+                skip +
+                "</footer>"
+              break
+            case "edit":
+            case "editEmpty":
+              content =
+                "<h1>Reply to Lena</h1><article>" +
+                email +
+                '<hr><label for="draft">Your draft</label><textarea id="draft" rows="4"></textarea>' +
+                (next === "edit" ? source : "") +
+                "</article><footer>" +
+                button("save", "Keep draft") +
+                button("result", "Cancel", "quiet") +
+                "</footer>"
+              break
+            case "ask":
+            case "answer":
+              content =
+                "<h1>Lena’s waiting on a reply.</h1><article>" +
+                email +
+                "</article>" +
+                (next === "ask"
+                  ? button("answer", question + "  ↗", "question")
+                  : '<div class="question">' +
+                    question +
+                    "</div><p>For Atlas, send a <mark>PDF with pricing on the first slide</mark>. Her reviewers can’t open Figma.</p>" +
+                    source) +
+                "<footer>" +
+                (next === "answer" ? button("edit", "Draft a reply") : "") +
+                skip +
+                "</footer>"
+              break
+            case "brief":
+              content =
+                '<h1>For Friday’s review</h1><article><div class="row"><div class="date">FRI<b>18</b></div><div><strong>Atlas deck review</strong><br><small>10–10:30 AM · Lena Park</small></div><img src="../src/components/apps/google-icons/google-calendar.svg" alt="Calendar"></div><hr><p>Lena’s reviewers can’t open Figma.</p><label><input type="checkbox"><span>Move pricing to slide one</span></label><label><input type="checkbox"><span>Export the deck as a PDF</span></label>' +
+                source +
+                "</article><footer>" +
+                button("edit", "Reply to Lena") +
+                skip +
+                "</footer>"
+              break
+            case "done":
+              status = "Chat"
+              content =
+                '<h1>What’s on your mind?</h1><p class="meta">End of preview</p>' +
+                reset
+              break
+          }
+          root.innerHTML =
+            '<header><div class="row meta">' +
+            status +
+            "</div>" +
+            (next === "start" || next === "done" ? "" : reset) +
+            "</header><section>" +
+            face +
+            content +
+            "</section>"
+          if (next === "edit")
+            root.querySelector("textarea").value = reply.replace(/<[^>]+>/g, "")
+          if (next === "scan")
+            setTimeout(() => {
+              if (root.isConnected && state === "scan") show(kind)
+            }, 1200)
+        }
+        root.onclick = (e) => {
+          const action = e.target.closest("button")?.dataset.do
+          if (!action) return
+          if (action === "save") {
+            const draft = root.querySelector("textarea")
+            if (!draft.value.trim()) {
+              draft.focus()
+              return
+            }
+            const result = document.createElement("p")
+            result.textContent = draft.value
+            draft.replaceWith(result)
+            root.querySelector("label").textContent = "Draft saved · Unsent"
+            root.querySelector("details")?.remove()
+            root.querySelector("footer").innerHTML = button("done", "Continue")
+            return
+          }
+          if (action === "forget") kind = "inbox"
+          show(action === "result" ? kind : action)
+        }
+        show(kind)
+      }
+    </script>
+    <template
+      data-version="reply"
+      data-label="Ready reply"
+      data-idea="Use an older email in a new draft as soon as a match is ready."
+      data-tradeoff="No prompt needed. A wrong match could put words in the user’s mouth."
+      ><div class="flow" data-ditto-theme="tide" data-ditto-mode="light"></div>
+      <script>
+        preview("reply")
+      </script></template
+    ><template
+      data-version="ask"
+      data-label="One tap"
+      data-idea="Let the user ask a suggested question without typing."
+      data-tradeoff="Makes recall intentional but costs a tap."
+      ><div class="flow" data-ditto-theme="tide" data-ditto-mode="light"></div>
+      <script>
+        preview("ask")
+      </script></template
+    ><template
+      data-version="brief"
+      data-label="Meeting prep"
+      data-idea="Turn email preferences into a checklist when Calendar is already connected."
+      data-tradeoff="Useful before a meeting. Requires a matching event."
+      ><div class="flow" data-ditto-theme="tide" data-ditto-mode="light"></div>
+      <script>
+        preview("brief")
+      </script></template
+    ><template
+      data-version="today"
+      data-label="Today"
+      data-idea="Current flow, simplified. Gmail scans recent mail and suggests a follow-up."
+      data-tradeoff="Surfaces work but leaves older context implicit."
+      ><div class="flow" data-ditto-theme="tide" data-ditto-mode="light"></div>
+      <script>
+        preview("today")
+      </script></template
+    >
+    <!-- /SET -->
+
+    <script>
+      ;(() => {
+        const versions = [
+          ...document.querySelectorAll("template[data-version]"),
+        ]
+        const frame = document.getElementById("mp-frame")
+        const nav = document.getElementById("mp-versions")
+        const play = document.getElementById("mp-play")
+        const time = document.getElementById("mp-time")
+        document.getElementById("mp-title").textContent =
+          window.MOCKUP_TITLE || "Mockups"
+        document.title = `${window.MOCKUP_TITLE || "Mockups"} · Mockups`
+        let steps = [],
+          next = 0,
+          elapsed = 0,
+          playing = false,
+          last = 0,
+          raf = 0,
+          duration = 0,
+          current = 0
+
+        const slug = () =>
+          decodeURIComponent(location.hash.replace(/^#\/?/, ""))
+        const index = () =>
+          Math.max(
+            0,
+            versions.findIndex((v) => v.dataset.version === slug())
+          )
+        versions.forEach((v, i) => {
+          const a = document.createElement("a")
+          a.className = "mp-v"
+          a.href = `#/${v.dataset.version}`
+          a.innerHTML = `<span style="opacity:.6">${i + 1}</span> ${v.dataset.label || v.dataset.version}`
+          nav.append(a)
+        })
+
+        const stop = () => {
+          clearTimeout(raf)
+          playing = false
+          play.textContent = "Play"
+        }
+        const render = () => {
+          stop()
+          window.mockup = {}
+          frame.replaceChildren(versions[current].content.cloneNode(true))
+          frame.querySelectorAll("script").forEach((old) => {
+            const s = document.createElement("script")
+            s.textContent = old.textContent
+            old.replaceWith(s)
+          })
+          steps = (window.mockup.timeline?.(frame) || []).sort(
+            (a, b) => a.at - b.at
+          )
+          duration = (steps.at(-1)?.at || 0) + 600
+          next = 0
+          elapsed = 0
+          document.getElementById("mp-playback").hidden = steps.length === 0
+          tick0()
+        }
+        const tick0 = () => {
+          time.textContent = `${(elapsed / 1000).toFixed(1)}s / ${(duration / 1000).toFixed(1)}s`
+        }
+        const tick = () => {
+          const now = performance.now()
+          elapsed += now - last
+          last = now
+          while (next < steps.length && steps[next].at <= elapsed)
+            steps[next++].run()
+          tick0()
+          if (elapsed >= duration) return stop()
+          raf = setTimeout(tick, 16)
+        }
+        const start = () => {
+          if (playing || !steps.length) return
+          if (elapsed >= duration) render()
+          playing = true
+          play.textContent = "Pause"
+          last = performance.now()
+          raf = setTimeout(tick, 16)
+        }
+        const show = () => {
+          current = index()
+          nav.querySelectorAll("a").forEach((a, i) => {
+            if (i === current) a.setAttribute("aria-current", "page")
+            else a.removeAttribute("aria-current")
+          })
+          document.getElementById("mp-idea").textContent =
+            versions[current].dataset.idea || ""
+          render()
+          start()
+        }
+        play.onclick = () => (playing ? stop() : start())
+        document.getElementById("mp-restart").onclick = () => {
+          render()
+          start()
+        }
+        document.getElementById("mp-viewport").onclick = (e) => {
+          const mobile = document.body.dataset.viewport !== "mobile"
+          document.body.dataset.viewport = mobile ? "mobile" : "desktop"
+          e.currentTarget.textContent = mobile ? "Mobile 390" : "Desktop"
+          e.currentTarget.setAttribute("aria-pressed", String(mobile))
+        }
+        addEventListener("keydown", (e) => {
+          if (e.target.closest?.("input, textarea, select, [contenteditable]"))
+            return
+          const go = (d) =>
+            (location.hash = `#/${versions[(current + d + versions.length) % versions.length].dataset.version}`)
+          if (e.key === "ArrowRight") go(1)
+          if (e.key === "ArrowLeft") go(-1)
+          if (e.key === " " && steps.length) {
+            e.preventDefault()
+            playing ? stop() : start()
+          }
+        })
+        addEventListener("hashchange", show)
+        show()
+      })()
+    </script>
+  </body>
+</html>
