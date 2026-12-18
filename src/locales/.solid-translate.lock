@@ -77225,6 +77225,18 @@
     "When you open a subject in Memories, the browser tab now shows its name, making it easier to find the right page when switching between tabs.": {
       "hash": "ea289025c9a56fcc",
       "source": "When you open a subject in Memories, the browser tab now shows its name, making it easier to find the right page when switching between tabs."
+    },
+    "Customize agents with confidence": {
+      "hash": "d1d481380ece5a3c",
+      "source": "Customize agents with confidence"
+    },
+    "In Customize agent, you can save only after changing the name or avatar. Agents with a name still need a non-empty name, so it’s clear when your changes are ready to save.": {
+      "hash": "1d97da149da42e4c",
+      "source": "In Customize agent, you can save only after changing the name or avatar. Agents with a name still need a non-empty name, so it’s clear when your changes are ready to save."
+    },
+    "Save only when agent details change": {
+      "hash": "a3d280972d6dc767",
+      "source": "Save only when agent details change"
     }
   }
 }
