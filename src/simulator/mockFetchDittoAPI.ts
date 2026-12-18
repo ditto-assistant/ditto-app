@@ -9368,6 +9368,26 @@ const handleSimulatorRequest = (
       cachedInputTokens: 0,
     }))
     const allReceipts = [
+      // A metered compute VM receipt showing machine size, duration, and hourly rate.
+      {
+        id: 9104,
+        timestamp: simulatorTimestamp,
+        leg: "ditto",
+        category: "compute",
+        serviceName: "ditto-vm-large-a1b2c3",
+        provider: "cathedral",
+        machineSize: "large",
+        vcpu: 8,
+        memoryGiB: 16,
+        durationSeconds: 3600,
+        hourlyRateMicroUsd: 96_000,
+        dittoTokens: 96_000_000,
+        estimatedTokens: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        totalTokens: 0,
+        cachedInputTokens: 0,
+      },
       // The newest call ran on the person's own OpenAI key.
       {
         id: 9103,
@@ -9431,8 +9451,8 @@ const handleSimulatorRequest = (
         summary: [
           {
             leg: "ditto",
-            calls: 1,
-            dittoTokens: 12_400_000,
+            calls: 2,
+            dittoTokens: 108_400_000,
             estimatedTokens: 12_400_000,
           },
           {

@@ -127,6 +127,34 @@ describe("ReceiptsSection charge precision", () => {
       expect(within(row).getAllByRole("cell").at(-1)).toHaveTextContent("—")
     }
   )
+
+  it("renders machine size, vCPU/RAM, duration, and hourly rate for compute receipts", () => {
+    mocks.data = ReceiptsResponseSchema.parse({
+      receipts: [
+        {
+          id: 77,
+          timestamp: "2026-12-18T16:00:00Z",
+          leg: "ditto",
+          category: "compute",
+          serviceName: "builder-large-01",
+          provider: "cathedral",
+          machineSize: "large",
+          vcpu: 8,
+          memoryGiB: 16,
+          durationSeconds: 3600,
+          hourlyRateMicroUsd: 96_000,
+          dittoTokens: 96_000_000,
+        },
+      ],
+      summary: [{ leg: "ditto", calls: 1, dittoTokens: 96_000_000 }],
+    })
+    render(() => <ReceiptsSection />)
+    const row = screen.getByText("builder-large-01").closest("tr")!
+    expect(row).toHaveTextContent(
+      "large · 8 vCPU / 16 GiB · 1h · $0.096/hr · cathedral"
+    )
+    expect(within(row).getAllByRole("cell").at(-1)).toHaveTextContent("$0.096")
+  })
 })
 
 describe("ReceiptsSection pagination", () => {
