@@ -95,10 +95,22 @@ export function CustomizeAgentModal() {
     }
   )
 
+  // Clearing Main Ditto's name resets it back to the default "Main Ditto"
+  // identity (displayed as "Ditto" across the sidebar, rail, and composer).
+  const nextName = () => {
+    const trimmed = name().trim()
+    return isMain() ? trimmed || "Main Ditto" : trimmed
+  }
+  const nameChanged = () => nextName() !== initialName()
+  const avatarChanged = () =>
+    isPixelAgent() && (color() !== initialColor() || shape() !== initialShape())
+
+  // Save stays disabled until something actually changed, and (for regular
+  // agents) while the name is empty, matching the Edit agent dialog.
   const canSave = createMemo(() => {
     if (saving() || !target()) return false
-    if (isMain()) return true
-    return name().trim().length > 0
+    if (!isMain() && name().trim().length === 0) return false
+    return nameChanged() || avatarChanged()
   })
 
   const heading = () => {
@@ -121,20 +133,10 @@ export function CustomizeAgentModal() {
       toast.error(t(msg("Please choose a different name for Ditto")))
       return
     }
-    // Clearing Main Ditto's name resets it back to the default "Main Ditto"
-    // identity (displayed as "Ditto" across the sidebar, rail, and composer).
-    const nextName = agent.kind === "main" ? trimmed || "Main Ditto" : trimmed
-    const nameChanged = nextName !== initialName()
-    const avatarChanged =
-      isPixelAgent() &&
-      (color() !== initialColor() || shape() !== initialShape())
-
     // Only send fields the user actually edited so concurrent updates to
     // untouched fields on another surface are never overwritten.
-    if (!nameChanged && !avatarChanged) {
-      closeCustomizeAgentModal()
-      return
-    }
+    const sendName = nameChanged()
+    const sendAvatar = avatarChanged()
 
     // Preserve the target agent's own graph scope explicitly: an empty kgId
     // means the personal graph, never "inherit whichever Space is active".
@@ -147,10 +149,8 @@ export function CustomizeAgentModal() {
         agentId: agent.id,
         kg,
         input: {
-          ...(nameChanged ? { name: nextName } : {}),
-          ...(avatarChanged
-            ? { avatar: { color: color(), shape: shape() } }
-            : {}),
+          ...(sendName ? { name: nextName() } : {}),
+          ...(sendAvatar ? { avatar: { color: color(), shape: shape() } } : {}),
         },
       })
       toast.success(
