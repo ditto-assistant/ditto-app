@@ -102,6 +102,13 @@ try {
       timeout: 5000,
     })
     assert.equal(
+      await page.evaluate(
+        () => document.documentElement.dataset.interfaceInput
+      ),
+      "pointer",
+      "typing @ after a click must not restyle the shell for keyboard navigation"
+    )
+    assert.equal(
       await editor.innerText().then((s) => s.trim()),
       "@",
       "expected exactly one mention trigger"
