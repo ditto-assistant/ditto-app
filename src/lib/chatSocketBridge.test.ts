@@ -39,6 +39,7 @@ import {
   promptStatusComposerIntent,
   promptStatusIsStreaming,
   promptStatusThreadWaiting,
+  queueSnapshotCompletedPairs,
   SESSIONS_HEAD_REFRESH,
   STOPPED_REPLY_MESSAGE,
   streamErrorDisplayMessage,
@@ -2293,6 +2294,75 @@ describe("applyQueueMessageEvent", () => {
     )
     state = applyQueueMessageEvent(state, "main", queued("b"))
     expect(state.agentTitle).toBe("Ditto")
+  })
+})
+
+describe("queueSnapshotCompletedPairs", () => {
+  it("extracts completed resultPairID links from queue.messages.snapshot frames", () => {
+    const snapshot = event({
+      type: "queue.messages.snapshot",
+      graphID: "app_eng_owner",
+      agentID: "eng-thread",
+      data: {
+        items: [
+          {
+            type: "message",
+            id: "turn-1",
+            messageID: "turn-1",
+            status: "completed",
+            metadata: { resultPairID: "pair-1" },
+          },
+          {
+            type: "message",
+            id: "turn-2",
+            messageID: "turn-2",
+            status: "running",
+            metadata: { resultPairID: "pair-running-ignored" },
+          },
+          {
+            type: "message",
+            id: "turn-failed",
+            messageID: "turn-failed",
+            status: "failed",
+            metadata: { resultPairID: "pair-failed-ignored" },
+          },
+          {
+            type: "message",
+            id: "turn-canceled",
+            messageID: "turn-canceled",
+            status: "canceled",
+            metadata: { resultPairID: "pair-canceled-ignored" },
+          },
+          {
+            type: "message",
+            id: "turn-3",
+            messageID: "turn-3",
+            graphID: "app_other_owner",
+            agentID: "other-thread",
+            status: "completed",
+            metadata: { resultPairID: "pair-3" },
+          },
+        ],
+      },
+    })
+
+    expect(queueSnapshotCompletedPairs(snapshot)).toEqual([
+      {
+        graphID: "app_eng_owner",
+        agentID: "eng-thread",
+        turnID: "turn-1",
+        pairID: "pair-1",
+      },
+      {
+        graphID: "app_other_owner",
+        agentID: "other-thread",
+        turnID: "turn-3",
+        pairID: "pair-3",
+      },
+    ])
+    expect(
+      queueSnapshotCompletedPairs(event({ type: "message", id: "turn-1" }))
+    ).toEqual([])
   })
 })
 

@@ -3868,6 +3868,260 @@ describe("remote stream ingestion", () => {
     ).toBe(false)
   })
 
+  it("keeps an older stuck command row behind a newer active turn and reconciles it without duplicating the durable pair", async () => {
+    const get = renderProvider()
+    const queryKey = ["conversations", "user-1", "", "main"]
+    const turn1Input = [{ type: "text" as const, content: "Check Dennis DM" }]
+    const turn2Input = [{ type: "text" as const, content: "Send a T3 task" }]
+
+    const nowSpy = vi.spyOn(Date, "now")
+    try {
+      nowSpy.mockReturnValue(1_700_000_001_000)
+      const turn1RowId = get().addCommandMessage(turn1Input, "main", "turn-1")
+      get().startRemoteStream("main", "Check Dennis DM", "", {
+        streamID: "stream-1",
+        turnID: "turn-1",
+      })
+      flush()
+      get().addRemoteSeedMemories(
+        "main",
+        { memories: [{ pairID: "seed-dennis", prompt: "Dennis context" }] },
+        "",
+        { streamID: "stream-1", turnID: "turn-1" }
+      )
+      flush()
+
+      // Reconnect answers resume.miss: slot clears, leaving remote-turn-1 in
+      // pendingCommandMessages with only seed_memories while REST loads pair-1.
+      get().clearRemoteStream("main", "", {
+        streamID: "stream-1",
+        turnID: "turn-1",
+      })
+      flush()
+      queryClient.setQueryData(queryKey, {
+        pages: [
+          {
+            items: [
+              {
+                id: "pair-1",
+                input: turn1Input,
+                output: [{ type: "text", content: "Checked all three." }],
+                timestamp: new Date(1_700_000_002_000),
+                score: 0,
+                vector_distance: 0,
+                depth: 0,
+              },
+            ],
+            nextCursor: "",
+          },
+        ],
+        pageParams: [""],
+      })
+      flush()
+
+      // User sends turn 2 while remote-turn-1 is still waiting for its queue receipt.
+      nowSpy.mockReturnValue(1_700_000_010_000)
+      const turn2RowId = get().addCommandMessage(turn2Input, "main", "turn-2")
+      get().startRemoteStream("main", "Send a T3 task", "", {
+        streamID: "stream-2",
+        turnID: "turn-2",
+      })
+      flush()
+
+      // Even before adoption, the older uncached remote-turn-1 must never jump
+      // ahead of the newer active remote-turn-2 (newest-first feed order).
+      const beforeIds = get()
+        .messages()
+        .map((message) => message.id)
+      expect(beforeIds.indexOf(turn2RowId)).toBeLessThan(
+        beforeIds.indexOf(turn1RowId)
+      )
+
+      // Queue snapshot delivers turn-1 -> pair-1: remote-turn-1 settles cleanly,
+      // durable pair-1 keeps its full reply, and turn-2 stays active.
+      get().adoptQueuedTurnPair("main", "", "turn-1", "pair-1")
+      flush()
+
+      await waitFor(() => {
+        const current = get().messages()
+        expect(current.map((message) => message.id)).toEqual([
+          turn2RowId,
+          "pair-1",
+        ])
+        expect(current[1]?.output).toEqual([
+          { type: "text", content: "Checked all three." },
+        ])
+      })
+      expect(get().streamingAssistant()?.pendingMessageId).toBe(turn2RowId)
+    } finally {
+      nowSpy.mockRestore()
+    }
+  })
+
+  it("preserves and refreshes a cached durable pair when adoptQueuedTurnPair settles an open partial slot", async () => {
+    const input = [{ type: "text" as const, content: "Long question" }]
+    fetchMock.mockResolvedValue({
+      items: [
+        {
+          id: "pair-durable-1",
+          input,
+          output: [{ type: "text", content: "Complete durable reply" }],
+          timestamp: new Date().toISOString(),
+          score: 0,
+          vector_distance: 0,
+          depth: 0,
+        },
+      ],
+      nextCursor: "",
+    })
+    const get = renderProvider()
+    const queryKey = ["conversations", "user-1", "", "main"]
+    get().addCommandMessage(input, "main", "turn-partial-open")
+    get().startRemoteStream("main", "Long question", "", {
+      streamID: "stream-partial-open",
+      turnID: "turn-partial-open",
+    })
+    flush()
+    get().addRemoteSeedMemories(
+      "main",
+      { memories: [{ pairID: "seed-1", prompt: "Context" }] },
+      "",
+      { streamID: "stream-partial-open", turnID: "turn-partial-open" }
+    )
+    flush()
+
+    // Cache holds a partial durable pair fetched mid-turn while the open slot
+    // only saw seed_memories before backgrounding.
+    queryClient.setQueryData(queryKey, {
+      pages: [
+        {
+          items: [
+            {
+              id: "pair-durable-1",
+              input,
+              output: [{ type: "text", content: "Partial cached reply" }],
+              timestamp: new Date(),
+              score: 0,
+              vector_distance: 0,
+              depth: 0,
+            },
+          ],
+          nextCursor: "",
+        },
+      ],
+      pageParams: [""],
+    })
+    flush()
+
+    get().adoptQueuedTurnPair("main", "", "turn-partial-open", "pair-durable-1")
+    flush()
+
+    expect(get().streamingAssistant()).toBeNull()
+    await waitFor(() => {
+      const current = get().messages()
+      expect(current).toHaveLength(1)
+      expect(current[0]?.id).toBe("pair-durable-1")
+      expect(current[0]?.output).toEqual([
+        { type: "text", content: "Complete durable reply" },
+      ])
+    })
+  })
+
+  it("does not clear or finish a different live Router stream when adopting a queued turn's pair", async () => {
+    const get = renderProvider()
+    const queuedInput = [{ type: "text" as const, content: "Queued prompt" }]
+    get().addCommandMessage(queuedInput, "main", "queue-turn-1")
+    get().markCommandMessageRunning("main", "", "queue-turn-1")
+    // Router stream adopts queue-turn-1 under its own distinct remoteTurnID.
+    get().startRemoteStream("main", "Harness prompt", "", {
+      streamID: "router-stream-2",
+      turnID: "router-turn-2",
+      sourceContext: "inference:claude-code",
+    })
+    flush()
+    get().appendRemoteStream("main", "Live router output", "", {
+      streamID: "router-stream-2",
+      turnID: "router-turn-2",
+    })
+    flush()
+
+    get().adoptQueuedTurnPair("main", "", "queue-turn-1", "pair-queued-1")
+    flush()
+
+    // Active Router stream must remain intact; only the queued command row finalizes.
+    expect(get().streamingAssistant()?.pendingMessageId).toBe(
+      "remote-router-turn-2"
+    )
+    expect(get().streamingAssistant()?.output).toEqual([
+      { type: "text", content: "Live router output" },
+    ])
+    await waitFor(() => {
+      const ids = get()
+        .messages()
+        .map((message) => message.id)
+      expect(ids).toContain("remote-router-turn-2")
+      expect(ids).toContain("pair-queued-1")
+      expect(ids).not.toContain("remote-queue-turn-1")
+    })
+  })
+
+  it("settles a retired remote stream when adoptQueuedTurnPair or resume.miss arrives", async () => {
+    const get = renderProvider()
+    // Turn 1 starts from another device (not in pendingCommandMessages).
+    get().startRemoteStream("main", "Other device turn 1", "", {
+      streamID: "stream-ret-1",
+      turnID: "turn-ret-1",
+    })
+    flush()
+    get().addRemoteSeedMemories(
+      "main",
+      { memories: [{ pairID: "seed-ret-1", prompt: "Ret context" }] },
+      "",
+      { streamID: "stream-ret-1", turnID: "turn-ret-1" }
+    )
+    flush()
+
+    // Turn 2 starts and retires Turn 1 into retiredRemoteStreams.
+    get().startRemoteStream("main", "Turn 2", "", {
+      streamID: "stream-ret-2",
+      turnID: "turn-ret-2",
+    })
+    flush()
+
+    get().adoptQueuedTurnPair("main", "", "turn-ret-1", "pair-ret-1")
+    flush()
+
+    await waitFor(() => {
+      const ids = get()
+        .messages()
+        .map((message) => message.id)
+      expect(ids).toContain("pair-ret-1")
+      expect(ids).toContain("remote-turn-ret-2")
+      expect(ids).not.toContain("remote-turn-ret-1")
+    })
+
+    // Also verify clearRemoteStream (resume.miss) clears a retired stream
+    // without touching the active successor slot.
+    get().startRemoteStream("main", "Turn 3", "", {
+      streamID: "stream-ret-3",
+      turnID: "turn-ret-3",
+    })
+    flush()
+    get().clearRemoteStream("main", "", {
+      streamID: "stream-ret-2",
+      turnID: "turn-ret-2",
+    })
+    flush()
+    expect(
+      get()
+        .messages()
+        .some((message) => message.id === "remote-turn-ret-2")
+    ).toBe(false)
+    expect(get().streamingAssistant()?.pendingMessageId).toBe(
+      "remote-turn-ret-3"
+    )
+  })
+
   it("keeps another device's errored stream as its row until the failed turn takes it over", async () => {
     const get = renderProvider()
     const turn = { turnID: "turn-remote-error" }
