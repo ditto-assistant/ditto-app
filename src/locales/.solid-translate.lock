@@ -77213,6 +77213,18 @@
     "Starting an @ mention now avoids extra layout work while opening the picker. Keep typing and using the composer normally as you choose who to mention.": {
       "hash": "7a5087bd0d7d2908",
       "source": "Starting an @ mention now avoids extra layout work while opening the picker. Keep typing and using the composer normally as you choose who to mention."
+    },
+    "See which memory subject is open": {
+      "hash": "cab7458da98b228b",
+      "source": "See which memory subject is open"
+    },
+    "Show the open subject in the browser tab": {
+      "hash": "95a4b679d0e3c549",
+      "source": "Show the open subject in the browser tab"
+    },
+    "When you open a subject in Memories, the browser tab now shows its name, making it easier to find the right page when switching between tabs.": {
+      "hash": "ea289025c9a56fcc",
+      "source": "When you open a subject in Memories, the browser tab now shows its name, making it easier to find the right page when switching between tabs."
     }
   }
 }
