@@ -5561,6 +5561,54 @@ describe("SendMessage", () => {
       )
     })
 
+    it("paints desktop agent options before enabling connected sources", async () => {
+      agentMentionsFeature.enabled = true
+      Object.assign(mockPlatformInfo, { isDesktopApp: true })
+      try {
+        mockSidebarAgents[1]([
+          {
+            id: "agent-search",
+            kind: "chat",
+            name: "Search",
+            mainThreadId: "agent-search",
+            kgId: "",
+            status: "active",
+            pinned: false,
+            threadCount: 1,
+            lastActivityAt: null,
+            metadata: {},
+            connections: [],
+          },
+        ])
+        renderSendMessage()
+        const editor = screen.getByTestId("chat-composer-textarea")
+        const enter = (value: string) => {
+          fireEvent.input(editor, {
+            target: { value, selectionStart: value.length },
+          })
+          flush()
+        }
+        const sources = mockUseMCPServersList.mock.calls[0]![0]!
+        enter("@")
+        expect(
+          mockRepoMentionPopover.mock.calls
+            .at(-1)?.[0]
+            .items.some((item) => item.label === "Search")
+        ).toBe(true)
+        expect(sources()).toBe(false)
+        enter("@sea")
+        expect(sources()).toBe(true)
+        enter("")
+        enter("@")
+        expect(sources()).toBe(false)
+        await waitFor(() => expect(sources()).toBe(true))
+        enter("")
+        expect(sources()).toBe(false)
+      } finally {
+        Object.assign(mockPlatformInfo, { isDesktopApp: false })
+      }
+    })
+
     it("passes live sidebar ChatAgent records on @ mention agent options so the menu reuses AgentAvatar", () => {
       agentMentionsFeature.enabled = true
       const searchAgent: ChatAgent = {

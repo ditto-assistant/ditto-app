@@ -1953,8 +1953,16 @@ export default function SendMessage(props: SendMessageProps) {
   }
   const { setMediaUrl } = useMediaViewer()
   const { effectiveTheme } = useTheme()
-  const { isMobile, isTablet, isIOS, isAndroid, isMac, isPWA, safeAreaBottom } =
-    getPlatformInfo()
+  const {
+    isMobile,
+    isTablet,
+    isIOS,
+    isAndroid,
+    isMac,
+    isPWA,
+    isDesktopApp,
+    safeAreaBottom,
+  } = getPlatformInfo()
   const {
     messages: conversationMessages,
     isLoading: isConversationLoading,
@@ -2779,12 +2787,55 @@ export default function SendMessage(props: SendMessageProps) {
   const [mentionActive, setMentionActive] = createSignal(false)
   const [skillPickerActive, setSkillPickerActive] = createSignal(false)
   const contextPickerActive = () => mentionActive() && !skillPickerActive()
+  const [mentionQuery, setMentionQuery] = createSignal("")
+  // Give the already scoped agent list one paint before waking the
+  // connected-source observers. A typed query or slash command goes straight
+  // to the full catalog, as does a workspace without local agents.
+  const [catalogReady, setCatalogReady] = createSignal(false)
+  const mentionCodeAgentIds = createMemo(() =>
+    dittoCodeAgentIds(threadSessions())
+  )
+  const localFirst = createMemo(() =>
+    Boolean(
+      isDesktopApp &&
+      contextPickerActive() &&
+      !mentionQuery() &&
+      agentMentionsEnabled() &&
+      !codeChromeActive() &&
+      !temporaryComposerActive() &&
+      mergeMentionableDittoAgents(
+        [],
+        sidebarAgents?.() ?? [],
+        activeKgID() ?? "",
+        mentionCodeAgentIds()
+      ).length > 0
+    )
+  )
+  createEffect(contextPickerActive, (open) => {
+    if (!open) {
+      setCatalogReady(false)
+      return
+    }
+    if (!localFirst()) {
+      setCatalogReady(true)
+      return
+    }
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => setCatalogReady(true))
+    })
+    return () => cancelAnimationFrame(frame)
+  })
+  const showingLocalAgents = () => localFirst() && !catalogReady()
+  const contextSourcesActive = () =>
+    contextPickerActive() && !showingLocalAgents()
+  const pickerSourcesActive = () => mentionActive() && !showingLocalAgents()
   const hasMentionTriggerToken = (text: string) => /(?:^|[^\w.-])@/.test(text)
   const agentMentionCatalogEnabled = createMemo(
     () =>
       agentMentionsEnabled() &&
       !codeChromeActive() &&
       !temporaryComposerActive() &&
+      !showingLocalAgents() &&
       (contextPickerActive() || hasMentionTriggerToken(composerText()))
   )
   const mentionAgents = useChatAgents({
@@ -2814,7 +2865,6 @@ export default function SendMessage(props: SendMessageProps) {
     staleTime: 0,
     retry: false,
   })
-  const [mentionQuery, setMentionQuery] = createSignal("")
   const [mentionIndex, setMentionIndex] = createSignal(0)
   const [mentionStartPos, setMentionStartPos] = createSignal(0)
   const [dismissedMentionAtPos, setDismissedMentionAtPos] = createSignal<
@@ -2998,11 +3048,11 @@ export default function SendMessage(props: SendMessageProps) {
 
   // The mention catalog is ONE narrow request, not the agent's whole corpus
   // paged to exhaustion. Bookmarks/memories are excluded server-side.
-  const fileTerm = useMentionFileTerm(mentionQuery, contextPickerActive)
+  const fileTerm = useMentionFileTerm(mentionQuery, contextSourcesActive)
   const mentionFiles = useAgentMentionArtifacts(
     () => activeThreadId() ?? MAIN_SESSION_ID,
     {
-      enabled: () => contextPickerActive() && !pendingAgentThread(),
+      enabled: () => contextSourcesActive() && !pendingAgentThread(),
       // The typed term goes to the server, so a file older than the newest
       // page is still findable. The client-side fuzzy rank still runs over
       // whatever comes back, which is what keeps typing responsive.
@@ -3012,15 +3062,15 @@ export default function SendMessage(props: SendMessageProps) {
   // No paging effect: the mention catalog is a single bounded request now,
   // so there is nothing to drain.
   const workflowPickerActive = () =>
-    mentionActive() && !codeChromeActive() && !temporaryComposerActive()
+    pickerSourcesActive() && !codeChromeActive() && !temporaryComposerActive()
   const savedWorkflows = useRecipesList({ enabled: workflowPickerActive })
-  const githubRepos = useGitHubRepos({ enabled: contextPickerActive })
-  const githubStatus = useGitHubStatus({ enabled: contextPickerActive })
-  const googleStatus = useGoogleStatus({ enabled: contextPickerActive })
-  const mcpServers = useMCPServersList(contextPickerActive)
-  const ownedApps = useNativeApps(contextPickerActive)
+  const githubRepos = useGitHubRepos({ enabled: contextSourcesActive })
+  const githubStatus = useGitHubStatus({ enabled: contextSourcesActive })
+  const googleStatus = useGoogleStatus({ enabled: contextSourcesActive })
+  const mcpServers = useMCPServersList(contextSourcesActive)
+  const ownedApps = useNativeApps(contextSourcesActive)
   const composioApps = useComposioApps(() => ({
-    enabled: contextPickerActive(),
+    enabled: contextSourcesActive(),
     status: "connected",
     limit: 100,
   }))
@@ -3049,7 +3099,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
   const threadToolPolicy = useThreadToolPolicy(
     policyThreadId,
-    () => mentionActive() && !!policyThreadId()
+    () => pickerSourcesActive() && !!policyThreadId()
   )
   const activeAllowedTools = createMemo(() => {
     const id = activeThreadId() ?? MAIN_SESSION_ID
@@ -3071,7 +3121,7 @@ export default function SendMessage(props: SendMessageProps) {
     ((!!pendingAgentThread() && pendingSkillAgent.isError) ||
       (!!policyThreadId() && threadToolPolicy().status === "failed"))
   const agentToolCatalog = useAgentTools(
-    () => mentionActive() && (activeAllowedTools()?.length ?? 0) > 0
+    () => pickerSourcesActive() && (activeAllowedTools()?.length ?? 0) > 0
   )
   const agentToolCatalogError = () =>
     !threadPolicyPending() &&
@@ -3087,9 +3137,6 @@ export default function SendMessage(props: SendMessageProps) {
             ? untrackedQueryData(agentToolCatalog)?.tools
             : undefined
         )
-  )
-  const mentionCodeAgentIds = createMemo(() =>
-    dittoCodeAgentIds(threadSessions())
   )
   const addressableMentionOptions = createMemo<MentionOption[]>(() => {
     if (
@@ -3255,7 +3302,7 @@ export default function SendMessage(props: SendMessageProps) {
     // mentionFiltered reads the live query for immediate local ranking.
     void fileTerm()
     void mentionFiles.dataUpdatedAt
-    if (!mentionActive()) {
+    if (!pickerSourcesActive()) {
       if (retainedMentionScope !== scope) {
         retainedMentionScope = scope
         retainedMentionItems = []
@@ -3495,6 +3542,11 @@ export default function SendMessage(props: SendMessageProps) {
   })
 
   const mentionFiltered = createMemo(() => {
+    if (showingLocalAgents()) {
+      return addressableMentionOptions()
+        .filter((item) => item.kind === "agent")
+        .slice(0, 4)
+    }
     const q = mentionQuery().trim().toLowerCase()
     if (skillPickerActive()) {
       if (threadPolicyPending() || skillPolicyError()) return []
@@ -11948,6 +12000,7 @@ export default function SendMessage(props: SendMessageProps) {
                             savedWorkflows.isPending ||
                             threadPolicyPending())
                         : Boolean(
+                            showingLocalAgents() ||
                             githubRepos.isPending ||
                             mcpServers.isPending ||
                             composioApps.isPending ||
