@@ -4,6 +4,8 @@ executableName: Ditto
 artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 asar: true
 npmRebuild: false
+electronDownload:
+  mirror: https://github.com/castlabs/electron-releases/releases/download/v
 protocols:
   - name: Ditto
     schemes:

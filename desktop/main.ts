@@ -2,6 +2,7 @@ import { showComputerPermissionPanel } from "./computerPermissionPanel"
 import {
   app,
   BrowserWindow,
+  components,
   dialog,
   ipcMain,
   Menu,
@@ -1036,10 +1037,27 @@ let computerKillSwitchHandle:
     }
   | undefined
 
+let widevineReadyPromise: Promise<void> | null = null
+const ensureWidevineReady = (): Promise<void> => {
+  if (!widevineReadyPromise) {
+    if (typeof components?.whenReady === "function") {
+      widevineReadyPromise = Promise.resolve(components.whenReady())
+        .then(() => undefined)
+        .catch((error) => {
+          logDesktopError("Widevine CDM component readiness failed", error)
+        })
+    } else {
+      widevineReadyPromise = Promise.resolve()
+    }
+  }
+  return widevineReadyPromise
+}
+
 const localBrowserHandle: LocalBrowserHandle = registerLocalBrowser({
   desktopMainDir,
   nativeRequire,
   getLocalPolicy: getSharedComputerLocalPolicy,
+  waitForWidevineReady: ensureWidevineReady,
   onControlAction: (action, params) =>
     computerRelayHandle
       ? computerRelayHandle.callControlAction(action, params)
@@ -2613,6 +2631,9 @@ if (hasSingleInstanceLock) {
     desktopUpdater = updater
     createAppMenu(updater?.check)
     createMainWindow()
+    // Warm Widevine CDM in the background after the main window is created so
+    // cold startup and offline launches are never blocked.
+    void ensureWidevineReady()
 
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) {
