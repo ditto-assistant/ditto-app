@@ -453,6 +453,26 @@ describe("AccountTabContent", () => {
     expect(screen.getByLabelText("Link 1 title")).toHaveValue("Website")
   })
 
+  it("flags an over-limit description on the field and its counter", async () => {
+    renderAccount()
+
+    await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
+    const field = screen.getByRole("textbox", { name: "Description" })
+    const counter = screen.getByTestId("settings-description-count")
+
+    expect(field).not.toHaveAttribute("aria-invalid")
+    expect(field).toHaveAttribute("aria-describedby", counter.id)
+    expect(counter).toHaveClass("text-muted-foreground")
+    expect(counter).not.toHaveClass("text-destructive")
+
+    await fireEvent.input(field, { target: { value: "x".repeat(289) } })
+
+    expect(counter).toHaveTextContent("289/280")
+    expect(counter).toHaveClass("text-destructive")
+    expect(counter).not.toHaveClass("text-muted-foreground")
+    expect(field).toHaveAttribute("aria-invalid", "true")
+  })
+
   it("preserves line breaks in the read-only profile description", async () => {
     mocks.userQuery.data = makeUser({
       profileDescription: "First line\nSecond line",
