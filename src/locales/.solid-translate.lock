@@ -77273,6 +77273,46 @@
     "When X changes its reply process, Ditto Desktop retrieves X's latest requirements and retries the reply.": {
       "hash": "596b9c88c68c1090",
       "source": "When X changes its reply process, Ditto Desktop retrieves X's latest requirements and retries the reply."
+    },
+    "Add X account": {
+      "source": "Add X account",
+      "hash": "26e48f367788f9d6"
+    },
+    "Choose a connected X account": {
+      "source": "Choose a connected X account",
+      "hash": "fcca6067f51fd66a"
+    },
+    "Default X account": {
+      "source": "Default X account",
+      "hash": "ef49a0b490aa21eb"
+    },
+    "Keep activity labels alongside agent names": {
+      "source": "Keep activity labels alongside agent names",
+      "hash": "041c3eb91bdfb012"
+    },
+    "Send from": {
+      "source": "Send from",
+      "hash": "e35897f16fa1bff6"
+    },
+    "Use saved account": {
+      "source": "Use saved account",
+      "hash": "28d24f38c9a20087"
+    },
+    "Working and approval labels now stack neatly beside each agent’s name, making activity easier to scan in the sidebar.": {
+      "source": "Working and approval labels now stack neatly beside each agent’s name, making activity easier to scan in the sidebar.",
+      "hash": "3a7a5bad24ed1eae"
+    },
+    "Choose an X account for each reply": {
+      "hash": "710982741e0813ad",
+      "source": "Choose an X account for each reply"
+    },
+    "Connect multiple X accounts and choose which one sends each reply. Ditto keeps the approved write tied to the account you selected.": {
+      "hash": "384f42f5114b27e0",
+      "source": "Connect multiple X accounts and choose which one sends each reply. Ditto keeps the approved write tied to the account you selected."
+    },
+    "Manage multiple X accounts in Ditto Desktop": {
+      "hash": "2eb3cd256aebf920",
+      "source": "Manage multiple X accounts in Ditto Desktop"
     }
   }
 }
