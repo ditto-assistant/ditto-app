@@ -1577,6 +1577,7 @@ export const ToolApprovalCard: Component<{
                   approvalId={approvalId()}
                   state={state}
                   presentation={emailPresentation}
+                  artifacts={row()?.arguments?.artifacts}
                   provider={() => preloadEmail()?.provider}
                   isReply={() => preloadEmail()?.isReply}
                   draft={emailDraft}
@@ -1604,6 +1605,7 @@ export const ToolApprovalCard: Component<{
               approvalId={approvalId()}
               state={state}
               presentation={chatPresentation}
+              artifacts={row()?.arguments?.artifacts}
               provider={CHAT_SEND_TOOLS[envelopeTool()]}
               discordTargets={() =>
                 args().source === "webhook" ? args().mentions : undefined

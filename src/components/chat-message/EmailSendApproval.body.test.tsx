@@ -201,3 +201,33 @@ describe("chat status sent receipt", () => {
     }
   )
 })
+
+it("previews Gmail attachments without submitting the edited draft", async () => {
+  const { onSend } = mount(
+    {
+      ...presentation("Hello"),
+      attachments: 1,
+      attachmentFiles: [
+        {
+          artifactId: "file",
+          revision: 2,
+          name: "notes.txt",
+          contentType: "text/plain",
+          sizeBytes: 5,
+          resolved: true,
+        },
+      ],
+    },
+    { body: "Edited" }
+  )
+  fireEvent.click(screen.getByRole("button", { name: /notes.txt/ }))
+  expect(await screen.findByText("Notes")).toBeVisible()
+  expect(onSend).not.toHaveBeenCalled()
+})
+vi.mock("@/api/agentArtifacts", async (original) => ({
+  ...(await original<typeof import("@/api/agentArtifacts")>()),
+  fetchAgentArtifactContent: async () =>
+    new Response("Notes", {
+      headers: { "X-Artifact-Revision": "2", "Content-Type": "text/plain" },
+    }),
+}))

@@ -1,3 +1,4 @@
+import { SendAttachments } from "./SendAttachments"
 import { useSendProgress } from "./SendProgress"
 import {
   Check,
@@ -86,6 +87,7 @@ const appName = (provider: string | undefined) =>
 export const EmailSendApproval: Component<{
   approvalId: string
   state: Accessor<SendCardState>
+  artifacts?: unknown
   presentation: Accessor<SendPresentation | undefined>
   /** Mail provider known from the tool before the server's presentation loads. */
   provider?: Accessor<string | undefined> | string
@@ -781,6 +783,11 @@ export const EmailSendApproval: Component<{
             </Show>
           </ul>
         </Show>
+        <SendAttachments
+          approvalId={props.approvalId}
+          presentation={p()}
+          artifacts={props.artifacts}
+        />
         {draftDetails()}
       </Show>
     </DecidedApprovalShell>
@@ -1061,6 +1068,11 @@ export const EmailSendApproval: Component<{
               </Show>
             </ul>
           </Show>
+          <SendAttachments
+            approvalId={props.approvalId}
+            presentation={p()}
+            artifacts={props.artifacts}
+          />
 
           <div
             id={ids.hint}
