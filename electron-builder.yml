@@ -5,7 +5,7 @@ artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 asar: true
 npmRebuild: false
 electronDownload:
-  mirror: https://github.com/castlabs/electron-releases/releases/download/v
+  mirror: https://github.com/castlabs/electron-releases/releases/download/
 protocols:
   - name: Ditto
     schemes:

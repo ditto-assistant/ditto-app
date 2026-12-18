@@ -1041,11 +1041,16 @@ let widevineReadyPromise: Promise<void> | null = null
 const ensureWidevineReady = (): Promise<void> => {
   if (!widevineReadyPromise) {
     if (typeof components?.whenReady === "function") {
-      widevineReadyPromise = Promise.resolve(components.whenReady())
+      const pending = Promise.resolve()
+        .then(() => components.whenReady())
         .then(() => undefined)
         .catch((error) => {
+          if (widevineReadyPromise === pending) {
+            widevineReadyPromise = null
+          }
           logDesktopError("Widevine CDM component readiness failed", error)
         })
+      widevineReadyPromise = pending
     } else {
       widevineReadyPromise = Promise.resolve()
     }

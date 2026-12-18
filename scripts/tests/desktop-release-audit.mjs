@@ -116,7 +116,7 @@ check(
 )
 check(
   builder.electronDownload?.mirror ===
-    "https://github.com/castlabs/electron-releases/releases/download/v",
+    "https://github.com/castlabs/electron-releases/releases/download/",
   "electron-builder.yml must download Castlabs Electron for Content Security releases for Widevine CDM support"
 )
 check(
