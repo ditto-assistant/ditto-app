@@ -859,7 +859,9 @@ export class XWriteService {
     secretsToRedact: readonly string[]
   ): Promise<unknown> {
     let sentUrl = ""
+    let attempts = 0
     const send = () => {
+      attempts++
       const url = this.operationIds.url(name)
       sentUrl = url
       return this.requestJson(
@@ -871,6 +873,8 @@ export class XWriteService {
           presenceReason: auth.presenceReason,
           isDM: false,
           body: xGraphqlMutationBody(url, variables, providedVariables),
+          operation: name,
+          attempt: attempts,
         },
         secretsToRedact
       )
@@ -906,6 +910,8 @@ export class XWriteService {
   private async requestJson(
     url: string,
     init: {
+      operation?: XGraphqlOperationName
+      attempt?: number
       method: "GET" | "POST"
       mutating: boolean
       userApproved: boolean
@@ -959,7 +965,30 @@ export class XWriteService {
 
     const apiErrorDetail = extractErrorDetail(parsed)
     if (!response.ok || apiErrorDetail) {
-      const detail = apiErrorDetail || `HTTP ${response.status}`
+      // Never include the URL, headers, draft or arbitrary provider text in 404 diagnostics.
+      const shape = !rawText.trim()
+        ? "empty"
+        : parsed !== null
+          ? "JSON"
+          : rawText.trimStart().startsWith("<")
+            ? "markup"
+            : "text"
+      const providerCode = (parsed as { errors?: { code?: unknown }[] } | null)
+        ?.errors?.[0]?.code
+      const code =
+        typeof providerCode === "number" &&
+        Number.isInteger(providerCode) &&
+        providerCode >= 0 &&
+        providerCode <= 99999
+          ? `, X code ${providerCode}`
+          : ""
+      const diagnostic =
+        init.operation && response.status === 404
+          ? ` [POST api.x.com/graphql ${init.operation}, attempt ${init.attempt}, ${shape}${code}]`
+          : ""
+      const detail = diagnostic
+        ? `HTTP 404${diagnostic}`
+        : apiErrorDetail || `HTTP ${response.status}`
       if (init.isDM && isXPinOrEncryptedDMError(response.status, detail)) {
         throw new XWriteServiceError(
           "x_dm_pin_required",
@@ -967,7 +996,9 @@ export class XWriteService {
           true
         )
       }
-      this.logError(`X local write returned HTTP ${response.status}`)
+      this.logError(
+        `X local write returned HTTP ${response.status}${diagnostic}`
+      )
       throw new XWriteServiceError(
         "x_api_error",
         redactSensitiveText(

@@ -151,7 +151,7 @@ import {
   ArtifactDeleteApprovalCard,
   parseArtifactDeleteProposal,
 } from "./ArtifactDeleteApprovalCard"
-import { XWriteApprovalCard } from "./XWriteApprovalCard"
+import { isXReply404, XWriteApprovalCard } from "./XWriteApprovalCard"
 import { parseXWriteProposal } from "@/lib/xWriteClient"
 import { InstagramWriteApprovalCard } from "./InstagramWriteApprovalCard"
 import { parseInstagramWriteProposal } from "@/lib/instagramWriteClient"
@@ -3175,6 +3175,37 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           resolvedErrorToolName
         )
 
+        if (
+          interactiveOutput?.kind === "x_write_proposal" &&
+          xLocalAuthEnabled() &&
+          xWriteToolsEnabled()
+        ) {
+          const proposal = parseXWriteProposal(interactiveOutput)
+          if (
+            proposal &&
+            ((proposal.status === "awaiting_confirmation" && !resultError) ||
+              (proposal.status === "failed" &&
+                interactiveOutput.outcome === "failed" &&
+                isXReply404(interactiveOutput.error) &&
+                proposal.spec.action === "reply_post" &&
+                !proposal.spec.mediaAttachments?.length))
+          ) {
+            return (
+              <CardOutcomeProvider
+                scope={{
+                  kind: "x_write_proposal",
+                  toolCallId: part.toolCallResponse?.id,
+                }}
+              >
+                <XWriteApprovalCard
+                  proposal={proposal}
+                  toolCallId={part.toolCallResponse?.id}
+                />
+              </CardOutcomeProvider>
+            )
+          }
+        }
+
         if (resultError) {
           const errorResultKey = `${toolResultKey}-error`
           const getErrorOpen = () => collapsedStates()[errorResultKey] ?? false
@@ -3425,29 +3456,6 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 }}
               >
                 <ArtifactDeleteApprovalCard proposal={proposal} />
-              </CardOutcomeProvider>
-            )
-          }
-        }
-
-        if (
-          interactiveOutput?.kind === "x_write_proposal" &&
-          xLocalAuthEnabled() &&
-          xWriteToolsEnabled()
-        ) {
-          const proposal = parseXWriteProposal(interactiveOutput)
-          if (proposal?.status === "awaiting_confirmation") {
-            return (
-              <CardOutcomeProvider
-                scope={{
-                  kind: "x_write_proposal",
-                  toolCallId: part.toolCallResponse?.id,
-                }}
-              >
-                <XWriteApprovalCard
-                  proposal={proposal}
-                  toolCallId={part.toolCallResponse?.id}
-                />
               </CardOutcomeProvider>
             )
           }

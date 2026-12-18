@@ -12,6 +12,13 @@ import {
 } from "@/lib/xWriteClient"
 import { XWriteApprovalCard } from "./XWriteApprovalCard"
 
+vi.mock("@/hooks/useFeatures", () => ({ useFeature: () => () => true }))
+vi.mock("@/hooks/useMediaQuery", () => ({ useMediaQuery: () => () => true }))
+const browserMock = vi.hoisted(() => vi.fn())
+vi.mock("@/lib/dockedBrowserState", () => ({
+  dockedBrowserOpen: () => false,
+  openDockedBrowser: browserMock,
+}))
 const outcomeMock = vi.hoisted(() => vi.fn())
 vi.mock("./cardOutcome", () => ({
   useCardOutcome: () => outcomeMock,
@@ -968,7 +975,16 @@ describe("XWriteApprovalCard", () => {
   it.each([false, true])(
     "offers a user-initiated composer for explicit reply 404s (restored %s)",
     async (restored) => {
-      const message = "X rejected the request: HTTP 404"
+      vi.stubGlobal("dittoDesktop", {
+        localBrowser: {
+          dockOpen: vi.fn(),
+          dockStatus: async () => ({ ok: true, value: { dockEnabled: true } }),
+        },
+      })
+      browserMock.mockClear()
+      const message = restored
+        ? "X rejected the request: HTTP 404"
+        : "X rejected the request: HTTP 404 [POST api.x.com/graphql CreateTweet, attempt 1, JSON, X code 34]"
       const execute = vi.fn(async () => ({
         ok: false as const,
         code: "x_api_error",
@@ -989,7 +1005,7 @@ describe("XWriteApprovalCard", () => {
       })
       render(() => (
         <XWriteApprovalCard
-          proposal={proposal}
+          proposal={restored ? { ...proposal, status: "failed" } : proposal}
           executeOptions={{ adapter }}
           persistence={{
             loadStatus: async () =>
@@ -1023,6 +1039,12 @@ describe("XWriteApprovalCard", () => {
       expect(url.origin + url.pathname).toBe("https://x.com/intent/post")
       expect(url.searchParams.get("text")).toBe(edited)
       expect(url.searchParams.get("in_reply_to")).toBe("2130000000000000001")
+      expect(browserMock).not.toHaveBeenCalled()
+      fireEvent.click(
+        screen.getByRole("button", { name: "Open in Ditto Browser" })
+      )
+      await waitFor(() => expect(browserMock).toHaveBeenCalledWith(url.href))
+      vi.unstubAllGlobals()
       expect(execute).toHaveBeenCalledTimes(restored ? 0 : 1)
     }
   )

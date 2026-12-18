@@ -1,3 +1,8 @@
+import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
+import { useFeature } from "@/hooks/useFeatures"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
+import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
+import { dockedBrowserOpen, openDockedBrowser } from "@/lib/dockedBrowserState"
 import {
   Check,
   ExternalLink,
@@ -163,7 +168,14 @@ export interface XWriteCardPersistResult {
 
 // Earlier Desktop versions only persisted the generic X error code and text.
 // Only a known rejection is safe to hand off. Never treat a timeout as one.
-const X_REPLY_404 = "X rejected the request: HTTP 404"
+export function isXReply404(error: unknown): error is string {
+  return (
+    typeof error === "string" &&
+    /^X rejected the request: HTTP 404( \[POST api\.x\.com\/graphql (CreateTweet|createTweetNoteTweetMutation), attempt [12], (empty|JSON|markup|text)(, X code \d{1,5})?\])?$/.test(
+      error
+    )
+  )
+}
 
 const STALE_APPLYING_RECOVERY_MS = 10 * 60_000
 const DEFAULT_POLL_INTERVAL_MS = 3_000
@@ -446,12 +458,12 @@ export const XWriteApprovalCard: Component<{
               loadedObj.outcome === "failed" &&
               spec().action === "reply_post" &&
               loadedObj.errorCode === "x_api_error" &&
-              loadedObj.error === X_REPLY_404 &&
+              isXReply404(loadedObj.error) &&
               !localExecuting
             ) {
               applyingObservedSinceMs = null
               setCardState("error")
-              setErrorMsg(X_REPLY_404)
+              setErrorMsg(loadedObj.error)
             } else if (loadedObj.status === "applying") {
               setCardState("submitting")
               if (!localExecuting) {
@@ -813,9 +825,8 @@ export const XWriteApprovalCard: Component<{
     () => !needsPinInput() || /^[0-9]{4,16}$/.test(localPin().trim())
   )
 
-  const canApprove = createMemo(
+  const canPrepare = createMemo(
     () =>
-      props.proposal.status === "awaiting_confirmation" &&
       settledProposalId() === spec().proposalId &&
       cardState() !== "submitting" &&
       cardState() !== "sent" &&
@@ -831,16 +842,19 @@ export const XWriteApprovalCard: Component<{
       pinValid()
   )
 
+  const canApprove = createMemo(
+    () => props.proposal.status === "awaiting_confirmation" && canPrepare()
+  )
   const replyIntent = createMemo(() => {
     const target = spec().targetPostId
     if (
       cardState() !== "error" ||
-      errorMsg() !== X_REPLY_404 ||
+      !isXReply404(errorMsg()) ||
       spec().action !== "reply_post" ||
       !target ||
       !/^[1-9][0-9]{0,19}$/.test(target) ||
       spec().mediaAttachments?.length ||
-      !canApprove()
+      !canPrepare()
     )
       return undefined
     const url = new URL("https://x.com/intent/post")
@@ -849,6 +863,29 @@ export const XWriteApprovalCard: Component<{
     return url.href
   })
 
+  const localComputers = useFeature(FLAG_LOCAL_COMPUTERS)
+  const wide = useMediaQuery(DESKTOP_MEDIA_QUERY)
+  const [browserFailed, setBrowserFailed] = createSignal(false)
+  const openComposer = async () => {
+    const url = replyIntent()
+    const browser = window.dittoDesktop?.localBrowser
+    if (!url || !browser) return
+    setBrowserFailed(false)
+    try {
+      if (dockedBrowserOpen()) {
+        if ((await browser.dockNewTab?.(url))?.ok) return
+      } else {
+        const dock = await browser.dockStatus?.()
+        if (dock?.ok && dock.value.dockEnabled && url === replyIntent()) {
+          openDockedBrowser(url)
+          return
+        }
+      }
+    } catch {
+      // The external link remains available if the local browser is unavailable.
+    }
+    setBrowserFailed(true)
+  }
   const dmRecipientDisplay = createMemo(() => {
     if (spec().recipientHandle) return spec().recipientHandle!
     if (spec().recipientUserId) return `User ID ${spec().recipientUserId}`
@@ -1615,10 +1652,36 @@ export const XWriteApprovalCard: Component<{
                 <div class="space-y-2 rounded-lg border border-border p-3 text-sm">
                   <p>
                     <T>
-                      Check the account and original post on X before sending.
-                      Your browser may be signed in to a different account.
+                      Check the draft, original post and account on X before
+                      sending. Your browser may be signed in to a different
+                      account.
                     </T>
                   </p>
+                  <p>
+                    <T>Intended sender</T> {activeAccountHandle()}
+                  </p>
+                  <Show
+                    when={
+                      localComputers() &&
+                      wide() &&
+                      window.dittoDesktop?.localBrowser?.dockOpen
+                    }
+                  >
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => void openComposer()}
+                    >
+                      <T>Open in Ditto Browser</T>
+                    </Button>
+                    <Show when={browserFailed()}>
+                      <p>
+                        <T>
+                          Ditto Browser is unavailable. Use Finish on X instead.
+                        </T>
+                      </p>
+                    </Show>
+                  </Show>
                   <a
                     href={url()}
                     target="_blank"
