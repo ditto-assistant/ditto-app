@@ -77077,6 +77077,46 @@
     "More from your browser extensions": {
       "hash": "ad79997b196625e2",
       "source": "More from your browser extensions"
+    },
+    "Attachment {{number}}": {
+      "hash": "672eae00f65f2e57",
+      "source": "Attachment {{number}}"
+    },
+    "Desktop now starts looking up mention suggestions when you open the editor, so they can be ready sooner as you write. App resources also arrive in larger blocks to make desktop loading more efficient.": {
+      "hash": "924334da2ce91a3c",
+      "source": "Desktop now starts looking up mention suggestions when you open the editor, so they can be ready sooner as you write. App resources also arrive in larger blocks to make desktop loading more efficient."
+    },
+    "Download for the full text.": {
+      "hash": "d6907f08f3ac2d93",
+      "source": "Download for the full text."
+    },
+    "Download to inspect this file.": {
+      "hash": "2383bee1a3d2f40b",
+      "source": "Download to inspect this file."
+    },
+    "Get mention suggestions ready sooner": {
+      "hash": "3eaec4c9f6f8851d",
+      "source": "Get mention suggestions ready sooner"
+    },
+    "Loading preview…": {
+      "hash": "c4cf2b2ccb5d8dec",
+      "source": "Loading preview…"
+    },
+    "Prepare mentions as you open the composer": {
+      "hash": "1fb3a9c750c32e0f",
+      "source": "Prepare mentions as you open the composer"
+    },
+    "Preview unavailable. Close and reopen to retry.": {
+      "hash": "526662c843beaa52",
+      "source": "Preview unavailable. Close and reopen to retry."
+    },
+    "Some attachment previews are unavailable.": {
+      "hash": "1b95d010d88d10aa",
+      "source": "Some attachment previews are unavailable."
+    },
+    "This file has changed. Ask for a new draft.": {
+      "hash": "423ad1f5f31b2ac8",
+      "source": "This file has changed. Ask for a new draft."
     }
   }
 }
