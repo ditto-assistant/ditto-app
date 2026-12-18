@@ -190,9 +190,21 @@ jobs:
           echo "APPLE_API_KEY=$key" >> "$GITHUB_ENV"
 
       - name: Prepare Castlabs EVS VMP signer
-        if: ${{ inputs.signed && ((secrets.CASTLABS_EVS_ACCOUNT_NAME != '' && secrets.CASTLABS_EVS_PASSWORD != '') || vars.CASTLABS_EVS_REQUIRED == 'true') }}
+        if: ${{ inputs.signed }}
+        env:
+          CASTLABS_EVS_ACCOUNT_NAME: ${{ secrets.CASTLABS_EVS_ACCOUNT_NAME }}
+          CASTLABS_EVS_PASSWORD: ${{ secrets.CASTLABS_EVS_PASSWORD }}
+          CASTLABS_EVS_REQUIRED: ${{ vars.CASTLABS_EVS_REQUIRED }}
         run: |
           set -euo pipefail
+          if [ -z "$CASTLABS_EVS_ACCOUNT_NAME" ] || [ -z "$CASTLABS_EVS_PASSWORD" ]; then
+            if [ "$CASTLABS_EVS_REQUIRED" = "true" ]; then
+              echo "::error::CASTLABS_EVS_ACCOUNT_NAME and CASTLABS_EVS_PASSWORD are required when CASTLABS_EVS_REQUIRED=true"
+              exit 1
+            fi
+            echo "Castlabs EVS credentials not configured; skipping VMP signer setup."
+            exit 0
+          fi
           evs_venv="$RUNNER_TEMP/evs-venv"
           python3 -m venv "$evs_venv"
           "$evs_venv/bin/python" -m pip install --disable-pip-version-check --quiet "castlabs-evs==1.3.4"
@@ -397,9 +409,20 @@ jobs:
           chmod 600 "$key"
           echo "APPLE_API_KEY=$key" >> "$GITHUB_ENV"
       - name: Prepare Castlabs EVS VMP signer
-        if: ${{ (secrets.CASTLABS_EVS_ACCOUNT_NAME != '' && secrets.CASTLABS_EVS_PASSWORD != '') || vars.CASTLABS_EVS_REQUIRED == 'true' }}
+        env:
+          CASTLABS_EVS_ACCOUNT_NAME: ${{ secrets.CASTLABS_EVS_ACCOUNT_NAME }}
+          CASTLABS_EVS_PASSWORD: ${{ secrets.CASTLABS_EVS_PASSWORD }}
+          CASTLABS_EVS_REQUIRED: ${{ vars.CASTLABS_EVS_REQUIRED }}
         run: |
           set -euo pipefail
+          if [ -z "$CASTLABS_EVS_ACCOUNT_NAME" ] || [ -z "$CASTLABS_EVS_PASSWORD" ]; then
+            if [ "$CASTLABS_EVS_REQUIRED" = "true" ]; then
+              echo "::error::CASTLABS_EVS_ACCOUNT_NAME and CASTLABS_EVS_PASSWORD are required when CASTLABS_EVS_REQUIRED=true"
+              exit 1
+            fi
+            echo "Castlabs EVS credentials not configured; skipping VMP signer setup."
+            exit 0
+          fi
           evs_venv="$RUNNER_TEMP/evs-venv"
           python3 -m venv "$evs_venv"
           "$evs_venv/bin/python" -m pip install --disable-pip-version-check --quiet "castlabs-evs==1.3.4"
@@ -534,11 +557,23 @@ jobs:
           subscription-id: ${{ vars.WIN_AZURE_SUBSCRIPTION_ID }}
 
       - name: Prepare Castlabs EVS VMP signer
-        if: ${{ inputs.signed && ((secrets.CASTLABS_EVS_ACCOUNT_NAME != '' && secrets.CASTLABS_EVS_PASSWORD != '') || vars.CASTLABS_EVS_REQUIRED == 'true') }}
+        if: ${{ inputs.signed }}
         shell: pwsh
+        env:
+          CASTLABS_EVS_ACCOUNT_NAME: ${{ secrets.CASTLABS_EVS_ACCOUNT_NAME }}
+          CASTLABS_EVS_PASSWORD: ${{ secrets.CASTLABS_EVS_PASSWORD }}
+          CASTLABS_EVS_REQUIRED: ${{ vars.CASTLABS_EVS_REQUIRED }}
         run: |
           $ErrorActionPreference = "Stop"
           $PSNativeCommandUseErrorActionPreference = $true
+          if ([string]::IsNullOrWhiteSpace($env:CASTLABS_EVS_ACCOUNT_NAME) -or [string]::IsNullOrWhiteSpace($env:CASTLABS_EVS_PASSWORD)) {
+            if ($env:CASTLABS_EVS_REQUIRED -eq "true") {
+              Write-Host "::error::CASTLABS_EVS_ACCOUNT_NAME and CASTLABS_EVS_PASSWORD are required when CASTLABS_EVS_REQUIRED=true"
+              exit 1
+            }
+            Write-Host "Castlabs EVS credentials not configured; skipping VMP signer setup."
+            exit 0
+          }
           $evsVenv = Join-Path $env:RUNNER_TEMP "evs-venv"
           python -m venv $evsVenv
           $evsPython = Join-Path $evsVenv "Scripts\python.exe"
