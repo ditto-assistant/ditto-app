@@ -191,6 +191,12 @@ try {
       working.y + working.height <= approval.y,
       agent + ": working and approval compete for the same line"
     )
+    // An idle avatar with a pending approval has its own nudge animation.
+    await page.evaluate(
+      (id) => window.__dittoSimulator!.setAgentPendingApprovals(id, 0),
+      agent
+    )
+    await row.locator(".bot-row__needs-you").waitFor({ state: "detached" })
   }
 
   // Off screen: a paused working avatar (paper face or Ditto's mark) must
