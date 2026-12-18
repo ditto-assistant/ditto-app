@@ -14,6 +14,7 @@ import "@/components/shell/semantic.css"
 import "@/components/space-graph/map.css"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import { Button } from "@/components/ui/button"
+import { graphAliasMatches } from "@/hooks/activeGraphParam"
 import { useAuth } from "@/hooks/useAuth"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useSubscribeKnowledgeGraph } from "@/hooks/useKnowledgeGraphs"
@@ -36,12 +37,21 @@ function findSpace(
   handle: string | null,
   kgId?: string
 ) {
-  return entries?.find(
-    (entry) =>
-      entry.canRead &&
-      (kgId
-        ? entry.kgID === kgId
-        : entry.alias.toLowerCase() === "@" + handle?.toLowerCase())
+  if (kgId)
+    return entries?.find((entry) => entry.canRead && entry.kgID === kgId)
+  if (!handle) return undefined
+  const requested = "@" + handle.toLowerCase()
+  // Prefer the exact public alias over an unprefixed picker equivalent.
+  return (
+    entries?.find(
+      (entry) => entry.canRead && entry.alias.toLowerCase() === requested
+    ) ??
+    entries?.find(
+      (entry) =>
+        entry.canRead &&
+        !entry.isMain &&
+        graphAliasMatches(entry.alias.toLowerCase(), requested)
+    )
   )
 }
 

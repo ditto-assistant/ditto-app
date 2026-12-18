@@ -108,18 +108,19 @@ describe("public Space", () => {
       )
     )
   })
-  it("opens an accessible Space without subscribing again", async () => {
-    mocks.signedIn = true
-    mocks.list = [
-      { alias: "@heydittoai/novelty-search", kgID: "child", canRead: true },
-    ]
-    visit()
-    fireEvent.click(await screen.findByText("Open Space"))
-    expect(mocks.subscribe).not.toHaveBeenCalled()
-    expect(mocks.navigate).toHaveBeenCalledWith(
-      "/?graph=%40heydittoai%2Fnovelty-search"
-    )
-  })
+  it.each(["@heydittoai/novelty-search", "heydittoai/novelty-search"])(
+    "opens readable %s without subscribing again",
+    async (alias) => {
+      mocks.signedIn = true
+      mocks.list = [{ alias, kgID: "child", canRead: true }]
+      visit()
+      fireEvent.click(await screen.findByText("Open Space"))
+      expect(mocks.subscribe).not.toHaveBeenCalled()
+      expect(mocks.navigate).toHaveBeenCalledWith(
+        "/?graph=" + encodeURIComponent(alias)
+      )
+    }
+  )
   it("keeps the CTA usable on a failed anonymous graph request", async () => {
     mocks.graph.mockResolvedValueOnce(new Response(null, { status: 403 }))
     visit()
