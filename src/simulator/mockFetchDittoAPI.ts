@@ -7109,6 +7109,11 @@ const handleSimulatorRequest = (
     }
   }
 
+  // Metadata URL clients have no registered Ditto app profile.
+  if (method === "GET" && path.startsWith("/api/v5/consent-profile/")) {
+    return { handled: true, status: 404, body: { message: "App not found" } }
+  }
+
   if (path === "/api/v2/mcp/servers") {
     if (method === "POST") {
       const created = createSimulatorMcpServer(options.body)

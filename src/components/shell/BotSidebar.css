@@ -942,18 +942,6 @@
   display: contents;
 }
 
-/* Keep the agent name visible when work continues during an approval. */
-[data-needs-you] > .bot-row__meta {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 3px;
-}
-
-[data-needs-you] > .bot-row__meta .bot-row__working {
-  max-width: none;
-}
-
 /* Unread messages across the agent's chats, from the agent directory. */
 .bot-row__count {
   flex: none;

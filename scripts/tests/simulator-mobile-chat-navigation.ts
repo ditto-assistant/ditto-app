@@ -5,6 +5,7 @@
  * MOBILE_CHAT_CASES=phone-320,phone-390,tablet
  */
 import { chromium, type Locator, type Page } from "playwright"
+import { openMobileMainChat } from "./simulator-app-menu"
 import { readComposerValue } from "./composerLocator"
 import { version } from "../../package.json"
 import {
@@ -265,6 +266,7 @@ export const mobileChatNavigationCases = [
 ]
 
 async function runStudioMobileChatNavigation(page: Page) {
+  await openMobileMainChat(page)
   const composer = page.getByTestId("chat-composer-textarea")
   await composer.waitFor({ state: "visible" })
   assert(
@@ -327,7 +329,7 @@ async function runStudioMobileChatNavigation(page: Page) {
       await menu.isVisible(),
       "Dismissing the launcher also dismissed the app menu"
     )
-    await closeMobileAppMenu(page)
+    await openMobileMainChat(page)
     assert(
       (await readComposerValue(composer)) === "Keep the unsent Main draft" &&
         (await main.evaluate((node) => node.isConnected)) &&

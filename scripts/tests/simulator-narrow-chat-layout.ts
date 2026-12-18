@@ -7,6 +7,7 @@
  */
 import { mkdir } from "node:fs/promises"
 import { chromium, type Locator, type Page } from "playwright"
+import { openMobileMainChat } from "./simulator-app-menu"
 import { readComposerValue } from "./composerLocator"
 import { version } from "../../package.json"
 import {
@@ -402,6 +403,7 @@ export async function runNarrowChatLayout(
   // domcontentloaded neither shell exists and the legacy path would run.
   await page.locator("#main-content").waitFor({ timeout: 60_000 })
   if (await page.locator(".studio-shell").count()) {
+    await openMobileMainChat(page)
     const composer = page.getByTestId("chat-composer-textarea")
     await composer.waitFor({ state: "visible" })
     const draft = `Retained narrow draft ${testCase.id}`
@@ -475,7 +477,7 @@ export async function runNarrowChatLayout(
         !!trigger && trigger.width >= 44 && trigger.height >= 44,
         `Studio launcher touch target is below 44px: ${JSON.stringify(trigger)}`
       )
-      await closeMobileAppMenu(page)
+      await openMobileMainChat(page)
       assert(
         (await readComposerValue(composer)) === draft &&
           (await originalComposer.evaluate((node) => node.isConnected)),
