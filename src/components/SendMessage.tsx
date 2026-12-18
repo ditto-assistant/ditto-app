@@ -11984,6 +11984,12 @@ export default function SendMessage(props: SendMessageProps) {
                 <Loading fallback={null}>
                   <RepoMentionPopover
                     items={mentionFiltered()}
+                    agentCatalogPending={
+                      contextPickerActive() &&
+                      agentMentionCatalogEnabled() &&
+                      (mentionAgents.status === "pending" ||
+                        mentionAgents.isFetching)
+                    }
                     skillMode={skillPickerActive()}
                     filesError={
                       skillPickerActive()

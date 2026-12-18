@@ -57,6 +57,7 @@ export interface MentionOption {
 interface RepoMentionPopoverProps {
   items: MentionOption[]
   isLoading: boolean
+  agentCatalogPending?: boolean
   skillMode?: boolean
   filesError?: boolean
   onRetryFiles?: () => void
@@ -525,9 +526,9 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
               // Reserve room above the composer so new groups do not move the
               // first agent away from the pointer. Positioning caps maxHeight.
               height:
-                props.isLoading &&
                 !props.query &&
-                props.items[0]?.kind === "agent"
+                (props.agentCatalogPending ||
+                  (props.isLoading && props.items[0]?.kind === "agent"))
                   ? "320px"
                   : undefined,
             }}

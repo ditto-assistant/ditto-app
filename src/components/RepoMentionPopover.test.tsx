@@ -57,6 +57,24 @@ const repo: MentionOption = {
 afterEach(() => cleanup())
 
 describe("RepoMentionPopover", () => {
+  it("reserves space when apps arrive before the agent catalog", async () => {
+    const [pending, setPending] = createSignal(true)
+    render(() => (
+      <RepoMentionPopover
+        items={[app]}
+        isLoading={false}
+        agentCatalogPending={pending()}
+        visible
+        selectedIndex={0}
+        onSelect={vi.fn()}
+      />
+    ))
+    const panel = screen.getByRole("listbox").parentElement!
+    expect(panel.style.height).toBe("320px")
+    setPending(false)
+    await waitFor(() => expect(panel.style.height).toBe(""))
+  })
+
   it("keeps agent targets stable as the catalog replaces local results", async () => {
     const local: MentionOption = {
       key: "agent:search",
