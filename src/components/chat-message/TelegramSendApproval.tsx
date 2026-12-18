@@ -1,3 +1,4 @@
+import { SendAttachments } from "./SendAttachments"
 import { useSendProgress } from "./SendProgress"
 import {
   Check,
@@ -166,6 +167,7 @@ const discordTargets = z
 
 export const TelegramSendApproval: Component<{
   state: Accessor<TelegramCardState>
+  artifacts?: unknown
   presentation: Accessor<TelegramPresentation | undefined>
   /** The app, until the presentation says (from the held tool's name). */
   provider?: string
@@ -630,6 +632,11 @@ export const TelegramSendApproval: Component<{
           </Show>
         </ul>
       </Show>
+      <SendAttachments
+        approvalId={props.approvalId}
+        presentation={props.presentation()}
+        artifacts={props.artifacts}
+      />
       <p
         id={messageId}
         class={cn(
@@ -708,6 +715,11 @@ export const TelegramSendApproval: Component<{
             </Show>
           </ul>
         </Show>
+        <SendAttachments
+          approvalId={props.approvalId}
+          presentation={props.presentation()}
+          artifacts={props.artifacts}
+        />
 
         <div class="mt-3">
           <Show

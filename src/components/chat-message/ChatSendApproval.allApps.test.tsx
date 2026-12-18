@@ -1,3 +1,4 @@
+import { SendPresentationSchema } from "@/api/sendPresentation"
 import { EmailSendApproval } from "./EmailSendApproval"
 import {
   type TelegramCardState,
@@ -23,6 +24,11 @@ import {
   type ToolApprovalProposal,
 } from "./ToolApprovalCard"
 
+const content = vi.hoisted(() => vi.fn())
+vi.mock("@/api/agentArtifacts", async (original) => ({
+  ...(await original<typeof import("@/api/agentArtifacts")>()),
+  fetchAgentArtifactContent: content,
+}))
 const api = vi.hoisted(() => ({
   get: vi.fn(),
   approve: vi.fn(),
@@ -590,6 +596,56 @@ describe("Bespoke chat approval cards across all 7 chat apps", () => {
       })
     })
   }
+
+  it.each([3, 4])(
+    "checks the held revision before previewing Discord files (response %i)",
+    async (revision) => {
+      const discord = ALL_CHAT_APPS[0]
+      const row = makeRow(discord, {
+        arguments: {
+          artifacts: [{ artifact_id: "logo", agent_id: "brand", revision: 3 }],
+        },
+      })
+      row.presentation = SendPresentationSchema.parse({
+        ...row.presentation,
+        attachments: 2,
+        attachmentFiles: [
+          {
+            artifactId: "logo",
+            name: "logo.png",
+            contentType: "image/png",
+            revision: 3,
+            sizeBytes: 128,
+            resolved: true,
+          },
+          { name: "", contentType: "", sizeBytes: 0, resolved: false },
+        ],
+      })
+      api.get.mockResolvedValue(row)
+      content.mockResolvedValue(
+        new Response("bytes", {
+          headers: {
+            "X-Artifact-Revision": String(revision),
+            "Content-Type": "image/png",
+          },
+        })
+      )
+      renderCard(envelope(discord.toolName, discord.args))
+      fireEvent.click(await screen.findByRole("button", { name: /logo.png/ }))
+      flush()
+      expect(content).toHaveBeenCalledWith("brand", "logo", expect.anything())
+      if (revision === 3)
+        expect(
+          await screen.findByRole("img", { name: "logo.png" })
+        ).toBeVisible()
+      else expect(await screen.findByText(/file has changed/i)).toBeVisible()
+      fireEvent.click(screen.getByRole("button", { name: /logo.png/ }))
+      flush()
+      expect(screen.queryByRole("img", { name: "logo.png" })).toBeNull()
+      expect(api.approve).not.toHaveBeenCalled()
+      expect(api.reject).not.toHaveBeenCalled()
+    }
+  )
 
   it("distinguishes literal Discord names from real mentions", async () => {
     const discord = ALL_CHAT_APPS[0]

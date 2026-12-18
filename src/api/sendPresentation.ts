@@ -76,6 +76,15 @@ export const ChatOpenTargetSchema = z.object({
 
 export type ChatOpenTarget = z.infer<typeof ChatOpenTargetSchema>
 
+const AttachmentFileSchema = z.object({
+  artifactId: z.string().min(1).optional(),
+  revision: z.number().int().positive().optional(),
+  name: z.string(),
+  contentType: z.string(),
+  sizeBytes: z.number().int().nonnegative(),
+  resolved: z.boolean(),
+})
+
 /**
  * How the server describes a held send (DITTO-2469), the same shape for a
  * native tool approval (backend pkg/api/v5) and a connected-app proposal
@@ -142,6 +151,10 @@ export const SendPresentationSchema = z.object({
   /** Gmail may append the sender's saved signature. */
   signature: z.boolean().nullish(),
   reply: z.string().nullish(),
+  attachmentFiles: z
+    .array(AttachmentFileSchema.nullable().catch(null))
+    .nullish()
+    .catch(undefined),
   attachments: z.number().int().nonnegative().nullish(),
   media: z
     .array(TweetMediaAttachmentSchema.optional().catch(undefined))
