@@ -234,6 +234,25 @@ export const XWriteApprovalCard: Component<{
     null
   )
   const [status, setStatus] = createSignal<XLocalStatus>(DISCONNECTED_STATUS)
+  const [chosenSender, setChosenSender] = createSignal<string>()
+  const senders = createMemo(() => {
+    const current = status()
+    return (
+      current.accounts ??
+      (current.account ? [{ ...current.account, policy: current.policy }] : [])
+    )
+  })
+  const sender = createMemo(() => {
+    const chosen = chosenSender()
+    if (chosen) return senders().find((item) => item.id === chosen)
+    const target = spec().targetAccount?.replace(/^@/, "").toLowerCase()
+    return senders().find((item) =>
+      target
+        ? item.username.replace(/^@/, "").toLowerCase() === target
+        : item.id === status().account?.id
+    )
+  })
+  const senderPolicy = () => sender()?.policy ?? status().policy
   const [statusLoaded, setStatusLoaded] = createSignal(false)
   const [settledProposalId, setSettledProposalId] = createSignal<string | null>(
     null
@@ -255,6 +274,7 @@ export const XWriteApprovalCard: Component<{
     (id) => {
       if (id !== lastProposalId) {
         lastProposalId = id
+        setChosenSender(undefined)
         applyingObservedSinceMs = null
         setPendingServerSync(null)
         setDraftText(spec().text ?? "")
@@ -783,6 +803,7 @@ export const XWriteApprovalCard: Component<{
       cardState() !== "uncertain" &&
       cardState() !== "dismissed" &&
       isConnected() &&
+      Boolean(sender()) &&
       !hasAmbiguousDmRecipient() &&
       !hasUnuploadedMedia() &&
       !isEncryptedDmUnsupported() &&
@@ -819,6 +840,8 @@ export const XWriteApprovalCard: Component<{
 
   const onApprove = async () => {
     if (!canApprove()) return
+    const senderAccountId = sender()?.id
+    if (!senderAccountId) return
     localExecuting = true
     setCardState("submitting")
     setErrorMsg("")
@@ -885,6 +908,7 @@ export const XWriteApprovalCard: Component<{
           props.proposal,
           {
             approvedByUserClick: true,
+            senderAccountId,
             editedText: spec().editable ? draftText() : undefined,
             localDmPin: pinSnapshot,
           },
@@ -1120,7 +1144,7 @@ export const XWriteApprovalCard: Component<{
   )
 
   const activeAccountHandle = createMemo(() => {
-    const acct = status().account
+    const acct = sender()
     if (acct?.username) return formatXAccountLabel(acct.username, t)
     return spec().targetAccount
   })
@@ -1218,7 +1242,7 @@ export const XWriteApprovalCard: Component<{
                 </p>
               </div>
               <div class="flex flex-wrap items-center gap-1.5">
-                <Show when={status().policy.requireUserPresence}>
+                <Show when={senderPolicy().requireUserPresence}>
                   <span class="inline-flex items-center gap-1 rounded-full border border-border bg-muted/50 px-2 py-0.5 text-[11px] text-muted-foreground">
                     <Fingerprint size={11} aria-hidden="true" />
                     <T>Touch ID</T>
@@ -1228,7 +1252,7 @@ export const XWriteApprovalCard: Component<{
                   <Lock size={11} aria-hidden="true" />
                   <Show
                     when={
-                      status().policy.writeApprovalMode === "allow_autonomous"
+                      senderPolicy().writeApprovalMode === "allow_autonomous"
                     }
                     fallback={<T>Approval required</T>}
                   >
@@ -1238,6 +1262,40 @@ export const XWriteApprovalCard: Component<{
               </div>
             </div>
 
+            <Show
+              when={
+                isConnected() &&
+                (senders().length > 1 || !sender() || chosenSender()) &&
+                !canCollapse()
+              }
+            >
+              <label class="flex items-center gap-2 text-sm">
+                <T>Send from</T>
+                <select
+                  class="min-w-0 rounded-lg border border-border bg-background px-2 py-1.5"
+                  value={sender()?.id ?? ""}
+                  disabled={cardState() === "submitting"}
+                  onChange={(event) => {
+                    setChosenSender(event.currentTarget.value)
+                    setLocalPin("")
+                    setErrorMsg("")
+                  }}
+                >
+                  <Show when={!sender()}>
+                    <option value="" disabled>
+                      <T>Choose a connected X account</T>
+                    </option>
+                  </Show>
+                  <For each={senders()}>
+                    {(account) => (
+                      <option value={account.id}>
+                        {formatXAccountLabel(account.username, t)}
+                      </option>
+                    )}
+                  </For>
+                </select>
+              </label>
+            </Show>
             {/* Target summary for reply, repost, quote, or DM */}
             <Show
               when={

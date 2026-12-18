@@ -17,6 +17,7 @@ export type DesktopXReplySettings =
   | "verified"
 
 export interface DesktopXWriteRequest {
+  readonly senderAccountId?: string
   readonly proposalId?: string
   readonly idempotencyKey?: string
   readonly action: DesktopXWriteAction

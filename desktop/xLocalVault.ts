@@ -66,6 +66,7 @@ export interface XLocalSessionRecord {
 }
 
 interface SealedSessionPayload {
+  readonly accountId?: string
   readonly cookies: Readonly<Record<string, string>>
 }
 
@@ -75,6 +76,7 @@ interface StoredXSessionEnvelope {
   readonly connectedAt: string
   readonly policy: XLocalSessionPolicy
   /** base64 of safeStorage.encryptString(JSON.stringify(SealedSessionPayload)). */
+  readonly others?: readonly StoredXSessionEnvelope[]
   readonly sealed: string
 }
 
@@ -168,30 +170,53 @@ export class XLocalVault {
   }
 
   read(): XLocalSessionRecord | null {
+    return this.readAll()[0] ?? null
+  }
+
+  // A legacy v2 file is already a one-account vault. Keep the selected
+  // envelope first and preserve all other sealed blobs on every atomic write.
+  private envelopes(): StoredXSessionEnvelope[] {
     let raw: string
     try {
       const info = lstatSync(this.file)
-      if (info.isSymbolicLink() || !info.isFile()) return null
+      if (info.isSymbolicLink() || !info.isFile())
+        throw new Error("Refusing symlink at X local vault path.")
       raw = readFileSync(this.file, "utf8")
-    } catch {
-      return null
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return []
+      throw error
     }
+    const parsed: unknown = JSON.parse(raw)
+    if (!isStoredXSessionEnvelope(parsed)) throw new Error("Invalid X vault")
+    const { others = [], ...active } = parsed
+    if (!Array.isArray(others) || !others.every(isStoredXSessionEnvelope))
+      throw new Error("Invalid X accounts")
+    return [active, ...others]
+  }
 
-    let parsed: unknown
+  readAll(): XLocalSessionRecord[] {
+    if (!this.available()) return []
     try {
-      parsed = JSON.parse(raw)
+      const [active, ...others] = this.envelopes()
+      const selected = active && this.unseal(active)
+      // An unreadable default must not turn another account into the sender.
+      return selected
+        ? [selected, ...others.flatMap((item) => this.unseal(item) ?? [])]
+        : []
     } catch {
-      return null
+      return []
     }
-    if (!isStoredXSessionEnvelope(parsed)) return null
-    if (!this.available()) return null
+  }
 
+  private unseal(parsed: StoredXSessionEnvelope): XLocalSessionRecord | null {
     try {
       const decrypted = this.cipher.decryptString(
         Buffer.from(parsed.sealed, "base64")
       )
       const payload = JSON.parse(decrypted) as Partial<SealedSessionPayload>
       if (
+        (payload.accountId !== undefined &&
+          payload.accountId !== parsed.account.id) ||
         !payload.cookies ||
         typeof payload.cookies !== "object" ||
         Array.isArray(payload.cookies)
@@ -270,6 +295,7 @@ export class XLocalVault {
     }
 
     const secretPayload: SealedSessionPayload = {
+      accountId: record.account.id.trim(),
       cookies: sanitizedCookies,
     }
     const sealed = this.cipher
@@ -291,6 +317,35 @@ export class XLocalVault {
       sealed,
     }
 
+    const others = this.envelopes().filter(
+      (item) => item.account.id !== envelope.account.id
+    )
+    this.write([envelope, ...others])
+  }
+
+  select(id: string): boolean {
+    const entries = this.envelopes()
+    const selected = entries.find((entry) => entry.account.id === id)
+    if (!selected || !this.unseal(selected)) return false
+    this.write([
+      selected,
+      ...entries.filter((entry) => entry.account.id !== id),
+    ])
+    return true
+  }
+
+  remove(id: string): void {
+    const remaining = this.envelopes().filter(
+      (entry) => entry.account.id !== id
+    )
+    if (remaining.length) this.write(remaining)
+    else this.clear()
+  }
+
+  private write([active, ...others]: StoredXSessionEnvelope[]): void {
+    if (!active || lstatSync(this.dir).isSymbolicLink())
+      throw new Error("Invalid X vault")
+    const envelope = others.length ? { ...active, others } : active
     const tempFile = `${this.file}.${randomUUID()}.tmp`
     try {
       writeFileSync(tempFile, JSON.stringify(envelope), {

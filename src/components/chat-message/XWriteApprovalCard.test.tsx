@@ -156,6 +156,7 @@ describe("XWriteApprovalCard", () => {
 
     await waitFor(() => expect(executeSpy).toHaveBeenCalledTimes(1))
     expect(executeSpy).toHaveBeenCalledWith({
+      senderAccountId: "424242",
       proposalId: "prop-ui-1",
       action: "create_post",
       text: "Final user-edited tweet!",
@@ -917,5 +918,50 @@ describe("XWriteApprovalCard", () => {
       getStatusSpy.mockRestore()
       authSpy.mockRestore()
     }
+  })
+
+  it("preselects the requested sender and submits the account chosen on this reply", async () => {
+    const status = makeStatus()
+    const accounts = [
+      { ...status.account!, policy: status.policy },
+      { id: "222", username: "team", name: "Team", policy: status.policy },
+    ]
+    const execute = vi.fn(async () => ({
+      ok: true as const,
+      value: { action: "reply_post" as const, postId: "777" },
+    }))
+    const adapter: XWriteBridgeAdapter = {
+      getStatus: async () => ({ ...status, accounts }),
+      execute,
+    }
+    const proposal = fixture({
+      action: "reply_post",
+      toolName: "x_reply_post",
+      targetPostId: "123456",
+      targetAccount: "@Team",
+    })
+    render(() => (
+      <XWriteApprovalCard
+        proposal={proposal}
+        executeOptions={{ adapter }}
+        persistence={{
+          loadStatus: async () => "pending",
+          saveStatus: async () => {},
+        }}
+      />
+    ))
+    const picker = await screen.findByRole("combobox")
+    expect((picker as HTMLSelectElement).value).toBe("222")
+    fireEvent.change(picker, { target: { value: "424242" } })
+    flush()
+    fireEvent.click(screen.getByTestId("x-write-approve-button"))
+    await waitFor(() =>
+      expect(execute).toHaveBeenCalledWith(
+        expect.objectContaining({
+          senderAccountId: "424242",
+          targetPostId: "123456",
+        })
+      )
+    )
   })
 })

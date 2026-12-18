@@ -53,6 +53,9 @@ export interface XLocalStatus {
   readonly pendingAuth: boolean
   readonly userPresenceSupported: boolean
   readonly account: XLocalAccount | null
+  readonly accounts?: readonly (XLocalAccount & {
+    readonly policy: XLocalPolicy
+  })[]
   readonly connectedAt: string | null
   readonly policy: XLocalPolicy
 }
@@ -119,8 +122,7 @@ const X_NUMERIC_ID = /^[0-9]{1,24}$/
 
 /**
  * The connected X accounts a Desktop status describes, as chat-turn hints.
- * Desktop keeps one x.com session today (`status.account`); a future status
- * listing several (`accounts`) is reported in full, each account once.
+ * Older clients supply only the active account. List each connected ID once.
  */
 export function xLocalConnectedAccountHints(
   status:
@@ -297,6 +299,24 @@ export const xLocalAuthClient = {
     return { ok: true, value: unsupportedStatus() }
   },
 
+  async selectAccount(id: string): Promise<XLocalClientResult<XLocalStatus>> {
+    const bridge =
+      typeof window !== "undefined" ? window.dittoDesktop?.xLocalAuth : null
+    if (bridge) {
+      const res = await invokeBridge(() => bridge.selectAccount(id))
+      if (!res.ok) return res
+      return {
+        ok: true,
+        value: {
+          supported: true,
+          platform: "desktop",
+          ...res.value,
+        },
+      }
+    }
+    return { ok: false, code: "requires_desktop" }
+  },
+
   async connect(): Promise<XLocalClientResult<XLocalStatus>> {
     const bridge =
       typeof window !== "undefined" ? window.dittoDesktop?.xLocalAuth : null
@@ -324,16 +344,19 @@ export const xLocalAuthClient = {
     return { ok: true, value: false }
   },
 
-  async disconnect(): Promise<XLocalClientResult<XLocalDisconnectOutcome>> {
+  async disconnect(
+    accountId?: string
+  ): Promise<XLocalClientResult<XLocalDisconnectOutcome>> {
     const bridge =
       typeof window !== "undefined" ? window.dittoDesktop?.xLocalAuth : null
     if (bridge) {
-      return invokeBridge(() => bridge.disconnect())
+      return invokeBridge(() => bridge.disconnect(accountId))
     }
     return { ok: false, code: "requires_desktop" }
   },
 
   async updatePolicy(patch: {
+    accountId?: string
     requireUserPresence?: boolean
     writeApprovalMode?: XWriteApprovalMode
   }): Promise<XLocalClientResult<XLocalStatus>> {
