@@ -1083,4 +1083,40 @@ describe("XLocalAuthManager (device-only local x.com browser session)", () => {
     await manager.clearForSignOut()
     expect(reopened.readAll()).toEqual([])
   })
+
+  it("keeps an explicit sender across default changes and cancels only the removed sender", async () => {
+    const vault = makeVault()
+    for (const id of ["111", "222"])
+      vault.save({
+        account: { id, username: "user" + id, name: "Test" },
+        cookies: { auth_token: id, ct0: CT0_SECRET },
+        connectedAt: new Date().toISOString(),
+        policy: DEFAULT_X_LOCAL_POLICY,
+      })
+    const signals: AbortSignal[] = []
+    const manager = new XLocalAuthManager({
+      vault,
+      runSignIn: async () => ({ ok: false, code: "closed" }),
+      fetchImpl: async (url, init) => {
+        if (String(url).endsWith("/test")) signals.push(init!.signal!)
+        return new Response("ok")
+      },
+    })
+    const request = () =>
+      manager.executeAuthorizedXRequest({ url: "https://api.x.com/test" })
+    await manager.withSender("222", async () => {
+      await request()
+      manager.selectAccount("111")
+      await manager.withSender("111", async () => {
+        await request()
+        await manager.disconnect("111")
+        expect(signals[1]?.aborted).toBe(true)
+        await expect(request()).rejects.toMatchObject({ code: "cancelled" })
+      })
+      expect(signals[0]?.aborted).toBe(false)
+      await request()
+      await manager.clearForSignOut()
+      expect(signals[2]?.aborted).toBe(true)
+    })
+  })
 })

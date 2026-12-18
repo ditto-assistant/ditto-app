@@ -455,7 +455,7 @@ export class XLocalAuthManager {
   private activeAbortController = new AbortController()
   private readonly activeMediaPresenceGrants = new Map<
     XMediaPresenceGrant,
-    number
+    AbortSignal
   >()
   private stopped = false
 
@@ -486,32 +486,52 @@ export class XLocalAuthManager {
     this.logoutUrl = options.logoutUrl ?? X_LOGOUT_URL
   }
 
-  private resetActionKillSwitch(reason: string): void {
-    this.sessionGeneration += 1
-    this.activeMediaPresenceGrants.clear()
+  private readonly senderControllers = new Map<string, AbortController>()
+  private readonly sender = new AsyncLocalStorage<{
+    id: string
+    signal: AbortSignal
+  }>()
+
+  // Default-session operations are invalidated whenever the default changes.
+  // An explicitly selected sender survives changes to unrelated accounts.
+  private resetActionKillSwitch(reason: string, changedId?: string): void {
+    this.sessionGeneration++
     const previous = this.activeAbortController
     this.activeAbortController = new AbortController()
     previous.abort(new Error(reason))
+    for (const [id, controller] of this.senderControllers) {
+      if (changedId === id || this.stopped || reason === "x_sign_out") {
+        this.senderControllers.delete(id)
+        controller.abort(new Error(reason))
+      }
+    }
+    for (const [grant, signal] of this.activeMediaPresenceGrants) {
+      if (signal.aborted) this.activeMediaPresenceGrants.delete(grant)
+    }
   }
 
-  // Scope the entire write, including native prompts, retries and DM lookups,
-  // to one sender. Concurrent cards never change the Settings selection.
-  private readonly sender = new AsyncLocalStorage<{
-    id: string
-    generation: number
-  }>()
-
   withSender<T>(id: string, action: () => Promise<T>): Promise<T> {
-    return this.sender.run({ id, generation: this.sessionGeneration }, action)
+    const controller = this.senderControllers.get(id) ?? new AbortController()
+    this.senderControllers.set(id, controller)
+    return this.sender.run({ id, signal: controller.signal }, action)
+  }
+
+  private actionSignal(): AbortSignal {
+    const signal =
+      this.sender.getStore()?.signal ?? this.activeAbortController.signal
+    if (signal.aborted) throw new XLocalAuthError("cancelled")
+    return signal
   }
 
   private currentRecord(
-    records = this.vault.readAll()
+    snapshot = this.vault.snapshot()
   ): XLocalSessionRecord | null {
     const scope = this.sender.getStore()
-    if (!scope) return records[0] ?? null
-    if (scope.generation !== this.sessionGeneration) return null
-    return records.find((record) => record.account.id === scope.id) ?? null
+    if (!scope) return snapshot.active
+    if (scope.signal.aborted) return null
+    return (
+      snapshot.records.find((record) => record.account.id === scope.id) ?? null
+    )
   }
 
   selectAccount(id: string): XLocalConnectionStatus {
@@ -525,8 +545,12 @@ export class XLocalAuthManager {
     const vaultAvailable = this.vault.available()
     const storageBackend = this.vault.storageBackend()
     const userPresenceSupported = this.safeCanPromptUserPresence()
-    const records = vaultAvailable ? this.vault.readAll() : []
-    const record = this.currentRecord(records)
+    const snapshot = this.vault.snapshot()
+    const accounts = snapshot.records.map(({ account, policy }) => ({
+      ...account,
+      policy,
+    }))
+    const record = this.currentRecord(snapshot)
     if (!record) {
       return {
         connected: false,
@@ -534,6 +558,7 @@ export class XLocalAuthManager {
         storageBackend,
         pendingAuth: this.pendingSignIn,
         userPresenceSupported,
+        accounts,
         account: null,
         connectedAt: null,
         policy: { ...DEFAULT_X_LOCAL_POLICY },
@@ -545,7 +570,7 @@ export class XLocalAuthManager {
       storageBackend,
       pendingAuth: this.pendingSignIn,
       userPresenceSupported,
-      accounts: records.map(({ account, policy }) => ({ ...account, policy })),
+      accounts,
       account: { ...record.account },
       connectedAt: record.connectedAt,
       policy: { ...record.policy },
@@ -628,7 +653,7 @@ export class XLocalAuthManager {
         },
       }
       this.vault.save(record)
-      this.resetActionKillSwitch("x_connected")
+      this.resetActionKillSwitch("x_connected", account.id)
       this.pendingSignIn = false
       return this.status()
     } finally {
@@ -826,7 +851,7 @@ export class XLocalAuthManager {
     const record = this.vault.read()
     if (accountId !== undefined && record?.account.id !== accountId)
       throw new XLocalAuthError("not_connected")
-    this.resetActionKillSwitch("x_disconnected")
+    this.resetActionKillSwitch("x_disconnected", record?.account.id)
     this.cancelPendingConnect()
 
     if (record) this.vault.remove(record.account.id)
@@ -901,7 +926,7 @@ export class XLocalAuthManager {
     if (this.stopped) {
       throw new XLocalAuthError("stopped")
     }
-    const generation = this.sessionGeneration
+    const actionSignal = this.actionSignal()
     const record = this.currentRecord()
     if (!record) {
       throw new XLocalAuthError("not_connected")
@@ -934,7 +959,7 @@ export class XLocalAuthManager {
       throw new XLocalAuthError("user_presence_denied")
     }
 
-    if (this.stopped || generation !== this.sessionGeneration) {
+    if (this.stopped || actionSignal.aborted) {
       throw new XLocalAuthError("cancelled")
     }
 
@@ -943,7 +968,7 @@ export class XLocalAuthManager {
         this.activeMediaPresenceGrants.delete(grant)
       },
     })
-    this.activeMediaPresenceGrants.set(grant, generation)
+    this.activeMediaPresenceGrants.set(grant, actionSignal)
     return grant
   }
 
@@ -961,7 +986,7 @@ export class XLocalAuthManager {
       throw new XLocalAuthError("stopped")
     }
     const targetUrl = assertAllowedXWebUrl(options.url)
-    const generation = this.sessionGeneration
+    const actionSignal = this.actionSignal()
     const record = this.currentRecord()
     if (!record) {
       throw new XLocalAuthError("not_connected")
@@ -987,7 +1012,7 @@ export class XLocalAuthManager {
       const hasValidMediaGrant =
         options.presenceGrant !== undefined &&
         this.activeMediaPresenceGrants.get(options.presenceGrant) ===
-          generation &&
+          actionSignal &&
         isMediaUploadPresenceEndpoint(targetUrl)
 
       if (!hasValidMediaGrant) {
@@ -1005,13 +1030,13 @@ export class XLocalAuthManager {
       }
     }
 
-    if (this.stopped || generation !== this.sessionGeneration) {
+    if (this.stopped || actionSignal.aborted) {
       throw new XLocalAuthError("cancelled")
     }
 
     const combinedSignal = options.signal
-      ? AbortSignal.any([this.activeAbortController.signal, options.signal])
-      : this.activeAbortController.signal
+      ? AbortSignal.any([actionSignal, options.signal])
+      : actionSignal
 
     const headers = buildXWebAuthHeaders(
       record.cookies,

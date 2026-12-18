@@ -212,7 +212,9 @@ describe("XLocalAuthPanel", () => {
         storageBackend: "macos_keychain",
       },
     })
-    const selectAccount = vi.fn(async () => result([first, second]))
+    const selectAccount = vi
+      .fn(async () => result([first, second]))
+      .mockRejectedValueOnce(new Error("IPC failed"))
     const connect = vi.fn(async () => result([second, first]))
     Object.assign(window, {
       dittoDesktop: {
@@ -229,6 +231,11 @@ describe("XLocalAuthPanel", () => {
     expect((picker as HTMLSelectElement).value).toBe("222")
     fireEvent.change(picker, { target: { value: "111" } })
     await waitFor(() => expect(selectAccount).toHaveBeenCalledWith("111"))
+    await waitFor(() =>
+      expect((picker as HTMLSelectElement).disabled).toBe(false)
+    )
+    expect((picker as HTMLSelectElement).value).toBe("222")
+    fireEvent.change(picker, { target: { value: "111" } })
     await screen.findByText("First")
     expect(connect).toHaveBeenCalledTimes(1)
   })

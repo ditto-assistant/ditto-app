@@ -75,8 +75,8 @@ interface StoredXSessionEnvelope {
   readonly account: XLocalAccountMetadata
   readonly connectedAt: string
   readonly policy: XLocalSessionPolicy
-  /** base64 of safeStorage.encryptString(JSON.stringify(SealedSessionPayload)). */
   readonly others?: readonly StoredXSessionEnvelope[]
+  /** base64 of safeStorage.encryptString(JSON.stringify(SealedSessionPayload)). */
   readonly sealed: string
 }
 
@@ -170,12 +170,15 @@ export class XLocalVault {
   }
 
   read(): XLocalSessionRecord | null {
-    return this.readAll()[0] ?? null
+    return this.snapshot().active
   }
 
   // A legacy v2 file is already a one-account vault. Keep the selected
   // envelope first and preserve all other sealed blobs on every atomic write.
-  private envelopes(): StoredXSessionEnvelope[] {
+  private envelopes(): {
+    active?: StoredXSessionEnvelope
+    entries: StoredXSessionEnvelope[]
+  } {
     let raw: string
     try {
       const info = lstatSync(this.file)
@@ -183,29 +186,48 @@ export class XLocalVault {
         throw new Error("Refusing symlink at X local vault path.")
       raw = readFileSync(this.file, "utf8")
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return []
+      if ((error as NodeJS.ErrnoException).code === "ENOENT")
+        return { entries: [] }
       throw error
     }
-    const parsed: unknown = JSON.parse(raw)
-    if (!isStoredXSessionEnvelope(parsed)) throw new Error("Invalid X vault")
-    const { others = [], ...active } = parsed
-    if (!Array.isArray(others) || !others.every(isStoredXSessionEnvelope))
-      throw new Error("Invalid X accounts")
-    return [active, ...others]
+    // Treat malformed contents as missing sessions so a fresh sign-in can
+    // repair the vault. Filesystem failures above must still prevent writes.
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      return { entries: [] }
+    }
+    if (!parsed || typeof parsed !== "object") return { entries: [] }
+    const { others, ...active } = parsed as StoredXSessionEnvelope
+    const siblings = Array.isArray(others)
+      ? others.filter(isStoredXSessionEnvelope)
+      : []
+    return isStoredXSessionEnvelope(active)
+      ? { active, entries: [active, ...siblings] }
+      : { entries: siblings }
+  }
+
+  snapshot(): {
+    active: XLocalSessionRecord | null
+    records: XLocalSessionRecord[]
+  } {
+    const empty = { active: null, records: [] }
+    if (!this.available()) return empty
+    try {
+      const { active: first, entries } = this.envelopes()
+      const active = first ? this.unseal(first) : null
+      const remaining = entries.flatMap((item) =>
+        item === first ? [] : (this.unseal(item) ?? [])
+      )
+      return { active, records: active ? [active, ...remaining] : remaining }
+    } catch {
+      return empty
+    }
   }
 
   readAll(): XLocalSessionRecord[] {
-    if (!this.available()) return []
-    try {
-      const [active, ...others] = this.envelopes()
-      const selected = active && this.unseal(active)
-      // An unreadable default must not turn another account into the sender.
-      return selected
-        ? [selected, ...others.flatMap((item) => this.unseal(item) ?? [])]
-        : []
-    } catch {
-      return []
-    }
+    return this.snapshot().records
   }
 
   private unseal(parsed: StoredXSessionEnvelope): XLocalSessionRecord | null {
@@ -317,14 +339,14 @@ export class XLocalVault {
       sealed,
     }
 
-    const others = this.envelopes().filter(
+    const others = this.envelopes().entries.filter(
       (item) => item.account.id !== envelope.account.id
     )
     this.write([envelope, ...others])
   }
 
   select(id: string): boolean {
-    const entries = this.envelopes()
+    const { entries } = this.envelopes()
     const selected = entries.find((entry) => entry.account.id === id)
     if (!selected || !this.unseal(selected)) return false
     this.write([
@@ -335,7 +357,7 @@ export class XLocalVault {
   }
 
   remove(id: string): void {
-    const remaining = this.envelopes().filter(
+    const remaining = this.envelopes().entries.filter(
       (entry) => entry.account.id !== id
     )
     if (remaining.length) this.write(remaining)

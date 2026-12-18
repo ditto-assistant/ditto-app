@@ -214,10 +214,10 @@ export const XLocalAuthPanel: Component<XLocalAuthPanelProps> = (props) => {
         setDisconnectNotice(
           outcome.revokedRemotely
             ? t(
-                "Disconnected and signed out your session on X. All local X actions stopped immediately."
+                "Disconnected and signed out your session on X. Other accounts stay connected."
               )
             : t(
-                "Removed your local X session and stopped all local X actions. X could not be reached to confirm remote logout — you can also sign out of this session in X Settings."
+                "Removed this local X session. X could not be reached to confirm remote logout — you can also sign out of this session in X Settings."
               )
         )
         await refreshStatus(true)
@@ -328,6 +328,19 @@ export const XLocalAuthPanel: Component<XLocalAuthPanelProps> = (props) => {
                 when={current().connected && current().account}
                 fallback={
                   <div class="flex flex-wrap items-center gap-2">
+                    <For each={current().accounts}>
+                      {(account) => (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={busy()}
+                          onClick={() => void selectAccount(account.id)}
+                        >
+                          <T>Use saved account</T>{" "}
+                          {formatXAccountLabel(account.username, t)}
+                        </Button>
+                      )}
+                    </For>
                     <Button
                       type="button"
                       variant="default"
@@ -391,9 +404,11 @@ export const XLocalAuthPanel: Component<XLocalAuthPanelProps> = (props) => {
                           class="rounded-lg border border-border bg-background px-2 py-1.5"
                           disabled={busy()}
                           value={current().account!.id}
-                          onChange={(event) =>
-                            void selectAccount(event.currentTarget.value)
-                          }
+                          onChange={(event) => {
+                            const id = event.currentTarget.value
+                            event.currentTarget.value = current().account!.id
+                            void selectAccount(id)
+                          }}
                         >
                           <For each={current().accounts}>
                             {(account) => (
