@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Review attachments before sending",
+      "features": [
+        {
+          "type": "new",
+          "title": "Preview files in message approvals",
+          "description": "Open attachments from chat, email, and Telegram approval cards to review them before approving a message."
+        }
+      ]
+    }
+  ]
+}
