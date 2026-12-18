@@ -94,8 +94,10 @@ export function createJumpLatestPress(): JumpLatestPress {
       const wasTouch = touchPress
       touchPress = false
       // Pointer presses never focus the pill (mousedown is cancelled above),
-      // so a focused pill means Enter or Space.
-      if (pill && document.activeElement === pill) {
+      // so a focused pill means Enter or Space. A touch press on a pill that
+      // kept focus from earlier keyboard use stays on the touch path: moving
+      // focus to the composer would summon the soft keyboard.
+      if (pill && !wasTouch && document.activeElement === pill) {
         focusAfterJump(pill)
         return
       }

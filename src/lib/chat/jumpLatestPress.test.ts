@@ -110,6 +110,14 @@ describe("createJumpLatestPress", () => {
       expect(document.activeElement).toBe(shell)
     })
 
+    it("keeps a touch press on a still-focused pill on the touch path", () => {
+      const { pill, composer } = layout()
+      pill.focus()
+      const { handlers } = press("touch")
+      handlers.release(pill)
+      expect(document.activeElement).not.toBe(composer)
+    })
+
     it("does not move focus when a pointer press left the pill unfocused", () => {
       const { pill, composer } = layout()
       const other = document.createElement("button")
