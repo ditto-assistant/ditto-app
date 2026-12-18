@@ -375,7 +375,8 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
       })
     ).rejects.toMatchObject({
       code: "x_api_error",
-      message: "X rejected the request: HTTP 404",
+      message:
+        "X rejected the request: HTTP 404 [POST api.x.com/graphql CreateTweet, attempt 2, empty]",
       explicitRejection: true,
       httpStatus: 404,
     })
@@ -411,9 +412,9 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
     // Explicit 404 releases the proposal ledger entry so nothing is locked as sent.
     expect(ledger.get("prop-reply-404-repro")).toBeNull()
     expect(logs).toEqual([
-      "X local write returned HTTP 404",
+      "X local write returned HTTP 404 [POST api.x.com/graphql CreateTweet, attempt 1, empty]",
       "X CreateTweet id rotated; retrying with x.com's current id",
-      "X local write returned HTTP 404",
+      "X local write returned HTTP 404 [POST api.x.com/graphql CreateTweet, attempt 2, empty]",
     ])
 
     // A second approval click within the 60s reuse window reuses the cached
@@ -428,7 +429,8 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
       })
     ).rejects.toMatchObject({
       code: "x_api_error",
-      message: "X rejected the request: HTTP 404",
+      message:
+        "X rejected the request: HTTP 404 [POST api.x.com/graphql CreateTweet, attempt 1, empty]",
       explicitRejection: true,
       httpStatus: 404,
     })
