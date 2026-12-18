@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Set your Account name",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See the 255-character name limit",
+          "description": "First and last names in Account settings now show the 255-character limit when reached. Names over the limit are marked invalid, and you’ll need to shorten them before saving."
+        }
+      ]
+    }
+  ]
+}

@@ -77349,6 +77349,74 @@
     "Prevent duplicate messages after reconnecting": {
       "hash": "463658763ac24204",
       "source": "Prevent duplicate messages after reconnecting"
+    },
+    "Check the draft, original post and account on X before sending. Your browser may be signed in to a different account.": {
+      "source": "Check the draft, original post and account on X before sending. Your browser may be signed in to a different account.",
+      "hash": "a20f67ab65bcb506"
+    },
+    "Ditto Browser is unavailable. Use Finish on X instead.": {
+      "source": "Ditto Browser is unavailable. Use Finish on X instead.",
+      "hash": "b596149267f5a51f"
+    },
+    "Ditto Desktop now resolves saved X account IDs to their handles when possible, making it easier to recognize which account you’re using.": {
+      "source": "Ditto Desktop now resolves saved X account IDs to their handles when possible, making it easier to recognize which account you’re using.",
+      "hash": "f761e6420e150c21"
+    },
+    "Ditto now reserves space for previews for the first eight standalone links in a message, helping keep the chat steady as you scroll. Other links remain usable, and their preview details load when they’re near the screen.": {
+      "source": "Ditto now reserves space for previews for the first eight standalone links in a message, helping keep the chat steady as you scroll. Other links remain usable, and their preview details load when they’re near the screen.",
+      "hash": "fc5b2df9e0a65e70"
+    },
+    "Finish on X": {
+      "source": "Finish on X",
+      "hash": "2d8ec2fc1c0a3fe0"
+    },
+    "Intended sender": {
+      "source": "Intended sender",
+      "hash": "1a5ae7b6141ddcd3"
+    },
+    "Keep chat in place as previews load": {
+      "source": "Keep chat in place as previews load",
+      "hash": "01f3ce34edcdaa8a"
+    },
+    "Open in Ditto Browser": {
+      "source": "Open in Ditto Browser",
+      "hash": "f14abd3c900a2c31"
+    },
+    "Recognize saved X accounts": {
+      "source": "Recognize saved X accounts",
+      "hash": "69dccd9689b1928d"
+    },
+    "Show account handles when available": {
+      "source": "Show account handles when available",
+      "hash": "053bfb35cd6590be"
+    },
+    "Steadier link previews while scrolling": {
+      "source": "Steadier link previews while scrolling",
+      "hash": "4c7ba45a71c9a68e"
+    },
+    "Finish your reply in Ditto Browser": {
+      "hash": "18d51873024fc810",
+      "source": "Finish your reply in Ditto Browser"
+    },
+    "First and last names in Account settings now show the 255-character limit when reached. Names over the limit are marked invalid, and you’ll need to shorten them before saving.": {
+      "hash": "286456214e427051",
+      "source": "First and last names in Account settings now show the 255-character limit when reached. Names over the limit are marked invalid, and you’ll need to shorten them before saving."
+    },
+    "If X rejects a reply, Ditto Desktop can open a prefilled composer in Ditto Browser so you can finish it there. The reply card also gives clearer information when a request is rejected.": {
+      "hash": "86700687f51e2d0f",
+      "source": "If X rejects a reply, Ditto Desktop can open a prefilled composer in Ditto Browser so you can finish it there. The reply card also gives clearer information when a request is rejected."
+    },
+    "Recover from a rejected X reply": {
+      "hash": "26e5ff5f72bbe473",
+      "source": "Recover from a rejected X reply"
+    },
+    "See the 255-character name limit": {
+      "hash": "78bcc3cd57cb72e4",
+      "source": "See the 255-character name limit"
+    },
+    "Set your Account name": {
+      "hash": "7b4181d295a1cf9c",
+      "source": "Set your Account name"
     }
   }
 }
