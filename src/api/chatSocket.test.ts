@@ -1302,7 +1302,7 @@ describe("createChatSocketClient", () => {
     })
   })
 
-  it("restores graph scope on a resume miss", async () => {
+  it("restores graph scope and turnID on a resume miss", async () => {
     const { client, sockets } = makeClient()
     const events: ChatSocketEvent[] = []
     client.onEvent((event) => events.push(event))
@@ -1312,6 +1312,7 @@ describe("createChatSocketClient", () => {
     sockets[0].serverEvent({
       type: "stream.start",
       streamID: "stream-miss",
+      turnID: "turn-miss-1",
       graphID: "app_company_owner",
       threadID: "main",
       seq: 1,
@@ -1327,6 +1328,7 @@ describe("createChatSocketClient", () => {
       type: "resume.miss",
       graphID: "app_company_owner",
       threadID: "main",
+      turnID: "turn-miss-1",
     })
     client.close()
   })

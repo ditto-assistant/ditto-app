@@ -1637,6 +1637,45 @@ export interface QueueSnapshotPatch {
  * when the frame is not a queue snapshot. A messages snapshot yields one patch
  * (the frame's agent); a summary snapshot yields one patch per agent in its list.
  */
+export interface QueueCompletedPairLink {
+  graphID: string
+  agentID: string
+  turnID: string
+  pairID: string
+}
+
+/**
+ * Extract durable `turnID -> resultPairID` links carried by a
+ * `queue.messages.snapshot` frame so active and background threads can
+ * reconcile sent rows whose `pair.created`/`stream.done` frames were missed
+ * (for example, Android PWA backgrounding followed by `resume.miss`).
+ */
+export function queueSnapshotCompletedPairs(
+  event: ChatSocketEvent
+): QueueCompletedPairLink[] {
+  if (event.type !== "queue.messages.snapshot") return []
+  const agentID = agentIDForEvent(event)
+  if (!agentID) return []
+  const links: QueueCompletedPairLink[] = []
+  for (const raw of readSnapshotItems(event.data)) {
+    const parsed = ChatSocketEventSchema.safeParse(raw)
+    if (!parsed.success) continue
+    const row = parsed.data
+    const turnID = row.turnID || row.messageID || row.id
+    const pairID = (row.metadata as { resultPairID?: unknown } | null)
+      ?.resultPairID
+    if (turnID && typeof pairID === "string" && pairID) {
+      links.push({
+        graphID: row.graphID || event.graphID,
+        agentID: row.agentID || agentID,
+        turnID,
+        pairID,
+      })
+    }
+  }
+  return links
+}
+
 export function planQueueSnapshot(
   event: ChatSocketEvent
 ): QueueSnapshotPatch[] | null {
