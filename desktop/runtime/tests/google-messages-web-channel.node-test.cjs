@@ -226,8 +226,13 @@ test("transient status rejection keeps the pairing poll active", async t => {
     webConnector.status = status
     throw new Error("temporary")
   }
+  t.mock.timers.enable({ apis: ["setTimeout"] })
   channel.observe({loginPending:true}, channel.generation)
-  await new Promise(resolve => setTimeout(resolve, 3300))
+  t.mock.timers.tick(1500)
+  await Promise.resolve()
+  assert.ok(!events.some(event => event.event.startsWith("login.")))
+  t.mock.timers.tick(1500)
+  await Promise.resolve()
   assert.ok(events.some(event => event.event === "login.completed"))
   assert.ok(!events.some(event => event.event === "login.failed"))
 })
