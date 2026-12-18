@@ -1196,7 +1196,9 @@ async function oneRun(
     )
     phases.push(
       await phase(page, cdp, "pane", run, async () => {
-        await page.locator('.studio-mode-tab[data-mode="code"]:visible').click()
+        // Code is in the Tools launcher (DITTO-4076).
+        await page.locator(".launcher__trigger:visible").first().click()
+        await page.getByRole("menuitem", { name: "Code", exact: true }).click()
         const toggle = page.locator(
           ".code-routers-section .studio-section-toggle:visible"
         )

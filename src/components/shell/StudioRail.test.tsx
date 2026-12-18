@@ -195,7 +195,6 @@ describe("StudioRail", () => {
       "Search",
       "New chat",
       "Tools",
-      "Code",
       "Ditto, 120 unread messages",
       "Telegram, 98 unread messages",
       "GroupMe",
@@ -238,8 +237,8 @@ describe("StudioRail", () => {
       within(rail).getByRole("button", { name: "New agent" })
     )
     expect(mocks.openNewAgent).toHaveBeenCalledOnce()
-    await fireEvent.click(within(rail).getByRole("button", { name: "Code" }))
-    expect(mocks.openPrimary).toHaveBeenCalledWith("code")
+    // Code moved into the Tools launcher; the rail has no Code button.
+    expect(within(rail).queryByRole("button", { name: "Code" })).toBeNull()
   })
 
   it("marks the chat app whose chat is open, as the pane does", () => {
@@ -343,7 +342,7 @@ describe("StudioRail", () => {
     expect(faces()).toBe(24)
   })
 
-  it("renders the animated MemoryOrb in the departed selected agent slot without disturbing badges", () => {
+  it("keeps the selected agent avatar visible without disturbing badges", () => {
     claimPixelStage("romanee")
     renderRail()
     const rail = screen.getByRole("navigation", { name: "Collapsed sidebar" })
@@ -352,6 +351,9 @@ describe("StudioRail", () => {
     expect(romanee).toHaveAttribute("aria-current", "page")
     expect(
       romanee.querySelector('[data-testid="sidebar-memory-orb"]')
+    ).toBeNull()
+    expect(
+      romanee.querySelector(".pixel-avatar--active .pixel-avatar__svg")
     ).not.toBeNull()
     expect(ditto.querySelector('[data-testid="sidebar-memory-orb"]')).toBeNull()
     expect(ditto.querySelector(".studio-rail__badge")).toHaveTextContent("99+")
@@ -370,6 +372,9 @@ describe("StudioRail", () => {
     expect(activeDitto).toHaveAttribute("aria-current", "page")
     expect(
       activeDitto.querySelector('[data-testid="sidebar-memory-orb"]')
+    ).toBeNull()
+    expect(
+      activeDitto.querySelector(".pixel-avatar--active .pixel-avatar__svg")
     ).not.toBeNull()
     expect(activeDitto.querySelector(".studio-rail__badge")).toHaveTextContent(
       "99+"

@@ -6,6 +6,8 @@ Status: **Flagged OFF by default** (`x_local_auth`).
 
 Let a user connect their own X account directly from the open-source Ditto Desktop app — **without registering an X Developer Portal app, without any OAuth `client_id`, and without paying X API developer fees** — just like Ditto Desktop's local Discord and Google Messages connections.
 
+In **Settings → Apps → X**, use **Add X account** for each additional login. Each login uses a fresh sign-in window and its own approval settings. Adding an account makes it the default. Choose a different default to manage its settings or disconnect it. On an approval card, **Send from** changes the sender for that action alone. An unavailable requested handle requires an explicit choice.
+
 Every X session credential (`auth_token`, `ct0`, and minimal session cookies) stays strictly on the user's device:
 
 1. **Zero cloud credential custody**: No X session cookie (`auth_token`, `ct0`, `twid`, `kdt`), CSRF token, or auth header ever leaves the user's device or is sent to, logged by, or stored in Ditto cloud (`backend`, Postgres, Redis, or cloud logs).
@@ -16,9 +18,9 @@ Every X session credential (`auth_token`, `ct0`, and minimal session cookies) st
    - Hosted web browsers and mobile webviews cannot store X session cookies locally; Settings explicitly directs the user to Ditto Desktop.
 3. **Strict process isolation**:
    - Raw cookies live exclusively inside the Electron main process.
-   - The preload bridge (`desktop/preloadXLocalAuth.ts`) exposes only sanitized connection metadata (`connected`, `@username`, display name, storage backend, policy settings) and lifecycle actions (`connect`, `cancel`, `disconnect`, `updatePolicy`). Raw cookies never cross IPC to the renderer.
+   - The preload bridge (`desktop/preloadXLocalAuth.ts`) exposes only sanitized connection metadata (`connected`, `@username`, display name, storage backend, policy settings) and lifecycle actions (`connect`, `selectAccount`, `cancel`, `disconnect`, `updatePolicy`). Raw cookies never cross IPC to the renderer.
 4. **Immediate revocation & kill switch**:
-   - One-tap **Disconnect X** immediately increments `sessionGeneration`, aborts all in-flight local X requests (`AbortController`), cancels any open sign-in browser/window, posts directly to X's session logout endpoint (`POST https://x.com/i/api/1.1/account/logout.json`) to invalidate the session server-side on X, and unconditionally wipes the local vault file even if offline.
+   - One-tap **Disconnect X** immediately increments `sessionGeneration`, aborts all in-flight local X requests (`AbortController`), cancels any open sign-in browser/window, posts directly to X's session logout endpoint (`POST https://x.com/i/api/1.1/account/logout.json`) to invalidate the session server-side on X, and removes the selected account locally even if offline. Other accounts remain connected.
    - Quitting Ditto Desktop (`before-quit`) immediately aborts all in-flight X actions and closes any sign-in window.
    - Signing out of Ditto or switching Ditto accounts (`desktop:clear-auth-session` / `onAccountSwitch`) disconnects, revokes best-effort, and wipes the local X vault.
 5. **User-configurable safety controls (human-supervised AND autonomous agent modes)**:
@@ -34,7 +36,7 @@ Every X session credential (`auth_token`, `ct0`, and minimal session cookies) st
 | **X Developer App / API Cost**                               | Typefully owns a confidential X API app and pays X API fees.   | Requires a registered Public Client `client_id`; Ditto pays X API usage & risks `client_id` abuse from open-source forks. | **Zero X Developer App. Zero `client_id`. Zero X API fees.** Runs through the user's own `x.com` session (same model as Ditto's local Discord and Google Messages). |
 | **Credential custody**                                       | Stored in Typefully's cloud DB (centralized breach target).    | Stored in device Keychain.                                                                                                | Stored **only** in the user's device Keychain (`safeStorage`). Zero rows in Ditto cloud.                                                                            |
 | **Feature parity (X Premium long posts, PIN-encrypted DMs)** | Limited to official X API v2 endpoints (no PIN-encrypted DMs). | Limited to official X API v2 endpoints (no PIN-encrypted DMs).                                                            | **Full `x.com` parity**, including X Premium posts, media/SRT workflows, and X's PIN-protected encrypted DMs.                                                       |
-| **Revocation & kill switch**                                 | Server-side disconnect; cloud jobs can race.                   | RFC 7009 revoke + local Keychain wipe.                                                                                    | Immediate `AbortController` kill + direct `POST https://x.com/i/api/1.1/account/logout.json` + unconditional Keychain vault wipe.                                   |
+| **Revocation & kill switch**                                 | Server-side disconnect; cloud jobs can race.                   | RFC 7009 revoke + local Keychain wipe.                                                                                    | Immediate `AbortController` kill + direct `POST https://x.com/i/api/1.1/account/logout.json` + removal of the selected session.                                     |
 
 ### Existing X Touchpoints in Ditto (Verified Baseline)
 

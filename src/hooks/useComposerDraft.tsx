@@ -136,6 +136,14 @@ export function useComposerDraft(
 ): ComposerDraft {
   const { user, accountScopedStateVersion } = useAuth()
   const queryClient = useQueryClient()
+  // Keep the query object's identity for the mirror WeakMaps. An exact
+  // QueryCache.find still walks every cached query on every thread switch.
+  const cachedDraft = (current: DraftScope) => {
+    const { queryHash } = queryClient.defaultQueryOptions({
+      queryKey: [...composerDraftKey(current), current.uid],
+    })
+    return queryClient.getQueryCache().get(queryHash)
+  }
   const [durable, setDurable] = createSignal(true)
 
   const enabled = () => options.enabled?.() ?? true
@@ -230,10 +238,7 @@ export function useComposerDraft(
         const key = [...composerDraftKey(current), current.uid]
         // A missing or pending query already starts its own fetch. Avoid a
         // second request, and join a cached query's in-flight read if any.
-        const cached = queryClient.getQueryCache().find({
-          queryKey: key,
-          exact: true,
-        })
+        const cached = cachedDraft(current)
         if (!cached) return
         if (!cached.state.dataUpdatedAt) {
           // A cold query already fetching will provide its own fresh copy.
@@ -294,11 +299,6 @@ export function useComposerDraft(
     refetchOnMount: false, // only fetch on initial load per composer
   })
 
-  const cachedDraft = (current: DraftScope) =>
-    queryClient.getQueryCache().find({
-      queryKey: [...composerDraftKey(current), current.uid],
-      exact: true,
-    })
   const failedMirror = (current: DraftScope) => {
     const cached = cachedDraft(current)
     return cached ? failedMirrorDrafts.get(cached) : undefined

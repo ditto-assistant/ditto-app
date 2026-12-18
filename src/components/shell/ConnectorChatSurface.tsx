@@ -6479,9 +6479,9 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
           // collapse the focused dock under the pointer before the click.
           onPointerDown={jumpLatestPress.onPointerDown}
           onMouseDown={jumpLatestPress.onMouseDown}
-          onClick={() => {
+          onClick={(event) => {
             jumpToLatest()
-            jumpLatestPress.release()
+            jumpLatestPress.release(event.currentTarget)
           }}
         >
           <ChevronDown size={16} aria-hidden="true" />

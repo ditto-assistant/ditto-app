@@ -173,6 +173,7 @@ import {
   SHARE_MEMORY_OWNER,
   shareMemorySharesToMe,
 } from "./scenarios/shareMemory"
+import { isNoveltySearchScenario } from "./scenarios/noveltySearch"
 import {
   WIDE_CSV_ARTIFACT_ID,
   WIDE_CSV_PATH,
@@ -2030,7 +2031,7 @@ export const simulatorExternalMemories = [
 // Graphs Maya subscribes to (Settings > Knowledge graphs). routes/memory.ts
 // appends on subscribe and removes on unsubscribe.
 export const simulatorKGSubscriptions = (
-  isShareMemoryScenario()
+  isShareMemoryScenario() || isNoveltySearchScenario()
     ? []
     : [
         {
@@ -2157,25 +2158,27 @@ export const simulatorFeedbackReports: SimulatorFeedbackReport[] = [
 ]
 
 // The share-memory demo starts with only Sam's invitation from Maya (or, on
-// Maya's side, none).
-const simulatorSharesToMe = isShareMemoryScenario()
-  ? isShareMemoryFriendScenario()
-    ? shareMemorySharesToMe()
-    : []
-  : [
-      {
-        id: 91,
-        graphUserId: "sim-sharer",
-        kgId: "shared_graph",
-        graphUsername: "ariadne",
-        graphFirstName: "Ariadne",
-        graphLastName: "Tester",
-        graphTitle: "Shared research",
-        graphDescription: "Simulator invitation",
-        createdAt: simulatorTimestamp,
-        updatedAt: simulatorTimestamp,
-      },
-    ]
+// Maya's side, none). The Novelty Search demo starts with none too.
+const simulatorSharesToMe = isNoveltySearchScenario()
+  ? []
+  : isShareMemoryScenario()
+    ? isShareMemoryFriendScenario()
+      ? shareMemorySharesToMe()
+      : []
+    : [
+        {
+          id: 91,
+          graphUserId: "sim-sharer",
+          kgId: "shared_graph",
+          graphUsername: "ariadne",
+          graphFirstName: "Ariadne",
+          graphLastName: "Tester",
+          graphTitle: "Shared research",
+          graphDescription: "Simulator invitation",
+          createdAt: simulatorTimestamp,
+          updatedAt: simulatorTimestamp,
+        },
+      ]
 const simulatorDismissedSharesToMe = new Set<string>()
 
 export const simulatorInsightReport = {
@@ -7104,6 +7107,11 @@ const handleSimulatorRequest = (
         endpoints: [],
       },
     }
+  }
+
+  // Metadata URL clients have no registered Ditto app profile.
+  if (method === "GET" && path.startsWith("/api/v5/consent-profile/")) {
+    return { handled: true, status: 404, body: { message: "App not found" } }
   }
 
   if (path === "/api/v2/mcp/servers") {

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place in the Library",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep keyboard focus when opening a subject",
+          "description": "When you open a subject from the Library, keyboard focus now moves to that subject in the new view instead of dropping away. Subject details also remain available to assistive technologies."
+        }
+      ]
+    }
+  ]
+}

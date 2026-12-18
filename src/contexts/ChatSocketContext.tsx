@@ -103,6 +103,7 @@ import {
   planQueueMessage,
   planQueueSnapshot,
   planStreamEvent,
+  queueSnapshotCompletedPairs,
   type QueueSnapshotPatch,
   SESSIONS_HEAD_REFRESH,
   streamSessionIDForEvent,
@@ -121,7 +122,7 @@ import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
 import { wasTurnStopRequested } from "@/lib/stopRequestedTurns"
 import { wasUnreadableThreadReported } from "@/lib/chat/unreadableThreads"
 import { announceStrongestModel } from "@/lib/strongestModelNotice"
-import { applyChatEmoteEvent, notifyMemoryOrbPulse } from "@/lib/chatEmote"
+import { applyChatEmoteEvent } from "@/lib/chatEmote"
 import {
   applyChatProgressEvent,
   beginChatProgressTurn,
@@ -900,6 +901,10 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
             turnID: event.turnID || event.messageID || undefined,
           })
           conversation.invalidateConversation(event.threadID, event.graphID)
+          void queryClient.invalidateQueries({
+            queryKey: chatQueueKey(event.graphID, event.threadID),
+            exact: true,
+          })
           return
         }
 
@@ -932,6 +937,14 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         const snapshotPatches = planQueueSnapshot(event)
         if (snapshotPatches) {
           applyQueuePatches(snapshotPatches)
+          for (const link of queueSnapshotCompletedPairs(event)) {
+            conversation.adoptQueuedTurnPair?.(
+              link.agentID,
+              link.graphID,
+              link.turnID,
+              link.pairID
+            )
+          }
           return
         }
         const messagePatches = planQueueMessage(event)
@@ -1131,7 +1144,6 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
               streamPlan.identity
             )
           } else if (streamPlan.phase === "seed-memories") {
-            notifyMemoryOrbPulse(streamPlan.graphId, streamPlan.sessionId)
             conversation.addRemoteSeedMemories(
               streamPlan.sessionId,
               streamPlan.data,

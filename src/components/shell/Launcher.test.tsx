@@ -25,7 +25,11 @@ const mocks = vi.hoisted(() => ({
     | "googlemessages"
   )[],
   openPrimary: vi.fn(),
+  student: false,
+  prepare: vi.fn(),
 }))
+
+vi.mock("./prepareTool", () => ({ prepareTool: mocks.prepare }))
 
 // Settings entry points read the onboarding stage, scoped to this account.
 vi.mock("@/hooks/useAuth", () => ({
@@ -53,6 +57,13 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
     openArchive: vi.fn(),
   }),
 }))
+// The real activeGraphIsStudent reads these fields.
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => () => ({
+    isStudent: mocks.student,
+    role: mocks.student ? "student" : "owner",
+  }),
+}))
 vi.mock("@/hooks/useHomeScreen", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/useHomeScreen")>()),
   mainSurface: () => "chats",
@@ -64,6 +75,8 @@ afterEach(() => {
   mocks.apps = []
   mocks.localServices = []
   mocks.openPrimary.mockClear()
+  mocks.prepare.mockClear()
+  mocks.student = false
   delete (window as { dittoDesktop?: unknown }).dittoDesktop
 })
 
@@ -91,6 +104,62 @@ describe("Tools launcher", () => {
         /router-|^Slack$|^Settings$|^Ditto Code$|^Connect apps$/
       )
     ).toBeNull()
+  })
+
+  it("prepares Code on opening Tools without navigating", async () => {
+    render(() => <Launcher />)
+    await openLauncher()
+    expect(mocks.prepare.mock.calls).toEqual([["code"]])
+    expect(mocks.openPrimary).not.toHaveBeenCalled()
+  })
+
+  it("warms bundled Temporary Chat and Memory on desktop menu open", async () => {
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+      platform: "electron",
+    }
+    render(() => <Launcher />)
+    await openLauncher()
+    expect(mocks.prepare.mock.calls).toEqual([
+      ["code"],
+      ["temporary"],
+      ["memories"],
+    ])
+    expect(mocks.openPrimary).not.toHaveBeenCalled()
+  })
+
+  it("prepares only the pointed route without navigating", async () => {
+    render(() => <Launcher />)
+    const menu = await openLauncher()
+    mocks.prepare.mockClear()
+    await fireEvent.pointerEnter(
+      within(menu).getByRole("menuitem", { name: "Library" })
+    )
+    expect(mocks.prepare.mock.calls).toEqual([["files"]])
+    expect(mocks.openPrimary).not.toHaveBeenCalled()
+  })
+
+  it("opens Code from Tools, where the Chat/Code toggle used to be", async () => {
+    render(() => <Launcher />)
+    const menu = await openLauncher()
+    const items = within(menu)
+      .getAllByRole("menuitem")
+      .map((item) => item.textContent?.trim())
+    expect(items[0]).toBe("Code")
+    const code = within(menu).getByRole("menuitem", { name: "Code" })
+    await fireEvent.pointerDown(code, { pointerType: "mouse", button: 0 })
+    await fireEvent.pointerUp(code, { pointerType: "mouse", button: 0 })
+    await fireEvent.click(code)
+    flush()
+    expect(mocks.openPrimary).toHaveBeenCalledWith("code")
+  })
+
+  it("leaves Code out of a student space's Tools", async () => {
+    mocks.student = true
+    render(() => <Launcher />)
+    const menu = await openLauncher()
+    expect(within(menu).queryByRole("menuitem", { name: "Code" })).toBeNull()
+    expect(mocks.prepare).not.toHaveBeenCalledWith("code")
+    expect(within(menu).getByText("Library")).toBeVisible()
   })
 
   it("does not duplicate Discord under On this Mac when desktop channels are available", async () => {

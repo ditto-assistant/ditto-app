@@ -6,7 +6,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { FLAG_ANDROID_RENDERING_STABILITY } from "@/api/features"
 import { setTestFlags } from "@/test/featureFlags"
 
@@ -24,6 +24,61 @@ afterEach(() => {
 })
 
 describe("ChatScroller", () => {
+  it("delays the newer-message status without moving cached rows and resets on a switch", () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      }
+    )
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    try {
+      const [key, setKey] = createSignal("a")
+      const [fetching, setFetching] = createSignal(true)
+      const [streaming, setStreaming] = createSignal(false)
+      render(() => (
+        <ChatScroller
+          resetKey={key()}
+          loadingNewer={fetching()}
+          isStreaming={streaming()}
+        >
+          <div>Cached reply</div>
+        </ChatScroller>
+      ))
+      flush()
+      const row = screen.getByText("Cached reply")
+      const view = document.querySelector<HTMLElement>(".chat-scroll-view")!
+      const tick = (ms: number) => {
+        vi.advanceTimersByTime(ms)
+        flush()
+      }
+      tick(100)
+      expect(screen.queryByRole("status")).toBeNull()
+      setKey("b")
+      flush()
+      view.scrollTop = -90
+      tick(50)
+      expect(screen.queryByRole("status")).toBeNull()
+      tick(80)
+      const status = screen.getByRole("status")
+      expect(status).toHaveTextContent("Loading newer messages…")
+      expect(view.contains(status)).toBe(false)
+      expect(screen.getByText("Cached reply")).toBe(row)
+      expect(view.scrollTop).toBe(-90)
+      setFetching(false)
+      flush()
+      expect(screen.queryByRole("status")).toBeNull()
+      setFetching(true)
+      setStreaming(true)
+      flush()
+      tick(200)
+      expect(screen.queryByRole("status")).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("exposes nonempty underfilled history for automatic loading and fallback", async () => {
     vi.stubGlobal(
       "ResizeObserver",
@@ -46,6 +101,28 @@ describe("ChatScroller", () => {
     })
     await waitFor(() => expect(underfilled).toHaveBeenCalled())
     await waitFor(() => expect(atTop).toHaveBeenLastCalledWith(true))
+  })
+
+  it("fills a single gallery with only a few pixels of overflow", async () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      }
+    )
+    const underfilled = vi.fn()
+    render(() => (
+      <ChatScroller onUnderfilled={underfilled}>
+        <div class="message-pair" data-message-id="gallery" />
+      </ChatScroller>
+    ))
+    const view = document.querySelector<HTMLElement>(".chat-scroll-view")!
+    Object.defineProperties(view, {
+      scrollHeight: { configurable: true, value: 509 },
+      clientHeight: { configurable: true, value: 500 },
+    })
+    await waitFor(() => expect(underfilled).toHaveBeenCalled())
   })
 
   it("does not carry a prior thread's scroll intent into the next thread", async () => {

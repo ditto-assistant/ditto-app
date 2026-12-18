@@ -35,7 +35,8 @@ check(
   "the AGPL Google Messages bridge must not be buildable for the desktop app"
 )
 check(
-  pkg.scripts["desktop:build:renderer"] === "vite build" &&
+  pkg.scripts["desktop:build:renderer"] ===
+    "DITTO_DESKTOP_RENDERER=1 vite build" &&
     pkg.scripts["desktop:build"]?.includes("bun run desktop:build:renderer"),
   "desktop:build must build the local Vite renderer for packaged desktop apps"
 )

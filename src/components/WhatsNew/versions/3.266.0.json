@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep financial connections on your device",
+      "features": [
+        {
+          "type": "new",
+          "title": "Manage local-only Plaid data",
+          "description": "When the feature is available for your account, Ditto stores Plaid account and transaction data on your device in encrypted storage. You can manage the connection in Settings and revoke it, which also removes its local data."
+        }
+      ]
+    }
+  ]
+}

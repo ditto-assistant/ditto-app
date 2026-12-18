@@ -31,6 +31,7 @@ const {
   state,
   mockUpdateSettingsMutate,
   mockRevokeFriendShareMutate,
+  mockShare,
   mockShowConfirmationDialog,
   mutationStub,
 } = vi.hoisted(() => {
@@ -69,6 +70,7 @@ const {
     },
     mockUpdateSettingsMutate: vi.fn(),
     mockRevokeFriendShareMutate: vi.fn(),
+    mockShare: vi.fn(async () => {}),
     mockShowConfirmationDialog: vi.fn(),
     mutationStub: () => ({ mutate: vi.fn(), isPending: false }),
   }
@@ -118,7 +120,10 @@ vi.mock("@/hooks/useKnowledgeGraphs", () => ({
     mutate: mockRevokeFriendShareMutate,
     isPending: false,
   }),
-  useShareKnowledgeGraphWithFriend: mutationStub,
+  useShareKnowledgeGraphWithFriend: () => ({
+    mutate: mockShare,
+    isPending: false,
+  }),
   useDismissKnowledgeGraphShare: mutationStub,
   useKnowledgeGraphSharesToMe: () => pendingQuery(),
   useKnowledgeGraphSubscribers: () => pendingQuery(),
@@ -194,8 +199,14 @@ vi.mock("@/components/modals/Settings/SpaceArchivePanels", () => ({
 }))
 
 vi.mock("@/components/UsernameAutocomplete", () => ({
-  UsernameAutocomplete: (props: { value: string }) => (
-    <input value={props.value} />
+  UsernameAutocomplete: (props: {
+    value: string
+    onInput: (value: string) => void
+  }) => (
+    <input
+      value={props.value}
+      onInput={(e) => props.onInput(e.currentTarget.value)}
+    />
   ),
 }))
 
@@ -205,7 +216,7 @@ vi.mock("@/components/mobile/MobileEgressTunnel", () => ({
 }))
 
 vi.mock("@/components/spaceTemplates/SpaceTemplatesSection", () => ({
-  SpaceTemplatesSection: () => null,
+  SpaceTemplatesSection: () => <div>Templates</div>,
 }))
 
 import KnowledgeGraphsTabContent, {
@@ -240,6 +251,12 @@ it("mounts Space adoption on the personal Space when opening sharing settings", 
     </QueryClientProvider>
   ))
   expect(await screen.findByText("Space adoption")).toBeInTheDocument()
+  const subscribe = screen.getByText("Subscribe to a Space")
+  expect(subscribe.closest("details")).toBeNull()
+  expect(
+    subscribe.compareDocumentPosition(screen.getByText("Templates")) &
+      Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy()
 })
 
 describe("GraphIdentity", () => {
@@ -435,6 +452,37 @@ describe("GraphSharingPanel", () => {
       title: "Keep title",
       description: "Keep description",
     })
+  })
+
+  it("requires explicit consent for the entire Personal Space and named friend", async () => {
+    state.settings = successQuery<SharingSettings>({
+      publicSubscriptionsEnabled: false,
+      title: "",
+      description: "",
+    })
+    state.friendShares = successQuery<FriendShare[]>([])
+    renderPanel()
+    fireEvent.click(screen.getByRole("radio", { name: "Specific friends" }))
+    flush()
+    const input = screen.getByRole("textbox")
+    fireEvent.input(input, { target: { value: "@maya" } })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Review access" }))
+    expect(mockShare).not.toHaveBeenCalled()
+    const dialog = mockShowConfirmationDialog.mock.calls[0][0]
+    expect(dialog.title).toContain("entire Personal Space")
+    expect(dialog.content).toContain("@maya")
+    expect(dialog.content).toContain("future")
+    expect(dialog.content).toContain("Revoke")
+    fireEvent.input(input, { target: { value: "@other" } })
+    flush()
+    await dialog.onConfirm()
+    expect(mockShare).not.toHaveBeenCalled()
+    fireEvent.input(input, { target: { value: "@maya" } })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Review access" }))
+    await mockShowConfirmationDialog.mock.calls[1][0].onConfirm()
+    expect(mockShare).toHaveBeenCalledWith("maya")
   })
 
   it("revokes each loaded friend share via the confirmed make-private flow", () => {

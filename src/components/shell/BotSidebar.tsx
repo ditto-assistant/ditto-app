@@ -54,14 +54,12 @@ import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
-import { activeChatEmote, memoryOrbPulseCount } from "@/lib/chatEmote"
+import { activeChatEmote } from "@/lib/chatEmote"
 import {
   announceSidebarBurrowIfSwitching,
   beginPixelStageSwitch,
   clearPendingPixelStage,
-  pendingPixelStage,
   pixelStageKeyFor,
-  stagedPixelAgentId,
 } from "@/lib/pixelStage"
 import { thinkingNameForAgent } from "@/components/shell/thinkingAgentName"
 import { mainAgentVisibleName } from "@/lib/mainAgentIdentity"
@@ -100,6 +98,7 @@ import {
 import { CloudDiscordPane } from "./CloudDiscordDirectory"
 import {
   APP_LABELS,
+  createAgentMembership,
   isMainAgentActiveThread,
   isOtherAppsContainer,
   mainThreadIdOf,
@@ -158,11 +157,11 @@ function writeCollapsed(ids: ReadonlySet<string>): void {
   }
 }
 
-function WorkingLabel(props: { name: string }) {
+function WorkingLabel(props: { name: string; needsYou?: boolean }) {
   const t = useT()
   return (
     <span
-      class="bot-row__working"
+      class={props.needsYou ? "sr-only" : "bot-row__working"}
       aria-label={t(msg("{{name}} is thinking…"), { name: props.name })}
     >
       <span class="bot-row__live" />
@@ -296,11 +295,13 @@ export default function BotSidebar(props: {
   // Every agent with a reply in flight animates, not just the open one. A
   // fallback Main (Personal or a fresh Space) is not in the directory yet, so
   // include it explicitly while its first reply streams (DITTO-2163).
-  const working = createMemo(() => {
+  const working = createAgentMembership(() => {
+    const ids = streamingThreadIds()
+    if (!ids.length) return new Set<string>()
     const main = primary()
     const list = agents()
     return workingAgentIds(
-      streamingThreadIds(),
+      ids,
       threads.sessions(),
       main && !list.includes(main) ? [main, ...list] : list,
       threadAgentId
@@ -626,18 +627,21 @@ export default function BotSidebar(props: {
 
   const mainThreadOf = (agent: ChatAgent): string => mainThreadIdOf(agent)
   const onChat = () => mainSurface() === "chat"
-  // DITTO-2802: an agent row shows its selection in the click's own frame;
-  // opening the agent's chat (composer, transcript, queries) runs right after
-  // that frame paints. Doing both in one flush kept the row unselected for
-  // the whole surface mount (~75 ms at native speed, ~4x that on a slow
-  // phone). The latest click wins; the navigation is still guarded, and if
-  // the guard keeps the reader where they are the row falls back to the real
-  // active state.
-  //
-  // Any navigation that lands before the paint wins over the pending open,
-  // wherever it came from (a recent chat, a remote session, the header, a
-  // shortcut, the address bar): the open runs only if the surface and the
-  // active chat are still what they were at the click.
+  // Start the orb immediately. On desktop, coalesce the click in a microtask
+  // so the transcript and its first read don't wait for a sidebar-only frame
+  // (animation frames can stall in a background desktop window). On mobile
+  // paint the selection first to keep slow surface mounts off the tap frame.
+  // Navigation elsewhere still wins over a pending open.
+  const scheduleOpen = (open: () => void): (() => void) => {
+    if (props.mobile) return afterNextPaint(open)
+    let cancelled = false
+    queueMicrotask(() => {
+      if (!cancelled) open()
+    })
+    return () => {
+      cancelled = true
+    }
+  }
   const [pendingAgentId, setPendingAgentId] = createSignal<string | null>(null)
   let pendingStageToken: number | undefined
   let pendingOpen: (() => void) | undefined
@@ -647,13 +651,13 @@ export default function BotSidebar(props: {
   // Taken at the LATEST click: a navigation between two clicks belongs before
   // the second one, so it must not cancel it.
   let atClick = ""
-  const openAfterPaint = (agent: ChatAgent, open: () => void): void => {
-    setPendingAgentId(agent.id)
-    pendingStageToken = beginPixelStageSwitch(agent)
+  const queueAgentOpen = (agent: ChatAgent, open: () => void): void => {
     pendingOpen = open
     atClick = navigationState()
-    if (cancelPendingOpen) return
-    cancelPendingOpen = afterNextPaint(() => {
+    // Queue navigation before the preview signals schedule Solid's flush.
+    // Desktop can commit the transcript and the orb in the same microtask
+    // checkpoint. Mobile keeps its separate post-paint navigation.
+    cancelPendingOpen ??= scheduleOpen(() => {
       const run = pendingOpen
       const token = pendingStageToken
       pendingOpen = undefined
@@ -681,9 +685,11 @@ export default function BotSidebar(props: {
         }
       }
     })
+    setPendingAgentId(agent.id)
+    pendingStageToken = beginPixelStageSwitch(agent)
   }
-  // Any other open from this pane supersedes an agent open still waiting for
-  // the paint; otherwise that callback would reopen the agent over it.
+  // Any other open from this pane supersedes a pending agent open;
+  // otherwise that callback would reopen the agent over it.
   const dropPendingOpen = (): void => {
     cancelPendingOpen?.()
     cancelPendingOpen = undefined
@@ -704,7 +710,7 @@ export default function BotSidebar(props: {
   /**
    * The row's selection: a click not yet opened wins over the open chat.
    * Phone home is a full-screen inbox (not a pane beside an open chat), so no
-   * agent row is marked selected or departed there.
+   * agent row is marked selected there.
    */
   const isShownActive = (agent: ChatAgent): boolean => {
     if (props.mobile) return false
@@ -745,28 +751,12 @@ export default function BotSidebar(props: {
       ? mainAgentVisibleName(agent.name, t(msg("Ditto")))
       : agent.name
 
-  const isDeparted = (agent: ChatAgent): boolean => {
-    if (props.mobile) return false
-    if (
-      typeof agent.metadata.logoKey === "string" &&
-      agent.metadata.logoKey.length > 0
-    )
-      return false
-    if (!isShownActive(agent)) return false
-    const key = pixelStageKeyFor(agent)
-    return (
-      pendingAgentId() === agent.id ||
-      pendingPixelStage()?.agentKey === key ||
-      stagedPixelAgentId() === key
-    )
-  }
-
   // Every agent, Ditto included, opens on its conversation's latest messages;
   // no thread is created. Threads are started only on purpose (New Thread in
   // the ··· menu) or opened from the list (DITTO-1753).
   const openBot = (agent: ChatAgent): void => {
     const switchingAgent = !isActive(agent)
-    openAfterPaint(agent, () => {
+    queueAgentOpen(agent, () => {
       if (isStudent()) {
         const currentKg = kgID()
         const existing = findStudentPrivateSessionForAgent(
@@ -1211,11 +1201,6 @@ export default function BotSidebar(props: {
                         size={props.mobile ? 44 : 40}
                         working={isWorking(main())}
                         active={isShownActive(main())}
-                        departed={isDeparted(main())}
-                        memoryPulse={memoryOrbPulseCount(
-                          main().kgId || null,
-                          mainThreadOf(main())
-                        )}
                         mood={
                           activeChatEmote(
                             main().kgId || null,
@@ -1235,7 +1220,10 @@ export default function BotSidebar(props: {
                       </span>
                       <span class="bot-row__meta">
                         <Show when={isWorking(main())}>
-                          <WorkingLabel name={thinkingNameForAgent(main())} />
+                          <WorkingLabel
+                            name={thinkingNameForAgent(main())}
+                            needsYou={needsYouOf(main()) > 0}
+                          />
                         </Show>
                         <Show
                           when={!isWorking(main()) && lastMessageTime(main())}
@@ -1567,6 +1555,7 @@ export default function BotSidebar(props: {
                                 aria-current={
                                   isShownActive(agent()) ? "page" : undefined
                                 }
+                                data-agent-thread={mainThreadOf(agent())}
                                 data-unread={
                                   unreadOf(agent()) > 0 ? "" : undefined
                                 }
@@ -1593,11 +1582,6 @@ export default function BotSidebar(props: {
                                   size={props.mobile ? 44 : 36}
                                   working={isWorking(agent())}
                                   active={isShownActive(agent())}
-                                  departed={isDeparted(agent())}
-                                  memoryPulse={memoryOrbPulseCount(
-                                    agent().kgId || null,
-                                    mainThreadOf(agent())
-                                  )}
                                 />
                                 <span class="bot-row__copy">
                                   <span class="bot-row__name">
@@ -1613,6 +1597,7 @@ export default function BotSidebar(props: {
                                   <Show when={isWorking(agent())}>
                                     <WorkingLabel
                                       name={thinkingNameForAgent(agent())}
+                                      needsYou={needsYouOf(agent()) > 0}
                                     />
                                   </Show>
                                   <Show
@@ -2047,7 +2032,7 @@ function BotThreads(props: {
   drill: SidebarDrill
   mobile?: boolean
   onBack: () => void
-  /** Drops an agent open of the parent pane still waiting for the paint. */
+  /** Drops an agent open still pending in the parent pane. */
   onBeforeOpen?: () => void
   onNavigate?: () => void
   isStreaming: (threadId: string) => boolean

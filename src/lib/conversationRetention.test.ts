@@ -6,6 +6,7 @@ import {
 } from "@tanstack/solid-query"
 import {
   createReleaseScheduler,
+  markViewportFill,
   retainHeadsOfUnwatchedFeeds,
   retainNewestPages,
 } from "./conversationRetention"
@@ -70,6 +71,61 @@ function setup() {
 }
 
 describe("retainHeadsOfUnwatchedFeeds", () => {
+  it("bounds retained pages for an entire history of scheduled saves", async () => {
+    const { client, pagesOf } = setup()
+    client.setQueryData(feedKey("saved-only"), {
+      ...feed(20),
+      pages: feed(20).pages.map((page) => ({
+        ...page,
+        items: [{ agentSaved: true }],
+      })),
+    })
+    await nextTask()
+    expect(pagesOf("saved-only")).toHaveLength(6)
+  })
+
+  it.each([1, 2])(
+    "retains the reply after a background write replaces the fill behind %i saves",
+    async (count) => {
+      const { client, pagesOf } = setup()
+      const saved = () => ({
+        ...feed(4),
+        pages: [
+          {
+            items: Array.from({ length: count }, () => ({ agentSaved: true })),
+            nextCursor: "1",
+          },
+          ...feed(4).pages.slice(1),
+        ],
+      })
+      client.setQueryData(feedKey("a"), saved())
+      client.setQueryData(feedKey("multi"), {
+        ...saved(),
+        pages: [
+          saved().pages[0],
+          { ...saved().pages[0], nextCursor: "2" },
+          ...feed(4).pages.slice(2),
+        ],
+      })
+      client.setQueryData(feedKey("main"), saved())
+      await nextTask()
+      expect(pagesOf("a")).toHaveLength(2)
+      expect(pagesOf("multi")).toHaveLength(3)
+      expect(pagesOf("main")).toHaveLength(1)
+      client.setQueryData(feedKey("a"), {
+        ...saved(),
+        pages: [
+          saved().pages[0],
+          { items: ["replacement"], nextCursor: "2" },
+          ...feed(4).pages.slice(2),
+        ],
+      })
+      await nextTask()
+      expect(pagesOf("a")?.[1].items).toEqual(["replacement"])
+      expect(pagesOf("a")).toHaveLength(2)
+    }
+  )
+
   it("keeps the head page once a feed's last observer leaves", async () => {
     const { client, observe, pagesOf } = setup()
     client.setQueryData(feedKey("a"), feed(9), { updatedAt: 1234 })
@@ -83,6 +139,20 @@ describe("retainHeadsOfUnwatchedFeeds", () => {
     expect(
       client.getQueryData<InfiniteData<Page, string>>(feedKey("a"))?.pageParams
     ).toEqual([""])
+  })
+
+  it("keeps one fill page and its cursor with a compact agent head", async () => {
+    const { client, observe, pagesOf } = setup()
+    const data = feed(9)
+    markViewportFill(data.pages[1])
+    client.setQueryData(feedKey("a"), data)
+    const { unsubscribe } = observe("a")
+    unsubscribe()
+    await nextTask()
+    expect(pagesOf("a")).toEqual(data.pages.slice(0, 2))
+    expect(
+      client.getQueryData<InfiniteData<Page, string>>(feedKey("a"))?.pageParams
+    ).toEqual(["", "1"])
   })
 
   // A socket frame marks an unwatched feed invalidated; releasing its pages

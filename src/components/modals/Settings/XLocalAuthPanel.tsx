@@ -180,12 +180,32 @@ export const XLocalAuthPanel: Component<XLocalAuthPanelProps> = (props) => {
     }
   }
 
+  const busy = () =>
+    connecting() || disconnecting() || savingPolicy() || loading()
+  const selectAccount = async (id: string) => {
+    setSavingPolicy(true)
+    setErrorMessage(null)
+    setDisconnectNotice(null)
+    try {
+      const result = await xLocalAuthClient.selectAccount(id)
+      if (!result.ok) {
+        setErrorMessage(errorMessageForCode(result.code, t))
+        return
+      }
+      setStatus(result.value)
+      props.onStatusChange?.(result.value)
+      noteXLocalStatusForChat(result.value)
+    } finally {
+      setSavingPolicy(false)
+    }
+  }
+
   const handleDisconnect = async () => {
     setDisconnecting(true)
     setErrorMessage(null)
     setDisconnectNotice(null)
     try {
-      const res = await xLocalAuthClient.disconnect()
+      const res = await xLocalAuthClient.disconnect(status()?.account?.id)
       if (res.ok) {
         // The session is gone: chat stops offering it now, even if the status
         // read below fails.
@@ -194,10 +214,10 @@ export const XLocalAuthPanel: Component<XLocalAuthPanelProps> = (props) => {
         setDisconnectNotice(
           outcome.revokedRemotely
             ? t(
-                "Disconnected and signed out your session on X. All local X actions stopped immediately."
+                "Disconnected and signed out your session on X. Other accounts stay connected."
               )
             : t(
-                "Removed your local X session and stopped all local X actions. X could not be reached to confirm remote logout — you can also sign out of this session in X Settings."
+                "Removed this local X session. X could not be reached to confirm remote logout — you can also sign out of this session in X Settings."
               )
         )
         await refreshStatus(true)
@@ -218,7 +238,10 @@ export const XLocalAuthPanel: Component<XLocalAuthPanelProps> = (props) => {
     setSavingPolicy(true)
     setErrorMessage(null)
     try {
-      const res = await xLocalAuthClient.updatePolicy(patch)
+      const res = await xLocalAuthClient.updatePolicy({
+        ...patch,
+        accountId: status()?.account?.id,
+      })
       if (res.ok) {
         setStatus(res.value)
         props.onStatusChange?.(res.value)
@@ -305,6 +328,19 @@ export const XLocalAuthPanel: Component<XLocalAuthPanelProps> = (props) => {
                 when={current().connected && current().account}
                 fallback={
                   <div class="flex flex-wrap items-center gap-2">
+                    <For each={current().accounts}>
+                      {(account) => (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={busy()}
+                          onClick={() => void selectAccount(account.id)}
+                        >
+                          <T>Use saved account</T>{" "}
+                          {formatXAccountLabel(account.username, t)}
+                        </Button>
+                      )}
+                    </For>
                     <Button
                       type="button"
                       variant="default"
@@ -360,6 +396,52 @@ export const XLocalAuthPanel: Component<XLocalAuthPanelProps> = (props) => {
                 }
               >
                 <div class="space-y-3">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <Show when={(current().accounts?.length ?? 0) > 1}>
+                      <label class="flex items-center gap-2 text-sm">
+                        <T>Default X account</T>
+                        <select
+                          class="rounded-lg border border-border bg-background px-2 py-1.5"
+                          disabled={busy()}
+                          value={current().account!.id}
+                          onChange={(event) => {
+                            const id = event.currentTarget.value
+                            event.currentTarget.value = current().account!.id
+                            void selectAccount(id)
+                          }}
+                        >
+                          <For each={current().accounts}>
+                            {(account) => (
+                              <option value={account.id}>
+                                {formatXAccountLabel(account.username, t)}
+                              </option>
+                            )}
+                          </For>
+                        </select>
+                      </label>
+                    </Show>
+                    <Show
+                      when={connecting()}
+                      fallback={
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={busy()}
+                          onClick={() => void handleConnect()}
+                        >
+                          <T>Add X account</T>
+                        </Button>
+                      }
+                    >
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void handleCancel()}
+                      >
+                        <T>Cancel sign-in</T>
+                      </Button>
+                    </Show>
+                  </div>
                   <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3.5">
                     <div class="flex items-center gap-3">
                       <span class="flex h-9 w-9 items-center justify-center rounded-full border bg-muted text-foreground">
@@ -390,7 +472,7 @@ export const XLocalAuthPanel: Component<XLocalAuthPanelProps> = (props) => {
                       variant="destructive"
                       size="sm"
                       class="gap-1.5"
-                      disabled={disconnecting()}
+                      disabled={busy()}
                       onClick={() => void handleDisconnect()}
                     >
                       <Show
@@ -426,7 +508,7 @@ export const XLocalAuthPanel: Component<XLocalAuthPanelProps> = (props) => {
                           current().policy.writeApprovalMode ===
                           "allow_autonomous"
                         }
-                        disabled={savingPolicy()}
+                        disabled={busy()}
                         onChange={(checked) =>
                           void handleUpdatePolicy({
                             writeApprovalMode: checked
@@ -455,9 +537,7 @@ export const XLocalAuthPanel: Component<XLocalAuthPanelProps> = (props) => {
                       <Switch
                         aria-label={t("Require Touch ID before posting")}
                         checked={current().policy.requireUserPresence}
-                        disabled={
-                          savingPolicy() || !current().userPresenceSupported
-                        }
+                        disabled={busy() || !current().userPresenceSupported}
                         onChange={(checked) =>
                           void handleUpdatePolicy({
                             requireUserPresence: checked,

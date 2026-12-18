@@ -139,6 +139,10 @@ export function FileFilterMenu(props: {
       choices: agentChoices().filter((choice) => choice.kind === "chat-app"),
     },
   ]
+  // The section header already says "Agent"; group labels only help when
+  // chat apps are listed alongside agents.
+  const showAgentGroupLabels = () =>
+    agentChoices().some((choice) => choice.kind === "chat-app")
   const selectAgent = (agentId: string | null): void => {
     directory.selectAgentFilter(agentId)
   }
@@ -182,6 +186,11 @@ export function FileFilterMenu(props: {
 
   return (
     <Popover
+      // Modal so keyboard users land inside the portaled panel: Kobalte moves
+      // focus to the first control, keeps Tab within the panel and returns
+      // focus to the trigger on close. Page scroll stays unlocked.
+      modal
+      preventScroll={false}
       fitViewport
       gutter={8}
       placement={
@@ -204,7 +213,10 @@ export function FileFilterMenu(props: {
         <BrandIcon name="file-filter" />
       </PopoverTrigger>
       <PopoverPortal>
-        <PopoverContent class="file-filter-popover floating-menu portal-scope">
+        <PopoverContent
+          class="file-filter-popover floating-menu portal-scope"
+          aria-label={t(msg("Filter and sort files"))}
+        >
           <section
             class="file-filter-section is-type"
             aria-label={t(msg("File type"))}
@@ -303,9 +315,11 @@ export function FileFilterMenu(props: {
               <For each={agentGroups()}>
                 {(group) => (
                   <Show when={group.choices.length > 0}>
-                    <div class="file-filter-agent-group-label">
-                      {group.label}
-                    </div>
+                    <Show when={showAgentGroupLabels()}>
+                      <div class="file-filter-agent-group-label">
+                        {group.label}
+                      </div>
+                    </Show>
                     <For keyed={false} each={group.choices}>
                       {(agent) => {
                         const index = () =>

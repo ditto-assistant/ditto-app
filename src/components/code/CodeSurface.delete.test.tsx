@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createRoot } from "solid-js"
+import { createRoot, Loading } from "solid-js"
 import { describe, expect, it, vi } from "vitest"
 import type { AgentJob } from "@/api/agentJobs"
 import { T } from "@/i18n"
@@ -103,13 +103,16 @@ describe("Code task deletion", () => {
   it("asks to delete a task without rendering components in the click", async () => {
     render(() => (
       <QueryClientProvider client={new QueryClient()}>
-        <CodeSurface />
+        <Loading fallback={null}>
+          <CodeSurface />
+        </Loading>
       </QueryClientProvider>
     ))
+    const remove = await screen.findByRole("button", {
+      name: "Delete code-job",
+    })
     vi.mocked(T).mockClear()
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Delete code-job" })
-    )
+    await fireEvent.click(remove)
     expect(T).not.toHaveBeenCalled()
     expect(mocks.confirm).toHaveBeenCalledOnce()
 

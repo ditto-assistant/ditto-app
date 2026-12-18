@@ -7,6 +7,48 @@ describe("observeTopDrawerGeometry", () => {
     vi.unstubAllGlobals()
   })
 
+  it("ignores feed edits while closed and remeasures when a portal opens", async () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    )
+    const app = document.createElement("div")
+    app.id = "root"
+    const header = document.createElement("div")
+    header.className = "shell-header"
+    app.append(header)
+    document.body.append(app)
+    const measure = vi.spyOn(header, "getBoundingClientRect")
+    const stop = observeTopDrawerGeometry()
+    try {
+      measure.mockClear()
+      app.append(document.createElement("article"))
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+      expect(measure).not.toHaveBeenCalled()
+      const dialog = document.createElement("div")
+      dialog.setAttribute("role", "dialog")
+      dialog.setAttribute("inert", "")
+      dialog.setAttribute("aria-hidden", "true")
+      getTopDrawerPortalRoot().append(dialog)
+      app.append(document.createElement("article"))
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+      expect(measure).not.toHaveBeenCalled()
+      dialog.removeAttribute("inert")
+      dialog.removeAttribute("aria-hidden")
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+      expect(measure).toHaveBeenCalled()
+    } finally {
+      stop()
+    }
+  })
+
   it("clamps --drawer-available-height above a bottom-docked composer", () => {
     vi.stubGlobal(
       "ResizeObserver",

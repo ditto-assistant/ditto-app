@@ -272,7 +272,11 @@ export default function NativeNotificationsController() {
             `${Date.now()}`
           const title = event.notification.title || "Ditto update"
           const body = event.notification.body || "Something changed."
+          const completion =
+            dataString(data, "kind", "type", "notificationType") ===
+            "workflow_run_finished"
           const canOpen =
+            completion ||
             Boolean(jobTarget) ||
             Boolean(dataString(data, "href")) ||
             dataString(data, "kind", "type", "notificationType") ===
@@ -295,10 +299,12 @@ export default function NativeNotificationsController() {
               : undefined,
             onAction: canOpen
               ? () =>
-                  openNotificationFromData(
-                    event.notification.data,
-                    parsed.success ? parsed.data : undefined
-                  )
+                  completion
+                    ? handleNotificationTap({ id, title, body, data })
+                    : openNotificationFromData(
+                        event.notification.data,
+                        parsed.success ? parsed.data : undefined
+                      )
               : undefined,
           })
         })

@@ -15,10 +15,10 @@
  * - Supports optional hardware-backed user presence (`requireUserPresence`,
  *   default `false`) and configurable write approval mode (`always_ask`
  *   default, `allow_autonomous` opt-in for unattended agent-run accounts).
- * - One-tap disconnect, app quit, and Ditto sign-out immediately abort all
- *   in-flight local X requests, log out the session with `x.com`, and wipe the
- *   local keychain vault.
+ * - Disconnect removes the selected session. Signing out of Ditto clears all
+ *   local X sessions. Shutdown aborts requests without discarding saved logins.
  */
+import { AsyncLocalStorage } from "node:async_hooks"
 import {
   app,
   type BrowserWindow,
@@ -134,6 +134,9 @@ export interface XLocalConnectionStatus {
   readonly storageBackend: XStorageBackendLabel
   readonly pendingAuth: boolean
   readonly userPresenceSupported: boolean
+  readonly accounts?: readonly (XLocalAccountMetadata & {
+    policy: XLocalSessionPolicy
+  })[]
   readonly account: XLocalAccountMetadata | null
   readonly connectedAt: string | null
   readonly policy: XLocalSessionPolicy
@@ -151,6 +154,7 @@ export type XLocalAuthFetch = (
 ) => Promise<Response>
 
 export interface XLocalPolicyPatch {
+  readonly accountId?: string
   readonly requireUserPresence?: boolean
   readonly writeApprovalMode?: XWriteApprovalMode
 }
@@ -318,6 +322,40 @@ export function twidFallbackAccount(
   }
 }
 
+// X's public numeric profile link redirects to the canonical handle. Never
+// follow the redirect or attach the connected account's session to the lookup.
+async function publicXHandle(
+  id: string,
+  fetchImpl: XLocalAuthFetch,
+  signal: AbortSignal
+): Promise<string | undefined> {
+  if (!/^[1-9][0-9]{0,19}$/.test(id)) return
+  try {
+    const response = await fetchImpl(`https://x.com/i/user/${id}`, {
+      method: "HEAD",
+      credentials: "omit",
+      redirect: "manual",
+      signal: AbortSignal.any([signal, AbortSignal.timeout(2500)]),
+    })
+    if (![301, 302, 307, 308].includes(response.status)) return
+    const location = response.headers.get("location")
+    const handle = location?.match(
+      /^(?:https:\/\/x\.com)?\/([A-Za-z0-9_]{1,15})\/?$/
+    )?.[1]
+    if (
+      !handle ||
+      /^(?:i|home|login|logout|signup|explore|search|settings|messages|notifications|account|intent|tos|privacy|help|[0-9]+)$/i.test(
+        handle
+      )
+    )
+      return
+    return handle
+  } catch {
+    // Offline, blocked or timed out. The numeric ID remains usable.
+    return
+  }
+}
+
 /** Account id a lookup body names, even when it carries no handle. */
 function lookupBodyAccountId(body: unknown): string {
   const root = plainRecord(body)
@@ -451,7 +489,7 @@ export class XLocalAuthManager {
   private activeAbortController = new AbortController()
   private readonly activeMediaPresenceGrants = new Map<
     XMediaPresenceGrant,
-    number
+    AbortSignal
   >()
   private stopped = false
 
@@ -482,19 +520,121 @@ export class XLocalAuthManager {
     this.logoutUrl = options.logoutUrl ?? X_LOGOUT_URL
   }
 
-  private resetActionKillSwitch(reason: string): void {
-    this.sessionGeneration += 1
-    this.activeMediaPresenceGrants.clear()
+  private readonly senderControllers = new Map<string, AbortController>()
+  private readonly sender = new AsyncLocalStorage<{
+    id: string
+    signal: AbortSignal
+  }>()
+
+  // Default-session operations are invalidated whenever the default changes.
+  // An explicitly selected sender survives changes to unrelated accounts.
+  private resetActionKillSwitch(reason: string, changedId?: string): void {
+    this.sessionGeneration++
     const previous = this.activeAbortController
     this.activeAbortController = new AbortController()
     previous.abort(new Error(reason))
+    for (const [id, controller] of this.senderControllers) {
+      if (changedId === id || this.stopped || reason === "x_sign_out") {
+        this.senderControllers.delete(id)
+        controller.abort(new Error(reason))
+      }
+    }
+    for (const [grant, signal] of this.activeMediaPresenceGrants) {
+      if (signal.aborted) this.activeMediaPresenceGrants.delete(grant)
+    }
   }
 
-  status(): XLocalConnectionStatus {
+  withSender<T>(id: string, action: () => Promise<T>): Promise<T> {
+    if (this.sender.getStore()?.signal.aborted)
+      return Promise.reject(new XLocalAuthError("cancelled"))
+    const controller = this.senderControllers.get(id) ?? new AbortController()
+    this.senderControllers.set(id, controller)
+    return this.sender.run({ id, signal: controller.signal }, action)
+  }
+
+  private actionSignal(): AbortSignal {
+    const signal =
+      this.sender.getStore()?.signal ?? this.activeAbortController.signal
+    if (signal.aborted) throw new XLocalAuthError("cancelled")
+    return signal
+  }
+
+  private currentRecord(
+    snapshot = this.vault.snapshot()
+  ): XLocalSessionRecord | null {
+    const scope = this.sender.getStore()
+    if (!scope) return snapshot.active
+    if (scope.signal.aborted) return null
+    return (
+      snapshot.records.find((record) => record.account.id === scope.id) ?? null
+    )
+  }
+
+  selectAccount(id: string): XLocalConnectionStatus {
+    if (this.stopped || this.pendingSignIn || !this.vault.select(id))
+      throw new XLocalAuthError("not_connected")
+    this.resetActionKillSwitch("x_account_changed")
+    return this.status()
+  }
+
+  private readonly handles = new Map<
+    string,
+    { username?: string; retryAt: number; pending?: Promise<void> }
+  >()
+
+  // Keep display metadata separate from the vault and the write ledger.
+  // Multiple cards often request status simultaneously.
+  async statusWithHandles(): Promise<XLocalConnectionStatus> {
+    const initial = this.status()
+    const pending: Promise<void>[] = []
+    const signal = this.activeAbortController.signal
+    for (const account of initial.accounts ?? []) {
+      if (!isXIdPlaceholderUsername(account.username) || this.stopped) continue
+      const cached = this.handles.get(account.id)
+      if (cached?.pending) {
+        pending.push(cached.pending)
+        continue
+      }
+      if (cached && cached.retryAt > this.now()) continue
+      const lookup = publicXHandle(account.id, this.fetchImpl, signal).then(
+        (username) => {
+          if (this.handles.get(account.id)?.pending !== lookup) return
+          if (signal.aborted) this.handles.delete(account.id)
+          else
+            this.handles.set(account.id, {
+              username,
+              retryAt: this.now() + (username ? 900_000 : 30_000),
+            })
+        }
+      )
+      this.handles.set(account.id, { pending: lookup, retryAt: 0 })
+      pending.push(lookup)
+    }
+    if (!pending.length) return initial
+    await Promise.all(pending)
+    // Re-read so a concurrent disconnect or switch cannot resurrect old state.
+    return this.status()
+  }
+
+  status(options?: { stored: boolean }): XLocalConnectionStatus {
     const vaultAvailable = this.vault.available()
     const storageBackend = this.vault.storageBackend()
     const userPresenceSupported = this.safeCanPromptUserPresence()
-    const record = vaultAvailable ? this.vault.read() : null
+    const snapshot = this.vault.snapshot()
+    const display = (account: XLocalAccountMetadata) => {
+      const cached = this.handles.get(account.id)
+      return !options?.stored &&
+        isXIdPlaceholderUsername(account.username) &&
+        cached?.username &&
+        cached.retryAt > this.now()
+        ? { ...account, username: cached.username }
+        : { ...account }
+    }
+    const accounts = snapshot.records.map(({ account, policy }) => ({
+      ...display(account),
+      policy,
+    }))
+    const record = this.currentRecord(snapshot)
     if (!record) {
       return {
         connected: false,
@@ -502,6 +642,7 @@ export class XLocalAuthManager {
         storageBackend,
         pendingAuth: this.pendingSignIn,
         userPresenceSupported,
+        accounts,
         account: null,
         connectedAt: null,
         policy: { ...DEFAULT_X_LOCAL_POLICY },
@@ -513,14 +654,15 @@ export class XLocalAuthManager {
       storageBackend,
       pendingAuth: this.pendingSignIn,
       userPresenceSupported,
-      account: { ...record.account },
+      accounts,
+      account: display(record.account),
       connectedAt: record.connectedAt,
       policy: { ...record.policy },
     }
   }
 
   getSessionPolicy(): XLocalSessionPolicy {
-    const record = this.vault.available() ? this.vault.read() : null
+    const record = this.vault.available() ? this.currentRecord() : null
     return record ? { ...record.policy } : { ...DEFAULT_X_LOCAL_POLICY }
   }
 
@@ -588,9 +730,15 @@ export class XLocalAuthManager {
         cookies: { ...signInResult.cookies },
         connectedAt: new Date(this.now()).toISOString(),
         account,
-        policy: this.getSessionPolicy(),
+        policy: this.vault
+          .readAll()
+          .find((item) => item.account.id === account.id)?.policy ?? {
+          ...DEFAULT_X_LOCAL_POLICY,
+        },
       }
       this.vault.save(record)
+      this.resetActionKillSwitch("x_connected", account.id)
+      this.pendingSignIn = false
       return this.status()
     } finally {
       this.pendingSignIn = false
@@ -608,7 +756,10 @@ export class XLocalAuthManager {
     }
     const generation = this.sessionGeneration
     const existing = this.vault.read()
-    if (!existing) {
+    if (
+      !existing ||
+      (patch.accountId !== undefined && existing.account.id !== patch.accountId)
+    ) {
       throw new XLocalAuthError("not_connected")
     }
 
@@ -780,11 +931,17 @@ export class XLocalAuthManager {
    *    directly from this device to invalidate the session on X.
    * 3. Unconditionally wipes the local keychain vault even if offline.
    */
-  async disconnect(): Promise<XLocalDisconnectResult> {
-    this.resetActionKillSwitch("x_disconnected")
+  async disconnect(accountId?: string): Promise<XLocalDisconnectResult> {
+    const record = this.vault.read()
+    if (accountId !== undefined && record?.account.id !== accountId)
+      throw new XLocalAuthError("not_connected")
+    this.resetActionKillSwitch("x_disconnected", record?.account.id)
     this.cancelPendingConnect()
 
-    const record = this.vault.read()
+    if (record) {
+      this.handles.delete(record.account.id)
+      this.vault.remove(record.account.id)
+    }
     let revokedRemotely = record !== null
     let revokeErrorCode: string | undefined
 
@@ -801,9 +958,6 @@ export class XLocalAuthManager {
       this.logError("X session logout failed; local cookies still deleted")
       revokedRemotely = false
       revokeErrorCode = "logout_network_error"
-    } finally {
-      // Unconditionally remove local session regardless of remote logout status.
-      this.vault.clear()
     }
 
     return {
@@ -859,8 +1013,8 @@ export class XLocalAuthManager {
     if (this.stopped) {
       throw new XLocalAuthError("stopped")
     }
-    const generation = this.sessionGeneration
-    const record = this.vault.read()
+    const actionSignal = this.actionSignal()
+    const record = this.currentRecord()
     if (!record) {
       throw new XLocalAuthError("not_connected")
     }
@@ -892,7 +1046,7 @@ export class XLocalAuthManager {
       throw new XLocalAuthError("user_presence_denied")
     }
 
-    if (this.stopped || generation !== this.sessionGeneration) {
+    if (this.stopped || actionSignal.aborted) {
       throw new XLocalAuthError("cancelled")
     }
 
@@ -901,7 +1055,7 @@ export class XLocalAuthManager {
         this.activeMediaPresenceGrants.delete(grant)
       },
     })
-    this.activeMediaPresenceGrants.set(grant, generation)
+    this.activeMediaPresenceGrants.set(grant, actionSignal)
     return grant
   }
 
@@ -919,8 +1073,8 @@ export class XLocalAuthManager {
       throw new XLocalAuthError("stopped")
     }
     const targetUrl = assertAllowedXWebUrl(options.url)
-    const generation = this.sessionGeneration
-    const record = this.vault.read()
+    const actionSignal = this.actionSignal()
+    const record = this.currentRecord()
     if (!record) {
       throw new XLocalAuthError("not_connected")
     }
@@ -945,7 +1099,7 @@ export class XLocalAuthManager {
       const hasValidMediaGrant =
         options.presenceGrant !== undefined &&
         this.activeMediaPresenceGrants.get(options.presenceGrant) ===
-          generation &&
+          actionSignal &&
         isMediaUploadPresenceEndpoint(targetUrl)
 
       if (!hasValidMediaGrant) {
@@ -963,13 +1117,13 @@ export class XLocalAuthManager {
       }
     }
 
-    if (this.stopped || generation !== this.sessionGeneration) {
+    if (this.stopped || actionSignal.aborted) {
       throw new XLocalAuthError("cancelled")
     }
 
     const combinedSignal = options.signal
-      ? AbortSignal.any([this.activeAbortController.signal, options.signal])
-      : this.activeAbortController.signal
+      ? AbortSignal.any([actionSignal, options.signal])
+      : actionSignal
 
     const headers = buildXWebAuthHeaders(
       record.cookies,
@@ -992,7 +1146,7 @@ export class XLocalAuthManager {
    */
   readSessionCookiesForMainProcess(): Readonly<Record<string, string>> | null {
     if (this.stopped) return null
-    const record = this.vault.read()
+    const record = this.currentRecord()
     return record ? { ...record.cookies } : null
   }
 
@@ -1003,11 +1157,12 @@ export class XLocalAuthManager {
    * session logout to `x.com` in the background.
    */
   clearForSignOut(): Promise<void> {
+    this.handles.clear()
     this.resetActionKillSwitch("x_sign_out")
     this.cancelPendingConnect()
-    const record = this.vault.read()
+    const records = this.vault.readAll()
     this.vault.clear()
-    if (record) {
+    for (const record of records) {
       try {
         const logoutEndpoint = assertAllowedXWebUrl(this.logoutUrl)
         void this.revokeWebSession(logoutEndpoint, record.cookies).catch(() => {
@@ -1021,6 +1176,7 @@ export class XLocalAuthManager {
   }
 
   shutdown(): void {
+    this.handles.clear()
     this.stopped = true
     this.resetActionKillSwitch("app_quit")
     this.cancelPendingConnect()
@@ -1136,6 +1292,7 @@ export function registerXLocalAuth(
       const req =
         payload && typeof payload === "object" && !Array.isArray(payload)
           ? (payload as {
+              accountId?: unknown
               requireUserPresence?: unknown
               writeApprovalMode?: unknown
             })
@@ -1144,26 +1301,38 @@ export function registerXLocalAuth(
       try {
         switch (method) {
           case "status":
-            return { ok: true, value: manager.status() }
+            return { ok: true, value: await manager.statusWithHandles() }
+          case "select-account":
+            if (typeof payload !== "string")
+              return { ok: false, code: "failed" }
+            manager.selectAccount(payload)
+            return { ok: true, value: await manager.statusWithHandles() }
           case "connect":
-            return { ok: true, value: await manager.connect() }
+            await manager.connect()
+            return { ok: true, value: await manager.statusWithHandles() }
           case "cancel":
             return { ok: true, value: manager.cancelPendingConnect() }
           case "disconnect":
-            return { ok: true, value: await manager.disconnect() }
-          case "update-policy":
             return {
               ok: true,
-              value: await manager.updatePolicy({
-                ...(typeof req.requireUserPresence === "boolean"
-                  ? { requireUserPresence: req.requireUserPresence }
-                  : {}),
-                ...(req.writeApprovalMode === "always_ask" ||
-                req.writeApprovalMode === "allow_autonomous"
-                  ? { writeApprovalMode: req.writeApprovalMode }
-                  : {}),
-              }),
+              value: await manager.disconnect(
+                typeof payload === "string" ? payload : undefined
+              ),
             }
+          case "update-policy":
+            await manager.updatePolicy({
+              ...(typeof req.accountId === "string"
+                ? { accountId: req.accountId }
+                : {}),
+              ...(typeof req.requireUserPresence === "boolean"
+                ? { requireUserPresence: req.requireUserPresence }
+                : {}),
+              ...(req.writeApprovalMode === "always_ask" ||
+              req.writeApprovalMode === "allow_autonomous"
+                ? { writeApprovalMode: req.writeApprovalMode }
+                : {}),
+            })
+            return { ok: true, value: await manager.statusWithHandles() }
           default:
             return { ok: false, code: "unauthorized" }
         }

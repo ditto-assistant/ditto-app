@@ -8,6 +8,7 @@ import { ChatSocketProvider } from "./ChatSocketContext"
 const mocks = vi.hoisted(() => {
   let eventHandler: ((event: ChatSocketEvent) => void) | null = null
   const adoptSendingCommandMessage = vi.fn(() => true)
+  const adoptQueuedTurnPair = vi.fn()
   const startRemoteStream = vi.fn()
   return {
     setEventHandler: (fn: (event: ChatSocketEvent) => void) => {
@@ -15,6 +16,7 @@ const mocks = vi.hoisted(() => {
     },
     emitEvent: (event: ChatSocketEvent) => eventHandler?.(event),
     adoptSendingCommandMessage,
+    adoptQueuedTurnPair,
     startRemoteStream,
   }
 })
@@ -69,6 +71,7 @@ vi.mock("@/hooks/useConversationHistory", () => ({
     isLocalEcho: () => false,
     clearRemoteStream: vi.fn(),
     adoptSendingCommandMessage: mocks.adoptSendingCommandMessage,
+    adoptQueuedTurnPair: mocks.adoptQueuedTurnPair,
     startRemoteStream: mocks.startRemoteStream,
   }),
 }))
@@ -83,6 +86,7 @@ describe("ChatSocketProvider composer_single_send_guard stream.start adoption", 
   beforeEach(() => {
     mocks.adoptSendingCommandMessage.mockClear()
     mocks.adoptSendingCommandMessage.mockReturnValue(true)
+    mocks.adoptQueuedTurnPair.mockClear()
     mocks.startRemoteStream.mockClear()
     queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -164,5 +168,62 @@ describe("ChatSocketProvider composer_single_send_guard stream.start adoption", 
       undefined,
       true
     )
+  })
+
+  it("adopts completed resultPairID links from queue.messages.snapshot and invalidates chatQueue on resume.miss", () => {
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <ChatSocketProvider>
+          <div />
+        </ChatSocketProvider>
+      </QueryClientProvider>
+    ))
+    flush()
+
+    mocks.emitEvent({
+      type: "queue.messages.snapshot",
+      topic: "thread:user-guard-1\x00eng-thread",
+      graphID: "app_eng_owner",
+      agentID: "eng-thread",
+      data: {
+        items: [
+          {
+            type: "message",
+            id: "turn-bg-1",
+            messageID: "turn-bg-1",
+            status: "completed",
+            metadata: { resultPairID: "pair-bg-1" },
+          },
+          {
+            type: "message",
+            id: "turn-bg-2",
+            messageID: "turn-bg-2",
+            status: "running",
+          },
+        ],
+      },
+    } as ChatSocketEvent)
+
+    expect(mocks.adoptQueuedTurnPair).toHaveBeenCalledTimes(1)
+    expect(mocks.adoptQueuedTurnPair).toHaveBeenCalledWith(
+      "eng-thread",
+      "app_eng_owner",
+      "turn-bg-1",
+      "pair-bg-1"
+    )
+
+    mocks.emitEvent({
+      type: "resume.miss",
+      graphID: "app_eng_owner",
+      threadID: "eng-thread",
+      streamID: "stream-bg-1",
+      turnID: "turn-bg-1",
+    } as ChatSocketEvent)
+
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: ["chatQueue", "app_eng_owner", "eng-thread"],
+      exact: true,
+    })
   })
 })

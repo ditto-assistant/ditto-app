@@ -9,12 +9,21 @@ const mocks = vi.hoisted(() => ({
   isCurrentPrincipal: vi.fn(() => true),
   graph: () => ({ ready: true, canWrite: true, kgID: "" }),
   copy: vi.fn(),
+  appliedAccountScope: () => "0:user-1",
+  editingMessage: vi.fn(() => null),
+  message: vi.fn(() => "Notes"),
+  setMessage: vi.fn(),
+  focusMainInput: vi.fn(),
   fetch: vi.fn(),
   errors: vi.fn(),
   run: vi.fn(),
 }))
+vi.mock("@/contexts/ComposeContext", () => ({
+  useOptionalComposeContext: () => mocks,
+}))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
+    accountScopedStateVersion: () => 0,
     user: () => ({ uid: mocks.uid() }),
     isCurrentPrincipal: mocks.isCurrentPrincipal,
   }),
@@ -125,17 +134,19 @@ describe("chat skill imports", () => {
       ).toBe(false)
   })
 
-  it("copies the exact command without sending a prompt or running anything", async () => {
-    mocks.copy.mockResolvedValueOnce(true)
-    const client = mount()
-    expect(screen.getByText(/github.com\/example/)).not.toHaveTextContent(
-      "private"
-    )
-    expect(screen.queryByRole("link")).toBeNull()
-    fireEvent.click(screen.getByRole("button", { name: "Copy command" }))
-    expect(await screen.findByText("Copied")).toBeTruthy()
-    expect(mocks.copy).toHaveBeenCalledWith("/weekly-report")
+  it("prefills once, preserves notes and focuses without running", async () => {
+    const client = mount({ limitations: ["No tools added."] })
+    expect(screen.getByText("Checking skill…")).toBeTruthy()
+    expect(screen.queryByText("Copy command")).toBeNull()
+    const button = await screen.findByRole("button", { name: "Use in chat" })
+    fireEvent.click(button)
+    expect(mocks.setMessage).toHaveBeenCalledWith("/weekly-report Notes")
+    mocks.message.mockReturnValueOnce("/weekly-report Notes")
+    fireEvent.click(button)
+    expect(mocks.setMessage).toHaveBeenCalledTimes(1)
+    expect(mocks.focusMainInput).toHaveBeenCalledTimes(2)
     expect(mocks.run).not.toHaveBeenCalled()
+    expect(mocks.copy).not.toHaveBeenCalled()
     expect(
       client.getQueryState(["threadSkills", "t1", "", "user-1"])?.isInvalidated
     ).toBe(true)
@@ -143,6 +154,77 @@ describe("chat skill imports", () => {
       client.getQueryState(["threadSkills", "t1", "", "other-user"])
         ?.isInvalidated
     ).toBe(false)
+    expect(screen.getByText("No tools added.").closest("details")).toBeNull()
+  })
+
+  it("leaves room for input without enabling a skill or sending", async () => {
+    mocks.message.mockReturnValueOnce("")
+    mount()
+    fireEvent.click(await screen.findByRole("button", { name: "Use in chat" }))
+    expect(mocks.setMessage).toHaveBeenCalledWith("/weekly-report ")
+    expect(mocks.fetch).toHaveBeenCalledTimes(1)
+    expect(mocks.run).not.toHaveBeenCalled()
+  })
+
+  it("retries a failed catalog check without modifying the draft", async () => {
+    mocks.fetch.mockRejectedValueOnce(new Error("offline"))
+    mount()
+    const retry = await screen.findByRole("button", { name: "Try again" })
+    expect(
+      screen.queryByText("This skill is unavailable in this chat.")
+    ).toBeNull()
+    fireEvent.click(retry)
+    expect(await screen.findByText("Use in chat")).toBeTruthy()
+    expect(mocks.fetch).toHaveBeenCalledTimes(2)
+    expect(mocks.setMessage).not.toHaveBeenCalled()
+  })
+
+  it("keeps disabled skills out of the composer", async () => {
+    mocks.fetch.mockResolvedValue({
+      ...catalog,
+      skills: [{ ...skill, enabled: false }],
+    })
+    mount()
+    await screen.findByText("Undo import")
+    expect(screen.queryByText("Use in chat")).toBeNull()
+    expect(mocks.setMessage).not.toHaveBeenCalled()
+  })
+
+  it.each([true, false])(
+    "checks folder precedence when shadowed=%s",
+    async (shadowed) => {
+      const id = "7db2bc50-e317-48e2-8373-9ed74cf4fee2"
+      mocks.fetch.mockResolvedValue({
+        ...catalog,
+        skills: shadowed ? [skill] : [],
+        folders: [
+          {
+            id,
+            owner: "user-1",
+            home: receipt.kgId,
+            revision: 7,
+            files: {},
+            skill: { ...skill },
+          },
+        ],
+      })
+      mount({ folderId: id, owner: "user-1" })
+      await screen.findByText("Undo import")
+      expect(!!screen.queryByText("Use in chat")).toBe(!shadowed)
+      expect(screen.queryByText("Copy command")).toBeNull()
+    }
+  )
+
+  it("copies the exact command without sending a prompt or running anything", async () => {
+    mocks.graph = () => ({ ready: true, canWrite: false, kgID: "" })
+    mocks.copy.mockResolvedValueOnce(true)
+    mount()
+    expect(screen.getByText(/SKILL.md/)).not.toHaveTextContent("private")
+    expect(screen.queryByRole("link")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Copy command" }))
+    expect(await screen.findByText("Copied")).toBeTruthy()
+    expect(mocks.copy).toHaveBeenCalledWith("/weekly-report")
+    expect(mocks.run).not.toHaveBeenCalled()
   })
 
   it.each([receipt.kgId, ""])(

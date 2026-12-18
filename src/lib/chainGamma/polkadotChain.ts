@@ -68,8 +68,12 @@ function failureName(api: ApiPromise, result: SubmittableResult): string {
 function sendSignedByWallet(
   api: ApiPromise,
   tx: SubmittableExtrinsic<"promise">,
-  input: { coldkey: string; signer: WalletTransactionSigner },
-  onSubmitted: (() => void) | undefined,
+  input: {
+    coldkey: string
+    signer: WalletTransactionSigner
+    onSigned?: () => void
+  },
+  onSubmitted: ((hash?: string) => void) | undefined,
   funding: "tao" | "stake" = "tao"
 ): Promise<{ blockHash: string }> {
   return sendUntilFinalized<SubmittableResult>(
@@ -87,6 +91,7 @@ function sendSignedByWallet(
           }
           // From here a timeout means "may still land", never "nothing
           // was sent" (same tick as the check above, so no gap).
+          input.onSigned?.()
           deadline.markSigned()
           return signed
         },

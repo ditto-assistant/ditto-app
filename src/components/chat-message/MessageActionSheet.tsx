@@ -1,3 +1,4 @@
+import { useMessageBack } from "./useMessageBack"
 import {
   Content as DialogContentPrimitive,
   Description as DialogDescriptionPrimitive,
@@ -57,6 +58,7 @@ export interface MessageActionSheetProps {
  * background and focus return to the bubble.
  */
 export default function MessageActionSheet(props: MessageActionSheetProps) {
+  useMessageBack(() => props.open)
   const t = useT()
   const isWritable = useOptionalQueryClient()
     ? useSelectedKgWritable()

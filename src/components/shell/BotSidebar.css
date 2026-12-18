@@ -937,8 +937,7 @@
   animation: bot-live-pulse 1.5s ease-in-out infinite;
 }
 
-/* Time and badge share one trailing slot; outside mobile home the slot is
-   transparent so the row's own flex line places them. */
+/* Let the row place individual indicators unless they need a shared column. */
 .bot-row__meta {
   display: contents;
 }

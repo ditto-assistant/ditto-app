@@ -7,11 +7,12 @@ import {
 import { PersistQueryClientOptions } from "@tanstack/solid-query-persist-client"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { clearAllAgentsHomeSnapshots } from "@/lib/agentsHomeSnapshot"
+import { afterNextPaint } from "@/lib/deferredOpen"
 import { clearAllMainFeedSnapshots } from "@/lib/mainFeedSnapshot"
 import { clearAllTermsConsentSnapshots } from "@/lib/tosConsentSnapshot"
 import {
   deserializePersistedCache,
-  serializePersistedCache,
+  serializeQuerySnapshot,
 } from "@/lib/persistedCacheSerializer"
 import { isTerminalPollError } from "@/types/errors"
 import {
@@ -45,6 +46,7 @@ const DB_VERSION = 1
 const QUERY_CACHE_KEY = `ditto-solid-query:${getAPIBaseURL().replace(/[^a-z0-9]+/gi, "-")}`
 
 // Track IndexedDB availability and initialization state
+let cacheGeneration = 0
 let dbUnavailable = false
 let dbChecked = false
 let dbPromise: Promise<IDBDatabase> | null = null
@@ -139,13 +141,20 @@ const indexedDBStorage = {
     }
   },
 
-  setItem: async (key: string, value: string): Promise<void> => {
+  setItem: async (
+    key: string,
+    value: string,
+    generation = cacheGeneration
+  ): Promise<void> => {
     if (dbUnavailable) {
       return
     }
     try {
       const db = await openDatabase()
 
+      // A clear can race both serialization and opening IndexedDB. Once
+      // started, readwrite transactions on this store execute in order.
+      if (generation !== cacheGeneration) return
       return new Promise((resolve, reject) => {
         const transaction = db.transaction(STORE_NAME, "readwrite")
         const store = transaction.objectStore(STORE_NAME)
@@ -215,21 +224,71 @@ export const queryClient = new QueryClient({
 })
 bindSubjectUnlockQueryClient(queryClient)
 
-/**
- * Async storage persister using native IndexedDB.
- * Built-in 1-second throttling prevents excessive writes.
- * Gracefully degrades to no-op if IndexedDB is unavailable.
- * Defers initial access to allow Firebase auth to initialize first.
- *
- * @public - Used by App.tsx for query persistence
- */
-export const persister = createAsyncStoragePersister({
-  storage: indexedDBStorage,
-  key: QUERY_CACHE_KEY,
-  // Keep Dates as Dates across a reload (persistedCacheSerializer.ts).
-  serialize: serializePersistedCache,
-  deserialize: deserializePersistedCache,
-})
+// TanStack throttles writes but runs the first serialize() synchronously
+// inside the query notification. Both the Date-aware walk and IDB put can
+// block a route change. Yield inside the throttle, once per actual write.
+function createCacheWriter(generation: number) {
+  return createAsyncStoragePersister({
+    storage: {
+      ...indexedDBStorage,
+      setItem: (key, value) => indexedDBStorage.setItem(key, value, generation),
+    },
+    key: QUERY_CACHE_KEY,
+    serialize: async (client) => {
+      if (
+        typeof document !== "undefined" &&
+        document.visibilityState === "visible" &&
+        typeof requestAnimationFrame === "function" &&
+        generation === cacheGeneration
+      ) {
+        const queued = performance.now()
+        await new Promise<void>((resolve) => afterNextPaint(resolve))
+        // A lazy page can still be loading at the first frame. Give its
+        // module one more frame to mount before a large synchronous encode.
+        // Do not extend a stalled frame or delay a hidden tab's flush.
+        if (
+          client.clientState.queries.length &&
+          generation === cacheGeneration &&
+          document.visibilityState === "visible" &&
+          performance.now() - queued < 80
+        )
+          await new Promise<void>((resolve) =>
+            afterNextPaint(resolve, { lastResortMs: 80 })
+          )
+      }
+      // A retired writer cannot store this result. Avoid walking its data.
+      if (generation !== cacheGeneration) return ""
+      const value = await serializeQuerySnapshot(
+        client,
+        () => generation === cacheGeneration
+      )
+      // IndexedDB can itself take tens of milliseconds to clone a large
+      // string. Give pending input a turn between the final slice and put.
+      if (
+        value.length >= 256 * 1024 &&
+        typeof document !== "undefined" &&
+        document.visibilityState === "visible"
+      ) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 0))
+      }
+      return value
+    },
+    deserialize: deserializePersistedCache,
+  })
+}
+
+let writer = createCacheWriter(cacheGeneration)
+export const persister: ReturnType<typeof createAsyncStoragePersister> = {
+  persistClient: (client) => writer.persistClient(client),
+  restoreClient: () => writer.restoreClient(),
+  removeClient: () => {
+    // Retire queued and in-flight writes, including the throttle's trailing
+    // call. New sessions must not wait behind an old session's timer.
+    const previous = writer
+    writer = createCacheWriter(++cacheGeneration)
+    return previous.removeClient()
+  },
+}
 
 /**
  * Query roots kept in memory but never written to IndexedDB. The persister

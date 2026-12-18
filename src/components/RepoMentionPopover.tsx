@@ -57,6 +57,7 @@ export interface MentionOption {
 interface RepoMentionPopoverProps {
   items: MentionOption[]
   isLoading: boolean
+  agentCatalogPending?: boolean
   skillMode?: boolean
   filesError?: boolean
   onRetryFiles?: () => void
@@ -184,7 +185,6 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
         queueMicrotask(updatePosition)
       }
 
-      schedulePosition()
       const resizeObserver =
         typeof ResizeObserver === "undefined"
           ? undefined
@@ -201,10 +201,17 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
 
       queueMicrotask(() => {
         if (disposed || !popoverEl?.isConnected) return
-        const row =
-          popoverEl.offsetParent instanceof HTMLElement
+        // The composer row is the positioned parent. Reading offsetParent
+        // here would flush styles during keydown, then again after placement.
+        // A newly observed row reports its initial size before the first paint.
+        const parent = popoverEl.parentElement
+        const anchored = parent?.classList.contains("composer-message-box-row")
+        const row = anchored
+          ? parent
+          : popoverEl.offsetParent instanceof HTMLElement
             ? popoverEl.offsetParent
-            : popoverEl.parentElement
+            : parent
+        if (!resizeObserver || !anchored) schedulePosition()
         const composer = row?.closest<HTMLElement>(".composer-form-body") ?? row
         if (resizeObserver) {
           if (row) resizeObserver.observe(row)
@@ -243,10 +250,14 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
       }
     }
   )
+  let lastListbox: HTMLElement | undefined
   createEffect(
     () => (props.visible ? props.items[props.selectedIndex]?.key : undefined),
     (key) => {
-      if (!key) return
+      if (!key) {
+        lastListbox = undefined
+        return
+      }
       // The keyed rows settle after this effect. Scroll only the picker, so an
       // expanded app list cannot move the conversation or the composer.
       queueMicrotask(() => {
@@ -255,6 +266,11 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
           props.items[props.selectedIndex]?.key !== key
         )
           return
+        // A newly mounted list starts at the top. Avoid measuring the first
+        // option before paint, but still scroll on subsequent keyboard moves.
+        const first = lastListbox !== listbox
+        lastListbox = listbox
+        if (first && props.selectedIndex === 0 && !props.filesError) return
         const option = listbox.querySelector<HTMLElement>(
           `#composer-mention-option-${props.selectedIndex}`
         )
@@ -325,16 +341,21 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
           </Show>
         }
       >
-        <For each={props.items}>
+        {/* Keep the pressed agent row mounted when the catalog replaces sidebar records. */}
+        <For
+          each={props.items}
+          keyed={(entry) => (entry.kind === "agent" ? entry.key : entry)}
+        >
           {(item, index) => (
             <>
               <Show
                 when={
-                  index() === 0 || props.items[index() - 1]?.kind !== item.kind
+                  index() === 0 ||
+                  props.items[index() - 1]?.kind !== item().kind
                 }
               >
                 <div class="px-2 pb-1 pt-2 text-[11px] font-medium text-muted-foreground">
-                  {groupLabel(item.kind)}
+                  {groupLabel(item().kind)}
                 </div>
               </Show>
               <button
@@ -344,7 +365,7 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
                 aria-selected={
                   index() === props.selectedIndex ? "true" : "false"
                 }
-                aria-disabled={item.disabled ? "true" : undefined}
+                aria-disabled={item().disabled ? "true" : undefined}
                 tabindex={touch ? 0 : -1}
                 class={`flex w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm transition-colors ${
                   touch ? "min-h-12 py-2" : "py-1.5"
@@ -356,27 +377,27 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
                 onMouseDown={(event) => {
                   if (touch) return
                   event.preventDefault()
-                  if (!item.disabled) props.onSelect(item)
+                  if (!item().disabled) props.onSelect(item())
                 }}
                 onClick={() => {
-                  if (!touch || item.disabled) return
-                  props.onSelect(item)
-                  if (item.action) searchInput?.focus({ preventScroll: true })
+                  if (!touch || item().disabled) return
+                  props.onSelect(item())
+                  if (item().action) searchInput?.focus({ preventScroll: true })
                 }}
               >
                 <Show
-                  when={item.iconKind}
+                  when={item().iconKind}
                   fallback={
-                    item.action === "collapse_apps" ? (
+                    item().action === "collapse_apps" ? (
                       <ChevronUp class="h-4 w-4 shrink-0" aria-hidden="true" />
-                    ) : item.action ? (
+                    ) : item().action ? (
                       <ChevronDown
                         class="h-4 w-4 shrink-0"
                         aria-hidden="true"
                       />
-                    ) : item.kind === "agent" ? (
+                    ) : item().kind === "agent" ? (
                       <Show
-                        when={item.agent}
+                        when={item().agent}
                         fallback={
                           <Bot
                             class="h-5 w-5 shrink-0 text-primary"
@@ -386,28 +407,29 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
                       >
                         {(agent) => <AgentAvatar agent={agent()} size={24} />}
                       </Show>
-                    ) : item.kind === "user" ? (
+                    ) : item().kind === "user" ? (
                       <User
                         class="h-5 w-5 shrink-0 text-muted-foreground"
                         aria-hidden="true"
                       />
-                    ) : item.kind === "space" ? (
+                    ) : item().kind === "space" ? (
                       <Layers
                         class="h-5 w-5 shrink-0 text-primary"
                         aria-hidden="true"
                       />
-                    ) : item.kind === "app" ? (
+                    ) : item().kind === "app" ? (
                       <AppIcon
-                        url={item.iconUrl}
+                        url={item().iconUrl}
                         alt=""
                         class="h-6 w-6 rounded-md"
                       />
-                    ) : item.kind === "workflow" ? (
+                    ) : item().kind === "workflow" ? (
                       <Workflow
                         class="h-5 w-5 shrink-0 text-muted-foreground"
                         aria-hidden="true"
                       />
-                    ) : item.kind === "skill" || item.kind === "artifact" ? (
+                    ) : item().kind === "skill" ||
+                      item().kind === "artifact" ? (
                       <FileText
                         class="h-5 w-5 shrink-0 text-muted-foreground"
                         aria-hidden="true"
@@ -422,11 +444,11 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
                 >
                   <span class="relative h-6 w-6 shrink-0">
                     <Show
-                      when={item.iconUrl}
+                      when={item().iconUrl}
                       fallback={
-                        item.iconKind === "google" ? (
+                        item().iconKind === "google" ? (
                           <SiGoogle class="h-6 w-6" aria-hidden="true" />
-                        ) : item.iconKind === "x" ? (
+                        ) : item().iconKind === "x" ? (
                           <SiTwitter class="h-6 w-6" aria-hidden="true" />
                         ) : (
                           <SiGithub class="h-6 w-6" aria-hidden="true" />
@@ -434,7 +456,7 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
                       }
                     >
                       <AppIcon
-                        url={item.iconUrl}
+                        url={item().iconUrl}
                         alt=""
                         class="h-6 w-6 rounded-md"
                       />
@@ -445,24 +467,24 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
                   </span>
                 </Show>
                 <span class="min-w-0 flex-1">
-                  <span class="block truncate font-medium">{item.label}</span>
+                  <span class="block truncate font-medium">{item().label}</span>
                   <Show when={touch}>
                     <span class="block truncate text-xs text-muted-foreground">
-                      {item.detail}
+                      {item().detail}
                     </span>
                   </Show>
                 </span>
                 <Show when={!touch}>
                   <span class="max-w-[45%] truncate text-[10px] text-muted-foreground">
-                    {item.detail}
+                    {item().detail}
                   </span>
                 </Show>
-                <Show when={item.private}>
+                <Show when={item().private}>
                   <Lock class="h-3.5 w-3.5 shrink-0 text-amber-500/80" />
                 </Show>
-                <Show when={item.trailing}>
+                <Show when={item().trailing}>
                   <span class="ml-auto shrink-0 text-[10px] text-muted-foreground">
-                    {item.trailing}
+                    {item().trailing}
                   </span>
                 </Show>
               </button>
@@ -515,6 +537,16 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
             }}
             data-repo-mention-popover
             data-popover-placement={popoverPlacement()}
+            style={{
+              // Reserve room above the composer so new groups do not move the
+              // first agent away from the pointer. Positioning caps maxHeight.
+              height:
+                !props.query &&
+                (props.agentCatalogPending ||
+                  (props.isLoading && props.items[0]?.kind === "agent"))
+                  ? "320px"
+                  : undefined,
+            }}
             class="absolute bottom-full left-0 right-0 z-50 mb-2 flex max-h-[320px] flex-col overflow-hidden rounded-xl border border-border bg-popover shadow-lg"
           >
             <div

@@ -1,3 +1,8 @@
+import {
+  CodeSurface,
+  MemoriesSurface,
+  TemporaryChatSurface,
+} from "./shell/lazyTools"
 import { createPRHandoff } from "./code/prHandoff"
 import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import { useChatQueueSnapshot } from "@/lib/chatQueueSnapshot"
@@ -34,9 +39,6 @@ const FriendsSurface = lazy(() => import("@/components/shell/FriendsSurface"))
 const StudioEntrySurface = lazy(
   () => import("@/components/shell/StudioEntrySurface")
 )
-const TemporaryChatSurface = lazy(
-  () => import("@/components/shell/TemporaryChatSurface")
-)
 const AgentTasksSurface = lazy(() =>
   import("@/components/agent-tasks/AgentTasksSurface").then((module) => ({
     default: module.AgentTasksSurface,
@@ -45,17 +47,11 @@ const AgentTasksSurface = lazy(() =>
 // A connector chat (Telegram, Slack, GroupMe, ...), the Code surface and
 // Memories are only on screen once opened; each renders inside its own
 // <Loading>.
-const MemoriesSurface = lazy(() => import("@/components/MemoriesSurface"))
 const ConnectorChatSurface = lazy(
   () => import("@/components/shell/ConnectorChatSurface")
 )
 const GroupChatSurface = lazy(
   () => import("@/components/group-chat/GroupChatSurface")
-)
-const CodeSurface = lazy(() =>
-  import("@/components/code/CodeSurface").then((module) => ({
-    default: module.CodeSurface,
-  }))
 )
 import { createHotkey } from "@/lib/hotkeys"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
@@ -111,7 +107,10 @@ import {
   foldedThreadMarkers,
 } from "@/lib/foldedThreads"
 import { movedFromOrigin } from "@/lib/conversationMove"
-import { createReleaseScheduler } from "@/lib/conversationRetention"
+import {
+  createReleaseScheduler,
+  MAX_INITIAL_SAVES,
+} from "@/lib/conversationRetention"
 import { resolveMainAgentIdentity } from "@/lib/mainAgentIdentity"
 import { useHeldConversationMove } from "@/hooks/useHeldConversationMove"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
@@ -221,7 +220,7 @@ import { useChatSocket } from "@/contexts/ChatSocketContext"
 import { useLiveMode } from "@/contexts/LiveModeContext"
 import {
   AccessibleKnowledgeGraphsContext,
-  useAccessibleKnowledgeGraphs,
+  useFeedAccessibleKnowledgeGraphs,
 } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
@@ -237,6 +236,11 @@ import {
   useSenderTagResolver,
 } from "@/hooks/useSenderTagResolver"
 import { useThreads } from "@/hooks/useThreads"
+import {
+  agentHistoryWindow,
+  type AgentHistoryWindow,
+  hasHiddenReply,
+} from "@/lib/chat/agentHistoryWindow"
 import { shouldDeferHiddenChatWork } from "@/lib/chat/hiddenChatFeedGate"
 import { useFeature } from "@/hooks/useFeatures"
 import {
@@ -333,6 +337,7 @@ import { NotificationsSurface } from "@/components/notifications/NotificationsPa
 import {
   getNotification,
   ingestSocketNotification,
+  notificationsPopoverOpen,
   removeNotification,
   setNotificationScope,
   upsertNotification,
@@ -816,13 +821,32 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     const MAX_BUSY_WAITS = 10
     while (
       !targetEl &&
-      pagesLoaded < MAX_REPLY_JUMP_PAGES &&
       runId === replyJumpRunId &&
       feedKey() === scope &&
-      view.isConnected &&
-      (conversationHistory.hasUnrevealedPages() ||
-        conversationHistory.hasNextPage())
+      view.isConnected
     ) {
+      // Check IDs before mounting history. A missing target can go directly
+      // to pagination. Recheck after each fetch as those rows may now be local.
+      const start = renderWindow().start
+      if (hasHiddenReply(chatDisplayMessages(), start, target.pairID)) {
+        revealLocalHistory()
+        await waitForPaintFrame()
+        if (
+          runId !== replyJumpRunId ||
+          feedKey() !== scope ||
+          !view.isConnected
+        )
+          return
+        targetEl = findReplyTargetElement(view, target)
+        if (!targetEl && renderWindow().start >= start) break
+        continue
+      }
+      if (
+        pagesLoaded >= MAX_REPLY_JUMP_PAGES ||
+        (!conversationHistory.hasUnrevealedPages() &&
+          !conversationHistory.hasNextPage())
+      )
+        break
       let progressed = false
       try {
         progressed = await conversationHistory.fetchNextPageIfIdle()
@@ -887,13 +911,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       if (runId !== replyJumpRunId || feedKey() !== scope || !view.isConnected)
         return
       targetEl = findReplyTargetElement(view, target)
-      if (
-        !targetEl &&
-        !conversationHistory.hasUnrevealedPages() &&
-        !conversationHistory.hasNextPage()
-      ) {
-        break
-      }
     }
 
     if (runId !== replyJumpRunId || feedKey() !== scope || !view.isConnected) {
@@ -1235,7 +1252,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     }
   )
 
-  const accessibleGraphs = useAccessibleKnowledgeGraphs()
+  const accessibleGraphs = useFeedAccessibleKnowledgeGraphs()
   const companies = useCompanies()
   const canModerateActiveGraph = createChatFeedModeration(
     accessibleGraphs,
@@ -1349,17 +1366,24 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       autoLoadFailed.has(scope) ||
       conversationHistory.isLoading() ||
       conversationHistory.isFetchingNextPage() ||
-      !conversationHistory.hasNextPage()
+      (!hasLocalHistory() && !conversationHistory.hasNextPage())
     )
       return
     autoLoadPending.add(scope)
     let succeeded = false
     let failed = false
     try {
-      succeeded = await conversationHistory.fetchNextPageIfIdle()
+      const local = hasLocalHistory()
+      if (local) {
+        revealLocalHistory()
+        succeeded = true
+      } else {
+        succeeded = await conversationHistory.fetchNextPageIfIdle(underfill)
+      }
       if (succeeded) {
-        if (olderLoadError()?.scope === scope) setOlderLoadError(null)
-        if (resumeOlderPage === scope) {
+        // A local reveal cannot satisfy a deferred server read or reply jump.
+        if (!local && olderLoadError()?.scope === scope) setOlderLoadError(null)
+        if (!local && resumeOlderPage === scope) {
           resumeOlderPage = undefined
           resumeOlderPageStaleCursor = false
         }
@@ -1511,8 +1535,10 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       if (feedKey() !== scope || !view?.isConnected) return "done"
       if (!feedScroll?.metrics().atLatest) return "done"
       const oldest = oldestVisibleMessageId(view)
-      if (!oldest || conversationHistory.releaseScrolledHistory(oldest))
-        return "done"
+      if (!oldest) return "done"
+      if (renderWindow().windowed && !conversationHistory.releaseBlocked())
+        revealLocalHistory(oldest)
+      if (conversationHistory.releaseScrolledHistory(oldest)) return "done"
       return conversationHistory.releaseBlocked() ? "busy" : "done"
     })
   }
@@ -1529,7 +1555,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       autoLoadFailed.has(scope) ||
       conversationHistory.isLoading() ||
       conversationHistory.isFetchingNextPage() ||
-      !conversationHistory.hasNextPage()
+      (!hasLocalHistory() && !conversationHistory.hasNextPage())
     )
       return
     void fetchApproachingOlderMessages(false, true)
@@ -2068,6 +2094,41 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     () =>
       `${authUser()?.uid ?? ""}:${activeKgID()}:${activeThreadId() ?? "main"}`
   )
+
+  const [reveal, setReveal] = createSignal<{
+    revision: number
+    trimTo?: string
+  }>({ revision: 0 })
+  const savedTailCount = () => {
+    const rows = chatDisplayMessages()
+    let count = 0
+    // Bound the first mount even for agents with only scheduled activity.
+    while (
+      count < MAX_INITIAL_SAVES &&
+      count < rows.length &&
+      isAgentSavedMemoryPair(rows[rows.length - 1 - count]!)
+    )
+      count++
+    return count
+  }
+  const renderWindow = createMemo((previous?: AgentHistoryWindow) =>
+    agentHistoryWindow(
+      previous,
+      feedKey(),
+      !!activeThreadId(),
+      chatDisplayMessages(),
+      reveal(),
+      savedTailCount()
+    )
+  )
+  const renderedMessages = createMemo(() => {
+    const start = renderWindow().start
+    const rows = chatDisplayMessages()
+    return start ? rows.slice(start) : rows
+  })
+  const hasLocalHistory = () => renderWindow().start > 0
+  const revealLocalHistory = (trimTo?: string) =>
+    setReveal((current) => ({ revision: current.revision + 1, trimTo }))
 
   // DITTO-2802: "If it is not visible, don't load it." Older history is paged
   // only into a transcript the reader can see. Memories, Files, Settings and
@@ -2637,6 +2698,14 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                       takeChatSurfaceReturn(feedKey())
                     }
                     isStreaming={!!streamingAssistant()}
+                    loadingNewer={
+                      transcriptShown() &&
+                      conversationHistory.isFetching() &&
+                      !conversationHistory.isFetchingNextPage() &&
+                      !showLoadingSkeleton() &&
+                      !conversationHistory.hasActivePendingMessage() &&
+                      displayMessages().length > 0
+                    }
                     jumpHidden={showHome() || cardSurfaceView() === "cards"}
                     onController={(controller) => {
                       feedScroll = controller
@@ -2754,7 +2823,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                             <HistoryImportContext value={historyChat}>
                               <MessagesList
                                 reserveLatestTurn={reserveLatestTurn()}
-                                messages={chatDisplayMessages()}
+                                messages={renderedMessages()}
                                 failedPrompts={visibleFailedPrompts()}
                                 streamingAssistant={streamingAssistant()}
                                 userAvatarSrc={userAvatarSrc()}
@@ -2775,6 +2844,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                                 isStreaming={!!streamingAssistant()}
                                 isSummarizing={liveMode.isSummarizing()}
                                 hasEarlierMessages={
+                                  hasLocalHistory() ||
                                   conversationHistory.hasNextPage() ||
                                   conversationHistory.hasUnrevealedPages()
                                 }
@@ -2981,7 +3051,14 @@ const SettingsEscapeHotkey: Component = () => {
   createHotkey(
     "Escape",
     (event: KeyboardEvent) => {
-      if (event.defaultPrevented || hasOpenModal() || hasActiveModalRoot()) {
+      // An open header drawer (notifications) owns Escape: it closes
+      // itself and Settings stays put (DITTO-4089).
+      if (
+        event.defaultPrevented ||
+        hasOpenModal() ||
+        hasActiveModalRoot() ||
+        notificationsPopoverOpen()
+      ) {
         return
       }
       event.preventDefault()
@@ -3131,6 +3208,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
   return (
     <div
       class="messages-list"
+      data-agent-thread={props.sessionId}
       data-reserve-latest={props.reserveLatestTurn ? "true" : undefined}
     >
       <Show when={props.foldedThreadOrigin && props.onBackToMainChat}>

@@ -1,3 +1,5 @@
+import { SendAttachments } from "./SendAttachments"
+import { useSendProgress } from "./SendProgress"
 import {
   Check,
   Copy,
@@ -165,6 +167,7 @@ const discordTargets = z
 
 export const TelegramSendApproval: Component<{
   state: Accessor<TelegramCardState>
+  artifacts?: unknown
   presentation: Accessor<TelegramPresentation | undefined>
   /** The app, until the presentation says (from the held tool's name). */
   provider?: string
@@ -355,6 +358,15 @@ export const TelegramSendApproval: Component<{
     (props.confirmed
       ? props.confirmed()
       : chatSendConfirmed(provider(), props.result(), delivery()))
+
+  const review = useSendProgress(() => ({
+    id: props.approvalId,
+    state: props.state(),
+    confirmed: sent(),
+    failedDelivery: delivery()?.status === "failed",
+    app: app(),
+    destination: [recipient(), channelContext()].filter(Boolean).join(" · "),
+  }))
 
   // The message itself can't be changed here (Slack blocks, GroupMe reminder
   // or mentions); it is shown and sent exactly as drafted.
@@ -620,6 +632,11 @@ export const TelegramSendApproval: Component<{
           </Show>
         </ul>
       </Show>
+      <SendAttachments
+        approvalId={props.approvalId}
+        presentation={props.presentation()}
+        artifacts={props.artifacts}
+      />
       <p
         id={messageId}
         class={cn(
@@ -635,7 +652,7 @@ export const TelegramSendApproval: Component<{
     </DecidedApprovalShell>
   )
 
-  return (
+  return review(() => (
     <Show when={!collapse.collapsible()} fallback={decidedView()}>
       <div
         class="my-2 rounded-lg border border-border bg-card p-4"
@@ -648,7 +665,7 @@ export const TelegramSendApproval: Component<{
           <ConnectorLogo provider={provider()} size={28} class="shrink-0" />
           <div class="min-w-0 flex-1">
             <h3
-              class="font-medium leading-tight [overflow-wrap:anywhere]"
+              class="rounded-sm focus:outline-2 focus:outline-offset-2 focus:outline-ring font-medium leading-tight [overflow-wrap:anywhere]"
               data-tool-approval-title
             >
               {recipient()}
@@ -698,6 +715,11 @@ export const TelegramSendApproval: Component<{
             </Show>
           </ul>
         </Show>
+        <SendAttachments
+          approvalId={props.approvalId}
+          presentation={props.presentation()}
+          artifacts={props.artifacts}
+        />
 
         <div class="mt-3">
           <Show
@@ -755,7 +777,7 @@ export const TelegramSendApproval: Component<{
                   : undefined
               }
               spellcheck
-              class="block field-sizing-content max-h-[60vh] min-h-11 w-full resize-none overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 px-3 py-2 text-base leading-snug text-foreground caret-foreground sm:text-[15px] transition-colors hover:border-ring/50 focus-visible:border-ring focus-visible:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+              class="block field-sizing-content max-h-[60vh] min-h-11 w-full resize-none overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere] rounded-md border border-border bg-muted/40 px-3 py-2 text-base leading-snug text-foreground caret-foreground sm:text-[15px] transition-colors hover:border-ring/50 focus-visible:border-ring focus-visible:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
               data-telegram-message
             />
           </Show>
@@ -972,6 +994,7 @@ export const TelegramSendApproval: Component<{
             <Button
               size="sm"
               class="min-h-11 sm:min-h-9"
+              data-send-decision
               onClick={() => props.onSend()}
               disabled={!canSend()}
               data-telegram-send
@@ -985,6 +1008,7 @@ export const TelegramSendApproval: Component<{
               size="sm"
               variant="ghost"
               class="min-h-11 sm:min-h-9"
+              data-send-decision
               onClick={() => props.onDiscard()}
               disabled={props.state() !== "pending"}
             >
@@ -1209,7 +1233,7 @@ export const TelegramSendApproval: Component<{
         {props.footer}
       </div>
     </Show>
-  )
+  ))
 }
 
 export const ChatSendApproval = TelegramSendApproval

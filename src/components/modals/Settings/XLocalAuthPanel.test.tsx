@@ -107,6 +107,7 @@ describe("XLocalAuthPanel", () => {
     fireEvent.click(autonomousToggle)
     await waitFor(() =>
       expect(desktopBridge.updatePolicy).toHaveBeenCalledWith({
+        accountId: "9001",
         writeApprovalMode: "allow_autonomous",
       })
     )
@@ -121,11 +122,17 @@ describe("XLocalAuthPanel", () => {
     fireEvent.click(touchIdToggle)
     await waitFor(() =>
       expect(desktopBridge.updatePolicy).toHaveBeenCalledWith({
+        accountId: "9001",
         requireUserPresence: true,
       })
     )
 
     // One-tap disconnect revokes session on x.com and clears locally.
+    await waitFor(() =>
+      expect(
+        (screen.getByText("Disconnect X") as HTMLButtonElement).disabled
+      ).toBe(false)
+    )
     fireEvent.click(screen.getByText("Disconnect X"))
     await screen.findByText(/Disconnected and signed out your session on X/i)
     await waitFor(() =>
@@ -184,5 +191,52 @@ describe("XLocalAuthPanel", () => {
     } finally {
       clearXLocalChatAccounts()
     }
+  })
+
+  it("adds a second X login and switches back without signing in again", async () => {
+    setTestFlags({ [FLAG_X_LOCAL_AUTH]: true })
+    const policy = {
+      writeApprovalMode: "always_ask",
+      requireUserPresence: false,
+    }
+    const first = { id: "111", username: "first", name: "First", policy }
+    const second = { id: "222", username: "second", name: "Second", policy }
+    const result = (accounts: (typeof first)[]) => ({
+      ok: true,
+      value: {
+        connected: true,
+        account: accounts[0],
+        accounts,
+        policy,
+        vaultAvailable: true,
+        storageBackend: "macos_keychain",
+      },
+    })
+    const selectAccount = vi
+      .fn(async () => result([first, second]))
+      .mockRejectedValueOnce(new Error("IPC failed"))
+    const connect = vi.fn(async () => result([second, first]))
+    Object.assign(window, {
+      dittoDesktop: {
+        xLocalAuth: {
+          status: async () => result([first]),
+          connect,
+          selectAccount,
+        },
+      },
+    })
+    render(() => <XLocalAuthPanel />)
+    fireEvent.click(await screen.findByText("Add X account"))
+    const picker = await screen.findByRole("combobox")
+    expect((picker as HTMLSelectElement).value).toBe("222")
+    fireEvent.change(picker, { target: { value: "111" } })
+    await waitFor(() => expect(selectAccount).toHaveBeenCalledWith("111"))
+    await waitFor(() =>
+      expect((picker as HTMLSelectElement).disabled).toBe(false)
+    )
+    expect((picker as HTMLSelectElement).value).toBe("222")
+    fireEvent.change(picker, { target: { value: "111" } })
+    await screen.findByText("First")
+    expect(connect).toHaveBeenCalledTimes(1)
   })
 })

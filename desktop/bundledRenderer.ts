@@ -12,6 +12,9 @@ export const BUNDLED_APP_SCHEME_PRIVILEGE = {
   scheme: BUNDLED_APP_SCHEME,
   privileges: {
     allowServiceWorkers: false,
+    // Reuse compiled JS for the local renderer across restarts. This does
+    // not cache conversation responses or bypass asset validation.
+    codeCache: true,
     corsEnabled: true,
     secure: true,
     standard: true,
@@ -236,7 +239,10 @@ function shouldFallbackToSpaIndex(
 
 export interface BundledRendererHandlerOptions {
   contentSecurityPolicy?: string
-  createFileStream?: (path: string) => Readable
+  createFileStream?: (
+    path: string,
+    options: { highWaterMark: number }
+  ) => Readable
   logError?: (message: string, error?: unknown) => void
   rendererRoot: string
 }
@@ -351,7 +357,13 @@ export function createBundledRendererHandler({
       )
       headers.set("Content-Length", String(info.size))
       const stream =
-        request.method === "HEAD" ? null : createFileStream(targetPath)
+        request.method === "HEAD"
+          ? null
+          : createFileStream(targetPath, {
+              // A desktop shell is several MiB. Avoid a main-process stream
+              // handoff for every 64 KiB while bounding small asset allocations.
+              highWaterMark: Math.min(512 * 1024, Math.max(1, info.size)),
+            })
       stream?.on("error", (error) => {
         logError?.("Failed to serve bundled renderer asset", error)
       })

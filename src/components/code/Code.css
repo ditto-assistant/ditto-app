@@ -2242,6 +2242,14 @@
     font-size: 12px;
     line-height: 1.25;
   }
+  .personal-prs-heading-copy {
+    flex-basis: 100%;
+  }
+  .personal-prs-account {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
   .personal-prs-heading-meta {
     flex-wrap: wrap;
     max-width: 100%;

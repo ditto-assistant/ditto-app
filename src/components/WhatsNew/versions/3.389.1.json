@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Stay up to date while chat refreshes",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See when newer messages arrive",
+          "description": "When a cached conversation is refreshing, a clear indicator lets you know that newer messages are available. Your reading position stays in place while the chat updates."
+        }
+      ]
+    }
+  ]
+}

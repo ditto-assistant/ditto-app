@@ -117,20 +117,28 @@ const spaceMentionsFeature = vi.hoisted(() => ({ enabled: false }))
 const composerScrollFollowFeature = vi.hoisted(() => ({ enabled: false }))
 const finishedStreamDraftGuardFeature = vi.hoisted(() => ({ enabled: false }))
 const composerSingleSendGuardFeature = vi.hoisted(() => ({ enabled: false }))
+const walletCheckout = vi.hoisted(() => ({ enabled: false }))
+vi.mock("./TaoCheckout", () => ({
+  default: (props: { resume: () => void }) => (
+    <button onClick={props.resume}>Continue chatting</button>
+  ),
+}))
 const resolveMockFeature = (key: string) =>
-  key === "code_task_followups"
-    ? localCards.codeFollowups
-    : (key === "chat_placement" && homePlacement.enabled) ||
-      (key === "bittensor_inference" && bittensorInference.enabled) ||
-      (key === "agent_mentions" && agentMentionsFeature.enabled) ||
-      (key === "space_mentions" && spaceMentionsFeature.enabled) ||
-      (key === "composer_scroll_follow" &&
-        composerScrollFollowFeature.enabled) ||
-      (key === "composer_finished_stream_draft_guard" &&
-        finishedStreamDraftGuardFeature.enabled) ||
-      (key === "composer_single_send_guard" &&
-        (composerSingleSendGuardFeature.enabled ||
-          mockComposerSingleSendGuardEnabled[0]()))
+  key === "chain_gamma_credits"
+    ? walletCheckout.enabled
+    : key === "code_task_followups"
+      ? localCards.codeFollowups
+      : (key === "chat_placement" && homePlacement.enabled) ||
+        (key === "bittensor_inference" && bittensorInference.enabled) ||
+        (key === "agent_mentions" && agentMentionsFeature.enabled) ||
+        (key === "space_mentions" && spaceMentionsFeature.enabled) ||
+        (key === "composer_scroll_follow" &&
+          composerScrollFollowFeature.enabled) ||
+        (key === "composer_finished_stream_draft_guard" &&
+          finishedStreamDraftGuardFeature.enabled) ||
+        (key === "composer_single_send_guard" &&
+          (composerSingleSendGuardFeature.enabled ||
+            mockComposerSingleSendGuardEnabled[0]()))
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: (key: string) => () => resolveMockFeature(key),
   useCachedFeature: (key: string) => () => resolveMockFeature(key),
@@ -398,6 +406,8 @@ const mockQueryClient = {
     (...args: Parameters<QueryClient["invalidateQueries"]>) =>
       mockCacheClient.invalidateQueries(...args)
   ),
+  defaultQueryOptions:
+    mockCacheClient.defaultQueryOptions.bind(mockCacheClient),
   getQueryCache: () => mockCacheClient.getQueryCache(),
   cancelQueries: vi.fn((...args: Parameters<QueryClient["cancelQueries"]>) =>
     mockCacheClient.cancelQueries(...args)
@@ -959,6 +969,7 @@ vi.mock("@/lib/memoryEvents", () => ({
 }))
 
 vi.mock("@/lib/platform", () => ({
+  isCryptoPurchaseSurface: () => !mockIsNativePlatform,
   getPlatformInfo: () => mockPlatformInfo,
   isNativePlatform: () => mockIsNativePlatform,
 }))
@@ -1607,6 +1618,7 @@ vi.mock("@/components/composer/ComposerRichEditor", async () => {
       onSelect?: (e: Event) => void
       onCompositionStart?: (e: CompositionEvent) => void
       onCompositionEnd?: (e: CompositionEvent) => void
+      onMouseDown?: (e: MouseEvent) => void
       onInput?: (e: Event) => void
       onScroll?: (e: Event) => void
       onFocus?: (e: FocusEvent) => void
@@ -1678,6 +1690,7 @@ vi.mock("@/components/composer/ComposerRichEditor", async () => {
           <textarea
             ref={setRef}
             data-testid="chat-composer-textarea"
+            onMouseDown={props.onMouseDown}
             onKeyDown={props.onKeyDown}
             onKeyUp={props.onKeyUp}
             onSelect={props.onSelect}
@@ -5548,6 +5561,64 @@ describe("SendMessage", () => {
       )
     })
 
+    it("paints desktop agent options before enabling connected sources", async () => {
+      agentMentionsFeature.enabled = true
+      Object.assign(mockPlatformInfo, { isDesktopApp: true })
+      try {
+        mockSidebarAgents[1]([
+          {
+            id: "agent-search",
+            kind: "chat",
+            name: "Search",
+            mainThreadId: "agent-search",
+            kgId: "",
+            status: "active",
+            pinned: false,
+            threadCount: 1,
+            lastActivityAt: null,
+            metadata: {},
+            connections: [],
+          },
+        ])
+        renderSendMessage()
+        const editor = screen.getByTestId("chat-composer-textarea")
+        const enter = (value: string) => {
+          fireEvent.input(editor, {
+            target: { value, selectionStart: value.length },
+          })
+          flush()
+        }
+        const sources = mockUseMCPServersList.mock.calls[0]![0]!
+        const rect = vi.spyOn(editor, "getBoundingClientRect")
+        const height = vi.fn(() => 40)
+        Object.defineProperty(editor, "scrollHeight", {
+          configurable: true,
+          get: height,
+        })
+        composerScrollFollowFeature.enabled = true
+        enter("@")
+        expect(height).not.toHaveBeenCalled()
+        expect(rect).not.toHaveBeenCalled()
+        expect(
+          mockRepoMentionPopover.mock.calls
+            .at(-1)?.[0]
+            .items.some((item) => item.label === "Search")
+        ).toBe(true)
+        expect(sources()).toBe(false)
+        enter("@sea")
+        expect(sources()).toBe(true)
+        enter("")
+        enter("@")
+        expect(sources()).toBe(false)
+        await waitFor(() => expect(sources()).toBe(true))
+        enter("")
+        expect(sources()).toBe(false)
+      } finally {
+        composerScrollFollowFeature.enabled = false
+        Object.assign(mockPlatformInfo, { isDesktopApp: false })
+      }
+    })
+
     it("passes live sidebar ChatAgent records on @ mention agent options so the menu reuses AgentAvatar", () => {
       agentMentionsFeature.enabled = true
       const searchAgent: ChatAgent = {
@@ -5698,7 +5769,34 @@ describe("SendMessage", () => {
       expect(screen.queryByTestId("composer-space-scope-chip")).toBeNull()
     })
 
-    it("proactively schedules non-blocking idle warming on scope changes and composer focus without enabling lazy observers", () => {
+    it("warms scoped mentions on editor press but not agent autofocus", async () => {
+      const sources = await import("@/lib/prefetchMentionSources")
+      const warm = vi
+        .spyOn(sources, "prefetchScopedMentionSources")
+        .mockImplementation(() => {})
+      try {
+        renderSendMessage()
+        mockActiveThreadId[1]("thread-42")
+        flush()
+        const editor = screen.getByTestId("chat-composer-textarea")
+        fireEvent.focus(editor)
+        fireEvent.mouseDown(editor, { button: 2 })
+        expect(warm).not.toHaveBeenCalled()
+        fireEvent.mouseDown(editor, { button: 0 })
+        expect(warm).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({
+            threadId: "thread-42",
+            includeFiles: true,
+            includeWorkflows: false,
+          }),
+          expect.anything()
+        )
+      } finally {
+        warm.mockRestore()
+      }
+    })
+
+    it("warms mentions on Main but waits for typing after an agent switch", () => {
       const scheduled = new Map<number, IdleRequestCallback>()
       let nextHandle = 1
       const originalIdle = window.requestIdleCallback
@@ -5736,17 +5834,18 @@ describe("SendMessage", () => {
         expect(prefetchQuery).not.toHaveBeenCalled()
         expect(prefetchInfiniteQuery).not.toHaveBeenCalled()
 
-        // Switching threads cancels the stale idle task and schedules the new thread scope.
+        // Switching threads cancels the stale idle task.
         mockActiveThreadId[1]("thread-42")
         flush()
         expect(window.cancelIdleCallback).toHaveBeenCalledWith(1)
-        expect(window.requestIdleCallback).toHaveBeenCalledTimes(2)
-
-        // Focusing the composer cancels the pending scope idle task and schedules one idle refresh while closed.
         const textarea = screen.getByTestId("chat-composer-textarea")
         fireEvent.focus(textarea)
-        expect(window.cancelIdleCallback).toHaveBeenCalledWith(2)
-        expect(window.requestIdleCallback).toHaveBeenCalledTimes(3)
+        expect(window.requestIdleCallback).toHaveBeenCalledTimes(1)
+        expect(scheduled.size).toBe(0)
+
+        fireEvent.input(textarea, { target: { value: "Check" } })
+        flush()
+        expect(window.requestIdleCallback).toHaveBeenCalledTimes(2)
         expect(scheduled.size).toBe(1)
         expect(prefetchQuery).not.toHaveBeenCalled()
       } finally {
@@ -16407,6 +16506,22 @@ describe("SendMessage", () => {
   // BYOK Required
   // --------------------------------------------------------------------------
   describe("out-of-usage card", () => {
+    it("wallet checkout keeps the draft and never resends on return", async () => {
+      walletCheckout.enabled = true
+      sessionStorage.setItem("ditto:tao-login", mockAuthUser[0]()!.uid)
+      try {
+        Object.assign(mockUserData, { balance: 0, planTier: 0 })
+        mockMessage[1]("my draft")
+        renderSendMessage()
+        fireEvent.click(screen.getByLabelText("Send message"))
+        fireEvent.click(await screen.findByText("Continue chatting"))
+        expect(mockPrompt).not.toHaveBeenCalled()
+        expect(mockMessage[0]()).toBe("my draft")
+      } finally {
+        walletCheckout.enabled = false
+        sessionStorage.removeItem("ditto:tao-login")
+      }
+    })
     it("shows the out-of-tokens card when balance is zero", () => {
       Object.assign(mockUserData, { balance: 0, planTier: 0 })
       renderSendMessage()

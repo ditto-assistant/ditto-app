@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline';"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src crx: data:;"
     />
     <title>Ditto Browser</title>
     <style>
@@ -163,6 +163,21 @@
       .url-input:focus {
         border-color: var(--accent);
       }
+      browser-action-list {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        flex-shrink: 0;
+      }
+      browser-action-list::part(action) {
+        width: 28px;
+        height: 28px;
+        border-radius: 6px;
+        cursor: pointer;
+      }
+      browser-action-list::part(action):hover {
+        background-color: var(--bg-hover);
+      }
     </style>
   </head>
   <body>
@@ -211,6 +226,11 @@
             aria-label="Address bar"
           />
         </form>
+        <browser-action-list
+          id="browser-actions"
+          partition="persist:ditto-browser"
+          alignment="bottom right"
+        ></browser-action-list>
       </div>
     </div>
     <script>
@@ -225,6 +245,7 @@
         const reloadBtn = document.getElementById("reload-btn");
         const urlForm = document.getElementById("url-form");
         const urlInput = document.getElementById("url-input");
+        const browserActions = document.getElementById("browser-actions");
 
         let lastUrl = "";
 
@@ -287,6 +308,17 @@
           lastUrl = state.url || "";
           if (document.activeElement !== urlInput) {
             urlInput.value = formatDisplayUrl(lastUrl, state.showFullUrl !== false);
+          }
+
+          if (browserActions) {
+            if (typeof state.partition === "string" && state.partition) {
+              browserActions.setAttribute("partition", state.partition);
+            }
+            if (typeof state.activeWebContentsId === "number" && state.activeWebContentsId > 0) {
+              browserActions.setAttribute("tab", String(state.activeWebContentsId));
+            } else {
+              browserActions.removeAttribute("tab");
+            }
           }
         }
 

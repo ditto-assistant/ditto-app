@@ -167,6 +167,7 @@ export type XWriteUserApproval =
   | {
       /** Explicit user approval click on the card. */
       readonly approvedByUserClick: true
+      readonly senderAccountId?: string
       readonly approvedAt?: number
       readonly editedText?: string
       readonly localDmPin?: string
@@ -452,7 +453,27 @@ export async function executeXWriteAction(
   const explicitClick = approval?.approvedByUserClick === true
   const autonomousRequested =
     !explicitClick && "autonomous" in approval && approval.autonomous === true
-  const mode: XWriteApprovalMode = status.policy.writeApprovalMode
+  const senderId = approval.approvedByUserClick
+    ? approval.senderAccountId
+    : undefined
+  const candidates = status.accounts ?? (status.account ? [status.account] : [])
+  const sender = senderId
+    ? candidates.find((item) => item.id === senderId)
+    : spec.targetAccount
+      ? candidates.find(
+          (item) =>
+            item.username.replace(/^@/, "").toLowerCase() ===
+            spec.targetAccount?.replace(/^@/, "").toLowerCase()
+        )
+      : status.account
+  if (!sender && (senderId || spec.targetAccount))
+    throw new XWriteError(
+      "not_connected",
+      "The selected X account is no longer connected."
+    )
+  const mode: XWriteApprovalMode =
+    status.accounts?.find((item) => item.id === sender?.id)?.policy
+      .writeApprovalMode ?? status.policy.writeApprovalMode
 
   if (!explicitClick && !(autonomousRequested && mode === "allow_autonomous")) {
     throw new XWriteError(
@@ -535,6 +556,7 @@ export async function executeXWriteAction(
   // Note: `userApproved` is NOT sent from renderer to main. Electron main
   // process owns confirmation under `always_ask` via native OS dialog.
   const result = await adapter.execute({
+    ...(sender ? { senderAccountId: sender.id } : {}),
     proposalId: spec.proposalId,
     ...(spec.idempotencyKey ? { idempotencyKey: spec.idempotencyKey } : {}),
     action: spec.action,

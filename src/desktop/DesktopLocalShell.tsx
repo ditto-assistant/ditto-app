@@ -1060,7 +1060,8 @@ export default function DesktopLocalShell() {
       data-app-shell="v2"
       data-testid="desktop-local-shell"
     >
-      <a href="#main-content" class="skip-link">
+      {/* aria-current="false": see the skip links in Shell.tsx (DITTO-4081). */}
+      <a href="#main-content" class="skip-link" aria-current="false">
         <T>Skip to main content</T>
       </a>
 

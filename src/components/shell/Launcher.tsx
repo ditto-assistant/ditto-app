@@ -10,6 +10,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { mainSurface } from "@/hooks/useHomeScreen"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { activeGraphIsStudent } from "@/lib/studentPrivateThread"
 import { localServiceName, localServices } from "@/desktop/local-chat-state"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { msg, T, useT } from "@/i18n"
@@ -18,6 +20,8 @@ import {
   type PrimaryDestination,
   shouldShowChatHistory,
 } from "@/lib/shell"
+import { isDesktopApp } from "@/lib/platform"
+import { prepareTool, type Tool } from "./prepareTool"
 import { BrandIcon, type IconName } from "./Brand"
 import { useSidebarContextMenus } from "./contextMenus/useSidebarContextMenus"
 import { destinationIcon } from "./MobileNavigation"
@@ -28,15 +32,17 @@ import {
 } from "./agentPane"
 import "./Launcher.css"
 
-/** Destinations that left the pane for the launcher, in the order shown. */
+/** Destinations that left the pane for the launcher, in the order shown.
+    Code joined them when the Chat/Code toggle went away. */
 const TOOL_DESTINATIONS: readonly PrimaryDestination[] = [
+  "code",
   "files",
   "studio",
   "friends",
   "temporary",
 ]
 
-/** Tools and device-only clients. Chat and Code own their directories. */
+/** Tools (Code among them) and device-only clients. Chat owns the pane. */
 export default function Launcher(props: {
   onNavigate?: () => void
   /** Where the menu opens: beside the pane, or below it on a phone. */
@@ -51,9 +57,14 @@ export default function Launcher(props: {
   const surfaces = useSurfaceCoordinator()
   const pane = useAgentPaneDirectory()
   const contextMenus = useSidebarContextMenus()
+  const activeGraph = useActiveGraphState()
+  // A student space has Lessons, not Code.
+  const isStudent = () => activeGraphIsStudent(activeGraph())
   const tools = () =>
-    TOOL_DESTINATIONS.filter((id) =>
-      ALL_DESTINATIONS.some((item) => item.id === id)
+    TOOL_DESTINATIONS.filter(
+      (id) =>
+        !(id === "code" && isStudent()) &&
+        ALL_DESTINATIONS.some((item) => item.id === id)
     )
   const toolLabel = (id: PrimaryDestination): string =>
     id === "temporary"
@@ -76,11 +87,22 @@ export default function Launcher(props: {
     props.onDrill?.()
   }
   const Cell = (cell: {
+    tool?: Tool
     label: string
     onSelect: () => void
     icon: () => JSX.Element
   }) => (
-    <DropdownMenuItem class="launcher__cell" onSelect={cell.onSelect}>
+    <DropdownMenuItem
+      class="launcher__cell"
+      onSelect={cell.onSelect}
+      onPointerEnter={() => {
+        if (cell.tool) prepareTool(cell.tool)
+      }}
+      onFocus={(event) => {
+        if (cell.tool && event.currentTarget.matches(":focus-visible"))
+          prepareTool(cell.tool)
+      }}
+    >
       <span class="launcher__icon" aria-hidden="true">
         {cell.icon()}
       </span>
@@ -93,7 +115,18 @@ export default function Launcher(props: {
   return (
     <DropdownMenu
       open={menuOpen()}
-      onOpenChange={setMenuOpen}
+      onOpenChange={(open) => {
+        setMenuOpen(open)
+        if (!open) return
+        // The first item can be activated immediately from the keyboard.
+        if (tools()[0] === "code") prepareTool("code")
+        // Electron ships these modules locally. On the web, wait for
+        // pointer or keyboard intent before downloading either surface.
+        if (isDesktopApp()) {
+          if (tools().includes("temporary")) prepareTool("temporary")
+          prepareTool("memories")
+        }
+      }}
       modal={false}
       placement={props.placement ?? "bottom-start"}
       gutter={6}
@@ -163,6 +196,7 @@ export default function Launcher(props: {
             <For each={tools()}>
               {(id) => (
                 <Cell
+                  tool={id}
                   label={toolLabel(id)}
                   icon={() => (
                     <BrandIcon
@@ -181,11 +215,13 @@ export default function Launcher(props: {
               )}
             </For>
             <Cell
+              tool="memories"
               label={t(msg("Memory"))}
               icon={() => <BrandIcon name="memory-settings" size={20} />}
               onSelect={() => go(() => surfaces.openMemories())}
             />
             <Cell
+              tool="archived"
               label={t(msg("Archive"))}
               icon={() => <BrandIcon name="folder" size={20} />}
               onSelect={() => go(() => surfaces.openArchive())}

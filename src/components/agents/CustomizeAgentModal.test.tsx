@@ -246,6 +246,39 @@ describe("CustomizeAgentModal", () => {
     ).toBe(true)
   })
 
+  it("keeps Save disabled until the name, shape or color changes", () => {
+    mountModal()
+    openCustomizeAgentModal(customAgent, { focusField: "avatar" })
+    flush()
+
+    const save = () =>
+      screen.getByTestId("customize-agent-save") as HTMLButtonElement
+    const nameInput = screen.getByTestId(
+      "customize-agent-name-input"
+    ) as HTMLInputElement
+
+    // At rest nothing has changed.
+    expect(save().disabled).toBe(true)
+
+    // A name edit enables Save; reverting it (even with padding) disables it.
+    fireEvent.input(nameInput, { target: { value: "Research Bot 2" } })
+    flush()
+    expect(save().disabled).toBe(false)
+    fireEvent.input(nameInput, { target: { value: " Research Bot " } })
+    flush()
+    expect(save().disabled).toBe(true)
+
+    // A color edit enables Save.
+    fireEvent.click(screen.getByTestId("pixel-color-violet"))
+    flush()
+    expect(save().disabled).toBe(false)
+
+    // Main Ditto at rest is also unchanged.
+    openCustomizeAgentModal(mainAgent, { focusField: "avatar" })
+    flush()
+    expect(save().disabled).toBe(true)
+  })
+
   it("customizes a fresh Space fallback Main using its own Space kgId", async () => {
     const spaceKg = "app_work_user1"
     const fallbackSpaceMain: ChatAgent = {

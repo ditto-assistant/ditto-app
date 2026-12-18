@@ -63,12 +63,18 @@ import { useChatAppsPrefsSync } from "@/hooks/useChatAppsPrefsSync"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useStudentSpaceThreadRedirect } from "@/hooks/useStudentSpaceThreadRedirect"
 import {
+  activeSubjectData,
   agentTasksView,
   filesMemoryView,
+  filesRouteState,
   mainSurface,
+  memoriesTab,
   settingsReturnSurface,
   settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
+import { FILE_CATEGORIES } from "@/components/files/filesState"
+import { settingsHeadingForTab } from "@/components/modals/Settings/settingsNav"
+import { DEFAULT_DOCUMENT_TITLE, shellDocumentTitle } from "@/lib/documentTitle"
 import { settingsReturnLabel } from "@/lib/settingsReturnLabel"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { createHotkey } from "@/lib/hotkeys"
@@ -119,7 +125,11 @@ import {
   activateModalFocusTrap,
   restoreFocusAfterModalClose,
 } from "@/lib/modal-accessibility"
-import { DESKTOP_MEDIA_QUERY, panelShowsChats } from "@/lib/shell"
+import {
+  DESKTOP_MEDIA_QUERY,
+  destinationForSurface,
+  panelShowsChats,
+} from "@/lib/shell"
 import { isMobileHomePath } from "@/lib/viewRoutes"
 export { isMobileHomePath }
 import {
@@ -245,6 +255,7 @@ export default function Shell(props: ShellProps) {
     typeof window !== "undefined" &&
     isMobileHomePath(window.location.pathname)
   const [sidebarOpen, setSidebarOpen] = createSignal(initialMobileHomeOpen)
+  const [returningToAgents, setReturningToAgents] = createSignal(false)
   const [sidebarInstantOpen, setSidebarInstantOpen] = createSignal(
     initialMobileHomeOpen
   )
@@ -396,6 +407,7 @@ export default function Shell(props: ShellProps) {
       return
     }
     const wasOpen = sidebarOpen()
+    if (!wasOpen) setReturningToAgents(!!options?.fromHistory)
     clearSidebarCloseTimer()
     sidebarTouchOpenGesture = null
     sidebarReturnFocus =
@@ -841,14 +853,21 @@ export default function Shell(props: ShellProps) {
     sidebarReturnFocus = null
   })
 
+  // The explicitly opened Code list is a drill, even though it has no
+  // chat provider. Popping it must leave the underlying Code task intact.
+  const codeListOpen = () =>
+    sidebarOpen() &&
+    !returningToAgents() &&
+    destinationForSurface(mainSurface()) === "code"
   // Keep mobile sidebar drill views (Chat Apps, agent history) in browser
   // history as a single `drill` entry above `home` so Android/browser Back
   // returns to the mobile Agents home screen instead of exiting the app.
   createEffect(
-    () => [!isDesktop(), sidebarOpen(), sidebarDrill()] as const,
-    ([mobile, open, drill]) => {
+    () =>
+      [!isDesktop(), sidebarOpen(), sidebarDrill(), codeListOpen()] as const,
+    ([mobile, open, drill, codeList]) => {
       if (!mobile || !open || typeof window === "undefined") return
-      if (drill) {
+      if (drill || codeList) {
         lastMobileDrill = drill
         if (pendingProgrammaticDrillPop || pendingProgrammaticStagePop) {
           reopenDrillAfterPop = true
@@ -978,7 +997,7 @@ export default function Shell(props: ShellProps) {
           pendingProgrammaticStagePop = false
           pendingProgrammaticDrillPop = false
           reopenDrillAfterPop = false
-          if (sidebarOpen() && sidebarDrill()) {
+          if (sidebarOpen() && (sidebarDrill() || codeListOpen())) {
             pushMobileDrillHistoryEntry()
           }
           return
@@ -992,6 +1011,7 @@ export default function Shell(props: ShellProps) {
           return
         }
         if (sidebarOpen()) {
+          if (codeListOpen()) setReturningToAgents(true)
           if (sidebarDrill()) {
             setSidebarDrill(null)
           }
@@ -1203,9 +1223,15 @@ export default function Shell(props: ShellProps) {
         }}
         data-app-shell="v2"
       >
+        {/* Skip links set aria-current="false" on purpose. The router marks
+            every plain anchor whose href resolves to the current location as
+            aria-current="page", and a hash-only href always does, so screen
+            readers announced "Skip to main content, current page" (DITTO-4081).
+            The router never overwrites an aria-current the author set. */}
         <a
           href="#main-content"
           class="skip-link"
+          aria-current="false"
           aria-hidden={sidebarMounted() ? "true" : undefined}
           tabindex={sidebarMounted() ? -1 : undefined}
           onClick={(event) => {
@@ -1219,6 +1245,7 @@ export default function Shell(props: ShellProps) {
           <a
             href="#chat-composer"
             class="skip-link skip-link-composer"
+            aria-current="false"
             aria-hidden={sidebarMounted() ? "true" : undefined}
             tabindex={sidebarMounted() ? -1 : undefined}
             onClick={(event) => {
@@ -1345,6 +1372,8 @@ export default function Shell(props: ShellProps) {
 
         <Show when={sidebarMounted()}>
           <MobileSidebar
+            returningToAgents={returningToAgents()}
+            onLeaveCodeList={() => setReturningToAgents(true)}
             open={sidebarOpen()}
             instant={sidebarInstantOpen()}
             onClose={() => closeSidebar()}
@@ -2017,6 +2046,39 @@ function ShellHeader(props: {
       : `${bot.name} · ${threadTitle}`
   })
 
+  // Every view names the browser tab too (WCAG 2.4.2), so tabs, history,
+  // bookmarks and screen readers can tell an agent chat from Settings.
+  const documentTitle = createMemo(() => {
+    const surface = mainSurface()
+    const libraryList = surface === "files" && filesMemoryView() === "closed"
+    const subject = activeSubjectData()
+    return shellDocumentTitle({
+      surface,
+      headerTitle: headerTitle(),
+      settingsTabTitle:
+        surface === "settings"
+          ? t(settingsHeadingForTab(settingsSurfaceTab()))
+          : "",
+      settingsLabel: t(msg("Settings")),
+      libraryTabLabel: libraryList
+        ? FILE_CATEGORIES.find((item) => item.id === filesRouteState().category)
+            ?.label
+        : undefined,
+      memoriesLabel:
+        surface === "files" && !libraryList ? t(msg("Memories")) : undefined,
+      subjectName:
+        surface === "memories" && memoriesTab() === "subjects" && subject?.id
+          ? subject.name
+          : undefined,
+    })
+  })
+  createEffect(documentTitle, (title) => {
+    if (document.title !== title) document.title = title
+  })
+  onCleanup(() => {
+    document.title = DEFAULT_DOCUMENT_TITLE
+  })
+
   // Settings names its section in the bar, as its switcher.
   const configurationSpace = () => mainSurface() === "settings"
 
@@ -2426,6 +2488,8 @@ function ShellHeader(props: {
   )
 }
 function MobileSidebar(props: {
+  returningToAgents: boolean
+  onLeaveCodeList: () => void
   onClose: () => void
   open: boolean
   instant?: boolean
@@ -2466,7 +2530,11 @@ function MobileSidebar(props: {
         aria-label={t(msg("App menu"))}
         tabindex="-1"
       >
-        <MobileAppMenu onClose={props.onClose} />
+        <MobileAppMenu
+          returningToAgents={props.returningToAgents}
+          onLeaveCodeList={props.onLeaveCodeList}
+          onClose={props.onClose}
+        />
       </div>
     </div>
   )

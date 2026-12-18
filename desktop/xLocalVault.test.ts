@@ -155,4 +155,39 @@ describe("XLocalVault (device-only x.com session cookies)", () => {
       writeApprovalMode: "always_ask",
     })
   })
+
+  it("repairs malformed vault contents on login and requires explicit recovery of a saved sibling", () => {
+    const vault = new XLocalVault(makeDir(), makeFakeCipher(), "darwin")
+    for (const invalid of ["{", "{}"]) {
+      writeFileSync(vault.file, invalid)
+      vault.save(SAMPLE_RECORD)
+      expect(vault.read()).toEqual(SAMPLE_RECORD)
+    }
+    vault.save({
+      ...SAMPLE_RECORD,
+      account: { ...SAMPLE_RECORD.account, id: "222" },
+    })
+    const raw = JSON.parse(readFileSync(vault.file, "utf8"))
+    raw.sealed = "invalid"
+    writeFileSync(vault.file, JSON.stringify(raw))
+    expect(vault.read()).toBeNull()
+    expect(vault.readAll()).toEqual([SAMPLE_RECORD])
+    expect(vault.select(SAMPLE_RECORD.account.id)).toBe(true)
+    expect(vault.read()).toEqual(SAMPLE_RECORD)
+  })
+
+  it("preserves a damaged sibling when saving or removing another account", () => {
+    const vault = new XLocalVault(makeDir(), makeFakeCipher(), "darwin")
+    vault.save(SAMPLE_RECORD)
+    const read = () => JSON.parse(readFileSync(vault.file, "utf8"))
+    const damaged = { ...read(), account: null }
+    writeFileSync(vault.file, JSON.stringify({ ...read(), others: [damaged] }))
+    vault.save(SAMPLE_RECORD)
+    expect(read().others).toEqual([damaged])
+    vault.remove(SAMPLE_RECORD.account.id)
+    expect(read().others).toEqual([damaged])
+    expect(vault.readAll()).toEqual([])
+    vault.clear()
+    expect(vault.read()).toBeNull()
+  })
 })

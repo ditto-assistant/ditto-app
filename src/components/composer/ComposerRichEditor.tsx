@@ -3,11 +3,13 @@ import { Paragraph } from "@tiptap/extension-paragraph"
 import { newlineInCode, splitBlockKeepMarks } from "@tiptap/pm/commands"
 import { Fragment, type Node as ProseMirrorNode, Slice } from "@tiptap/pm/model"
 import { NodeSelection, TextSelection } from "@tiptap/pm/state"
+import { isDesktopApp } from "@/lib/platform"
 import StarterKit from "@tiptap/starter-kit"
 import {
   createEffect,
   createMemo,
   createSignal,
+  createUniqueId,
   onSettled,
   Show,
   untrack,
@@ -75,6 +77,14 @@ const SURROUND_CLOSE: Record<string, string> = {
   "«": "»",
   "*": "*",
   _: "_",
+}
+
+function isEmptyParagraphDoc(doc: ProseMirrorNode) {
+  return (
+    doc.childCount === 1 &&
+    doc.firstChild?.type.name === "paragraph" &&
+    doc.firstChild.content.size === 0
+  )
 }
 
 function createComposerExtensions() {
@@ -203,6 +213,8 @@ export function ComposerRichEditor(props: ComposerRichEditorProps) {
 
   // Eagerly capture all reactive props in component scope (SolidJS 2.0 forbids
   // initializing lazy prop memos for the first time inside onSettled/effects).
+  const labelId = createUniqueId()
+  const hasLabel = createMemo(() => Boolean(props["aria-label"]))
   const editorPropsMemo = createMemo(() => ({
     testId: props["data-testid"] ?? "chat-composer-textarea",
     editable: !props.disabled && !props.readonly,
@@ -218,7 +230,7 @@ export function ComposerRichEditor(props: ComposerRichEditorProps) {
     mentions: props.mentions ?? [],
     className: props.class,
     style: props.style,
-    ariaLabel: props["aria-label"],
+    hasLabel: hasLabel(),
     ariaBusy: props["aria-busy"],
     ariaKeyshortcuts: props["aria-keyshortcuts"],
     ariaAutocomplete: props["aria-autocomplete"],
@@ -336,7 +348,7 @@ export function ComposerRichEditor(props: ComposerRichEditorProps) {
       if (val !== undefined) dom.setAttribute(attr, val)
       else dom.removeAttribute(attr)
     }
-    setOrRemove("aria-label", p.ariaLabel)
+    setOrRemove("aria-labelledby", p.hasLabel ? labelId : undefined)
     setOrRemove("aria-busy", p.ariaBusy)
     setOrRemove("aria-keyshortcuts", p.ariaKeyshortcuts)
     setOrRemove("aria-autocomplete", p.ariaAutocomplete)
@@ -596,6 +608,28 @@ export function ComposerRichEditor(props: ComposerRichEditorProps) {
 
           // Delegate remaining keys (Escape, ArrowUp edit-last, Backspace mention removal, Cmd+Enter, etc.)
           props.onKeyDown?.(event)
+          // Avoid the native DOM write and subsequent ProseMirror reparse for
+          // the initial desktop trigger. Keep history and onUpdate on the same
+          // transaction path as other editor commands.
+          if (
+            event.key === "@" &&
+            event.cancelable &&
+            !event.defaultPrevented &&
+            !event.altKey &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            isDesktopApp() &&
+            currentProps.editable &&
+            view.editable &&
+            !view.composing &&
+            view.state.selection instanceof TextSelection &&
+            view.state.selection.empty &&
+            isEmptyParagraphDoc(view.state.doc)
+          ) {
+            event.preventDefault()
+            view.dispatch(view.state.tr.insertText("@"))
+            return true
+          }
           return event.defaultPrevented
         },
         handleTextInput: (view, from, to, text) => {
@@ -680,6 +714,23 @@ export function ComposerRichEditor(props: ComposerRichEditorProps) {
           return false
         },
         handleDOMEvents: {
+          // Native focus already places the caret at the only valid position.
+          // Skip ProseMirror hit testing without cancelling the browser event.
+          mousedown: (view, event) => {
+            const { doc } = view.state
+            return (
+              isDesktopApp() &&
+              view.editable &&
+              !view.composing &&
+              event.button === 0 &&
+              event.detail === 1 &&
+              !event.shiftKey &&
+              !event.altKey &&
+              !event.metaKey &&
+              !event.ctrlKey &&
+              isEmptyParagraphDoc(doc)
+            )
+          },
           copy: (view, event) => {
             const { from, to, empty } = view.state.selection
             if (empty || !event.clipboardData) return false
@@ -822,7 +873,7 @@ export function ComposerRichEditor(props: ComposerRichEditorProps) {
     return (
       prev.testId === next.testId &&
       prev.className === next.className &&
-      prev.ariaLabel === next.ariaLabel &&
+      prev.hasLabel === next.hasLabel &&
       prev.ariaBusy === next.ariaBusy &&
       prev.ariaKeyshortcuts === next.ariaKeyshortcuts &&
       prev.ariaAutocomplete === next.ariaAutocomplete &&
@@ -886,6 +937,11 @@ export function ComposerRichEditor(props: ComposerRichEditorProps) {
 
   return (
     <div class="composer-rich-editor-shell">
+      {/* Keep the changing name outside ProseMirror. Mutating the editor
+          root wakes its selection observer and forces transcript layout. */}
+      <span hidden id={labelId}>
+        {props["aria-label"]}
+      </span>
       <Show when={isEmpty() && Boolean(props.placeholder)}>
         <div
           aria-hidden="true"

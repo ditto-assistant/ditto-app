@@ -14,6 +14,7 @@ const {
   isAllowedBrowserUrl,
   normalizeToolbarUrlInput,
 } = require("../src/electron-browser-runtime.cjs");
+const { parseChromeExtensionId } = require("../src/browser-extensions-bridge.cjs");
 
 function createFakeElectron() {
   const createdWindows = [];
@@ -618,6 +619,221 @@ test("ElectronBrowserRuntime uses shared multi-tab WebContentsView shell with to
     assert.equal(dockedWin.loadedFiles.length, 0);
     assert.equal(createdViews[createdViews.length - 1].bounds.y, 0);
     await runtime.close("done-docked");
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("parseChromeExtensionId accepts bare IDs and Chrome Web Store URLs and rejects invalid inputs", () => {
+  const sampleId = "ddkjiahejlhfcafbddmgiahcphecmpfh";
+  assert.equal(parseChromeExtensionId(sampleId), sampleId);
+  assert.equal(parseChromeExtensionId(`  ${sampleId.toUpperCase()}  `), sampleId);
+  assert.equal(
+    parseChromeExtensionId(`https://chromewebstore.google.com/detail/ublock-origin-lite/${sampleId}`),
+    sampleId,
+  );
+  assert.equal(
+    parseChromeExtensionId(`https://chrome.google.com/webstore/detail/test/${sampleId}?hl=en`),
+    sampleId,
+  );
+  assert.equal(parseChromeExtensionId("https://evil.example/detail/" + sampleId), "");
+  assert.equal(parseChromeExtensionId("not-an-extension-id"), "");
+  assert.equal(parseChromeExtensionId("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"), "");
+});
+
+test("ElectronBrowserRuntime integrates electron-chrome-extensions and electron-chrome-web-store with security gates", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-ebr-ext-"));
+  const fake = createFakeElectron();
+  const defaultSession = { name: "default" };
+  const loadedExtensions = new Map();
+  let wcIdSeq = 100;
+
+  fake.fakeSession.extensions = {
+    getAllExtensions: () => Array.from(loadedExtensions.values()),
+    getExtension: (id) => loadedExtensions.get(id) || null,
+    loadExtension: async (dir) => {
+      const ext = { id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", name: "Test Ext", version: "1.0.0", path: dir };
+      loadedExtensions.set(ext.id, ext);
+      return ext;
+    },
+    removeExtension: async (id) => {
+      loadedExtensions.delete(id);
+    },
+  };
+
+  const events = [];
+  const crxHandledSessions = [];
+  const instancesBySession = new WeakMap();
+  class FakeElectronChromeExtensions {
+    static fromSession(sess) {
+      return instancesBySession.get(sess);
+    }
+    static handleCRXProtocol(sess) {
+      crxHandledSessions.push(sess);
+    }
+    constructor(opts) {
+      if (instancesBySession.has(opts.session)) {
+        throw new Error("Extensions instance already exists for the given session");
+      }
+      this.opts = opts;
+      instancesBySession.set(opts.session, this);
+      events.push("ece:ctor");
+    }
+    addTab(wc, win) {
+      events.push(`ece:addTab:${wc.id}:${Boolean(win)}`);
+    }
+    selectTab(wc) {
+      events.push(`ece:selectTab:${wc.id}`);
+    }
+    removeTab(wc) {
+      events.push(`ece:removeTab:${wc.id}`);
+    }
+  }
+
+  let capturedWebStoreOpts = null;
+  const uninstalledIds = [];
+  const fakeWebStoreModule = {
+    installChromeWebStore: async (opts) => {
+      capturedWebStoreOpts = opts;
+      events.push("cws:init");
+    },
+    installExtension: async (id, opts) => {
+      const ext = {
+        id,
+        name: "Store Extension",
+        version: "2.1.0",
+        path: path.join(opts.extensionsPath, id, "2.1.0"),
+      };
+      loadedExtensions.set(id, ext);
+      events.push(`cws:install:${id}`);
+      return ext;
+    },
+    uninstallExtension: async (id) => {
+      uninstalledIds.push(id);
+      loadedExtensions.delete(id);
+      events.push(`cws:uninstall:${id}`);
+    },
+    updateExtensions: async () => {
+      events.push("cws:update");
+    },
+  };
+
+  const electronWithIds = {
+    ...fake.electron,
+    BrowserWindow: class extends fake.electron.BrowserWindow {
+      constructor(opts) {
+        super(opts);
+        this.webContents.id = ++wcIdSeq;
+      }
+    },
+    session: {
+      ...fake.electron.session,
+      defaultSession,
+    },
+  };
+
+  let driving = false;
+  let userAllowsInstall = true;
+
+  try {
+    const runtime = new ElectronBrowserRuntime({
+      profileDir: path.join(tmpDir, "profile"),
+      electronModules: electronWithIds,
+      chromeExtensionsModule: { ElectronChromeExtensions: FakeElectronChromeExtensions },
+      chromeWebStoreModule: fakeWebStoreModule,
+      isAutomationDriving: () => driving,
+      confirmExtensionInstall: async () => userAllowsInstall,
+      showWindow: false,
+    });
+
+    await runtime.launch({ initialUrl: "https://example.com/" });
+    assert.deepEqual(crxHandledSessions, [defaultSession]);
+    assert.equal(events.includes("ece:ctor"), true);
+    assert.equal(events.includes("cws:init"), true);
+    assert.equal(events.some((e) => e.startsWith("ece:addTab:")), true);
+    assert.equal(events.some((e) => e.startsWith("ece:selectTab:")), true);
+
+    const chromeState = runtime._buildChromeState();
+    assert.equal(typeof chromeState.activeWebContentsId, "number");
+    assert.equal(chromeState.partition, "persist:ditto-browser");
+
+    // beforeInstall blocks silent installs when automation is driving.
+    assert.ok(capturedWebStoreOpts);
+    assert.equal(capturedWebStoreOpts.minimumManifestVersion, 3);
+    driving = true;
+    assert.deepEqual(await capturedWebStoreOpts.beforeInstall({ id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }), {
+      action: "deny",
+    });
+
+    // When interactive, beforeInstall respects confirmExtensionInstall.
+    driving = false;
+    userAllowsInstall = false;
+    assert.deepEqual(await capturedWebStoreOpts.beforeInstall({ id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }), {
+      action: "deny",
+    });
+    userAllowsInstall = true;
+    assert.deepEqual(await capturedWebStoreOpts.beforeInstall({ id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }), {
+      action: "allow",
+    });
+
+    // Programmatic Chrome Web Store install + options page tab creation for loaded extension.
+    const storeId = "ddkjiahejlhfcafbddmgiahcphecmpfh";
+    const installed = await runtime.installWebStoreExtension(
+      `https://chromewebstore.google.com/detail/ublock-origin-lite/${storeId}`,
+    );
+    assert.equal(installed.id, storeId);
+    assert.equal(installed.name, "Store Extension");
+
+    const eceInst = instancesBySession.get(fake.fakeSession);
+    const [extTabWc] = await eceInst.opts.createTab({
+      url: `chrome-extension://${storeId}/options.html`,
+      active: true,
+    });
+    assert.equal(extTabWc.getURL(), `chrome-extension://${storeId}/options.html`);
+
+    // Unloaded extension URLs are still rejected.
+    await assert.rejects(
+      () => eceInst.opts.createTab({ url: "chrome-extension://cccccccccccccccccccccccccccccccc/options.html" }),
+      /only http\(s\) URLs/i,
+    );
+
+    // Removing a store extension calls uninstallExtension to clean up disk state.
+    await runtime.removeExtension(storeId);
+    assert.deepEqual(uninstalledIds, [storeId]);
+    assert.equal(runtime.listExtensions().length, 0);
+
+    // Legacy sessions without getExtension() still call session.removeExtension() after store uninstall.
+    const legacyRemoved = [];
+    const legacySession = {
+      removeExtension: async (id) => {
+        legacyRemoved.push(id);
+      },
+      getAllExtensions: () => [],
+    };
+    const { BrowserExtensionManager } = require("../src/browser-extension-manager.cjs");
+    const legacyMgr = new BrowserExtensionManager({
+      getSession: () => legacySession,
+      getExtensionsDir: () => path.join(tmpDir, "legacy-ext"),
+      chromeWebStoreModule: {
+        uninstallExtension: async () => {},
+      },
+    });
+    await legacyMgr.removeExtension(storeId);
+    assert.deepEqual(legacyRemoved, [storeId]);
+
+    await runtime.close("done");
+
+    // Re-creating a second runtime on the same session reuses ElectronChromeExtensions without throwing.
+    const runtime2 = new ElectronBrowserRuntime({
+      profileDir: path.join(tmpDir, "profile"),
+      electronModules: electronWithIds,
+      chromeExtensionsModule: { ElectronChromeExtensions: FakeElectronChromeExtensions },
+      chromeWebStoreModule: fakeWebStoreModule,
+      showWindow: false,
+    });
+    await runtime2.launch({ initialUrl: "https://example.org/" });
+    assert.equal(events.filter((e) => e === "ece:ctor").length, 1);
+    await runtime2.close("done2");
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

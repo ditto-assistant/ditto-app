@@ -1601,7 +1601,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       <Show when={!usesRendererFooter() && !usesPhoneLayout()}>
         <MessageUtility />
       </Show>
-      <Show when={usesActionSheet()}>
+      <Show when={usesActionSheet() && actionSheetOpen()}>
         <MessageActionSheet
           open={actionSheetOpen()}
           onOpenChange={(open) => {

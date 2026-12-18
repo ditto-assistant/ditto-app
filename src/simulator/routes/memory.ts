@@ -46,6 +46,13 @@ import {
 } from "./memoryFixtures"
 import { failure, noContent, reply, route, type SimulatorRoute } from "./router"
 import {
+  isNoveltySearchScenario,
+  NOVELTY_SEARCH_DESCRIPTION,
+  NOVELTY_SEARCH_OWNER,
+  NOVELTY_SEARCH_SLUG,
+  NOVELTY_SEARCH_TITLE,
+} from "../scenarios/noveltySearch"
+import {
   isShareMemoryFriendScenario,
   isShareMemoryScenario,
   SHARE_MEMORY_OWNER,
@@ -132,6 +139,8 @@ const subscribableGraphs = () => [
   },
   // Sam can subscribe to the Space Maya shared with him.
   ...(isShareMemoryFriendScenario() ? [SHARE_MEMORY_OWNER] : []),
+  // The public Novelty Search Space (scenarios/noveltySearch.ts).
+  ...(isNoveltySearchScenario() ? [NOVELTY_SEARCH_OWNER] : []),
 ]
 let subscriptionID = 81
 
@@ -431,6 +440,14 @@ export const memoryRoutes: SimulatorRoute[] = [
       graphEnabled: true,
       createdAt: simulatorTimestamp,
       updatedAt: simulatorTimestamp,
+    }
+    if (
+      isNoveltySearchScenario() &&
+      owner.username === NOVELTY_SEARCH_OWNER.username &&
+      textField(body.graphSlug) === NOVELTY_SEARCH_SLUG
+    ) {
+      subscription.graphTitle = NOVELTY_SEARCH_TITLE
+      subscription.graphDescription = NOVELTY_SEARCH_DESCRIPTION
     }
     simulatorKGSubscriptions.push(subscription)
     return reply(subscription, 201)

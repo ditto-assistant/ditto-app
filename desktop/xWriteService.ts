@@ -32,6 +32,7 @@ import fs from "node:fs"
 import path from "node:path"
 import {
   PINNED_X_GRAPHQL_OPERATION_IDS,
+  X_GRAPHQL_BASE_URL,
   XGraphqlOperationIds,
   type XGraphqlOperationName,
 } from "./xGraphqlOperations"
@@ -46,7 +47,7 @@ import {
 export const X_WRITE_CHANNEL = "desktop:x-write"
 
 // x.com Relay persisted mutations. The web client POSTs `{ queryId,
-// variables }` to `/i/api/graphql/<id>/<name>` (no `features` payload); the
+// variables }` to `https://api.x.com/graphql/<id>/<name>` (no `features` payload); the
 // server checks the variables against the persisted operation, so they must
 // match its argument list exactly (`dark_request` and `tweet_id` are gone) and
 // include the Relay "provided variables" it declares. The ids rotate with
@@ -58,10 +59,10 @@ export const X_CREATE_NOTE_TWEET_QUERY_ID =
   PINNED_X_GRAPHQL_OPERATION_IDS.createTweetNoteTweetMutation
 export const X_CREATE_RETWEET_QUERY_ID =
   PINNED_X_GRAPHQL_OPERATION_IDS.CreateRetweet
-export const X_WEB_CREATE_TWEET_URL = `https://x.com/i/api/graphql/${X_CREATE_TWEET_QUERY_ID}/CreateTweet`
+export const X_WEB_CREATE_TWEET_URL = `${X_GRAPHQL_BASE_URL}/${X_CREATE_TWEET_QUERY_ID}/CreateTweet`
 /** Posts longer than the standard limit (X Premium long posts). */
-export const X_WEB_CREATE_NOTE_TWEET_URL = `https://x.com/i/api/graphql/${X_CREATE_NOTE_TWEET_QUERY_ID}/createTweetNoteTweetMutation`
-export const X_WEB_CREATE_RETWEET_URL = `https://x.com/i/api/graphql/${X_CREATE_RETWEET_QUERY_ID}/CreateRetweet`
+export const X_WEB_CREATE_NOTE_TWEET_URL = `${X_GRAPHQL_BASE_URL}/${X_CREATE_NOTE_TWEET_QUERY_ID}/createTweetNoteTweetMutation`
+export const X_WEB_CREATE_RETWEET_URL = `${X_GRAPHQL_BASE_URL}/${X_CREATE_RETWEET_QUERY_ID}/CreateRetweet`
 
 /**
  * Relay provided variables declared by CreateTweet and
@@ -72,6 +73,10 @@ export const X_TWEET_MUTATION_PROVIDED_VARIABLES: Readonly<
   Record<string, boolean>
 > = {
   __relay_internal__pv__xclientsfeaturesappviewerisloggedinrelayprovider: true,
+  __relay_internal__pv__brandpartnerlabelenabledrelayprovider: false,
+  __relay_internal__pv__brandpartnerreviewenabledrelayprovider: false,
+  __relay_internal__pv__xclientsfeaturestweetcomponentsmediavideochaptersfetchenabledrelayprovider: false,
+  __relay_internal__pv__composerv2enabledrelayprovider: false,
   __relay_internal__pv__replydownvoteenabledrelayprovider: false,
   __relay_internal__pv__xclientsfeaturestweetcomponentspostctapostctafetchenabledrelayprovider: false,
   __relay_internal__pv__xclientsfeaturestweetcomponentsgrokanalyzepostrelayprovider: false,
@@ -145,6 +150,7 @@ export type XReplySettings =
   | "verified"
 
 export interface XWriteExecuteRequest {
+  readonly senderAccountId?: string
   readonly proposalId?: string
   readonly idempotencyKey?: string
   readonly action: XWriteActionType
@@ -468,6 +474,7 @@ function sanitizeReceiptForLedger(raw: Record<string, unknown>): XWriteReceipt {
 export interface XWriteServiceOptions {
   readonly authManager: Pick<
     XLocalAuthManager,
+    | "withSender"
     | "executeAuthorizedXRequest"
     | "readSessionCookiesForMainProcess"
     | "getSessionPolicy"
@@ -978,6 +985,26 @@ export class XWriteService {
   }
 
   async execute(request: XWriteExecuteRequest): Promise<XWriteReceipt> {
+    const status = this.authManager.status()
+    const id = request.senderAccountId ?? status.account?.id
+    if (
+      !id ||
+      !(status.accounts ?? (status.account ? [status.account] : [])).some(
+        (account) => account.id === id
+      )
+    ) {
+      throw new XWriteServiceError(
+        "not_connected",
+        "The selected X account is no longer connected.",
+        true
+      )
+    }
+    return this.authManager.withSender(id, () => this.executeForSender(request))
+  }
+
+  private async executeForSender(
+    request: XWriteExecuteRequest
+  ): Promise<XWriteReceipt> {
     const proposalId = (request.proposalId ?? "").trim()
     if (proposalId && !PROPOSAL_ID_REGEX.test(proposalId)) {
       throw new XWriteServiceError(
@@ -1123,7 +1150,10 @@ export class XWriteService {
 
   private deriveFallbackIdempotencyKey(request: XWriteExecuteRequest): string {
     if (!VALID_ACTIONS.has(request.action)) return ""
-    const account = (this.authManager.status().account?.username ?? "")
+    // Resolving a display handle must not change a pending write’s deduplication key.
+    const account = (
+      this.authManager.status({ stored: true }).account?.username ?? ""
+    )
       .trim()
       .toLowerCase()
     // SHA-256 is one-way so DM drafts never appear in ledger keys.
@@ -1776,6 +1806,10 @@ export function registerXWriteService(
         // Note: renderer-supplied `userApproved` is intentionally ignored.
         // Main process owns confirmation under `always_ask`.
         const receipt = await service.execute({
+          senderAccountId:
+            typeof raw.senderAccountId === "string"
+              ? raw.senderAccountId
+              : undefined,
           proposalId:
             typeof raw.proposalId === "string" ? raw.proposalId : undefined,
           idempotencyKey:

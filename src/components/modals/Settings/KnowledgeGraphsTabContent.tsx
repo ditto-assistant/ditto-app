@@ -22,10 +22,18 @@ import {
   For,
   Match,
   Switch as MatchSwitch,
+  onCleanup,
   Show,
   snapshot,
 } from "solid-js"
 import { createStore, reconcile } from "solid-js"
+import { usePublicSpaceSummary } from "@/hooks/usePublicSpaceSummary"
+import { copyTextToClipboard } from "@/lib/clipboard"
+import {
+  shareableAppOrigin,
+  subscriptionDestination,
+  subscriptionHandle,
+} from "@/lib/spaceLink"
 import { toast } from "@/lib/toast"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import type { AppResponse, GraphShare } from "@/api/appStore"
@@ -307,14 +315,36 @@ function FriendShareManager(props: {
   const [username, setUsername] = createSignal("")
   const normalized = () => username().trim().replace(/^@/, "")
 
+  // A dialog can outlive the settings panel that opened it.
+  let active = true
+  onCleanup(() => {
+    active = false
+  })
+
   const submit = () => {
-    if (!normalized() || share.isPending) return
-    void share
-      .mutate(normalized())
-      .then(() => {
+    const friend = normalized()
+    if (!friend || share.isPending || props.kg() !== "") return
+    showConfirmationDialog({
+      title: t(msg("Share your entire Personal Space?")),
+      content: t(
+        msg(
+          "@{{username}} gets read-only access immediately. They can read and search existing and future memories in your Personal Space. If they subscribe, Ditto includes this Space in memory searches. To stop sharing, choose Revoke beside their name in Spaces & sharing."
+        ),
+        { username: friend }
+      ),
+      confirmLabel: t(msg("Share entire Space")),
+      onConfirm: async () => {
+        if (
+          !active ||
+          props.kg() !== "" ||
+          normalized() !== friend ||
+          share.isPending
+        )
+          return
+        await share.mutate(friend)
         setUsername("")
-      })
-      .catch(() => {})
+      },
+    })
   }
 
   const confirmRevoke = (s: KnowledgeGraphFriendShare) => {
@@ -325,15 +355,27 @@ function FriendShareManager(props: {
       }),
       confirmLabel: t(msg("Revoke")),
       variant: "destructive",
-      onConfirm: () => revoke.mutate(s.friendUsername),
+      onConfirm: () => {
+        if (active && props.kg() === "") return revoke.mutate(s.friendUsername)
+      },
     })
   }
 
   return (
     <div class="mt-4 space-y-3">
-      <div class="flex max-w-md gap-2">
+      <p class="text-sm">
+        <T>
+          Sharing one tip? Use Copy on the chat message and send just the tip
+          without granting access to your Space.
+        </T>
+      </p>
+      <p class="text-sm font-medium">
+        <T>Accepted friend’s @handle</T>
+      </p>
+      <div class="flex max-w-md flex-col gap-2 sm:flex-row">
         <UsernameAutocomplete
           value={username()}
+          aria-label={t(msg("Accepted friend’s @handle"))}
           placeholder={t(msg("@friend"))}
           onInput={setUsername}
           onSelect={setUsername}
@@ -346,7 +388,7 @@ function FriendShareManager(props: {
           >
             <Loader2 class="h-4 w-4 animate-spin" />
           </Show>
-          <T>Share</T>
+          <T>Review access</T>
         </Button>
       </div>
       <MatchSwitch>
@@ -789,7 +831,11 @@ const GroupAccessManager: Component<{ appId: Accessor<string> }> = (props) => {
 
 // Exported for tests (zero-mutation guarantees while source queries are
 // pending/error); rendered via KnowledgeGraphsTabContent in the app.
-export function GraphSharingPanel(props: { kg: Accessor<string> }) {
+export function GraphSharingPanel(props: {
+  kg: Accessor<string>
+  appId?: Accessor<string>
+  handle?: string
+}) {
   const t = useT()
   const settingsQuery = useKnowledgeGraphSharingSettings(props.kg)
   const updateSettings = useUpdateKnowledgeGraphSharingSettings(props.kg)
@@ -1010,6 +1056,37 @@ export function GraphSharingPanel(props: { kg: Accessor<string> }) {
         {activeDescription() && t(activeDescription())}
       </p>
 
+      <Show
+        when={
+          isPublic() &&
+          mode() === "public" &&
+          subscriptionHandle(props.handle ?? "")
+        }
+        keyed
+      >
+        {(handle) => {
+          // Only offer a link that the public page can resolve. Check before
+          // the click so the clipboard write keeps the browser user gesture.
+          const info = usePublicSpaceSummary(() => handle)
+          return (
+            <Show when={info.isSuccess && queryData(info)}>
+              <Button
+                variant="outline"
+                onClick={async () => {
+                  const link =
+                    shareableAppOrigin() + subscriptionDestination(handle)
+                  if (await copyTextToClipboard(link))
+                    toast.success(t(msg("Subscription link copied")))
+                  else toast.error(t(msg("Could not copy the link")))
+                }}
+              >
+                <T>Copy subscription link</T>
+              </Button>
+            </Show>
+          )
+        }}
+      </Show>
+
       <Show when={props.kg() === "" && mode() === "friends"}>
         <FriendShareManager shares={shares()} kg={props.kg} />
       </Show>
@@ -1017,7 +1094,7 @@ export function GraphSharingPanel(props: { kg: Accessor<string> }) {
       {/* People and group access — dedicated graphs only; main memory (kg="")
           has no app to share. Organization access is managed in the Admin
           console. */}
-      <Show when={props.kg() !== ""}>
+      <Show when={(props.appId ?? props.kg)() !== ""}>
         <div class="space-y-3 border-t border-border/60 pt-4">
           <div>
             <h3 class="text-sm font-semibold">
@@ -1030,8 +1107,8 @@ export function GraphSharingPanel(props: { kg: Accessor<string> }) {
               </T>
             </p>
           </div>
-          <PeopleAccessManager appId={props.kg} />
-          <GroupAccessManager appId={props.kg} />
+          <PeopleAccessManager appId={props.appId ?? props.kg} />
+          <GroupAccessManager appId={props.appId ?? props.kg} />
           <p class="text-xs text-muted-foreground">
             <T>
               To share this group with an organization, use the{" "}
@@ -1079,18 +1156,22 @@ function SharedWithYouPanel() {
           </h3>
           <p class="mt-1 text-sm text-muted-foreground">
             <T>
-              A friend shared their Space with you. Subscribe to include it in
-              memory search, or dismiss the invitation.
+              Subscribe to include this Space in memory searches. Dismiss hides
+              the invitation without removing access.
             </T>
           </p>
         </div>
         <ul class="space-y-2" aria-label={t(msg("Spaces shared with you"))}>
           <For each={shares} keyed={(item) => item.id}>
             {(s) => (
-              <li class="flex items-center justify-between gap-3 rounded-lg border bg-card p-3">
-                <div class="min-w-0 flex-1">
+              <li class="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-3">
+                <div class="min-w-0 flex-1 basis-40">
                   <p class="truncate text-sm font-medium">
-                    {shareToMeDisplayName(s())}
+                    {s().kgId === `user_memories_${s().graphUserId}` ? (
+                      <T>Personal Space</T>
+                    ) : (
+                      shareToMeDisplayName(s())
+                    )}
                   </p>
                   <p class="truncate text-xs text-muted-foreground">
                     @{s().graphUsername}
@@ -1104,7 +1185,7 @@ function SharedWithYouPanel() {
                 <div class="flex shrink-0 gap-2">
                   <Button
                     size="sm"
-                    disabled={subscribe.isPending}
+                    disabled={subscribe.isPending || dismiss.isPending}
                     onClick={() => subscribe.mutate(s())}
                   >
                     <Show
@@ -1118,7 +1199,7 @@ function SharedWithYouPanel() {
                   <Button
                     size="sm"
                     variant="outline"
-                    disabled={dismiss.isPending}
+                    disabled={subscribe.isPending || dismiss.isPending}
                     onClick={() => dismiss.mutate(s())}
                   >
                     <T>Dismiss</T>
@@ -1608,6 +1689,14 @@ export default function KnowledgeGraphsTabContent(props: {
     return accessibleGraphToApp(graph)
   })
   const selectedAppId = createMemo<string>(() => selectedGraph()?.appID ?? "")
+  const publicHandle = () => {
+    const graph = activeAccessGraph()
+    const company = managedCompany()
+    if (!graph || !company) return
+    if (graph.isCompanyMain) return company.slug
+    const leaf = graph.graphSlug || graph.appID
+    return leaf ? company.slug + "/" + leaf : undefined
+  }
   const metricsURL = createMemo(() => {
     const company = managedMainCompany()
     if (company)
@@ -1746,8 +1835,7 @@ export default function KnowledgeGraphsTabContent(props: {
           }
         >
           {/* Encryption lives on Privacy & security (DITTO-2597); Spaces &
-              sharing points there. Encryption routes require the actual
-              kg_id, not the app id used for sharing. */}
+              sharing points there. Encryption and visibility use the full kg_id. */}
           <Show
             when={isEncryptionView()}
             fallback={
@@ -1818,7 +1906,15 @@ export default function KnowledgeGraphsTabContent(props: {
             <Show when={metricsURL()} keyed>
               {(url) => <SpaceAdoption url={url} />}
             </Show>
-            <GraphSharingPanel kg={selectedAppId} />
+            <GraphSharingPanel
+              kg={() =>
+                selectedAppId() || managedMainCompany()
+                  ? (activeAccessGraph()?.kgID ?? "")
+                  : ""
+              }
+              appId={selectedAppId}
+              handle={publicHandle()}
+            />
             <Show when={selectedAppId()}>
               <SpaceMCPServersPanel appId={selectedAppId} />
               <SpaceThreadPrivacyCard appId={selectedAppId} />
@@ -1895,6 +1991,10 @@ export default function KnowledgeGraphsTabContent(props: {
           </>
         }
       >
+        <SharedWithYouPanel />
+        <SubscribePanel />
+        <SubscriptionsList />
+
         {/* Outside the managed-Space gate: anyone can start a Space from a
           template; only a Space the caller manages gets the publish card. */}
         <SpaceTemplatesSection managedSpace={managedTemplateSpace} />
@@ -1903,19 +2003,7 @@ export default function KnowledgeGraphsTabContent(props: {
           are found and restored. Hidden when there are none. */}
         <ArchivedSpacesPanel />
 
-        {/* Less frequent subscription controls stay available without crowding
-          the selected Memory's settings or the user's own Memory list. */}
-        <details class="border-t pt-4">
-          <summary class="cursor-pointer py-3 text-sm font-semibold">
-            <T>Shared memories</T>
-          </summary>
-          <div class="space-y-6 pt-3">
-            <SharedWithYouPanel />
-            <SubscribePanel />
-            <SubscriptionsList />
-            <AppGraphsPanel />
-          </div>
-        </details>
+        <AppGraphsPanel />
       </Show>
     </SettingsPage>
   )

@@ -136,8 +136,8 @@ export async function runSidebarFoldLayout(page: Page, viewport: string) {
     },
     {
       name: "Code",
-      open: () =>
-        page.locator('.studio-mode-tab[data-mode="code"]:visible').click(),
+      // Code is in the Tools launcher (DITTO-4076).
+      open: () => launch("Code"),
       ready: ".studio-panel .code-panel",
     },
     {

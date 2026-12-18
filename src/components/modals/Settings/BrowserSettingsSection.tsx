@@ -96,6 +96,7 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
       path?: string
     }>
   >([])
+  const [webStoreInput, setWebStoreInput] = createSignal("")
   const [showAddSite, setShowAddSite] = createSignal(false)
   const [confirmClearData, setConfirmClearData] = createSignal(false)
   const [confirmPasswordClearData, setConfirmPasswordClearData] =
@@ -196,6 +197,61 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
           ? error.message
           : t(msg("Could not load browser extension."))
       )
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleInstallWebStoreExtension = async () => {
+    const localBrowser = api()
+    const raw = webStoreInput().trim()
+    if (!localBrowser?.installWebStoreExtension || !raw) return
+    setBusy(true)
+    setExtensionsError(null)
+    try {
+      const res = await localBrowser.installWebStoreExtension(raw)
+      if (res.ok && res.value) {
+        setWebStoreInput("")
+        toast.success(
+          t(msg("Loaded extension")) + ` ${res.value.name || res.value.id}.`
+        )
+        await refreshExtensions()
+      } else if (!res.ok) {
+        const errText = res.error || t(msg("Could not load browser extension."))
+        setExtensionsError(errText)
+        toast.error(errText)
+      }
+    } catch (error) {
+      const errText =
+        error instanceof Error
+          ? error.message
+          : t(msg("Could not load browser extension."))
+      setExtensionsError(errText)
+      toast.error(errText)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleOpenChromeWebStore = async () => {
+    const localBrowser = api()
+    if (!localBrowser?.openChromeWebStore) return
+    setBusy(true)
+    setExtensionsError(null)
+    try {
+      const res = await localBrowser.openChromeWebStore()
+      if (!res.ok) {
+        const errText = res.error || t(msg("Could not load browser extension."))
+        setExtensionsError(errText)
+        toast.error(errText)
+      }
+    } catch (error) {
+      const errText =
+        error instanceof Error
+          ? error.message
+          : t(msg("Could not load browser extension."))
+      setExtensionsError(errText)
+      toast.error(errText)
     } finally {
       setBusy(false)
     }
@@ -960,7 +1016,21 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
               <span class="font-medium text-foreground">
                 {extensions().length} {t(msg("loaded extensions"))}
               </span>
-              <div class="flex items-center gap-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={
+                    controlsDisabled() ||
+                    settings().engine !== "ditto-electron" ||
+                    !api()?.openChromeWebStore
+                  }
+                  data-testid="browser-settings-extensions-open-store-btn"
+                  onClick={() => void handleOpenChromeWebStore()}
+                >
+                  Chrome Web Store
+                </Button>
                 <Button
                   type="button"
                   variant="outline"
@@ -987,6 +1057,39 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
                 </Button>
               </div>
             </div>
+            <Show
+              when={
+                settings().engine === "ditto-electron" &&
+                Boolean(api()?.installWebStoreExtension)
+              }
+            >
+              <form
+                class="flex flex-wrap items-center gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  void handleInstallWebStoreExtension()
+                }}
+              >
+                <input
+                  type="text"
+                  class="min-w-0 flex-1 rounded-md border border-border bg-background px-2.5 py-1 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                  placeholder="Chrome Web Store URL or extension ID"
+                  value={webStoreInput()}
+                  disabled={controlsDisabled()}
+                  data-testid="browser-settings-extensions-webstore-input"
+                  onInput={(e) => setWebStoreInput(e.currentTarget.value)}
+                />
+                <Button
+                  type="submit"
+                  variant="outline"
+                  size="sm"
+                  disabled={controlsDisabled() || !webStoreInput().trim()}
+                  data-testid="browser-settings-extensions-webstore-install-btn"
+                >
+                  <T>Install</T>
+                </Button>
+              </form>
+            </Show>
             <Show when={extensionsError()}>
               {(err) => <p class="text-destructive">{err()}</p>}
             </Show>

@@ -1408,10 +1408,12 @@ export function createChatSocketClient(
     if (event.type === "resume.miss" && event.streamID) {
       const state = streamSequences.get(event.streamID)
       streamSequences.delete(event.streamID)
+      const turnID = event.turnID || state?.turnID || ""
       emitEvent({
         ...event,
         graphID: event.graphID || state?.graphID || "",
         threadID: event.threadID || state?.threadID || "",
+        ...(turnID ? { turnID } : {}),
       })
       // The missed frames are gone; the completion is now the only signal.
       releaseQueueCompletions(event.streamID)

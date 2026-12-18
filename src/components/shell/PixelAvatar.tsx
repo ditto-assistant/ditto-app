@@ -1,17 +1,22 @@
-import {
-  createEffect,
-  createMemo,
-  createSignal,
-  createUniqueId,
-  Match,
-  onCleanup,
-  Show,
-  Switch,
-} from "solid-js"
+import { createMemo, createSignal, Match, Show, Switch } from "solid-js"
 import type { ChatEmoteMood } from "@/lib/chatEmote"
-import { MemoryOrb, preloadMemoryOrbSprites } from "@/components/chat/MemoryOrb"
 import { createOnScreen, type PaperLook } from "./PaperAvatar"
+import {
+  PIXEL_SHAPES,
+  type PixelAvatarCustomization,
+  type PixelColor,
+  type PixelShape,
+} from "./pixelAvatarCustomization"
 import "./PixelAvatar.css"
+
+export {
+  PIXEL_COLORS,
+  PIXEL_SHAPES,
+  storedPixelLook,
+  type PixelAvatarCustomization,
+  type PixelColor,
+  type PixelShape,
+} from "./pixelAvatarCustomization"
 
 /**
  * Pixel as many Dittos (Alex handoff, 17–19 Nov 2026):
@@ -21,31 +26,6 @@ import "./PixelAvatar.css"
  * cues in their name/description, and a deterministic hash of their id.
  * Both sizes share a flat silhouette and ink face. Large avatars add role props.
  */
-
-export const PIXEL_COLORS = [
-  "tide",
-  "signal",
-  "amber",
-  "coral",
-  "violet",
-  "sky",
-  "rose",
-  "silver",
-] as const
-
-export type PixelColor = (typeof PIXEL_COLORS)[number]
-
-export const PIXEL_SHAPES = [
-  "round",
-  "squircle",
-  "tall",
-  "wide",
-  "drop",
-  "ears",
-  "bean",
-] as const
-
-export type PixelShape = (typeof PIXEL_SHAPES)[number]
 
 export const PIXEL_PROPS = [
   "none",
@@ -69,12 +49,6 @@ export type PixelLook = {
   prop: PixelProp
 }
 
-/** Explicit user-selected Pixel customization persisted on chat_agents.metadata.avatar. */
-export type PixelAvatarCustomization = {
-  color?: PixelColor
-  shape?: PixelShape
-}
-
 export const PIXEL_COLOR_LABELS: Record<PixelColor, string> = {
   tide: "Tide",
   signal: "Signal",
@@ -94,28 +68,6 @@ export const PIXEL_SHAPE_LABELS: Record<PixelShape, string> = {
   drop: "Drop",
   ears: "Ears",
   bean: "Bean",
-}
-
-const PIXEL_COLOR_SET = new Set<string>(PIXEL_COLORS)
-const PIXEL_SHAPE_SET = new Set<string>(PIXEL_SHAPES)
-
-/** Read an explicit Pixel avatar customization from agent metadata, ignoring invalid values. */
-export function storedPixelLook(
-  value: unknown
-): PixelAvatarCustomization | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value))
-    return undefined
-  const record = value as Record<string, unknown>
-  const color =
-    typeof record.color === "string" && PIXEL_COLOR_SET.has(record.color)
-      ? (record.color as PixelColor)
-      : undefined
-  const shape =
-    typeof record.shape === "string" && PIXEL_SHAPE_SET.has(record.shape)
-      ? (record.shape as PixelShape)
-      : undefined
-  if (!color && !shape) return undefined
-  return { ...(color ? { color } : {}), ...(shape ? { shape } : {}) }
 }
 
 interface PaletteSpec {
@@ -764,14 +716,6 @@ export interface PixelAvatarProps {
   working?: boolean
   /** Selected/current agent. */
   active?: boolean
-  /**
-   * This agent has burrowed down out of its sidebar slot to appear live in the
-   * chat composer (Phase 1 "zup!" -> Phase 2 "zoot!"), leaving the animated
-   * Memory Orb artifact in its sidebar slot while on stage.
-   */
-  departed?: boolean
-  /** Incrementing pulse counter for memory recall highlights on the sidebar orb. */
-  memoryPulse?: number
   /** Live emotive mood override (e.g. from Jev stream on Main Ditto). */
   mood?: ChatEmoteMood
 }
@@ -782,78 +726,8 @@ export interface PixelAvatarProps {
  * sub-pixel noise. Larger sizes also show props.
  */
 export default function PixelAvatar(props: PixelAvatarProps) {
-  const uid = `pxa-${createUniqueId()}`
   const [root, setRoot] = createSignal<HTMLSpanElement>()
   const visible = createOnScreen(root)
-  createEffect(visible, (onScreen) => {
-    if (onScreen) preloadMemoryOrbSprites()
-  })
-
-  const prefersReducedMotion = () =>
-    typeof window !== "undefined" &&
-    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
-
-  // Track burrow transitions so an already-departed mount renders settled
-  // while live clicks play the crisp "zup!" dive-down -> Memory Orb bloom or
-  // orb fade -> "zoot!" surface-up.
-  const [burrowAnim, setBurrowAnim] = createSignal<
-    "idle" | "diving" | "rising"
-  >("idle")
-  let hadInitialDeparted = false
-  let prevDeparted = false
-  let burrowTimer: ReturnType<typeof setTimeout> | undefined
-
-  createEffect(
-    () => !!props.departed,
-    (departed) => {
-      if (!hadInitialDeparted) {
-        hadInitialDeparted = true
-        prevDeparted = departed
-        return
-      }
-      if (departed === prevDeparted) return
-      prevDeparted = departed
-      if (burrowTimer !== undefined) clearTimeout(burrowTimer)
-      if (prefersReducedMotion()) {
-        setBurrowAnim("idle")
-        return
-      }
-      setBurrowAnim(departed ? "diving" : "rising")
-      // Keep diving active past the orb bloom (110ms delay + 260ms duration).
-      burrowTimer = setTimeout(() => setBurrowAnim("idle"), 380)
-    }
-  )
-  onCleanup(() => {
-    if (burrowTimer !== undefined) clearTimeout(burrowTimer)
-  })
-
-  const showOrb = () => !!props.departed || burrowAnim() === "rising"
-  const orbSize = () => Math.max(20, Math.round(props.size * 0.92))
-
-  // Capture the pulse counter synchronously as the orb mounts so historical
-  // recalls from earlier in the session do not replay when switching agents.
-  let wasShowingOrb = false
-  let orbPulseBaseline = 0
-  createEffect(
-    () => showOrb(),
-    (showing) => {
-      if (!showing) wasShowingOrb = false
-    }
-  )
-  const orbPulseDelta = createMemo(() => {
-    const showing = showOrb()
-    const pulse = props.memoryPulse ?? 0
-    if (!showing) {
-      wasShowingOrb = false
-      return 0
-    }
-    if (!wasShowingOrb || pulse < orbPulseBaseline) {
-      wasShowingOrb = true
-      orbPulseBaseline = pulse
-      return 0
-    }
-    return pulse - orbPulseBaseline
-  })
 
   const look = createMemo(() =>
     pixelLookFor({
@@ -884,9 +758,6 @@ export default function PixelAvatar(props: PixelAvatarProps) {
           "pixel-avatar--compact": compact(),
           "pixel-avatar--working": !!props.working,
           "pixel-avatar--active": !!props.active,
-          "pixel-avatar--departed": !!props.departed,
-          "pixel-avatar--diving": burrowAnim() === "diving",
-          "pixel-avatar--rising": burrowAnim() === "rising",
         },
       ]}
       data-pixel-color={look().color}
@@ -894,7 +765,6 @@ export default function PixelAvatar(props: PixelAvatarProps) {
       data-pixel-prop={look().prop}
       data-pixel-face={face()}
       data-pixel-tier={compact() ? "compact" : "detailed"}
-      data-departed={props.departed ? "true" : undefined}
       data-working={props.working ? "" : undefined}
       data-motion={visible() ? "running" : "paused"}
       style={{
@@ -914,69 +784,22 @@ export default function PixelAvatar(props: PixelAvatarProps) {
         overflow="visible"
         aria-hidden="true"
       >
-        <Show when={props.departed || burrowAnim() !== "idle"}>
-          <defs>
-            <clipPath id={`${uid}-burrow-clip`}>
-              <rect x="-24" y="-28" width="148" height="106" />
-            </clipPath>
-          </defs>
+        {/* Vector motion group — crisp on retina screens (DITTO-1901) */}
+        <g data-sway="">
+          <Show when={!compact() && !props.hideProp}>
+            <PixelPropBehind prop={look().prop} palette={palette()} />
+          </Show>
 
-          {/* Transient portal ripple shown briefly as Pixel dives down into the slot */}
-          <g class="pixel-avatar__burrow" aria-hidden="true">
-            <ellipse
-              class="pixel-avatar__burrow-ripple"
-              cx="50"
-              cy="72"
-              rx="32"
-              ry="10"
-              fill="none"
-              stroke={palette().rim}
-              stroke-width="2.2"
-            />
-          </g>
-        </Show>
-
-        {/* Clip at the burrow horizon only while departed/animating so idle/hover stays unclipped */}
-        <g
-          clip-path={
-            props.departed || burrowAnim() !== "idle"
-              ? `url(#${uid}-burrow-clip)`
-              : undefined
-          }
-        >
-          <g class="pixel-avatar__burrow-body">
-            {/* Vector motion group — crisp on retina screens (DITTO-1901) */}
-            <g data-sway="">
-              <Show when={!compact() && !props.hideProp}>
-                <PixelPropBehind prop={look().prop} palette={palette()} />
-              </Show>
-
-              <path d={shapePath()} fill={palette().compactTop} />
-              <PixelFace
-                face={face()}
-                readers={
-                  !compact() && !props.hideProp && look().prop === "readers"
-                }
-              />
-              <Show when={!compact() && !props.hideProp}>
-                <PixelPropFront prop={look().prop} palette={palette()} />
-              </Show>
-            </g>
-          </g>
+          <path d={shapePath()} fill={palette().compactTop} />
+          <PixelFace
+            face={face()}
+            readers={!compact() && !props.hideProp && look().prop === "readers"}
+          />
+          <Show when={!compact() && !props.hideProp}>
+            <PixelPropFront prop={look().prop} palette={palette()} />
+          </Show>
         </g>
       </svg>
-      <Show when={showOrb()}>
-        <span class="pixel-avatar__orb-stage" aria-hidden="true">
-          <MemoryOrb
-            size={orbSize()}
-            loopIdle
-            pulse={orbPulseDelta()}
-            paused={!visible()}
-            testId="sidebar-memory-orb"
-            class="pixel-avatar__orb"
-          />
-        </span>
-      </Show>
     </span>
   )
 }

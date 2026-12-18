@@ -1437,6 +1437,14 @@ describe("BotSidebar", () => {
     expect(mocks.openThread).toHaveBeenCalledWith("ops-main")
   })
 
+  it("starts a desktop conversation before the next animation frame", async () => {
+    render(() => <BotSidebar />)
+    const ops = screen.getByRole("button", { name: /^Ops agent Keeps/ })
+    fireEvent.click(ops)
+    await Promise.resolve()
+    expect(mocks.openThread).toHaveBeenCalledWith("ops-main")
+  })
+
   it("selects an agent row in the click's own frame, then opens its chat", async () => {
     render(() => <BotSidebar />)
     const ops = screen.getByRole("button", { name: /^Ops agent Keeps/ })
@@ -1445,7 +1453,7 @@ describe("BotSidebar", () => {
     fireEvent.click(ops)
     flush()
     // DITTO-2802: the selection commits with the click; opening the chat
-    // (composer, transcript) waits for the frame to paint.
+    // (composer, transcript) runs after the click handler.
     expect(ops).toHaveAttribute("aria-current", "page")
     expect(ditto).not.toHaveAttribute("aria-current")
     expect(mocks.openThread).not.toHaveBeenCalled()
@@ -1467,7 +1475,7 @@ describe("BotSidebar", () => {
     expect(mocks.openThread).not.toHaveBeenCalled()
   })
 
-  it("lets a recent chat clicked before the paint win over a pending agent open", async () => {
+  it("lets a recent chat clicked before navigation commits win over a pending agent open", async () => {
     mocks.sessions = [
       thread("ops-today", {
         agentId: "ops",
@@ -1478,7 +1486,7 @@ describe("BotSidebar", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Ops agent Keeps/ }))
     fireEvent.click(screen.getByRole("button", { name: /^ops-today/ }))
     expect(mocks.openThread).toHaveBeenCalledExactlyOnceWith("ops-today")
-    // The agent open that was waiting for the paint never runs: let that
+    // The agent open that was waiting to commit never runs: let that
     // frame and the task after it pass.
     await new Promise<void>((resolve) =>
       requestAnimationFrame(() => setTimeout(resolve, 0))
@@ -1486,7 +1494,7 @@ describe("BotSidebar", () => {
     expect(mocks.openThread).toHaveBeenCalledExactlyOnceWith("ops-today")
   })
 
-  it("leaves a navigation from elsewhere before the paint in place of a pending agent open", async () => {
+  it("leaves a navigation from elsewhere before navigation commits in place of a pending agent open", async () => {
     render(() => <BotSidebar />)
     fireEvent.click(screen.getByRole("button", { name: /^Ops agent Keeps/ }))
     // Another surface opens before the frame paints (a remote session, the
@@ -1517,12 +1525,12 @@ describe("BotSidebar", () => {
     }
   })
 
-  it("drops a pending agent open when New agent is chosen before the paint", async () => {
+  it("drops a pending agent open when New agent is chosen before navigation commits", async () => {
     render(() => <BotSidebar />)
     fireEvent.click(screen.getByRole("button", { name: /^Ops agent Keeps/ }))
     fireEvent.click(screen.getByRole("button", { name: "New agent" }))
     expect(mocks.openModal).toHaveBeenCalledWith(10, undefined, "agent")
-    // The agent open that was waiting for the paint never runs behind the
+    // The agent open that was waiting to commit never runs behind the
     // modal: let that frame and the task after it pass.
     await new Promise<void>((resolve) =>
       requestAnimationFrame(() => setTimeout(resolve, 0))
@@ -1719,7 +1727,7 @@ describe("BotSidebar", () => {
     expect(screen.getByRole("list", { name: "Agents" })).toBeVisible()
   })
 
-  it("lets a chat opened from an agent's history before the paint win over a pending agent open", async () => {
+  it("lets a chat opened from an agent's history before navigation commits win over a pending agent open", async () => {
     mocks.laneRows = [thread("incident-7", { title: "Incident 7" })]
     render(() => <BotSidebar />)
     fireEvent.click(screen.getByRole("button", { name: /^Ops agent Keeps/ }))
@@ -1727,7 +1735,7 @@ describe("BotSidebar", () => {
     flush()
     fireEvent.click(screen.getByRole("button", { name: /^Incident 7/ }))
     expect(mocks.openThread).toHaveBeenCalledExactlyOnceWith("incident-7")
-    // The agent open that was waiting for the paint never runs: let that
+    // The agent open that was waiting to commit never runs: let that
     // frame and the task after it pass.
     await new Promise<void>((resolve) =>
       requestAnimationFrame(() => setTimeout(resolve, 0))
@@ -2220,14 +2228,15 @@ describe("BotSidebar", () => {
     expect(mocks.refetch).toHaveBeenCalled()
   })
 
-  it("renders the animated MemoryOrb in the departed selected agent slot for Main Ditto and custom agents", () => {
+  it("keeps the selected agent avatar visible for Main Ditto and custom agents", () => {
     claimPixelStage("main")
     render(() => <BotSidebar />)
     const ditto = screen.getByRole("button", { name: "Ditto" })
     const ops = screen.getByRole("button", { name: /^Ops agent Keeps/ })
     expect(ditto).toHaveAttribute("aria-current", "page")
+    expect(ditto.querySelector('[data-testid="sidebar-memory-orb"]')).toBeNull()
     expect(
-      ditto.querySelector('[data-testid="sidebar-memory-orb"]')
+      ditto.querySelector(".pixel-avatar--active .pixel-avatar__svg")
     ).not.toBeNull()
     expect(ops).not.toHaveAttribute("aria-current")
     expect(ops.querySelector('[data-testid="sidebar-memory-orb"]')).toBeNull()
@@ -2241,6 +2250,9 @@ describe("BotSidebar", () => {
     expect(activeOps).toHaveAttribute("aria-current", "page")
     expect(
       activeOps.querySelector('[data-testid="sidebar-memory-orb"]')
+    ).toBeNull()
+    expect(
+      activeOps.querySelector(".pixel-avatar--active .pixel-avatar__svg")
     ).not.toBeNull()
     expect(inactiveDitto).not.toHaveAttribute("aria-current")
     expect(
@@ -2248,7 +2260,7 @@ describe("BotSidebar", () => {
     ).toBeNull()
   })
 
-  it("begins the Pixel stage switch synchronously on click before afterNextPaint and clears it when committed", async () => {
+  it("begins the Pixel stage switch synchronously on click before navigation and clears it when committed", async () => {
     claimPixelStage("main")
     render(() => <BotSidebar />)
 
@@ -2256,18 +2268,19 @@ describe("BotSidebar", () => {
     fireEvent.click(ops)
     flush()
 
-    // On the click frame itself (before afterNextPaint fires navigation), the
-    // sidebar row is already selected/departed AND the companion stage preview
+    // On the click frame itself (before navigation fires navigation), the
+    // sidebar row is already selected AND the companion stage preview
     // + burrow timestamp are already set so the bottom-right companion starts
     // switching in the same frame.
     expect(ops).toHaveAttribute("aria-current", "page")
+    expect(ops.querySelector('[data-testid="sidebar-memory-orb"]')).toBeNull()
     expect(
-      ops.querySelector('[data-testid="sidebar-memory-orb"]')
+      ops.querySelector(".pixel-avatar--active .pixel-avatar__svg")
     ).not.toBeNull()
     expect(pendingPixelStage()?.agentKey).toBe("ops")
     expect(latestSidebarBurrow()?.agentId).toBe("ops")
 
-    // Wait for afterNextPaint to run the deferred navigation and clear the preview.
+    // Wait for the queued navigation to run and clear the preview.
     await vi.waitFor(() => {
       flush()
       expect(mocks.openThread).toHaveBeenCalledWith("ops-main")

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Open Desktop tools faster",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Prepare bundled tools as the menu opens",
+          "description": "Ditto Desktop now prepares Temporary Chat and Memory when you open Tools, so they can be ready sooner when selected."
+        }
+      ]
+    }
+  ]
+}

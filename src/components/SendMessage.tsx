@@ -125,6 +125,7 @@ import {
 import { AgentArtifactSchema } from "@/api/agentArtifacts"
 import {
   FLAG_AGENT_MENTIONS,
+  FLAG_CHAIN_GAMMA_CREDITS,
   FLAG_CHAT_PLACEMENT,
   FLAG_CODE_TASK_FOLLOWUPS,
   FLAG_COMPOSER_FINISHED_STREAM_DRAFT_GUARD,
@@ -201,6 +202,8 @@ import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
 import DictationRecoveryNotice from "@/components/DictationRecoveryNotice"
 import CourseBillingNotice from "@/components/CourseBillingNotice"
 import { ProviderKeyRecoveryDialog } from "@/components/ProviderKeyRecoveryDialog"
+import { lazy } from "solid-js"
+import { isCryptoPurchaseSurface } from "@/lib/platform"
 import { UsageLimitDialog } from "@/components/UsageLimitDialog"
 import { useTheme } from "@/components/theme-provider"
 import { BrandIcon } from "@/components/shell/Brand"
@@ -491,6 +494,7 @@ import { getModelIcon } from "@/lib/vendor-utils"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import {
   type MentionPrefetchScope,
+  prefetchScopedMentionSources,
   scheduleMentionSourcesPrefetch,
 } from "@/lib/prefetchMentionSources"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
@@ -503,6 +507,7 @@ import { useAgentTools } from "@/hooks/useAgentTools"
 import { useThreadToolPolicy } from "@/hooks/useThreadToolPolicy"
 import { useArtifactOwnerAgents, useChatAgents } from "@/hooks/useChatAgents"
 import { useCachedAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
+import { useMentionFileTerm } from "@/hooks/useMentionFileTerm"
 import { useMentionableParticipants } from "@/hooks/useMentionableParticipants"
 import {
   buildSpaceMentionOptions,
@@ -1948,8 +1953,16 @@ export default function SendMessage(props: SendMessageProps) {
   }
   const { setMediaUrl } = useMediaViewer()
   const { effectiveTheme } = useTheme()
-  const { isMobile, isTablet, isIOS, isAndroid, isMac, isPWA, safeAreaBottom } =
-    getPlatformInfo()
+  const {
+    isMobile,
+    isTablet,
+    isIOS,
+    isAndroid,
+    isMac,
+    isPWA,
+    isDesktopApp,
+    safeAreaBottom,
+  } = getPlatformInfo()
   const {
     messages: conversationMessages,
     isLoading: isConversationLoading,
@@ -2314,6 +2327,25 @@ export default function SendMessage(props: SendMessageProps) {
   const [paymentError, setPaymentError] = createSignal(false)
   const [usageLimitCardDismissed, setUsageLimitCardDismissed] =
     createSignal(false)
+  const gammaEnabled = useFeature(FLAG_CHAIN_GAMMA_CREDITS)
+  const taoEnabled = () => gammaEnabled() && isCryptoPurchaseSurface()
+  const walletFirst = () => {
+    try {
+      return (
+        taoEnabled() &&
+        !!authUser()?.uid &&
+        sessionStorage.getItem("ditto:tao-login") === authUser()?.uid
+      )
+    } catch {
+      return false
+    }
+  }
+  const TaoCheckout = lazy(() => import("./TaoCheckout"))
+  const [checkoutOwner, setCheckoutOwner] = createSignal<string>()
+  const openCheckout = () => {
+    setUsageLimitDialogOpen(false)
+    setCheckoutOwner(authUser()?.uid)
+  }
   const [usageLimitDialogOpen, setUsageLimitDialogOpen] = createSignal(false)
   const [providerKeyRecoveryDialogOpen, setProviderKeyRecoveryDialogOpen] =
     createSignal(false)
@@ -2596,7 +2628,7 @@ export default function SendMessage(props: SendMessageProps) {
   )
 
   const showSalesPitch = createMemo(() => {
-    if (selectedModelBYOKEnabled()) return false
+    if (selectedModelBYOKEnabled() || walletFirst()) return false
     return paymentError() || (userBalance() ?? 1_000_000_000) <= 0
   })
   const showUsageLimitCard = createMemo(
@@ -2755,12 +2787,55 @@ export default function SendMessage(props: SendMessageProps) {
   const [mentionActive, setMentionActive] = createSignal(false)
   const [skillPickerActive, setSkillPickerActive] = createSignal(false)
   const contextPickerActive = () => mentionActive() && !skillPickerActive()
+  const [mentionQuery, setMentionQuery] = createSignal("")
+  // Give the already scoped agent list one paint before waking the
+  // connected-source observers. A typed query or slash command goes straight
+  // to the full catalog, as does a workspace without local agents.
+  const [catalogReady, setCatalogReady] = createSignal(false)
+  const mentionCodeAgentIds = createMemo(() =>
+    dittoCodeAgentIds(threadSessions())
+  )
+  const localFirst = createMemo(() =>
+    Boolean(
+      isDesktopApp &&
+      contextPickerActive() &&
+      !mentionQuery() &&
+      agentMentionsEnabled() &&
+      !codeChromeActive() &&
+      !temporaryComposerActive() &&
+      mergeMentionableDittoAgents(
+        [],
+        sidebarAgents?.() ?? [],
+        activeKgID() ?? "",
+        mentionCodeAgentIds()
+      ).length > 0
+    )
+  )
+  createEffect(contextPickerActive, (open) => {
+    if (!open) {
+      setCatalogReady(false)
+      return
+    }
+    if (!localFirst()) {
+      setCatalogReady(true)
+      return
+    }
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => setCatalogReady(true))
+    })
+    return () => cancelAnimationFrame(frame)
+  })
+  const showingLocalAgents = () => localFirst() && !catalogReady()
+  const contextSourcesActive = () =>
+    contextPickerActive() && !showingLocalAgents()
+  const pickerSourcesActive = () => mentionActive() && !showingLocalAgents()
   const hasMentionTriggerToken = (text: string) => /(?:^|[^\w.-])@/.test(text)
   const agentMentionCatalogEnabled = createMemo(
     () =>
       agentMentionsEnabled() &&
       !codeChromeActive() &&
       !temporaryComposerActive() &&
+      !showingLocalAgents() &&
       (contextPickerActive() || hasMentionTriggerToken(composerText()))
   )
   const mentionAgents = useChatAgents({
@@ -2790,7 +2865,6 @@ export default function SendMessage(props: SendMessageProps) {
     staleTime: 0,
     retry: false,
   })
-  const [mentionQuery, setMentionQuery] = createSignal("")
   const [mentionIndex, setMentionIndex] = createSignal(0)
   const [mentionStartPos, setMentionStartPos] = createSignal(0)
   const [dismissedMentionAtPos, setDismissedMentionAtPos] = createSignal<
@@ -2923,14 +2997,16 @@ export default function SendMessage(props: SendMessageProps) {
       setDismissedMentionAtPos(null)
     }
   )
-  // Proactively warm @ mention tools/sources in browser idle time when the
-  // active account/space/thread settles, so switching threads or spaces primes
-  // connected apps, MCP servers, repos, workflows, files, and the thread's
-  // tool policy without enabling reactive observers or blocking UI rendering.
-  const currentMentionPrefetchScope = (): MentionPrefetchScope | null => {
+  // An agent switch can focus the composer programmatically. Reading a
+  // thread should not fetch its 200-file catalog, tool policy and tools.
+  // Warm them on an editor press or typing. Opening the picker still reads directly.
+  const currentMentionPrefetchScope = (
+    editorPress = false
+  ): MentionPrefetchScope | null => {
     const uid = authUser()?.uid
     const graph = activeGraph()
     if (!uid || !graph.ready || accountTransitionMasked()) return null
+    if (!editorPress && activeThreadId() && !composerText()) return null
     const pendingAgent = pendingAgentThread()
     return {
       uid,
@@ -2972,28 +3048,29 @@ export default function SendMessage(props: SendMessageProps) {
 
   // The mention catalog is ONE narrow request, not the agent's whole corpus
   // paged to exhaustion. Bookmarks/memories are excluded server-side.
+  const fileTerm = useMentionFileTerm(mentionQuery, contextSourcesActive)
   const mentionFiles = useAgentMentionArtifacts(
     () => activeThreadId() ?? MAIN_SESSION_ID,
     {
-      enabled: () => contextPickerActive() && !pendingAgentThread(),
+      enabled: () => contextSourcesActive() && !pendingAgentThread(),
       // The typed term goes to the server, so a file older than the newest
       // page is still findable. The client-side fuzzy rank still runs over
       // whatever comes back, which is what keeps typing responsive.
-      query: () => mentionQuery(),
+      query: fileTerm,
     }
   )
   // No paging effect: the mention catalog is a single bounded request now,
   // so there is nothing to drain.
   const workflowPickerActive = () =>
-    mentionActive() && !codeChromeActive() && !temporaryComposerActive()
+    pickerSourcesActive() && !codeChromeActive() && !temporaryComposerActive()
   const savedWorkflows = useRecipesList({ enabled: workflowPickerActive })
-  const githubRepos = useGitHubRepos({ enabled: contextPickerActive })
-  const githubStatus = useGitHubStatus({ enabled: contextPickerActive })
-  const googleStatus = useGoogleStatus({ enabled: contextPickerActive })
-  const mcpServers = useMCPServersList(contextPickerActive)
-  const ownedApps = useNativeApps(contextPickerActive)
+  const githubRepos = useGitHubRepos({ enabled: contextSourcesActive })
+  const githubStatus = useGitHubStatus({ enabled: contextSourcesActive })
+  const googleStatus = useGoogleStatus({ enabled: contextSourcesActive })
+  const mcpServers = useMCPServersList(contextSourcesActive)
+  const ownedApps = useNativeApps(contextSourcesActive)
   const composioApps = useComposioApps(() => ({
-    enabled: contextPickerActive(),
+    enabled: contextSourcesActive(),
     status: "connected",
     limit: 100,
   }))
@@ -3022,7 +3099,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
   const threadToolPolicy = useThreadToolPolicy(
     policyThreadId,
-    () => mentionActive() && !!policyThreadId()
+    () => pickerSourcesActive() && !!policyThreadId()
   )
   const activeAllowedTools = createMemo(() => {
     const id = activeThreadId() ?? MAIN_SESSION_ID
@@ -3044,7 +3121,7 @@ export default function SendMessage(props: SendMessageProps) {
     ((!!pendingAgentThread() && pendingSkillAgent.isError) ||
       (!!policyThreadId() && threadToolPolicy().status === "failed"))
   const agentToolCatalog = useAgentTools(
-    () => mentionActive() && (activeAllowedTools()?.length ?? 0) > 0
+    () => pickerSourcesActive() && (activeAllowedTools()?.length ?? 0) > 0
   )
   const agentToolCatalogError = () =>
     !threadPolicyPending() &&
@@ -3060,9 +3137,6 @@ export default function SendMessage(props: SendMessageProps) {
             ? untrackedQueryData(agentToolCatalog)?.tools
             : undefined
         )
-  )
-  const mentionCodeAgentIds = createMemo(() =>
-    dittoCodeAgentIds(threadSessions())
   )
   const addressableMentionOptions = createMemo<MentionOption[]>(() => {
     if (
@@ -3221,14 +3295,14 @@ export default function SendMessage(props: SendMessageProps) {
   let retainedMentionScope = ""
   let retainedMentionItems: MentionOption[] = []
   const mentionItems = createMemo<MentionOption[]>(() => {
-    const scope = `${authUser()?.uid ?? ""}\0${activeGraph().kgID}\0${
+    const scope = `${accountScopedStateVersion()}\0${authUser()?.uid ?? ""}\0${activeGraph().kgID}\0${
       activeThreadId() ?? MAIN_SESSION_ID
     }`
-    // `mentionFiles`'s query key embeds the typed term; with the `.data` read
-    // untracked below, THIS read is what makes each keystroke re-rank the
-    // mention list. Tracked here in the same scope, per the helper's contract.
-    void mentionQuery()
-    if (!mentionActive()) {
+    // Rebuild the catalog on server query changes, not every keystroke.
+    // mentionFiltered reads the live query for immediate local ranking.
+    void fileTerm()
+    void mentionFiles.dataUpdatedAt
+    if (!pickerSourcesActive()) {
       if (retainedMentionScope !== scope) {
         retainedMentionScope = scope
         retainedMentionItems = []
@@ -3257,9 +3331,9 @@ export default function SendMessage(props: SendMessageProps) {
     // that `data` is present, so the reads also carry `?? []` (#2713 shape).
     //
     // Key tracking per the helper's contract: `mentionFiles`'s key embeds the
-    // typed `mentionQuery()`, `agentId`, `uid`, `kg` and thread (the last
+    // settled `fileTerm()`, `agentId`, `uid`, `kg` and thread (the last
     // four via `scope` above); `githubRepos`'s key embeds `uid` only. Both
-    // are tracked in this scope, so a keystroke or an account/thread switch
+    // are tracked in this scope, so a term or an account/thread switch
     // re-runs the memo and re-reads the (possibly new) entry.
     const connectedApps =
       composioApps.status !== "success"
@@ -3401,22 +3475,29 @@ export default function SendMessage(props: SendMessageProps) {
               },
             }
           })
-    const files: MentionOption[] =
-      mentionFiles.status !== "success" || pendingAgentThread()
-        ? []
-        : (untrackedQueryData(mentionFiles) ?? []).map((file) => {
-            const token = artifactMentionToken(file.path, file.id)
-            return {
-              key: `artifact:${file.id}`,
-              kind: "artifact",
-              label: file.title || file.path,
-              displayLabel: file.path,
-              detail: file.path,
-              token,
-              trailing: file.fileType,
-              contextMention: { type: "artifact", id: file.id, token },
-            }
-          })
+    // Keep already shown files searchable while the next server term
+    // resolves. Never borrow rows across users, spaces, or threads.
+    const files: MentionOption[] = pendingAgentThread()
+      ? []
+      : mentionFiles.status === "pending" &&
+          retainedMentionScope === scope &&
+          fileTerm()
+        ? retainedMentionItems.filter((item) => item.kind === "artifact")
+        : mentionFiles.status !== "success"
+          ? []
+          : (untrackedQueryData(mentionFiles) ?? []).map((file) => {
+              const token = artifactMentionToken(file.path, file.id)
+              return {
+                key: `artifact:${file.id}`,
+                kind: "artifact",
+                label: file.title || file.path,
+                displayLabel: file.path,
+                detail: file.path,
+                token,
+                trailing: file.fileType,
+                contextMention: { type: "artifact", id: file.id, token },
+              }
+            })
     const policy = mentionPolicy()
     retainedMentionScope = scope
     // Saved workflows that can be started by hand right now. Picking one and
@@ -3461,8 +3542,12 @@ export default function SendMessage(props: SendMessageProps) {
   })
 
   const mentionFiltered = createMemo(() => {
+    if (showingLocalAgents()) {
+      return addressableMentionOptions()
+        .filter((item) => item.kind === "agent")
+        .slice(0, 4)
+    }
     const q = mentionQuery().trim().toLowerCase()
-    const matches = (item: MentionOption) => mentionMatchesQuery(item, q)
     if (skillPickerActive()) {
       if (threadPolicyPending() || skillPolicyError()) return []
       const allowed = activeAllowedTools()
@@ -3518,26 +3603,31 @@ export default function SendMessage(props: SendMessageProps) {
       "mcp_server",
       "repository",
     ]
+    // Score each candidate once. Recomputing fuzzy matches inside the
+    // sort comparator multiplies that work on every keystroke.
+    const groups = new Map<
+      MentionOption["kind"],
+      { item: MentionOption; score: number }[]
+    >()
+    for (const item of mentionItems()) {
+      let score = 0
+      if (q && item.kind === "artifact") {
+        score = fuzzyFileScore(q, `${item.label} ${item.detail}`)
+        if (!Number.isFinite(score)) continue
+      } else if (q) {
+        if (!mentionMatchesQuery(item, q)) continue
+        score = mentionMatchScore(item, q)
+      }
+      const group = groups.get(item.kind)
+      if (group) group.push({ item, score })
+      else groups.set(item.kind, [{ item, score }])
+    }
     return kinds.flatMap((kind) => {
-      const matching = mentionItems()
-        .filter(
-          (item) =>
-            item.kind === kind &&
-            (kind === "artifact"
-              ? Number.isFinite(
-                  fuzzyFileScore(q, `${item.label} ${item.detail}`)
-                )
-              : matches(item))
-        )
-        .sort((a, b) =>
-          kind === "artifact"
-            ? fuzzyFileScore(q, `${a.label} ${a.detail}`) -
-              fuzzyFileScore(q, `${b.label} ${b.detail}`)
-            : q
-              ? mentionMatchScore(a, q) - mentionMatchScore(b, q)
-              : 0
-        )
-      if (kind !== "app") return matching.slice(0, maxPerGroup)
+      const group = groups.get(kind) ?? []
+      if (q) group.sort((a, b) => a.score - b.score)
+      if (kind !== "app")
+        return group.slice(0, maxPerGroup).map((entry) => entry.item)
+      const matching = group.map((entry) => entry.item)
       const expanded = mentionAppsExpanded()
       const apps = expanded ? matching : matching.slice(0, maxPerGroup)
       // A next page may contain eligible matches even when this page has none.
@@ -5823,8 +5913,9 @@ export default function SendMessage(props: SendMessageProps) {
     const updateComposerWidth = () =>
       setComposerWidth(composerBodyRef?.getBoundingClientRect().width ?? null)
     const observer = new ResizeObserver(updateComposerWidth)
+    // The observer delivers the initial size before paint. Reading geometry
+    // here would force layout midway through mounting Temporary Chat.
     observer.observe(composerBodyRef)
-    updateComposerWidth()
     return () => observer.disconnect()
   })
   // Adaptive SMS-pill <-> expanded two-row card shape.
@@ -6016,6 +6107,9 @@ export default function SendMessage(props: SendMessageProps) {
       }
       const prev = untrack(composerExpanded)
       const isForced = forced || suggestionForced
+      // A bare trigger fits in the compact slot. Measuring it would force
+      // layout after the editor write and before the first picker paint.
+      if (isDesktopApp && draft === "@" && !prev && !isForced && !ghost) return
       const needsWidthMeasure = (value: string, force: boolean) =>
         !force && value.length > 0 && !value.includes("\n")
       const shouldMeasure =
@@ -6079,7 +6173,11 @@ export default function SendMessage(props: SendMessageProps) {
       )
         setPromptSuggestionCardLatch(true)
       if (next === prev) return
-      const snap = captureComposerMorph(composerBodyRef)
+      // Code replaces the composer controls. A FLIP snapshot of the old
+      // chat controls forces layout for elements that are leaving the page.
+      const snap = untrack(codeComposerActive)
+        ? null
+        : captureComposerMorph(composerBodyRef)
       setComposerExpanded(next)
       queueMicrotask(() => {
         playComposerMorph(snap)
@@ -6312,6 +6410,15 @@ export default function SendMessage(props: SendMessageProps) {
     if (codeReplyBlocked) {
       toast.info(codeReplyBlocked)
       return { status: "blocked", reason: codeReplyBlocked }
+    }
+    // Keep the draft and attachments mounted until the user explicitly sends again.
+    if (
+      walletFirst() &&
+      !selectedModelBYOKEnabled() &&
+      (userBalance() ?? 1) <= 0
+    ) {
+      openCheckout()
+      return { status: "blocked", reason: "Add credits to continue." }
     }
     // On Temporary Chats, submitting sends into the local temporary chat
     // rather than starting a saved turn. The surface owns the turn (see
@@ -8259,7 +8366,8 @@ export default function SendMessage(props: SendMessageProps) {
           setPaymentError(true)
           restoreInputAfterError()
           finishSubmissionWaiting()
-          setUsageLimitDialogOpen(true)
+          if (walletFirst()) openCheckout()
+          else setUsageLimitDialogOpen(true)
           if (!user.isLoading) {
             user.refetch()
           }
@@ -9514,7 +9622,11 @@ export default function SendMessage(props: SendMessageProps) {
     const val = e.currentTarget.value
     setComposerText(val)
     updatePromptSelection(e.currentTarget)
-    if (composerScrollFollowEnabled()) {
+    // The first @ in an empty editor cannot overflow the viewport.
+    if (
+      composerScrollFollowEnabled() &&
+      !(isDesktopApp && !prevVal && val === "@")
+    ) {
       composerScrollFollow.onInput(e.currentTarget)
     }
     // Keep the same list while every mention is still in the text: a new
@@ -11179,7 +11291,28 @@ export default function SendMessage(props: SendMessageProps) {
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
+      <Show
+        when={
+          checkoutOwner() && checkoutOwner() === authUser()?.uid && taoEnabled()
+        }
+      >
+        <TaoCheckout
+          model={currentModelLabel()}
+          balance={user.isFetching ? undefined : userBalance()}
+          close={() => setCheckoutOwner(undefined)}
+          other={() => {
+            setCheckoutOwner(undefined)
+            setUsageLimitDialogOpen(true)
+          }}
+          resume={() => {
+            setCheckoutOwner(undefined)
+            void user.refetch()
+            handleDismissUsageCard()
+          }}
+        />
+      </Show>
       <UsageLimitDialog
+        onTao={taoEnabled() ? openCheckout : undefined}
         open={usageLimitDialogOpen()}
         modelName={currentModelLabel()}
         showPlanOption={showUpgradeCta()}
@@ -11276,6 +11409,7 @@ export default function SendMessage(props: SendMessageProps) {
               draftText={composerText()}
               isStreaming={pixelEmoteStreaming()}
               hasMessages={pixelCompanionHasMessages()}
+              liveCallActive={liveMode.isActive()}
               liveState={liveDockView() === "pixel" ? liveMode.state() : null}
               liveActing={
                 liveDockView() === "pixel" && !!liveMode.desktopActing?.()
@@ -11443,9 +11577,20 @@ export default function SendMessage(props: SendMessageProps) {
                     </T>
                   </CardContent>
                   <CardFooter class="flex-col items-stretch gap-2 p-3 pt-0">
+                    <Show when={taoEnabled()}>
+                      <Button
+                        type="button"
+                        class="min-h-11 w-full justify-start"
+                        variant={walletFirst() ? "default" : "outline"}
+                        onClick={openCheckout}
+                      >
+                        <Coins class="mr-2 h-4 w-4" />
+                        <T>Pay with TAO</T>
+                      </Button>
+                    </Show>
                     <Button
                       type="button"
-                      variant="default"
+                      variant={walletFirst() ? "outline" : "default"}
                       size="sm"
                       class="w-full justify-start"
                       onClick={handleBuyTokens}
@@ -11846,6 +11991,12 @@ export default function SendMessage(props: SendMessageProps) {
                 <Loading fallback={null}>
                   <RepoMentionPopover
                     items={mentionFiltered()}
+                    agentCatalogPending={
+                      contextPickerActive() &&
+                      agentMentionCatalogEnabled() &&
+                      (mentionAgents.status === "pending" ||
+                        mentionAgents.isFetching)
+                    }
                     skillMode={skillPickerActive()}
                     filesError={
                       skillPickerActive()
@@ -11862,6 +12013,7 @@ export default function SendMessage(props: SendMessageProps) {
                             savedWorkflows.isPending ||
                             threadPolicyPending())
                         : Boolean(
+                            showingLocalAgents() ||
                             githubRepos.isPending ||
                             mcpServers.isPending ||
                             composioApps.isPending ||
@@ -11876,6 +12028,7 @@ export default function SendMessage(props: SendMessageProps) {
                                 (mentionPolicy().kind === "pending" &&
                                   !agentToolCatalogError() &&
                                   activeGraph().canWrite))) ||
+                            fileTerm() !== mentionQuery().trim() ||
                             mentionFiles.isFetching
                           )
                     }
@@ -12000,6 +12153,25 @@ export default function SendMessage(props: SendMessageProps) {
                       ? "composer-workspace-status message-edit-status"
                       : "composer-workspace-status"
                   }
+                  onMouseDown={(event) => {
+                    // Auto-focus on a thread switch is not user intent. Warm
+                    // files and any thread policy on a real editor press instead.
+                    if (
+                      event.button !== 0 ||
+                      composerText() ||
+                      mentionActive() ||
+                      temporaryComposerActive() ||
+                      codeChromeActive() ||
+                      pendingAgentThread()
+                    )
+                      return
+                    const scope = currentMentionPrefetchScope(true)
+                    if (scope)
+                      prefetchScopedMentionSources(
+                        { ...scope, includeWorkflows: false },
+                        queryClient
+                      )
+                  }}
                   onInput={handleTextareaChange}
                   onScroll={(event) => {
                     setComposerScrollTop(event.currentTarget.scrollTop)

@@ -76093,6 +76093,1258 @@
     "Zero-secret credential handoff": {
       "hash": "013ce257cc169312",
       "source": "Zero-secret credential handoff"
+    },
+    "Available TAO before network fees": {
+      "hash": "4f11e349117bfb56",
+      "source": "Available TAO before network fees"
+    },
+    "Check your balance and network fees": {
+      "hash": "04e9d86d1a8a99fa",
+      "source": "Check your balance and network fees"
+    },
+    "Choose another wallet or lower the amount to leave enough TAO for the network fee.": {
+      "hash": "297241f48b521ea8",
+      "source": "Choose another wallet or lower the amount to leave enough TAO for the network fee."
+    },
+    "Estimated network fee: {0} TAO": {
+      "hash": "49285945aa7070e1",
+      "source": "Estimated network fee: {0} TAO"
+    },
+    "Insufficient TAO": {
+      "hash": "8670980d5ef8d308",
+      "source": "Insufficient TAO"
+    },
+    "Insufficient TAO for the network fee. Choose another wallet.": {
+      "hash": "ae50442dd3315d88",
+      "source": "Insufficient TAO for the network fee. Choose another wallet."
+    },
+    "Insufficient TAO. Choose another wallet or lower the amount to leave room for the network fee.": {
+      "hash": "0544652d86d5b75a",
+      "source": "Insufficient TAO. Choose another wallet or lower the amount to leave room for the network fee."
+    },
+    "Payment settings now show your available TAO balance and ask you to choose a wallet. You can review network fees for TAO and stake payments before signing.": {
+      "hash": "77ffff6508ae2da8",
+      "source": "Payment settings now show your available TAO balance and ask you to choose a wallet. You can review network fees for TAO and stake payments before signing."
+    },
+    "Review TAO payments before signing": {
+      "hash": "ff45e04d102c8638",
+      "source": "Review TAO payments before signing"
+    },
+    "The network rejected the transaction. Check your wallet before trying again.": {
+      "hash": "a20dfe70690a664c",
+      "source": "The network rejected the transaction. Check your wallet before trying again."
+    },
+    "Conversation history remains scrollable, and refreshing keeps your place.": {
+      "hash": "f2c54671ff4d42fa",
+      "source": "Conversation history remains scrollable, and refreshing keeps your place."
+    },
+    "Get back to conversations faster": {
+      "hash": "f48e96fdc8eaec55",
+      "source": "Get back to conversations faster"
+    },
+    "Keep your place in conversation history": {
+      "hash": "704d3220cf678b3e",
+      "source": "Keep your place in conversation history"
+    },
+    "See the latest reply sooner": {
+      "hash": "bdcb04692db7b8eb",
+      "source": "See the latest reply sooner"
+    },
+    "When you switch agents, Ditto prioritizes the latest reply so it appears sooner. Ditto also loads only enough conversation history to fill a short screen.": {
+      "hash": "1c126ce4045c2c34",
+      "source": "When you switch agents, Ditto prioritizes the latest reply so it appears sooner. Ditto also loads only enough conversation history to fill a short screen."
+    },
+    "Browse long conversations more smoothly": {
+      "hash": "c23b477ed48c06dc",
+      "source": "Browse long conversations more smoothly"
+    },
+    "If you need to accept the Terms before chatting, select Review Terms from the held composer to open the consent step, even when you're in another chat. You can dismiss the step without agreeing.": {
+      "hash": "fda943e50fa8da67",
+      "source": "If you need to accept the Terms before chatting, select Review Terms from the held composer to open the consent step, even when you're in another chat. You can dismiss the step without agreeing."
+    },
+    "In long conversations, Ditto loads older messages in batches as you browse. Jumps to a reply bring its context into view while keeping the conversation history responsive.": {
+      "hash": "0968383232a1a0e7",
+      "source": "In long conversations, Ditto loads older messages in batches as you browse. Jumps to a reply bring its context into view while keeping the conversation history responsive."
+    },
+    "Open the Terms when chatting is on hold": {
+      "hash": "8aab0e92b6c09f55",
+      "source": "Open the Terms when chatting is on hold"
+    },
+    "Reveal older messages as you need them": {
+      "hash": "dbb76f58422d1642",
+      "source": "Reveal older messages as you need them"
+    },
+    "Review Terms": {
+      "hash": "c36db70cd0915707",
+      "source": "Review Terms"
+    },
+    "Review Terms from any chat": {
+      "hash": "b966f66380ab1465",
+      "source": "Review Terms from any chat"
+    },
+    "Code is now available from the Tools launcher instead of the Chat and Code workspace toggle. Use Back to agents to return to your agents; student spaces keep their Chat and Lessons switch.": {
+      "hash": "cd89b728c9485baf",
+      "source": "Code is now available from the Tools launcher instead of the Chat and Code workspace toggle. Use Back to agents to return to your agents; student spaces keep their Chat and Lessons switch."
+    },
+    "Find Code in the Tools launcher": {
+      "hash": "4128b3e83ba62dab",
+      "source": "Find Code in the Tools launcher"
+    },
+    "Open Code from Tools": {
+      "hash": "f3b4216bebf842ee",
+      "source": "Open Code from Tools"
+    },
+    "Keep the composer responsive": {
+      "hash": "70b134845ecd5cc6",
+      "source": "Keep the composer responsive"
+    },
+    "The message composer now responds more reliably to desktop viewport changes, keeping its layout in sync as you resize the window.": {
+      "hash": "17824ab90517126a",
+      "source": "The message composer now responds more reliably to desktop viewport changes, keeping its layout in sync as you resize the window."
+    },
+    "Update the composer as your window changes": {
+      "hash": "24c620814e5e934d",
+      "source": "Update the composer as your window changes"
+    },
+    "Open agent chats faster": {
+      "hash": "f32349f5e53566b7",
+      "source": "Open agent chats faster"
+    },
+    "Start desktop conversations sooner": {
+      "hash": "466fb15a7fe2c0ac",
+      "source": "Start desktop conversations sooner"
+    },
+    "Starting a conversation with an agent on desktop no longer waits for the sidebar to finish painting, so your chat opens sooner.": {
+      "hash": "8f3d29474053e051",
+      "source": "Starting a conversation with an agent on desktop no longer waits for the sidebar to finish painting, so your chat opens sooner."
+    },
+    "{{count}} of {{total}} selected": {
+      "source": "{{count}} of {{total}} selected",
+      "hash": "8f449c7aa3d228e4"
+    },
+    "{0} added": {
+      "source": "{0} added",
+      "hash": "378ab845066d9600"
+    },
+    "@{{username}} gets read-only access immediately. They can read and search existing and future memories in your Personal Space. If they subscribe, Ditto includes this Space in memory searches. To stop sharing, choose Revoke beside their name in Spaces & sharing.": {
+      "source": "@{{username}} gets read-only access immediately. They can read and search existing and future memories in your Personal Space. If they subscribe, Ditto includes this Space in memory searches. To stop sharing, choose Revoke beside their name in Spaces & sharing.",
+      "hash": "093fcb9f68cb3710"
+    },
+    "+ estimated fee {0} TAO": {
+      "source": "+ estimated fee {0} TAO",
+      "hash": "0d855393e9d8a6d5"
+    },
+    "A smoother experience on Android": {
+      "source": "A smoother experience on Android",
+      "hash": "f124c818b418482e"
+    },
+    "Accepted friend’s @handle": {
+      "source": "Accepted friend’s @handle",
+      "hash": "56ad6290b4d4e9de"
+    },
+    "Add credits and bring your skills into chat": {
+      "source": "Add credits and bring your skills into chat",
+      "hash": "46d93ca92aebe60d"
+    },
+    "Add credits with TAO from chat": {
+      "source": "Add credits with TAO from chat",
+      "hash": "29aead15ef5c5acf"
+    },
+    "After importing a skill, use it in the current chat directly from its receipt. Ditto checks that the skill is still available and lets you retry the check if needed.": {
+      "source": "After importing a skill, use it in the current chat directly from its receipt. Ditto checks that the skill is still available and lets you retry the check if needed.",
+      "hash": "644eb0bff7c6eddc"
+    },
+    "All memories, including those outside the sample, will be saved permanently in your Personal Space. Duplicates are skipped. You can’t undo this import.": {
+      "source": "All memories, including those outside the sample, will be saved permanently in your Personal Space. Duplicates are skipped. You can’t undo this import.",
+      "hash": "c41e3f710cc9906b"
+    },
+    "Another payment is in progress. Check your wallet.": {
+      "source": "Another payment is in progress. Check your wallet.",
+      "hash": "3fb4a1a221388bf0"
+    },
+    "Balance under one cent": {
+      "source": "Balance under one cent",
+      "hash": "097a174c426ce290"
+    },
+    "Balance: {0}": {
+      "source": "Balance: {0}",
+      "hash": "da9817118d69a2b6"
+    },
+    "Browse your Code inbox on mobile": {
+      "source": "Browse your Code inbox on mobile",
+      "hash": "c8dab2c25fad73e7"
+    },
+    "Can’t preview this ZIP. Check the source and choose an export with up to 64 MiB of uncompressed conversations.": {
+      "source": "Can’t preview this ZIP. Check the source and choose an export with up to 64 MiB of uncompressed conversations.",
+      "hash": "da6b54aa4f9302fd"
+    },
+    "Check status": {
+      "source": "Check status",
+      "hash": "69cd3590300a68c6"
+    },
+    "Checking payment status…": {
+      "source": "Checking payment status…",
+      "hash": "32e480999abedbf1"
+    },
+    "Checking skill…": {
+      "source": "Checking skill…",
+      "hash": "6132f26bc8696b5f"
+    },
+    "Choose ChatGPT conversations": {
+      "source": "Choose ChatGPT conversations",
+      "hash": "6b3c0321d0ae0e14"
+    },
+    "Choose ChatGPT conversations before importing": {
+      "source": "Choose ChatGPT conversations before importing",
+      "hash": "4896881785f514a4"
+    },
+    "Choose conversations": {
+      "source": "Choose conversations",
+      "hash": "948dbe330bfbda1b"
+    },
+    "Choose conversations on this device before uploading.": {
+      "source": "Choose conversations on this device before uploading.",
+      "hash": "4afd9641d391dce4"
+    },
+    "Confirm access before sharing your Personal Space": {
+      "source": "Confirm access before sharing your Personal Space",
+      "hash": "b28e4b377ef76b3d"
+    },
+    "Continue chatting": {
+      "source": "Continue chatting",
+      "hash": "398035b6e42cfacc"
+    },
+    "Conversation {{number}}": {
+      "source": "Conversation {{number}}",
+      "hash": "3e3f6f0b6c10263c"
+    },
+    "Couldn’t check this skill.": {
+      "source": "Couldn’t check this skill.",
+      "hash": "83af41a1d8f78dcd"
+    },
+    "Ditto now checks access to your Personal Space before you share it, and refreshes incoming shares when you open Spaces & sharing or return to the app.": {
+      "source": "Ditto now checks access to your Personal Space before you share it, and refreshes incoming shares when you open Spaces & sharing or return to the app.",
+      "hash": "97deb349b03eaf5e"
+    },
+    "Enter a positive amount.": {
+      "source": "Enter a positive amount.",
+      "hash": "8164872b175e6bdb"
+    },
+    "Enter TAO": {
+      "source": "Enter TAO",
+      "hash": "de5738c6de4168d2"
+    },
+    "Enter USD": {
+      "source": "Enter USD",
+      "hash": "56974bed10570711"
+    },
+    "Find sub-cent balances in payment details": {
+      "source": "Find sub-cent balances in payment details",
+      "hash": "5b6a6ee5698fd9cd"
+    },
+    "Finish editing to use this skill.": {
+      "source": "Finish editing to use this skill.",
+      "hash": "28ef9f64ebc07a2d"
+    },
+    "Follow progress across send approvals": {
+      "source": "Follow progress across send approvals",
+      "hash": "4a72a0bc24ed9b7a"
+    },
+    "I verified the outcome. Reset form": {
+      "source": "I verified the outcome. Reset form",
+      "hash": "5e56fb872664059e"
+    },
+    "If your wallet still shows a pending payment, wait. Only reset after verifying the transaction failed or your credit arrived.": {
+      "source": "If your wallet still shows a pending payment, wait. Only reset after verifying the transaction failed or your credit arrived.",
+      "hash": "553693a5d6f7337d"
+    },
+    "Keep the Code inbox heading on its own row": {
+      "source": "Keep the Code inbox heading on its own row",
+      "hash": "1e330af58a6da5a8"
+    },
+    "Keep workflow questions and answers together": {
+      "source": "Keep workflow questions and answers together",
+      "hash": "9def33811b89283c"
+    },
+    "Minimum {0} · Refresh by {1}": {
+      "source": "Minimum {0} · Refresh by {1}",
+      "hash": "1ce16b93344473b5"
+    },
+    "Next pending": {
+      "source": "Next pending",
+      "hash": "74c33cc39d4d8951"
+    },
+    "No memories were saved. The uploaded preview is still available.": {
+      "source": "No memories were saved. The uploaded preview is still available.",
+      "hash": "fe23d9deb2462f11"
+    },
+    "Nothing uploaded yet. Only checked conversations, including all their branches, go to Ditto for preview. Profile and attachment files stay on this device.": {
+      "source": "Nothing uploaded yet. Only checked conversations, including all their branches, go to Ditto for preview. Profile and attachment files stay on this device.",
+      "hash": "0c218567c85bf005"
+    },
+    "Other payment methods": {
+      "source": "Other payment methods",
+      "hash": "747447b0ae0061a5"
+    },
+    "Pay {0} TAO": {
+      "source": "Pay {0} TAO",
+      "hash": "5dd064a1ea9f8586"
+    },
+    "Pay with TAO is unavailable.": {
+      "source": "Pay with TAO is unavailable.",
+      "hash": "c22f6a47ac51b9b2"
+    },
+    "Payment declined. No TAO was sent.": {
+      "source": "Payment declined. No TAO was sent.",
+      "hash": "c1f4121dd631a6d4"
+    },
+    "Payment may still confirm. Check your wallet before paying again.": {
+      "source": "Payment may still confirm. Check your wallet before paying again.",
+      "hash": "bbaa3011c71352b5"
+    },
+    "Personality settings now summarize available Big Five, DISC, and MBTI results before the profile instruction. If Big Five scores are missing, Ditto makes that clear.": {
+      "source": "Personality settings now summarize available Big Five, DISC, and MBTI results before the profile instruction. If Big Five scores are missing, Ditto makes that clear.",
+      "hash": "bf74c054227d2b56"
+    },
+    "Preparing conversations…": {
+      "source": "Preparing conversations…",
+      "hash": "79b04435939e374d"
+    },
+    "Preparing preview…": {
+      "source": "Preparing preview…",
+      "hash": "11e66e1bb9b76293"
+    },
+    "Read personality results before editing": {
+      "source": "Read personality results before editing",
+      "hash": "08369fa7138055b0"
+    },
+    "Recover small TAO credit balances": {
+      "source": "Recover small TAO credit balances",
+      "hash": "57572d8c766bde04"
+    },
+    "Refresh quote": {
+      "source": "Refresh quote",
+      "hash": "0acd5b8550ccaf02"
+    },
+    "Refreshing balance…": {
+      "source": "Refreshing balance…",
+      "hash": "e05f1ae7b522795a"
+    },
+    "Removing skill…": {
+      "source": "Removing skill…",
+      "hash": "033695d59b01f356"
+    },
+    "Responses to a Report action now appear under the relevant chat reply. On Android, Back also dismisses message overlays, and the keyboard moves more smoothly as you chat.": {
+      "source": "Responses to a Report action now appear under the relevant chat reply. On Android, Back also dismisses message overlays, and the keyboard moves more smoothly as you chat.",
+      "hash": "e7cc8ca598887646"
+    },
+    "Review on this device": {
+      "source": "Review on this device",
+      "hash": "7e41b857634eaded"
+    },
+    "Review your sharing and profile settings": {
+      "source": "Review your sharing and profile settings",
+      "hash": "2e77c58d605e19ba"
+    },
+    "Sample conversations": {
+      "source": "Sample conversations",
+      "hash": "5dd45a778b735d4d"
+    },
+    "See reports beneath the replies they describe": {
+      "source": "See reports beneath the replies they describe",
+      "hash": "75984d3c77319256"
+    },
+    "See what needs your attention": {
+      "source": "See what needs your attention",
+      "hash": "c0d788ea2c27bbbf"
+    },
+    "Select all {{total}}": {
+      "source": "Select all {{total}}",
+      "hash": "30eb42331eb6ea05"
+    },
+    "Share entire Space": {
+      "source": "Share entire Space",
+      "hash": "a092fce523e6cf78"
+    },
+    "Share your entire Personal Space?": {
+      "source": "Share your entire Personal Space?",
+      "hash": "30f1b5acc509932b"
+    },
+    "Sharing one tip? Use Copy on the chat message and send just the tip without granting access to your Space.": {
+      "source": "Sharing one tip? Use Copy on the chat message and send just the tip without granting access to your Space.",
+      "hash": "2b546255d3f4b1aa"
+    },
+    "Sign a message. No payment.": {
+      "source": "Sign a message. No payment.",
+      "hash": "e16921ab119d08f3"
+    },
+    "Small Gamma balances now stay available in payment key details for recovery, without triggering a payment alert that rounds the balance down to zero.": {
+      "source": "Small Gamma balances now stay available in payment key details for recovery, without triggering a payment alert that rounds the balance down to zero.",
+      "hash": "5a99a096239650ad"
+    },
+    "Source · {0}": {
+      "source": "Source · {0}",
+      "hash": "5e4b2ee6a5aa1b3c"
+    },
+    "Subscribe to include this Space in memory searches. Dismiss hides the invitation without removing access.": {
+      "source": "Subscribe to include this Space in memory searches. Dismiss hides the invitation without removing access.",
+      "hash": "1d178acd0daa231d"
+    },
+    "Target credit in USD": {
+      "source": "Target credit in USD",
+      "hash": "254946892d59a184"
+    },
+    "The Code inbox heading now has a dedicated row on mobile, making it easier to scan the inbox.": {
+      "source": "The Code inbox heading now has a dedicated row on mobile, making it easier to scan the inbox.",
+      "hash": "4c15f93114f9183b"
+    },
+    "The full import covers {0} memories across {1} sessions. Sample shows {2} for context. Cancel closes this preview without importing. It does not delete the upload.": {
+      "source": "The full import covers {0} memories across {1} sessions. Sample shows {2} for context. Cancel closes this preview without importing. It does not delete the upload.",
+      "hash": "b38f5816bb8df9b7"
+    },
+    "This skill is unavailable in this chat.": {
+      "source": "This skill is unavailable in this chat.",
+      "hash": "4d7ca9f432293080"
+    },
+    "Try an imported skill from its chat receipt": {
+      "source": "Try an imported skill from its chat receipt",
+      "hash": "702d6d2f6d35f657"
+    },
+    "unconfirmed": {
+      "source": "unconfirmed",
+      "hash": "c78a686d7cf52249"
+    },
+    "Upload {{count}} for preview": {
+      "source": "Upload {{count}} for preview",
+      "hash": "59d0fc03522239c0"
+    },
+    "Uploading for preview does not save memories. Importing is permanent.": {
+      "source": "Uploading for preview does not save memories. Importing is permanent.",
+      "hash": "a1b755b6129f46f1"
+    },
+    "Use in chat": {
+      "source": "Use in chat",
+      "hash": "b4426965260b82fd"
+    },
+    "View transaction": {
+      "source": "View transaction",
+      "hash": "5e377bdb4e78ab5e"
+    },
+    "When a reply includes multiple send approvals, see how many are pending, completed, skipped, or failed, and jump to another approval that still needs a decision.": {
+      "source": "When a reply includes multiple send approvals, see how many are pending, completed, skipped, or failed, and jump to another approval that still needs a decision.",
+      "hash": "68cbe20ce6db4dda"
+    },
+    "When importing a ChatGPT export from chat, select the conversations you want on your device before you upload the export for preview.": {
+      "source": "When importing a ChatGPT export from chat, select the conversations you want on your device before you upload the export for preview.",
+      "hash": "ab86b11c02262846"
+    },
+    "When Pay with TAO is available for your account, you can add credits from the chat usage prompt and return to your saved draft afterward.": {
+      "source": "When Pay with TAO is available for your account, you can add credits from the chat usage prompt and return to your saved draft afterward.",
+      "hash": "a04bfc8faedb793f"
+    },
+    "Workflow requests in Needs you now show their date and stay closed after you accept an answer, even as the inbox refreshes. Completed rows also retain the workflow name and show when you answered.": {
+      "source": "Workflow requests in Needs you now show their date and stay closed after you accept an answer, even as the inbox refreshes. Completed rows also retain the workflow name and show when you answered.",
+      "hash": "02ee1a61c7cd55b8"
+    },
+    "Your draft stays here. Send it when you’re ready.": {
+      "source": "Your draft stays here. Send it when you’re ready.",
+      "hash": "dcce89db2ba78e3e"
+    },
+    "Android now limits keyboard-height updates to the app shell, helping keep the interface responsive as the keyboard opens and changes size.": {
+      "hash": "41a11bdaef26d2d8",
+      "source": "Android now limits keyboard-height updates to the app shell, helping keep the interface responsive as the keyboard opens and changes size."
+    },
+    "Improve keyboard responsiveness on Android": {
+      "hash": "4423f2949e6498c3",
+      "source": "Improve keyboard responsiveness on Android"
+    },
+    "Move between Code and Agents on mobile": {
+      "hash": "1b5d58e874fd5f60",
+      "source": "Move between Code and Agents on mobile"
+    },
+    "Reduce unnecessary layout updates as you type": {
+      "hash": "4127fb38b3c3e9e7",
+      "source": "Reduce unnecessary layout updates as you type"
+    },
+    "Return from Code without opening Main Ditto": {
+      "hash": "4307001036bafc52",
+      "source": "Return from Code without opening Main Ditto"
+    },
+    "When you leave Code on mobile, returning to Agents no longer opens Main Ditto first.": {
+      "hash": "2bc271e7fd57e495",
+      "source": "When you leave Code on mobile, returning to Agents no longer opens Main Ditto first."
+    },
+    "Ditto Desktop now avoids unnecessary agent sidebar updates when its contents haven't changed, helping the interface stay responsive as you work.": {
+      "hash": "e9dd7ffb639e03d2",
+      "source": "Ditto Desktop now avoids unnecessary agent sidebar updates when its contents haven't changed, helping the interface stay responsive as you work."
+    },
+    "Keep Ditto Desktop feeling responsive": {
+      "hash": "d91de745d06f9654",
+      "source": "Keep Ditto Desktop feeling responsive"
+    },
+    "Update the agent sidebar only when it changes": {
+      "hash": "900247d61bbb50fa",
+      "source": "Update the agent sidebar only when it changes"
+    },
+    "Find message actions where you expect them": {
+      "hash": "c4520547de7d0716",
+      "source": "Find message actions where you expect them"
+    },
+    "On Android, Report response is now available from a message's long-press menu, keeping it alongside the other message actions.": {
+      "hash": "458b7298cbc89063",
+      "source": "On Android, Report response is now available from a message's long-press menu, keeping it alongside the other message actions."
+    },
+    "Report a response from its long-press menu": {
+      "hash": "e1c773c222d46957",
+      "source": "Report a response from its long-press menu"
+    },
+    "Get back to your answer sooner": {
+      "hash": "d9599d63f64fc22f",
+      "source": "Get back to your answer sooner"
+    },
+    "Reopen saved activity with its answer ready": {
+      "hash": "715cb01252df1e14",
+      "source": "Reopen saved activity with its answer ready"
+    },
+    "When you open saved activity in a conversation, Ditto now shows its cached answer before loading older messages, so you can get back to the response sooner.": {
+      "hash": "81440b93623dccca",
+      "source": "When you open saved activity in a conversation, Ditto now shows its cached answer before loading older messages, so you can get back to the response sooner."
+    },
+    "Needs you, {{count}} waiting": {
+      "hash": "bea48fa1e5759d43",
+      "source": "Needs you, {{count}} waiting"
+    },
+    "{{count}} waiting for you": {
+      "hash": "d638b4d62ff1dfd5",
+      "source": "{{count}} waiting for you"
+    },
+    "Keep conversations feeling quick": {
+      "source": "Keep conversations feeling quick",
+      "hash": "33e274dff1548911"
+    },
+    "Return to recent agent replies faster": {
+      "source": "Return to recent agent replies faster",
+      "hash": "3cc76f83bfe7774b"
+    },
+    "Switching between agents now keeps their latest conversation pages ready while releasing older pages you are not viewing. This helps preserve a quick return to recent replies without holding on to as much conversation history.": {
+      "source": "Switching between agents now keeps their latest conversation pages ready while releasing older pages you are not viewing. This helps preserve a quick return to recent replies without holding on to as much conversation history.",
+      "hash": "5cbfebcda45160a4"
+    },
+    "Ditto Desktop's Telegram connection now uses an updated security component to address a vulnerability in how it handles message data.": {
+      "hash": "38b4239865a6076b",
+      "source": "Ditto Desktop's Telegram connection now uses an updated security component to address a vulnerability in how it handles message data."
+    },
+    "Hear the Needs you count clearly": {
+      "hash": "51e89956fcca0c47",
+      "source": "Hear the Needs you count clearly"
+    },
+    "Make waiting requests easier to understand": {
+      "hash": "5785d47bf97334ab",
+      "source": "Make waiting requests easier to understand"
+    },
+    "Strengthen security for Telegram connections": {
+      "hash": "13bf4202ac0052b1",
+      "source": "Strengthen security for Telegram connections"
+    },
+    "The Needs you tab now has an accessible name that includes how many requests are waiting. Screen readers also hear count changes as a separate status update.": {
+      "hash": "c8a22336682094d6",
+      "source": "The Needs you tab now has an accessible name that includes how many requests are waiting. Screen readers also hear count changes as a separate status update."
+    },
+    "Update Telegram connection security": {
+      "hash": "e06b03f9fbdce087",
+      "source": "Update Telegram connection security"
+    },
+    "Hear which folder you’re opening": {
+      "hash": "c3a2f91b378d1eea",
+      "source": "Hear which folder you’re opening"
+    },
+    "Make folder details easier to hear": {
+      "hash": "875d6a344494949d",
+      "source": "Make folder details easier to hear"
+    },
+    "Screen readers now announce the visible details for each folder in Library, such as its graph count or agent runs. Ditto also avoids repeating a Space label or announcing the wrong Space.": {
+      "hash": "1f503bb408142714",
+      "source": "Screen readers now announce the visible details for each folder in Library, such as its graph count or agent runs. Ditto also avoids repeating a Space label or announcing the wrong Space."
+    },
+    "Agent replies stay visible while Ditto checks which knowledge graphs you can access. Switching chats is also less likely to be interrupted by background updates.": {
+      "hash": "77729c66434a465d",
+      "source": "Agent replies stay visible while Ditto checks which knowledge graphs you can access. Switching chats is also less likely to be interrupted by background updates."
+    },
+    "Edit grouped send approvals in one place": {
+      "hash": "3655d1e9148e4994",
+      "source": "Edit grouped send approvals in one place"
+    },
+    "Keep agent replies in view": {
+      "hash": "f18d1d0c15891e57",
+      "source": "Keep agent replies in view"
+    },
+    "Review destination": {
+      "hash": "59808b005daf518a",
+      "source": "Review destination"
+    },
+    "Review messages": {
+      "hash": "d6c60caf51542b11",
+      "source": "Review messages"
+    },
+    "Review messages before sending": {
+      "hash": "f297cdfc678b3189",
+      "source": "Review messages before sending"
+    },
+    "Stay in your conversation while access updates": {
+      "hash": "44b7f6ae299180a8",
+      "source": "Stay in your conversation while access updates"
+    },
+    "Unconfirmed": {
+      "hash": "3229d16ca643cb86",
+      "source": "Unconfirmed"
+    },
+    "When Ditto asks you to approve several messages, you can review them together and edit each draft inline before sending. Your review stays organized as you expand or collapse the group, and the destination remains selected if a send needs another try.": {
+      "hash": "09d61559dd9dde42",
+      "source": "When Ditto asks you to approve several messages, you can review them together and edit each draft inline before sending. Your review stays organized as you expand or collapse the group, and the destination remains selected if a send needs another try."
+    },
+    "Identify navigation links accurately": {
+      "hash": "c3ffcf20e8fe4d77",
+      "source": "Identify navigation links accurately"
+    },
+    "Improve screen reader navigation": {
+      "hash": "07f8f06494b17b59",
+      "source": "Improve screen reader navigation"
+    },
+    "Links that let you jump directly to the main content no longer announce themselves as the current page, making their purpose clearer to screen reader users.": {
+      "hash": "dd844e3e14dc9cd4",
+      "source": "Links that let you jump directly to the main content no longer announce themselves as the current page, making their purpose clearer to screen reader users."
+    },
+    "Navigate more easily": {
+      "hash": "4459bfa7e8798bd0",
+      "source": "Navigate more easily"
+    },
+    "See your current view in the browser tab": {
+      "hash": "f64c73a61e7d84d2",
+      "source": "See your current view in the browser tab"
+    },
+    "The browser tab title now reflects the chat, Library tab, or Settings page you’re viewing, making it easier to identify where you are when navigating between tabs.": {
+      "hash": "770ec79007d4588c",
+      "source": "The browser tab title now reflects the chat, Library tab, or Settings page you’re viewing, making it easier to identify where you are when navigating between tabs."
+    },
+    "Match Settings tab titles": {
+      "source": "Match Settings tab titles",
+      "hash": "ab3372c194842a62"
+    },
+    "The browser tab now uses the same page title shown in Settings navigation, so pages such as Privacy & security and Account are easier to recognize.": {
+      "source": "The browser tab now uses the same page title shown in Settings navigation, so pages such as Privacy & security and Account are easier to recognize.",
+      "hash": "443da94834cc47cb"
+    },
+    "Use the Settings page heading in the browser tab": {
+      "source": "Use the Settings page heading in the browser tab",
+      "hash": "638c73c9c920344b"
+    },
+    "Keep chat replies visible during consecutive saves": {
+      "hash": "a97979413f5f703a",
+      "source": "Keep chat replies visible during consecutive saves"
+    },
+    "See replies sooner": {
+      "hash": "fced124c770710f7",
+      "source": "See replies sooner"
+    },
+    "When Ditto saves several memories in a row, its reply can appear without waiting for the sequence to finish. Chat also skips layout work the composer and drawer don’t need, keeping interactions more responsive.": {
+      "hash": "127a90583a54cc76",
+      "source": "When Ditto saves several memories in a row, its reply can appear without waiting for the sequence to finish. Chat also skips layout work the composer and drawer don’t need, keeping interactions more responsive."
+    },
+    "Ditto now processes large saved-data updates in smaller steps, helping the app stay responsive while your data loads.": {
+      "source": "Ditto now processes large saved-data updates in smaller steps, helping the app stay responsive while your data loads.",
+      "hash": "dabdd3b45edc7e20"
+    },
+    "Keep agent renames out of your message editor": {
+      "source": "Keep agent renames out of your message editor",
+      "hash": "93d0e37802332485"
+    },
+    "Keep the app responsive": {
+      "source": "Keep the app responsive",
+      "hash": "174d3c8a4ad90ef9"
+    },
+    "Keep your draft steady": {
+      "source": "Keep your draft steady",
+      "hash": "2a329e721281db14"
+    },
+    "On desktop, Ditto can start loading a tool when you point to it or focus it in the Tools menu, helping the selected view open sooner.": {
+      "source": "On desktop, Ditto can start loading a tool when you point to it or focus it in the Tools menu, helping the selected view open sooner.",
+      "hash": "620256a7d1674caa"
+    },
+    "Open desktop tools faster": {
+      "source": "Open desktop tools faster",
+      "hash": "96f0172953cee75c"
+    },
+    "Prepare a tool as you navigate to it": {
+      "source": "Prepare a tool as you navigate to it",
+      "hash": "21f043276e63f8e4"
+    },
+    "Stay responsive while loading saved data": {
+      "source": "Stay responsive while loading saved data",
+      "hash": "b1369fb0dd15a77a"
+    },
+    "When you rename an agent, the message editor stays untouched, helping keep your writing area stable while you work.": {
+      "source": "When you rename an agent, the message editor stays untouched, helping keep your writing area stable while you work.",
+      "hash": "921bd20d8667792c"
+    },
+    "Keep keyboard focus when opening a subject": {
+      "hash": "52be1f9bb2055052",
+      "source": "Keep keyboard focus when opening a subject"
+    },
+    "Keep your place in the Library": {
+      "hash": "8485ec91fc3ae79a",
+      "source": "Keep your place in the Library"
+    },
+    "When you open a subject from the Library, keyboard focus now moves to that subject in the new view instead of dropping away. Subject details also remain available to assistive technologies.": {
+      "hash": "13fe4004dda46fe1",
+      "source": "When you open a subject from the Library, keyboard focus now moves to that subject in the new view instead of dropping away. Subject details also remain available to assistive technologies."
+    },
+    "Keep your place in Memories": {
+      "hash": "3886183aa18fa981",
+      "source": "Keep your place in Memories"
+    },
+    "Keyboard focus now stays on the subject you opened even as the Memories view updates. It moves on when you interact elsewhere or open another subject.": {
+      "hash": "57e9741a71ab3db2",
+      "source": "Keyboard focus now stays on the subject you opened even as the Memories view updates. It moves on when you interact elsewhere or open another subject."
+    },
+    "Stay focused on the subject you opened": {
+      "hash": "aa1576e932be3414",
+      "source": "Stay focused on the subject you opened"
+    },
+    "A more responsive composer": {
+      "hash": "5ed4bd8d2ad82aa1",
+      "source": "A more responsive composer"
+    },
+    "Configure email for agents": {
+      "hash": "f64bb0cd8ac6f550",
+      "source": "Configure email for agents"
+    },
+    "If your account has access to this feature, you can claim an email address for an agent, set its sender policy, and review recent messages and plan limits from the agent’s settings.": {
+      "hash": "edce57965bf1adf4",
+      "source": "If your account has access to this feature, you can claim an email address for an agent, set its sender policy, and review recent messages and plan limits from the agent’s settings."
+    },
+    "Keep financial connections on your device": {
+      "hash": "3af4523112e62995",
+      "source": "Keep financial connections on your device"
+    },
+    "Manage an agent’s email address and preferences": {
+      "hash": "9159c2942fc3990f",
+      "source": "Manage an agent’s email address and preferences"
+    },
+    "Manage local-only Plaid data": {
+      "hash": "8b369e20e43e8308",
+      "source": "Manage local-only Plaid data"
+    },
+    "Reduce unnecessary updates while you type": {
+      "hash": "7f5d5d3d0dcf332c",
+      "source": "Reduce unnecessary updates while you type"
+    },
+    "The rich-text composer can skip redundant work when its settings and mentions have not changed, helping keep typing responsive.": {
+      "hash": "0aeaba51526fafc8",
+      "source": "The rich-text composer can skip redundant work when its settings and mentions have not changed, helping keep typing responsive."
+    },
+    "When the feature is available for your account, Ditto stores Plaid account and transaction data on your device in encrypted storage. You can manage the connection in Settings and revoke it, which also removes its local data.": {
+      "hash": "26af071cf20bc8cc",
+      "source": "When the feature is available for your account, Ditto stores Plaid account and transaction data on your device in encrypted storage. You can manage the connection in Settings and revoke it, which also removes its local data."
+    },
+    "Choose whether to link a Play campaign": {
+      "source": "Choose whether to link a Play campaign",
+      "hash": "5f53c814fb104aa8"
+    },
+    "May Ditto link this X ad to your account?": {
+      "source": "May Ditto link this X ad to your account?",
+      "hash": "221214db5e9814ee"
+    },
+    "No thanks": {
+      "source": "No thanks",
+      "hash": "49780701dc2d7cc6"
+    },
+    "On Android, choose whether to link a Google Play campaign to a new account. Ditto saves your choice for that campaign, so it won't prompt you again.": {
+      "source": "On Android, choose whether to link a Google Play campaign to a new account. Ditto saves your choice for that campaign, so it won't prompt you again.",
+      "hash": "60636b7f8c92a133"
+    },
+    "Review campaign linking for new accounts": {
+      "source": "Review campaign linking for new accounts",
+      "hash": "de0690dea610a6b3"
+    },
+    "To measure how our ads perform, Ditto would save the campaign name and check whether you make a Google Play purchase in your first 30 days. We delete this link after 120 days or when you delete your account. We share nothing with X or other advertisers. Saying no won’t affect your access.": {
+      "source": "To measure how our ads perform, Ditto would save the campaign name and check whether you make a Google Play purchase in your first 30 days. We delete this link after 120 days or when you delete your account. We share nothing with X or other advertisers. Saying no won’t affect your access.",
+      "hash": "46a47c88962c8240"
+    },
+    "Yes, link the ad": {
+      "source": "Yes, link the ad",
+      "hash": "098bfc0e8367fcc7"
+    },
+    "Agent and Tools navigation now does less work before the screen appears, helping you get where you want to go sooner.": {
+      "hash": "42fb25990e1199d3",
+      "source": "Agent and Tools navigation now does less work before the screen appears, helping you get where you want to go sooner."
+    },
+    "Get to your destination faster": {
+      "hash": "165ef9a7935b9f46",
+      "source": "Get to your destination faster"
+    },
+    "Open agents and tools sooner": {
+      "hash": "f06717227a776698",
+      "source": "Open agents and tools sooner"
+    },
+    "Ditto Desktop now prepares Temporary Chat and Memory when you open Tools, so they can be ready sooner when selected.": {
+      "source": "Ditto Desktop now prepares Temporary Chat and Memory when you open Tools, so they can be ready sooner when selected.",
+      "hash": "9bc4b75cb4a80395"
+    },
+    "Open Desktop tools faster": {
+      "source": "Open Desktop tools faster",
+      "hash": "73b5e3811a9f65a5"
+    },
+    "Prepare bundled tools as the menu opens": {
+      "source": "Prepare bundled tools as the menu opens",
+      "hash": "1576a82f53520714"
+    },
+    "Close notifications with Escape": {
+      "hash": "70652a79082ba222",
+      "source": "Close notifications with Escape"
+    },
+    "Escape closes the notifications drawer": {
+      "hash": "805c88d177484858",
+      "source": "Escape closes the notifications drawer"
+    },
+    "Pressing Escape now closes the notifications drawer, including when you opened it from Settings or a chat.": {
+      "hash": "9750f702b8081620",
+      "source": "Pressing Escape now closes the notifications drawer, including when you opened it from Settings or a chat."
+    },
+    "Add to my workflows": {
+      "source": "Add to my workflows",
+      "hash": "d4e7bea11ad0ab57"
+    },
+    "Check the last 14 days of Ditto memories for promises you made. Get a private alert if any still look open.": {
+      "source": "Check the last 14 days of Ditto memories for promises you made. Get a private alert if any still look open.",
+      "hash": "0040793a43e532b2"
+    },
+    "Draft my weekly update": {
+      "source": "Draft my weekly update",
+      "hash": "2672fdac087eeb22"
+    },
+    "Find my open promises": {
+      "source": "Find my open promises",
+      "hash": "e55cec7e7ea6d1e3"
+    },
+    "Get seven dinners and one grocery list grouped by aisle. Ditto uses food preferences you’ve shared or starts with simple meals.": {
+      "source": "Get seven dinners and one grocery list grouped by aisle. Ditto uses food preferences you’ve shared or starts with simple meals.",
+      "hash": "927392c3a427cf09"
+    },
+    "Keep away summaries easy to navigate": {
+      "source": "Keep away summaries easy to navigate",
+      "hash": "b813f63323af0247"
+    },
+    "Keep summary controls steady between approvals": {
+      "source": "Keep summary controls steady between approvals",
+      "hash": "ae841fdc160433fc"
+    },
+    "Open my workflow": {
+      "source": "Open my workflow",
+      "hash": "4fe511844e64c8c0"
+    },
+    "Plan my dinners for the week": {
+      "source": "Plan my dinners for the week",
+      "hash": "2a15ae8343ec434c"
+    },
+    "Switch to your personal space to add this workflow.": {
+      "source": "Switch to your personal space to add this workflow.",
+      "hash": "618a54eba95de318"
+    },
+    "This workflow is unavailable right now.": {
+      "source": "This workflow is unavailable right now.",
+      "hash": "3f6407f71d655196"
+    },
+    "Turn the last 7 days of Ditto memories into a draft with what you finished, what’s in progress and where you need help.": {
+      "source": "Turn the last 7 days of Ditto memories into a draft with what you finished, what’s in progress and where you need help.",
+      "hash": "d3afef13cc2f592c"
+    },
+    "When an away summary includes multiple actions, approval details now scroll within a fixed-height area. The navigation and dismiss controls stay in place as you move between actions.": {
+      "source": "When an away summary includes multiple actions, approval details now scroll within a fixed-height area. The navigation and dismiss controls stay in place as you move between actions.",
+      "hash": "7d5f277df44da259"
+    },
+    "You choose when to run it. Nothing gets sent to anyone else.": {
+      "source": "You choose when to run it. Nothing gets sent to anyone else.",
+      "hash": "516ae103f786d880"
+    },
+    "Add a workflow from a shared link": {
+      "hash": "1df3a13246e1f726",
+      "source": "Add a workflow from a shared link"
+    },
+    "Open a workflow starter shared with you and add it to your personal workflows. Choose when to run it; adding a starter won’t schedule it or send anything on your behalf.": {
+      "hash": "8d66d39bcaaf669a",
+      "source": "Open a workflow starter shared with you and add it to your personal workflows. Choose when to run it; adding a starter won’t schedule it or send anything on your behalf."
+    },
+    "Plan your dinners for the week": {
+      "hash": "e03206d2dd629070",
+      "source": "Plan your dinners for the week"
+    },
+    "Returning users can add a dinner-planning workflow that creates seven dinner ideas and a grocery list grouped by aisle, using food preferences you’ve shared when available.": {
+      "hash": "c668885a1c09463e",
+      "source": "Returning users can add a dinner-planning workflow that creates seven dinner ideas and a grocery list grouped by aisle, using food preferences you’ve shared when available."
+    },
+    "Start a personal workflow": {
+      "hash": "6f938d8a070c3ada",
+      "source": "Start a personal workflow"
+    },
+    "Filter and sort files": {
+      "hash": "1276aabfb3cd2af4",
+      "source": "Filter and sort files"
+    },
+    "A faster desktop experience": {
+      "source": "A faster desktop experience",
+      "hash": "ac275a513e60c597"
+    },
+    "Desktop startup is faster, and mention suggestions respond more quickly. The selected avatar also stays visible as you switch between accounts.": {
+      "source": "Desktop startup is faster, and mention suggestions respond more quickly. The selected avatar also stays visible as you switch between accounts.",
+      "hash": "289cb5b71dbc1cba"
+    },
+    "Get started faster and find mentions more easily": {
+      "source": "Get started faster and find mentions more easily",
+      "hash": "590c4ac77e1eb667"
+    },
+    "Loading newer messages…": {
+      "source": "Loading newer messages…",
+      "hash": "168a9b854c6a874b"
+    },
+    "See when newer messages arrive": {
+      "source": "See when newer messages arrive",
+      "hash": "efd8d335ccc973f1"
+    },
+    "Stay up to date while chat refreshes": {
+      "source": "Stay up to date while chat refreshes",
+      "hash": "c2f0547917a4a7aa"
+    },
+    "When a cached conversation is refreshing, a clear indicator lets you know that newer messages are available. Your reading position stays in place while the chat updates.": {
+      "source": "When a cached conversation is refreshing, a clear indicator lets you know that newer messages are available. Your reading position stays in place while the chat updates.",
+      "hash": "5741a7092c967176"
+    },
+    "Keep focus in the filter and sort menu": {
+      "hash": "e52627b4ec37b7d0",
+      "source": "Keep focus in the filter and sort menu"
+    },
+    "Navigate Library filters with your keyboard": {
+      "hash": "d7b234c55901de01",
+      "source": "Navigate Library filters with your keyboard"
+    },
+    "Open Library filters and use Tab to move through the controls without the menu closing. When you’re done, closing it returns focus to the button that opened it.": {
+      "hash": "0c6728d62fb2a14d",
+      "source": "Open Library filters and use Tab to move through the controls without the menu closing. When you’re done, closing it returns focus to the button that opened it."
+    },
+    "A smoother interface": {
+      "hash": "2dfc2a9e7d6120f9",
+      "source": "A smoother interface"
+    },
+    "Better campaign measurement": {
+      "hash": "079912509be4e844",
+      "source": "Better campaign measurement"
+    },
+    "Lighter avatar animations": {
+      "hash": "f015e40ab2ae2f58",
+      "source": "Lighter avatar animations"
+    },
+    "Measure signups and purchases with your consent": {
+      "hash": "4d079a3221c7fda7",
+      "source": "Measure signups and purchases with your consent"
+    },
+    "Pixel avatars now use fewer resources while idle, helping keep the interface responsive.": {
+      "hash": "235bb24fdc9e37e8",
+      "source": "Pixel avatars now use fewer resources while idle, helping keep the interface responsive."
+    },
+    "When you opt in to ad measurement, Ditto attributes a signup or purchase to its campaign. Ditto pauses conversion measurement when you turn off analytics.": {
+      "hash": "2e17ac353409baef",
+      "source": "When you opt in to ad measurement, Ditto attributes a signup or purchase to its campaign. Ditto pauses conversion measurement when you turn off analytics."
+    },
+    "A clearer page title": {
+      "hash": "d6bc157ea5c37210",
+      "source": "A clearer page title"
+    },
+    "Recognize unavailable pages": {
+      "hash": "c0af42f05b738bb0",
+      "source": "Recognize unavailable pages"
+    },
+    "The browser tab now shows a clear title for unavailable pages, making them easier to identify when you have several tabs open.": {
+      "hash": "7b2c8c6bd28ac527",
+      "source": "The browser tab now shows a clear title for unavailable pages, making them easier to identify when you have several tabs open."
+    },
+    "Ditto Browser now supports Chrome Web Store extensions and their toolbar popups. Add extensions from the store and use their popup tools while browsing.": {
+      "hash": "667ad1ae9847b6a0",
+      "source": "Ditto Browser now supports Chrome Web Store extensions and their toolbar popups. Add extensions from the store and use their popup tools while browsing."
+    },
+    "Install extensions from the Chrome Web Store": {
+      "hash": "8343f93b82d7fbb1",
+      "source": "Install extensions from the Chrome Web Store"
+    },
+    "More from your browser extensions": {
+      "hash": "ad79997b196625e2",
+      "source": "More from your browser extensions"
+    },
+    "Attachment {{number}}": {
+      "source": "Attachment {{number}}",
+      "hash": "672eae00f65f2e57"
+    },
+    "Desktop now starts looking up mention suggestions when you open the editor, so they can be ready sooner as you write. App resources also arrive in larger blocks to make desktop loading more efficient.": {
+      "source": "Desktop now starts looking up mention suggestions when you open the editor, so they can be ready sooner as you write. App resources also arrive in larger blocks to make desktop loading more efficient.",
+      "hash": "924334da2ce91a3c"
+    },
+    "Download for the full text.": {
+      "source": "Download for the full text.",
+      "hash": "d6907f08f3ac2d93"
+    },
+    "Download to inspect this file.": {
+      "source": "Download to inspect this file.",
+      "hash": "2383bee1a3d2f40b"
+    },
+    "Get mention suggestions ready sooner": {
+      "source": "Get mention suggestions ready sooner",
+      "hash": "3eaec4c9f6f8851d"
+    },
+    "Loading preview…": {
+      "source": "Loading preview…",
+      "hash": "c4cf2b2ccb5d8dec"
+    },
+    "Prepare mentions as you open the composer": {
+      "source": "Prepare mentions as you open the composer",
+      "hash": "1fb3a9c750c32e0f"
+    },
+    "Preview unavailable. Close and reopen to retry.": {
+      "source": "Preview unavailable. Close and reopen to retry.",
+      "hash": "526662c843beaa52"
+    },
+    "Some attachment previews are unavailable.": {
+      "source": "Some attachment previews are unavailable.",
+      "hash": "1b95d010d88d10aa"
+    },
+    "This file has changed. Ask for a new draft.": {
+      "source": "This file has changed. Ask for a new draft.",
+      "hash": "423ad1f5f31b2ac8"
+    },
+    "Open attachments from chat, email, and Telegram approval cards to review them before approving a message.": {
+      "hash": "a0d7d41b20c77e86",
+      "source": "Open attachments from chat, email, and Telegram approval cards to review them before approving a message."
+    },
+    "Preview files in message approvals": {
+      "hash": "12145e9bb0ceb2a6",
+      "source": "Preview files in message approvals"
+    },
+    "Review attachments before sending": {
+      "hash": "2f3f49280151a299",
+      "source": "Review attachments before sending"
+    },
+    "Choose a local agent sooner": {
+      "source": "Choose a local agent sooner",
+      "hash": "5a2834b17e68aaf1"
+    },
+    "Find agents while sources load": {
+      "source": "Find agents while sources load",
+      "hash": "b144199a3830fa3d"
+    },
+    "In Ditto Desktop, local agents are available in the mention picker while connected sources load. The picker keeps options steady as results arrive and reserves space until the catalog is ready.": {
+      "source": "In Ditto Desktop, local agents are available in the mention picker while connected sources load. The picker keeps options steady as results arrive and reserves space until the catalog is ready.",
+      "hash": "a9c3d0f63d06eec6"
+    },
+    "Keep keyboard focus after jumping to the latest": {
+      "source": "Keep keyboard focus after jumping to the latest",
+      "hash": "d2348af09a872cc7"
+    },
+    "Using the Jump to latest control with your keyboard now moves focus to the nearest message input or chat region, so you can continue navigating without losing your place.": {
+      "source": "Using the Jump to latest control with your keyboard now moves focus to the nearest message input or chat region, so you can continue navigating without losing your place.",
+      "hash": "8006354dcfebea60"
+    },
+    "Check the link or ask the owner if the Space is still public.": {
+      "hash": "c187c0ddd401bde1",
+      "source": "Check the link or ask the owner if the Space is still public."
+    },
+    "Copy subscription link": {
+      "hash": "11492952590f112b",
+      "source": "Copy subscription link"
+    },
+    "Ditto Space": {
+      "hash": "94f6396cbb8c0d02",
+      "source": "Ditto Space"
+    },
+    "Join Spaces from a link": {
+      "hash": "ec0ac337a1f82e56",
+      "source": "Join Spaces from a link"
+    },
+    "Open a shared Space link to preview its details, then subscribe to the Space from its public page. In Settings, copy a link when the published Space is available to share.": {
+      "hash": "3ce40a7fe9e385a5",
+      "source": "Open a shared Space link to preview its details, then subscribe to the Space from its public page. In Settings, copy a link when the published Space is available to share."
+    },
+    "Preview and subscribe to a published Space": {
+      "hash": "aa87fbb5a956b05a",
+      "source": "Preview and subscribe to a published Space"
+    },
+    "Sign in to subscribe": {
+      "hash": "ea262222d5e25a17",
+      "source": "Sign in to subscribe"
+    },
+    "Subscription link copied": {
+      "hash": "208cf1b6f9e7412b",
+      "source": "Subscription link copied"
+    },
+    "This Space is unavailable": {
+      "hash": "0ae78bd48f73aded",
+      "source": "This Space is unavailable"
+    },
+    "Your agents can search this Space’s existing and future notes. You can unsubscribe in Settings.": {
+      "hash": "ebf01fc5d61cef26",
+      "source": "Your agents can search this Space’s existing and future notes. You can unsubscribe in Settings."
+    },
+    "Keep long text within its field": {
+      "hash": "218cfe09a4f7dd67",
+      "source": "Keep long text within its field"
+    },
+    "Long text in the Account description and message approval fields now wraps instead of stretching the page sideways. The character limit also has a clearer visual and accessible error state.": {
+      "hash": "bd3b21053bb0f589",
+      "source": "Long text in the Account description and message approval fields now wraps instead of stretching the page sideways. The character limit also has a clearer visual and accessible error state."
+    },
+    "Wrap long text in settings and approvals": {
+      "hash": "40bf83a3d6f38c1e",
+      "source": "Wrap long text in settings and approvals"
+    },
+    "Insert the first @ without interrupting your flow": {
+      "hash": "56f94c48866a476e",
+      "source": "Insert the first @ without interrupting your flow"
+    },
+    "Start a mention more smoothly": {
+      "hash": "c6e132b6592a6c31",
+      "source": "Start a mention more smoothly"
+    },
+    "Starting an @ mention now avoids extra layout work while opening the picker. Keep typing and using the composer normally as you choose who to mention.": {
+      "hash": "7a5087bd0d7d2908",
+      "source": "Starting an @ mention now avoids extra layout work while opening the picker. Keep typing and using the composer normally as you choose who to mention."
+    },
+    "See which memory subject is open": {
+      "hash": "cab7458da98b228b",
+      "source": "See which memory subject is open"
+    },
+    "Show the open subject in the browser tab": {
+      "hash": "95a4b679d0e3c549",
+      "source": "Show the open subject in the browser tab"
+    },
+    "When you open a subject in Memories, the browser tab now shows its name, making it easier to find the right page when switching between tabs.": {
+      "hash": "ea289025c9a56fcc",
+      "source": "When you open a subject in Memories, the browser tab now shows its name, making it easier to find the right page when switching between tabs."
+    },
+    "Customize agents with confidence": {
+      "hash": "d1d481380ece5a3c",
+      "source": "Customize agents with confidence"
+    },
+    "In Customize agent, you can save only after changing the name or avatar. Agents with a name still need a non-empty name, so it’s clear when your changes are ready to save.": {
+      "hash": "1d97da149da42e4c",
+      "source": "In Customize agent, you can save only after changing the name or avatar. Agents with a name still need a non-empty name, so it’s clear when your changes are ready to save."
+    },
+    "Save only when agent details change": {
+      "hash": "a3d280972d6dc767",
+      "source": "Save only when agent details change"
+    },
+    "Avoid unnecessary shell updates in the composer": {
+      "hash": "824add2918d2d6d0",
+      "source": "Avoid unnecessary shell updates in the composer"
+    },
+    "Keep the interface steady while you type": {
+      "hash": "73592edfa07bcc8d",
+      "source": "Keep the interface steady while you type"
+    },
+    "Typing in the message composer no longer triggers unnecessary restyling of the app shell, helping keep the interface responsive as you write.": {
+      "hash": "5617d4b68e1ff321",
+      "source": "Typing in the message composer no longer triggers unnecessary restyling of the app shell, helping keep the interface responsive as you write."
+    },
+    "Catch up on chat more smoothly": {
+      "source": "Catch up on chat more smoothly",
+      "hash": "e50a6f7bce89b9e1"
+    },
+    "Finish catching up when new replies arrive": {
+      "source": "Finish catching up when new replies arrive",
+      "hash": "f3a4ed7fdf4ac6fc"
+    },
+    "When a new reply arrives while chat history is catching up, the status now clears as soon as the latest messages are available. Ditto also avoids repeating unnecessary history requests during the update.": {
+      "source": "When a new reply arrives while chat history is catching up, the status now clears as soon as the latest messages are available. Ditto also avoids repeating unnecessary history requests during the update.",
+      "hash": "822265409dae6f2f"
+    },
+    "Keep X replies working": {
+      "hash": "582c6b11ed2289ac",
+      "source": "Keep X replies working"
+    },
+    "Keep X replies working after updates": {
+      "hash": "2b4bc298aaaeeeea",
+      "source": "Keep X replies working after updates"
+    },
+    "When X changes its reply process, Ditto Desktop retrieves X's latest requirements and retries the reply.": {
+      "hash": "596b9c88c68c1090",
+      "source": "When X changes its reply process, Ditto Desktop retrieves X's latest requirements and retries the reply."
+    },
+    "Add X account": {
+      "source": "Add X account",
+      "hash": "26e48f367788f9d6"
+    },
+    "Choose a connected X account": {
+      "source": "Choose a connected X account",
+      "hash": "fcca6067f51fd66a"
+    },
+    "Default X account": {
+      "source": "Default X account",
+      "hash": "ef49a0b490aa21eb"
+    },
+    "Keep activity labels alongside agent names": {
+      "source": "Keep activity labels alongside agent names",
+      "hash": "041c3eb91bdfb012"
+    },
+    "Send from": {
+      "source": "Send from",
+      "hash": "e35897f16fa1bff6"
+    },
+    "Use saved account": {
+      "source": "Use saved account",
+      "hash": "28d24f38c9a20087"
+    },
+    "Working and approval labels now stack neatly beside each agent’s name, making activity easier to scan in the sidebar.": {
+      "source": "Working and approval labels now stack neatly beside each agent’s name, making activity easier to scan in the sidebar.",
+      "hash": "3a7a5bad24ed1eae"
+    },
+    "Choose an X account for each reply": {
+      "hash": "710982741e0813ad",
+      "source": "Choose an X account for each reply"
+    },
+    "Connect multiple X accounts and choose which one sends each reply. Ditto keeps the approved write tied to the account you selected.": {
+      "hash": "384f42f5114b27e0",
+      "source": "Connect multiple X accounts and choose which one sends each reply. Ditto keeps the approved write tied to the account you selected."
+    },
+    "Manage multiple X accounts in Ditto Desktop": {
+      "hash": "2eb3cd256aebf920",
+      "source": "Manage multiple X accounts in Ditto Desktop"
+    },
+    "Prioritize pending approvals in the sidebar": {
+      "hash": "068479c58c7ad1e5",
+      "source": "Prioritize pending approvals in the sidebar"
+    },
+    "When an agent is waiting for your approval, the sidebar now shows that status instead of the number of unread messages. You can spot decisions that need your attention and open the agent to review them.": {
+      "hash": "c88a6c969a54cd10",
+      "source": "When an agent is waiting for your approval, the sidebar now shows that status instead of the number of unread messages. You can spot decisions that need your attention and open the agent to review them."
+    },
+    "Get straight to workflow results": {
+      "hash": "84786935e304220a",
+      "source": "Get straight to workflow results"
+    },
+    "Open completed workflow runs from notifications": {
+      "hash": "2d3bd07957470e53",
+      "source": "Open completed workflow runs from notifications"
+    },
+    "Tap a workflow completion notification to open that run's details and see its output. Older workflow receipt messages are also hidden from chat, keeping the result from appearing twice.": {
+      "hash": "170bf3f60b220287",
+      "source": "Tap a workflow completion notification to open that run's details and see its output. Older workflow receipt messages are also hidden from chat, keeping the result from appearing twice."
+    },
+    "Chat history now avoids showing duplicate or out-of-order rows when your connection resumes in the background.": {
+      "hash": "8aa7820b84ba3455",
+      "source": "Chat history now avoids showing duplicate or out-of-order rows when your connection resumes in the background."
+    },
+    "Keep chat history in order": {
+      "hash": "d5ace2687df6b81c",
+      "source": "Keep chat history in order"
+    },
+    "Prevent duplicate messages after reconnecting": {
+      "hash": "463658763ac24204",
+      "source": "Prevent duplicate messages after reconnecting"
     }
   }
 }

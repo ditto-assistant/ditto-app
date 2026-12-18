@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Add credits and bring your skills into chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Add credits with TAO from chat",
+          "description": "When Pay with TAO is available for your account, you can add credits from the chat usage prompt and return to your saved draft afterward."
+        },
+        {
+          "type": "improved",
+          "title": "Choose ChatGPT conversations before importing",
+          "description": "When importing a ChatGPT export from chat, select the conversations you want on your device before you upload the export for preview."
+        },
+        {
+          "type": "improved",
+          "title": "Try an imported skill from its chat receipt",
+          "description": "After importing a skill, use it in the current chat directly from its receipt. Ditto checks that the skill is still available and lets you retry the check if needed."
+        }
+      ]
+    }
+  ]
+}

@@ -1973,6 +1973,12 @@ const LoginForm = (props: LoginFormProps) => {
         await signOutIfActiveUser(user.uid)
         return
       }
+      // A per-tab presentation preference only. Never use it for authorization.
+      try {
+        sessionStorage.setItem("ditto:tao-login", user.uid)
+      } catch {
+        /* Storage may be disabled. */
+      }
       await handlePostSocialSignIn(user, method, undefined, {
         newAccount: session.newAccount,
         signal,
@@ -3009,6 +3015,12 @@ const LoginForm = (props: LoginFormProps) => {
                   Both collapsibles share one wrapper so the collapsed one
                   doesn't claim its own space-y gap. */}
                 <div>
+                  <Show when={!isCreatingAccount()}>
+                    <BittensorSignInButton
+                      disabled={isAuthBusy()}
+                      onSession={handleBittensorSession}
+                    />
+                  </Show>
                   <Show when={isCreatingAccount()}>
                     <Collapsible open={!emailSignupMode()}>
                       <div class="flex flex-col gap-2 sm:gap-3">
@@ -3259,10 +3271,6 @@ const LoginForm = (props: LoginFormProps) => {
                 </div>
               </div>
               <div class="flex flex-col gap-2 sm:gap-3">
-                <BittensorSignInButton
-                  disabled={isAuthBusy()}
-                  onSession={handleBittensorSession}
-                />
                 <SocialProviderList />
               </div>
             </Show>

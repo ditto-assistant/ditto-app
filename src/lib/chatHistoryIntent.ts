@@ -195,6 +195,7 @@ export function historyImportIntent(text: string): HistoryImportIntent | null {
 }
 
 type Detection = {
+  conversations?: boolean
   vendor: PassportVendorID | "unknown" | null
   skill: boolean
 }
@@ -269,8 +270,8 @@ async function inspectArchive(file: File): Promise<Detection> {
   // the record shape and corrects this hint before publishing the preview.
   if (conversations) vendors.add(claude ? "claude" : "chatgpt")
   if (vendors.size > 1 || (skill && vendors.size))
-    return { vendor: "unknown", skill }
-  return { vendor: [...vendors][0] ?? null, skill }
+    return { vendor: "unknown", skill, conversations }
+  return { vendor: [...vendors][0] ?? null, skill, conversations }
 }
 
 function isArchive(file: File): boolean {
@@ -337,4 +338,8 @@ export async function detectHistoryFile(
   file: File
 ): Promise<Detection["vendor"]> {
   return (await detect(file)).vendor
+}
+
+export async function hasConversationArchive(file: File) {
+  return !!(await detect(file)).conversations
 }

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Improve keyboard responsiveness on Android",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Reduce unnecessary layout updates as you type",
+          "description": "Android now limits keyboard-height updates to the app shell, helping keep the interface responsive as the keyboard opens and changes size."
+        }
+      ]
+    }
+  ]
+}

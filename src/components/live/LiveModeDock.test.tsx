@@ -7,7 +7,7 @@ import { PixelLiveControls } from "@/components/chat/PixelLiveControls"
 import { setDesktopOverlayOpen } from "@/desktop/liveLauncherState"
 import { applyChatEmoteEvent, resetChatEmotes } from "@/lib/chatEmote"
 import { liveDockLift } from "@/lib/liveDockObstacles"
-import { pixelLiveHostRef } from "@/lib/pixelLiveHost"
+import { pixelLiveHostMounted, pixelLiveHostRef } from "@/lib/pixelLiveHost"
 import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
 import {
   formatCallElapsed,
@@ -218,6 +218,26 @@ describe("live controls on Pixel", () => {
   })
 
   afterEach(() => vi.unstubAllGlobals())
+
+  it("observes an idle host without forcing layout and clears it on unmount", () => {
+    const read = vi.spyOn(HTMLElement.prototype, "getClientRects")
+    try {
+      const { unmount } = render(() => {
+        const ref = pixelLiveHostRef(() => false)
+        return <div ref={ref} />
+      })
+      expect(read).not.toHaveBeenCalled()
+      expect(pixelLiveHostMounted()).toBe(false)
+      intersect?.(true)
+      flush()
+      expect(pixelLiveHostMounted()).toBe(true)
+      unmount()
+      flush()
+      expect(pixelLiveHostMounted()).toBe(false)
+    } finally {
+      read.mockRestore()
+    }
+  })
 
   it("leaves the call to Ditto Desktop's floating Pixel window even while the composer Pixel is visible", () => {
     render(() => (

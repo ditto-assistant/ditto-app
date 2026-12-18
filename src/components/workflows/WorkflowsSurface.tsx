@@ -80,6 +80,7 @@ import {
   dispatchRecipeRun,
   type WorkflowRow,
 } from "./workflowRow"
+import { starterId, WorkflowStarter } from "./WorkflowStarter"
 import { WorkflowTemplateGallery } from "./WorkflowTemplateGallery"
 import { templateEditorSeed, type WorkflowTemplate } from "./workflowTemplates"
 import { WorkflowEditor } from "./WorkflowEditor"
@@ -1167,6 +1168,34 @@ const WorkflowsSurface: Component = () => {
                       }
                     >
                       <div class={viewStack}>
+                        <Show when={starterId(params.starter)} keyed>
+                          {(id) => (
+                            <WorkflowStarter
+                              id={id}
+                              personal={
+                                activeGraph().status === "main" &&
+                                activeGraph().canWrite
+                              }
+                              onOpen={(r) =>
+                                setParams(
+                                  {
+                                    starter: undefined,
+                                    r,
+                                    a: undefined,
+                                    run: undefined,
+                                  },
+                                  { replace: true }
+                                )
+                              }
+                              onDismiss={() =>
+                                setParams(
+                                  { starter: undefined },
+                                  { replace: true }
+                                )
+                              }
+                            />
+                          )}
+                        </Show>
                         <Show when={recipeUnavailable()}>
                           <div class="rounded-lg border border-destructive/40 bg-destructive/10 p-3">
                             <RunUnavailable
