@@ -77349,6 +77349,398 @@
     "Prevent duplicate messages after reconnecting": {
       "hash": "463658763ac24204",
       "source": "Prevent duplicate messages after reconnecting"
+    },
+    "{{count}} in progress": {
+      "source": "{{count}} in progress",
+      "hash": "e927bf4644731c56"
+    },
+    "{{count}} indexed": {
+      "source": "{{count}} indexed",
+      "hash": "a027f84c39463cff"
+    },
+    "{{done}} of {{total}} lessons complete": {
+      "source": "{{done}} of {{total}} lessons complete",
+      "hash": "20aafde27c07867d"
+    },
+    "{{done}}/{{total}} done": {
+      "source": "{{done}}/{{total}} done",
+      "hash": "3984e002dad3fda4"
+    },
+    "{{duration}} of audio": {
+      "source": "{{duration}} of audio",
+      "hash": "76dd5d612e77fb5d"
+    },
+    "{{left}} left": {
+      "source": "{{left}} left",
+      "hash": "cb4b1b7ab936c341"
+    },
+    "{{members}} members": {
+      "source": "{{members}} members",
+      "hash": "506ff33983058e4f"
+    },
+    "{{students}} students": {
+      "source": "{{students}} students",
+      "hash": "6ef6fb6beb9895f4"
+    },
+    "About the lesson \"{{lesson}}\" ({{module}}, lesson {{n}}) in {{course}}:\n\n{{question}}": {
+      "source": "About the lesson \"{{lesson}}\" ({{module}}, lesson {{n}}) in {{course}}:\n\n{{question}}",
+      "hash": "80cab86ae5f258c0"
+    },
+    "Add a short welcome so students know what this course covers and how to begin.": {
+      "source": "Add a short welcome so students know what this course covers and how to begin.",
+      "hash": "7464d9b9684ded71"
+    },
+    "Add welcome note": {
+      "source": "Add welcome note",
+      "hash": "8776617b06ad5a49"
+    },
+    "All lessons": {
+      "source": "All lessons",
+      "hash": "b0027db426c1ce35"
+    },
+    "Ask the Coach": {
+      "source": "Ask the Coach",
+      "hash": "f75eee29c8dbdc74"
+    },
+    "Ask the Coach about this lesson": {
+      "source": "Ask the Coach about this lesson",
+      "hash": "5a794316dfe11496"
+    },
+    "Ask the Coach. It has listened to every lesson, and your questions stay private to you.": {
+      "source": "Ask the Coach. It has listened to every lesson, and your questions stay private to you.",
+      "hash": "bf57aa31f04db09b"
+    },
+    "Back to course": {
+      "source": "Back to course",
+      "hash": "fa7dcce95a411284"
+    },
+    "Back to course home": {
+      "source": "Back to course home",
+      "hash": "5be3d5b079b4b58a"
+    },
+    "Breadcrumb": {
+      "source": "Breadcrumb",
+      "hash": "2bd873d6c734e63e"
+    },
+    "Builder overview": {
+      "source": "Builder overview",
+      "hash": "d7c73dc08562e561"
+    },
+    "Check the draft, original post and account on X before sending. Your browser may be signed in to a different account.": {
+      "source": "Check the draft, original post and account on X before sending. Your browser may be signed in to a different account.",
+      "hash": "a20f67ab65bcb506"
+    },
+    "Click any section to jump there": {
+      "source": "Click any section to jump there",
+      "hash": "52e8ec287f075782"
+    },
+    "Connect your Messages conversations": {
+      "source": "Connect your Messages conversations",
+      "hash": "32a3c54b4dda79af"
+    },
+    "Continue in Coach chat": {
+      "source": "Continue in Coach chat",
+      "hash": "b2a5220988fede81"
+    },
+    "Continue where you left off": {
+      "source": "Continue where you left off",
+      "hash": "dfbc51e01e82f72b"
+    },
+    "Couldn't load the lessons. Reload to try again.": {
+      "source": "Couldn't load the lessons. Reload to try again.",
+      "hash": "3bf35cf0e170f32d"
+    },
+    "Couldn't open the Coach": {
+      "source": "Couldn't open the Coach",
+      "hash": "193174f33f546fea"
+    },
+    "Couldn't save the welcome note": {
+      "source": "Couldn't save the welcome note",
+      "hash": "aea5c88f746a6144"
+    },
+    "Couldn't turn on the course home": {
+      "source": "Couldn't turn on the course home",
+      "hash": "24b108542c6ed2f2"
+    },
+    "Couldn't update this lesson": {
+      "source": "Couldn't update this lesson",
+      "hash": "a6aa40edbdd091bc"
+    },
+    "Course coach": {
+      "source": "Course coach",
+      "hash": "324f39df3fc13c84"
+    },
+    "Course home": {
+      "source": "Course home",
+      "hash": "7953ef103f68ed63"
+    },
+    "Course modules": {
+      "source": "Course modules",
+      "hash": "b5fff5637d0a1a8f"
+    },
+    "Course progress": {
+      "source": "Course progress",
+      "hash": "0b6ace10ea9d8386"
+    },
+    "Ditto Browser is unavailable. Use Finish on X instead.": {
+      "source": "Ditto Browser is unavailable. Use Finish on X instead.",
+      "hash": "b596149267f5a51f"
+    },
+    "Ditto Desktop now resolves saved X account IDs to their handles when possible, making it easier to recognize which account you’re using.": {
+      "source": "Ditto Desktop now resolves saved X account IDs to their handles when possible, making it easier to recognize which account you’re using.",
+      "hash": "f761e6420e150c21"
+    },
+    "Ditto now reserves space for previews for the first eight standalone links in a message, helping keep the chat steady as you scroll. Other links remain usable, and their preview details load when they’re near the screen.": {
+      "source": "Ditto now reserves space for previews for the first eight standalone links in a message, helping keep the chat steady as you scroll. Other links remain usable, and their preview details load when they’re near the screen.",
+      "hash": "fc5b2df9e0a65e70"
+    },
+    "Edit welcome note": {
+      "source": "Edit welcome note",
+      "hash": "e620a3f753651e3b"
+    },
+    "Finish on X": {
+      "source": "Finish on X",
+      "hash": "2d8ec2fc1c0a3fe0"
+    },
+    "Finish your reply in Ditto Browser": {
+      "source": "Finish your reply in Ditto Browser",
+      "hash": "18d51873024fc810"
+    },
+    "First and last names in Account settings now show the 255-character limit when reached. Names over the limit are marked invalid, and you’ll need to shorten them before saving.": {
+      "source": "First and last names in Account settings now show the 255-character limit when reached. Names over the limit are marked invalid, and you’ll need to shorten them before saving.",
+      "hash": "286456214e427051"
+    },
+    "Handle delayed updates more reliably": {
+      "source": "Handle delayed updates more reliably",
+      "hash": "165aec714a727754"
+    },
+    "If X rejects a reply, Ditto Desktop can open a prefilled composer in Ditto Browser so you can finish it there. The reply card also gives clearer information when a request is rejected.": {
+      "source": "If X rejects a reply, Ditto Desktop can open a prefilled composer in Ditto Browser so you can finish it there. The reply card also gives clearer information when a request is rejected.",
+      "hash": "86700687f51e2d0f"
+    },
+    "Indexing": {
+      "source": "Indexing",
+      "hash": "cc24d96ee6385623"
+    },
+    "Intended sender": {
+      "source": "Intended sender",
+      "hash": "1a5ae7b6141ddcd3"
+    },
+    "Keep chat in place as previews load": {
+      "source": "Keep chat in place as previews load",
+      "hash": "01f3ce34edcdaa8a"
+    },
+    "Keep onboarding and reactions in sync": {
+      "source": "Keep onboarding and reactions in sync",
+      "hash": "d2a5eb7bacd6e735"
+    },
+    "Keep the memory indicator moving smoothly": {
+      "source": "Keep the memory indicator moving smoothly",
+      "hash": "7741e796c6ae718e"
+    },
+    "Lesson {{n}} of {{total}}": {
+      "source": "Lesson {{n}} of {{total}}",
+      "hash": "045f6bc9cd2b9545"
+    },
+    "Lesson navigation": {
+      "source": "Lesson navigation",
+      "hash": "dc1ea52a95cee7c8"
+    },
+    "Lessons will appear here as soon as the instructor adds them.": {
+      "source": "Lessons will appear here as soon as the instructor adds them.",
+      "hash": "08dc6234e051bdb4"
+    },
+    "Loading modules…": {
+      "source": "Loading modules…",
+      "hash": "c13d288e96b61326"
+    },
+    "Manage files": {
+      "source": "Manage files",
+      "hash": "b31d03367afa07fc"
+    },
+    "Managing files. Students see the course home.": {
+      "source": "Managing files. Students see the course home.",
+      "hash": "13fb39c2062710f7"
+    },
+    "Mark complete": {
+      "source": "Mark complete",
+      "hash": "6470f48e43eca0a7"
+    },
+    "No lessons yet": {
+      "source": "No lessons yet",
+      "hash": "10389e2bc90f00da"
+    },
+    "Onboarding items now recover more reliably when restored or retried. A delayed reaction failure also no longer changes a reaction that was already acknowledged.": {
+      "source": "Onboarding items now recover more reliably when restored or retried. A delayed reaction failure also no longer changes a reaction that was already acknowledged.",
+      "hash": "c93bb30fafe9f240"
+    },
+    "Only people who manage this space see this.": {
+      "source": "Only people who manage this space see this.",
+      "hash": "7e2445c172591cd4"
+    },
+    "Open in Ditto Browser": {
+      "source": "Open in Ditto Browser",
+      "hash": "f14abd3c900a2c31"
+    },
+    "Opens your private Coach chat with this question ready to send. Only you can see it.": {
+      "source": "Opens your private Coach chat with this question ready to send. Only you can see it.",
+      "hash": "4febba4d143843a6"
+    },
+    "Pair Google Messages with Ditto Desktop so agents can read a conversation you select and prepare replies. Review and approve a message before it’s sent, and Ditto checks that the outgoing text appears in the conversation.": {
+      "source": "Pair Google Messages with Ditto Desktop so agents can read a conversation you select and prepare replies. Review and approve a message before it’s sent, and Ditto checks that the outgoing text appears in the conversation.",
+      "hash": "d4104002a76d6fca"
+    },
+    "Preview as student": {
+      "source": "Preview as student",
+      "hash": "a968a08a240a4202"
+    },
+    "Quiz me with three questions": {
+      "source": "Quiz me with three questions",
+      "hash": "e70087be9efbc4fe"
+    },
+    "Recognize saved X accounts": {
+      "source": "Recognize saved X accounts",
+      "hash": "69dccd9689b1928d"
+    },
+    "Recover from a rejected X reply": {
+      "source": "Recover from a rejected X reply",
+      "hash": "26e5ff5f72bbe473"
+    },
+    "Refine the memory indicator animation": {
+      "source": "Refine the memory indicator animation",
+      "hash": "dd4c74888176f235"
+    },
+    "Resources": {
+      "source": "Resources",
+      "hash": "e89b30aa1dc30a6a"
+    },
+    "Roster": {
+      "source": "Roster",
+      "hash": "cd4795809e3284ea"
+    },
+    "See the 255-character name limit": {
+      "source": "See the 255-character name limit",
+      "hash": "78bcc3cd57cb72e4"
+    },
+    "Set your Account name": {
+      "source": "Set your Account name",
+      "hash": "7b4181d295a1cf9c"
+    },
+    "Show account handles when available": {
+      "source": "Show account handles when available",
+      "hash": "053bfb35cd6590be"
+    },
+    "Start here": {
+      "source": "Start here",
+      "hash": "2adc964c084749b1"
+    },
+    "Start lesson": {
+      "source": "Start lesson",
+      "hash": "ec8d357438c17bd5"
+    },
+    "Steadier link previews while scrolling": {
+      "source": "Steadier link previews while scrolling",
+      "hash": "4c7ba45a71c9a68e"
+    },
+    "Stuck on something?": {
+      "source": "Stuck on something?",
+      "hash": "03bfc9821d20ce50"
+    },
+    "Summarize the key ideas": {
+      "source": "Summarize the key ideas",
+      "hash": "4ff20b1f3dcf6d84"
+    },
+    "This course doesn't have a Coach yet": {
+      "source": "This course doesn't have a Coach yet",
+      "hash": "c9dcb57d591f5232"
+    },
+    "Turn this space into a course: lessons by module, progress and a Coach for every student.": {
+      "source": "Turn this space into a course: lessons by module, progress and a Coach for every student.",
+      "hash": "e1c3c46b1200382e"
+    },
+    "Turning on…": {
+      "source": "Turning on…",
+      "hash": "63fd4df43f4f97e6"
+    },
+    "Upload audio to this space and it becomes lessons. Put files in folders to make modules.": {
+      "source": "Upload audio to this space and it becomes lessons. Put files in folders to make modules.",
+      "hash": "72f8708db2cad57e"
+    },
+    "Use course home": {
+      "source": "Use course home",
+      "hash": "6515e74075b250dd"
+    },
+    "Use Google Messages with Desktop agents": {
+      "source": "Use Google Messages with Desktop agents",
+      "hash": "34dfd17319e85d58"
+    },
+    "We refined the memory indicator’s animation to preserve its motion while reducing unnecessary work when it’s idle.": {
+      "source": "We refined the memory indicator’s animation to preserve its motion while reducing unnecessary work when it’s idle.",
+      "hash": "22b51415e048e4e1"
+    },
+    "Welcome note": {
+      "source": "Welcome note",
+      "hash": "d71f82e46a0bc317"
+    },
+    "What should I remember from this?": {
+      "source": "What should I remember from this?",
+      "hash": "7b727d8f68c13920"
+    },
+    "What would you like to understand better?": {
+      "source": "What would you like to understand better?",
+      "hash": "592cff24b7b06855"
+    },
+    "with": {
+      "source": "with",
+      "hash": "0695b563acde461f"
+    },
+    "You've finished every lesson. Revisit any of them below.": {
+      "source": "You've finished every lesson. Revisit any of them below.",
+      "hash": "2eec07c85ad9aa37"
+    },
+    "Your question": {
+      "source": "Your question",
+      "hash": "22ae3f97a92d0e66"
+    },
+    "Browse course modules and lessons": {
+      "hash": "29050d61de4dd3fe",
+      "source": "Browse course modules and lessons"
+    },
+    "Course owners can preview the student view, edit the welcome note, check indexing and roster status, and switch to the Library to manage files.": {
+      "hash": "15224e82ccdc6dbb",
+      "source": "Course owners can preview the student view, edit the welcome note, check indexing and roster status, and switch to the Library to manage files."
+    },
+    "Explore courses in a dedicated home": {
+      "hash": "3a487ea71e3281f3",
+      "source": "Explore courses in a dedicated home"
+    },
+    "Follow lessons at your own pace": {
+      "hash": "f6f672d8d9b5fed8",
+      "source": "Follow lessons at your own pace"
+    },
+    "Keep Live mode responsive": {
+      "hash": "2a7e3a5d600f2a00",
+      "source": "Keep Live mode responsive"
+    },
+    "Limit background layout work": {
+      "hash": "9fbe6fe7d4ec65b1",
+      "source": "Limit background layout work"
+    },
+    "Listen with playback speed, seeking, and resume controls, follow a synced transcript when one is available, and mark lessons complete. You can also ask the Coach about a lesson and open course resources.": {
+      "hash": "d4cda1a41281fc18",
+      "source": "Listen with playback speed, seeking, and resume controls, follow a synced transcript when one is available, and mark lessons complete. You can also ask the Coach about a lesson and open course resources."
+    },
+    "Live mode now limits dock measurements and repositioning to times when the memory indicator is on screen, reducing background layout work.": {
+      "hash": "53e337ad1e9917bb",
+      "source": "Live mode now limits dock measurements and repositioning to times when the memory indicator is on screen, reducing background layout work."
+    },
+    "Preview and manage your course": {
+      "hash": "24ee79417f7dc81e",
+      "source": "Preview and manage your course"
+    },
+    "When a course Space uses the new layout, its dedicated home organizes lessons by module and helps you continue where you left off with your personal progress.": {
+      "hash": "d4cc73d67aa9b4a3",
+      "source": "When a course Space uses the new layout, its dedicated home organizes lessons by module and helps you continue where you left off with your personal progress."
     }
   }
 }
