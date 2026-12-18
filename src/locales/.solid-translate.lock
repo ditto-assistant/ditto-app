@@ -77065,6 +77065,18 @@
     "The browser tab now shows a clear title for unavailable pages, making them easier to identify when you have several tabs open.": {
       "hash": "7b2c8c6bd28ac527",
       "source": "The browser tab now shows a clear title for unavailable pages, making them easier to identify when you have several tabs open."
+    },
+    "Ditto Browser now supports Chrome Web Store extensions and their toolbar popups. Add extensions from the store and use their popup tools while browsing.": {
+      "hash": "667ad1ae9847b6a0",
+      "source": "Ditto Browser now supports Chrome Web Store extensions and their toolbar popups. Add extensions from the store and use their popup tools while browsing."
+    },
+    "Install extensions from the Chrome Web Store": {
+      "hash": "8343f93b82d7fbb1",
+      "source": "Install extensions from the Chrome Web Store"
+    },
+    "More from your browser extensions": {
+      "hash": "ad79997b196625e2",
+      "source": "More from your browser extensions"
     }
   }
 }
