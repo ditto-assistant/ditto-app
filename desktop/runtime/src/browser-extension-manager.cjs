@@ -267,10 +267,9 @@ class BrowserExtensionManager {
       throw err;
     }
     const extensionsPath = this._resolveExtensionsDir();
-    let uninstalledFromStore = false;
     if (extensionsPath && parseChromeExtensionId(cleanId)) {
       try {
-        uninstalledFromStore = await bridgeUninstallWebStoreExtension(cleanId, {
+        await bridgeUninstallWebStoreExtension(cleanId, {
           session: sess,
           extensionsPath,
           chromeWebStoreModule: this.chromeWebStoreModule,
@@ -282,7 +281,7 @@ class BrowserExtensionManager {
     const stillLoaded =
       typeof api.getExtension === "function"
         ? Boolean(api.getExtension(cleanId))
-        : !uninstalledFromStore;
+        : true;
     if (stillLoaded) {
       await api.removeExtension(cleanId);
     }

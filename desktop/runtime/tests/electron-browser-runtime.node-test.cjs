@@ -802,6 +802,25 @@ test("ElectronBrowserRuntime integrates electron-chrome-extensions and electron-
     assert.deepEqual(uninstalledIds, [storeId]);
     assert.equal(runtime.listExtensions().length, 0);
 
+    // Legacy sessions without getExtension() still call session.removeExtension() after store uninstall.
+    const legacyRemoved = [];
+    const legacySession = {
+      removeExtension: async (id) => {
+        legacyRemoved.push(id);
+      },
+      getAllExtensions: () => [],
+    };
+    const { BrowserExtensionManager } = require("../src/browser-extension-manager.cjs");
+    const legacyMgr = new BrowserExtensionManager({
+      getSession: () => legacySession,
+      getExtensionsDir: () => path.join(tmpDir, "legacy-ext"),
+      chromeWebStoreModule: {
+        uninstallExtension: async () => {},
+      },
+    });
+    await legacyMgr.removeExtension(storeId);
+    assert.deepEqual(legacyRemoved, [storeId]);
+
     await runtime.close("done");
 
     // Re-creating a second runtime on the same session reuses ElectronChromeExtensions without throwing.
