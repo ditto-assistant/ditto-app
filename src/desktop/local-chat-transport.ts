@@ -16,6 +16,7 @@ import {
 } from "@/lib/connectorChat"
 import {
   bridge,
+  channels,
   localSelection,
   markLocalConversationRead,
   resolveConversationAccountId,
@@ -835,6 +836,7 @@ export function useLocalConnectorMessages(
         ...options,
         retryActionId: sent.actionId,
         localAccountId: accountId(),
+        status: channels()[destination.service]?.status,
       })
         .then(
           async (receipt) => {

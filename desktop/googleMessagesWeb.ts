@@ -1,0 +1,383 @@
+import { createHash, randomUUID } from "node:crypto"
+import {
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs"
+import { basename, join } from "node:path"
+import { BrowserWindow, session, type WebContents } from "electron"
+import {
+  bindBrowserPasskeys,
+  GOOGLE_PASSKEY_ORIGINS,
+} from "./identity/browserPasskeys"
+import { createSecureWebPreferences } from "./security"
+import { messagesOrigin } from "./googleMessagesWindow"
+import { sendWebText } from "./googleMessagesWebSend"
+import { probeMessagesPage } from "./googleMessagesWebPage"
+
+type Profile = {
+  owner: string
+  id: string
+  win?: BrowserWindow
+  restoringUntil: number
+  pending: boolean
+  connected: boolean
+  queue: Promise<void>
+}
+
+function onMessages(contents: WebContents) {
+  const raw = contents.getURL()
+  return (
+    messagesOrigin(raw) === "https://messages.google.com" &&
+    new URL(raw).pathname.startsWith("/web/")
+  )
+}
+
+const changed = () =>
+  new Error("Google Messages pairing changed. Reconnect to continue.")
+
+// Only Chromium manages the session. The marker holds a random local account
+// identifier, never Google identity, page content, cookies or credentials.
+export class GoogleMessagesWeb {
+  readonly readOnly = false
+  private profile?: Profile
+  private secured = new WeakSet<Electron.Session>()
+
+  constructor(
+    private owner: () => string | null,
+    private root: () => string,
+    private register: (contents: WebContents) => void
+  ) {}
+
+  private marker(owner: string) {
+    return join(
+      this.root(),
+      "gm-web-" + createHash("sha256").update(owner).digest("hex")
+    )
+  }
+
+  private saved(owner: string) {
+    try {
+      const id = readFileSync(this.marker(owner), "utf8")
+      if (!/^gm-web-[a-f0-9]{32}$/.test(id)) {
+        unlinkSync(this.marker(owner))
+        return undefined
+      }
+      return id
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
+      return undefined
+    }
+  }
+
+  activeAccountId() {
+    const owner = this.owner()
+    return owner ? this.saved(owner) : undefined
+  }
+
+  active() {
+    const owner = this.owner()
+    if (!owner) return false
+    if (this.profile) return this.profile.owner === owner
+    return Boolean(this.saved(owner))
+  }
+
+  private current(create = false) {
+    const owner = this.owner()
+    if (!owner) throw changed()
+    if (this.profile) {
+      if (this.profile.owner !== owner) throw changed()
+      return this.profile
+    }
+    let id = this.saved(owner)
+    if (!id) {
+      if (!create) throw changed()
+      id = "gm-web-" + randomUUID().replaceAll("-", "")
+      mkdirSync(this.root(), { recursive: true, mode: 0o700 })
+      writeFileSync(this.marker(owner), id, { flag: "wx", mode: 0o600 })
+    }
+    this.profile = {
+      owner,
+      id,
+      restoringUntil: create ? 0 : Date.now() + 20_000,
+      pending: false,
+      connected: false,
+      queue: Promise.resolve(),
+    }
+    return this.profile
+  }
+
+  private open(profile: Profile) {
+    if (profile.win) return profile.win
+    const partition = session.fromPartition("persist:" + profile.id)
+    if (!this.secured.has(partition)) {
+      partition.setPermissionRequestHandler((_wc, _permission, answer) =>
+        answer(false)
+      )
+      partition.setPermissionCheckHandler(() => false)
+      partition.on("will-download", (event) => event.preventDefault())
+      this.secured.add(partition)
+    }
+    const win = new BrowserWindow({
+      show: false,
+      title: "Google Messages",
+      width: 1024,
+      height: 800,
+      webPreferences: {
+        ...createSecureWebPreferences({ devTools: false }),
+        session: partition,
+        backgroundThrottling: false,
+      },
+    })
+    profile.win = win
+    const contents = win.webContents
+    this.register(contents)
+    bindBrowserPasskeys(partition, win, GOOGLE_PASSKEY_ORIGINS)
+    win.once("closed", () => {
+      if (profile.win !== win) return
+      if (profile.pending && this.profile === profile) {
+        void this.forget(profile.owner).catch(() => {})
+        return
+      }
+      profile.win = undefined
+      profile.pending = false
+      profile.connected = false
+    })
+    win.on("page-title-updated", (event) => event.preventDefault())
+    contents.setWindowOpenHandler(() => ({ action: "deny" }))
+    const guard = (event: Electron.Event, url: string) => {
+      if (!messagesOrigin(url)) event.preventDefault()
+    }
+    contents.on("will-navigate", guard)
+    contents.on("will-redirect", guard)
+    contents.on("did-navigate", (_event, url) => {
+      const origin = messagesOrigin(url)
+      if (!origin) return win.destroy()
+      win.setTitle("Google Messages — " + origin)
+    })
+    void contents.loadURL("https://messages.google.com/web/").catch(() => {
+      if (!win.isDestroyed() && !messagesOrigin(contents.getURL()))
+        win.destroy()
+    })
+    return win
+  }
+
+  private check(profile: Profile, win: BrowserWindow) {
+    if (
+      this.profile !== profile ||
+      this.owner() !== profile.owner ||
+      profile.win !== win ||
+      win.isDestroyed()
+    )
+      throw changed()
+  }
+
+  private state(profile: Profile) {
+    return {
+      configured: true,
+      readOnly: false,
+      connected: profile.connected,
+      restoring: profile.restoringUntil > Date.now(),
+      loginPending: profile.pending,
+      pairingMethod: "web",
+      user: profile.connected
+        ? { id: profile.id, displayName: "Google Messages" }
+        : undefined,
+    }
+  }
+
+  async startLogin() {
+    // Never expose an existing paired browser for a new sign-in. Rotating
+    // its local ID prevents an old conversation from targeting a new account.
+    if (this.active()) {
+      const existing = this.current()
+      if (existing.connected) return this.state(existing)
+      if (existing.restoringUntil > Date.now())
+        throw new Error("Google Messages is still reconnecting.")
+      if (!existing.pending) {
+        await this.forget(existing.owner)
+        if (this.owner() !== existing.owner || this.active()) throw changed()
+      }
+    }
+    const profile = this.current(true)
+    profile.pending = true
+    const win = this.open(profile)
+    if (win.isMinimized()) win.restore()
+    win.show()
+    win.focus()
+    return this.state(profile)
+  }
+
+  async status() {
+    const profile = this.current()
+    const win = this.open(profile)
+    return this.serialize(profile, async () => {
+      this.check(profile, win)
+      return this.probe(profile, win)
+    })
+  }
+
+  private async probe(profile: Profile, win: BrowserWindow) {
+    const contents = win.webContents
+    let connected = false
+    if (onMessages(contents)) {
+      try {
+        const state = await probeMessagesPage(contents, { op: "status" })
+        connected = state?.connected === true
+      } catch {
+        // A probe interruption is inconclusive. The origin check below
+        // still disconnects immediately if the window navigated away.
+        connected = profile.connected
+      }
+    }
+    this.check(profile, win)
+    profile.connected = connected && onMessages(contents)
+    if (profile.connected) profile.restoringUntil = 0
+    if (profile.connected && profile.pending) {
+      profile.pending = false
+      win.hide()
+    }
+    return this.state(profile)
+  }
+
+  private read(
+    accountId: string,
+    request: Parameters<typeof probeMessagesPage>[1]
+  ) {
+    const profile = this.current()
+    const win = profile.win
+    if (profile.id !== accountId || !win) throw changed()
+    const verify = () => {
+      this.check(profile, win)
+      if (!profile.connected || profile.pending || !onMessages(win.webContents))
+        throw changed()
+    }
+    return this.serialize(profile, async () => {
+      verify()
+      const rows = await probeMessagesPage(win.webContents, request)
+      verify()
+      if (!Array.isArray(rows)) throw changed()
+      return rows.map((row) => ({ ...row, accountId }))
+    })
+  }
+
+  private serialize<T>(profile: Profile, task: () => Promise<T>) {
+    const result = profile.queue.then(task)
+    profile.queue = result.then(
+      () => {},
+      () => {}
+    )
+    return result
+  }
+
+  conversations(accountId: string) {
+    return this.read(accountId, { op: "conversations" })
+  }
+
+  messages(id: string, limit: number, beforeId: string, accountId: string) {
+    if (beforeId) throw new Error("Older Google Messages are unavailable.")
+    const count =
+      Number.isSafeInteger(limit) && limit > 0 ? Math.min(100, limit) : 50
+    return this.read(accountId, { op: "messages", id, limit: count })
+  }
+
+  send(
+    id: string,
+    text: string,
+    actionId: string,
+    options: { accountId: string; beforeSend: () => void }
+  ) {
+    const profile = this.current()
+    const win = profile.win
+    if (
+      !win ||
+      profile.id !== options.accountId ||
+      !actionId ||
+      typeof options.beforeSend !== "function"
+    )
+      throw changed()
+    let presented = false
+    const verify = () => {
+      this.check(profile, win)
+      if (
+        !profile.connected ||
+        profile.pending ||
+        (!presented && win.isVisible()) ||
+        !onMessages(win.webContents)
+      )
+        throw changed()
+    }
+    return this.serialize(profile, async () => {
+      try {
+        const ack = await sendWebText(win.webContents, id, text, verify, () => {
+          options.beforeSend()
+          presented = true
+          win.show()
+          win.focus()
+        })
+        verify()
+        return { ...ack, accountId: profile.id, nonce: actionId }
+      } finally {
+        if (presented && !win.isDestroyed()) win.hide()
+      }
+    })
+  }
+
+  detach() {
+    const profile = this.profile
+    this.profile = undefined
+    profile?.win?.destroy()
+  }
+
+  close() {
+    this.detach()
+  }
+
+  async forget(owner: string) {
+    if (this.profile?.owner === owner) this.detach()
+    const id = this.saved(owner)
+    // Revoke synchronously. Retry abandoned purges even after a restart.
+    const marker = this.marker(owner)
+    const prefix = basename(marker) + ".revoked-"
+    if (id) renameSync(marker, marker + ".revoked-" + id)
+    let names: string[]
+    try {
+      names = readdirSync(this.root())
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return
+      throw error
+    }
+    const revoked = names.filter(
+      (name) =>
+        name.startsWith(prefix) &&
+        /^gm-web-[a-f0-9]{32}$/.test(name.slice(prefix.length))
+    )
+    await Promise.all(
+      revoked.map(async (name) => {
+        const partition = session.fromPartition(
+          "persist:" + name.slice(prefix.length)
+        )
+        await partition.clearData().catch(() => partition.clearData())
+        try {
+          unlinkSync(join(this.root(), name))
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
+        }
+      })
+    )
+  }
+
+  logout() {
+    return this.forget(this.current().owner)
+  }
+
+  async cancelLogin() {
+    const profile = this.current()
+    if (profile.connected) return this.state(profile)
+    await this.forget(profile.owner)
+    return { configured: true, connected: false, loginPending: false }
+  }
+}
