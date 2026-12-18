@@ -57,6 +57,41 @@ const repo: MentionOption = {
 afterEach(() => cleanup())
 
 describe("RepoMentionPopover", () => {
+  it("keeps agent targets stable as the catalog replaces local results", async () => {
+    const local: MentionOption = {
+      key: "agent:search",
+      kind: "agent",
+      label: "Search",
+      detail: "Agent",
+      token: "@Search",
+    }
+    const [items, setItems] = createSignal([local])
+    const [query, setQuery] = createSignal("")
+    const onSelect = vi.fn()
+    render(() => (
+      <RepoMentionPopover
+        items={items()}
+        isLoading
+        visible
+        selectedIndex={0}
+        query={query()}
+        onSelect={onSelect}
+      />
+    ))
+    const panel = screen.getByRole("listbox").parentElement!
+    const row = screen.getByRole("option")
+    expect(panel.style.height).toBe("320px")
+    const refreshed = { ...local, label: "Search team", token: "@Search-team" }
+    setItems([refreshed, app])
+    await waitFor(() =>
+      expect(screen.getByRole("option", { name: /Search team/ })).toBe(row)
+    )
+    fireEvent.mouseDown(row)
+    expect(onSelect).toHaveBeenCalledWith(refreshed)
+    setQuery("sea")
+    await waitFor(() => expect(panel.style.height).toBe(""))
+  })
+
   it("scrolls an offscreen keyboard selection inside the picker", async () => {
     const [selected, setSelected] = createSignal(0)
     render(() => (
