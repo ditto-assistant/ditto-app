@@ -77333,6 +77333,18 @@
     "Tap a workflow completion notification to open that run's details and see its output. Older workflow receipt messages are also hidden from chat, keeping the result from appearing twice.": {
       "hash": "170bf3f60b220287",
       "source": "Tap a workflow completion notification to open that run's details and see its output. Older workflow receipt messages are also hidden from chat, keeping the result from appearing twice."
+    },
+    "Chat history now avoids showing duplicate or out-of-order rows when your connection resumes in the background.": {
+      "hash": "8aa7820b84ba3455",
+      "source": "Chat history now avoids showing duplicate or out-of-order rows when your connection resumes in the background."
+    },
+    "Keep chat history in order": {
+      "hash": "d5ace2687df6b81c",
+      "source": "Keep chat history in order"
+    },
+    "Prevent duplicate messages after reconnecting": {
+      "hash": "463658763ac24204",
+      "source": "Prevent duplicate messages after reconnecting"
     }
   }
 }
