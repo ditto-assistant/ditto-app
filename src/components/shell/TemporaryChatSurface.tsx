@@ -6,6 +6,8 @@ import {
   onCleanup,
   Show,
 } from "solid-js"
+import { type SpaceTrial, takeTrial } from "@/lib/spaceTrial"
+import { getShareBaseURL } from "@/lib/apiBase"
 import ChatMessage from "@/components/chat-message/ChatMessage"
 import ChatScroller from "@/components/chat/ChatScroller"
 import type { ChatScrollController } from "@/lib/chat/scrollController"
@@ -31,6 +33,7 @@ import {
   removeTemporaryChat,
   setActiveTemporaryChatID,
   type TemporaryChatMessage,
+  temporaryChatsScope,
 } from "@/lib/temporaryChats"
 import type { JSX } from "@solidjs/web"
 
@@ -100,6 +103,19 @@ export default function TemporaryChatSurface() {
   const turn = useTemporaryChatTurn()
   const avatar = useUserAvatar()
   const chat = createMemo(() => activeTemporaryChat())
+  const [pendingTrial, setPendingTrial] = createSignal<SpaceTrial>()
+  const trial = createMemo(() => chat()?.spaceTrial ?? pendingTrial())
+  createEffect(temporaryChatsScope, (uid) => {
+    setPendingTrial(undefined)
+    if (!uid || uid !== user()?.uid) return
+    const url = new URL(window.location.href)
+    const next = takeTrial(url)
+    if (!next) return
+    history.replaceState(history.state, "", url)
+    surfaces.setTemporaryChatDraft("")
+    setActiveTemporaryChatID(null)
+    setPendingTrial(next)
+  })
   const messages = createMemo<readonly TemporaryChatMessage[]>(
     () => chat()?.messages ?? []
   )
@@ -109,7 +125,7 @@ export default function TemporaryChatSurface() {
 
   createEffect(temporaryChatSendRequest, (request, previous) => {
     if (previous === undefined || request.seq === 0) return
-    void turn.send(request.text, request.attachments)
+    void turn.send(request.text, request.attachments, pendingTrial())
   })
 
   // A temporary session ends when its chat stops being the open one (New,
@@ -120,6 +136,7 @@ export default function TemporaryChatSurface() {
   createEffect(
     () => chat()?.id,
     (currentChatID, previousChatID) => {
+      if (currentChatID) setPendingTrial(undefined)
       if (previousChatID && previousChatID !== currentChatID) {
         // Stop its turn first, or a send still uploading could hand the
         // model links to files this deletes.
@@ -214,6 +231,34 @@ export default function TemporaryChatSurface() {
         role="log"
         aria-label="Temporary chat messages"
       >
+        <Show when={trial()}>
+          {(space) => (
+            <div class="mx-auto my-3 max-w-xl rounded-2xl border border-border bg-muted p-4 text-sm">
+              <a
+                class="font-semibold underline"
+                href={getShareBaseURL() + "/@" + space().handle}
+              >
+                @{space().handle}
+              </a>
+              <p>
+                Temporary chat · Using{" "}
+                {space().subject
+                  ? "the selected public topic"
+                  : "published notes"}{" "}
+                with your Ditto credits. No subscription required.
+              </p>
+              <Show when={pendingTrial()}>
+                <button
+                  type="button"
+                  class="min-h-11 underline"
+                  onClick={() => setPendingTrial(undefined)}
+                >
+                  Remove Space
+                </button>
+              </Show>
+            </div>
+          )}
+        </Show>
         <Show when={chat()}>
           <header class="temporary-header">
             <span class="temporary-badge" aria-hidden="true">
@@ -258,7 +303,35 @@ export default function TemporaryChatSurface() {
 
         <Show
           when={messages().length > 0}
-          fallback={<TemporaryChatEmptyState onSelectStarter={selectStarter} />}
+          fallback={
+            <Show
+              when={!trial()}
+              fallback={
+                <div class="temporary-empty">
+                  <div class="temporary-empty-copy">
+                    <h1>Ask about this Space</h1>
+                    <p>
+                      Your Ditto can use your memories alongside the published
+                      notes. This chat stays on this device for up to 24 hours.
+                    </p>
+                    <button
+                      type="button"
+                      class="min-h-11 underline"
+                      onClick={() =>
+                        surfaces.setTemporaryChatDraft(
+                          "What are the recurring themes? Cite the relevant notes."
+                        )
+                      }
+                    >
+                      Explore recurring themes
+                    </button>
+                  </div>
+                </div>
+              }
+            >
+              <TemporaryChatEmptyState onSelectStarter={selectStarter} />
+            </Show>
+          }
         >
           <div class="temporary-messages">
             <For each={messages()}>
