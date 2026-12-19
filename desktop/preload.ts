@@ -323,6 +323,8 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
   egressTunnel: egressTunnelPreload,
   googleMessages: {
     supportsWebPairing: true,
+    setSending: (id: string, enabled: boolean) =>
+      ipcRenderer.invoke("desktop:google-messages-sending", id, enabled),
     openPrivateWindow: () =>
       ipcRenderer.invoke("desktop:google-messages-window"),
     signIn: () => ipcRenderer.invoke("desktop:google-messages-sign-in"),

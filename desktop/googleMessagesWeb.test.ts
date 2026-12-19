@@ -1,6 +1,12 @@
 // @vitest-environment node
 import { EventEmitter } from "node:events"
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
@@ -190,4 +196,33 @@ it("retains an established connection on transient errors only on Messages", asy
     throw new Error("redirect")
   })
   expect((await connector.status()).connected).toBe(false)
+})
+
+it("keeps send consent scoped to the paired account and revokes on disconnect", async () => {
+  const first = host()
+  await first.startLogin()
+  const paired = await first.status()
+  const id = paired.user!.id
+  expect(paired.sendInDitto).toBe(false)
+  expect(() => first.setSending("other", true)).toThrow()
+  first.setSending(id, true)
+  first.close()
+  const restored = host()
+  expect((await restored.status()).sendInDitto).toBe(true)
+  restored.setSending(id, false)
+  expect((await restored.status()).sendInDitto).toBe(false)
+  restored.setSending(id, true)
+  await restored.forget(owner!)
+  await restored.startLogin()
+  expect((await restored.status()).sendInDitto).toBe(false)
+})
+
+it("revokes and purges the pairing even if permission removal fails", async () => {
+  const connector = host()
+  await connector.startLogin()
+  await connector.status()
+  mkdirSync(join(dir, readdirSync(dir)[0] + ".send"))
+  await connector.forget("first")
+  expect(host().active()).toBe(false)
+  expect(fake.clear).toHaveBeenCalled()
 })

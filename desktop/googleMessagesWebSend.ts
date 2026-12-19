@@ -2,7 +2,8 @@ import { dialog, type WebContents } from "electron"
 import { probeMessagesPage } from "./googleMessagesWebPage"
 
 type Action = {
-  op: "stage" | "ready" | "check" | "clear"
+  op: "stage" | "submit" | "ready" | "check" | "clear"
+  id: string
   path: string
   title: string
   text: string
@@ -10,7 +11,7 @@ type Action = {
 }
 
 // Runs synchronously in the connector's isolated world. Revalidate the
-// selected chat and the entire draft before showing Google’s own composer.
+// selected chat and the entire draft before submitting or presenting the draft.
 function composer(action: Action) {
   if (
     location.origin !== "https://messages.google.com" ||
@@ -35,6 +36,8 @@ function composer(action: Action) {
   const composers = document.querySelectorAll("mws-message-compose")
   if (
     panes.length !== 1 ||
+    (panes[0].hasAttribute("data-conversation-id") &&
+      panes[0].getAttribute("data-conversation-id") !== action.id) ||
     composers.length !== 1 ||
     panes[0].matches('[aria-busy="true"]')
   )
@@ -135,7 +138,7 @@ function composer(action: Action) {
     )
     return null
   }
-  if (action.op !== "ready") return null
+  if (action.op !== "ready" && action.op !== "submit") return null
   const buttons = Array.from(
     form.querySelectorAll<HTMLButtonElement>(
       "mws-message-send-button button.send-button"
@@ -160,7 +163,14 @@ function composer(action: Action) {
   )
     return null
   const previous = rows.map((row) => row.getAttribute("msg-id")!)
-  return previous.at(-1) ? { previous } : null
+  if (!previous.at(-1)) return null
+  if (action.op === "submit") {
+    if (!action.previous || previous.at(-1) !== action.previous.at(-1))
+      return null
+    button.click()
+    return { submitted: true }
+  }
+  return { previous }
 }
 
 export async function sendWebText(
@@ -168,7 +178,8 @@ export async function sendWebText(
   id: string,
   text: string,
   verify: () => void,
-  presentDraft: () => void
+  beforeSend: () => void,
+  inDitto = false
 ) {
   if (
     !text.trim() ||
@@ -185,27 +196,32 @@ export async function sendWebText(
     throw new Error("Couldn’t verify the recipient.")
   const frame = contents.mainFrame
   const url = new URL(contents.getURL())
+  if (url.pathname.replace(/\/$/, "").split("/").at(-1) !== id)
+    throw new Error("Google Messages conversation changed.")
   const check = () => {
     verify()
     if (contents.mainFrame !== frame || contents.getURL() !== url.href)
       throw new Error("Google Messages conversation changed.")
   }
-  const result = await dialog.showMessageBox({
-    type: "question",
-    title: "Ditto • Google Messages",
-    message: "Review a draft for " + title + " in Google Messages?",
-    detail:
-      text +
-      "\n\nCheck the recipient and press Send in Google Messages to finish.",
-    buttons: ["Cancel", "Review draft"],
-    defaultId: 0,
-    cancelId: 0,
-    noLink: true,
-  })
-  if (result.response !== 1) throw new Error("Google Messages send cancelled.")
+  if (!inDitto) {
+    const result = await dialog.showMessageBox({
+      type: "question",
+      title: "Ditto • Google Messages",
+      message: "Review a draft for " + title + " in Google Messages?",
+      detail:
+        text +
+        "\n\nCheck the recipient and press Send in Google Messages to finish.",
+      buttons: ["Cancel", "Review draft"],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    })
+    if (result.response !== 1)
+      throw new Error("Google Messages send cancelled.")
+  }
   const run = (op: Action["op"], previous?: string[]) => {
     check()
-    const action: Action = { op, path: url.pathname, title, text, previous }
+    const action: Action = { op, id, path: url.pathname, title, text, previous }
     const code = "(" + composer.toString() + ")(" + JSON.stringify(action) + ")"
     return contents.executeJavaScriptInIsolatedWorld(997, [{ code }])
   }
@@ -222,10 +238,15 @@ export async function sendWebText(
     }
     if (!previous) throw new Error()
     check()
-    presentDraft()
+    beforeSend()
     attempted = true
-    // Only the user presses Send. Never click or synthesize a key event.
-    for (let n = 0; n < 600; n++) {
+    if (inDitto) {
+      const result = await run("submit", previous)
+      // Only an explicit pre-click rejection proves we can undo our draft.
+      if (result === null) attempted = false
+      if (result?.submitted !== true) throw new Error()
+    }
+    for (let n = 0; n < (inDitto ? 40 : 600); n++) {
       await new Promise((resolve) => setTimeout(resolve, 200))
       const ack = await run("check", previous)
       check()

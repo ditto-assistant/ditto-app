@@ -3168,8 +3168,24 @@ function LocalChatSurfaceInner(props: {
   const supportsWebPairing = () =>
     canPairMessages() &&
     window.dittoDesktop?.googleMessages?.supportsWebPairing === true
+  const changeSending = async () => {
+    const current = state()?.status
+    const id = current?.user?.id
+    if (!id || current.pairingMethod !== "web" || busy()) return
+    setError("")
+    try {
+      const ok = await window.dittoDesktop?.googleMessages?.setSending?.(
+        id,
+        !current.sendInDitto
+      )
+      if (!ok) setError("Sending settings unchanged.")
+      await refreshChannel("googlemessages")
+    } catch {
+      setError("Couldn’t update sending. Refresh and try again.")
+    }
+  }
   const webPairingNotice =
-    "Ditto and authorized agents can read recent texts and request sends. You confirm each send on this Mac. Opening a chat can mark it as read. Attachments are unavailable."
+    "Ditto and authorized agents can read recent texts and request sends. By default, you confirm each send on this Mac. Opening a chat can mark it as read. Attachments are unavailable."
   const webPairingStorage =
     "Ditto saves a separate browser profile on this Mac so you stay paired after restarting. Disconnect to remove it."
   const openPrivateMessages = async () => {
@@ -4178,7 +4194,9 @@ function LocalChatSurfaceInner(props: {
                             error() ||
                               state()?.error ||
                               state()?.status?.detail ||
-                              "Checking local connection…"
+                              (state()?.status?.connected
+                                ? "Connected"
+                                : "Checking local connection…")
                           )}
             </p>
             <Show
@@ -4287,10 +4305,31 @@ function LocalChatSurfaceInner(props: {
                         ? state()?.status?.readOnly
                           ? "Choose a chat to read recent texts. Opening a chat can mark it as read. Sending and attachments are unavailable."
                           : state()?.status?.pairingMethod === "web"
-                            ? "Choose a chat to read recent texts. You confirm each send on this Mac. Attachments are unavailable."
+                            ? state()?.status?.sendInDitto
+                              ? "You and authorized agents can send texts from Ditto without further confirmation."
+                              : "You confirm each text in Google Messages. Enable sending from Ditto to let authorized agents send without further confirmation."
                             : "Choose a conversation in the sidebar."
                         : "Choose a server channel or DM in the sidebar."}
                     </p>
+                    <Show
+                      when={
+                        service() === "googlemessages" &&
+                        state()?.status?.pairingMethod === "web" &&
+                        state()?.status?.user?.id &&
+                        !state()?.status?.readOnly &&
+                        window.dittoDesktop?.googleMessages?.setSending
+                      }
+                    >
+                      <button
+                        type="button"
+                        disabled={busy()}
+                        onClick={() => void changeSending()}
+                      >
+                        {state()?.status?.sendInDitto
+                          ? "Turn off sending from Ditto"
+                          : "Enable sending from Ditto"}
+                      </button>
+                    </Show>
                     <Show
                       when={
                         (service() === "discord" ||

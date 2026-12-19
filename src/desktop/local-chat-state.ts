@@ -838,7 +838,9 @@ export function localConnection(session: Session): Connection | null {
     : selection.service === "googlemessages" &&
         (status?.pairingMethod === "web" ||
           selection.conversation.pairingMethod === "web")
-      ? "Text only. Confirm each send on this Mac."
+      ? status?.sendInDitto
+        ? "Text only. Sends from Ditto."
+        : "Text only. Confirm each send or enable sending in Account."
       : connected.length > 1 && shortLabel
         ? `Sends as ${shortLabel} from ${deviceNoun}`
         : `Sends as you from ${deviceNoun}`

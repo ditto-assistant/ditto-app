@@ -826,12 +826,19 @@ export function useLocalConnectorMessages(
         isFromSelf: true,
         attachments: localPreviews,
       }
-      setMessages((current) =>
-        dedupeAndSortMessages([
-          ...current.filter((m) => m.id !== optimisticId),
-          optimisticRow,
-        ])
-      )
+      // A Google web draft may still be awaiting submission. Only insert
+      // an outgoing bubble once the connector observes a matching receipt.
+      const webDraft =
+        destination.service === "googlemessages" &&
+        (destination.conversation?.pairingMethod === "web" ||
+          channels().googlemessages?.status?.pairingMethod === "web")
+      if (!webDraft)
+        setMessages((current) =>
+          dedupeAndSortMessages([
+            ...current.filter((m) => m.id !== optimisticId),
+            optimisticRow,
+          ])
+        )
       void sendLocalMessage(bridge(), destination, text, {
         ...options,
         retryActionId: sent.actionId,
