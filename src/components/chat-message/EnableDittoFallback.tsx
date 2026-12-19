@@ -12,7 +12,7 @@ import { msg, T, useT } from "@/i18n"
 import { queryData } from "@/lib/queryData"
 
 /** Default monthly limit, in US cents, when the person never set one. */
-const DEFAULT_LIMIT_CENTS = 500
+export const DEFAULT_BYOK_FALLBACK_LIMIT_CENTS = 500
 
 function formatDollars(cents: number): string {
   return cents % 100 === 0 ? `$${cents / 100}` : `$${(cents / 100).toFixed(2)}`
@@ -38,7 +38,9 @@ export const EnableDittoFallback: Component<{
   )
   const alreadyOn = createMemo(() => setting()?.enabled === true)
   const limit = createMemo(() =>
-    formatDollars(setting()?.monthlyLimitCents ?? DEFAULT_LIMIT_CENTS)
+    formatDollars(
+      setting()?.monthlyLimitCents ?? DEFAULT_BYOK_FALLBACK_LIMIT_CENTS
+    )
   )
   const explanation = createMemo(() =>
     t(
@@ -53,6 +55,9 @@ export const EnableDittoFallback: Component<{
     if (busy()) return
     setBusy(true)
     try {
+      // Solid Query v6's mutate returns the mutation's own promise: it
+      // settles after the server has turned fallback on and rejects on
+      // failure, so the retry never runs on the still-failing key.
       await enable.mutate()
       await props.onEnabled?.()
     } catch {

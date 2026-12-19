@@ -194,5 +194,22 @@ describe("patchSatisfiedBy", () => {
     expect(
       patchSatisfiedBy({ byokFallback: { enabled: false } }, basePrefs)
     ).toBe(true)
+    // An unset limit is the $5 default, so proposing 500 cents is already
+    // in effect, while any other limit is still pending.
+    const unsetLimit = {
+      ...basePrefs,
+      byokFallback: {
+        enabled: true,
+        targetKind: "provider" as const,
+        targetValue: "openai",
+      },
+    }
+    expect(patchSatisfiedBy(proposal, unsetLimit)).toBe(true)
+    expect(
+      patchSatisfiedBy(
+        { byokFallback: { ...proposal.byokFallback, monthlyLimitCents: 1000 } },
+        unsetLimit
+      )
+    ).toBe(false)
   })
 })

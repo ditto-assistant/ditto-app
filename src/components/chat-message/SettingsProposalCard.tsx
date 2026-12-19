@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button"
 import { useUser, useUserPreferences } from "@/hooks/useUser"
 import { msg, T, useT } from "@/i18n"
 import { useCardOutcome } from "./cardOutcome"
+import { DEFAULT_BYOK_FALLBACK_LIMIT_CENTS } from "./EnableDittoFallback"
 
 const SettingChangeSchema = z.object({
   key: z.string(),
@@ -168,7 +169,8 @@ export function patchSatisfiedBy(
       return false
     if (
       want.monthlyLimitCents !== undefined &&
-      want.monthlyLimitCents !== cur?.monthlyLimitCents
+      want.monthlyLimitCents !==
+        (cur?.monthlyLimitCents ?? DEFAULT_BYOK_FALLBACK_LIMIT_CENTS)
     )
       return false
   }
