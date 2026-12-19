@@ -16,6 +16,7 @@ export type SimulatorGoogleStatus = {
   docsEnabled: boolean
   sheetsEnabled: boolean
   driveEnabled: boolean
+  homeEnabled: boolean
   gcpProjectId: string | null
   accounts: SimulatorGoogleAccount[]
 }
@@ -28,6 +29,7 @@ type SimulatorGoogleSettingsUpdate = Partial<
     | "docsEnabled"
     | "sheetsEnabled"
     | "driveEnabled"
+    | "homeEnabled"
     | "gcpProjectId"
   >
 > & {
@@ -41,6 +43,7 @@ const initialGoogleStatus = (): SimulatorGoogleStatus => ({
   docsEnabled: false,
   sheetsEnabled: false,
   driveEnabled: false,
+  homeEnabled: false,
   gcpProjectId: null,
   accounts: isNewUserScenario()
     ? []
@@ -142,6 +145,7 @@ export const updateSimulatorGoogleStatus = (
     "docsEnabled",
     "sheetsEnabled",
     "driveEnabled",
+    "homeEnabled",
   ] as const
 
   for (const key of booleanKeys) {
