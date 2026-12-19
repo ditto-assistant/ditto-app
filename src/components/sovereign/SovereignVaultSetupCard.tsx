@@ -230,9 +230,9 @@ export default function SovereignVaultSetupCard(props: {
           </p>
           <p class="text-sm">
             <T>
-              If you already use Secrets, wait to switch. Existing logins and
-              keys won’t move into this vault, and you’ll lose access to them
-              and related automations until migration is available.
+              Switching closes access to older secrets and pauses automations
+              that use them. Make sure you have a separate copy of every value
+              before switching. You’ll need to re-enter them in Secrets.
             </T>
           </p>
           <div class="flex flex-wrap gap-2">

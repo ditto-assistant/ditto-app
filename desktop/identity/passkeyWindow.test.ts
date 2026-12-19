@@ -9,7 +9,9 @@ const capture = vi.hoisted(() => ({
   load: vi.fn(),
   focus: vi.fn(),
 }))
-vi.mock("./browserPasskeys", () => ({ bindBrowserPasskeys: vi.fn() }))
+vi.mock("./browserPasskeys", () => ({
+  installInteractivePicker: () => vi.fn(),
+}))
 vi.mock("electron", () => ({
   BrowserWindow: class extends EventEmitter {
     webContents = Object.assign(new EventEmitter(), {
@@ -26,7 +28,7 @@ vi.mock("electron", () => ({
       capture.window(options, this)
     }
     isDestroyed = () => false
-    destroy = () => this.emit("closed")
+    destroy = vi.fn()
     show = vi.fn()
     focus = capture.focus
     loadURL = capture.load
@@ -63,4 +65,19 @@ it("isolates the passkey window, blocks other origins and discards storage on cl
   expect(event.preventDefault).toHaveBeenCalledTimes(2)
   parent.emit("closed")
   expect(capture.clear).toHaveBeenCalledOnce()
+})
+
+it("cleans failed loads and bounds session creation", async () => {
+  const parent = Object.assign(new EventEmitter(), {
+    isDestroyed: () => false,
+  }) as BrowserWindow
+  capture.window.mockClear()
+  capture.clear.mockClear()
+  capture.load.mockRejectedValue(new Error("offline"))
+  for (let i = 0; i < 10; i++)
+    expect(await openPasskeyWindow(parent, "production")).toBe(false)
+  expect(parent.listenerCount("closed")).toBe(0)
+  expect(capture.window.mock.calls.length).toBeGreaterThan(0)
+  expect(capture.window.mock.calls.length).toBeLessThanOrEqual(8)
+  expect(capture.clear.mock.calls.length).toBe(capture.window.mock.calls.length)
 })

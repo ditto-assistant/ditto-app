@@ -1,4 +1,4 @@
-import { useSecretsKeyring } from "@/hooks/useSecrets"
+import { useSecretsKeyring, useSecretsList } from "@/hooks/useSecrets"
 import { createSignal, For, onCleanup, Show } from "solid-js"
 import { useAuth } from "@/hooks/useAuth"
 import { useFeaturesAnswer } from "@/hooks/useFeatures"
@@ -84,9 +84,11 @@ export function VaultSecrets(props: {
 type Session = Awaited<ReturnType<typeof openSecretSession>>
 function VaultItems(props: { uid: string; onSecurity: () => void }) {
   const { user } = useAuth()
-  const [items, setItems] = createSignal<{ name: string; id: string }[] | null>(
-    null
-  )
+  const legacy = useSecretsList()
+  const [source, setSource] = createSignal<string>()
+  const [items, setItems] = createSignal<Awaited<
+    ReturnType<Session["list"]>
+  > | null>(null)
   const [name, setName] = createSignal("")
   const [value, setValue] = createSignal("")
   const [editing, setEditing] = createSignal<string>()
@@ -102,6 +104,7 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
     setValue("")
     setName("")
     setEditing(undefined)
+    setSource(undefined)
     setRemoving(undefined)
     setShown(undefined)
     clearTimeout(hide)
@@ -173,8 +176,7 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
       <p class="text-sm text-muted-foreground">
         <T>
           Your memories and secrets use one vault. Only your devices can open
-          these items. Automations can’t use them. Older logins and keys haven’t
-          been moved.
+          these items. Cloud automations can’t use them.
         </T>
       </p>
       <Show when={failed()}>
@@ -199,6 +201,54 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
           </Button>
           <T>Locks after two minutes or when hidden.</T>
         </div>
+        <Show when={legacy.isError}>
+          <Button variant="outline" onClick={() => void legacy.refetch()}>
+            <T>Retry loading older secrets</T>
+          </Button>
+        </Show>
+        <Show when={legacy.isSuccess && legacy.data?.secrets.length}>
+          <section class="space-y-2">
+            <h3>
+              <T>Older secrets</T>
+            </h3>
+            <p>
+              <T>
+                Re-enter each value from your password manager. The original
+                stays in place. Access rules and automation permissions won’t
+                transfer.
+              </T>
+            </p>
+            <For each={legacy.isSuccess ? legacy.data?.secrets : []}>
+              {(row) => {
+                const origin = () => JSON.stringify([row.scope, row.name])
+                return (
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="break-all">
+                      {row.scope ? row.scope + " / " : ""}
+                      {row.name}
+                    </span>
+                    <Show
+                      when={!items()?.some((item) => item.source === origin())}
+                      fallback={<T>Saved in vault</T>}
+                    >
+                      <Button
+                        variant="outline"
+                        disabled={busy() || !!value()}
+                        onClick={() => {
+                          reset()
+                          setName(row.name)
+                          setSource(origin())
+                        }}
+                      >
+                        <T>Re-enter value</T>
+                      </Button>
+                    </Show>
+                  </div>
+                )
+              }}
+            </For>
+          </section>
+        </Show>
         <For each={items()}>
           {(row) => (
             <div class="space-y-2 rounded-xl border border-border p-3">
@@ -216,10 +266,9 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
                         setShown(undefined)
                         return
                       }
-                      setShown({
-                        id: row.id,
-                        value: await active.reveal(row.id),
-                      })
+                      const revealed = await active.reveal(row.id)
+                      if (session !== active) return
+                      setShown({ id: row.id, value: revealed })
                       clearTimeout(hide)
                       hide = setTimeout(() => setShown(undefined), 15000)
                     })
@@ -257,8 +306,10 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
                     onClick={() =>
                       void run(async (active) => {
                         await active.remove(row.id)
+                        const rows = await active.list()
+                        if (session !== active) return
                         reset()
-                        setItems(await active.list())
+                        setItems(rows)
                       })
                     }
                   >
@@ -280,9 +331,21 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
           onSubmit={(event) => {
             event.preventDefault()
             void run(async (active) => {
-              await active.save(name(), value(), editing())
+              if (source() !== undefined) {
+                const entered = value()
+                const id = await active.save(
+                  name(),
+                  entered,
+                  undefined,
+                  source()
+                )
+                if ((await active.reveal(id)) !== entered)
+                  throw new Error("Check saved item")
+              } else await active.save(name(), value(), editing())
+              const rows = await active.list()
+              if (session !== active) return
               reset()
-              setItems(await active.list())
+              setItems(rows)
             })
           }}
         >
@@ -314,7 +377,7 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
               <T>Replace secret</T>
             </Show>
           </Button>
-          <Show when={editing()}>
+          <Show when={editing() || source()}>
             <Button
               type="button"
               variant="outline"

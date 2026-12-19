@@ -22,6 +22,7 @@ const item = z
   .object({
     name: z.string().trim().min(1).max(128),
     value: z.string().min(1).max(8192),
+    source: z.string().optional(),
   })
   .strict()
 const sealed = z.object({ nonce: z.string(), ciphertext: z.string() }).strict()
@@ -135,10 +136,10 @@ export async function openSecretSession(ctx: Context, request: UnlockRequest) {
     list: () =>
       run(async (rows) =>
         Promise.all(
-          rows.map(async (row) => ({
-            id: row.id,
-            name: (await open(row.id, row.value)).name,
-          }))
+          rows.map(async (row) => {
+            const { name, source } = await open(row.id, row.value)
+            return { id: row.id, name, source }
+          })
         )
       ),
     reveal: (id: string) =>
@@ -147,12 +148,29 @@ export async function openSecretSession(ctx: Context, request: UnlockRequest) {
         if (!row) throw new Error("Unknown vault item")
         return (await open(id, row.value)).value
       }),
-    save: (name: string, value: string, id?: string) =>
+    save: (name: string, value: string, id?: string, source?: string) =>
       run(async (rows, write) => {
-        if (id !== undefined && !rows.some((r) => r.id === id))
-          throw new Error("Unknown vault item")
+        // Keep the legacy identity inside the encrypted item. A retry after
+        // a lost acknowledgement must never overwrite a replacement.
+        let origin = source
+        if (id !== undefined) {
+          const previous = rows.find((r) => r.id === id)
+          if (!previous || source !== undefined)
+            throw new Error("Unknown vault item")
+          origin = (await open(id, previous.value)).source
+        } else if (source !== undefined) {
+          for (const row of rows) {
+            const prior = await open(row.id, row.value)
+            if (prior.source === source) {
+              if (prior.name === name && prior.value === value) return row.id
+              throw new Error("Already saved")
+            }
+          }
+        }
         const target = id ?? prefix + toHex(randomBytes(16))
-        const bytes = utf8(JSON.stringify(item.parse({ name, value })))
+        const bytes = utf8(
+          JSON.stringify(item.parse({ name, value, source: origin }))
+        )
         try {
           const { nonce, ciphertext } = await aesGcmSeal(
             key,

@@ -1,10 +1,14 @@
 import { BrowserWindow } from "electron"
-import { bindBrowserPasskeys } from "./browserPasskeys"
+import { installInteractivePicker } from "./browserPasskeys"
 import { passkeySettingsURL } from "./passkeys"
 
 // Both challenge issuance and WebAuthn must run on the same HTTPS origin.
 // This window signs in independently. It has no Desktop preload, shared
 // cookies, or path back to the privileged renderer with a credential.
+// Electron caches partitions until shutdown. Use a fresh session each
+// time and fall back to the system browser after the in-app budget.
+const maxPrivateSessions = 8
+let privateSessions = 0
 const windows = new WeakMap<BrowserWindow, BrowserWindow>()
 export async function openPasskeyWindow(
   parent: BrowserWindow,
@@ -17,6 +21,8 @@ export async function openPasskeyWindow(
     existing.focus()
     return true
   }
+  if (privateSessions >= maxPrivateSessions) return false
+  privateSessions++
   const origin = new URL(url).origin
   const win = new BrowserWindow({
     parent,
@@ -41,25 +47,37 @@ export async function openPasskeyWindow(
     callback(false)
   )
   partition.setPermissionCheckHandler(() => false)
-  partition.on("will-download", (event) => event.preventDefault())
+  const blockDownload = (event: Electron.Event) => event.preventDefault()
+  partition.on("will-download", blockDownload)
   wc.setWindowOpenHandler(() => ({ action: "deny" }))
   const restrict = (event: Electron.Event, target: string) => {
     if (!target.startsWith(origin + "/")) event.preventDefault()
   }
   wc.on("will-navigate", restrict)
   wc.on("will-redirect", restrict)
-  bindBrowserPasskeys(partition, win, [origin])
+  const dispose = installInteractivePicker(partition, () => [win], [origin])
+  let cleaned = false
+  const cleanup = () => {
+    if (cleaned) return
+    cleaned = true
+    clearTimeout(timer)
+    parent.removeListener("closed", close)
+    win.removeListener("closed", cleanup)
+    windows.delete(parent)
+    partition.removeListener("will-download", blockDownload)
+    dispose()
+    void partition.clearStorageData().catch(() => {})
+  }
   const close = () => {
-    if (!win.isDestroyed()) win.destroy()
+    try {
+      if (!win.isDestroyed()) win.destroy()
+    } finally {
+      cleanup()
+    }
   }
   const timer = setTimeout(close, 5 * 60 * 1000)
   parent.once("closed", close)
-  win.once("closed", () => {
-    clearTimeout(timer)
-    parent.removeListener("closed", close)
-    windows.delete(parent)
-    void partition.clearStorageData().catch(() => {})
-  })
+  win.once("closed", cleanup)
   try {
     await win.loadURL(url)
     if (win.isDestroyed() || new URL(wc.getURL()).origin !== origin) {

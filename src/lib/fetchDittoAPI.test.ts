@@ -1318,4 +1318,30 @@ describe("legacy password boundary", () => {
     expect((await submit()).err).toBeDefined()
     expect(mockFetchForUser).toHaveBeenCalledTimes(3)
   })
+  it("blocks serialized vault fields outside legacy routes, even with a legacy session", async () => {
+    for (const url of [
+      "/api/v5/sovereign/enroll",
+      "/api/v5/secrets/../elsewhere",
+      "https://example.invalid/api/v5/secrets",
+      () => "/api/v5/secrets",
+    ]) {
+      const result = await fetchDittoAPI(url, SimpleSchema, {
+        method: "POST",
+        body: { toJSON: () => ({ nested: { passphrase: "synthetic" } }) },
+      })
+      expect(result.err).toBeDefined()
+    }
+    const form = new FormData()
+    form.set("recoveryCode", "synthetic")
+    expect(
+      (
+        await fetchDittoAPI("/api/v5/secrets", SimpleSchema, {
+          method: "POST",
+          body: form,
+        })
+      ).err
+    ).toBeDefined()
+    expect(mockFetchForUser).not.toHaveBeenCalled()
+    expect(mockFetchWithDittoHeaders).not.toHaveBeenCalled()
+  })
 })

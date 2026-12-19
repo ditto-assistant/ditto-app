@@ -20,8 +20,27 @@ export function DevicePairing(props: {
   onRestored: (result: RestoreResult) => void
 }) {
   const { user } = useAuth()
+  return (
+    <Show when={user()?.uid} keyed>
+      {(uid) => (
+        <AccountPairing
+          uid={uid}
+          existing={props.existing}
+          onRestored={props.onRestored}
+        />
+      )}
+    </Show>
+  )
+}
+
+function AccountPairing(props: {
+  uid: string
+  existing: boolean
+  onRestored: (result: RestoreResult) => void
+}) {
+  const { user } = useAuth()
   const client = useQueryClient()
-  const uid = user()?.uid
+  const uid = props.uid
   const [invite, setInvite] = createSignal("")
   const [password, setPassword] = createSignal("")
   const [busy, setBusy] = createSignal(false)
@@ -63,13 +82,11 @@ export function DevicePairing(props: {
         const result = await pending
         if (current()) {
           props.onRestored(result)
-          await Promise.all(
-            [
-              SOVEREIGN_DEVICE_KEY,
-              SOVEREIGN_ROSTER_KEY,
-              SOVEREIGN_STATUS_KEY,
-            ].map((key) => client.invalidateQueries({ queryKey: [key, uid] }))
-          )
+          await Promise.all([
+            client.invalidateQueries({ queryKey: [SOVEREIGN_DEVICE_KEY, uid] }),
+            client.invalidateQueries({ queryKey: [SOVEREIGN_ROSTER_KEY, uid] }),
+            client.invalidateQueries({ queryKey: [SOVEREIGN_STATUS_KEY] }),
+          ])
         }
       }
     } catch {

@@ -113,3 +113,23 @@ describe("one vault", () => {
     expect(await browser.store.loadDevice(ctx.uid)).toBeNull()
   })
 })
+
+it("keeps migration identity encrypted and makes sequential retries safe", async () => {
+  const { ctx, request, relay } = await fixture()
+  const session = await openSecretSession(ctx, request)
+  const source = JSON.stringify(["scope-private", "OLD_KEY"])
+  const save = () => session.save("OLD_KEY", "fresh value", undefined, source)
+  const id = await save()
+  expect(await save()).toBe(id)
+  await session.save("new label", "replacement", id)
+  await expect(save()).rejects.toThrow("Already saved")
+  expect(await session.list()).toEqual([{ name: "new label", id, source }])
+  expect(await session.reveal(id)).toBe("replacement")
+  for (const text of [
+    "scope-private",
+    "OLD_KEY",
+    "fresh value",
+    request.passphrase,
+  ])
+    expect(relay.state.wire.join("")).not.toContain(text)
+})

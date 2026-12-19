@@ -14,7 +14,9 @@ Secrets and About you share a sync namespace. Any namespace deletion also affect
 
 The password-based API is available only while the existing custody record explicitly permits it. An unavailable policy, unknown answer or changed account must stop the client before sending credentials. The server also checks custody. Old clients can still send a request before that check, and a legacy request already in flight cannot be recalled.
 
-There is no automatic migration. Accounts using legacy logins, automation grants or Space passphrases should wait to enroll. Existing records remain in place. A migration must verify both unlocks locally, obtain explicit consent and verify recovery before retiring old access. Device-authorized executor access requires a reviewed AgentFlow contract scoped to a specific item, action and expiry. This draft does not expose new private items to automations or autofill.
+Enrollment clears all legacy grant wraps and advances the grant epoch in the same transaction as removal of the server wrap. Bound schedules pause. Existing values remain encrypted. An owner with independent copies can re-enter them in Secrets after enrollment. The client reads legacy metadata only, seals the scope and name inside the new item, then reads back the saved value. This verifies the new save against the entered text. It cannot verify the text against the old record. Keep an independent copy until recovery has been tested. Do not enroll if you rely on cloud automations, legacy autofill or a value you cannot reproduce.
+
+Cloud resolution refuses enrolled users, including manual and queued runs. No server passphrase prompt should follow a refusal. Schedules stay paused pending an approved device runtime. A future AgentFlow action must bind the account, device, exact action, destination and expiry, require local approval and return a sanitized result only. No cloud or enclave fallback is authorized.
 
 ## Pair a browser
 

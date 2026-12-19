@@ -93,18 +93,39 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
       typeof FormData !== "undefined" && options.body instanceof FormData
     // Capture the same principal for both calls. Never infer eligibility
     // from the client feature flag, a missing field, or a cached keyring.
+    // Inspect exactly the bytes we'll send, including toJSON output. Refuse
+    // unknown destinations even when an account can still use legacy Secrets.
+    const body = isForm
+      ? (options.body as FormData)
+      : options.body
+        ? JSON.stringify(options.body)
+        : undefined
     const passwordRequest =
-      typeof url === "string" &&
-      (/^\/api\/v5\/(?:secrets(?:[/?]|$)|graphs\/[^/]+\/encryption(?:[/?]|$))/.test(
-        url
-      ) ||
-        url.endsWith("/event-triggers")) &&
-      options.body &&
-      typeof options.body === "object" &&
-      ["passphrase", "currentPassphrase", "newPassphrase", "recoveryCode"].some(
-        (field) =>
-          (options.body as Record<string, unknown>)[field] !== undefined
+      typeof body === "string" &&
+      /[{,]"(?:passphrase|currentPassphrase|newPassphrase|recoveryCode)":/i.test(
+        body
       )
+    if (
+      body &&
+      typeof body !== "string" &&
+      Array.from(body.keys()).some((k) =>
+        /^(?:passphrase|currentPassphrase|newPassphrase|recoveryCode)$/i.test(k)
+      )
+    )
+      return {
+        err: new Error("Vault credentials cannot be uploaded as form data"),
+      }
+    if (
+      passwordRequest &&
+      (typeof url !== "string" ||
+        !/^\/api\/(?:v5\/(?:secrets(?:[/?]|$)|graphs\/[^/?]+\/encryption(?:[/?]|$))|v2\/users\/[^/?]+\/automations\/[^/?]+\/event-triggers$)/.test(
+          url
+        ) ||
+        /(?:\\|%2e|\/\.\.?\/)/i.test(url))
+    )
+      return {
+        err: new Error("Vault credentials cannot be sent to this destination"),
+      }
     const principal =
       options.expectedUserID || passwordRequest
         ? (options.user ?? (await abortable(options.signal, waitForAuthReady)))
@@ -158,11 +179,7 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
             "Content-Type": "application/json",
             ...options.headers,
           },
-      body: isForm
-        ? (options.body as FormData)
-        : options.body
-          ? JSON.stringify(options.body)
-          : undefined,
+      body,
     }
     const response = principal
       ? await fetchWithDittoHeadersForUser(

@@ -22,6 +22,10 @@ vi.mock("@/hooks/useFeatures", () => ({
   useFeaturesAnswer: () => () => "current",
 }))
 vi.mock("@/hooks/useSecrets", () => ({
+  useSecretsList: () => ({
+    isSuccess: true,
+    data: { secrets: [{ name: "SAMPLE", scope: "team" }] },
+  }),
   useSecretsKeyring: () => ({
     isSuccess: true,
     data: { legacyPasswordAllowed: state.allowed },
@@ -95,4 +99,68 @@ it("unlocks locally and clears revealed values on lock", async () => {
   fireEvent.click(screen.getByText("Lock now"))
   await waitFor(() => expect(screen.queryByText("Synthetic value")).toBeNull())
   expect(state.close).toHaveBeenCalledOnce()
+})
+
+it("re-enters a scoped item and checks it before marking it saved", async () => {
+  const source = JSON.stringify(["team", "SAMPLE"])
+  const save = vi.fn().mockResolvedValue("x")
+  const reveal = vi.fn().mockResolvedValue("synthetic item")
+  state.open.mockResolvedValue({
+    save,
+    reveal,
+    list: async () =>
+      save.mock.calls.length ? [{ name: "SAMPLE", id: "x", source }] : [],
+    close: state.close,
+  })
+  mount()
+  const input = screen.getByLabelText(/Vault passphrase or recovery code/)
+  fireEvent.input(input, { target: { value: "synthetic password" } })
+  flush()
+  fireEvent.submit(input.closest("form")!)
+  await waitFor(() => expect(screen.getByText("Re-enter value")).toBeTruthy())
+  fireEvent.click(screen.getByText("Re-enter value"))
+  flush()
+  const field = screen.getByLabelText(/Secret value/)
+  fireEvent.input(field, { target: { value: "synthetic item" } })
+  flush()
+  fireEvent.submit(field.closest("form")!)
+  await waitFor(() => expect(screen.getByText("Saved in vault")).toBeTruthy())
+  expect(save).toHaveBeenCalledWith(
+    "SAMPLE",
+    "synthetic item",
+    undefined,
+    source
+  )
+  expect(reveal).toHaveBeenCalledWith("x")
+  expect(state.legacy).not.toHaveBeenCalled()
+})
+
+it("discards an outstanding reveal across lock and unlock", async () => {
+  let finish!: (value: string) => void
+  const delayed = new Promise<string>((resolve) => {
+    finish = resolve
+  })
+  const reveal = vi.fn(() => delayed)
+  state.open.mockResolvedValue({
+    list: async () => [{ name: "Fixture", id: "x" }],
+    reveal,
+    close: state.close,
+  })
+  mount()
+  const unlock = async () => {
+    const field = screen.getByLabelText(/Vault passphrase or recovery code/)
+    fireEvent.input(field, { target: { value: "synthetic password" } })
+    flush()
+    fireEvent.submit(field.closest("form")!)
+    await waitFor(() => expect(screen.getByText("Fixture")).toBeTruthy())
+  }
+  await unlock()
+  fireEvent.click(screen.getByText("Reveal"))
+  await waitFor(() => expect(reveal).toHaveBeenCalledOnce())
+  fireEvent.click(screen.getByText("Lock now"))
+  flush()
+  finish("stale plaintext")
+  await delayed
+  await unlock()
+  expect(screen.queryByText("stale plaintext")).toBeNull()
 })
