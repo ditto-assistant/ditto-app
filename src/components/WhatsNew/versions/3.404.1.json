@@ -1,0 +1,39 @@
+{
+  "sections": [
+    {
+      "title": "Partner workspaces",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Explore more detailed partner storefronts",
+          "description": "Partner storefronts can now present branded, ordered sections and show the agents included in a workspace before you set it up."
+        }
+      ]
+    },
+    {
+      "title": "Website logins",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Approve saved logins for one website at a time",
+          "description": "When this option is available, approve a saved login for one specific website in chat. The approval lasts up to four hours, and you can revoke it in Vault; the live browser view stays close at hand."
+        }
+      ]
+    },
+    {
+      "title": "Privacy and security",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Clearer memory protection settings",
+          "description": "Privacy settings explain more clearly what memory protection covers and how to recover access, helping you understand the options before you choose."
+        },
+        {
+          "type": "improved",
+          "title": "A calmer chat and sidebar",
+          "description": "The open conversation and Ditto's replies have a simpler treatment, while unread indicators use a consistent accent color and app tiles stay uncluttered."
+        }
+      ]
+    }
+  ]
+}
