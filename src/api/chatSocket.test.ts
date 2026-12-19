@@ -1595,6 +1595,89 @@ describe("createChatSocketClient", () => {
     expect(sockets).toHaveLength(1)
   })
 
+  it("ignores stale mintTicket resolution after close() without repopulating capabilities", async () => {
+    let resolveMint!: (ticket: {
+      ticket: string
+      expiresAt: string
+      capabilities?: string[]
+    }) => void
+    const { client, sockets, mintTicket } = makeClient()
+    mintTicket.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveMint = resolve
+        })
+    )
+
+    client.connect()
+    client.close()
+    expect(client.status()).toBe("idle")
+    expect(client.capabilities()).toEqual([])
+
+    resolveMint({
+      ticket: "stale-ticket",
+      expiresAt: "2030-01-01T00:00:00Z",
+      capabilities: [CHAT_COMMAND_CAPABILITY],
+    })
+    await flush()
+
+    expect(client.status()).toBe("idle")
+    expect(client.capabilities()).toEqual([])
+    expect(sockets).toHaveLength(0)
+  })
+
+  it("ignores stale mintTicket settlement without clearing the active session dialing guard", async () => {
+    let resolveFirstMint!: (ticket: {
+      ticket: string
+      expiresAt: string
+      capabilities?: string[]
+    }) => void
+    let resolveSecondMint!: (ticket: {
+      ticket: string
+      expiresAt: string
+      capabilities?: string[]
+    }) => void
+    const { client, sockets, mintTicket } = makeClient()
+    mintTicket
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFirstMint = resolve
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSecondMint = resolve
+          })
+      )
+
+    client.connect()
+    client.close()
+    client.connect()
+    expect(mintTicket).toHaveBeenCalledTimes(2)
+
+    // Stale first session mint resolves while second session is still dialing.
+    resolveFirstMint({
+      ticket: "stale-ticket",
+      expiresAt: "2030-01-01T00:00:00Z",
+    })
+    await flush()
+
+    // Explicit connect() must still see dialing=true and must not start a third concurrent dial.
+    client.connect()
+    expect(mintTicket).toHaveBeenCalledTimes(2)
+
+    resolveSecondMint({
+      ticket: "fresh-ticket",
+      expiresAt: "2030-01-01T00:00:00Z",
+    })
+    await flush()
+
+    expect(sockets).toHaveLength(1)
+    client.close()
+  })
+
   it("reports status transitions to subscribers", async () => {
     const { client, sockets } = makeClient()
     const statuses: ChatSocketStatus[] = []

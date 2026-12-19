@@ -1246,6 +1246,11 @@ export function createChatSocketClient(
           )
         }),
       ])
+      // Guard stale mint settlements before touching shared session state
+      // (TLA+ counterexamples: connect -> close -> mintResolve repopulated
+      // capabilities while idle; connect -> close -> connect -> mint1Resolve/Reject
+      // cleared dialing for the active session).
+      if (!started || session !== mySession) return
       // Any successful mint proves the chat routes exist on this backend.
       setChatSocketRoutesAvailable(true)
       // Capabilities are negotiated per dial. Clear stale capabilities when
@@ -1253,8 +1258,8 @@ export function createChatSocketClient(
       // server's ready frame can still add capabilities after the socket opens.
       setCapabilities(ticket.capabilities ?? [])
     } catch (error) {
-      dialing = false
       if (!started || session !== mySession) return
+      dialing = false
       setStatus("degraded")
       if (handleChatReadError("ws-session", error) === "disabled") {
         // Backend build has no chat routes; stop hammering. connect() or an
@@ -1266,9 +1271,9 @@ export function createChatSocketClient(
     } finally {
       clearTimeout(mintTimer)
     }
-    if (!started || session !== mySession || isBackgrounded()) {
+    if (isBackgrounded()) {
       dialing = false
-      if (started && session === mySession) setStatus("degraded")
+      setStatus("degraded")
       return
     }
 
