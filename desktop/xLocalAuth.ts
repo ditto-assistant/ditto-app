@@ -31,6 +31,7 @@ import {
 } from "electron"
 import type { IpcMainInvokeEvent } from "electron"
 import { join } from "node:path"
+import { lookupRenderedXProfile, xProfileHandle } from "./xPublicProfile"
 import type { SecretCipher } from "./localWallet"
 import { stripEmbeddedBrowserTokens } from "./googleMessagesCookies"
 import { buildXCookieHeader, extractUserIdFromTwid } from "./xLocalCookies"
@@ -163,6 +164,7 @@ export interface XLocalAuthManagerOptions {
   readonly vault: XLocalVault
   readonly runSignIn?: () => Promise<XLocalSignInResult>
   readonly cancelSignIn?: () => void
+  readonly lookupProfile?: typeof lookupRenderedXProfile
   readonly fetchImpl?: XLocalAuthFetch
   readonly logError?: (message: string, error?: unknown) => void
   readonly now?: () => number
@@ -322,12 +324,12 @@ export function twidFallbackAccount(
   }
 }
 
-// X's public numeric profile link redirects to the canonical handle. Never
-// follow the redirect or attach the connected account's session to the lookup.
+// X may serve a profile page instead of redirecting the numeric URL.
 async function publicXHandle(
   id: string,
   fetchImpl: XLocalAuthFetch,
-  signal: AbortSignal
+  signal: AbortSignal,
+  lookupProfile?: typeof lookupRenderedXProfile
 ): Promise<string | undefined> {
   if (!/^[1-9][0-9]{0,19}$/.test(id)) return
   try {
@@ -337,19 +339,15 @@ async function publicXHandle(
       redirect: "manual",
       signal: AbortSignal.any([signal, AbortSignal.timeout(2500)]),
     })
+    if (signal.aborted) return
+    if (response.status === 200 && lookupProfile) {
+      const handle = await lookupProfile(id, signal)
+      return !signal.aborted && handle
+        ? xProfileHandle("/" + handle)
+        : undefined
+    }
     if (![301, 302, 307, 308].includes(response.status)) return
-    const location = response.headers.get("location")
-    const handle = location?.match(
-      /^(?:https:\/\/x\.com)?\/([A-Za-z0-9_]{1,15})\/?$/
-    )?.[1]
-    if (
-      !handle ||
-      /^(?:i|home|login|logout|signup|explore|search|settings|messages|notifications|account|intent|tos|privacy|help|[0-9]+)$/i.test(
-        handle
-      )
-    )
-      return
-    return handle
+    return xProfileHandle(response.headers.get("location"))
   } catch {
     // Offline, blocked or timed out. The numeric ID remains usable.
     return
@@ -474,6 +472,7 @@ export class XLocalAuthManager {
   private readonly vault: XLocalVault
   private readonly runSignIn: () => Promise<XLocalSignInResult>
   private readonly cancelSignInImpl: () => void
+  private readonly lookupProfile?: typeof lookupRenderedXProfile
   private readonly fetchImpl: XLocalAuthFetch
   private readonly logError: (message: string, error?: unknown) => void
   private readonly now: () => number
@@ -498,6 +497,7 @@ export class XLocalAuthManager {
     this.runSignIn = options.runSignIn ?? (() => signInToXLocal())
     this.cancelSignInImpl =
       options.cancelSignIn ?? (() => cancelXLocalSignIn("closed"))
+    this.lookupProfile = options.lookupProfile
     this.fetchImpl = options.fetchImpl ?? ((input, init) => fetch(input, init))
     this.logError = options.logError ?? (() => undefined)
     this.now = options.now ?? (() => Date.now())
@@ -584,29 +584,35 @@ export class XLocalAuthManager {
 
   // Keep display metadata separate from the vault and the write ledger.
   // Multiple cards often request status simultaneously.
-  async statusWithHandles(): Promise<XLocalConnectionStatus> {
+  async statusWithHandles(options?: {
+    forReply: boolean
+  }): Promise<XLocalConnectionStatus> {
     const initial = this.status()
     const pending: Promise<void>[] = []
     const signal = this.activeAbortController.signal
     for (const account of initial.accounts ?? []) {
       if (!isXIdPlaceholderUsername(account.username) || this.stopped) continue
+      if (options?.forReply && initial.account?.id !== account.id) continue
       const cached = this.handles.get(account.id)
       if (cached?.pending) {
         pending.push(cached.pending)
         continue
       }
-      if (cached && cached.retryAt > this.now()) continue
-      const lookup = publicXHandle(account.id, this.fetchImpl, signal).then(
-        (username) => {
-          if (this.handles.get(account.id)?.pending !== lookup) return
-          if (signal.aborted) this.handles.delete(account.id)
-          else
-            this.handles.set(account.id, {
-              username,
-              retryAt: this.now() + (username ? 900_000 : 30_000),
-            })
-        }
-      )
+      if (cached && cached.retryAt > this.now() && !options?.forReply) continue
+      const lookup = publicXHandle(
+        account.id,
+        this.fetchImpl,
+        signal,
+        this.lookupProfile
+      ).then((username) => {
+        if (this.handles.get(account.id)?.pending !== lookup) return
+        if (signal.aborted) this.handles.delete(account.id)
+        else
+          this.handles.set(account.id, {
+            username,
+            retryAt: this.now() + (username ? 900_000 : 30_000),
+          })
+      })
       this.handles.set(account.id, { pending: lookup, retryAt: 0 })
       pending.push(lookup)
     }
@@ -1012,12 +1018,20 @@ export class XLocalAuthManager {
     const handle = await publicXHandle(
       record.account.id,
       this.fetchImpl,
-      signal
+      signal,
+      this.lookupProfile
     )
-    if (!handle || handle.toLowerCase() !== expectedHandle.toLowerCase()) {
+    if (signal.aborted) throw new XLocalAuthError("cancelled")
+    if (!handle)
       throw new XLocalAuthError(
         "failed",
-        "Could not verify the selected X handle. Refresh the X connection before replying."
+        "X did not return a verifiable profile for the selected account. Nothing was sent. Try again later."
+      )
+    if (handle.toLowerCase() !== expectedHandle.toLowerCase()) {
+      this.handles.delete(record.account.id)
+      throw new XLocalAuthError(
+        "failed",
+        "The selected X account label changed. Check the sender and approve again. Nothing was sent."
       )
     }
     const presence = await this.authorizeLocalMutation({
@@ -1313,6 +1327,7 @@ export function registerXLocalAuth(
 
   const manager = new XLocalAuthManager({
     vault,
+    lookupProfile: lookupRenderedXProfile,
     runSignIn: () =>
       signInToXLocal({
         registerWebContents: options.registerSignInWebContents,

@@ -1124,6 +1124,66 @@ describe("XLocalAuthManager (device-only local x.com browser session)", () => {
       expect(signals[2]?.aborted).toBe(true)
     })
   })
+  it("uses a public page for HTTP 200, coalesces readers, and independently verifies the selected sender on approval", async () => {
+    const vault = makeVault()
+    const id = "1243254318637223936"
+    vault.save({
+      account: twidFallbackAccount(id)!,
+      connectedAt: new Date().toISOString(),
+      policy: DEFAULT_X_LOCAL_POLICY,
+      cookies: { auth_token: AUTH_TOKEN_SECRET, ct0: CT0_SECRET },
+    })
+    const lookupProfile = vi.fn(async () => "Selected")
+    const manager = new XLocalAuthManager({
+      vault,
+      fetchImpl: async () => new Response(null, { status: 200 }),
+      lookupProfile,
+    })
+    const [a, b] = await Promise.all([
+      manager.statusWithHandles(),
+      manager.statusWithHandles(),
+    ])
+    expect(a.account?.username).toBe("Selected")
+    expect(b.accounts?.[0].username).toBe("Selected")
+    expect(lookupProfile).toHaveBeenCalledTimes(1)
+    expect(lookupProfile).toHaveBeenCalledWith(id, expect.any(AbortSignal))
+    const verified = await manager.withSender(id, () =>
+      manager.authorizeBrowserReply(true, "selected", "approve")
+    )
+    expect(verified.handle).toBe("Selected")
+    expect(lookupProfile).toHaveBeenCalledTimes(2)
+    lookupProfile.mockResolvedValueOnce("other")
+    await expect(
+      manager.withSender(id, () =>
+        manager.authorizeBrowserReply(true, "selected", "approve")
+      )
+    ).rejects.toThrow("label changed")
+    expect(manager.status().account?.username).toBe("id:" + id)
+    await manager.clearForSignOut()
+    expect(verified.signal.aborted).toBe(true)
+    expect(verified.check).toThrow()
+  })
+  it("lets an explicit reply retry a temporarily unresolved account before the display cooldown expires", async () => {
+    const vault = makeVault()
+    vault.save({
+      account: twidFallbackAccount("111")!,
+      connectedAt: new Date().toISOString(),
+      policy: DEFAULT_X_LOCAL_POLICY,
+      cookies: { auth_token: AUTH_TOKEN_SECRET, ct0: CT0_SECRET },
+    })
+    const lookupProfile = vi
+      .fn(async (): Promise<string | undefined> => "resolved")
+      .mockResolvedValueOnce(undefined)
+    const manager = new XLocalAuthManager({
+      vault,
+      fetchImpl: async () => new Response(null, { status: 200 }),
+      lookupProfile,
+    })
+    expect((await manager.statusWithHandles()).account?.username).toBe("id:111")
+    expect(
+      (await manager.statusWithHandles({ forReply: true })).account?.username
+    ).toBe("resolved")
+  })
   it("resolves existing fallback accounts once across simultaneous readers without sending credentials or switching accounts", async () => {
     const vault = makeVault()
     for (const id of ["111", "222"])
