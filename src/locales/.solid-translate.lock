@@ -78269,6 +78269,30 @@
     "Use a partner's storefront to create your own organization workspace from their offering. Sign in or create an account, then complete setup with an eligible Ditto Pro plan.": {
       "hash": "5b92548b8a5315b6",
       "source": "Use a partner's storefront to create your own organization workspace from their offering. Sign in or create an account, then complete setup with an eligible Ditto Pro plan."
+    },
+    "For websites that support hardware security keys, connect your key through Ditto Desktop. You approve each use. The key stays on your device.": {
+      "hash": "9dfa260f76de7365",
+      "source": "For websites that support hardware security keys, connect your key through Ditto Desktop. You approve each use. The key stays on your device."
+    },
+    "Manage security keys": {
+      "hash": "54a9ed8d4a101387",
+      "source": "Manage security keys"
+    },
+    "Save passwords and verification codes here. Approve a website login in chat to let that agent use it on the requested site.": {
+      "hash": "10f34bfcb5852f24",
+      "source": "Save passwords and verification codes here. Approve a website login in chat to let that agent use it on the requested site."
+    },
+    "This agent can use this login on this exact site in this chat for up to 4 hours without asking again. Revoke access in Vault. Revoking won't sign you out of the website.": {
+      "hash": "e22132eac950beb9",
+      "source": "This agent can use this login on this exact site in this chat for up to 4 hours without asking again. Revoke access in Vault. Revoking won't sign you out of the website."
+    },
+    "This request doesn't match the website. Ask Ditto to try again.": {
+      "hash": "df5045e67ef8cdba",
+      "source": "This request doesn't match the website. Ask Ditto to try again."
+    },
+    "Website login": {
+      "hash": "041fb4e77d8eb963",
+      "source": "Website login"
     }
   }
 }
