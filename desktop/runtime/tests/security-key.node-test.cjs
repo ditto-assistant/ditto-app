@@ -242,6 +242,38 @@ test("security-key host requires per-use approval, rejects concurrent prompts, a
     assert.equal(denyResp?.ok, false)
     assert.equal(denyResp?.errorName, "NotAllowedError")
 
+    // A Vault response must correspond to the exact pending ceremony.
+    const prompt4Promise = waitForPrompt("req-4")
+    serverSocket.send(JSON.stringify({
+      type: "webauthn_request",
+      requestId: "req-4",
+      operation: "get",
+      origin: "https://example.test",
+      rpId: "example.test",
+      challenge: SAMPLE_CHAL,
+      allowCredentials: [{type:"public-key", id:"AQID"}],
+    }))
+    const prompt = await prompt4Promise
+    const answer = {
+      id: "AQID",
+      authenticatorData: "AQID",
+      signature: "AQID",
+      userHandle: "AQID",
+      clientDataJSON: prompt.vault.clientDataJSON,
+      unexpected: "drop",
+    }
+    const complete = (uid, value) => host.handle("complete-vault", "req-4", uid, value)
+    assert.equal((await complete("someone-else", answer)).ok, false)
+    assert.equal((await complete("user-1", {...answer, id:"BAUG"})).ok, false)
+    assert.equal((await complete("user-1", {...answer, clientDataJSON:"AA"})).ok, false)
+    const response = waitForMessage("req-4")
+    assert.equal((await complete("user-1", answer)).ok, true)
+    const received = await response
+    assert.equal(received.ok, true)
+    assert.equal(received.credential.signature, answer.signature)
+    assert.equal(received.credential.unexpected, undefined)
+    assert.equal((await complete("user-1", answer)).ok, false)
+    assert.equal(authCalls, 1)
     await host.close()
     } finally {
       await new Promise((r) => wss.close(r))

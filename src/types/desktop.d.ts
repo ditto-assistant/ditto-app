@@ -1656,6 +1656,7 @@ export type DesktopSecurityKeyResult<T> =
   | { ok: false; code: string; value?: T }
 
 export interface DesktopSecurityKeyPendingRequest {
+  vault?: import("@/lib/sovereign/websitePasskeys").WebsiteRequest["vault"]
   requestId: string
   operation: "get" | "create"
   origin: string
@@ -1684,6 +1685,11 @@ export interface DesktopSecurityKeyBridgeStatus {
 }
 
 export interface DittoDesktopSecurityKeyBridgeAPI {
+  completeVault?(
+    id: string,
+    uid: string,
+    answer: Record<string, string | undefined>
+  ): Promise<DesktopSecurityKeyResult<DesktopSecurityKeyBridgeStatus>>
   status(): Promise<DesktopSecurityKeyResult<DesktopSecurityKeyBridgeStatus>>
   setEnabled(
     enabled: boolean

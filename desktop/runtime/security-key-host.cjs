@@ -23,6 +23,7 @@ const OPERATIONS = Object.freeze([
   "link",
   "unlink",
   "approve-request",
+  "complete-vault",
   "deny-request",
 ])
 const SETTINGS_FILE = "security-keys.json"
@@ -140,11 +141,34 @@ function createSecurityKeyHost({
     return write
   }
 
+  // Reconstruct client data from the validated request, never from a hash
+  // supplied by a page. The renderer can return only public ceremony data.
+  function vaultRequest(r) {
+    if (
+      !lastCreds ||
+      r.crossOrigin ||
+      r.authenticatorSelection?.authenticatorAttachment === "platform" ||
+      r.attestation === "enterprise" ||
+      (r.operation === "create" &&
+        !r.pubKeyCredParams?.some((p) => p.alg === -7))
+    )
+      return undefined
+    return {
+      uid: lastCreds.uid,
+      clientDataJSON: policy.buildClientDataJSON(r).clientDataJSONBase64URL,
+      userHandle: r.user?.id,
+      allow: (r.allowCredentials || []).map((item) => item.id),
+      exclude: (r.excludeCredentials || []).map((item) => item.id),
+    }
+  }
+
   function pendingSummary() {
     if (!pending) return null
     const r = pending.request
     return {
       requestId: r.requestId,
+      vault:
+        pending.phase === "awaiting_approval" ? vaultRequest(r) : undefined,
       operation: r.operation,
       origin: r.origin,
       crossOrigin: Boolean(r.crossOrigin),
@@ -277,6 +301,21 @@ function createSecurityKeyHost({
             publish()
           }
 
+          if (decision.credential) {
+            if (
+              abortController.signal.aborted ||
+              pending?.request !== req ||
+              Date.now() >= requestDeadline ||
+              lastCreds?.uid !== decision.uid
+            ) {
+              return {
+                ok: false,
+                errorName: "NotAllowedError",
+                errorCode: "cancelled",
+              }
+            }
+            return { ok: true, credential: decision.credential }
+          }
           const parentHwnd =
             typeof getParentWindowHandle === "function"
               ? getParentWindowHandle() || undefined
@@ -427,6 +466,8 @@ function createSecurityKeyHost({
         lastCreds.uid !== uid ||
         lastCreds.token !== token ||
         lastCreds.apiBase !== apiBase
+      if (lastCreds && (lastCreds.uid !== uid || lastCreds.apiBase !== apiBase))
+        clearPending("signed_out")
       lastCreds = { uid, token, apiBase }
       suspended = false
       if (credsChanged) {
@@ -447,6 +488,71 @@ function createSecurityKeyHost({
       clearPending("signed_out")
       client.stop()
       publish()
+      return { ok: true, value: status() }
+    }
+
+    if (operation === "complete-vault") {
+      const [id, uid, answer] = args
+      if (
+        !pending ||
+        pending.phase !== "awaiting_approval" ||
+        !pending.resolveDecision ||
+        pending.request.requestId !== id ||
+        closed ||
+        suspended ||
+        !settings.enabled
+      )
+        return INVALID
+      const req = pending.request
+      const vault = vaultRequest(req)
+      if (
+        !vault ||
+        uid !== vault.uid ||
+        answer?.clientDataJSON !== vault.clientDataJSON
+      )
+        return INVALID
+      const field = (value) =>
+        typeof value === "string" &&
+        value.length <= 16384 &&
+        /^[a-zA-Z0-9_-]+$/.test(value)
+      if (!field(answer.id) || !field(answer.authenticatorData)) return INVALID
+      const credential = {
+        type: "public-key",
+        id: answer.id,
+        rawId: answer.id,
+        clientDataJSON: vault.clientDataJSON,
+        authenticatorAttachment: "cross-platform",
+        authenticatorData: answer.authenticatorData,
+      }
+      if (req.operation === "create") {
+        if (
+          !field(answer.attestationObject) ||
+          !field(answer.publicKey) ||
+          vault.exclude.includes(answer.id)
+        )
+          return INVALID
+        Object.assign(credential, {
+          publicKeyAlgorithm: -7,
+          publicKey: answer.publicKey,
+          attestationObject: answer.attestationObject,
+          transports: ["hybrid"],
+        })
+      } else {
+        if (
+          !field(answer.signature) ||
+          !field(answer.userHandle) ||
+          (vault.allow.length && !vault.allow.includes(answer.id))
+        )
+          return INVALID
+        Object.assign(credential, {
+          signature: answer.signature,
+          userHandle: answer.userHandle,
+        })
+      }
+      const finish = pending.resolveDecision
+      pending.resolveDecision = null
+      pending.phase = "working"
+      finish({ approved: true, uid, credential })
       return { ok: true, value: status() }
     }
 

@@ -94,6 +94,11 @@ export const securityKeyBridgePreload = Object.freeze({
         ? { pin: opts.pin }
         : undefined
     ),
+  completeVault: (
+    id: string,
+    uid: string,
+    answer: Record<string, string | undefined>
+  ) => invoke("complete-vault", id, uid, answer),
   denyRequest: (requestId: string) => invoke("deny-request", String(requestId)),
   onStatus(callback: (status: SecurityKeyBridgeStatus) => void): () => void {
     const listener = (_event: IpcRendererEvent, value: unknown) => {

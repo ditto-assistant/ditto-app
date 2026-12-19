@@ -1,8 +1,10 @@
-import { createEffect, createSignal, Show } from "solid-js"
+import { createEffect, createSignal, lazy, Show } from "solid-js"
 import { ModalButton } from "@/components/ui/buttons/ModalButton"
 import { KeyRound, ShieldCheck } from "@/components/shell/AppIcons"
 import { msg, T, useT } from "@/i18n"
 import type { DesktopSecurityKeyPendingRequest } from "@/types/desktop"
+
+const WebsitePasskeyApproval = lazy(() => import("./WebsitePasskeyApproval"))
 
 export interface DesktopSecurityKeyApprovalDialogProps {
   request: DesktopSecurityKeyPendingRequest | null
@@ -136,7 +138,7 @@ export default function DesktopSecurityKeyApprovalDialog(
           req().phase === "touch_required" || req().phase === "working"
         const needsPin = () =>
           req().phase === "pin_required" ||
-          req().userVerification === "required"
+          (!req().vault && req().userVerification === "required")
         const canSubmit = () =>
           !submitting() &&
           !isWorking() &&
@@ -156,7 +158,7 @@ export default function DesktopSecurityKeyApprovalDialog(
             aria-labelledby="security-key-approval-title"
             data-testid="desktop-security-key-approval-dialog"
           >
-            <div class="w-full max-w-md rounded-xl border border-border bg-card p-5 shadow-2xl">
+            <div class="max-h-[90vh] overflow-y-auto w-full max-w-md rounded-xl border border-border bg-card p-5 shadow-2xl">
               <div class="flex items-start gap-3">
                 <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                   <KeyRound size={20} />
@@ -167,17 +169,28 @@ export default function DesktopSecurityKeyApprovalDialog(
                     class="text-base font-semibold text-foreground"
                   >
                     <Show
-                      when={isCreate()}
-                      fallback={<T>Approve security key sign-in?</T>}
+                      when={req().vault}
+                      fallback={
+                        <Show
+                          when={isCreate()}
+                          fallback={<T>Approve security key sign-in?</T>}
+                        >
+                          <T>Approve registering a security key?</T>
+                        </Show>
+                      }
                     >
-                      <T>Approve registering a security key?</T>
+                      <Show
+                        when={isCreate()}
+                        fallback={<T>Sign in with a passkey?</T>}
+                      >
+                        <T>Save a passkey?</T>
+                      </Show>
                     </Show>
                   </h2>
                   <p class="mt-1 text-sm text-muted-foreground">
                     <T>
-                      Ditto&apos;s cloud browser wants to use a security key
-                      connected to this computer. Approve only if you expect
-                      this prompt.
+                      Check the website before approving this request from your
+                      cloud browser.
                     </T>
                   </p>
                 </div>
@@ -218,6 +231,31 @@ export default function DesktopSecurityKeyApprovalDialog(
                 </Show>
               </div>
 
+              <Show
+                when={
+                  req().phase === "awaiting_approval" &&
+                  !req().crossOrigin &&
+                  req().vault &&
+                  window.dittoDesktop?.securityKeyBridge?.completeVault &&
+                  req().requestId
+                }
+                keyed
+              >
+                {(id) => {
+                  const request = req()
+                  return (
+                    <WebsitePasskeyApproval
+                      request={{ ...request, vault: request.vault! }}
+                      current={() =>
+                        props.request?.requestId === id &&
+                        props.request.phase === "awaiting_approval" &&
+                        props.request.vault?.clientDataJSON ===
+                          request.vault?.clientDataJSON
+                      }
+                    />
+                  )
+                }}
+              </Show>
               <Show when={req().crossOrigin}>
                 <div
                   class="mt-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-200"
@@ -297,7 +335,9 @@ export default function DesktopSecurityKeyApprovalDialog(
                     onClick={() => void handleApprove()}
                     data-testid="security-key-approve-btn"
                   >
-                    <T>Approve once</T>
+                    <Show when={req().vault} fallback={<T>Approve once</T>}>
+                      <T>Use hardware key</T>
+                    </Show>
                   </ModalButton>
                 </Show>
               </div>

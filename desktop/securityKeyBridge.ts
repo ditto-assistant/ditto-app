@@ -1,4 +1,10 @@
-import { app, BrowserWindow, ipcMain, powerMonitor } from "electron"
+import {
+  app,
+  BrowserWindow,
+  ipcMain,
+  Notification,
+  powerMonitor,
+} from "electron"
 import type { IpcMainInvokeEvent, WebContents } from "electron"
 import { join, resolve } from "node:path"
 
@@ -31,6 +37,8 @@ export function registerSecurityKeyBridge(
   let closing: Promise<void> | undefined
 
   const emit = (status: unknown) => {
+    if (!(status as { pendingRequest?: unknown })?.pendingRequest)
+      notice?.close()
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed() && options.isAppContents(window.webContents)) {
         window.webContents.send(SECURITY_KEY_EVENT_CHANNEL, status)
@@ -40,11 +48,33 @@ export function registerSecurityKeyBridge(
 
   // Bring the Ditto Desktop window to the user's attention whenever a site in
   // the cloud computer requests hardware security key approval.
-  const onPrompt = () => {
+  let notice: Notification | undefined
+  const onPrompt = (summary?: { operation?: string; phase?: string }) => {
     const win = BrowserWindow.getAllWindows().find(
       (w) => !w.isDestroyed() && options.isAppContents(w.webContents)
     )
     if (!win) return
+    if (
+      !win.isFocused() &&
+      summary?.phase === "awaiting_approval" &&
+      Notification.isSupported()
+    ) {
+      notice?.close()
+      notice = new Notification({
+        title:
+          summary.operation === "create"
+            ? "Save a passkey?"
+            : "Sign in with a passkey?",
+        body: "Open Ditto to review the website and approve this request.",
+      })
+      notice.on("click", () => {
+        if (!win.isDestroyed()) {
+          win.show()
+          win.focus()
+        }
+      })
+      notice.show()
+    }
     if (win.isMinimized()) win.restore()
     win.show()
     win.focus()
