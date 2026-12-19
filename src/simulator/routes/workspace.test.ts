@@ -71,7 +71,11 @@ import {
 } from "@/api/orgInference"
 import { fetchWithDittoHeaders } from "../mockFetch"
 import { fetchDittoAPI } from "../mockFetchDittoAPI"
-import { findApp, resetWorkspaceSimulatorState } from "./workspaceState"
+import {
+  findApp,
+  resetWorkspaceSimulatorState,
+  workspace,
+} from "./workspaceState"
 
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE"
 
@@ -602,6 +606,35 @@ describe("simulator apps and dedicated graphs", () => {
     expect(kgs.knowledgeGraphs.some((g) => g.appID === "weather-app")).toBe(
       false
     )
+  })
+
+  it("enforces company manager authorization when inheriting company ownership from a parent Space", async () => {
+    // Manager can create a subspace under a company Space they manage.
+    const allowed = await ok("/api/v5/graphs", AppResponseSchema, {
+      method: "POST",
+      body: {
+        name: "Legal",
+        description: "Manage corporate legal matters",
+        parent: "omniaura/ditto",
+      },
+    })
+    expect(allowed.alias).toBe("omniaura/ditto/legal")
+    expect(allowed.description).toBe("Manage corporate legal matters")
+
+    // Non-manager member cannot inherit company ownership via parentGroupId.
+    const company = workspace.companies.find((c) => c.id === "sim-company")
+    if (!company) throw new Error("expected seeded sim-company")
+    company.role = "member"
+
+    const deniedById = await fetchWithDittoHeaders("/api/v5/graphs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Unauthorized Subspace",
+        parentGroupId: "ditto",
+      }),
+    })
+    expect(deniedById.status).toBe(403)
   })
 })
 

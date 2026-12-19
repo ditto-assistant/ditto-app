@@ -555,8 +555,16 @@ export const workspaceGraphRoutes: SimulatorRoute[] = [
       )
       if (graphMatch?.appID) parent = findApp(graphMatch.appID)
     }
-    if (parent?.companyId && !companyId) {
-      companyId = parent.companyId
+    if (parent?.companyId) {
+      if (companyId && companyId !== parent.companyId) {
+        return failure(400, "Parent Space belongs to a different company")
+      }
+      if (!companyId) {
+        const parentCompany = findCompany(parent.companyId)
+        if (!parentCompany || !isManager(parentCompany))
+          return failure(403, "Only company managers can add Spaces")
+        companyId = parent.companyId
+      }
     }
     const app = newApp({
       name,

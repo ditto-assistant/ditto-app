@@ -195,12 +195,13 @@ export function CreateSpaceDialog(props: CreateSpaceDialogProps) {
       if (g.mode !== "personal" && g.mode !== "company") continue
       // Only personal Spaces the caller owns can host personal subspaces.
       if (g.mode === "personal" && !g.owned) continue
-      // External guests on a company Space are not org members and cannot
-      // create subspaces inside that organization.
+      // Membership is unknown while /api/v5/companies is pending, so do not
+      // offer company Spaces as parents until the caller's membership is known.
       if (
         g.mode === "company" &&
-        activeCompanyIds &&
-        (!g.companyID || !activeCompanyIds.has(g.companyID))
+        (!activeCompanyIds ||
+          !g.companyID ||
+          !activeCompanyIds.has(g.companyID))
       ) {
         continue
       }

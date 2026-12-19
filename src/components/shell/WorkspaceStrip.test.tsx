@@ -8,6 +8,7 @@ import { setTestFlags } from "@/test/featureFlags"
 const mocks = vi.hoisted(() => ({
   activeAlias: "main",
   activeWorkspace: vi.fn(),
+  companiesPending: false,
   companies: [] as Array<{
     id: string
     name: string
@@ -55,11 +56,19 @@ vi.mock("@/hooks/useAppStore", () => ({
 
 vi.mock("@/hooks/useCompanies", () => ({
   useCompanies: () => ({
-    isPending: false,
-    status: "success",
+    get isPending() {
+      return mocks.companiesPending
+    },
+    get status() {
+      return mocks.companiesPending ? "pending" : "success"
+    },
     fetchStatus: "idle",
-    dataUpdatedAt: 1,
-    data: { companies: mocks.companies },
+    get dataUpdatedAt() {
+      return mocks.companiesPending ? 0 : 1
+    },
+    get data() {
+      return mocks.companiesPending ? undefined : { companies: mocks.companies }
+    },
   }),
 }))
 
@@ -175,6 +184,7 @@ describe("WorkspaceStrip", () => {
     vi.useFakeTimers()
     setTestFlags({})
     mocks.activeAlias = "main"
+    mocks.companiesPending = false
     mocks.companies = []
     mocks.createSpacePending = false
     mocks.createSpaceMutate.mockReset()
@@ -721,6 +731,29 @@ describe("WorkspaceStrip", () => {
     expect(mocks.setActiveGraphAlias).toHaveBeenCalledWith(
       "acme/ditto/subnet/legal"
     )
+  })
+
+  it("hides company parent options while organization membership is still loading", () => {
+    setTestFlags({})
+    mocks.companiesPending = true
+    mocks.workspaces.mockReturnValue([personal, company, nested, readOnly])
+    render(() => <WorkspaceStrip compact />)
+    openMenu()
+
+    selectMenuItem(
+      within(screen.getByRole("menu")).getByRole("menuitem", {
+        name: "New Space",
+      })
+    )
+
+    const dialog = screen.getByRole("dialog", { name: "New Space" })
+    const locationSelect = within(dialog).getByTestId(
+      "create-space-location"
+    ) as HTMLSelectElement
+    const optionValues = Array.from(locationSelect.options).map((o) => o.value)
+    expect(optionValues).toContain("personal")
+    expect(optionValues).not.toContain("parent:acme/ditto/subnet")
+    expect(optionValues).not.toContain("parent:acme")
   })
 
   it("defers switching to the created Space until a surface leave guard allows it", async () => {
