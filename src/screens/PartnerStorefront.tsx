@@ -15,7 +15,8 @@ export default function PartnerStorefront() {
   const { user, isLoading } = useAuth()
   const id = () => params.id ?? ""
   const page = useQuery(() => ({
-    queryKey: ["partner-storefront", id()],
+    queryKey: ["partner-storefront", id(), user()?.uid ?? "public"],
+    enabled: !isLoading(),
     queryFn: () => getStorePage(id()),
     retry: false,
   }))
