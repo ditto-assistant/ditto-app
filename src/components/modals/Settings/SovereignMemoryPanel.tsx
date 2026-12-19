@@ -383,7 +383,10 @@ export default function SovereignMemoryPanel() {
             when={
               local.isSuccess &&
               roster.isSuccess &&
-              (localEnrolled() || !localDeviceId())
+              (localEnrolled() ||
+                !localDeviceId() ||
+                (localData()?.pendingJoin &&
+                  !devices().some((d) => d.deviceId === localDeviceId())))
             }
           >
             <DevicePairing existing={localEnrolled()} onRestored={onRestored} />

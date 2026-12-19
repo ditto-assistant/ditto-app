@@ -43,6 +43,40 @@ async function fixture() {
   }
 }
 describe("one vault", () => {
+  it("resumes an interrupted join with the pinned device and small clock skew", async () => {
+    const { ctx, browser, request } = await fixture()
+    const now = Date.now()
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now + 10000)
+    try {
+      const invite = await createIntroduction(ctx)
+      clock.mockReturnValue(now)
+      const offline = {
+        ...browser,
+        transport: {
+          ...browser.transport,
+          appendRoster: async () => {
+            throw new Error("offline")
+          },
+        },
+      }
+      await expect(
+        pairDevice(offline, invite, request.passphrase)
+      ).rejects.toThrow("offline")
+      const pending = (await browser.store.loadState(ctx.uid)).pendingJoin
+      expect(pending).toBeTruthy()
+      expect(
+        (await pairDevice(browser, invite, request.passphrase)).deviceId
+      ).toBe(pending)
+      expect(
+        (await browser.store.loadState(ctx.uid)).pendingJoin
+      ).toBeUndefined()
+      await expect(
+        pairDevice(browser, await createIntroduction(ctx), request.passphrase)
+      ).rejects.toThrow()
+    } finally {
+      clock.mockRestore()
+    }
+  })
   it("syncs opaque items across paired devices, isolates facts, supports recovery and revocation", async () => {
     const { ctx, browser, relay, request, code, kgId } = await fixture()
     const vault = await openSecretSession(ctx, request)

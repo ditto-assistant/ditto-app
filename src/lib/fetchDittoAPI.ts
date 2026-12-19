@@ -121,7 +121,7 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
         !/^\/api\/(?:v5\/(?:secrets(?:[/?]|$)|graphs\/[^/?]+\/encryption(?:[/?]|$))|v2\/users\/[^/?]+\/automations\/[^/?]+\/event-triggers$)/.test(
           url
         ) ||
-        /(?:\\|%2e|\/\.\.?\/)/i.test(url))
+        /(?:[\\\t\r\n#]|%2e|%2f|%5c|\/\.\.?(?:[/?]|$))/i.test(url))
     )
       return {
         err: new Error("Vault credentials cannot be sent to this destination"),

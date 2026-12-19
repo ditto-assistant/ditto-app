@@ -83,6 +83,7 @@ function AccountPairing(props: {
         if (current()) {
           props.onRestored(result)
           await Promise.all([
+            client.invalidateQueries({ queryKey: ["secrets", "keyring"] }),
             client.invalidateQueries({ queryKey: [SOVEREIGN_DEVICE_KEY, uid] }),
             client.invalidateQueries({ queryKey: [SOVEREIGN_ROSTER_KEY, uid] }),
             client.invalidateQueries({ queryKey: [SOVEREIGN_STATUS_KEY] }),

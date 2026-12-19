@@ -46,7 +46,12 @@ export function pairDevice(
 ) {
   const { uid, store, transport, current } = ctx
   return withDeviceLock(uid, async () => {
-    if (!current() || (await store.loadDevice(uid)))
+    const existing = await store.loadDevice(uid)
+    if (
+      !current() ||
+      (existing &&
+        (await store.loadState(uid)).pendingJoin !== existing.deviceId)
+    )
       throw new VaultError("already_enrolled_here")
     const match = /^(dev_[a-f0-9]{32})\.(\d{13})\.([\w-]{86})$/.exec(
       invitation.trim()
@@ -54,7 +59,9 @@ export function pairDevice(
     if (!match) throw new VaultError("no_matching_factor")
     const [, id, expires, signature] = match
     const bag = await transport.keybag()
-    const roster = await loadVerifiedRoster(bag, uid)
+    const roster = await loadVerifiedRoster(bag, uid, existing?.identityPub)
+    if (existing && roster.devices.has(existing.deviceId))
+      throw new VaultError("already_enrolled_here")
     const peer = roster.devices.get(id)
     if (
       peer?.status !== "active" ||
@@ -68,7 +75,8 @@ export function pairDevice(
     const valid = () =>
       current() &&
       Number(expires) > Date.now() &&
-      Number(expires) <= Date.now() + lifetime
+      // Allow an issuer clock up to 15 seconds ahead. Never relax expiry.
+      Number(expires) <= Date.now() + lifetime + 15000
     if (!valid()) throw new VaultError("no_matching_factor")
     return restoreWithFactor(
       {

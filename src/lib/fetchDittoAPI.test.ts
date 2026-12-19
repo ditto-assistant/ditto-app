@@ -1322,6 +1322,11 @@ describe("legacy password boundary", () => {
     for (const url of [
       "/api/v5/sovereign/enroll",
       "/api/v5/secrets/../elsewhere",
+      "/api/v5/secrets/..",
+      "/api/v5/secrets/..?x",
+      "/api/v5/secrets/.\t.",
+      "/api/v5/secrets/.#x",
+      "/api/v5/secrets/%2e%2e",
       "https://example.invalid/api/v5/secrets",
       () => "/api/v5/secrets",
     ]) {

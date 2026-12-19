@@ -118,6 +118,13 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
     setBusy(false)
     setItems(null)
   }
+  const armTimeout = () => {
+    clearTimeout(timeout)
+    timeout = setTimeout(() => {
+      if (busy()) setFailed(true)
+      lock()
+    }, 120000)
+  }
   const visibility = () => {
     if (document.hidden) lock()
   }
@@ -147,7 +154,7 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
       session = opened
       setItems(rows)
       setFailed(false)
-      timeout = setTimeout(lock, 120000)
+      armTimeout()
     } catch (e) {
       opened.close()
       throw e
@@ -156,6 +163,7 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
   const run = async (action: (active: Session) => Promise<void>) => {
     if (!session || busy()) return
     const attempt = generation
+    armTimeout()
     setBusy(true)
     try {
       await action(session)
