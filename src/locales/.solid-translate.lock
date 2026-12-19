@@ -77929,6 +77929,18 @@
     "When a public Space offers a trial, start a temporary chat to ask Ditto about its published notes or a selected topic alongside your own memories. The chat stays temporary, and you can remove the Space or continue in a new chat without it.": {
       "hash": "281e96f0dff43a8e",
       "source": "When a public Space offers a trial, start a temporary chat to ask Ditto about its published notes or a selected topic alongside your own memories. The chat stays temporary, and you can remove the Space or continue in a new chat without it."
+    },
+    "Continue with ChatGPT": {
+      "hash": "54f19947592ebdfd",
+      "source": "Continue with ChatGPT"
+    },
+    "Sign in with ChatGPT": {
+      "hash": "f6de648021fda93b",
+      "source": "Sign in with ChatGPT"
+    },
+    "When this option is available, choose Continue with ChatGPT on the sign-in screen to sign in with your ChatGPT account.": {
+      "hash": "9d3c0a47da26a5b1",
+      "source": "When this option is available, choose Continue with ChatGPT on the sign-in screen to sign in with your ChatGPT account."
     }
   }
 }
