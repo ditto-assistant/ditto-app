@@ -594,6 +594,66 @@ describe("updateService", () => {
       expect(mockRegistration.update).toHaveBeenCalledTimes(1)
     })
 
+    // #2726: on a cold first load `onRegistered` fires while the first worker
+    // is still installing. `update()` queues behind that install, so the
+    // initial check used to time out and log a failure on every first visit.
+    it("skips the update check while a worker is still installing", async () => {
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {})
+      const registration = {
+        installing: { state: "installing" } as unknown,
+        waiting: null,
+        active: null,
+        // Never settles: the job queue is busy with the install.
+        update: vi.fn(() => new Promise<void>(() => {})),
+      }
+      const { initUpdateService } = await freshImport()
+      initUpdateService()
+      swCallbacks.onRegistered?.(
+        registration as unknown as ServiceWorkerRegistration
+      )
+      await vi.advanceTimersByTimeAsync(10_000)
+
+      expect(registration.update).not.toHaveBeenCalled()
+      expect(errorSpy).not.toHaveBeenCalledWith(
+        "[UpdateService] Update check failed",
+        expect.anything()
+      )
+
+      // Once the install has finished, the periodic check runs as before.
+      registration.installing = null
+      registration.update.mockImplementation(() => Promise.resolve())
+      await vi.advanceTimersByTimeAsync(5 * 60 * 1000)
+      expect(registration.update).toHaveBeenCalledTimes(1)
+    })
+
+    it("logs the elapsed time and worker state with a timed-out check", async () => {
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {})
+      const registration = {
+        installing: null,
+        waiting: null,
+        active: { state: "activated" },
+        update: vi.fn(() => new Promise<void>(() => {})),
+      }
+      const { initUpdateService } = await freshImport()
+      initUpdateService()
+      swCallbacks.onRegistered?.(
+        registration as unknown as ServiceWorkerRegistration
+      )
+      await vi.advanceTimersByTimeAsync(5000)
+
+      expect(errorSpy).toHaveBeenCalledWith(
+        "[UpdateService] Update check failed",
+        {
+          message: "Update check timeout",
+          elapsedMs: 5000,
+          installing: null,
+          waiting: null,
+          active: "activated",
+          controlled: false,
+        }
+      )
+    })
+
     it("should handle localStorage failures gracefully during init", async () => {
       // Make localStorage throw
       mockLocalStorage.getItem.mockImplementation(() => {
