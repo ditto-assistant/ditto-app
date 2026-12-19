@@ -78,7 +78,9 @@
       status.textContent = ""
     } catch {
       if (signal.aborted) return
-      unmount()
+      // A failed refresh cannot confirm a topic change. Keep the existing
+      // graph hidden until revalidation succeeds, preserving chat and draft.
+      host.hidden = true
       status.textContent = "The graph couldn’t load."
       retry.hidden = false
     }
