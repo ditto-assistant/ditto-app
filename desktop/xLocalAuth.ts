@@ -598,7 +598,14 @@ export class XLocalAuthManager {
         pending.push(cached.pending)
         continue
       }
-      if (cached && cached.retryAt > this.now() && !options?.forReply) continue
+      // Explicit replies bypass only negative entries. Authorization performs
+      // a separate fresh check and never uses a display label as proof.
+      if (
+        cached &&
+        cached.retryAt > this.now() &&
+        (cached.username || !options?.forReply)
+      )
+        continue
       const lookup = publicXHandle(
         account.id,
         this.fetchImpl,

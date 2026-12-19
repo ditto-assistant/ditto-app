@@ -1133,7 +1133,9 @@ describe("XLocalAuthManager (device-only local x.com browser session)", () => {
       policy: DEFAULT_X_LOCAL_POLICY,
       cookies: { auth_token: AUTH_TOKEN_SECRET, ct0: CT0_SECRET },
     })
-    const lookupProfile = vi.fn(async () => "Selected")
+    const lookupProfile = vi.fn(
+      async (): Promise<string | undefined> => "Selected"
+    )
     const manager = new XLocalAuthManager({
       vault,
       fetchImpl: async () => new Response(null, { status: 200 }),
@@ -1152,6 +1154,16 @@ describe("XLocalAuthManager (device-only local x.com browser session)", () => {
     )
     expect(verified.handle).toBe("Selected")
     expect(lookupProfile).toHaveBeenCalledTimes(2)
+    lookupProfile.mockResolvedValueOnce(undefined)
+    expect(
+      (await manager.statusWithHandles({ forReply: true })).account?.username
+    ).toBe("Selected")
+    await expect(
+      manager.withSender(id, () =>
+        manager.authorizeBrowserReply(true, "selected", "approve")
+      )
+    ).rejects.toThrow("Nothing was sent")
+    expect(manager.status().account?.username).toBe("Selected")
     lookupProfile.mockResolvedValueOnce("other")
     await expect(
       manager.withSender(id, () =>

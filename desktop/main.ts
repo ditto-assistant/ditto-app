@@ -1865,7 +1865,11 @@ function installNavigationGuards(contents: WebContents): void {
 
   contents.on("will-navigate", (event, navigationURL) => {
     // A background X lookup must never open an external browser.
-    if (isPublicXSession(contents.session)) return event.preventDefault()
+    if (isPublicXSession(contents.session)) {
+      // The lookup's will-frame-navigate guard restricts the exact X paths.
+      if (!navigationURL.startsWith("https://x.com/")) event.preventDefault()
+      return
+    }
     const decision = classifyNavigationURL(navigationURL, desktopAppOrigin, {
       allowAuthNavigation: authNavigationWebContents.has(contents),
       allowConnectionNavigation: connectionPopupWebContents.has(contents),
