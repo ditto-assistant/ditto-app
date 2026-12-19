@@ -1,21 +1,27 @@
 # One vault and trusted device pairing
 
-Proposal for review. This PR leaves both protocols unchanged.
+Draft for review. Ship the backend custody check first. Keep the rollout unchanged until migration and signed-device QA are complete.
 
-## One account setup
+## One local unlock
 
-Sovereign enrollment should create the account vault. After enrollment, Secrets should open with an empty list or an unlock action. Use the same unlock ceremony and recovery kit, with independent keys for memory and credentials.
+An enrolled account uses the same vault passphrase, recovery kit or compatible vault passkey for About you and new Secrets items. Each view still prompts for unlock. Purchase passkeys are a separate approval mechanism.
 
-Today the Secrets API in `src/api/secrets.ts` takes a passphrase in request bodies. Sovereign unlock in `src/lib/sovereign/vault.ts` runs locally. Sending the Sovereign passphrase through the existing API would break that boundary. Keep the current credentials separate until every Secrets operation supports the new protocol.
+Secrets derives an independent item key from the unlocked vault root with HKDF and imports it as a non-exportable AES-GCM key. Item names and values are authenticated together with the account, namespace and random row ID. Only the sealed payload enters ordinary device sync and snapshots. Deleting an item syncs a tombstone. This does not erase previous ciphertext from historical envelopes. Revocation rotates the sync epoch for future writes. It cannot take back previously read data.
 
-Start with a reviewed AgentFlow contract for device-authorized operations scoped to one account, item, action and expiry. Define exactly what an approved executor can read, how it authenticates and how revocation works before enabling credential use. Keep root keys, recovery codes and passphrases on the device. Preserve purchase approvals as a separate permission.
+Secrets and About you share a sync namespace. Any namespace deletion also affects sealed items. Keep destructive operations out of this flow until a separate retention and recovery review. Browser storage and non-exportable keys cannot prevent code running on the trusted app origin from using an unlocked vault.
 
-For existing vaults require explicit unlock and consent. Verify migration and recovery on another device before retiring any prior access path. Support interrupted migrations without overwriting either vault. Test account switching, lost devices, revocation, recovery and rollback using synthetic records.
+## Legacy accounts
+
+The password-based API is available only while the existing custody record explicitly permits it. An unavailable policy, unknown answer or changed account must stop the client before sending credentials. The server also checks custody. Old clients can still send a request before that check, and a legacy request already in flight cannot be recalled.
+
+There is no automatic migration. Accounts using legacy logins, automation grants or Space passphrases should wait to enroll. Existing records remain in place. A migration must verify both unlocks locally, obtain explicit consent and verify recovery before retiring old access. Device-authorized executor access requires a reviewed AgentFlow contract scoped to a specific item, action and expiry. This draft does not expose new private items to automations or autofill.
 
 ## Pair a browser
 
-Both devices sign in to the same account independently. The browser generates new non-exportable device keys locally. An enrolled desktop or mobile device reviews a short-lived pairing request, verifies the browser and account with a QR scan or matching code, and requires local user confirmation. Bind approval to the browser keys, account and single-use request.
+Sign in independently on each device. On the enrolled device choose Pair another device. Transfer the signed invitation to the new device and enter the vault passphrase there. The invitation binds the account, current roster head and two-minute expiry. It does not identify a specific recipient. It is checked locally as an introduction, and provides no independent authorization or decryption capability.
 
-Use an authenticated relay. Extend the signed device roster and encrypted key distribution protocol only after reviewing how the new device verifies the identity and roster history without a recovery factor. Never forward login sessions, existing device private keys, passphrases or recovery kits. Keep PDF recovery available.
+The receiving device verifies the active signer and opens the existing keybag locally. The standard restore flow verifies the roster against the recovered root, generates fresh device keys and signs an ADD. A successful ADD advances the roster and invalidates the invitation. Keep PDF recovery for lost devices and passkey-only vaults. No local port or transfer of session credentials is involved.
 
-Require tests for expiry, cancellation, duplicate requests, mismatched accounts, simultaneous revocation and interrupted enrollment. Verify that clearing browser storage requires a fresh pairing or recovery. Offer a clear removal path for previously paired browsers.
+## Desktop passkeys
+
+The packaged app opens a sandboxed, temporary HTTPS window for purchase passkeys. It uses a separate sign-in and the hosted WebAuthn flow. Use the system browser if sign-in needs a popup, an external provider or an unsupported authenticator. Test real registration, cancellation and focus refresh on signed builds before rollout.

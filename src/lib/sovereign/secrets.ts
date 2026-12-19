@@ -1,0 +1,178 @@
+import { z } from "zod"
+import type { SovereignTransport } from "@/api/sovereignMemory"
+import {
+  bind,
+  fromB64,
+  fromUtf8,
+  randomBytes,
+  toB64,
+  toHex,
+  utf8,
+  zeroize,
+} from "./bytes"
+import { aesGcmOpen, aesGcmSeal, hkdf, namespaceId } from "./crypto"
+import { withDeviceLock } from "./deviceLock"
+import type { LogicalOp } from "./dse1"
+import type { SovereignDeviceStore } from "./opfsStore"
+import { type UnlockRequest, withVaultFactor } from "./unlock"
+import { pullAndMerge, pushMemories, unlockRoot, VaultError } from "./vault"
+
+const prefix = "vault-item:v1:"
+const item = z
+  .object({
+    name: z.string().trim().min(1).max(128),
+    value: z.string().min(1).max(8192),
+  })
+  .strict()
+const sealed = z.object({ nonce: z.string(), ciphertext: z.string() }).strict()
+interface Context {
+  uid: string
+  transport: SovereignTransport
+  store: SovereignDeviceStore
+  current: () => boolean
+}
+
+// The ordinary memory reader, snapshots and local memory store see only sealed
+// items. Opening the inner envelope always requires a fresh vault unlock.
+export async function openSecretSession(ctx: Context, request: UnlockRequest) {
+  const { uid, transport, store } = ctx
+  const kgId = "user_memories_" + uid
+  const device = await store.loadDevice(uid)
+  if (!device || !ctx.current()) throw new VaultError("not_enrolled_here")
+  const bag = await transport.keybag()
+  if (device.identityPub !== bag.rootIdentityPub || !ctx.current())
+    throw new VaultError("keybag_mismatch")
+  const { ns, key } = await withVaultFactor(bag, request, async (factor) => {
+    const { root, lfrk } = await unlockRoot(bag, uid, factor)
+    try {
+      const ns = await namespaceId(root.metaKey, kgId)
+      const raw = await hkdf(lfrk, utf8(uid), "ditto/vault-items/v1/" + ns)
+      try {
+        return {
+          ns,
+          key: await crypto.subtle.importKey("raw", raw, "AES-GCM", false, [
+            "encrypt",
+            "decrypt",
+          ]),
+        }
+      } finally {
+        zeroize(raw)
+      }
+    } finally {
+      zeroize(lfrk, root.metaKey)
+    }
+  })
+  let closed = false
+  const close = () => {
+    closed = true
+  }
+  const check = () => {
+    if (closed || !ctx.current()) {
+      close()
+      throw new VaultError("not_enrolled_here")
+    }
+  }
+  const aad = (id: string) =>
+    bind("ditto/vault-items/v1", utf8(uid), utf8(ns), utf8(id))
+  const run = <T>(
+    fn: (
+      rows: Awaited<ReturnType<typeof store.readMemories>>,
+      write: (op: LogicalOp) => Promise<void>
+    ) => Promise<T>
+  ) =>
+    withDeviceLock(uid, async () => {
+      check()
+      const currentDevice = await store.loadDevice(uid)
+      if (currentDevice?.deviceId !== device.deviceId)
+        throw new VaultError("not_enrolled_here")
+      await pullAndMerge({ uid, transport, store })
+      const state = await store.loadState(uid)
+      if (
+        state.pendingRotation ||
+        state.pendingJoin ||
+        state.namespaces[kgId] !== ns
+      )
+        throw new VaultError("no_epoch_key")
+      const rows = (await store.readMemories(uid)).filter(
+        (row) =>
+          row.namespaceId === ns && row.id.startsWith(prefix) && !row.deleted
+      )
+      check()
+      const result = await fn(rows, async (op) => {
+        check()
+        const time = rows.reduce(
+          (now, row) => Math.max(now, row.updatedAt + 1),
+          Date.now()
+        )
+        await pushMemories({
+          uid,
+          transport,
+          store,
+          kgId,
+          ops: [op],
+          now: () => time,
+        })
+      })
+      check()
+      return result
+    })
+  const open = async (id: string, value: unknown) => {
+    const payload = sealed.parse(value)
+    const bytes = await aesGcmOpen(
+      key,
+      fromB64(payload.nonce),
+      fromB64(payload.ciphertext),
+      aad(id)
+    )
+    try {
+      return item.parse(JSON.parse(fromUtf8(bytes)))
+    } finally {
+      zeroize(bytes)
+    }
+  }
+  return {
+    close,
+    list: () =>
+      run(async (rows) =>
+        Promise.all(
+          rows.map(async (row) => ({
+            id: row.id,
+            name: (await open(row.id, row.value)).name,
+          }))
+        )
+      ),
+    reveal: (id: string) =>
+      run(async (rows) => {
+        const row = rows.find((r) => r.id === id)
+        if (!row) throw new Error("Unknown vault item")
+        return (await open(id, row.value)).value
+      }),
+    save: (name: string, value: string, id?: string) =>
+      run(async (rows, write) => {
+        if (id !== undefined && !rows.some((r) => r.id === id))
+          throw new Error("Unknown vault item")
+        const target = id ?? prefix + toHex(randomBytes(16))
+        const bytes = utf8(JSON.stringify(item.parse({ name, value })))
+        try {
+          const { nonce, ciphertext } = await aesGcmSeal(
+            key,
+            bytes,
+            aad(target)
+          )
+          await write({
+            id: target,
+            value: { nonce: toB64(nonce), ciphertext: toB64(ciphertext) },
+          })
+          return target
+        } finally {
+          zeroize(bytes)
+        }
+      }),
+    remove: (id: string) =>
+      run(async (rows, write) => {
+        if (!rows.some((r) => r.id === id))
+          throw new Error("Unknown vault item")
+        await write({ id, value: null, deleted: true })
+      }),
+  }
+}

@@ -223,6 +223,31 @@ describe("SecurityKeysTabContent", () => {
     })
   })
 
+  it("opens an isolated in-app passkey window on supported desktops", async () => {
+    mockIsBundledDesktopPasskeyUnsupported.mockReturnValue(true)
+    const openExternal = vi.fn(
+      async (): Promise<{ ok: true } | { ok: false; error: string }> => ({
+        ok: true,
+      })
+    )
+    const openPasskeySettings = vi.fn(async () => true)
+    window.dittoDesktop = {
+      openPasskeySettings,
+      platform: "electron",
+      releaseChannel: "production",
+      securityKeyBridge: makeDesktopBridge(makeDesktopStatus()),
+      clearAuthSession: vi.fn(),
+      openExternal,
+      persistWindowStateForSmoke: vi.fn(),
+      onCommand: vi.fn(() => () => {}),
+    }
+
+    const { getByTestId } = renderWithQueryClient()
+    fireEvent.click(getByTestId("add-passkey-btn"))
+    await waitFor(() => expect(openPasskeySettings).toHaveBeenCalledOnce())
+    expect(openExternal).not.toHaveBeenCalled()
+    expect(mockRegisterNewPasskey).not.toHaveBeenCalled()
+  })
   it("starts registration in the browser and refreshes on Desktop focus", async () => {
     mockIsBundledDesktopPasskeyUnsupported.mockReturnValue(true)
     const openExternal = vi.fn(

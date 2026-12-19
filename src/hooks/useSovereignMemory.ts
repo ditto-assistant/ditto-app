@@ -146,6 +146,7 @@ function useInvalidateSovereign() {
   const client = useQueryClient()
   return () =>
     Promise.all([
+      client.invalidateQueries({ queryKey: ["secrets", "keyring"] }),
       client.invalidateQueries({ queryKey: [SOVEREIGN_STATUS_KEY] }),
       client.invalidateQueries({ queryKey: [SOVEREIGN_ROSTER_KEY] }),
       client.invalidateQueries({ queryKey: [SOVEREIGN_DEVICE_KEY] }),

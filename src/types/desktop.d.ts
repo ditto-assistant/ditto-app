@@ -337,6 +337,7 @@ export interface DittoDesktopAPI {
   instagramWrite?: DittoDesktopInstagramWriteAPI
   auth?: DittoDesktopAuthAPI
   clearAuthSession(): Promise<DittoDesktopAuthSessionClearResult>
+  openPasskeySettings?(): Promise<boolean>
   openExternal(url: string): Promise<DittoDesktopOpenExternalResult>
   /**
    * MCP OAuth loopback relay (backend docs/mcp-oauth-loopback-relay.md).

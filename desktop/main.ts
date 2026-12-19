@@ -2174,6 +2174,15 @@ function createMainWindow(): BrowserWindow {
   return mainWindow
 }
 
+ipcMain.handle("desktop:passkey-settings", async (event) => {
+  if (!trustedSender(event) || !desktopAppWebContents.has(event.sender))
+    return false
+  const parent = BrowserWindow.fromWebContents(event.sender)
+  if (!parent) return false
+  const { openPasskeyWindow } = await import("./identity/passkeyWindow")
+  return openPasskeyWindow(parent, desktopReleaseChannel ?? "")
+})
+
 ipcMain.handle("desktop:open-external", async (event, url: unknown) => {
   if (!trustedSender(event)) return { error: "Unauthorized", ok: false }
   if (typeof url !== "string") {

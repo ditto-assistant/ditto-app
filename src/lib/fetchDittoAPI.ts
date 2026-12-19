@@ -91,7 +91,62 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
         : url
     const isForm =
       typeof FormData !== "undefined" && options.body instanceof FormData
+    // Capture the same principal for both calls. Never infer eligibility
+    // from the client feature flag, a missing field, or a cached keyring.
+    const passwordRequest =
+      typeof url === "string" &&
+      (/^\/api\/v5\/(?:secrets(?:[/?]|$)|graphs\/[^/]+\/encryption(?:[/?]|$))/.test(
+        url
+      ) ||
+        url.endsWith("/event-triggers")) &&
+      options.body &&
+      typeof options.body === "object" &&
+      ["passphrase", "currentPassphrase", "newPassphrase", "recoveryCode"].some(
+        (field) =>
+          (options.body as Record<string, unknown>)[field] !== undefined
+      )
+    const principal =
+      options.expectedUserID || passwordRequest
+        ? (options.user ?? (await abortable(options.signal, waitForAuthReady)))
+        : options.user
+    if (options.expectedUserID && principal?.uid !== options.expectedUserID) {
+      const error = new Error("Account scope changed")
+      error.name = "AbortError"
+      throw error
+    }
+    if (passwordRequest) {
+      const base = getAPIBaseURL()
+      if (
+        !principal ||
+        typeof resolvedUrl !== "string" ||
+        !resolvedUrl.startsWith(base + "/api/")
+      )
+        return { err: new Error("Cannot verify vault access") }
+      const policy = await fetchWithDittoHeadersForUser(
+        principal,
+        base + "/api/v5/secrets/keyring",
+        {
+          method: "GET",
+          cache: "no-store",
+          redirect: "error",
+          signal: options.signal,
+        }
+      )
+      if (
+        !policy.ok ||
+        (await policy.json())?.legacyPasswordAllowed !== true ||
+        base !== getAPIBaseURL() ||
+        (await waitForAuthReady())?.uid !== principal.uid
+      ) {
+        return {
+          err: new Error(
+            "Legacy password access unavailable. Unlock your vault on this device."
+          ),
+        }
+      }
+    }
     const requestOptions: RequestInit = {
+      ...(passwordRequest ? { redirect: "error" as const } : {}),
       method: options.method ?? "GET",
       cache: options.cache,
       keepalive: options.keepalive,
@@ -108,14 +163,6 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
         : options.body
           ? JSON.stringify(options.body)
           : undefined,
-    }
-    const principal = options.expectedUserID
-      ? (options.user ?? (await abortable(options.signal, waitForAuthReady)))
-      : options.user
-    if (options.expectedUserID && principal?.uid !== options.expectedUserID) {
-      const error = new Error("Account scope changed")
-      error.name = "AbortError"
-      throw error
     }
     const response = principal
       ? await fetchWithDittoHeadersForUser(

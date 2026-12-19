@@ -1245,3 +1245,77 @@ describe("fetchDittoAPIOrThrow", () => {
     })
   })
 })
+
+describe("legacy password boundary", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockWaitForAuthReady.mockResolvedValue({ uid: "one" })
+  })
+  it.each([
+    "/api/v5/secrets/logins",
+    "/api/v5/secrets/automations/bind",
+    "/api/v5/graphs/sample/encryption/enable",
+    "/api/v2/users/one/automations/sample/event-triggers",
+  ])("also stops password uploads from %s", async (url) => {
+    mockFetchForUser.mockResolvedValueOnce(
+      mockResponse({ legacyPasswordAllowed: false })
+    )
+    expect(
+      (
+        await fetchDittoAPI(url, SimpleSchema, {
+          method: "POST",
+          body: { passphrase: "synthetic" },
+        })
+      ).err
+    ).toBeDefined()
+    expect(mockFetchForUser).toHaveBeenCalledTimes(1)
+    expect(mockFetchForUser.mock.calls[0][2].body).toBeUndefined()
+    expect(mockFetchWithDittoHeaders).not.toHaveBeenCalled()
+  })
+  it.each(["passphrase", "newPassphrase", "currentPassphrase", "recoveryCode"])(
+    "never dispatches %s without affirmative live permission",
+    async (field) => {
+      for (const policy of [
+        { legacyPasswordAllowed: false },
+        {},
+        { legacyPasswordAllowed: "true" },
+      ]) {
+        mockFetchForUser.mockClear()
+        mockFetchForUser.mockResolvedValueOnce(mockResponse(policy))
+        const result = await fetchDittoAPI("/api/v5/secrets", SimpleSchema, {
+          method: "POST",
+          body: { [field]: "synthetic-only" },
+        })
+        expect(result.err).toBeDefined()
+        expect(mockFetchForUser).toHaveBeenCalledTimes(1)
+        expect(mockFetchForUser.mock.calls[0][2]).toMatchObject({
+          method: "GET",
+          cache: "no-store",
+        })
+        expect(JSON.stringify(mockFetchForUser.mock.calls)).not.toContain(
+          "synthetic-only"
+        )
+        expect(mockFetchWithDittoHeaders).not.toHaveBeenCalled()
+      }
+    }
+  )
+  it("allows a legacy account but stops if the account changes during the check", async () => {
+    const submit = () =>
+      fetchDittoAPI("/api/v5/secrets", SimpleSchema, {
+        method: "POST",
+        body: { passphrase: "synthetic" },
+      })
+    mockFetchForUser
+      .mockResolvedValueOnce(mockResponse({ legacyPasswordAllowed: true }))
+      .mockResolvedValueOnce(mockResponse({ message: "ok" }))
+    expect((await submit()).ok?.message).toBe("ok")
+    mockWaitForAuthReady
+      .mockResolvedValueOnce({ uid: "one" })
+      .mockResolvedValueOnce({ uid: "two" })
+    mockFetchForUser.mockResolvedValueOnce(
+      mockResponse({ legacyPasswordAllowed: true })
+    )
+    expect((await submit()).err).toBeDefined()
+    expect(mockFetchForUser).toHaveBeenCalledTimes(3)
+  })
+})

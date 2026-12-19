@@ -157,6 +157,10 @@ vi.mock("@/components/modals/Settings/FeedbackTabContent", () => ({
   default: () => <div>Feedback settings content</div>,
 }))
 
+vi.mock("@/components/sovereign/VaultSecrets", () => ({
+  VaultSecrets: (props: { children: JSX.Element }) => <>{props.children}</>,
+}))
+
 vi.mock("@/components/modals/Settings/SecretsTabContent", () => ({
   default: () => <div>Secrets settings content</div>,
 }))

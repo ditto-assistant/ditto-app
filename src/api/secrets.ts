@@ -4,6 +4,8 @@ import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { Result } from "@/types/common"
 
 /**
+ * Legacy client only. fetchDittoAPI checks live custody before any password
+ * request. Enrolled accounts use lib/sovereign/secrets instead.
  * Client for the per-user secrets vault (backend
  * docs/roadmap/2026-08-per-user-secrets.md).
  *
@@ -65,6 +67,7 @@ export type KeyringWallet = z.infer<typeof KeyringWalletSchema>
 
 export const KeyringSchema = z.object({
   configured: z.boolean(),
+  legacyPasswordAllowed: z.boolean().optional(),
   /** False when the vault is sealed: no server wrapping, so no 3am workflow. */
   unattendedAvailable: z.boolean(),
   rotatedAt: z.string().optional().nullable(),

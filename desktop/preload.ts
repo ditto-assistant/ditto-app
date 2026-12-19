@@ -474,6 +474,8 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
       return () => ipcRenderer.removeListener("desktop:update-state", listener)
     },
   },
+  openPasskeySettings: (): Promise<boolean> =>
+    ipcRenderer.invoke("desktop:passkey-settings"),
   openExternal(url: string): Promise<ExternalOpenResult> {
     return ipcRenderer.invoke("desktop:open-external", url)
   },

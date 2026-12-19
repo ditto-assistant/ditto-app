@@ -998,6 +998,7 @@ interface RestoreInput {
   transport: SovereignTransport
   store: SovereignDeviceStore
   platform: DevicePlatform
+  current?: () => boolean
   /** Known graph ids, to map namespaces back to graphs on this device. */
   kgIds?: string[]
   now?: () => Date
@@ -1124,6 +1125,8 @@ export async function restoreWithFactor(
     // Keep the private keys durable before the relay can accept the ADD,
     // including when the response is lost. A quota error must not add a peer.
     const local = await input.store.readMemories(input.uid)
+    if (input.current && !input.current())
+      throw new VaultError("not_enrolled_here")
     state.pendingJoin = device.deviceId
     await input.store.writeMemories(input.uid, mergeMemories(local, memories))
     await input.store.saveState(input.uid, state)
