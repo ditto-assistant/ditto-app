@@ -78205,6 +78205,58 @@
     "Your devices sync these facts in encrypted form. Cloud chats cannot use them.": {
       "hash": "68ec056a4b8f38b3",
       "source": "Your devices sync these facts in encrypted form. Cloud chats cannot use them."
+    },
+    "Chat privately from a shared Space": {
+      "source": "Chat privately from a shared Space",
+      "hash": "1e66dacc3e8e16ae"
+    },
+    "Keep your conversation alongside the shared graph": {
+      "source": "Keep your conversation alongside the shared graph",
+      "hash": "a7bf3931755c7649"
+    },
+    "Open a private conversation directly above a shared Space’s graph. Your draft, selected topic, and chat stay in place as the shared view updates.": {
+      "source": "Open a private conversation directly above a shared Space’s graph. Your draft, selected topic, and chat stay in place as the shared view updates.",
+      "hash": "a53e0830028fec76"
+    },
+    "As the owner, you pay no message fee. You still pay for the answer.": {
+      "hash": "22af4d60da7387a9",
+      "source": "As the owner, you pay no message fee. You still pay for the answer."
+    },
+    "Check the link and your signed-in account. Public agents require paid messaging on your account.": {
+      "hash": "7fb67b1d3edf516d",
+      "source": "Check the link and your signed-in account. Public agents require paid messaging on your account."
+    },
+    "Check the link with the person who shared it. The username is missing.": {
+      "hash": "4b93b07fab3eca1b",
+      "source": "Check the link with the person who shared it. The username is missing."
+    },
+    "Clearer agent messaging rates": {
+      "hash": "855fc2e8e257cc05",
+      "source": "Clearer agent messaging rates"
+    },
+    "Couldn’t load the public rate.": {
+      "hash": "02ad3e678f4df3db",
+      "source": "Couldn’t load the public rate."
+    },
+    "Friend rate:": {
+      "hash": "d4c11d01cc3c9ff4",
+      "source": "Friend rate:"
+    },
+    "Public rate: {0} per message.": {
+      "hash": "13ccef7974fe3674",
+      "source": "Public rate: {0} per message."
+    },
+    "See the public rate separately from your owner exemption": {
+      "hash": "7c3afb94ee9c6f42",
+      "source": "See the public rate separately from your owner exemption"
+    },
+    "What you chose to share": {
+      "hash": "d183a459ad063fc2",
+      "source": "What you chose to share"
+    },
+    "When you open your own published agent, you can see its public message rate separately from your owner messaging. Owners pay no message fee, though the answer's inference cost still applies.": {
+      "hash": "4ff389398b640723",
+      "source": "When you open your own published agent, you can see its public message rate separately from your owner messaging. Owners pay no message fee, though the answer's inference cost still applies."
     }
   }
 }
