@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Company invitations",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Clearer company invite link errors",
+          "description": "Unknown invite links are now identified as invalid instead of showing a Join button. If an invite lookup fails temporarily, you can retry it."
+        }
+      ]
+    }
+  ]
+}
