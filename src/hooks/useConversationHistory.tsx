@@ -1938,7 +1938,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       if (head?.length) {
         const last = page.items.at(-1)
         const index = last ? head.findIndex((item) => item.id === last.id) : -1
-        if (index >= 0) refreshSize = Math.min(5, head.length - index - 1)
+        if (index >= 0) refreshSize = head.length - index - 1
       }
       cursor = page.nextCursor
     }

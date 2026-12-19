@@ -2964,7 +2964,7 @@ describe("thread rehydration never shows another thread's messages", () => {
     reads.length = 0
     await ctx().refetch()
     expect(rendered()).toEqual(ids.slice(0, 26))
-    expect(reads).toEqual([11, 5, 4, 1, 5])
+    expect(reads).toEqual([11, 9, 1, 5])
   })
 
   it("preserves the compact agent head and normal older page size on refresh", async () => {
