@@ -123,21 +123,25 @@ export default function DocumentEditor(props: {
     }
   }
   onSettled(initialize)
-  onSettled(() => {
-    const handleFind = (event: KeyboardEvent) => {
-      if (event.isComposing) return
-      if (
-        (event.metaKey || event.ctrlKey) &&
-        event.key.toLowerCase() === "f" &&
-        canvas?.contains(event.target as Node)
-      ) {
-        event.preventDefault()
-        openFind()
-      }
+  const handleFindShortcut = (
+    event: KeyboardEvent & { currentTarget: HTMLDivElement }
+  ) => {
+    if (
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.altKey ||
+      event.shiftKey ||
+      event.metaKey === event.ctrlKey ||
+      event.key.toLowerCase() !== "f" ||
+      !editor() ||
+      !(event.target instanceof Node) ||
+      !event.currentTarget.contains(event.target)
+    ) {
+      return
     }
-    document.addEventListener("keydown", handleFind)
-    return () => document.removeEventListener("keydown", handleFind)
-  })
+    event.preventDefault()
+    openFind()
+  }
   onCleanup(() => {
     disposed = true
     props.onAssistantBridge?.(undefined)
@@ -199,6 +203,7 @@ export default function DocumentEditor(props: {
         { "doc-dark-page": darkPage(), "doc-wide": wide() },
       ]}
       style={{ "--doc-zoom": `${zoom()}%` }}
+      onKeyDown={handleFindShortcut}
     >
       <Show
         when={!incompatible()}
