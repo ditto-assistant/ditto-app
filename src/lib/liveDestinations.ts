@@ -511,6 +511,7 @@ const ROUTE_PREFIXES = [
   "/agent/claim",
   "/apps/invite",
   "/companies/join",
+  "/build",
   "/apps/tryout",
   "/graphs/transfers",
   "/kg/claim",

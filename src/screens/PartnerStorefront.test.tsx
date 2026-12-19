@@ -1,0 +1,92 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import PartnerStorefront from "./PartnerStorefront"
+const mocks = vi.hoisted(() => ({
+  navigate: vi.fn(),
+  start: vi.fn(),
+  signedIn: false,
+}))
+vi.mock("@solidjs/router", () => ({
+  useParams: () => ({ id: "pilot" }),
+  useNavigate: () => mocks.navigate,
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => (mocks.signedIn ? { uid: "buyer" } : null),
+    isLoading: () => false,
+  }),
+}))
+vi.mock("@/lib/platform", () => ({ isNativePlatform: () => false }))
+vi.mock("@/api/partnerStorefront", () => ({
+  getStorePage: async () => ({
+    monthlyCents: 9700,
+    showcase: {
+      headline: "Run your practice",
+      builtByName: "Studio",
+      summary: "Client intake",
+      highlights: [],
+    },
+    spaces: [{ agents: 2, workflows: 1, schedules: 0, docs: 3 }],
+  }),
+  startSetup: mocks.start,
+}))
+function mount() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(() => (
+    <QueryClientProvider client={client}>
+      <PartnerStorefront />
+    </QueryClientProvider>
+  ))
+}
+beforeEach(() => {
+  mocks.signedIn = false
+  vi.clearAllMocks()
+})
+afterEach(() => {
+  cleanup()
+  sessionStorage.clear()
+  history.replaceState(null, "", "/")
+})
+it("preserves the storefront through signup without provisioning", async () => {
+  mount()
+  fireEvent.click(await screen.findByText("Sign in or create account"))
+  expect(mocks.navigate).toHaveBeenCalledWith(
+    "/login?redirect=%2Fbuild%2Fpilot"
+  )
+  expect(mocks.start).not.toHaveBeenCalled()
+})
+it("resumes only the signed-in buyer's checkout", async () => {
+  mocks.signedIn = true
+  sessionStorage.setItem("storefront:pilot:buyer", "Practice")
+  mocks.start.mockResolvedValue({ slug: "practice" })
+  mount()
+  await waitFor(() =>
+    expect(mocks.start).toHaveBeenCalledWith("pilot", "Practice", true, "buyer")
+  )
+  expect(await screen.findByText("Your organization is ready")).toBeTruthy()
+  expect(sessionStorage.getItem("storefront:pilot:buyer")).toBeNull()
+})
+it("does not provision a canceled checkout", async () => {
+  mocks.signedIn = true
+  history.replaceState(null, "", "/build/pilot?canceled=true")
+  sessionStorage.setItem("storefront:pilot:buyer", "Practice")
+  mount()
+  expect(await screen.findByText(/Checkout canceled/)).toBeTruthy()
+  expect(mocks.start).not.toHaveBeenCalled()
+})
+it("does not resume another account's saved purchase", async () => {
+  mocks.signedIn = true
+  sessionStorage.setItem("storefront:pilot:other", "Practice")
+  mount()
+  expect(await screen.findByText("Start setup")).toBeTruthy()
+  expect(mocks.start).not.toHaveBeenCalled()
+})
