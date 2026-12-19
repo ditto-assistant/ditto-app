@@ -105,17 +105,20 @@ export default function TemporaryChatSurface() {
   const chat = createMemo(() => activeTemporaryChat())
   const [pendingTrial, setPendingTrial] = createSignal<SpaceTrial>()
   const trial = createMemo(() => chat()?.spaceTrial ?? pendingTrial())
-  createEffect(temporaryChatsScope, (uid) => {
-    setPendingTrial(undefined)
-    if (!uid || uid !== user()?.uid) return
-    const url = new URL(window.location.href)
-    const next = takeTrial(url)
-    if (!next) return
-    history.replaceState(history.state, "", url)
-    surfaces.setTemporaryChatDraft("")
-    setActiveTemporaryChatID(null)
-    setPendingTrial(next)
-  })
+  createEffect(
+    () => [temporaryChatsScope(), user()?.uid] as const,
+    ([uid, viewer]) => {
+      setPendingTrial(undefined)
+      if (!uid || uid !== viewer) return
+      const url = new URL(window.location.href)
+      const next = takeTrial(url)
+      if (!next) return
+      history.replaceState(history.state, "", url)
+      surfaces.setTemporaryChatDraft("")
+      setActiveTemporaryChatID(null)
+      setPendingTrial(next)
+    }
+  )
   const messages = createMemo<readonly TemporaryChatMessage[]>(
     () => chat()?.messages ?? []
   )

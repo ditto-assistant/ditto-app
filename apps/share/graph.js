@@ -5,7 +5,7 @@
   const retry = document.getElementById("public-graph-retry")
   const url =
     "/api/public/graph?" + new URLSearchParams({ handle: host.dataset.handle })
-  let request, dispose
+  let request, dispose, snapshot
   // An edge can cache a missing JS asset while the fleet rolls over.
   // Retry that same version once under a fresh key, including on Try again.
   let loading
@@ -31,8 +31,8 @@
     })
     return loading
   }
-  function clear() {
-    request?.abort()
+  function unmount() {
+    snapshot = undefined
     dispose?.()
     dispose = undefined
     host.replaceChildren()
@@ -41,8 +41,12 @@
       new CustomEvent("ditto:space-select", { bubbles: true, detail: null })
     )
   }
+  function hide() {
+    request?.abort()
+    host.hidden = true
+  }
   async function load() {
-    clear()
+    hide()
     retry.hidden = true
     status.textContent = "Loading graph…"
     const { signal } = (request = new AbortController())
@@ -55,6 +59,13 @@
       if (!response.ok) throw new Error()
       const data = await response.json()
       if (signal.aborted) return
+      const next = JSON.stringify(data)
+      if (dispose && snapshot === next) {
+        host.hidden = false
+        status.textContent = ""
+        return
+      }
+      unmount()
       if (!data.nodes.length) {
         status.textContent = "No public items yet."
         return
@@ -63,21 +74,22 @@
       if (signal.aborted) return
       host.hidden = false
       dispose = window.DittoSpaceGraph.mount(host, data)
+      snapshot = next
       status.textContent = ""
     } catch {
       if (signal.aborted) return
-      clear()
+      unmount()
       status.textContent = "The graph couldn’t load."
       retry.hidden = false
     }
   }
   retry.addEventListener("click", load)
-  window.addEventListener("pagehide", clear)
+  window.addEventListener("pagehide", hide)
   window.addEventListener("pageshow", (e) => {
     if (e.persisted) load()
   })
   document.addEventListener("visibilitychange", () =>
-    document.hidden ? clear() : load()
+    document.hidden ? hide() : load()
   )
   load()
 })()

@@ -34,7 +34,6 @@ function Actions(props: { handle: string; app: string }) {
     setState(undefined)
     setError("")
     setPending(false)
-    setSelected("")
   }
   async function refresh(subscribe = false) {
     if (subscribe && (!state()?.CanSubscribe || pending())) return
@@ -60,12 +59,15 @@ function Actions(props: { handle: string; app: string }) {
             : {}),
         }
       )
-      if (!response.ok) throw new Error()
+      if (!response.ok) {
+        if ([401, 403, 409].includes(response.status)) setState(undefined)
+        throw new Error()
+      }
       const next: State = await response.json()
       if (!signal.aborted) setState(next)
     } catch {
       if (!signal.aborted) {
-        setState(undefined)
+        if (!subscribe) setState(undefined)
         setError(
           subscribe
             ? "Couldn’t confirm subscription. Refresh to check."

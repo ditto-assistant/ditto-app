@@ -38,8 +38,11 @@ export function Layout(props: {
   const { env, title, description, url, image, appearance } = props
   const theme = appearance?.CustomProperties ?? {}
   const styles = [
-    ...(appearance?.AccentHue ? ["--accent-hue:" + appearance.AccentHue] : []),
+    ...(appearance?.AccentHue && Number.isFinite(Number(appearance.AccentHue))
+      ? ["--accent-hue:" + Number(appearance.AccentHue)]
+      : []),
     ...Object.keys(theme)
+      .filter((k) => /^--[a-z-]+$/.test(k) && /^#[\da-f]{6}$/i.test(theme[k]))
       .sort()
       .map((k) => k + ":" + theme[k]),
   ].join(";")
