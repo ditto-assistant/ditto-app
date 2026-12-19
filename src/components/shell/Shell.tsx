@@ -199,6 +199,7 @@ interface ShellProps {
    * screen opts in; embedded/test shells keep showing their chat.
    */
   landOnMobileHome?: boolean
+  readerKey?: string | null
   chatFeed: JSX.Element
 }
 
@@ -465,6 +466,12 @@ export default function Shell(props: ShellProps) {
     if (previous === undefined || count === previous) return
     if (!isDesktop() && sidebarOpen()) closeSidebar()
   })
+  createEffect(
+    () => props.readerKey,
+    (key) => {
+      if (key && !isDesktop() && sidebarOpen()) closeSidebar()
+    }
+  )
   // Phones land on the agents list, not on a chat: a cold launch at the app
   // root (no thread in the URL) opens home. Deep links keep their chat.
   let mobileHomeLanded = initialMobileHomeOpen
