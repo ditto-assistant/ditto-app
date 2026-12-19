@@ -737,13 +737,15 @@ describe("simulated Discord own bot", () => {
     expect(invalid.status).toBe(400)
     expect(getErrorCode(invalid.json)).toBe("discord_command_name_invalid")
 
+    const author = { agentId: "helper", agentUserId: USER }
     const chosen = DiscordInstallSchema.parse(
-      (await post({ commandName: " Northstar-Helper " })).json
+      (await post({ author, commandName: " Northstar-Helper " })).json
     )
     expect(chosen.commandName).toBe("northstar-helper")
     // Connecting again without a choice keeps the bot's command.
     const again = DiscordInstallSchema.parse((await post({})).json)
     expect(again.commandName).toBe("northstar-helper")
+    expect(again.settings?.discordAuthor).toEqual(author)
 
     const rename = (commandName: string) =>
       raw(`/api/v2/users/${USER}/discord/installs/${chosen.id}/command`, {

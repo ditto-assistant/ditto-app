@@ -195,7 +195,7 @@ const CARD_ADAPTERS = [
   defineCardAdapter(
     "discord_bot_setup",
     DiscordBotSetupCardSchema,
-    () => <DiscordBotSetupCard />,
+    (card) => <DiscordBotSetupCard author={card.author} />,
     (_, context) => context.originToolName === "discord_bot_setup"
   ),
   // A provider's API key goes in this card's masked field (DITTO-2731), so it

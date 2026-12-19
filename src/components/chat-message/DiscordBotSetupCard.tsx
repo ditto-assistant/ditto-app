@@ -1,5 +1,6 @@
 import { type Component, Errored, lazy, Loading } from "solid-js"
 import { z } from "zod"
+import { DiscordAuthorSchema } from "@/api/discord"
 import { msg, T, useT } from "@/i18n"
 
 /**
@@ -12,7 +13,11 @@ import { msg, T, useT } from "@/i18n"
  * typed into it is sent to the chat.
  */
 export const DiscordBotSetupCardSchema = z
-  .object({ kind: z.literal("discord_bot_setup"), version: z.string() })
+  .object({
+    kind: z.literal("discord_bot_setup"),
+    version: z.string(),
+    author: DiscordAuthorSchema.extend({ name: z.string() }).optional(),
+  })
   .passthrough()
 
 const DiscordBYOBPanel = lazy(() =>
@@ -21,7 +26,9 @@ const DiscordBYOBPanel = lazy(() =>
   }))
 )
 
-export const DiscordBotSetupCard: Component = () => {
+export const DiscordBotSetupCard: Component<{
+  author?: z.infer<typeof DiscordBotSetupCardSchema>["author"]
+}> = (props) => {
   const t = useT()
   return (
     <section
@@ -45,7 +52,7 @@ export const DiscordBotSetupCard: Component = () => {
             </div>
           }
         >
-          <DiscordBYOBPanel inline />
+          <DiscordBYOBPanel inline author={props.author} />
         </Loading>
       </Errored>
     </section>
