@@ -64,6 +64,7 @@ export type DittoDesktopGoogleMessagesSignInResult =
 
 export interface DittoDesktopGoogleMessagesAPI {
   supportsWebPairing?: boolean
+  setSending?(id: string, enabled: boolean): Promise<boolean>
   openPrivateWindow?(): Promise<{ ok: boolean }>
   signIn(): Promise<DittoDesktopGoogleMessagesSignInResult>
   cancelSignIn(): Promise<{ ok: boolean }>

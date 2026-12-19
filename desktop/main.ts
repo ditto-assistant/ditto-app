@@ -2441,6 +2441,41 @@ ipcMain.handle("desktop:browser-sign-in-cancel", (event) => {
   return { ok: true }
 })
 
+ipcMain.handle(
+  "desktop:google-messages-sending",
+  async (event, id: unknown, enabled: unknown) => {
+    const owner = messagesOwner
+    const valid = () =>
+      !quitting &&
+      trustedSender(event) &&
+      owner &&
+      messagesOwner === owner &&
+      owner === activeDesktopUid &&
+      messagesWeb.activeAccountId() === id
+    try {
+      if (typeof id !== "string" || typeof enabled !== "boolean" || !valid())
+        return false
+      if (enabled) {
+        const answer = await dialog.showMessageBox({
+          type: "question",
+          message: "Allow sending from Ditto?",
+          detail:
+            "You and authorized agents can send texts to any existing Google Messages chat on this account without another confirmation. Carrier charges may apply. Turn this off in Google Messages → Account.",
+          buttons: ["Cancel", "Allow sending"],
+          defaultId: 0,
+          cancelId: 0,
+          noLink: true,
+        })
+        if (answer.response !== 1 || !valid()) return false
+      }
+      messagesWeb.setSending(id, enabled)
+      return true
+    } catch {
+      return false
+    }
+  }
+)
+
 ipcMain.handle("desktop:google-messages-window", async (event) => {
   if (
     quitting ||

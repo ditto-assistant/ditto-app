@@ -100,6 +100,58 @@ describe("useLocalConnectorMessages multi-account attachment delivery", () => {
     resetConnectorLocalAttachments()
   })
 
+  it("does not render a Google Messages draft as a sent bubble", async () => {
+    const accountId = "gm-web-123"
+    setChannels({
+      googlemessages: {
+        status: {
+          connected: true,
+          pairingMethod: "web",
+          user: { id: accountId },
+        },
+        rows: [],
+      },
+    })
+    setLocalSelection({
+      service: "googlemessages",
+      conversation: {
+        id: "101",
+        accountId,
+        title: "Test",
+        kind: "direct",
+        pairingMethod: "web",
+      },
+    })
+    flush()
+    const sessionId = localSessionID("googlemessages", "101", accountId)
+    let reject!: (err: Error) => void
+    mocks.channelSend.mockImplementation(
+      () =>
+        new Promise((_, fail) => {
+          reject = fail
+        })
+    )
+    let dispose!: () => void
+    let thread!: ReturnType<typeof useLocalConnectorMessages>
+    createRoot((d) => {
+      dispose = d
+      thread = useLocalConnectorMessages(() => sessionId)
+    })
+    try {
+      await flushMicrotasks()
+      thread.send("test")
+      await flushMicrotasks()
+      expect(mocks.channelSend).toHaveBeenCalledTimes(1)
+      expect(thread.isSending()).toBe(true)
+      expect(thread.messages()).toHaveLength(0)
+      reject(new Error("cancelled"))
+      await flushMicrotasks(10)
+      expect(thread.messages()).toHaveLength(0)
+      expect(thread.isSending()).toBe(false)
+    } finally {
+      dispose()
+    }
+  })
   it("shows optimistic attachment preview, reconciles canonical receipt without duplicates, and ignores other account events", async () => {
     setLocalSelection({
       service: "discord",

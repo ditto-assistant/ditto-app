@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from "vitest"
 import { sendWebText } from "./googleMessagesWebSend"
 const confirm = vi.hoisted(() => vi.fn())
 vi.mock("electron", () => ({ dialog: { showMessageBox: confirm } }))
-function fixture() {
+function fixture(inDitto = false) {
   document.body.innerHTML = `<mws-conversations-list><a class="selected" aria-selected="true" href="/web/u/0/conversations/abc="><span class="conversation-name">Example</span></a></mws-conversations-list>
  <mws-messages-list><mws-message-wrapper msg-id="baseline"></mws-message-wrapper></mws-messages-list>
  <mws-message-compose><mws-autosize-textarea><div contenteditable="true" role="textbox"></div></mws-autosize-textarea><mws-message-send-button><button class="send-button" hidden></button><button class="send-button"></button></mws-message-send-button></mws-message-compose>`
@@ -53,8 +53,9 @@ function fixture() {
       () => {},
       () => {
         before()
-        review()
-      }
+        if (!inDitto) review()
+      },
+      inDitto
     )
   return { field, button, clicked, send, before, review }
 }
@@ -169,7 +170,7 @@ it("does not accept pending outgoing rows", async () => {
   expect(clicked).toHaveBeenCalledTimes(1)
 })
 
-it("never clicks Send itself or reports success when the user takes no action", async () => {
+it("in review mode never clicks Send itself or reports success when the user takes no action", async () => {
   vi.useFakeTimers()
   const { review, clicked, send } = fixture()
   review.mockImplementation(() => {})
@@ -188,4 +189,45 @@ it("does not offer a send without a receipt boundary", async () => {
   await result
   expect(review).not.toHaveBeenCalled()
   expect(before).not.toHaveBeenCalled()
+})
+
+it("sends once inside Ditto when enabled without presenting a draft", async () => {
+  confirm.mockClear()
+  const { button, field, clicked, send, before, review } = fixture(true)
+  button.onclick = () => {
+    expect(before).toHaveBeenCalledTimes(1)
+    expect(field.textContent).toBe("hello")
+    field.textContent = ""
+    document.querySelector("mws-messages-list")!.innerHTML +=
+      '<mws-message-wrapper is-outgoing="true" msg-id="new"><mws-text-message-part><span class="text-msg-content">hello</span></mws-text-message-part></mws-message-wrapper>'
+  }
+  expect(await send()).toMatchObject({ id: "new" })
+  expect(clicked).toHaveBeenCalledTimes(1)
+  expect(confirm).not.toHaveBeenCalled()
+  expect(review).not.toHaveBeenCalled()
+})
+it.each(["draft", "pane", "revocation", "boundary"])(
+  "blocks changed %s at final submit",
+  async (kind) => {
+    const { field, clicked, send, before } = fixture(true)
+    before.mockImplementation(() => {
+      const pane = document.querySelector("mws-messages-list")!
+      if (kind === "draft") field.textContent = "different"
+      if (kind === "pane") pane.setAttribute("data-conversation-id", "other")
+      if (kind === "revocation") throw new Error("revoked")
+      if (kind === "boundary")
+        pane.innerHTML +=
+          '<mws-message-wrapper msg-id="other"></mws-message-wrapper>'
+    })
+    await expect(send()).rejects.toThrow()
+    expect(clicked).not.toHaveBeenCalled()
+  }
+)
+it("never retries an unacknowledged submission", async () => {
+  vi.useFakeTimers()
+  const { clicked, send } = fixture(true)
+  const result = expect(send()).rejects.toThrow("unknown")
+  await vi.runAllTimersAsync()
+  await result
+  expect(clicked).toHaveBeenCalledTimes(1)
 })

@@ -25,6 +25,7 @@ type Profile = {
   restoringUntil: number
   pending: boolean
   connected: boolean
+  sendRevision: number
   queue: Promise<void>
 }
 
@@ -105,6 +106,7 @@ export class GoogleMessagesWeb {
       restoringUntil: create ? 0 : Date.now() + 20_000,
       pending: false,
       connected: false,
+      sendRevision: 0,
       queue: Promise.resolve(),
     }
     return this.profile
@@ -175,11 +177,46 @@ export class GoogleMessagesWeb {
       throw changed()
   }
 
+  private allowed(profile: Profile) {
+    try {
+      return (
+        readFileSync(this.marker(profile.owner) + ".send", "utf8") ===
+        profile.id
+      )
+    } catch {
+      return false
+    }
+  }
+
+  setSending(id: string, enabled: boolean) {
+    const profile = this.current()
+    if (
+      !profile.connected ||
+      profile.pending ||
+      id !== profile.id ||
+      this.saved(profile.owner) !== id
+    )
+      throw changed()
+    const file = this.marker(profile.owner) + ".send"
+    if (enabled) writeFileSync(file, id, { mode: 0o600 })
+    else this.removePermission(profile.owner)
+    profile.sendRevision++
+  }
+
+  private removePermission(owner: string) {
+    try {
+      unlinkSync(this.marker(owner) + ".send")
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
+    }
+  }
+
   private state(profile: Profile) {
     return {
       configured: true,
       readOnly: false,
       connected: profile.connected,
+      sendInDitto: profile.connected && this.allowed(profile),
       restoring: profile.restoringUntil > Date.now(),
       loginPending: profile.pending,
       pairingMethod: "web",
@@ -299,12 +336,16 @@ export class GoogleMessagesWeb {
       typeof options.beforeSend !== "function"
     )
       throw changed()
+    const revision = profile.sendRevision
+    const inDitto = this.allowed(profile)
     let presented = false
     const verify = () => {
       this.check(profile, win)
       if (
         !profile.connected ||
         profile.pending ||
+        revision !== profile.sendRevision ||
+        (inDitto && !this.allowed(profile)) ||
         (!presented && win.isVisible()) ||
         !onMessages(win.webContents)
       )
@@ -312,12 +353,21 @@ export class GoogleMessagesWeb {
     }
     return this.serialize(profile, async () => {
       try {
-        const ack = await sendWebText(win.webContents, id, text, verify, () => {
-          options.beforeSend()
-          presented = true
-          win.show()
-          win.focus()
-        })
+        const ack = await sendWebText(
+          win.webContents,
+          id,
+          text,
+          verify,
+          () => {
+            verify()
+            options.beforeSend()
+            if (inDitto) return
+            presented = true
+            win.show()
+            win.focus()
+          },
+          inDitto
+        )
         verify()
         return { ...ack, accountId: profile.id, nonce: actionId }
       } finally {
@@ -341,6 +391,7 @@ export class GoogleMessagesWeb {
     const id = this.saved(owner)
     // Revoke synchronously. Retry abandoned purges even after a restart.
     const marker = this.marker(owner)
+    this.removePermission(owner)
     const prefix = basename(marker) + ".revoked-"
     if (id) renameSync(marker, marker + ".revoked-" + id)
     let names: string[]

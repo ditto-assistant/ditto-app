@@ -1436,6 +1436,46 @@ describe("Local Discord organized directory UI", () => {
     expect(channelSend).not.toHaveBeenCalled()
   })
 
+  it("shows connected with no detail and enables sending for the current pairing", async () => {
+    const desktop = window.dittoDesktop!
+    const original = desktop.googleMessages
+    const setSending = vi.fn().mockResolvedValue(true)
+    desktop.googleMessages = {
+      signIn: vi.fn(),
+      cancelSignIn: vi.fn(),
+      setSending,
+    }
+    try {
+      const status = {
+        connected: true,
+        configured: true,
+        pairingMethod: "web",
+        user: { id: "gm-web-123", displayName: "Google Messages" },
+      }
+      channelStatus.mockResolvedValue(status)
+      channelConversations.mockResolvedValue([])
+      await refreshChannel("googlemessages")
+      setLocalSelection({ service: "googlemessages" })
+      const DummySurface = (() => null) as unknown as Parameters<
+        typeof LocalChatSurface
+      >[0]["surface"]
+      const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+      const button = await surface.findByRole("button", {
+        name: "Enable sending from Ditto",
+      })
+      expect(surface.queryByText("Checking local connection…")).toBeNull()
+      channelStatus.mockResolvedValue({ ...status, sendInDitto: true })
+      await fireEvent.click(button)
+      expect(setSending).toHaveBeenCalledWith("gm-web-123", true)
+      expect(
+        await surface.findByRole("button", {
+          name: "Turn off sending from Ditto",
+        })
+      ).toBeTruthy()
+    } finally {
+      desktop.googleMessages = original
+    }
+  })
   it("can disconnect an expired Web profile before switching pairing methods", async () => {
     channelStatus.mockResolvedValue({
       connected: false,

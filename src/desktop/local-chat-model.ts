@@ -215,6 +215,7 @@ export interface LocalStatus {
   addAccountPending?: boolean
   multiAccountSupported?: boolean
   multiAccountEnabled?: boolean
+  sendInDitto?: boolean
   pairingEmoji?: string
   pairingMethod?: "google" | "qr" | "web"
   qrDataUrl?: string
