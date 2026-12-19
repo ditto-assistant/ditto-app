@@ -73,9 +73,13 @@ export default function PartnerStorefront() {
       if (current === generation) setBusy(false)
     }
   }
+  let initializedKey: string | undefined
   createEffect(
     () => [storageKey(), Boolean(queryData(page)), isLoading()] as const,
     ([key, loaded, loading]) => {
+      // A query refresh must not clear a completed or in-flight setup.
+      if (initializedKey === key) return
+      initializedKey = undefined
       reset()
       setName("")
       setBusy(false)
@@ -83,6 +87,7 @@ export default function PartnerStorefront() {
       setReady("")
       setPending(false)
       if (loading || !loaded || !user()?.uid || isNativePlatform()) return
+      initializedKey = key
       const saved = sessionStorage.getItem(key)
       if (
         new URLSearchParams(window.location.search).get("canceled") === "true"

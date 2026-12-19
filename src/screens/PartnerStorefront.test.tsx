@@ -46,6 +46,7 @@ function mount() {
       <PartnerStorefront />
     </QueryClientProvider>
   ))
+  return client
 }
 beforeEach(() => {
   mocks.signedIn = false
@@ -68,12 +69,15 @@ it("resumes only the signed-in buyer's checkout", async () => {
   mocks.signedIn = true
   sessionStorage.setItem("storefront:pilot:buyer", "Practice")
   mocks.start.mockResolvedValue({ slug: "practice" })
-  mount()
+  const client = mount()
   await waitFor(() =>
     expect(mocks.start).toHaveBeenCalledWith("pilot", "Practice", true, "buyer")
   )
   expect(await screen.findByText("Your organization is ready")).toBeTruthy()
   expect(sessionStorage.getItem("storefront:pilot:buyer")).toBeNull()
+  await client.invalidateQueries({ queryKey: ["partner-storefront", "pilot"] })
+  expect(screen.getByText("Your organization is ready")).toBeTruthy()
+  expect(mocks.start).toHaveBeenCalledTimes(1)
 })
 it("does not provision a canceled checkout", async () => {
   mocks.signedIn = true
