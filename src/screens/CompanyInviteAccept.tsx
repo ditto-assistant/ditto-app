@@ -128,10 +128,9 @@ export default function CompanyInviteAccept() {
   const linkNotFound = createMemo(
     () => !token() || (info.isSuccess && inviteInfo() == null)
   )
-  // The lookup itself failed (network, server), so validity is unknown.
-  const lookupFailed = createMemo(
-    () => info.isError && inviteInfo() === undefined
-  )
+  // The latest lookup failed (network, server), so validity is unknown. A
+  // failed refetch counts too: an earlier answer is no longer trusted.
+  const lookupFailed = createMemo(() => info.isError)
   const showcase = createMemo(() => {
     const sc = inviteInfo()?.showcase
     return hasShowcaseContent(sc) ? sc : null

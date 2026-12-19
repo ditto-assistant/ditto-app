@@ -142,11 +142,12 @@ function renderInvite() {
     return invalidateQueries(...args)
   }) as typeof queryClient.invalidateQueries
 
-  return render(() => (
+  const view = render(() => (
     <QueryClientProvider client={queryClient}>
       <CompanyInviteAccept />
     </QueryClientProvider>
   ))
+  return { ...view, queryClient }
 }
 
 describe("CompanyInviteAccept", () => {
@@ -461,5 +462,22 @@ describe("CompanyInviteAccept", () => {
       await screen.findByRole("button", { name: "Join Acme" })
     ).toBeInTheDocument()
     expect(document.title).toBe("Join Acme · Ditto")
+  })
+
+  it("offers a retry instead of the join action when a refetch fails", async () => {
+    const { queryClient } = renderInvite()
+
+    await screen.findByRole("button", { name: "Join Acme" })
+
+    mocks.inviteLookupError = new Error("Failed to fetch")
+    await queryClient.refetchQueries({ queryKey: ["company-invite-info"] })
+    flush()
+
+    expect(
+      await screen.findByRole("button", { name: "Try again" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Join Acme" })
+    ).not.toBeInTheDocument()
   })
 })
