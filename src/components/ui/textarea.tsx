@@ -1,6 +1,6 @@
 import { omit } from "solid-js"
 
-import { cn } from "@/lib/utils"
+import { cn } from "@/lib/cn"
 import type { ComponentProps, JSX } from "@solidjs/web"
 
 function Textarea(props: ComponentProps<"textarea">) {
