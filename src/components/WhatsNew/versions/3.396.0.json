@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Explore a published Space",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Explore before subscribing",
+          "description": "When this feature is available for your account, explore a published Space’s graph and open a private guide to ask questions before subscribing. Your guide stays with you as you move between chat views."
+        }
+      ]
+    }
+  ]
+}

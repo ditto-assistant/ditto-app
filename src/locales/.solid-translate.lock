@@ -77741,6 +77741,54 @@
     "When a course Space uses the new layout, its dedicated home organizes lessons by module and helps you continue where you left off with your personal progress.": {
       "hash": "d4cc73d67aa9b4a3",
       "source": "When a course Space uses the new layout, its dedicated home organizes lessons by module and helps you continue where you left off with your personal progress."
+    },
+    "Compute receipts now show the machine size, runtime, and rate for each charge, making it easier to understand how the total was calculated.": {
+      "source": "Compute receipts now show the machine size, runtime, and rate for each charge, making it easier to understand how the total was calculated.",
+      "hash": "f0f97d3a9ad3169f"
+    },
+    "Links connect titles with words in common.": {
+      "source": "Links connect titles with words in common.",
+      "hash": "07532008e61f589f"
+    },
+    "Links show words in common": {
+      "source": "Links show words in common",
+      "hash": "20a0f068b6df78ff"
+    },
+    "Review compute charges": {
+      "source": "Review compute charges",
+      "hash": "17f6e531c3127655"
+    },
+    "See more details on your receipts": {
+      "source": "See more details on your receipts",
+      "hash": "9042e6fd4d041947"
+    },
+    "These titles have words in common.": {
+      "source": "These titles have words in common.",
+      "hash": "1507ffd962809676"
+    },
+    "Could not subscribe. Please try again.": {
+      "hash": "1708a56a77986e36",
+      "source": "Could not subscribe. Please try again."
+    },
+    "Explore a published Space": {
+      "hash": "5c05dfb33ebf791d",
+      "source": "Explore a published Space"
+    },
+    "Explore before subscribing": {
+      "hash": "4c0268c6a01b6730",
+      "source": "Explore before subscribing"
+    },
+    "No published notes yet.": {
+      "hash": "cc3bf8afb962de12",
+      "source": "No published notes yet."
+    },
+    "This Space isn’t ready to open yet. Try again.": {
+      "hash": "367b55bd0f17a16b",
+      "source": "This Space isn’t ready to open yet. Try again."
+    },
+    "When this feature is available for your account, explore a published Space’s graph and open a private guide to ask questions before subscribing. Your guide stays with you as you move between chat views.": {
+      "hash": "ace0ece25a3e3cda",
+      "source": "When this feature is available for your account, explore a published Space’s graph and open a private guide to ask questions before subscribing. Your guide stays with you as you move between chat views."
     }
   }
 }
