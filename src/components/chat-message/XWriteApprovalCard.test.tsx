@@ -991,6 +991,13 @@ describe("XWriteApprovalCard", () => {
         message,
       }))
       const adapter: XWriteBridgeAdapter = {
+        getCapabilities: async () => ({
+          ok: true,
+          capabilities: {
+            browserReplySupported: true,
+            encryptedDmSupported: false,
+          },
+        }),
         getStatus: async () => makeStatus(),
         execute,
         getProposalStatus: async (proposalId) => ({
@@ -1030,6 +1037,7 @@ describe("XWriteApprovalCard", () => {
         fireEvent.click(btn)
       }
       const link = await screen.findByRole("link", { name: "Finish on X" })
+      expect(screen.getByText(/Ditto Browser will switch/)).toBeTruthy()
       const edited = "a & b + c? #idea 🚀"
       fireEvent.input(screen.getByTestId("x-write-draft-textarea"), {
         target: { value: edited },

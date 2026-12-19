@@ -10,7 +10,8 @@
  *   Electron main process via a native OS confirmation dialog showing the
  *   action, resolved target/recipient, and full text. The renderer CANNOT
  *   self-assert `userApproved: true` to bypass `always_ask`.
- * - Every HTTP request (including encrypted DM executors) flows through
+ * - Approved text replies use a verified Ditto Browser profile and the local presence gate.
+ * - Every direct HTTP request (including encrypted DM executors) flows through
  *   `XLocalAuthManager.executeAuthorizedXRequest`, which enforces:
  *   1. Strict HTTPS host allowlist (`x.com`, `api.x.com`, `upload.x.com`, `upload.twitter.com`).
  *   2. `writeApprovalMode` (`"always_ask"` vs opt-in `"allow_autonomous"`).
@@ -25,6 +26,7 @@
  *   - DM text and PINs are NEVER logged, NEVER persisted to disk, and NEVER
  *     echoed in receipts or error messages.
  */
+import { ReplyBlocked, type XBrowserReplyDriver } from "./xBrowserReply"
 import { app, dialog, ipcMain } from "electron"
 import type { BrowserWindow, IpcMainInvokeEvent } from "electron"
 import { createHash, randomUUID } from "node:crypto"
@@ -196,6 +198,7 @@ export interface XWriteProposalStatus {
 }
 
 export interface XWriteCapabilities {
+  readonly browserReplySupported?: boolean
   readonly encryptedDmSupported: boolean
 }
 
@@ -472,8 +475,11 @@ function sanitizeReceiptForLedger(raw: Record<string, unknown>): XWriteReceipt {
 }
 
 export interface XWriteServiceOptions {
+  readonly browserReply?: Pick<XBrowserReplyDriver, "send">
   readonly authManager: Pick<
     XLocalAuthManager,
+    | "authorizeBrowserReply"
+    | "statusWithHandles"
     | "withSender"
     | "executeAuthorizedXRequest"
     | "readSessionCookiesForMainProcess"
@@ -721,6 +727,7 @@ const PRE_DISPATCH_AUTH_ERRORS = new Set<XWriteServiceErrorCode>([
 ])
 
 export class XWriteService {
+  private readonly browserReply?: XWriteServiceOptions["browserReply"]
   private readonly authManager: XWriteServiceOptions["authManager"]
   private readonly confirmWriteAction?: XWriteServiceOptions["confirmWriteAction"]
   private readonly ledger: XWriteProposalLedger
@@ -734,6 +741,7 @@ export class XWriteService {
   private readonly inFlightIdempotencyKeys = new Set<string>()
 
   constructor(options: XWriteServiceOptions) {
+    this.browserReply = options.browserReply
     this.authManager = options.authManager
     this.confirmWriteAction = options.confirmWriteAction
     this.ledger = options.ledger ?? new MemoryXWriteProposalLedger()
@@ -747,6 +755,7 @@ export class XWriteService {
 
   getCapabilities(): XWriteCapabilities {
     return {
+      ...(this.browserReply ? { browserReplySupported: true } : {}),
       encryptedDmSupported: Boolean(this.encryptedDmExecutor),
     }
   }
@@ -1208,7 +1217,15 @@ export class XWriteService {
     markDispatched: () => void
   ): Promise<XWriteReceipt> {
     const presenceReason = presenceReasonForAction(request.action)
-    const secretsToRedact = this.collectSecretsToRedact(request)
+    const browserReply =
+      request.action === "reply_post" &&
+      !request.mediaIds?.length &&
+      this.authManager.getSessionPolicy().writeApprovalMode === "always_ask"
+        ? this.browserReply
+        : undefined
+    const secretsToRedact = browserReply
+      ? []
+      : this.collectSecretsToRedact(request)
 
     const rawMediaIds = request.mediaIds ?? []
     const validMediaIds = rawMediaIds
@@ -1318,13 +1335,71 @@ export class XWriteService {
           )
         }
         const targetUrl = `https://x.com/i/web/status/${targetPostId}`
+        const selected = browserReply
+          ? (await this.authManager.statusWithHandles()).account
+          : undefined
         const userApproved = await this.authorizeInMainProcess({
           action: "reply_post",
-          targetLabel: `Post #${targetPostId}`,
+          targetLabel: browserReply
+            ? `Post #${targetPostId} in Ditto Browser (may switch the active X account)`
+            : `Post #${targetPostId}`,
           targetUrl,
           text,
           mediaCount: mediaEntities.length,
         })
+        if (browserReply) {
+          if (!selected)
+            throw new XWriteServiceError(
+              "not_connected",
+              "Reconnect the selected X account.",
+              true
+            )
+          const auth = await this.authManager.authorizeBrowserReply(
+            userApproved,
+            selected.username,
+            presenceReason
+          )
+          let attempted = false
+          try {
+            const postId = await browserReply.send({
+              handle: auth.handle,
+              targetPostId,
+              text,
+              signal: auth.signal,
+              beforeClick: () => {
+                auth.check()
+                markDispatched()
+                attempted = true
+              },
+            })
+            if (
+              !attempted ||
+              !NUMERIC_ID_REGEX.test(postId) ||
+              postId === targetPostId
+            )
+              throw new Error("Missing receipt")
+            return {
+              action: "reply_post",
+              postId,
+              postUrl: `https://x.com/${auth.handle}/status/${postId}`,
+            }
+          } catch (error) {
+            if (error instanceof ReplyBlocked || !attempted) {
+              throw new XWriteServiceError(
+                "x_api_error",
+                "Ditto Browser stopped before sending. " +
+                  (error instanceof ReplyBlocked
+                    ? error.message
+                    : "Check browser control and sign in to X."),
+                true
+              )
+            }
+            throw new XWriteServiceError(
+              "outcome_uncertain",
+              "Ditto Browser could not confirm this reply. Check X before trying again."
+            )
+          }
+        }
         markDispatched()
         const parsed = await this.postMutation(
           this.tweetMutationName(text),
@@ -1701,6 +1776,7 @@ export type XWriteIpcResult =
   | { ok: false; code: XWriteServiceErrorCode; message?: string }
 
 export interface RegisterXWriteServiceOptions {
+  readonly browserReply?: XWriteServiceOptions["browserReply"]
   readonly authManager: XLocalAuthManager
   readonly trustedSender: (event: IpcMainInvokeEvent) => boolean
   readonly isQuitting: () => boolean
@@ -1767,6 +1843,7 @@ export function registerXWriteService(
 
   const service = new XWriteService({
     authManager: options.authManager,
+    browserReply: options.browserReply,
     confirmWriteAction: options.confirmWriteAction ?? defaultConfirmWriteAction,
     ledger: options.ledger ?? defaultLedger,
     encryptedDmExecutor: options.encryptedDmExecutor,

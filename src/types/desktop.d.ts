@@ -1834,6 +1834,7 @@ export interface DesktopXWriteProposalStatus {
 }
 
 export interface DesktopXWriteCapabilities {
+  readonly browserReplySupported?: boolean
   readonly encryptedDmSupported: boolean
 }
 

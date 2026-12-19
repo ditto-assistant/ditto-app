@@ -151,7 +151,10 @@ import {
   ArtifactDeleteApprovalCard,
   parseArtifactDeleteProposal,
 } from "./ArtifactDeleteApprovalCard"
-import { isXReply404, XWriteApprovalCard } from "./XWriteApprovalCard"
+import {
+  isRecoverableXReplyError,
+  XWriteApprovalCard,
+} from "./XWriteApprovalCard"
 import { parseXWriteProposal } from "@/lib/xWriteClient"
 import { InstagramWriteApprovalCard } from "./InstagramWriteApprovalCard"
 import { parseInstagramWriteProposal } from "@/lib/instagramWriteClient"
@@ -3186,7 +3189,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             ((proposal.status === "awaiting_confirmation" && !resultError) ||
               (proposal.status === "failed" &&
                 interactiveOutput.outcome === "failed" &&
-                isXReply404(interactiveOutput.error) &&
+                isRecoverableXReplyError(interactiveOutput.error) &&
                 proposal.spec.action === "reply_post" &&
                 !proposal.spec.mediaAttachments?.length))
           ) {
