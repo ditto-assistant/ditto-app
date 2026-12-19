@@ -77861,6 +77861,18 @@
     "Your account is connected.": {
       "hash": "14b6a606a232441f",
       "source": "Your account is connected."
+    },
+    "Choose before scanning Gmail": {
+      "hash": "599bbf769863dd5d",
+      "source": "Choose before scanning Gmail"
+    },
+    "Decide whether to scan your inbox": {
+      "hash": "8f7d7cfc2cc83693",
+      "source": "Decide whether to scan your inbox"
+    },
+    "When connecting Gmail, choose whether Ditto should scan recent emails for requests, deadlines, and replies you owe. Skip the scan to connect Gmail without an inbox review.": {
+      "hash": "785b1172aef88b50",
+      "source": "When connecting Gmail, choose whether Ditto should scan recent emails for requests, deadlines, and replies you owe. Skip the scan to connect Gmail without an inbox review."
     }
   }
 }

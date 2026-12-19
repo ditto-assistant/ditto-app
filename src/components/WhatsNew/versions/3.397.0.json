@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose before scanning Gmail",
+      "features": [
+        {
+          "type": "new",
+          "title": "Decide whether to scan your inbox",
+          "description": "When connecting Gmail, choose whether Ditto should scan recent emails for requests, deadlines, and replies you owe. Skip the scan to connect Gmail without an inbox review."
+        }
+      ]
+    }
+  ]
+}
