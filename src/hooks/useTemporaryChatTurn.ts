@@ -265,7 +265,11 @@ export interface TemporaryChatTurn {
    * are uploaded as temporary uploads that are deleted when the session ends.
    * Resolves when the turn ends.
    */
-  send: (text: string, attachments?: TemporaryChatAttachments) => Promise<void>
+  send: (
+    text: string,
+    attachments?: TemporaryChatAttachments,
+    trial?: import("@/lib/spaceTrial").SpaceTrial
+  ) => Promise<void>
   /** Abandon the running turn. What arrived so far stays on screen. */
   cancel: () => void
   /**
@@ -350,7 +354,8 @@ export function useTemporaryChatTurn(): TemporaryChatTurn {
 
   const send = async (
     text: string,
-    attachments?: TemporaryChatAttachments
+    attachments?: TemporaryChatAttachments,
+    trial?: import("@/lib/spaceTrial").SpaceTrial
   ): Promise<void> => {
     const trimmed = text.trim()
     const fileCount = attachmentCount(attachments)
@@ -367,7 +372,9 @@ export function useTemporaryChatTurn(): TemporaryChatTurn {
       const id = activeTemporaryChatID()
       return id ? findTemporaryChat(id) : undefined
     })()
-    if (!chat || isTemporaryChatExpired(chat)) chat = createTemporaryChat()
+    if (trial || !chat || isTemporaryChatExpired(chat))
+      chat = createTemporaryChat(Date.now(), trial)
+    const mount = chat.spaceTrial
     const chatID = chat.id
     const context = temporaryChatTranscriptContext(chat.messages)
     const carried = temporaryChatCarriedDocuments(chat.messages)
@@ -482,8 +489,10 @@ export function useTemporaryChatTurn(): TemporaryChatTurn {
         // No session: with the temporary-chat surface context the backend
         // reads memories for the turn but persists nothing.
         sessionId: null,
-        kgID: activeKgID(),
-        surfaceContext: TEMPORARY_CHAT_SURFACE_CONTEXT,
+        kgID: mount ? undefined : activeKgID(),
+        surfaceContext: mount
+          ? { ...TEMPORARY_CHAT_SURFACE_CONTEXT, spaceTrial: mount }
+          : TEMPORARY_CHAT_SURFACE_CONTEXT,
         clientMessageID: crypto.randomUUID(),
         textCallback: (chunk) => {
           edit((output) => appendText(output, chunk))

@@ -1,0 +1,521 @@
+@import "tailwindcss" source(none);
+@import "./themes.css";
+@import "./artifact-loading.css";
+
+@source "./*.tsx";
+@source "../../src/components/ui/button.tsx";
+
+:root {
+  /* Ditto app palette primitives. Share pages remain Paper Night by default. */
+  --accent-hue: 75;
+  --paper: oklch(97% 0.008 85);
+  --ink: oklch(22% 0.015 60);
+  --bone: oklch(92% 0.018 85);
+  --night-ground: oklch(18% 0.03 260);
+  --night-paper: oklch(22% 0.032 260);
+  --night-paper-accent: oklch(26% 0.028 260);
+
+  /* Semantic tokens, matching ditto-app `.dark` values exactly. */
+  --background: var(--night-ground);
+  --foreground: var(--bone);
+  --card: var(--night-paper);
+  --card-foreground: var(--bone);
+  --primary: oklch(74% 0.12 var(--accent-hue));
+  --primary-hover: oklch(80% 0.115 var(--accent-hue));
+  --primary-foreground: var(--night-ground);
+  --muted: var(--night-paper-accent);
+  --muted-foreground: oklch(76% 0.018 85);
+  --accent: oklch(30% 0.035 260);
+  --destructive: oklch(68% 0.13 28);
+  --border: oklch(35% 0.03 260);
+  --border-strong: oklch(46% 0.035 260);
+  --link: oklch(82% 0.11 var(--accent-hue));
+  --code: oklch(20% 0.03 260);
+  --radius: 0.5rem;
+  --shadow-paper:
+    0 2px 8px -2px color-mix(in oklch, oklch(14% 0.025 260) 38%, transparent),
+    0 4px 16px -4px color-mix(in oklch, oklch(14% 0.025 260) 30%, transparent);
+  color-scheme: dark;
+}
+
+/*
+  User profiles and owned posts follow the owner's saved appearance. These
+  selectors mirror the color-only portion of ditto-app/src/styles/variables.css;
+  service-owned error and sign-in pages retain the default Paper Night palette.
+*/
+html[data-appearance-theme="light"],
+html[data-appearance-theme="sepia"],
+html[data-appearance-theme="high-contrast"],
+html[data-appearance-theme="custom"] {
+  --background: var(--paper);
+  --foreground: var(--ink);
+  --card: oklch(99% 0.006 85);
+  --card-foreground: var(--ink);
+  --primary: oklch(46% 0.105 var(--accent-hue));
+  --primary-hover: oklch(40% 0.095 var(--accent-hue));
+  --primary-foreground: var(--paper);
+  --muted: oklch(92% 0.014 85);
+  --muted-foreground: oklch(42% 0.025 65);
+  --accent: oklch(91% 0.026 78);
+  --destructive: oklch(45% 0.13 28);
+  --border: oklch(78% 0.025 78);
+  --border-strong: oklch(62% 0.035 75);
+  --link: oklch(32% 0.08 340);
+  --code: oklch(94% 0.01 85);
+  --shadow-paper:
+    0 2px 8px -2px color-mix(in oklch, var(--ink) 10%, transparent),
+    0 4px 16px -4px color-mix(in oklch, var(--ink) 8%, transparent);
+  color-scheme: light;
+}
+
+html[data-appearance-theme="sepia"] {
+  --paper: oklch(94% 0.025 80);
+  --ink: oklch(28% 0.04 55);
+  --card: oklch(96% 0.022 80);
+  --muted: oklch(89% 0.03 80);
+  --accent: oklch(88% 0.04 78);
+  --border: oklch(74% 0.04 75);
+  --border-strong: oklch(60% 0.05 75);
+}
+
+html[data-appearance-theme="high-contrast"] {
+  --background: oklch(100% 0 0);
+  --foreground: oklch(0% 0 0);
+  --card: oklch(100% 0 0);
+  --card-foreground: oklch(0% 0 0);
+  --primary: oklch(32% 0.18 var(--accent-hue));
+  --primary-hover: oklch(24% 0.18 var(--accent-hue));
+  --primary-foreground: oklch(100% 0 0);
+  --muted: oklch(94% 0 0);
+  --muted-foreground: oklch(24% 0 0);
+  --accent: oklch(92% 0 0);
+  --border: oklch(0% 0 0);
+  --border-strong: oklch(0% 0 0);
+  --link: oklch(30% 0.2 260);
+  --code: oklch(94% 0 0);
+}
+
+html[data-appearance-theme="midnight"] {
+  --night-ground: oklch(12% 0.035 265);
+  --night-paper: oklch(16% 0.04 265);
+  --night-paper-accent: oklch(20% 0.042 265);
+  --border: oklch(28% 0.045 265);
+  --border-strong: oklch(40% 0.05 265);
+}
+
+html[data-appearance-theme="dark"],
+html[data-appearance-theme="midnight"] {
+  color-scheme: dark;
+}
+
+html[data-appearance-theme="custom"] {
+  --link: var(--primary);
+}
+
+@media (prefers-color-scheme: light) {
+  html[data-appearance-theme="system"] {
+    --background: var(--paper);
+    --foreground: var(--ink);
+    --card: oklch(99% 0.006 85);
+    --card-foreground: var(--ink);
+    --primary: oklch(46% 0.105 var(--accent-hue));
+    --primary-hover: oklch(40% 0.095 var(--accent-hue));
+    --primary-foreground: var(--paper);
+    --muted: oklch(92% 0.014 85);
+    --muted-foreground: oklch(42% 0.025 65);
+    --accent: oklch(91% 0.026 78);
+    --destructive: oklch(45% 0.13 28);
+    --border: oklch(78% 0.025 78);
+    --border-strong: oklch(62% 0.035 75);
+    --link: oklch(32% 0.08 340);
+    --code: oklch(94% 0.01 85);
+    --shadow-paper:
+      0 2px 8px -2px color-mix(in oklch, var(--ink) 10%, transparent),
+      0 4px 16px -4px color-mix(in oklch, var(--ink) 8%, transparent);
+    color-scheme: light;
+  }
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-link: var(--link);
+  --color-code: var(--code);
+  --shadow-paper: var(--shadow-paper);
+  /* Ditto app font stacks: system/Inter sans body, Lora serif headings. */
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", "Roboto", "Oxygen",
+    "Ubuntu", "Cantarell", "Fira Sans", "Droid Sans", "Helvetica Neue",
+    sans-serif;
+  --font-serif: "Lora", "Georgia", "Cambria", "Times New Roman", "Times", serif;
+}
+
+@layer base {
+  ::selection {
+    background: color-mix(in oklch, var(--primary) 28%, transparent);
+  }
+  body {
+    @apply flex min-h-screen flex-col bg-background font-sans text-foreground antialiased;
+  }
+  /* Headings use the app's serif stack (Lora), like ditto-app global.css. */
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: var(--font-serif);
+  }
+}
+
+@layer components {
+  .artifact-outbound-dialog {
+    margin: auto;
+    width: min(28rem, calc(100vw - 2rem));
+    max-height: calc(100dvh - 2rem);
+    overflow: auto;
+    padding: 1.5rem;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--card);
+    color: var(--foreground);
+  }
+  .artifact-outbound-dialog::backdrop {
+    background: color-mix(in srgb, var(--foreground) 35%, transparent);
+  }
+  .artifact-outbound-dialog h2 {
+    font-family: inherit;
+    font-size: 1.25rem;
+    font-weight: 600;
+  }
+  .artifact-outbound-dialog p {
+    margin-top: 0.75rem;
+  }
+  .artifact-outbound-destination {
+    overflow-wrap: anywhere;
+    max-height: 8rem;
+    overflow: auto;
+  }
+  .artifact-outbound-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 1.5rem;
+    margin-top: 1.5rem;
+  }
+  .artifact-outbound-actions button {
+    cursor: pointer;
+    padding: 0.625rem;
+  }
+
+  /* Brand button: the app's default Button variant (bg-primary, gold). */
+  .cta {
+    @apply inline-flex items-center justify-center rounded-md bg-primary px-6 py-2.5 text-base font-semibold text-primary-foreground no-underline shadow-paper transition-all hover:-translate-y-px hover:bg-primary-hover;
+  }
+
+  /*
+    Rendered-markdown styles. These target sanitized goldmark output that
+    templates can't annotate with utility classes, so they stay as CSS.
+  */
+  .markdown-body {
+    color: var(--foreground);
+    line-height: 1.65;
+    overflow-wrap: anywhere;
+    width: 100%;
+  }
+  .markdown-body > * + * {
+    margin-top: 1rem;
+  }
+  .markdown-body a {
+    color: var(--link);
+    text-decoration: underline;
+    text-decoration-color: color-mix(in oklch, var(--link) 45%, transparent);
+    text-underline-offset: 0.18em;
+    transition:
+      color 180ms ease-out,
+      text-decoration-color 180ms ease-out;
+  }
+  .markdown-body a:hover {
+    color: var(--primary);
+    text-decoration-color: currentColor;
+  }
+  .markdown-body h1,
+  .markdown-body h2,
+  .markdown-body h3 {
+    color: var(--foreground);
+    font-weight: 600;
+    line-height: 1.25;
+    margin-top: 1.75rem;
+  }
+  .markdown-body h1 {
+    font-size: 1.55rem;
+  }
+  .markdown-body h2 {
+    font-size: 1.3rem;
+  }
+  .markdown-body h3 {
+    font-size: 1.08rem;
+  }
+  .markdown-body h1:first-child,
+  .markdown-body h2:first-child,
+  .markdown-body h3:first-child {
+    margin-top: 0;
+  }
+  /* Tailwind preflight unstyles lists; restore markers inside markdown. */
+  .markdown-body ul,
+  .markdown-body ol {
+    padding-left: 1.5rem;
+  }
+  .markdown-body ul {
+    list-style: disc;
+  }
+  .markdown-body ol {
+    list-style: decimal;
+  }
+  .markdown-body blockquote {
+    background: color-mix(in oklch, var(--accent) 55%, transparent);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    color: var(--muted-foreground);
+    padding: 0.9rem 1rem;
+  }
+  .markdown-body hr {
+    border: 0;
+    border-top: 1px solid var(--border);
+    margin: 1.5rem 0;
+  }
+  .markdown-body code {
+    background: var(--code);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 0.1rem 0.3rem;
+  }
+  .markdown-body .code-block,
+  .markdown-body pre {
+    background: var(--code);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+  .markdown-body pre {
+    font-size: 0.875rem;
+    line-height: 1.55;
+    overflow-x: auto;
+    padding: 0.875rem 1rem;
+    tab-size: 4;
+  }
+  .code-block > pre {
+    background: transparent;
+    border: 0;
+  }
+  .code-block-header {
+    align-items: center;
+    background: color-mix(in srgb, var(--code) 84%, var(--card));
+    border-bottom: 1px solid var(--border);
+    border-radius: 8px 8px 0 0;
+    color: var(--muted-foreground);
+    display: flex;
+    justify-content: space-between;
+    padding: 0.125rem 0.25rem 0.125rem 0.875rem;
+  }
+  .code-language {
+    font:
+      700 0.6875rem/1.4 ui-monospace,
+      monospace;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  [data-copy-code] {
+    align-items: center;
+    border-radius: 5px;
+    cursor: pointer;
+    display: flex;
+    flex-shrink: 0;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    gap: 0.375rem;
+    min-height: 2.25rem;
+    padding: 0 0.625rem;
+  }
+  [data-copy-code]:hover,
+  [data-copy-code]:focus-visible {
+    background: var(--card);
+    color: var(--foreground);
+  }
+  [data-copy-code]:focus-visible {
+    outline: 2px solid var(--link);
+  }
+  .markdown-body pre code {
+    background: transparent;
+    border: 0;
+    padding: 0;
+  }
+  .markdown-body table {
+    border-collapse: collapse;
+    display: block;
+    overflow-x: auto;
+    width: 100%;
+  }
+  .markdown-body th {
+    background: var(--code);
+    text-align: left;
+  }
+  .markdown-body th,
+  .markdown-body td {
+    border: 1px solid var(--border);
+    padding: 0.5rem 0.75rem;
+  }
+
+  /* Document layout: centered measure with full-bleed media/tables. */
+  .document-body {
+    font-size: 1rem;
+    margin-inline: auto;
+    max-width: 760px;
+    width: 100%;
+  }
+  .document-body > * {
+    margin-left: auto;
+    margin-right: auto;
+    max-width: 39rem;
+  }
+  .document-body > .code-block,
+  .document-body > pre,
+  .document-body > table {
+    max-width: 100%;
+  }
+  .document-body img {
+    display: block;
+    height: auto !important;
+    margin-inline: auto;
+    max-height: 70vh;
+    max-width: 100% !important;
+    object-fit: contain;
+    width: auto !important;
+  }
+  .document-body p:has(> img:only-child) {
+    max-width: min(100%, 39rem);
+    overflow: hidden;
+  }
+  .document-body p:has(> img:only-child) > img:only-child {
+    width: 100% !important;
+  }
+
+  /* PDF.js viewer scaffolding (see assets/pdfjs). */
+  .pdf-viewer {
+    display: grid;
+    gap: 1rem;
+    justify-items: center;
+  }
+  .pdf-viewer iframe,
+  .pdf-viewer object {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    height: min(78vh, 900px);
+    width: 100%;
+  }
+  .pdf-page {
+    /* PDF pages render light regardless of theme. */
+    background: oklch(99% 0.006 85);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    height: auto;
+    max-width: 100%;
+  }
+}
+
+/* Interactive content gets the viewport remaining below trusted attribution,
+   account controls and the compact site footer. Only the iframe scrolls. */
+body.artifact-page {
+  height: 100vh;
+  min-height: 0;
+  overflow: hidden;
+}
+.artifact-view {
+  display: flex;
+  flex: 1 1 0%;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.artifact-frame {
+  display: block;
+  flex: 1 1 0%;
+  min-height: 0;
+  width: 100%;
+  border: 0;
+}
+.artifact-page > footer {
+  flex-shrink: 0;
+  padding: 0.5rem 1rem;
+}
+.artifact-page > footer p {
+  display: inline;
+  margin: 0 0.5rem 0 0;
+}
+.artifact-page > footer .cta {
+  padding: 0.25rem 0.5rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+.artifact-page details > div {
+  max-height: min(22rem, 55vh);
+  overflow-y: auto;
+}
+
+/* Keep dynamic overrides conditional: the minifier removes adjacent vh/dvh
+   declarations as redundant for its modern browser targets. */
+@supports (height: 100dvh) {
+  body.artifact-page {
+    height: 100dvh;
+  }
+  .artifact-page details > div {
+    max-height: min(22rem, 55dvh);
+  }
+}
+#profile-actions {
+  margin: 0 auto 2rem;
+  text-align: center;
+}
+#profile-actions .actions {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+#profile-actions .actions > * {
+  border-radius: 999px;
+  padding: 0 1.25rem;
+  min-height: 44px;
+  font-size: 1rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+#profile-actions .try {
+  color: var(--background);
+  background: var(--foreground);
+}
+#profile-actions .subscribe {
+  color: var(--foreground);
+  background: transparent;
+  border: 1px solid currentColor;
+}
+#profile-actions p {
+  margin: 0.75rem auto 0;
+  max-width: 48ch;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+}

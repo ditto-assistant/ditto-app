@@ -115,7 +115,7 @@
     "firebase:api-referrers:dev": "./scripts/sync-firebase-api-key-referrers.sh dev",
     "firebase:api-referrers:dev:apply": "./scripts/sync-firebase-api-key-referrers.sh dev --apply",
     "firebase:api-referrers:prod": "./scripts/sync-firebase-api-key-referrers.sh prod",
-    "typecheck": "tsgo -p . && tsgo -p apps/auth && tsgo -p packages/sim-runtime",
+    "typecheck": "tsgo -p . && tsgo -p apps/auth && tsgo -p apps/share && tsgo -p packages/sim-runtime",
     "typecheck:watch": "tsgo -p . --watch",
     "typecheck:diagnostics": "tsgo -p . --extendedDiagnostics",
     "prepare": "husky",
