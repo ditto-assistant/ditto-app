@@ -19492,5 +19492,11 @@
   "Zoom In": "Vergrößern",
   "Zoom level": "Zoomstufe",
   "Zoom out": "Verkleinern",
-  "Zoom Out": "Verkleinern"
+  "Zoom Out": "Verkleinern",
+  "Invite link not valid": "Einladungslink ungültig",
+  "Company invite": "Unternehmenseinladung",
+  "Claim {{company}}": "{{company}} übernehmen",
+  "Join {{company}}": "{{company}} beitreten",
+  "This invite link isn't valid. Check that you copied the whole link, or ask a company manager for a new one.": "Dieser Einladungslink ist ungültig. Prüfe, ob du den ganzen Link kopiert hast, oder bitte eine Unternehmensverwaltung um einen neuen.",
+  "Ditto couldn't check this invite link right now. Check your connection and try again.": "Ditto konnte diesen Einladungslink gerade nicht prüfen. Prüfe deine Verbindung und versuche es erneut."
 }

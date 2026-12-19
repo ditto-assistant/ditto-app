@@ -19492,5 +19492,11 @@
   "Zoom In": "Zoom In",
   "Zoom level": "Zoom level",
   "Zoom out": "Zoom out",
-  "Zoom Out": "Zoom Out"
+  "Zoom Out": "Zoom Out",
+  "Invite link not valid": "Invite link not valid",
+  "Company invite": "Company invite",
+  "Claim {{company}}": "Claim {{company}}",
+  "Join {{company}}": "Join {{company}}",
+  "This invite link isn't valid. Check that you copied the whole link, or ask a company manager for a new one.": "This invite link isn't valid. Check that you copied the whole link, or ask a company manager for a new one.",
+  "Ditto couldn't check this invite link right now. Check your connection and try again.": "Ditto couldn't check this invite link right now. Check your connection and try again."
 }
