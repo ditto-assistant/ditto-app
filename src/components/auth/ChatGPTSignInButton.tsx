@@ -34,21 +34,23 @@ export function ChatGPTSignInButton(props: {
   const [error, setError] = createSignal("")
 
   let fetched = false
-  createEffect(() => {
-    if (fetched) return
-    fetched = true
-    const base = props.apiBaseUrl ?? ""
-    void fetch(`${base}/api/v5/auth/chatgpt/status`, {
-      credentials: "include",
-    })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: ChatGPTAuthStatus | null) => {
-        if (data && data.enabled) {
-          setStatus(data)
-        }
+  createEffect(
+    () => props.apiBaseUrl ?? "",
+    (base) => {
+      if (fetched) return
+      fetched = true
+      void fetch(`${base}/api/v5/auth/chatgpt/status`, {
+        credentials: "include",
       })
-      .catch(() => undefined)
-  })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: ChatGPTAuthStatus | null) => {
+          if (data && data.enabled) {
+            setStatus(data)
+          }
+        })
+        .catch(() => undefined)
+    },
+  )
 
   const handleClick = async () => {
     if (pending() || props.disabled) return
