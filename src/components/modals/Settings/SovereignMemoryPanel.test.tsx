@@ -26,7 +26,8 @@ import {
   pushMemories,
   restoreFromRecovery,
 } from "@/lib/sovereign/vault"
-import { setTestFlags } from "@/test/featureFlags"
+import { createSignal, flush } from "solid-js"
+import { setTestFeaturesAnswer, setTestFlags } from "@/test/featureFlags"
 import {
   createMemoryDeviceStore,
   createMemoryRelay,
@@ -36,6 +37,7 @@ import SovereignMemoryPanel, {
 } from "./SovereignMemoryPanel"
 
 const uid = "panel-user"
+const [activeUid, setActiveUid] = createSignal(uid)
 const relayRef = vi.hoisted(() => ({
   current: null as null | ReturnType<
     typeof import("@/test/sovereignRelay").createMemoryRelay
@@ -54,7 +56,10 @@ vi.mock("@/lib/fetchDittoAPI", async () => {
   }
 })
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ isLoading: () => false, user: () => ({ uid }) }),
+  useAuth: () => ({
+    isLoading: () => false,
+    user: () => ({ uid: activeUid() }),
+  }),
 }))
 vi.mock(
   "@/hooks/useFeatures",
@@ -100,6 +105,8 @@ function mount(ui: () => import("@solidjs/web").JSX.Element) {
 }
 
 beforeEach(() => {
+  setActiveUid(uid)
+  setTestFeaturesAnswer("current")
   relayRef.current = createMemoryRelay(uid)
   setTestFlags({ sovereign_memory: true })
   toastMock.success.mockReset()
@@ -133,6 +140,42 @@ async function enrollThisBrowser() {
 }
 
 describe("SovereignMemorySection", () => {
+  it.each(["waiting", "unreadable"] as const)(
+    "ignores a cached grant while flags are %s",
+    async (answer) => {
+      const status = vi.spyOn(relayRef.current!.transport, "status")
+      setTestFeaturesAnswer(answer)
+      flush()
+      mount(() => <SovereignMemorySection />)
+      expect(screen.queryByTestId("sovereign-memory-panel")).toBeNull()
+      expect(status).not.toHaveBeenCalled()
+      setTestFeaturesAnswer("current")
+      await screen.findByTestId("sovereign-setup-start")
+      expect(status).toHaveBeenCalledOnce()
+    }
+  )
+
+  it("hides the heading and retry alert when status rejects the new account", async () => {
+    const status = vi.spyOn(relayRef.current!.transport, "status")
+    mount(() => <SovereignMemorySection />)
+    await screen.findByTestId("sovereign-setup-start")
+    setTestFeaturesAnswer("waiting")
+    flush()
+    expect(screen.getByTestId("sovereign-setup-start")).toBeVisible()
+    status.mockRejectedValue(new Error("Access denied"))
+    setActiveUid("outside-rollout")
+    flush()
+    expect(screen.queryByTestId("sovereign-memory-panel")).toBeNull()
+    expect(status).toHaveBeenCalledOnce()
+    setTestFeaturesAnswer("current")
+    await waitFor(() => expect(status).toHaveBeenCalledTimes(2))
+    await waitFor(() =>
+      expect(screen.queryByTestId("sovereign-memory-panel")).toBeNull()
+    )
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(screen.queryByText("Try again")).toBeNull()
+  })
+
   it("renders nothing while the sovereign_memory flag is off", () => {
     setTestFlags({})
     mount(() => <SovereignMemorySection />)
@@ -221,11 +264,9 @@ describe("SovereignMemoryPanel on Sovereign Memory", () => {
     })
 
     mount(() => <SovereignMemoryPanel />)
-    expect(await screen.findByTestId("sovereign-tier")).toHaveTextContent(
-      "Sovereign Memory · Zero Ditto Keys"
-    )
+    expect(await screen.findByTestId("sovereign-tier")).toHaveTextContent("On")
     expect(screen.getByTestId("sovereign-flow-credentials")).toHaveTextContent(
-      "Ditto holds none of them"
+      "Your devices hold the keys"
     )
     await waitFor(() =>
       expect(screen.getAllByTestId("sovereign-roster-device")).toHaveLength(2)
@@ -332,7 +373,7 @@ describe("SovereignMemoryPanel on Sovereign Memory", () => {
     mount(() => <SovereignMemoryPanel />)
     expect(
       await screen.findByTestId("sovereign-flow-inference")
-    ).toHaveTextContent("can't read your memories")
+    ).toHaveTextContent("can't read your Sovereign memories")
     expect(screen.queryByTestId("sovereign-inference-mode")).toBeNull()
     expect(screen.queryByRole("radio")).toBeNull()
   })

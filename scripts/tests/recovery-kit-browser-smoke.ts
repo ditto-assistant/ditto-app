@@ -90,8 +90,15 @@ try {
       window.__dittoSimulator!.openSettingsTab("security")
     )
     const panel = page.getByTestId("memory-encryption-settings")
+    const protection = page.locator("details[data-space-protection]")
+    if (!(await protection.evaluate((el: HTMLDetailsElement) => el.open)))
+      await protection.locator(":scope > summary").click()
+    await panel
+      .getByRole("status")
+      .filter({ hasText: /^Standard protection$/ })
+      .waitFor()
     const encrypt = panel.getByRole("button", {
-      name: "Encrypt my memories",
+      name: "Add Space protection",
       exact: true,
     })
     await encrypt.waitFor()
@@ -103,7 +110,7 @@ try {
         .evaluate((el: HTMLDetailsElement) => el.open),
       false
     )
-    await assertPanel(page, "not encrypted", width)
+    await assertPanel(page, "standard protection", width)
     // Negative control: the old 32px action must fail the actual geometry probe.
     const previousStyle = await encrypt.getAttribute("style")
     await encrypt.evaluate((el) =>
@@ -129,7 +136,7 @@ try {
     // the actual first-time journey rather than the old automatic setup panel.
     await page
       .getByTestId("memory-encryption-settings")
-      .getByRole("button", { name: "Encrypt my memories", exact: true })
+      .getByRole("button", { name: "Add Space protection", exact: true })
       .click()
     await page
       .getByRole("heading", { name: "Create your passphrase", exact: true })
@@ -192,7 +199,7 @@ try {
     assert.equal(await panel.getByRole("button").count(), 0)
     await panel
       .getByRole("status")
-      .filter({ hasText: /^Encrypted$/ })
+      .filter({ hasText: /^Extra protection on$/ })
       .waitFor({ timeout: 45_000 })
     await assertPanel(page, "encrypted", width)
     assert.equal(await panel.getByRole("button").count(), 0)

@@ -277,10 +277,27 @@ function createCacheWriter(generation: number) {
   })
 }
 
+// Only the device store and verified relay responses should establish vault
+// state. In particular, local device queries have an infinite stale time.
+const sovereignRoots = new Set<unknown>([
+  "sovereignStatus",
+  "sovereignRoster",
+  "sovereignLocalDevice",
+])
+
 let writer = createCacheWriter(cacheGeneration)
 export const persister: ReturnType<typeof createAsyncStoragePersister> = {
   persistClient: (client) => writer.persistClient(client),
-  restoreClient: () => writer.restoreClient(),
+  restoreClient: async () => {
+    const snapshot = await writer.restoreClient()
+    if (snapshot) {
+      // Older clients included device metadata in their startup snapshot.
+      snapshot.clientState.queries = snapshot.clientState.queries.filter(
+        (query) => !sovereignRoots.has(query.queryKey[0])
+      )
+    }
+    return snapshot
+  },
   removeClient: () => {
     // Retire queued and in-flight writes, including the throttle's trailing
     // call. New sessions must not wait behind an old session's timer.
@@ -337,6 +354,7 @@ export function shouldPersistQuery(query: Query): boolean {
   // persisted cache outlives the unlock session.
   if (subjectUnlockSessionHeld() && isSubjectPrivacyQuery(query)) return false
   const root = query.queryKey[0]
+  if (sovereignRoots.has(root)) return false
   // Retain the last successful flag map after a failed background refresh.
   if (
     root === "features" &&

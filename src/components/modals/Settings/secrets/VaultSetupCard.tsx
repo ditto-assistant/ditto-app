@@ -151,9 +151,9 @@ export default function VaultSetupCard(props: VaultSetupCardProps) {
               when={props.purpose === "memories"}
               fallback={
                 <T>
-                  Pick a passphrase to lock your logins. Make it different from
-                  your Ditto password and save it in your password manager.
-                  You'll get a recovery kit next.
+                  Choose a separate passphrase for your vault. Save it in your
+                  password manager. You'll also get a recovery kit in case you
+                  forget it.
                 </T>
               }
             >

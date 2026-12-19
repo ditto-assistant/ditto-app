@@ -104,6 +104,45 @@ describe("browser device store with OPFS", () => {
     ).toBe(true)
   })
 
+  it("persists only device fields and isolates restored accounts", async () => {
+    const store = createBrowserDeviceStore()
+    const record = await device()
+    const input = {
+      ...record,
+      recoveryCode: "synthetic",
+      passphrase: "synthetic",
+      rootKey: randomBytes(32),
+    }
+    await store.saveDevice(input)
+    const reopened = createBrowserDeviceStore()
+    expect(Object.keys((await reopened.loadDevice(uid))!).sort()).toEqual(
+      Object.keys(record).sort()
+    )
+    expect(await reopened.loadDevice(uid + "-other")).toBeNull()
+    await reopened.wipe(uid + "-other")
+    expect((await reopened.loadDevice(uid))?.deviceId).toBe(record.deviceId)
+  })
+
+  it("refuses exportable private keys before writing a device", async () => {
+    const store = createBrowserDeviceStore()
+    const record = await device()
+    for (const [field, name, usage] of [
+      ["signing", "Ed25519", "sign"],
+      ["kem", "X25519", "deriveBits"],
+    ] as const) {
+      const pair = (await crypto.subtle.generateKey({ name }, true, [
+        usage,
+      ])) as CryptoKeyPair
+      await expect(
+        store.saveDevice({
+          ...record,
+          [field]: { ...record[field], privateKey: pair.privateKey },
+        })
+      ).rejects.toThrow("Invalid Sovereign storage key")
+      expect(await store.loadDevice(uid)).toBeNull()
+    }
+  })
+
   it("seals epoch keys and memories at rest", async () => {
     const store = createBrowserDeviceStore()
     const key = randomBytes(32)

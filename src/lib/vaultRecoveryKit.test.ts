@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { recoveryCodesInText } from "./vaultRecoveryPdf"
 import jsQR from "jsqr"
 import { PNG } from "pngjs"
 import { PDFDocument } from "pdf-lib"
@@ -24,6 +25,26 @@ const assets = {
 }
 
 describe("offline recovery kit", () => {
+  it("prints the account label on the same page without changing recovery", async () => {
+    const data = await recoveryPdf(code, await recoveryQr(code), {
+      assets,
+      accountLabel: "@paper_boat",
+    })
+    const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs")
+    const task = pdfjs.getDocument({ data, verbosity: 0 })
+    try {
+      const doc = await task.promise
+      expect(doc.numPages).toBe(1)
+      const page = await doc.getPage(1)
+      const text = (await page.getTextContent()).items
+        .map((item) => ("str" in item ? item.str : ""))
+        .join("\n")
+      expect(text).toContain("@paper_boat")
+      expect(recoveryCodesInText(text)).toEqual([code])
+    } finally {
+      await task.destroy()
+    }
+  })
   it("uses the selected Tide design by default", async () => {
     const pdf = await PDFDocument.load(
       await recoveryPdf(code, await recoveryQr(code), { assets, demo: true })

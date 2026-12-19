@@ -6,9 +6,8 @@
  *   same per-account, one-transaction style as `src/lib/chainGamma/localKey.ts`.
  *   Script on this origin can use them but can never read their bytes.
  * - Epoch keys, ratchet state and decrypted memories are sealed under the
- *   local storage key before they touch disk: memories in the Origin Private
- *   File System (OPFS), state in IndexedDB. Browsers without OPFS keep the
- *   memory file in IndexedDB too.
+ *   local storage key before they touch disk: both in IndexedDB, with a second encrypted
+ *   memory copy in the Origin Private File System (OPFS) when available.
  *
  * Ephemeral tier: a browser can evict this data (cleared site data, storage
  * pressure, private windows) and same-origin script can use the keys while the
@@ -181,6 +180,25 @@ async function idb<T>(
   }
 }
 
+function requireProtectedKey(key: CryptoKey, algorithm: string, type: KeyType) {
+  if (
+    key?.extractable !== false ||
+    key.type !== type ||
+    key.algorithm.name !== algorithm ||
+    (type === "secret" && (key.algorithm as AesKeyAlgorithm).length !== 256)
+  ) {
+    throw new Error("Invalid Sovereign storage key")
+  }
+  return key
+}
+
+function checkDeviceKeys(
+  record: Record<"signing" | "kem", { privateKey: CryptoKey }>
+) {
+  requireProtectedKey(record.signing.privateKey, "Ed25519", "private")
+  requireProtectedKey(record.kem.privateKey, "X25519", "private")
+}
+
 /**
  * One readwrite transaction: two tabs racing end with the same key because
  * the second finds the first's (as `chainGamma/localKey.ts` does).
@@ -202,7 +220,13 @@ async function localStorageKey(uid: string): Promise<CryptoKey> {
         if (request.result) result = request.result as CryptoKey
         else store.put(fresh, uid)
       }
-      transaction.oncomplete = () => resolve(result)
+      transaction.oncomplete = () => {
+        try {
+          resolve(requireProtectedKey(result, "AES-GCM", "secret"))
+        } catch (error) {
+          reject(error)
+        }
+      }
       transaction.onabort = () =>
         reject(transaction.error ?? new Error("Sovereign storage failed"))
     })
@@ -302,6 +326,7 @@ export function createBrowserDeviceStore(): SovereignDeviceStore {
       }>(DEVICES, "readonly", (store) => store.get(uid))
       // Records from before the relay contract used bare hex device ids.
       if (!raw || !/^dev_[0-9a-f]{32}$/.test(raw.deviceId)) return null
+      checkDeviceKeys(raw)
       return {
         ...raw,
         signing: {
@@ -315,11 +340,17 @@ export function createBrowserDeviceStore(): SovereignDeviceStore {
       }
     },
     async saveDevice(record) {
-      // CryptoKeys are structured-cloned as-is and stay non-extractable.
+      checkDeviceKeys(record)
+      // Explicit allowlist so transient recovery inputs cannot ride along.
       await idb(DEVICES, "readwrite", (store) =>
         store.put(
           {
-            ...record,
+            uid: record.uid,
+            deviceId: record.deviceId,
+            platform: record.platform,
+            identityPub: record.identityPub,
+            recoveryKemPub: record.recoveryKemPub,
+            createdAt: record.createdAt,
             signing: {
               privateKey: record.signing.privateKey,
               publicKey: toB64u(record.signing.publicKey),

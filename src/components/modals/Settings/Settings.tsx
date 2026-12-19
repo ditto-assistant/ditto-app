@@ -321,11 +321,27 @@ function useSettingsContent(
       case "security":
         return (
           <div class="space-y-6">
+            <div class="space-y-1">
+              <h2 class="text-base font-semibold">
+                <T>Memory privacy</T>
+              </h2>
+              <p class="text-sm text-muted-foreground">
+                <T>Ditto encrypts saved memories at rest automatically.</T>
+              </p>
+            </div>
             <SovereignMemorySection />
-            <KnowledgeGraphsTabContent
-              view="encryption"
-              onOpenSharing={() => onTabChange("groups")}
-            />
+            <details
+              data-space-protection=""
+              class="rounded-xl border border-border p-4"
+            >
+              <summary class="cursor-pointer font-medium">
+                <T>Additional protection by Space</T>
+              </summary>
+              <KnowledgeGraphsTabContent
+                view="encryption"
+                onOpenSharing={() => onTabChange("groups")}
+              />
+            </details>
           </div>
         )
       case "approvals":
