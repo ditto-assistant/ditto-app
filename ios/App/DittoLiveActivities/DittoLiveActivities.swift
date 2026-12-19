@@ -23,7 +23,7 @@ struct DittoJobLiveActivity: Widget {
                     .font(.system(size: 18, weight: .semibold))
                     .frame(width: 28, height: 28)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(context.state.title)
+                    Text(displayTitle(context.state, context.attributes))
                         .font(.headline)
                         .lineLimit(1)
                     Text(context.state.detail)
@@ -51,7 +51,7 @@ struct DittoJobLiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(context.state.title)
+                        Text(displayTitle(context.state, context.attributes))
                             .font(.subheadline.weight(.semibold))
                             .lineLimit(1)
                         Text(context.state.detail)
@@ -75,6 +75,27 @@ struct DittoJobLiveActivity: Widget {
             .widgetURL(jobURL(context.attributes))
             .keylineTint(.white.opacity(0.7))
         }
+    }
+
+    /// The placeholder a remote update sends in place of the task's title once
+    /// pushes are redacted (backend#2833), and the app's own fallback for an
+    /// untitled task.
+    private static let placeholderTitle = "Ditto task"
+
+    /// A redacted update would otherwise overwrite the real title on the Lock
+    /// Screen and in the Dynamic Island. The push cannot carry it, so fall back
+    /// to the title the app put in the attributes when it started the activity.
+    private func displayTitle(
+        _ state: DittoJobActivityAttributes.ContentState,
+        _ attributes: DittoJobActivityAttributes
+    ) -> String {
+        guard
+            state.title == Self.placeholderTitle,
+            let title = attributes.title, !title.isEmpty
+        else {
+            return state.title
+        }
+        return title
     }
 
     private func symbol(for status: String) -> String {
