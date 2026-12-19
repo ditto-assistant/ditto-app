@@ -56,6 +56,7 @@ import {
 import { updateUserName } from "@/api/updateUserName"
 import { SignedInAccountsList } from "@/components/ActingAccountChooser"
 import { BittensorSignInButton } from "@/components/auth/BittensorSignInButton"
+import { ChatGPTSignInButton } from "@/components/auth/ChatGPTSignInButton"
 import { DesktopInstantStart } from "@/components/auth/DesktopInstantStart"
 import {
   EMAIL_LINK_RATE_LIMIT_COOLDOWN_S,
@@ -3016,6 +3017,7 @@ const LoginForm = (props: LoginFormProps) => {
                   doesn't claim its own space-y gap. */}
                 <div>
                   <Show when={!isCreatingAccount()}>
+                    <ChatGPTSignInButton disabled={isAuthBusy()} />
                     <BittensorSignInButton
                       disabled={isAuthBusy()}
                       onSession={handleBittensorSession}
@@ -3024,6 +3026,7 @@ const LoginForm = (props: LoginFormProps) => {
                   <Show when={isCreatingAccount()}>
                     <Collapsible open={!emailSignupMode()}>
                       <div class="flex flex-col gap-2 sm:gap-3">
+                        <ChatGPTSignInButton disabled={isAuthBusy()} />
                         <BittensorSignInButton
                           disabled={isAuthBusy()}
                           onSession={handleBittensorSession}
