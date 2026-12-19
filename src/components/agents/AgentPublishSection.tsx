@@ -9,10 +9,8 @@ import {
 } from "solid-js"
 import {
   type AgentPublishResponse,
-  AgentPublishResponseSchema,
   type AgentPublishSettings,
   type AgentPublishUpdate,
-  agentPublishUrl,
   PUBLISH_NAME_MAX,
   PUBLISH_TEXT_MAX,
   type PublishField,
@@ -33,10 +31,8 @@ import {
 } from "@/lib/peerPrice"
 import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
-import { useDittoQuery } from "@/lib/useDittoQuery"
+import { agentPublishKey, useAgentPublish } from "@/hooks/useAgentPublish"
 import { cn } from "@/lib/utils"
-
-export const AGENT_PUBLISH_QUERY_KEY = "agentPublish"
 
 type Draft = {
   name: string
@@ -66,15 +62,7 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
   const auth = useAuth()
   const queryClient = useQueryClient()
 
-  const queryKey = () => [AGENT_PUBLISH_QUERY_KEY, props.agentId]
-  const query = useDittoQuery({
-    queryKey,
-    url: () => agentPublishUrl(props.agentId),
-    schema: AgentPublishResponseSchema,
-    enabled: () => !!props.agentId,
-    retry: false,
-    staleTime: 30_000,
-  })
+  const query = useAgentPublish(() => props.agentId)
   const view = () => queryData(query)
   const settings = () => view()?.settings
   const maxFee = () => view()?.max_fee_credits ?? 0
@@ -119,7 +107,7 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
     mutationFn: async (update: AgentPublishUpdate) => {
       const user = auth.user()
       if (!user) throw new Error("Not signed in")
-      const key = [...queryKey(), user.uid]
+      const key = [...agentPublishKey(props.agentId), user.uid]
       const next = await saveAgentPublish(props.agentId, update, user)
       return { next, key }
     },

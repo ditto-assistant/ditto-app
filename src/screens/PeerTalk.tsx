@@ -33,12 +33,41 @@ import {
   usePeerTalkMessages,
   useSendPeerTalkMessage,
 } from "@/hooks/usePeerTalk"
+import { useAgentPublish } from "@/hooks/useAgentPublish"
 import { useAuth } from "@/hooks/useAuth"
 import { useUserAvatar } from "@/hooks/useUserAvatar"
 import { msg, T, useT, Var } from "@/i18n"
 import { notifyError, toUserFacingError } from "@/lib/errors"
 import type { ChatScrollController } from "@/lib/chat/scrollController"
 import { queryData } from "@/lib/queryData"
+
+// Only mount for the owner. Talk quotes their own rate (zero), while
+// publish settings hold the separate rate displayed on the share page.
+function OwnerRate(props: { address: string }) {
+  const publication = useAgentPublish(() =>
+    props.address.replace(/^agent_/, "")
+  )
+  const publicFee = () => {
+    const data = queryData(publication)
+    return data?.available && data.settings?.public
+      ? data.settings.public_fee
+      : undefined
+  }
+  return (
+    <>
+      <Show when={publicFee()}>
+        {(fee) => (
+          <>
+            <T>
+              Public rate: <Var name="rate">{fee().fee_label}</Var> per message.
+            </T>{" "}
+          </>
+        )}
+      </Show>
+      <T>As the owner, you pay no message fee. You still pay for the answer.</T>
+    </>
+  )
+}
 
 /** A send refusal the page explains in place instead of in a toast. */
 type InlineSendProblem = Extract<
@@ -175,7 +204,7 @@ export default function PeerTalk() {
             title={t(msg("This agent isn't available"))}
             message={t(
               msg(
-                "Check the link with the person who shared it, or try again later."
+                "Public agents require paid messaging on your account. Check that you’re signed in with the right account and that the link is current."
               )
             )}
           />
@@ -233,35 +262,51 @@ export default function PeerTalk() {
                   <span class="peer-talk-heading">
                     <h1 id="peer-talk-name">{a().name}</h1>
                     <p class="peer-talk-meta">
-                      <span data-testid="peer-talk-owner">{a().handle}</span>
+                      <span data-testid="peer-talk-owner">
+                        <Show when={a().own} fallback={a().handle}>
+                          <T>Your agent</T>
+                        </Show>
+                      </span>
                       <span aria-hidden="true"> · </span>
                       <span data-testid="peer-talk-price">
                         <Show
-                          when={a().price.fee_credits > 0}
-                          fallback={<T>Free to message.</T>}
-                        >
-                          <T>
-                            <Var name="fee">{a().price.fee_label}</Var> per
-                            message.
-                          </T>
-                        </Show>{" "}
-                        <Show
-                          when={a().turn_deposit.fee_credits > 0}
+                          when={a().own}
                           fallback={
-                            <T>
-                              Your account also pays the answer's inference
-                              cost.
-                            </T>
+                            <>
+                              <Show when={a().price.via === "friend"}>
+                                <T>Friend rate:</T>{" "}
+                              </Show>
+                              <Show
+                                when={a().price.fee_credits > 0}
+                                fallback={<T>Free to message.</T>}
+                              >
+                                <T>
+                                  <Var name="fee">{a().price.fee_label}</Var>{" "}
+                                  per message.
+                                </T>
+                              </Show>{" "}
+                              <Show
+                                when={a().turn_deposit.fee_credits > 0}
+                                fallback={
+                                  <T>
+                                    Your account also pays the answer's
+                                    inference cost.
+                                  </T>
+                                }
+                              >
+                                <T>
+                                  Plus the answer's inference cost: up to{" "}
+                                  <Var name="deposit">
+                                    {a().turn_deposit.fee_label}
+                                  </Var>{" "}
+                                  is held while it answers, and what isn't used
+                                  comes back.
+                                </T>
+                              </Show>
+                            </>
                           }
                         >
-                          <T>
-                            Plus the answer's inference cost: up to{" "}
-                            <Var name="deposit">
-                              {a().turn_deposit.fee_label}
-                            </Var>{" "}
-                            is held while it answers, and what isn't used comes
-                            back.
-                          </T>
+                          <OwnerRate address={a().address} />
                         </Show>
                       </span>
                     </p>
@@ -292,10 +337,17 @@ export default function PeerTalk() {
                             data-testid="peer-talk-shared-note"
                           >
                             <h2 id="peer-talk-shared-heading">
-                              <T>
-                                What <Var name="owner">{a().handle}</Var> chose
-                                to share
-                              </T>
+                              <Show
+                                when={a().own}
+                                fallback={
+                                  <T>
+                                    What <Var name="owner">{a().handle}</Var>{" "}
+                                    chose to share
+                                  </T>
+                                }
+                              >
+                                <T>What you chose to share</T>
+                              </Show>
                             </h2>
                             <p>{a().shared_note}</p>
                           </aside>

@@ -55,6 +55,9 @@ vi.mock("@solidjs/router", () => ({
   useNavigate: () => mocks.navigate,
 }))
 
+const publication = vi.hoisted(() => vi.fn())
+vi.mock("@/hooks/useAgentPublish", () => ({ useAgentPublish: publication }))
+
 vi.mock("@/hooks/usePeerTalk", () => ({
   usePeerTalkAgent: (handle: () => string, address: () => string) => {
     mocks.agentArgs = [handle(), address()]
@@ -179,6 +182,69 @@ describe("PeerTalk", () => {
     expect(screen.queryByTestId("peer-talk-shared-note")).toBeNull()
   })
 
+  it("separates the owner's exemption from the public five-credit fee", () => {
+    publication.mockImplementationOnce((id: () => string) => {
+      expect(id()).toBe("123")
+      return {
+        isSuccess: true,
+        data: {
+          available: true,
+          settings: {
+            public: true,
+            public_fee: price(5, "5 credits (≈ $0.000000005)"),
+          },
+        },
+      }
+    })
+    loaded({
+      own: true,
+      address: "agent_123",
+      handle: "agent_123",
+      price: { ...price(0, "Free"), via: "own" },
+      turn_deposit: price(0, "Free"),
+      shared_note: "Public guidance",
+    })
+    render(() => <PeerTalk />)
+    flush()
+    expect(screen.getByTestId("peer-talk-owner").textContent).toBe("Your agent")
+    const text = screen.getByTestId("peer-talk-price").textContent
+    expect(text).toContain("As the owner, you pay no message fee.")
+    expect(text).toContain(
+      "Public rate: 5 credits (≈ $0.000000005) per message."
+    )
+    expect(screen.getByTestId("peer-talk-shared-note").textContent).toContain(
+      "What you chose to share"
+    )
+  })
+
+  it("does not invent a public rate when owner settings are unavailable", () => {
+    publication.mockReturnValueOnce({ isSuccess: false, isRefetchError: false })
+    loaded({
+      own: true,
+      price: { ...price(0, "Free"), via: "own" },
+      turn_deposit: price(0, "Free"),
+    })
+    render(() => <PeerTalk />)
+    flush()
+    expect(screen.getByTestId("peer-talk-price").textContent).not.toContain(
+      "Public rate"
+    )
+    expect(screen.getByTestId("peer-talk-price").textContent).toContain(
+      "As the owner, you pay no message fee."
+    )
+  })
+
+  it("identifies friend pricing without asking for owner settings", () => {
+    publication.mockClear()
+    loaded({ price: { ...price(0, "Free"), via: "friend" } })
+    render(() => <PeerTalk />)
+    flush()
+    expect(screen.getByTestId("peer-talk-price").textContent).toContain(
+      "Friend rate"
+    )
+    expect(publication).not.toHaveBeenCalled()
+  })
+
   it("shows what the owner chose to share when there is a note", () => {
     loaded({ shared_note: "Only my public travel plans." })
     render(() => <PeerTalk />)
@@ -198,6 +264,9 @@ describe("PeerTalk", () => {
     render(() => <PeerTalk />)
     flush()
     expect(screen.getByText("This agent isn't available")).toBeTruthy()
+    expect(document.body.textContent).toContain(
+      "Public agents require paid messaging"
+    )
     expect(document.body.textContent).not.toMatch(/private/i)
     expect(screen.queryByPlaceholderText("Write a message")).toBeNull()
   })
