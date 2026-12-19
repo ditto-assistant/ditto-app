@@ -68,24 +68,33 @@ it("isolates the passkey window, blocks other origins and discards storage on cl
 })
 
 it("shares a pending failure and refreshes the timeout on activity", async () => {
- const parent = Object.assign(new EventEmitter(),{isDestroyed:()=>false}) as BrowserWindow
- let fail!:()=>void
- capture.load.mockImplementationOnce(()=>new Promise((_,reject)=>{fail=()=>reject(new Error("offline"))}))
- const first=openPasskeyWindow(parent,"production")
- const second=openPasskeyWindow(parent,"production")
- fail()
- expect(await Promise.all([first,second])).toEqual([false,false])
- vi.useFakeTimers()
- try {
-   expect(await openPasskeyWindow(parent,"production")).toBe(true)
-   const win=capture.window.mock.calls.at(-1)![1]
-   vi.advanceTimersByTime(240000)
-   win.webContents.emit("before-input-event")
-   vi.advanceTimersByTime(240000)
-   expect(win.destroy).not.toHaveBeenCalled()
-   vi.advanceTimersByTime(60000)
-   expect(win.destroy).toHaveBeenCalledOnce()
- } finally { vi.useRealTimers() }
+  const parent = Object.assign(new EventEmitter(), {
+    isDestroyed: () => false,
+  }) as BrowserWindow
+  let fail!: () => void
+  capture.load.mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        fail = () => reject(new Error("offline"))
+      })
+  )
+  const first = openPasskeyWindow(parent, "production")
+  const second = openPasskeyWindow(parent, "production")
+  fail()
+  expect(await Promise.all([first, second])).toEqual([false, false])
+  vi.useFakeTimers()
+  try {
+    expect(await openPasskeyWindow(parent, "production")).toBe(true)
+    const win = capture.window.mock.calls.at(-1)![1]
+    vi.advanceTimersByTime(240000)
+    win.webContents.emit("before-input-event")
+    vi.advanceTimersByTime(240000)
+    expect(win.destroy).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(60000)
+    expect(win.destroy).toHaveBeenCalledOnce()
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 it("cleans failed loads and bounds session creation", async () => {

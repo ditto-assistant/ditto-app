@@ -9,7 +9,10 @@ import { passkeySettingsURL } from "./passkeys"
 // time and fall back to the system browser after the in-app budget.
 const maxPrivateSessions = 8
 let privateSessions = 0
-const windows = new WeakMap<BrowserWindow, {win: BrowserWindow; touch: () => void}>()
+const windows = new WeakMap<
+  BrowserWindow,
+  { win: BrowserWindow; touch: () => void }
+>()
 const opening = new WeakMap<BrowserWindow, Promise<boolean>>()
 export async function openPasskeyWindow(
   parent: BrowserWindow,
@@ -27,7 +30,11 @@ export async function openPasskeyWindow(
   }
   const ready = launch(parent, url)
   opening.set(parent, ready)
-  try { return await ready } finally { opening.delete(parent) }
+  try {
+    return await ready
+  } finally {
+    opening.delete(parent)
+  }
 }
 
 async function launch(parent: BrowserWindow, url: string) {
@@ -88,7 +95,9 @@ async function launch(parent: BrowserWindow, url: string) {
     }
   }
   const timer = setTimeout(close, 5 * 60 * 1000)
-  const touch = () => { if (!cleaned) timer.refresh() }
+  const touch = () => {
+    if (!cleaned) timer.refresh()
+  }
   wc.on("before-input-event", touch)
   wc.on("before-mouse-event", touch)
   win.on("focus", touch)
@@ -96,11 +105,15 @@ async function launch(parent: BrowserWindow, url: string) {
   win.once("closed", cleanup)
   try {
     await win.loadURL(url)
-    if (cleaned || win.isDestroyed() || new URL(wc.getURL()).origin !== origin) {
+    if (
+      cleaned ||
+      win.isDestroyed() ||
+      new URL(wc.getURL()).origin !== origin
+    ) {
       close()
       return false
     }
-    windows.set(parent, {win, touch})
+    windows.set(parent, { win, touch })
     win.show()
     return true
   } catch {
