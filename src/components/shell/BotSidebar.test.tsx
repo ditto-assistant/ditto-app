@@ -911,7 +911,9 @@ describe("BotSidebar", () => {
       "agent:claude",
       "agent:codex",
     ])
-    expect(screen.getByRole("img", { name: "3 unread messages" })).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: /Telegram, 3 unread messages/ })
+    ).toBeVisible()
     fireEvent.click(screen.getByRole("button", { name: /Telegram/ }))
     flush()
     expect(
@@ -1101,7 +1103,7 @@ describe("BotSidebar", () => {
     expect(
       claudeBtn.querySelector(".app-avatar[data-provider='claude']")
     ).toHaveAttribute("data-active")
-    expect(screen.getByRole("img", { name: "2 unread messages" })).toBeVisible()
+    expect(claudeBtn).toHaveAccessibleName(/2 unread messages/)
 
     // Never listed under "Your agents".
     const agentsList = screen.getByRole("list", { name: "Agents" })

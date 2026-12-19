@@ -908,10 +908,10 @@ html
   > div {
   padding: 0 !important;
 }
-/* Ditto's answer sits in a soft bubble of its own (DITTO-2635), the way a
-   friend's message does in a consumer chat app: the surface tone lifted off
-   the canvas, a hairline in the theme's rule colour, and a tighter corner by
-   the sender's side. Only the answer, the reply's final prose, is bubbled:
+/* Ditto's answer reads as text on the canvas under its name (design pass,
+   Dec 2026; previously a bordered bubble, DITTO-2635). Your own turns keep
+   the tonal bubble, so who said what stays obvious. Only the answer, the
+   reply's final prose, carries `.chat-answer-bubble`:
    recalled memories, Details and cards stay on the rail above it, so the row
    and its card stay flat (the rules above). `.chat-answer-bubble` is set on
    the answer's markdown root by MessagePartsRenderer (and by ChatMessage for
@@ -926,12 +926,12 @@ html
   width: fit-content;
   min-width: 0;
   max-width: 100%;
-  padding: 12px 18px;
-  border: 1px solid color-mix(in oklch, var(--app-line) 55%, transparent);
-  border-radius: 20px 20px 20px 6px;
-  background: var(--app-message-received);
-  color: var(--app-message-received-ink);
-  box-shadow: 0 1px 2px color-mix(in oklch, var(--app-ink) 5%, transparent);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--app-ink);
+  box-shadow: none;
 }
 html
   .product-shell.studio-shell
@@ -1128,7 +1128,7 @@ html .product-shell.studio-shell [data-testid="v2-context-right-pane"] {
     .product-shell.studio-shell
     .chat-message-row.is-assistant.is-assistant-bubble:not(.is-agent-memory)
     .chat-answer-bubble {
-    padding: 10px 14px;
+    padding: 0;
   }
 }
 

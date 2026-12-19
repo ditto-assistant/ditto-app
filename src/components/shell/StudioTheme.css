@@ -6,6 +6,21 @@ html:has(.studio-shell) :is(.studio-shell, .portal-scope) {
   --app-studio-hover: var(--app-control-hover);
   --app-studio-accent: var(--app-action);
   --app-studio-accent-soft: var(--app-selection);
+  /* Counts and unread marks: one Ditto-teal pill with dark numerals in every
+     palette and mode, so app tiles, agent rows and the bell agree. */
+  --app-attention: oklch(82% 0.11 200);
+  --app-attention-ink: oklch(22% 0.04 210);
+  /* The open row in the side pane: one neutral step above the pane. */
+  --app-sidebar-select: color-mix(
+    in oklch,
+    var(--app-ink) 8%,
+    var(--app-studio-sidebar)
+  );
+  --app-sidebar-select-hover: color-mix(
+    in oklch,
+    var(--app-ink) 11%,
+    var(--app-studio-sidebar)
+  );
   --app-accent-soft: var(--app-studio-accent-soft);
   --app-accent-ink: var(--app-studio-accent);
   --app-content-rail-max: 820px;
