@@ -20,6 +20,7 @@ interface AsyncStorage {
   removeItem: (key: string) => Promise<void>
 }
 
+const restoreSnapshot = vi.fn()
 let capturedStorage: AsyncStorage | null = null
 let capturedKey: string | null = null
 
@@ -32,7 +33,7 @@ vi.mock("@tanstack/query-async-storage-persister", () => ({
     capturedKey = opts.key
     return {
       persistClient: vi.fn(),
-      restoreClient: vi.fn(),
+      restoreClient: restoreSnapshot,
       removeClient: vi.fn(),
     }
   },
@@ -345,6 +346,34 @@ describe("persister", () => {
 
   afterEach(() => {
     uninstallFakeIndexedDB()
+  })
+
+  it("excludes Sovereign metadata on both startup and save", async () => {
+    const { persister, persistOptions } = await freshImport()
+    const { QueryClient, dehydrate } = await import("@tanstack/solid-query")
+    const client = new QueryClient()
+    try {
+      for (const root of [
+        "sovereignStatus",
+        "sovereignRoster",
+        "sovereignLocalDevice",
+        "personality",
+      ]) {
+        client.setQueryData([root, "uid"], { synthetic: true })
+      }
+      restoreSnapshot.mockResolvedValueOnce({ clientState: dehydrate(client) })
+      const restored = await persister.restoreClient()
+      expect(
+        restored?.clientState.queries.map((query) => query.queryKey[0])
+      ).toEqual(["personality"])
+      expect(
+        dehydrate(client, persistOptions.dehydrateOptions).queries.map(
+          (query) => query.queryKey[0]
+        )
+      ).toEqual(["personality"])
+    } finally {
+      client.clear()
+    }
   })
 
   it("exports a persister object", async () => {

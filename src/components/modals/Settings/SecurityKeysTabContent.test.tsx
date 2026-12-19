@@ -223,7 +223,7 @@ describe("SecurityKeysTabContent", () => {
     })
   })
 
-  it("degrades passkey management gracefully in packaged Ditto Desktop and opens heyditto.ai", async () => {
+  it("starts registration in the browser and refreshes on Desktop focus", async () => {
     mockIsBundledDesktopPasskeyUnsupported.mockReturnValue(true)
     const openExternal = vi.fn(
       async (): Promise<{ ok: true } | { ok: false; error: string }> => ({
@@ -240,27 +240,53 @@ describe("SecurityKeysTabContent", () => {
       onCommand: vi.fn(() => () => {}),
     }
 
+    mockListPasskeys.mockResolvedValueOnce({
+      ok: {
+        passkeys: [
+          {
+            id: "existing",
+            name: "Existing key",
+            transports: ["internal"],
+            createdAt: "2026-11-29T12:00:00Z",
+          },
+        ],
+      },
+    })
     const { getByTestId, getByText } = renderWithQueryClient()
-    expect((getByTestId("add-passkey-btn") as HTMLButtonElement).disabled).toBe(
-      true
-    )
-    expect(
-      getByText(/Passkeys are bound to heyditto\.ai and can't be added or used/)
-    ).toBeTruthy()
-
-    fireEvent.click(getByTestId("open-passkeys-in-browser-btn"))
+    await waitFor(() => expect(getByText("Existing key")).toBeTruthy())
+    expect(getByText("Add passkey in browser")).toBeTruthy()
+    fireEvent.click(getByTestId("add-passkey-btn"))
     await waitFor(() => {
       expect(openExternal).toHaveBeenCalledWith(
-        expect.stringMatching(/\/settings\?id=passkeys$/)
+        expect.stringMatching(/\/settings\/security-keys$/)
       )
     })
+    expect(mockRegisterNewPasskey).not.toHaveBeenCalled()
+    mockListPasskeys.mockResolvedValue({
+      ok: {
+        passkeys: [
+          {
+            id: "new",
+            name: "New browser key",
+            transports: ["internal"],
+            createdAt: "2026-11-29T12:00:00Z",
+          },
+        ],
+      },
+    })
+    await waitFor(() => expect(mockListPasskeys).toHaveBeenCalled())
+    window.dispatchEvent(new Event("focus"))
+    await waitFor(() =>
+      expect(mockListPasskeys.mock.calls.length).toBeGreaterThan(1)
+    )
+    await waitFor(() => expect(getByText("New browser key")).toBeTruthy())
 
     const { toast } = await import("@/lib/toast")
     openExternal.mockResolvedValueOnce({
       ok: false as const,
       error: "blocked",
     })
-    fireEvent.click(getByTestId("open-passkeys-in-browser-btn"))
+    fireEvent.click(getByTestId("add-passkey-btn"))
     await waitFor(() => {
       expect(toast.error).toHaveBeenCalledWith(
         "Could not open heyditto.ai in your browser."
@@ -268,7 +294,7 @@ describe("SecurityKeysTabContent", () => {
     })
 
     openExternal.mockRejectedValueOnce(new Error("ipc failed"))
-    fireEvent.click(getByTestId("open-passkeys-in-browser-btn"))
+    fireEvent.click(getByTestId("add-passkey-btn"))
     await waitFor(() => {
       expect(toast.error).toHaveBeenCalledTimes(2)
     })

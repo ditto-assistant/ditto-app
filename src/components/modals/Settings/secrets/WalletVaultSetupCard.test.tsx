@@ -17,6 +17,12 @@ const mocks = vi.hoisted(() => ({
   createChallenge: vi.fn(),
 }))
 
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => ({ uid: "synthetic" }),
+    accountSessions: () => [],
+  }),
+}))
 vi.mock("@/hooks/useSecrets", () => ({
   useSetupVaultWithWallet: () => ({
     mutate: mocks.setupWallet,

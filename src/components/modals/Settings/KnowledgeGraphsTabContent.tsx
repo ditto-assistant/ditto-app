@@ -1772,7 +1772,9 @@ export default function KnowledgeGraphsTabContent(props: {
         title={<T>Active Space</T>}
         description={
           isEncryptionView() ? (
-            <T>Choose the Space whose memories you want to encrypt.</T>
+            <T>
+              Choose a Space to manage extra protection for its cloud memories.
+            </T>
           ) : (
             <T>Choose a Space to manage its privacy and access.</T>
           )
@@ -1843,7 +1845,7 @@ export default function KnowledgeGraphsTabContent(props: {
                 {(open) => (
                   <SettingsGroup title={<T>Encryption</T>}>
                     <SettingsRow
-                      title={<T>Encrypt this Space's memories</T>}
+                      title={<T>Manage protection for this Space</T>}
                       description={
                         <T>Encryption is in Settings › Privacy & security.</T>
                       }

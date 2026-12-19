@@ -47,6 +47,12 @@ const mocks = vi.hoisted(() => ({
   error: false,
   pending: false,
 }))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => ({ uid: "synthetic" }),
+    accountSessions: () => [],
+  }),
+}))
 vi.mock("@/hooks/useBittensorSignIn", () => ({
   useBittensorSignInIdentities: () => ({
     identities: mockIdentities,
@@ -124,7 +130,7 @@ function graph(overrides: Partial<GraphEncryption> = {}): GraphEncryption {
 const mount = (kg: () => string = () => KG) =>
   render(() => <GraphEncryptionPanel kg={kg} />)
 const begin = () => {
-  fireEvent.click(screen.getByRole("button", { name: "Encrypt my memories" }))
+  fireEvent.click(screen.getByRole("button", { name: "Add Space protection" }))
   flush()
 }
 const typePass = () => {
@@ -134,7 +140,7 @@ const typePass = () => {
   flush()
 }
 const confirm = () => {
-  fireEvent.click(screen.getByRole("button", { name: "Encrypt my memories" }))
+  fireEvent.click(screen.getByRole("button", { name: "Add Space protection" }))
   flush()
 }
 async function setupVault() {
@@ -197,10 +203,12 @@ describe("one Memory encryption flow", async () => {
     mount()
     const panel = screen.getByTestId("memory-encryption-settings")
     expect(screen.getByRole("heading").textContent).toBe(
-      "Protect your memories"
+      "Extra protection for cloud memories"
     )
+    expect(screen.getByRole("status")).toHaveTextContent("Standard protection")
+    expect(panel).not.toHaveTextContent("Not encrypted")
     expect(screen.getAllByRole("button")).toHaveLength(1)
-    expect(screen.getByRole("button").textContent).toBe("Encrypt my memories")
+    expect(screen.getByRole("button").textContent).toBe("Add Space protection")
     expect(screen.queryByRole("checkbox")).toBeNull()
     expect(screen.queryByLabelText("Your passphrase")).toBeNull()
     expect(panel.querySelector("details")?.open).toBe(false)
@@ -223,10 +231,16 @@ describe("one Memory encryption flow", async () => {
       })
     )
     flush()
-    mount()
+    render(() => (
+      <details data-space-protection="">
+        <summary>Space</summary>
+        <GraphEncryptionPanel kg={() => KG} />
+      </details>
+    ))
+    expect(screen.getByText("Space").closest("details")?.open).toBe(true)
     expect(screen.getByRole("status").textContent).toBe("Needs attention")
     expect(screen.queryByText(/SYNTHETIC-SENSITIVE-DETAIL/)).toBeNull()
-    expect(screen.getByRole("button").textContent).toBe("Encrypt my memories")
+    expect(screen.getByRole("button").textContent).toBe("Add Space protection")
   })
   it("directs a sealed Memory to background-access recovery rather than retry", async () => {
     setServer(
@@ -269,7 +283,7 @@ describe("one Memory encryption flow", async () => {
       screen.getByLabelText("Your passphrase").getAttribute("autocomplete")
     ).toBe("current-password")
     expect(screen.getByText(/Keyword search will be unavailable/)).toBeTruthy()
-    expect(screen.getByText(/Encryption can't be turned off/)).toBeTruthy()
+    expect(screen.getByText(/remove this extra protection/)).toBeTruthy()
     confirm()
     expect(mocks.enable).toHaveBeenCalledTimes(1)
     expect(mocks.enable.mock.calls[0][0]).toEqual({
@@ -292,7 +306,7 @@ describe("one Memory encryption flow", async () => {
     setServer(graph({ enrolled: true, backfillState: "done" }))
     flush()
     mount()
-    expect(screen.getByRole("status").textContent).toBe("Not fully encrypted")
+    expect(screen.getByRole("status").textContent).toBe("Setup incomplete")
     begin()
     typePass()
     confirm()
@@ -311,7 +325,7 @@ describe("one Memory encryption flow", async () => {
     flush()
     mount()
     expect(
-      screen.queryByRole("button", { name: "Encrypt my memories" })
+      screen.queryByRole("button", { name: "Add Space protection" })
     ).toBeNull()
     expect(screen.getByText(/updated encryption backend/)).toBeTruthy()
     expect(mocks.enable).not.toHaveBeenCalled()
@@ -333,7 +347,7 @@ describe("one Memory encryption flow", async () => {
     flush()
     mount()
     expect(
-      screen.queryByRole("button", { name: "Encrypt my memories" })
+      screen.queryByRole("button", { name: "Add Space protection" })
     ).toBeNull()
     expect(screen.queryByLabelText("Choose a passphrase")).toBeNull()
   })
@@ -491,12 +505,12 @@ describe("truthful completion", async () => {
     setServer(complete)
     flush()
     mount()
-    expect(screen.getByRole("status").textContent).toBe("Encrypted")
+    expect(screen.getByRole("status").textContent).toBe("Extra protection on")
     expect(
       screen.getByText(/It does not cover uploaded files/).closest("details")
     ).toBeNull()
     expect(
-      screen.queryByRole("button", { name: "Encrypt my memories" })
+      screen.queryByRole("button", { name: "Add Space protection" })
     ).toBeNull()
   })
   it("offers an authenticated retry on a parked conversion", async () => {

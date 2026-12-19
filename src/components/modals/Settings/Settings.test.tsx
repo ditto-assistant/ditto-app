@@ -371,7 +371,7 @@ describe("SettingsSurfaceContent", () => {
       [
         "Privacy & security",
         "security",
-        "Encryption settings content",
+        "Memory privacy",
         "Secrets",
         "secrets",
         "Secrets settings content",
@@ -398,6 +398,14 @@ describe("SettingsSurfaceContent", () => {
       await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
       expect(activeTab()).toBe(value)
       expect(await screen.findByText(content, { exact: false })).toBeVisible()
+      if (value === "security") {
+        const disclosure = screen.getByText("Additional protection by Space")
+        expect(
+          screen.getByText("Encryption settings content")
+        ).not.toBeVisible()
+        await fireEvent.click(disclosure)
+        expect(screen.getByText("Encryption settings content")).toBeVisible()
+      }
       expect(selector).toHaveAccessibleDescription(page)
       const strip = screen.getByRole("tablist", { name: page })
       await press(within(strip).getByRole("tab", { name: tab }))

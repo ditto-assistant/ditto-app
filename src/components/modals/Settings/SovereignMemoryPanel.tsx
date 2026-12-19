@@ -16,7 +16,9 @@ import SovereignVaultSetupCard from "@/components/sovereign/SovereignVaultSetupC
 import { sovereignErrorMessage } from "@/components/sovereign/sovereignErrors"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { useFeaturesAnswer } from "@/hooks/useFeatures"
 import {
   DEFAULT_QUORUM_THRESHOLD,
   useLocalSovereignDevice,
@@ -31,6 +33,7 @@ import { SyncError } from "@/lib/sovereign/dse1"
 import type { DevicePlatform } from "@/lib/sovereign/opfsStore"
 import type { EnrollResult, RestoreResult } from "@/lib/sovereign/vault"
 import { pinnedLaunchMeasure, shortMeasure } from "@/lib/sovereign/shamir"
+import { getErrorStatus } from "@/types/errors"
 import { toast } from "@/lib/toast"
 
 function PlatformIcon(props: { platform: DevicePlatform }) {
@@ -57,10 +60,19 @@ function PlatformIcon(props: { platform: DevicePlatform }) {
  * accounts see the existing encryption panel exactly as before.
  */
 export function SovereignMemorySection() {
+  const { user } = useAuth()
+  const answer = useFeaturesAnswer()
   const enabled = useSovereignMemoryEnabled()
+  // Keep an open setup form through a same-account background refresh.
+  // Never carry that permission over to a different account.
+  const eligibleUid = createMemo((previous?: string) => {
+    const uid = user()?.uid
+    if (!uid || !enabled() || answer() === "unreadable") return undefined
+    return answer() === "current" || previous === uid ? uid : undefined
+  })
   return (
-    <Show when={enabled()}>
-      <SovereignMemoryPanel />
+    <Show when={eligibleUid()} keyed>
+      {(_uid) => <SovereignMemoryPanel />}
     </Show>
   )
 }
@@ -68,7 +80,11 @@ export function SovereignMemorySection() {
 export default function SovereignMemoryPanel() {
   const t = useT()
   const status = useSovereignStatus(() => true)
-  const statusData = createMemo(() => queryData(status))
+  // A cached flag can outlive access. A failed status check cannot
+  // authorize a panel, even when the query retains an older response.
+  const statusData = createMemo(() =>
+    status.isSuccess ? status.data : undefined
+  )
   const sovereign = () => statusData()?.enrolled === true
   const roster = useSovereignRoster(sovereign)
   const local = useLocalSovereignDevice(() => true)
@@ -158,44 +174,51 @@ export default function SovereignMemoryPanel() {
   }
 
   return (
-    <section
-      aria-labelledby={headingId}
-      class="space-y-4 rounded-2xl border border-border bg-card p-4 text-card-foreground"
-      data-testid="sovereign-memory-panel"
+    <Show
+      when={statusData()}
+      fallback={
+        <Show
+          when={
+            status.isError &&
+            localDeviceId() &&
+            ![401, 403, 404].includes(getErrorStatus(status.error) ?? 0)
+          }
+        >
+          <div role="alert" class="flex flex-wrap items-center gap-2">
+            <p class="text-xs text-destructive">
+              <T>Couldn't check your memory protection.</T>
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void status.refetch()}
+            >
+              <T>Try again</T>
+            </Button>
+          </div>
+        </Show>
+      }
     >
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <h3 id={headingId} class="m-0 text-base font-semibold">
-          <T>Sovereign Memory and privacy</T>
-        </h3>
-        <Show when={statusData()}>
+      <section
+        aria-labelledby={headingId}
+        class="space-y-4 rounded-2xl border border-border bg-card p-4 text-card-foreground"
+        data-testid="sovereign-memory-panel"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 id={headingId} class="m-0 text-base font-semibold">
+            <T>Sovereign Memory</T>
+          </h3>
           <Badge
             variant={sovereign() ? "success" : "secondary"}
             data-testid="sovereign-tier"
           >
             <Show when={sovereign()} fallback={<T>Standard Protection</T>}>
-              <T>Sovereign Memory · Zero Ditto Keys</T>
+              <T>On</T>
             </Show>
           </Badge>
-        </Show>
-      </div>
-
-      <Show when={status.isError}>
-        <div role="alert" class="flex flex-wrap items-center gap-2">
-          <p class="text-xs text-destructive">
-            <T>Couldn't check your memory protection.</T>
-          </p>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => void status.refetch()}
-          >
-            <T>Try again</T>
-          </Button>
         </div>
-      </Show>
 
-      <Show when={statusData()}>
         <DataFlowContract sovereign={sovereign()} />
 
         <Show
@@ -208,14 +231,14 @@ export default function SovereignMemoryPanel() {
               data-testid="sovereign-web-ephemeral"
             >
               <p class="m-0 font-medium text-foreground">
-                <T>This browser holds a temporary copy</T>
+                <T>This browser can remember this device</T>
               </p>
               <p class="m-0 mt-1">
                 <T>
-                  No one can export the keys here, and this browser seals your
-                  memories in its private storage. Clearing site data removes
-                  them. For everyday custody use Ditto Desktop or the mobile
-                  app.
+                  Ditto encrypts the local copy of your memories. This browser
+                  can use the device keys after you close the tab. Only restore
+                  on a trusted profile. Clearing site data removes this copy, so
+                  keep your recovery kit safe.
                 </T>
               </p>
               <Show when={localData()?.tier.persisted === false}>
@@ -376,8 +399,8 @@ export default function SovereignMemoryPanel() {
             <EnclaveStatusCard status={statusData()!} />
           </Show>
         </Show>
-      </Show>
-    </section>
+      </section>
+    </Show>
   )
 }
 
@@ -429,7 +452,7 @@ function DataFlowContract(props: { sovereign: boolean }) {
         label={t(msg("Credentials"))}
         text={
           props.sovereign
-            ? t(msg("Keys live on your devices. Ditto holds none of them."))
+            ? t(msg("Your devices hold the keys to your Sovereign vault."))
             : t(
                 msg(
                   "Ditto keeps a recovery copy of your encryption key so it can help you get back in."
@@ -445,7 +468,7 @@ function DataFlowContract(props: { sovereign: boolean }) {
           props.sovereign
             ? t(
                 msg(
-                  "Encrypted on your devices. Ditto keeps ciphertext-only sync it can't read."
+                  "Your devices encrypt new About you edits before syncing. Existing cloud memories stay where they are."
                 )
               )
             : t(
@@ -463,7 +486,7 @@ function DataFlowContract(props: { sovereign: boolean }) {
           props.sovereign
             ? t(
                 msg(
-                  "Ditto's servers can't read your memories, so cloud answers can't use them."
+                  "Ditto's servers can't read your Sovereign memories or use them in cloud answers."
                 )
               )
             : t(msg("Ditto's servers read your memories to answer you."))
