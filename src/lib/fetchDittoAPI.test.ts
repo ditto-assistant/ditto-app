@@ -1338,6 +1338,30 @@ describe("legacy password boundary", () => {
       }
     }
   )
+  it("denies a malformed policy and cancels a pending identity recheck", async () => {
+    const controller = new AbortController()
+    const submit = () =>
+      fetchDittoAPI("/api/v5/secrets", SimpleSchema, {
+        method: "POST",
+        body: { passphrase: "synthetic" },
+        signal: controller.signal,
+      })
+    mockFetchForUser.mockResolvedValueOnce(mockResponseWithTextError(200))
+    expect((await submit()).err?.message).toContain(
+      "Legacy password access unavailable"
+    )
+    mockFetchForUser.mockResolvedValueOnce(
+      mockResponse({ legacyPasswordAllowed: true })
+    )
+    mockWaitForAuthReady
+      .mockResolvedValueOnce({ uid: "one" })
+      .mockImplementationOnce(() => {
+        controller.abort()
+        return new Promise(() => {})
+      })
+    expect((await submit()).err?.name).toBe("AbortError")
+    expect(mockFetchForUser).toHaveBeenCalledTimes(2)
+  })
   it("allows a legacy account but stops if the account changes during the check", async () => {
     const submit = () =>
       fetchDittoAPI("/api/v5/secrets", SimpleSchema, {

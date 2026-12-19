@@ -81,6 +81,7 @@ export function VaultSecrets(props: {
     </Show>
   )
 }
+class VerificationFailure extends Error {}
 type Session = Awaited<ReturnType<typeof openSecretSession>>
 function VaultItems(props: { uid: string; onSecurity: () => void }) {
   const { user } = useAuth()
@@ -93,7 +94,7 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
   const [value, setValue] = createSignal("")
   const [editing, setEditing] = createSignal<string>()
   const [busy, setBusy] = createSignal(false)
-  const [failed, setFailed] = createSignal(false)
+  const [failed, setFailed] = createSignal<false | true | "verification">(false)
   const [shown, setShown] = createSignal<{ id: string; value: string }>()
   const [removing, setRemoving] = createSignal<string>()
   let generation = 0
@@ -167,10 +168,10 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
     setBusy(true)
     try {
       await action(session)
-    } catch {
+    } catch (error) {
       if (attempt === generation) {
         lock()
-        setFailed(true)
+        setFailed(error instanceof VerificationFailure ? "verification" : true)
       }
     } finally {
       if (attempt === generation) setBusy(false)
@@ -189,7 +190,19 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
       </p>
       <Show when={failed()}>
         <p role="alert">
-          <T>Check your connection and unlock again to check your changes.</T>
+          <Show
+            when={failed() === "verification"}
+            fallback={
+              <T>
+                Check your connection and unlock again to check your changes.
+              </T>
+            }
+          >
+            <T>
+              The saved value didn’t match. Keep your original copy and unlock
+              again to check the item.
+            </T>
+          </Show>
         </p>
       </Show>
       <Show
@@ -348,7 +361,7 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
                   source()
                 )
                 if ((await active.reveal(id)) !== entered)
-                  throw new Error("Check saved item")
+                  throw new VerificationFailure()
               } else await active.save(name(), value(), editing())
               const rows = await active.list()
               if (session !== active) return

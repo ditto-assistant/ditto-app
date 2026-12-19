@@ -9,18 +9,28 @@ import { passkeySettingsURL } from "./passkeys"
 // time and fall back to the system browser after the in-app budget.
 const maxPrivateSessions = 8
 let privateSessions = 0
-const windows = new WeakMap<BrowserWindow, BrowserWindow>()
+const windows = new WeakMap<BrowserWindow, {win: BrowserWindow; touch: () => void}>()
+const opening = new WeakMap<BrowserWindow, Promise<boolean>>()
 export async function openPasskeyWindow(
   parent: BrowserWindow,
   channel: string
 ) {
   const url = passkeySettingsURL(channel)
   if (!url || parent.isDestroyed()) return false
+  const pending = opening.get(parent)
+  if (pending) return pending
   const existing = windows.get(parent)
-  if (existing && !existing.isDestroyed()) {
-    existing.focus()
+  if (existing && !existing.win.isDestroyed()) {
+    existing.touch()
+    existing.win.focus()
     return true
   }
+  const ready = launch(parent, url)
+  opening.set(parent, ready)
+  try { return await ready } finally { opening.delete(parent) }
+}
+
+async function launch(parent: BrowserWindow, url: string) {
   if (privateSessions >= maxPrivateSessions) return false
   privateSessions++
   const origin = new URL(url).origin
@@ -40,7 +50,6 @@ export async function openPasskeyWindow(
       devTools: false,
     },
   })
-  windows.set(parent, win)
   const wc = win.webContents
   const partition = wc.session
   partition.setPermissionRequestHandler((_wc, _permission, callback) =>
@@ -63,7 +72,10 @@ export async function openPasskeyWindow(
     clearTimeout(timer)
     parent.removeListener("closed", close)
     win.removeListener("closed", cleanup)
-    windows.delete(parent)
+    wc.removeListener("before-input-event", touch)
+    wc.removeListener("before-mouse-event", touch)
+    win.removeListener("focus", touch)
+    if (windows.get(parent)?.win === win) windows.delete(parent)
     partition.removeListener("will-download", blockDownload)
     dispose()
     void partition.clearStorageData().catch(() => {})
@@ -76,14 +88,19 @@ export async function openPasskeyWindow(
     }
   }
   const timer = setTimeout(close, 5 * 60 * 1000)
+  const touch = () => { if (!cleaned) timer.refresh() }
+  wc.on("before-input-event", touch)
+  wc.on("before-mouse-event", touch)
+  win.on("focus", touch)
   parent.once("closed", close)
   win.once("closed", cleanup)
   try {
     await win.loadURL(url)
-    if (win.isDestroyed() || new URL(wc.getURL()).origin !== origin) {
+    if (cleaned || win.isDestroyed() || new URL(wc.getURL()).origin !== origin) {
       close()
       return false
     }
+    windows.set(parent, {win, touch})
     win.show()
     return true
   } catch {

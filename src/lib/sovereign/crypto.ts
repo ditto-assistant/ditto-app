@@ -39,6 +39,7 @@ import {
   utf8,
   zeroize,
 } from "./bytes"
+import { MAX_ARGON2_PASSES } from "./kdfParams"
 
 const subtle = () => {
   const value = globalThis.crypto?.subtle
@@ -272,6 +273,8 @@ export function newPassphraseKdf(
 function checkKdf(params: PassphraseKdf) {
   if (params.kind === "argon2id") {
     if (
+      !Number.isSafeInteger(params.t) ||
+      params.t > MAX_ARGON2_PASSES ||
       params.t < 1 ||
       params.p < 1 ||
       params.m < 8 * params.p ||

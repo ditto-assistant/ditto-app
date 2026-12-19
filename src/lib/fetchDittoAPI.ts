@@ -172,9 +172,11 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
       )
       if (
         !policy.ok ||
-        (await policy.json())?.legacyPasswordAllowed !== true ||
+        (await policy.json().catch(() => null))?.legacyPasswordAllowed !==
+          true ||
         base !== getAPIBaseURL() ||
-        (await waitForAuthReady())?.uid !== principal.uid
+        (await abortable(options.signal, waitForAuthReady))?.uid !==
+          principal.uid
       ) {
         return {
           err: new Error(
