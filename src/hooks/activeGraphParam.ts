@@ -16,6 +16,11 @@ import {
   settingsReturnFromState,
   settingsReturnState,
 } from "@/lib/settingsHistory"
+import {
+  mobileNavDisabledForDesktop,
+  mobileNavRoleFromState,
+  withMobileNavState,
+} from "@/lib/mobileHomeHistory"
 
 // The active knowledge graph alias lives in the URL as `?graph=` (absent or
 // `?graph=main` = the user's main KG, for backward compat). The URL is the SINGLE
@@ -171,15 +176,23 @@ export function GraphParamProvider(props: {
     canonicalDestination = `${location.pathname}${search ? `?${search}` : ""}`
     // On Settings, keep the entry's return path (DITTO-2472): a replace
     // without state would drop it and leave Back one step short of the chat.
+    // On phones, also preserve the active mobile nav role (`home`/`drill`/`stage`)
+    // so Back still returns to mobile Home instead of losing the history stack.
     const returnState = isSettingsPath(location.pathname)
       ? settingsReturnState(settingsReturnFromState(window.history.state))
       : undefined
+    const mobileRole = !untrack(mobileNavDisabledForDesktop)
+      ? mobileNavRoleFromState(window.history.state)
+      : undefined
+    const nextState = mobileRole
+      ? withMobileNavState(returnState, mobileRole)
+      : returnState
     applyApprovedSurfaceNavigation(() => {
       writtenAlias = projectedAlias
       setAliasSignal(projectedAlias!)
       navigate(
         `${location.pathname}${search ? `?${search}` : ""}${location.hash}`,
-        returnState ? { replace: true, state: returnState } : { replace: true }
+        nextState ? { replace: true, state: nextState } : { replace: true }
       )
     })
   }
@@ -208,10 +221,20 @@ export function GraphParamProvider(props: {
     // A visit to Settings is one history entry that Back leaves in one step
     // (DITTO-2472), so a space switch there rewrites that entry and keeps
     // where it returns to instead of stacking another Settings entry.
+    // On mobile viewports, keep the active mobile nav stack (`home`/`drill`/`stage`)
+    // intact by replacing in place with the same `dittoMobileNav` role so
+    // switching or creating a Space never pushes untagged entries that break Back.
     const inSettings = isSettingsPath(location.pathname)
     const returnState = inSettings
       ? settingsReturnState(settingsReturnFromState(window.history.state))
       : undefined
+    const mobileRole = !untrack(mobileNavDisabledForDesktop)
+      ? mobileNavRoleFromState(window.history.state)
+      : undefined
+    const nextState = mobileRole
+      ? withMobileNavState(returnState, mobileRole)
+      : returnState
+    const replace = inSettings || mobileRole !== undefined
     navigate(
       buildGraphSwitchLocation({
         pathname: location.pathname,
@@ -219,9 +242,7 @@ export function GraphParamProvider(props: {
         hash: location.hash,
         alias,
       }),
-      returnState
-        ? { replace: true, state: returnState }
-        : { replace: inSettings }
+      nextState ? { replace, state: nextState } : { replace }
     )
   }
   return props.children

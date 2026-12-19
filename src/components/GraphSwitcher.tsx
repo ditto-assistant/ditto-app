@@ -315,10 +315,11 @@ export default function GraphSwitcher(props: {
     try {
       const res = await createSpace.mutate(name)
       track("graph_switcher", { action: "create_graph" })
-      // A dedicated graph's alias is its appID (same string the accessible list
-      // reports), so we can switch into it immediately.
+      // A dedicated graph's canonical alias is returned in `alias` (or `appID`
+      // on older payloads), matching GET /api/v5/knowledge-graphs.
+      const nextAlias = res?.alias || res?.appID
       runAfterSurfaceLeave(() => {
-        if (res?.appID) setActiveGraphAlias(res.appID)
+        if (nextAlias) setActiveGraphAlias(nextAlias)
         close()
       })
     } catch {

@@ -8,6 +8,13 @@ import { setTestFlags } from "@/test/featureFlags"
 const mocks = vi.hoisted(() => ({
   activeAlias: "main",
   activeWorkspace: vi.fn(),
+  companies: [] as Array<{
+    id: string
+    name: string
+    slug: string
+    kind: string
+    role: string
+  }>,
   createSpaceMutate: vi.fn(),
   createSpacePending: false,
   error: vi.fn(),
@@ -43,6 +50,16 @@ vi.mock("@/hooks/useAppStore", () => ({
       return mocks.createSpacePending
     },
     mutate: mocks.createSpaceMutate,
+  }),
+}))
+
+vi.mock("@/hooks/useCompanies", () => ({
+  useCompanies: () => ({
+    isPending: false,
+    status: "success",
+    fetchStatus: "idle",
+    dataUpdatedAt: 1,
+    data: { companies: mocks.companies },
   }),
 }))
 
@@ -157,6 +174,8 @@ describe("WorkspaceStrip", () => {
   beforeEach(() => {
     vi.useFakeTimers()
     setTestFlags({})
+    mocks.activeAlias = "main"
+    mocks.companies = []
     mocks.createSpacePending = false
     mocks.createSpaceMutate.mockReset()
     mocks.requestSettings.mockReset()
@@ -575,6 +594,99 @@ describe("WorkspaceStrip", () => {
     flush()
 
     expect(mocks.setActiveGraphAlias).toHaveBeenCalledWith("maya/launch-qa")
+  })
+
+  it("uses appID rather than bare slug when a personal Space is not yet in the refreshed list", async () => {
+    setTestFlags({})
+    mocks.createSpaceMutate.mockResolvedValue({
+      appID: "legal-a1b2c3",
+      slug: "legal",
+      name: "Legal",
+    })
+    render(() => <WorkspaceStrip compact />)
+    openMenu()
+
+    selectMenuItem(
+      within(screen.getByRole("menu")).getByRole("menuitem", {
+        name: "New Space",
+      })
+    )
+
+    const dialog = screen.getByRole("dialog", { name: "New Space" })
+    fireEvent.input(within(dialog).getByLabelText("New Space name"), {
+      target: { value: "Legal" },
+    })
+    flush()
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Create Space" })
+    )
+    await Promise.resolve()
+    flush()
+
+    expect(mocks.setActiveGraphAlias).toHaveBeenCalledWith("legal-a1b2c3")
+  })
+
+  it("lets the user pick an Organization or Subspace location and description when creating a Space", async () => {
+    setTestFlags({})
+    mocks.companies = [
+      {
+        id: "company-acme",
+        name: "Acme",
+        slug: "acme",
+        kind: "company",
+        role: "owner",
+      },
+    ]
+    mocks.createSpaceMutate.mockResolvedValue({
+      appID: "legal-sub-1",
+      slug: "legal",
+      alias: "acme/ditto/subnet/legal",
+      name: "Legal",
+    })
+    render(() => <WorkspaceStrip compact />)
+    openMenu()
+
+    selectMenuItem(
+      within(screen.getByRole("menu")).getByRole("menuitem", {
+        name: "New Space",
+      })
+    )
+
+    const dialog = screen.getByRole("dialog", { name: "New Space" })
+    fireEvent.input(within(dialog).getByLabelText("New Space name"), {
+      target: { value: "Legal" },
+    })
+    const locationSelect = within(dialog).getByTestId(
+      "create-space-location"
+    ) as HTMLSelectElement
+    // Offers Personal, managed Organization, and writable nested Subspace.
+    const optionValues = Array.from(locationSelect.options).map((o) => o.value)
+    expect(optionValues).toContain("personal")
+    expect(optionValues).toContain("company:company-acme")
+    expect(optionValues).toContain("parent:acme/ditto/subnet")
+
+    fireEvent.change(locationSelect, {
+      target: { value: "parent:acme/ditto/subnet" },
+    })
+    fireEvent.input(within(dialog).getByLabelText("Space description"), {
+      target: { value: "Manage company C-Corp conversion" },
+    })
+    flush()
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Create Space" })
+    )
+    await Promise.resolve()
+    flush()
+
+    expect(mocks.createSpaceMutate).toHaveBeenCalledWith({
+      name: "Legal",
+      description: "Manage company C-Corp conversion",
+      parent: "acme/ditto/subnet",
+    })
+    expect(mocks.setActiveGraphAlias).toHaveBeenCalledWith(
+      "acme/ditto/subnet/legal"
+    )
   })
 
   it("defers switching to the created Space until a surface leave guard allows it", async () => {

@@ -791,7 +791,7 @@ export function NewThreadModal() {
         )
         registerThreadMetadata?.(optimisticSession, [optimisticAgent])
         setActiveThreadId(optimisticId)
-        if (agentCopy) requestMainAgent()
+        requestMainAgent()
 
         handleClose()
         setTitle("")
