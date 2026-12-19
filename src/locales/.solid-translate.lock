@@ -78257,6 +78257,18 @@
     "When you open your own published agent, you can see its public message rate separately from your owner messaging. Owners pay no message fee, though the answer's inference cost still applies.": {
       "hash": "4ff389398b640723",
       "source": "When you open your own published agent, you can see its public message rate separately from your owner messaging. Owners pay no message fee, though the answer's inference cost still applies."
+    },
+    "Partner workspaces": {
+      "hash": "5531fac841cdf924",
+      "source": "Partner workspaces"
+    },
+    "Start a workspace from a partner link": {
+      "hash": "a847e5ceda355023",
+      "source": "Start a workspace from a partner link"
+    },
+    "Use a partner's storefront to create your own organization workspace from their offering. Sign in or create an account, then complete setup with an eligible Ditto Pro plan.": {
+      "hash": "5b92548b8a5315b6",
+      "source": "Use a partner's storefront to create your own organization workspace from their offering. Sign in or create an account, then complete setup with an eligible Ditto Pro plan."
     }
   }
 }

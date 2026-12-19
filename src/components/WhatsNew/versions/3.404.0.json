@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Partner workspaces",
+      "features": [
+        {
+          "type": "new",
+          "title": "Start a workspace from a partner link",
+          "description": "Use a partner's storefront to create your own organization workspace from their offering. Sign in or create an account, then complete setup with an eligible Ditto Pro plan."
+        }
+      ]
+    }
+  ]
+}
