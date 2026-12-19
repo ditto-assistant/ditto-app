@@ -129,7 +129,8 @@
     // Observe the final cancellation state after ALL authored handlers,
     // including stopPropagation and window-level handlers, have run.
     if (
-      event.button === 0 &&
+      (event.button === 0 ||
+        (event.type === "auxclick" && event.button === 1)) &&
       !event.metaKey &&
       !event.ctrlKey &&
       !event.shiftKey &&
@@ -141,7 +142,7 @@
     }
   }
   window.addEventListener("click", request, true)
-  window.addEventListener("auxclick", remember, true)
+  window.addEventListener("auxclick", request, true)
   // Closed roots hide their link from the window's composed path.
   // Register inside roots created by authored components as well.
   var attachShadow = Element.prototype.attachShadow

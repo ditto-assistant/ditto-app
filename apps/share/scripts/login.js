@@ -37,7 +37,8 @@ async function signIn(firebaseSignIn) {
     if (
       typeof redirect === "string" &&
       redirect.startsWith("/") &&
-      !redirect.startsWith("//")
+      !redirect.startsWith("//") &&
+      new URL(redirect, location.origin).origin === location.origin
     ) {
       location.assign(redirect)
     } else {

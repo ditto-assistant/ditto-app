@@ -247,15 +247,20 @@ export default function TemporaryChatSurface() {
                   : "published notes"}{" "}
                 with your Ditto credits. No subscription required.
               </p>
-              <Show when={pendingTrial()}>
-                <button
-                  type="button"
-                  class="min-h-11 underline"
-                  onClick={() => setPendingTrial(undefined)}
-                >
-                  Remove Space
-                </button>
-              </Show>
+
+              <button
+                type="button"
+                class="min-h-11 underline"
+                onClick={() => {
+                  setPendingTrial(undefined)
+                  // Start fresh so the old transcript cannot carry the source into new turns.
+                  if (chat()) startNew()
+                }}
+              >
+                {chat()
+                  ? "Continue without Space in a new chat"
+                  : "Remove Space"}
+              </button>
             </div>
           )}
         </Show>
