@@ -77789,6 +77789,42 @@
     "When this feature is available for your account, explore a published Space’s graph and open a private guide to ask questions before subscribing. Your guide stays with you as you move between chat views.": {
       "hash": "ace0ece25a3e3cda",
       "source": "When this feature is available for your account, explore a published Space’s graph and open a private guide to ask questions before subscribing. Your guide stays with you as you move between chat views."
+    },
+    "Catch up without losing your place": {
+      "hash": "3b5c5b8d679af8d8",
+      "source": "Catch up without losing your place"
+    },
+    "Chat keeps your reading position steady as newer messages arrive, and starts loading older messages sooner when you’re scrolling deep into a conversation.": {
+      "hash": "40d0e0bc22b2b167",
+      "source": "Chat keeps your reading position steady as newer messages arrive, and starts loading older messages sooner when you’re scrolling deep into a conversation."
+    },
+    "Ditto Browser will switch to this account if needed and send after confirmation.": {
+      "hash": "d60b84bfb2997fec",
+      "source": "Ditto Browser will switch to this account if needed and send after confirmation."
+    },
+    "Ditto Desktop now sends approved text replies through Ditto Browser and cleans up the dedicated X tab when X rejects a reply.": {
+      "hash": "bef549cdadc0d475",
+      "source": "Ditto Desktop now sends approved text replies through Ditto Browser and cleans up the dedicated X tab when X rejects a reply."
+    },
+    "Keep chat history moving": {
+      "hash": "d0aee37a527b50a1",
+      "source": "Keep chat history moving"
+    },
+    "Reply previews now render inline Markdown, making quoted messages easier to read before you send.": {
+      "hash": "533b4d2842ec517e",
+      "source": "Reply previews now render inline Markdown, making quoted messages easier to read before you send."
+    },
+    "Reply with confidence": {
+      "hash": "a46b9655d111b014",
+      "source": "Reply with confidence"
+    },
+    "See Markdown in reply previews": {
+      "hash": "2e1377b3cad07dc0",
+      "source": "See Markdown in reply previews"
+    },
+    "Send approved X replies through Ditto Browser": {
+      "hash": "3afb8802e7bd315f",
+      "source": "Send approved X replies through Ditto Browser"
     }
   }
 }
