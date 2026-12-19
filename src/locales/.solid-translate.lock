@@ -77977,6 +77977,18 @@
     "You earn the message fee in Ditto credits. You can spend credits in Ditto, but you can’t cash them out. The sender also pays for generating the answer.": {
       "hash": "18a9fc25957d0135",
       "source": "You earn the message fee in Ditto credits. You can spend credits in Ditto, but you can’t cash them out. The sender also pays for generating the answer."
+    },
+    "An earlier connection attempt can no longer interfere with a newer chat session, helping chat recover cleanly when you reconnect.": {
+      "hash": "826cb4ff4576a910",
+      "source": "An earlier connection attempt can no longer interfere with a newer chat session, helping chat recover cleanly when you reconnect."
+    },
+    "Chat reliability": {
+      "hash": "3f19750cadbd15c2",
+      "source": "Chat reliability"
+    },
+    "More reliable chat reconnects": {
+      "hash": "7397213187f281c4",
+      "source": "More reliable chat reconnects"
     }
   }
 }
