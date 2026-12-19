@@ -129,6 +129,7 @@ const page = await context.newPage()
 page.setDefaultTimeout(45_000)
 let stage = "app"
 let wrongBackend = false
+const blockedOrigins = new Set<string>()
 const sessionHTTP: string[] = []
 context.on("response", (response) => {
   if (response.url() === api + "/api/v5/auth/session") {
@@ -143,6 +144,7 @@ await context.route("**/*", async (route) => {
     url.pathname.startsWith("/api/") &&
     url.origin !== api
   ) {
+    blockedOrigins.add(url.origin)
     wrongBackend = true
     return route.abort()
   }
@@ -845,7 +847,11 @@ try {
       "Server-rendered signed-in account roster and controller-validated app backlink",
   })
   await sharePage.close()
-  if (wrongBackend) throw new Error("Cross-environment API request blocked")
+  if (wrongBackend)
+    throw new LabelledFailure(
+      "Cross-environment API request blocked for " +
+        [...blockedOrigins].join(", ")
+    )
   if (services.backroom) await backroomOAuthChecks()
 } catch (error) {
   // A LabelledFailure's detail was written by this smoke from statuses, codes

@@ -41,8 +41,20 @@ export async function partnerStorefrontSmoke(
     session = response.headers()["mcp-session-id"] ?? session
     if (method.startsWith("notifications/")) return
     const body = await response.json()
-    if (body.error || body.result?.isError)
-      throw new LabelledFailure(label + " failed")
+    if (body.error || body.result?.isError) {
+      // Classify known errors without exposing a raw response to CI.
+      const reason = String(body.result?.content?.[0]?.text ?? "")
+      const category = body.error
+        ? "RPC error"
+        : reason.includes("not enabled")
+          ? "disabled"
+          : reason.includes("permission denied")
+            ? "permission denied"
+            : reason.includes("temporarily unavailable")
+              ? "unavailable"
+              : "tool refused"
+      throw new LabelledFailure(label + " " + category)
+    }
     return body.result
   }
   async function call(name: string, args: Record<string, unknown>) {
@@ -72,7 +84,25 @@ export async function partnerStorefrontSmoke(
     confirm_distribution: true,
   })
   const url = app + "/build/" + encodeURIComponent(store.id)
-  let withdrawn = false
+  async function withdraw() {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const result = await call("partner_withdraw_storefront", {
+          storefront_id: store.id,
+        })
+        if (result.withdrawn) return
+        // A response may have been lost after withdrawal committed.
+        const response = await request.get(
+          api + "/api/v5/storefronts/" + encodeURIComponent(store.id)
+        )
+        if (response.status() === 404) return
+      } catch {
+        // Retry only cleanup, never publication.
+      }
+      if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 500))
+    }
+    throw new LabelledFailure("Storefront withdrawal failed")
+  }
   try {
     const guest = await page
       .context()
@@ -109,10 +139,6 @@ export async function partnerStorefrontSmoke(
       await signedIn.close()
     }
   } finally {
-    const result = await call("partner_withdraw_storefront", {
-      storefront_id: store.id,
-    })
-    withdrawn = result.withdrawn
+    await withdraw()
   }
-  if (!withdrawn) throw new LabelledFailure("Storefront withdrawal failed")
 }
