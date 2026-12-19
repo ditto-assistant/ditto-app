@@ -459,6 +459,35 @@ export default function CompanyInviteAccept() {
                         </div>
                       </Match>
 
+                      <Match when={lookupFailed()}>
+                        <div
+                          class="flex flex-col items-center gap-3 py-2 text-center"
+                          role="alert"
+                        >
+                          <XCircle class="h-9 w-9 text-destructive" />
+                          <p class="text-sm text-muted-foreground">
+                            <T>
+                              Ditto couldn't check this invite link right now.
+                              Check your connection and try again.
+                            </T>
+                          </p>
+                          <div class="flex flex-wrap justify-center gap-2">
+                            <Button
+                              disabled={info.isFetching}
+                              onClick={() => void info.refetch()}
+                            >
+                              <T>Try again</T>
+                            </Button>
+                            <Button
+                              variant="outline"
+                              onClick={() => navigate("/")}
+                            >
+                              <T>Back to Ditto</T>
+                            </Button>
+                          </div>
+                        </div>
+                      </Match>
+
                       <Match when={inviteInfo()?.valid === false}>
                         <div class="flex flex-col items-center gap-3 py-2 text-center">
                           <XCircle class="h-9 w-9 text-destructive" />

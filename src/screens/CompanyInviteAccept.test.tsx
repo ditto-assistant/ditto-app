@@ -480,4 +480,25 @@ describe("CompanyInviteAccept", () => {
       screen.queryByRole("button", { name: "Join Acme" })
     ).not.toBeInTheDocument()
   })
+
+  it("offers a retry instead of the claim action when a showcase refetch fails", async () => {
+    mocks.inviteInfo.isOwnerHandoff = true
+    mocks.inviteInfo.showcase = {
+      headline: "Take the Keys to Acme",
+      ctaLabel: "Claim Ownership",
+    }
+    const { queryClient } = renderInvite()
+
+    await screen.findByTestId("showcase-claim-cta")
+
+    mocks.inviteLookupError = new Error("Failed to fetch")
+    await queryClient.refetchQueries({ queryKey: ["company-invite-info"] })
+    flush()
+
+    expect(
+      await screen.findByRole("button", { name: "Try again" })
+    ).toBeInTheDocument()
+    expect(screen.getByText("Take the Keys to Acme")).toBeInTheDocument()
+    expect(screen.queryByTestId("showcase-claim-cta")).not.toBeInTheDocument()
+  })
 })
