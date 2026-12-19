@@ -8,8 +8,9 @@ Only sanitized Markdown and bundled
 scripts may enter innerHTML. User-authored HTML runs on the isolated artifact
 origin. The link bridge and loading controller must run during parsing.
 
-The browser entry mounts account actions and the existing Space graph. Ask
-opens the app's /temporary route with a handle and optional public subject.
+The browser entry mounts account actions and the existing Space graph. The inline
+composer posts to the same-origin profile chat action. History stays in page
+memory and is cleared when leaving, switching accounts or changing topics.
 Only Send creates a chat. The viewer's main agent resolves fresh public notes
 on every message. The browser never supplies seed text or a graph grant.
 
