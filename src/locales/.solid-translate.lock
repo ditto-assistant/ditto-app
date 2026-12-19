@@ -77825,6 +77825,42 @@
     "Send approved X replies through Ditto Browser": {
       "hash": "3afb8802e7bd315f",
       "source": "Send approved X replies through Ditto Browser"
+    },
+    "Gmail and Google Calendar are connected.": {
+      "hash": "a3394ee8c59d7fb2",
+      "source": "Gmail and Google Calendar are connected."
+    },
+    "Gmail is connected.": {
+      "hash": "e6f1803ba721b6af",
+      "source": "Gmail is connected."
+    },
+    "I’ll look through recent emails for requests, deadlines and replies you owe. Skip to connect Gmail without a scan.": {
+      "hash": "b585b2ef54ef5187",
+      "source": "I’ll look through recent emails for requests, deadlines and replies you owe. Skip to connect Gmail without a scan."
+    },
+    "Looking for requests and deadlines": {
+      "hash": "87b06c74b6bdc049",
+      "source": "Looking for requests and deadlines"
+    },
+    "Scan your inbox after connecting?": {
+      "hash": "6e63865a8995a8ea",
+      "source": "Scan your inbox after connecting?"
+    },
+    "Skip scan": {
+      "hash": "4ff4ce860893a837",
+      "source": "Skip scan"
+    },
+    "Yes, scan": {
+      "hash": "70e6fdd08cd39f9b",
+      "source": "Yes, scan"
+    },
+    "You can choose an inbox scan when you connect Gmail. Connect Google Calendar to see what’s coming up. I can also search, draft, or schedule when you ask, and I check with you before I send, delete or change anything.": {
+      "hash": "bcacaff602378215",
+      "source": "You can choose an inbox scan when you connect Gmail. Connect Google Calendar to see what’s coming up. I can also search, draft, or schedule when you ask, and I check with you before I send, delete or change anything."
+    },
+    "Your account is connected.": {
+      "hash": "14b6a606a232441f",
+      "source": "Your account is connected."
     }
   }
 }
