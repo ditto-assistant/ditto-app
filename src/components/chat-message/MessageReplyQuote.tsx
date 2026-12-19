@@ -1,3 +1,4 @@
+import { ReplyPreview } from "./ReplyPreview"
 import { type Component, Show } from "solid-js"
 import { Reply } from "@/components/shell/AppIcons"
 import { msg, T, useT } from "@/i18n"
@@ -59,7 +60,9 @@ const MessageReplyQuote: Component<MessageReplyQuoteProps> = (props) => {
           <span class="message-reply-quote-speaker">{resolvedSpeaker()}</span>
         </span>
         <Show when={props.reply.preview}>
-          <span class="message-reply-quote-preview">{props.reply.preview}</span>
+          <span class="message-reply-quote-preview">
+            <ReplyPreview text={props.reply.preview ?? ""} />
+          </span>
         </Show>
       </button>
     </Show>
