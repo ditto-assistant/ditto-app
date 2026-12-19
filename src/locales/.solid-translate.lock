@@ -77885,6 +77885,50 @@
     "When you open a memory card while it is loading, keyboard focus now stays with the card. Closing the memory dialog returns focus there, so you can continue where you left off.": {
       "hash": "dc82f00c19ae9dcf",
       "source": "When you open a memory card while it is loading, keyboard focus now stays with the card. Closing the memory dialog returns focus there, so you can continue where you left off."
+    },
+    "Author · {{name}}": {
+      "source": "Author · {{name}}",
+      "hash": "79211b0b7d17033d"
+    },
+    "Change author": {
+      "source": "Change author",
+      "hash": "ef9ec4b040ba0281"
+    },
+    "Change author for {{name}} to {{agent}}": {
+      "source": "Change author for {{name}} to {{agent}}",
+      "hash": "922e101384172647"
+    },
+    "Choose the author for your bot": {
+      "source": "Choose the author for your bot",
+      "hash": "84c5d155094e0e33"
+    },
+    "Connect your Discord bot to an agent": {
+      "source": "Connect your Discord bot to an agent",
+      "hash": "4b2c375f23849457"
+    },
+    "The server connected, but the author wasn’t saved. Reload and try again.": {
+      "source": "The server connected, but the author wasn’t saved. Reload and try again.",
+      "hash": "a104e0dd9937bbdd"
+    },
+    "This agent answers in servers you connect here. Its private chats and notes stay private.": {
+      "source": "This agent answers in servers you connect here. Its private chats and notes stay private.",
+      "hash": "6f32fc54cdf16788"
+    },
+    "When your plan supports connecting your own Discord bot, set it up from an agent's setup card to see which agent will answer and connect the bot to a server for that agent.": {
+      "source": "When your plan supports connecting your own Discord bot, set it up from an agent's setup card to see which agent will answer and connect the bot to a server for that agent.",
+      "hash": "d9a4921f8d5d1c33"
+    },
+    "Ask about published notes without subscribing": {
+      "hash": "b0e01718ebc86751",
+      "source": "Ask about published notes without subscribing"
+    },
+    "Try a public Space in temporary chat": {
+      "hash": "36d6626810308136",
+      "source": "Try a public Space in temporary chat"
+    },
+    "When a public Space offers a trial, start a temporary chat to ask Ditto about its published notes or a selected topic alongside your own memories. The chat stays temporary, and you can remove the Space or continue in a new chat without it.": {
+      "hash": "281e96f0dff43a8e",
+      "source": "When a public Space offers a trial, start a temporary chat to ask Ditto about its published notes or a selected topic alongside your own memories. The chat stays temporary, and you can remove the Space or continue in a new chat without it."
     }
   }
 }

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect your Discord bot to an agent",
+      "features": [
+        {
+          "type": "new",
+          "title": "Choose the author for your bot",
+          "description": "When your plan supports connecting your own Discord bot, set it up from an agent's setup card to see which agent will answer and connect the bot to a server for that agent."
+        }
+      ]
+    }
+  ]
+}
