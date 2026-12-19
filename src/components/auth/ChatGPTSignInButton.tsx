@@ -49,7 +49,7 @@ export function ChatGPTSignInButton(props: {
           }
         })
         .catch(() => undefined)
-    },
+    }
   )
 
   const handleClick = async () => {
