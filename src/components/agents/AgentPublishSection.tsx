@@ -4,6 +4,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  For,
   Show,
 } from "solid-js"
 import {
@@ -19,13 +20,13 @@ import {
   saveAgentPublish,
 } from "@/api/agentPublish"
 import { Button } from "@/components/ui/button"
-import { Switch } from "@/components/ui/switch"
 import { useAuth } from "@/hooks/useAuth"
 import { requestSettings } from "@/hooks/useHomeScreen"
 import { msg, T, useT } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { notifyError } from "@/lib/errors"
 import {
+  CREDITS_PER_USD,
   formatCredits,
   formatCreditsUSD,
   parseCreditsInput,
@@ -118,8 +119,9 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
     mutationFn: async (update: AgentPublishUpdate) => {
       const user = auth.user()
       if (!user) throw new Error("Not signed in")
+      const key = [...queryKey(), user.uid]
       const next = await saveAgentPublish(props.agentId, update, user)
-      return { next, key: [...queryKey(), user.uid] }
+      return { next, key }
     },
     onSuccess: ({
       next,
@@ -140,8 +142,9 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
     setFieldError(undefined)
     setNeedsUsername(false)
     try {
-      const { next } = await save.mutate(update)
-      // Flipping the toggle saves only `public`: unsaved details stay.
+      const { next, key } = await save.mutate(update)
+      if (key[1] !== props.agentId || key[2] !== auth.user()?.uid) return false
+      // Unpublishing clears the server profile. Keep the local draft while editing.
       if (next.settings && !keepEdits) setDraft(draftFrom(next.settings))
       return true
     } catch (error) {
@@ -166,15 +169,9 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
     }
   }
 
-  const togglePublic = async (next: boolean) => {
-    if (save.isPending) return
-    const ok = await submit({ public: next }, dirty())
-    if (ok) {
-      toast.success(
-        next
-          ? t(msg("Anyone on Ditto can now message this agent"))
-          : t(msg("This agent is private again"))
-      )
+  const unpublish = async () => {
+    if (!save.isPending && (await submit({ public: false }, true))) {
+      toast.success(t(msg("This agent is private again")))
     }
   }
 
@@ -186,13 +183,21 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
       setFieldError("public_fee_credits")
       return
     }
+    // Private agents cannot store a public profile. Publish it with its fee.
+    const publishing = !settings()?.public
     const ok = await submit({
+      ...(publishing ? { public: true } : {}),
       public_name: d.name.trim(),
       public_description: d.description.trim(),
       shared_note: d.sharedNote.trim(),
       public_fee_credits: fee.credits,
     })
-    if (ok) toast.success(t(msg("Publish settings saved")))
+    if (ok)
+      toast.success(
+        publishing
+          ? t(msg("Agent published"))
+          : t(msg("Publish settings saved"))
+      )
   }
 
   const update = (patch: Partial<Draft>) =>
@@ -216,17 +221,30 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
           <T>Publish</T>
         </h3>
 
-        <div class="flex items-center justify-between gap-3 rounded-xl border border-border p-3">
-          <span class="min-w-0 text-sm font-medium">
-            <T>Anyone on Ditto can message this agent</T>
-          </span>
-          <Switch
-            aria-label={t(msg("Anyone on Ditto can message this agent"))}
-            checked={!!settings()?.public}
-            disabled={save.isPending}
-            onChange={(next) => void togglePublic(next)}
-          />
-        </div>
+        <Show when={settings()?.public}>
+          <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3">
+            <span class="text-sm font-medium">
+              {t(msg("Published · {{fee}} per message"), {
+                fee: settings()?.public_fee.fee_label ?? "",
+              })}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={save.isPending}
+              onClick={() => void unpublish()}
+            >
+              <T>Unpublish</T>
+            </Button>
+          </div>
+        </Show>
+        <p class="text-sm text-muted-foreground">
+          <T>
+            People with paid messaging can find this agent on your share page.
+            Public replies use this profile and your public DittoHub memories.
+            Private chats, tools and connected apps stay private.
+          </T>
+        </p>
 
         <Show when={needsUsername() || view()?.needs_username}>
           <div
@@ -256,6 +274,7 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
             type="text"
             maxlength={PUBLISH_NAME_MAX}
             value={draft()?.name ?? ""}
+            disabled={save.isPending}
             onInput={(e) => update({ name: e.currentTarget.value })}
             aria-invalid={errorFor("public_name") ? "true" : undefined}
             aria-describedby={
@@ -279,6 +298,7 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
             rows={3}
             maxlength={PUBLISH_TEXT_MAX}
             value={draft()?.description ?? ""}
+            disabled={save.isPending}
             onInput={(e) => update({ description: e.currentTarget.value })}
             placeholder={t(msg("What can people ask this agent?"))}
             aria-invalid={errorFor("public_description") ? "true" : undefined}
@@ -308,9 +328,12 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
             rows={3}
             maxlength={PUBLISH_TEXT_MAX}
             value={draft()?.sharedNote ?? ""}
+            disabled={save.isPending}
             onInput={(e) => update({ sharedNote: e.currentTarget.value })}
             placeholder={t(
-              msg("e.g. My public travel plans, nothing about my work.")
+              msg(
+                "For SEO audits, start with pages that lost search traffic. Compare clicks before and after the last update."
+              )
             )}
             aria-invalid={errorFor("shared_note") ? "true" : undefined}
             aria-describedby="agent-publish-shared-note-hint"
@@ -346,6 +369,7 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
             inputmode="numeric"
             autocomplete="off"
             value={draft()?.fee ?? ""}
+            disabled={save.isPending}
             onInput={(e) => update({ fee: e.currentTarget.value })}
             aria-invalid={
               errorFor("public_fee_credits") || !feeInput().ok
@@ -355,6 +379,25 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
             aria-describedby="agent-publish-fee-preview"
             class={inputClass}
           />
+          <div class="flex flex-wrap gap-2">
+            <For
+              each={[0, 0.01, 0.1, 1].filter(
+                (usd) => !maxFee() || usd * CREDITS_PER_USD <= maxFee()
+              )}
+            >
+              {(usd) => (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={save.isPending}
+                  onClick={() => update({ fee: String(usd * CREDITS_PER_USD) })}
+                >
+                  {formatCreditsUSD(usd * CREDITS_PER_USD)}
+                </Button>
+              )}
+            </For>
+          </div>
           <p
             id="agent-publish-fee-preview"
             class={cn(
@@ -376,13 +419,26 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
           </p>
         </Show>
 
+        <p class="text-sm text-muted-foreground">
+          <T>
+            You earn the message fee in Ditto credits. You can spend credits in
+            Ditto, but you can’t cash them out. The sender also pays for
+            generating the answer.
+          </T>
+        </p>
         <div class="flex justify-end">
           <Button
             type="button"
-            disabled={!dirty() || save.isPending}
+            disabled={
+              (!!settings()?.public && !dirty()) ||
+              save.isPending ||
+              !feeInput().ok
+            }
             onClick={() => void saveDetails()}
           >
-            <T>Save publish settings</T>
+            <Show when={settings()?.public} fallback={<T>Publish agent</T>}>
+              <T>Save publish settings</T>
+            </Show>
           </Button>
         </div>
 
