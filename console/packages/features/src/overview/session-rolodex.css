@@ -1,0 +1,131 @@
+.session-rolodex {
+  --session-step: clamp(160px, 24vh, 240px);
+  position: relative;
+  height: calc(var(--session-stage-height, 550px) + var(--session-steps) * var(--session-step));
+  border-top: 1px solid var(--line);
+}
+.session-rolodex-stage {
+  position: sticky;
+  top: 24px;
+  padding-top: 20px;
+}
+.session-rolodex .impact-section-head h2 {
+  margin: 0;
+}
+.session-rolodex-deck {
+  position: relative;
+  perspective: 900px;
+  height: 330px;
+  margin: 12px 0;
+}
+.session-rolodex-card {
+  transition: none;
+  position: absolute;
+  inset: 58px 0 auto;
+  min-height: 210px;
+  padding: 24px 32px;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  backface-visibility: hidden;
+}
+.session-rolodex-card dt,
+.session-rolodex-card dd,
+.session-rolodex-card p {
+  opacity: var(--session-ink);
+}
+.session-rolodex-card dt {
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+.session-rolodex-card dd {
+  margin: 8px 0;
+  font-size: 4.5rem;
+  line-height: 1.1;
+  font-weight: 600;
+  letter-spacing: -0.045em;
+  font-variant-numeric: tabular-nums;
+}
+.session-rolodex-card p {
+  max-width: 58ch;
+  margin-bottom: 0;
+}
+.session-rolodex-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.session-rolodex-controls > div {
+  display: flex;
+  gap: 8px;
+}
+.session-rolodex button {
+  min-height: 44px;
+  min-width: 44px;
+}
+.session-rolodex [hidden] {
+  display: none;
+}
+.session-rolodex.is-flat {
+  height: auto;
+}
+.session-rolodex.is-flat .session-rolodex-stage {
+  position: static;
+}
+.session-rolodex.is-flat .session-rolodex-deck {
+  height: auto;
+  perspective: none;
+}
+.session-rolodex.is-flat .session-rolodex-card {
+  position: relative;
+  inset: auto;
+  min-height: 0;
+  margin-top: 12px;
+}
+.session-rolodex.is-flat dd {
+  font-size: 2.5rem;
+}
+@media (max-width: 600px) {
+  .session-rolodex .impact-section-head {
+    align-items: center;
+  }
+  .session-rolodex .impact-section-head h2 {
+    font-size: 1.25rem;
+  }
+  .session-rolodex-card {
+    padding: 24px 20px;
+    min-height: 232px;
+  }
+  .session-rolodex-card dt {
+    font-size: 0.9375rem;
+  }
+  .session-rolodex-card dd {
+    font-size: 3.5rem;
+  }
+}
+@media (max-height: 600px) {
+  .session-rolodex {
+    height: auto;
+  }
+  .session-rolodex-stage {
+    position: static;
+  }
+  .session-rolodex-deck {
+    height: auto;
+    perspective: none;
+  }
+  .session-rolodex-card {
+    position: relative;
+    inset: auto;
+    transform: none !important;
+    visibility: visible !important;
+    margin-top: 12px;
+  }
+  .session-rolodex-card dt,
+  .session-rolodex-card dd,
+  .session-rolodex-card p {
+    opacity: 1;
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "name": "@heyditto/console-platform",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite dev --port 3200",
+    "build": "vite build",
+    "deploy": "bun run build && wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@heyditto/api-client": "workspace:*",
+    "@heyditto/console-core": "workspace:*",
+    "@heyditto/console-features": "workspace:*",
+    "@heyditto/console-ui": "workspace:*",
+    "@tanstack/solid-query": "5.100.11",
+    "@tanstack/solid-router": "^1.170.30",
+    "lucide-solid": "^0.564.0",
+    "solid-js": "1.9.18"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "@heyditto/console-features",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@heyditto/api-client": "workspace:*",
+    "@heyditto/console-core": "workspace:*",
+    "@heyditto/console-ui": "workspace:*",
+    "@lobehub/icons-static-svg": "1.90.0",
+    "@pierre/diffs": "1.4.1",
+    "@tanstack/solid-query": "5.100.11",
+    "@tanstack/solid-router": "^1.170.30",
+    "@unovis/solid": "1.7.0",
+    "@unovis/ts": "1.7.0",
+    "diff": "^9.0.0",
+    "lucide-solid": "^0.564.0",
+    "solid-js": "1.9.18"
+  }
+}

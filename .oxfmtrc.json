@@ -8,6 +8,7 @@
   "trailingComma": "es5",
   "arrowParens": "always",
   "ignorePatterns": [
+    "console/**",
     "desktop/runtime/vendor/**",
     "src/lib/t3code/**",
     "src/a2ui/vendor/*.css",
