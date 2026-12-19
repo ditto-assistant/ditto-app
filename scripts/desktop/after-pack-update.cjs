@@ -38,4 +38,15 @@ module.exports = async function afterPack(context) {
     if (local !== "true")
       throw new Error(`Desktop update proxy needs a loopback exception: ${key}`)
   }
+
+  // On macOS, Castlabs EVS VMP signing must run BEFORE Apple Developer ID
+  // codesign and notarization so codesign seals the generated `.sig` files
+  // inside Ditto.app and Squirrel.Mac auto-updates validate cleanly.
+  if (
+    process.env.DITTO_DESKTOP_RELEASE === "true" &&
+    process.env.DITTO_DESKTOP_MAC_SIGNING === "true"
+  ) {
+    const { runEvsVmpSign } = require("./evs-vmp-sign.cjs")
+    runEvsVmpSign({ appOutDir: context.appOutDir, platform: "darwin" })
+  }
 }

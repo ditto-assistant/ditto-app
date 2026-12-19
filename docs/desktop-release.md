@@ -104,6 +104,10 @@ environment:
 | `CSC_LINK`, `CSC_KEY_PASSWORD`                          | Developer ID Application certificate (.p12, base64)                               |
 | `APPLE_API_KEY`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | App Store Connect API key for notarization (`APPLE_API_KEY` is a path to the .p8) |
 | `DITTO_DESKTOP_REQUIRE_SIGNING=true`                    | Fail instead of producing an unsigned build                                       |
+| `CASTLABS_EVS_ACCOUNT_NAME`, `CASTLABS_EVS_PASSWORD`    | Castlabs EVS credentials for production Widevine VMP signing (`sign-pkg`)         |
+| `DITTO_DESKTOP_REQUIRE_VMP_SIGNING=true`                | Fail instead of skipping production VMP signing when EVS credentials are absent   |
+
+Ditto Desktop ships Castlabs Electron for Content Security (`castlabs/electron-releases`, `electronDownload.mirror` in `electron-builder.yml`) so Ditto Browser supports Google Widevine CDM (`com.widevine.alpha`). Castlabs EVS VMP signing (`scripts/desktop/evs-vmp-sign.cjs`) respects platform signing order so existing auto-updates remain unbroken: on macOS it runs in `afterPack` before Apple Developer ID codesigning and notarization (`codesign` seals the generated `.sig` files inside `Ditto.app`, preserving Squirrel.Mac verification and designated requirements); on Windows it runs in `afterSign` after Authenticode signing and before NSIS packaging (preserving `NsisUpdater` signature verification).
 
 Signed builds use the hardened runtime with `desktop/entitlements.mac.plist`
 for the Electron app and helpers, and `desktop/entitlements.sidecar.plist` (an

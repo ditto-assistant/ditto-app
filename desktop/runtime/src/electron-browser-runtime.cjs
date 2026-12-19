@@ -232,6 +232,7 @@ class ElectronBrowserRuntime {
     confirmDownload = null,
     confirmExtensionInstall = null,
     isAutomationDriving = null,
+    waitForWidevineReady = null,
     onChange = () => {},
     onDownloadComplete = () => {},
     logError = () => {},
@@ -269,6 +270,8 @@ class ElectronBrowserRuntime {
       typeof confirmExtensionInstall === "function" ? confirmExtensionInstall : null;
     this.isAutomationDriving =
       typeof isAutomationDriving === "function" ? isAutomationDriving : () => false;
+    this.waitForWidevineReady =
+      typeof waitForWidevineReady === "function" ? waitForWidevineReady : null;
     this.onChange = typeof onChange === "function" ? onChange : () => {};
     this.onDownloadComplete =
       typeof onDownloadComplete === "function" ? onDownloadComplete : () => {};
@@ -1433,6 +1436,21 @@ class ElectronBrowserRuntime {
       }
       if (gen !== this.generation) {
         throw new Error("Browser launch cancelled.");
+      }
+
+      if (this.waitForWidevineReady) {
+        await Promise.race([
+          Promise.resolve()
+            .then(() => this.waitForWidevineReady())
+            .catch(() => {}),
+          new Promise((resolveTimer) => {
+            const timer = setTimeout(resolveTimer, 5_000);
+            timer.unref?.();
+          }),
+        ]);
+        if (gen !== this.generation) {
+          throw new Error("Browser launch cancelled.");
+        }
       }
 
       const initialUrl =

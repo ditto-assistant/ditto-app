@@ -292,7 +292,11 @@ config.npmRebuild = true
 config.beforeBuild = beforeBuild
 const afterPack = join(snapshot, "after-pack-update.cjs")
 copy("scripts/desktop/after-pack-update.cjs", afterPack)
+copy("scripts/desktop/evs-vmp-sign.cjs", join(snapshot, "evs-vmp-sign.cjs"))
+const afterSign = join(snapshot, "after-sign-evs.cjs")
+copy("scripts/desktop/after-sign-evs.cjs", afterSign)
 config.afterPack = afterPack
+config.afterSign = afterSign
 // node-pty is a native addon, and the Ditto CLI hands its own hook and server
 // scripts to coding harnesses by path, so both must be real files.
 // asarUnpack only unpacks files already selected, so select them too.
@@ -464,6 +468,9 @@ const releasePlatformArgs = isWin
 if (isWin && !signing) {
   env.CSC_IDENTITY_AUTO_DISCOVERY = "false"
 }
+env.DITTO_DESKTOP_RELEASE = release ? "true" : "false"
+env.DITTO_DESKTOP_MAC_SIGNING = isMac && signing ? "true" : "false"
+env.DITTO_DESKTOP_WIN_SIGNING = isWin && signing ? "true" : "false"
 const result = spawnSync(
   process.execPath,
   [
