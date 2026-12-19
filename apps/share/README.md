@@ -2,7 +2,9 @@
 
 The Solid 2 server entry renders public profiles, gated shares, sign-in, errors
 and artifact pages. The Go share service checks access and passes a JSON view
-model to server.js in a fresh Goja runtime. Only sanitized Markdown and bundled
+model to server.js in a fresh Goja runtime. Load runtime.js first. It contains
+the Solid dependencies so page changes can be reviewed separately.
+Only sanitized Markdown and bundled
 scripts may enter innerHTML. User-authored HTML runs on the isolated artifact
 origin. The link bridge and loading controller must run during parsing.
 
