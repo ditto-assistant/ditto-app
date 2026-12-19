@@ -134,3 +134,84 @@ test("changed entries reject script contamination and placeholder mismatches whi
     null
   )
 })
+
+test("recovery scope tolerates catalog drift but never malformed or forged data", () => {
+  const relaxed = { requireComplete: false }
+  const drifted = [
+    // A branch update merged main's new source string: the lock and the
+    // target catalogs have not caught up yet.
+    (s) => {
+      s["src/locales/en.json"].Bye = "Bye"
+    },
+    // Main retired a string the generated branch still translates.
+    (s) => {
+      delete s["src/locales/en.json"].Hello
+      s["src/locales/en.json"].Bye = "Bye"
+    },
+    // Main reworded a source string; the lock entry is stale but intact.
+    (s) => {
+      s["src/locales/en.json"].Hello = "Hello there"
+    },
+    (s) => {
+      s["src/locales/es.json"] = {}
+    },
+    // A target locale main added that the generated branch predates.
+    (s) => {
+      s["src/locales/fr.json"] = null
+    },
+    // Every lock entry retired: an empty map is still well formed.
+    (s) => {
+      s["src/locales/.solid-translate.lock"].keys = {}
+    },
+  ]
+  const withFr = { ...config, targetLocales: ["es", "fr"] }
+  for (const change of drifted) {
+    const contents = fixture()
+    contents["src/locales/fr.json"] = { Hello: "Bonjour" }
+    change(contents)
+    assert.equal(
+      translationProblem(files, contents, withFr, null, relaxed),
+      null
+    )
+    // Merging still needs complete, current catalogs.
+    assert.equal(typeof translationProblem(files, contents, withFr), "string")
+  }
+  for (const change of [
+    (s) => {
+      s["src/locales/.solid-translate.lock"].keys.Hello.hash = "forged"
+    },
+    (s) => {
+      s["src/locales/.solid-translate.lock"].keys.Hello.script = "unexpected"
+    },
+    (s) => {
+      s["src/locales/.solid-translate.lock"].keys.Hello.context = 1
+    },
+    (s) => {
+      s["src/locales/.solid-translate.lock"].keys.Bye = "Bye"
+    },
+    (s) => {
+      s["src/locales/.solid-translate.lock"].version = 2
+    },
+    // `Object.entries` of a primitive is empty, so these would pass the
+    // per-entry checks without ever being a lock map.
+    ...[true, 1, "keys"].map((keys) => (s) => {
+      s["src/locales/.solid-translate.lock"].keys = keys
+    }),
+    (s) => {
+      s["src/locales/es.json"].Hello = ""
+    },
+    (s) => {
+      s["src/locales/es.json"] = ["Hola"]
+    },
+    (s) => {
+      s["src/locales/en.json"] = {}
+    },
+  ]) {
+    const contents = fixture()
+    change(contents)
+    assert.equal(
+      typeof translationProblem(files, contents, config, null, relaxed),
+      "string"
+    )
+  }
+})

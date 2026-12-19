@@ -107,7 +107,11 @@ export function eligible(pr) {
 /** Author and branch are only the first gate: validate the actual immutable diff. */
 export function scopeProblem(
   snapshot,
-  { allowEmpty = false, checkTranslationQuality = true } = {}
+  {
+    allowEmpty = false,
+    checkTranslationQuality = true,
+    requireCompleteTranslations = true,
+  } = {}
 ) {
   const { pr, files, basePackage, headPackage, mainPackage, notes } = snapshot
   const version = branchVersion(pr.head.ref)
@@ -184,7 +188,8 @@ export function scopeProblem(
       translationFiles,
       snapshot.translations,
       snapshot.translationConfig,
-      checkTranslationQuality ? (snapshot.baseTranslations ?? null) : null
+      checkTranslationQuality ? (snapshot.baseTranslations ?? null) : null,
+      { requireComplete: requireCompleteTranslations }
     )
     if (problem) return problem
   }
@@ -199,14 +204,45 @@ export function recoveryScopeProblem(snapshot) {
   // Structural and security scope only: LLM translation quality defects (e.g.
   // foreign-script bleed or placeholder mismatches) still block merging in
   // scopeProblem(), but must allow bounded regeneration and cache reuse (where
-  // reuseReleaseTranslations filters out individual defective keys).
-  const options = { allowEmpty: true, checkTranslationQuality: false }
+  // reuseReleaseTranslations filters out individual defective keys). So must
+  // catalog drift: a branch update that merges main's new source strings
+  // leaves the lock and targets behind, and only regeneration catches them up
+  // (#3776).
+  const options = {
+    allowEmpty: true,
+    checkTranslationQuality: false,
+    requireCompleteTranslations: false,
+  }
   const problem = scopeProblem(snapshot, options)
   // An old package version forbids merging, not regenerating on current main.
   return problem === "release has been superseded by a newer package version"
     ? scopeProblem({ ...snapshot, mainPackage: snapshot.basePackage }, options)
     : problem
 }
+/** Workflow-command data must not open a new command or annotation line. */
+const commandData = (value) =>
+  String(value)
+    .replaceAll("%", "%25")
+    .replaceAll("\r", "%0D")
+    .replaceAll("\n", "%0A")
+
+/**
+ * A generated PR the controller will not touch stalls until a human notices,
+ * and generation defers to it meanwhile. Say so where people look: a run
+ * annotation and the job summary. Ordinary PRs (comments, title edits) are
+ * also classified `ignore` and stay quiet.
+ */
+export function ignoredNotice(number, snapshot, decision) {
+  if (decision.action !== "ignore" || !eligible(snapshot.pr)) return null
+  const reason = String(decision.reason).replace(/\s+/g, " ").trim()
+  return {
+    annotation: `::warning title=Release notes auto-merge::${commandData(
+      `#${number} is stalled and needs a repair: ${reason}`
+    )}`,
+    summary: `- #${number} (${snapshot.pr.head.sha.slice(0, 7)}) is stalled and needs a repair: ${reason.replaceAll("`", "'")}\n`,
+  }
+}
+
 export const recoveryTitle = (number, head) =>
   `Release content recovery #${number} ${head}`
 export function recoveryDecision(snapshot) {
@@ -1003,6 +1039,12 @@ if (
       const snapshot = loadSnapshot(number)
       const decision = assess(snapshot)
       console.log(`#${number}: ${decision.action}: ${decision.reason}`)
+      const notice = ignoredNotice(number, snapshot, decision)
+      if (notice) {
+        console.log(notice.annotation)
+        if (process.env.GITHUB_STEP_SUMMARY)
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY, notice.summary)
+      }
       if (
         !["ignore", "recovering"].includes(decision.action) &&
         !decision.terminal
