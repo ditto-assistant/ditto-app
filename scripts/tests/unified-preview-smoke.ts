@@ -127,7 +127,7 @@ const context = await browser.newContext({
 const page = await context.newPage()
 page.setDefaultTimeout(45_000)
 let stage = "app"
-let wrongBackend = false
+let wrongBackend = ""
 const sessionHTTP: string[] = []
 context.on("response", (response) => {
   if (response.url() === api + "/api/v5/auth/session") {
@@ -142,7 +142,10 @@ await context.route("**/*", async (route) => {
     url.pathname.startsWith("/api/") &&
     url.origin !== api
   ) {
-    wrongBackend = true
+    wrongBackend =
+      url.origin === origin("share")
+        ? "Share"
+        : "outside the paired API and Share origins"
     return route.abort()
   }
   return route.continue()
@@ -831,11 +834,17 @@ try {
       "Server-rendered signed-in account roster and controller-validated app backlink",
   })
   if (process.env.PR_BODY?.includes("<!-- qa:inline-share-chat -->")) {
+    // The app session assertions are complete. Keep only the surface under
+    // test open during the two inference requests.
+    await page.close()
     stage = "inline share chat"
     await inlineShareChat(sharePage)
   }
+  if (wrongBackend)
+    throw new LabelledFailure(
+      "Blocked unexpected API request to " + wrongBackend
+    )
   await sharePage.close()
-  if (wrongBackend) throw new Error("Cross-environment API request blocked")
   if (services.backroom) await backroomOAuthChecks()
 } catch (error) {
   // A LabelledFailure's detail was written by this smoke from statuses, codes
@@ -884,13 +893,13 @@ async function inlineShareChat(share: Page) {
   const subject = "/api/v4/users/" + uid
   const artifacts = "/api/v5/agents/main/artifacts"
   async function request(path: string, method = "GET", data?: object) {
-    const response = await page.request.fetch(api + path, {
+    const response = await share.request.fetch(api + path, {
       method,
       data,
       maxRedirects: 0,
       headers: { Origin: origin("app") },
     })
-    if (!response.ok())
+    if (!response.ok() && !(method === "DELETE" && response.status() === 404))
       throw new LabelledFailure(
         "Inline Share fixture " + method + " HTTP " + response.status()
       )
@@ -961,6 +970,7 @@ async function inlineShareChat(share: Page) {
         throw new LabelledFailure("Share chat HTTP " + response.status())
       const answer = share.locator(".trial-answer").nth(i)
       await answer.waitFor({ timeout: 100000 })
+      await share.screenshot({ path: output + "/inline-share-" + i + ".png" })
       if (
         share.url() !== url ||
         !(i ? /101|12/ : /42/).test(await answer.innerText())
@@ -986,6 +996,25 @@ async function inlineShareChat(share: Page) {
         "Desktop question and mobile follow-up answered with cited fixture notes, cleared in place",
     })
   } finally {
-    await Promise.all(notes.map((path) => request(path, "DELETE")))
+    const cleanup = await Promise.allSettled(
+      notes.map(async (path) => {
+        try {
+          await request(path, "DELETE")
+        } catch {
+          await request(path, "DELETE")
+        }
+      })
+    )
+    const remaining = notes.filter(
+      (_, index) => cleanup[index]?.status === "rejected"
+    )
+    if (remaining.length) {
+      checks.push({
+        service: "inline share cleanup",
+        status: "fail",
+        detail: "Check synthetic preview artifacts " + remaining.join(", "),
+      })
+      process.exitCode = 1
+    }
   }
 }
