@@ -240,8 +240,12 @@ export async function sendWebText(
     check()
     beforeSend()
     attempted = true
-    if (inDitto && !(await run("submit", previous))?.submitted)
-      throw new Error()
+    if (inDitto) {
+      const result = await run("submit", previous)
+      // Only an explicit pre-click rejection proves we can undo our draft.
+      if (result === null) attempted = false
+      if (result?.submitted !== true) throw new Error()
+    }
     for (let n = 0; n < (inDitto ? 40 : 600); n++) {
       await new Promise((resolve) => setTimeout(resolve, 200))
       const ack = await run("check", previous)

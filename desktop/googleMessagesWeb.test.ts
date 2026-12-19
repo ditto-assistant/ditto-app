@@ -1,6 +1,12 @@
 // @vitest-environment node
 import { EventEmitter } from "node:events"
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
@@ -209,4 +215,14 @@ it("keeps send consent scoped to the paired account and revokes on disconnect", 
   await restored.forget(owner!)
   await restored.startLogin()
   expect((await restored.status()).sendInDitto).toBe(false)
+})
+
+it("revokes and purges the pairing even if permission removal fails", async () => {
+  const connector = host()
+  await connector.startLogin()
+  await connector.status()
+  mkdirSync(join(dir, readdirSync(dir)[0] + ".send"))
+  await connector.forget("first")
+  expect(host().active()).toBe(false)
+  expect(fake.clear).toHaveBeenCalled()
 })

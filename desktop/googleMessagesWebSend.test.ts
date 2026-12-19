@@ -219,7 +219,9 @@ it.each(["draft", "pane", "revocation", "boundary"])(
         pane.innerHTML +=
           '<mws-message-wrapper msg-id="other"></mws-message-wrapper>'
     })
-    await expect(send()).rejects.toThrow()
+    await expect(send()).rejects.toThrow("not sent")
+    if (kind === "boundary") expect(field.textContent).toBe("")
+    if (kind === "draft") expect(field.textContent).toBe("different")
     expect(clicked).not.toHaveBeenCalled()
   }
 )

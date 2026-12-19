@@ -391,9 +391,14 @@ export class GoogleMessagesWeb {
     const id = this.saved(owner)
     // Revoke synchronously. Retry abandoned purges even after a restart.
     const marker = this.marker(owner)
-    this.removePermission(owner)
     const prefix = basename(marker) + ".revoked-"
     if (id) renameSync(marker, marker + ".revoked-" + id)
+    try {
+      this.removePermission(owner)
+    } catch {
+      // Revocation already retired this random ID. A stale permission
+      // cannot authorize its replacement or prevent partition cleanup.
+    }
     let names: string[]
     try {
       names = readdirSync(this.root())
