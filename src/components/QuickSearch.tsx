@@ -886,6 +886,8 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   const isSelectedResult = (key: string) =>
     navigationResults()[selectedResultIndex()]?.key === key
 
+  // A stationary pointer can enter a newly inserted or scrolled row. Only
+  // pointer movement should replace the keyboard selection.
   const selectResultByKey = (key: string) => {
     setSelectedResultKey(key)
   }
@@ -1169,7 +1171,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                           data-quick-search-result="true"
                           data-selected={selected() ? "true" : undefined}
                           onClick={() => handleSettingsClick(setting)}
-                          onMouseEnter={() => selectResultByKey(resultKey)}
+                          onMouseMove={() => selectResultByKey(resultKey)}
                           class={cn(
                             ROW_BASE,
                             selected()
@@ -1262,7 +1264,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                             data-quick-search-result="true"
                             data-selected={selected() ? "true" : undefined}
                             onClick={() => handleThreadClick(thread)}
-                            onMouseEnter={() => selectResultByKey(resultKey)}
+                            onMouseMove={() => selectResultByKey(resultKey)}
                             class={cn(
                               ROW_BASE,
                               highlighted()
@@ -1397,7 +1399,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                           data-quick-search-result="true"
                           data-selected={selected() ? "true" : undefined}
                           onClick={() => handleWorkflowClick(workflow)}
-                          onMouseEnter={() => selectResultByKey(workflow.key)}
+                          onMouseMove={() => selectResultByKey(workflow.key)}
                           class={cn(
                             ROW_BASE,
                             selected()
@@ -1456,7 +1458,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                           data-quick-search-result="true"
                           data-selected={selected() ? "true" : undefined}
                           onClick={() => handleFeatureClick(feature)}
-                          onMouseEnter={() => selectResultByKey(resultKey)}
+                          onMouseMove={() => selectResultByKey(resultKey)}
                           class={cn(
                             ROW_BASE,
                             "items-start",
@@ -1514,7 +1516,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                           data-quick-search-result="true"
                           data-selected={selected() ? "true" : undefined}
                           onClick={() => handleSubjectClick(subject)}
-                          onMouseEnter={() => selectResultByKey(resultKey)}
+                          onMouseMove={() => selectResultByKey(resultKey)}
                           class={cn(
                             ROW_BASE,
                             selected()
@@ -1599,7 +1601,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                           data-quick-search-result="true"
                           data-selected={selected() ? "true" : undefined}
                           onClick={() => handleFileClick(file)}
-                          onMouseEnter={() => selectResultByKey(key)}
+                          onMouseMove={() => selectResultByKey(key)}
                           class={cn(
                             ROW_BASE,
                             selected()
@@ -1653,7 +1655,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                           data-quick-search-result="true"
                           data-selected={selected() ? "true" : undefined}
                           onClick={() => handleMemoryClick(memory)}
-                          onMouseEnter={() => selectResultByKey(resultKey)}
+                          onMouseMove={() => selectResultByKey(resultKey)}
                           class={cn(
                             ROW_BASE,
                             "items-start",
