@@ -78205,6 +78205,18 @@
     "Your devices sync these facts in encrypted form. Cloud chats cannot use them.": {
       "hash": "68ec056a4b8f38b3",
       "source": "Your devices sync these facts in encrypted form. Cloud chats cannot use them."
+    },
+    "Chat privately from a shared Space": {
+      "hash": "1e66dacc3e8e16ae",
+      "source": "Chat privately from a shared Space"
+    },
+    "Keep your conversation alongside the shared graph": {
+      "hash": "a7bf3931755c7649",
+      "source": "Keep your conversation alongside the shared graph"
+    },
+    "Open a private conversation directly above a shared Space’s graph. Your draft, selected topic, and chat stay in place as the shared view updates.": {
+      "hash": "a53e0830028fec76",
+      "source": "Open a private conversation directly above a shared Space’s graph. Your draft, selected topic, and chat stay in place as the shared view updates."
     }
   }
 }
