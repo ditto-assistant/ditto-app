@@ -78037,6 +78037,94 @@
     "Read decimal model versions correctly": {
       "hash": "aee9085de25623d9",
       "source": "Read decimal model versions correctly"
+    },
+    "A Space brings its own Chief of Staff agent, chats, files, and memories together. You control who can access it.": {
+      "source": "A Space brings its own Chief of Staff agent, chats, files, and memories together. You control who can access it.",
+      "hash": "53d8a0d2532ddd8f"
+    },
+    "Add a location and description to a Space": {
+      "source": "Add a location and description to a Space",
+      "hash": "ac4a22bc77b29de0"
+    },
+    "Create Spaces with more context": {
+      "source": "Create Spaces with more context",
+      "hash": "96dd22bdc4e3c7e0"
+    },
+    "Description (optional)": {
+      "source": "Description (optional)",
+      "hash": "f6cbe2f0c1f8a38b"
+    },
+    "Include a location and description when creating a Space, so its purpose and place are clear to the people who use it. Space and agent creation also return more reliably to your previous view on mobile.": {
+      "source": "Include a location and description when creating a Space, so its purpose and place are clear to the people who use it. Space and agent creation also return more reliably to your previous view on mobile.",
+      "hash": "df36d25be8476739"
+    },
+    "Live computer use": {
+      "source": "Live computer use",
+      "hash": "327f31b4dd405276"
+    },
+    "Opening agent creation now works as expected, and the creation flow keeps its navigation state in sync when you move between Spaces.": {
+      "source": "Opening agent creation now works as expected, and the creation flow keeps its navigation state in sync when you move between Spaces.",
+      "hash": "8ad6898b36955545"
+    },
+    "Opt in to sending from local chats": {
+      "source": "Opt in to sending from local chats",
+      "hash": "0e8fd04eb9eabf14"
+    },
+    "Send Google Messages from Ditto Desktop": {
+      "source": "Send Google Messages from Ditto Desktop",
+      "hash": "415ca2434fbeab55"
+    },
+    "Smoother agent creation": {
+      "source": "Smoother agent creation",
+      "hash": "334a77a039c8b86c"
+    },
+    "Space description": {
+      "source": "Space description",
+      "hash": "18c8203ebbbe7c00"
+    },
+    "Space location": {
+      "source": "Space location",
+      "hash": "5b3c7cba86b36619"
+    },
+    "Space name": {
+      "source": "Space name",
+      "hash": "18aeecdda1d32243"
+    },
+    "Space name (e.g. Legal, Engineering)": {
+      "source": "Space name (e.g. Legal, Engineering)",
+      "hash": "7f54f1c63a88dbd3"
+    },
+    "Stop Live without pending computer observations": {
+      "source": "Stop Live without pending computer observations",
+      "hash": "c6ddb7ab978ecda5"
+    },
+    "Subspace inside": {
+      "source": "Subspace inside",
+      "hash": "bb516310e483d769"
+    },
+    "What is this Space for? Its Chief of Staff agent uses this as context.": {
+      "source": "What is this Space for? Its Chief of Staff agent uses this as context.",
+      "hash": "9cffd4f3af0fbe03"
+    },
+    "When enabled, you can send Google Messages from Ditto Desktop’s local chat view. Ditto clears a rejected draft and responds promptly if you revoke the connection.": {
+      "source": "When enabled, you can send Google Messages from Ditto Desktop’s local chat view. Ditto clears a rejected draft and responds promptly if you revoke the connection.",
+      "hash": "27d9a6da261b375f"
+    },
+    "When you stop a Live conversation, Ditto discards pending observations from your Mac rather than carrying them into activity after the session ends.": {
+      "source": "When you stop a Live conversation, Ditto discards pending observations from your Mac rather than carrying them into activity after the session ends.",
+      "hash": "93ba39a3246f5171"
+    },
+    "Ditto Desktop now identifies X message senders when their numeric profiles load without redirecting, so you can reply to the right person.": {
+      "hash": "c30bd1c9900bdb39",
+      "source": "Ditto Desktop now identifies X message senders when their numeric profiles load without redirecting, so you can reply to the right person."
+    },
+    "Reply to X messages more reliably": {
+      "hash": "5dec3b8e754a0fcd",
+      "source": "Reply to X messages more reliably"
+    },
+    "Resolve senders after profile navigation": {
+      "hash": "c253579fc0afb1de",
+      "source": "Resolve senders after profile navigation"
     }
   }
 }
