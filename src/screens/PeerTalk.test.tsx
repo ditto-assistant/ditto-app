@@ -218,7 +218,11 @@ describe("PeerTalk", () => {
   })
 
   it("does not invent a public rate when owner settings are unavailable", () => {
-    publication.mockReturnValueOnce({ isSuccess: false, isRefetchError: false })
+    publication.mockReturnValueOnce({
+      isError: true,
+      isSuccess: false,
+      isRefetchError: false,
+    })
     loaded({
       own: true,
       price: { ...price(0, "Free"), via: "own" },
@@ -226,6 +230,9 @@ describe("PeerTalk", () => {
     })
     render(() => <PeerTalk />)
     flush()
+    expect(screen.getByTestId("peer-talk-price").textContent).toContain(
+      "Couldn’t load the public rate."
+    )
     expect(screen.getByTestId("peer-talk-price").textContent).not.toContain(
       "Public rate"
     )
@@ -278,6 +285,8 @@ describe("PeerTalk", () => {
     flush()
     expect(screen.getByText("This agent isn't available")).toBeTruthy()
     expect(screen.queryByText("Opening the agent…")).toBeNull()
+    expect(document.body.textContent).not.toContain("paid messaging")
+    expect(document.body.textContent).toContain("Check the link")
   })
 
   it("shows the answering state while the last sent message is open", () => {

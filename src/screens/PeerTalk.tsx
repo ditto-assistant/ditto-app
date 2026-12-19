@@ -55,7 +55,14 @@ function OwnerRate(props: { address: string }) {
   }
   return (
     <>
-      <Show when={publicFee()}>
+      <Show when={publication.isError || publication.isRefetchError}>
+        <T>Couldn’t load the public rate.</T>{" "}
+      </Show>
+      <Show
+        when={
+          !publication.isError && !publication.isRefetchError && publicFee()
+        }
+      >
         {(fee) => (
           <>
             <T>
@@ -202,11 +209,19 @@ export default function PeerTalk() {
         <Match when={loadFailure() === "unavailable"}>
           <ErrorState
             title={t(msg("This agent isn't available"))}
-            message={t(
-              msg(
-                "Public agents require paid messaging on your account. Check that you’re signed in with the right account and that the link is current."
-              )
-            )}
+            message={
+              peerUsername(handle())
+                ? t(
+                    msg(
+                      "Check the link and your signed-in account. Public agents require paid messaging on your account."
+                    )
+                  )
+                : t(
+                    msg(
+                      "Check the link with the person who shared it. The username is missing."
+                    )
+                  )
+            }
           />
         </Match>
         <Match when={loadFailure() === "inbox_disabled"}>
