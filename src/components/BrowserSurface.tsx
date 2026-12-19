@@ -12,6 +12,7 @@ import {
   Check,
   Clipboard,
   ClipboardPaste,
+  KeyRound,
   Loader2,
   Maximize2,
   Minimize2,
@@ -54,6 +55,7 @@ import {
   consumeRequestedBrowserSessionFresh,
   requestedBrowserSession,
   requestedLocalComputer,
+  requestSettings,
   setBrowserMinimized,
 } from "@/hooks/useHomeScreen"
 import { softKeyboardOpen } from "@/lib/chat/jumpLatestPress"
@@ -1375,6 +1377,20 @@ export default function BrowserSurface() {
                 !minimized() && !localComputer() && viewSession() && isDesktop()
               }
             >
+              <Button
+                variant="ghost"
+                size="sm"
+                class="h-7 gap-1 px-2 text-xs text-current"
+                aria-label="Open Ditto Vault"
+                title="Save or manage website logins in Ditto Vault"
+                onClick={() => {
+                  setBrowserMinimized(true)
+                  requestSettings("secrets")
+                }}
+              >
+                <KeyRound size={14} aria-hidden="true" />
+                <span class="hidden sm:inline">Vault</span>
+              </Button>
               <Button
                 variant="ghost"
                 size="sm"
