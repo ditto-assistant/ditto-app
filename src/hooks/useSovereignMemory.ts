@@ -19,6 +19,8 @@ import {
   type SovereignDeviceStore,
   type StorageTier,
 } from "@/lib/sovereign/opfsStore"
+import { joinWithPasskey } from "@/lib/sovereign/unlock"
+import { withDeviceLock } from "@/lib/sovereign/deviceLock"
 import { pinnedLaunchMeasure } from "@/lib/sovereign/shamir"
 import {
   type EnrollResult,
@@ -174,17 +176,19 @@ export function useEnrollSovereign() {
       if (vars.quorum && !quorum)
         throw new VaultError("quorum_reseal_unavailable")
       void requestPersistentStorage()
-      return enrollSovereignVault({
-        uid,
-        transport,
-        store: store(),
-        platform: sovereignPlatform(),
-        kgId: `user_memories_${uid}`,
-        recoveryCode: vars.recoveryCode,
-        passphrase: vars.passphrase,
-        passkey: vars.passkey,
-        quorum: quorum ?? undefined,
-      })
+      return withDeviceLock(uid, () =>
+        enrollSovereignVault({
+          uid,
+          transport,
+          store: store(),
+          platform: sovereignPlatform(),
+          kgId: `user_memories_${uid}`,
+          recoveryCode: vars.recoveryCode,
+          passphrase: vars.passphrase,
+          passkey: vars.passkey,
+          quorum: quorum ?? undefined,
+        })
+      )
     },
     onSettled: () => invalidate(),
   }))
@@ -194,18 +198,30 @@ export function useRestoreSovereign() {
   const { user } = useAuth()
   const invalidate = useInvalidateSovereign()
   return useMutation(() => ({
-    mutationFn: async (vars: { code: string }): Promise<RestoreResult> => {
+    mutationFn: async (
+      vars: { code: string } | { passkey: true }
+    ): Promise<RestoreResult> => {
       const uid = user()?.uid
       if (!uid) throw new Error("not signed in")
       void requestPersistentStorage()
-      return restoreFromRecovery({
-        uid,
-        code: vars.code,
-        transport,
-        store: store(),
-        platform: sovereignPlatform(),
-        kgIds: [`user_memories_${uid}`],
-      })
+      if ("passkey" in vars)
+        return joinWithPasskey({
+          uid,
+          store: store(),
+          transport,
+          platform: sovereignPlatform(),
+          current: () => user()?.uid === uid,
+        })
+      return withDeviceLock(uid, () =>
+        restoreFromRecovery({
+          uid,
+          code: vars.code,
+          transport,
+          store: store(),
+          platform: sovereignPlatform(),
+          kgIds: [`user_memories_${uid}`],
+        })
+      )
     },
     onSettled: () => invalidate(),
   }))
@@ -227,13 +243,15 @@ export function useRevokeSovereignDevice() {
         if (!available) throw new VaultError("quorum_reseal_unavailable")
         quorum = { ...available, required: true }
       }
-      return revokeDeviceAndRotate({
-        uid,
-        transport,
-        store: store(),
-        targetDeviceId: vars.deviceId,
-        quorum,
-      })
+      return withDeviceLock(uid, () =>
+        revokeDeviceAndRotate({
+          uid,
+          transport,
+          store: store(),
+          targetDeviceId: vars.deviceId,
+          quorum,
+        })
+      )
     },
     onSettled: () => invalidate(),
   }))

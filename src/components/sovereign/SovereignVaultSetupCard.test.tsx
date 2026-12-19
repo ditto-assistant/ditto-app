@@ -99,6 +99,18 @@ afterEach(async () => {
 })
 
 describe("SovereignVaultSetupCard", () => {
+  it("keeps setup closed until status confirms eligibility and lets the user retry", async () => {
+    vi.spyOn(relayRef.current!.transport, "status").mockRejectedValueOnce(
+      new Error("offline")
+    )
+    mount(() => <SovereignVaultSetupCard onSkip={() => undefined} />)
+    const retry = await screen.findByTestId("sovereign-status-retry")
+    expect(screen.queryByTestId("sovereign-setup-start")).toBeNull()
+    expect(screen.getByTestId("sovereign-setup-skip")).toBeEnabled()
+    await fireEvent.click(retry)
+    expect(await screen.findByTestId("sovereign-setup-start")).toBeEnabled()
+  })
+
   it("skips without contacting the relay", async () => {
     const onSkip = vi.fn()
     mount(() => <SovereignVaultSetupCard onSkip={onSkip} />)

@@ -1336,8 +1336,20 @@ export class XWriteService {
         }
         const targetUrl = `https://x.com/i/web/status/${targetPostId}`
         const selected = browserReply
-          ? (await this.authManager.statusWithHandles()).account
+          ? (await this.authManager.statusWithHandles({ forReply: true }))
+              .account
           : undefined
+        if (
+          browserReply &&
+          selected &&
+          isXIdPlaceholderUsername(selected.username)
+        ) {
+          throw new XWriteServiceError(
+            "x_api_error",
+            "Ditto Browser stopped before sending. X did not identify the selected account. Check the sender and try again.",
+            true
+          )
+        }
         const userApproved = await this.authorizeInMainProcess({
           action: "reply_post",
           targetLabel: browserReply

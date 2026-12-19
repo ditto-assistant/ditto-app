@@ -1,3 +1,4 @@
+import { PrivateChat } from "./PrivateChat"
 import { createSignal, onCleanup, onSettled, Show } from "solid-js"
 import { render } from "@solidjs/web"
 import { Button, buttonVariants } from "@/components/ui/button"
@@ -10,9 +11,10 @@ type State = {
   CanAsk: boolean
   Open: string
   Revision: string
+  ChatScope: string
   Account: string
 }
-function Actions(props: { handle: string; app: string }) {
+function Actions(props: { handle: string }) {
   const [state, setState] = createSignal<State>()
   const [error, setError] = createSignal("")
   const [pending, setPending] = createSignal(false)
@@ -22,12 +24,7 @@ function Actions(props: { handle: string; app: string }) {
   const login =
     "/auth/sign-in?redirect=" +
     encodeURIComponent(location.pathname + location.search)
-  function trial() {
-    const url = new URL("/temporary", props.app)
-    url.searchParams.set("trySpace", props.handle)
-    if (selected()) url.searchParams.set("subject", selected())
-    return url.href
-  }
+  const [chat, setChat] = createSignal("")
   const [active, setActive] = createSignal<AbortController>()
   function clear() {
     active()?.abort()
@@ -64,7 +61,10 @@ function Actions(props: { handle: string; app: string }) {
         throw new Error()
       }
       const next: State = await response.json()
-      if (!signal.aborted) setState(next)
+      if (!signal.aborted) {
+        setChat(next.SignedIn && next.CanAsk ? next.ChatScope : "")
+        setState(next)
+      }
     } catch {
       if (!signal.aborted) {
         if (!subscribe) setState(undefined)
@@ -81,7 +81,14 @@ function Actions(props: { handle: string; app: string }) {
   onSettled(() => {
     const events = new AbortController()
     const opts = { signal: events.signal }
-    window.addEventListener("pagehide", clear, opts)
+    window.addEventListener(
+      "pagehide",
+      () => {
+        clear()
+        setChat("")
+      },
+      opts
+    )
     window.addEventListener(
       "pageshow",
       (e) => {
@@ -137,11 +144,6 @@ function Actions(props: { handle: string; app: string }) {
                     Open in Ditto ↗
                   </a>
                 </Show>
-                <Show when={s().CanAsk && !s().Open}>
-                  <a class={buttonVariants() + " try"} href={trial()}>
-                    Ask Ditto privately ↗
-                  </a>
-                </Show>
                 <Show when={s().CanSubscribe}>
                   <Button
                     class="subscribe"
@@ -153,23 +155,29 @@ function Actions(props: { handle: string; app: string }) {
                 </Show>
               </Show>
             </div>
-            <Show when={s().SignedIn && s().CanAsk && !s().Open}>
-              <p>
-                Try {selected() ? "this topic" : "this Space"} in a temporary
-                chat with your Ditto. Uses your credits. No subscription needed.
-              </p>
-            </Show>
             <Show when={s().SignedIn && s().Account}>
               <p>Signed in as {s().Account}</p>
             </Show>
           </>
         )}
       </Show>
+      <div hidden={!state()?.SignedIn || state()?.ChatScope !== chat()}>
+        <Show keyed when={chat() && JSON.stringify([chat(), selected()])}>
+          {(_key) => (
+            <PrivateChat
+              handle={props.handle}
+              subject={selected()}
+              revision={state()?.Revision ?? ""}
+              refresh={() => void refresh()}
+            />
+          )}
+        </Show>
+      </div>
     </>
   )
 }
 const host = document.getElementById("profile-actions")
 if (host?.dataset.handle && host.dataset.app) {
-  const { handle, app } = host.dataset
-  render(() => <Actions handle={handle!} app={app!} />, host)
+  const { handle } = host.dataset
+  render(() => <Actions handle={handle!} />, host)
 }

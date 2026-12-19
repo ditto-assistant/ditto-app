@@ -78,7 +78,7 @@ export async function partnerStorefrontSmoke(
   const { template } = await call("partner_template", { space, name })
   const store = await call("partner_publish_storefront", {
     template_ids: [template.id],
-    headline: name,
+    headline: "Your patient intake team",
     summary: "Appointment checklists for your practice.",
     built_by_name: "Preview QA",
     confirm_distribution: true,
@@ -115,13 +115,15 @@ export async function partnerStorefrontSmoke(
           : route.abort()
       )
       await guest.goto(url)
-      await guest.getByRole("heading", { name, exact: true }).waitFor()
+      await guest
+        .getByRole("heading", { name: "Your patient intake team", exact: true })
+        .waitFor()
       await guest
         .getByRole("button", { name: "Sign in or create account" })
         .waitFor()
       await guest.screenshot({
         path: output + "/partner-public.png",
-        fullPage: true,
+        fullPage: false,
       })
     } finally {
       await guest.close()
@@ -130,10 +132,13 @@ export async function partnerStorefrontSmoke(
     try {
       await signedIn.goto(url)
       await signedIn.getByLabel("Organization name").fill("Preview buyer")
-      await signedIn.getByRole("button", { name: "Start setup" }).waitFor()
+      await signedIn
+        .locator("button:enabled")
+        .filter({ hasText: "Start setup" })
+        .waitFor()
       await signedIn.screenshot({
         path: output + "/partner-signed-in.png",
-        fullPage: true,
+        fullPage: false,
       })
     } finally {
       await signedIn.close()

@@ -1,4 +1,5 @@
 import { createEffect, createSignal, Show } from "solid-js"
+import { getAPIBaseURL } from "@/lib/apiBase"
 import { Button } from "@/components/ui/button"
 
 type ChatGPTAuthStatus = {
@@ -35,7 +36,7 @@ export function ChatGPTSignInButton(props: {
 
   let fetched = false
   createEffect(
-    () => props.apiBaseUrl ?? "",
+    () => props.apiBaseUrl ?? getAPIBaseURL(),
     (base) => {
       if (fetched) return
       fetched = true
@@ -57,7 +58,7 @@ export function ChatGPTSignInButton(props: {
     setPending(true)
     setError("")
     try {
-      const base = props.apiBaseUrl ?? ""
+      const base = props.apiBaseUrl ?? getAPIBaseURL()
       const redirectUri = `${window.location.origin}/auth/openai/callback`
       const res = await fetch(`${base}/api/v5/auth/chatgpt/start`, {
         method: "POST",

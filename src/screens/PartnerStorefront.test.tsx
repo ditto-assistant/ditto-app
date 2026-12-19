@@ -60,6 +60,9 @@ afterEach(() => {
 it("preserves the storefront through signup without provisioning", async () => {
   mount()
   fireEvent.click(await screen.findByText("Sign in or create account"))
+  expect(
+    screen.getByText("Space 1 · 2 agents · 3 documents · 1 workflow")
+  ).toBeTruthy()
   expect(mocks.navigate).toHaveBeenCalledWith(
     "/login?redirect=%2Fbuild%2Fpilot"
   )

@@ -145,9 +145,19 @@ export default function PartnerStorefront() {
               <For each={data().spaces}>
                 {(space, i) => (
                   <p class="mt-2 text-sm">
-                    Space {i() + 1} · {space.agents} agents · {space.docs}{" "}
-                    documents · {space.workflows} workflows · {space.schedules}{" "}
-                    schedules
+                    Space {i() + 1} ·{" "}
+                    {[
+                      [space.agents, "agent"],
+                      [space.docs, "document"],
+                      [space.workflows, "workflow"],
+                      [space.schedules, "schedule"],
+                    ]
+                      .filter(([count]) => count)
+                      .map(
+                        ([count, label]) =>
+                          `${count} ${label}${count === 1 ? "" : "s"}`
+                      )
+                      .join(" · ") || "Empty Space"}
                   </p>
                 )}
               </For>
