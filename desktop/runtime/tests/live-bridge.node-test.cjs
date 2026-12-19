@@ -995,3 +995,54 @@ test("frames stay under the backend's 1 MiB read limit", async () => {
   live.state.jpeg = () => Buffer.alloc(800_000);
   await assert.rejects(live.invoke("capture", {}), /too large/);
 });
+
+for (const restart of [false, true])
+  test(`Stop discards pending screen and app reads (restart=${restart})`, async (t) => {
+    const live = fixture();
+    t.after(() => live.bridge.dispose());
+    live.bridge.startSession();
+    live.aura.isContentProtected = () => false;
+    live.aura.opacity = 0.9;
+    const frame = live.bridge.capture({});
+    const app = live.bridge.frontmost();
+    live.bridge.stopSession("user");
+    if (restart) live.bridge.startSession();
+    await Promise.all([
+      assert.rejects(frame, /not running/),
+      assert.rejects(app, /not running/),
+    ]);
+    assert.equal(live.aura.opacity, 0.9);
+    if (restart) {
+      assert.ok((await live.bridge.capture({})).data);
+      assert.equal((await live.bridge.frontmost()).app, "Safari");
+    }
+  });
+
+test("a late window list cannot supply titles to the next call", async (t) => {
+  const live = fixture();
+  t.after(() => live.bridge.dispose());
+  const windows = Promise.withResolvers();
+  const create = live.computer.createSession;
+  let requested = false;
+  live.computer.createSession = async () => {
+    const session = await create();
+    return {
+      ...session,
+      call(name, args) {
+        if (name !== "computer_list_windows") return session.call(name, args);
+        requested = true;
+        return windows.promise;
+      },
+    };
+  };
+  live.bridge.startSession();
+  assert.equal((await live.tool("computer_click", { x: 1, y: 1 })).ok, true);
+  await live.bridge.frontmost();
+  await new Promise(setImmediate);
+  assert.equal(requested, true);
+  live.bridge.stopSession("user");
+  live.bridge.startSession();
+  windows.resolve({ structuredContent: { windows: [{ pid: live.state.frontPid, title: "Old call" }] } });
+  await new Promise(setImmediate);
+  assert.equal((await live.bridge.frontmost()).title, undefined);
+});

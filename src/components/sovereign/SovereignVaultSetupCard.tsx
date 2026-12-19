@@ -223,20 +223,34 @@ export default function SovereignVaultSetupCard(props: {
         >
           <p class="text-sm text-muted-foreground">
             <T>
-              Your devices encrypt your memories with keys only you hold. Ditto
-              syncs ciphertext only and can't read them. You unlock with a
-              passkey and keep a one-page recovery PDF.
+              Your devices encrypt your vault with keys only you hold. Save the
+              recovery PDF before you finish setup. Ditto cannot recover your
+              vault for you.
             </T>
           </p>
           <div class="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              class="min-h-11"
-              data-testid="sovereign-setup-start"
-              onClick={() => setStep("unlock")}
-            >
-              <T>Set up Sovereign Memory</T>
-            </Button>
+            <Show when={status.isError}>
+              <p role="alert">
+                <T>Couldn't check your memory protection.</T>
+              </p>
+              <Button
+                type="button"
+                data-testid="sovereign-status-retry"
+                onClick={() => void status.refetch()}
+              >
+                <T>Try again</T>
+              </Button>
+            </Show>
+            <Show when={status.isSuccess && statusData()?.enrolled === false}>
+              <Button
+                type="button"
+                class="min-h-11"
+                data-testid="sovereign-setup-start"
+                onClick={() => setStep("unlock")}
+              >
+                <T>Set up Sovereign Memory</T>
+              </Button>
+            </Show>
             <Show when={props.onSkip}>
               <Button
                 type="button"
@@ -262,7 +276,7 @@ export default function SovereignVaultSetupCard(props: {
           data-testid="sovereign-restore-open"
           onClick={() => setStep("restore")}
         >
-          <T>Restore from Ditto Vault Recovery PDF</T>
+          <T>Restore Sovereign Memory</T>
         </Button>
       </Show>
 

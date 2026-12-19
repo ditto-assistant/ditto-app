@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Chat privately from a shared Space",
+      "features": [
+        {
+          "type": "new",
+          "title": "Keep your conversation alongside the shared graph",
+          "description": "Open a private conversation directly above a shared Space’s graph. Your draft, selected topic, and chat stay in place as the shared view updates."
+        }
+      ]
+    }
+  ]
+}

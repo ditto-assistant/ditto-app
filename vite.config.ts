@@ -187,6 +187,7 @@ export default defineConfig(({ mode }) => ({
     include: [
       "src/**/*.test.{ts,tsx}",
       "apps/auth/src/**/*.test.{ts,tsx}",
+      "apps/share/**/*.test.{ts,tsx}",
       "packages/*/src/**/*.test.ts",
       "packages/video-engine/test/cli.test.ts",
       "scripts/release/**/*.test.ts",

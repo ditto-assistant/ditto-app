@@ -148,6 +148,7 @@ const TermsConsentRequest = lazy(() => import("@/screens/TermsConsentRequest"))
 const AppInviteAccept = lazy(() => import("@/screens/AppInviteAccept"))
 const CampaignReward = lazy(() => import("@/screens/CampaignReward"))
 const PublicSpace = lazy(() => import("@/screens/PublicSpace"))
+const PartnerStorefront = lazy(() => import("@/screens/PartnerStorefront"))
 const CompanyInviteAccept = lazy(() => import("@/screens/CompanyInviteAccept"))
 const TryoutAccept = lazy(() => import("@/screens/TryoutAccept"))
 const GraphTransfers = lazy(() => import("@/screens/GraphTransfers"))
@@ -596,6 +597,17 @@ const FullAppRouter = createRouter({
                   <AppInviteAccept />
                 </Layout>
               </AuthenticatedRoute>
+            </Loading>
+          ),
+        },
+
+        {
+          path: "/build/:id",
+          component: () => (
+            <Loading fallback={<PageLoader />}>
+              <Layout class="device-auth-layout">
+                <PartnerStorefront />
+              </Layout>
             </Loading>
           ),
         },

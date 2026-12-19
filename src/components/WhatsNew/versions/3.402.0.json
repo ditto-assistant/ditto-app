@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Manage your private memories",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Edit About you and unlock with a passkey",
+          "description": "For accounts with Sovereign Memory enabled, edits in About you now sync with your private memory vault. A passkey unlocks the vault, and Ditto verifies recovery before adding a device."
+        }
+      ]
+    }
+  ]
+}

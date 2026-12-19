@@ -219,7 +219,6 @@
   width: 100%;
   min-height: 68px;
 }
-.studio-sidebar.is-mobile-home .bot-app-tile__badge,
 .studio-sidebar.is-mobile-home .bot-app-tile__edit-badge {
   box-shadow: 0 0 0 2px var(--app-canvas);
 }

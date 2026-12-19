@@ -78037,6 +78037,238 @@
     "Read decimal model versions correctly": {
       "hash": "aee9085de25623d9",
       "source": "Read decimal model versions correctly"
+    },
+    "A Space brings its own Chief of Staff agent, chats, files, and memories together. You control who can access it.": {
+      "source": "A Space brings its own Chief of Staff agent, chats, files, and memories together. You control who can access it.",
+      "hash": "53d8a0d2532ddd8f"
+    },
+    "Add a location and description to a Space": {
+      "source": "Add a location and description to a Space",
+      "hash": "ac4a22bc77b29de0"
+    },
+    "Create Spaces with more context": {
+      "source": "Create Spaces with more context",
+      "hash": "96dd22bdc4e3c7e0"
+    },
+    "Description (optional)": {
+      "source": "Description (optional)",
+      "hash": "f6cbe2f0c1f8a38b"
+    },
+    "Include a location and description when creating a Space, so its purpose and place are clear to the people who use it. Space and agent creation also return more reliably to your previous view on mobile.": {
+      "source": "Include a location and description when creating a Space, so its purpose and place are clear to the people who use it. Space and agent creation also return more reliably to your previous view on mobile.",
+      "hash": "df36d25be8476739"
+    },
+    "Live computer use": {
+      "source": "Live computer use",
+      "hash": "327f31b4dd405276"
+    },
+    "Opening agent creation now works as expected, and the creation flow keeps its navigation state in sync when you move between Spaces.": {
+      "source": "Opening agent creation now works as expected, and the creation flow keeps its navigation state in sync when you move between Spaces.",
+      "hash": "8ad6898b36955545"
+    },
+    "Opt in to sending from local chats": {
+      "source": "Opt in to sending from local chats",
+      "hash": "0e8fd04eb9eabf14"
+    },
+    "Send Google Messages from Ditto Desktop": {
+      "source": "Send Google Messages from Ditto Desktop",
+      "hash": "415ca2434fbeab55"
+    },
+    "Smoother agent creation": {
+      "source": "Smoother agent creation",
+      "hash": "334a77a039c8b86c"
+    },
+    "Space description": {
+      "source": "Space description",
+      "hash": "18c8203ebbbe7c00"
+    },
+    "Space location": {
+      "source": "Space location",
+      "hash": "5b3c7cba86b36619"
+    },
+    "Space name": {
+      "source": "Space name",
+      "hash": "18aeecdda1d32243"
+    },
+    "Space name (e.g. Legal, Engineering)": {
+      "source": "Space name (e.g. Legal, Engineering)",
+      "hash": "7f54f1c63a88dbd3"
+    },
+    "Stop Live without pending computer observations": {
+      "source": "Stop Live without pending computer observations",
+      "hash": "c6ddb7ab978ecda5"
+    },
+    "Subspace inside": {
+      "source": "Subspace inside",
+      "hash": "bb516310e483d769"
+    },
+    "What is this Space for? Its Chief of Staff agent uses this as context.": {
+      "source": "What is this Space for? Its Chief of Staff agent uses this as context.",
+      "hash": "9cffd4f3af0fbe03"
+    },
+    "When enabled, you can send Google Messages from Ditto Desktop’s local chat view. Ditto clears a rejected draft and responds promptly if you revoke the connection.": {
+      "source": "When enabled, you can send Google Messages from Ditto Desktop’s local chat view. Ditto clears a rejected draft and responds promptly if you revoke the connection.",
+      "hash": "27d9a6da261b375f"
+    },
+    "When you stop a Live conversation, Ditto discards pending observations from your Mac rather than carrying them into activity after the session ends.": {
+      "source": "When you stop a Live conversation, Ditto discards pending observations from your Mac rather than carrying them into activity after the session ends.",
+      "hash": "93ba39a3246f5171"
+    },
+    "Ditto Desktop now identifies X message senders when their numeric profiles load without redirecting, so you can reply to the right person.": {
+      "hash": "c30bd1c9900bdb39",
+      "source": "Ditto Desktop now identifies X message senders when their numeric profiles load without redirecting, so you can reply to the right person."
+    },
+    "Reply to X messages more reliably": {
+      "hash": "5dec3b8e754a0fcd",
+      "source": "Reply to X messages more reliably"
+    },
+    "Resolve senders after profile navigation": {
+      "hash": "c253579fc0afb1de",
+      "source": "Resolve senders after profile navigation"
+    },
+    "Add this device with a passkey": {
+      "hash": "a14568737a7a6ac9",
+      "source": "Add this device with a passkey"
+    },
+    "Add your first encrypted fact.": {
+      "hash": "fb7a405948bd49bb",
+      "source": "Add your first encrypted fact."
+    },
+    "Couldn't sync encrypted facts": {
+      "hash": "3dbfb15e2a59f083",
+      "source": "Couldn't sync encrypted facts"
+    },
+    "Couldn't unlock Sovereign Memory": {
+      "hash": "7eed42f04376f056",
+      "source": "Couldn't unlock Sovereign Memory"
+    },
+    "Edit About you and unlock with a passkey": {
+      "hash": "0f5fec19c2cf4505",
+      "source": "Edit About you and unlock with a passkey"
+    },
+    "For accounts with Sovereign Memory enabled, edits in About you now sync with your private memory vault. A passkey unlocks the vault, and Ditto verifies recovery before adding a device.": {
+      "hash": "4f13261a1bd59af4",
+      "source": "For accounts with Sovereign Memory enabled, edits in About you now sync with your private memory vault. A passkey unlocks the vault, and Ditto verifies recovery before adding a device."
+    },
+    "Lock": {
+      "hash": "db44b8db4f05d720",
+      "source": "Lock"
+    },
+    "Manage your private memories": {
+      "hash": "d24615e61ddf7d44",
+      "source": "Manage your private memories"
+    },
+    "On a new device, go to Settings → Security to restore your vault from the recovery PDF. On a registered device, enter your vault passphrase or recovery code.": {
+      "hash": "80de4b3ca7925485",
+      "source": "On a new device, go to Settings → Security to restore your vault from the recovery PDF. On a registered device, enter your vault passphrase or recovery code."
+    },
+    "On a new device, unlocking with your vault passkey adds this device to your vault. You can also restore from your recovery PDF in Settings.": {
+      "hash": "5ff4902922d1c591",
+      "source": "On a new device, unlocking with your vault passkey adds this device to your vault. You can also restore from your recovery PDF in Settings."
+    },
+    "Removed from Sovereign Memory.": {
+      "hash": "2da05752c4d9d372",
+      "source": "Removed from Sovereign Memory."
+    },
+    "Restore Sovereign Memory": {
+      "hash": "ac09aa7e77848b7b",
+      "source": "Restore Sovereign Memory"
+    },
+    "Sync": {
+      "hash": "8d261a372fde1461",
+      "source": "Sync"
+    },
+    "That unlock method didn't open this vault. Try again or use your recovery PDF.": {
+      "hash": "790186383c06d2d7",
+      "source": "That unlock method didn't open this vault. Try again or use your recovery PDF."
+    },
+    "This device is already in your vault. Unlock it in Memories → About you.": {
+      "hash": "a937b51569fd9dad",
+      "source": "This device is already in your vault. Unlock it in Memories → About you."
+    },
+    "This vault does not have a matching unlock method. Try your recovery PDF.": {
+      "hash": "8793a15f4127d87d",
+      "source": "This vault does not have a matching unlock method. Try your recovery PDF."
+    },
+    "Unlock Sovereign Memory": {
+      "hash": "6998b11bb12dd2e4",
+      "source": "Unlock Sovereign Memory"
+    },
+    "Vault passphrase or recovery code on a registered device": {
+      "hash": "2b4f992015c66310",
+      "source": "Vault passphrase or recovery code on a registered device"
+    },
+    "Your devices encrypt your vault with keys only you hold. Save the recovery PDF before you finish setup. Ditto cannot recover your vault for you.": {
+      "hash": "77cf07ce2a1141ad",
+      "source": "Your devices encrypt your vault with keys only you hold. Save the recovery PDF before you finish setup. Ditto cannot recover your vault for you."
+    },
+    "Your devices sync these facts in encrypted form. Cloud chats cannot use them.": {
+      "hash": "68ec056a4b8f38b3",
+      "source": "Your devices sync these facts in encrypted form. Cloud chats cannot use them."
+    },
+    "Chat privately from a shared Space": {
+      "source": "Chat privately from a shared Space",
+      "hash": "1e66dacc3e8e16ae"
+    },
+    "Keep your conversation alongside the shared graph": {
+      "source": "Keep your conversation alongside the shared graph",
+      "hash": "a7bf3931755c7649"
+    },
+    "Open a private conversation directly above a shared Space’s graph. Your draft, selected topic, and chat stay in place as the shared view updates.": {
+      "source": "Open a private conversation directly above a shared Space’s graph. Your draft, selected topic, and chat stay in place as the shared view updates.",
+      "hash": "a53e0830028fec76"
+    },
+    "As the owner, you pay no message fee. You still pay for the answer.": {
+      "hash": "22af4d60da7387a9",
+      "source": "As the owner, you pay no message fee. You still pay for the answer."
+    },
+    "Check the link and your signed-in account. Public agents require paid messaging on your account.": {
+      "hash": "7fb67b1d3edf516d",
+      "source": "Check the link and your signed-in account. Public agents require paid messaging on your account."
+    },
+    "Check the link with the person who shared it. The username is missing.": {
+      "hash": "4b93b07fab3eca1b",
+      "source": "Check the link with the person who shared it. The username is missing."
+    },
+    "Clearer agent messaging rates": {
+      "hash": "855fc2e8e257cc05",
+      "source": "Clearer agent messaging rates"
+    },
+    "Couldn’t load the public rate.": {
+      "hash": "02ad3e678f4df3db",
+      "source": "Couldn’t load the public rate."
+    },
+    "Friend rate:": {
+      "hash": "d4c11d01cc3c9ff4",
+      "source": "Friend rate:"
+    },
+    "Public rate: {0} per message.": {
+      "hash": "13ccef7974fe3674",
+      "source": "Public rate: {0} per message."
+    },
+    "See the public rate separately from your owner exemption": {
+      "hash": "7c3afb94ee9c6f42",
+      "source": "See the public rate separately from your owner exemption"
+    },
+    "What you chose to share": {
+      "hash": "d183a459ad063fc2",
+      "source": "What you chose to share"
+    },
+    "When you open your own published agent, you can see its public message rate separately from your owner messaging. Owners pay no message fee, though the answer's inference cost still applies.": {
+      "hash": "4ff389398b640723",
+      "source": "When you open your own published agent, you can see its public message rate separately from your owner messaging. Owners pay no message fee, though the answer's inference cost still applies."
+    },
+    "Partner workspaces": {
+      "hash": "5531fac841cdf924",
+      "source": "Partner workspaces"
+    },
+    "Start a workspace from a partner link": {
+      "hash": "a847e5ceda355023",
+      "source": "Start a workspace from a partner link"
+    },
+    "Use a partner's storefront to create your own organization workspace from their offering. Sign in or create an account, then complete setup with an eligible Ditto Pro plan.": {
+      "hash": "5b92548b8a5315b6",
+      "source": "Use a partner's storefront to create your own organization workspace from their offering. Sign in or create an account, then complete setup with an eligible Ditto Pro plan."
     }
   }
 }

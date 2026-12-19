@@ -317,6 +317,8 @@ function registerLiveBridge({
   }
 
   async function capture(options = {}) {
+    const owner = generation;
+    checkOwner(owner);
     const target = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     const { bounds, scaleFactor } = target;
     const maxWidth = Number.isFinite(options.maxWidth)
@@ -348,6 +350,7 @@ function registerLiveBridge({
     } finally {
       if (hide && !window.isDestroyed()) window.setOpacity(opacity);
     }
+    checkOwner(owner);
     const source =
       sources.find((item) => item.display_id === String(target.id)) ??
       (sources.length === 1 ? sources[0] : null);
@@ -412,10 +415,15 @@ function registerLiveBridge({
   // it is open and idle; frontmost polling must never queue behind actions.
   function refreshTitles() {
     if (!session || pending || titles.refreshing || Date.now() - titles.at < TITLE_TTL) return;
+    const owner = generation;
     titles.refreshing = true;
     session
-      .then((open) => open.call("computer_list_windows", { on_screen_only: true }))
+      .then((open) => {
+        checkOwner(owner);
+        return open.call("computer_list_windows", { on_screen_only: true });
+      })
       .then((result) => {
+        if (owner !== generation) return;
         const byPid = new Map();
         const windows = (result?.structuredContent?.windows ?? [])
           .filter((window) => window.layer === 0 || window.layer === undefined)
@@ -424,15 +432,19 @@ function registerLiveBridge({
         titles = { at: Date.now(), byPid, refreshing: false };
       })
       .catch(() => {
+        if (owner !== generation) return;
         titles = { ...titles, at: Date.now(), refreshing: false };
       });
   }
 
   async function frontmost() {
+    const owner = generation;
+    checkOwner(owner);
     const focused = usable(BrowserWindow.getFocusedWindow());
     if (focused && focused.id !== aura()?.id)
       return { app: app.getName(), title: focused.getTitle(), isDitto: true };
     const front = await frontApp();
+    checkOwner(owner);
     refreshTitles();
     const title = front.pid === undefined ? undefined : titles.byPid.get(front.pid);
     return {

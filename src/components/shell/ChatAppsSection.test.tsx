@@ -154,13 +154,14 @@ describe("ChatAppsSection", () => {
     expect(screen.getByRole("button", { name: /Claude/ })).toBeVisible()
     expect(screen.getByRole("button", { name: "Codex" })).toBeVisible()
 
-    // Unread badges render and cap at 99+.
+    // Tiles show no visible unread badge; the count stays in the name.
     expect(
-      screen.getByRole("img", { name: "3 unread messages" })
-    ).toHaveTextContent("3")
+      screen.getByRole("button", { name: /Telegram, 3 unread messages/ })
+    ).toBeVisible()
     expect(
-      screen.getByRole("img", { name: "120 unread messages" })
-    ).toHaveTextContent("99+")
+      screen.getByRole("button", { name: /Slack, 120 unread messages/ })
+    ).toBeVisible()
+    expect(document.querySelector(".bot-app-tile__badge")).toBeNull()
 
     // Label toggle button is removed while the edit/settings toggle remains.
     expect(screen.queryByTestId("apps-toggle-labels")).toBeNull()

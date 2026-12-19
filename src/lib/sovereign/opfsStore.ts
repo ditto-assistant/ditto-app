@@ -15,7 +15,7 @@
  * tab is open. `storageTier()` reports what this browser grants so the UI can
  * say so plainly. Desktop or mobile should hold primary custody.
  */
-import type { ReceiverState, SenderState } from "./dse1"
+import type { LogicalOp, ReceiverState, SenderState } from "./dse1"
 import {
   type Bytes,
   copyBytes,
@@ -63,6 +63,17 @@ export interface DeviceRecord {
 }
 
 export interface VaultState {
+  /** Unconfirmed ADD, cleared on a verified acknowledgement or pull. */
+  pendingJoin?: string
+  /** Sealed at rest with the sender. Keep ops to reseal after a peer rotates. */
+  pendingDelta?: {
+    namespace: string
+    epoch: number
+    envelopes: string[]
+    // Earlier previews persisted only the encrypted envelopes.
+    chunks?: LogicalOp[][]
+    now?: number
+  }
   /** Epoch keys this device holds, per namespace (b64u, sealed at rest). */
   epochs: Record<string, { epoch: number; key: string }>
   senders: Record<string, SenderState>

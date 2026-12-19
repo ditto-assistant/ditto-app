@@ -895,13 +895,13 @@ export default function ChatAppsSection(props: {
                             </Show>
                           </span>
                           <span class="sr-only">{entry().label}</span>
+                          {/* No visible count on app tiles: the chats
+                              inside carry their own unread state. Screen
+                              readers still hear it in the tile's name. */}
                           <Show when={!editing() && entry().unread > 0}>
-                            <span
-                              class="bot-app-tile__badge"
-                              role="img"
-                              aria-label={unreadAriaLabel(entry().unread)}
-                            >
-                              {entry().unread > 99 ? "99+" : entry().unread}
+                            <span class="bot-app-tile__unread">
+                              {", "}
+                              {unreadAriaLabel(entry().unread)}
                             </span>
                           </Show>
                         </TooltipTrigger>
