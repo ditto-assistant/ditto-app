@@ -274,6 +274,34 @@ test("security-key host requires per-use approval, rejects concurrent prompts, a
     assert.equal(received.credential.unexpected, undefined)
     assert.equal((await complete("user-1", answer)).ok, false)
     assert.equal(authCalls, 1)
+    const registration = {
+      type: "webauthn_request",
+      requestId: "req-5",
+      operation: "create",
+      origin: "https://example.test",
+      rpId: "example.test",
+      challenge: SAMPLE_CHAL,
+      user: {id:"BAUG", name:"qa@example.test"},
+      pubKeyCredParams: [{type:"public-key", alg:-7}],
+      excludeCredentials: [{type:"public-key", id:"AQID"}],
+    }
+    const registering = waitForPrompt("req-5")
+    serverSocket.send(JSON.stringify(registration))
+    const create = await registering
+    assert.equal(create.vault.userHandle, registration.user.id)
+    const saved = {
+      ...answer, clientDataJSON:create.vault.clientDataJSON,
+      publicKey:"AQID", attestationObject:"AQID",
+    }
+    const save = value => host.handle("complete-vault", "req-5", "user-1", value)
+    assert.equal((await save(saved)).ok, false)
+    const created = waitForMessage("req-5")
+    assert.equal((await save({...saved,id:"BAUG"})).ok, true)
+    const result = await created
+    assert.equal(result.credential.publicKeyAlgorithm, -7)
+    assert.equal(result.credential.signature, undefined)
+    assert.equal(result.credential.userHandle, undefined)
+    assert.equal(authCalls, 1)
     await host.close()
     } finally {
       await new Promise((r) => wss.close(r))

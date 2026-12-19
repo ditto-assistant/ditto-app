@@ -107,6 +107,7 @@
         "solid-js": "2.0.0-rc.19",
         "solid-translate": "3.0.0",
         "tailwind-merge": "^3.7.3",
+        "tldts": "7.0.19",
         "tw-animate-css": "^1.5.0",
         "vite-plugin-pwa": "^1.3.0",
         "ws": "8.23.2",

@@ -72,7 +72,7 @@ describe("website passkeys", () => {
     const create = request("create")
     const registration = await unlockWebsiteRequest(ctx, create, passphrase)
     const saved = await registration.approve()
-    if (!saved.publicKey) throw new Error("No public key")
+    if (!("publicKey" in saved)) throw new Error("No public key")
     const att = decodeCBOR(fromB64u(saved.attestationObject))
     expect(att).toBeInstanceOf(Map)
     if (!(att instanceof Map)) throw new Error("attestation")
@@ -95,7 +95,7 @@ describe("website passkeys", () => {
       { id: saved.id, account: create.userName },
     ])
     const answer = await signing.approve(saved.id)
-    if (!answer.signature) throw new Error("Missing assertion")
+    if (!("signature" in answer)) throw new Error("Missing assertion")
     expect(answer.userHandle).toBe(create.vault.userHandle)
     const key = await crypto.subtle.importKey(
       "spki",
@@ -132,6 +132,9 @@ describe("website passkeys", () => {
       unlockWebsiteRequest(ctx, request("create"), "incorrect")
     ).rejects.toThrow()
     const saved = await (await open(request("create"))).approve()
+    await expect(
+      open({ ...request("get", "tenant.github.io"), rpId: "github.io" })
+    ).rejects.toThrow("Invalid website request")
     const duplicate = request("create")
     duplicate.vault.exclude = [saved.id]
     await expect(open(duplicate)).rejects.toThrow()
@@ -143,5 +146,32 @@ describe("website passkeys", () => {
     const stale = await open(request("get"))
     ctx.current = () => false
     await expect(stale.approve(saved.id)).rejects.toThrow()
+  })
+  it("removes only the undelivered key if cancelled during the relay write or declined by Desktop", async () => {
+    const { ctx } = await fixture()
+    const saved = await (
+      await unlockWebsiteRequest(ctx, request("create"), passphrase)
+    ).approve()
+    const refused = await unlockWebsiteRequest(
+      { ...ctx, deliver: async () => false },
+      request("create"),
+      passphrase
+    )
+    await expect(refused.approve()).rejects.toThrow("Registration cancelled")
+    let active = true
+    const pending = await unlockWebsiteRequest(
+      { ...ctx, current: () => active },
+      request("create"),
+      passphrase
+    )
+    const push = ctx.transport.push.bind(ctx.transport)
+    vi.spyOn(ctx.transport, "push").mockImplementationOnce(async (batch) => {
+      const accepted = await push(batch)
+      active = false
+      return accepted
+    })
+    await expect(pending.approve()).rejects.toThrow("Registration cancelled")
+    const next = await unlockWebsiteRequest(ctx, request("get"), passphrase)
+    expect(next.accounts.map((item) => item.id)).toEqual([saved.id])
   })
 })

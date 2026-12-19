@@ -1,10 +1,27 @@
-import { createEffect, createSignal, lazy, Show } from "solid-js"
+import { createEffect, createSignal, lazy, Show, untrack } from "solid-js"
 import { ModalButton } from "@/components/ui/buttons/ModalButton"
 import { KeyRound, ShieldCheck } from "@/components/shell/AppIcons"
 import { msg, T, useT } from "@/i18n"
 import type { DesktopSecurityKeyPendingRequest } from "@/types/desktop"
 
 const WebsitePasskeyApproval = lazy(() => import("./WebsitePasskeyApproval"))
+
+function vaultRequestKey(request: DesktopSecurityKeyPendingRequest | null) {
+  if (
+    request?.phase !== "awaiting_approval" ||
+    request.crossOrigin ||
+    !request.vault ||
+    !window.dittoDesktop?.securityKeyBridge?.completeVault
+  )
+    return null
+  return JSON.stringify([
+    request.requestId,
+    request.requestedAt,
+    request.rpId,
+    request.userName,
+    request.vault,
+  ])
+}
 
 export interface DesktopSecurityKeyApprovalDialogProps {
   request: DesktopSecurityKeyPendingRequest | null
@@ -22,6 +39,7 @@ export default function DesktopSecurityKeyApprovalDialog(
 ) {
   const t = useT()
   const [pin, setPin] = createSignal("")
+  const [vaultBusy, setVaultBusy] = createSignal(false)
   const [submitting, setSubmitting] = createSignal(false)
   const [localError, setLocalError] = createSignal("")
   let dialogEl: HTMLDivElement | undefined
@@ -67,7 +85,7 @@ export default function DesktopSecurityKeyApprovalDialog(
 
   const handleApprove = async () => {
     const req = props.request
-    if (!req || submitting()) return
+    if (!req || submitting() || vaultBusy()) return
     const enteredPin = pin()
     if (req.phase === "pin_required" && enteredPin.length === 0) return
     if (enteredPin && new TextEncoder().encode(enteredPin).length > 63) {
@@ -140,6 +158,7 @@ export default function DesktopSecurityKeyApprovalDialog(
           req().phase === "pin_required" ||
           (!req().vault && req().userVerification === "required")
         const canSubmit = () =>
+          !vaultBusy() &&
           !submitting() &&
           !isWorking() &&
           (req().phase === "awaiting_approval" ||
@@ -231,27 +250,16 @@ export default function DesktopSecurityKeyApprovalDialog(
                 </Show>
               </div>
 
-              <Show
-                when={
-                  req().phase === "awaiting_approval" &&
-                  !req().crossOrigin &&
-                  req().vault &&
-                  window.dittoDesktop?.securityKeyBridge?.completeVault &&
-                  req().requestId
-                }
-                keyed
-              >
-                {(id) => {
-                  const request = req()
+              <Show when={vaultRequestKey(req())} keyed>
+                {(key) => {
+                  const request = untrack(req)
                   return (
                     <WebsitePasskeyApproval
                       request={{ ...request, vault: request.vault! }}
                       current={() =>
-                        props.request?.requestId === id &&
-                        props.request.phase === "awaiting_approval" &&
-                        props.request.vault?.clientDataJSON ===
-                          request.vault?.clientDataJSON
+                        !submitting() && vaultRequestKey(props.request) === key
                       }
+                      setVaultBusy={setVaultBusy}
                     />
                   )
                 }}

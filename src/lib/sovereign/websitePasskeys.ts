@@ -1,5 +1,6 @@
 import { type CBORType, encodeCBOR } from "@levischuck/tiny-cbor"
 import { p256 } from "@noble/curves/p256"
+import { getDomain } from "tldts"
 import { z } from "zod"
 import type { SovereignTransport } from "@/api/sovereignMemory"
 import {
@@ -44,6 +45,9 @@ interface Context {
   store: SovereignDeviceStore
   transport: SovereignTransport
   current: () => boolean
+  // False means Desktop definitively declined the response. A transport
+  // exception is ambiguous and must not destroy a potentially registered key.
+  deliver?: (response: Record<string, string>) => Promise<boolean>
 }
 const prefix = "website-key:v1:"
 const domain = "ditto/website-key/v1"
@@ -68,7 +72,12 @@ export async function unlockWebsiteRequest(
   passphrase: string
 ) {
   const { uid, transport, store } = ctx
-  const { origin, rpId, operation, vault } = request
+  const { origin, rpId, operation, userName } = request
+  const vault = {
+    ...request.vault,
+    allow: [...request.vault.allow],
+    exclude: [...request.vault.exclude],
+  }
   const url = new URL(origin)
   const clientData = fromB64uStrict(vault.clientDataJSON)
   const data = JSON.parse(fromUtf8(clientData))
@@ -81,6 +90,7 @@ export async function unlockWebsiteRequest(
     url.protocol !== "https:" ||
     url.origin !== origin ||
     !rpId ||
+    !getDomain(rpId, { allowPrivateDomains: true }) ||
     (url.hostname !== rpId && !url.hostname.endsWith("." + rpId)) ||
     data.origin !== origin ||
     data.type !== "webauthn." + operation ||
@@ -221,7 +231,7 @@ export async function unlockWebsiteRequest(
           if (operation === "create") {
             if (
               !vault.userHandle ||
-              !request.userName ||
+              !userName ||
               fromB64uStrict(vault.userHandle).length > 64
             )
               throw new Error("Missing account")
@@ -246,7 +256,7 @@ export async function unlockWebsiteRequest(
             )
             const value = {
               rpId,
-              account: request.userName,
+              account: userName,
               userHandle: vault.userHandle,
               publicKey: toB64(spki),
               wrapped: {
@@ -255,7 +265,11 @@ export async function unlockWebsiteRequest(
               },
             }
             const bytes = utf8(JSON.stringify(value))
-            const sealed = await aesGcmSeal(key, bytes, aad(id, "record"))
+            const sealed = await aesGcmSeal(
+              key,
+              bytes,
+              aad(id, "record")
+            ).finally(() => zeroize(bytes))
             const cose = encodeCBOR(
               new Map<number, CBORType>([
                 [1, 2],
@@ -296,13 +310,38 @@ export async function unlockWebsiteRequest(
                 },
               ],
             })
-            check()
-            return {
+            const response = {
               id,
               publicKey: toB64u(spki),
               authenticatorData: toB64u(auth),
               attestationObject: toB64u(attestation),
             }
+            // The relay write may outlive a cancellation. Compensate only
+            // this new id, under the same device lock, before releasing it.
+            const accepted =
+              !closed &&
+              ctx.current() &&
+              Date.now() < expires &&
+              (!ctx.deliver || (await ctx.deliver(response)))
+            if (!accepted) {
+              const local = await store.loadDevice(uid)
+              if (local?.deviceId === device?.deviceId) {
+                const saved = (await store.readMemories(uid)).find(
+                  (row) => row.id === scope + id && row.namespaceId === ns
+                )
+                if (saved)
+                  await pushMemories({
+                    uid,
+                    store,
+                    transport,
+                    kgId,
+                    now: () => Math.max(Date.now(), saved.updatedAt + 1),
+                    ops: [{ id: scope + id, value: null, deleted: true }],
+                  })
+              }
+              throw new Error("Registration cancelled")
+            }
+            return response
           }
           const row = entries.find((entry) => entry.id === scope + selected)
           if (!row || !accounts.some((account) => account.id === selected))
@@ -329,7 +368,7 @@ export async function unlockWebsiteRequest(
             concat(auth, clientHash)
           )
           check()
-          return {
+          const response = {
             id: item.id,
             authenticatorData: toB64u(auth),
             signature: toB64u(
@@ -337,6 +376,9 @@ export async function unlockWebsiteRequest(
             ),
             userHandle: item.userHandle,
           }
+          if (ctx.deliver && !(await ctx.deliver(response)))
+            throw new Error("Request expired")
+          return response
         })
       } finally {
         closed = true

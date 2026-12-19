@@ -17,6 +17,7 @@ import {
 export default function WebsitePasskeyApproval(props: {
   request: WebsiteRequest & { requestId: string }
   current: () => boolean
+  setVaultBusy: (busy: boolean) => void
 }) {
   const auth = useAuth()
   const enabled = useSovereignMemoryEnabled()
@@ -50,6 +51,7 @@ export default function WebsitePasskeyApproval(props: {
   document.addEventListener("visibilitychange", cancelOnHide)
   onCleanup(() => {
     disposed = true
+    props.setVaultBusy(false)
     document.removeEventListener("visibilitychange", cancelOnHide)
     clear()
   })
@@ -65,6 +67,17 @@ export default function WebsitePasskeyApproval(props: {
         uid,
         store: createBrowserDeviceStore(),
         transport: sovereignHttpTransport,
+        async deliver(response) {
+          if (!current() || document.hidden || generation !== attemptId)
+            return false
+          const result =
+            await window.dittoDesktop?.securityKeyBridge?.completeVault?.(
+              req.requestId,
+              uid,
+              { ...response, clientDataJSON: req.vault.clientDataJSON }
+            )
+          return result?.ok === true
+        },
         current: () =>
           attemptId === generation && current() && !document.hidden,
       },
@@ -91,21 +104,16 @@ export default function WebsitePasskeyApproval(props: {
     const open = session()
     if (!event.isTrusted || document.hidden || !current() || busy() || !open)
       return
+    clearTimeout(timer)
+    props.setVaultBusy(true)
     setBusy(true)
     setError(false)
     try {
-      const response = await open.approve(id)
-      if (!current() || document.hidden || session() !== open) return
-      const result =
-        await window.dittoDesktop?.securityKeyBridge?.completeVault?.(
-          req.requestId,
-          uid,
-          { ...response, clientDataJSON: req.vault.clientDataJSON }
-        )
-      if (!result?.ok) setError(true)
+      await open.approve(id)
     } catch {
-      setError(true)
+      if (!disposed) setError(true)
     } finally {
+      if (!disposed) props.setVaultBusy(false)
       clear()
       setBusy(false)
     }
