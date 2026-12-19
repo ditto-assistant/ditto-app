@@ -1,3 +1,4 @@
+import { requestSettings } from "@/hooks/useHomeScreen"
 import { queryData } from "@/lib/queryData"
 import { createSignal, For, Match, Show, Switch } from "solid-js"
 import type { BrowserLogin } from "@/api/secrets"
@@ -51,8 +52,8 @@ export default function BrowserLoginsSection(props: {
             when={props.sealed}
             fallback={
               <T>
-                Ditto signs in to these sites for you. It never sees the
-                passwords.
+                Save passwords and verification codes here. Approve a website
+                login in chat to let that agent use it on the requested site.
               </T>
             }
           >
@@ -207,6 +208,21 @@ export default function BrowserLoginsSection(props: {
         </Switch>
       </SettingsGroup>
 
+      <div class="flex flex-wrap items-center justify-between gap-2 text-sm">
+        <p class="max-w-prose text-muted-foreground">
+          <T>
+            For websites that support hardware security keys, connect your key
+            through Ditto Desktop. You approve each use. The key stays on your
+            device.
+          </T>
+        </p>
+        <Button
+          variant="outline"
+          onClick={() => requestSettings("security-keys")}
+        >
+          <T>Manage security keys</T>
+        </Button>
+      </div>
       <Show when={showForm() && !props.walletOnly}>
         <SaveBrowserLoginDialog open onClose={() => setShowForm(false)} />
       </Show>

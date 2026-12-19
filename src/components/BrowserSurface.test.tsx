@@ -103,7 +103,9 @@ vi.mock("@/api/browserSessions", async (importOriginal) => ({
   }),
   executeBrowserAction: vi.fn().mockResolvedValue({ status: "succeeded" }),
 }))
+const openVault = vi.hoisted(() => vi.fn())
 vi.mock("@/hooks/useHomeScreen", () => ({
+  requestSettings: openVault,
   browserOpen: () => browserOpenState.current,
   browserMinimized: () => minimizedSig(),
   setBrowserMinimized: (next: boolean) => {
@@ -1269,6 +1271,25 @@ describe("BrowserSurface computer desktop mode", () => {
     expect(fbBadge.textContent).toBe("Cloud egress")
   })
 
+  it("opens Vault settings from a cloud desktop without handing back", async () => {
+    const desktopEgressSession = {
+      id: "ditto-c-vault",
+      viewUrl: "/api/v5/browser/sessions/ditto-c-vault/view/?ticket=test",
+      mode: "desktop" as const,
+      page: { title: "Example", url: "https://example.com" },
+    }
+    requestedSessionState.current = desktopEgressSession
+    requestedSessionState.fresh = true
+    vi.mocked(createBrowserSession).mockResolvedValue(desktopEgressSession)
+    render(() => <BrowserSurface />)
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Open Ditto Vault" })
+    )
+    expect(openVault).toHaveBeenCalledWith("secrets")
+    expect(browserMinimizedState.current).toBe(true)
+    expect(suspendBrowserSession).not.toHaveBeenCalled()
+  })
+
   it("closes the window at once and saves in the background when handing control back to Ditto", async () => {
     vi.useFakeTimers()
     try {
@@ -1293,6 +1314,9 @@ describe("BrowserSurface computer desktop mode", () => {
       await Promise.resolve()
       flush()
 
+      expect(
+        screen.getByRole("button", { name: "Open Ditto Vault" })
+      ).toBeTruthy()
       const handBackBtn = screen.getByRole("button", {
         name: "Save session and hand control back to Ditto",
       }) as HTMLButtonElement

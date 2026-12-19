@@ -91,6 +91,8 @@ export function surfaceLabel(surface: string): string {
 
 export function sessionKindLabel(kind: string): string {
   switch (kind) {
+    case "browser_site":
+      return msg("Website login")
     case "chat_thread":
       return msg("Chat thread")
     case "agent_job":

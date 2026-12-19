@@ -144,6 +144,7 @@ const UnlockLoginPanel: Component<{ result: BrowserLoginResult }> = (props) => {
   const walletOnly = () =>
     Boolean(vaultWallet()) && queryData(keyring)?.hasPassphrase === false
 
+  const siteGrant = () => props.result.sessionKind === "browser_site"
   const sessionKind = () => props.result.sessionKind ?? "chat_thread"
   // A card remounted after a successful unlock reads the grant, not a local
   // latch, so the user is not asked for the passphrase a second time.
@@ -180,7 +181,36 @@ const UnlockLoginPanel: Component<{ result: BrowserLoginResult }> = (props) => {
     // Defense in depth: the card only unlocks a login the vault itself says
     // may be used on the page the browser is showing. The backend already
     // chose it that way; a result that names any other login fails closed.
-    const offered = await listBrowserLoginsForPage(pageUrl)
+    let lookup = pageUrl
+    if (siteGrant()) {
+      const url = URL.canParse(pageUrl) ? new URL(pageUrl) : undefined
+      const host = url?.hostname.replace(/\.$/, "")
+      if (
+        !url ||
+        url.protocol !== "https:" ||
+        url.username ||
+        url.password ||
+        url.port ||
+        !host ||
+        host !== props.result.host ||
+        !sessionId.startsWith(host + "|") ||
+        !/^[0-9a-f]{64}$/.test(sessionId.slice(host.length + 1))
+      ) {
+        setState("idle")
+        setPassphrase("")
+        notifyError(new Error("Invalid browser site grant"), t, {
+          operation: t(
+            msg(
+              "This request doesn't match the website. Ask Ditto to try again."
+            )
+          ),
+          where: "browser login card",
+        })
+        return
+      }
+      lookup = url.origin
+    }
+    const offered = await listBrowserLoginsForPage(lookup)
     const match = offered.ok?.logins.find(
       (candidate) =>
         candidate.name === login &&
@@ -206,6 +236,7 @@ const UnlockLoginPanel: Component<{ result: BrowserLoginResult }> = (props) => {
       sessionKind: sessionKind(),
       sessionId,
       ...auth,
+      ...(siteGrant() ? { ttlSeconds: 14400 } : {}),
       scope: props.result.scope || undefined,
       names: [login],
     })
@@ -242,6 +273,15 @@ const UnlockLoginPanel: Component<{ result: BrowserLoginResult }> = (props) => {
             <span class="font-mono">{props.result.login}</span> <T>on</T>{" "}
             <span class="font-mono">{props.result.host}</span>?
           </p>
+          <Show when={siteGrant()}>
+            <p class="mt-1 text-sm">
+              <T>
+                This agent can use this login on this exact site in this chat
+                for up to 4 hours without asking again. Revoke access in Vault.
+                Revoking won't sign you out of the website.
+              </T>
+            </p>
+          </Show>
           <p class="mt-1 text-xs text-muted-foreground">
             <Show
               when={keyring.isSuccess}
