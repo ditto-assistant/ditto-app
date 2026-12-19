@@ -77885,6 +77885,38 @@
     "When you open a memory card while it is loading, keyboard focus now stays with the card. Closing the memory dialog returns focus there, so you can continue where you left off.": {
       "hash": "dc82f00c19ae9dcf",
       "source": "When you open a memory card while it is loading, keyboard focus now stays with the card. Closing the memory dialog returns focus there, so you can continue where you left off."
+    },
+    "Author · {{name}}": {
+      "hash": "79211b0b7d17033d",
+      "source": "Author · {{name}}"
+    },
+    "Change author": {
+      "hash": "ef9ec4b040ba0281",
+      "source": "Change author"
+    },
+    "Change author for {{name}} to {{agent}}": {
+      "hash": "922e101384172647",
+      "source": "Change author for {{name}} to {{agent}}"
+    },
+    "Choose the author for your bot": {
+      "hash": "84c5d155094e0e33",
+      "source": "Choose the author for your bot"
+    },
+    "Connect your Discord bot to an agent": {
+      "hash": "4b2c375f23849457",
+      "source": "Connect your Discord bot to an agent"
+    },
+    "The server connected, but the author wasn’t saved. Reload and try again.": {
+      "hash": "a104e0dd9937bbdd",
+      "source": "The server connected, but the author wasn’t saved. Reload and try again."
+    },
+    "This agent answers in servers you connect here. Its private chats and notes stay private.": {
+      "hash": "6f32fc54cdf16788",
+      "source": "This agent answers in servers you connect here. Its private chats and notes stay private."
+    },
+    "When your plan supports connecting your own Discord bot, set it up from an agent's setup card to see which agent will answer and connect the bot to a server for that agent.": {
+      "hash": "d9a4921f8d5d1c33",
+      "source": "When your plan supports connecting your own Discord bot, set it up from an agent's setup card to see which agent will answer and connect the bot to a server for that agent."
     }
   }
 }
