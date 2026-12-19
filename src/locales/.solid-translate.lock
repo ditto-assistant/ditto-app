@@ -78125,6 +78125,86 @@
     "Resolve senders after profile navigation": {
       "hash": "c253579fc0afb1de",
       "source": "Resolve senders after profile navigation"
+    },
+    "Add this device with a passkey": {
+      "hash": "a14568737a7a6ac9",
+      "source": "Add this device with a passkey"
+    },
+    "Add your first encrypted fact.": {
+      "hash": "fb7a405948bd49bb",
+      "source": "Add your first encrypted fact."
+    },
+    "Couldn't sync encrypted facts": {
+      "hash": "3dbfb15e2a59f083",
+      "source": "Couldn't sync encrypted facts"
+    },
+    "Couldn't unlock Sovereign Memory": {
+      "hash": "7eed42f04376f056",
+      "source": "Couldn't unlock Sovereign Memory"
+    },
+    "Edit About you and unlock with a passkey": {
+      "hash": "0f5fec19c2cf4505",
+      "source": "Edit About you and unlock with a passkey"
+    },
+    "For accounts with Sovereign Memory enabled, edits in About you now sync with your private memory vault. A passkey unlocks the vault, and Ditto verifies recovery before adding a device.": {
+      "hash": "4f13261a1bd59af4",
+      "source": "For accounts with Sovereign Memory enabled, edits in About you now sync with your private memory vault. A passkey unlocks the vault, and Ditto verifies recovery before adding a device."
+    },
+    "Lock": {
+      "hash": "db44b8db4f05d720",
+      "source": "Lock"
+    },
+    "Manage your private memories": {
+      "hash": "d24615e61ddf7d44",
+      "source": "Manage your private memories"
+    },
+    "On a new device, go to Settings → Security to restore your vault from the recovery PDF. On a registered device, enter your vault passphrase or recovery code.": {
+      "hash": "80de4b3ca7925485",
+      "source": "On a new device, go to Settings → Security to restore your vault from the recovery PDF. On a registered device, enter your vault passphrase or recovery code."
+    },
+    "On a new device, unlocking with your vault passkey adds this device to your vault. You can also restore from your recovery PDF in Settings.": {
+      "hash": "5ff4902922d1c591",
+      "source": "On a new device, unlocking with your vault passkey adds this device to your vault. You can also restore from your recovery PDF in Settings."
+    },
+    "Removed from Sovereign Memory.": {
+      "hash": "2da05752c4d9d372",
+      "source": "Removed from Sovereign Memory."
+    },
+    "Restore Sovereign Memory": {
+      "hash": "ac09aa7e77848b7b",
+      "source": "Restore Sovereign Memory"
+    },
+    "Sync": {
+      "hash": "8d261a372fde1461",
+      "source": "Sync"
+    },
+    "That unlock method didn't open this vault. Try again or use your recovery PDF.": {
+      "hash": "790186383c06d2d7",
+      "source": "That unlock method didn't open this vault. Try again or use your recovery PDF."
+    },
+    "This device is already in your vault. Unlock it in Memories → About you.": {
+      "hash": "a937b51569fd9dad",
+      "source": "This device is already in your vault. Unlock it in Memories → About you."
+    },
+    "This vault does not have a matching unlock method. Try your recovery PDF.": {
+      "hash": "8793a15f4127d87d",
+      "source": "This vault does not have a matching unlock method. Try your recovery PDF."
+    },
+    "Unlock Sovereign Memory": {
+      "hash": "6998b11bb12dd2e4",
+      "source": "Unlock Sovereign Memory"
+    },
+    "Vault passphrase or recovery code on a registered device": {
+      "hash": "2b4f992015c66310",
+      "source": "Vault passphrase or recovery code on a registered device"
+    },
+    "Your devices encrypt your vault with keys only you hold. Save the recovery PDF before you finish setup. Ditto cannot recover your vault for you.": {
+      "hash": "77cf07ce2a1141ad",
+      "source": "Your devices encrypt your vault with keys only you hold. Save the recovery PDF before you finish setup. Ditto cannot recover your vault for you."
+    },
+    "Your devices sync these facts in encrypted form. Cloud chats cannot use them.": {
+      "hash": "68ec056a4b8f38b3",
+      "source": "Your devices sync these facts in encrypted form. Cloud chats cannot use them."
     }
   }
 }
