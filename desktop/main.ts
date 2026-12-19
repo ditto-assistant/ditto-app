@@ -78,6 +78,7 @@ import { registerGammaWallet } from "./gammaWallet"
 import { registerPlaidLocal } from "./plaidLocalService"
 import { registerAgentTraceBackup } from "./agentTraces/service"
 import { registerXLocalAuth } from "./xLocalAuth"
+import { XBrowserReplyDriver } from "./xBrowserReply"
 import { registerXWriteService } from "./xWriteService"
 import { registerInstagramLocalAuth } from "./instagramLocalAuth"
 import { registerInstagramWriteService } from "./instagramWriteService"
@@ -1269,6 +1270,13 @@ const xLocalAuthManager = registerXLocalAuth({
 })
 
 registerXWriteService({
+  browserReply: new XBrowserReplyDriver(() => {
+    if (quitting) return
+    const driver = localBrowserHandle.getDriver()
+    return driver.enabled && !driver.isHumanControlActive?.()
+      ? localBrowserHandle.getRuntime()
+      : undefined
+  }),
   authManager: xLocalAuthManager,
   trustedSender,
   isQuitting: () => quitting,

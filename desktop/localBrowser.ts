@@ -91,6 +91,7 @@ export interface BrowserRuntime {
 }
 
 export interface LocalBrowserDriverLike {
+  isHumanControlActive?(): boolean
   readonly enabled: boolean
   readonly localPolicy: unknown
   inspectTarget(toolName: string, args?: unknown): Promise<unknown>

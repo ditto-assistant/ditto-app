@@ -168,12 +168,13 @@ export interface XWriteCardPersistResult {
 
 // Earlier Desktop versions only persisted the generic X error code and text.
 // Only a known rejection is safe to hand off. Never treat a timeout as one.
-export function isXReply404(error: unknown): error is string {
+export function isRecoverableXReplyError(error: unknown): error is string {
   return (
     typeof error === "string" &&
-    /^X rejected the request: HTTP 404( \[POST api\.x\.com\/graphql (CreateTweet|createTweetNoteTweetMutation), attempt [12], (empty|JSON|markup|text)(, X code \d{1,5})?\])?$/.test(
-      error
-    )
+    (error.startsWith("Ditto Browser stopped before sending. ") ||
+      /^X rejected the request: HTTP 404( \[POST api\.x\.com\/graphql (CreateTweet|createTweetNoteTweetMutation), attempt [12], (empty|JSON|markup|text)(, X code \d{1,5})?\])?$/.test(
+        error
+      ))
   )
 }
 
@@ -243,6 +244,7 @@ export const XWriteApprovalCard: Component<{
   const [draftText, setDraftText] = createSignal(spec().text ?? "")
   const [localPin, setLocalPin] = createSignal("")
   const [pinPrompted, setPinPrompted] = createSignal(false)
+  const [browserReplySupported, setBrowserReplySupported] = createSignal(false)
   const [encryptedDmSupported, setEncryptedDmSupported] = createSignal(false)
   const [cardState, setCardState] = createSignal<CardState>(
     initialStateForProposalStatus(props.proposal.status)
@@ -332,11 +334,15 @@ export const XWriteApprovalCard: Component<{
         if (activeAdapter.getCapabilities) {
           const capRes = await activeAdapter.getCapabilities()
           if (capRes.ok && spec().proposalId === currentProposalId) {
+            setBrowserReplySupported(
+              capRes.capabilities.browserReplySupported === true
+            )
             setEncryptedDmSupported(capRes.capabilities.encryptedDmSupported)
           }
         }
       } catch {
         if (spec().proposalId === currentProposalId) {
+          setBrowserReplySupported(false)
           setEncryptedDmSupported(false)
         }
       }
@@ -458,7 +464,7 @@ export const XWriteApprovalCard: Component<{
               loadedObj.outcome === "failed" &&
               spec().action === "reply_post" &&
               loadedObj.errorCode === "x_api_error" &&
-              isXReply404(loadedObj.error) &&
+              isRecoverableXReplyError(loadedObj.error) &&
               !localExecuting
             ) {
               applyingObservedSinceMs = null
@@ -849,7 +855,7 @@ export const XWriteApprovalCard: Component<{
     const target = spec().targetPostId
     if (
       cardState() !== "error" ||
-      !isXReply404(errorMsg()) ||
+      !isRecoverableXReplyError(errorMsg()) ||
       spec().action !== "reply_post" ||
       !target ||
       !/^[1-9][0-9]{0,19}$/.test(target) ||
@@ -1312,7 +1318,22 @@ export const XWriteApprovalCard: Component<{
                   <Show when={activeAccountHandle()}>
                     <span>{activeAccountHandle()} · </span>
                   </Show>
-                  <T>Runs on Ditto Desktop · Session stays local</T>
+                  <Show
+                    when={
+                      browserReplySupported() &&
+                      spec().action === "reply_post" &&
+                      !spec().mediaAttachments?.length &&
+                      senderPolicy().writeApprovalMode === "always_ask"
+                    }
+                    fallback={
+                      <T>Runs on Ditto Desktop · Session stays local</T>
+                    }
+                  >
+                    <T>
+                      Ditto Browser will switch to this account if needed and
+                      send after confirmation.
+                    </T>
+                  </Show>
                 </p>
               </div>
               <div class="flex flex-wrap items-center gap-1.5">

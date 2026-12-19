@@ -1000,16 +1000,47 @@ export class XLocalAuthManager {
     }
   }
 
-  /**
-   * Main-process-only helper that prompts hardware user presence once for a
-   * single multi-chunk X media upload session (INIT / APPEND* / FINALIZE /
-   * metadata / subtitles). The returned grant is valid ONLY for
-   * `upload.x.com` / `upload.twitter.com` `/i/media/*` endpoints during the
-   * current session generation and MUST be released in a `finally` block.
-   */
-  async beginMediaUploadPresenceSession(
-    options: XMediaPresenceSessionOptions = {}
-  ): Promise<XMediaPresenceGrant> {
+  async authorizeBrowserReply(
+    userApproved: boolean,
+    expectedHandle: string,
+    presenceReason: string
+  ) {
+    const signal = this.actionSignal()
+    const record = this.currentRecord()
+    if (!record || this.stopped) throw new XLocalAuthError("not_connected")
+    if (!userApproved) throw new XLocalAuthError("approval_required")
+    const handle = await publicXHandle(
+      record.account.id,
+      this.fetchImpl,
+      signal
+    )
+    if (!handle || handle.toLowerCase() !== expectedHandle.toLowerCase()) {
+      throw new XLocalAuthError(
+        "failed",
+        "Could not verify the selected X handle. Refresh the X connection before replying."
+      )
+    }
+    const presence = await this.authorizeLocalMutation({
+      userApproved,
+      presenceReason,
+    })
+    const check = () => {
+      const current = this.currentRecord()
+      if (
+        this.stopped ||
+        signal.aborted ||
+        current?.account.id !== record.account.id ||
+        (current.policy.requireUserPresence && !presence)
+      )
+        throw new XLocalAuthError("cancelled")
+    }
+    check()
+    return { handle, signal, check }
+  }
+
+  private async authorizeLocalMutation(
+    options: XMediaPresenceSessionOptions
+  ): Promise<AbortSignal | undefined> {
     if (this.stopped) {
       throw new XLocalAuthError("stopped")
     }
@@ -1031,7 +1062,7 @@ export class XLocalAuthManager {
     if (!record.policy.requireUserPresence) {
       // Do not register an unprompted grant: if requireUserPresence is turned
       // on mid-upload, subsequent requests must still prompt.
-      return Object.freeze({ release: () => undefined })
+      return undefined
     }
 
     if (!this.safeCanPromptUserPresence()) {
@@ -1049,6 +1080,23 @@ export class XLocalAuthManager {
     if (this.stopped || actionSignal.aborted) {
       throw new XLocalAuthError("cancelled")
     }
+
+    return actionSignal
+  }
+
+  /**
+   * Main-process-only helper that prompts hardware user presence once for a
+   * single multi-chunk X media upload session (INIT / APPEND* / FINALIZE /
+   * metadata / subtitles). The returned grant is valid ONLY for
+   * `upload.x.com` / `upload.twitter.com` `/i/media/*` endpoints during the
+   * current session generation and MUST be released in a `finally` block.
+   */
+  async beginMediaUploadPresenceSession(
+    options: XMediaPresenceSessionOptions = {}
+  ): Promise<XMediaPresenceGrant> {
+    const actionSignal = await this.authorizeLocalMutation(options)
+    if (!actionSignal) return Object.freeze({ release: () => undefined })
+    if (actionSignal.aborted) throw new XLocalAuthError("cancelled")
 
     const grant: XMediaPresenceGrant = Object.freeze({
       release: () => {
