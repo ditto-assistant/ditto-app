@@ -19492,5 +19492,11 @@
   "Zoom In": "Acercar",
   "Zoom level": "Nivel de zoom",
   "Zoom out": "Alejar",
-  "Zoom Out": "Alejar"
+  "Zoom Out": "Alejar",
+  "Invite link not valid": "Enlace de invitación no válido",
+  "Company invite": "Invitación de empresa",
+  "Claim {{company}}": "Reclamar {{company}}",
+  "Join {{company}}": "Unirse a {{company}}",
+  "This invite link isn't valid. Check that you copied the whole link, or ask a company manager for a new one.": "Este enlace de invitación no es válido. Comprueba que copiaste el enlace completo o pide uno nuevo a un gerente de la empresa.",
+  "Ditto couldn't check this invite link right now. Check your connection and try again.": "Ditto no pudo comprobar este enlace de invitación en este momento. Comprueba tu conexión e inténtalo de nuevo."
 }

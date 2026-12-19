@@ -19492,5 +19492,11 @@
   "Zoom In": "확대",
   "Zoom level": "확대/축소 수준",
   "Zoom out": "축소",
-  "Zoom Out": "축소"
+  "Zoom Out": "축소",
+  "Invite link not valid": "초대 링크가 유효하지 않음",
+  "Company invite": "회사 초대",
+  "Claim {{company}}": "{{company}} 인수하기",
+  "Join {{company}}": "{{company}} 가입하기",
+  "This invite link isn't valid. Check that you copied the whole link, or ask a company manager for a new one.": "이 초대 링크는 유효하지 않습니다. 링크 전체를 복사했는지 확인하거나 회사 관리자에게 새 링크를 요청하세요.",
+  "Ditto couldn't check this invite link right now. Check your connection and try again.": "Ditto가 지금 이 초대 링크를 확인하지 못했습니다. 연결 상태를 확인하고 다시 시도하세요."
 }

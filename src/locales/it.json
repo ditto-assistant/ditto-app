@@ -19492,5 +19492,11 @@
   "Zoom In": "Ingrandisci",
   "Zoom level": "Livello di zoom",
   "Zoom out": "Rimpicciolisci",
-  "Zoom Out": "Rimpicciolisci"
+  "Zoom Out": "Rimpicciolisci",
+  "Invite link not valid": "Link di invito non valido",
+  "Company invite": "Invito aziendale",
+  "Claim {{company}}": "Rivendica {{company}}",
+  "Join {{company}}": "Unisciti a {{company}}",
+  "This invite link isn't valid. Check that you copied the whole link, or ask a company manager for a new one.": "Questo link di invito non è valido. Controlla di aver copiato il link completo oppure chiedine uno nuovo a un responsabile dell'azienda.",
+  "Ditto couldn't check this invite link right now. Check your connection and try again.": "Ditto non è riuscito a verificare questo link di invito in questo momento. Controlla la connessione e riprova."
 }

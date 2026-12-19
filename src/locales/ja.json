@@ -19492,5 +19492,11 @@
   "Zoom In": "ズームイン",
   "Zoom level": "ズームレベル",
   "Zoom out": "ズームアウト",
-  "Zoom Out": "ズームアウト"
+  "Zoom Out": "ズームアウト",
+  "Invite link not valid": "招待リンクが無効です",
+  "Company invite": "会社への招待",
+  "Claim {{company}}": "{{company}} を引き継ぐ",
+  "Join {{company}}": "{{company}} に参加",
+  "This invite link isn't valid. Check that you copied the whole link, or ask a company manager for a new one.": "この招待リンクは無効です。リンク全体をコピーしたか確認するか、会社の管理者に新しいリンクを依頼してください。",
+  "Ditto couldn't check this invite link right now. Check your connection and try again.": "Ditto は現在この招待リンクを確認できませんでした。接続を確認して、もう一度お試しください。"
 }

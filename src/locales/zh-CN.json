@@ -19492,5 +19492,11 @@
   "Zoom In": "放大",
   "Zoom level": "缩放级别",
   "Zoom out": "缩小",
-  "Zoom Out": "缩小"
+  "Zoom Out": "缩小",
+  "Invite link not valid": "邀请链接无效",
+  "Company invite": "公司邀请",
+  "Claim {{company}}": "认领 {{company}}",
+  "Join {{company}}": "加入 {{company}}",
+  "This invite link isn't valid. Check that you copied the whole link, or ask a company manager for a new one.": "此邀请链接无效。请确认你复制了完整链接，或向公司管理员索取新的链接。",
+  "Ditto couldn't check this invite link right now. Check your connection and try again.": "Ditto 暂时无法检查此邀请链接。请检查网络连接后重试。"
 }

@@ -77977,6 +77977,30 @@
     "You earn the message fee in Ditto credits. You can spend credits in Ditto, but you can’t cash them out. The sender also pays for generating the answer.": {
       "hash": "18a9fc25957d0135",
       "source": "You earn the message fee in Ditto credits. You can spend credits in Ditto, but you can’t cash them out. The sender also pays for generating the answer."
+    },
+    "Invite link not valid": {
+      "hash": "dac3c136de69040b",
+      "source": "Invite link not valid"
+    },
+    "Company invite": {
+      "hash": "eb754c13e3a3fb51",
+      "source": "Company invite"
+    },
+    "Claim {{company}}": {
+      "hash": "388d78d30e2cbba8",
+      "source": "Claim {{company}}"
+    },
+    "Join {{company}}": {
+      "hash": "e2c8f1969afdc625",
+      "source": "Join {{company}}"
+    },
+    "This invite link isn't valid. Check that you copied the whole link, or ask a company manager for a new one.": {
+      "hash": "383947b5e82c124c",
+      "source": "This invite link isn't valid. Check that you copied the whole link, or ask a company manager for a new one."
+    },
+    "Ditto couldn't check this invite link right now. Check your connection and try again.": {
+      "hash": "f8d9268f2171d00e",
+      "source": "Ditto couldn't check this invite link right now. Check your connection and try again."
     }
   }
 }
