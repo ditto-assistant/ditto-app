@@ -73,6 +73,18 @@ export function sovereignErrorMessage(
   }
   if (error instanceof VaultError) {
     switch (error.code) {
+      case "already_enrolled_here":
+        return t(
+          msg(
+            "This device is already in your vault. Unlock it in Memories → About you."
+          )
+        )
+      case "no_matching_factor":
+        return t(
+          msg(
+            "This vault does not have a matching unlock method. Try your recovery PDF."
+          )
+        )
       case "keybag_mismatch":
         return t(
           msg(

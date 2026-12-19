@@ -109,6 +109,7 @@ const SNAPSHOT_CHUNK_BYTES = 256 * 1024
 export type VaultErrorCode =
   | "keybag_mismatch"
   | "receipt_mismatch"
+  | "already_enrolled_here"
   | "no_matching_factor"
   | "not_enrolled_here"
   | "device_revoked"
@@ -578,9 +579,11 @@ export function mergeMemories(
   current: readonly LocalMemory[],
   incoming: readonly LocalMemory[]
 ): LocalMemory[] {
-  const byId = new Map(current.map((memory) => [memory.id, memory]))
+  const key = (memory: LocalMemory) =>
+    JSON.stringify([memory.namespaceId, memory.id])
+  const byId = new Map(current.map((memory) => [key(memory), memory]))
   for (const memory of incoming) {
-    const existing = byId.get(memory.id)
+    const existing = byId.get(key(memory))
     if (
       !existing ||
       memory.updatedAt > existing.updatedAt ||
@@ -588,7 +591,7 @@ export function mergeMemories(
         (memory.deleted ||
           (!existing.deleted && memory.deviceId > existing.deviceId)))
     )
-      byId.set(memory.id, memory)
+      byId.set(key(memory), memory)
   }
   return [...byId.values()]
 }
@@ -650,12 +653,46 @@ async function sealAndPush(input: {
     input.state.senders[input.namespaceId] = sealed.sender
     raws.push(toB64(sealed.raw))
   }
+  if (input.opKind === OP_DELTA_BATCH) {
+    input.state.pendingDelta = {
+      namespace: input.namespaceId,
+      epoch: input.state.epochs[input.namespaceId]!.epoch,
+      envelopes: raws,
+      chunks: input.chunks,
+      now: input.now,
+    }
+    await input.store.saveState(input.uid, input.state)
+    return flushDelta(input, input.state)
+  }
   await input.store.saveState(input.uid, input.state)
+  return sendBatches(input.transport, raws)
+}
+
+async function flushDelta(
+  input: {
+    uid: string
+    store: SovereignDeviceStore
+    transport: SovereignTransport
+  },
+  state: VaultState
+) {
+  const pending = state.pendingDelta
+  if (!pending) return 0
+  // Re-send identical ciphertext after an ambiguous response. The relay
+  // deduplicates by sequence and digest. Never reuse the message key.
+  const cursor = await sendBatches(input.transport, pending.envelopes)
+  delete state.pendingDelta
+  await input.store.saveState(input.uid, state)
+  return cursor
+}
+
+async function sendBatches(transport: SovereignTransport, raws: string[]) {
   let cursor = 0
   for (let i = 0; i < raws.length; i += MAX_PUSH_BATCH) {
-    const { results } = await input.transport.push(
-      raws.slice(i, i + MAX_PUSH_BATCH)
-    )
+    const batch = raws.slice(i, i + MAX_PUSH_BATCH)
+    const { results } = await transport.push(batch)
+    if (results.length !== batch.length)
+      throw new VaultError("receipt_mismatch")
     cursor = Math.max(cursor, ...results.map((row) => row.relayCursor))
   }
   return cursor
@@ -735,6 +772,7 @@ export async function pushMemories(input: {
   const state = await input.store.loadState(input.uid)
   const ns = state.namespaces[input.kgId]
   if (!ns || !state.senders[ns]) throw new VaultError("no_epoch_key")
+  await flushDelta(input, state)
   if (state.pendingSnapshots.includes(ns))
     await pushSnapshot({ ...input, device, state, namespaceId: ns })
   const now = input.now?.() ?? Date.now()
@@ -810,6 +848,7 @@ export async function pullAndMerge(input: {
   if (!self) throw new VaultError("not_enrolled_here")
   if (self.status !== "active") throw new VaultError("device_revoked")
   const state = await input.store.loadState(input.uid)
+  if (state.pendingJoin === device.deviceId) delete state.pendingJoin
   recordRevocationWatermarks(state, roster)
 
   const keys = new Map<string, Map<number, Bytes>>()
@@ -848,6 +887,27 @@ export async function pullAndMerge(input: {
       }
     }
 
+    const pending = state.pendingDelta
+    // Envelope-only preview records must retry verbatim. flushDelta keeps
+    // them on disk until the relay acknowledges the batch.
+    if (
+      pending?.chunks &&
+      pending.now !== undefined &&
+      state.epochs[pending.namespace]?.epoch !== pending.epoch
+    ) {
+      // The previous push may never have reached the relay. Keep the original
+      // logical time so retrying cannot supersede a newer edit.
+      await sealAndPush({
+        ...input,
+        device,
+        state,
+        namespaceId: pending.namespace,
+        table: "memory_pairs",
+        opKind: OP_DELTA_BATCH,
+        chunks: pending.chunks,
+        now: pending.now,
+      })
+    } else await flushDelta(input, state)
     const receivers = new Map(Object.entries(state.receivers))
     let merged = 0
     let skipped = 0
@@ -933,22 +993,36 @@ export interface RestoreResult {
  * from their recovery wraps, add this device (signed by the root identity),
  * then pull and decrypt. The code never leaves this function.
  */
-export async function restoreFromRecovery(input: {
+interface RestoreInput {
   uid: string
-  code: string
   transport: SovereignTransport
   store: SovereignDeviceStore
   platform: DevicePlatform
   /** Known graph ids, to map namespaces back to graphs on this device. */
   kgIds?: string[]
   now?: () => Date
-}): Promise<RestoreResult> {
-  const now = input.now ?? (() => new Date())
-  const keybag = await input.transport.keybag()
-  const { lfrk, root, recoveryKem } = await unlockRoot(keybag, input.uid, {
+}
+
+export async function restoreFromRecovery(
+  input: RestoreInput & { code: string }
+) {
+  return restoreWithFactor(input, await input.transport.keybag(), {
     kind: "recovery",
     code: input.code,
   })
+}
+
+export async function restoreWithFactor(
+  input: RestoreInput,
+  keybag: Keybag,
+  factor: UnlockFactor
+): Promise<RestoreResult> {
+  const now = input.now ?? (() => new Date())
+  const { lfrk, root, recoveryKem } = await unlockRoot(
+    keybag,
+    input.uid,
+    factor
+  )
   const history = new Map<string, Map<number, Bytes>>()
   try {
     const roster = await verifyRoster(
@@ -956,8 +1030,10 @@ export async function restoreFromRecovery(input: {
       root.identity.publicKey,
       input.uid
     )
+    const latestEpoch = new Map<string, number>()
     for (const row of keybag.epochKeybags) {
       const ns = rowNamespace(row)
+      latestEpoch.set(ns, Math.max(latestEpoch.get(ns) ?? 0, row.epoch))
       const perNs = history.get(ns) ?? new Map<number, Bytes>()
       if (!perNs.has(row.epoch) && row.recoveryWrappedEk)
         perNs.set(
@@ -966,15 +1042,31 @@ export async function restoreFromRecovery(input: {
         )
       history.set(ns, perNs)
     }
-    for (const [ns, perNs] of history) if (perNs.size === 0) history.delete(ns)
+    for (const [ns, epoch] of latestEpoch)
+      if (!history.get(ns)?.has(epoch)) throw new VaultError("no_epoch_key")
 
-    const device = await newDevice(
-      input.uid,
-      input.platform,
-      root.identity.publicKey,
-      recoveryKem.publicKey,
-      now()
-    )
+    const existing = await input.store.loadDevice(input.uid)
+    if (existing && existing.identityPub !== keybag.rootIdentityPub)
+      throw new VaultError("keybag_mismatch")
+    const known = existing && roster.devices.get(existing.deviceId)
+    if (known?.status === "active")
+      throw new VaultError("already_enrolled_here")
+    if (known && factor.kind === "passkey_prf")
+      throw new VaultError("device_revoked")
+    const retry =
+      existing &&
+      !known &&
+      (await input.store.loadState(input.uid)).pendingJoin === existing.deviceId
+    if (existing && !known && !retry) throw new VaultError("not_enrolled_here")
+    const device = retry
+      ? existing
+      : await newDevice(
+          input.uid,
+          input.platform,
+          root.identity.publicKey,
+          recoveryKem.publicKey,
+          now()
+        )
     const entry = await buildRosterEntry({
       roster,
       userId: input.uid,
@@ -1003,8 +1095,39 @@ export async function restoreFromRecovery(input: {
       if (history.has(ns)) state.namespaces[kgId] = ns
     }
 
-    await input.store.saveDevice(device)
+    // Verify every page before joining. A partial pull must leave the
+    // restore form available and must not checkpoint into the real store.
+    let memories: LocalMemory[] = []
+    const staged: SovereignDeviceStore = {
+      ...input.store,
+      loadDevice: async () => device,
+      loadState: async () => state,
+      saveState: async (_, next) => {
+        state = next
+      },
+      readMemories: async () => memories,
+      writeMemories: async (_, next) => {
+        memories = next
+      },
+    }
+    await pullAndMerge({
+      uid: input.uid,
+      transport: input.transport,
+      store: staged,
+      keybag: {
+        ...keybag,
+        roster: [...keybag.roster, entry],
+        epochKeybags: [],
+      },
+      epochKeys: history,
+    })
+    // Keep the private keys durable before the relay can accept the ADD,
+    // including when the response is lost. A quota error must not add a peer.
+    const local = await input.store.readMemories(input.uid)
+    state.pendingJoin = device.deviceId
+    await input.store.writeMemories(input.uid, mergeMemories(local, memories))
     await input.store.saveState(input.uid, state)
+    await input.store.saveDevice(device)
     const appended = await input.transport.appendRoster(entry)
     const { signature: _signature, ...unsigned } = entry
     if (
@@ -1013,20 +1136,11 @@ export async function restoreFromRecovery(input: {
     )
       throw new VaultError("roster_rejected_new_device")
 
-    const { merged } = await pullAndMerge({
-      uid: input.uid,
-      transport: input.transport,
-      store: input.store,
-      keybag: {
-        ...keybag,
-        roster: [...keybag.roster, entry],
-        epochKeybags: [],
-      },
-      epochKeys: history,
-    })
+    delete state.pendingJoin
+    await input.store.saveState(input.uid, state)
     return {
       deviceId: device.deviceId,
-      restored: merged,
+      restored: memories.filter((memory) => !memory.deleted).length,
       namespaces: [...history.keys()],
     }
   } finally {
@@ -1258,6 +1372,7 @@ export async function shredNamespace(input: {
       ),
     },
   }
+  if (next.pendingDelta?.namespace === ns) delete next.pendingDelta
   await input.store.saveState(input.uid, next)
   const local = await input.store.readMemories(input.uid)
   await input.store.writeMemories(

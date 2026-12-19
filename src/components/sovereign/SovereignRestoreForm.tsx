@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input"
 import { useRestoreSovereign } from "@/hooks/useSovereignMemory"
 import { msg, T, useT } from "@/i18n"
 import type { RestoreResult } from "@/lib/sovereign/vault"
+import { passkeyVaultAvailable } from "@/lib/sovereign/passkey"
 import { parseRecoveryScan } from "@/lib/vaultRecoveryScanner"
 import { sovereignErrorMessage } from "./sovereignErrors"
 
@@ -31,9 +32,10 @@ export default function SovereignRestoreForm(props: {
     setCode("")
   })
 
-  const submit = () => {
-    const parsed = parseRecoveryScan(code())
-    if (!parsed) {
+  const submit = (passkey = false) => {
+    if (restore.isPending) return
+    const parsed = passkey ? null : parseRecoveryScan(code())
+    if (!passkey && !parsed) {
       setError(
         t(
           msg(
@@ -45,7 +47,7 @@ export default function SovereignRestoreForm(props: {
     }
     setError(null)
     restore
-      .mutate({ code: parsed })
+      .mutate(parsed ? { code: parsed } : { passkey: true })
       .then((restored) => {
         if (!disposed) {
           setCode("")
@@ -67,13 +69,22 @@ export default function SovereignRestoreForm(props: {
       <div class="flex items-center gap-2 text-sm font-semibold">
         <LifeBuoy class="size-4 shrink-0" aria-hidden="true" />
         <h4 class="m-0 text-sm font-semibold">
-          <T>Restore from Ditto Vault Recovery PDF</T>
+          <T>Restore Sovereign Memory</T>
         </h4>
       </div>
       <Show
         when={result()}
         fallback={
           <>
+            <Show when={passkeyVaultAvailable()}>
+              <Button
+                type="button"
+                disabled={restore.isPending}
+                onClick={() => submit(true)}
+              >
+                <T>Add this device with a passkey</T>
+              </Button>
+            </Show>
             <p class="text-xs text-muted-foreground">
               <T>
                 Scan the QR code, drop in your recovery PDF, or type the code.

@@ -23,7 +23,12 @@ export function vaultRpId(hostname: string): string {
 
 /** WebAuthn exists; PRF support is only known once the authenticator answers. */
 export const passkeyVaultAvailable = (): boolean =>
-  isWebAuthnSupported() && typeof location !== "undefined"
+  typeof location !== "undefined" &&
+  // The packaged ditto-desktop://app origin can expose the APIs but cannot
+  // register or assert a heyditto.ai credential.
+  (location.protocol === "https:" ||
+    (location.protocol === "http:" && location.hostname === "localhost")) &&
+  isWebAuthnSupported()
 
 /**
  * Create a vault passkey and read its PRF output. The output stays in RAM and
