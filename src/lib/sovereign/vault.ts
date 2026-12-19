@@ -30,6 +30,7 @@ import type {
   SovereignTransport,
 } from "@/api/sovereignMemory"
 import { z } from "zod"
+import { PassphraseKdfSchema } from "./kdfParams"
 import {
   alloc,
   bind,
@@ -230,19 +231,6 @@ async function newDevice(
 // ---------------------------------------------------------------------------
 // Keybag parameters (`kdfParams`, client-defined JSON the relay stores)
 // ---------------------------------------------------------------------------
-
-const PassphraseKdfSchema = z.discriminatedUnion("kind", [
-  z.object({
-    kind: z.literal("argon2id"),
-    t: z.number().int().positive(),
-    m: z.number().int().positive(),
-    p: z.number().int().positive(),
-  }),
-  z.object({
-    kind: z.literal("pbkdf2-sha256"),
-    iterations: z.number().int().positive(),
-  }),
-])
 
 const KeybagParamsSchema = z.object({
   v: z.literal(1),

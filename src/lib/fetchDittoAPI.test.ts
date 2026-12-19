@@ -1251,6 +1251,45 @@ describe("legacy password boundary", () => {
     vi.clearAllMocks()
     mockWaitForAuthReady.mockResolvedValue({ uid: "one" })
   })
+  it("sends only public KDF settings in the enrollment passphrase slot", async () => {
+    const url = "/api/v6/sovereign/enroll"
+    const argon = { kind: "argon2id", t: 3, m: 65536, p: 2 }
+    for (const passphrase of [
+      argon,
+      { kind: "pbkdf2-sha256", iterations: 600000 },
+    ]) {
+      const body = {
+        kdfParams: { v: 1, passphrase },
+        wrappedPassphrase: "synthetic-envelope",
+      }
+      mockFetchWithDittoHeaders.mockResolvedValueOnce(
+        mockResponse({ message: "ok" })
+      )
+      const result = await fetchDittoAPI(url, SimpleSchema, {
+        method: "POST",
+        body,
+      })
+      expect(result.err).toBeUndefined()
+      expect(mockFetchWithDittoHeaders.mock.calls.at(-1)?.[1]?.body).toBe(
+        JSON.stringify(body)
+      )
+    }
+    for (const body of [
+      { kdfParams: { v: 1, passphrase: "synthetic" } },
+      { kdfParams: { v: 1, passphrase: { ...argon, extra: "synthetic" } } },
+      {
+        kdfParams: { v: 1, passphrase: argon },
+        nested: { recoveryCode: "synthetic" },
+      },
+      { kdfParams: { v: 1, passphrase: argon }, passphrase: "synthetic" },
+    ]) {
+      expect(
+        (await fetchDittoAPI(url, SimpleSchema, { method: "POST", body })).err
+      ).toBeDefined()
+    }
+    expect(mockFetchWithDittoHeaders).toHaveBeenCalledTimes(2)
+    expect(mockFetchForUser).not.toHaveBeenCalled()
+  })
   it.each([
     "/api/v5/secrets/logins",
     "/api/v5/secrets/automations/bind",

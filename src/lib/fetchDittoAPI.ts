@@ -1,6 +1,7 @@
 import { z, ZodType } from "zod"
 import type { User } from "firebase/auth"
 import type { ZodIssue } from "zod"
+import { PassphraseKdfSchema } from "./sovereign/kdfParams"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { Result } from "@/types/common"
 import {
@@ -48,6 +49,25 @@ export interface FetchDittoAPIOptions {
    * the server copy of someone's unsent text stays stale.
    */
   keepalive?: boolean
+}
+
+const credentialField =
+  /[{,]"(?:passphrase|currentPassphrase|newPassphrase|recoveryCode)":/i
+
+function containsVaultCredential(url: unknown, body: string) {
+  if (!credentialField.test(body)) return false
+  if (url !== "/api/v6/sovereign/enroll") return true
+  // v1 keybags call the public KDF parameters "passphrase". Exclude only
+  // that exact, strictly validated object from inspection of the wire JSON.
+  const copy = JSON.parse(body)
+  const params = copy?.kdfParams
+  if (
+    params?.v !== 1 ||
+    !PassphraseKdfSchema.safeParse(params.passphrase).success
+  )
+    return true
+  delete params.passphrase
+  return credentialField.test(JSON.stringify(copy))
 }
 
 /**
@@ -101,10 +121,7 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
         ? JSON.stringify(options.body)
         : undefined
     const passwordRequest =
-      typeof body === "string" &&
-      /[{,]"(?:passphrase|currentPassphrase|newPassphrase|recoveryCode)":/i.test(
-        body
-      )
+      typeof body === "string" && containsVaultCredential(url, body)
     if (
       body &&
       typeof body !== "string" &&
