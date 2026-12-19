@@ -106,8 +106,16 @@ describe("approved browser replies", () => {
   it.each(["account", "post", "draft", "abort", "origin", "attachment"])(
     "blocks before dispatch for %s",
     async (reason) => {
-      const { driver, input, document, controller, editor, sent, dom } =
-        fixture()
+      const {
+        driver,
+        input,
+        document,
+        controller,
+        editor,
+        sent,
+        dom,
+        sendCdp,
+      } = fixture()
       if (reason === "account")
         document.querySelector<HTMLElement>("section div")!.dataset.testid =
           "UserAvatar-Container-other"
@@ -128,14 +136,22 @@ describe("approved browser replies", () => {
       await expect(driver.send(input)).rejects.toBeInstanceOf(ReplyBlocked)
       expect(sent).not.toHaveBeenCalled()
       expect(input.beforeClick).not.toHaveBeenCalled()
+      if (reason === "abort") expect(sendCdp).not.toHaveBeenCalled()
+      else
+        expect(sendCdp).toHaveBeenCalledWith("Target.closeTarget", {
+          targetId: "new",
+        })
     }
   )
   it("keeps a lost acknowledgement uncertain without clicking twice", async () => {
-    const { driver, input, controller, sent, document } = fixture()
+    const { driver, input, controller, sent, document, sendCdp } = fixture()
     document
       .querySelector("main button")!
       .addEventListener("click", () => controller.abort())
     await expect(driver.send(input)).rejects.toThrow("uncertain")
+    expect(sendCdp).not.toHaveBeenCalledWith("Target.closeTarget", {
+      targetId: "new",
+    })
     expect(sent).toHaveBeenCalledTimes(1)
   })
 })

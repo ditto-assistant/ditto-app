@@ -295,7 +295,8 @@ export class XBrowserReplyDriver {
         await runtime
           .sendCdp("Target.detachFromTarget", { sessionId })
           .catch(() => {})
-      if (confirmed && !signal.aborted)
+      // Retain this dedicated tab only for a possible send without a receipt.
+      if (!clicked || confirmed)
         await runtime
           .sendCdp("Target.closeTarget", { targetId })
           .catch(() => {})
