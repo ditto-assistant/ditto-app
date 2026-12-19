@@ -175,9 +175,23 @@ export default function SubjectModal() {
                         <li>
                           <button
                             type="button"
-                            disabled={isMemoryLoading(memory.pairId)}
-                            onClick={() => viewMemory(memory.pairId)}
-                            class="group flex w-full flex-col gap-1 rounded-lg border border-border bg-card/30 px-3 py-2.5 text-left transition-all hover:border-primary/30 hover:bg-muted disabled:cursor-wait disabled:opacity-60"
+                            // aria-disabled keeps keyboard focus here while
+                            // the memory loads, so the viewer can return it.
+                            aria-disabled={
+                              isMemoryLoading(memory.pairId)
+                                ? "true"
+                                : undefined
+                            }
+                            aria-busy={
+                              isMemoryLoading(memory.pairId)
+                                ? "true"
+                                : undefined
+                            }
+                            onClick={() => {
+                              if (isMemoryLoading(memory.pairId)) return
+                              void viewMemory(memory.pairId)
+                            }}
+                            class="group flex w-full flex-col gap-1 rounded-lg border border-border bg-card/30 px-3 py-2.5 text-left transition-all hover:border-primary/30 hover:bg-muted aria-disabled:cursor-wait aria-disabled:opacity-60"
                             aria-label={t(msg("View memory: {{headline}}"), {
                               headline: memory.headline,
                             })}
