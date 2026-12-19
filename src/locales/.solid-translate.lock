@@ -77941,6 +77941,42 @@
     "When this option is available, choose Continue with ChatGPT on the sign-in screen to sign in with your ChatGPT account.": {
       "hash": "9d3c0a47da26a5b1",
       "source": "When this option is available, choose Continue with ChatGPT on the sign-in screen to sign in with your ChatGPT account."
+    },
+    "Agent published": {
+      "hash": "fe500efb3e2864f2",
+      "source": "Agent published"
+    },
+    "For SEO audits, start with pages that lost search traffic. Compare clicks before and after the last update.": {
+      "hash": "75ac4c8df166f405",
+      "source": "For SEO audits, start with pages that lost search traffic. Compare clicks before and after the last update."
+    },
+    "People with paid messaging can find this agent on your share page. Public replies use this profile and your public DittoHub memories. Private chats, tools and connected apps stay private.": {
+      "hash": "260d64669af41414",
+      "source": "People with paid messaging can find this agent on your share page. Public replies use this profile and your public DittoHub memories. Private chats, tools and connected apps stay private."
+    },
+    "Publish agent": {
+      "hash": "d7d406e151f3ff97",
+      "source": "Publish agent"
+    },
+    "Publish agents": {
+      "hash": "c6f0ad5c3fb352f6",
+      "source": "Publish agents"
+    },
+    "Published · {{fee}} per message": {
+      "hash": "0ae5eceffc411aa1",
+      "source": "Published · {{fee}} per message"
+    },
+    "Set your agent’s public profile and per-message fee together when you publish it, all in one step.": {
+      "hash": "d31c58b3aa23169f",
+      "source": "Set your agent’s public profile and per-message fee together when you publish it, all in one step."
+    },
+    "Set your message fee as you publish": {
+      "hash": "9989b1d9359761b1",
+      "source": "Set your message fee as you publish"
+    },
+    "You earn the message fee in Ditto credits. You can spend credits in Ditto, but you can’t cash them out. The sender also pays for generating the answer.": {
+      "hash": "18a9fc25957d0135",
+      "source": "You earn the message fee in Ditto credits. You can spend credits in Ditto, but you can’t cash them out. The sender also pays for generating the answer."
     }
   }
 }
