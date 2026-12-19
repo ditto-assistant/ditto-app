@@ -660,3 +660,22 @@ test("flag loss during an offer prevents even preparing the helper", async () =>
   assert.equal(preparations, 0)
   await host.close()
 })
+
+for (const operation of ["revoke", "overlay-close", "computer-session-stop"]) {
+  test(`${operation} cancels voice approval during permission checks`, async (t) => {
+    const { host, computer } = setup()
+    t.after(() => host.close())
+    const ready = Promise.withResolvers()
+    computer.prepareLiveCall = async () => ready.promise
+    await host.handle("set-available", true)
+    await host.handle("set-signed-in", true)
+    await host.handle("overlay-open")
+    assert.equal((await host.handle("computer-voice", "offer")).value, true)
+    const approval = host.handle("computer-voice", "accept")
+    await host.handle(operation)
+    ready.resolve({ enabled: true })
+    assert.equal((await approval).value, false)
+    assert.equal((await host.handle("computer-capture")).ok, false)
+    assert.equal(computer.enabled, false)
+  })
+}
