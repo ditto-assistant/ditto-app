@@ -1870,10 +1870,19 @@ export function ConversationProvider(props: { children: JSX.Element }) {
           previous.pages[0].items.length === 1))
     const unread = !cursor ? untrack(() => selectedUnread(queryKey)) : undefined
     const cachedSize = previous?.pages[0]?.items.length ?? 0
-    const refreshSize =
-      through && !cursor && cachedSize
-        ? cachedSize + (unread?.count ?? 0)
+    const head =
+      !cursor && through && previous && previous.pages.length > 1
+        ? previous.pages[0].items
         : undefined
+    let refreshSize =
+      through && !cursor && cachedSize
+        ? Math.max(
+            head && sessionID !== "main" ? 1 : 5,
+            cachedSize + (unread?.count ?? 0)
+          )
+        : typeof param === "object" && param
+          ? param.refreshSize
+          : undefined
     const result: ConversationResponse = { items: [], nextCursor: "" }
     const visited = new Set<string>()
     const seen = new Set<string>()
@@ -1920,6 +1929,16 @@ export function ConversationProvider(props: { children: JSX.Element }) {
           writeMainFeedSnapshot(uid, result)
         }
         return result
+      }
+      // A single arrival can push just one cached turn past this read.
+      // Fetching five more shifts every subsequent page and mounts four
+      // unrelated older turns. Size the continuation to the missing suffix.
+      // Without overlap, keep full reads so a burst needs no extra trip.
+      refreshSize = undefined
+      if (head?.length) {
+        const last = page.items.at(-1)
+        const index = last ? head.findIndex((item) => item.id === last.id) : -1
+        if (index >= 0) refreshSize = head.length - index - 1
       }
       cursor = page.nextCursor
     }

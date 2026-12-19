@@ -116,7 +116,7 @@ function needsSharedOwnerWaitForFeed(
 export async function fetchConversationHistoryPage(options: {
   /** Start or preserve a single-pair head ahead of older history. */
   compactHead?: boolean
-  /** Known cached range plus arrivals, only for a bounded v5 head refresh. */
+  /** Requested rows for a bounded v5 refresh, including a partial continuation. */
   refreshSize?: number
   uid: string
   graphID: string
@@ -146,14 +146,11 @@ export async function fetchConversationHistoryPage(options: {
   if (!feedV5Unavailable()) {
     const v5 = new URLSearchParams(params)
     if (
-      !cursor &&
       options.refreshSize &&
-      Number.isSafeInteger(options.refreshSize)
+      Number.isSafeInteger(options.refreshSize) &&
+      options.refreshSize > 0
     ) {
-      v5.set(
-        "limit",
-        String(Math.min(20, Math.max(compact ? 1 : 5, options.refreshSize)))
-      )
+      v5.set("limit", String(Math.min(20, options.refreshSize)))
     }
     if (graphID) v5.set("graph", graphID)
     try {
