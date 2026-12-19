@@ -45,6 +45,14 @@ export async function openFactSession(ctx: Context, request: UnlockRequest) {
     }
     const bag = await transport.keybag()
     check()
+    if (
+      request.kind === "passkey" &&
+      (await store.loadState(uid)).pendingJoin === device.deviceId &&
+      !bag.roster.some((row) => row.deviceId === device.deviceId)
+    ) {
+      await joinWithPasskey(ctx)
+      return (await store.loadState(uid)).namespaces[kgId]
+    }
     if (device.identityPub !== bag.rootIdentityPub)
       throw new VaultError("keybag_mismatch")
     return withVaultFactor(bag, request, async (factor) => {
@@ -115,7 +123,7 @@ export async function openFactSession(ctx: Context, request: UnlockRequest) {
     sync,
     async save(input: SaveMemoryFactInput, replaceId?: string) {
       let id = ""
-      const list = await sync(async (records, time) => {
+      const list = await sync(async (records) => {
         const topic = MEMORY_FACT_TOPICS.find((t) => t.key === input.topic)
         const entity = input.entity.trim() || "self"
         const value = input.value.trim()
@@ -131,7 +139,7 @@ export async function openFactSession(ctx: Context, request: UnlockRequest) {
           topic: topic.key,
           entity,
           value,
-          since: new Date(time).toISOString(),
+          since: new Date().toISOString(),
           origin: "user",
         }
         const ops: LogicalOp[] = [{ id, value: fact }]
@@ -159,6 +167,9 @@ export async function openFactSession(ctx: Context, request: UnlockRequest) {
         if (!fact || !local) throw new Error("Missing fact")
         removals.set(token, { fact, at: time, by: local.deviceId })
         return [{ id, value: null, deleted: true }]
+      }).catch((error: unknown) => {
+        removals.delete(token)
+        throw error
       })
       return { list, token }
     },

@@ -14,6 +14,7 @@ import {
   createSignal,
   For,
   Match,
+  onCleanup,
   Show,
   Switch,
 } from "solid-js"
@@ -167,6 +168,12 @@ const FactsBody: Component<{ facts: MemoryFactsController }> = ({ facts }) => {
   const topics = () => facts.list()?.topics ?? []
   const topicFor = (key: string) => topics().find((topic) => topic.key === key)
 
+  const undoToasts = new Set<ReturnType<typeof toast>>()
+  let mounted = true
+  onCleanup(() => {
+    mounted = false
+    for (const id of undoToasts) toast.dismiss(id)
+  })
   const undoRemove = async (removalId: string) => {
     try {
       await facts.undoRemove(removalId)
@@ -180,8 +187,9 @@ const FactsBody: Component<{ facts: MemoryFactsController }> = ({ facts }) => {
     try {
       const removalId = await facts.remove(fact.id)
       track("memories", { action: "fact_remove" })
+      if (!mounted) return
       const scope = facts.scope()
-      toast(
+      const toastId = toast(
         facts.sovereign()
           ? t(msg("Removed from Sovereign Memory."))
           : t(msg("Removed. Ditto won't use this any more.")),
@@ -190,12 +198,14 @@ const FactsBody: Component<{ facts: MemoryFactsController }> = ({ facts }) => {
             ? {
                 label: t(msg("Undo")),
                 onClick: () => {
-                  if (scope === facts.scope()) void undoRemove(removalId)
+                  if (mounted && scope === facts.scope())
+                    void undoRemove(removalId)
                 },
               }
             : undefined,
         }
       )
+      if (facts.sovereign()) undoToasts.add(toastId)
     } catch (error) {
       notifyError(error, t, { operation: t(msg("Couldn't remove that")) })
     } finally {

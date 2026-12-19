@@ -54,13 +54,12 @@ export async function joinWithPasskey(input: {
   platform: DevicePlatform
   current: () => boolean
 }) {
-  const { uid, store, transport, current } = input
+  const { uid, transport, current } = input
   const bag = await transport.keybag()
   if (!current()) throw new VaultError("not_enrolled_here")
   return withVaultFactor(bag, { kind: "passkey" }, (factor) =>
     withDeviceLock(uid, async () => {
-      if (!current() || (await store.loadDevice(uid)))
-        throw new VaultError("no_matching_factor")
+      if (!current()) throw new VaultError("not_enrolled_here")
       return restoreWithFactor(
         { ...input, kgIds: [`user_memories_${uid}`] },
         bag,

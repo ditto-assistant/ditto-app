@@ -45,10 +45,22 @@ export function SovereignFactsUnlock(props: {
         <T>Unlock Sovereign Memory</T>
       </h2>
       <p class="text-sm text-muted-foreground">
-        <T>
-          On a new device, unlocking with your vault passkey adds this device to
-          your vault. You can also restore from your recovery PDF in Settings.
-        </T>
+        <Show
+          when={passkeyVaultAvailable()}
+          fallback={
+            <T>
+              On a new device, go to Settings → Security to restore your vault
+              from the recovery PDF. On a registered device, enter your vault
+              passphrase or recovery code.
+            </T>
+          }
+        >
+          <T>
+            On a new device, unlocking with your vault passkey adds this device
+            to your vault. You can also restore from your recovery PDF in
+            Settings.
+          </T>
+        </Show>
       </p>
       <Show when={passkeyVaultAvailable()}>
         <Button
@@ -65,8 +77,8 @@ export function SovereignFactsUnlock(props: {
           const value = secret()
           if (value)
             void submit(
-              value.startsWith("ditto_rec_")
-                ? { kind: "recovery", code: value }
+              /^ditto_rec_[0-9a-f]{64}$/i.test(value.trim())
+                ? { kind: "recovery", code: value.trim() }
                 : { kind: "passphrase", passphrase: value }
             )
         }}

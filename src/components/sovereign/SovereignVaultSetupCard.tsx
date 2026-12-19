@@ -223,9 +223,9 @@ export default function SovereignVaultSetupCard(props: {
         >
           <p class="text-sm text-muted-foreground">
             <T>
-              Your devices encrypt your memories with keys only you hold. Ditto
-              syncs ciphertext only and can't read them. You unlock with a
-              passkey and keep a one-page recovery PDF.
+              Your devices encrypt your vault with keys only you hold. Save the
+              recovery PDF before you finish setup. Ditto cannot recover your
+              vault for you.
             </T>
           </p>
           <div class="flex flex-wrap gap-2">

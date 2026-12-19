@@ -94,10 +94,7 @@ export function useMemoryFacts(): MemoryFactsController {
     queryData(status)?.enrolled === true
   const standard = () =>
     ready() &&
-    (!offered() ||
-      (status.isSuccess &&
-        !status.isFetching &&
-        queryData(status)?.enrolled === false))
+    (!offered() || (status.isSuccess && queryData(status)?.enrolled === false))
   const scope = createMemo(
     () =>
       (user()?.uid ?? "") +

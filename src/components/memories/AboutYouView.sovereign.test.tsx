@@ -148,6 +148,11 @@ it("uses the enrolled passkey on a fresh device, saves from the ordinary form an
   await fireEvent.click(await passkeyButton())
   await screen.findByRole("button", { name: "Correct: " + value })
   expect(relay.state.roster).toHaveLength(2)
+  setTestFlags({ memory_facts: false, sovereign_memory: true })
+  await waitFor(() => expect(screen.queryByText(value)).toBeNull())
+  setTestFlags({ memory_facts: true, sovereign_memory: true })
+  await fireEvent.click(await passkeyButton())
+  await screen.findByRole("button", { name: "Correct: " + value })
   const browser = await createBrowserDeviceStore().loadDevice(uid)
   await revokeDeviceAndRotate({ ...ctx, targetDeviceId: browser!.deviceId })
   await fireEvent.click(screen.getByRole("button", { name: "Sync" }))
@@ -194,8 +199,18 @@ it("adds a new device from the restore form with a passkey and never replaces th
       })
     )
   }
+  relay.state.failBefore.appendRoster = new Error("offline")
   await join()
+  await screen.findByTestId("sovereign-restore-error")
+  const pending = await createBrowserDeviceStore().loadDevice(uid)
+  expect(pending).toBeTruthy()
+  await fireEvent.click(
+    screen.getByRole("button", { name: "Add this device with a passkey" })
+  )
   await screen.findByTestId("sovereign-restore-done")
+  expect((await createBrowserDeviceStore().loadDevice(uid))?.deviceId).toBe(
+    pending?.deviceId
+  )
   const store = createBrowserDeviceStore()
   const id = (await store.loadDevice(uid))?.deviceId
   expect(id).toBeTruthy()

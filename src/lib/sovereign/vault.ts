@@ -109,6 +109,7 @@ const SNAPSHOT_CHUNK_BYTES = 256 * 1024
 export type VaultErrorCode =
   | "keybag_mismatch"
   | "receipt_mismatch"
+  | "already_enrolled_here"
   | "no_matching_factor"
   | "not_enrolled_here"
   | "device_revoked"
@@ -657,6 +658,8 @@ async function sealAndPush(input: {
       namespace: input.namespaceId,
       epoch: input.state.epochs[input.namespaceId]!.epoch,
       envelopes: raws,
+      chunks: input.chunks,
+      now: input.now,
     }
     await input.store.saveState(input.uid, input.state)
     return flushDelta(input, input.state)
@@ -845,6 +848,7 @@ export async function pullAndMerge(input: {
   if (!self) throw new VaultError("not_enrolled_here")
   if (self.status !== "active") throw new VaultError("device_revoked")
   const state = await input.store.loadState(input.uid)
+  if (state.pendingJoin === device.deviceId) delete state.pendingJoin
   recordRevocationWatermarks(state, roster)
 
   const keys = new Map<string, Map<number, Bytes>>()
@@ -885,8 +889,18 @@ export async function pullAndMerge(input: {
 
     const pending = state.pendingDelta
     if (pending && state.epochs[pending.namespace]?.epoch !== pending.epoch) {
-      // Rotation retired the old sender. Never upload a stale epoch.
-      delete state.pendingDelta
+      // The previous push may never have reached the relay. Keep the original
+      // logical time so retrying cannot supersede a newer edit.
+      await sealAndPush({
+        ...input,
+        device,
+        state,
+        namespaceId: pending.namespace,
+        table: "memory_pairs",
+        opKind: OP_DELTA_BATCH,
+        chunks: pending.chunks,
+        now: pending.now,
+      })
     } else await flushDelta(input, state)
     const receivers = new Map(Object.entries(state.receivers))
     let merged = 0
@@ -1025,13 +1039,28 @@ export async function restoreWithFactor(
     for (const [ns, epoch] of latestEpoch)
       if (!history.get(ns)?.has(epoch)) throw new VaultError("no_epoch_key")
 
-    const device = await newDevice(
-      input.uid,
-      input.platform,
-      root.identity.publicKey,
-      recoveryKem.publicKey,
-      now()
-    )
+    const existing = await input.store.loadDevice(input.uid)
+    if (existing && existing.identityPub !== keybag.rootIdentityPub)
+      throw new VaultError("keybag_mismatch")
+    const known = existing && roster.devices.get(existing.deviceId)
+    if (known?.status === "active")
+      throw new VaultError("already_enrolled_here")
+    if (known && factor.kind === "passkey_prf")
+      throw new VaultError("device_revoked")
+    const retry =
+      existing &&
+      !known &&
+      (await input.store.loadState(input.uid)).pendingJoin === existing.deviceId
+    if (existing && !known && !retry) throw new VaultError("not_enrolled_here")
+    const device = retry
+      ? existing
+      : await newDevice(
+          input.uid,
+          input.platform,
+          root.identity.publicKey,
+          recoveryKem.publicKey,
+          now()
+        )
     const entry = await buildRosterEntry({
       roster,
       userId: input.uid,
@@ -1089,6 +1118,7 @@ export async function restoreWithFactor(
     // Keep the private keys durable before the relay can accept the ADD,
     // including when the response is lost. A quota error must not add a peer.
     const local = await input.store.readMemories(input.uid)
+    state.pendingJoin = device.deviceId
     await input.store.writeMemories(input.uid, mergeMemories(local, memories))
     await input.store.saveState(input.uid, state)
     await input.store.saveDevice(device)
@@ -1100,6 +1130,8 @@ export async function restoreWithFactor(
     )
       throw new VaultError("roster_rejected_new_device")
 
+    delete state.pendingJoin
+    await input.store.saveState(input.uid, state)
     return {
       deviceId: device.deviceId,
       restored: memories.filter((memory) => !memory.deleted).length,
