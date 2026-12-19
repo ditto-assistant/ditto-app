@@ -126,6 +126,18 @@ describe("labels", () => {
     expect(readableModelName("google/gemini-3-flash")).toBe("Gemini 3 Flash")
   })
 
+  it("joins a dashed version into one number", () => {
+    expect(readableModelName("claude-haiku-5-5")).toBe("Claude Haiku 5.5")
+    expect(readableModelName("anthropic/claude-opus-5-5")).toBe(
+      "Claude Opus 5.5"
+    )
+    expect(readableModelName("openai/gpt-6-1-sol")).toBe("GPT-6.1 Sol")
+    expect(readableModelName("claude-sonnet-4-5-20250929")).toBe(
+      "Claude Sonnet 4.5 20250929"
+    )
+    expect(readableModelName("claude-3-5-sonnet")).toBe("Claude 3.5 Sonnet")
+  })
+
   it("drops the vendor prefix", () => {
     expect(shortModelName("openai/gpt-6-luna")).toBe("gpt-6-luna")
     expect(shortModelName("gpt-6-luna")).toBe("gpt-6-luna")
