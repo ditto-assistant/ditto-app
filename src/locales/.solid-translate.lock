@@ -78025,6 +78025,18 @@
     "Unknown invite links are now identified as invalid instead of showing a Join button. If an invite lookup fails temporarily, you can retry it.": {
       "hash": "11610fe7aa0cd567",
       "source": "Unknown invite links are now identified as invalid instead of showing a Join button. If an invite lookup fails temporarily, you can retry it."
+    },
+    "Clearer model names": {
+      "hash": "5cc9a7d375e46ce1",
+      "source": "Clearer model names"
+    },
+    "Model names with decimal version numbers now display as a single number, such as Claude Haiku 5.5, while date suffixes remain separate.": {
+      "hash": "5602e4717ed097ca",
+      "source": "Model names with decimal version numbers now display as a single number, such as Claude Haiku 5.5, while date suffixes remain separate."
+    },
+    "Read decimal model versions correctly": {
+      "hash": "aee9085de25623d9",
+      "source": "Read decimal model versions correctly"
     }
   }
 }
