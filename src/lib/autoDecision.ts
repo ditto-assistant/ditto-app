@@ -109,12 +109,20 @@ export function shortModelName(model: string): string {
  * "claude-haiku-5-5" → "Claude Haiku 5.5".
  */
 export function readableModelName(model: string): string {
+  const parts = shortModelName(model).split(/[-_]/).filter(Boolean)
   const words: string[] = []
-  for (const word of shortModelName(model).split(/[-_]/).filter(Boolean)) {
+  for (const [i, word] of parts.entries()) {
     // A dashed version is one number: "claude-haiku-5-5" → "Claude Haiku 5.5".
-    // Only short parts join, so a date suffix such as "20250929" stays apart.
+    // Only short parts join, so a date such as "20250929" stays apart, and a
+    // day after a year and month ("2024-04-09") is a date, not a version.
     const prev = words.at(-1)
-    if (prev && /^\d{1,2}$/.test(word) && /(^|\.)\d{1,2}$/.test(prev)) {
+    const afterYear = /^\d{4}$/.test(parts[i - 2] ?? "")
+    if (
+      prev &&
+      !afterYear &&
+      /^\d{1,2}$/.test(word) &&
+      /(^|\.)\d{1,2}$/.test(prev)
+    ) {
       words[words.length - 1] = `${prev}.${word}`
     } else {
       words.push(word)

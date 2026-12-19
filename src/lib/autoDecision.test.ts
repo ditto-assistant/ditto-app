@@ -136,6 +136,10 @@ describe("labels", () => {
       "Claude Sonnet 4.5 20250929"
     )
     expect(readableModelName("claude-3-5-sonnet")).toBe("Claude 3.5 Sonnet")
+    expect(readableModelName("openai/gpt-4-turbo-2024-04-09")).toBe(
+      "GPT-4 Turbo 2024 04 09"
+    )
+    expect(readableModelName("gpt-5-5-2026-12-25")).toBe("GPT-5.5 2026 12 25")
   })
 
   it("drops the vendor prefix", () => {
