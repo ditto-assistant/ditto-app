@@ -142,10 +142,20 @@ await context.route("**/*", async (route) => {
     url.pathname.startsWith("/api/") &&
     url.origin !== api
   ) {
-    wrongBackend =
-      url.origin === origin("share")
-        ? "Share"
-        : "outside the paired API and Share origins"
+    // Log only the target hostname and known endpoint families, never
+    // query strings, identifiers, request bodies or headers.
+    const family =
+      url.pathname.match(
+        /^\/api\/(?:v[0-9]+\/)?(?:auth|users|companies|profile|public|agents|telemetry|billing|notifications|oauth|apps|events|analytics|files|share|memory|sessions|chat|info|config)\b/
+      )?.[0] ?? "/api/other"
+    wrongBackend ||=
+      url.hostname +
+      family +
+      " during " +
+      stage +
+      " (" +
+      route.request().resourceType() +
+      ")"
     return route.abort()
   }
   return route.continue()
