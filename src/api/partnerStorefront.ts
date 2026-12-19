@@ -5,7 +5,27 @@ import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { isNativePlatform } from "@/lib/platform"
 
 export const storePageSchema = z.object({
-  showcase: CompanyInviteShowcaseSchema,
+  showcase: CompanyInviteShowcaseSchema.extend({
+    theme: z.enum(["forest", "indigo", "clay", "ocean"]).optional(),
+    sections: z
+      .array(
+        z.object({
+          kind: z.enum([
+            "agents",
+            "connectors",
+            "steps",
+            "benefits",
+            "examples",
+            "faq",
+          ]),
+          title: z.string(),
+          items: z.array(
+            z.object({ title: z.string(), description: z.string() })
+          ),
+        })
+      )
+      .optional(),
+  }),
   monthlyCents: z.number().int().positive(),
   spaces: z
     .array(
