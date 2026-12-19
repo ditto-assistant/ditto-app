@@ -11,6 +11,7 @@ type State = {
   CanAsk: boolean
   Open: string
   Revision: string
+  ChatScope: string
   Account: string
 }
 function Actions(props: { handle: string }) {
@@ -61,7 +62,7 @@ function Actions(props: { handle: string }) {
       }
       const next: State = await response.json()
       if (!signal.aborted) {
-        setChat(next.SignedIn && next.CanAsk ? next.Revision : "")
+        setChat(next.SignedIn && next.CanAsk ? next.ChatScope : "")
         setState(next)
       }
     } catch {
@@ -160,13 +161,13 @@ function Actions(props: { handle: string }) {
           </>
         )}
       </Show>
-      <div hidden={!state()?.SignedIn || state()?.Revision !== chat()}>
+      <div hidden={!state()?.SignedIn || state()?.ChatScope !== chat()}>
         <Show keyed when={chat() && JSON.stringify([chat(), selected()])}>
           {(_key) => (
             <PrivateChat
               handle={props.handle}
               subject={selected()}
-              revision={chat()}
+              revision={state()?.Revision ?? ""}
               refresh={() => void refresh()}
             />
           )}

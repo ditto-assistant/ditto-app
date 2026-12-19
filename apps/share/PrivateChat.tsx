@@ -56,6 +56,12 @@ export function PrivateChat(props: {
   const [active, setActive] = createSignal<AbortController>()
   const [box, setBox] = createSignal<HTMLTextAreaElement>()
   const [logElement, setLog] = createSignal<HTMLDivElement>()
+  // Only explicit send, failure, and reset replace the browser-owned draft.
+  function replaceDraft(text: string) {
+    const input = box()
+    if (input) input.value = text
+    setDraft(text)
+  }
   function clear() {
     active()?.abort()
     setActive(undefined)
@@ -63,7 +69,7 @@ export function PrivateChat(props: {
     setPending("")
     setPartial("")
     setError("")
-    setDraft("")
+    replaceDraft("")
     box()?.focus()
   }
   onCleanup(() => active()?.abort())
@@ -74,7 +80,7 @@ export function PrivateChat(props: {
     })
   }
   async function send() {
-    const question = draft().trim()
+    const question = box()?.value.trim()
     if (!question || active()) return
     const controller = new AbortController()
     setActive(controller)
@@ -87,7 +93,7 @@ export function PrivateChat(props: {
       .slice(-7000)
     setError("")
     setPending(question)
-    setDraft("")
+    replaceDraft("")
     scroll()
     try {
       await fetchEventSource(
@@ -147,7 +153,7 @@ export function PrivateChat(props: {
       scroll()
     } catch {
       if (!controller.signal.aborted) {
-        setDraft(question)
+        replaceDraft(question)
         if (!error())
           setError("Ditto couldn’t finish the reply. Please try again.")
       }
@@ -218,7 +224,6 @@ export function PrivateChat(props: {
                 ? "Ask a follow-up…"
                 : "Ask about this Space…"
           }
-          value={draft()}
           disabled={!!pending()}
           onInput={(e) => setDraft(e.currentTarget.value)}
           onKeyDown={(e) => {
