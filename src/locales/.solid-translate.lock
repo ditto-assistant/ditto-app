@@ -78293,6 +78293,146 @@
     "Website login": {
       "hash": "041fb4e77d8eb963",
       "source": "Website login"
+    },
+    "A calmer chat and sidebar": {
+      "hash": "da45265c2dcf32e2",
+      "source": "A calmer chat and sidebar"
+    },
+    "Add passkey in browser": {
+      "hash": "efa1ed4d0f8b8293",
+      "source": "Add passkey in browser"
+    },
+    "Add Space protection": {
+      "hash": "95bbe951d22cf904",
+      "source": "Add Space protection"
+    },
+    "Additional protection by Space": {
+      "hash": "2da9e67d7fe6d9b0",
+      "source": "Additional protection by Space"
+    },
+    "Approve saved logins for one website at a time": {
+      "hash": "d36cc32f5abdffcf",
+      "source": "Approve saved logins for one website at a time"
+    },
+    "Choose a Space to manage extra protection for its cloud memories.": {
+      "hash": "939d191259cf82b5",
+      "source": "Choose a Space to manage extra protection for its cloud memories."
+    },
+    "Clearer memory protection settings": {
+      "hash": "b40245e45e40c5ef",
+      "source": "Clearer memory protection settings"
+    },
+    "Ditto encrypts saved memories at rest automatically.": {
+      "hash": "61ff876c959079cb",
+      "source": "Ditto encrypts saved memories at rest automatically."
+    },
+    "Ditto encrypts the local copy of your memories. This browser can use the device keys after you close the tab. Only restore on a trusted profile. Clearing site data removes this copy, so keep your recovery kit safe.": {
+      "hash": "0a557ced7c66fd6f",
+      "source": "Ditto encrypts the local copy of your memories. This browser can use the device keys after you close the tab. Only restore on a trusted profile. Clearing site data removes this copy, so keep your recovery kit safe."
+    },
+    "Ditto's servers can't read your Sovereign memories or use them in cloud answers.": {
+      "hash": "c97957f64898bf7f",
+      "source": "Ditto's servers can't read your Sovereign memories or use them in cloud answers."
+    },
+    "Explore more detailed partner storefronts": {
+      "hash": "e7bf5f175f8812ca",
+      "source": "Explore more detailed partner storefronts"
+    },
+    "Extra protection for cloud memories": {
+      "hash": "d38bb5c4b0ca354b",
+      "source": "Extra protection for cloud memories"
+    },
+    "Extra protection on": {
+      "hash": "67a498168440115b",
+      "source": "Extra protection on"
+    },
+    "Logins and keys": {
+      "hash": "d483cf8bea0c0ebc",
+      "source": "Logins and keys"
+    },
+    "Manage logins and keys that Ditto can use on your behalf.": {
+      "hash": "6b28349a9c622570",
+      "source": "Manage logins and keys that Ditto can use on your behalf."
+    },
+    "Manage protection for this Space": {
+      "hash": "55d93c66d72e0204",
+      "source": "Manage protection for this Space"
+    },
+    "Memory privacy": {
+      "hash": "3172fd76ec1343ad",
+      "source": "Memory privacy"
+    },
+    "Open heyditto.ai in a browser to manage passkeys or approve purchases.": {
+      "hash": "fe28d1815536f635",
+      "source": "Open heyditto.ai in a browser to manage passkeys or approve purchases."
+    },
+    "Partner storefronts can now present branded, ordered sections and show the agents included in a workspace before you set it up.": {
+      "hash": "0bdcdacff942d44c",
+      "source": "Partner storefronts can now present branded, ordered sections and show the agents included in a workspace before you set it up."
+    },
+    "Privacy and security": {
+      "hash": "c4443d04ffc81425",
+      "source": "Privacy and security"
+    },
+    "Privacy settings explain more clearly what memory protection covers and how to recover access, helping you understand the options before you choose.": {
+      "hash": "d9a4845d91cb203a",
+      "source": "Privacy settings explain more clearly what memory protection covers and how to recover access, helping you understand the options before you choose."
+    },
+    "Search by meaning still works. Keyword search will be unavailable. You can’t remove this extra protection in the app.": {
+      "hash": "65e2468a65a9b2b3",
+      "source": "Search by meaning still works. Keyword search will be unavailable. You can’t remove this extra protection in the app."
+    },
+    "Set up Secrets": {
+      "hash": "a707c1600041eb20",
+      "source": "Set up Secrets"
+    },
+    "Setup incomplete": {
+      "hash": "167fc0f362b761dd",
+      "source": "Setup incomplete"
+    },
+    "Standard protection": {
+      "hash": "a5f192545653c79a",
+      "source": "Standard protection"
+    },
+    "The open conversation and Ditto's replies have a simpler treatment, while unread indicators use a consistent accent color and app tiles stay uncluttered.": {
+      "hash": "05c311b5e33523b0",
+      "source": "The open conversation and Ditto's replies have a simpler treatment, while unread indicators use a consistent accent color and app tiles stay uncluttered."
+    },
+    "This browser can remember this device": {
+      "hash": "542351db61d000d6",
+      "source": "This browser can remember this device"
+    },
+    "Use a passphrase for an additional layer of protection. Ditto can still use these memories for cloud answers.": {
+      "hash": "bd906cb01a74717e",
+      "source": "Use a passphrase for an additional layer of protection. Ditto can still use these memories for cloud answers."
+    },
+    "Use the same Ditto account in your browser to add a passkey or approve purchases. Return here to see your passkeys.": {
+      "hash": "dfa4a2c5b6af82c3",
+      "source": "Use the same Ditto account in your browser to add a passkey or approve purchases. Return here to see your passkeys."
+    },
+    "Use this passkey to approve purchases on heyditto.ai. It does not unlock your vault.": {
+      "hash": "bda9570a4a7a4d02",
+      "source": "Use this passkey to approve purchases on heyditto.ai. It does not unlock your vault."
+    },
+    "Use your TAO wallet or a passphrase for additional protection. Ditto can still use these memories for cloud answers.": {
+      "hash": "bcac94419ab8b2ae",
+      "source": "Use your TAO wallet or a passphrase for additional protection. Ditto can still use these memories for cloud answers."
+    },
+    "When this option is available, approve a saved login for one specific website in chat. The approval lasts up to four hours, and you can revoke it in Vault; the live browser view stays close at hand.": {
+      "hash": "165a6b90c2927fc9",
+      "source": "When this option is available, approve a saved login for one specific website in chat. The approval lasts up to four hours, and you can revoke it in Vault; the live browser view stays close at hand."
+    },
+    "You only need to set up Secrets if you want Ditto to use a login or key. Your memory settings won’t change.": {
+      "hash": "80ad2a2b9b9a3ea0",
+      "source": "You only need to set up Secrets if you want Ditto to use a login or key. Your memory settings won’t change."
+    },
+    "Your devices encrypt new About you edits before syncing. Existing cloud memories stay where they are.": {
+      "hash": "525b51064b1fea0c",
+      "source": "Your devices encrypt new About you edits before syncing. Existing cloud memories stay where they are."
+    },
+    "Your devices hold the keys to your Sovereign vault.": {
+      "hash": "a57dc2b178ffc3fb",
+      "source": "Your devices hold the keys to your Sovereign vault."
     }
   }
 }
