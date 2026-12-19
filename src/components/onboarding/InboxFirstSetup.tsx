@@ -43,7 +43,7 @@ const STARTER_APPS: ChatAppDiscoveryApp[] = [GMAIL, GOOGLE_CALENDAR]
 /** The follow-up each answer to the inbox/calendar question asks Ditto for. */
 const FOLLOW_UP = {
   // Ditto's reply to the new connection (with Gmail's inbox suggestions when
-  // Gmail was connected, DITTO-2780) is already on its way; optional memory
+  // Gmail was connected, DITTO-2780) is optional; optional memory
   // encryption comes next (DITTO-2779).
   connected: {
     steps: { [SETUP_APPS_STEP]: "completed", inbox: "completed" },
@@ -88,7 +88,7 @@ export function connectedStarterCopy(
  * - No, I'm good: Ditto offers the chat apps it can help in instead
  *   (`onboarding.inbox_declined`), and the agents come after that.
  *
- * What it says about Gmail is what the connection does: on connecting, Ditto
+ * What it says about Gmail is what the connection does: with opt-in, Ditto
  * reads recent mail to find what needs the person (the app-connected reply);
  * it can search, draft and send; sending, drafting, deleting and every other
  * change wait for the person's approval in the chat (chat tools run gated).
@@ -163,10 +163,10 @@ export default function InboxFirstSetup() {
             data-testid="setup-inbox-what"
           >
             <T>
-              If you connect Gmail or Google Calendar, I'll go through your
-              recent mail or upcoming schedule and tell you what needs you. I
-              can also search, draft, or schedule when you ask, and I check with
-              you before I send, delete or change anything.
+              You can choose an inbox scan when you connect Gmail. Connect
+              Google Calendar to see what’s coming up. I can also search, draft,
+              or schedule when you ask, and I check with you before I send,
+              delete or change anything.
             </T>
           </p>
           <Show when={answer() === null}>
@@ -282,25 +282,13 @@ export default function InboxFirstSetup() {
                     fallback={
                       <Show
                         when={connectedStarterCopy(steps()) === "gmail"}
-                        fallback={
-                          <T>
-                            Your account is connected. Give me a moment to look
-                            through it.
-                          </T>
-                        }
+                        fallback={<T>Your account is connected.</T>}
                       >
-                        <T>
-                          Gmail is connected. Scanning your recent inbox now —
-                          the first pass usually takes 15–30 seconds.
-                        </T>
+                        <T>Gmail is connected.</T>
                       </Show>
                     }
                   >
-                    <T>
-                      Gmail and Google Calendar are connected. Scanning your
-                      inbox and schedule now — the first pass usually takes
-                      15–30 seconds.
-                    </T>
+                    <T>Gmail and Google Calendar are connected.</T>
                   </Show>
                 }
               >

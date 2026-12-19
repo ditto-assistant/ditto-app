@@ -1195,3 +1195,35 @@ it("transitions a mounted consumer's legacy reconnect row from verifying to aban
     vi.useRealTimers()
   }
 })
+
+it.each(["yes", "skip"] as const)(
+  "keeps Gmail %s tied to its account through remount",
+  async (gmailScan) => {
+    mocks.complete.mockResolvedValue({
+      ok: { status: "pending", connectedAccountId: "ca-choice", reused: false },
+    })
+    const track = mount()
+    const target = { threadId: "main", kgID: "", gmailScan }
+    track("gmail", "ca-choice", "Gmail", false, target)
+    await waitFor(() =>
+      expect(mocks.complete).toHaveBeenCalledWith(
+        "completion-user",
+        "gmail",
+        "ca-choice",
+        target
+      )
+    )
+    cleanup()
+    mocks.complete.mockClear()
+    mount()
+    window.dispatchEvent(new Event("focus"))
+    await waitFor(() =>
+      expect(mocks.complete).toHaveBeenCalledWith(
+        "completion-user",
+        "gmail",
+        "ca-choice",
+        target
+      )
+    )
+  }
+)

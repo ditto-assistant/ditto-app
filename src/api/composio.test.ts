@@ -262,3 +262,20 @@ describe("Composio API", () => {
     )
   })
 })
+
+it.each(["yes", "skip"] as const)(
+  "carries the Gmail choice %s on completion",
+  async (gmailScan) => {
+    await completeComposioConnection("u1", "gmail", "ca-origin", {
+      threadId: "main",
+      kgID: "",
+      gmailScan,
+    })
+    expect(fetchDittoAPI).toHaveBeenCalledWith(
+      "/api/v2/users/u1/composio/apps/gmail/connections/ca-origin/complete?replyThreadId=main&replyKG=&gmailScan=" +
+        gmailScan,
+      expect.anything(),
+      { method: "POST" }
+    )
+  }
+)
