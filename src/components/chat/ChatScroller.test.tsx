@@ -247,19 +247,25 @@ describe("ChatScroller", () => {
       scrollHeight: { configurable: true, value: 5000 },
       clientHeight: { configurable: true, value: 500 },
     })
-    view.scrollTop = -2000
-    fireEvent.scroll(view)
-    await new Promise((resolve) => requestAnimationFrame(resolve))
-    expect(approach).not.toHaveBeenCalled()
     view.scrollTop = -3500
     fireEvent.scroll(view)
     await new Promise((resolve) => requestAnimationFrame(resolve))
     expect(approach).not.toHaveBeenCalled()
-    view.scrollTop = -3600
+    view.scrollTop = -2000
+    fireEvent.scroll(view)
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    expect(approach).not.toHaveBeenCalled()
+    view.scrollTop = -2900
+    fireEvent.wheel(view, { deltaY: -100 })
+    fireEvent.scroll(view)
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    expect(approach).not.toHaveBeenCalled()
+    // Deep into history, start at three screens before the loaded edge.
+    view.scrollTop = -3000
     fireEvent.wheel(view, { deltaY: -100 })
     fireEvent.scroll(view)
     await waitFor(() => expect(approach).toHaveBeenCalledTimes(1))
-    view.scrollTop = -3400
+    view.scrollTop = -2900
     fireEvent.scroll(view)
     await new Promise((resolve) => requestAnimationFrame(resolve))
     expect(approach).toHaveBeenCalledTimes(1)

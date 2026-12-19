@@ -208,6 +208,10 @@ describe("persistOptions", () => {
       client.setQueryData(["modelsV5"], { big: "v5-models" })
       client.setQueryData(["agent-artifacts", "uid"], { big: "artifacts" })
       client.setQueryData(["page-link-preview", "uid"], { source: "private" })
+      client.setQueryData(["public-space", "handle"], { title: "Space" })
+      client.setQueryData(["public-space-graph", "origin", "handle"], {
+        nodes: [],
+      })
       client.setQueryData(["memory-search", "uid"], { big: "search" })
       client.setQueryData(["memory-graph", "uid"], { big: "graph" })
       client.setQueryData(["memory-facts", "uid"], { big: "facts" })

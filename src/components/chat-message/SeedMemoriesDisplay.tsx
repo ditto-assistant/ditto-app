@@ -567,9 +567,16 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
             </Show>
             <div class="flex-1 min-w-0">
               <button
-                onClick={() => props.onViewMemory(props.pairID)}
-                disabled={isNodeLoading()}
-                class="text-sm text-blue-600 dark:text-blue-400 underline hover:decoration-2 flex items-center gap-1 disabled:opacity-50 w-full text-left min-w-0"
+                type="button"
+                onClick={() => {
+                  if (isNodeLoading()) return
+                  props.onViewMemory(props.pairID)
+                }}
+                // aria-disabled keeps keyboard focus here while the memory
+                // loads, so the viewer can return focus on close.
+                aria-disabled={isNodeLoading() ? "true" : undefined}
+                aria-busy={isNodeLoading() ? "true" : undefined}
+                class="text-sm text-blue-600 dark:text-blue-400 underline hover:decoration-2 flex items-center gap-1 aria-disabled:opacity-50 w-full text-left min-w-0"
                 aria-label={t(msg("View memory details"))}
               >
                 <Eye size={14} class="shrink-0" />

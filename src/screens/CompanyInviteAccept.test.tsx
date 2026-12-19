@@ -9,6 +9,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { DittoHTTPError } from "@/types/errors"
 import CompanyInviteAccept from "./CompanyInviteAccept"
 
 const mocks = vi.hoisted(() => ({
@@ -92,6 +93,8 @@ const mocks = vi.hoisted(() => ({
     reset: vi.fn(),
   },
   invalidateQueries: vi.fn(),
+  // When set, the invite lookup answers with this error instead of the info.
+  inviteLookupError: null as Error | null,
 }))
 
 vi.mock("@solidjs/router", () => ({
@@ -101,7 +104,11 @@ vi.mock("@solidjs/router", () => ({
 }))
 
 vi.mock("@/api/companies", () => ({
-  getCompanyInviteLinkInfo: vi.fn(async () => ({ ok: mocks.inviteInfo })),
+  getCompanyInviteLinkInfo: vi.fn(async () =>
+    mocks.inviteLookupError
+      ? { err: mocks.inviteLookupError }
+      : { ok: mocks.inviteInfo }
+  ),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -135,11 +142,12 @@ function renderInvite() {
     return invalidateQueries(...args)
   }) as typeof queryClient.invalidateQueries
 
-  return render(() => (
+  const view = render(() => (
     <QueryClientProvider client={queryClient}>
       <CompanyInviteAccept />
     </QueryClientProvider>
   ))
+  return { ...view, queryClient }
 }
 
 describe("CompanyInviteAccept", () => {
@@ -167,6 +175,7 @@ describe("CompanyInviteAccept", () => {
     mocks.redeem.isPending = false
     mocks.redeem.error = null
     mocks.redeem.mutate.mockResolvedValue({ companySlug: "acme" })
+    mocks.inviteLookupError = null
     mocks.addAccount.mockResolvedValue(undefined)
     mocks.switchAccount.mockResolvedValue(undefined)
   })
@@ -402,5 +411,94 @@ describe("CompanyInviteAccept", () => {
     await waitFor(() => {
       expect(mocks.redeem.mutate).toHaveBeenCalledWith("invite-token")
     })
+  })
+
+  it("shows an unknown invite token as not valid, with no join action", async () => {
+    mocks.inviteLookupError = new DittoHTTPError(404, "not found")
+    renderInvite()
+
+    expect(
+      await screen.findByTestId("company-invite-not-found")
+    ).toHaveTextContent("This invite link isn't valid")
+    expect(screen.getByText("Invite link not valid")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: /^Join/ })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText("Joining as")).not.toBeInTheDocument()
+    expect(document.title).toBe("Invite link not valid · Ditto")
+
+    fireEvent.click(screen.getByRole("button", { name: "Back to Ditto" }))
+    expect(mocks.navigate).toHaveBeenCalledWith("/")
+    expect(mocks.redeem.mutate).not.toHaveBeenCalled()
+  })
+
+  it("tells a logged-out visitor an unknown token is not valid instead of sending them to sign in", async () => {
+    mocks.authUser.uid = ""
+    mocks.inviteLookupError = new DittoHTTPError(404, "not found")
+    renderInvite()
+
+    expect(
+      await screen.findByTestId("company-invite-not-found")
+    ).toBeInTheDocument()
+    expect(mocks.navigate).not.toHaveBeenCalled()
+  })
+
+  it("offers a retry when the invite lookup fails, and shows the invite once it answers", async () => {
+    mocks.inviteLookupError = new Error("Failed to fetch")
+    renderInvite()
+
+    expect(
+      await screen.findByText(/couldn't check this invite link/)
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: /^Join/ })
+    ).not.toBeInTheDocument()
+
+    mocks.inviteLookupError = null
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    flush()
+
+    expect(
+      await screen.findByRole("button", { name: "Join Acme" })
+    ).toBeInTheDocument()
+    expect(document.title).toBe("Join Acme · Ditto")
+  })
+
+  it("offers a retry instead of the join action when a refetch fails", async () => {
+    const { queryClient } = renderInvite()
+
+    await screen.findByRole("button", { name: "Join Acme" })
+
+    mocks.inviteLookupError = new Error("Failed to fetch")
+    await queryClient.refetchQueries({ queryKey: ["company-invite-info"] })
+    flush()
+
+    expect(
+      await screen.findByRole("button", { name: "Try again" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Join Acme" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("offers a retry instead of the claim action when a showcase refetch fails", async () => {
+    mocks.inviteInfo.isOwnerHandoff = true
+    mocks.inviteInfo.showcase = {
+      headline: "Take the Keys to Acme",
+      ctaLabel: "Claim Ownership",
+    }
+    const { queryClient } = renderInvite()
+
+    await screen.findByTestId("showcase-claim-cta")
+
+    mocks.inviteLookupError = new Error("Failed to fetch")
+    await queryClient.refetchQueries({ queryKey: ["company-invite-info"] })
+    flush()
+
+    expect(
+      await screen.findByRole("button", { name: "Try again" })
+    ).toBeInTheDocument()
+    expect(screen.getByText("Take the Keys to Acme")).toBeInTheDocument()
+    expect(screen.queryByTestId("showcase-claim-cta")).not.toBeInTheDocument()
   })
 })

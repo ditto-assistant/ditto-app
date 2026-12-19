@@ -8758,7 +8758,7 @@ describe("SendMessage", () => {
         role: "assistant",
         author: "Ditto",
         preview:
-          "Yes. I would frame it as a staged rollout starting with Picker and drive.file.",
+          "Yes. I would frame it as a staged rollout starting with **Picker** and drive.file.",
         available: true,
       })
       renderSendMessage()

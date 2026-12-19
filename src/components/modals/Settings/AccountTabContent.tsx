@@ -78,6 +78,12 @@ import { handleRefusalMessage, notifyError } from "@/lib/errors"
 import { getErrorMessage } from "@/types/errors"
 
 const MAX_PROFILE_DESCRIPTION_LENGTH = 280
+// Backend limit per name part (pkg/services/userapi/name.go,
+// maxUserNamePartRunes). maxlength counts UTF-16 units, which never lets more
+// than this many code points through.
+const MAX_NAME_PART_LENGTH = 255
+const namePartTooLong = (value: string) =>
+  [...value.trim()].length > MAX_NAME_PART_LENGTH
 const MAX_PROFILE_LINKS = 8
 const MAX_PROFILE_AVATAR_BYTES = 5 * 1024 * 1024
 const TERMS_OF_SERVICE_URL = "https://heyditto.ai/terms/"
@@ -222,12 +228,42 @@ interface AccountEditFormProps {
   onAutoFocused?: () => void
 }
 
+// Shown once a name part reaches the limit (typing stops there), or exceeds it
+// when an older saved name is longer than the backend now accepts.
+const nameLimitShown = (value: string) =>
+  [...value.trim()].length >= MAX_NAME_PART_LENGTH
+
+const NameLimitHint: Component<{ id: string; value: string }> = (props) => {
+  const t = useT()
+  return (
+    <Show when={nameLimitShown(props.value)}>
+      <p
+        id={props.id}
+        class={cn(
+          "text-xs",
+          namePartTooLong(props.value)
+            ? "text-destructive"
+            : "text-muted-foreground"
+        )}
+        data-testid="settings-name-limit"
+      >
+        {t(msg("Use {{max}} characters or fewer."), {
+          max: MAX_NAME_PART_LENGTH,
+        })}
+      </p>
+    </Show>
+  )
+}
+
 const AccountEditForm: Component<AccountEditFormProps> = (props) => {
   const t = useT()
   const queryClient = useQueryClient()
   const firstNameId = createUniqueId()
   const lastNameId = createUniqueId()
+  const firstNameHintId = createUniqueId()
+  const lastNameHintId = createUniqueId()
   let firstNameInput: HTMLInputElement | undefined
+  let lastNameInput: HTMLInputElement | undefined
   onSettled(() => {
     if (props.autoFocus === false) return
     firstNameInput?.focus({ preventScroll: true })
@@ -335,6 +371,15 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
       toast.error(t(msg("First name is required")))
       return
     }
+    // The limit is already showing under the field; send the person there.
+    if (namePartTooLong(firstName)) {
+      firstNameInput?.focus()
+      return
+    }
+    if (namePartTooLong(lastName)) {
+      lastNameInput?.focus()
+      return
+    }
     // The reason is already showing under the field; send the person there.
     if (handleValidation()) {
       handleInput?.focus()
@@ -371,11 +416,10 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
       if (nameChanged) {
         const result = await updateUserName({ firstName, lastName })
         if (result.err) {
-          toast.error(
-            t(msg("Failed to update name: {{error}}"), {
-              error: getErrorMessage(result.err),
-            })
-          )
+          notifyError(result.err, t, {
+            operation: t(msg("Couldn't update your name")),
+            where: "Settings › Profile",
+          })
           return
         }
         updateCachedUser({ firstName, lastName })
@@ -470,6 +514,15 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
             placeholder={t(msg("First name"))}
             value={profileForm.firstName}
             required
+            maxlength={MAX_NAME_PART_LENGTH}
+            aria-invalid={
+              namePartTooLong(profileForm.firstName) ? "true" : undefined
+            }
+            aria-describedby={
+              nameLimitShown(profileForm.firstName)
+                ? firstNameHintId
+                : undefined
+            }
             class="h-9"
             onInput={(event) => {
               const value = event.currentTarget.value
@@ -478,17 +531,28 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
               })
             }}
           />
+          <NameLimitHint id={firstNameHintId} value={profileForm.firstName} />
         </div>
         <div class="space-y-2">
           <Label for={lastNameId}>
             <T>Last name</T>
           </Label>
           <Input
+            ref={(element) => {
+              lastNameInput = element
+            }}
             id={lastNameId}
             name="lastName"
             autocomplete="family-name"
             placeholder={t(msg("Last name"))}
             value={profileForm.lastName}
+            maxlength={MAX_NAME_PART_LENGTH}
+            aria-invalid={
+              namePartTooLong(profileForm.lastName) ? "true" : undefined
+            }
+            aria-describedby={
+              nameLimitShown(profileForm.lastName) ? lastNameHintId : undefined
+            }
             class="h-9"
             onInput={(event) => {
               const value = event.currentTarget.value
@@ -497,6 +561,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
               })
             }}
           />
+          <NameLimitHint id={lastNameHintId} value={profileForm.lastName} />
         </div>
       </div>
 

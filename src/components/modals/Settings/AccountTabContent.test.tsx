@@ -52,6 +52,7 @@ const mocks = vi.hoisted(() => ({
   setDittoHandle: vi.fn(),
   updateProfileDetails: vi.fn(),
   updateUserName: vi.fn(),
+  notifyError: vi.fn(),
   uploadProfileAvatar: vi.fn(),
   isNativeIOS: false,
 }))
@@ -114,6 +115,17 @@ vi.mock("@/api/profile", () => ({
   updateProfileDetails: mocks.updateProfileDetails,
   uploadProfileAvatar: mocks.uploadProfileAvatar,
 }))
+
+vi.mock("@/lib/errors", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/errors")>()
+  return {
+    ...actual,
+    notifyError: (...args: Parameters<typeof actual.notifyError>) => {
+      mocks.notifyError(...args)
+      return actual.notifyError(...args)
+    },
+  }
+})
 
 vi.mock("@/api/updateUserName", () => ({
   updateUserName: mocks.updateUserName,
@@ -471,6 +483,69 @@ describe("AccountTabContent", () => {
     expect(counter).toHaveClass("text-destructive")
     expect(counter).not.toHaveClass("text-muted-foreground")
     expect(field).toHaveAttribute("aria-invalid", "true")
+  })
+
+  it("caps both name fields at the backend's 255-character limit (DITTO-4119)", async () => {
+    renderAccount()
+    await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
+    const first = screen.getByRole("textbox", { name: "First name" })
+    const last = screen.getByRole("textbox", { name: "Last name" })
+    expect(first).toHaveAttribute("maxlength", "255")
+    expect(last).toHaveAttribute("maxlength", "255")
+    expect(screen.queryByTestId("settings-name-limit")).toBeNull()
+
+    // Typing stops at the limit; say so next to the field.
+    await fireEvent.input(last, { target: { value: "x".repeat(255) } })
+    const hint = screen.getByTestId("settings-name-limit")
+    expect(hint).toHaveTextContent("Use 255 characters or fewer.")
+    expect(hint).toHaveClass("text-muted-foreground")
+    expect(last).toHaveAttribute("aria-describedby", hint.id)
+    expect(last).not.toHaveAttribute("aria-invalid")
+  })
+
+  it("keeps an over-limit saved name out of the request and points at the field", async () => {
+    mocks.userQuery.data = makeUser({ lastName: "y".repeat(256) })
+    renderAccount()
+    await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
+    const last = screen.getByRole("textbox", { name: "Last name" })
+    const hint = screen.getByTestId("settings-name-limit")
+    expect(hint).toHaveClass("text-destructive")
+    expect(last).toHaveAttribute("aria-invalid", "true")
+
+    await fireEvent.input(screen.getByRole("textbox", { name: "First name" }), {
+      target: { value: "Changed" },
+    })
+    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    expect(mocks.updateUserName).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(last)
+  })
+
+  it("reports a failed name save through notifyError, never the raw error", async () => {
+    const { toast } = await import("@/lib/toast")
+    vi.mocked(toast.error).mockClear()
+    mocks.notifyError.mockClear()
+    const err = new DittoBackendError({
+      status: 500,
+      message: "pq: value too long for type character varying(255)",
+    })
+    mocks.updateUserName.mockResolvedValueOnce({ err })
+    renderAccount()
+    await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
+    await fireEvent.input(screen.getByRole("textbox", { name: "First name" }), {
+      target: { value: "Changed" },
+    })
+    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+
+    await waitFor(() => expect(mocks.notifyError).toHaveBeenCalledOnce())
+    expect(mocks.notifyError).toHaveBeenCalledWith(
+      err,
+      expect.any(Function),
+      expect.objectContaining({ operation: "Couldn't update your name" })
+    )
+    expect(JSON.stringify(vi.mocked(toast.error).mock.calls)).not.toContain(
+      "value too long"
+    )
+    expect(document.body.textContent).not.toContain("value too long")
   })
 
   it("preserves line breaks in the read-only profile description", async () => {

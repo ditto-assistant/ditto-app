@@ -322,6 +322,40 @@ export function twidFallbackAccount(
   }
 }
 
+// X's public numeric profile link redirects to the canonical handle. Never
+// follow the redirect or attach the connected account's session to the lookup.
+async function publicXHandle(
+  id: string,
+  fetchImpl: XLocalAuthFetch,
+  signal: AbortSignal
+): Promise<string | undefined> {
+  if (!/^[1-9][0-9]{0,19}$/.test(id)) return
+  try {
+    const response = await fetchImpl(`https://x.com/i/user/${id}`, {
+      method: "HEAD",
+      credentials: "omit",
+      redirect: "manual",
+      signal: AbortSignal.any([signal, AbortSignal.timeout(2500)]),
+    })
+    if (![301, 302, 307, 308].includes(response.status)) return
+    const location = response.headers.get("location")
+    const handle = location?.match(
+      /^(?:https:\/\/x\.com)?\/([A-Za-z0-9_]{1,15})\/?$/
+    )?.[1]
+    if (
+      !handle ||
+      /^(?:i|home|login|logout|signup|explore|search|settings|messages|notifications|account|intent|tos|privacy|help|[0-9]+)$/i.test(
+        handle
+      )
+    )
+      return
+    return handle
+  } catch {
+    // Offline, blocked or timed out. The numeric ID remains usable.
+    return
+  }
+}
+
 /** Account id a lookup body names, even when it carries no handle. */
 function lookupBodyAccountId(body: unknown): string {
   const root = plainRecord(body)
@@ -543,13 +577,61 @@ export class XLocalAuthManager {
     return this.status()
   }
 
-  status(): XLocalConnectionStatus {
+  private readonly handles = new Map<
+    string,
+    { username?: string; retryAt: number; pending?: Promise<void> }
+  >()
+
+  // Keep display metadata separate from the vault and the write ledger.
+  // Multiple cards often request status simultaneously.
+  async statusWithHandles(): Promise<XLocalConnectionStatus> {
+    const initial = this.status()
+    const pending: Promise<void>[] = []
+    const signal = this.activeAbortController.signal
+    for (const account of initial.accounts ?? []) {
+      if (!isXIdPlaceholderUsername(account.username) || this.stopped) continue
+      const cached = this.handles.get(account.id)
+      if (cached?.pending) {
+        pending.push(cached.pending)
+        continue
+      }
+      if (cached && cached.retryAt > this.now()) continue
+      const lookup = publicXHandle(account.id, this.fetchImpl, signal).then(
+        (username) => {
+          if (this.handles.get(account.id)?.pending !== lookup) return
+          if (signal.aborted) this.handles.delete(account.id)
+          else
+            this.handles.set(account.id, {
+              username,
+              retryAt: this.now() + (username ? 900_000 : 30_000),
+            })
+        }
+      )
+      this.handles.set(account.id, { pending: lookup, retryAt: 0 })
+      pending.push(lookup)
+    }
+    if (!pending.length) return initial
+    await Promise.all(pending)
+    // Re-read so a concurrent disconnect or switch cannot resurrect old state.
+    return this.status()
+  }
+
+  status(options?: { stored: boolean }): XLocalConnectionStatus {
     const vaultAvailable = this.vault.available()
     const storageBackend = this.vault.storageBackend()
     const userPresenceSupported = this.safeCanPromptUserPresence()
     const snapshot = this.vault.snapshot()
+    const display = (account: XLocalAccountMetadata) => {
+      const cached = this.handles.get(account.id)
+      return !options?.stored &&
+        isXIdPlaceholderUsername(account.username) &&
+        cached?.username &&
+        cached.retryAt > this.now()
+        ? { ...account, username: cached.username }
+        : { ...account }
+    }
     const accounts = snapshot.records.map(({ account, policy }) => ({
-      ...account,
+      ...display(account),
       policy,
     }))
     const record = this.currentRecord(snapshot)
@@ -573,7 +655,7 @@ export class XLocalAuthManager {
       pendingAuth: this.pendingSignIn,
       userPresenceSupported,
       accounts,
-      account: { ...record.account },
+      account: display(record.account),
       connectedAt: record.connectedAt,
       policy: { ...record.policy },
     }
@@ -856,7 +938,10 @@ export class XLocalAuthManager {
     this.resetActionKillSwitch("x_disconnected", record?.account.id)
     this.cancelPendingConnect()
 
-    if (record) this.vault.remove(record.account.id)
+    if (record) {
+      this.handles.delete(record.account.id)
+      this.vault.remove(record.account.id)
+    }
     let revokedRemotely = record !== null
     let revokeErrorCode: string | undefined
 
@@ -915,16 +1000,47 @@ export class XLocalAuthManager {
     }
   }
 
-  /**
-   * Main-process-only helper that prompts hardware user presence once for a
-   * single multi-chunk X media upload session (INIT / APPEND* / FINALIZE /
-   * metadata / subtitles). The returned grant is valid ONLY for
-   * `upload.x.com` / `upload.twitter.com` `/i/media/*` endpoints during the
-   * current session generation and MUST be released in a `finally` block.
-   */
-  async beginMediaUploadPresenceSession(
-    options: XMediaPresenceSessionOptions = {}
-  ): Promise<XMediaPresenceGrant> {
+  async authorizeBrowserReply(
+    userApproved: boolean,
+    expectedHandle: string,
+    presenceReason: string
+  ) {
+    const signal = this.actionSignal()
+    const record = this.currentRecord()
+    if (!record || this.stopped) throw new XLocalAuthError("not_connected")
+    if (!userApproved) throw new XLocalAuthError("approval_required")
+    const handle = await publicXHandle(
+      record.account.id,
+      this.fetchImpl,
+      signal
+    )
+    if (!handle || handle.toLowerCase() !== expectedHandle.toLowerCase()) {
+      throw new XLocalAuthError(
+        "failed",
+        "Could not verify the selected X handle. Refresh the X connection before replying."
+      )
+    }
+    const presence = await this.authorizeLocalMutation({
+      userApproved,
+      presenceReason,
+    })
+    const check = () => {
+      const current = this.currentRecord()
+      if (
+        this.stopped ||
+        signal.aborted ||
+        current?.account.id !== record.account.id ||
+        (current.policy.requireUserPresence && !presence)
+      )
+        throw new XLocalAuthError("cancelled")
+    }
+    check()
+    return { handle, signal, check }
+  }
+
+  private async authorizeLocalMutation(
+    options: XMediaPresenceSessionOptions
+  ): Promise<AbortSignal | undefined> {
     if (this.stopped) {
       throw new XLocalAuthError("stopped")
     }
@@ -946,7 +1062,7 @@ export class XLocalAuthManager {
     if (!record.policy.requireUserPresence) {
       // Do not register an unprompted grant: if requireUserPresence is turned
       // on mid-upload, subsequent requests must still prompt.
-      return Object.freeze({ release: () => undefined })
+      return undefined
     }
 
     if (!this.safeCanPromptUserPresence()) {
@@ -964,6 +1080,23 @@ export class XLocalAuthManager {
     if (this.stopped || actionSignal.aborted) {
       throw new XLocalAuthError("cancelled")
     }
+
+    return actionSignal
+  }
+
+  /**
+   * Main-process-only helper that prompts hardware user presence once for a
+   * single multi-chunk X media upload session (INIT / APPEND* / FINALIZE /
+   * metadata / subtitles). The returned grant is valid ONLY for
+   * `upload.x.com` / `upload.twitter.com` `/i/media/*` endpoints during the
+   * current session generation and MUST be released in a `finally` block.
+   */
+  async beginMediaUploadPresenceSession(
+    options: XMediaPresenceSessionOptions = {}
+  ): Promise<XMediaPresenceGrant> {
+    const actionSignal = await this.authorizeLocalMutation(options)
+    if (!actionSignal) return Object.freeze({ release: () => undefined })
+    if (actionSignal.aborted) throw new XLocalAuthError("cancelled")
 
     const grant: XMediaPresenceGrant = Object.freeze({
       release: () => {
@@ -1072,6 +1205,7 @@ export class XLocalAuthManager {
    * session logout to `x.com` in the background.
    */
   clearForSignOut(): Promise<void> {
+    this.handles.clear()
     this.resetActionKillSwitch("x_sign_out")
     this.cancelPendingConnect()
     const records = this.vault.readAll()
@@ -1090,6 +1224,7 @@ export class XLocalAuthManager {
   }
 
   shutdown(): void {
+    this.handles.clear()
     this.stopped = true
     this.resetActionKillSwitch("app_quit")
     this.cancelPendingConnect()
@@ -1214,13 +1349,15 @@ export function registerXLocalAuth(
       try {
         switch (method) {
           case "status":
-            return { ok: true, value: manager.status() }
+            return { ok: true, value: await manager.statusWithHandles() }
           case "select-account":
             if (typeof payload !== "string")
               return { ok: false, code: "failed" }
-            return { ok: true, value: manager.selectAccount(payload) }
+            manager.selectAccount(payload)
+            return { ok: true, value: await manager.statusWithHandles() }
           case "connect":
-            return { ok: true, value: await manager.connect() }
+            await manager.connect()
+            return { ok: true, value: await manager.statusWithHandles() }
           case "cancel":
             return { ok: true, value: manager.cancelPendingConnect() }
           case "disconnect":
@@ -1231,21 +1368,19 @@ export function registerXLocalAuth(
               ),
             }
           case "update-policy":
-            return {
-              ok: true,
-              value: await manager.updatePolicy({
-                ...(typeof req.accountId === "string"
-                  ? { accountId: req.accountId }
-                  : {}),
-                ...(typeof req.requireUserPresence === "boolean"
-                  ? { requireUserPresence: req.requireUserPresence }
-                  : {}),
-                ...(req.writeApprovalMode === "always_ask" ||
-                req.writeApprovalMode === "allow_autonomous"
-                  ? { writeApprovalMode: req.writeApprovalMode }
-                  : {}),
-              }),
-            }
+            await manager.updatePolicy({
+              ...(typeof req.accountId === "string"
+                ? { accountId: req.accountId }
+                : {}),
+              ...(typeof req.requireUserPresence === "boolean"
+                ? { requireUserPresence: req.requireUserPresence }
+                : {}),
+              ...(req.writeApprovalMode === "always_ask" ||
+              req.writeApprovalMode === "allow_autonomous"
+                ? { writeApprovalMode: req.writeApprovalMode }
+                : {}),
+            })
+            return { ok: true, value: await manager.statusWithHandles() }
           default:
             return { ok: false, code: "unauthorized" }
         }

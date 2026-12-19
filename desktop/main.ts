@@ -60,6 +60,7 @@ import {
   signInToGoogleMessages,
 } from "./googleMessagesSignIn"
 import { GoogleMessagesSidecarManager } from "./googleMessagesSidecar"
+import { GoogleMessagesWeb } from "./googleMessagesWeb"
 import { GoogleMessagesWindow } from "./googleMessagesWindow"
 import { GoogleMessagesVault } from "./googleMessagesVault"
 import { LinkedInCdpDriver } from "./linkedinCdpDriver"
@@ -77,6 +78,7 @@ import { registerGammaWallet } from "./gammaWallet"
 import { registerPlaidLocal } from "./plaidLocalService"
 import { registerAgentTraceBackup } from "./agentTraces/service"
 import { registerXLocalAuth } from "./xLocalAuth"
+import { XBrowserReplyDriver } from "./xBrowserReply"
 import { registerXWriteService } from "./xWriteService"
 import { registerInstagramLocalAuth } from "./instagramLocalAuth"
 import { registerInstagramWriteService } from "./instagramWriteService"
@@ -287,9 +289,15 @@ function machineChatConnectorsEnabled(): boolean {
 let activeDesktopUid: string | null = null
 const messagesWindow = new GoogleMessagesWindow()
 let messagesOwner: string | null = null
+const messagesWeb = new GoogleMessagesWeb(
+  () => (messagesOwner === activeDesktopUid ? messagesOwner : null),
+  getLocalChannelsDir,
+  (contents) => googleMessagesSignInWebContents.add(contents)
+)
 
 function endMessagesSession() {
   messagesOwner = null
+  messagesWeb.detach()
   void messagesWindow.clear().catch(() => {
     logDesktopError(
       "Failed to clear private Messages session",
@@ -446,6 +454,7 @@ function getChannelRuntime() {
         cancelCaptcha: () => cancelDiscordCaptcha("closed"),
       },
       googleMessagesDeps: {
+        webConnector: messagesWeb,
         sidecar: googleMessagesSidecar,
         vault: googleMessagesVault,
         isSessionPersistenceEnabled: () =>
@@ -1261,6 +1270,13 @@ const xLocalAuthManager = registerXLocalAuth({
 })
 
 registerXWriteService({
+  browserReply: new XBrowserReplyDriver(() => {
+    if (quitting) return
+    const driver = localBrowserHandle.getDriver()
+    return driver.enabled && !driver.isHumanControlActive?.()
+      ? localBrowserHandle.getRuntime()
+      : undefined
+  }),
   authManager: xLocalAuthManager,
   trustedSender,
   isQuitting: () => quitting,
@@ -1427,6 +1443,12 @@ desktopIdentityHandle = registerDesktopIdentity({
   },
   onAccountForgotten: async (uid) => {
     if (messagesOwner === uid) endMessagesSession()
+    void messagesWeb.forget(uid).catch(() => {
+      logDesktopError(
+        "Failed to remove Google Messages browser data",
+        new Error("Profile cleanup failed")
+      )
+    })
     // Signing an account out of this computer removes its access, not the
     // computer's connector sessions. Stored grants are revoked even while
     // machine mode is off, so turning it back on cannot revive them.
@@ -2095,6 +2117,16 @@ function createMainWindow(): BrowserWindow {
     }),
   })
   desktopAppWebContents.add(mainWindow.webContents)
+  mainWindow.once("closed", () => {
+    if (
+      !BrowserWindow.getAllWindows().some(
+        (win) =>
+          !win.isDestroyed() && desktopAppWebContents.has(win.webContents)
+      )
+    ) {
+      messagesWeb.detach()
+    }
+  })
 
   // Local opt-in only. The isolated preload sends only numeric timings.
   if (
@@ -2408,6 +2440,41 @@ ipcMain.handle("desktop:browser-sign-in-cancel", (event) => {
   pendingBrowserSignIn?.cancel()
   return { ok: true }
 })
+
+ipcMain.handle(
+  "desktop:google-messages-sending",
+  async (event, id: unknown, enabled: unknown) => {
+    const owner = messagesOwner
+    const valid = () =>
+      !quitting &&
+      trustedSender(event) &&
+      owner &&
+      messagesOwner === owner &&
+      owner === activeDesktopUid &&
+      messagesWeb.activeAccountId() === id
+    try {
+      if (typeof id !== "string" || typeof enabled !== "boolean" || !valid())
+        return false
+      if (enabled) {
+        const answer = await dialog.showMessageBox({
+          type: "question",
+          message: "Allow sending from Ditto?",
+          detail:
+            "You and authorized agents can send texts to any existing Google Messages chat on this account without another confirmation. Carrier charges may apply. Turn this off in Google Messages → Account.",
+          buttons: ["Cancel", "Allow sending"],
+          defaultId: 0,
+          cancelId: 0,
+          noLink: true,
+        })
+        if (answer.response !== 1 || !valid()) return false
+      }
+      messagesWeb.setSending(id, enabled)
+      return true
+    } catch {
+      return false
+    }
+  }
+)
 
 ipcMain.handle("desktop:google-messages-window", async (event) => {
   if (

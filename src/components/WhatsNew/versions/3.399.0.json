@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Try a public Space in temporary chat",
+      "features": [
+        {
+          "type": "new",
+          "title": "Ask about published notes without subscribing",
+          "description": "When a public Space offers a trial, start a temporary chat to ask Ditto about its published notes or a selected topic alongside your own memories. The chat stays temporary, and you can remove the Space or continue in a new chat without it."
+        }
+      ]
+    }
+  ]
+}

@@ -771,6 +771,8 @@ class ChannelRelay {
         }
         const status = await this.channelRuntime.call("status", service)
         const target = resolveTargetAccount(service, params.accountId, status)
+        if (service === "googlemessages" && target.accountId.startsWith("gm-web-") && params.accountId !== target.accountId)
+          throw new Error("Specify the paired Google Messages accountId from list_conversations.")
         if (
           params.forCloudSync === true &&
           this.uid &&
@@ -888,6 +890,14 @@ class ChannelRelay {
         const target = resolveTargetAccount(service, params.accountId, status)
         const label = serviceDisplayName(service)
         const hasAttachments = rawAttachments.length > 0
+        if (service === "googlemessages" && target.accountId.startsWith("gm-web-")) {
+          if (params.accountId !== target.accountId)
+            throw new Error("Specify the paired Google Messages accountId from list_conversations.")
+          if (hasAttachments || guildId || replyToId || (params.attachments != null && !Array.isArray(params.attachments)))
+            throw new Error("This Google Messages session supports text only.")
+          if (typeof params.actionId !== "string" || !UUID.test(params.actionId))
+            throw new Error("Provide a stable actionId for Google Messages and reuse it on retries.")
+        }
         if (hasAttachments && !ATTACHMENT_SUPPORTED_SERVICES.has(service)) {
           throw new Error(`${label} DMs do not support attachments yet.`)
         }

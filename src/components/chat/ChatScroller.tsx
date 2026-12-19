@@ -49,7 +49,7 @@ interface ChatScrollerProps {
   /** Hide the jump control (e.g. while another surface covers the feed). */
   jumpHidden?: boolean
   onAtTopChange?: (atTop: boolean) => void
-  /** A scroll toward older content has come within two viewport heights. */
+  /** A scroll toward older content is nearing the loaded edge. */
   onApproachingOlder?: () => void
   /** A nonempty feed does not fill its viewport, so it cannot be scrolled. */
   onUnderfilled?: () => void
@@ -95,8 +95,19 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
     props.onApproachingOlder?.()
   }
   let olderIntentUntil = 0
-  const nearOldest = (metrics: ReturnType<typeof readChatScroll>) =>
-    metrics.maxScroll > 0 && metrics.fromOldest <= metrics.clientHeight * 2
+  const nearOldest = (
+    metrics: ReturnType<typeof readChatScroll>,
+    movingOlder: boolean
+  ) => {
+    // A refresh can hold the older-page request behind several reads.
+    // Allow one more screen for deep scrolling, without extending
+    // the automatic follow-up range on page growth or a peek at recent turns.
+    const deepScroll = movingOlder && metrics.fromLatest >= metrics.clientHeight
+    return (
+      metrics.maxScroll > 0 &&
+      metrics.fromOldest <= metrics.clientHeight * (deepScroll ? 3 : 2)
+    )
+  }
   const noteOlderIntent = () => {
     // Covers a touch fling after the finger lifts, without interpreting later
     // programmatic scroll or layout changes as a request for older history.
@@ -151,7 +162,7 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
     if (
       (movingOlder || grew) &&
       performance.now() <= olderIntentUntil &&
-      nearOldest(metrics)
+      nearOldest(metrics, movingOlder && !grew)
     ) {
       requestOlder()
     }

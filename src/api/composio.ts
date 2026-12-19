@@ -377,6 +377,9 @@ export function completeComposioConnection(
       new URLSearchParams({
         replyThreadId: replyTarget.threadId,
         replyKG: replyTarget.kgID,
+        ...(slug === "gmail" && replyTarget.gmailScan
+          ? { gmailScan: replyTarget.gmailScan }
+          : {}),
       }).toString()
     : ""
   return fetchDittoAPI(
@@ -388,6 +391,7 @@ export function completeComposioConnection(
 
 /** Immutable chat destination captured before starting hosted authorization. */
 export interface ComposioReplyTarget {
+  gmailScan?: "yes" | "skip"
   threadId: string
   kgID: string
 }

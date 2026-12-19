@@ -1,5 +1,14 @@
 import { createSignal, flush, onCleanup, Show } from "solid-js"
 import { FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH } from "@/api/features"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { track } from "@/lib/analytics"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
 import { useCachedFeature } from "@/hooks/useFeatures"
@@ -128,7 +137,9 @@ export function ChatComposioConnectButton(props: {
     }
   }
 
-  const start = async () => {
+  const [choosing, setChoosing] = createSignal(false)
+  const start = async (gmailScan?: "yes" | "skip") => {
+    setChoosing(false)
     const uid = user()?.uid
     if (busy() || !actionable()) return
     if (!uid) {
@@ -144,9 +155,17 @@ export function ChatComposioConnectButton(props: {
       toast.error(t(msg("Open a writable chat to connect this app.")))
       return
     }
-    const replyTarget = wantsReply
-      ? { threadId: activeThreadId() ?? "main", kgID: destination.kgID }
-      : undefined
+    // Setup completes in personal Main even when its card lives in a draft.
+    const replyTarget =
+      gmailScan && !wantsReply
+        ? { threadId: "main", kgID: "", gmailScan }
+        : wantsReply
+          ? {
+              threadId: activeThreadId() ?? "main",
+              kgID: destination.kgID,
+              ...(gmailScan ? { gmailScan } : {}),
+            }
+          : undefined
     try {
       assertNoPendingComposioConnection(uid, props.slug)
     } catch {
@@ -283,7 +302,12 @@ export function ChatComposioConnectButton(props: {
         aria-label={actionLabel()}
         aria-disabled={busy() ? "true" : undefined}
         aria-busy={busy() ? "true" : undefined}
-        onClick={start}
+        onClick={() => {
+          if (props.slug === "gmail" && !reconnect() && !busy()) {
+            setChoosing(true)
+            track("Gmail Scan Offered")
+          } else void start()
+        }}
       >
         {props.children ?? actionLabel()}
       </Button>
@@ -340,6 +364,45 @@ export function ChatComposioConnectButton(props: {
   return (
     <Show when={actionable()} fallback={<StatusTile />}>
       <ActionTile />
+      <Show when={choosing() && props.slug === "gmail" && !reconnect()}>
+        <Dialog open onOpenChange={(open) => setChoosing(open)}>
+          <DialogContent class="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>
+                {t(msg("Scan your inbox after connecting?"))}
+              </DialogTitle>
+              <DialogDescription>
+                {t(
+                  msg(
+                    "I’ll look through recent emails for requests, deadlines and replies you owe. Skip to connect Gmail without a scan."
+                  )
+                )}
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  void start("skip")
+                  track("Gmail Scan Skipped")
+                }}
+              >
+                {t(msg("Skip scan"))}
+              </Button>
+              <Button
+                type="button"
+                onClick={() => {
+                  void start("yes")
+                  track("Gmail Scan Accepted")
+                }}
+              >
+                {t(msg("Yes, scan"))}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      </Show>
     </Show>
   )
 }

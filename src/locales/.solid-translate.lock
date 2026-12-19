@@ -40350,6 +40350,10 @@
       "hash": "4f8d4e2b9eb88646",
       "source": "Couldn't update your handle"
     },
+    "Couldn't update your name": {
+      "hash": "2bd2b5fc2e5183c4",
+      "source": "Couldn't update your name"
+    },
     "If your handle is reserved, already in use, invalid, or still in its change cooldown, Settings and onboarding explain why you can’t use it. The profile field also limits handles to 20 characters.": {
       "hash": "7e28c0cbd2fc2c46",
       "source": "If your handle is reserved, already in use, invalid, or still in its change cooldown, Settings and onboarding explain why you can’t use it. The profile field also limits handles to 20 characters."
@@ -77345,6 +77349,694 @@
     "Prevent duplicate messages after reconnecting": {
       "hash": "463658763ac24204",
       "source": "Prevent duplicate messages after reconnecting"
+    },
+    "{{count}} in progress": {
+      "source": "{{count}} in progress",
+      "hash": "e927bf4644731c56"
+    },
+    "{{count}} indexed": {
+      "source": "{{count}} indexed",
+      "hash": "a027f84c39463cff"
+    },
+    "{{done}} of {{total}} lessons complete": {
+      "source": "{{done}} of {{total}} lessons complete",
+      "hash": "20aafde27c07867d"
+    },
+    "{{done}}/{{total}} done": {
+      "source": "{{done}}/{{total}} done",
+      "hash": "3984e002dad3fda4"
+    },
+    "{{duration}} of audio": {
+      "source": "{{duration}} of audio",
+      "hash": "76dd5d612e77fb5d"
+    },
+    "{{left}} left": {
+      "source": "{{left}} left",
+      "hash": "cb4b1b7ab936c341"
+    },
+    "{{members}} members": {
+      "source": "{{members}} members",
+      "hash": "506ff33983058e4f"
+    },
+    "{{students}} students": {
+      "source": "{{students}} students",
+      "hash": "6ef6fb6beb9895f4"
+    },
+    "About the lesson \"{{lesson}}\" ({{module}}, lesson {{n}}) in {{course}}:\n\n{{question}}": {
+      "source": "About the lesson \"{{lesson}}\" ({{module}}, lesson {{n}}) in {{course}}:\n\n{{question}}",
+      "hash": "80cab86ae5f258c0"
+    },
+    "Add a short welcome so students know what this course covers and how to begin.": {
+      "source": "Add a short welcome so students know what this course covers and how to begin.",
+      "hash": "7464d9b9684ded71"
+    },
+    "Add welcome note": {
+      "source": "Add welcome note",
+      "hash": "8776617b06ad5a49"
+    },
+    "All lessons": {
+      "source": "All lessons",
+      "hash": "b0027db426c1ce35"
+    },
+    "Ask the Coach": {
+      "source": "Ask the Coach",
+      "hash": "f75eee29c8dbdc74"
+    },
+    "Ask the Coach about this lesson": {
+      "source": "Ask the Coach about this lesson",
+      "hash": "5a794316dfe11496"
+    },
+    "Ask the Coach. It has listened to every lesson, and your questions stay private to you.": {
+      "source": "Ask the Coach. It has listened to every lesson, and your questions stay private to you.",
+      "hash": "bf57aa31f04db09b"
+    },
+    "Back to course": {
+      "source": "Back to course",
+      "hash": "fa7dcce95a411284"
+    },
+    "Back to course home": {
+      "source": "Back to course home",
+      "hash": "5be3d5b079b4b58a"
+    },
+    "Breadcrumb": {
+      "source": "Breadcrumb",
+      "hash": "2bd873d6c734e63e"
+    },
+    "Builder overview": {
+      "source": "Builder overview",
+      "hash": "d7c73dc08562e561"
+    },
+    "Check the draft, original post and account on X before sending. Your browser may be signed in to a different account.": {
+      "source": "Check the draft, original post and account on X before sending. Your browser may be signed in to a different account.",
+      "hash": "a20f67ab65bcb506"
+    },
+    "Click any section to jump there": {
+      "source": "Click any section to jump there",
+      "hash": "52e8ec287f075782"
+    },
+    "Connect your Messages conversations": {
+      "source": "Connect your Messages conversations",
+      "hash": "32a3c54b4dda79af"
+    },
+    "Continue in Coach chat": {
+      "source": "Continue in Coach chat",
+      "hash": "b2a5220988fede81"
+    },
+    "Continue where you left off": {
+      "source": "Continue where you left off",
+      "hash": "dfbc51e01e82f72b"
+    },
+    "Couldn't load the lessons. Reload to try again.": {
+      "source": "Couldn't load the lessons. Reload to try again.",
+      "hash": "3bf35cf0e170f32d"
+    },
+    "Couldn't open the Coach": {
+      "source": "Couldn't open the Coach",
+      "hash": "193174f33f546fea"
+    },
+    "Couldn't save the welcome note": {
+      "source": "Couldn't save the welcome note",
+      "hash": "aea5c88f746a6144"
+    },
+    "Couldn't turn on the course home": {
+      "source": "Couldn't turn on the course home",
+      "hash": "24b108542c6ed2f2"
+    },
+    "Couldn't update this lesson": {
+      "source": "Couldn't update this lesson",
+      "hash": "a6aa40edbdd091bc"
+    },
+    "Course coach": {
+      "source": "Course coach",
+      "hash": "324f39df3fc13c84"
+    },
+    "Course home": {
+      "source": "Course home",
+      "hash": "7953ef103f68ed63"
+    },
+    "Course modules": {
+      "source": "Course modules",
+      "hash": "b5fff5637d0a1a8f"
+    },
+    "Course progress": {
+      "source": "Course progress",
+      "hash": "0b6ace10ea9d8386"
+    },
+    "Ditto Browser is unavailable. Use Finish on X instead.": {
+      "source": "Ditto Browser is unavailable. Use Finish on X instead.",
+      "hash": "b596149267f5a51f"
+    },
+    "Ditto Desktop now resolves saved X account IDs to their handles when possible, making it easier to recognize which account you’re using.": {
+      "source": "Ditto Desktop now resolves saved X account IDs to their handles when possible, making it easier to recognize which account you’re using.",
+      "hash": "f761e6420e150c21"
+    },
+    "Ditto now reserves space for previews for the first eight standalone links in a message, helping keep the chat steady as you scroll. Other links remain usable, and their preview details load when they’re near the screen.": {
+      "source": "Ditto now reserves space for previews for the first eight standalone links in a message, helping keep the chat steady as you scroll. Other links remain usable, and their preview details load when they’re near the screen.",
+      "hash": "fc5b2df9e0a65e70"
+    },
+    "Edit welcome note": {
+      "source": "Edit welcome note",
+      "hash": "e620a3f753651e3b"
+    },
+    "Finish on X": {
+      "source": "Finish on X",
+      "hash": "2d8ec2fc1c0a3fe0"
+    },
+    "Finish your reply in Ditto Browser": {
+      "source": "Finish your reply in Ditto Browser",
+      "hash": "18d51873024fc810"
+    },
+    "First and last names in Account settings now show the 255-character limit when reached. Names over the limit are marked invalid, and you’ll need to shorten them before saving.": {
+      "source": "First and last names in Account settings now show the 255-character limit when reached. Names over the limit are marked invalid, and you’ll need to shorten them before saving.",
+      "hash": "286456214e427051"
+    },
+    "Handle delayed updates more reliably": {
+      "source": "Handle delayed updates more reliably",
+      "hash": "165aec714a727754"
+    },
+    "If X rejects a reply, Ditto Desktop can open a prefilled composer in Ditto Browser so you can finish it there. The reply card also gives clearer information when a request is rejected.": {
+      "source": "If X rejects a reply, Ditto Desktop can open a prefilled composer in Ditto Browser so you can finish it there. The reply card also gives clearer information when a request is rejected.",
+      "hash": "86700687f51e2d0f"
+    },
+    "Indexing": {
+      "source": "Indexing",
+      "hash": "cc24d96ee6385623"
+    },
+    "Intended sender": {
+      "source": "Intended sender",
+      "hash": "1a5ae7b6141ddcd3"
+    },
+    "Keep chat in place as previews load": {
+      "source": "Keep chat in place as previews load",
+      "hash": "01f3ce34edcdaa8a"
+    },
+    "Keep onboarding and reactions in sync": {
+      "source": "Keep onboarding and reactions in sync",
+      "hash": "d2a5eb7bacd6e735"
+    },
+    "Keep the memory indicator moving smoothly": {
+      "source": "Keep the memory indicator moving smoothly",
+      "hash": "7741e796c6ae718e"
+    },
+    "Lesson {{n}} of {{total}}": {
+      "source": "Lesson {{n}} of {{total}}",
+      "hash": "045f6bc9cd2b9545"
+    },
+    "Lesson navigation": {
+      "source": "Lesson navigation",
+      "hash": "dc1ea52a95cee7c8"
+    },
+    "Lessons will appear here as soon as the instructor adds them.": {
+      "source": "Lessons will appear here as soon as the instructor adds them.",
+      "hash": "08dc6234e051bdb4"
+    },
+    "Loading modules…": {
+      "source": "Loading modules…",
+      "hash": "c13d288e96b61326"
+    },
+    "Manage files": {
+      "source": "Manage files",
+      "hash": "b31d03367afa07fc"
+    },
+    "Managing files. Students see the course home.": {
+      "source": "Managing files. Students see the course home.",
+      "hash": "13fb39c2062710f7"
+    },
+    "Mark complete": {
+      "source": "Mark complete",
+      "hash": "6470f48e43eca0a7"
+    },
+    "No lessons yet": {
+      "source": "No lessons yet",
+      "hash": "10389e2bc90f00da"
+    },
+    "Onboarding items now recover more reliably when restored or retried. A delayed reaction failure also no longer changes a reaction that was already acknowledged.": {
+      "source": "Onboarding items now recover more reliably when restored or retried. A delayed reaction failure also no longer changes a reaction that was already acknowledged.",
+      "hash": "c93bb30fafe9f240"
+    },
+    "Only people who manage this space see this.": {
+      "source": "Only people who manage this space see this.",
+      "hash": "7e2445c172591cd4"
+    },
+    "Open in Ditto Browser": {
+      "source": "Open in Ditto Browser",
+      "hash": "f14abd3c900a2c31"
+    },
+    "Opens your private Coach chat with this question ready to send. Only you can see it.": {
+      "source": "Opens your private Coach chat with this question ready to send. Only you can see it.",
+      "hash": "4febba4d143843a6"
+    },
+    "Pair Google Messages with Ditto Desktop so agents can read a conversation you select and prepare replies. Review and approve a message before it’s sent, and Ditto checks that the outgoing text appears in the conversation.": {
+      "source": "Pair Google Messages with Ditto Desktop so agents can read a conversation you select and prepare replies. Review and approve a message before it’s sent, and Ditto checks that the outgoing text appears in the conversation.",
+      "hash": "d4104002a76d6fca"
+    },
+    "Preview as student": {
+      "source": "Preview as student",
+      "hash": "a968a08a240a4202"
+    },
+    "Quiz me with three questions": {
+      "source": "Quiz me with three questions",
+      "hash": "e70087be9efbc4fe"
+    },
+    "Recognize saved X accounts": {
+      "source": "Recognize saved X accounts",
+      "hash": "69dccd9689b1928d"
+    },
+    "Recover from a rejected X reply": {
+      "source": "Recover from a rejected X reply",
+      "hash": "26e5ff5f72bbe473"
+    },
+    "Refine the memory indicator animation": {
+      "source": "Refine the memory indicator animation",
+      "hash": "dd4c74888176f235"
+    },
+    "Resources": {
+      "source": "Resources",
+      "hash": "e89b30aa1dc30a6a"
+    },
+    "Roster": {
+      "source": "Roster",
+      "hash": "cd4795809e3284ea"
+    },
+    "See the 255-character name limit": {
+      "source": "See the 255-character name limit",
+      "hash": "78bcc3cd57cb72e4"
+    },
+    "Set your Account name": {
+      "source": "Set your Account name",
+      "hash": "7b4181d295a1cf9c"
+    },
+    "Show account handles when available": {
+      "source": "Show account handles when available",
+      "hash": "053bfb35cd6590be"
+    },
+    "Start here": {
+      "source": "Start here",
+      "hash": "2adc964c084749b1"
+    },
+    "Start lesson": {
+      "source": "Start lesson",
+      "hash": "ec8d357438c17bd5"
+    },
+    "Steadier link previews while scrolling": {
+      "source": "Steadier link previews while scrolling",
+      "hash": "4c7ba45a71c9a68e"
+    },
+    "Stuck on something?": {
+      "source": "Stuck on something?",
+      "hash": "03bfc9821d20ce50"
+    },
+    "Summarize the key ideas": {
+      "source": "Summarize the key ideas",
+      "hash": "4ff20b1f3dcf6d84"
+    },
+    "This course doesn't have a Coach yet": {
+      "source": "This course doesn't have a Coach yet",
+      "hash": "c9dcb57d591f5232"
+    },
+    "Turn this space into a course: lessons by module, progress and a Coach for every student.": {
+      "source": "Turn this space into a course: lessons by module, progress and a Coach for every student.",
+      "hash": "e1c3c46b1200382e"
+    },
+    "Turning on…": {
+      "source": "Turning on…",
+      "hash": "63fd4df43f4f97e6"
+    },
+    "Upload audio to this space and it becomes lessons. Put files in folders to make modules.": {
+      "source": "Upload audio to this space and it becomes lessons. Put files in folders to make modules.",
+      "hash": "72f8708db2cad57e"
+    },
+    "Use course home": {
+      "source": "Use course home",
+      "hash": "6515e74075b250dd"
+    },
+    "Use Google Messages with Desktop agents": {
+      "source": "Use Google Messages with Desktop agents",
+      "hash": "34dfd17319e85d58"
+    },
+    "We refined the memory indicator’s animation to preserve its motion while reducing unnecessary work when it’s idle.": {
+      "source": "We refined the memory indicator’s animation to preserve its motion while reducing unnecessary work when it’s idle.",
+      "hash": "22b51415e048e4e1"
+    },
+    "Welcome note": {
+      "source": "Welcome note",
+      "hash": "d71f82e46a0bc317"
+    },
+    "What should I remember from this?": {
+      "source": "What should I remember from this?",
+      "hash": "7b727d8f68c13920"
+    },
+    "What would you like to understand better?": {
+      "source": "What would you like to understand better?",
+      "hash": "592cff24b7b06855"
+    },
+    "with": {
+      "source": "with",
+      "hash": "0695b563acde461f"
+    },
+    "You've finished every lesson. Revisit any of them below.": {
+      "source": "You've finished every lesson. Revisit any of them below.",
+      "hash": "2eec07c85ad9aa37"
+    },
+    "Your question": {
+      "source": "Your question",
+      "hash": "22ae3f97a92d0e66"
+    },
+    "Browse course modules and lessons": {
+      "hash": "29050d61de4dd3fe",
+      "source": "Browse course modules and lessons"
+    },
+    "Course owners can preview the student view, edit the welcome note, check indexing and roster status, and switch to the Library to manage files.": {
+      "hash": "15224e82ccdc6dbb",
+      "source": "Course owners can preview the student view, edit the welcome note, check indexing and roster status, and switch to the Library to manage files."
+    },
+    "Explore courses in a dedicated home": {
+      "hash": "3a487ea71e3281f3",
+      "source": "Explore courses in a dedicated home"
+    },
+    "Follow lessons at your own pace": {
+      "hash": "f6f672d8d9b5fed8",
+      "source": "Follow lessons at your own pace"
+    },
+    "Keep Live mode responsive": {
+      "hash": "2a7e3a5d600f2a00",
+      "source": "Keep Live mode responsive"
+    },
+    "Limit background layout work": {
+      "hash": "9fbe6fe7d4ec65b1",
+      "source": "Limit background layout work"
+    },
+    "Listen with playback speed, seeking, and resume controls, follow a synced transcript when one is available, and mark lessons complete. You can also ask the Coach about a lesson and open course resources.": {
+      "hash": "d4cda1a41281fc18",
+      "source": "Listen with playback speed, seeking, and resume controls, follow a synced transcript when one is available, and mark lessons complete. You can also ask the Coach about a lesson and open course resources."
+    },
+    "Live mode now limits dock measurements and repositioning to times when the memory indicator is on screen, reducing background layout work.": {
+      "hash": "53e337ad1e9917bb",
+      "source": "Live mode now limits dock measurements and repositioning to times when the memory indicator is on screen, reducing background layout work."
+    },
+    "Preview and manage your course": {
+      "hash": "24ee79417f7dc81e",
+      "source": "Preview and manage your course"
+    },
+    "When a course Space uses the new layout, its dedicated home organizes lessons by module and helps you continue where you left off with your personal progress.": {
+      "hash": "d4cc73d67aa9b4a3",
+      "source": "When a course Space uses the new layout, its dedicated home organizes lessons by module and helps you continue where you left off with your personal progress."
+    },
+    "Compute receipts now show the machine size, runtime, and rate for each charge, making it easier to understand how the total was calculated.": {
+      "source": "Compute receipts now show the machine size, runtime, and rate for each charge, making it easier to understand how the total was calculated.",
+      "hash": "f0f97d3a9ad3169f"
+    },
+    "Links connect titles with words in common.": {
+      "source": "Links connect titles with words in common.",
+      "hash": "07532008e61f589f"
+    },
+    "Links show words in common": {
+      "source": "Links show words in common",
+      "hash": "20a0f068b6df78ff"
+    },
+    "Review compute charges": {
+      "source": "Review compute charges",
+      "hash": "17f6e531c3127655"
+    },
+    "See more details on your receipts": {
+      "source": "See more details on your receipts",
+      "hash": "9042e6fd4d041947"
+    },
+    "These titles have words in common.": {
+      "source": "These titles have words in common.",
+      "hash": "1507ffd962809676"
+    },
+    "Could not subscribe. Please try again.": {
+      "hash": "1708a56a77986e36",
+      "source": "Could not subscribe. Please try again."
+    },
+    "Explore a published Space": {
+      "hash": "5c05dfb33ebf791d",
+      "source": "Explore a published Space"
+    },
+    "Explore before subscribing": {
+      "hash": "4c0268c6a01b6730",
+      "source": "Explore before subscribing"
+    },
+    "No published notes yet.": {
+      "hash": "cc3bf8afb962de12",
+      "source": "No published notes yet."
+    },
+    "This Space isn’t ready to open yet. Try again.": {
+      "hash": "367b55bd0f17a16b",
+      "source": "This Space isn’t ready to open yet. Try again."
+    },
+    "When this feature is available for your account, explore a published Space’s graph and open a private guide to ask questions before subscribing. Your guide stays with you as you move between chat views.": {
+      "hash": "ace0ece25a3e3cda",
+      "source": "When this feature is available for your account, explore a published Space’s graph and open a private guide to ask questions before subscribing. Your guide stays with you as you move between chat views."
+    },
+    "Catch up without losing your place": {
+      "hash": "3b5c5b8d679af8d8",
+      "source": "Catch up without losing your place"
+    },
+    "Chat keeps your reading position steady as newer messages arrive, and starts loading older messages sooner when you’re scrolling deep into a conversation.": {
+      "hash": "40d0e0bc22b2b167",
+      "source": "Chat keeps your reading position steady as newer messages arrive, and starts loading older messages sooner when you’re scrolling deep into a conversation."
+    },
+    "Ditto Browser will switch to this account if needed and send after confirmation.": {
+      "hash": "d60b84bfb2997fec",
+      "source": "Ditto Browser will switch to this account if needed and send after confirmation."
+    },
+    "Ditto Desktop now sends approved text replies through Ditto Browser and cleans up the dedicated X tab when X rejects a reply.": {
+      "hash": "bef549cdadc0d475",
+      "source": "Ditto Desktop now sends approved text replies through Ditto Browser and cleans up the dedicated X tab when X rejects a reply."
+    },
+    "Keep chat history moving": {
+      "hash": "d0aee37a527b50a1",
+      "source": "Keep chat history moving"
+    },
+    "Reply previews now render inline Markdown, making quoted messages easier to read before you send.": {
+      "hash": "533b4d2842ec517e",
+      "source": "Reply previews now render inline Markdown, making quoted messages easier to read before you send."
+    },
+    "Reply with confidence": {
+      "hash": "a46b9655d111b014",
+      "source": "Reply with confidence"
+    },
+    "See Markdown in reply previews": {
+      "hash": "2e1377b3cad07dc0",
+      "source": "See Markdown in reply previews"
+    },
+    "Send approved X replies through Ditto Browser": {
+      "hash": "3afb8802e7bd315f",
+      "source": "Send approved X replies through Ditto Browser"
+    },
+    "Gmail and Google Calendar are connected.": {
+      "hash": "a3394ee8c59d7fb2",
+      "source": "Gmail and Google Calendar are connected."
+    },
+    "Gmail is connected.": {
+      "hash": "e6f1803ba721b6af",
+      "source": "Gmail is connected."
+    },
+    "I’ll look through recent emails for requests, deadlines and replies you owe. Skip to connect Gmail without a scan.": {
+      "hash": "b585b2ef54ef5187",
+      "source": "I’ll look through recent emails for requests, deadlines and replies you owe. Skip to connect Gmail without a scan."
+    },
+    "Looking for requests and deadlines": {
+      "hash": "87b06c74b6bdc049",
+      "source": "Looking for requests and deadlines"
+    },
+    "Scan your inbox after connecting?": {
+      "hash": "6e63865a8995a8ea",
+      "source": "Scan your inbox after connecting?"
+    },
+    "Skip scan": {
+      "hash": "4ff4ce860893a837",
+      "source": "Skip scan"
+    },
+    "Yes, scan": {
+      "hash": "70e6fdd08cd39f9b",
+      "source": "Yes, scan"
+    },
+    "You can choose an inbox scan when you connect Gmail. Connect Google Calendar to see what’s coming up. I can also search, draft, or schedule when you ask, and I check with you before I send, delete or change anything.": {
+      "hash": "bcacaff602378215",
+      "source": "You can choose an inbox scan when you connect Gmail. Connect Google Calendar to see what’s coming up. I can also search, draft, or schedule when you ask, and I check with you before I send, delete or change anything."
+    },
+    "Your account is connected.": {
+      "hash": "14b6a606a232441f",
+      "source": "Your account is connected."
+    },
+    "Choose before scanning Gmail": {
+      "hash": "599bbf769863dd5d",
+      "source": "Choose before scanning Gmail"
+    },
+    "Decide whether to scan your inbox": {
+      "hash": "8f7d7cfc2cc83693",
+      "source": "Decide whether to scan your inbox"
+    },
+    "When connecting Gmail, choose whether Ditto should scan recent emails for requests, deadlines, and replies you owe. Skip the scan to connect Gmail without an inbox review.": {
+      "hash": "785b1172aef88b50",
+      "source": "When connecting Gmail, choose whether Ditto should scan recent emails for requests, deadlines, and replies you owe. Skip the scan to connect Gmail without an inbox review."
+    },
+    "Keep your place when opening a memory": {
+      "hash": "2f40a2e486f27292",
+      "source": "Keep your place when opening a memory"
+    },
+    "Return to the memory card after viewing details": {
+      "hash": "4b415f391751b8c9",
+      "source": "Return to the memory card after viewing details"
+    },
+    "When you open a memory card while it is loading, keyboard focus now stays with the card. Closing the memory dialog returns focus there, so you can continue where you left off.": {
+      "hash": "dc82f00c19ae9dcf",
+      "source": "When you open a memory card while it is loading, keyboard focus now stays with the card. Closing the memory dialog returns focus there, so you can continue where you left off."
+    },
+    "Author · {{name}}": {
+      "source": "Author · {{name}}",
+      "hash": "79211b0b7d17033d"
+    },
+    "Change author": {
+      "source": "Change author",
+      "hash": "ef9ec4b040ba0281"
+    },
+    "Change author for {{name}} to {{agent}}": {
+      "source": "Change author for {{name}} to {{agent}}",
+      "hash": "922e101384172647"
+    },
+    "Choose the author for your bot": {
+      "source": "Choose the author for your bot",
+      "hash": "84c5d155094e0e33"
+    },
+    "Connect your Discord bot to an agent": {
+      "source": "Connect your Discord bot to an agent",
+      "hash": "4b2c375f23849457"
+    },
+    "The server connected, but the author wasn’t saved. Reload and try again.": {
+      "source": "The server connected, but the author wasn’t saved. Reload and try again.",
+      "hash": "a104e0dd9937bbdd"
+    },
+    "This agent answers in servers you connect here. Its private chats and notes stay private.": {
+      "source": "This agent answers in servers you connect here. Its private chats and notes stay private.",
+      "hash": "6f32fc54cdf16788"
+    },
+    "When your plan supports connecting your own Discord bot, set it up from an agent's setup card to see which agent will answer and connect the bot to a server for that agent.": {
+      "source": "When your plan supports connecting your own Discord bot, set it up from an agent's setup card to see which agent will answer and connect the bot to a server for that agent.",
+      "hash": "d9a4921f8d5d1c33"
+    },
+    "Ask about published notes without subscribing": {
+      "hash": "b0e01718ebc86751",
+      "source": "Ask about published notes without subscribing"
+    },
+    "Try a public Space in temporary chat": {
+      "hash": "36d6626810308136",
+      "source": "Try a public Space in temporary chat"
+    },
+    "When a public Space offers a trial, start a temporary chat to ask Ditto about its published notes or a selected topic alongside your own memories. The chat stays temporary, and you can remove the Space or continue in a new chat without it.": {
+      "hash": "281e96f0dff43a8e",
+      "source": "When a public Space offers a trial, start a temporary chat to ask Ditto about its published notes or a selected topic alongside your own memories. The chat stays temporary, and you can remove the Space or continue in a new chat without it."
+    },
+    "Continue with ChatGPT": {
+      "hash": "54f19947592ebdfd",
+      "source": "Continue with ChatGPT"
+    },
+    "Sign in with ChatGPT": {
+      "hash": "f6de648021fda93b",
+      "source": "Sign in with ChatGPT"
+    },
+    "When this option is available, choose Continue with ChatGPT on the sign-in screen to sign in with your ChatGPT account.": {
+      "hash": "9d3c0a47da26a5b1",
+      "source": "When this option is available, choose Continue with ChatGPT on the sign-in screen to sign in with your ChatGPT account."
+    },
+    "Agent published": {
+      "hash": "fe500efb3e2864f2",
+      "source": "Agent published"
+    },
+    "For SEO audits, start with pages that lost search traffic. Compare clicks before and after the last update.": {
+      "hash": "75ac4c8df166f405",
+      "source": "For SEO audits, start with pages that lost search traffic. Compare clicks before and after the last update."
+    },
+    "People with paid messaging can find this agent on your share page. Public replies use this profile and your public DittoHub memories. Private chats, tools and connected apps stay private.": {
+      "hash": "260d64669af41414",
+      "source": "People with paid messaging can find this agent on your share page. Public replies use this profile and your public DittoHub memories. Private chats, tools and connected apps stay private."
+    },
+    "Publish agent": {
+      "hash": "d7d406e151f3ff97",
+      "source": "Publish agent"
+    },
+    "Publish agents": {
+      "hash": "c6f0ad5c3fb352f6",
+      "source": "Publish agents"
+    },
+    "Published · {{fee}} per message": {
+      "hash": "0ae5eceffc411aa1",
+      "source": "Published · {{fee}} per message"
+    },
+    "Set your agent’s public profile and per-message fee together when you publish it, all in one step.": {
+      "hash": "d31c58b3aa23169f",
+      "source": "Set your agent’s public profile and per-message fee together when you publish it, all in one step."
+    },
+    "Set your message fee as you publish": {
+      "hash": "9989b1d9359761b1",
+      "source": "Set your message fee as you publish"
+    },
+    "You earn the message fee in Ditto credits. You can spend credits in Ditto, but you can’t cash them out. The sender also pays for generating the answer.": {
+      "hash": "18a9fc25957d0135",
+      "source": "You earn the message fee in Ditto credits. You can spend credits in Ditto, but you can’t cash them out. The sender also pays for generating the answer."
+    },
+    "Invite link not valid": {
+      "hash": "dac3c136de69040b",
+      "source": "Invite link not valid"
+    },
+    "Company invite": {
+      "hash": "eb754c13e3a3fb51",
+      "source": "Company invite"
+    },
+    "Claim {{company}}": {
+      "hash": "388d78d30e2cbba8",
+      "source": "Claim {{company}}"
+    },
+    "Join {{company}}": {
+      "hash": "e2c8f1969afdc625",
+      "source": "Join {{company}}"
+    },
+    "This invite link isn't valid. Check that you copied the whole link, or ask a company manager for a new one.": {
+      "hash": "383947b5e82c124c",
+      "source": "This invite link isn't valid. Check that you copied the whole link, or ask a company manager for a new one."
+    },
+    "Ditto couldn't check this invite link right now. Check your connection and try again.": {
+      "hash": "f8d9268f2171d00e",
+      "source": "Ditto couldn't check this invite link right now. Check your connection and try again."
+    },
+    "An earlier connection attempt can no longer interfere with a newer chat session, helping chat recover cleanly when you reconnect.": {
+      "source": "An earlier connection attempt can no longer interfere with a newer chat session, helping chat recover cleanly when you reconnect.",
+      "hash": "826cb4ff4576a910"
+    },
+    "Chat reliability": {
+      "source": "Chat reliability",
+      "hash": "3f19750cadbd15c2"
+    },
+    "More reliable chat reconnects": {
+      "source": "More reliable chat reconnects",
+      "hash": "7397213187f281c4"
+    },
+    "Clearer company invite link errors": {
+      "hash": "5dd8feff3d531f29",
+      "source": "Clearer company invite link errors"
+    },
+    "Company invitations": {
+      "hash": "dc3f6218c41db0fe",
+      "source": "Company invitations"
+    },
+    "Unknown invite links are now identified as invalid instead of showing a Join button. If an invite lookup fails temporarily, you can retry it.": {
+      "hash": "11610fe7aa0cd567",
+      "source": "Unknown invite links are now identified as invalid instead of showing a Join button. If an invite lookup fails temporarily, you can retry it."
+    },
+    "Clearer model names": {
+      "hash": "5cc9a7d375e46ce1",
+      "source": "Clearer model names"
+    },
+    "Model names with decimal version numbers now display as a single number, such as Claude Haiku 5.5, while date suffixes remain separate.": {
+      "hash": "5602e4717ed097ca",
+      "source": "Model names with decimal version numbers now display as a single number, such as Claude Haiku 5.5, while date suffixes remain separate."
+    },
+    "Read decimal model versions correctly": {
+      "hash": "aee9085de25623d9",
+      "source": "Read decimal model versions correctly"
     }
   }
 }

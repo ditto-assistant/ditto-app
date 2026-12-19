@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use Google Messages with Desktop agents",
+      "features": [
+        {
+          "type": "new",
+          "title": "Connect your Messages conversations",
+          "description": "Pair Google Messages with Ditto Desktop so agents can read a conversation you select and prepare replies. Review and approve a message before it’s sent, and Ditto checks that the outgoing text appears in the conversation."
+        }
+      ]
+    }
+  ]
+}

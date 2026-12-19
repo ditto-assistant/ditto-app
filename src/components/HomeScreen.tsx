@@ -14,6 +14,7 @@ import {
   Switch,
 } from "solid-js"
 import { toast } from "@/lib/toast"
+import { readerSpace } from "./reader/reader"
 import ChatFeed from "@/components/ChatFeed"
 import { ChatFeedErrorBoundary } from "@/components/ChatFeedErrorBoundary"
 import MissingSpaceNotice from "@/components/MissingSpaceNotice"
@@ -60,6 +61,7 @@ import { noteSubscriptionCheckoutReturn } from "@/lib/billingHandoff"
 import { settingsHeld } from "@/lib/settingsHold"
 
 // Only on screen while this browser drives a remote session (DITTO-2802).
+const ReaderSpace = lazy(() => import("./reader/ReaderSpace"))
 const RemoteControlComposer = lazy(
   () => import("@/components/RemoteControlComposer")
 )
@@ -232,6 +234,21 @@ export default function HomeScreen() {
     aiDataConsent.isLoading() ||
     !aiDataConsent.hasAccepted()
 
+  const readerKey = createMemo(
+    () => {
+      const kg = readerSpace(activeGraph())
+      const uid = user()?.uid
+      return kg &&
+        uid &&
+        ["chat", "new-chat"].includes(mainSurface()) &&
+        !consentPending() &&
+        !consentInChat() &&
+        termsSendState() === "accepted"
+        ? { uid, kg }
+        : null
+    },
+    { equals: (prev, next) => prev?.uid === next?.uid && prev?.kg === next?.kg }
+  )
   const handleNativeCameraOpen = async () => {
     if (isCapturingNativeCamera()) return
 
@@ -295,137 +312,165 @@ export default function HomeScreen() {
         <Match when={shellGate() === "open"}>
           <FilesDirectoryProvider>
             <Shell
-              landOnMobileHome
+              landOnMobileHome={!readerKey()}
+              readerKey={readerKey()?.kg}
               chatFeed={
-                <div class="flex h-full min-h-0 flex-col">
-                  <Show when={activeThreadId()}>
-                    {(threadId) => (
-                      <CodeThreadStatusBar threadId={threadId()} />
-                    )}
-                  </Show>
-                  {/* Each one links to /onboarding, out of the setup chat:
+                <Show
+                  when={readerKey()}
+                  keyed
+                  fallback={
+                    <div class="flex h-full min-h-0 flex-col">
+                      <Show when={activeThreadId()}>
+                        {(threadId) => (
+                          <CodeThreadStatusBar threadId={threadId()} />
+                        )}
+                      </Show>
+                      {/* Each one links to /onboarding, out of the setup chat:
                       not while it holds (DITTO-2778). */}
-                  <Show
-                    when={
-                      (location.pathname === "/" ||
-                        location.pathname === "/chat" ||
-                        location.pathname === "/chats" ||
-                        (location.pathname.startsWith("/chat/") &&
-                          !/^\/chat\/archive(?:\/|$)/.test(
-                            location.pathname
-                          ))) &&
-                      !settingsHeld()
-                    }
-                  >
-                    <div class="shrink-0 px-4">
-                      <PendingOnboardingSetups />
-                    </div>
-                  </Show>
-                  <div class="min-h-0 flex-1">
-                    <ChatFeedErrorBoundary
-                      personalPR={
-                        mainSurface() === "chat" &&
-                        isKnownPersonalPRThread(user()?.uid, activeThreadId())
-                      }
-                      resetKey={`${activeGraph().alias ?? ""}:${activeGraph().kgID ?? ""}:${activeGraph().status}:${activeThreadId() ?? ""}:${mainSurface()}`}
-                    >
-                      <ChatFeed
-                        sendMessage={
-                          <Switch>
-                            <Match
-                              when={
-                                consentInChat() || termsSendState() === "owed"
-                              }
-                            >
-                              <TermsConsentComposerHold class="flex w-full flex-wrap items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground" />
-                            </Match>
-                            <Match when={termsSendState() === "error"}>
-                              <TermsReadHint class="flex w-full items-center justify-center gap-1 border-t border-border px-3 py-3 text-sm text-muted-foreground" />
-                            </Match>
-                            <Match when={activeGraph().status === "loading"}>
-                              <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
-                                <span>
-                                  <T>Loading workspace…</T>
-                                </span>
-                              </div>
-                            </Match>
-                            <Match when={activeGraph().status === "missing"}>
-                              <MissingSpaceNotice />
-                            </Match>
-                            <Match when={!activeGraph().ready}>
-                              <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
-                                <Eye class="h-4 w-4 shrink-0" />
-                                <span>
-                                  <T>
-                                    This workspace is unavailable. Switch to
-                                    another Workspace to chat.
-                                  </T>
-                                </span>
-                              </div>
-                            </Match>
-                            <Match when={remoteControlled()}>
-                              <Errored
-                                fallback={
-                                  <div
-                                    class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground"
-                                    role="alert"
-                                  >
-                                    <T>
-                                      Couldn't load remote control. Reload to
-                                      try again.
-                                    </T>
-                                  </div>
-                                }
-                              >
-                                <Loading
-                                  fallback={
-                                    <div
-                                      class="min-h-14 w-full border-t border-border"
-                                      aria-hidden="true"
-                                    />
+                      <Show
+                        when={
+                          (location.pathname === "/" ||
+                            location.pathname === "/chat" ||
+                            location.pathname === "/chats" ||
+                            (location.pathname.startsWith("/chat/") &&
+                              !/^\/chat\/archive(?:\/|$)/.test(
+                                location.pathname
+                              ))) &&
+                          !settingsHeld()
+                        }
+                      >
+                        <div class="shrink-0 px-4">
+                          <PendingOnboardingSetups />
+                        </div>
+                      </Show>
+                      <div class="min-h-0 flex-1">
+                        <ChatFeedErrorBoundary
+                          personalPR={
+                            mainSurface() === "chat" &&
+                            isKnownPersonalPRThread(
+                              user()?.uid,
+                              activeThreadId()
+                            )
+                          }
+                          resetKey={`${activeGraph().alias ?? ""}:${activeGraph().kgID ?? ""}:${activeGraph().status}:${activeThreadId() ?? ""}:${mainSurface()}`}
+                        >
+                          <ChatFeed
+                            sendMessage={
+                              <Switch>
+                                <Match
+                                  when={
+                                    consentInChat() ||
+                                    termsSendState() === "owed"
                                   }
                                 >
-                                  <RemoteControlComposer
-                                    threadId={activeThreadId() ?? ""}
-                                    controlId={controlId() ?? ""}
-                                    session={activeSession()}
-                                    remote={remote}
-                                  />
-                                </Loading>
-                              </Errored>
-                            </Match>
-                            <Match when={!activeGraphCanChat(activeGraph())}>
-                              <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
-                                <Eye class="h-4 w-4 shrink-0" />
-                                <span>
-                                  <T>
-                                    This is a read-only workspace. Open Memories
-                                    in the sidebar to browse it, or switch to
-                                    one of your own Workspaces to chat.
-                                  </T>
-                                </span>
-                              </div>
-                            </Match>
-                            <Match when={activeGraphCanChat(activeGraph())}>
-                              <div
-                                style={{
-                                  display: isCameraOpen() ? "none" : "block",
-                                }}
-                              >
-                                <SendMessage
-                                  onCameraOpen={handleCameraOpen}
-                                  onImageCapture={(handler) => {
-                                    imageCaptureHandlerRef = handler
-                                  }}
-                                />
-                              </div>
-                            </Match>
-                          </Switch>
-                        }
-                      />
-                    </ChatFeedErrorBoundary>
-                  </div>
-                </div>
+                                  <TermsConsentComposerHold class="flex w-full flex-wrap items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground" />
+                                </Match>
+                                <Match when={termsSendState() === "error"}>
+                                  <TermsReadHint class="flex w-full items-center justify-center gap-1 border-t border-border px-3 py-3 text-sm text-muted-foreground" />
+                                </Match>
+                                <Match
+                                  when={activeGraph().status === "loading"}
+                                >
+                                  <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
+                                    <span>
+                                      <T>Loading workspace…</T>
+                                    </span>
+                                  </div>
+                                </Match>
+                                <Match
+                                  when={activeGraph().status === "missing"}
+                                >
+                                  <MissingSpaceNotice />
+                                </Match>
+                                <Match when={!activeGraph().ready}>
+                                  <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
+                                    <Eye class="h-4 w-4 shrink-0" />
+                                    <span>
+                                      <T>
+                                        This workspace is unavailable. Switch to
+                                        another Workspace to chat.
+                                      </T>
+                                    </span>
+                                  </div>
+                                </Match>
+                                <Match when={remoteControlled()}>
+                                  <Errored
+                                    fallback={
+                                      <div
+                                        class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground"
+                                        role="alert"
+                                      >
+                                        <T>
+                                          Couldn't load remote control. Reload
+                                          to try again.
+                                        </T>
+                                      </div>
+                                    }
+                                  >
+                                    <Loading
+                                      fallback={
+                                        <div
+                                          class="min-h-14 w-full border-t border-border"
+                                          aria-hidden="true"
+                                        />
+                                      }
+                                    >
+                                      <RemoteControlComposer
+                                        threadId={activeThreadId() ?? ""}
+                                        controlId={controlId() ?? ""}
+                                        session={activeSession()}
+                                        remote={remote}
+                                      />
+                                    </Loading>
+                                  </Errored>
+                                </Match>
+                                <Match
+                                  when={!activeGraphCanChat(activeGraph())}
+                                >
+                                  <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
+                                    <Eye class="h-4 w-4 shrink-0" />
+                                    <span>
+                                      <T>
+                                        This is a read-only workspace. Open
+                                        Memories in the sidebar to browse it, or
+                                        switch to one of your own Workspaces to
+                                        chat.
+                                      </T>
+                                    </span>
+                                  </div>
+                                </Match>
+                                <Match when={activeGraphCanChat(activeGraph())}>
+                                  <div
+                                    style={{
+                                      display: isCameraOpen()
+                                        ? "none"
+                                        : "block",
+                                    }}
+                                  >
+                                    <SendMessage
+                                      onCameraOpen={handleCameraOpen}
+                                      onImageCapture={(handler) => {
+                                        imageCaptureHandlerRef = handler
+                                      }}
+                                    />
+                                  </div>
+                                </Match>
+                              </Switch>
+                            }
+                          />
+                        </ChatFeedErrorBoundary>
+                      </div>
+                    </div>
+                  }
+                >
+                  {(scope) => (
+                    <ReaderSpace
+                      kg={scope.kg}
+                      uid={scope.uid}
+                      label={activeGraph().label}
+                    />
+                  )}
+                </Show>
               }
             />
           </FilesDirectoryProvider>

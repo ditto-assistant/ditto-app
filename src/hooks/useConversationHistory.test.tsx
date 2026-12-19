@@ -2929,6 +2929,44 @@ describe("thread rehydration never shows another thread's messages", () => {
     }
   )
 
+  it("keeps the oldest rendered row stable across unannounced arrivals", async () => {
+    activeThreadIdAccessor = () => "new-thread"
+    const ids = Array.from({ length: 40 }, (_, i) => "row-" + i)
+    const reads: number[] = []
+    fetchMock.mockImplementation(async (url: () => string) => {
+      const params = new URL(url(), "https://example.test").searchParams
+      const start = Number(params.get("cursor"))
+      const limit = Number(params.get("limit"))
+      reads.push(limit)
+      return {
+        ...page(ids.slice(start, start + limit)),
+        nextCursor: String(start + limit),
+      }
+    })
+    const ctx = renderProvider()
+    const rendered = () =>
+      ctx()
+        .messages()
+        .map((item) => item.id)
+    await waitFor(() => expect(rendered()).toEqual(ids.slice(0, 1)))
+    expect(await ctx().fetchNextPageIfIdle()).toBe(true)
+    await waitFor(() => expect(rendered()).toEqual(ids.slice(0, 6)))
+    for (let i = 1; i <= 6; i++) {
+      ids.unshift("new-" + i)
+      reads.length = 0
+      await ctx().refetch()
+      expect(rendered()).toEqual(ids.slice(0, 6 + i))
+      expect(reads).toEqual(i === 1 ? [1, 5, 1] : [i + 4, 1, 1])
+    }
+    expect(await ctx().fetchNextPageIfIdle()).toBe(true)
+    await waitFor(() => expect(rendered()).toEqual(ids.slice(0, 17)))
+    ids.unshift(...Array.from({ length: 9 }, (_, i) => "burst-" + i))
+    reads.length = 0
+    await ctx().refetch()
+    expect(rendered()).toEqual(ids.slice(0, 26))
+    expect(reads).toEqual([11, 9, 1, 5])
+  })
+
   it("preserves the compact agent head and normal older page size on refresh", async () => {
     activeThreadIdAccessor = () => "new-thread"
     const reads: Array<[string | null, string | null]> = []

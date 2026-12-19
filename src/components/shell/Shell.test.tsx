@@ -257,6 +257,7 @@ vi.mock("@/components/shell/CreateSheet", () => ({
   default: () => <button type="button">Create</button>,
 }))
 vi.mock("@/components/files/FilesSurface", () => ({
+  default: () => <div data-testid="files-surface" />,
   FilesSidebarDirectory: () => <nav aria-label="File folders" />,
 }))
 
@@ -481,6 +482,7 @@ vi.mock("@/hooks/useFeatures", () => ({
 }))
 vi.mock("@tanstack/solid-query", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/solid-query")>()),
+  useQuery: () => ({ data: undefined, isPending: false }),
   useQueryClient: () => ({ getQueryData: () => ({ features: {} }) }),
 }))
 
@@ -507,7 +509,14 @@ vi.mock("@/hooks/useMediaQuery", () => ({
   },
 }))
 
+vi.mock("@/hooks/useResourceBilling", () => ({
+  useResourceBilling: () => ({
+    query: { data: undefined },
+    snapshot: () => undefined,
+  }),
+}))
 vi.mock("@/hooks/useHomeScreen", () => ({
+  activeSubjectData: () => null,
   agentTasksView: () => "tasks",
   filesMemoryView: () => "closed",
   clearFileSuggestionReviewRequest: vi.fn(),
@@ -1272,6 +1281,21 @@ describe("Shell desktop sidebar", () => {
       await screen.findByRole("dialog", { name: "App menu" })
     ).toBeInTheDocument()
     announceSurfaceNavigation()
+    flush()
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+    )
+  })
+
+  it("reveals the graph when the mobile home resolves to a reader Space", async () => {
+    setIsDesktop(false)
+    setMainSurface("chat")
+    const [key, setKey] = createSignal<string | null>(null)
+    render(() => (
+      <Shell landOnMobileHome readerKey={key()} chatFeed={<div>Graph</div>} />
+    ))
+    expect(screen.getByRole("dialog", { name: "App menu" })).toBeInTheDocument()
+    setKey("app_example")
     flush()
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()

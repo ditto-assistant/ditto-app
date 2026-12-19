@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Publish agents",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Set your message fee as you publish",
+          "description": "Set your agent’s public profile and per-message fee together when you publish it, all in one step."
+        }
+      ]
+    }
+  ]
+}

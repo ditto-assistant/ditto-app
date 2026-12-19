@@ -61,6 +61,7 @@ import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useAuth } from "@/hooks/useAuth"
 import { useChatAppsPrefsSync } from "@/hooks/useChatAppsPrefsSync"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useCourseHomeLanding } from "@/hooks/useCourseHomeLanding"
 import { useStudentSpaceThreadRedirect } from "@/hooks/useStudentSpaceThreadRedirect"
 import {
   activeSubjectData,
@@ -198,6 +199,7 @@ interface ShellProps {
    * screen opts in; embedded/test shells keep showing their chat.
    */
   landOnMobileHome?: boolean
+  readerKey?: string | null
   chatFeed: JSX.Element
 }
 
@@ -292,6 +294,7 @@ export default function Shell(props: ShellProps) {
   const { user } = useAuth()
   useChatAppsPrefsSync()
   useStudentSpaceThreadRedirect()
+  useCourseHomeLanding()
   const { sidebarCounts } = useThreads()
   const activeKgID = useActiveGraphKgID()
   createEffect(
@@ -463,6 +466,12 @@ export default function Shell(props: ShellProps) {
     if (previous === undefined || count === previous) return
     if (!isDesktop() && sidebarOpen()) closeSidebar()
   })
+  createEffect(
+    () => props.readerKey,
+    (key) => {
+      if (key && !isDesktop() && sidebarOpen()) closeSidebar()
+    }
+  )
   // Phones land on the agents list, not on a chat: a cold launch at the app
   // root (no thread in the URL) opens home. Deep links keep their chat.
   let mobileHomeLanded = initialMobileHomeOpen

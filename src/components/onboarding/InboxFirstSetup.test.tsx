@@ -153,7 +153,7 @@ describe("inbox-first setup (DITTO-2777)", () => {
     ).toBeInTheDocument()
     const what = screen.getByTestId("setup-inbox-what")
     expect(what).toHaveTextContent(
-      "If you connect Gmail or Google Calendar, I'll go through your recent mail or upcoming schedule and tell you what needs you"
+      "You can choose an inbox scan when you connect Gmail. Connect Google Calendar to see what’s coming up"
     )
     expect(what).toHaveTextContent("search, draft, or schedule when you ask")
     expect(what).toHaveTextContent(
@@ -259,7 +259,7 @@ describe("inbox-first setup (DITTO-2777)", () => {
     })
     expect(mocks.post).toHaveBeenCalledExactlyOnceWith(ENCRYPTION_OFFER)
     expect(screen.getByTestId("setup-inbox-connected")).toHaveTextContent(
-      "Gmail is connected. Scanning your recent inbox now — the first pass usually takes 15–30 seconds."
+      "Gmail is connected."
     )
   })
 

@@ -113,6 +113,76 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
     })
   }
 
+  it.each(["ok", "lost", "mismatch", "denied"])(
+    "routes approved text replies through browser with account and ledger checks (%s)",
+    async (mode) => {
+      const fetchImpl = vi.fn(
+        async () =>
+          new Response(null, {
+            status: 307,
+            headers: {
+              location: mode === "mismatch" ? "/other" : "/localfounder",
+            },
+          })
+      )
+      const promptUserPresence = vi.fn(async () => {})
+      const authManager = makeSeededAuthManager({
+        fetchImpl,
+        requireUserPresence: true,
+        promptUserPresence,
+      })
+      const ledger = new FileXWriteProposalLedger(
+        join(makeTempDir(), "browser-ledger.json")
+      )
+      const send = vi.fn(
+        async (input: import("./xBrowserReply").BrowserReply) => {
+          expect(input.handle).toBe("localfounder")
+          expect(input.text).toBe("hello")
+          expect(input.targetPostId).toBe("2133977087069344236")
+          input.beforeClick()
+          if (mode === "lost") throw new Error("lost receipt")
+          return "2222"
+        }
+      )
+      const service = new XWriteService({
+        authManager,
+        ledger,
+        browserReply: { send },
+        confirmWriteAction: async () => mode !== "denied",
+      })
+      const request = {
+        proposalId: "browser-test-123",
+        action: "reply_post" as const,
+        senderAccountId: "100200300",
+        text: "hello",
+        targetPostId: "2133977087069344236",
+      }
+      if (mode === "ok") {
+        expect((await service.execute(request)).postUrl).toBe(
+          "https://x.com/localfounder/status/2222"
+        )
+        expect(ledger.get(request.proposalId)?.outcome).toBe("confirmed")
+      } else {
+        await expect(service.execute(request)).rejects.toBeDefined()
+        if (mode === "lost")
+          await expect(service.execute(request)).rejects.toMatchObject({
+            code: "outcome_uncertain",
+          })
+        else expect(ledger.get(request.proposalId)).toBeNull()
+      }
+      expect(send).toHaveBeenCalledTimes(
+        mode === "ok" || mode === "lost" ? 1 : 0
+      )
+      expect(promptUserPresence).toHaveBeenCalledTimes(send.mock.calls.length)
+      expect(fetchImpl).toHaveBeenCalledTimes(mode === "denied" ? 0 : 1)
+      if (mode !== "denied")
+        expect(fetchImpl).toHaveBeenCalledWith(
+          "https://x.com/i/user/100200300",
+          expect.objectContaining({ method: "HEAD", credentials: "omit" })
+        )
+    }
+  )
+
   afterEach(() => {
     for (const dir of tempDirs.splice(0)) {
       rmSync(dir, { recursive: true, force: true })
@@ -375,7 +445,8 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
       })
     ).rejects.toMatchObject({
       code: "x_api_error",
-      message: "X rejected the request: HTTP 404",
+      message:
+        "X rejected the request: HTTP 404 [POST api.x.com/graphql CreateTweet, attempt 2, empty]",
       explicitRejection: true,
       httpStatus: 404,
     })
@@ -411,9 +482,9 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
     // Explicit 404 releases the proposal ledger entry so nothing is locked as sent.
     expect(ledger.get("prop-reply-404-repro")).toBeNull()
     expect(logs).toEqual([
-      "X local write returned HTTP 404",
+      "X local write returned HTTP 404 [POST api.x.com/graphql CreateTweet, attempt 1, empty]",
       "X CreateTweet id rotated; retrying with x.com's current id",
-      "X local write returned HTTP 404",
+      "X local write returned HTTP 404 [POST api.x.com/graphql CreateTweet, attempt 2, empty]",
     ])
 
     // A second approval click within the 60s reuse window reuses the cached
@@ -428,7 +499,8 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
       })
     ).rejects.toMatchObject({
       code: "x_api_error",
-      message: "X rejected the request: HTTP 404",
+      message:
+        "X rejected the request: HTTP 404 [POST api.x.com/graphql CreateTweet, attempt 1, empty]",
       explicitRejection: true,
       httpStatus: 404,
     })

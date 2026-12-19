@@ -58,6 +58,7 @@ export interface DesktopXWriteProposalStatus {
 }
 
 export interface DesktopXWriteCapabilities {
+  readonly browserReplySupported?: boolean
   readonly encryptedDmSupported: boolean
 }
 
@@ -181,6 +182,9 @@ export const xWritePreload = Object.freeze({
       return {
         ok: true,
         capabilities: {
+          ...(c.browserReplySupported === true
+            ? { browserReplySupported: true }
+            : {}),
           encryptedDmSupported: c.encryptedDmSupported === true,
         },
       }

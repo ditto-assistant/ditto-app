@@ -11,6 +11,7 @@
  * which completes the connection in memory, so the visitor never leaves the
  * page and the status handlers show the new connection.
  */
+import { DiscordAuthorSchema } from "@/api/discord"
 import { DISCORD_OAUTH_CALLBACK_MESSAGE_TYPE } from "@/lib/discordOAuth"
 import {
   createGitHubCallbackMessage,
@@ -739,6 +740,9 @@ export const appConnectionRoutes: SimulatorRoute[] = [
       createdAt: CONNECTED_AT,
       botIdentity: "byob",
       botApplicationId: appId,
+      ...(b.author
+        ? { settings: { discordAuthor: DiscordAuthorSchema.parse(b.author) } }
+        : {}),
       commandName: command,
     })
     setSimulatorDiscordCommand(appId, command)

@@ -1271,6 +1271,19 @@ const MarkdownRendererBody = (props: MarkdownRendererBodyProps) => {
   })
 
   const syncLinkPreviewSlots = (enabled: boolean) => {
+    // Choose the budget in document order before observing. Scrolling up
+    // must never evict a mounted card (or its original clickable link).
+    const nodes: HTMLElement[] = []
+    if (contentElement && props.linkPreviews) {
+      for (const host of contentElement.querySelectorAll<HTMLElement>(
+        "[data-link-preview-url]"
+      )) {
+        const eligible = nodes.length < MAX_ACTIVE_LINK_PREVIEWS
+        host.classList.toggle("is-preview-reserved", eligible)
+        if (eligible) nodes.push(host)
+        else linkPreviewObserver?.unobserve(host)
+      }
+    }
     if (!enabled || !contentElement) {
       linkPreviewObserver?.disconnect()
       linkPreviewObserver = undefined
@@ -1280,9 +1293,6 @@ const MarkdownRendererBody = (props: MarkdownRendererBodyProps) => {
       }
       return
     }
-    const nodes = Array.from(
-      contentElement.querySelectorAll<HTMLElement>("[data-link-preview-url]")
-    )
     const canObserve = typeof IntersectionObserver === "function"
     if (canObserve) {
       if (!linkPreviewObserver) {
@@ -1298,7 +1308,8 @@ const MarkdownRendererBody = (props: MarkdownRendererBodyProps) => {
                 linkPreviewObserver?.unobserve(entry.target)
               }
             }
-            if (changed) syncLinkPreviewSlots(!!props.linkPreviews)
+            if (changed)
+              syncLinkPreviewSlots(!!props.linkPreviews && !props.streaming)
           },
           { rootMargin: "200px 0px" }
         )
@@ -1313,7 +1324,6 @@ const MarkdownRendererBody = (props: MarkdownRendererBodyProps) => {
     const nextMap = new Map<HTMLElement, LinkPreviewSlot>()
     const nextList: LinkPreviewSlot[] = []
     for (const host of nodes) {
-      if (nextList.length >= MAX_ACTIVE_LINK_PREVIEWS) break
       const url = host.dataset.linkPreviewUrl ?? ""
       if (!url) continue
       if (canObserve && !visibleLinkHosts.has(host)) continue
@@ -1330,8 +1340,6 @@ const MarkdownRendererBody = (props: MarkdownRendererBodyProps) => {
         nextMap.set(host, existing)
         nextList.push(existing)
       } else {
-        // Clear any un-mounted compact placeholder link before Portal mounts.
-        host.textContent = ""
         const slot: LinkPreviewSlot = { host, url, label }
         nextMap.set(host, slot)
         nextList.push(slot)

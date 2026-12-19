@@ -219,3 +219,195 @@ This log tracks each iteration of the standing Android PWA frontend performance 
 
 - **Real Android device / installed PWA**: Measured in headless Chromium with Pixel 7 mobile emulation and 4x CPU throttling against the simulator build, not on a physical Android phone.
 - **Long-thread scroll DOM depth**: `sim-history-long` rendered `5` DOM rows in the initial viewport, so scroll jank at 100+ hydrated rows was not exercised.
+
+---
+
+## Run 6 (2026-12-16)
+
+- **Environment**: Boat sandbox `bx_sanh3zg3` (`large`, AMD EPYC), Chromium headless via Playwright 1.66.0, Android Pixel 7 viewport (`412x915`, `isMobile: true`, `hasTouch: true`, `4x` CPU throttle, 3 runs) and Desktop hidden-view audit (`1440x900`, `1x` CPU).
+- **Probe scripts**: `scripts/tests/android-pwa-perf-probe.ts` and `scripts/tests/simulator-hidden-views-audit.ts`.
+
+### Baseline Numbers
+
+#### Android PWA (3-run medians, 4x CPU throttle)
+
+| Flow                               |           Click-to-visible (ms) | Long tasks (>50 ms) |     Long task max (ms) |   Input delay p95 (ms) |                      Scroll jank (>32 ms / >50 ms) |
+| ---------------------------------- | ------------------------------: | ------------------: | ---------------------: | ---------------------: | -------------------------------------------------: |
+| New-agent button                   | 291.53 (range 284.21 to 314.31) |                   1 | 145 (range 139 to 150) |                    n/a |                                                n/a |
+| Agent switching                    | 305.15 (range 259.41 to 309.98) |                   1 | 147 (range 135 to 155) |                    n/a |                                                n/a |
+| Thread open (`sim-history-long`)   | 278.86 (range 274.88 to 283.08) |                   1 | 225 (range 219 to 227) |                    n/a |                                                n/a |
+| Scroll in long thread (5 DOM rows) |                             n/a |                   0 |                      0 |                    n/a |                          0 / 0 (max frame 16.8 ms) |
+| Composer typing (37 keystrokes)    |                             n/a |                   2 |    83 (range 75 to 98) | 2.1 (range 1.2 to 2.5) | key-to-paint p50 24.0 ms, p95 60.4 ms, max 64.6 ms |
+
+#### Desktop Hidden-View Audit (`Chat (from Code)`, 1440x900)
+
+- `switchDurationMs`: `230 ms`, `longTasksDuringSwitch`: `2` (max `114 ms`), `domMutationsWhileIdle`: `81`, `styleRecalcsWhileIdle`: `152`, `layoutsWhileIdle`: `150`.
+
+### Hotspot Investigated
+
+- **Target**: Desktop Code-to-Chat idle layout churn (`152` style recalculations, `150` layouts, and `81` DOM mutations during the 2.5s settle window) from `MemoryOrb` (`src/components/chat/MemoryOrb.tsx` and `src/components/chat/MemoryOrb.css`).
+- **Mutation + CPU profile finding**: `attributes:style@SPAN.ditto-memory-orb-idle` accounted for `68` of the `81` DOM mutations during the 2.5s window. `MemoryOrb` ran a 30 fps JS `requestAnimationFrame` loop that mutated `layer.style.backgroundPosition` on every sprite frame, and `.ditto-memory-orb` lacked CSS containment (`contain: strict`), triggering continuous style recalculation and layout work while idle whenever a departed sidebar agent displayed `MemoryOrb`.
+
+### Experiment 6 (Kept)
+
+- **Change**:
+  - In `src/components/chat/MemoryOrb.css`, added `contain: strict` to `.ditto-memory-orb` and replaced the JS `background-position` frame stepping with a pure CSS GPU-composited `@keyframes ditto-memory-orb-idle-frames` animation on `transform: translate3d(...)` (`2.6s step-end infinite`, `1100% x 880%` layer offset `-5% / -5%` to match the prior 1.1x centered scale), controlled by `animation-play-state` via `data-motion="running" | "paused"` and disabled under `prefers-reduced-motion: reduce`.
+  - In `src/components/chat/MemoryOrb.tsx`, removed the JS `requestAnimationFrame` idle loop and unused `idleLayer` / `idleElapsedMs` state.
+- **Re-measure (same `bx_sanh3zg3` sandbox)**:
+  - Desktop `Chat (from Code)`:
+    - `styleRecalcsWhileIdle`: `152` -> `4` (`-97.4%`)
+    - `layoutsWhileIdle`: `150` -> `4` (`-97.3%`)
+    - `domMutationsWhileIdle`: `81` -> `6` (`-92.6%`)
+    - `switchDurationMs`: `230 ms` -> `182 ms` (`-20.9%`)
+    - `longTasksDuringSwitch`: `2` -> `1` (`-50%`, max `114 ms` -> `108 ms`)
+  - Android PWA (3-run medians, 4x CPU throttle):
+    - New-agent button: `333.42 ms` (range `323.10` to `455.56 ms`), `2` long tasks (max `157 ms`)
+    - Agent switching: `303.71 ms` (range `293.01` to `325.43 ms`, `-1.44 ms`), `1` long task (max `137 ms`, down from `147 ms`)
+    - Thread open (`sim-history-long`): `311.21 ms` (range `298.59` to `323.55 ms`), `1` long task (max `243 ms`)
+    - Scroll in long thread (5 DOM rows): `0 / 0` jank, max frame `16.8 ms`, `0` long tasks
+    - Composer typing (37 keystrokes): key-to-paint p50 `22.8 ms` (down from `24.0 ms`), p95 `67.8 ms`, max `79.6 ms`, input delay p95 `3.3 ms`, `2` long tasks
+- **Validation (Boat `bx_sanh3zg3`)**:
+  - `bunx vitest run src/components/shell/PixelAvatar.test.tsx src/components/shell/StudioRail.test.tsx src/components/shell/BotSidebar.test.tsx` (3 files, 114/114 tests passed)
+  - `bun run format:check` (passed)
+  - `bun run lint` (`0` warnings, `0` errors)
+  - `bun run typecheck` (passed)
+- **Decision**: **Kept**. Eliminated 97% of idle style recalculations and layouts on `Chat (from Code)` and cut Code-to-Chat switch duration by 20.9% with zero visual or behavioral change.
+- **Next hypotheses**:
+  1. **Mobile `threadOpen` 225 ms long task**: Profile the `sim-history-long` thread open click on mobile to isolate why opening a 5-row thread blocks the main thread for >200 ms under 4x CPU throttle.
+  2. **Desktop DOM node & heap growth across switches**: Investigate why switching Chat -> Code -> Chat -> Settings -> Chat grows DOM nodes from `5,175` to `9,970` and leaves two `[data-main-surface="settings"]` nodes mounted on return.
+
+## Run 6 (2026-12-17)
+
+- **Environment**: Boat sandbox `bx_6xvue8p6` (`ditto-build-peyton-xlarge`, 16 vCPU, AMD EPYC), Chromium headless via Playwright 1.66.0, Android Pixel 7 viewport (`412x915`, `isMobile: true`, `hasTouch: true`), `4x` CPU throttle (`Emulation.setCPUThrottlingRate`), 3 runs per measurement.
+
+## Run 7 (2026-12-18)
+
+- **Environment**: Boat sandbox `bx_sanh3zg3` (`ditto-build-1`, 16 vCPU, AMD EPYC), Chromium headless via Playwright 1.66.0, Android Pixel 7 viewport (`412x915`, `isMobile: true`, `hasTouch: true`), `4x` CPU throttle (`Emulation.setCPUThrottlingRate`), 3 runs per measurement.
+- **Probe scripts**: `scripts/tests/android-pwa-perf-probe.ts` and `scripts/tests/simulator-hidden-views-audit.ts` (1440x900 desktop viewport).
+
+### Baseline Numbers (3-run medians)
+
+| Flow                               |             Click-to-visible (ms) | Long tasks (>50 ms) |     Long task max (ms) |     Input delay p95 (ms) |                        Scroll jank (>32 ms / >50 ms) |
+| ---------------------------------- | --------------------------------: | ------------------: | ---------------------: | -----------------------: | ---------------------------------------------------: |
+| New-agent button                   | 1005.60 (range 860.26 to 1033.56) |                   3 | 384 (range 342 to 405) |                      n/a |                                                  n/a |
+| Agent switching                    |   733.74 (range 707.53 to 757.56) |                   3 | 279 (range 258 to 314) |                      n/a |                                                  n/a |
+| Thread open (`sim-history-long`)   |  865.03 (range 810.13 to 1112.08) |                   2 | 534 (range 505 to 702) |                      n/a |                                                  n/a |
+| Scroll in long thread (6 DOM rows) |                               n/a |                   0 |                      0 |                      n/a |                            0 / 0 (max frame 16.8 ms) |
+| Composer typing (37 keystrokes)    |                               n/a |                   2 | 204 (range 189 to 237) | 12.6 (range 8.4 to 16.8) | key-to-paint p50 27.7 ms, p95 141.5 ms, max 197.6 ms |
+| Flow                               |             Click-to-visible (ms) | Long tasks (>50 ms) |     Long task max (ms) |     Input delay p95 (ms) |                        Scroll jank (>32 ms / >50 ms) |
+| ---------------------------------- |   ------------------------------: | ------------------: | ---------------------: |   ---------------------: |   -------------------------------------------------: |
+| New-agent button                   |   389.31 (range 344.10 to 421.81) |                   2 | 154 (range 153 to 155) |                      n/a |                                                  n/a |
+| Agent switching                    |   273.01 (range 257.93 to 278.09) |                   1 | 139 (range 131 to 141) |                      n/a |                                                  n/a |
+| Thread open (`sim-history-long`)   |   368.49 (range 362.21 to 403.11) |                   2 | 230 (range 226 to 242) |                      n/a |                                                  n/a |
+| Scroll in long thread (6 DOM rows) |                               n/a |                   0 |                      0 |                      n/a |                            0 / 0 (max frame 16.8 ms) |
+| Composer typing (37 keystrokes)    |                               n/a |                   2 |   86 (range 78 to 134) |   2.2 (range 1.0 to 2.5) |   key-to-paint p50 22.3 ms, p95 71.8 ms, max 86.1 ms |
+
+### Desktop Hidden-Views Audit Baseline (1440x900, Flag OFF)
+
+| View             | Switch time (ms) | Long tasks >= 50 ms (switch) | Max long task (ms) | DOM mutations (idle 2.5s) | Style recalcs / Layouts (idle) | JS Heap Used (MB) | DOM Nodes |
+| ---------------- | ---------------: | ---------------------------: | -----------------: | ------------------------: | -----------------------------: | ----------------: | --------: |
+| Chat (initial)   |              n/a |                            0 |                  0 |                         6 |                          7 / 7 |              42.8 |      4873 |
+| Code             |              189 |                            1 |                 57 |                         9 |                          3 / 0 |              54.0 |      5700 |
+| Chat (from Code) |              431 |                            2 |                250 |                        84 |                      146 / 143 |              64.2 |      7402 |
+| Settings         |              880 |                            3 |                178 |                         9 |                          3 / 0 |              52.9 |      7921 |
+| Chat (return)    |              128 |                            1 |                 52 |                         9 |                          3 / 0 |              68.6 |      9547 |
+
+Note: `Chat (from Code)` still exhibits `146` style recalcs / `143` layouts during the 2.5s idle settle window; `MemoryOrb` idle rAF work is already addressed in open PR `#5563` and was not touched in this run.
+
+### Hotspots Profiled (CDP CPU + Performance.getMetrics, 4x CPU throttle)
+
+- **New-agent button**: `RecalcStyleCount=31` (`268.5 ms`), `LayoutCount=25` (`34.4 ms`), `ScriptDuration=254.1 ms`; top app frame `isFocusable` (`src/lib/modal-accessibility.ts`, `73.5 ms`).
+- **Thread open (`sim-history-long`)**: `RecalcStyleCount=20` (`212.1 ms`), `ScriptDuration=702.4 ms`; top non-devtools app frames `readChatScroll` (`55.7 ms`) and `eq` (`52.8 ms`).
+- **Composer typing (20 chars)**: `RecalcStyleCount=45` (`162.9 ms`), **`LayoutCount=64`** (`50.7 ms`), `ScriptDuration=433.0 ms`; top app frames `publishComposerGrowth` (`27.2 ms`), `matchQuery` (`21.4 ms`), `serializePersistedCache` (`11.4 ms`), `measureComposerTextWidth` (`5.9 ms`).
+
+### Experiment 6 (Reverted)
+
+- **Hypothesis**: In `src/components/SendMessage.tsx`, `publishComposerGrowth` runs on every mobile keystroke via a `createEffect` subscribed to `composerText()` and reads `form.offsetHeight`, forcing a synchronous layout even while the composer is a fixed-height compact pill (`!composerExpanded && !isVoiceRecording && !hasComposerAttachments` with `measuredCompactFormHeight !== null`). Short-circuiting to `--composer-growth: 0px` in that compact state should avoid forced layouts during compact typing.
+- **Re-measure (3-run medians, same `bx_6xvue8p6` sandbox)**:
+  - Composer typing: key-to-paint p50 `27.7 ms` -> `25.9 ms` (range `24.9` to `28.9 ms` vs baseline `25.3` to `28.3 ms`), p95 `141.5 ms` -> `139.1 ms` (range `138.9` to `163.9 ms` vs baseline `130.8` to `157.5 ms`), max `197.6 ms` -> `167.6 ms` (range `144.4` to `184.9 ms` vs baseline `173.2` to `218.5 ms`), long tasks `2` -> `2` (max `204 ms` -> `190 ms`, total `380 ms` -> `365 ms`).
+  - Other flows: New-agent `824.04 ms`, Agent switching `684.34 ms`, Thread open `901.76 ms`, Scroll `0 / 0` jank.
+- **Decision**: **Reverted**. Every `composerTyping` metric range overlapped with the baseline (e.g., p95 `138.9 to 163.9 ms` vs `130.8 to 157.5 ms`, max `144.4 to 184.9 ms` vs `173.2 to 218.5 ms`, and the two ~180 to 230 ms long tasks remained). Those two blocking long tasks come from the compact-to-expanded transition (`playComposerMorph`) and post-expansion `useAutoResizeTextarea` / query cache serialization rather than compact-pill `form.offsetHeight` reads.
+- **Next hypotheses**:
+  1. **Composer typing long tasks (2x ~190 ms)**: Profile the exact frames inside the two >150 ms long tasks during `composerTyping` (`playComposerMorph` / `captureComposerMorph` on compact-to-expanded transition and `serializePersistedCache` / `matchQuery` triggered during typing).
+  2. **Desktop hidden-views audit**: Once `#5563` lands, re-measure `Chat (from Code)` and target `Settings` open (`880 ms`, 3 long tasks, max `178 ms`) and DOM node growth (`4873` -> `9547`).
+
+### Limitations / Not Measured in Run 6
+
+- **Real Android device / installed PWA**: Measured in headless Chromium with Pixel 7 mobile emulation and 4x CPU throttling against the simulator build, not on a physical Android phone.
+- **Long-thread scroll DOM depth**: `sim-history-long` rendered `5` DOM rows in the initial viewport, so scroll jank at 100+ hydrated rows was not exercised.
+  | Chat (initial) | n/a | 0 | 0 | 9 | 8 / 8 | 42.4 | 5095 |
+  | Code | 101 | 0 | 0 | 9 | 3 / 0 | 53.9 | 5915 |
+  | Chat (from Code) | 193 | 1 | 112 | 6 | 4 / 4 | 64.1 | 7440 |
+  | Settings | 578 | 2 | 87 | 9 | 3 / 0 | 45.7 | 7357 |
+  | Chat (return) | 57 | 0 | 0 | 9 | 3 / 0 | 61.3 | 8791 |
+
+### Hotspot Investigated
+
+- **Target**: `LiveModeDock` (`src/components/live/LiveModeDock.tsx`) `measure` callback (`29.6 ms` self time in CDP CPU profile during `threadOpen`, triggering synchronous `dockRef.getBoundingClientRect()` style/layout recalculations).
+- **Root cause**: `LiveModeDock` stays mounted at app root even when no live call is active (`view() !== "orb"`, where `.live-dock-hidden` hides the dock with `display: none`). Its `createEffect` still instantiated a `ResizeObserver` observing `dockRef` and every `liveDockObstacles()` element (including the chat composer shell) plus `window` and `visualViewport` resize listeners. Every drawer toggle, modal open, thread switch, or composer resize fired `scheduleMeasure()` -> `requestAnimationFrame` -> `dockRef.getBoundingClientRect()`, forcing a synchronous layout only to read `dock.width === 0` and call `setLift(0)`.
+
+### Experiment 7 (Kept)
+
+- **Change**: In `src/components/live/LiveModeDock.tsx`, gate the `ResizeObserver`, `window`/`visualViewport` resize listeners, and `scheduleMeasure()` on `view() === "orb"`, cancelling any pending animation frame and resetting `lift` to `0` whenever `view() !== "orb"`. Added a unit test in `src/components/live/LiveModeDock.test.tsx` verifying `ResizeObserver` is not attached while hidden, attaches when `orb` becomes active, and disconnects on exit.
+- **Re-measure (3-run medians, same `bx_sanh3zg3` sandbox)**:
+  - New-agent button: click-to-visible `389.31 ms` -> `326.42 ms` (range `307.15` to `327.97 ms` vs baseline `344.10` to `421.81 ms`, `-62.89 ms` / `-16.2%`, non-overlapping), long tasks `2` -> `1`, long task total `210 ms` -> `140 ms` (`-33.3%`), long task max `154 ms` -> `140 ms` (range `138` to `143 ms` vs `153` to `155 ms`, `-9.1%`, non-overlapping).
+  - Agent switching: click-to-visible `273.01 ms` -> `259.78 ms` (`-4.8%`), long task max `139 ms` -> `127 ms` (`-8.6%`).
+  - Thread open (`sim-history-long`): click-to-visible `368.49 ms` -> `373.60 ms` (within noise), long task total `352 ms` -> `342 ms`, long task max `230 ms` -> `223 ms`.
+  - Scroll in long thread (6 DOM rows): `0 / 0` jank, max frame `16.8 ms`, `0` long tasks.
+  - Composer typing (37 keystrokes): key-to-paint p50 `22.3 ms` -> `21.5 ms`, p95 `71.8 ms` -> `70.1 ms`, max `86.1 ms` -> `71.7 ms` (`-16.7%`), long task total `161 ms` -> `144 ms` (`-10.6%`), long task max `86 ms` -> `83 ms`.
+  - Desktop Hidden-Views Audit (1440x900): Settings open `578 ms` -> `475 ms` (`-17.8%`), Settings max long task `87 ms` -> `53 ms` (`-39.1%`), Settings idle DOM mutations `9` -> `6`, Code switch `101 ms` -> `85 ms`.
+- **Validation (Boat `bx_sanh3zg3`)**:
+  - `bunx vitest run src/components/live/LiveModeDock.test.tsx` (1 file, 46/46 tests passed)
+  - `bun run format:check`, `bun run lint`, and `bun run typecheck` (passed)
+- **Decision**: **Kept**. Eliminates idle `ResizeObserver` and forced `getBoundingClientRect()` layout work whenever no live call is active, with non-overlapping improvements on New-agent click-to-visible (`-16.2%`), New-agent max long task (`-9.1%`), New-agent total long task time (`-33.3%`), Composer typing max (`-16.7%`), and Desktop Settings switch (`-17.8%`, max long task `-39.1%`).
+- **Next hypotheses**:
+  1. **Composer morph layout thrashing (`src/components/composer/composerShape.ts`)**: `playComposerMorph` interleaves `prev.cancel()`, `el.getBoundingClientRect()`, and `el.animate()` in a single loop over `MORPH_SELECTORS`, forcing repeated synchronous layouts on compact-to-expanded transitions during typing. Batching reads before writes should cut the two ~80 ms composer typing long tasks.
+  2. **Desktop hidden-view DOM node growth (`5095` -> `8791`)**: Profile why returning to Chat after Settings retains `settings(display:flex)` surfaces and `+3,696` DOM nodes.
+
+### Limitations / Not Measured in Run 7
+
+- **Real Android device / installed PWA**: Measured in headless Chromium with Pixel 7 mobile emulation and 4x CPU throttling against the simulator build, not on a physical Android phone.
+- **Long-thread scroll DOM depth**: `sim-history-long` rendered `6` DOM rows in the initial viewport, so scroll jank at 100+ hydrated rows was not exercised.
+
+## Run 8 (2026-12-19)
+
+- **Environment**: Boat sandbox `bx_mcqqzvnj` (`ditto-build-peyton-default-aea9a6`, 4 vCPU / 8 GB, AMD EPYC), Chromium headless via Playwright 1.66.1 (`chromium-1260`), Android Pixel 7 viewport (`412x915`, `isMobile: true`, `hasTouch: true`), `4x` CPU throttle (`Emulation.setCPUThrottlingRate`), 3 runs per measurement.
+- **Probe scripts**: `scripts/tests/android-pwa-perf-probe.ts` and `scripts/tests/simulator-hidden-views-audit.ts` (`1440x900` desktop viewport).
+
+### Baseline Numbers (3-run medians)
+
+| Flow                               |           Click-to-visible (ms) | Long tasks (>50 ms) |     Long task max (ms) |   Input delay p95 (ms) |                      Scroll jank (>32 ms / >50 ms) |
+| ---------------------------------- | ------------------------------: | ------------------: | ---------------------: | ---------------------: | -------------------------------------------------: |
+| New-agent button                   | 360.21 (range 315.47 to 464.77) |                   2 | 110 (range 106 to 147) |                    n/a |                                                n/a |
+| Agent switching                    | 256.96 (range 246.02 to 464.77) |                   1 | 127 (range 115 to 188) |                    n/a |                                                n/a |
+| Thread open (`sim-history-long`)   | 349.26 (range 337.08 to 448.24) |                   2 | 224 (range 193 to 261) |                    n/a |                                                n/a |
+| Scroll in long thread (6 DOM rows) |                             n/a |                   0 |                      0 |                    n/a |                          0 / 0 (max frame 16.8 ms) |
+| Composer typing (37 keystrokes)    |                             n/a |                   2 |    89 (range 86 to 92) | 2.3 (range 1.9 to 3.9) | key-to-paint p50 22.0 ms, p95 63.2 ms, max 75.2 ms |
+
+### Desktop Hidden-Views Audit Baseline (1440x900, Flag OFF)
+
+| View             | Switch time (ms) | Long tasks >= 50 ms (switch) | Max long task (ms) | DOM mutations (idle 2.5s) | Style recalcs / Layouts (idle) | JS Heap Used (MB) | DOM Nodes |
+| ---------------- | ---------------: | ---------------------------: | -----------------: | ------------------------: | -----------------------------: | ----------------: | --------: |
+| Chat (initial)   |              n/a |                            0 |                  0 |                         6 |                          8 / 8 |              40.7 |      4508 |
+| Code             |               86 |                            0 |                  0 |                         6 |                          2 / 0 |              52.3 |      5330 |
+| Chat (from Code) |              188 |                            1 |                106 |                         6 |                          3 / 3 |              62.2 |      6850 |
+| Settings         |              493 |                            2 |                 75 |                         9 |                          3 / 0 |              45.0 |      6818 |
+| Chat (return)    |               88 |                            0 |                  0 |                         9 |                          3 / 0 |              60.6 |      8252 |
+
+### Experiment 8 (Reverted)
+
+- **Hypothesis**: In `src/components/composer/composerShape.ts`, `playComposerMorph` loops over `MORPH_SELECTORS` (3 elements) and interleaves `prev.cancel()`, `el.getBoundingClientRect()`, and `el.animate()` in the same loop, forcing repeated synchronous layouts on compact-to-expanded transitions during typing. Separating cancel, layout-read, and animate into three batched phases should reduce the two ~89 ms long tasks during `composerTyping`.
+- **Re-measure (3-run medians, same `bx_mcqqzvnj` sandbox)**:
+  - Composer typing (37 keystrokes): key-to-paint p50 `22.0 ms` -> `21.7 ms` (range `20.8` to `25.6 ms` vs baseline `19.0` to `23.4 ms`), p95 `63.2 ms` -> `67.1 ms` (range `62.6` to `74.1 ms` vs baseline `62.6` to `72.1 ms`), max `75.2 ms` -> `68.6 ms` (range `67.4` to `81.5 ms` vs baseline `66.5` to `78.0 ms`), long tasks `2` -> `2`, long task total `151 ms` -> `143 ms` (range `139` to `179 ms` vs baseline `148` to `155 ms`), long task max `89 ms` -> `83 ms` (range `77` to `115 ms` vs baseline `86` to `92 ms`).
+  - Other flows: New-agent `392.04 ms` (2 long tasks), Agent switching `250.95 ms` (1 long task), Thread open `410.15 ms` (2 long tasks, max `253 ms`), Scroll `0 / 0` jank.
+- **Validation**: `bunx vitest run src/components/composer/composerShape.test.ts` (9/9 passed) before revert.
+- **Decision**: **Reverted**. Every `composerTyping` metric range overlapped with the baseline, and both ~80 to 115 ms long tasks remained intact. `playComposerMorph` only runs on the single compact-to-expanded transition and has no active prior animation to cancel on the first expansion, so the two blocking typing long tasks come from downstream Solid reactive updates / query cache persistence (`serializePersistedCache`) rather than FLIP animation read/write interleaving.
+- **Next hypotheses**:
+  1. **Mobile `threadOpen` 224 ms max long task**: Capture a focused CDP CPU profile during the `sim-history-long` click-to-visible window to isolate the dominant JS/style work inside the 224 ms main-thread block.
+  2. **Composer typing 2x ~89 ms long tasks**: Profile the exact call stacks of the two >50 ms typing tasks (checking `serializePersistedCache` debounce/idle scheduling and `SendMessage.tsx` keystroke subscribers).
+  3. **Desktop Settings open (`493 ms`, 2 long tasks) and DOM node growth (`4508` -> `8252`)**: Investigate why `Chat (return)` in `simulator-hidden-views-audit.ts` retains two `[data-main-surface="settings"]` nodes and `+3,744` DOM nodes.
+
+### Limitations / Not Measured in Run 8
+
+- **Real Android device / installed PWA**: Measured in headless Chromium with Pixel 7 mobile emulation and 4x CPU throttling against the simulator build, not on a physical Android phone.
+- **Long-thread scroll DOM depth**: `sim-history-long` rendered `6` DOM rows in the initial viewport, so scroll jank at 100+ hydrated rows was not exercised.

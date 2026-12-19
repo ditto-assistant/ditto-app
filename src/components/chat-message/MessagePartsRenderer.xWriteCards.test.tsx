@@ -166,7 +166,7 @@ const render: typeof renderWithoutClient = (ui, options) =>
     ),
   })
 
-function xWriteParts(status: string): ContentV2[] {
+function xWriteParts(status: string, rejected = false): ContentV2[] {
   return [
     {
       type: "tool_call",
@@ -186,6 +186,9 @@ function xWriteParts(status: string): ContentV2[] {
           ok: true,
           kind: "x_write_proposal",
           status,
+          ...(rejected
+            ? { outcome: "failed", error: "X rejected the request: HTTP 404" }
+            : {}),
           executionTarget: "device_local",
           neverAutoPost: true,
           requiresExplicitApproval: true,
@@ -193,8 +196,9 @@ function xWriteParts(status: string): ContentV2[] {
           spec: {
             proposalId: "prop-render-1",
             toolCallId: "call-x-1",
-            toolName: "x_create_post",
-            action: "create_post",
+            toolName: rejected ? "x_reply_post" : "x_create_post",
+            action: rejected ? "reply_post" : "create_post",
+            ...(rejected ? { targetPostId: "2130000000000000001" } : {}),
             editable: true,
             text: "Hello X",
             maxLength: 280,
@@ -213,6 +217,20 @@ describe("MessagePartsRenderer X write proposal rendering", () => {
   afterEach(() => {
     cleanup()
     vi.clearAllMocks()
+  })
+
+  it("keeps the rejected reply available for recovery without enabling another direct send", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={xWriteParts("failed", true)}
+        compactAssistant={true}
+        keyPrefix="x-failed"
+      />
+    ))
+    expect(
+      (screen.getByTestId("x-write-approve-button") as HTMLButtonElement)
+        .disabled
+    ).toBe(true)
   })
 
   it("renders XWriteApprovalCard for awaiting_confirmation proposals", () => {

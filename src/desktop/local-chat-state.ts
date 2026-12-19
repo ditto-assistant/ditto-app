@@ -830,11 +830,20 @@ export function localConnection(session: Session): Connection | null {
   const shortLabel = localAccountShortLabel(matchedAccount)
   const deviceNoun =
     selection.service === "googlemessages" ? "this computer" : "this Mac"
-  const sendHint = !canSendLocally(selection)
-    ? `This ${localServiceName(selection.service)} group is read-only on ${deviceNoun}`
-    : connected.length > 1 && shortLabel
-      ? `Sends as ${shortLabel} from ${deviceNoun}`
-      : `Sends as you from ${deviceNoun}`
+  const canSend = canSendLocally(selection, status)
+  const sendHint = !canSend
+    ? selection.service === "googlemessages"
+      ? "Read-only access to recent texts. Attachments are unavailable."
+      : `This ${localServiceName(selection.service)} group is read-only on ${deviceNoun}`
+    : selection.service === "googlemessages" &&
+        (status?.pairingMethod === "web" ||
+          selection.conversation.pairingMethod === "web")
+      ? status?.sendInDitto
+        ? "Text only. Sends from Ditto."
+        : "Text only. Confirm each send or enable sending in Account."
+      : connected.length > 1 && shortLabel
+        ? `Sends as ${shortLabel} from ${deviceNoun}`
+        : `Sends as you from ${deviceNoun}`
   return {
     id: targetAccountId
       ? `desktop-local:${selection.service}:${targetAccountId}`
@@ -851,7 +860,7 @@ export function localConnection(session: Session): Connection | null {
     isCatchingUp: false,
     lastError: "",
     capabilities: {
-      canSend: accountConnected && canSendLocally(selection),
+      canSend: accountConnected && canSend,
       canSendTyping: selection.service === "discord" && accountConnected,
       sendHint,
       sendMode: "user",

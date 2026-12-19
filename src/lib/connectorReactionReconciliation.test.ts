@@ -640,5 +640,46 @@ describe("connector reaction reconciliation", () => {
       )
       expect(pending.message.reactions).toEqual([heart])
     })
+
+    it("does not roll back an expired intent on late HTTP failure", () => {
+      const pending = beginConnectorReactionIntent(
+        scope,
+        message([thumbs]),
+        "❤️",
+        "request-late-fail",
+        1_000
+      )
+      const afterExpiry = 1_000 + CONNECTOR_REACTION_INTENT_TTL_MS
+      expect(
+        failConnectorReactionIntent(scope, pending.sequence, afterExpiry)
+      ).toBeNull()
+      // Expiry timer still observes the expired intent and requests a fresh read.
+      expect(
+        expireConnectorReactionIntent(scope, pending.sequence, afterExpiry)
+      ).toBe(true)
+    })
+
+    it("preserves acknowledged status on late HTTP failure after expiry", () => {
+      const pending = beginConnectorReactionIntent(
+        scope,
+        message([thumbs]),
+        "❤️",
+        "request-ack-late-fail",
+        1_000
+      )
+      expect(
+        reconcileConnectorReactionMessage(
+          scope,
+          message([heart]),
+          "socket",
+          undefined,
+          1_500
+        )?.reactions
+      ).toEqual([heart])
+      const afterExpiry = 1_000 + CONNECTOR_REACTION_INTENT_TTL_MS
+      expect(
+        failConnectorReactionIntent(scope, pending.sequence, afterExpiry)
+      ).toEqual({ acknowledged: true, rollback: null })
+    })
   })
 })

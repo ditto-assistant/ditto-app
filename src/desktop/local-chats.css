@@ -1861,3 +1861,82 @@
     animation: none;
   }
 }
+
+.ditto-local-setup.ditto-gm-setup {
+  justify-content: safe center;
+  padding: clamp(16px, 5vw, 40px);
+  gap: 14px;
+}
+.ditto-gm-setup > * {
+  flex-shrink: 0;
+}
+.ditto-gm-setup > h2 {
+  font-size: 22px;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+.ditto-gm-setup > p {
+  max-width: 380px;
+  font-size: 14px;
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+.ditto-gm-setup .ditto-local-setup-actions,
+.ditto-gm-options {
+  width: min(100%, 360px);
+}
+.ditto-gm-setup .ditto-local-setup-actions {
+  margin-top: 8px;
+}
+.ditto-gm-setup button.ditto-gm-disclosure,
+.ditto-gm-setup summary.ditto-gm-disclosure {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  box-sizing: border-box;
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  color: var(--ditto-muted);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  min-height: 42px;
+  padding: 8px 2px;
+  text-align: left;
+}
+.ditto-gm-disclosure::-webkit-details-marker {
+  display: none;
+}
+.ditto-gm-setup .ditto-gm-disclosure:hover {
+  color: var(--foreground, currentColor);
+}
+.ditto-gm-disclosure[aria-expanded="true"] svg,
+.ditto-gm-options details[open] summary svg {
+  transform: rotate(180deg);
+}
+.ditto-gm-alternatives {
+  display: grid;
+  gap: 10px;
+  padding: 6px 0 16px;
+  text-align: left;
+}
+.ditto-gm-alternatives p {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.ditto-gm-setup > p.ditto-gm-profile {
+  font-size: 12px;
+  margin-top: -5px;
+}
+.ditto-gm-setup > p.ditto-gm-consent {
+  font-size: 13px;
+  padding: 12px 14px;
+  width: min(100%, 360px);
+  box-sizing: border-box;
+  border-radius: 10px;
+  background: color-mix(in oklch, var(--primary) 5%, transparent);
+}

@@ -63,6 +63,8 @@ export type DittoDesktopGoogleMessagesSignInResult =
   | { ok: false; code: "closed" | "timeout" | "superseded" | "failed" }
 
 export interface DittoDesktopGoogleMessagesAPI {
+  supportsWebPairing?: boolean
+  setSending?(id: string, enabled: boolean): Promise<boolean>
   openPrivateWindow?(): Promise<{ ok: boolean }>
   signIn(): Promise<DittoDesktopGoogleMessagesSignInResult>
   cancelSignIn(): Promise<{ ok: boolean }>
@@ -1833,6 +1835,7 @@ export interface DesktopXWriteProposalStatus {
 }
 
 export interface DesktopXWriteCapabilities {
+  readonly browserReplySupported?: boolean
   readonly encryptedDmSupported: boolean
 }
 

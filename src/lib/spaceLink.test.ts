@@ -100,3 +100,14 @@ describe("subscription links", () => {
     }
   )
 })
+
+it("preserves campaign tags without forwarding routing or credentials", () => {
+  expect(
+    subscriptionDestination(
+      "heydittoai/novelty-search",
+      "?utm_source=x&utm_campaign=novelty&twclid=123&graph=other&token=secret&redirect=evil"
+    )
+  ).toBe(
+    "/?subscribe=@heydittoai/novelty-search&utm_source=x&utm_campaign=novelty&twclid=123"
+  )
+})

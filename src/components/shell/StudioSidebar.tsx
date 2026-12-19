@@ -37,6 +37,7 @@ import { useShellChrome } from "@/components/onboarding/conversationalOnboarding
 import { destinationForSurface, shouldShowChatHistory } from "@/lib/shell"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { activeGraphIsStudent } from "@/lib/studentPrivateThread"
+import { useCourseHomeShowing } from "@/hooks/useSpaceCourse"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useAuth } from "@/hooks/useAuth"
 import { useStartFeedbackReport } from "@/hooks/useStartFeedbackReport"
@@ -62,6 +63,9 @@ import "./MobileHome.css"
 
 // DITTO-2802: the Files module (and the document editor behind it) loads
 // when the Files panel opens, not with the shell.
+const CourseOutlineNav = lazy(
+  () => import("@/components/course/CourseOutlineNav")
+)
 const FilesSidebarDirectory = lazy(() =>
   import("../files/FilesSurface").then((module) => ({
     default: module.FilesSidebarDirectory,
@@ -279,6 +283,7 @@ function StudioDesktopSidebar(props: {
   const navigation = useShellNavigation()
   const activeGraph = useActiveGraphState()
   const isStudent = () => activeGraphIsStudent(activeGraph())
+  const courseShowing = useCourseHomeShowing()
   const settingsActive = () => mainSurface() === "settings"
   const destination = () => destinationForSurface(mainSurface())
   const filesActive = () => destination() === "files"
@@ -292,9 +297,11 @@ function StudioDesktopSidebar(props: {
       : codeActive()
         ? t(msg("Code"))
         : filesActive()
-          ? isStudent()
-            ? t(msg("Lessons"))
-            : t(msg("Library"))
+          ? courseShowing()
+            ? t(msg("Course"))
+            : isStudent()
+              ? t(msg("Lessons"))
+              : t(msg("Library"))
           : studioActive()
             ? t(msg("Studio"))
             : destination() === "friends"
@@ -415,7 +422,12 @@ function StudioDesktopSidebar(props: {
                   </p>
                 }
               >
-                <FilesSidebarDirectory />
+                <Show
+                  when={courseShowing()}
+                  fallback={<FilesSidebarDirectory />}
+                >
+                  <CourseOutlineNav />
+                </Show>
               </Loading>
             </Errored>
           </div>

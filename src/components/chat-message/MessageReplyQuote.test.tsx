@@ -11,7 +11,8 @@ describe("MessageReplyQuote", () => {
           pairID: "pair-1",
           role: "assistant",
           available: true,
-          preview: "The value is MARIGOLD-73.",
+          preview:
+            "Connected as **reader@example.org** — [details](https://example.org) and `code`.",
         }}
         speakerLabel="Ditto"
         onJump={onJump}
@@ -21,7 +22,14 @@ describe("MessageReplyQuote", () => {
     const button = getByTestId("message-reply-quote")
     expect(button.tagName).toBe("BUTTON")
     expect(button.textContent).toContain("Ditto")
-    expect(button.textContent).toContain("MARIGOLD-73")
+    expect(button.textContent).toContain(
+      "Connected as reader@example.org — details and code."
+    )
+    expect(button.querySelector("strong")?.textContent).toBe(
+      "reader@example.org"
+    )
+    expect(button.querySelector("code")?.textContent).toBe("code")
+    expect(button.querySelector("a, button, img")).toBeNull()
     expect(queryByTestId("message-reply-quote-unavailable")).toBeNull()
 
     fireEvent.click(button)

@@ -1,0 +1,29 @@
+{
+  "sections": [
+    {
+      "title": "Keep chat history moving",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Catch up without losing your place",
+          "description": "Chat keeps your reading position steady as newer messages arrive, and starts loading older messages sooner when you’re scrolling deep into a conversation."
+        }
+      ]
+    },
+    {
+      "title": "Reply with confidence",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See Markdown in reply previews",
+          "description": "Reply previews now render inline Markdown, making quoted messages easier to read before you send."
+        },
+        {
+          "type": "improved",
+          "title": "Send approved X replies through Ditto Browser",
+          "description": "Ditto Desktop now sends approved text replies through Ditto Browser and cleans up the dedicated X tab when X rejects a reply."
+        }
+      ]
+    }
+  ]
+}

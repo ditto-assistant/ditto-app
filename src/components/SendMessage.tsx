@@ -175,6 +175,7 @@ import {
   type PendingDeleteScope,
   setPendingDeleteHost,
 } from "@/lib/pendingMessageDeletes"
+import { ReplyPreview } from "./chat-message/ReplyPreview"
 import { useHistoryImportChat } from "./chat-message/historyImportChat"
 import {
   detectHistoryFile,
@@ -11756,7 +11757,9 @@ export default function SendMessage(props: SendMessageProps) {
                           class="mt-0.5 line-clamp-2 break-words text-xs text-muted-foreground"
                           data-testid="composer-reply-preview"
                         >
-                          {target().preview || t(msg("Quoted message"))}
+                          <ReplyPreview
+                            text={target().preview || t(msg("Quoted message"))}
+                          />
                         </p>
                       </Show>
                       <Show when={replyTargetError()}>

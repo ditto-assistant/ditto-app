@@ -103,7 +103,7 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
     ) => channelCall("files", service, options),
     channelLogin: (
       service: string,
-      options?: { addAccount?: boolean; method?: "google" | "qr" }
+      options?: { addAccount?: boolean; method?: "google" | "qr" | "web" }
     ) => channelCall("login", service, options),
     channelCancelLogin: (service: string) =>
       channelCall("cancel-login", service),
@@ -322,6 +322,9 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
   edgeNode: edgeNodePreload,
   egressTunnel: egressTunnelPreload,
   googleMessages: {
+    supportsWebPairing: true,
+    setSending: (id: string, enabled: boolean) =>
+      ipcRenderer.invoke("desktop:google-messages-sending", id, enabled),
     openPrivateWindow: () =>
       ipcRenderer.invoke("desktop:google-messages-window"),
     signIn: () => ipcRenderer.invoke("desktop:google-messages-sign-in"),

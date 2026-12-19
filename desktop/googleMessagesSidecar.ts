@@ -82,32 +82,32 @@ export interface GoogleMessagesSidecarManifest {
 /**
  * Pinned release manifest for `ditto-assistant/google-messages-bridge`.
  *
- * The SHA-256 digests below were verified against the public `v0.3.2` release,
+ * The SHA-256 digests below were verified against the public `v0.3.3` release,
  * which includes Developer ID-signed and notarized macOS binaries.
  */
 export const GOOGLE_MESSAGES_BRIDGE_MANIFEST: GoogleMessagesSidecarManifest = {
-  version: "v0.3.2",
+  version: "v0.3.3",
   repo: "ditto-assistant/google-messages-bridge",
   assets: {
     "darwin-arm64": {
       filename: "google-messages-bridge-darwin-arm64",
       sha256:
-        "e13ba4167f80b728d19c1def8493ed3ec88d88ed583217315ee9840a88f60098",
+        "f9c96344cfaa79352d4b2cf24f81a6e37012a75246007a8091e9c116de00652e",
     },
     "darwin-x64": {
       filename: "google-messages-bridge-darwin-x64",
       sha256:
-        "de38d96b5898119c86f7fe972aa92387580364e71df89545f04150eca23820c8",
+        "4cc40ef5c23f4d1a516da2efa3944a951cc651ba906d375a6a584d14fea0a3a4",
     },
     "linux-x64": {
       filename: "google-messages-bridge-linux-x64",
       sha256:
-        "c40c4173131d6afef884cf75cc3a6ac47af68a9a7d4d85b85722192cd4e21a19",
+        "133f31cd7f72d4c0c0c01ac21633a638544e098f72bedaee443e53175e0a34e5",
     },
     "win32-x64": {
       filename: "google-messages-bridge-win-x64.exe",
       sha256:
-        "6bdb9a54127684c618e22d1748b55258273a03ca05a094f3de6fdbf7145ca4fa",
+        "1574bd7192454adfc4ade64b3d46daff28756bd15f04949fb0ee0440d5258132",
     },
   },
 }

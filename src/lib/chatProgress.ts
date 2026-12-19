@@ -140,7 +140,7 @@ export function initialAppConnectedProgress(
     summary: t(msg("Connecting to your Gmail inbox")),
     icons: ["gmail"],
     phase: "tools",
-    detail: t(msg("First inbox scan usually takes 15–30 seconds")),
+    detail: t(msg("Looking for requests and deadlines")),
     updateId: 0,
     at: 0,
   }

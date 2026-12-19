@@ -105,6 +105,8 @@ export interface LocalGuildEmoji {
 
 export interface LocalConversation {
   id: string
+  pairingMethod?: "google" | "qr" | "web"
+  readOnly?: boolean
   accountId?: string
   title: string
   kind: string
@@ -213,8 +215,9 @@ export interface LocalStatus {
   addAccountPending?: boolean
   multiAccountSupported?: boolean
   multiAccountEnabled?: boolean
+  sendInDitto?: boolean
   pairingEmoji?: string
-  pairingMethod?: "google" | "qr"
+  pairingMethod?: "google" | "qr" | "web"
   qrDataUrl?: string
   qrExpiresAt?: string
   captchaExpiresAt?: string
@@ -346,8 +349,13 @@ export const localError = (error: unknown) =>
     /^Error invoking remote method '[^']+': (?:Error: )?/,
     ""
   )
-export const canSendLocally = (selection: LocalSelection) =>
+export const canSendLocally = (
+  selection: LocalSelection,
+  status?: LocalStatus
+) =>
   !!selection.conversation &&
+  !selection.conversation.readOnly &&
+  !(selection.service === "googlemessages" && status?.readOnly) &&
   selection.service !== "slack" &&
   (selection.service !== "imessage" ||
     (selection.conversation.kind === "direct" &&
@@ -990,7 +998,10 @@ export function localConnectorMessage(
       (message.author?.isSelf ? "You" : "Unknown"),
     senderAvatarUrl: safeRemoteURL(message.author?.avatarUrl),
     text: displayText,
-    sentAt: timestamp(message.timestamp),
+    sentAt:
+      !message.timestamp && service === "googlemessages"
+        ? ""
+        : timestamp(message.timestamp),
     editedAt: message.editedAt ? timestamp(message.editedAt) : "",
     replyToMessageId: message.replyToId ? prefix + message.replyToId : "",
     reactions: (message.reactions ?? [])
@@ -1074,9 +1085,10 @@ export async function sendLocalMessage(
     }[]
     retryActionId?: string
     localAccountId?: string
+    status?: LocalStatus
   }
 ) {
-  if (!canSendLocally(selection))
+  if (!canSendLocally(selection, options?.status))
     throw new Error(
       selection.service === "googlemessages"
         ? "This conversation is read-only on this computer."
@@ -1085,13 +1097,24 @@ export async function sendLocalMessage(
   const { service, conversation } = selection
   const files = options?.files ?? []
   if (service === "googlemessages") {
+    const webPairing =
+      conversation?.pairingMethod === "web" ||
+      options?.status?.pairingMethod === "web"
+    if (
+      webPairing &&
+      (files.length || options?.replyToMessageId || options?.mentions?.length)
+    ) {
+      throw new Error("This Google Messages session supports text only.")
+    }
     if (options?.replyToMessageId || options?.mentions?.length)
       throw new Error(
         "Google Messages currently supports text and attachments. Remove replies or mentions before sending."
       )
     const content = text.trim()
     if (!content && files.length === 0)
-      throw new Error("Enter a message or attach a file.")
+      throw new Error(
+        webPairing ? "Enter a message." : "Enter a message or attach a file."
+      )
     if (content.length > 8000)
       throw new Error("Enter a message under 8,000 characters.")
     if (files.length > MAX_GOOGLE_MESSAGES_ATTACHMENTS)
