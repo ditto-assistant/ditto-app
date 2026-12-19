@@ -103,13 +103,16 @@ const bot = {
 }
 const guild = { id: "999999999999999999", name: "Northstar Builders" }
 
-const mount = (disabled = false) => {
+const mount = (
+  disabled = false,
+  author?: { agentId: string; agentUserId: string; name: string }
+) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   render(() => (
     <QueryClientProvider client={client}>
-      <DiscordBYOBPanel disabled={disabled} />
+      <DiscordBYOBPanel disabled={disabled} author={author} />
     </QueryClientProvider>
   ))
   flush()
@@ -1136,7 +1139,46 @@ describe("Discord own-bot setup", () => {
       expect(screen.queryByRole("alert")).toBeNull()
     })
 
+    it("requires an explicit change for an existing server and sends the card author", async () => {
+      const author = {
+        agentId: "bf",
+        agentUserId: "u1",
+        name: "Beyond Finance",
+      }
+      state.bots = [bot]
+      state.installs = [ownInstall("ditto")]
+      api.guilds.mockResolvedValue({
+        ok: { ...current, guilds: [guild], interactionsEndpoint: "ok" },
+      })
+      api.connect.mockResolvedValue({ ok: ownInstall("ditto") })
+      mount(false, author)
+      const change = await screen.findByRole("button", {
+        name: "Change author for Northstar Builders to Beyond Finance",
+      })
+      expect(api.connect).not.toHaveBeenCalled()
+      expect(screen.queryByTestId("discord-own-bot-ready")).toBeNull()
+      fireEvent.click(change)
+      await vi.waitFor(() =>
+        expect(api.connect).toHaveBeenCalledWith(
+          owner,
+          "MY_BOT",
+          "",
+          guild.id,
+          undefined,
+          author
+        )
+      )
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "author wasn’t saved"
+      )
+    })
+
     it("is the same in the chat's inline setup card", async () => {
+      const author = {
+        agentId: "bf",
+        agentUserId: "u1",
+        name: "Beyond Finance",
+      }
       const { DiscordBotSetupCard } =
         await import("@/components/chat-message/DiscordBotSetupCard")
       const show = () => {
@@ -1145,7 +1187,7 @@ describe("Discord own-bot setup", () => {
         })
         render(() => (
           <QueryClientProvider client={client}>
-            <DiscordBotSetupCard />
+            <DiscordBotSetupCard author={author} />
           </QueryClientProvider>
         ))
         flush()
@@ -1156,7 +1198,7 @@ describe("Discord own-bot setup", () => {
       })
       api.connect.mockResolvedValue({ ok: ownInstall("northstar") })
       show()
-      await screen.findByTestId("discord-bot-setup-card")
+      await screen.findByText("Author · Beyond Finance")
       // The command field, the suggestion and a chosen name on connect.
       fireEvent.click(
         await screen.findByRole("button", { name: "Use /northstar" })
@@ -1172,12 +1214,15 @@ describe("Discord own-bot setup", () => {
           "MY_BOT",
           "",
           guild.id,
-          "northstar"
+          "northstar",
+          author
         )
       )
       // The confirmation names the active command there too.
       cleanup()
-      state.installs = [ownInstall("northstar")]
+      state.installs = [
+        { ...ownInstall("northstar"), settings: { discordAuthor: author } },
+      ]
       localStorage.setItem(`ditto.discordOwnBot.endpointSaved.${APP}`, "1")
       api.guilds.mockResolvedValue({
         ok: { ...current, commandName: "northstar", guilds: [guild] },
