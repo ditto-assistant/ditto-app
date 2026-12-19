@@ -77873,6 +77873,18 @@
     "When connecting Gmail, choose whether Ditto should scan recent emails for requests, deadlines, and replies you owe. Skip the scan to connect Gmail without an inbox review.": {
       "hash": "785b1172aef88b50",
       "source": "When connecting Gmail, choose whether Ditto should scan recent emails for requests, deadlines, and replies you owe. Skip the scan to connect Gmail without an inbox review."
+    },
+    "Keep your place when opening a memory": {
+      "hash": "2f40a2e486f27292",
+      "source": "Keep your place when opening a memory"
+    },
+    "Return to the memory card after viewing details": {
+      "hash": "4b415f391751b8c9",
+      "source": "Return to the memory card after viewing details"
+    },
+    "When you open a memory card while it is loading, keyboard focus now stays with the card. Closing the memory dialog returns focus there, so you can continue where you left off.": {
+      "hash": "dc82f00c19ae9dcf",
+      "source": "When you open a memory card while it is loading, keyboard focus now stays with the card. Closing the memory dialog returns focus there, so you can continue where you left off."
     }
   }
 }
