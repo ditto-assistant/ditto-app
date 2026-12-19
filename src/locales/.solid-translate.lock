@@ -78001,6 +78001,30 @@
     "Ditto couldn't check this invite link right now. Check your connection and try again.": {
       "hash": "f8d9268f2171d00e",
       "source": "Ditto couldn't check this invite link right now. Check your connection and try again."
+    },
+    "An earlier connection attempt can no longer interfere with a newer chat session, helping chat recover cleanly when you reconnect.": {
+      "source": "An earlier connection attempt can no longer interfere with a newer chat session, helping chat recover cleanly when you reconnect.",
+      "hash": "826cb4ff4576a910"
+    },
+    "Chat reliability": {
+      "source": "Chat reliability",
+      "hash": "3f19750cadbd15c2"
+    },
+    "More reliable chat reconnects": {
+      "source": "More reliable chat reconnects",
+      "hash": "7397213187f281c4"
+    },
+    "Clearer company invite link errors": {
+      "hash": "5dd8feff3d531f29",
+      "source": "Clearer company invite link errors"
+    },
+    "Company invitations": {
+      "hash": "dc3f6218c41db0fe",
+      "source": "Company invitations"
+    },
+    "Unknown invite links are now identified as invalid instead of showing a Join button. If an invite lookup fails temporarily, you can retry it.": {
+      "hash": "11610fe7aa0cd567",
+      "source": "Unknown invite links are now identified as invalid instead of showing a Join button. If an invite lookup fails temporarily, you can retry it."
     }
   }
 }
