@@ -94,7 +94,7 @@ describe("PersistedSetupTranscript", () => {
       "Thanks! Can I help with your email or calendar?"
     )
     expect(screen.getByTestId("persisted-inbox-connected")).toHaveTextContent(
-      "Gmail is connected. Scanning your recent inbox now — the first pass usually takes 15–30 seconds."
+      "Gmail is connected."
     )
   })
 
@@ -118,7 +118,7 @@ describe("PersistedSetupTranscript", () => {
     })
     render(() => <PersistedSetupTranscript />)
     expect(screen.getByTestId("persisted-inbox-connected")).toHaveTextContent(
-      "Gmail and Google Calendar are connected. Scanning your inbox and schedule now — the first pass usually takes 15–30 seconds."
+      "Gmail and Google Calendar are connected."
     )
   })
 
@@ -129,9 +129,7 @@ describe("PersistedSetupTranscript", () => {
     })
     render(() => <PersistedSetupTranscript />)
     const receipt = screen.getByTestId("persisted-inbox-connected")
-    expect(receipt).toHaveTextContent(
-      "Your account is connected. Give me a moment to look through it."
-    )
+    expect(receipt).toHaveTextContent("Your account is connected.")
     expect(receipt.textContent).not.toContain("Gmail")
     expect(receipt.textContent).not.toContain("Google Calendar")
   })

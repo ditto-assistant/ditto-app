@@ -187,10 +187,10 @@ export default function PersistedSetupTranscript() {
               </p>
               <p class="ditto-welcome__bubble is-last">
                 <T>
-                  If you connect Gmail or Google Calendar, I'll go through your
-                  recent mail or upcoming schedule and tell you what needs you.
-                  I can also search, draft, or schedule when you ask, and I
-                  check with you before I send, delete or change anything.
+                  You can choose an inbox scan when you connect Gmail. Connect
+                  Google Calendar to see what’s coming up. I can also search,
+                  draft, or schedule when you ask, and I check with you before I
+                  send, delete or change anything.
                 </T>
               </p>
             </div>
@@ -228,25 +228,13 @@ export default function PersistedSetupTranscript() {
                         fallback={
                           <Show
                             when={connectedStarterCopy(steps()) === "gmail"}
-                            fallback={
-                              <T>
-                                Your account is connected. Give me a moment to
-                                look through it.
-                              </T>
-                            }
+                            fallback={<T>Your account is connected.</T>}
                           >
-                            <T>
-                              Gmail is connected. Scanning your recent inbox now
-                              — the first pass usually takes 15–30 seconds.
-                            </T>
+                            <T>Gmail is connected.</T>
                           </Show>
                         }
                       >
-                        <T>
-                          Gmail and Google Calendar are connected. Scanning your
-                          inbox and schedule now — the first pass usually takes
-                          15–30 seconds.
-                        </T>
+                        <T>Gmail and Google Calendar are connected.</T>
                       </Show>
                     }
                   >
