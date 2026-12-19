@@ -150,4 +150,49 @@ describe("patchSatisfiedBy", () => {
       patchSatisfiedBy({ tools: { githubReadOnly: true } }, unsetDefaults)
     ).toBe(false)
   })
+
+  it("treats a Ditto billing fallback proposal as applied only when every field matches", () => {
+    const proposal = {
+      byokFallback: {
+        enabled: true,
+        targetKind: "provider" as const,
+        targetValue: "openai",
+        monthlyLimitCents: 500,
+      },
+    }
+    // Never opted in (older backend omits it, newer sends it off).
+    expect(patchSatisfiedBy(proposal, basePrefs)).toBe(false)
+    expect(
+      patchSatisfiedBy(proposal, {
+        ...basePrefs,
+        byokFallback: { enabled: false, targetKind: "all" },
+      })
+    ).toBe(false)
+    expect(
+      patchSatisfiedBy(proposal, {
+        ...basePrefs,
+        byokFallback: {
+          enabled: true,
+          targetKind: "provider",
+          targetValue: "openai",
+          monthlyLimitCents: 500,
+          spentCents: 120,
+        },
+      })
+    ).toBe(true)
+    expect(
+      patchSatisfiedBy(proposal, {
+        ...basePrefs,
+        byokFallback: {
+          enabled: true,
+          targetKind: "provider",
+          targetValue: "openai",
+          monthlyLimitCents: 1000,
+        },
+      })
+    ).toBe(false)
+    expect(
+      patchSatisfiedBy({ byokFallback: { enabled: false } }, basePrefs)
+    ).toBe(true)
+  })
 })

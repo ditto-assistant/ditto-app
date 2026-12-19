@@ -198,6 +198,9 @@ export const ChatSocketEventSchema = z.object({
   // Error reference (backend request id / error_events.ref) for failures.
   ref: z.string().optional(),
   retryable: z.boolean().optional(),
+  // The turn failed on the person's own API key in a way Ditto billing
+  // fallback would answer; the failure card may offer to turn it on.
+  byokFallback: z.boolean().optional(),
   createdAt: DateStringSchema,
   updatedAt: DateStringSchema,
   failedAt: z.string().optional(),
