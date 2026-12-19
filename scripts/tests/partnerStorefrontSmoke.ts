@@ -69,18 +69,99 @@ export async function partnerStorefrontSmoke(
   await rpc("notifications/initialized", {})
   const name = "Practice " + Date.now()
   const { appId: space } = await call("partner_create_draft_space", { name })
-  await call("partner_create_agent", {
-    space,
-    name: "Reception",
-    instructions: "Help prepare appointment checklists.",
-  })
+  const team = [
+    {
+      title: "Reception",
+      description:
+        "Turn an appointment request into a list of details to confirm.",
+    },
+    {
+      title: "Visit planner",
+      description:
+        "Build a checklist for the next visit from your practice guidelines.",
+    },
+    {
+      title: "Follow-up writer",
+      description: "Draft a short reminder for your team to review and send.",
+    },
+  ]
+  for (const agent of team) {
+    await call("partner_create_agent", {
+      space,
+      name: agent.title,
+      instructions: agent.description,
+    })
+  }
   await call("partner_template", { space, name, preview_only: true })
   const { template } = await call("partner_template", { space, name })
-  const store = await call("partner_publish_storefront", {
+  const draft = await call("partner_publish_storefront", {
     template_ids: [template.id],
-    headline: "Your patient intake team",
-    summary: "Appointment checklists for your practice.",
-    built_by_name: "Preview QA",
+    preview_only: true,
+  })
+  if (!draft.privateSources[0].agents.includes("Reception"))
+    throw new LabelledFailure("Missing draft agent")
+  const pitch = {
+    template_ids: [template.id],
+    headline: "Walk into every visit prepared.",
+    subtitle: "For independent practices",
+    summary:
+      "Give your front desk a team of three Ditto agents to organize intake, prepare checklists and draft reminders before the first appointment.",
+    built_by_name: "Juniper Studio",
+    theme: "forest",
+    cta_label: "Get my intake team",
+    sections: [
+      { kind: "agents", title: "Meet your front desk team", items: team },
+      {
+        kind: "examples",
+        title: "Try these on day one",
+        items: [
+          {
+            title: "Before a first visit",
+            description: "What should I confirm before a new patient comes in?",
+          },
+          {
+            title: "When plans change",
+            description:
+              "Draft a friendly reminder for someone who just rescheduled.",
+          },
+        ],
+      },
+      {
+        kind: "steps",
+        title: "From signup to first checklist",
+        items: [
+          {
+            title: "Name your practice",
+            description: "Create a workspace your team owns.",
+          },
+          {
+            title: "Add your process",
+            description:
+              "Share your intake checklist and policies with your agents.",
+          },
+          {
+            title: "Ask Reception",
+            description:
+              "Check the next appointment against your intake steps.",
+          },
+        ],
+      },
+      {
+        kind: "faq",
+        title: "Common questions",
+        items: [
+          {
+            title: "Who owns the workspace?",
+            description:
+              "Your practice owns its copy and chooses who can join.",
+          },
+        ],
+      },
+    ],
+  }
+  await call("partner_publish_storefront", { ...pitch, preview_only: true })
+  const store = await call("partner_publish_storefront", {
+    ...pitch,
     confirm_distribution: true,
   })
   const url = app + "/build/" + encodeURIComponent(store.id)
@@ -116,15 +197,25 @@ export async function partnerStorefrontSmoke(
       )
       await guest.goto(url)
       await guest
-        .getByRole("heading", { name: "Your patient intake team", exact: true })
+        .getByRole("heading", { name: pitch.headline, exact: true })
         .waitFor()
       await guest
         .getByRole("button", { name: "Sign in or create account" })
         .waitFor()
-      await guest.screenshot({
-        path: output + "/partner-public.png",
-        fullPage: false,
-      })
+      await guest.getByRole("heading", { name: "Visit planner" }).waitFor()
+      await guest.screenshot({ path: output + "/partner-public.png" })
+      await guest.setViewportSize({ width: 390, height: 844 })
+      await guest.screenshot({ path: output + "/partner-mobile.png" })
+      const overflow = await guest
+        .locator(".store-page")
+        .evaluate((el) => el.scrollWidth > el.clientWidth)
+      if (overflow) throw new LabelledFailure("Mobile storefront overflow")
+      await guest.getByText("Who owns the workspace?").click()
+      await guest
+        .getByText("Your practice owns its copy and chooses who can join.")
+        .waitFor()
+      await guest.getByRole("button", { name: pitch.cta_label }).click()
+      await guest.locator("#setup:focus").waitFor()
     } finally {
       await guest.close()
     }

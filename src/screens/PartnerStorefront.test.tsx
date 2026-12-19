@@ -97,3 +97,49 @@ it("does not resume another account's saved purchase", async () => {
   expect(await screen.findByText("Start setup")).toBeTruthy()
   expect(mocks.start).not.toHaveBeenCalled()
 })
+
+it("renders ordered branded sections, connector disclosure and an expandable FAQ", async () => {
+  const { StorePitch } = await import("./StorePitch")
+  render(() => (
+    <StorePitch
+      spaces={[{ agents: 1, docs: 0, workflows: 0, schedules: 0 }]}
+      showcase={{
+        headline: "Your team",
+        summary: "Get ready",
+        builtByName: "Acme",
+        theme: "clay",
+        ctaLabel: "Get started",
+        subtitle: "Studio",
+        highlights: [],
+        showOrgStats: false,
+        sections: [
+          {
+            kind: "connectors",
+            title: "Your stack",
+            items: [{ title: "Slack", description: "Discuss progress" }],
+          },
+          {
+            kind: "agents",
+            title: "Your agents",
+            items: [{ title: "Coordinator", description: "Prepare agendas" }],
+          },
+          {
+            kind: "faq",
+            title: "Answers",
+            items: [
+              { title: "Can I edit it?", description: "Yes, after setup." },
+            ],
+          },
+        ],
+      }}
+    />
+  ))
+  expect(
+    screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)
+  ).toEqual(["Your stack", "Your agents", "Answers"])
+  expect(screen.getByText(/Connect your own accounts/)).toBeTruthy()
+  expect(screen.getByRole("button", { name: "Get started" })).toBeTruthy()
+  const question = screen.getByText("Can I edit it?")
+  fireEvent.click(question)
+  await waitFor(() => expect(question.closest("details")?.open).toBe(true))
+})

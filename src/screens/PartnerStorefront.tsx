@@ -1,8 +1,10 @@
 import { useQuery } from "@tanstack/solid-query"
 import { useNavigate, useParams } from "@solidjs/router"
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js"
-import { ArrowRight, Layers, Lock } from "lucide-solid"
+import { ArrowRight, Lock } from "lucide-solid"
 import { getStorePage, startSetup } from "@/api/partnerStorefront"
+import { StorePitch } from "./StorePitch"
+import "./storefront.css"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
 import { isNativePlatform } from "@/lib/platform"
@@ -105,8 +107,16 @@ export default function PartnerStorefront() {
       }
     }
   )
+  createEffect(
+    () =>
+      Boolean(queryData(page)) &&
+      (pending() || Boolean(ready()) || Boolean(message())),
+    (showStatus) => {
+      if (showStatus) document.getElementById("setup")?.scrollIntoView?.()
+    }
+  )
   return (
-    <main class="mx-auto w-full max-w-5xl px-6 py-12 text-foreground sm:py-24">
+    <main class="store-page" data-theme-store={queryData(page)?.showcase.theme}>
       <Show
         when={queryData(page)}
         fallback={
@@ -118,146 +128,130 @@ export default function PartnerStorefront() {
         }
       >
         {(data) => (
-          <div class="grid items-start gap-10 md:grid-cols-[1.5fr_1fr]">
-            <section class="min-w-0 break-words">
-              <p class="mb-6 flex items-center gap-2 text-sm font-medium">
-                <Layers size={18} />
-                Ditto · Built by {data().showcase.builtByName}
-              </p>
-              <h1 class="text-4xl font-semibold tracking-tight sm:text-5xl">
-                {data().showcase.headline}
-              </h1>
-              <Show when={data().showcase.subtitle}>
-                <p class="mt-4 text-xl">{data().showcase.subtitle}</p>
-              </Show>
-              <p class="mt-5 whitespace-pre-line leading-relaxed text-muted-foreground">
-                {data().showcase.summary}
-              </p>
-              <For each={data().showcase.highlights}>
-                {(item) => (
-                  <div class="mt-6 border-t pt-4">
-                    <h2 class="font-semibold">{item.title}</h2>
-                    <p class="text-muted-foreground">{item.description}</p>
-                  </div>
-                )}
-              </For>
-              <h2 class="mt-8 font-semibold">Included in your copy</h2>
-              <For each={data().spaces}>
-                {(space, i) => (
-                  <p class="mt-2 text-sm">
-                    Space {i() + 1} ·{" "}
-                    {[
-                      [space.agents, "agent"],
-                      [space.docs, "document"],
-                      [space.workflows, "workflow"],
-                      [space.schedules, "schedule"],
-                    ]
-                      .filter(([count]) => count)
-                      .map(
-                        ([count, label]) =>
-                          `${count} ${label}${count === 1 ? "" : "s"}`
-                      )
-                      .join(" · ") || "Empty Space"}
-                  </p>
-                )}
-              </For>
-            </section>
-            <section class="rounded-2xl border bg-card p-6 shadow-sm">
-              <Show
-                when={!ready()}
-                fallback={
-                  <>
-                    <h2 class="mb-4 text-xl font-semibold">
-                      Your organization is ready
-                    </h2>
-                    <Button
-                      onClick={() =>
-                        navigate("/?graph=" + encodeURIComponent(ready()))
-                      }
-                    >
-                      Open workspace <ArrowRight size={16} />
-                    </Button>
-                  </>
-                }
-              >
-                <h2 class="text-xl font-semibold">Make it yours</h2>
-                <p class="mt-3 text-sm text-muted-foreground">
-                  You own the new organization. Connect your own services after
-                  setup. Schedules start paused.
-                </p>
+          <div class="store-wrap">
+            <StorePitch showcase={data().showcase} spaces={data().spaces} />
+            <div id="setup" tabindex={-1} class="store-setup">
+              <section class="min-w-0 break-words">
+                <p class="store-tag">Your workspace</p>
+                <h2>What's included</h2>
+                <For each={data().spaces}>
+                  {(space, i) => (
+                    <p class="mt-2 text-sm">
+                      Space {i() + 1} ·{" "}
+                      {[
+                        [space.agents, "agent"],
+                        [space.docs, "document"],
+                        [space.workflows, "workflow"],
+                        [space.schedules, "schedule"],
+                      ]
+                        .filter(([count]) => count)
+                        .map(
+                          ([count, label]) =>
+                            `${count} ${label}${count === 1 ? "" : "s"}`
+                        )
+                        .join(" · ") || "Empty Space"}
+                    </p>
+                  )}
+                </For>
+              </section>
+              <section class="store-payment">
                 <Show
-                  when={!isNativePlatform()}
-                  fallback={<p class="mt-5">Complete setup on the web.</p>}
+                  when={!ready()}
+                  fallback={
+                    <>
+                      <h2 class="mb-4 text-xl font-semibold">
+                        Your organization is ready
+                      </h2>
+                      <Button
+                        onClick={() =>
+                          navigate("/?graph=" + encodeURIComponent(ready()))
+                        }
+                      >
+                        Open workspace <ArrowRight size={16} />
+                      </Button>
+                    </>
+                  }
                 >
-                  <p class="mt-6 font-semibold">
-                    Ditto Pro ·{" "}
-                    {new Intl.NumberFormat("en-US", {
-                      style: "currency",
-                      currency: "USD",
-                    }).format(data().monthlyCents / 100)}
-                    /month
+                  <h2 class="text-xl font-semibold">Make it yours</h2>
+                  <p class="mt-3 text-sm text-muted-foreground">
+                    You own the new organization. Connect your own services
+                    after setup. Schedules start paused.
                   </p>
-                  <p class="mt-2 text-sm text-muted-foreground">
-                    An active Pro plan with room for a new organization is
-                    required. Existing eligible subscribers can start
-                    immediately. New subscriptions renew monthly until canceled.
-                  </p>
-                  <Show when={user()?.uid}>
-                    <label class="mt-6 block text-sm font-medium">
-                      Organization name
-                      <input
-                        class="mt-2 w-full rounded-lg border bg-background px-3 py-2"
-                        maxlength={80}
-                        value={name()}
-                        disabled={busy() || pending()}
-                        onInput={(e) => setName(e.currentTarget.value)}
-                      />
-                    </label>
-                  </Show>
-                  <Button
-                    class="mt-5 w-full"
-                    disabled={
-                      busy() ||
-                      isLoading() ||
-                      Boolean(user()?.uid && !name().trim())
-                    }
-                    onClick={() => {
-                      clearTimeout(timer)
-                      void submit(pending(), 5)
-                    }}
+                  <Show
+                    when={!isNativePlatform()}
+                    fallback={<p class="mt-5">Complete setup on the web.</p>}
                   >
-                    {busy()
-                      ? "Checking…"
-                      : pending()
-                        ? "Check subscription"
-                        : user()?.uid
-                          ? "Start setup"
-                          : "Sign in or create account"}
-                    <ArrowRight size={16} />
-                  </Button>
-                  <Show when={pending() && !busy()}>
-                    <button
-                      class="mt-3 text-sm underline"
+                    <p class="mt-6 font-semibold">
+                      Ditto Pro ·{" "}
+                      {new Intl.NumberFormat("en-US", {
+                        style: "currency",
+                        currency: "USD",
+                      }).format(data().monthlyCents / 100)}
+                      /month
+                    </p>
+                    <p class="mt-2 text-sm text-muted-foreground">
+                      An active Pro plan with room for a new organization is
+                      required. Existing eligible subscribers can start
+                      immediately. New subscriptions renew monthly until
+                      canceled.
+                    </p>
+                    <Show when={user()?.uid}>
+                      <label class="mt-6 block text-sm font-medium">
+                        Organization name
+                        <input
+                          class="mt-2 w-full rounded-lg border bg-background px-3 py-2"
+                          maxlength={80}
+                          value={name()}
+                          disabled={busy() || pending()}
+                          onInput={(e) => setName(e.currentTarget.value)}
+                        />
+                      </label>
+                    </Show>
+                    <Button
+                      class="store-button mt-5 w-full"
+                      disabled={
+                        busy() ||
+                        isLoading() ||
+                        Boolean(user()?.uid && !name().trim())
+                      }
                       onClick={() => {
-                        reset()
-                        sessionStorage.removeItem(storageKey())
-                        setPending(false)
-                        setMessage("")
+                        clearTimeout(timer)
+                        void submit(pending(), 5)
                       }}
                     >
-                      Return to setup
-                    </button>
+                      {busy()
+                        ? "Checking…"
+                        : pending()
+                          ? "Check subscription"
+                          : user()?.uid
+                            ? "Start setup"
+                            : "Sign in or create account"}
+                      <ArrowRight size={16} />
+                    </Button>
+                    <Show when={pending() && !busy()}>
+                      <button
+                        class="mt-3 text-sm underline"
+                        onClick={() => {
+                          reset()
+                          sessionStorage.removeItem(storageKey())
+                          setPending(false)
+                          setMessage("")
+                        }}
+                      >
+                        Return to setup
+                      </button>
+                    </Show>
+                    <p role="status" class="mt-3 text-sm">
+                      {message()}
+                    </p>
                   </Show>
-                  <p role="status" class="mt-3 text-sm">
-                    {message()}
+                  <p class="mt-5 flex items-center gap-2 text-xs text-muted-foreground">
+                    <Lock size={14} />
+                    Your account stays private from the partner.
                   </p>
                 </Show>
-                <p class="mt-5 flex items-center gap-2 text-xs text-muted-foreground">
-                  <Lock size={14} />
-                  Your account stays private from the partner.
-                </p>
-              </Show>
-            </section>
+              </section>
+            </div>
           </div>
         )}
       </Show>
