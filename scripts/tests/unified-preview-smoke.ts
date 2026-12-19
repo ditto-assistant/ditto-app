@@ -27,6 +27,7 @@ import {
   refusalAccount,
   watchLaneTraffic,
 } from "./backroomPreviewOAuth"
+import { partnerStorefrontSmoke } from "./partnerStorefrontSmoke"
 import { passOnboardingIfShown } from "./onboardingFlow"
 import {
   consoleSignInCode,
@@ -632,6 +633,19 @@ try {
     detail: "Email/password login and first-party shared session",
   })
   await page.screenshot({ path: `${output}/app.png` })
+  if (
+    account === "builder" &&
+    accountSpec?.features?.includes("partner_program")
+  ) {
+    stage = "partner storefront"
+    await partnerStorefrontSmoke(page, pr, output)
+    checks.push({
+      service: stage,
+      status: "pass",
+      detail:
+        "Draft, agent, template, publication, anonymous and signed-in pages, withdrawal",
+    })
+  }
   for (const service of ["platform", "admin"]) {
     stage = service
     if (!services[service])
