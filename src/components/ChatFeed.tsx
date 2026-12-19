@@ -1012,8 +1012,13 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     refetchOnWindowFocus: false,
     retry: false,
   }))
+  // Gate on activeGraph().ready so an unresolved ("loading") or unavailable
+  // ("missing") Space — whose fallback kgID is "" — never reads Personal Main's
+  // cached failed prompts at chatQueueKey("", "main").
   const chatQueueState = useChatQueueSnapshot(() =>
-    chatQueueKey(activeGraph().kgID, activeAgentID())
+    activeGraph().ready
+      ? chatQueueKey(activeGraph().kgID, activeAgentID())
+      : ["chat-queue", "__unavailable__"]
   )
   // A turn deleted while saving and then saved while the app was closed
   // reaches no rename here; its queue row names the saved pair instead.
@@ -1665,7 +1670,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   // Rows deleted while still saving stay hidden through refetches, socket
   // projections and reloads until their saved pair is gone (ditto-app#4064).
   const displayMessages = createMemo(() => {
-    if (chatWorkDeferred()) return []
+    if (chatWorkDeferred() || !activeGraph().ready) return []
     return withoutPendingDeletes(messages()).slice().reverse()
   })
   const isLoading = createMemo(
@@ -1673,13 +1678,14 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       !isNewChatSurface() &&
       (switchingThread() || conversationHistory.isLoading() || isAuthLoading())
   )
-  const visibleFailedPrompts = createMemo(() =>
-    failedPrompts().filter(
+  const visibleFailedPrompts = createMemo(() => {
+    if (!activeGraph().ready) return []
+    return failedPrompts().filter(
       (prompt) =>
         !isTurnPendingDelete(prompt.messageID || prompt.id) &&
         !isTurnPendingDelete(prompt.clientMessageID)
     )
-  )
+  })
   // Rows deleted while saving do not count: a thread whose only rows were
   // deleted shows its empty state.
   const hasContentRaw = createMemo(

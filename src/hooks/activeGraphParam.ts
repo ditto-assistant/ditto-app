@@ -16,6 +16,11 @@ import {
   settingsReturnFromState,
   settingsReturnState,
 } from "@/lib/settingsHistory"
+import {
+  mobileNavDisabledForDesktop,
+  mobileNavRoleFromState,
+  withMobileNavState,
+} from "@/lib/mobileHomeHistory"
 
 // The active knowledge graph alias lives in the URL as `?graph=` (absent or
 // `?graph=main` = the user's main KG, for backward compat). The URL is the SINGLE
@@ -171,19 +176,30 @@ export function GraphParamProvider(props: {
     canonicalDestination = `${location.pathname}${search ? `?${search}` : ""}`
     // On Settings, keep the entry's return path (DITTO-2472): a replace
     // without state would drop it and leave Back one step short of the chat.
+    // On phones, also preserve the active mobile nav role (`home`/`drill`/`stage`)
+    // so Back still returns to mobile Home instead of losing the history stack.
     const returnState = isSettingsPath(location.pathname)
       ? settingsReturnState(settingsReturnFromState(window.history.state))
       : undefined
+    const mobileRole = !untrack(mobileNavDisabledForDesktop)
+      ? mobileNavRoleFromState(window.history.state)
+      : undefined
+    const nextState = mobileRole
+      ? withMobileNavState(returnState, mobileRole)
+      : returnState
     applyApprovedSurfaceNavigation(() => {
       writtenAlias = projectedAlias
       setAliasSignal(projectedAlias!)
       navigate(
         `${location.pathname}${search ? `?${search}` : ""}${location.hash}`,
-        returnState ? { replace: true, state: returnState } : { replace: true }
+        nextState ? { replace: true, state: nextState } : { replace: true }
       )
     })
   }
+  let disposed = false
+  let mobileWriteToken = 0
   onCleanup(() => {
+    disposed = true
     if (projectLocation === project) {
       projectLocation = undefined
       canonicalDestination = undefined
@@ -208,17 +224,60 @@ export function GraphParamProvider(props: {
     // A visit to Settings is one history entry that Back leaves in one step
     // (DITTO-2472), so a space switch there rewrites that entry and keeps
     // where it returns to instead of stacking another Settings entry.
+    // On mobile viewports, keep the active mobile nav stack (`home`/`drill`/`stage`)
+    // intact by replacing in place with the same `dittoMobileNav` role so
+    // switching or creating a Space never pushes untagged entries that break Back.
     const inSettings = isSettingsPath(location.pathname)
     const returnState = inSettings
       ? settingsReturnState(settingsReturnFromState(window.history.state))
       : undefined
+    const mobileRole = !untrack(mobileNavDisabledForDesktop)
+      ? mobileNavRoleFromState(window.history.state)
+      : undefined
+    const dest = buildGraphSwitchLocation({
+      pathname: location.pathname,
+      search: location.search,
+      hash: location.hash,
+      alias,
+    })
+    if (mobileRole !== undefined) {
+      const nextState = withMobileNavState(returnState, mobileRole)
+      // Update the current mobile entry synchronously so a caller that closes
+      // Mobile Home on the very next line (e.g. CreateSpaceDialog -> onCreated)
+      // pushes its `stage` entry with the NEW space URL, and let the deferred
+      // router sync keep the post-push mobile role (`stage` or `home`) instead
+      // of overwriting `stage` back to `home`.
+      try {
+        const depth = (window.history.state as { _depth?: number } | null)
+          ?._depth
+        window.history.replaceState(
+          depth !== undefined ? { ...nextState, _depth: depth } : nextState,
+          "",
+          dest
+        )
+      } catch {
+        // Ignore sandboxed/rate-limited history errors; router sync still runs.
+      }
+      const token = ++mobileWriteToken
+      queueMicrotask(() => {
+        if (disposed || token !== mobileWriteToken) return
+        const settledRole = !untrack(mobileNavDisabledForDesktop)
+          ? (mobileNavRoleFromState(window.history.state) ?? mobileRole)
+          : undefined
+        const settledState = settledRole
+          ? withMobileNavState(returnState, settledRole)
+          : returnState
+        navigate(
+          dest,
+          settledState
+            ? { replace: true, state: settledState }
+            : { replace: true }
+        )
+      })
+      return
+    }
     navigate(
-      buildGraphSwitchLocation({
-        pathname: location.pathname,
-        search: location.search,
-        hash: location.hash,
-        alias,
-      }),
+      dest,
       returnState
         ? { replace: true, state: returnState }
         : { replace: inSettings }

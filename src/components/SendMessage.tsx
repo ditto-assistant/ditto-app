@@ -4414,7 +4414,9 @@ export default function SendMessage(props: SendMessageProps) {
   // the composer into its Suspense fallback on refetch. The snapshot is
   // undefined until the entry has successful data, as the old gate was.
   const chatQueueState = useChatQueueSnapshot(() =>
-    chatQueueKey(activeGraph().kgID, activeAgentId())
+    activeGraph().ready
+      ? chatQueueKey(activeGraph().kgID, activeAgentId())
+      : ["chat-queue", "__unavailable__"]
   )
   createEffect(
     () => [chatQueueState(), activeAgentId()] as const,

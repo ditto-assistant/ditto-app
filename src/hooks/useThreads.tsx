@@ -2257,9 +2257,12 @@ export function ThreadProvider(props: {
         previous.filter((agent) => agent.id !== agentId)
       )
     }
-    if (activeThreadId() === sessionId) {
-      setActiveThreadIdSignal(null)
-    }
+    // Use a functional updater: in Solid 2, a preceding setActiveThreadId(realId)
+    // is deferred until flush, so reading activeThreadId() here still returns
+    // the outgoing optimisticId and would overwrite the real agent back to null.
+    setActiveThreadIdSignal((current) =>
+      current === sessionId ? null : current
+    )
   }
 
   // A row registered from search sits outside every server lane, so no lane
@@ -2273,7 +2276,9 @@ export function ThreadProvider(props: {
     setRegisteredSessions((sessions) =>
       sessions.filter((session) => session.id !== sessionId)
     )
-    if (activeThreadId() === sessionId) setActiveThreadIdSignal(null)
+    setActiveThreadIdSignal((current) =>
+      current === sessionId ? null : current
+    )
     queryClient.removeQueries({
       queryKey: selectedSessionKey(kgID, uid, sessionId),
       exact: true,

@@ -867,11 +867,13 @@ export default function BotSidebar(props: {
 
   const newBot = (): void => {
     // A modal changes neither the surface nor the chat, so the navigation
-    // guard cannot see it: drop the pending agent open explicitly.
+    // guard cannot see it: drop the pending agent open explicitly. Keep Mobile
+    // Home open behind the modal so cancelling returns to the agent list and
+    // creating an agent closes Mobile Home via requestMainAgent() directly onto
+    // the new agent.
     dropPendingOpen()
     threads.setEditingSession(null)
     modal.createOpenHandler(ModalId.newThread, undefined, "agent")()
-    props.onNavigate?.()
   }
 
   // The newest message when the directory sent one; otherwise what the

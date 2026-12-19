@@ -29,6 +29,7 @@ import {
 } from "@/api/appStore"
 import { type MCPTool, MCPToolsResponseSchema } from "@/api/mcpTools"
 import { useAuth } from "@/hooks/useAuth"
+import { CHAT_AGENTS_QUERY_KEY } from "@/hooks/useChatAgents"
 import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
@@ -65,9 +66,12 @@ export function useCreateSpace() {
         | string
         | {
             name: string
+            description?: string
+            parent?: string
             parentAppID?: string
             parentGroupId?: string
             companyId?: string
+            metadata?: Record<string, unknown>
           }
     ) => {
       if (!user()?.uid) throw new Error("User not authenticated")
@@ -76,15 +80,18 @@ export function useCreateSpace() {
         typeof input === "string"
           ? undefined
           : {
+              description: input.description,
+              parent: input.parent,
               parentAppID: input.parentAppID,
               parentGroupId: input.parentGroupId,
               companyId: input.companyId,
+              metadata: input.metadata,
             }
       const result = await createDedicatedGraph(name, opts)
       if (result.err) throw result.err
       return result.ok
     },
-    onSuccess: async (_data, input) => {
+    onSuccess: async (data, input) => {
       const invalidations = [
         queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] }),
         queryClient.invalidateQueries({
@@ -94,8 +101,21 @@ export function useCreateSpace() {
         // update right after a create (prefix-matches the userId-suffixed key).
         queryClient.invalidateQueries({ queryKey: ["entitlements"] }),
       ]
+      if (data?.kgID) {
+        invalidations.push(
+          queryClient.invalidateQueries({
+            queryKey: [CHAT_AGENTS_QUERY_KEY, data.kgID],
+          }),
+          queryClient.invalidateQueries({
+            queryKey: ["sessions", data.kgID],
+          })
+        )
+      }
       // Company-owned graph also shows under that company's graphs list.
-      const companyId = typeof input === "string" ? undefined : input.companyId
+      const companyId =
+        (typeof input === "string" ? undefined : input.companyId) ||
+        data?.ownerCompanyID ||
+        undefined
       if (companyId) {
         invalidations.push(
           queryClient.invalidateQueries({

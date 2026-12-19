@@ -20,6 +20,7 @@ import { useThreads } from "@/hooks/useThreads"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { isKnownPersonalPRThread } from "@/lib/codeThreads"
+import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import {
   buildViewPath,
@@ -496,6 +497,11 @@ export default function ViewUrlSync() {
         const parsed = parsePathToView(pathname, search, {
           appPageUrls: appUrlsOn,
         })
+        // Optimistic agent IDs are transient placeholders that must never be
+        // restored from browser history (e.g. via Back or a stale bookmark).
+        if (parsed.threadId && isOptimisticAgentId(parsed.threadId)) {
+          parsed.threadId = null
+        }
 
         if (!appUrlsOn) {
           setPendingMessagingRoute(null)
@@ -755,6 +761,12 @@ export default function ViewUrlSync() {
         appliedPath() !== location.pathname + location.search
       )
         return
+      // Do not push transient optimistic agent placeholder IDs into the
+      // browser URL/history while creation is in flight; wait until the real
+      // server-assigned agent ID replaces it.
+      if (isOptimisticAgentId(surfaces.activeThreadId())) {
+        return
+      }
       if (
         !mobileNavDisabledForDesktop() &&
         (mobileHomeOpen() ||
