@@ -1,4 +1,4 @@
-import { createSignal, onMount, Show } from "solid-js"
+import { createEffect, createSignal, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 
 type ChatGPTAuthStatus = {
@@ -31,8 +31,12 @@ export function ChatGPTSignInButton(props: {
 }) {
   const [status, setStatus] = createSignal<ChatGPTAuthStatus | null>(null)
   const [pending, setPending] = createSignal(false)
+  const [error, setError] = createSignal("")
 
-  onMount(() => {
+  let fetched = false
+  createEffect(() => {
+    if (fetched) return
+    fetched = true
     const base = props.apiBaseUrl ?? ""
     void fetch(`${base}/api/v5/auth/chatgpt/status`, {
       credentials: "include",
@@ -49,6 +53,7 @@ export function ChatGPTSignInButton(props: {
   const handleClick = async () => {
     if (pending() || props.disabled) return
     setPending(true)
+    setError("")
     try {
       const base = props.apiBaseUrl ?? ""
       const redirectUri = `${window.location.origin}/auth/openai/callback`
@@ -61,11 +66,18 @@ export function ChatGPTSignInButton(props: {
           surface: "web",
         }),
       })
-      if (!res.ok) return
-      const payload = (await res.json()) as { authorizationUrl?: string }
-      if (payload.authorizationUrl) {
-        window.location.assign(payload.authorizationUrl)
+      if (!res.ok) {
+        setError("Could not start Sign in with ChatGPT. Please try again.")
+        return
       }
+      const payload = (await res.json()) as { authorizationUrl?: string }
+      if (!payload.authorizationUrl) {
+        setError("Could not start Sign in with ChatGPT. Please try again.")
+        return
+      }
+      window.location.assign(payload.authorizationUrl)
+    } catch {
+      setError("Could not start Sign in with ChatGPT. Please try again.")
     } finally {
       setPending(false)
     }
@@ -73,19 +85,26 @@ export function ChatGPTSignInButton(props: {
 
   return (
     <Show when={status()?.enabled}>
-      <Button
-        type="button"
-        variant="outline"
-        class="w-full justify-center gap-2"
-        disabled={props.disabled || pending()}
-        data-oai-siwc-button=""
-        data-oai-siwc-button-client={status()?.clientId ?? undefined}
-        data-testid="sign-in-chatgpt"
-        onClick={() => void handleClick()}
-      >
-        <ChatGPTMark />
-        <span>Continue with ChatGPT</span>
-      </Button>
+      <div class="flex w-full flex-col gap-1.5">
+        <Button
+          type="button"
+          variant="outline"
+          class="w-full justify-center gap-2"
+          disabled={props.disabled || pending()}
+          data-oai-siwc-button=""
+          data-oai-siwc-button-client={status()?.clientId ?? undefined}
+          data-testid="sign-in-chatgpt"
+          onClick={() => void handleClick()}
+        >
+          <ChatGPTMark />
+          <span>Continue with ChatGPT</span>
+        </Button>
+        <Show when={error()}>
+          <p class="text-center text-xs text-destructive" role="alert">
+            {error()}
+          </p>
+        </Show>
+      </div>
     </Show>
   )
 }
