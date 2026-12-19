@@ -830,6 +830,10 @@ try {
         : "") +
       "Server-rendered signed-in account roster and controller-validated app backlink",
   })
+  if (process.env.PR_BODY?.includes("<!-- qa:inline-share-chat -->")) {
+    stage = "inline share chat"
+    await inlineShareChat(sharePage)
+  }
   await sharePage.close()
   if (wrongBackend) throw new Error("Cross-environment API request blocked")
   if (services.backroom) await backroomOAuthChecks()
@@ -871,4 +875,117 @@ try {
   console.log(summary)
   if (process.env.GITHUB_STEP_SUMMARY)
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + "\n")
+}
+
+// Opt in only on paired Share PRs. This uses two funded turns on the
+// isolated preview and removes the synthetic publications in finally.
+async function inlineShareChat(share: Page) {
+  const base = origin("share")
+  const subject = "/api/v4/users/" + uid
+  const artifacts = "/api/v5/agents/main/artifacts"
+  async function request(path: string, method = "GET", data?: object) {
+    const response = await page.request.fetch(api + path, {
+      method,
+      data,
+      maxRedirects: 0,
+      headers: { Origin: origin("app") },
+    })
+    if (!response.ok())
+      throw new LabelledFailure(
+        "Inline Share fixture " + method + " HTTP " + response.status()
+      )
+    return response
+  }
+  const session = await (await request("/api/v5/auth/session")).json()
+  if (session.userID !== uid || !uid.startsWith("preview-pr" + pr + "-"))
+    throw new LabelledFailure("Preview identity mismatch")
+  const profile = await (await request(subject)).json()
+  const handle = profile.username || "trial" + pr + account
+  if (!profile.username)
+    await request(subject + "/username", "PUT", { username: handle })
+  const notes: string[] = []
+  try {
+    for (const [episode, subnet] of [
+      [100, 42],
+      [101, 12],
+      [102, 42],
+      [103, 42],
+    ]) {
+      const note = await (
+        await request(artifacts, "POST", {
+          path: "notes/qa-" + crypto.randomUUID() + ".md",
+          title: "Novelty Search episode " + episode,
+          content:
+            "In episode " +
+            episode +
+            ", Const discussed subnet " +
+            subnet +
+            ".",
+        })
+      ).json()
+      if (!note.id) throw new LabelledFailure("Missing preview note")
+      const path = artifacts + "/" + encodeURIComponent(note.id)
+      notes.push(path)
+      await request(path + "/share", "PUT", { visibility: "public" })
+    }
+    const url = base + "/@" + encodeURIComponent(handle)
+    // Only the profile and public graph endpoints belong on the Share origin.
+    await share.route(base + "/api/**", (route) => {
+      const path = new URL(route.request().url()).pathname
+      return [
+        "/api/profile",
+        "/api/profile/chat",
+        "/api/public/graph",
+      ].includes(path)
+        ? route.continue()
+        : route.fallback()
+    })
+    await share.goto(url)
+    const box = share.getByLabel("Message Ditto")
+    await box.waitFor()
+    for (const [i, question] of [
+      "What subnet does Const talk about the most in episodes 100 through 103?",
+      "Which episode was the exception?",
+    ].entries()) {
+      await share.setViewportSize({ width: i ? 390 : 1280, height: 844 })
+      await box.fill(question)
+      const post = share.waitForResponse(
+        (r) =>
+          r.url().startsWith(base + "/api/profile/chat?") &&
+          r.request().method() === "POST",
+        { timeout: 100000 }
+      )
+      await box.press("Enter")
+      const response = await post
+      if (response.status() !== 200)
+        throw new LabelledFailure("Share chat HTTP " + response.status())
+      const answer = share.locator(".trial-answer").nth(i)
+      await answer.waitFor({ timeout: 100000 })
+      if (
+        share.url() !== url ||
+        !(i ? /101|12/ : /42/).test(await answer.innerText())
+      )
+        throw new LabelledFailure(
+          "Unexpected inline Share answer or navigation"
+        )
+      if (
+        await share.evaluate(
+          () => document.documentElement.scrollWidth > innerWidth + 1
+        )
+      )
+        throw new LabelledFailure("Share overflows viewport")
+    }
+    if (!(await share.locator(".trial-answer a").count()))
+      throw new LabelledFailure("Inline chat missing citations")
+    await share.getByRole("button", { name: "Clear chat" }).click()
+    await share.locator(".trial-answer").first().waitFor({ state: "detached" })
+    checks.push({
+      service: "inline share chat",
+      status: "pass",
+      detail:
+        "Desktop question and mobile follow-up answered with cited fixture notes, cleared in place",
+    })
+  } finally {
+    await Promise.all(notes.map((path) => request(path, "DELETE")))
+  }
 }
