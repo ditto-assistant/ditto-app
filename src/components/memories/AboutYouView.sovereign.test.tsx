@@ -95,12 +95,13 @@ it("uses the enrolled passkey on a fresh device, saves from the ordinary form an
   const salt = randomBytes(32)
   const rawId = randomBytes(16)
   const rpId = vaultRpId(location.hostname)
+  const recoveryCode = generateRecoveryCode()
   const ctx = { uid, store, transport: relay.transport }
   await enrollSovereignVault({
     ...ctx,
     kgId: "user_memories_" + uid,
     platform: "desktop",
-    recoveryCode: generateRecoveryCode(),
+    recoveryCode,
     passkey: { salt, credentialId: toB64u(rawId), rpId, prfOutput },
   })
   get
@@ -145,7 +146,13 @@ it("uses the enrolled passkey on a fresh device, saves from the ordinary form an
   expect((await store.readMemories(uid))[0]?.value?.value).toBe(value)
   await fireEvent.click(screen.getByRole("button", { name: "Lock" }))
   expect(screen.queryByText(value)).toBeNull()
-  await fireEvent.click(await passkeyButton())
+  const field = await screen.findByLabelText(
+    /Vault passphrase or recovery code/
+  )
+  await fireEvent.input(field, {
+    target: { value: " " + recoveryCode.toUpperCase() + " " },
+  })
+  await fireEvent.click(screen.getByRole("button", { name: "Unlock" }))
   await screen.findByRole("button", { name: "Correct: " + value })
   expect(relay.state.roster).toHaveLength(2)
   setTestFlags({ memory_facts: false, sovereign_memory: true })

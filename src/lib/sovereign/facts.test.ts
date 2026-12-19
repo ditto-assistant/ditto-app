@@ -92,22 +92,37 @@ describe("encrypted About you edits", () => {
     await expect(session.save(home)).rejects.toThrow()
   })
 })
-it("reseals an interrupted edit after another device rotates the epoch", async () => {
-  const { ctx, request, relay } = await setup()
-  const tablet = { ...ctx, store: createMemoryDeviceStore() }
-  await restoreFromRecovery({ ...tablet, code: request.code, kgIds: [kgId] })
-  const { deviceId } = await restoreFromRecovery({
-    ...ctx,
-    store: createMemoryDeviceStore(),
-    code: request.code,
-    kgIds: [kgId],
-  })
-  const session = await openFactSession(tablet, request)
-  relay.state.failBefore.push = new Error("offline")
-  await expect(session.save(home)).rejects.toThrow("offline")
-  await revokeDeviceAndRotate({ ...ctx, targetDeviceId: deviceId })
-  expect((await session.sync()).facts[0]?.value).toBe(home.value)
-  expect((await openFactSession(ctx, request)).initial.facts[0]?.value).toBe(
-    home.value
-  )
-})
+it.each([false, true])(
+  "handles an interrupted edit after peer rotation (envelopes only: %s)",
+  async (legacy) => {
+    const { ctx, request, relay } = await setup()
+    const tablet = { ...ctx, store: createMemoryDeviceStore() }
+    await restoreFromRecovery({ ...tablet, code: request.code, kgIds: [kgId] })
+    const { deviceId } = await restoreFromRecovery({
+      ...ctx,
+      store: createMemoryDeviceStore(),
+      code: request.code,
+      kgIds: [kgId],
+    })
+    const session = await openFactSession(tablet, request)
+    relay.state.failBefore.push = new Error("offline")
+    await expect(session.save(home)).rejects.toThrow("offline")
+    await revokeDeviceAndRotate({ ...ctx, targetDeviceId: deviceId })
+    if (legacy) {
+      const state = await tablet.store.loadState(uid)
+      delete state.pendingDelta!.chunks
+      delete state.pendingDelta!.now
+      await tablet.store.saveState(uid, state)
+      relay.state.failBefore.push = new Error("retry later")
+      await expect(session.sync()).rejects.toThrow("retry later")
+      expect((await tablet.store.loadState(uid)).pendingDelta).toEqual(
+        state.pendingDelta
+      )
+      return
+    }
+    expect((await session.sync()).facts[0]?.value).toBe(home.value)
+    expect((await openFactSession(ctx, request)).initial.facts[0]?.value).toBe(
+      home.value
+    )
+  }
+)

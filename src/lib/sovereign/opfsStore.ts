@@ -70,8 +70,9 @@ export interface VaultState {
     namespace: string
     epoch: number
     envelopes: string[]
-    chunks: LogicalOp[][]
-    now: number
+    // Earlier previews persisted only the encrypted envelopes.
+    chunks?: LogicalOp[][]
+    now?: number
   }
   /** Epoch keys this device holds, per namespace (b64u, sealed at rest). */
   epochs: Record<string, { epoch: number; key: string }>

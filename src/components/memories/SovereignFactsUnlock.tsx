@@ -78,7 +78,7 @@ export function SovereignFactsUnlock(props: {
           if (value)
             void submit(
               /^ditto_rec_[0-9a-f]{64}$/i.test(value.trim())
-                ? { kind: "recovery", code: value.trim() }
+                ? { kind: "recovery", code: value.trim().toLowerCase() }
                 : { kind: "passphrase", passphrase: value }
             )
         }}

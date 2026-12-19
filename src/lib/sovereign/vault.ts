@@ -888,7 +888,13 @@ export async function pullAndMerge(input: {
     }
 
     const pending = state.pendingDelta
-    if (pending && state.epochs[pending.namespace]?.epoch !== pending.epoch) {
+    // Envelope-only preview records must retry verbatim. flushDelta keeps
+    // them on disk until the relay acknowledges the batch.
+    if (
+      pending?.chunks &&
+      pending.now !== undefined &&
+      state.epochs[pending.namespace]?.epoch !== pending.epoch
+    ) {
       // The previous push may never have reached the relay. Keep the original
       // logical time so retrying cannot supersede a newer edit.
       await sealAndPush({
