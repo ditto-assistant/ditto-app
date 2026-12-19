@@ -196,7 +196,10 @@ export function GraphParamProvider(props: {
       )
     })
   }
+  let disposed = false
+  let mobileWriteToken = 0
   onCleanup(() => {
+    disposed = true
     if (projectLocation === project) {
       projectLocation = undefined
       canonicalDestination = undefined
@@ -231,18 +234,53 @@ export function GraphParamProvider(props: {
     const mobileRole = !untrack(mobileNavDisabledForDesktop)
       ? mobileNavRoleFromState(window.history.state)
       : undefined
-    const nextState = mobileRole
-      ? withMobileNavState(returnState, mobileRole)
-      : returnState
-    const replace = inSettings || mobileRole !== undefined
+    const dest = buildGraphSwitchLocation({
+      pathname: location.pathname,
+      search: location.search,
+      hash: location.hash,
+      alias,
+    })
+    if (mobileRole !== undefined) {
+      const nextState = withMobileNavState(returnState, mobileRole)
+      // Update the current mobile entry synchronously so a caller that closes
+      // Mobile Home on the very next line (e.g. CreateSpaceDialog -> onCreated)
+      // pushes its `stage` entry with the NEW space URL, and let the deferred
+      // router sync keep the post-push mobile role (`stage` or `home`) instead
+      // of overwriting `stage` back to `home`.
+      try {
+        const depth = (window.history.state as { _depth?: number } | null)
+          ?._depth
+        window.history.replaceState(
+          depth !== undefined ? { ...nextState, _depth: depth } : nextState,
+          "",
+          dest
+        )
+      } catch {
+        // Ignore sandboxed/rate-limited history errors; router sync still runs.
+      }
+      const token = ++mobileWriteToken
+      queueMicrotask(() => {
+        if (disposed || token !== mobileWriteToken) return
+        const settledRole = !untrack(mobileNavDisabledForDesktop)
+          ? (mobileNavRoleFromState(window.history.state) ?? mobileRole)
+          : undefined
+        const settledState = settledRole
+          ? withMobileNavState(returnState, settledRole)
+          : returnState
+        navigate(
+          dest,
+          settledState
+            ? { replace: true, state: settledState }
+            : { replace: true }
+        )
+      })
+      return
+    }
     navigate(
-      buildGraphSwitchLocation({
-        pathname: location.pathname,
-        search: location.search,
-        hash: location.hash,
-        alias,
-      }),
-      nextState ? { replace, state: nextState } : { replace }
+      dest,
+      returnState
+        ? { replace: true, state: returnState }
+        : { replace: inSettings }
     )
   }
   return props.children

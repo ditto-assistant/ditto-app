@@ -29,6 +29,7 @@ import {
 } from "@/api/appStore"
 import { type MCPTool, MCPToolsResponseSchema } from "@/api/mcpTools"
 import { useAuth } from "@/hooks/useAuth"
+import { CHAT_AGENTS_QUERY_KEY } from "@/hooks/useChatAgents"
 import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
@@ -96,10 +97,6 @@ export function useCreateSpace() {
         queryClient.invalidateQueries({
           queryKey: ["accessibleKnowledgeGraphs"],
         }),
-        queryClient.refetchQueries({
-          queryKey: ["accessibleKnowledgeGraphs"],
-          type: "active",
-        }),
         // Refresh entitlements usage so the "X of Y graphs" badge + disabled state
         // update right after a create (prefix-matches the userId-suffixed key).
         queryClient.invalidateQueries({ queryKey: ["entitlements"] }),
@@ -107,7 +104,10 @@ export function useCreateSpace() {
       if (data?.kgID) {
         invalidations.push(
           queryClient.invalidateQueries({
-            queryKey: ["chat-agents", data.kgID],
+            queryKey: [CHAT_AGENTS_QUERY_KEY, data.kgID],
+          }),
+          queryClient.invalidateQueries({
+            queryKey: ["sessions", data.kgID],
           })
         )
       }

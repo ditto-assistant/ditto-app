@@ -630,13 +630,43 @@ describe("WorkspaceStrip", () => {
     setTestFlags({})
     mocks.companies = [
       {
-        id: "company-acme",
+        id: "company-1",
         name: "Acme",
         slug: "acme",
         kind: "company",
         role: "owner",
       },
     ]
+    const sharedWritable = graph({
+      alias: "friend-space-1",
+      kgID: "app_friend_other",
+      isMain: false,
+      name: "Friend Shared",
+      owned: false,
+      canWrite: true,
+      mode: "shared",
+      role: "editor",
+    })
+    const guestCompanySpace = graph({
+      alias: "otherorg/guest-space",
+      kgID: "app_otherorg_guest",
+      isMain: false,
+      companyID: "company-other",
+      companyName: "OtherOrg",
+      name: "Guest Space",
+      owned: false,
+      canWrite: true,
+      mode: "company",
+      role: "editor",
+    })
+    mocks.workspaces.mockReturnValue([
+      personal,
+      company,
+      nested,
+      readOnly,
+      sharedWritable,
+      guestCompanySpace,
+    ])
     mocks.createSpaceMutate.mockResolvedValue({
       appID: "legal-sub-1",
       slug: "legal",
@@ -659,11 +689,15 @@ describe("WorkspaceStrip", () => {
     const locationSelect = within(dialog).getByTestId(
       "create-space-location"
     ) as HTMLSelectElement
-    // Offers Personal, managed Organization, and writable nested Subspace.
+    // Offers Personal, managed Organization, and writable nested Subspace,
+    // while excluding mode="shared" and external-guest company Spaces.
     const optionValues = Array.from(locationSelect.options).map((o) => o.value)
     expect(optionValues).toContain("personal")
-    expect(optionValues).toContain("company:company-acme")
+    expect(optionValues).toContain("company:company-1")
     expect(optionValues).toContain("parent:acme/ditto/subnet")
+    expect(optionValues).not.toContain("parent:friend-space-1")
+    expect(optionValues).not.toContain("parent:otherorg/guest-space")
+    expect(optionValues).not.toContain("company:company-other")
 
     fireEvent.change(locationSelect, {
       target: { value: "parent:acme/ditto/subnet" },

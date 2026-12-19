@@ -134,21 +134,38 @@ export function CreateSpaceDialog(props: CreateSpaceDialogProps) {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let nameRef: HTMLInputElement | undefined
 
-  // Organizations the caller manages (owner or admin), merged from /api/v5/companies
-  // and the accessible workspaces list so orgs without a main Space yet appear too.
+  const loadedCompanies = createMemo(
+    () => untrackedQueryData(companiesQuery)?.companies
+  )
+
+  const memberCompanyIds = createMemo<ReadonlySet<string> | null>(() => {
+    const list = loadedCompanies()
+    if (!list) return null
+    return new Set(list.filter((c) => c.kind === "company").map((c) => c.id))
+  })
+
+  // Organizations the caller manages (owner or admin). Once /api/v5/companies
+  // has loaded it is authoritative (excluding sub-space-only graph admins and
+  // external guests); while pending, fall back only to org root Spaces.
   const orgOptions = createMemo<SpaceLocationOption[]>(() => {
-    const byId = new Map<string, string>()
-    for (const company of untrackedQueryData(companiesQuery)?.companies ?? []) {
-      if (
-        company.kind === "company" &&
-        (company.role === "owner" || company.role === "admin")
-      ) {
-        byId.set(company.id, company.name || company.slug || company.id)
-      }
+    const list = loadedCompanies()
+    if (list) {
+      return list
+        .filter(
+          (company) =>
+            company.kind === "company" &&
+            (company.role === "owner" || company.role === "admin")
+        )
+        .map((company) => ({
+          value: `company:${company.id}`,
+          label: company.name || company.slug || company.id,
+        }))
     }
+    const byId = new Map<string, string>()
     for (const g of props.workspaces?.() ?? []) {
       if (
         g.mode === "company" &&
+        g.isCompanyMain &&
         g.companyID &&
         (g.role === "owner" || g.role === "admin") &&
         !byId.has(g.companyID)
@@ -162,18 +179,31 @@ export function CreateSpaceDialog(props: CreateSpaceDialogProps) {
     }))
   })
 
-  // Existing writable Spaces that can host a nested Subspace (personal Spaces
-  // the user owns, and org Spaces / nested Subspaces where the user has write).
+  // Existing writable Spaces that can host a nested Subspace: owned personal
+  // Spaces, and organization Spaces where the caller is an active org member
+  // with write access. Excludes guest-shared spaces (mode === "shared") and
+  // external guests on company Spaces, which the backend rejects.
   const parentSpaceOptions = createMemo<SpaceLocationOption[]>(() => {
     const managedOrgIds = new Set(
       orgOptions().map((opt) => opt.value.slice("company:".length))
     )
+    const activeCompanyIds = memberCompanyIds()
     const seen = new Set<string>()
     const out: SpaceLocationOption[] = []
     for (const g of props.workspaces?.() ?? []) {
       if (g.isMain || !g.canWrite || !g.alias) continue
+      if (g.mode !== "personal" && g.mode !== "company") continue
       // Only personal Spaces the caller owns can host personal subspaces.
       if (g.mode === "personal" && !g.owned) continue
+      // External guests on a company Space are not org members and cannot
+      // create subspaces inside that organization.
+      if (
+        g.mode === "company" &&
+        activeCompanyIds &&
+        (!g.companyID || !activeCompanyIds.has(g.companyID))
+      ) {
+        continue
+      }
       // A managed org's root Space is already represented in Organizations;
       // non-manager members with write access on the org main Space still see it here.
       if (g.isCompanyMain && g.companyID && managedOrgIds.has(g.companyID)) {
