@@ -499,7 +499,7 @@ function DataFlowContract(props: { sovereign: boolean }) {
           props.sovereign
             ? t(
                 msg(
-                  "Open About you to copy and verify personal memories. In private chat, Ditto and the zero data retention model see only your question and selected excerpts."
+                  "Open About you to copy and verify personal memories. Your device finds memories automatically. Ditto and the zero data retention model see your message, recent turns and relevant excerpts."
                 )
               )
             : t(msg("Ditto's servers read your memories to answer you."))

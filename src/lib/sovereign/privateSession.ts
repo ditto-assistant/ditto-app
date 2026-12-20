@@ -16,6 +16,30 @@ import { pullAndMerge, pushMemories } from "./vault"
 import { type Passage, rankLocal } from "./privateRecall"
 import { MemoryFactSchema } from "@/api/memoryFacts"
 
+const turnPrefix = "personal-chat:v1:"
+const exchange = z
+  .object({ question: z.string().min(1), answer: z.string().min(1) })
+  .strict()
+export type Exchange = z.infer<typeof exchange>
+function transcript(rows: LocalMemory[], ns: string) {
+  return rows
+    .filter(
+      (r) => r.namespaceId === ns && !r.deleted && r.id.startsWith(turnPrefix)
+    )
+    .sort((a, b) => a.updatedAt - b.updatedAt || a.id.localeCompare(b.id))
+    .map((r) => ({ id: r.id, ...exchange.parse(r.value) }))
+}
+function boundedText(text: string) {
+  // Bound the UTF-8 payload without splitting a code point.
+  let bytes = 0,
+    result = ""
+  for (const char of text) {
+    bytes += utf8(char).length
+    if (bytes > 4096) break
+    result += char
+  }
+  return result
+}
 const prefix = "personal-import:v1:"
 const row = z
   .object({
@@ -190,14 +214,36 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
     })
   }
   let index: ReturnType<typeof semanticIndex> | undefined
-  async function search(query: string) {
+  async function history() {
     return withDeviceLock(ctx.uid, async () => {
       if (!(await read())) throw new Error("Migration required")
       const rows = await sync()
       check()
+      return transcript(rows, ns)
+    })
+  }
+  async function ask(question: string) {
+    if (!question.trim() || utf8(question).length > 4096)
+      throw new Error("Invalid question")
+    const request = await withDeviceLock(ctx.uid, async () => {
+      if (!(await read())) throw new Error("Migration required")
+      const rows = await sync()
+      check()
+      const turns = transcript(rows, ns)
+      const history = turns.slice(-6).map(({ question, answer }) => ({
+        question,
+        answer: boundedText(answer),
+      }))
+      const query = question
       const items = personalPassages(rows, ns).filter(
         (p) => utf8(p.text).length <= 1600
       )
+      for (const turn of turns.slice(0, -6)) {
+        for (const text of (turn.question + "\n" + turn.answer).match(
+          /[\s\S]{1,400}/gu
+        ) ?? [])
+          items.push({ id: turn.id, text })
+      }
       const lexical = rankLocal(query, items)
       if (!index) {
         const { loadEmbedder } = await import("./modelLoader")
@@ -212,31 +258,39 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
         for (const hit of [lexical[i], semantic[i]])
           if (hit) unique.set(JSON.stringify([hit.id, hit.text]), hit)
       }
-      return [...unique.values()].slice(0, 5)
+      return {
+        question,
+        history,
+        passages: [
+          ...new Set(Array.from(unique.values(), (hit) => hit.text)),
+        ].slice(0, 5),
+      }
     })
-  }
-  async function ask(question: string, approved: Passage[]) {
-    if (utf8(question).length > 4096 || !question.trim())
-      throw new Error("Question too long")
-    const latest = await search(question)
-    if (
-      approved.some(
-        (p) => !latest.some((hit) => hit.id === p.id && hit.text === p.text)
-      )
-    )
-      throw new Error("Selection changed")
     await getSovereignHybridPolicy(model)
     check()
     const result = await fetchDittoAPIOrThrow(
       base + "/private-answer",
-      z.object({ answer: z.string() }),
-      {
-        method: "POST",
-        body: { question, passages: approved.map((p) => p.text) },
-      }
+      z.object({ answer: z.string().min(1) }),
+      { method: "POST", body: request }
     )
     check()
-    return result.answer
+    return withDeviceLock(ctx.uid, async () => {
+      const rows = await sync()
+      check()
+      const now = rows.reduce(
+        (max, r) => Math.max(max, r.updatedAt + 1),
+        Date.now()
+      )
+      const id = turnPrefix + crypto.randomUUID()
+      const value = { question, answer: result.answer }
+      await pushMemories({ ...ctx, kgId, ops: [{ id, value }], now: () => now })
+      check()
+      const saved = transcript(await ctx.store.readMemories(ctx.uid), ns)
+      check()
+      if (!saved.some((turn) => turn.id === id))
+        throw new Error("Sync unavailable")
+      return saved
+    })
   }
-  return { read, migrate, search, ask }
+  return { read, migrate, history, ask }
 }

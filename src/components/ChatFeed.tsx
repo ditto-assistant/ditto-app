@@ -395,6 +395,7 @@ import { getErrorCode } from "@/types/errors"
 const HISTORY_RELEASE_DELAY_MS = 1500
 
 interface ChatFeedProps {
+  canSendSovereign?: boolean
   sendMessage: JSX.Element
 }
 
@@ -3133,7 +3134,16 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
               }
             >
               <Loading>
-                <PrivateChat />
+                <Show
+                  when={props.canSendSovereign}
+                  fallback={
+                    <p role="status">
+                      <T>Finish account setup before sending a message.</T>
+                    </p>
+                  }
+                >
+                  <PrivateChat />
+                </Show>
               </Loading>
             </Show>
           }

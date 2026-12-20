@@ -104,16 +104,37 @@ it("requires encrypted relay readback and retrieves on a second device", async (
   }
   await restoreFromRecovery({ ...phone, code, kgIds: [kgId] })
   const other = await openFactSession(phone, request)
-  const hits = await other.recall.search("Where do I live?")
-  expect(hits.map((h) => h.text)).toEqual(["home\nAustin"])
-  expect(await other.recall.ask("Where do I live?", hits)).toBe("Austin")
+  const first = await other.recall.ask("Where do I live?")
+  expect(first[0]?.answer).toBe("Austin")
   expect(sent).toEqual({
     question: "Where do I live?",
+    history: [],
     passages: ["home\nAustin"],
   })
-  await expect(
-    other.recall.ask("Where do I live?", [{ id: "bad", text: "London" }])
-  ).rejects.toThrow()
+  expect(await recall.history()).toEqual(first)
+  const second = await recall.ask("What state is that in?")
+  expect(second).toHaveLength(2)
+  expect(sent).toMatchObject({
+    question: "What state is that in?",
+    history: [{ question: "Where do I live?", answer: "Austin" }],
+  })
+  expect(await other.recall.history()).toEqual(second)
+  await expect(recall.ask(" ")).rejects.toThrow()
+  for (let i = 0; i < 6; i++) await recall.ask("Follow up " + i)
+  expect(sent).toMatchObject({
+    history: [
+      { question: "What state is that in?", answer: "Austin" },
+      ...Array.from({ length: 5 }, (_, i) => ({
+        question: "Follow up " + i,
+        answer: "Austin",
+      })),
+    ],
+  })
+  expect(await other.recall.history()).toHaveLength(8)
+  const last = sent
+  phone.current = () => false
+  await expect(other.recall.ask("Locked")).rejects.toThrow()
+  expect(sent).toBe(last)
 })
 
 vi.mock("./modelLoader", () => ({

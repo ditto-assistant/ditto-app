@@ -374,7 +374,7 @@ describe("SovereignMemoryPanel on Sovereign Memory", () => {
     expect(
       await screen.findByTestId("sovereign-flow-inference")
     ).toHaveTextContent(
-      "zero data retention model see only your question and selected excerpts"
+      "zero data retention model see your message, recent turns and relevant excerpts"
     )
     expect(screen.queryByTestId("sovereign-inference-mode")).toBeNull()
     expect(screen.queryByRole("radio")).toBeNull()

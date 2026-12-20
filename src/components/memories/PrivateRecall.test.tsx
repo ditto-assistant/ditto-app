@@ -8,33 +8,60 @@ import {
 } from "@solidjs/testing-library"
 import { afterEach, expect, it, vi } from "vitest"
 import { PrivateRecall } from "./PrivateRecall"
+import { SovereignConversation } from "./PrivateChat"
 vi.mock("@tanstack/solid-query", () => ({
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
 }))
+vi.mock("@/hooks/useMemoryFacts", () => ({ useMemoryFacts: vi.fn() }))
+vi.mock("./SovereignFactsUnlock", () => ({ SovereignFactsUnlock: () => null }))
 afterEach(cleanup)
-it("requires review on every question and pauses on provider failure", async () => {
-  const session = {
+function fixture() {
+  const first = { id: "one", question: "What city?", answer: "Austin" }
+  return {
     read: async () => true,
     migrate: vi.fn(),
-    search: vi.fn(async () => [{ id: "one", text: "Private detail" }]),
-    ask: vi.fn().mockRejectedValue(new Error("Unavailable")),
+    history: vi.fn(async () => [first]),
+    ask: vi.fn(async (question: string) => [
+      first,
+      { id: "two", question, answer: "Texas" },
+    ]),
   }
-  render(() => <PrivateRecall session={session} />)
+}
+it("shows activation status without a separate question form", async () => {
+  render(() => <PrivateRecall session={fixture()} />)
   flush()
-  const input = await screen.findByLabelText("Private question")
-  fireEvent.input(input, { target: { value: "Where?" } })
+  await screen.findByText(/Message Ditto as usual/)
+  expect(screen.queryByRole("textbox")).toBeNull()
+})
+it("keeps earlier messages and sends follow-ups directly, retaining the draft on failure", async () => {
+  const session = fixture()
+  render(() => <SovereignConversation session={session} lock={vi.fn()} />)
   flush()
-  fireEvent.click(screen.getByText("Find relevant memories"))
-  await screen.findByText("Private detail")
-  expect(session.ask).not.toHaveBeenCalled()
-  fireEvent.click(screen.getByText("Exclude"))
+  await screen.findByText("Austin")
+  const input = screen.getByTestId(
+    "chat-composer-textarea"
+  ) as import("@/lib/chat/composerField").ComposerTextElement
+  const paste = new Event("paste", { bubbles: true, cancelable: true })
+  Object.defineProperty(paste, "clipboardData", {
+    value: {
+      files: [],
+      getData: (type: string) => (type === "text/plain" ? "What state?" : ""),
+    },
+  })
+  input.dispatchEvent(paste)
   flush()
-  expect(screen.queryByText("Private detail")).toBeNull()
-  fireEvent.click(screen.getByText("Send to ZDR model"))
-  await waitFor(() => expect(session.ask).toHaveBeenCalledWith("Where?", []))
+  const submit = () => {
+    flush()
+    fireEvent.click(screen.getByText("Send"))
+  }
+  session.ask.mockRejectedValueOnce(new Error("Unavailable"))
+  fireEvent.keyDown(input, { key: "Enter", code: "Enter", cancelable: true })
   await screen.findByRole("alert")
-  fireEvent.input(input, { target: { value: "Changed" } })
-  flush()
-  expect(screen.queryByText("Send to ZDR model")).toBeNull()
-  expect(session.ask).toHaveBeenCalledTimes(1)
+  expect(input.value).toBe("What state?")
+  submit()
+  await waitFor(() => expect(session.ask).toHaveBeenCalledTimes(2))
+  await screen.findByText("Texas")
+  expect(screen.getByText("Austin")).toBeTruthy()
+  expect(input.value).toBe("")
+  expect(session.ask).toHaveBeenLastCalledWith("What state?")
 })
