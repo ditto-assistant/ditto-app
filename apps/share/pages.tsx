@@ -794,7 +794,10 @@ function Profile(data: D.ProfileData, env: Env) {
         ) : null}
         {(data.Shares?.length ?? 0) > 0 ? (
           <>
-            <div class="mb-6 rounded-lg border border-border bg-card p-6 shadow-paper max-sm:p-4">
+            <div
+              id="shared-files"
+              class="mb-6 rounded-lg border border-border bg-card p-6 shadow-paper max-sm:p-4"
+            >
               <h2 class="mb-4 text-base font-bold">Shared Content</h2>
               <ul>
                 {data.Shares?.map((share) => (

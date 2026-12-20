@@ -82,6 +82,22 @@ async function mount(snapshot) {
 }
 
 const input = notes.querySelector("input")
+const sharedFiles = document.getElementById("shared-files")
+// Keep the SSR list when the graph is unavailable or omits a file.
+// For matching files, use its display type and date instead of wire enums.
+const fileRows = Array.from(sharedFiles?.querySelectorAll("li") ?? [])
+function reconcileFiles(snapshot) {
+  if (!sharedFiles) return
+  const urls = new Set(snapshot?.nodes.map((node) => node.url))
+  for (const row of fileRows) row.hidden = urls.has(row.querySelector("a").href)
+  sharedFiles.hidden = fileRows.every((row) => row.hidden)
+}
+const fileDetails = new Map(
+  fileRows.map((row) => [
+    row.querySelector("a").href,
+    row.querySelector("div").textContent,
+  ])
+)
 function filter() {
   const query = input.value.trim().toLowerCase()
   const list = notes.querySelector("ul")
@@ -112,9 +128,12 @@ function filter() {
     const title = document.createElement("strong")
     title.textContent = node.title
     link.append(title)
-    if (node.description) {
+    const detail = url.pathname.startsWith("/s/")
+      ? fileDetails.get(url.href)
+      : node.description
+    if (detail) {
       const summary = document.createElement("span")
-      summary.textContent = node.description
+      summary.textContent = detail
       link.append(summary)
     }
     row.append(link)
@@ -157,6 +176,7 @@ async function load() {
       previous = next
     }
     data = next
+    reconcileFiles(data)
     document.getElementById("note-count").textContent = String(
       data.nodes.length
     )
@@ -165,6 +185,7 @@ async function load() {
   } catch {
     if (signal.aborted) return
     data = undefined
+    reconcileFiles()
     status.textContent = "The graph couldn’t load."
     retry.hidden = false
   }

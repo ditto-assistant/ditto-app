@@ -979,6 +979,15 @@ async function inlineShareChat(share: Page) {
     await share.getByLabel("Search notes").fill("Novelty Search episode")
     await share.locator("#space-notes li").first().waitFor()
     if (
+      (await share.locator("#space-notes").innerText()).includes(
+        "agent_artifact"
+      ) ||
+      (await share.locator("#shared-files").isVisible())
+    )
+      throw new LabelledFailure(
+        "Internal file type or duplicate file list visible"
+      )
+    if (
       await share.evaluate(() =>
         performance
           .getEntriesByType("resource")
