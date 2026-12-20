@@ -314,6 +314,34 @@ describe("payWithTao", () => {
     }
   )
 
+  it.each([
+    [new ChainGammaError("chain_gamma_key_missing"), "chain_gamma_tx_dropped"],
+    [new Error("submission unknown"), "chain_gamma_tx_pending"],
+  ] as const)(
+    "reports a dropped mint only when no spend could have gone out (%s)",
+    async (failure, code) => {
+      const chain = fakeChain()
+      const started = Promise.withResolvers<void>()
+      vi.mocked(chain.spend).mockImplementation(async () => {
+        started.resolve()
+        throw failure
+      })
+      vi.mocked(chain.mint).mockImplementation(async (input) => {
+        input.onIncluded?.("0xblock")
+        await started.promise
+        throw new ChainGammaError("chain_gamma_tx_dropped")
+      })
+      await expect(
+        payWithTao(
+          { uid: "user-1", status: status(), account, amountRao: 1000000000n },
+          {},
+          deps(chain)
+        )
+      ).rejects.toMatchObject({ code })
+      expect(chain.spend).toHaveBeenCalledOnce()
+    }
+  )
+
   it("reconciles a finalized spend even if the mint subscription fails", async () => {
     const chain = fakeChain()
     const started = Promise.withResolvers<void>()

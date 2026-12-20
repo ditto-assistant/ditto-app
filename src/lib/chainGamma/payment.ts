@@ -994,8 +994,10 @@ export async function payWithTao(
       // A finalized spend is independently reconcilable even when the
       // node loses the mint subscription. Never claim mint finality here.
       if (!early.spend) throw error
-      if (await early.spend.settled)
-        throw new ChainGammaError("chain_gamma_tx_pending")
+      const failure = await early.spend.settled
+      // A key mismatch happens before signing, so only the mint could land.
+      if (failure?.code === "chain_gamma_key_missing") throw error
+      if (failure) throw failure
     } finally {
       watching = false
     }
