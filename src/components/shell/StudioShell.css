@@ -3132,7 +3132,11 @@ html:not(.dark) .studio-shell.product-shell {
 .studio-shell.product-shell .shell-stage[data-floating] > main#main-content {
   position: fixed;
   z-index: 121;
-  inset: auto 16px max(10px, env(safe-area-inset-bottom)) auto;
+  /* --floating-chat-x/y move the window from its default spot when the
+     person drags it by the header (useFloatingChatDrag). */
+  inset: auto calc(16px - var(--floating-chat-x, 0px))
+    calc(max(10px, env(safe-area-inset-bottom)) - var(--floating-chat-y, 0px))
+    auto;
   width: min(540px, 100% - 32px);
   height: min(42dvh - 20px, 380px);
   display: grid;
@@ -3151,6 +3155,10 @@ html:not(.dark) .studio-shell.product-shell {
   height: 46px;
 }
 .studio-shell .floating-chat-toggle {
+  /* The header doubles as the drag handle for the window. */
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
   display: flex;
   gap: 8px;
   align-items: center;
@@ -3159,6 +3167,9 @@ html:not(.dark) .studio-shell.product-shell {
   background: var(--app-surface);
   color: var(--app-ink);
   font-size: 14px;
+}
+.studio-shell main#main-content[data-dragging] .floating-chat-toggle {
+  cursor: grabbing;
 }
 .shell-stage[data-floating="mini"] .shell-main-layer {
   /* Some composer controls set visibility locally. Hide the whole layer
@@ -3174,7 +3185,9 @@ html:not(.dark) .studio-shell.product-shell {
   .studio-shell.product-shell
     .shell-stage[data-floating="open"]
     > main#main-content {
-    inset: auto 6px max(6px, env(safe-area-inset-bottom)) 6px;
+    inset: auto calc(6px - var(--floating-chat-x, 0px))
+      calc(max(6px, env(safe-area-inset-bottom)) - var(--floating-chat-y, 0px))
+      calc(6px + var(--floating-chat-x, 0px));
     width: auto;
     height: 56dvh;
   }
