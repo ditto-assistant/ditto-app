@@ -1827,6 +1827,7 @@ vi.mock("@/components/ui/tooltip", () => ({
 // Mock lucide-solid icons as simple spans
 vi.mock("lucide-solid", () => ({
   AlertTriangle: () => <span data-testid="icon-alert-triangle" />,
+  ArrowUp: () => <span data-testid="icon-arrow-up" />,
   AtSign: () => <span data-testid="icon-at-sign" />,
   AudioLines: () => <span data-testid="icon-audio" />,
   Brain: () => <span data-testid="icon-brain" />,
@@ -2588,7 +2589,7 @@ describe("prompt autocomplete in the real composer", () => {
       )
       textarea.focus()
       expect(screen.getByTestId("prompt-suggestion-accept")).toHaveTextContent(
-        "Press space to accept"
+        "Send"
       )
       expect(screen.getByTestId("prompt-suggestion-key")).toHaveTextContent(
         "Space"
@@ -2620,6 +2621,73 @@ describe("prompt autocomplete in the real composer", () => {
       expect(fireEvent(textarea, space(" "))).toBe(true)
     }
   )
+
+  it("sends a followup suggestion with one tap on its touch button (FB-146)", async () => {
+    mockPromptAutocomplete[1](true)
+    mockPromptSuggestionStream.mockImplementation(
+      async (_user, _request, _signal, delta) => {
+        delta("Try that again.")
+        return true
+      }
+    )
+    mockActiveThreadId[1]("existing-thread")
+    renderSendMessage()
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    fireEvent.input(textarea, { target: { value: "Summarize the decisions." } })
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+    await waitFor(() =>
+      expect(mockPromptSuggestionStream).toHaveBeenCalledOnce()
+    )
+    await waitFor(() =>
+      expect(screen.getByTestId("prompt-suggestion-text")).toHaveTextContent(
+        "Try that again."
+      )
+    )
+    const button = screen.getByTestId("prompt-suggestion-accept")
+    await waitFor(() => expect(button).not.toHaveAttribute("aria-disabled"))
+    expect(button).toHaveAttribute("data-action", "send")
+    expect(button).toHaveAccessibleName("Send: Try that again.")
+    fireEvent.click(button)
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(2))
+    expect(JSON.stringify(mockPrompt.mock.calls[1]?.[0])).toContain(
+      "Try that again."
+    )
+  })
+
+  it("inserts, without sending, when the followup ghost text itself is tapped", async () => {
+    mockPromptAutocomplete[1](true)
+    mockPromptSuggestionStream.mockImplementation(
+      async (_user, _request, _signal, delta) => {
+        delta("Try that again.")
+        return true
+      }
+    )
+    mockActiveThreadId[1]("existing-thread")
+    renderSendMessage()
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    fireEvent.input(textarea, { target: { value: "Summarize the decisions." } })
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+    await waitFor(() =>
+      expect(mockPromptSuggestionStream).toHaveBeenCalledOnce()
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("prompt-suggestion-accept")
+      ).not.toHaveAttribute("aria-disabled")
+    )
+    fireEvent.click(screen.getByTestId("prompt-suggestion-text"))
+    expect(textarea.value).toBe("Try that again.")
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(mockPrompt).toHaveBeenCalledOnce()
+  })
 
   it("renders distinct Tab (Accept) and Esc (Dismiss) hint chips with labels, tooltips, and mirror parity", async () => {
     const h = await begin()
