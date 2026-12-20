@@ -150,4 +150,66 @@ describe("patchSatisfiedBy", () => {
       patchSatisfiedBy({ tools: { githubReadOnly: true } }, unsetDefaults)
     ).toBe(false)
   })
+
+  it("treats a Ditto billing fallback proposal as applied only when every field matches", () => {
+    const proposal = {
+      byokFallback: {
+        enabled: true,
+        targetKind: "provider" as const,
+        targetValue: "openai",
+        monthlyLimitCents: 500,
+      },
+    }
+    // Never opted in (older backend omits it, newer sends it off).
+    expect(patchSatisfiedBy(proposal, basePrefs)).toBe(false)
+    expect(
+      patchSatisfiedBy(proposal, {
+        ...basePrefs,
+        byokFallback: { enabled: false, targetKind: "all" },
+      })
+    ).toBe(false)
+    expect(
+      patchSatisfiedBy(proposal, {
+        ...basePrefs,
+        byokFallback: {
+          enabled: true,
+          targetKind: "provider",
+          targetValue: "openai",
+          monthlyLimitCents: 500,
+          spentCents: 120,
+        },
+      })
+    ).toBe(true)
+    expect(
+      patchSatisfiedBy(proposal, {
+        ...basePrefs,
+        byokFallback: {
+          enabled: true,
+          targetKind: "provider",
+          targetValue: "openai",
+          monthlyLimitCents: 1000,
+        },
+      })
+    ).toBe(false)
+    expect(
+      patchSatisfiedBy({ byokFallback: { enabled: false } }, basePrefs)
+    ).toBe(true)
+    // An unset limit is the $5 default, so proposing 500 cents is already
+    // in effect, while any other limit is still pending.
+    const unsetLimit = {
+      ...basePrefs,
+      byokFallback: {
+        enabled: true,
+        targetKind: "provider" as const,
+        targetValue: "openai",
+      },
+    }
+    expect(patchSatisfiedBy(proposal, unsetLimit)).toBe(true)
+    expect(
+      patchSatisfiedBy(
+        { byokFallback: { ...proposal.byokFallback, monthlyLimitCents: 1000 } },
+        unsetLimit
+      )
+    ).toBe(false)
+  })
 })

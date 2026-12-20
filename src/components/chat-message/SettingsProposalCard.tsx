@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button"
 import { useUser, useUserPreferences } from "@/hooks/useUser"
 import { msg, T, useT } from "@/i18n"
 import { useCardOutcome } from "./cardOutcome"
+import { DEFAULT_BYOK_FALLBACK_LIMIT_CENTS } from "./EnableDittoFallback"
 
 const SettingChangeSchema = z.object({
   key: z.string(),
@@ -151,6 +152,28 @@ export function patchSatisfiedBy(
   }
   if (patch.timezone !== undefined && patch.timezone !== prefs.timezone)
     return false
+  if (patch.byokFallback) {
+    const cur = prefs.byokFallback
+    const want = patch.byokFallback
+    if (want.enabled !== undefined && want.enabled !== (cur?.enabled ?? false))
+      return false
+    if (
+      want.targetKind !== undefined &&
+      want.targetKind !== (cur?.targetKind ?? "all")
+    )
+      return false
+    if (
+      want.targetValue !== undefined &&
+      want.targetValue !== (cur?.targetValue ?? "")
+    )
+      return false
+    if (
+      want.monthlyLimitCents !== undefined &&
+      want.monthlyLimitCents !==
+        (cur?.monthlyLimitCents ?? DEFAULT_BYOK_FALLBACK_LIMIT_CENTS)
+    )
+      return false
+  }
   if (patch.appearance) {
     // Appearance fields include nested objects (accent, customPalette), so
     // compare structurally and key-order-independently — the backend marshals

@@ -30,6 +30,7 @@ import { openProviderKeys } from "@/lib/providerKeys"
 import { formatChatTimestamp } from "@/lib/time"
 import { type MessageReplyRole, parseReplyMetadata } from "@/lib/messageReply"
 import AgentMessageLabel from "./AgentMessageLabel"
+import EnableDittoFallback from "./EnableDittoFallback"
 import MessageReplyQuote from "./MessageReplyQuote"
 import "./ChatResponsePresentation.css"
 
@@ -94,12 +95,14 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
   )
   // Out-of-credits and spend-limit turns can always be retried once credits,
   // a BYOK key or a raised limit are in place, even when a row omits the
-  // optional retryable flag.
+  // optional retryable flag. So can a turn that failed on the person's own
+  // key: a fixed key or Ditto Fallback answers it.
   const canRetry = createMemo(
     () =>
       props.message.retryable ||
       isOutOfCreditsFailure() ||
-      isSpendLimitFailure()
+      isSpendLimitFailure() ||
+      props.message.byokFallback === true
   )
   const providerAuthFailure = createMemo(() => {
     if (
@@ -323,6 +326,15 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
                   <Coins aria-hidden="true" class="size-4" />
                   <T>Usage settings</T>
                 </Button>
+              </Show>
+              {/* The turn failed on the person's own API key: offer to let
+                  Ditto answer on Ditto credits next time (and retry now). */}
+              <Show when={props.message.byokFallback}>
+                <EnableDittoFallback
+                  onEnabled={() =>
+                    props.retryAvailable && canRetry() ? retry() : undefined
+                  }
+                />
               </Show>
               <Show when={isProviderCreditFailure() || providerAuthFailure()}>
                 <Button

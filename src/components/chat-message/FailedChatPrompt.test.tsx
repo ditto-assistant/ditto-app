@@ -46,6 +46,23 @@ vi.mock("@/lib/providerKeys", async (importOriginal) => ({
   openProviderKeys: settingsNav.openProviderKeys,
 }))
 
+// The Ditto Fallback offer reads the profile and writes the setting.
+const fallbackHooks = vi.hoisted(() => ({
+  setting: undefined as
+    | { enabled: boolean; monthlyLimitCents?: number }
+    | undefined,
+  enable: vi.fn(async () => undefined),
+}))
+vi.mock("@/hooks/useUser", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useUser")>()),
+  useUser: () => ({
+    isSuccess: true,
+    isRefetchError: false,
+    data: { preferences: { byokFallback: fallbackHooks.setting } },
+  }),
+  useEnableDittoFallback: () => ({ mutate: fallbackHooks.enable }),
+}))
+
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
@@ -546,5 +563,91 @@ describe("FailedChatPrompt", () => {
     ).not.toBeInTheDocument()
     await fireEvent.click(screen.getByTestId("failed-prompt-billing-settings"))
     expect(settingsNav.requestSettings).toHaveBeenCalledWith("usage")
+  })
+
+  describe("Ditto Fallback offer", () => {
+    function byokFailure(): ChatSocketEvent {
+      return {
+        ...failedMessage(),
+        code: "provider_authentication_failed",
+        retryable: false,
+        byokFallback: true,
+      }
+    }
+
+    it("offers to turn on Ditto Fallback for an own-key failure and retries after", async () => {
+      fallbackHooks.setting = { enabled: false, monthlyLimitCents: 500 }
+      const onRetry = vi.fn(async () => undefined)
+      render(() => (
+        <FailedChatPrompt
+          message={byokFailure()}
+          retryAvailable
+          onRetry={onRetry}
+          onDismiss={vi.fn()}
+        />
+      ))
+      const info = screen.getByTestId("failed-prompt-ditto-fallback-info")
+      expect(info).toHaveAccessibleName("What Ditto Fallback does")
+      expect(info.getAttribute("title")).toContain(
+        "Ditto answers using Ditto credits, up to $5 a month"
+      )
+      // A non-retryable own-key failure becomes retryable: a fixed key or the
+      // fallback answers it.
+      expect(
+        screen.getByRole("button", { name: "Retry failed message" })
+      ).toBeEnabled()
+      fireEvent.click(screen.getByTestId("failed-prompt-enable-ditto-fallback"))
+      await waitFor(() => expect(fallbackHooks.enable).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(onRetry).toHaveBeenCalledTimes(1))
+    })
+
+    it("explains the fallback in plain words from the info icon", async () => {
+      fallbackHooks.setting = undefined
+      render(() => (
+        <FailedChatPrompt
+          message={byokFailure()}
+          retryAvailable
+          onRetry={vi.fn()}
+          onDismiss={vi.fn()}
+        />
+      ))
+      fireEvent.click(screen.getByTestId("failed-prompt-ditto-fallback-info"))
+      const explanation = await screen.findByTestId(
+        "failed-prompt-ditto-fallback-explanation"
+      )
+      expect(explanation).toHaveTextContent(
+        "When your own API key fails (out of credit, rate limited, revoked, or the provider is down), Ditto answers using Ditto credits, up to $5 a month."
+      )
+    })
+
+    it("hides the offer once the fallback is on", () => {
+      fallbackHooks.setting = { enabled: true, monthlyLimitCents: 500 }
+      render(() => (
+        <FailedChatPrompt
+          message={byokFailure()}
+          retryAvailable
+          onRetry={vi.fn()}
+          onDismiss={vi.fn()}
+        />
+      ))
+      expect(
+        screen.queryByTestId("failed-prompt-enable-ditto-fallback")
+      ).not.toBeInTheDocument()
+    })
+
+    it("never offers it for a failure on Ditto's own keys", () => {
+      fallbackHooks.setting = { enabled: false }
+      render(() => (
+        <FailedChatPrompt
+          message={failedMessage()}
+          retryAvailable
+          onRetry={vi.fn()}
+          onDismiss={vi.fn()}
+        />
+      ))
+      expect(
+        screen.queryByTestId("failed-prompt-enable-ditto-fallback")
+      ).not.toBeInTheDocument()
+    })
   })
 })
