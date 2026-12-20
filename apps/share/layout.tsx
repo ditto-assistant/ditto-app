@@ -51,7 +51,13 @@ export function Layout(props: {
   return (
     <html
       lang="en"
-      class={appearance?.Theme === "light" ? undefined : "dark"}
+      class={
+        ["light", "sepia", "high-contrast", "custom"].includes(
+          appearance?.Theme ?? ""
+        )
+          ? undefined
+          : "dark"
+      }
       data-appearance-theme={appearance?.Theme}
       style={styles ? styles + ";" : undefined}
     >

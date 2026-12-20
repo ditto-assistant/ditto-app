@@ -57,7 +57,10 @@ function ensureRenderer(reload = false) {
   return loading
 }
 
+let mounting
 async function mount(snapshot) {
+  if (mounting === snapshot) return
+  mounting = snapshot
   try {
     status.textContent = "Loading map…"
     try {
@@ -73,6 +76,8 @@ async function mount(snapshot) {
     host.hidden = true
     status.textContent = "Map unavailable. Try again or browse Notes."
     retry.hidden = false
+  } finally {
+    if (mounting === snapshot) mounting = undefined
   }
 }
 
@@ -90,7 +95,12 @@ function filter() {
       continue
     const row = document.createElement("li")
     const link = document.createElement("a")
-    const url = new URL(node.url, location.href)
+    let url
+    try {
+      url = new URL(node.url, location.href)
+    } catch {
+      continue
+    }
     if (
       url.origin !== location.origin ||
       !/^\/(s\/|public\/memory$)/.test(url.pathname)

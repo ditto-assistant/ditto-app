@@ -752,6 +752,13 @@ const SpaceGraph: Component<{
     let visibleCount = Infinity
     let progressiveActive = false
 
+    // Full note titles remain available in the selection panel and list.
+    const displayLabel = (title: string) => {
+      const limit = el.clientWidth < 600 ? 16 : 28
+      return props.embedded && title.length > limit
+        ? Array.from(title).slice(0, limit).join("") + "…"
+        : title
+    }
     sigma = new Sigma(graph, el, {
       renderLabels: true,
       nodeProgramClasses: { border: NodeBorderProgram },
@@ -779,13 +786,7 @@ const SpaceGraph: Component<{
         if (!d.label) return
         const fontSize = Math.max(13, Math.min(26, d.size * 0.66))
         context.font = `${settings.labelWeight} ${fontSize}px ${settings.labelFont}`
-        // Shared note titles can be entire sentences. The full title
-        // remains available in the selection panel and searchable list.
-        const limit = compactViewport ? 16 : 28
-        const label =
-          props.embedded && d.label.length > limit
-            ? Array.from(d.label).slice(0, limit).join("") + "…"
-            : d.label
+        const label = displayLabel(d.label)
         const textWidth = context.measureText(label).width
         const rightX = d.x + d.size + 4
         const x =
@@ -809,6 +810,29 @@ const SpaceGraph: Component<{
         context.font = `${settings.labelWeight} ${fontSize}px ${settings.labelFont}`
         const PADDING = 4
         if (typeof d.label === "string" && d.label) {
+          if (props.embedded) {
+            const label = displayLabel(d.label)
+            const width = Math.max(
+              1,
+              Math.min(el.clientWidth - 16, context.measureText(label).width)
+            )
+            const left = Math.max(
+              8,
+              Math.min(d.x - width / 2, el.clientWidth - width - 8)
+            )
+            const top = Math.max(
+              8,
+              Math.min(
+                d.y - d.size - fontSize - 10,
+                el.clientHeight - fontSize - 8
+              )
+            )
+            context.fillStyle = hoverBg
+            context.fillRect(left - 4, top - 4, width + 8, fontSize + 8)
+            context.fillStyle = hoverFg
+            context.fillText(label, left, top + fontSize * 0.85, width)
+            return
+          }
           const textWidth = context.measureText(d.label).width
           const boxWidth = Math.round(textWidth + 8)
           const boxHeight = Math.round(fontSize + 2 * PADDING)
