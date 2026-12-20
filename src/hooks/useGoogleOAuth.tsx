@@ -24,7 +24,11 @@ import { signInWithNativeGoogleWorkspace } from "@/lib/nativeGoogleWorkspaceAuth
  * Web uses a popup window; native Capacitor builds exchange a Google server
  * auth code directly so they do not depend on a browser callback page.
  */
-export function useGoogleOAuth() {
+export function useGoogleOAuth(service?: "youtube") {
+  const authUrlFor = (uid: string, redirectUri: string) =>
+    service
+      ? getGoogleAuthURL(uid, redirectUri, service)
+      : getGoogleAuthURL(uid, redirectUri)
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const t = useT()
@@ -57,7 +61,7 @@ export function useGoogleOAuth() {
 
   const connectNative = async (uid: string) => {
     const redirectUri = getGoogleRedirectUri(true, window.location.origin)
-    const authURL = await getGoogleAuthURL(uid, redirectUri)
+    const authURL = await authUrlFor(uid, redirectUri)
     const state = googleOAuthStateFromURL(authURL)
     const serverClientId = googleOAuthClientIdFromURL(authURL)
 
@@ -69,7 +73,11 @@ export function useGoogleOAuth() {
 
     const serverAuthCode = await signInWithNativeGoogleWorkspace(
       serverClientId,
-      GOOGLE_WORKSPACE_CONNECT_SCOPES
+      service
+        ? (new URL(authURL).searchParams.get("scope") ?? "")
+            .split(" ")
+            .filter(Boolean)
+        : GOOGLE_WORKSPACE_CONNECT_SCOPES
     )
     if (!serverAuthCode) {
       throw new Error("Google sign-in did not return an authorization code.")
@@ -82,7 +90,7 @@ export function useGoogleOAuth() {
 
   const connectWeb = async (uid: string) => {
     const redirectUri = getGoogleRedirectUri(false, window.location.origin)
-    const authURL = await getGoogleAuthURL(uid, redirectUri)
+    const authURL = await authUrlFor(uid, redirectUri)
 
     // Open popup
     const width = 600
@@ -160,7 +168,7 @@ export function useGoogleOAuth() {
       throw new Error("Desktop OAuth bridge is unavailable.")
     }
     const redirectUri = GOOGLE_NATIVE_HTTPS_CALLBACK_URL
-    const authURL = await getGoogleAuthURL(uid, redirectUri)
+    const authURL = await authUrlFor(uid, redirectUri)
     const expectedState = googleOAuthStateFromURL(authURL)
     const useSystemBrowser = !forcePopup && desktopSystemBrowserOAuth()
 

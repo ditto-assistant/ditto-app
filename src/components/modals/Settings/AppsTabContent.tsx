@@ -1,3 +1,4 @@
+import { useGoogleOAuth } from "@/hooks/useGoogleOAuth"
 import { deep, snapshot } from "solid-js"
 import { queryData } from "@/lib/queryData"
 import {
@@ -154,6 +155,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   const chat = useChatApps()
   const githubStatus = useGitHubStatus()
   const googleStatus = useGoogleStatus()
+  const youtube = useGoogleOAuth("youtube")
 
   // Which app's dialog is open. Chat apps are keyed by provider id; the two
   // first-party integrations get reserved ids that no connector can collide
@@ -230,6 +232,9 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
     }
   )
   const googleAccounts = (): GoogleAccount[] => retainedGoogleAccounts
+  const youtubeAccounts = createMemo(() =>
+    googleAccounts().filter((a) => a.youtubeAnalytics)
+  )
   const workspace = useGoogleWorkspaceBundle()
   const obsidianEnabled = useFeature(FLAG_OBSIDIAN)
   const plaidLocalEnabled = useFeature(FLAG_PLAID_LOCAL_FIRST)
@@ -434,7 +439,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   // After a Google app connects through the catalog, offer to retire the
   // legacy Workspace connection so the two do not expose duplicate tools.
   const recommendLegacyGoogleDisconnect = () => {
-    const accounts = googleAccounts()
+    const accounts = googleAccounts().filter((a) => !a.youtubeAnalytics)
     if (accounts.length === 0) return
 
     showConfirmationDialog({
@@ -612,6 +617,21 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         status: workspaceStatus(),
         attentionCountedInCatalog: true,
         onManage: () => setOpenAppId(GOOGLE_WORKSPACE_APP_ID),
+      })
+    if (googleStatusData()?.youtubeAvailable || youtubeAccounts().length > 0)
+      apps.push({
+        slug: "youtube-analytics",
+        name: "YouTube Analytics",
+        description: t(
+          msg(
+            "Read channel views, watch time and engagement directly from YouTube."
+          )
+        ),
+        categories: ["Social media"],
+        icon: <AppRowIcon icon={<YouTubeGlyph />} />,
+        connected: youtubeAccounts().length > 0,
+        status: youtubeAccounts().length ? "connected" : "available",
+        onManage: () => setOpenAppId("youtube-analytics"),
       })
     // Keep legacy account management reachable while its status is unavailable.
     if (googleAccounts().length > 0 || googleStatus.isError)
@@ -829,6 +849,10 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
       }
       if (builtIn === GOOGLE_WORKSPACE_APP_ID) {
         if (!workspacePending) setOpenAppIdRaw(GOOGLE_WORKSPACE_APP_ID)
+        return
+      }
+      if (builtIn === "youtube-analytics") {
+        if (googleSettled) setOpenAppIdRaw(builtIn)
         return
       }
       if (builtIn === GOOGLE_APP_ID) {
@@ -1231,6 +1255,44 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
       </Show>
 
       <SettingsAppDialog
+        open={openAppId() === "youtube-analytics"}
+        onOpenChange={(open) => {
+          if (!open) setOpenAppId(null)
+        }}
+        icon={<AppRowIcon icon={<YouTubeGlyph />} />}
+        name="YouTube Analytics"
+        description={
+          <T>
+            Choose the Google account for your channel. Ditto can read reports
+            in chats and workflows. This connection cannot publish videos.
+          </T>
+        }
+        status={youtubeAccounts().length ? "connected" : "available"}
+      >
+        <For each={youtubeAccounts()} keyed={(account) => account.id}>
+          {(account) => <p>{account().email}</p>}
+        </For>
+        <Show when={googleStatusData()?.youtubeAvailable}>
+          <Button
+            disabled={youtube.isConnecting()}
+            onClick={() => void youtube.connect()}
+          >
+            <T>Connect with Google</T>
+          </Button>
+        </Show>
+        <Show when={youtubeAccounts().length > 0}>
+          <p>
+            <T>
+              Disconnecting a Google account also disconnects its other Google
+              services in Ditto.
+            </T>
+          </p>
+          <Button variant="outline" onClick={() => setOpenAppId(GOOGLE_APP_ID)}>
+            <T>Manage Google accounts</T>
+          </Button>
+        </Show>
+      </SettingsAppDialog>
+      <SettingsAppDialog
         open={openAppId() === GOOGLE_APP_ID}
         onOpenChange={(open) => {
           if (!open) setOpenAppId(null)
@@ -1260,6 +1322,13 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
 // Reserved dialog ids for the two first-party integrations. Chat apps key off
 // their provider id, and the connector catalog never advertises these.
 const GITHUB_APP_ID = "__github"
+const YouTubeGlyph: Component = () => (
+  <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+    <rect x="1" y="4" width="22" height="16" rx="5" fill="#f03" />
+    <path d="M10 8.5v7l6-3.5z" fill="white" />
+  </svg>
+)
+
 const GOOGLE_APP_ID = "__google"
 const GOOGLE_WORKSPACE_APP_ID = "__google_workspace"
 const PLAID_LOCAL_APP_ID = "__plaid_local"

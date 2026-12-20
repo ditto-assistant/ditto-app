@@ -510,6 +510,30 @@ describe("GitHub access recovery", () => {
 })
 
 describe("Apps native Google manager query reset", () => {
+  it("shows granted YouTube Analytics independently from Google Workspace", async () => {
+    state.fetch.mockResolvedValue({
+      ...google,
+      youtubeAvailable: true,
+      accounts: google.accounts.map((a) => ({ ...a, youtubeAnalytics: true })),
+    })
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <AppsTabContent />
+      </QueryClientProvider>
+    ))
+    const row = await screen.findByRole("button", {
+      name: "Open YouTube Analytics",
+    })
+    expect(row).toHaveAttribute("data-connected", "true")
+    await fireEvent.click(row)
+    expect(await screen.findByText("work@example.com")).toBeInTheDocument()
+    expect(
+      await screen.findByRole("button", { name: "Manage Google accounts" })
+    ).toBeInTheDocument()
+  })
   it("excludes only the catalog services actually covered by native accounts", async () => {
     state.workspaceConnected = ["googledocs", "googlesheets"]
     const client = new QueryClient({
