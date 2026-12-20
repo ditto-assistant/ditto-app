@@ -1,3 +1,4 @@
+import { ScheduledRecall } from "./ScheduledRecall"
 import { DeviceRecall } from "./DeviceRecall"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { queryData } from "@/lib/queryData"
@@ -256,9 +257,20 @@ export const AutomationRunDetail: Component<{
             <div class="flex flex-col gap-1">
               <For each={resolved()}>
                 {(a) => (
-                  <div class="flex items-center justify-between gap-2 rounded border border-border px-2 py-1 text-xs">
-                    <span class="font-mono">{a.toolName}</span>
-                    <StatusBadge status={a.status} />
+                  <div class="rounded border border-border px-2 py-1 text-xs">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="font-mono">{a.toolName}</span>
+                      <StatusBadge status={a.status} />
+                    </div>
+                    <Show
+                      when={
+                        a.toolName === "search_memories" &&
+                        a.status === "applied" &&
+                        a.runId === props.runId
+                      }
+                    >
+                      <ScheduledRecall action={a} />
+                    </Show>
                   </div>
                 )}
               </For>

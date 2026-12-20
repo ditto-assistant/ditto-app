@@ -230,9 +230,10 @@ export default function SovereignVaultSetupCard(props: {
           </p>
           <p class="text-sm">
             <T>
-              Switching closes access to older secrets and pauses automations
-              that use them. Make sure you have a separate copy of every value
-              before switching. You’ll need to re-enter them in Secrets.
+              Switching pauses automations that use older secrets. Keep a
+              separate copy of every value. After setup, use your old Secrets
+              passphrase on this device to copy eligible personal items in
+              Secrets. Other items need to be entered again or reconnected.
             </T>
           </p>
           <div class="flex flex-wrap gap-2">
