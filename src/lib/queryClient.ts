@@ -347,6 +347,8 @@ const NON_PERSISTED_QUERY_ROOTS: ReadonlySet<string> = new Set([
   // (composerDrafts.ts); keeping them out of IndexedDB stops draft updates
   // from triggering full-cache re-serialization while typing.
   "agentDraft",
+  // Shared boards and their discussion must not outlive Space access.
+  "todos",
 ])
 
 export function shouldPersistQuery(query: Query): boolean {
