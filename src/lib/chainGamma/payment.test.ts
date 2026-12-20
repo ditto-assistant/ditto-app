@@ -1,3 +1,4 @@
+import { ChainGammaError } from "./chainCodec"
 import { IDBFactory } from "fake-indexeddb"
 import { ed25519Verify } from "@polkadot/util-crypto"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -215,6 +216,137 @@ describe("linking the browser payment key", () => {
 })
 
 describe("payWithTao", () => {
+  it("submits one spend during mint finality, keeping credit behind both confirmations", async () => {
+    const chain = fakeChain()
+    const d = deps(chain)
+    const started = Promise.withResolvers<void>()
+    const confirmed = Promise.withResolvers<void>()
+    const onMintFinalized = vi.fn(() => confirmed.resolve())
+    const onSpendFinalized = vi.fn()
+    const mint = Promise.withResolvers<{ blockHash: string }>()
+    const spend = Promise.withResolvers<{ blockHash: string }>()
+    vi.mocked(chain.mint).mockImplementation(async (input) => {
+      input.onIncluded?.("0xblock")
+      input.onIncluded?.("0xblock")
+      return mint.promise
+    })
+    vi.mocked(chain.spend).mockImplementation(() => {
+      started.resolve()
+      return spend.promise
+    })
+    const payment = payWithTao(
+      { uid: "user-1", status: status(), account, amountRao: 1000000000n },
+      { onMintFinalized, onSpendFinalized },
+      d
+    )
+    await started.promise
+    expect(chain.deposit).toHaveBeenCalledWith(ALICE, "0xblock")
+    expect(chain.spend).toHaveBeenCalledTimes(1)
+    expect(onMintFinalized).not.toHaveBeenCalled()
+    mint.resolve({ blockHash: "0xblock" })
+    await confirmed.promise
+    expect(onSpendFinalized).not.toHaveBeenCalled()
+    expect(d.refresh).toHaveBeenCalledTimes(1)
+    vi.mocked(d.refresh).mockResolvedValue(
+      status({ creditedUnits: "1990000000" })
+    )
+    spend.resolve({ blockHash: "0xspend" })
+    expect((await payment).credited).toBe(true)
+    expect(chain.spend).toHaveBeenCalledTimes(1)
+    expect(onSpendFinalized).toHaveBeenCalledOnce()
+  })
+
+  it.each(["retracted", "unreadable", "below minimum"] as const)(
+    "uses the finalized path for %s inclusion",
+    async (reason) => {
+      const chain = fakeChain()
+      if (reason === "unreadable")
+        vi.mocked(chain.deposit).mockRejectedValueOnce(new Error("offline"))
+      if (reason === "below minimum")
+        vi.mocked(chain.deposit).mockResolvedValueOnce({
+          balance: 1n,
+          spendable: 1n,
+        })
+      vi.mocked(chain.mint).mockImplementation(async (input) => {
+        input.onIncluded?.("0xfork")
+        if (reason === "retracted") input.onIncluded?.(null)
+        await Promise.resolve()
+        expect(chain.spend).not.toHaveBeenCalled()
+        return { blockHash: "0xfinal" }
+      })
+      await payWithTao(
+        { uid: "user-1", status: status(), account, amountRao: 1000000000n },
+        {},
+        deps(chain)
+      )
+      expect(chain.deposit).toHaveBeenLastCalledWith(ALICE)
+      expect(chain.spend).toHaveBeenCalledOnce()
+    }
+  )
+
+  it.each([
+    [new Error("lost subscription"), "chain_gamma_tx_pending"],
+    [new ChainGammaError("chain_gamma_key_missing"), "chain_gamma_key_missing"],
+  ] as const)(
+    "does not retry a failed early spend (%s)",
+    async (failure, code) => {
+      const chain = fakeChain()
+      const started = Promise.withResolvers<void>()
+      vi.mocked(chain.spend).mockImplementation(async () => {
+        started.resolve()
+        throw failure
+      })
+      vi.mocked(chain.mint).mockImplementation(async (input) => {
+        input.onIncluded?.("0xblock")
+        await started.promise
+        return { blockHash: "0xblock" }
+      })
+      const onSpendFinalized = vi.fn()
+      await expect(
+        payWithTao(
+          { uid: "user-1", status: status(), account, amountRao: 1000000000n },
+          { onSpendFinalized },
+          deps(chain)
+        )
+      ).rejects.toMatchObject({ code })
+      expect(chain.spend).toHaveBeenCalledOnce()
+      expect(onSpendFinalized).not.toHaveBeenCalled()
+    }
+  )
+
+  it("reconciles a finalized spend even if the mint subscription fails", async () => {
+    const chain = fakeChain()
+    const started = Promise.withResolvers<void>()
+    vi.mocked(chain.spend).mockImplementation(async () => {
+      started.resolve()
+      return { blockHash: "0xspend" }
+    })
+    vi.mocked(chain.mint).mockImplementation(async (input) => {
+      input.onIncluded?.("0xblock")
+      await started.promise
+      throw new Error("mint subscription lost")
+    })
+    const d = deps(chain)
+    vi.mocked(d.refresh)
+      .mockResolvedValueOnce(status())
+      .mockResolvedValue(status({ creditedUnits: "1990000000" }))
+    const callbacks = {
+      onMintFinalized: vi.fn(),
+      onSpendFinalized: vi.fn(),
+      onPhase: vi.fn(),
+    }
+    const result = await payWithTao(
+      { uid: "user-1", status: status(), account, amountRao: 1000000000n },
+      callbacks,
+      d
+    )
+    expect(result.credited).toBe(true)
+    expect(callbacks.onMintFinalized).not.toHaveBeenCalled()
+    expect(callbacks.onPhase).not.toHaveBeenCalledWith("minted")
+    expect(callbacks.onSpendFinalized).toHaveBeenCalledOnce()
+    expect(chain.spend).toHaveBeenCalledOnce()
+  })
+
   it("stops before the wallet when a fresh quote lowers the reviewed minimum", async () => {
     const chain = fakeChain()
     const d = deps(chain)
