@@ -308,6 +308,7 @@ function validateWebAuthnRequest(raw) {
       selUV = raw.authenticatorSelection.userVerification
     }
     authenticatorSelection = {
+      ...(raw.authenticatorSelection.authenticatorAttachment === "platform" ? { authenticatorAttachment: "platform" } : {}),
       residentKey: selResidentKey,
       requireResidentKey: Boolean(raw.authenticatorSelection.requireResidentKey),
       userVerification: selUV,

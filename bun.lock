@@ -30,9 +30,11 @@
         "@heyditto/cli": "3.44.0",
         "@hugeicons/core-free-icons": "4.5.0",
         "@kobalte/core": "2.0.0-alpha.4",
+        "@levischuck/tiny-cbor": "0.4.2",
         "@lezer/highlight": "^1.2.5",
         "@lobehub/icons-static-svg": "1.107.0",
         "@lydell/node-pty": "1.2.0-beta.15",
+        "@noble/curves": "1.9.7",
         "@noble/hashes": "1.8.0",
         "@pdf-lib/fontkit": "^1.1.1",
         "@polkadot/api": "17.0.2",
@@ -105,6 +107,7 @@
         "solid-js": "2.0.0-rc.19",
         "solid-translate": "3.0.0",
         "tailwind-merge": "^3.7.3",
+        "tldts": "7.0.19",
         "tw-animate-css": "^1.5.0",
         "vite-plugin-pwa": "^1.3.0",
         "ws": "8.23.2",
@@ -835,6 +838,8 @@
     "@kobalte/core": ["@kobalte/core@2.0.0-alpha.4", "", { "dependencies": { "@floating-ui/dom": "^1.8.0", "@internationalized/number": "^3.6.9", "@kobalte/utils": "2.0.0-alpha.1", "@solid-primitives/a11y": "1.0.0-next.3", "@solid-primitives/controlled-signal": "1.0.0-next.3", "@solid-primitives/event-listener": "3.0.0-next.9", "@solid-primitives/focus": "1.0.0-next.4", "@solid-primitives/form": "1.0.0-next.3", "@solid-primitives/i18n": "3.0.0-next.4", "@solid-primitives/interaction": "1.0.0-next.7", "@solid-primitives/keyboard": "2.0.0-next.8", "@solid-primitives/platform": "1.0.0-next.2", "@solid-primitives/presence": "1.0.0-next.2", "@solid-primitives/props": "4.0.0-next.3", "@solid-primitives/refs": "3.0.0-next.2", "@solid-primitives/resize-observer": "4.0.0-next.7", "@solid-primitives/scroll": "3.0.0-next.7", "@solid-primitives/upload": "1.0.0-next.4", "@solid-primitives/utils": "7.0.0-next.7" }, "peerDependencies": { "@solidjs/web": "2.0.0-rc.16", "solid-js": "2.0.0-rc.16" } }, "sha512-Md6Q400q3us2wwIHqGLpcwKioCEFTJ88Q5XOrKWGJV60GSQj/PnsrpWYnMbAvuuzF0WkBysx7oQvbr1IGOSp6g=="],
 
     "@kobalte/utils": ["@kobalte/utils@2.0.0-alpha.1", "", { "dependencies": { "@solid-primitives/event-listener": "3.0.0-next.9", "@solid-primitives/keyed": "3.0.0-next.2", "@solid-primitives/map": "1.0.0-next.2", "@solid-primitives/media": "4.0.0-next.5", "@solid-primitives/props": "4.0.0-next.3", "@solid-primitives/refs": "3.0.0-next.2", "@solid-primitives/utils": "7.0.0-next.7" }, "peerDependencies": { "@solidjs/web": "2.0.0-rc.16", "solid-js": "2.0.0-rc.16" } }, "sha512-hWOYqtWKhIJ36sx9RDsfOtMEFl4Miti11fwkY2YEOa7+1sF498uniQs+Hj3cOWSMgheV1L/fMH5C78tCItkXYA=="],
+
+    "@levischuck/tiny-cbor": ["@levischuck/tiny-cbor@0.4.2", "", {}, "sha512-SDXcTvhpDIkNgiOoJDZmVsIIUcvLUzu0umNWMaNLippV3IZHPavwi5rnKViCy/sTbSZUGXBWHr0VXlO5BoSF2w=="],
 
     "@lezer/common": ["@lezer/common@1.5.2", "", {}, "sha512-sxQE460fPZyU3sdc8lafxiPwJHBzZRy/udNFynGQky1SePYBdhkBl1kOagA9uT3pxR8K09bOrmTUqA9wb/PjSQ=="],
 
