@@ -78889,6 +78889,58 @@
     "Selecting a graph card in Memories now switches to its Space and opens the graph in the same step, instead of returning to the Memories list.": {
       "hash": "b646f43f9bed5e42",
       "source": "Selecting a graph card in Memories now switches to its Space and opens the graph in the same step, instead of returning to the Memories list."
+    },
+    "Check your old Secrets passphrase and try again.": {
+      "hash": "e8d4bbcba07cfc86",
+      "source": "Check your old Secrets passphrase and try again."
+    },
+    "Close results": {
+      "hash": "10cea354e58e4f3f",
+      "source": "Close results"
+    },
+    "Copy eligible personal secrets with your old Secrets passphrase, or re-enter individual values. Your passphrase stays on this device. Originals stay in place. Permissions and connected accounts don’t transfer.": {
+      "hash": "772d0467a7a30d5b",
+      "source": "Copy eligible personal secrets with your old Secrets passphrase, or re-enter individual values. Your passphrase stays on this device. Originals stay in place. Permissions and connected accounts don’t transfer."
+    },
+    "Copy personal secrets": {
+      "hash": "5220606996d89de0",
+      "source": "Copy personal secrets"
+    },
+    "Couldn’t complete the local search. Check its status and try again.": {
+      "hash": "a6d22fd7c24615c1",
+      "source": "Couldn’t complete the local search. Check its status and try again."
+    },
+    "Couldn’t finish copying. Lock and unlock the vault to retry.": {
+      "hash": "349118cfab17b067",
+      "source": "Couldn’t finish copying. Lock and unlock the vault to retry."
+    },
+    "No matching facts": {
+      "hash": "f791c82c4ba5e1b4",
+      "source": "No matching facts"
+    },
+    "Old Secrets passphrase": {
+      "hash": "b9cf410e6860fc18",
+      "source": "Old Secrets passphrase"
+    },
+    "Search on this device": {
+      "hash": "1ed8b66dcd8137d6",
+      "source": "Search on this device"
+    },
+    "Search personal facts on this device by text. Only completion is shared. Results disappear after one minute.": {
+      "hash": "4d561fcd5aee4b52",
+      "source": "Search personal facts on this device by text. Only completion is shared. Results disappear after one minute."
+    },
+    "Some items couldn’t be copied. Add them individually.": {
+      "hash": "f4d49d5be0382a53",
+      "source": "Some items couldn’t be copied. Add them individually."
+    },
+    "The vault locked during copying. Unlock and retry to resume. Verified copies will be skipped.": {
+      "hash": "2e0a6f00bb081dca",
+      "source": "The vault locked during copying. Unlock and retry to resume. Verified copies will be skipped."
+    },
+    "This action needs a supported device. Cloud approval is unavailable.": {
+      "hash": "80d74735e25c13f6",
+      "source": "This action needs a supported device. Cloud approval is unavailable."
     }
   }
 }
