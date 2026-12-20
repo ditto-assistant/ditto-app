@@ -75,6 +75,7 @@ import type {
   PreparedDocumentAssistantProposal,
 } from "@/components/artifacts/documentAssistantEditor"
 import { useDocumentAssistant } from "@/hooks/useDocumentAssistant"
+import { yieldFloatingChat } from "@/components/shell/floatingChatYield"
 import {
   canAutoApplyDocumentProposal,
   type DocumentAssistantSubmission,
@@ -1823,6 +1824,10 @@ export default function FilePreview(props: {
     documentAssistant.stop()
     setAssistantOpen(false)
   }
+  // The artifact's own chat replaces the floating mini chat while it is open.
+  createEffect(assistantOpen, (open) => {
+    if (open) return yieldFloatingChat()
+  })
   const canApplyAssistant = (submission: DocumentAssistantSubmission) => {
     if (
       assistantRequestDisabled() ||
