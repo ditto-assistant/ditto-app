@@ -7,6 +7,7 @@ import {
   removeTodoLink,
   TodoHistorySchema,
   TodoListSchema,
+  todoPageSize,
   type TodoPatch,
   TodoSchema,
   updateTodo,
@@ -24,7 +25,7 @@ export function useTodos(graph: string, offset: () => number, issue: string) {
     queryKey: () => [...TODOS_KEY, graph, offset()],
     enabled: !issue,
     url: () =>
-      `/api/v5/todos?graph=${encodeURIComponent(graph)}&limit=500&offset=${offset()}`,
+      `/api/v5/todos?graph=${encodeURIComponent(graph)}&limit=${todoPageSize}&offset=${offset()}`,
     schema: TodoListSchema,
     staleTime: 0,
     gcTime: 0,

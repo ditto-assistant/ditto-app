@@ -28,6 +28,7 @@ import {
   type Todo,
   todoColumn,
   type TodoLink,
+  todoPageSize,
   type TodoStatus,
 } from "@/api/todos"
 import { Badge } from "@/components/ui/badge"
@@ -492,24 +493,28 @@ function Board(props: {
                 </Button>
               </form>
             </Show>
-            <Show when={offset() > 0 || items().length >= 500}>
+            <Show when={offset() > 0 || items().length >= todoPageSize}>
               <div class="flex flex-wrap items-center gap-2 text-sm">
                 <Button
                   variant="outline"
                   disabled={!offset() || todos.isPending || create.isPending}
-                  onClick={() => changePage(-500)}
+                  onClick={() => changePage(-todoPageSize)}
                 >
                   <T>Previous</T>
                 </Button>
                 <span>
-                  {t(msg("Page {{page}}"), { page: offset() / 500 + 1 })}
+                  {t(msg("Page {{page}}"), {
+                    page: offset() / todoPageSize + 1,
+                  })}
                 </span>
                 <Button
                   variant="outline"
                   disabled={
-                    items().length < 500 || todos.isPending || create.isPending
+                    items().length < todoPageSize ||
+                    todos.isPending ||
+                    create.isPending
                   }
-                  onClick={() => changePage(500)}
+                  onClick={() => changePage(todoPageSize)}
                 >
                   <T>Next</T>
                 </Button>
