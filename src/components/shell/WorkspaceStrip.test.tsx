@@ -550,16 +550,19 @@ describe("WorkspaceStrip", () => {
     expect(input).toHaveValue("Research")
   })
 
-  it("offers the Space board when to-dos are enabled", () => {
-    setTestFlags({ todo_extraction: true })
-    render(() => <WorkspaceStrip />)
-    openMenu()
-    expect(
-      within(screen.getByRole("menu")).getByRole("menuitem", {
-        name: "Open to-dos",
-      })
-    ).toBeVisible()
-  })
+  it.each(["todo_extraction", "todo_boards"])(
+    "offers the Space board when %s is enabled",
+    (flag) => {
+      setTestFlags({ [flag]: true })
+      render(() => <WorkspaceStrip />)
+      openMenu()
+      expect(
+        within(screen.getByRole("menu")).getByRole("menuitem", {
+          name: "Open to-dos",
+        })
+      ).toBeVisible()
+    }
+  )
   it("offers From a template when space_templates is enabled", () => {
     setTestFlags({ space_templates: true })
     const onNavigate = vi.fn()

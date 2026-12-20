@@ -24,6 +24,48 @@ export type TodoLink = z.infer<typeof TodoLinkSchema>
 /** Jira's five priorities: 1 Highest .. 5 Lowest. */
 export const TODO_PRIORITIES = [1, 2, 3, 4, 5] as const
 
+// Provider identity is attribution supplied by the importer. It never identifies
+// the authenticated actor who wrote the event.
+const TodoSourceSchema = z.object({
+  provider: z.string(),
+  id: z.string(),
+  url: z.string(),
+  author: z.string().optional(),
+  createdAt: z.string().optional(),
+  updatedAt: z.string().optional(),
+  mode: z.string().optional(),
+  artifactId: z.string().optional(),
+  fileName: z.string().optional(),
+})
+export type TodoSource = z.infer<typeof TodoSourceSchema>
+
+export function originalIssue(source: TodoSource) {
+  try {
+    const url = new URL(source.url)
+    if (url.protocol !== "https:" || url.port || url.username || url.password)
+      return
+    let ref: string | undefined
+    if (source.provider === "github" && url.hostname === "github.com") {
+      const parts = /^\/([\w.-]+)\/([\w.-]+)\/issues\/([1-9]\d*)\/?$/.exec(
+        url.pathname
+      )
+      if (parts) ref = parts[2] + "#" + parts[3]
+    } else if (
+      source.provider === "jira" &&
+      /^[a-z0-9-]+\.atlassian\.net$/.test(url.hostname)
+    ) {
+      ref = /^\/browse\/([A-Za-z][A-Za-z0-9_]*-\d+)\/?$/.exec(url.pathname)?.[1]
+    } else if (source.provider === "linear" && url.hostname === "linear.app") {
+      ref =
+        /^\/[A-Za-z0-9_-]+\/issue\/([A-Za-z][A-Za-z0-9_]*-\d+)(?:\/[^/]*)?\/?$/.exec(
+          url.pathname
+        )?.[1]
+    }
+    if (ref) return { ref, href: url.origin + url.pathname }
+  } catch {
+    // Imported text may be incomplete. Keep the issue readable without a link.
+  }
+}
 export const TodoSchema = z.object({
   id: z.string(),
   kgId: z.string().optional().default(""),
@@ -33,6 +75,7 @@ export const TodoSchema = z.object({
   origin: z.string().optional().default("user"),
   title: z.string(),
   notes: z.string().optional().default(""),
+  source: TodoSourceSchema.optional(),
   sourceText: z.string().optional(),
   sourcePairId: z.string().optional(),
   sourceKind: z.string().optional(),
@@ -151,6 +194,7 @@ export function linkLabel(link: TodoLink): string {
 }
 
 const TodoEventSchema = z.object({
+  source: TodoSourceSchema.optional(),
   at: z.string(),
   actorUid: z.string().optional(),
   field: z.string(),

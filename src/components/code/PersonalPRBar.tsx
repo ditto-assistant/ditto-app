@@ -73,7 +73,9 @@ export function PersonalPRBar(props: {
   const queryClient = useQueryClient()
   const { user, accountScopedStateVersion } = useAuth()
   const graph = useActiveGraphState()
-  const showTodos = useCachedFeature("todo_extraction")
+  const todoBoards = useCachedFeature("todo_boards")
+  const todoExtraction = useCachedFeature("todo_extraction")
+  const showTodos = () => todoBoards() || todoExtraction()
   const threads = useThreads()
   const oauth = useGitHubOAuth()
   const { githubStatusResolved, connection, query, detail, summary, refetch } =
