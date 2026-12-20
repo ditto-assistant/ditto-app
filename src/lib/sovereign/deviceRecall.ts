@@ -40,6 +40,18 @@ export async function recallLocally(
   action: ProposedAction,
   request: UnlockRequest
 ) {
+  return runRecall(
+    ctx,
+    action,
+    async () => (await openFactSession(ctx, request)).initial
+  )
+}
+
+export async function runRecall(
+  ctx: Parameters<typeof openFactSession>[0],
+  action: ProposedAction,
+  read: Awaited<ReturnType<typeof openFactSession>>["sync"]
+) {
   const queries = localQueries(action)
   const uid = ctx.uid
   const id = action.id
@@ -58,7 +70,7 @@ export async function recallLocally(
   const device = await ctx.store.loadDevice(uid)
   if (!device) throw new Error("Device unavailable")
   check()
-  const { initial } = await openFactSession(ctx, request)
+  const initial = await read()
   check()
   const hits = initial.facts
     .filter((f) =>

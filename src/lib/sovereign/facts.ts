@@ -67,6 +67,16 @@ export async function openFactSession(ctx: Context, request: UnlockRequest) {
   }
   const ns = await unlock()
   if (!ns) throw new VaultError("no_epoch_key")
+  return createSession(ctx, ns)
+}
+
+// Long-lived sync callbacks must not retain the unlock request.
+async function createSession(ctx: Context, ns: string) {
+  const { uid, store } = ctx
+  const kgId = "user_memories_" + uid
+  const check = () => {
+    if (!ctx.current()) throw new VaultError("not_enrolled_here")
+  }
   const removals = new Map<
     string,
     { fact: MemoryFact; at: number; by: string }
