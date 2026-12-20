@@ -56,6 +56,41 @@ export function consumeCanonicalGraphNavigation(destination: string): boolean {
   return true
 }
 
+// Where the last Space switch that changed nothing but `?graph=` sent the
+// router. Such a switch keeps the current view, so re-applying the URL's view
+// when it lands can only undo a view change made in the same gesture:
+// Memories opens a graph card by switching Space and opening the map at once,
+// and the arriving `/files/memories?graph=…` put the pane back on the list
+// (DITTO-4176). The view's own URL sync writes its path afterwards.
+let switchDestination: string | undefined
+
+/** True when a switch keeps the path and every query param but `?graph=`.
+ * A switch that also drops a thread, file or owner must re-apply the URL. */
+function onlyGraphChanges(
+  pathname: string,
+  search: string,
+  destination: string
+): boolean {
+  const url = new URL(destination, "http://ditto.local")
+  if (url.pathname !== pathname) return false
+  const before = new URLSearchParams(search)
+  const after = url.searchParams
+  before.delete("graph")
+  after.delete("graph")
+  before.sort()
+  after.sort()
+  return before.toString() === after.toString()
+}
+
+// Every applied navigation clears the marker, so a switch that never landed
+// can't swallow a later navigation to the same URL.
+export function consumeGraphSwitchNavigation(destination: string): boolean {
+  if (switchDestination === undefined) return false
+  const matches = switchDestination === destination
+  switchDestination = undefined
+  return matches
+}
+
 let projectLocation: ((search: string) => void) | undefined
 let canonicalizeParam: (alias: string, expectedAlias: string) => void = () => {}
 
@@ -203,6 +238,7 @@ export function GraphParamProvider(props: {
     if (projectLocation === project) {
       projectLocation = undefined
       canonicalDestination = undefined
+      switchDestination = undefined
       writtenAlias = undefined
       writeParam = () => {}
       canonicalizeParam = () => {}
@@ -240,6 +276,16 @@ export function GraphParamProvider(props: {
       hash: location.hash,
       alias,
     })
+    switchDestination = onlyGraphChanges(
+      location.pathname,
+      location.search,
+      dest
+    )
+      ? dest.slice(
+          0,
+          location.hash ? dest.length - location.hash.length : dest.length
+        )
+      : undefined
     if (mobileRole !== undefined) {
       const nextState = withMobileNavState(returnState, mobileRole)
       // Update the current mobile entry synchronously so a caller that closes

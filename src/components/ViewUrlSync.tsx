@@ -8,6 +8,7 @@ import {
 } from "solid-js"
 import {
   consumeCanonicalGraphNavigation,
+  consumeGraphSwitchNavigation,
   projectActiveGraphLocation,
 } from "@/hooks/activeGraphParam"
 import {
@@ -410,8 +411,10 @@ export default function ViewUrlSync() {
         traversedTo = undefined
         replaceNormalization = true
 
-        if (consumeCanonicalGraphNavigation(destination) && untrack(hydrated))
-          return
+        // Consume both markers on every applied navigation.
+        const canonicalWrite = consumeCanonicalGraphNavigation(destination)
+        const switchWrite = consumeGraphSwitchNavigation(destination)
+        if ((canonicalWrite || switchWrite) && untrack(hydrated)) return
         const firstHydration = !untrack(hydrated)
         const initialLaunch = !window.__dittoInitialViewHydrated
         window.__dittoInitialViewHydrated = true
