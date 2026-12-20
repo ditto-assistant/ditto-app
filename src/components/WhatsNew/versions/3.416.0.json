@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "End workflow runs when there’s nothing to do",
+      "features": [
+        {
+          "type": "new",
+          "title": "Add a quiet pre-check to workflows",
+          "description": "A workflow step can now end the entire run quietly when its condition finds no work to do. Choose “Skip run” as the condition’s otherwise outcome to keep routine checks from creating unnecessary follow-up steps."
+        }
+      ]
+    }
+  ]
+}
