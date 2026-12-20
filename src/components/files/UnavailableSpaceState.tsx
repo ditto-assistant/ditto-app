@@ -1,0 +1,125 @@
+import { Show } from "solid-js"
+import { RefreshCw } from "lucide-solid"
+import { archivedSpaceLabel } from "@/api/spaceArchive"
+import { Button } from "@/components/ui/button"
+import { activeGraphAlias, setActiveGraphAlias } from "@/hooks/activeGraphParam"
+import {
+  useActiveArchivedSpaceLookup,
+  useRestoreSpace,
+} from "@/hooks/useSpaceArchive"
+import { msg, useT } from "@/i18n"
+
+/**
+ * Shown in the Files memory views (list and map) when `?graph=` names a Space
+ * the viewer can't open: a stale or shared link, a removed Space, or one they
+ * lost access to. Without it the pane drew an empty "Memory" map under the
+ * raw alias, as if the Space existed. Archived Spaces say so and offer
+ * Restore to managers, as the chat composer's MissingSpaceNotice does; every
+ * branch offers the way back to Personal Space.
+ */
+export default function UnavailableSpaceState() {
+  const t = useT()
+  const lookup = useActiveArchivedSpaceLookup()
+  const restore = useRestoreSpace()
+
+  const switchToPersonal = () => setActiveGraphAlias("main")
+
+  return (
+    <div
+      class="directory-state unavailable-space-state"
+      data-testid="files-unavailable-space"
+    >
+      <Show
+        when={!lookup.checking()}
+        fallback={<p role="status">{t(msg("Checking workspace…"))}</p>}
+      >
+        <div class="grid justify-items-center gap-3">
+          <Show
+            when={lookup.space()}
+            fallback={
+              <div role="status" class="grid gap-1">
+                <h3 class="text-base font-semibold text-foreground">
+                  {t(msg("Unavailable Space"))}
+                </h3>
+                <p>
+                  {lookup.failed()
+                    ? t(
+                        msg(
+                          "Couldn't check whether this Space is archived. Try again, or choose another space above."
+                        )
+                      )
+                    : t(
+                        msg(
+                          "It may have been removed, or you no longer have access to it."
+                        )
+                      )}
+                </p>
+              </div>
+            }
+          >
+            {(space) => (
+              <div role="status" class="grid gap-1">
+                <h3 class="text-base font-semibold text-foreground">
+                  {t(msg("{{label}} is archived"), {
+                    label: archivedSpaceLabel(space()),
+                  })}
+                </h3>
+                <p>
+                  {space().canRestore
+                    ? t(
+                        msg(
+                          "Everything in it is kept, read-only. Restore it to work in it again, or choose another space above."
+                        )
+                      )
+                    : t(
+                        msg(
+                          "Everything in it is kept, read-only. Its owner or an organization admin can restore it. Choose another space above."
+                        )
+                      )}
+                </p>
+              </div>
+            )}
+          </Show>
+          <div class="flex flex-wrap justify-center gap-2">
+            <Show when={lookup.failed()}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => lookup.retry()}
+              >
+                <RefreshCw class="h-4 w-4" aria-hidden="true" />
+                {t(msg("Try again"))}
+              </Button>
+            </Show>
+            <Show when={lookup.space()?.canRestore && lookup.space()}>
+              {(space) => (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={restore.isPending}
+                  onClick={() =>
+                    void restore
+                      .mutate({
+                        appID: space().appID,
+                        label: archivedSpaceLabel(space()),
+                        alias: activeGraphAlias(),
+                      })
+                      .catch(() => undefined)
+                  }
+                >
+                  <RefreshCw class="h-4 w-4" aria-hidden="true" />
+                  {t(msg("Restore Space"))}
+                </Button>
+              )}
+            </Show>
+            <Button type="button" size="sm" onClick={switchToPersonal}>
+              {t(msg("Switch to Personal Space"))}
+            </Button>
+          </div>
+        </div>
+      </Show>
+    </div>
+  )
+}

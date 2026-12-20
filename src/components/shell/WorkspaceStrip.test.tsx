@@ -7,6 +7,10 @@ import { setTestFlags } from "@/test/featureFlags"
 
 const mocks = vi.hoisted(() => ({
   activeAlias: "main",
+  activeGraphState: { status: "main", label: "Personal Space" } as {
+    status: "main" | "resolved" | "loading" | "missing"
+    label: string
+  },
   activeWorkspace: vi.fn(),
   companiesPending: false,
   companies: [] as Array<{
@@ -81,6 +85,10 @@ vi.mock("@/hooks/activeGraphParam", () => ({
   graphAliasMatches: (candidate: string, requested: string) =>
     candidate === requested,
   setActiveGraphAlias: mocks.setActiveGraphAlias,
+}))
+
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => () => mocks.activeGraphState,
 }))
 
 vi.mock("@/lib/analytics", () => ({
@@ -184,6 +192,7 @@ describe("WorkspaceStrip", () => {
     vi.useFakeTimers()
     setTestFlags({})
     mocks.activeAlias = "main"
+    mocks.activeGraphState = { status: "main", label: "Personal Space" }
     mocks.companiesPending = false
     mocks.companies = []
     mocks.createSpacePending = false
@@ -386,6 +395,28 @@ describe("WorkspaceStrip", () => {
     flush()
     expect(mocks.refetch).toHaveBeenCalledTimes(1)
     expect(menu.getByRole("menuitem", { name: "Retrying…" })).toBeDisabled()
+  })
+
+  it("names a link to a Space the viewer can't open Unavailable, not its raw alias", () => {
+    mocks.activeAlias = "nope-graph"
+    mocks.activeGraphState = { status: "missing", label: "Unavailable Space" }
+    mocks.activeWorkspace.mockReturnValue(undefined)
+    render(() => <WorkspaceStrip />)
+    const trigger = document.querySelector(".workspace-trigger-label")
+    expect(trigger).toHaveTextContent("Unavailable Space")
+    expect(trigger).not.toHaveTextContent("nope-graph")
+  })
+
+  it("keeps the raw alias on the trigger when the directory request failed", () => {
+    mocks.activeAlias = "acme-ops"
+    mocks.activeGraphState = { status: "missing", label: "Unavailable Space" }
+    mocks.activeWorkspace.mockReturnValue(undefined)
+    mocks.workspaces.mockReturnValue([])
+    mocks.error.mockReturnValue(new Error("request failed"))
+    render(() => <WorkspaceStrip />)
+    expect(
+      document.querySelector(".workspace-trigger-label")
+    ).toHaveTextContent("acme-ops")
   })
 
   it("distinguishes a successful empty response from loading", () => {
