@@ -931,6 +931,7 @@ export async function payWithTao(
         settled: Promise<ChainGammaError | null>
       }
     } = {}
+    let sawInclusion = false
     let watching = true
     let inclusion: string | null = null
     const prepare = async (block: string) => {
@@ -975,6 +976,7 @@ export async function payWithTao(
           onIncluded(block) {
             if (!watching || early.spend || inclusion === block) return
             inclusion = block
+            if (block) sawInclusion = true
             if (block)
               void prepare(block).catch(() => {
                 // Optional read failed. Fall back to the finalized path.
@@ -993,11 +995,24 @@ export async function payWithTao(
     } catch (error) {
       // A finalized spend is independently reconcilable even when the
       // node loses the mint subscription. Never claim mint finality here.
-      if (!early.spend) throw error
-      const failure = await early.spend.settled
-      // A key mismatch happens before signing, so only the mint could land.
-      if (failure?.code === "chain_gamma_key_missing") throw error
-      if (failure) throw failure
+      const failure = await early.spend?.settled
+      if (failure?.code === "chain_gamma_tx_pending") throw failure
+      if (failure !== null) {
+        // No spend was signed. A lost mint subscription after inclusion
+        // still needs recovery, even when the spend key was missing.
+        if (
+          !sawInclusion ||
+          (error instanceof ChainGammaError &&
+            [
+              "chain_gamma_tx_dropped",
+              "chain_gamma_tx_failed",
+              "chain_gamma_insufficient_balance",
+              "chain_gamma_wallet_timeout",
+            ].includes(error.code))
+        )
+          throw error
+        throw new ChainGammaError("chain_gamma_tx_pending")
+      }
     } finally {
       watching = false
     }
