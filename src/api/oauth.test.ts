@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { z } from "zod"
 import type { User } from "firebase/auth"
 import {
+  classifyRedirectOrigin,
   consentAPIURL,
   ConsentContextSchema,
+  ConsentProfileSchema,
   createOAuthAuthorize,
   denyOAuthAuthorize,
   getConsentContext,
@@ -722,5 +724,42 @@ describe("consent backend consistency", () => {
     }
     await createOAuthAuthorize(req)
     expect(mockFetchDittoAPI.mock.calls[0][2].body).toEqual(req)
+  })
+})
+
+describe("classifyRedirectOrigin and ConsentProfileSchema", () => {
+  it("classifies https web redirects as non-device callbacks", () => {
+    expect(
+      classifyRedirectOrigin("https://omnisynth.app/oauth/callback?foo=1")
+    ).toEqual({
+      origin: "https://omnisynth.app",
+      isDeviceCallback: false,
+    })
+  })
+
+  it("classifies loopback and custom native schemes as device callbacks", () => {
+    expect(classifyRedirectOrigin("http://127.0.0.1:53122/callback")).toEqual({
+      origin: "http://127.0.0.1:53122",
+      isDeviceCallback: true,
+    })
+    expect(classifyRedirectOrigin("http://localhost:8080/cb")).toEqual({
+      origin: "http://localhost:8080",
+      isDeviceCallback: true,
+    })
+    expect(classifyRedirectOrigin("omnisynth://oauth/callback")).toEqual({
+      origin: "omnisynth://oauth/callback",
+      isDeviceCallback: true,
+    })
+  })
+
+  it("parses verified and appTrustTier on ConsentProfileSchema", () => {
+    const parsed = ConsentProfileSchema.parse({
+      appID: "omnisynth-abc123",
+      name: "OmniSynth",
+      appTrustTier: "approved",
+      verified: true,
+    })
+    expect(parsed.verified).toBe(true)
+    expect(parsed.appTrustTier).toBe("approved")
   })
 })

@@ -23,6 +23,7 @@ import {
 import { ChatAgentsResponseSchema } from "@/api/chatAgents"
 import {
   approveAccountLink,
+  classifyRedirectOrigin,
   consentAPIURL,
   createOAuthAuthorize,
   denyOAuthAuthorize,
@@ -878,6 +879,65 @@ export default function OAuthConsent() {
               </Show>
               {profile()?.description}
             </p>
+          </Show>
+          <Show when={profile()?.verified === true}>
+            <div
+              class="mt-3 inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300"
+              data-testid="oauth-app-verified-badge"
+            >
+              <ShieldCheck class="h-3.5 w-3.5" aria-hidden="true" />
+              <T>Verified by Ditto</T>
+            </div>
+          </Show>
+          <Show when={profile() && profile()?.verified === false}>
+            <div
+              class="mt-3 flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-left text-xs text-amber-900 dark:text-amber-200"
+              data-testid="oauth-app-unverified-notice"
+              role="note"
+            >
+              <TriangleAlert
+                class="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400"
+                aria-hidden="true"
+              />
+              <div>
+                <p class="font-medium">
+                  <T>Unverified app</T>
+                </p>
+                <p class="mt-0.5 text-amber-800/90 dark:text-amber-200/80 [overflow-wrap:anywhere]">
+                  <T>
+                    Ditto has not verified this developer app. Access will be
+                    delivered to{" "}
+                    <Var>
+                      {classifyRedirectOrigin(redirectUri())?.origin ??
+                        redirectUri()}
+                    </Var>
+                    .
+                  </T>
+                </p>
+              </div>
+            </div>
+          </Show>
+          <Show when={classifyRedirectOrigin(redirectUri())?.isDeviceCallback}>
+            <div
+              class="mt-2 flex items-start gap-2 rounded-lg border border-border bg-muted/40 p-2.5 text-left text-xs text-muted-foreground"
+              data-testid="oauth-device-callback-notice"
+              role="note"
+            >
+              <TriangleAlert
+                class="mt-0.5 h-3.5 w-3.5 shrink-0"
+                aria-hidden="true"
+              />
+              <p class="[overflow-wrap:anywhere]">
+                <T>
+                  This connection returns to an app on your device (
+                  <Var>
+                    {classifyRedirectOrigin(redirectUri())?.origin ??
+                      redirectUri()}
+                  </Var>
+                  ). Only continue if you launched this app yourself.
+                </T>
+              </p>
+            </div>
           </Show>
         </CardHeader>
         <CardContent class="space-y-4">
