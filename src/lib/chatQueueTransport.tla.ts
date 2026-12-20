@@ -15,9 +15,12 @@ import { FormalNetwork } from "../tla/env/network.ts"
 const net = new FormalNetwork(4)
 
 let hasClient = true
+let clientStarted = true
 let socketOpen = true
 let supportsCommand = false
 let allowRestFallback = false
+let pendingSends = 0
+const MAX_PENDING_SENDS = 1
 
 let activeAckId = 0
 let leakedAckCount = 0
@@ -26,17 +29,45 @@ let activeTransport: "" | "socket" | "rest" = ""
 let completedCount = 0
 let invalidFallbackUsed = false
 
+/**
+ * Models `sendFrame` in `src/api/chatSocket.ts`: succeeds immediately on an
+ * open socket or buffers into `pendingSends` while started with capacity;
+ * fails when not started or when the buffer is full.
+ */
+function trySendFrame(): boolean {
+  if (!hasClient || !clientStarted) return false
+  if (socketOpen) return true
+  if (pendingSends >= MAX_PENDING_SENDS) return false
+  pendingSends = pendingSends + 1
+  return true
+}
+
 export function toggleClient(): void {
   hasClient = !hasClient
   if (!hasClient) {
+    clientStarted = false
     socketOpen = false
     supportsCommand = false
+    pendingSends = 0
+  }
+}
+
+export function toggleClientStarted(): void {
+  if (!hasClient) return
+  clientStarted = !clientStarted
+  if (!clientStarted) {
+    socketOpen = false
+    pendingSends = 0
   }
 }
 
 export function toggleSocketOpen(): void {
-  if (!hasClient) return
+  if (!hasClient || !clientStarted) return
   socketOpen = !socketOpen
+  if (socketOpen) {
+    // Reconnect flushes buffered frames.
+    pendingSends = 0
+  }
 }
 
 export function toggleSupportsCommand(): void {
@@ -60,10 +91,10 @@ export function enqueueMessage(): void {
   }
 
   if (hasClient && !allowRestFallback) {
-    // waitForSocketAck + client.enqueue
+    // waitForSocketAck + client.enqueue (via sendFrame)
     const ackId = completedCount + 1
     activeAckId = ackId
-    if (socketOpen) {
+    if (trySendFrame()) {
       const reqId = net.send("socket.enqueue", ackId, "msg")
       if (reqId === 0) {
         // Model bound reached; cancel ack cleanly.
@@ -104,7 +135,7 @@ export function cancelMessage(): void {
   }
 
   if (hasClient && !allowRestFallback) {
-    if (socketOpen) {
+    if (trySendFrame()) {
       // Legacy socket cancel is fire-and-forget (`client.sendStatus`), no ack.
       completedCount = completedCount + 1
       return
@@ -168,4 +199,10 @@ export function invActiveRequestMatchesNetwork(): boolean {
 export function invTransportSetIffRequestActive(): boolean {
   if (activeReqId === 0) return activeTransport === ""
   return activeTransport === "socket" || activeTransport === "rest"
+}
+
+export function invPendingSendsBoundedAndFlushedWhenOpen(): boolean {
+  if (pendingSends < 0 || pendingSends > MAX_PENDING_SENDS) return false
+  if (socketOpen || !clientStarted) return pendingSends === 0
+  return true
 }
