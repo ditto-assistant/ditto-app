@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Track work in Spaces",
+      "features": [
+        {
+          "type": "new",
+          "title": "Organize projects and issues on boards",
+          "description": "Use issue boards in Spaces to track projects and issues, with audit history to review how work has changed."
+        },
+        {
+          "type": "improved",
+          "title": "Add screenshots to issues",
+          "description": "Attach screenshots from a Space to an issue to give collaborators visual context alongside the issue details."
+        }
+      ]
+    }
+  ]
+}

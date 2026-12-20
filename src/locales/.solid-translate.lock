@@ -78665,6 +78665,206 @@
     "Use your local vault unlock to access both protected memories and encrypted secrets. Your device unlocks vault contents locally.": {
       "hash": "4943bf706a53c7c5",
       "source": "Use your local vault unlock to access both protected memories and encrypted secrets. Your device unlocks vault contents locally."
+    },
+    "Add screenshots to issues": {
+      "hash": "d8cbd5026588c3bc",
+      "source": "Add screenshots to issues"
+    },
+    "All projects": {
+      "hash": "4b87271b6b8170d4",
+      "source": "All projects"
+    },
+    "Attach screenshot": {
+      "hash": "97ea8f3fc76d9a97",
+      "source": "Attach screenshot"
+    },
+    "Attach screenshots from a Space to an issue to give collaborators visual context alongside the issue details.": {
+      "hash": "d1b208afa7e25bae",
+      "source": "Attach screenshots from a Space to an issue to give collaborators visual context alongside the issue details."
+    },
+    "Attached screenshot": {
+      "hash": "7aa404ff52c67472",
+      "source": "Attached screenshot"
+    },
+    "Back to board": {
+      "hash": "b58959bb73c47bae",
+      "source": "Back to board"
+    },
+    "Choose a PNG, JPEG or WebP image up to 10 MB.": {
+      "hash": "03a1f9fe7924a397",
+      "source": "Choose a PNG, JPEG or WebP image up to 10 MB."
+    },
+    "Choose personal Flex setup with optional capped refills, alongside the team Pro option, when a partner offers it in their storefront.": {
+      "hash": "ecd80e5eab761c3a",
+      "source": "Choose personal Flex setup with optional capped refills, alongside the team Pro option, when a partner offers it in their storefront."
+    },
+    "Choosing an image saves it in Space Files. Everyone with access to those files can see it, even if this issue is deleted.": {
+      "hash": "1bd3e9a32c6104b1",
+      "source": "Choosing an image saves it in Space Files. Everyone with access to those files can see it, even if this issue is deleted."
+    },
+    "Close screenshot": {
+      "hash": "3679ae66dd715e9b",
+      "source": "Close screenshot"
+    },
+    "Comment": {
+      "hash": "44f5e3fbec57be75",
+      "source": "Comment"
+    },
+    "Couldn't export the board audit log": {
+      "hash": "a34b75c2e7d07289",
+      "source": "Couldn't export the board audit log"
+    },
+    "Couldn’t open the screenshot": {
+      "hash": "65f527e8ab35c8b8",
+      "source": "Couldn’t open the screenshot"
+    },
+    "Couldn't post the comment": {
+      "hash": "3bb25e7c13621698",
+      "source": "Couldn't post the comment"
+    },
+    "Couldn’t upload the screenshot": {
+      "hash": "e519c4fe4468fa5e",
+      "source": "Couldn’t upload the screenshot"
+    },
+    "Discover agents through richer examples": {
+      "hash": "f6d1adce1cade6d1",
+      "source": "Discover agents through richer examples"
+    },
+    "e.g. ENG": {
+      "hash": "725bd637e8012c40",
+      "source": "e.g. ENG"
+    },
+    "Edit details": {
+      "hash": "fd9c61ac500e5118",
+      "source": "Edit details"
+    },
+    "Epic · {{count}}": {
+      "hash": "5d4994a3a586b5da",
+      "source": "Epic · {{count}}"
+    },
+    "Explore partner storefronts": {
+      "hash": "a062a36536c09cef",
+      "source": "Explore partner storefronts"
+    },
+    "Export audit log": {
+      "hash": "bb1ef74df6a71cce",
+      "source": "Export audit log"
+    },
+    "Follow up on {{pr}}": {
+      "hash": "3b8ffe889eab87ed",
+      "source": "Follow up on {{pr}}"
+    },
+    "Issue title": {
+      "hash": "baebb0f722db7150",
+      "source": "Issue title"
+    },
+    "New project…": {
+      "hash": "cf8d3c2d8e84bb31",
+      "source": "New project…"
+    },
+    "No matches. Clear the search or choose another project.": {
+      "hash": "dd9fb758e1aa8178",
+      "source": "No matches. Clear the search or choose another project."
+    },
+    "No parent epic": {
+      "hash": "84cc75daada6c3bd",
+      "source": "No parent epic"
+    },
+    "Open to-dos": {
+      "hash": "843fa1636ffd2d8a",
+      "source": "Open to-dos"
+    },
+    "Organize projects and issues on boards": {
+      "hash": "66b0de3c7e798860",
+      "source": "Organize projects and issues on boards"
+    },
+    "Page {{page}}": {
+      "hash": "aaf89a2e8dd2e9c7",
+      "source": "Page {{page}}"
+    },
+    "Parent epic": {
+      "hash": "19d25cf53cff0ce6",
+      "source": "Parent epic"
+    },
+    "Part of {{key}}": {
+      "hash": "7c32b472c4290fa3",
+      "source": "Part of {{key}}"
+    },
+    "Partner storefronts can now showcase real agents, connector branding, interactive examples, and customer quotes to help you see what each agent can do.": {
+      "hash": "ff752fb5ffbdee13",
+      "source": "Partner storefronts can now showcase real agents, connector branding, interactive examples, and customer quotes to help you see what each agent can do."
+    },
+    "Paste an issue, PR or screenshot URL": {
+      "hash": "2cfb4446eb73249b",
+      "source": "Paste an issue, PR or screenshot URL"
+    },
+    "Project key": {
+      "hash": "d37b096aaf1539fa",
+      "source": "Project key"
+    },
+    "Retry activity": {
+      "hash": "c003ec4c0aea3e45",
+      "source": "Retry activity"
+    },
+    "Retry linking saved screenshot": {
+      "hash": "9447b85b6dbd4bd1",
+      "source": "Retry linking saved screenshot"
+    },
+    "Search and projects apply to this page.": {
+      "hash": "b8a9589f6b5b5c06",
+      "source": "Search and projects apply to this page."
+    },
+    "Search by key, title or notes": {
+      "hash": "ec558ee924731935",
+      "source": "Search by key, title or notes"
+    },
+    "Search to-dos": {
+      "hash": "360744ce3bf15738",
+      "source": "Search to-dos"
+    },
+    "Set up a personal Flex plan": {
+      "hash": "59a9caa7f599eca0",
+      "source": "Set up a personal Flex plan"
+    },
+    "This issue changed. Copy your edits before reopening it.": {
+      "hash": "66006b18594f4e37",
+      "source": "This issue changed. Copy your edits before reopening it."
+    },
+    "This issue is unavailable on this board.": {
+      "hash": "112ec45f70efb5d8",
+      "source": "This issue is unavailable on this board."
+    },
+    "This Space is unavailable. Choose another Space or check your access.": {
+      "hash": "ca54b5e638d6123c",
+      "source": "This Space is unavailable. Choose another Space or check your access."
+    },
+    "Track this pull request": {
+      "hash": "9f0fcaac4af5a03f",
+      "source": "Track this pull request"
+    },
+    "Track work in Spaces": {
+      "hash": "0d69077f02656ced",
+      "source": "Track work in Spaces"
+    },
+    "Upload screenshot": {
+      "hash": "6fe781b94b8d5103",
+      "source": "Upload screenshot"
+    },
+    "Use 2–10 letters or digits, starting with a letter. Add the first issue to create the project.": {
+      "hash": "ef7d775e073e2349",
+      "source": "Use 2–10 letters or digits, starting with a letter. Add the first issue to create the project."
+    },
+    "Use issue boards in Spaces to track projects and issues, with audit history to review how work has changed.": {
+      "hash": "0b9ea41085fcbb8b",
+      "source": "Use issue boards in Spaces to track projects and issues, with audit history to review how work has changed."
+    },
+    "View screenshot": {
+      "hash": "acf862e2739fddb8",
+      "source": "View screenshot"
+    },
+    "Write a comment": {
+      "hash": "134e8c4a38d6b281",
+      "source": "Write a comment"
     }
   }
 }
