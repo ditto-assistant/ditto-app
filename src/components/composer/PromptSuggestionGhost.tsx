@@ -1,4 +1,4 @@
-import { CornerDownLeft, X } from "lucide-solid"
+import { ArrowUp, CornerDownLeft, X } from "lucide-solid"
 import { createEffect, onCleanup } from "solid-js"
 import { msg, useT } from "@/i18n"
 import type { PromptSuggestion } from "@/hooks/usePromptSuggestions"
@@ -157,6 +157,13 @@ export function PromptSuggestionGhost(props: {
   suggestion: PromptSuggestion | null
   scrollTop: number
   onAccept: () => void
+  /**
+   * Send a whole-prompt (follow-up) suggestion as it is. When given, the touch
+   * row's primary button sends in one tap (FB-146) instead of inserting the
+   * text and waiting for a second tap on Send; tapping the ghost text itself
+   * still inserts it for editing.
+   */
+  onSend?: () => void
   onDismiss: () => void
   /** Focus entered or left the Insert/Dismiss buttons. */
   onActionsFocusChange?: () => void
@@ -170,6 +177,7 @@ export function PromptSuggestionGhost(props: {
   const wholePrompt = () => current()?.mode === "followup"
   const acceptKey = () => (wholePrompt() ? t(msg("Space")) : "Tab")
   const complete = () => !!props.suggestion?.complete
+  const sends = () => wholePrompt() && !!props.onSend
   let mirror: HTMLDivElement | undefined
   let mirrorContent: HTMLDivElement | undefined
   let mirrorSpacer: HTMLSpanElement | undefined
@@ -593,25 +601,37 @@ export function PromptSuggestionGhost(props: {
           // Not a tab stop until it can act, as native `disabled` was.
           tabindex={complete() ? undefined : -1}
           onPointerDown={(event) => event.preventDefault()}
+          data-action={sends() ? "send" : "insert"}
           onClick={() => {
-            if (complete()) props.onAccept()
+            if (!complete()) return
+            if (sends()) props.onSend?.()
+            else props.onAccept()
           }}
           // Labelled once the candidate is final; while streaming the visible
           // "Suggesting…" names it, so the attribute is not rewritten per delta.
           aria-label={
             complete()
-              ? `${t(msg("Insert suggestion"))}: ${current()?.text ?? ""}`
+              ? `${sends() ? t(msg("Send")) : t(msg("Insert suggestion"))}: ${current()?.text ?? ""}`
               : undefined
           }
         >
           <span class="prompt-suggestion-accept-face">
-            <CornerDownLeft aria-hidden="true" class="prompt-suggestion-icon" />
+            {sends() ? (
+              <ArrowUp aria-hidden="true" class="prompt-suggestion-icon" />
+            ) : (
+              <CornerDownLeft
+                aria-hidden="true"
+                class="prompt-suggestion-icon"
+              />
+            )}
             <span>
               {!complete()
                 ? t(msg("Suggesting…"))
-                : wholePrompt()
-                  ? t(msg("Press space to accept"))
-                  : t(msg("Insert suggestion"))}
+                : sends()
+                  ? t(msg("Send"))
+                  : wholePrompt()
+                    ? t(msg("Press space to accept"))
+                    : t(msg("Insert suggestion"))}
             </span>
           </span>
         </button>
