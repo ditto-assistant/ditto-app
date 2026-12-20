@@ -79429,6 +79429,18 @@
     "When you clear a search with no matching topics, focus now returns to the topic search field so you can keep typing.": {
       "hash": "ce352af91b50a28f",
       "source": "When you clear a search with no matching topics, focus now returns to the topic search field so you can keep typing."
+    },
+    "Add credits with TAO": {
+      "hash": "fd0586edb4e55d82",
+      "source": "Add credits with TAO"
+    },
+    "Pay with TAO now prepares the crediting step while your mint is finalizing, reducing the time it takes to add credits. If a payment's outcome is uncertain, Ditto keeps it pending so you can check its status before trying again.": {
+      "hash": "5ac092ef6dd5c294",
+      "source": "Pay with TAO now prepares the crediting step while your mint is finalizing, reducing the time it takes to add credits. If a payment's outcome is uncertain, Ditto keeps it pending so you can check its status before trying again."
+    },
+    "Spend less time waiting for TAO payments": {
+      "hash": "c9287cba0dd082c2",
+      "source": "Spend less time waiting for TAO payments"
     }
   }
 }
