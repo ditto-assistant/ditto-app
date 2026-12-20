@@ -85,3 +85,20 @@ it("does not fetch until requested and rejects non-raster content", async () => 
   )
   expect(screen.queryByRole("img")).toBeNull()
 })
+it("cancels an oversized stream without a length header", async () => {
+  const cancel = vi.fn()
+  const stream = new ReadableStream({
+    start(c) {
+      c.enqueue(new Uint8Array(10 * 1024 * 1024))
+      c.enqueue(new Uint8Array(1))
+    },
+    cancel,
+  })
+  mocks.fetch.mockResolvedValue(
+    new Response(stream, { headers: { "Content-Type": "image/png" } })
+  )
+  render(() => <ScreenshotPreview graph={graph} artifactId={id} />)
+  fireEvent.click(screen.getByText("View screenshot"))
+  await waitFor(() => expect(cancel).toHaveBeenCalledOnce())
+  expect(screen.queryByRole("img")).toBeNull()
+})

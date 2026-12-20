@@ -83,11 +83,15 @@ export interface TodoPatch {
   dueAt?: string | null
 }
 
-export function updateTodo(id: string, patch: TodoPatch) {
+export function updateTodo(
+  id: string,
+  patch: TodoPatch,
+  expectedUserID?: string
+) {
   return fetchDittoAPIOrThrow(
     `/api/v5/todos/${encodeURIComponent(id)}`,
     TodoSchema,
-    { method: "PATCH", body: patch }
+    { method: "PATCH", body: patch, expectedUserID }
   )
 }
 

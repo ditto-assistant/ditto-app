@@ -57,7 +57,8 @@ export function useCreateTodo() {
 
 export function useUpdateTodo() {
   return useTodoMutation(
-    (vars: { id: string; patch: TodoPatch }) => updateTodo(vars.id, vars.patch),
+    (vars: { id: string; patch: TodoPatch; expectedUserID?: string }) =>
+      updateTodo(vars.id, vars.patch, vars.expectedUserID),
     msg("Couldn't update the to-do")
   )
 }

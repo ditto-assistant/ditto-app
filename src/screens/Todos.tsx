@@ -47,6 +47,7 @@ import {
 } from "@/hooks/useTodos"
 import { msg, T, useT } from "@/i18n"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
+import { useAuth } from "@/hooks/useAuth"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { queryData } from "@/lib/queryData"
 
@@ -941,14 +942,23 @@ function TodoCard(props: {
 
 function Activity(props: { graph: string; id: string; writable: boolean }) {
   const history = useTodoHistory(props.id)
+  const { user } = useAuth()
+  const expectedUserID = user()?.uid
   const comment = useCommentTodo()
   const [draft, setDraft] = createSignal("")
   const t = useT()
   const post = async (e: SubmitEvent) => {
     e.preventDefault()
-    if (!props.writable || !draft().trim() || comment.isPending) return
+    if (
+      !expectedUserID ||
+      user()?.uid !== expectedUserID ||
+      !props.writable ||
+      !draft().trim() ||
+      comment.isPending
+    )
+      return
     try {
-      await comment.mutate({ id: props.id, body: draft() })
+      await comment.mutate({ id: props.id, body: draft(), expectedUserID })
       setDraft("")
     } catch {
       // The mutation reports the error and preserves the draft.
@@ -1035,6 +1045,8 @@ function Activity(props: { graph: string; id: string; writable: boolean }) {
 }
 
 function IssueEditor(props: { item: Todo }) {
+  const { user } = useAuth()
+  const expectedUserID = user()?.uid
   const update = useUpdateTodo()
   const [editing, setEditing] = createSignal(false)
   const [title, setTitle] = createSignal("")
@@ -1054,10 +1066,19 @@ function IssueEditor(props: { item: Todo }) {
   const changed = () => title() !== base().title || notes() !== base().notes
   const save = async (event: SubmitEvent) => {
     event.preventDefault()
-    if (conflict() || !changed() || !title().trim() || update.isPending) return
+    if (
+      !expectedUserID ||
+      user()?.uid !== expectedUserID ||
+      conflict() ||
+      !changed() ||
+      !title().trim() ||
+      update.isPending
+    )
+      return
     try {
       await update.mutate({
         id: base().id,
+        expectedUserID,
         patch: {
           ...(title() !== base().title ? { title: title() } : {}),
           ...(notes() !== base().notes ? { notes: notes() } : {}),

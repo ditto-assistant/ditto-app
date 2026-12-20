@@ -24,6 +24,7 @@ const todo = (over: Partial<Todo>): Todo => ({
 })
 
 const mocks = vi.hoisted(() => ({
+  uid: "alice",
   navigate: vi.fn(),
   update: vi.fn(() => Promise.resolve({})),
   remove: vi.fn(() => Promise.resolve({})),
@@ -45,7 +46,7 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "alice" }) }),
+  useAuth: () => ({ user: () => ({ uid: mocks.uid }) }),
 }))
 vi.mock("./TodoAudit", () => ({ TodoAudit: () => null }))
 vi.mock("@solidjs/router", () => ({
@@ -458,6 +459,7 @@ describe("Space to-dos", () => {
     fireEvent.submit(notes.closest("form")!)
     expect(mocks.update).toHaveBeenCalledWith({
       id: "abc",
+      expectedUserID: "alice",
       patch: { notes: body },
     })
   })
@@ -475,7 +477,18 @@ describe("Space to-dos", () => {
     expect(comment.hasAttribute("maxlength")).toBe(false)
     fireEvent.input(comment, { target: { value: body } })
     flush()
+    mocks.uid = "bob"
+    try {
+      fireEvent.submit(comment.closest("form")!)
+      expect(mocks.comment).not.toHaveBeenCalled()
+    } finally {
+      mocks.uid = "alice"
+    }
     fireEvent.submit(comment.closest("form")!)
-    expect(mocks.comment).toHaveBeenCalledWith({ id: "abc", body })
+    expect(mocks.comment).toHaveBeenCalledWith({
+      id: "abc",
+      expectedUserID: "alice",
+      body,
+    })
   })
 })

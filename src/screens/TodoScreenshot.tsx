@@ -191,7 +191,25 @@ export function ScreenshotPreview(props: {
         Number(response.headers.get("Content-Length")) > maxBytes
       )
         throw new Error("Screenshot unavailable")
-      const blob = await response.blob()
+      const reader = response.body?.getReader()
+      if (!reader) throw new Error("Missing screenshot")
+      const chunks: BlobPart[] = []
+      let total = 0
+      try {
+        for (;;) {
+          const { done, value } = await reader.read()
+          if (done) break
+          total += value.byteLength
+          if (total > maxBytes) {
+            await reader.cancel()
+            throw new Error("Invalid screenshot size")
+          }
+          if (value.byteLength) chunks.push(value.slice())
+        }
+      } finally {
+        reader.releaseLock()
+      }
+      const blob = new Blob(chunks, { type })
       if (blob.size > maxBytes || !blob.size)
         throw new Error("Invalid screenshot size")
       if (current())
