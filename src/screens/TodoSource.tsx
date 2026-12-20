@@ -91,9 +91,13 @@ export function ImportedEvent(props: {
   at: string
 }) {
   const t = useT()
-  const file = () =>
-    props.graph.startsWith("app_") &&
-    parseScreenshot("ditto-screenshot:" + props.source.artifactId)
+  const marker = () => parseScreenshot(props.body)
+  const file = () => {
+    if (!props.graph.startsWith("app_")) return
+    const id = props.source.artifactId
+    return id ? parseScreenshot("ditto-screenshot:" + id) : marker()
+  }
+  const screenshot = () => !!file() && file() === marker()
   return (
     <div class="space-y-1 rounded-md bg-muted/40 p-3">
       <div class="flex flex-wrap justify-between gap-1">
@@ -108,14 +112,19 @@ export function ImportedEvent(props: {
           {date(props.source.createdAt) ?? date(props.at)}
         </span>
       </div>
-      <div class="whitespace-pre-wrap text-sm">
-        <SourceBody text={props.body} source={props.source} />
-      </div>
+      <Show when={!screenshot()}>
+        <div class="whitespace-pre-wrap text-sm">
+          <SourceBody text={props.body} source={props.source} />
+        </div>
+      </Show>
       <Show keyed when={file()}>
         {(id) => (
           <div class="flex flex-wrap items-center gap-2">
             <Show
-              when={/\.(png|jpe?g|webp)$/i.test(props.source.fileName ?? "")}
+              when={
+                screenshot() ||
+                /\.(png|jpe?g|webp)$/i.test(props.source.fileName ?? "")
+              }
             >
               <ScreenshotPreview artifactId={id} graph={props.graph} />
             </Show>
@@ -129,6 +138,28 @@ export function ImportedEvent(props: {
       </Show>
     </div>
   )
+}
+
+const downloadExtensions = new Map([
+  ["image/png", "png"],
+  ["image/jpeg", "jpg"],
+  ["image/webp", "webp"],
+  ["application/pdf", "pdf"],
+  ["text/plain", "txt"],
+])
+// Keep a readable stem, but never use a provider-supplied extension.
+export function attachmentName(name: string, type: string) {
+  const ext = downloadExtensions.get(type.split(";")[0].trim().toLowerCase())
+  if (!ext) return "attachment.bin"
+  const stem = name
+    .split(/[\\/]/)
+    .pop()
+    ?.replace(/\.[^.]*$/, "")
+    .replace(/[^\p{L}\p{N}_-]+/gu, " ")
+    .slice(0, 80)
+    .trim()
+  const reserved = /^(?:con|prn|aux|nul|com\d|lpt\d)$/i
+  return (stem && !reserved.test(stem) ? stem : "attachment") + "." + ext
 }
 
 // The artifact ID, never a remote link or file name, selects the download.
@@ -158,19 +189,9 @@ function AttachmentDownload(props: {
       )
       const blob = await boundedAttachment(response, 25 * 1024 * 1024)
       if (!current()) return
-      const name = "attachment"
-      // Never save active content under a provider-controlled executable name.
-      const suffix =
-        new Map([
-          ["image/png", "png"],
-          ["image/jpeg", "jpg"],
-          ["image/webp", "webp"],
-          ["application/pdf", "pdf"],
-          ["text/plain", "txt"],
-        ]).get(blob.type.split(";")[0]) ?? "bin"
       downloadBlob(
         blob.slice(0, blob.size, "application/octet-stream"),
-        name + "." + suffix
+        attachmentName(props.name, blob.type)
       )
     } catch (error) {
       if (current())
@@ -208,6 +229,10 @@ export function CodeHandoff(props: {
   const [blocked, setBlocked] = createSignal(false)
   const controller = new AbortController()
   onCleanup(() => controller.abort())
+  let recheck: (() => void) | undefined
+  const refresh = () => recheck?.()
+  window.addEventListener("storage", refresh)
+  onCleanup(() => window.removeEventListener("storage", refresh))
   const validKey = () => /^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]*$/.test(props.issue)
   const start = async () => {
     const uid = user()?.uid
@@ -217,6 +242,8 @@ export function CodeHandoff(props: {
     const key = props.issue
     const accountVersion = accountScopedStateVersion()
     if ((kgID && !alias) || !validKey()) return
+    setBlocked(false)
+    recheck = undefined
     setPending(true)
     try {
       const [
@@ -243,8 +270,21 @@ export function CodeHandoff(props: {
         agentID: CODE_NEW_TASK_DRAFT_AGENT,
         localOnly: true,
       }
-      const saved = readLocalDraft(scope)
-      if (saved && (saved.prompt || hasRestorableMeta(saved.meta))) {
+      const occupied = () => {
+        const saved = readLocalDraft(scope)
+        return !!saved && (!!saved.prompt || hasRestorableMeta(saved.meta))
+      }
+      if (occupied()) {
+        recheck = () => {
+          if (
+            user()?.uid !== uid ||
+            accountScopedStateVersion() !== accountVersion ||
+            !occupied()
+          ) {
+            setBlocked(false)
+            recheck = undefined
+          }
+        }
         setBlocked(true)
         return
       }
@@ -263,6 +303,7 @@ export function CodeHandoff(props: {
       )
         throw new Error("Cannot save draft")
       clearCodeTask(uid, kgID)
+      // useActiveGraph resolves URL aliases to storage IDs, while drafts use the ID.
       window.location.assign(
         kgID ? `/code?graph=${encodeURIComponent(alias)}` : "/code"
       )

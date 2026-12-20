@@ -12,14 +12,28 @@ import {
   ScreenshotPreview,
   ScreenshotUpload,
 } from "./TodoScreenshot"
-import { CodeHandoff } from "./TodoSource"
+import { attachmentName, CodeHandoff, ImportedEvent } from "./TodoSource"
 const mocks = vi.hoisted(() => ({
   create: vi.fn(),
   fetch: vi.fn(),
   comment: vi.fn(),
+  read: vi.fn(),
+  write: vi.fn(),
 }))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "alice" }) }),
+  useAuth: () => ({
+    user: () => ({ uid: "alice" }),
+    accountScopedStateVersion: () => 1,
+  }),
+}))
+vi.mock("@/components/code/codeComposer", () => ({
+  CODE_NEW_TASK_DRAFT_AGENT: "code",
+}))
+vi.mock("@/components/code/codeModeState", () => ({ clearCodeTask: vi.fn() }))
+vi.mock("@/lib/composerDrafts", () => ({
+  readLocalDraft: mocks.read,
+  writeLocalDraft: mocks.write,
+  hasRestorableMeta: () => false,
 }))
 vi.mock("@/hooks/useTodos", () => ({
   useCommentTodo: () => ({ mutate: mocks.comment }),
@@ -128,4 +142,62 @@ it("explains why a provider reference cannot start a Code draft", () => {
     screen.getByRole("button", { name: "Draft in Ditto Code" })
   ).toBeDisabled()
   expect(screen.getByRole("status").textContent).toContain("Ditto issue key")
+})
+
+it("keeps safe file stems and derives the extension from the response type", () => {
+  expect(attachmentName("../../screen shot.exe", "image/png")).toBe(
+    "screen shot.png"
+  )
+  expect(attachmentName("proof.pdf", "text/html")).toBe("attachment.bin")
+  expect(attachmentName("CON.jpg", "image/jpeg")).toBe("attachment.jpg")
+})
+it("keeps imported screenshot markers private and accessible without redundant metadata", () => {
+  const source = {
+    provider: "jira",
+    url: "https://example.atlassian.net/browse/QA-1",
+    id: "ref",
+  }
+  render(() => (
+    <ImportedEvent
+      source={source}
+      graph={graph}
+      at=""
+      body={"ditto-screenshot:" + id}
+    />
+  ))
+  expect(screen.getByRole("button", { name: "View screenshot" })).toBeTruthy()
+  expect(screen.queryByText("ditto-screenshot:" + id)).toBeNull()
+  expect(mocks.fetch).not.toHaveBeenCalled()
+})
+it("does not render a download for ordinary imported discussion", () => {
+  const source = {
+    provider: "jira",
+    url: "https://example.atlassian.net/browse/QA-1",
+    id: "ref",
+  }
+  render(() => (
+    <ImportedEvent
+      source={source}
+      graph={graph}
+      at=""
+      body="Ordinary discussion"
+    />
+  ))
+  expect(screen.getByText("Ordinary discussion")).toBeTruthy()
+  expect(screen.queryByRole("button")).toBeNull()
+})
+
+it("preserves occupied Space drafts and clears the warning after another tab removes the draft", async () => {
+  mocks.read
+    .mockReturnValueOnce({ prompt: "Existing work" })
+    .mockReturnValue(null)
+  render(() => <CodeHandoff graph={graph} alias="org/team" issue="ENG-3" />)
+  fireEvent.click(screen.getByRole("button", { name: "Draft in Ditto Code" }))
+  await screen.findByRole("status")
+  expect(mocks.read).toHaveBeenCalledWith(
+    expect.objectContaining({ kgID: graph, uid: "alice" })
+  )
+  expect(mocks.write).not.toHaveBeenCalled()
+  window.dispatchEvent(new Event("storage"))
+  await waitFor(() => expect(screen.queryByRole("status")).toBeNull())
 })
