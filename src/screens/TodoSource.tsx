@@ -13,7 +13,11 @@ import { msg, T, useT } from "@/i18n"
 import { downloadBlob } from "@/lib/artifactDownloads"
 import { notifyError } from "@/lib/errors"
 import { fetchWithDittoHeadersForUser } from "@/lib/fetch"
-import { parseScreenshot, ScreenshotPreview } from "./TodoScreenshot"
+import {
+  boundedAttachment,
+  parseScreenshot,
+  ScreenshotPreview,
+} from "./TodoScreenshot"
 
 const providers = new Map([
   ["jira", "Jira"],
@@ -152,12 +156,7 @@ function AttachmentDownload(props: {
         }),
         { cache: "no-store", signal: controller.signal, redirect: "error" }
       )
-      if (
-        !response.ok ||
-        Number(response.headers.get("Content-Length")) > 25 * 1024 * 1024
-      )
-        throw new Error("Attachment unavailable")
-      const blob = await response.blob()
+      const blob = await boundedAttachment(response, 25 * 1024 * 1024)
       if (!current()) return
       const name = "attachment"
       // Never save active content under a provider-controlled executable name.
@@ -209,6 +208,7 @@ export function CodeHandoff(props: {
   const [blocked, setBlocked] = createSignal(false)
   const controller = new AbortController()
   onCleanup(() => controller.abort())
+  const validKey = () => /^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]*$/.test(props.issue)
   const start = async () => {
     const uid = user()?.uid
     if (!uid || pending()) return
@@ -216,8 +216,7 @@ export function CodeHandoff(props: {
     const alias = props.alias
     const key = props.issue
     const accountVersion = accountScopedStateVersion()
-    if ((kgID && !alias) || !/^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]*$/.test(key))
-      return
+    if ((kgID && !alias) || !validKey()) return
     setPending(true)
     try {
       const [
@@ -281,12 +280,19 @@ export function CodeHandoff(props: {
       <Button
         size="sm"
         variant="outline"
-        disabled={pending() || !!(props.graph !== "main" && !props.alias)}
+        disabled={
+          !validKey() || pending() || !!(props.graph !== "main" && !props.alias)
+        }
         onClick={() => void start()}
       >
         <GitBranch class="size-4" aria-hidden="true" />
         <T>Draft in Ditto Code</T>
       </Button>
+      <Show when={!validKey()}>
+        <p class="text-sm" role="status">
+          <T>A Ditto issue key is required to draft a Code task.</T>
+        </p>
+      </Show>
       <Show when={blocked()}>
         <p class="text-sm" role="status">
           <T>Your Code draft has unsent changes. Finish it first.</T>

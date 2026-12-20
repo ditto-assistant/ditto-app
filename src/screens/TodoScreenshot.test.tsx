@@ -7,10 +7,12 @@ import {
 } from "@solidjs/testing-library"
 import { afterEach, expect, it, vi } from "vitest"
 import {
+  boundedAttachment,
   parseScreenshot,
   ScreenshotPreview,
   ScreenshotUpload,
 } from "./TodoScreenshot"
+import { CodeHandoff } from "./TodoSource"
 const mocks = vi.hoisted(() => ({
   create: vi.fn(),
   fetch: vi.fn(),
@@ -101,4 +103,29 @@ it("cancels an oversized stream without a length header", async () => {
   fireEvent.click(screen.getByText("View screenshot"))
   await waitFor(() => expect(cancel).toHaveBeenCalledOnce())
   expect(screen.queryByRole("img")).toBeNull()
+})
+
+it("cancels chunked downloads when the cumulative response exceeds the limit", async () => {
+  const cancel = vi.fn()
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array(3))
+      controller.enqueue(new Uint8Array(2))
+    },
+    cancel,
+  })
+  await expect(boundedAttachment(new Response(stream), 4)).rejects.toThrow(
+    "Invalid attachment size"
+  )
+  expect(cancel).toHaveBeenCalledOnce()
+  expect(stream.locked).toBe(false)
+})
+it("explains why a provider reference cannot start a Code draft", () => {
+  render(() => (
+    <CodeHandoff graph={graph} alias="eng/team" issue="owner/repo#32" />
+  ))
+  expect(
+    screen.getByRole("button", { name: "Draft in Ditto Code" })
+  ).toBeDisabled()
+  expect(screen.getByRole("status").textContent).toContain("Ditto issue key")
 })

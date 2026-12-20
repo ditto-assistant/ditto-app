@@ -185,33 +185,8 @@ export function ScreenshotPreview(props: {
         }
       )
       const type = response.headers.get("Content-Type")?.split(";")[0] ?? ""
-      if (
-        !response.ok ||
-        !extensions.has(type) ||
-        Number(response.headers.get("Content-Length")) > maxBytes
-      )
-        throw new Error("Screenshot unavailable")
-      const reader = response.body?.getReader()
-      if (!reader) throw new Error("Missing screenshot")
-      const chunks: BlobPart[] = []
-      let total = 0
-      try {
-        for (;;) {
-          const { done, value } = await reader.read()
-          if (done) break
-          total += value.byteLength
-          if (total > maxBytes) {
-            await reader.cancel()
-            throw new Error("Invalid screenshot size")
-          }
-          if (value.byteLength) chunks.push(value.slice())
-        }
-      } finally {
-        reader.releaseLock()
-      }
-      const blob = new Blob(chunks, { type })
-      if (blob.size > maxBytes || !blob.size)
-        throw new Error("Invalid screenshot size")
+      if (!extensions.has(type)) throw new Error("Screenshot unavailable")
+      const blob = await boundedAttachment(response, maxBytes, type)
       if (current())
         setPreview({ uid: actor.uid, url: URL.createObjectURL(blob) })
     } catch (error) {
@@ -252,4 +227,35 @@ export function ScreenshotPreview(props: {
       )}
     </Show>
   )
+}
+
+export async function boundedAttachment(
+  response: Response,
+  limit: number,
+  type = response.headers.get("Content-Type") ?? ""
+) {
+  if (!response.ok || Number(response.headers.get("Content-Length")) > limit)
+    throw new Error("Attachment unavailable")
+  const reader = response.body?.getReader()
+  if (!reader) throw new Error("Missing attachment")
+  const chunks: BlobPart[] = []
+  let total = 0
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      total += value.byteLength
+      if (total > limit) {
+        await reader.cancel()
+        throw new Error("Invalid attachment size")
+      }
+      if (value.byteLength) chunks.push(value.slice())
+    }
+  } finally {
+    reader.releaseLock()
+  }
+  const blob = new Blob(chunks, { type })
+  if (blob.size > limit || !blob.size)
+    throw new Error("Invalid attachment size")
+  return blob
 }
