@@ -92,6 +92,39 @@ export function enqueueMessage(): void {
   if (!allowRestFallback) invalidFallbackUsed = true
 }
 
+export function cancelMessage(): void {
+  if (activeReqId !== 0) return
+
+  if (hasClient && supportsCommand) {
+    const reqId = net.send("command.cancel", completedCount + 1, "turn.cancel")
+    if (reqId === 0) return
+    activeReqId = reqId
+    activeTransport = socketOpen ? "socket" : "rest"
+    return
+  }
+
+  if (hasClient && !allowRestFallback) {
+    if (socketOpen) {
+      // Legacy socket cancel is fire-and-forget (`client.sendStatus`), no ack.
+      completedCount = completedCount + 1
+      return
+    }
+    // sendStatus returned false -> throws sendFailedError without REST fallback.
+    return
+  }
+
+  if (!allowRestFallback) {
+    // unavailableError() -> no network request.
+    return
+  }
+
+  // REST fallback
+  const reqId = net.send("rest.cancel", completedCount + 1, "cancel")
+  if (reqId === 0) return
+  activeReqId = reqId
+  activeTransport = "rest"
+}
+
 export function settleActiveSuccess(): void {
   if (activeReqId === 0) return
   const settled = net.settle(activeReqId)
