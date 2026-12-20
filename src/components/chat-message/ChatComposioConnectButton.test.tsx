@@ -267,23 +267,17 @@ it("does not move draft focus when a tile status changes", async () => {
   expect(draft).toHaveFocus()
 })
 
-it.each([
-  ["Yes, scan", "yes"],
-  ["Skip scan", "skip"],
-])(
-  "asks before authorizing Gmail and carries %s through setup",
-  (label, choice) => {
+it.each(["gmail", "googlecalendar"])(
+  "opens %s OAuth immediately without requesting a scan",
+  (slug) => {
     render(() => (
-      <ChatComposioConnectButton slug="gmail" name="Gmail" reply={false} />
+      <ChatComposioConnectButton slug={slug} name={slug} reply={false} />
     ))
-    fireEvent.click(screen.getByRole("button", { name: "Connect Gmail" }))
-    flush()
-    expect(mocks.open).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole("button", { name: label }))
+    fireEvent.click(screen.getByRole("button", { name: "Connect " + slug }))
     expect(mocks.open).toHaveBeenCalledTimes(1)
     expect(mocks.mutate).toHaveBeenCalledWith({
-      slug: "gmail",
-      replyTarget: { threadId: "main", kgID: "", gmailScan: choice },
+      slug,
+      replyTarget: { threadId: "main", kgID: "" },
     })
   }
 )

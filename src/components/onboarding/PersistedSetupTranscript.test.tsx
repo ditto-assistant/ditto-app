@@ -106,7 +106,7 @@ describe("PersistedSetupTranscript", () => {
     })
     const first = render(() => <PersistedSetupTranscript />)
     expect(screen.getByTestId("persisted-inbox-connected")).toHaveTextContent(
-      "Google Calendar is connected. Give me a moment to look through it."
+      "Google Calendar is connected."
     )
     first.unmount()
 

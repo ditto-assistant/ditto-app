@@ -152,9 +152,7 @@ describe("inbox-first setup (DITTO-2777)", () => {
       screen.getByText("Thanks! Can I help with your email or calendar?")
     ).toBeInTheDocument()
     const what = screen.getByTestId("setup-inbox-what")
-    expect(what).toHaveTextContent(
-      "You can choose an inbox scan when you connect Gmail. Connect Google Calendar to see what’s coming up"
-    )
+    expect(what).toHaveTextContent("Connect Gmail or Google Calendar.")
     expect(what).toHaveTextContent("search, draft, or schedule when you ask")
     expect(what).toHaveTextContent(
       "I check with you before I send, delete or change anything"
@@ -191,6 +189,7 @@ describe("inbox-first setup (DITTO-2777)", () => {
     await fireEvent.click(screen.getByRole("button", { name: "No, I'm good" }))
     await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
     expect(patch.mutate).toHaveBeenCalledExactlyOnceWith({
+      completed: true,
       steps: { inbox: "skipped" },
     })
     expect(mocks.post).toHaveBeenCalledExactlyOnceWith(INBOX_DECLINED)
@@ -251,6 +250,7 @@ describe("inbox-first setup (DITTO-2777)", () => {
     setConnected([{ slug: "gmail" }])
     await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
     expect(patch.mutate).toHaveBeenCalledExactlyOnceWith({
+      completed: true,
       steps: {
         apps: "completed",
         inbox: "completed",
@@ -271,6 +271,7 @@ describe("inbox-first setup (DITTO-2777)", () => {
     setConnected([{ slug: "googlecalendar" }])
     await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
     expect(patch.mutate).toHaveBeenCalledExactlyOnceWith({
+      completed: true,
       steps: {
         apps: "completed",
         inbox: "completed",
@@ -309,6 +310,7 @@ describe("inbox-first setup (DITTO-2777)", () => {
     await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
     expect(patch.mutate.mock.calls.map(([body]) => body)).toEqual([
       {
+        completed: true,
         steps: {
           apps: "completed",
           inbox: "completed",
@@ -377,6 +379,7 @@ describe("inbox-first setup (DITTO-2777)", () => {
     release()
     await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
     expect(patch.mutate).toHaveBeenCalledExactlyOnceWith({
+      completed: true,
       steps: { inbox: "skipped" },
     })
     expect(mocks.post).toHaveBeenCalledExactlyOnceWith(INBOX_DECLINED)
@@ -404,7 +407,7 @@ describe("inbox-first setup (DITTO-2777)", () => {
     await fireEvent.click(screen.getByRole("button", { name: "No, I'm good" }))
     await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
     expect(patch.mutate.mock.calls.map(([body]) => body)).toEqual([
-      { steps: { inbox: "skipped" } },
+      { completed: true, steps: { inbox: "skipped" } },
       { steps: { messaging: "skipped", encryption: "skipped" } },
     ])
     expect(mocks.notifyError).not.toHaveBeenCalled()

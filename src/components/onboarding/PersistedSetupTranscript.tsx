@@ -187,10 +187,9 @@ export default function PersistedSetupTranscript() {
               </p>
               <p class="ditto-welcome__bubble is-last">
                 <T>
-                  You can choose an inbox scan when you connect Gmail. Connect
-                  Google Calendar to see what’s coming up. I can also search,
-                  draft, or schedule when you ask, and I check with you before I
-                  send, delete or change anything.
+                  Connect Gmail or Google Calendar. I can search, draft, or
+                  schedule when you ask, and I check with you before I send,
+                  delete or change anything.
                 </T>
               </p>
             </div>
@@ -238,10 +237,7 @@ export default function PersistedSetupTranscript() {
                       </Show>
                     }
                   >
-                    <T>
-                      Google Calendar is connected. Give me a moment to look
-                      through it.
-                    </T>
+                    <T>Google Calendar is connected.</T>
                   </Show>
                 </p>
               </div>

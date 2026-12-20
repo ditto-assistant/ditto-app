@@ -319,20 +319,28 @@ describe("ConversationalOnboardingController finishing setup", () => {
     view.unmount()
   })
 
-  it("stays open through messages until inbox-first setup's answers are in (DITTO-2777)", () => {
+  it("leaves inbox-first setup on the first accepted chat message", () => {
     setTestFlags({ inbox_first_setup: true })
     const view = mount()
     flush()
-    // The onboarding guide needs more than one turn.
-    notePromptSent()
-    notePromptSent()
     expect(finished()).toBe(0)
+    notePromptSent()
+    notePromptSent()
+    expect(finished()).toBe(1)
+    view.unmount()
+  })
+
+  it("finishes on decline even if the person ignores every follow-up", () => {
+    setTestFlags({ inbox_first_setup: true })
+    const view = mount()
+    flush()
     // No to Gmail/Calendar, then the chat apps, then optional encryption.
     setSteps({ terms: "completed", inbox: "skipped" })
     flush()
+    expect(finished()).toBe(1)
     setSteps({ terms: "completed", inbox: "skipped", messaging: "skipped" })
     flush()
-    expect(finished()).toBe(0)
+    expect(finished()).toBe(1)
     setSteps({
       terms: "completed",
       inbox: "skipped",
@@ -353,13 +361,13 @@ describe("ConversationalOnboardingController finishing setup", () => {
     view.unmount()
   })
 
-  it("needs no chat apps answer after a Gmail/Calendar connection and finishes on encryption", () => {
+  it("needs no chat apps answer after a Gmail/Calendar connection or encryption", () => {
     setTestFlags({ inbox_first_setup: true })
     const view = mount()
     flush()
     setSteps({ terms: "completed", inbox: "completed" })
     flush()
-    expect(finished()).toBe(0)
+    expect(finished()).toBe(1)
     setSteps({ terms: "completed", inbox: "completed", encryption: "skipped" })
     flush()
     expect(finished()).toBe(1)

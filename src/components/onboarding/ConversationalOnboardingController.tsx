@@ -56,11 +56,8 @@ const LANDING_RETRY_MS = [2_000, 10_000, 30_000] as const
  *   (here or on another device). Both writes come from the card, so
  *   waiting for the second keeps the composer locked, and the shell's own
  *   AI-consent dialog away, while it is still saving.
- * - Inbox-first setup (`inbox_first_setup`, DITTO-2777) finishes once its
- *   answers are in: the inbox, the chat apps after a no, and the suggested
- *   agents when they are offered (inboxFirstSetupAnswered). Messages sent
- *   before that leave it open, so the onboarding guide keeps going.
- *   Otherwise the first message the person sends finishes onboarding.
+ * - Inbox-first setup ends at the email/calendar decision.
+ * - A first accepted chat message also finishes either flow.
  *
  * `reconsent` (an account owing a newer Terms version) is the consent card
  * alone, in a new chat so it is the first thing on screen whatever the
@@ -145,7 +142,9 @@ export default function ConversationalOnboardingController(props: {
         inOnboarding: true,
         consented,
         steps: props.steps(),
-        finished: props.setupFinished(),
+        finished:
+          props.setupFinished() ||
+          (consented && inboxFirst() && inboxFirstSetupAnswered(props.steps())),
       })
       return stage === "complete" ? null : { uid: props.uid, stage }
     },
@@ -213,12 +212,11 @@ export default function ConversationalOnboardingController(props: {
 
   // Same rule as the phase. The notice only fires once the server has the
   // turn, which it accepts only from an account with both consents.
-  // Inbox-first setup is not finished by a message: it is not over until its
-  // own answers are in (below).
+  // An accepted chat turn also ends guided setup when the connector
+  // question was left unanswered. Name and email inputs are local steps.
   createEffect(
     () =>
       !reconsent &&
-      !inboxFirst() &&
       !props.setupFinished() &&
       props.termsAccepted() &&
       (aiConsent.isLoading() || aiConsent.hasAccepted()),
@@ -283,9 +281,7 @@ export default function ConversationalOnboardingController(props: {
     }
   )
 
-  // Inbox-first setup (DITTO-2777, DITTO-2779) ends once its last answer is
-  // in: email/calendar (plus chat apps after a no), then optional memory
-  // encryption (or legacy suggested agents for accounts already mid-setup).
+  // Recover accounts that recorded a decision before completion was atomic.
   // Effects rerun on every change, so a plain flag keeps it to one write per
   // mount.
   let finishing = false
