@@ -78433,6 +78433,210 @@
     "Your devices hold the keys to your Sovereign vault.": {
       "hash": "a57dc2b178ffc3fb",
       "source": "Your devices hold the keys to your Sovereign vault."
+    },
+    "Check the website before approving this request from your cloud browser.": {
+      "source": "Check the website before approving this request from your cloud browser.",
+      "hash": "ff3374a893f510c0"
+    },
+    "Couldn’t complete this request. Check your Vault passphrase and the account on the website, then try again.": {
+      "source": "Couldn’t complete this request. Check your Vault passphrase and the account on the website, then try again.",
+      "hash": "75ae1e2714c2b579"
+    },
+    "Couldn't turn on Ditto Fallback": {
+      "source": "Couldn't turn on Ditto Fallback",
+      "hash": "ce7b69fecde14c63"
+    },
+    "Ditto Fallback is on": {
+      "source": "Ditto Fallback is on",
+      "hash": "151b904d7fb224c3"
+    },
+    "Enable Ditto Fallback": {
+      "source": "Enable Ditto Fallback",
+      "hash": "8918dbf85cc15675"
+    },
+    "Enable Ditto fallback from the failure card when a message fails while using your own API key. Ditto answers using Ditto credits, up to your monthly limit, then retries your message.": {
+      "source": "Enable Ditto fallback from the failure card when a message fails while using your own API key. Ditto answers using Ditto credits, up to your monthly limit, then retries your message.",
+      "hash": "5a5da8627f980707"
+    },
+    "More ways to keep chatting": {
+      "source": "More ways to keep chatting",
+      "hash": "9ffbc58837a962a4"
+    },
+    "No matching passkey. Use your security key or choose another sign-in method on the website.": {
+      "source": "No matching passkey. Use your security key or choose another sign-in method on the website.",
+      "hash": "b059f8f70331db9a"
+    },
+    "Save a passkey?": {
+      "source": "Save a passkey?",
+      "hash": "1570044f1f340c1e"
+    },
+    "Save passkey for": {
+      "source": "Save passkey for",
+      "hash": "0fe144caf04300e0"
+    },
+    "Sign in as": {
+      "source": "Sign in as",
+      "hash": "1a76abde9a903c92"
+    },
+    "Sign in with a passkey?": {
+      "source": "Sign in with a passkey?",
+      "hash": "fc021eba9931e18f"
+    },
+    "Sovereign Vault": {
+      "source": "Sovereign Vault",
+      "hash": "de6a9c4e68c9b5c3"
+    },
+    "Unlock Vault": {
+      "source": "Unlock Vault",
+      "hash": "b41986e3f585d91d"
+    },
+    "Use Ditto fallback when your API key fails": {
+      "source": "Use Ditto fallback when your API key fails",
+      "hash": "d02122e40f565119"
+    },
+    "Use hardware key": {
+      "source": "Use hardware key",
+      "hash": "f193fd0cb7c4e41b"
+    },
+    "What Ditto Fallback does": {
+      "source": "What Ditto Fallback does",
+      "hash": "f85a84bc1a696431"
+    },
+    "When your own API key fails (out of credit, rate limited, revoked, or the provider is down), Ditto answers using Ditto credits, up to {{limit}} a month. Ask Ditto to turn it off or change the limit any time.": {
+      "source": "When your own API key fails (out of credit, rate limited, revoked, or the provider is down), Ditto answers using Ditto credits, up to {{limit}} a month. Ask Ditto to turn it off or change the limit any time.",
+      "hash": "9a146a627dce479c"
+    },
+    "Approve website passkeys in Ditto Desktop": {
+      "hash": "d68a444e8db0f7d1",
+      "source": "Approve website passkeys in Ditto Desktop"
+    },
+    "Check vault access": {
+      "hash": "e07f1c4803f7c715",
+      "source": "Check vault access"
+    },
+    "Check your connection and unlock again to check your changes.": {
+      "hash": "979984a41040ce3d",
+      "source": "Check your connection and unlock again to check your changes."
+    },
+    "Checking vault access…": {
+      "hash": "0a04ff554bc3b212",
+      "source": "Checking vault access…"
+    },
+    "Choose Pair another device on your trusted device. Paste its invitation here within two minutes. Your vault passphrase stays on this device.": {
+      "hash": "a5f873fa9b1f602e",
+      "source": "Choose Pair another device on your trusted device. Paste its invitation here within two minutes. Your vault passphrase stays on this device."
+    },
+    "Confirm deletion": {
+      "hash": "fa57243dc0dd127d",
+      "source": "Confirm deletion"
+    },
+    "Create invitation": {
+      "hash": "a6612262af018ade",
+      "source": "Create invitation"
+    },
+    "Locks after two minutes or when hidden.": {
+      "hash": "6004737514d488f0",
+      "source": "Locks after two minutes or when hidden."
+    },
+    "Older secrets": {
+      "hash": "09a02073f10969dd",
+      "source": "Older secrets"
+    },
+    "One vault protects your Sovereign memories and new secrets. Your passphrase stays on your device. Save the recovery PDF before you finish setup. Ditto cannot recover your vault for you.": {
+      "hash": "36ae7aa4b013692e",
+      "source": "One vault protects your Sovereign memories and new secrets. Your passphrase stays on your device. Save the recovery PDF before you finish setup. Ditto cannot recover your vault for you."
+    },
+    "Pair another device": {
+      "hash": "7ceef170ec5f042d",
+      "source": "Pair another device"
+    },
+    "Pair from another device": {
+      "hash": "707ce2e6148efc38",
+      "source": "Pair from another device"
+    },
+    "Pair or restore this device": {
+      "hash": "f5a0a2f18bdaec1a",
+      "source": "Pair or restore this device"
+    },
+    "Pair this device": {
+      "hash": "f7815e5c1a52d61b",
+      "source": "Pair this device"
+    },
+    "Pairing invitation": {
+      "hash": "a85d7c3dce1f2553",
+      "source": "Pairing invitation"
+    },
+    "Pairing needs a vault passphrase and a current invitation. Try again or use your recovery PDF.": {
+      "hash": "8ca17a859efe00e9",
+      "source": "Pairing needs a vault passphrase and a current invitation. Try again or use your recovery PDF."
+    },
+    "Re-enter each value from your password manager. The original stays in place. Access rules and automation permissions won’t transfer.": {
+      "hash": "d45f97cd125ceaf5",
+      "source": "Re-enter each value from your password manager. The original stays in place. Access rules and automation permissions won’t transfer."
+    },
+    "Re-enter value": {
+      "hash": "7cf29caed6d89dfd",
+      "source": "Re-enter value"
+    },
+    "Replace secret": {
+      "hash": "17a569d925ad87ea",
+      "source": "Replace secret"
+    },
+    "Retry loading older secrets": {
+      "hash": "77974f146518d381",
+      "source": "Retry loading older secrets"
+    },
+    "Reveal": {
+      "hash": "36b830bdb447f8c7",
+      "source": "Reveal"
+    },
+    "Save website passkeys in Sovereign Vault": {
+      "hash": "7a557f13097ec393",
+      "source": "Save website passkeys in Sovereign Vault"
+    },
+    "Saved in vault": {
+      "hash": "e7d64189e5bcf210",
+      "source": "Saved in vault"
+    },
+    "Secret value": {
+      "hash": "6ef47d9880313fd8",
+      "source": "Secret value"
+    },
+    "Set up your vault in Memory privacy": {
+      "hash": "c2b77bffe24ed619",
+      "source": "Set up your vault in Memory privacy"
+    },
+    "Sign in to the same account in a private Ditto window. Close it when you’re done. If your authenticator isn’t available, use your browser.": {
+      "hash": "0ffc5104a3f45414",
+      "source": "Sign in to the same account in a private Ditto window. Close it when you’re done. If your authenticator isn’t available, use your browser."
+    },
+    "Sign in to the same account on your new device. Choose Pair from another device and paste this invitation within two minutes. You’ll need your vault passphrase.": {
+      "hash": "b6d88de44a5f71d0",
+      "source": "Sign in to the same account on your new device. Choose Pair from another device and paste this invitation within two minutes. You’ll need your vault passphrase."
+    },
+    "Switching closes access to older secrets and pauses automations that use them. Make sure you have a separate copy of every value before switching. You’ll need to re-enter them in Secrets.": {
+      "hash": "84578ab896a2bef7",
+      "source": "Switching closes access to older secrets and pauses automations that use them. Make sure you have a separate copy of every value before switching. You’ll need to re-enter them in Secrets."
+    },
+    "The saved value didn’t match. Keep your original copy and unlock again to check the item.": {
+      "hash": "0902c3d41c989fef",
+      "source": "The saved value didn’t match. Keep your original copy and unlock again to check the item."
+    },
+    "Unlock your vault": {
+      "hash": "67a7b04b10b019d5",
+      "source": "Unlock your vault"
+    },
+    "When available, approve a website passkey request in Ditto Desktop and save it to Sovereign Vault. Each approval covers only that registration, and Ditto rolls back cancelled registrations.": {
+      "hash": "a37653f8a0bb9291",
+      "source": "When available, approve a website passkey request in Ditto Desktop and save it to Sovereign Vault. Each approval covers only that registration, and Ditto rolls back cancelled registrations."
+    },
+    "Your memories and secrets use one vault. Only your devices can open these items. Cloud automations can’t use them.": {
+      "hash": "6187f451d5a9f74c",
+      "source": "Your memories and secrets use one vault. Only your devices can open these items. Cloud automations can’t use them."
+    },
+    "Your vault is unavailable on this device.": {
+      "hash": "32f615b758c70aa9",
+      "source": "Your vault is unavailable on this device."
     }
   }
 }
