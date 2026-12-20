@@ -79417,6 +79417,18 @@
     "Keep floating chat position consistent": {
       "hash": "4f7a9a0e7acdc09a",
       "source": "Keep floating chat position consistent"
+    },
+    "Keep topic search keyboard-ready": {
+      "hash": "f4ba841bc6f6ebe5",
+      "source": "Keep topic search keyboard-ready"
+    },
+    "Return to topic search after clearing it": {
+      "hash": "84dda022716e608c",
+      "source": "Return to topic search after clearing it"
+    },
+    "When you clear a search with no matching topics, focus now returns to the topic search field so you can keep typing.": {
+      "hash": "ce352af91b50a28f",
+      "source": "When you clear a search with no matching topics, focus now returns to the topic search field so you can keep typing."
     }
   }
 }
