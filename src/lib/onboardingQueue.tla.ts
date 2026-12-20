@@ -15,7 +15,6 @@ let jobs: string[] = []
 let failedCount = 0
 let running = false
 let disposed = false
-let restoredAfterDispose = false
 let drainStep = "idle" // "idle" | "sending" | "refreshing" | "resending"
 let activeReqId = 0
 
@@ -62,7 +61,6 @@ export function enqueueActivate(): void {
 
 export function restore(): void {
   if (disposed || hasTerminal() || jobs.length >= 3) return
-  if (disposed) restoredAfterDispose = true
   failedCount = 1
   jobs = [...jobs, "select"]
   failedCount = 0
@@ -164,8 +162,8 @@ export function invNoSelectAfterTerminal(): boolean {
   return true
 }
 
-export function invNoRestoreAfterDispose(): boolean {
-  return !restoredAfterDispose && !(disposed && jobs.length > 0)
+export function invNoJobsWhenDisposed(): boolean {
+  return !(disposed && jobs.length > 0)
 }
 
 export function invAckNeverExceedsServer(): boolean {

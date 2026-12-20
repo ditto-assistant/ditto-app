@@ -31,8 +31,9 @@ let req1Value = ""
 let req2Id = 0
 let req2Value = ""
 
-let rolledBackAfterExpiry = false
-let reportedErrorForAck = false
+let lastFailOutcome = "none" // "none" | "null" | "acknowledged" | "rollback"
+let lastFailExpired = false
+let lastFailAck = false
 
 function isSeen(emoji: string): boolean {
   if (emoji === "") return seenEmpty
@@ -120,20 +121,21 @@ export function reconcileHttp2(): void {
 function settleHttpFail(reqId: number, seq: number): void {
   if (reqId === 0 || !net.settle(reqId)) return
   if (!hasIntent || intentSeq !== seq) return
-  if (timers.clock >= intentExpiresAt) {
-    // Preserve acknowledged status after expiry without rolling back stale state.
-    if (intentAck) {
-      return
-    }
+  const expired = timers.clock >= intentExpiresAt
+  const ack = intentAck
+  lastFailExpired = expired
+  lastFailAck = ack
+  if (expired) {
+    // Mirrors failConnectorReactionIntent: preserve acknowledged after expiry,
+    // otherwise return null so stale rollback never fires.
+    lastFailOutcome = ack ? "acknowledged" : "null"
     return
   }
-  if (intentAck) {
-    // Caller suppresses toast because failure.acknowledged === true.
+  if (ack) {
+    lastFailOutcome = "acknowledged"
     return
   }
-  if (timers.clock >= intentExpiresAt) {
-    rolledBackAfterExpiry = true
-  }
+  lastFailOutcome = "rollback"
   hasIntent = false
   visible = intentPrevious
 }
@@ -190,9 +192,9 @@ export function invActiveIntentPreservesVisible(): boolean {
 }
 
 export function invNoRollbackAfterExpiry(): boolean {
-  return !rolledBackAfterExpiry
+  return !(lastFailExpired && lastFailOutcome === "rollback")
 }
 
 export function invNoErrorReportedForAck(): boolean {
-  return !reportedErrorForAck
+  return !(lastFailAck && lastFailOutcome !== "acknowledged")
 }

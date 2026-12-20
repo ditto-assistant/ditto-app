@@ -19,7 +19,7 @@ let startedCancel1 = false
 let startedDelete1 = false
 let deleteInFlight = false
 let deleteRetriesLeft = 0
-let wrongAccountAction = false
+let lastDeleteAttemptUid = 0
 
 export function registerHost(): void {
   if (hasHostCancel) return
@@ -94,6 +94,7 @@ export function deleteAttemptSucceed(): void {
     deleteInFlight = false
     return
   }
+  lastDeleteAttemptUid = activeUid
   pairDeleted = true
   deleteInFlight = false
 }
@@ -105,6 +106,7 @@ export function deleteAttemptFail(): void {
     deleteInFlight = false
     return
   }
+  lastDeleteAttemptUid = activeUid
   if (deleteRetriesLeft > 0) {
     deleteRetriesLeft = deleteRetriesLeft - 1
     timers.schedule("retry-delete", 1)
@@ -122,8 +124,7 @@ export function retryTimerFire(): void {
     deleteInFlight = false
     return
   }
-  // Retry fires cleanly under uid 1.
-  if (activeUid !== 1) wrongAccountAction = true
+  lastDeleteAttemptUid = activeUid
 }
 
 export function rememberDeleted(): void {
@@ -146,5 +147,5 @@ export function invNoDuplicateDeleteClaim(): boolean {
 }
 
 export function invNoCrossAccountAction(): boolean {
-  return !wrongAccountAction
+  return lastDeleteAttemptUid === 0 || lastDeleteAttemptUid === 1
 }

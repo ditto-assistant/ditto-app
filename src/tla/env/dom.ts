@@ -62,7 +62,7 @@ export class FormalDomSurface {
   compositionEnd(keepsContent: boolean): void {
     if (!this.composing) return
     this.composing = false
-    this.hasContent = keepsContent
+    if (keepsContent) this.hasContent = true
   }
 
   setScrollAnchor(anchor: FormalScrollAnchor): void {
