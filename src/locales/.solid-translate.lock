@@ -79069,6 +79069,38 @@
     "When you switch from an unavailable Space to your Personal Space, keyboard focus now moves to the Files pane heading. You can continue navigating the view without losing your place.": {
       "hash": "67f1590db41e55fe",
       "source": "When you switch from an unavailable Space to your Personal Space, keyboard focus now moves to the Files pane heading. You can continue navigating the view without losing your place."
+    },
+    "Allow the next scheduled search": {
+      "hash": "abf9fafa35d9e79b",
+      "source": "Allow the next scheduled search"
+    },
+    "For 15 minutes, this device can run the next identical scheduled search in this workflow once. Keep this view visible. Only completion is shared. Results stay here for one minute.": {
+      "hash": "7f5e852d4ea60cbe",
+      "source": "For 15 minutes, this device can run the next identical scheduled search in this workflow once. Keep this view visible. Only completion is shared. Results stay here for one minute."
+    },
+    "Local search stopped. Check the latest run before trying again.": {
+      "hash": "00a3736b7153bd9e",
+      "source": "Local search stopped. Check the latest run before trying again."
+    },
+    "Permission expired.": {
+      "hash": "2c1e21ed52f949d8",
+      "source": "Permission expired."
+    },
+    "Stop and clear": {
+      "hash": "4b7948545cad8658",
+      "source": "Stop and clear"
+    },
+    "Switching pauses automations that use older secrets. Keep a separate copy of every value. After setup, use your old Secrets passphrase on this device to copy eligible personal items in Secrets. Other items need to be entered again or reconnected.": {
+      "hash": "a02d713b28d2cc35",
+      "source": "Switching pauses automations that use older secrets. Keep a separate copy of every value. After setup, use your old Secrets passphrase on this device to copy eligible personal items in Secrets. Other items need to be entered again or reconnected."
+    },
+    "View local results": {
+      "hash": "d608b86b49a654ab",
+      "source": "View local results"
+    },
+    "Waiting for the next matching search. Leaving this view cancels permission.": {
+      "hash": "5996caf2ad0a03e6",
+      "source": "Waiting for the next matching search. Leaving this view cancels permission."
     }
   }
 }
