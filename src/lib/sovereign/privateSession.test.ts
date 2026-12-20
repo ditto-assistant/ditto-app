@@ -107,6 +107,7 @@ it("requires encrypted relay readback and retrieves on a second device", async (
   const first = await other.recall.ask("Where do I live?")
   expect(first[0]?.answer).toBe("Austin")
   expect(sent).toEqual({
+    thread: "main",
     question: "Where do I live?",
     history: [],
     passages: ["home\nAustin"],
@@ -130,6 +131,10 @@ it("requires encrypted relay readback and retrieves on a second device", async (
       })),
     ],
   })
+  expect(await other.recall.history()).toHaveLength(8)
+  expect(await recall.history("agent-b")).toEqual([])
+  await recall.ask("home", "agent-b")
+  expect(sent).toMatchObject({ thread: "agent-b", history: [], passages: [] })
   expect(await other.recall.history()).toHaveLength(8)
   const last = sent
   phone.current = () => false

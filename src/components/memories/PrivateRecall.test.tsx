@@ -1,3 +1,4 @@
+import { ApprovalRequired } from "@/lib/sovereign/pairedRecall"
 import { flush } from "solid-js"
 import {
   cleanup,
@@ -9,6 +10,9 @@ import {
 import { afterEach, expect, it, vi } from "vitest"
 import { PrivateRecall } from "./PrivateRecall"
 import { SovereignConversation } from "./PrivateChat"
+vi.mock("@/hooks/useSovereignMemory", () => ({
+  sovereignPlatform: () => "desktop",
+}))
 vi.mock("@tanstack/solid-query", () => ({
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
 }))
@@ -58,10 +62,19 @@ it("keeps earlier messages and sends follow-ups directly, retaining the draft on
   fireEvent.keyDown(input, { key: "Enter", code: "Enter", cancelable: true })
   await screen.findByRole("alert")
   expect(input.value).toBe("What state?")
+  session.ask.mockRejectedValueOnce(new ApprovalRequired("Austin TX"))
   submit()
   await waitFor(() => expect(session.ask).toHaveBeenCalledTimes(2))
+  await screen.findByText("Austin TX")
+  expect(session.ask).toHaveBeenCalledTimes(2)
+  fireEvent.click(screen.getByText("Share once"))
   await screen.findByText("Texas")
   expect(screen.getByText("Austin")).toBeTruthy()
   expect(input.value).toBe("")
-  expect(session.ask).toHaveBeenLastCalledWith("What state?")
+  expect(session.ask).toHaveBeenLastCalledWith(
+    "What state?",
+    "main",
+    "Austin TX",
+    expect.any(Function)
+  )
 })

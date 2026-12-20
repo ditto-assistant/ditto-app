@@ -5,7 +5,7 @@ import { T } from "@/i18n"
 import type { privateSession } from "@/lib/sovereign/privateSession"
 
 export function PrivateRecall(props: {
-  session: ReturnType<typeof privateSession>
+  session: Pick<ReturnType<typeof privateSession>, "read" | "migrate">
 }) {
   const client = useQueryClient()
 

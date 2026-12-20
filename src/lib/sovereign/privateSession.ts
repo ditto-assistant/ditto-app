@@ -1,3 +1,4 @@
+import { ApprovalRequired, desktopRelay } from "./pairedRecall"
 import { semanticIndex } from "./embedding"
 import { z } from "zod"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
@@ -18,16 +19,21 @@ import { MemoryFactSchema } from "@/api/memoryFacts"
 
 const turnPrefix = "personal-chat:v1:"
 const exchange = z
-  .object({ question: z.string().min(1), answer: z.string().min(1) })
+  .object({
+    thread: z.string().optional(),
+    question: z.string().min(1),
+    answer: z.string().min(1),
+  })
   .strict()
 export type Exchange = z.infer<typeof exchange>
-function transcript(rows: LocalMemory[], ns: string) {
+function transcript(rows: LocalMemory[], ns: string, thread: string) {
   return rows
     .filter(
       (r) => r.namespaceId === ns && !r.deleted && r.id.startsWith(turnPrefix)
     )
     .sort((a, b) => a.updatedAt - b.updatedAt || a.id.localeCompare(b.id))
     .map((r) => ({ id: r.id, ...exchange.parse(r.value) }))
+    .filter((t) => (t.thread ?? "main") === thread)
 }
 function boundedText(text: string) {
   // Bound the UTF-8 payload without splitting a code point.
@@ -44,6 +50,7 @@ const prefix = "personal-import:v1:"
 const row = z
   .object({
     id: z.string().min(1),
+    thread: z.string().optional(),
     title: z.string(),
     description: z.string(),
     prompt: z.string(),
@@ -65,7 +72,11 @@ type Ctx = {
 }
 const model = "openai/gpt-4.1-mini"
 
-export function personalPassages(records: LocalMemory[], ns: string) {
+export function personalPassages(
+  records: LocalMemory[],
+  ns: string,
+  thread = "main"
+) {
   const passages: Passage[] = []
   for (const m of records) {
     if (m.namespaceId !== ns || m.deleted) continue
@@ -75,6 +86,7 @@ export function personalPassages(records: LocalMemory[], ns: string) {
     } else if (m.id.startsWith(prefix)) {
       const v = row.parse(m.value)
       if (m.id !== prefix + v.id) throw new Error("Inconsistent record")
+      if (!v.id.startsWith("fact:") && (v.thread ?? "main") !== thread) continue
       const text = [v.title, v.description, v.prompt, v.response]
         .filter(Boolean)
         .join("\n")
@@ -214,28 +226,39 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
     })
   }
   let index: ReturnType<typeof semanticIndex> | undefined
-  async function history() {
+  async function history(thread = "main") {
     return withDeviceLock(ctx.uid, async () => {
       if (!(await read())) throw new Error("Migration required")
       const rows = await sync()
       check()
-      return transcript(rows, ns)
+      return transcript(rows, ns, thread)
     })
   }
-  async function ask(question: string) {
+  async function ask(
+    question: string,
+    thread = "main",
+    approvedSearch?: string,
+    active = () => true,
+    onAnswer?: (answer: string) => void
+  ) {
+    const guard = () => {
+      check()
+      if (!active()) throw new Error("Paused")
+    }
+    guard()
     if (!question.trim() || utf8(question).length > 4096)
       throw new Error("Invalid question")
     const request = await withDeviceLock(ctx.uid, async () => {
       if (!(await read())) throw new Error("Migration required")
       const rows = await sync()
-      check()
-      const turns = transcript(rows, ns)
+      guard()
+      const turns = transcript(rows, ns, thread)
       const history = turns.slice(-6).map(({ question, answer }) => ({
         question,
         answer: boundedText(answer),
       }))
       const query = question
-      const items = personalPassages(rows, ns).filter(
+      const items = personalPassages(rows, ns, thread).filter(
         (p) => utf8(p.text).length <= 1600
       )
       for (const turn of turns.slice(0, -6)) {
@@ -248,11 +271,11 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
       if (!index) {
         const { loadEmbedder } = await import("./modelLoader")
         const embed = await loadEmbedder()
-        check()
+        guard()
         index = semanticIndex(embed)
       }
       const semantic = await index(query, items, ctx.current)
-      check()
+      guard()
       const unique = new Map<string, Passage>()
       for (let i = 0; i < 5; i++) {
         for (const hit of [lexical[i], semantic[i]])
@@ -260,6 +283,8 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
       }
       return {
         question,
+        thread,
+        approvedSearch,
         history,
         passages: [
           ...new Set(Array.from(unique.values(), (hit) => hit.text)),
@@ -267,30 +292,39 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
       }
     })
     await getSovereignHybridPolicy(model)
-    check()
+    guard()
     const result = await fetchDittoAPIOrThrow(
       base + "/private-answer",
-      z.object({ answer: z.string().min(1) }),
+      z.union([
+        z.object({ answer: z.string().min(1) }),
+        z.object({ approval: z.object({ query: z.string().min(1) }) }),
+      ]),
       { method: "POST", body: request }
     )
-    check()
+    guard()
+    if ("approval" in result) throw new ApprovalRequired(result.approval.query)
     return withDeviceLock(ctx.uid, async () => {
       const rows = await sync()
-      check()
+      guard()
       const now = rows.reduce(
         (max, r) => Math.max(max, r.updatedAt + 1),
         Date.now()
       )
       const id = turnPrefix + crypto.randomUUID()
-      const value = { question, answer: result.answer }
+      const value = { thread, question, answer: result.answer }
       await pushMemories({ ...ctx, kgId, ops: [{ id, value }], now: () => now })
-      check()
-      const saved = transcript(await ctx.store.readMemories(ctx.uid), ns)
-      check()
+      guard()
+      const saved = transcript(
+        await ctx.store.readMemories(ctx.uid),
+        ns,
+        thread
+      )
+      guard()
       if (!saved.some((turn) => turn.id === id))
         throw new Error("Sync unavailable")
+      onAnswer?.(result.answer)
       return saved
     })
   }
-  return { read, migrate, history, ask }
+  return { read, migrate, history, ask, relay: desktopRelay(ctx, ask) }
 }

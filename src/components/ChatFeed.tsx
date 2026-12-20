@@ -3040,7 +3040,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const personal = () =>
     mainSurface() === "chat" &&
     activeKgID() === "" &&
-    (!activeThreadId() || activeThreadId() === MAIN_SESSION_ID) &&
     !!authUser()?.uid &&
     sovereignOffered()
   const privateStatus = useDittoQuery({
@@ -3142,7 +3141,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                     </p>
                   }
                 >
-                  <PrivateChat />
+                  <PrivateChat
+                    thread={activeThreadId() || MAIN_SESSION_ID}
+                    uid={authUser()?.uid ?? ""}
+                  />
                 </Show>
               </Loading>
             </Show>
