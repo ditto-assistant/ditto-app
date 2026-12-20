@@ -93,7 +93,7 @@ export function enqueueMessage(): void {
 }
 
 export function cancelMessage(): void {
-  if (activeReqId !== 0) return
+  if (activeReqId !== 0 || completedCount >= 4) return
 
   if (hasClient && supportsCommand) {
     const reqId = net.send("command.cancel", completedCount + 1, "turn.cancel")
