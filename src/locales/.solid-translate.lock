@@ -78433,6 +78433,78 @@
     "Your devices hold the keys to your Sovereign vault.": {
       "hash": "a57dc2b178ffc3fb",
       "source": "Your devices hold the keys to your Sovereign vault."
+    },
+    "Check the website before approving this request from your cloud browser.": {
+      "hash": "ff3374a893f510c0",
+      "source": "Check the website before approving this request from your cloud browser."
+    },
+    "Couldn’t complete this request. Check your Vault passphrase and the account on the website, then try again.": {
+      "hash": "75ae1e2714c2b579",
+      "source": "Couldn’t complete this request. Check your Vault passphrase and the account on the website, then try again."
+    },
+    "Couldn't turn on Ditto Fallback": {
+      "hash": "ce7b69fecde14c63",
+      "source": "Couldn't turn on Ditto Fallback"
+    },
+    "Ditto Fallback is on": {
+      "hash": "151b904d7fb224c3",
+      "source": "Ditto Fallback is on"
+    },
+    "Enable Ditto Fallback": {
+      "hash": "8918dbf85cc15675",
+      "source": "Enable Ditto Fallback"
+    },
+    "Enable Ditto fallback from the failure card when a message fails while using your own API key. Ditto answers using Ditto credits, up to your monthly limit, then retries your message.": {
+      "hash": "5a5da8627f980707",
+      "source": "Enable Ditto fallback from the failure card when a message fails while using your own API key. Ditto answers using Ditto credits, up to your monthly limit, then retries your message."
+    },
+    "More ways to keep chatting": {
+      "hash": "9ffbc58837a962a4",
+      "source": "More ways to keep chatting"
+    },
+    "No matching passkey. Use your security key or choose another sign-in method on the website.": {
+      "hash": "b059f8f70331db9a",
+      "source": "No matching passkey. Use your security key or choose another sign-in method on the website."
+    },
+    "Save a passkey?": {
+      "hash": "1570044f1f340c1e",
+      "source": "Save a passkey?"
+    },
+    "Save passkey for": {
+      "hash": "0fe144caf04300e0",
+      "source": "Save passkey for"
+    },
+    "Sign in as": {
+      "hash": "1a76abde9a903c92",
+      "source": "Sign in as"
+    },
+    "Sign in with a passkey?": {
+      "hash": "fc021eba9931e18f",
+      "source": "Sign in with a passkey?"
+    },
+    "Sovereign Vault": {
+      "hash": "de6a9c4e68c9b5c3",
+      "source": "Sovereign Vault"
+    },
+    "Unlock Vault": {
+      "hash": "b41986e3f585d91d",
+      "source": "Unlock Vault"
+    },
+    "Use Ditto fallback when your API key fails": {
+      "hash": "d02122e40f565119",
+      "source": "Use Ditto fallback when your API key fails"
+    },
+    "Use hardware key": {
+      "hash": "f193fd0cb7c4e41b",
+      "source": "Use hardware key"
+    },
+    "What Ditto Fallback does": {
+      "hash": "f85a84bc1a696431",
+      "source": "What Ditto Fallback does"
+    },
+    "When your own API key fails (out of credit, rate limited, revoked, or the provider is down), Ditto answers using Ditto credits, up to {{limit}} a month. Ask Ditto to turn it off or change the limit any time.": {
+      "hash": "9a146a627dce479c",
+      "source": "When your own API key fails (out of credit, rate limited, revoked, or the provider is down), Ditto answers using Ditto credits, up to {{limit}} a month. Ask Ditto to turn it off or change the limit any time."
     }
   }
 }
