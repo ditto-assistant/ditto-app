@@ -21,7 +21,7 @@ function mount(host: HTMLElement, data: SpaceGraphData) {
   const dispose = render(
     () => (
       <TranslationProvider translations={{}}>
-        <SpaceGraph data={data} onSelect={notify} />
+        <SpaceGraph embedded data={data} onSelect={notify} />
       </TranslationProvider>
     ),
     el

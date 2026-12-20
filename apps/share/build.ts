@@ -3,6 +3,7 @@ import solid from "@solidjs/vite-plugin"
 await build({
   configFile: false,
   publicDir: false,
+  resolve: { alias: { "@": import.meta.dirname + "/../../src" } },
   plugins: [solid({ ssr: true })],
   ssr: { noExternal: true, target: "webworker" },
   define: { "process.env.NODE_ENV": JSON.stringify("production") },

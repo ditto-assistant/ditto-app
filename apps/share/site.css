@@ -1,5 +1,6 @@
 @import "tailwindcss" source(none);
 @import "./themes.css";
+@import "../../src/components/shell/tokens.css";
 @import "./artifact-loading.css";
 
 @source "./*.tsx";
@@ -153,12 +154,12 @@ html[data-appearance-theme="custom"] {
   --color-link: var(--link);
   --color-code: var(--code);
   --shadow-paper: var(--shadow-paper);
-  /* Ditto app font stacks: system/Inter sans body, Lora serif headings. */
+
   --font-sans:
     -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", "Roboto", "Oxygen",
     "Ubuntu", "Cantarell", "Fira Sans", "Droid Sans", "Helvetica Neue",
     sans-serif;
-  --font-serif: "Lora", "Georgia", "Cambria", "Times New Roman", "Times", serif;
+  --font-serif: var(--font-sans);
 }
 
 @layer base {
@@ -168,7 +169,7 @@ html[data-appearance-theme="custom"] {
   body {
     @apply flex min-h-screen flex-col bg-background font-sans text-foreground antialiased;
   }
-  /* Headings use the app's serif stack (Lora), like ditto-app global.css. */
+
   h1,
   h2,
   h3,
@@ -486,55 +487,6 @@ body.artifact-page {
     max-height: min(22rem, 55dvh);
   }
 }
-#profile-actions {
-  margin: 0 auto 2rem;
-  text-align: center;
-}
-#profile-actions .actions {
-  display: flex;
-  gap: 0.75rem;
-  flex-wrap: wrap;
-  justify-content: center;
-}
-#profile-actions .actions > * {
-  border-radius: 999px;
-  padding: 0 1.25rem;
-  min-height: 44px;
-  font-size: 1rem;
-  font-weight: 600;
-  text-decoration: none;
-}
-#profile-actions .try {
-  color: var(--background);
-  background: var(--foreground);
-}
-#profile-actions .subscribe {
-  color: var(--foreground);
-  background: transparent;
-  border: 1px solid currentColor;
-}
-#profile-actions p {
-  margin: 0.75rem auto 0;
-  max-width: 48ch;
-  color: var(--muted-foreground);
-  font-size: 0.875rem;
-}
-
-.private-chat {
-  margin: 1.25rem auto 0;
-  max-width: 40rem;
-  padding: 1rem;
-  border: 1px solid var(--border);
-  background: var(--card);
-  border-radius: 1.25rem;
-  text-align: left;
-  overflow-wrap: anywhere;
-}
-.trial-log {
-  max-height: min(50dvh, 26rem);
-  overflow: auto;
-  overscroll-behavior: contain;
-}
 .trial-question {
   width: fit-content;
   max-width: 90%;
@@ -577,4 +529,318 @@ body.artifact-page {
 .trial-compose button {
   min-height: 2.5rem;
   padding: 0 1rem;
+}
+
+/* Use the main product's materials for default Share surfaces. Explicit
+   publisher colors, contrast, sepia and midnight remain independent. */
+html:is(
+    [data-appearance-theme="dark"],
+    [data-appearance-theme="light"],
+    [data-appearance-theme=""],
+    :not([data-appearance-theme])
+  )
+  body {
+  --background: var(--app-canvas);
+  --card: var(--app-surface);
+  --card-foreground: var(--app-ink);
+  --foreground: var(--app-ink);
+  --muted-foreground: var(--app-muted);
+  --border: var(--app-line);
+  --border-strong: var(--app-muted);
+  --muted: var(--app-raised);
+  --accent: var(--app-raised);
+  --link: var(--app-ink);
+  --primary: var(--app-ink);
+  --primary-hover: var(--app-muted);
+  --primary-foreground: var(--app-canvas);
+  --shadow-paper: none;
+}
+.share-bar,
+.space-page {
+  width: min(100%, 1560px);
+  margin-inline: auto;
+  padding-inline: clamp(16px, 3.2vw, 56px);
+}
+.share-bar,
+#profile-controls,
+.actions,
+.space-title,
+.space-switch {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.share-bar {
+  min-height: 64px;
+  justify-content: space-between;
+  padding-block: 10px;
+}
+.share-bar .ditto-wordmark {
+  height: 20px;
+  width: auto;
+}
+#profile-controls {
+  flex-direction: row-reverse;
+  font-size: 13px;
+  color: var(--muted-foreground);
+  text-align: right;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.share-bar .cta,
+.actions > *,
+.trial-compose button {
+  background: var(--foreground);
+  color: var(--background);
+  font-size: 14px;
+  font-weight: 600;
+  min-height: 38px;
+  border-radius: 999px;
+  padding: 8px 17px;
+  line-height: 1.3;
+  text-decoration: none;
+  height: auto;
+  white-space: normal;
+}
+.space-page {
+  flex: 1;
+  padding-bottom: 24px;
+  min-width: 0;
+}
+.space-title {
+  padding: 18px 0 24px;
+  align-items: flex-start;
+  overflow-wrap: anywhere;
+}
+.space-title img {
+  border-radius: 50%;
+  aspect-ratio: 1;
+  object-fit: cover;
+}
+.space-title h1 {
+  font-size: clamp(24px, 2.4vw, 36px);
+  letter-spacing: -0.035em;
+  line-height: 1.15;
+  font-weight: 650;
+}
+.space-title p {
+  font-size: 15px;
+  line-height: 1.55;
+  max-width: 90ch;
+  color: var(--muted-foreground);
+  margin-top: 8px;
+}
+.space-switch {
+  gap: 22px;
+  border-bottom: 1px solid var(--border);
+}
+.space-switch button {
+  min-height: 44px;
+  font-weight: 550;
+  font-size: 14px;
+  color: var(--muted-foreground);
+  border-bottom: 2px solid transparent;
+}
+.space-switch button[aria-pressed="true"] {
+  color: var(--foreground);
+  border-color: currentColor;
+}
+.space-switch span {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  margin-left: 2px;
+  color: var(--muted-foreground);
+}
+.space-page button:not(:disabled) {
+  cursor: pointer;
+}
+.space-work {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin-bottom: 20px;
+  min-width: 0;
+}
+.space-page[data-chat="true"] .space-work {
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+  gap: clamp(24px, 3vw, 48px);
+}
+.space-library,
+.private-chat {
+  height: clamp(420px, calc(100dvh - 300px), 960px);
+  min-width: 0;
+  padding-top: 18px;
+}
+#public-graph-status:not(:empty),
+#space-notes p {
+  color: var(--muted-foreground);
+  margin-block: 1rem;
+}
+#public-space-graph {
+  height: 100%;
+  border-radius: 16px;
+  overflow: hidden;
+}
+#space-notes:not([hidden]),
+.private-chat {
+  display: flex;
+  flex-direction: column;
+}
+#space-notes {
+  height: 100%;
+}
+#space-notes input {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 14px;
+  width: 100%;
+  font-size: 16px;
+}
+#space-notes ul,
+.trial-log {
+  overflow-y: auto;
+  flex: 1;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+#space-notes li + li {
+  border-top: 1px solid var(--border);
+}
+#space-notes a {
+  display: block;
+  padding: 16px 28px 16px 8px;
+  position: relative;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+  color: inherit;
+}
+#space-notes a::after {
+  content: "↗";
+  position: absolute;
+  right: 8px;
+  top: 16px;
+  color: var(--muted-foreground);
+}
+#space-notes a:hover {
+  background: var(--card);
+}
+#space-notes strong {
+  display: block;
+  font-size: 15px;
+  line-height: 1.4;
+  font-weight: 600;
+}
+#space-notes span {
+  margin-top: 5px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-size: 14px;
+  line-height: 1.5;
+}
+#profile-actions {
+  min-width: 0;
+}
+.private-chat {
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  border-left: 1px solid var(--border);
+  padding-left: clamp(24px, 3vw, 48px);
+}
+.private-chat > div:first-child {
+  min-height: 40px;
+}
+.trial-log {
+  line-height: 1.6;
+}
+.ask-intro {
+  min-height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 8px;
+  padding-block: 16px;
+  text-align: center;
+}
+.ask-intro h2 {
+  font-weight: 600;
+  font-size: 21px;
+  letter-spacing: -0.025em;
+}
+.ask-intro p {
+  font-size: 14px;
+  margin-bottom: 12px;
+  color: var(--muted-foreground);
+}
+.ask-intro button {
+  font-size: 14px;
+  max-width: 100%;
+  height: auto;
+  min-height: 40px;
+  white-space: normal;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 8px 14px;
+}
+.ask-intro button:hover {
+  background: var(--muted);
+}
+.trial-compose {
+  background: var(--card);
+}
+.trial-compose textarea {
+  background: transparent;
+}
+@media (max-width: 799px) {
+  .share-bar {
+    min-height: 56px;
+  }
+  .viewer-account {
+    display: none;
+  }
+  .actions {
+    gap: 4px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .actions > * {
+    font-size: 13px;
+    padding-inline: 12px;
+  }
+  .space-title {
+    padding: 12px 0;
+  }
+  .space-title p {
+    font-size: 14px;
+    line-height: 1.45;
+  }
+  .space-page[data-chat="true"] .space-work {
+    display: block;
+  }
+  .space-page[data-view="ask"] .space-library,
+  .space-page:not([data-view="ask"]) .private-chat {
+    display: none;
+  }
+  .private-chat,
+  .space-library {
+    padding: 12px 0 0;
+    border: none;
+    height: max(390px, calc(100dvh - 300px - env(safe-area-inset-bottom)));
+  }
+  .space-switch {
+    justify-content: space-around;
+    gap: 0;
+  }
+  .space-switch button {
+    flex: 1;
+  }
+  .ask-intro h2 {
+    font-size: 18px;
+  }
+  .ask-intro {
+    gap: 5px;
+  }
 }

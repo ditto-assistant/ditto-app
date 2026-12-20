@@ -284,6 +284,7 @@ const SpaceGraph: Component<{
   data?: SpaceGraphData
   memoryEdges?: boolean
   host?: GraphHost
+  embedded?: boolean
   compactSmallGraph?: boolean
   onSelect?: (node: SpaceNode | null) => void
 }> = (props) => {
@@ -348,7 +349,8 @@ const SpaceGraph: Component<{
   // Keep the existing responsive defaults while allowing the user to collapse
   // the legend at every breakpoint: open on desktop, closed on smaller screens.
   const [legendOpen, setLegendOpen] = createSignal(
-    typeof window !== "undefined" &&
+    !props.embedded &&
+      typeof window !== "undefined" &&
       window.matchMedia("(min-width: 768px)").matches
   )
   const prefersReducedMotion = useReducedMotion()
@@ -750,6 +752,13 @@ const SpaceGraph: Component<{
     let visibleCount = Infinity
     let progressiveActive = false
 
+    // Full note titles remain available in the selection panel and list.
+    const displayLabel = (title: string) => {
+      const limit = el.clientWidth < 600 ? 16 : 28
+      return props.embedded && title.length > limit
+        ? Array.from(title).slice(0, limit).join("") + "…"
+        : title
+    }
     sigma = new Sigma(graph, el, {
       renderLabels: true,
       nodeProgramClasses: { border: NodeBorderProgram },
@@ -777,27 +786,53 @@ const SpaceGraph: Component<{
         if (!d.label) return
         const fontSize = Math.max(13, Math.min(26, d.size * 0.66))
         context.font = `${settings.labelWeight} ${fontSize}px ${settings.labelFont}`
-        const textWidth = context.measureText(d.label).width
+        const label = displayLabel(d.label)
+        const textWidth = context.measureText(label).width
         const rightX = d.x + d.size + 4
         const x =
-          compactViewport && rightX + textWidth > el.clientWidth - 10
+          (compactViewport || props.embedded) &&
+          rightX + textWidth > el.clientWidth - 10
             ? d.x - d.size - 4 - textWidth
             : rightX
+        if (props.embedded && x < 4) return
         const y = d.y + fontSize / 3
         // Neutral label text over a background halo — region identity is carried
         // by node color, so labels stay calm and readable.
         context.lineJoin = "round"
         context.lineWidth = 3
         context.strokeStyle = haloColor
-        context.strokeText(d.label, x, y)
+        context.strokeText(label, x, y)
         context.fillStyle = labelColor
-        context.fillText(d.label, x, y)
+        context.fillText(label, x, y)
       },
       defaultDrawNodeHover: (context, d, settings) => {
         const fontSize = Math.max(13, Math.min(26, d.size * 0.66))
         context.font = `${settings.labelWeight} ${fontSize}px ${settings.labelFont}`
         const PADDING = 4
         if (typeof d.label === "string" && d.label) {
+          if (props.embedded) {
+            const label = displayLabel(d.label)
+            const width = Math.max(
+              1,
+              Math.min(el.clientWidth - 16, context.measureText(label).width)
+            )
+            const left = Math.max(
+              8,
+              Math.min(d.x - width / 2, el.clientWidth - width - 8)
+            )
+            const top = Math.max(
+              8,
+              Math.min(
+                d.y - d.size - fontSize - 10,
+                el.clientHeight - fontSize - 8
+              )
+            )
+            context.fillStyle = hoverBg
+            context.fillRect(left - 4, top - 4, width + 8, fontSize + 8)
+            context.fillStyle = hoverFg
+            context.fillText(label, left, top + fontSize * 0.85, width)
+            return
+          }
           const textWidth = context.measureText(d.label).width
           const boxWidth = Math.round(textWidth + 8)
           const boxHeight = Math.round(fontSize + 2 * PADDING)
@@ -1240,7 +1275,7 @@ const SpaceGraph: Component<{
     // regions (regions are size-sorted) so a many-cluster map stays legible — the
     // smaller regions still get colored nets and legend entries.
     const anchors = model.regions
-      .slice(0, MAX_FLOATING_LABELS)
+      .slice(0, props.embedded ? 0 : MAX_FLOATING_LABELS)
       .map((r) => {
         const outer = territory?.labelAnchors.get(r.rank)
         let gx: number

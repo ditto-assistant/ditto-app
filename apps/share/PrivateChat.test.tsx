@@ -33,6 +33,12 @@ it("keeps questions, follow-ups and safe citations on Share until cleared", asyn
   ))
   expect(stream).not.toHaveBeenCalled()
   const box = screen.getByLabelText("Message Ditto")
+  fireEvent.click(screen.getByText("What are the main takeaways?"))
+  flush()
+  expect((box as HTMLTextAreaElement).value).toBe(
+    "What are the main takeaways?"
+  )
+  expect(stream).not.toHaveBeenCalled()
   const send = async (text: string, n: number) => {
     fireEvent.input(box, { target: { value: text } })
     flush()
