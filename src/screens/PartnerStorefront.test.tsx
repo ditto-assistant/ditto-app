@@ -112,16 +112,46 @@ it("renders ordered branded sections, connector disclosure and an expandable FAQ
         subtitle: "Studio",
         highlights: [],
         showOrgStats: false,
+        demos: [
+          {
+            title: "Prepare",
+            prompt: "What is next?",
+            response: "Set the agenda.",
+            agent: "Coordinator",
+          },
+          {
+            title: "Follow up",
+            prompt: "Can you summarize?",
+            response: "Your next step is to book a room.",
+            agent: "Coordinator",
+          },
+        ],
+        testimonials: [
+          {
+            quote: "A sample quote for the preview.",
+            attribution: "Fictional user",
+          },
+        ],
         sections: [
           {
             kind: "connectors",
             title: "Your stack",
-            items: [{ title: "Slack", description: "Discuss progress" }],
+            items: [
+              { title: "Slack", description: "Discuss progress" },
+              { title: "Gmail", description: "Prepare replies" },
+              { title: "Google Calendar", description: "Schedule meetings" },
+            ],
           },
           {
             kind: "agents",
             title: "Your agents",
-            items: [{ title: "Coordinator", description: "Prepare agendas" }],
+            items: [
+              {
+                title: "Coordinator",
+                description: "Prepare agendas",
+                avatar: { variant: 0, color: "sky", shape: "ears" },
+              },
+            ],
           },
           {
             kind: "faq",
@@ -136,7 +166,21 @@ it("renders ordered branded sections, connector disclosure and an expandable FAQ
   ))
   expect(
     screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)
-  ).toEqual(["Your stack", "Your agents", "Answers"])
+  ).toEqual(["See it in action", "Your stack", "Your agents", "Answers"])
+  expect(
+    document.querySelectorAll('[data-kind="connectors"] article img').length
+  ).toBe(2)
+  expect(
+    document.querySelector(
+      '[data-kind="agents"] [data-pixel-color="sky"][data-pixel-shape="ears"]'
+    )
+  ).toBeTruthy()
+  expect(screen.getByText("Fictional user")).toBeTruthy()
+  fireEvent.click(screen.getByRole("button", { name: "Follow up" }))
+  expect(
+    await screen.findByText("Your next step is to book a room.")
+  ).toBeTruthy()
+
   expect(screen.getByText(/Connect your own accounts/)).toBeTruthy()
   expect(screen.getByRole("button", { name: "Get started" })).toBeTruthy()
   const question = screen.getByText("Can I edit it?")

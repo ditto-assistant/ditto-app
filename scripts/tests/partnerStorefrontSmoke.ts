@@ -109,6 +109,30 @@ export async function partnerStorefrontSmoke(
     built_by_name: "Juniper Studio",
     theme: "forest",
     cta_label: "Get my intake team",
+    demos: [
+      {
+        title: "Prepare for a visit",
+        agent: "Reception",
+        prompt: "What should I confirm before a first visit?",
+        response:
+          "Check the appointment time, contact details and completed intake forms.",
+      },
+      {
+        title: "Draft a reminder",
+        agent: "Follow-up writer",
+        prompt: "Write a reminder for Tuesday.",
+        response:
+          "Your visit is scheduled for Tuesday. Please bring your completed intake forms.",
+      },
+    ],
+    testimonials: [
+      {
+        quote:
+          "Preview only. This is where a customer describes how the team helped.",
+        attribution: "Illustrative layout • No customer endorsement",
+      },
+    ],
+    confirm_testimonial_permission: true,
     sections: [
       { kind: "agents", title: "Meet your front desk team", items: team },
       {
@@ -203,6 +227,16 @@ export async function partnerStorefrontSmoke(
         .getByRole("button", { name: "Sign in or create account" })
         .waitFor()
       await guest.getByRole("heading", { name: "Visit planner" }).waitFor()
+      await guest
+        .locator(".pitch-portrait [data-pixel-shape]")
+        .first()
+        .waitFor()
+      await guest
+        .getByRole("button", { name: "Draft a reminder", exact: true })
+        .click()
+      await guest.getByText(pitch.demos[1].response, { exact: true }).waitFor()
+      await guest.locator(".pitch-proof").waitFor()
+      await guest.locator(".store-page").evaluate((el) => (el.scrollTop = 0))
       await guest.screenshot({ path: output + "/partner-public.png" })
       await guest.setViewportSize({ width: 390, height: 844 })
       await guest.screenshot({ path: output + "/partner-mobile.png" })

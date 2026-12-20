@@ -1,15 +1,24 @@
-import { For, Show } from "solid-js"
+import { createSignal, For, Show } from "solid-js"
 import {
   ArrowDown,
   ArrowRight,
+  ArrowUpRight,
   Check,
   Layers,
   MessageSquareText,
+  Play,
   Plus,
+  Quote,
   Sparkles,
 } from "lucide-solid"
 import type { z } from "zod"
 import type { storePageSchema } from "@/api/partnerStorefront"
+import PixelAvatar, { storedPixelLook } from "@/components/shell/PixelAvatar"
+import gmail from "@/components/apps/google-icons/gmail.svg?url"
+import calendar from "@/components/apps/google-icons/google-calendar.svg?url"
+import sheets from "@/components/apps/google-icons/google-sheets.svg?url"
+import docs from "@/components/apps/google-icons/google-docs.svg?url"
+import drive from "@/components/apps/google-icons/google-drive.svg?url"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 
 type Page = z.infer<typeof storePageSchema>
@@ -33,6 +42,92 @@ function Mark(props: { name: string }) {
   )
 }
 
+type Card = Block["items"][number]
+const googleMarks = new Map([
+  ["gmail", gmail],
+  ["googlecalendar", calendar],
+  ["googledocs", docs],
+  ["googledrive", drive],
+  ["googlesheets", sheets],
+])
+function Face(props: { card: Card; size: number }) {
+  return (
+    <PixelAvatar
+      id={props.card.title}
+      name={props.card.title}
+      size={props.size}
+      variant={props.card.avatar?.variant}
+      pixelLook={storedPixelLook(props.card.avatar)}
+    />
+  )
+}
+function ProductDemo(props: { copy: Page["showcase"] }) {
+  const [selected, select] = createSignal(0)
+  const current = () => props.copy.demos?.[selected()] ?? props.copy.demos?.[0]
+  const card = () =>
+    props.copy.sections
+      ?.find((s) => s.kind === "agents")
+      ?.items.find((a) => a.title === current()?.agent)
+  return (
+    <Show when={current()}>
+      {(demo) => (
+        <section class="pitch-demo" id="pitch-demo" aria-label="Product demo">
+          <div>
+            <p class="pitch-label">
+              <Play size={14} /> Interactive demo
+            </p>
+            <h2>See it in action</h2>
+            <div class="pitch-choices">
+              <For each={props.copy.demos}>
+                {(entry, i) => (
+                  <button
+                    type="button"
+                    aria-pressed={entry === demo() ? "true" : "false"}
+                    onClick={() => select(i())}
+                  >
+                    {entry.title}
+                    <ArrowUpRight size={18} />
+                  </button>
+                )}
+              </For>
+            </div>
+          </div>
+          <div class="pitch-window" aria-live="polite">
+            <div class="pitch-window-title">
+              <span aria-hidden="true">● ● ●</span>Sample conversation
+            </div>
+            <p class="pitch-prompt">{demo().prompt}</p>
+            <div class="pitch-speaker">
+              <Show when={card()}>{(a) => <Face card={a()} size={48} />}</Show>
+              {demo().agent}
+            </div>
+            <p class="pitch-answer">{demo().response}</p>
+          </div>
+        </section>
+      )}
+    </Show>
+  )
+}
+function Proof(props: { copy: Page["showcase"] }) {
+  return (
+    <Show when={props.copy.testimonials?.length}>
+      <section class="pitch-proof" aria-label="Customer testimonials">
+        <p class="store-tag">From customers</p>
+        <div>
+          <For each={props.copy.testimonials}>
+            {(review) => (
+              <figure>
+                <Quote aria-hidden="true" size={28} />
+                <blockquote>{review.quote}</blockquote>
+                <figcaption>{review.attribution}</figcaption>
+              </figure>
+            )}
+          </For>
+        </div>
+      </section>
+    </Show>
+  )
+}
 function BlockView(props: { block: Block }) {
   const kind = () => props.block.kind
   return (
@@ -66,10 +161,15 @@ function BlockView(props: { block: Block }) {
             >
               <article>
                 <Show when={kind() === "agents"}>
-                  <Mark name={item.title} />
+                  <div class="pitch-portrait">
+                    <Face card={item} size={96} />
+                  </div>
                 </Show>
                 <Show when={kind() === "connectors"}>
                   <ConnectorLogo
+                    logoUrl={googleMarks.get(
+                      item.title.toLowerCase().replace(/[ _-]/g, "")
+                    )}
                     provider={item.title.toLowerCase().replaceAll(" ", "_")}
                     size={34}
                   />
@@ -100,6 +200,11 @@ export function StorePitch(props: Pick<Page, "showcase" | "spaces">) {
     copy().sections?.find((section) => section.kind === kind)?.items[0]
   const agent = () => first("agents")
   const example = () => first("examples")
+  const demo = () => copy().demos?.[0]
+  const featured = () =>
+    copy()
+      .sections?.find((s) => s.kind === "agents")
+      ?.items.find((a) => a.title === demo()?.agent) ?? agent()
   const count = () => props.spaces.reduce((sum, s) => sum + s.agents, 0)
   return (
     <>
@@ -123,6 +228,18 @@ export function StorePitch(props: Pick<Page, "showcase" | "spaces">) {
           <button type="button" class="store-button" onClick={setup}>
             {copy().ctaLabel || "Get this workspace"} <ArrowRight size={19} />
           </button>
+          <Show when={demo()}>
+            <button
+              type="button"
+              class="pitch-watch"
+              onClick={() =>
+                document.getElementById("pitch-demo")?.scrollIntoView()
+              }
+            >
+              <Play size={16} />
+              Explore the demo
+            </button>
+          </Show>
         </div>
         <div class="store-art">
           <svg
@@ -152,18 +269,19 @@ export function StorePitch(props: Pick<Page, "showcase" | "spaces">) {
             />
           </svg>
           <div class="store-demo">
-            <Show when={example()}>
-              {(item) => <div class="store-bubble">{item().description}</div>}
+            <Show when={demo()?.prompt ?? example()?.description}>
+              {(item) => <div class="store-bubble">{item()}</div>}
             </Show>
             <div class="store-sample">
               <div>
-                <Show when={agent()} fallback={<Sparkles size={22} />}>
-                  {(a) => <Mark name={a().title} />}
+                <Show when={featured()} fallback={<Sparkles size={22} />}>
+                  {(a) => <Face card={a()} size={48} />}
                 </Show>
-                <strong>{agent()?.title ?? copy().builtByName}</strong>
+                <strong>{featured()?.title ?? copy().builtByName}</strong>
               </div>
               <p>
-                {agent()?.description ??
+                {demo()?.response ??
+                  featured()?.description ??
                   copy().highlights[0]?.title ??
                   "A ready-to-use Ditto workspace of your own."}
               </p>
@@ -177,6 +295,7 @@ export function StorePitch(props: Pick<Page, "showcase" | "spaces">) {
           </div>
         </div>
       </section>
+      <ProductDemo copy={copy()} />
       <Show when={copy().highlights.length}>
         <div class="store-highlights">
           <For each={copy().highlights}>
@@ -190,6 +309,7 @@ export function StorePitch(props: Pick<Page, "showcase" | "spaces">) {
         </div>
       </Show>
       <For each={copy().sections}>{(block) => <BlockView block={block} />}</For>
+      <Proof copy={copy()} />
       <div class="store-end">
         <ArrowDown size={22} />
       </div>

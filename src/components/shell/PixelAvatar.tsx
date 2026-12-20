@@ -292,6 +292,8 @@ export function pixelLookFor(opts: {
   name?: string
   description?: string
   paperLook?: Partial<PaperLook>
+  /** Public template variant, projected from the original agent without sharing its ID. */
+  variant?: number
   pixelLook?: PixelAvatarCustomization
 }): PixelLook {
   if (opts.kind === "main") {
@@ -301,7 +303,7 @@ export function pixelLookFor(opts: {
       prop: "none",
     }
   }
-  const h = fnv1a(opts.id || "agent")
+  const h = opts.variant ?? fnv1a(opts.id || "agent")
   const trimmedName = (opts.name ?? "").trim()
   const isCanonicalSingleWord =
     trimmedName.length > 0 && !/\s/.test(trimmedName)
@@ -709,6 +711,8 @@ export interface PixelAvatarProps {
   description?: string
   paperLook?: Partial<PaperLook>
   /** Explicit user-selected Pixel color/shape override. */
+  /** Public template variant, projected from the original agent without sharing its ID. */
+  variant?: number
   pixelLook?: PixelAvatarCustomization
   /** Suppress role props (used in the shape/color picker preview & swatches). */
   hideProp?: boolean
@@ -737,6 +741,7 @@ export default function PixelAvatar(props: PixelAvatarProps) {
       description: props.description,
       paperLook: props.paperLook,
       pixelLook: props.pixelLook,
+      variant: props.variant,
     })
   )
 
