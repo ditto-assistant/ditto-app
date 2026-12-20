@@ -59,6 +59,9 @@ export type TodoList = z.infer<typeof TodoListSchema>
 
 export function createTodo(input: {
   title: string
+  notes?: string
+  graph?: string
+  parentId?: string
   dueAt?: string
   projectKey?: string
   priority?: number
@@ -70,6 +73,7 @@ export function createTodo(input: {
 }
 
 export interface TodoPatch {
+  parentId?: string
   status?: TodoStatus
   priority?: number
   projectKey?: string
@@ -79,11 +83,15 @@ export interface TodoPatch {
   dueAt?: string | null
 }
 
-export function updateTodo(id: string, patch: TodoPatch) {
+export function updateTodo(
+  id: string,
+  patch: TodoPatch,
+  expectedUserID?: string
+) {
   return fetchDittoAPIOrThrow(
     `/api/v5/todos/${encodeURIComponent(id)}`,
     TodoSchema,
-    { method: "PATCH", body: patch }
+    { method: "PATCH", body: patch, expectedUserID }
   )
 }
 
@@ -141,3 +149,62 @@ export function linkLabel(link: TodoLink): string {
     return link.url
   }
 }
+
+const TodoEventSchema = z.object({
+  at: z.string(),
+  actorUid: z.string().optional(),
+  field: z.string(),
+  from: z.string().optional(),
+  to: z.string().optional(),
+})
+export const TodoHistorySchema = z.object({ events: z.array(TodoEventSchema) })
+export function commentTodo(id: string, body: string, expectedUserID?: string) {
+  return fetchDittoAPIOrThrow(
+    `/api/v5/todos/${encodeURIComponent(id)}/comments`,
+    TodoEventSchema,
+    { method: "POST", body: { body }, expectedUserID }
+  )
+}
+
+const AuditPageSchema = z.object({
+  events: z.array(
+    TodoEventSchema.extend({
+      id: z.string(),
+      todoId: z.string(),
+      key: z.string(),
+    }).passthrough()
+  ),
+  nextBefore: z.string().optional(),
+})
+// Do not persist audit records in the query cache or download a partial export.
+export async function exportTodoAudit(
+  graph: string,
+  expectedUserID: string,
+  signal: AbortSignal
+) {
+  const params = new URLSearchParams({ graph: graph === "main" ? "" : graph })
+  const seen = new Set<string>()
+  const chunks: BlobPart[] = [
+    JSON.stringify({ graph }).slice(0, -1) + ',"events":[',
+  ]
+  for (;;) {
+    signal.throwIfAborted()
+    const page = await fetchDittoAPIOrThrow(
+      `/api/v5/todos/audit?${params}`,
+      AuditPageSchema,
+      { expectedUserID, signal, cache: "no-store" }
+    )
+    if (page.events.length) {
+      if (chunks.length > 1) chunks.push(",")
+      chunks.push(JSON.stringify(page.events).slice(1, -1))
+    }
+    if (!page.nextBefore) break
+    if (seen.has(page.nextBefore)) throw new Error("Repeated audit cursor")
+    seen.add(page.nextBefore)
+    params.set("before", page.nextBefore)
+  }
+  chunks.push("]}")
+  return new Blob(chunks, { type: "application/json" })
+}
+
+export const todoPageSize = 200

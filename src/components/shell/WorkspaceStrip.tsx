@@ -25,6 +25,7 @@ import {
   workspaceLabel,
 } from "@/hooks/useWorkspaceDirectory"
 import { msg, T, useT } from "@/i18n"
+import { todoRoute, todoSpaceSupported } from "@/lib/todoRoute"
 import { track } from "@/lib/analytics"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { buildSpaceLink } from "@/lib/spaceLink"
@@ -94,6 +95,7 @@ export function SidebarSpaceSwitcher(props: {
 export default function WorkspaceStrip(props: WorkspaceStripProps) {
   const t = useT()
   const directory = useWorkspaceDirectory()
+  const canSeeTodos = useFeature("todo_extraction")
   const canSeeTemplates = useFeature(FLAG_SPACE_TEMPLATES)
   const [createOpen, setCreateOpen] = createSignal(false)
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
@@ -301,6 +303,27 @@ export default function WorkspaceStrip(props: WorkspaceStripProps) {
               </For>
             </DropdownMenuRadioGroup>
           </div>
+          <Show
+            when={
+              canSeeTodos() && todoSpaceSupported(directory.activeWorkspace())
+            }
+          >
+            <div class="workspace-menu-actions">
+              <DropdownMenuItem
+                class="workspace-menu-action"
+                onSelect={() => {
+                  const space = directory.activeWorkspace()
+                  if (space && todoSpaceSupported(space))
+                    window.location.assign(
+                      todoRoute(space.isMain ? "" : space.kgID)
+                    )
+                }}
+              >
+                <BrandIcon name="check" />
+                <T>Open to-dos</T>
+              </DropdownMenuItem>
+            </div>
+          </Show>
           <Show when={activeSpaceLink()}>
             <div class="workspace-menu-actions">
               <DropdownMenuItem

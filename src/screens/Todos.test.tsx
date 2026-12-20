@@ -24,9 +24,14 @@ const todo = (over: Partial<Todo>): Todo => ({
 })
 
 const mocks = vi.hoisted(() => ({
+  uid: "alice",
   navigate: vi.fn(),
   update: vi.fn(() => Promise.resolve({})),
   remove: vi.fn(() => Promise.resolve({})),
+  space: "",
+  issue: "",
+  pull: "",
+  comment: vi.fn(() => Promise.resolve({})),
   create: vi.fn(() => Promise.resolve({})),
   addLink: vi.fn(() => Promise.resolve({})),
   removeLink: vi.fn(() => Promise.resolve({})),
@@ -40,15 +45,48 @@ const mocks = vi.hoisted(() => ({
   },
 }))
 
-vi.mock("@solidjs/router", () => ({ useNavigate: () => mocks.navigate }))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: mocks.uid }) }),
+}))
+vi.mock("./TodoAudit", () => ({ TodoAudit: () => null }))
+vi.mock("@solidjs/router", () => ({
+  useNavigate: () => mocks.navigate,
+  useSearchParams: () => [
+    { space: mocks.space, issue: mocks.issue, pull: mocks.pull },
+    vi.fn(),
+  ],
+}))
 vi.mock("@/hooks/useMemoryViewer", () => ({
   useMemoryViewer: () => ({
     viewMemoryBySourcePairID: mocks.viewSource,
     isSourcePairLoading: () => false,
   }),
 }))
+vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
+  useAccessibleKnowledgeGraphs: () => ({
+    isSuccess: true,
+    data: {
+      knowledgeGraphs: [
+        {
+          name: "Engineering",
+          kgID: "app_eng_org",
+          canRead: true,
+          canWrite: true,
+        },
+      ],
+    },
+  }),
+}))
 vi.mock("@/hooks/useTodos", () => ({
+  useTodoHistory: () => ({
+    isSuccess: true,
+    data: {
+      events: [{ at: "2026-12-01", field: "comment", to: "First post" }],
+    },
+  }),
+  useCommentTodo: () => ({ mutate: mocks.comment, isPending: false }),
   useTodos: () => mocks.query,
+  useTodoIssue: () => ({ isSuccess: true, data: mocks.query.data.items[0] }),
   useCreateTodo: () => ({ mutate: mocks.create, isPending: false }),
   useUpdateTodo: () => ({ mutate: mocks.update, isPending: false }),
   useDeleteTodo: () => ({ mutate: mocks.remove, isPending: false }),
@@ -82,6 +120,7 @@ describe("groupTodos ordering", () => {
 
 describe("Todos", () => {
   beforeEach(() => {
+    mocks.space = ""
     mocks.update.mockClear()
     mocks.remove.mockClear()
     mocks.create.mockClear()
@@ -150,13 +189,15 @@ describe("Todos", () => {
     })
   })
 
-  it("adds a trimmed to-do and deletes one", async () => {
+  it("preserves long titles and deletes an issue", async () => {
     render(() => <Todos />)
     const input = screen.getByLabelText("New to-do") as HTMLInputElement
-    fireEvent.input(input, { target: { value: "  Call the dentist  " } })
+    const title = "  " + "Call the dentist ".repeat(50) + "  "
+    expect(input.hasAttribute("maxlength")).toBe(false)
+    fireEvent.input(input, { target: { value: title } })
     flush()
     fireEvent.submit(input.closest("form") as HTMLFormElement)
-    expect(mocks.create).toHaveBeenCalledWith({ title: "Call the dentist" })
+    expect(mocks.create).toHaveBeenCalledWith({ title })
     fireEvent.click(
       screen.getByRole("button", { name: "Delete Book the venue" })
     )
@@ -322,5 +363,132 @@ describe("Todos", () => {
     render(() => <Todos />)
     expect(screen.getByTestId("todos-empty")).toBeTruthy()
     expect(screen.queryByText(/Ditto adds to-dos/)).toBeNull()
+  })
+})
+
+describe("Space to-dos", () => {
+  afterEach(() => {
+    cleanup()
+    mocks.space = ""
+    mocks.issue = ""
+    mocks.pull = ""
+  })
+  it("keeps issue details in the selected Space and opens discussion", () => {
+    mocks.space = "app_eng_org"
+    mocks.issue = "ENG-8"
+    mocks.query.data = {
+      items: [
+        todo({ title: "Space issue", key: "ENG-8", kgId: "app_eng_org" }),
+      ],
+      extractionEnabled: false,
+    }
+    render(() => <Todos />)
+    expect(screen.getByText("Space issue")).toBeTruthy()
+    expect(screen.getByText("First post")).toBeTruthy()
+    expect(screen.queryByLabelText("New to-do")).toBeNull()
+    expect(screen.getByTestId("todo-key").getAttribute("href")).toBe(
+      "/todos?space=app_eng_org&issue=ENG-8"
+    )
+  })
+  it("never falls back to Personal for a missing Space", () => {
+    mocks.space = "app_missing_org"
+    render(() => <Todos />)
+    expect(screen.queryByLabelText("New to-do")).toBeNull()
+    expect(screen.queryByTestId("todo-row")).toBeNull()
+  })
+  it("prefills a review follow-up without submitting it", () => {
+    mocks.pull = "team/repo/42"
+    mocks.create.mockClear()
+    render(() => <Todos />)
+    expect(
+      screen.getByText("https://github.com/team/repo/pull/42")
+    ).toBeTruthy()
+    expect(mocks.create).not.toHaveBeenCalled()
+  })
+  it("creates a project with its first issue in the selected space", () => {
+    mocks.space = "app_eng_org"
+    mocks.query.data = { items: [], extractionEnabled: true }
+    render(() => <Todos />)
+    fireEvent.change(screen.getByLabelText("Project"), {
+      target: { value: "+" },
+    })
+    flush()
+    fireEvent.input(screen.getByLabelText("Project key"), {
+      target: { value: "eng" },
+    })
+    const title = screen.getByLabelText("New to-do")
+    fireEvent.input(title, { target: { value: "Ship" } })
+    flush()
+    fireEvent.submit(title.closest("form")!)
+    expect(mocks.create).toHaveBeenCalledWith({
+      graph: "app_eng_org",
+      title: "Ship",
+      projectKey: "ENG",
+    })
+  })
+  it("filters legacy empty project keys as LIFE and offers them as parents", () => {
+    mocks.query.data = {
+      items: [todo({ title: "Migrated", projectKey: "" })],
+      extractionEnabled: false,
+    }
+    render(() => <Todos />)
+    fireEvent.change(screen.getByLabelText("Project"), {
+      target: { value: "LIFE" },
+    })
+    flush()
+    expect(screen.getByText("Migrated")).toBeTruthy()
+    expect(screen.getByLabelText("Parent epic").textContent).toContain(
+      "Migrated"
+    )
+  })
+  it("edits the full description without rewriting the title", () => {
+    mocks.query.data = {
+      items: [todo({ id: "abc", title: "Keep this", notes: "Before" })],
+      extractionEnabled: false,
+    }
+    render(() => <Todos />)
+    fireEvent.click(screen.getByText("Activity"))
+    flush()
+    fireEvent.click(screen.getByText("Edit details"))
+    flush()
+    const notes = screen.getByLabelText("Description") as HTMLTextAreaElement
+    expect(notes.value).toBe("Before")
+    const body = "  " + "Details 🌎\n".repeat(2000) + "  "
+    fireEvent.input(notes, { target: { value: body } })
+    flush()
+    fireEvent.submit(notes.closest("form")!)
+    expect(mocks.update).toHaveBeenCalledWith({
+      id: "abc",
+      expectedUserID: "alice",
+      patch: { notes: body },
+    })
+  })
+  it("shows comments and posts to the selected issue", () => {
+    mocks.query.data = {
+      items: [todo({ id: "abc" })],
+      extractionEnabled: false,
+    }
+    render(() => <Todos />)
+    fireEvent.click(screen.getByText("Activity"))
+    flush()
+    expect(screen.getByText("First post")).toBeTruthy()
+    const comment = screen.getByLabelText("Comment")
+    const body = "  " + "Hello 🌎\n".repeat(2000) + "  "
+    expect(comment.hasAttribute("maxlength")).toBe(false)
+    fireEvent.input(comment, { target: { value: body } })
+    flush()
+    mocks.uid = "bob"
+    try {
+      fireEvent.submit(comment.closest("form")!)
+      expect(mocks.comment).not.toHaveBeenCalled()
+    } finally {
+      mocks.uid = "alice"
+    }
+    fireEvent.submit(comment.closest("form")!)
+    expect(mocks.comment).toHaveBeenCalledWith({
+      id: "abc",
+      expectedUserID: "alice",
+      body,
+    })
   })
 })

@@ -1,3 +1,4 @@
+import { useCachedFeature } from "@/hooks/useFeatures"
 import "./Code.css"
 import { PRPanel } from "./PRPanel"
 import { NextPR } from "./NextPR"
@@ -11,6 +12,7 @@ import {
   GitPullRequest,
   GitPullRequestClosed,
   GitPullRequestDraft,
+  ListTodo,
   RefreshCw,
 } from "lucide-solid"
 import {
@@ -71,6 +73,7 @@ export function PersonalPRBar(props: {
   const queryClient = useQueryClient()
   const { user, accountScopedStateVersion } = useAuth()
   const graph = useActiveGraphState()
+  const showTodos = useCachedFeature("todo_extraction")
   const threads = useThreads()
   const oauth = useGitHubOAuth()
   const { githubStatusResolved, connection, query, detail, summary, refetch } =
@@ -316,6 +319,18 @@ export function PersonalPRBar(props: {
               aria-hidden="true"
             />
           </button>
+        </Show>
+        <Show when={showTodos() && graph().status === "main" && pr()}>
+          {(pull) => (
+            <a
+              href={`/todos?pull=${encodeURIComponent(pull().repository + "/" + pull().number)}`}
+              class="studio-icon-button"
+              title={t(msg("Track this pull request"))}
+              aria-label={t(msg("Track this pull request"))}
+            >
+              <ListTodo class="h-4 w-4" aria-hidden="true" />
+            </a>
+          )}
         </Show>
         <Show when={pr()?.url && /^https:\/\//i.test(pr()!.url)}>
           <a

@@ -1,3 +1,5 @@
+import { useCachedFeature } from "@/hooks/useFeatures"
+import { activeTodoRoute } from "@/lib/todoRoute"
 import { queryData } from "@/lib/queryData"
 import { SkillImportPanel } from "./SkillImportPanel"
 import type { SkillImportSeed } from "./skillImport"
@@ -143,6 +145,7 @@ const WorkflowsSurface: Component = () => {
   // the active workspace's list (see useMainAutomationsList).
   const mainAutomationsQ = useMainAutomationsList()
   const activeGraph = useActiveGraphState()
+  const showTodos = useCachedFeature("todo_extraction")
   const [showArchived, setShowArchived] = createSignal(false)
   const recipesQ = useRecipesList()
   // Parked runs are the reason this surface exists in its current form: a
@@ -1243,6 +1246,18 @@ const WorkflowsSurface: Component = () => {
                               />
                               <T>Show archived</T>
                             </label>
+                            <Show
+                              when={
+                                showTodos() && activeTodoRoute(activeGraph())
+                              }
+                            >
+                              <a
+                                class="text-sm underline-offset-2 hover:underline"
+                                href={activeTodoRoute(activeGraph())}
+                              >
+                                <T>Open to-dos</T>
+                              </a>
+                            </Show>
                             <Show when={!isEmpty()}>
                               <PrimaryAction
                                 ref={setNewWorkflowButton}
