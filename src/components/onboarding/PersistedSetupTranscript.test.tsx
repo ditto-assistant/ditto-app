@@ -93,6 +93,7 @@ describe("PersistedSetupTranscript", () => {
     expect(root).toHaveTextContent(
       "Thanks! Can I help with your email or calendar?"
     )
+    expect(root).not.toHaveTextContent(/inbox scan|search, draft, or schedule/i)
     expect(screen.getByTestId("persisted-inbox-connected")).toHaveTextContent(
       "Gmail is connected."
     )

@@ -1,3 +1,10 @@
+import { useConversationalOnboarding } from "@/components/onboarding/conversationalOnboardingState"
+import { CONVERSATIONAL_ONBOARDING_MARKER } from "@/lib/conversationalOnboarding"
+import {
+  onboardingLocalRevision,
+  readLocalOnboarding,
+} from "@/lib/onboardingLocalState"
+import { scanKey, scanOffers } from "@/lib/connectorScan"
 import {
   CodeSurface,
   MemoriesSurface,
@@ -1691,6 +1698,52 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   })
   // Rows deleted while saving do not count: a thread whose only rows were
   // deleted shows its empty state.
+  // Keep the welcome exchange mounted after the connector decision, even
+  // before Main receives its first server turn. Never replace active setup
+  // during OAuth verification, since its card records the connection.
+  const onboardingPhase = useConversationalOnboarding()
+  const hasSetupTranscript = createMemo(() => {
+    const uid = authUser()?.uid
+    if (
+      !uid ||
+      activeAgentID() !== MAIN_SESSION_ID ||
+      activeKgID() ||
+      onboardingPhase()
+    )
+      return false
+    onboardingLocalRevision()
+    const local = readLocalOnboarding(uid)
+    return (
+      local.completed &&
+      !!local.steps.inbox &&
+      local.steps[CONVERSATIONAL_ONBOARDING_MARKER] === "completed"
+    )
+  })
+  // Verification can settle in another tab before the question mounts here.
+  const [storageRevision, setStorageRevision] = createSignal(0)
+  const scanChanged = (event: StorageEvent) => {
+    if (!event.key || event.key === scanKey(authUser()?.uid ?? ""))
+      setStorageRevision((n) => n + 1)
+  }
+  window.addEventListener("storage", scanChanged)
+  onCleanup(() => window.removeEventListener("storage", scanChanged))
+  const showScan = createMemo(() => {
+    storageRevision()
+    const uid = authUser()?.uid
+    if (
+      !uid ||
+      onboardingPhase() ||
+      !showComposer() ||
+      connectorDittoSession() ||
+      !activeGraph().ready ||
+      !activeGraph().canWrite
+    )
+      return false
+    return scanOffers(uid).some(
+      (row) =>
+        row.threadId === activeAgentID() && row.kgID === activeGraph().kgID
+    )
+  })
   const hasContentRaw = createMemo(
     () => displayMessages().length > 0 || visibleFailedPrompts().length > 0
   )
@@ -1721,9 +1774,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const onlyPendingDeletes = () =>
     !hasContentRaw() && (messages().length > 0 || failedPrompts().length > 0)
   const hasContent = () =>
-    hasContentRaw() || (feedReadiness().ready && !onlyPendingDeletes())
-  // First-run setup lives on its own route (/onboarding) now; the feed only
-  // ever renders real history.
+    showScan() ||
+    hasSetupTranscript() ||
+    hasContentRaw() ||
+    (feedReadiness().ready && !onlyPendingDeletes())
+  // Transient scan offers do not latch the feed once dismissed.
   const chatDisplayMessages = displayMessages
   // Moving a conversation that was placed in the wrong chat into one of its
   // own, from the divider above it, and carrying out a request that had to
@@ -2832,6 +2887,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                           >
                             <HistoryImportContext value={historyChat}>
                               <MessagesList
+                                showScan={showScan()}
                                 reserveLatestTurn={reserveLatestTurn()}
                                 messages={renderedMessages()}
                                 failedPrompts={visibleFailedPrompts()}
@@ -2949,23 +3005,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
               class={["primary-compose-shell", { hidden: !showComposer() }]}
               aria-hidden={showComposer() ? undefined : "true"}
             >
-              <Show
-                when={
-                  showComposer() &&
-                  !connectorDittoSession() &&
-                  activeGraph().ready &&
-                  activeGraph().canWrite &&
-                  authUser()?.uid
-                }
-              >
-                <OptionalLazyBoundary name="ConnectorScanQuestion">
-                  <ConnectorScanQuestion
-                    uid={authUser()?.uid ?? ""}
-                    threadId={activeThreadId() ?? "main"}
-                    kgID={activeGraph().kgID}
-                  />
-                </OptionalLazyBoundary>
-              </Show>
               <Show when={connectorDittoSession()}>
                 <span class="connector-private-context-label">
                   {t(msg("Private · thread included as context"))}
@@ -3148,6 +3187,7 @@ const SettingsSurface: Component = () => {
 // ----------------------------------------------------------------------------
 
 interface MessagesListProps {
+  showScan?: boolean
   messages: Memory[]
   failedPrompts: ChatSocketEvent[]
   streamingAssistant: StreamingAssistant | null
@@ -3312,6 +3352,17 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         onDismissFailed={props.onDismissFailed}
         onJumpToReplyTarget={props.onJumpToReplyTarget}
       />
+      <Show when={props.showScan && props.actorUID}>
+        <OptionalLazyBoundary name="ConnectorScanQuestion">
+          <Loading fallback={null}>
+            <ConnectorScanQuestion
+              uid={props.actorUID ?? ""}
+              threadId={props.sessionId ?? MAIN_SESSION_ID}
+              kgID={props.kgID ?? ""}
+            />
+          </Loading>
+        </OptionalLazyBoundary>
+      </Show>
       <Show when={props.isSummarizing}>
         <SummarizingIndicator />
       </Show>
