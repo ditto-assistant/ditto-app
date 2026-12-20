@@ -55,7 +55,9 @@ const DittoLogo = (props: DittoLogoProps) => {
       data-wordmark-renderer={fontReady() ? "font" : "outline"}
       {...rest}
     >
-      <WordmarkOutline hidden={fontReady()} />
+      <g style={{ display: fontReady() ? "none" : undefined }}>
+        <WordmarkOutline />
+      </g>
       <text
         x="0"
         y="718"

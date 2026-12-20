@@ -1,12 +1,11 @@
 /** The static wordmark is also the font fallback in the interactive app. */
-export default function WordmarkOutline(props: { hidden?: boolean }) {
+export default function WordmarkOutline() {
   return (
     <g
       data-wordmark="ditto-hybrid"
       fill="currentColor"
       fill-rule="evenodd"
       transform="translate(-87 718) scale(1 -1)"
-      display={props.hidden ? "none" : undefined}
       aria-hidden="true"
     >
       <path
