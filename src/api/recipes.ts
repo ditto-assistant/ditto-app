@@ -18,8 +18,9 @@ export const PERSONAL_MAIN_RECIPE_KG_ID = ""
 
 // Per-step "Run only if" gate: the runner compares a prior step's output (by
 // output key; dotted paths reach into JSON objects) before running the step.
-// When not met, `otherwise` decides: skip just the step, or stop the run
-// gracefully.
+// When not met, `otherwise` decides: skip just the step, stop the run
+// gracefully, or end the run quietly as a pre-check skip ("skip_run": the
+// backend records outcome empty / precheck_skipped and delivers nothing).
 export const CONDITION_OPS = [
   "equals",
   "not_equals",
@@ -34,6 +35,11 @@ export const CONDITION_OPS = [
 ] as const
 export type ConditionOp = (typeof CONDITION_OPS)[number]
 
+// What an unmet condition does: skip the step, stop the run, or skip the
+// whole run quietly (a pre-check gate that found nothing to do).
+export const CONDITION_OTHERWISE = ["skip", "stop", "skip_run"] as const
+export type ConditionOtherwise = (typeof CONDITION_OTHERWISE)[number]
+
 // Presence/truthiness operators compare nothing — the value input is hidden.
 export const VALUELESS_CONDITION_OPS: ReadonlySet<string> = new Set([
   "exists",
@@ -46,7 +52,7 @@ export const StepConditionSchema = z.object({
   key: z.string().default(""),
   op: z.enum(CONDITION_OPS).default("equals"),
   value: z.string().default(""),
-  otherwise: z.enum(["skip", "stop"]).default("skip"),
+  otherwise: z.enum(CONDITION_OTHERWISE).default("skip"),
 })
 export type StepCondition = z.infer<typeof StepConditionSchema>
 
