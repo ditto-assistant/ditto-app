@@ -210,7 +210,7 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
       const unique = new Map<string, Passage>()
       for (let i = 0; i < 5; i++) {
         for (const hit of [lexical[i], semantic[i]])
-          if (hit && !unique.has(hit.text)) unique.set(hit.text, hit)
+          if (hit) unique.set(JSON.stringify([hit.id, hit.text]), hit)
       }
       return [...unique.values()].slice(0, 5)
     })

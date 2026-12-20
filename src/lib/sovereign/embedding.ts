@@ -62,6 +62,7 @@ export function semanticIndex(embed: ReturnType<typeof createEmbedder>) {
     current: () => boolean
   ) {
     if (!current()) throw new Error("Locked")
+    if (query.length > 4096) throw new Error("Question too long")
     const q = embed(query)
     const hits: { score: number; item: { id: string; text: string } }[] = []
     const seen = new Set<string>()
@@ -73,14 +74,16 @@ export function semanticIndex(embed: ReturnType<typeof createEmbedder>) {
         start = performance.now()
       }
       const key = item.text
-      if (seen.has(key)) continue
+      if (key.length > 1600) throw new Error("Passage too long")
       seen.add(key)
       const vector = cache.get(key) ?? embed(key)
       if (cache.size < 16384) cache.set(key, vector)
       const score = dot(q, vector)
       if (score >= 0.42) {
         hits.push({ score, item })
-        hits.sort((a, b) => b.score - a.score)
+        hits.sort(
+          (a, b) => b.score - a.score || a.item.id.localeCompare(b.item.id)
+        )
         if (hits.length > 5) hits.pop()
       }
     }

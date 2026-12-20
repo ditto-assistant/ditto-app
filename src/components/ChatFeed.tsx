@@ -3029,6 +3029,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const { user: authUser } = useAuth()
   const { activeThreadId, sessions, sidebarAgents } = useThreads()
   const activeKgID = useActiveGraphKgID()
+  const privacyGraph = useActiveGraphState()
   const sovereignOffered = useFeature(FLAG_SOVEREIGN_MEMORY)
   const privacyPending = () =>
     mainSurface() === "chat" &&
@@ -3097,10 +3098,23 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                   when={personal() && privateStatus.isError}
                   fallback={
                     <p role="status" class="p-4">
-                      <T>
-                        Checking memory privacy. Chat is paused until Ditto can
-                        verify your settings.
-                      </T>
+                      <Show
+                        when={
+                          privacyPending() &&
+                          privacyGraph().status === "missing"
+                        }
+                        fallback={
+                          <T>
+                            Checking memory privacy. Chat is paused until Ditto
+                            can verify your settings.
+                          </T>
+                        }
+                      >
+                        <T>
+                          This Space is unavailable. Select another Space in the
+                          sidebar to continue.
+                        </T>
+                      </Show>
                     </p>
                   }
                 >

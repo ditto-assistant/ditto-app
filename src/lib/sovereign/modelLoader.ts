@@ -3,7 +3,11 @@ import vocabUrl from "counterparts-model-potion/vocab.txt?url"
 import { createEmbedder } from "./embedding"
 
 async function asset(url: string, expected: string) {
-  const response = await fetch(url, { redirect: "error", credentials: "omit" })
+  const response = await fetch(url, {
+    redirect: "error",
+    credentials: "omit",
+    signal: AbortSignal.timeout(60000),
+  })
   if (!response.ok) throw new Error("Model unavailable")
   const data = await response.arrayBuffer()
   const digest = Array.from(

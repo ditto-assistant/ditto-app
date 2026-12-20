@@ -142,6 +142,11 @@ it("matches a related passage with no matching keywords on this device", async (
       () => true
     )
   ).toEqual([taxi])
+  const copy = { ...taxi, id: "b" }
+  expect(await search(question, [copy, taxi], () => true)).toEqual([taxi, copy])
+  await expect(
+    search(question, [{ ...copy, text: "x".repeat(1601) }], () => true)
+  ).rejects.toThrow("Passage too long")
   expect(await search(question, [], () => true)).toEqual([])
   await expect(search(question, [taxi], () => false)).rejects.toThrow("Locked")
 })
