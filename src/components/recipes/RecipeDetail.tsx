@@ -116,7 +116,11 @@ function conditionSummary(
   const op = t(glyphs[c.op] ?? c.op)
   const value = c.value ? ` "${c.value}"` : ""
   const otherwise =
-    c.otherwise === "stop" ? t(msg("stop run")) : t(msg("skip step"))
+    c.otherwise === "stop"
+      ? t(msg("stop run"))
+      : c.otherwise === "skip_run"
+        ? t(msg("skip run quietly"))
+        : t(msg("skip step"))
   return t(msg("if {{key}} {{condition}} · else {{otherwise}}"), {
     key: c.key,
     condition: `${op}${value}`,
