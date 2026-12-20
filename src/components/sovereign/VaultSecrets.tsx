@@ -97,6 +97,8 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
   const [failed, setFailed] = createSignal<false | true | "verification">(false)
   const [shown, setShown] = createSignal<{ id: string; value: string }>()
   const [removing, setRemoving] = createSignal<string>()
+  let older: HTMLInputElement | undefined
+  const [importError, setImportError] = createSignal(false)
   let generation = 0
   let session: Session | undefined
   let hide: ReturnType<typeof setTimeout> | undefined
@@ -111,6 +113,8 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
     clearTimeout(hide)
   }
   const lock = () => {
+    if (older) older.value = ""
+    setImportError(false)
     generation++
     session?.close()
     session = undefined
@@ -234,11 +238,61 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
             </h3>
             <p>
               <T>
-                Re-enter each value from your password manager. The original
-                stays in place. Access rules and automation permissions won’t
-                transfer.
+                Copy eligible personal secrets with your old Secrets passphrase,
+                or re-enter individual values. Your passphrase stays on this
+                device. Originals stay in place. Permissions and connected
+                accounts don’t transfer.
               </T>
             </p>
+            <Show
+              when={legacy.data?.secrets.some(
+                (row) =>
+                  !items()?.some(
+                    (item) =>
+                      item.source === JSON.stringify([row.scope, row.name])
+                  )
+              )}
+            >
+              <label>
+                <T>Old Secrets passphrase</T>
+                <Input
+                  type="password"
+                  autocomplete="off"
+                  ref={(el) => {
+                    older = el
+                  }}
+                  disabled={busy()}
+                />
+              </label>
+              <Button
+                disabled={busy() || !!value()}
+                onClick={() => {
+                  if (!older?.value) return
+                  const password = older.value
+                  older.value = ""
+                  setImportError(false)
+                  void run(async (active) => {
+                    try {
+                      await active.importOlder(password)
+                    } catch {
+                      if (session === active) setImportError(true)
+                    }
+                    const rows = await active.list()
+                    if (session === active) setItems(rows)
+                  })
+                }}
+              >
+                <T>Copy personal secrets</T>
+              </Button>
+              <Show when={importError()}>
+                <p role="alert">
+                  <T>
+                    Some items couldn’t be copied. Lock and unlock again to
+                    retry, or add them individually.
+                  </T>
+                </p>
+              </Show>
+            </Show>
             <For each={legacy.isSuccess ? legacy.data?.secrets : []}>
               {(row) => {
                 const origin = () => JSON.stringify([row.scope, row.name])

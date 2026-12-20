@@ -1,5 +1,8 @@
 import { z } from "zod"
-import type { SovereignTransport } from "@/api/sovereignMemory"
+import {
+  requestLegacyImport,
+  type SovereignTransport,
+} from "@/api/sovereignMemory"
 import {
   bind,
   fromB64,
@@ -10,7 +13,15 @@ import {
   utf8,
   zeroize,
 } from "./bytes"
-import { aesGcmOpen, aesGcmSeal, hkdf, namespaceId } from "./crypto"
+import { importLegacy } from "./legacyImport"
+import {
+  aesGcmOpen,
+  aesGcmSeal,
+  hkdf,
+  hpkeOpen,
+  namespaceId,
+  sign,
+} from "./crypto"
 import { withDeviceLock } from "./deviceLock"
 import type { LogicalOp } from "./dse1"
 import type { SovereignDeviceStore } from "./opfsStore"
@@ -43,26 +54,41 @@ export async function openSecretSession(ctx: Context, request: UnlockRequest) {
   const bag = await transport.keybag()
   if (device.identityPub !== bag.rootIdentityPub || !ctx.current())
     throw new VaultError("keybag_mismatch")
-  const { ns, key } = await withVaultFactor(bag, request, async (factor) => {
-    const { root, lfrk } = await unlockRoot(bag, uid, factor)
-    try {
-      const ns = await namespaceId(root.metaKey, kgId)
-      const raw = await hkdf(lfrk, utf8(uid), "ditto/vault-items/v1/" + ns)
+  const { ns, key, proof } = await withVaultFactor(
+    bag,
+    request,
+    async (factor) => {
+      const { root, lfrk } = await unlockRoot(bag, uid, factor)
       try {
-        return {
-          ns,
-          key: await crypto.subtle.importKey("raw", raw, "AES-GCM", false, [
-            "encrypt",
-            "decrypt",
-          ]),
+        const ns = await namespaceId(root.metaKey, kgId)
+        const raw = await hkdf(lfrk, utf8(uid), "ditto/vault-items/v1/" + ns)
+        try {
+          const timestamp = Math.floor(Date.now() / 1000)
+          const info = utf8(
+            ["ditto/legacy-import/v1", uid, device.deviceId, timestamp].join(
+              "\0"
+            )
+          )
+          return {
+            proof: {
+              timestamp,
+              info,
+              signature: toB64(await sign(root.identity.privateKey, info)),
+            },
+            ns,
+            key: await crypto.subtle.importKey("raw", raw, "AES-GCM", false, [
+              "encrypt",
+              "decrypt",
+            ]),
+          }
+        } finally {
+          zeroize(raw)
         }
       } finally {
-        zeroize(raw)
+        zeroize(lfrk, root.metaKey)
       }
-    } finally {
-      zeroize(lfrk, root.metaKey)
     }
-  })
+  )
   let closed = false
   const close = () => {
     closed = true
@@ -131,7 +157,7 @@ export async function openSecretSession(ctx: Context, request: UnlockRequest) {
       zeroize(bytes)
     }
   }
-  return {
+  const session = {
     close,
     list: () =>
       run(async (rows) =>
@@ -192,5 +218,30 @@ export async function openSecretSession(ctx: Context, request: UnlockRequest) {
           throw new Error("Unknown vault item")
         await write({ id, value: null, deleted: true })
       }),
+  }
+  return {
+    ...session,
+    async importOlder(password: string) {
+      check()
+      const box = await requestLegacyImport(
+        device.deviceId,
+        proof.timestamp,
+        proof.signature,
+        uid
+      )
+      check()
+      const raw = await hpkeOpen(
+        device.kem,
+        { enc: fromB64(box.enc), ciphertext: fromB64(box.ciphertext) },
+        proof.info,
+        utf8("")
+      )
+      try {
+        check()
+        await importLegacy(JSON.parse(fromUtf8(raw)), password, session, check)
+      } finally {
+        zeroize(raw)
+      }
+    },
   }
 }

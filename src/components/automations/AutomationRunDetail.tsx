@@ -1,3 +1,4 @@
+import { DeviceRecall } from "./DeviceRecall"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { queryData } from "@/lib/queryData"
 import { modelRoutingSummary } from "@/lib/autoModel"
@@ -152,13 +153,25 @@ export const AutomationRunDetail: Component<{
                       </p>
                     </Show>
                     <div class="mt-2 flex gap-2">
-                      <Button
-                        size="sm"
-                        onClick={() => act(a, true)}
-                        disabled={resolvingId() === a.id}
+                      <Show
+                        when={a.summary.startsWith(
+                          "Waiting for a trusted device · "
+                        )}
+                        fallback={
+                          <Button
+                            size="sm"
+                            onClick={() => act(a, true)}
+                            disabled={resolvingId() === a.id}
+                          >
+                            <Check size={14} /> <T>Apply</T>
+                          </Button>
+                        }
                       >
-                        <Check size={14} /> <T>Apply</T>
-                      </Button>
+                        <DeviceRecall
+                          action={a}
+                          done={() => void detail.refetch()}
+                        />
+                      </Show>{" "}
                       <Button
                         size="sm"
                         variant="outline"

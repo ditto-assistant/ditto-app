@@ -374,3 +374,34 @@ export const sovereignHttpTransport: SovereignTransport = {
   shred: shredSovereignNamespace,
   mpcEnroll: enrollSovereignMpc,
 }
+
+export function requestLegacyImport(
+  deviceId: string,
+  timestamp: number,
+  signature: string,
+  expectedUserID: string
+) {
+  return fetchDittoAPIOrThrow(
+    SOVEREIGN_BASE + "/legacy-import",
+    z.object({ enc: b64, ciphertext: b64 }).strict(),
+    { expectedUserID, method: "POST", body: { deviceId, timestamp, signature } }
+  )
+}
+
+export function recordDeviceRecall(
+  deviceId: string,
+  actionId: string,
+  timestamp: number,
+  signature: string,
+  expectedUserID: string
+) {
+  return fetchDittoAPIOrThrow(
+    SOVEREIGN_BASE + "/device-recall",
+    z.object({ status: z.literal("completed") }).strict(),
+    {
+      expectedUserID,
+      method: "POST",
+      body: { deviceId, actionId, timestamp, signature },
+    }
+  )
+}
