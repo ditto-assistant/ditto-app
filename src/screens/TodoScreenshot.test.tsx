@@ -224,7 +224,7 @@ it("uses the authenticated API builder for downloads and preserves every byte", 
   render(() => (
     <ImportedEvent source={source} graph={graph} at="" body="Review this" />
   ))
-  fireEvent.click(screen.getByRole("button", { name: "test.png" }))
+  fireEvent.click(screen.getByRole("button", { name: "test" }))
   await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce())
   const [actor, build] = mocks.fetch.mock.calls[0]
   expect(actor.uid).toBe("alice")
@@ -251,7 +251,7 @@ it("shows a safe download for a migrated binary without rendering its raw file c
       body={"Attachment: " + fileName}
     />
   ))
-  expect(screen.getByRole("button", { name: "slides.png" })).toBeTruthy()
+  expect(screen.getByRole("button", { name: "slides" })).toBeTruthy()
   expect(screen.queryByText(/Attachment:/)).toBeNull()
   expect(screen.queryByText("View screenshot")).toBeNull()
   expect(mocks.fetch).not.toHaveBeenCalled()

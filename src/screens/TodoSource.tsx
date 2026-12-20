@@ -158,6 +158,9 @@ const downloadExtensions = new Map([
 export function attachmentName(name: string, type: string) {
   const ext = downloadExtensions.get(type.split(";")[0].trim().toLowerCase())
   if (!ext) return "attachment.bin"
+  return (attachmentStem(name) || "attachment") + "." + ext
+}
+function attachmentStem(name: string) {
   const stem = name
     .split(/[\\/]/)
     .pop()
@@ -166,7 +169,7 @@ export function attachmentName(name: string, type: string) {
     .slice(0, 80)
     .trim()
   const reserved = /^(?:con|prn|aux|nul|com\d|lpt\d)$/i
-  return (stem && !reserved.test(stem) ? stem : "attachment") + "." + ext
+  return stem && !reserved.test(stem) ? stem : ""
 }
 
 // The artifact ID, never a remote link or file name, selects the download.
@@ -220,12 +223,7 @@ function AttachmentDownload(props: {
     >
       <TodoGlyph name="save" class="size-4 shrink-0" />
       <span class="truncate">
-        {props.name
-          .split(/[\\/]/)
-          .pop()
-          ?.replace(/[^\p{L}\p{N}_. -]/gu, "")
-          .slice(0, 100)
-          .trim() || t(msg("Download attachment"))}
+        {attachmentStem(props.name) || t(msg("Download attachment"))}
       </span>
     </Button>
   )
