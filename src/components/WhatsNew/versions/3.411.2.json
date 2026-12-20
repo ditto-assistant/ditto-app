@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place when switching Spaces",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep keyboard focus in Files",
+          "description": "When you switch from an unavailable Space to your Personal Space, keyboard focus now moves to the Files pane heading. You can continue navigating the view without losing your place."
+        }
+      ]
+    }
+  ]
+}
