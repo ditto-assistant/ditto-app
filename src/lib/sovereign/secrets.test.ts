@@ -1,6 +1,7 @@
 import "@/test/nodeWebCrypto"
 import * as api from "@/api/sovereignMemory"
 import * as bytes from "./bytes"
+import { OlderPassphraseError } from "./legacyImport"
 import { ProposedActionSchema } from "@/api/automations"
 import { recallLocally } from "./deviceRecall"
 import { describe, expect, it, vi } from "vitest"
@@ -227,7 +228,21 @@ it("imports an owner-bound encrypted item locally and preserves replacements on 
     const vault = await openSecretSession(ctx, request)
     await expect(vault.importOlder("wrong")).rejects.toThrow()
     expect(await vault.list()).toEqual([])
+    const originalWrap = data.wrap
+    data.wrap = "z".repeat(120)
+    await expect(vault.importOlder(password)).rejects.not.toBeInstanceOf(
+      OlderPassphraseError
+    )
+    data.wrap = originalWrap
+    const pending = await vault.save(
+      "DEMO",
+      value,
+      undefined,
+      'pending:["","DEMO"]'
+    )
     expect(await vault.importOlder(password)).toBe(2)
+    expect(await vault.list()).toHaveLength(1)
+    expect((await vault.list())[0].id).toBe(pending)
     const [first] = await vault.list()
     expect(await vault.reveal(first.id)).toBe(value)
     await vault.save("Updated", "replacement", first.id)

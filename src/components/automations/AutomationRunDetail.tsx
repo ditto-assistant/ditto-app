@@ -168,10 +168,22 @@ export const AutomationRunDetail: Component<{
                           </Button>
                         }
                       >
-                        <DeviceRecall
-                          action={a}
-                          done={() => void detail.refetch()}
-                        />
+                        <Show
+                          when={a.toolName === "search_memories"}
+                          fallback={
+                            <p>
+                              <T>
+                                This action needs a supported device. Cloud
+                                approval is unavailable.
+                              </T>
+                            </p>
+                          }
+                        >
+                          <DeviceRecall
+                            action={a}
+                            done={() => void detail.refetch()}
+                          />
+                        </Show>
                       </Show>{" "}
                       <Button
                         size="sm"

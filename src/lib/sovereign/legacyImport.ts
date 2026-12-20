@@ -43,10 +43,12 @@ export async function importLegacy(
       source: string
     ) => Promise<string>
     reveal: (id: string) => Promise<string>
+    confirmImport: (id: string, source: string, value: string) => Promise<void>
   },
   check: () => void
 ) {
   const { salt, params, wrap, items } = archive.parse(data)
+  const wrapped = fromHex(wrap)
   const saltBytes = fromB64(salt)
   if (!password || saltBytes.length !== 16) throw new Error("Invalid import")
   const { argon2idAsync } = await import("@noble/hashes/argon2")
@@ -63,7 +65,7 @@ export async function importLegacy(
     zeroize(secret, stretched)
     check()
     try {
-      dek = await unwrapRoot(kek, fromHex(wrap), utf8(""))
+      dek = await unwrapRoot(kek, wrapped, utf8(""))
     } catch {
       throw new OlderPassphraseError()
     }
@@ -107,9 +109,11 @@ export async function importLegacy(
         skipped++
         continue
       }
-      const id = await target.save(label, value, undefined, source)
+      const id = await target.save(label, value, undefined, "pending:" + source)
       if ((await target.reveal(id)) !== value)
         throw new Error("Import verification failed")
+      check()
+      await target.confirmImport(id, source, value)
       seen.add(source)
     }
     check()

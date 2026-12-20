@@ -102,6 +102,8 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
   const [importError, setImportError] = createSignal<
     false | "password" | "partial" | "failed"
   >(false)
+  let importing: Session | undefined
+  const [interrupted, setInterrupted] = createSignal(false)
   let generation = 0
   let session: Session | undefined
   let hide: ReturnType<typeof setTimeout> | undefined
@@ -116,6 +118,10 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
     clearTimeout(hide)
   }
   const lock = () => {
+    if (importing) {
+      setInterrupted(true)
+      importing = undefined
+    }
     if (older) older.value = ""
     setImportError(false)
     generation++
@@ -195,7 +201,15 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
           these items. Cloud automations can’t use them.
         </T>
       </p>
-      <Show when={failed()}>
+      <Show when={interrupted()}>
+        <p role="alert">
+          <T>
+            The vault locked during copying. Unlock and retry to resume.
+            Verified copies will be skipped.
+          </T>
+        </p>
+      </Show>
+      <Show when={failed() && !interrupted()}>
         <p role="alert">
           <Show
             when={failed() === "verification"}
@@ -276,6 +290,8 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
                   setImportError(false)
                   void run(async (active) => {
                     try {
+                      importing = active
+                      setInterrupted(false)
                       const skipped = await active.importOlder(password)
                       if (session === active && skipped)
                         setImportError("partial")
@@ -287,8 +303,12 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
                             : "failed"
                         )
                     }
+                    if (session !== active) return
                     const rows = await active.list()
-                    if (session === active) setItems(rows)
+                    if (session === active) {
+                      importing = undefined
+                      setItems(rows)
+                    }
                   })
                 }}
               >

@@ -157,6 +157,20 @@ export async function openSecretSession(ctx: Context, request: UnlockRequest) {
       zeroize(bytes)
     }
   }
+  const sealItem = async (
+    id: string,
+    name: string,
+    value: string,
+    source?: string
+  ) => {
+    const bytes = utf8(JSON.stringify(item.parse({ name, value, source })))
+    try {
+      const { nonce, ciphertext } = await aesGcmSeal(key, bytes, aad(id))
+      return { nonce: toB64(nonce), ciphertext: toB64(ciphertext) }
+    } finally {
+      zeroize(bytes)
+    }
+  }
   const session = {
     close,
     list: () =>
@@ -183,7 +197,10 @@ export async function openSecretSession(ctx: Context, request: UnlockRequest) {
           const previous = rows.find((r) => r.id === id)
           if (!previous || source !== undefined)
             throw new Error("Unknown vault item")
-          origin = (await open(id, previous.value)).source
+          origin = (await open(id, previous.value)).source?.replace(
+            /^pending:/,
+            ""
+          )
         } else if (source !== undefined) {
           for (const row of rows) {
             const prior = await open(row.id, row.value)
@@ -194,23 +211,29 @@ export async function openSecretSession(ctx: Context, request: UnlockRequest) {
           }
         }
         const target = id ?? prefix + toHex(randomBytes(16))
-        const bytes = utf8(
-          JSON.stringify(item.parse({ name, value, source: origin }))
-        )
-        try {
-          const { nonce, ciphertext } = await aesGcmSeal(
-            key,
-            bytes,
-            aad(target)
+        await write({
+          id: target,
+          value: await sealItem(target, name, value, origin),
+        })
+        return target
+      }),
+    // Promote the source only after read-back. Recheck under the device lock
+    // so a retry cannot overwrite a user edit or a peer's replacement.
+    confirmImport: (id: string, source: string, value: string) =>
+      run(async (rows, write) => {
+        let label: string | undefined
+        for (const row of rows) {
+          const prior = await open(row.id, row.value)
+          if (prior.source === source) throw new Error("Already saved")
+          if (
+            row.id === id &&
+            prior.source === "pending:" + source &&
+            prior.value === value
           )
-          await write({
-            id: target,
-            value: { nonce: toB64(nonce), ciphertext: toB64(ciphertext) },
-          })
-          return target
-        } finally {
-          zeroize(bytes)
+            label = prior.name
         }
+        if (!label) throw new Error("Import changed")
+        await write({ id, value: await sealItem(id, label, value, source) })
       }),
     remove: (id: string) =>
       run(async (rows, write) => {
