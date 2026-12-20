@@ -1,3 +1,4 @@
+import { OlderPassphraseError } from "@/lib/sovereign/legacyImport"
 import { useSecretsKeyring, useSecretsList } from "@/hooks/useSecrets"
 import { createSignal, For, onCleanup, Show } from "solid-js"
 import { useAuth } from "@/hooks/useAuth"
@@ -46,7 +47,10 @@ export function VaultSecrets(props: {
             <Show
               when={
                 keyring.data?.legacyPasswordAllowed === false ||
-                (enabled() && status.isSuccess && status.data?.enrolled)
+                (enabled() &&
+                  (keyring.data?.configured !== true ||
+                    !status.isSuccess ||
+                    status.data?.enrolled))
               }
               fallback={props.children}
             >
@@ -97,6 +101,12 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
   const [failed, setFailed] = createSignal<false | true | "verification">(false)
   const [shown, setShown] = createSignal<{ id: string; value: string }>()
   const [removing, setRemoving] = createSignal<string>()
+  let older: HTMLInputElement | undefined
+  const [importError, setImportError] = createSignal<
+    false | "password" | "partial" | "failed"
+  >(false)
+  let importing: Session | undefined
+  const [interrupted, setInterrupted] = createSignal(false)
   let generation = 0
   let session: Session | undefined
   let hide: ReturnType<typeof setTimeout> | undefined
@@ -111,6 +121,12 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
     clearTimeout(hide)
   }
   const lock = () => {
+    if (importing) {
+      setInterrupted(true)
+      importing = undefined
+    }
+    if (older) older.value = ""
+    setImportError(false)
     generation++
     session?.close()
     session = undefined
@@ -155,6 +171,7 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
       session = opened
       setItems(rows)
       setFailed(false)
+      setInterrupted(false)
       armTimeout()
     } catch (e) {
       opened.close()
@@ -188,7 +205,15 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
           these items. Cloud automations can’t use them.
         </T>
       </p>
-      <Show when={failed()}>
+      <Show when={interrupted()}>
+        <p role="alert">
+          <T>
+            The vault locked during copying. Unlock and retry to resume.
+            Verified copies will be skipped.
+          </T>
+        </p>
+      </Show>
+      <Show when={failed() && !interrupted()}>
         <p role="alert">
           <Show
             when={failed() === "verification"}
@@ -234,11 +259,89 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
             </h3>
             <p>
               <T>
-                Re-enter each value from your password manager. The original
-                stays in place. Access rules and automation permissions won’t
-                transfer.
+                Copy eligible personal secrets with your old Secrets passphrase,
+                or re-enter individual values. Your passphrase stays on this
+                device. Originals stay in place. Permissions and connected
+                accounts don’t transfer.
               </T>
             </p>
+            <Show
+              when={legacy.data?.secrets.some(
+                (row) =>
+                  !items()?.some(
+                    (item) =>
+                      item.source === JSON.stringify([row.scope, row.name])
+                  )
+              )}
+            >
+              <label>
+                <T>Old Secrets passphrase</T>
+                <Input
+                  type="password"
+                  autocomplete="off"
+                  ref={(el) => {
+                    older = el
+                  }}
+                  disabled={busy()}
+                />
+              </label>
+              <Button
+                disabled={busy() || !!value()}
+                onClick={() => {
+                  if (!older?.value) return
+                  const password = older.value
+                  older.value = ""
+                  setImportError(false)
+                  void run(async (active) => {
+                    try {
+                      importing = active
+                      setInterrupted(false)
+                      const skipped = await active.importOlder(password)
+                      if (session === active && skipped)
+                        setImportError("partial")
+                    } catch (error) {
+                      if (session === active)
+                        setImportError(
+                          error instanceof OlderPassphraseError
+                            ? "password"
+                            : "failed"
+                        )
+                    } finally {
+                      if (importing === active) importing = undefined
+                    }
+                    if (session !== active) return
+                    const rows = await active.list()
+                    if (session === active) setItems(rows)
+                  })
+                }}
+              >
+                <T>Copy personal secrets</T>
+              </Button>
+              <Show when={importError()}>
+                <p role="alert">
+                  <Show
+                    when={importError() === "password"}
+                    fallback={
+                      <Show
+                        when={importError() === "partial"}
+                        fallback={
+                          <T>
+                            Couldn’t finish copying. Lock and unlock the vault
+                            to retry.
+                          </T>
+                        }
+                      >
+                        <T>
+                          Some items couldn’t be copied. Add them individually.
+                        </T>
+                      </Show>
+                    }
+                  >
+                    <T>Check your old Secrets passphrase and try again.</T>
+                  </Show>
+                </p>
+              </Show>
+            </Show>
             <For each={legacy.isSuccess ? legacy.data?.secrets : []}>
               {(row) => {
                 const origin = () => JSON.stringify([row.scope, row.name])

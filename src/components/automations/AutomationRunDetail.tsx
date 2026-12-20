@@ -1,3 +1,4 @@
+import { DeviceRecall } from "./DeviceRecall"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { queryData } from "@/lib/queryData"
 import { modelRoutingSummary } from "@/lib/autoModel"
@@ -152,13 +153,38 @@ export const AutomationRunDetail: Component<{
                       </p>
                     </Show>
                     <div class="mt-2 flex gap-2">
-                      <Button
-                        size="sm"
-                        onClick={() => act(a, true)}
-                        disabled={resolvingId() === a.id}
+                      <Show
+                        when={
+                          a.summary ===
+                          "Waiting for a trusted device · " + a.toolName
+                        }
+                        fallback={
+                          <Button
+                            size="sm"
+                            onClick={() => act(a, true)}
+                            disabled={resolvingId() === a.id}
+                          >
+                            <Check size={14} /> <T>Apply</T>
+                          </Button>
+                        }
                       >
-                        <Check size={14} /> <T>Apply</T>
-                      </Button>
+                        <Show
+                          when={a.toolName === "search_memories"}
+                          fallback={
+                            <p>
+                              <T>
+                                This action needs a supported device. Cloud
+                                approval is unavailable.
+                              </T>
+                            </p>
+                          }
+                        >
+                          <DeviceRecall
+                            action={a}
+                            done={() => void detail.refetch()}
+                          />
+                        </Show>
+                      </Show>{" "}
                       <Button
                         size="sm"
                         variant="outline"

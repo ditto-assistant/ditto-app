@@ -1,5 +1,8 @@
 import { z } from "zod"
-import type { SovereignTransport } from "@/api/sovereignMemory"
+import {
+  requestLegacyImport,
+  type SovereignTransport,
+} from "@/api/sovereignMemory"
 import {
   bind,
   fromB64,
@@ -10,7 +13,15 @@ import {
   utf8,
   zeroize,
 } from "./bytes"
-import { aesGcmOpen, aesGcmSeal, hkdf, namespaceId } from "./crypto"
+import { importLegacy } from "./legacyImport"
+import {
+  aesGcmOpen,
+  aesGcmSeal,
+  hkdf,
+  hpkeOpen,
+  namespaceId,
+  sign,
+} from "./crypto"
 import { withDeviceLock } from "./deviceLock"
 import type { LogicalOp } from "./dse1"
 import type { SovereignDeviceStore } from "./opfsStore"
@@ -43,26 +54,41 @@ export async function openSecretSession(ctx: Context, request: UnlockRequest) {
   const bag = await transport.keybag()
   if (device.identityPub !== bag.rootIdentityPub || !ctx.current())
     throw new VaultError("keybag_mismatch")
-  const { ns, key } = await withVaultFactor(bag, request, async (factor) => {
-    const { root, lfrk } = await unlockRoot(bag, uid, factor)
-    try {
-      const ns = await namespaceId(root.metaKey, kgId)
-      const raw = await hkdf(lfrk, utf8(uid), "ditto/vault-items/v1/" + ns)
+  const { ns, key, proof } = await withVaultFactor(
+    bag,
+    request,
+    async (factor) => {
+      const { root, lfrk } = await unlockRoot(bag, uid, factor)
       try {
-        return {
-          ns,
-          key: await crypto.subtle.importKey("raw", raw, "AES-GCM", false, [
-            "encrypt",
-            "decrypt",
-          ]),
+        const ns = await namespaceId(root.metaKey, kgId)
+        const raw = await hkdf(lfrk, utf8(uid), "ditto/vault-items/v1/" + ns)
+        try {
+          const timestamp = Math.floor(Date.now() / 1000)
+          const info = utf8(
+            ["ditto/legacy-import/v1", uid, device.deviceId, timestamp].join(
+              "\0"
+            )
+          )
+          return {
+            proof: {
+              timestamp,
+              info,
+              signature: toB64(await sign(root.identity.privateKey, info)),
+            },
+            ns,
+            key: await crypto.subtle.importKey("raw", raw, "AES-GCM", false, [
+              "encrypt",
+              "decrypt",
+            ]),
+          }
+        } finally {
+          zeroize(raw)
         }
       } finally {
-        zeroize(raw)
+        zeroize(lfrk, root.metaKey)
       }
-    } finally {
-      zeroize(lfrk, root.metaKey)
     }
-  })
+  )
   let closed = false
   const close = () => {
     closed = true
@@ -131,7 +157,21 @@ export async function openSecretSession(ctx: Context, request: UnlockRequest) {
       zeroize(bytes)
     }
   }
-  return {
+  const sealItem = async (
+    id: string,
+    name: string,
+    value: string,
+    source?: string
+  ) => {
+    const bytes = utf8(JSON.stringify(item.parse({ name, value, source })))
+    try {
+      const { nonce, ciphertext } = await aesGcmSeal(key, bytes, aad(id))
+      return { nonce: toB64(nonce), ciphertext: toB64(ciphertext) }
+    } finally {
+      zeroize(bytes)
+    }
+  }
+  const session = {
     close,
     list: () =>
       run(async (rows) =>
@@ -157,7 +197,10 @@ export async function openSecretSession(ctx: Context, request: UnlockRequest) {
           const previous = rows.find((r) => r.id === id)
           if (!previous || source !== undefined)
             throw new Error("Unknown vault item")
-          origin = (await open(id, previous.value)).source
+          origin = (await open(id, previous.value)).source?.replace(
+            /^pending:/,
+            ""
+          )
         } else if (source !== undefined) {
           for (const row of rows) {
             const prior = await open(row.id, row.value)
@@ -168,23 +211,29 @@ export async function openSecretSession(ctx: Context, request: UnlockRequest) {
           }
         }
         const target = id ?? prefix + toHex(randomBytes(16))
-        const bytes = utf8(
-          JSON.stringify(item.parse({ name, value, source: origin }))
-        )
-        try {
-          const { nonce, ciphertext } = await aesGcmSeal(
-            key,
-            bytes,
-            aad(target)
+        await write({
+          id: target,
+          value: await sealItem(target, name, value, origin),
+        })
+        return target
+      }),
+    // Promote the source only after read-back. Recheck under the device lock
+    // so a retry cannot overwrite a user edit or a peer's replacement.
+    confirmImport: (id: string, source: string, value: string) =>
+      run(async (rows, write) => {
+        let label: string | undefined
+        for (const row of rows) {
+          const prior = await open(row.id, row.value)
+          if (prior.source === source) throw new Error("Already saved")
+          if (
+            row.id === id &&
+            prior.source === "pending:" + source &&
+            prior.value === value
           )
-          await write({
-            id: target,
-            value: { nonce: toB64(nonce), ciphertext: toB64(ciphertext) },
-          })
-          return target
-        } finally {
-          zeroize(bytes)
+            label = prior.name
         }
+        if (!label) throw new Error("Import changed")
+        await write({ id, value: await sealItem(id, label, value, source) })
       }),
     remove: (id: string) =>
       run(async (rows, write) => {
@@ -192,5 +241,35 @@ export async function openSecretSession(ctx: Context, request: UnlockRequest) {
           throw new Error("Unknown vault item")
         await write({ id, value: null, deleted: true })
       }),
+  }
+  return {
+    ...session,
+    async importOlder(password: string) {
+      check()
+      const box = await requestLegacyImport(
+        device.deviceId,
+        proof.timestamp,
+        proof.signature,
+        uid
+      )
+      check()
+      const raw = await hpkeOpen(
+        device.kem,
+        { enc: fromB64(box.enc), ciphertext: fromB64(box.ciphertext) },
+        proof.info,
+        utf8("")
+      )
+      try {
+        check()
+        return await importLegacy(
+          JSON.parse(fromUtf8(raw)),
+          password,
+          session,
+          check
+        )
+      } finally {
+        zeroize(raw)
+      }
+    },
   }
 }

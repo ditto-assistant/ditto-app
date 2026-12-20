@@ -1,4 +1,9 @@
 import "@/test/nodeWebCrypto"
+import * as api from "@/api/sovereignMemory"
+import * as bytes from "./bytes"
+import { OlderPassphraseError } from "./legacyImport"
+import { ProposedActionSchema } from "@/api/automations"
+import { recallLocally } from "./deviceRecall"
 import { describe, expect, it, vi } from "vitest"
 import {
   createMemoryDeviceStore,
@@ -166,4 +171,134 @@ it("keeps migration identity encrypted and makes sequential retries safe", async
     request.passphrase,
   ])
     expect(relay.state.wire.join("")).not.toContain(text)
+})
+
+it("imports an owner-bound encrypted item locally and preserves replacements on retry", async () => {
+  const { ctx, request } = await fixture()
+  const { argon2idAsync } = await import("@noble/hashes/argon2")
+  const { aesGcmSeal, hpkeSeal } = await import("./crypto")
+  const random = bytes.randomBytes
+  const { utf8, toHex, toB64 } = bytes
+  const password = "synthetic older password"
+  const value = "synthetic imported content"
+  const salt = random(16),
+    dek = random(32),
+    params = { m: 8192, t: 1, p: 1 }
+  const kek = new Uint8Array(
+    await argon2idAsync(utf8(password), salt, { ...params, dkLen: 32 })
+  )
+  const seal = async (key: typeof dek, body: typeof dek, aad: string) => {
+    const box = await aesGcmSeal(key, body, utf8(aad))
+    return toHex(box.nonce) + toHex(box.ciphertext)
+  }
+  const data = {
+    salt: toB64(salt),
+    params,
+    wrap: await seal(kek, dek, ""),
+    items: [
+      { scope: "", name: "BAD", tier: "standard", value: "dsv1.01" },
+      {
+        scope: "s".repeat(120),
+        name: "long-name",
+        tier: "standard",
+        value: "dsv1.02",
+      },
+      {
+        scope: "",
+        name: "DEMO",
+        tier: "sealed",
+        value:
+          "dsv1." + (await seal(dek, utf8(value), "dsv1\0\0DEMO\0sealed\0")),
+      },
+    ],
+  }
+  const device = (await ctx.store.loadDevice(ctx.uid))!
+  const mock = vi
+    .spyOn(api, "requestLegacyImport")
+    .mockImplementation(async (id, ts) => {
+      const box = await hpkeSeal(
+        device.kem.publicKey,
+        utf8(["ditto/legacy-import/v1", ctx.uid, id, ts].join("\0")),
+        utf8(""),
+        utf8(JSON.stringify(data))
+      )
+      return { enc: toB64(box.enc), ciphertext: toB64(box.ciphertext) }
+    })
+  try {
+    const vault = await openSecretSession(ctx, request)
+    await expect(vault.importOlder("wrong")).rejects.toThrow()
+    expect(await vault.list()).toEqual([])
+    const originalWrap = data.wrap
+    data.wrap = "z".repeat(120)
+    await expect(vault.importOlder(password)).rejects.not.toBeInstanceOf(
+      OlderPassphraseError
+    )
+    data.wrap = originalWrap
+    const pending = await vault.save(
+      "DEMO",
+      value,
+      undefined,
+      'pending:["","DEMO"]'
+    )
+    expect(await vault.importOlder(password)).toBe(2)
+    expect(await vault.list()).toHaveLength(1)
+    expect((await vault.list())[0].id).toBe(pending)
+    const [first] = await vault.list()
+    expect(await vault.reveal(first.id)).toBe(value)
+    await vault.save("Updated", "replacement", first.id)
+    await vault.importOlder(password)
+    expect(await vault.list()).toHaveLength(1)
+    expect(await vault.reveal(first.id)).toBe("replacement")
+    const wire = JSON.stringify(mock.mock.calls)
+    for (const text of [value, password, request.passphrase])
+      expect(wire).not.toContain(text)
+  } finally {
+    mock.mockRestore()
+  }
+})
+
+it("keeps recall results on the device and requires a successful receipt", async () => {
+  const { ctx, request } = await fixture()
+  await (
+    await openFactSession(ctx, request)
+  ).save({ topic: "home", entity: "", value: "Synthetic house" })
+  const action = ProposedActionSchema.parse({
+    createdAt: new Date().toISOString(),
+    id: "a",
+    runId: "r",
+    automationId: "test",
+    userId: ctx.uid,
+    status: "pending",
+    summary: "Waiting for a trusted device · search_memories",
+    toolName: "search_memories",
+    args: { queries: ["house"] },
+  })
+  const mock = vi
+    .spyOn(api, "recordDeviceRecall")
+    .mockRejectedValueOnce(new Error("cancelled"))
+    .mockResolvedValue({ status: "completed" })
+  try {
+    await expect(
+      recallLocally(ctx, { ...action, userId: "other" }, request)
+    ).rejects.toThrow()
+    await expect(
+      recallLocally(
+        ctx,
+        { ...action, args: { queries: ["house"], extra: true } },
+        request
+      )
+    ).rejects.toThrow()
+    expect(mock).not.toHaveBeenCalled()
+    await expect(recallLocally(ctx, action, request)).rejects.toThrow(
+      "cancelled"
+    )
+    expect(await recallLocally(ctx, action, request)).toEqual([
+      "Synthetic house",
+    ])
+    const wire = JSON.stringify(mock.mock.calls)
+    for (const text of ["house", request.passphrase])
+      expect(wire).not.toContain(text)
+  } finally {
+    mock.mockRestore()
+  }
 })
