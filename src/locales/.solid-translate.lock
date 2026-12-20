@@ -78877,6 +78877,18 @@
     "Prevent freezes when switching Spaces": {
       "hash": "6c2f6c2aed8b3e7e",
       "source": "Prevent freezes when switching Spaces"
+    },
+    "Open another Space’s graph in one click": {
+      "hash": "cfd70fbe71340200",
+      "source": "Open another Space’s graph in one click"
+    },
+    "Open graphs from Memories": {
+      "hash": "3e29dd882ccbd5df",
+      "source": "Open graphs from Memories"
+    },
+    "Selecting a graph card in Memories now switches to its Space and opens the graph in the same step, instead of returning to the Memories list.": {
+      "hash": "b646f43f9bed5e42",
+      "source": "Selecting a graph card in Memories now switches to its Space and opens the graph in the same step, instead of returning to the Memories list."
     }
   }
 }
