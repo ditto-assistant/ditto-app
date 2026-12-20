@@ -1,6 +1,7 @@
 import {
   app,
   BrowserWindow,
+  dialog,
   ipcMain,
   Notification,
   powerMonitor,
@@ -119,6 +120,45 @@ export function registerSecurityKeyBridge(
         allowLocal: !app.isPackaged,
         emit,
         onPrompt,
+        async confirmVault({
+          operation,
+          origin,
+          rpId,
+          signal,
+        }: {
+          operation: "get" | "create"
+          origin: string
+          rpId: string
+          signal: AbortSignal
+        }) {
+          const win = BrowserWindow.getFocusedWindow()
+          if (
+            !win ||
+            win.isDestroyed() ||
+            !options.isAppContents(win.webContents) ||
+            signal.aborted
+          )
+            return false
+          const create = operation === "create"
+          const result = await dialog.showMessageBox(win, {
+            type: "question",
+            title: "Sovereign Vault",
+            message: create
+              ? "Save a passkey for this website?"
+              : "Sign in with your saved passkey?",
+            detail:
+              origin +
+              "\nPasskey domain: " +
+              rpId +
+              "\nOnly approve if you started this request in your cloud browser.",
+            buttons: ["Cancel", create ? "Save passkey" : "Sign in"],
+            defaultId: 0,
+            cancelId: 0,
+            noLink: true,
+            signal,
+          })
+          return !signal.aborted && result.response === 1
+        },
         getParentWindowHandle,
         logError: options.logError,
       })

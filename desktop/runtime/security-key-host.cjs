@@ -67,6 +67,7 @@ function createSecurityKeyHost({
   resourcesPath,
   emit = () => {},
   onPrompt = () => {},
+  confirmVault = async () => false,
   getParentWindowHandle = () => "",
   logError = () => {},
   allowLocal = false,
@@ -271,6 +272,7 @@ function createSecurityKeyHost({
             phase,
             pinError,
             requestedAt: pending?.requestedAt || Date.now(),
+            requestDeadline,
             resolveDecision: finishDecision,
             abortController,
           }
@@ -306,15 +308,23 @@ function createSecurityKeyHost({
               abortController.signal.aborted ||
               pending?.request !== req ||
               Date.now() >= requestDeadline ||
+              closed ||
+              suspended ||
+              !settings.enabled ||
               lastCreds?.uid !== decision.uid
             ) {
               return {
                 ok: false,
                 errorName: "NotAllowedError",
                 errorCode: "cancelled",
+                onDelivery: decision.onDelivery,
               }
             }
-            return { ok: true, credential: decision.credential }
+            return {
+              ok: true,
+              credential: decision.credential,
+              onDelivery: decision.onDelivery,
+            }
           }
           const parentHwnd =
             typeof getParentWindowHandle === "function"
@@ -496,6 +506,9 @@ function createSecurityKeyHost({
       if (
         !pending ||
         pending.phase !== "awaiting_approval" ||
+        pending.confirming ||
+        pending.abortController.signal.aborted ||
+        Date.now() >= pending.requestDeadline ||
         !pending.resolveDecision ||
         pending.request.requestId !== id ||
         closed ||
@@ -549,11 +562,46 @@ function createSecurityKeyHost({
           userHandle: answer.userHandle,
         })
       }
-      const finish = pending.resolveDecision
-      pending.resolveDecision = null
-      pending.phase = "working"
-      finish({ approved: true, uid, credential })
-      return { ok: true, value: status() }
+      // A renderer response is data, never evidence of approval. Confirm
+      // the validated request in the main process and pin this exact attempt.
+      const attempt = pending
+      const signal = attempt.abortController.signal
+      attempt.confirming = true
+      let approved = false
+      try {
+        approved =
+          (await confirmVault({
+            operation: req.operation,
+            origin: req.origin,
+            rpId: req.rpId,
+            signal,
+          })) === true
+      } catch {
+        // No native dialog, no approval.
+      }
+      if (pending !== attempt) return INVALID
+      if (
+        !approved ||
+        signal.aborted ||
+        Date.now() >= attempt.requestDeadline ||
+        lastCreds?.uid !== uid ||
+        closed ||
+        suspended ||
+        !settings.enabled ||
+        !attempt.resolveDecision
+      ) {
+        clearPending("cancelled")
+        return INVALID
+      }
+      const finish = attempt.resolveDecision
+      attempt.resolveDecision = null
+      attempt.phase = "working"
+      // The browser relay has no RP receipt. Only acknowledge a response
+      // that passed the final host checks and was queued on the live socket.
+      const delivered = await new Promise((onDelivery) => {
+        finish({ approved: true, uid, credential, onDelivery })
+      })
+      return delivered ? { ok: true, value: status() } : INVALID
     }
 
     if (operation === "approve-request") {
@@ -565,7 +613,7 @@ function createSecurityKeyHost({
       ) {
         return { ok: false, code: "no-matching-request", value: status() }
       }
-      if (!pending.resolveDecision) {
+      if (pending.confirming || !pending.resolveDecision) {
         return { ok: false, code: "already-decided", value: status() }
       }
       let pin
