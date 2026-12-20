@@ -1745,11 +1745,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     )
   })
   const hasContentRaw = createMemo(
-    () =>
-      displayMessages().length > 0 ||
-      visibleFailedPrompts().length > 0 ||
-      hasSetupTranscript() ||
-      showScan()
+    () => displayMessages().length > 0 || visibleFailedPrompts().length > 0
   )
 
   // One-way latch: once the feed has loaded content for this thread, stays true
@@ -1778,9 +1774,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const onlyPendingDeletes = () =>
     !hasContentRaw() && (messages().length > 0 || failedPrompts().length > 0)
   const hasContent = () =>
-    hasContentRaw() || (feedReadiness().ready && !onlyPendingDeletes())
-  // First-run setup lives on its own route (/onboarding) now; the feed only
-  // ever renders real history.
+    showScan() ||
+    hasSetupTranscript() ||
+    hasContentRaw() ||
+    (feedReadiness().ready && !onlyPendingDeletes())
+  // Transient scan offers do not latch the feed once dismissed.
   const chatDisplayMessages = displayMessages
   // Moving a conversation that was placed in the wrong chat into one of its
   // own, from the divider above it, and carrying out a request that had to

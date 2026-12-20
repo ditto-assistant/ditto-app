@@ -106,7 +106,6 @@ export default function InboxFirstSetup() {
                 flag={FLAG_INBOX_FIRST_SETUP}
                 title={t(msg("Email & calendar"))}
                 footer={(connected) => {
-                  let answeredOnce = false
                   const recordedApps = new Set<string>()
                   // Connecting either Gmail or Google Calendar answers this
                   // step and moves setup on automatically; connecting the
@@ -140,8 +139,7 @@ export default function InboxFirstSetup() {
                         recordedApps.add("googlecalendar")
                         extraSteps["inbox-calendar"] = "completed"
                       }
-                      if (!answeredOnce) {
-                        answeredOnce = true
+                      if (!decided) {
                         finish({
                           [SETUP_APPS_STEP]: "completed",
                           inbox: "completed",

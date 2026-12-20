@@ -348,13 +348,13 @@ describe("inbox-first setup (DITTO-2777)", () => {
     renderSetup()
     await fireEvent.click(screen.getByRole("button", { name: "No, I'm good" }))
     setConnected([{ slug: "gmail" }])
-    await Promise.resolve()
+    await waitFor(() => expect(patch.mutate).toHaveBeenCalledTimes(2))
     release()
     await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
-    expect(patch.mutate).toHaveBeenCalledExactlyOnceWith({
-      completed: true,
-      steps: { inbox: "skipped" },
-    })
+    expect(patch.mutate.mock.calls.map(([body]) => body)).toEqual([
+      { completed: true, steps: { inbox: "skipped" } },
+      { steps: { "inbox-gmail": "completed" } },
+    ])
     expect(mocks.post).not.toHaveBeenCalled()
   })
 
