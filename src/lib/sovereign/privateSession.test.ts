@@ -1,0 +1,117 @@
+import "@/test/nodeWebCrypto"
+import { expect, it, vi } from "vitest"
+import {
+  createMemoryDeviceStore,
+  createMemoryRelay,
+} from "@/test/sovereignRelay"
+import { generateRecoveryCode } from "./crypto"
+import { openFactSession } from "./facts"
+import { enrollSovereignVault, restoreFromRecovery } from "./vault"
+import { rankLocal } from "./privateRecall"
+import { personalPassages } from "./privateSession"
+
+const api = vi.hoisted(() => vi.fn())
+vi.mock("@/lib/fetchDittoAPI", () => ({ fetchDittoAPIOrThrow: api }))
+it("matches concepts locally and excludes secrets and other namespaces", () => {
+  const record = {
+    id: "password",
+    namespaceId: "personal",
+    value: { text: "flight" },
+    deleted: false,
+    updatedAt: 1,
+    deviceId: "d",
+  }
+  expect(
+    personalPassages(
+      [record, { ...record, id: "about-you:v1:foo", namespaceId: "elsewhere" }],
+      "personal"
+    )
+  ).toEqual([])
+  expect(
+    rankLocal("Where do I live?", [
+      { id: "a", text: "My residence is Austin" },
+      { id: "b", text: "A flight to Rome" },
+    ]).map((h) => h.id)
+  ).toEqual(["a"])
+})
+it("requires encrypted relay readback and retrieves on a second device", async () => {
+  const uid = "synthetic-private",
+    kgId = "user_memories_" + uid
+  const relay = createMemoryRelay(uid)
+  const code = generateRecoveryCode()
+  const ctx = {
+    uid,
+    store: createMemoryDeviceStore(),
+    transport: relay.transport,
+    current: () => true,
+    platform: "desktop" as const,
+  }
+  await enrollSovereignVault({ ...ctx, kgId, recoveryCode: code })
+  const request = { kind: "recovery" as const, code }
+  const { recall } = await openFactSession(ctx, request)
+  let enabled = false
+  let sent: unknown
+  api.mockImplementation(
+    async (url: string, _schema: unknown, opts?: { body: unknown }) => {
+      if (url.includes("private-memory-page"))
+        return {
+          next: "",
+          records: [
+            {
+              id: "a",
+              prompt: "home",
+              response: "Austin",
+              title: "",
+              description: "",
+            },
+            {
+              id: "b",
+              prompt: "plane",
+              response: "London",
+              title: "",
+              description: "",
+            },
+          ],
+        }
+      if (url.includes("private-mode")) {
+        if (opts?.body) enabled = true
+        return { enabled }
+      }
+      if (url.includes("hybrid/policy")) return {}
+      if (url.includes("private-answer")) {
+        sent = opts?.body
+        return { answer: "Austin" }
+      }
+      throw new Error("unexpected")
+    }
+  )
+  const pull = relay.transport.pull
+  relay.transport.pull = async () => ({
+    envelopes: [],
+    nextCursor: 0,
+    currentEpoch: 1,
+    hasMore: false,
+  })
+  await expect(recall.migrate(() => {})).rejects.toThrow()
+  expect(enabled).toBe(false)
+  relay.transport.pull = pull
+  await recall.migrate(() => {})
+  expect(enabled).toBe(true)
+  const phone = {
+    ...ctx,
+    platform: "web" as const,
+    store: createMemoryDeviceStore(),
+  }
+  await restoreFromRecovery({ ...phone, code, kgIds: [kgId] })
+  const other = await openFactSession(phone, request)
+  const hits = await other.recall.search("Where do I live?")
+  expect(hits.map((h) => h.text)).toEqual(["home\nAustin"])
+  expect(await other.recall.ask("Where do I live?", hits)).toBe("Austin")
+  expect(sent).toEqual({
+    question: "Where do I live?",
+    passages: ["home\nAustin"],
+  })
+  await expect(
+    other.recall.ask("Where do I live?", [{ id: "bad", text: "London" }])
+  ).rejects.toThrow()
+})

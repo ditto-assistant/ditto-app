@@ -28,6 +28,7 @@ import {
 import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
+import { PrivateRecall } from "./PrivateRecall"
 import { SovereignFactsUnlock } from "./SovereignFactsUnlock"
 import {
   type MemoryFactsController,
@@ -288,6 +289,9 @@ const FactsBody: Component<{ facts: MemoryFactsController }> = ({ facts }) => {
             <SovereignFactsUnlock unlock={facts.unlock} />
           </Match>
           <Match when={facts.list()}>
+            <Show when={facts.recall?.()} keyed>
+              {(session) => <PrivateRecall session={session} />}
+            </Show>
             <div class="flex flex-wrap items-start justify-between gap-3">
               <p class="min-w-40 flex-1 text-sm leading-relaxed text-muted-foreground">
                 <Show
@@ -301,8 +305,9 @@ const FactsBody: Component<{ facts: MemoryFactsController }> = ({ facts }) => {
                   }
                 >
                   <T>
-                    Your devices sync these facts in encrypted form. Cloud chats
-                    cannot use them.
+                    Your devices sync these facts in encrypted form. Only
+                    excerpts you select in private chat are shared with the
+                    model.
                   </T>
                 </Show>
               </p>

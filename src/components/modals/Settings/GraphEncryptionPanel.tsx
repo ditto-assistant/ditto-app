@@ -224,7 +224,7 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
           class="flex items-center gap-2 text-base font-semibold"
         >
           <Lock class="size-4" aria-hidden="true" />
-          <T>Extra protection for cloud memories</T>
+          <T>Cloud encryption for this Space</T>
         </h3>
         <Show when={state() && !query.isError}>
           <span

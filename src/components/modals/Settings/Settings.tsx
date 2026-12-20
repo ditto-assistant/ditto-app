@@ -336,7 +336,7 @@ function useSettingsContent(
               class="rounded-xl border border-border p-4"
             >
               <summary class="cursor-pointer font-medium">
-                <T>Additional protection by Space</T>
+                <T>Existing cloud memories by Space</T>
               </summary>
               <KnowledgeGraphsTabContent
                 view="encryption"

@@ -34,6 +34,13 @@ import { Portal } from "@solidjs/web"
 // stay out of the boot bundle (Files alone pulls in the TipTap document
 // editor). Each renders inside its own <Loading> in the surface <Switch>.
 // The Files destination: the Library, or a course Space's course home (DITTO-4054).
+import { FLAG_SOVEREIGN_MEMORY } from "@/api/features"
+import { useDittoQuery } from "@/lib/useDittoQuery"
+import {
+  SOVEREIGN_STATUS_URL,
+  SovereignStatusSchema,
+} from "@/api/sovereignMemory"
+const PrivateChat = lazy(() => import("@/components/memories/PrivateChat"))
 const FilesSurface = lazy(() => import("@/components/course/CourseFilesGate"))
 const AccountSurface = lazy(() => import("@/components/shell/AccountSurface"))
 const FriendsSurface = lazy(() => import("@/components/shell/FriendsSurface"))
@@ -3021,6 +3028,20 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const { user: authUser } = useAuth()
   const { activeThreadId, sessions, sidebarAgents } = useThreads()
   const activeKgID = useActiveGraphKgID()
+  const sovereignOffered = useFeature(FLAG_SOVEREIGN_MEMORY)
+  const personal = () =>
+    mainSurface() === "chat" &&
+    activeKgID() === "" &&
+    (!activeThreadId() || activeThreadId() === MAIN_SESSION_ID) &&
+    !!authUser()?.uid &&
+    sovereignOffered()
+  const privateStatus = useDittoQuery({
+    queryKey: "sovereignStatus",
+    url: SOVEREIGN_STATUS_URL,
+    schema: SovereignStatusSchema,
+    enabled: personal,
+    staleTime: 30000,
+  })
   const thinkingName = createMemo(() =>
     thinkingAgentName(
       activeThreadId(),
@@ -3051,7 +3072,35 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   return (
     <ThinkingAgentNameContext value={thinkingName}>
       <AssistantFrameContext value={assistantFrame}>
-        <ChatFeedSurface {...props} />
+        <Show
+          when={
+            !personal() ||
+            (privateStatus.isSuccess &&
+              queryData(privateStatus)?.privateRecall !== true)
+          }
+          fallback={
+            <Show
+              when={
+                privateStatus.isSuccess &&
+                queryData(privateStatus)?.privateRecall === true
+              }
+              fallback={
+                <p role="status" class="p-4">
+                  <T>
+                    Checking memory privacy. Chat is paused until Ditto can
+                    verify your settings.
+                  </T>
+                </p>
+              }
+            >
+              <Loading>
+                <PrivateChat />
+              </Loading>
+            </Show>
+          }
+        >
+          <ChatFeedSurface {...props} />
+        </Show>
       </AssistantFrameContext>
     </ThinkingAgentNameContext>
   )

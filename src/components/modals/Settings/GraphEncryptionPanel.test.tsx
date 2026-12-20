@@ -203,7 +203,7 @@ describe("one Memory encryption flow", async () => {
     mount()
     const panel = screen.getByTestId("memory-encryption-settings")
     expect(screen.getByRole("heading").textContent).toBe(
-      "Extra protection for cloud memories"
+      "Cloud encryption for this Space"
     )
     expect(screen.getByRole("status")).toHaveTextContent("Standard protection")
     expect(panel).not.toHaveTextContent("Not encrypted")
