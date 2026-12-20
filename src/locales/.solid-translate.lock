@@ -79285,6 +79285,126 @@
     "Shared pages now use a dependable Ditto wordmark, while the app keeps its interactive logo presentation.": {
       "hash": "a54d1572b2da5452",
       "source": "Shared pages now use a dependable Ditto wordmark, while the app keeps its interactive logo presentation."
+    },
+    "{{count}} running": {
+      "source": "{{count}} running",
+      "hash": "2921661d9cd9f451"
+    },
+    "Could not open the chat in a new window": {
+      "source": "Could not open the chat in a new window",
+      "hash": "b211bd68c4e15999"
+    },
+    "Couldn't stop the subagent": {
+      "source": "Couldn't stop the subagent",
+      "hash": "89b7ff67781b5819"
+    },
+    "Drag the header to reposition the floating chat over a full-screen artifact or browser. You can also move it with the arrow keys, reset its position with Home, and Ditto remembers your chosen spot across reloads.": {
+      "source": "Drag the header to reposition the floating chat over a full-screen artifact or browser. You can also move it with the arrow keys, reset its position with Home, and Ditto remembers your chosen spot across reloads.",
+      "hash": "e84291f8bb10af88"
+    },
+    "Drag to move. Arrow keys move it too.": {
+      "source": "Drag to move. Arrow keys move it too.",
+      "hash": "796538c5e7f5cd01"
+    },
+    "In Ditto Desktop, open a chat in a separate window from its menu or Chat details; choosing it again focuses the existing window. Chat details also shows the subagent jobs started from that conversation, with options to open, pop out, or stop them.": {
+      "source": "In Ditto Desktop, open a chat in a separate window from its menu or Chat details; choosing it again focuses the existing window. Chat details also shows the subagent jobs started from that conversation, with options to open, pop out, or stop them.",
+      "hash": "7cdfcda7bc80e281"
+    },
+    "Keep chats close at hand": {
+      "source": "Keep chats close at hand",
+      "hash": "b1936eb7fd612fdc"
+    },
+    "Keep scan choices in the conversation": {
+      "source": "Keep scan choices in the conversation",
+      "hash": "822d05458875ade9"
+    },
+    "Keep setup in sync with your chat": {
+      "source": "Keep setup in sync with your chat",
+      "hash": "6736496557279f17"
+    },
+    "Move the floating chat out of the way": {
+      "source": "Move the floating chat out of the way",
+      "hash": "d0c791348dcfad40"
+    },
+    "On touch devices, tap Send on a complete follow-up suggestion to send it as your message. Tap the suggestion text to insert it into your draft when you want to edit it first.": {
+      "source": "On touch devices, tap Send on a complete follow-up suggestion to send it as your message. Tap the suggestion text to insert it into your draft when you want to edit it first.",
+      "hash": "48afa8841270f8da"
+    },
+    "Open {{name}} in a new window": {
+      "source": "Open {{name}} in a new window",
+      "hash": "2bed834aa2294db4"
+    },
+    "Open a chat in its own window": {
+      "source": "Open a chat in its own window",
+      "hash": "9097c2d6f0416342"
+    },
+    "Open chat in a new window": {
+      "source": "Open chat in a new window",
+      "hash": "1d95252db630961e"
+    },
+    "Open in new window": {
+      "source": "Open in new window",
+      "hash": "2f0cf49dfa88f297"
+    },
+    "Place the floating chat where you need it": {
+      "source": "Place the floating chat where you need it",
+      "hash": "58f2c4bd32be47bb"
+    },
+    "Send a suggested reply on mobile": {
+      "source": "Send a suggested reply on mobile",
+      "hash": "fa8f22d5e8e5c794"
+    },
+    "Send follow-ups with one tap": {
+      "source": "Send follow-ups with one tap",
+      "hash": "464135331da039d4"
+    },
+    "Started by {{parent}}": {
+      "source": "Started by {{parent}}",
+      "hash": "ba511450b4adf0bf"
+    },
+    "Stop {{name}}": {
+      "source": "Stop {{name}}",
+      "hash": "cf45ef2f32091b73"
+    },
+    "Subagent stopped": {
+      "source": "Subagent stopped",
+      "hash": "497f585132e6db88"
+    },
+    "Subagents": {
+      "source": "Subagents",
+      "hash": "88296ab3d6665a8e"
+    },
+    "Untitled subagent": {
+      "source": "Untitled subagent",
+      "hash": "a28bd2011a4ffc93"
+    },
+    "Waiting for approval": {
+      "source": "Waiting for approval",
+      "hash": "10c5739b95bdf361"
+    },
+    "Your scan choice stays in the chat transcript, and closing setup stops its outstanding requests. Late connection steps remain available so setup can reflect connections that finish afterward.": {
+      "source": "Your scan choice stays in the chat transcript, and closing setup stops its outstanding requests. Late connection steps remain available so setup can reflect connections that finish afterward.",
+      "hash": "6ccd8594b4337e83"
+    },
+    "A workflow step can now end the entire run quietly when its condition finds no work to do. Choose “Skip run” as the condition’s otherwise outcome to keep routine checks from creating unnecessary follow-up steps.": {
+      "hash": "e0a8d54515d5071a",
+      "source": "A workflow step can now end the entire run quietly when its condition finds no work to do. Choose “Skip run” as the condition’s otherwise outcome to keep routine checks from creating unnecessary follow-up steps."
+    },
+    "Add a quiet pre-check to workflows": {
+      "hash": "18dd941568a0f51b",
+      "source": "Add a quiet pre-check to workflows"
+    },
+    "End workflow runs when there’s nothing to do": {
+      "hash": "dd65ae26ac19baac",
+      "source": "End workflow runs when there’s nothing to do"
+    },
+    "Only runs when its condition is met. Otherwise the whole run is skipped quietly, with nothing sent.": {
+      "hash": "53922bccad68f46d",
+      "source": "Only runs when its condition is met. Otherwise the whole run is skipped quietly, with nothing sent."
+    },
+    "skip run quietly": {
+      "hash": "5075fb029dfc6869",
+      "source": "skip run quietly"
     }
   }
 }
