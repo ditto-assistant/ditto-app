@@ -759,6 +759,11 @@ describe("WorkspaceStrip", () => {
     expect(optionValues).not.toContain("parent:friend-space-1")
     expect(optionValues).not.toContain("parent:otherorg/guest-space")
     expect(optionValues).not.toContain("company:company-other")
+    fireEvent.change(locationSelect, { target: { value: "company:company-1" } })
+    flush()
+    fireEvent.click(
+      within(dialog).getByRole("checkbox", { name: /Organization owners only/ })
+    )
 
     fireEvent.change(locationSelect, {
       target: { value: "parent:acme/ditto/subnet" },

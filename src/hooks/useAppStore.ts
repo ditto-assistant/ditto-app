@@ -71,6 +71,7 @@ export function useCreateSpace() {
             parentAppID?: string
             parentGroupId?: string
             companyId?: string
+            ownersOnly?: boolean
             metadata?: Record<string, unknown>
           }
     ) => {
@@ -85,6 +86,7 @@ export function useCreateSpace() {
               parentAppID: input.parentAppID,
               parentGroupId: input.parentGroupId,
               companyId: input.companyId,
+              ownersOnly: input.ownersOnly,
               metadata: input.metadata,
             }
       const result = await createDedicatedGraph(name, opts)
