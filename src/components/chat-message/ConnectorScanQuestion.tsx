@@ -12,7 +12,7 @@ import { msg, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { dismissScan, scanKey, scanOffers } from "@/lib/connectorScan"
 
-/** Keep the optional question within reach while the transcript loads or scrolls. */
+/** Render the optional question as the last turn in the scrollable chat. */
 export default function ConnectorScanQuestion(props: {
   uid: string
   threadId: string
@@ -109,43 +109,47 @@ export default function ConnectorScanQuestion(props: {
     <Show when={offer()}>
       {(row) => (
         <section
-          class="mx-auto mb-2 max-w-2xl px-3"
+          class="flex w-full flex-col items-start gap-2 pb-3 text-foreground"
           aria-label={t(msg("Ditto"))}
           aria-live="polite"
         >
-          <div class="rounded-2xl rounded-bl-sm bg-muted px-4 py-3 text-foreground">
-            <p class="mb-1 text-xs font-semibold text-muted-foreground">
-              Ditto
-            </p>
-            <p>
-              {row().slug === "gmail"
-                ? t(msg("Do you want me to scan your inbox?"))
-                : t(msg("Want me to take a look through your calendar?"))}
-            </p>
-            <Show when={failed() === row().id}>
-              <p role="alert">
-                {t(msg("I couldn’t start the scan. Try again or skip."))}
+          <span class="text-sm font-medium text-primary">Ditto</span>
+          <div class="max-w-[95%] rounded-2xl rounded-bl-sm bg-muted px-4 py-3">
+            <Show
+              when={sending() !== row().id}
+              fallback={<p role="status">{t(msg("Starting…"))}</p>}
+            >
+              <p>
+                {row().slug === "gmail"
+                  ? t(msg("Do you want me to scan your inbox?"))
+                  : t(msg("Want me to take a look through your calendar?"))}
               </p>
+              <Show when={failed() === row().id}>
+                <p role="alert">
+                  {t(msg("I couldn’t start the scan. Try again or skip."))}
+                </p>
+              </Show>
+              <div class="mt-2 flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  class="min-h-11 rounded-full px-5"
+                  disabled={!!sending()}
+                  onClick={() => void answer(true)}
+                >
+                  {t(msg("Yes"))}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  class="min-h-11 rounded-full px-5"
+                  disabled={!!sending()}
+                  onClick={() => void answer(false)}
+                >
+                  {t(msg("No"))}
+                </Button>
+              </div>
             </Show>
-            <div class="mt-2 flex gap-2">
-              <Button
-                type="button"
-                class="min-h-11 flex-1"
-                variant="outline"
-                disabled={!!sending()}
-                onClick={() => void answer(false)}
-              >
-                {t(msg("Skip"))}
-              </Button>
-              <Button
-                type="button"
-                class="min-h-11 flex-1"
-                disabled={!!sending()}
-                onClick={() => void answer(true)}
-              >
-                {sending() === row().id ? t(msg("Starting…")) : t(msg("Go"))}
-              </Button>
-            </div>
           </div>
         </section>
       )}

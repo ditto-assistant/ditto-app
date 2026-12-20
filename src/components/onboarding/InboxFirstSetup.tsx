@@ -1,6 +1,5 @@
 import { createEffect, Show } from "solid-js"
 import { FLAG_INBOX_FIRST_SETUP } from "@/api/features"
-import { ENCRYPTION_OFFER, INBOX_DECLINED } from "@/api/onboardingNotifications"
 import type { OnboardingStepResolution } from "@/api/onboardingProfile"
 import {
   ChatAppConnectionsCard,
@@ -9,18 +8,13 @@ import {
 import { BrandIcon } from "@/components/shell/Brand"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
-import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { usePatchOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { msg, T, useT } from "@/i18n"
 import { SETUP_APPS_STEP } from "@/lib/conversationalOnboarding"
 import { useSetupSteps } from "./conversationalOnboardingState"
 import { reportSetupWrite } from "./reportSetupWrite"
-import {
-  answerSetupStep,
-  type SetupFollowUp,
-  setupFollowUpDelivered,
-} from "./setupFollowUp"
+import { notifyError } from "@/lib/errors"
 
 const GMAIL: ChatAppDiscoveryApp = {
   slug: "gmail",
@@ -40,28 +34,7 @@ const GOOGLE_CALENDAR: ChatAppDiscoveryApp = {
 
 const STARTER_APPS: ChatAppDiscoveryApp[] = [GMAIL, GOOGLE_CALENDAR]
 
-/** The follow-up each answer to the inbox/calendar question asks Ditto for. */
-const FOLLOW_UP = {
-  // Ditto's reply to the new connection (with Gmail's inbox suggestions when
-  // Gmail was connected, DITTO-2780) is optional; optional memory
-  // encryption comes next (DITTO-2779).
-  connected: {
-    steps: { [SETUP_APPS_STEP]: "completed", inbox: "completed" },
-    then: ENCRYPTION_OFFER,
-    where: "Setup chat › Email & calendar",
-    question: "inbox",
-    ifUnavailable: { encryption: "skipped" },
-  },
-  // Ditto offers the chat apps instead, as a card in Main; that card's own
-  // answer brings the encryption offer.
-  declined: {
-    steps: { inbox: "skipped" },
-    then: INBOX_DECLINED,
-    where: "Setup chat › Email & calendar",
-    question: "inbox",
-    ifUnavailable: { messaging: "skipped", encryption: "skipped" },
-  },
-} as const satisfies Record<string, SetupFollowUp>
+const where = "Setup chat › Email & calendar"
 
 export function connectedStarterCopy(
   steps: Readonly<Record<string, OnboardingStepResolution>>
@@ -74,30 +47,13 @@ export function connectedStarterCopy(
   return "unknown"
 }
 
-/**
- * Inbox-first setup (DITTO-2777, behind `inbox_first_setup`): right after the
- * Terms, Ditto asks whether it can help with the person's inbox and says
- * plainly what it does with Gmail, with Gmail to connect in the chat (its
- * sign-in pop-out comes back here; nothing opens Settings) and a "No, I'm
- * good".
- *
- * Either answer is saved as the `inbox` step and then handed to Ditto, and the
- * chat moves into Main, where Ditto carries on:
- * - Connected: an optional scan question appears above the composer.
- * - Declined: messaging remains available as an optional follow-up.
- *
- * What it says about Gmail is what the connection does: with opt-in, Ditto
- * reads recent mail to find what needs the person (the app-connected reply);
- * it can search, draft and send; sending, drafting, deleting and every other
- * change wait for the person's approval in the chat (chat tools run gated).
- * Nothing here says read-only, because the access is not.
- */
+/** Save the connector decision and move to Main. A verified connection
+ * offers a scan separately. */
 export default function InboxFirstSetup() {
   const t = useT()
   const { user } = useAuth()
   const steps = useSetupSteps()
   const patch = usePatchOnboardingProfile()
-  const conversation = useConversationHistory()
   const surfaces = useSurfaceCoordinator()
   const answer = (): "connected" | "declined" | null => {
     const inbox = steps().inbox
@@ -106,46 +62,30 @@ export default function InboxFirstSetup() {
     return null
   }
 
-  const ctx = {
-    t,
-    uid: () => user()?.uid,
-    save: (body: Parameters<typeof patch.mutate>[0]) =>
-      patch.mutate(body.steps?.inbox ? { ...body, completed: true } : body),
-    // A card is written straight into Main with no live event; a turn
-    // streams, and refetching it as well costs nothing.
-    delivered: (delivery: { threadId?: string }) =>
-      conversation.invalidateConversation(delivery.threadId || "main"),
-    // Ditto answers in Main's own chat. The new-chat draft this setup chat
-    // opened in never shows Main's feed, so move there (after a retry too);
-    // until the answer arrives, Main's empty state is this same setup chat.
-    done: () => surfaces.openMainAgent(),
-  }
-  const followUp = (req: SetupFollowUp, options: { saved?: boolean } = {}) =>
-    void answerSetupStep(
-      ctx,
-      options.saved ? { ...req, steps: undefined } : req
-    )
-
-  // The answer can already be saved when the setup chat mounts (a reload, the
-  // move into Main), or arrive saved after it does (the setup record loads
-  // later, or the person answered on another device). Ask for its follow-up
-  // once if this session has not seen it delivered: the server returns the
-  // first delivery, so a second ask can never make Ditto say it twice. An
-  // answer given here is already being followed up, and that request holds
-  // the question's lock, so this ask does nothing. One ask per account and
-  // follow-up per mount: the effect runs on every change, not only new values.
-  const asked = new Set<string>()
-  createEffect(
-    () => ({ uid: user()?.uid, answered: answer() }),
-    ({ uid, answered }) => {
-      if (!uid || !answered) return
-      const req = FOLLOW_UP[answered]
-      const key = `${uid}|${req.then}`
-      if (asked.has(key) || setupFollowUpDelivered(uid, req.then)) return
-      asked.add(key)
-      followUp(req, { saved: true })
+  // This write ends onboarding. Setup-only cards are invalid afterwards.
+  // The verified connection owns the optional scan question.
+  let decided = false
+  const finish = (steps: Record<string, OnboardingStepResolution>) => {
+    const uid = user()?.uid
+    if (!uid || decided) return
+    decided = true
+    const save = async () => {
+      if (user()?.uid !== uid) return
+      try {
+        await patch.mutate({ completed: true, steps })
+      } catch (error) {
+        if (user()?.uid === uid)
+          notifyError(error, t, {
+            operation: t(msg("Couldn't save your answer")),
+            where,
+            onRetry: () => void save(),
+          })
+        return
+      }
+      if (user()?.uid === uid) surfaces.openMainAgent()
     }
-  )
+    void save()
+  }
 
   return (
     <>
@@ -154,18 +94,10 @@ export default function InboxFirstSetup() {
         <div
           class={["ditto-welcome__bubbles", { "is-wide": answer() === null }]}
         >
-          <p class="ditto-welcome__bubble">
-            <T>Thanks! Can I help with your email or calendar?</T>
-          </p>
           <p
             class={["ditto-welcome__bubble", { "is-last": answer() !== null }]}
-            data-testid="setup-inbox-what"
           >
-            <T>
-              Connect Gmail or Google Calendar. I can search, draft, or schedule
-              when you ask, and I check with you before I send, delete or change
-              anything.
-            </T>
+            <T>Thanks! Can I help with your email or calendar?</T>
           </p>
           <Show when={answer() === null}>
             <div class="ditto-welcome__attachment">
@@ -179,7 +111,7 @@ export default function InboxFirstSetup() {
                   // Connecting either Gmail or Google Calendar answers this
                   // step and moves setup on automatically; connecting the
                   // second app later still records its step without sending a
-                  // duplicate follow-up.
+                  // duplicate completion.
                   createEffect(
                     () =>
                       connected().filter(
@@ -210,12 +142,10 @@ export default function InboxFirstSetup() {
                       }
                       if (!answeredOnce) {
                         answeredOnce = true
-                        followUp({
-                          ...FOLLOW_UP.connected,
-                          steps: {
-                            ...FOLLOW_UP.connected.steps,
-                            ...extraSteps,
-                          },
+                        finish({
+                          [SETUP_APPS_STEP]: "completed",
+                          inbox: "completed",
+                          ...extraSteps,
                         })
                         return
                       }
@@ -229,7 +159,7 @@ export default function InboxFirstSetup() {
                             t,
                             {
                               operation: t(msg("Couldn't save your answer")),
-                              where: FOLLOW_UP.connected.where,
+                              where,
                             },
                             { uid, current: () => user()?.uid }
                           )
@@ -246,7 +176,7 @@ export default function InboxFirstSetup() {
                         type="button"
                         variant="secondary"
                         data-testid="setup-inbox-decline"
-                        onClick={() => followUp(FOLLOW_UP.declined)}
+                        onClick={() => finish({ inbox: "skipped" })}
                       >
                         <T>No, I'm good</T>
                       </Button>
