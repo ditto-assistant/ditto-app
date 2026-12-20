@@ -78865,6 +78865,18 @@
     "Write a comment": {
       "hash": "134e8c4a38d6b281",
       "source": "Write a comment"
+    },
+    "Open files in shared Spaces": {
+      "hash": "2c550a805673b7ed",
+      "source": "Open files in shared Spaces"
+    },
+    "Opening Files in a shared Space no longer gets stuck while switching between Spaces.": {
+      "hash": "b1361ba785e01e9b",
+      "source": "Opening Files in a shared Space no longer gets stuck while switching between Spaces."
+    },
+    "Prevent freezes when switching Spaces": {
+      "hash": "6c2f6c2aed8b3e7e",
+      "source": "Prevent freezes when switching Spaces"
     }
   }
 }
