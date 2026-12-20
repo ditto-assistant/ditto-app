@@ -1,9 +1,9 @@
 import { PrivateChat } from "./PrivateChat"
 import { createSignal, onCleanup, onSettled, Show } from "solid-js"
-import { render } from "@solidjs/web"
+import { Portal, render } from "@solidjs/web"
 import { Button, buttonVariants } from "@/components/ui/button"
 import "./site.css"
-import "./graph.js"
+import { enableChat } from "./graph.js"
 
 type State = {
   SignedIn: boolean
@@ -64,10 +64,14 @@ function Actions(props: { handle: string }) {
       if (!signal.aborted) {
         setChat(next.SignedIn && next.CanAsk ? next.ChatScope : "")
         setState(next)
+        enableChat(next.SignedIn && next.CanAsk)
       }
     } catch {
       if (!signal.aborted) {
-        if (!subscribe) setState(undefined)
+        if (!subscribe || !state()) {
+          setState(undefined)
+          enableChat(false)
+        }
         setError(
           subscribe
             ? "Couldn’t confirm subscription. Refresh to check."
@@ -122,45 +126,47 @@ function Actions(props: { handle: string }) {
           Refresh
         </Button>
       </Show>
-      <Show when={state()}>
-        {(s) => (
-          <>
-            <div class="actions">
-              <Show
-                when={s().SignedIn}
-                fallback={
-                  <Show when={s().CanSubscribe || s().CanAsk}>
-                    <a class={buttonVariants() + " try"} href={login}>
-                      Sign in to{" "}
-                      {s().CanSubscribe
-                        ? "subscribe or ask Ditto"
-                        : "ask Ditto"}
+      <Portal mount={document.getElementById("profile-controls")!}>
+        <Show when={state()}>
+          {(s) => (
+            <>
+              <div class="actions">
+                <Show
+                  when={s().SignedIn}
+                  fallback={
+                    <Show when={s().CanSubscribe || s().CanAsk}>
+                      <a class={buttonVariants() + " try"} href={login}>
+                        Sign in to{" "}
+                        {s().CanSubscribe
+                          ? "subscribe or ask Ditto"
+                          : "ask Ditto"}
+                      </a>
+                    </Show>
+                  }
+                >
+                  <Show when={s().Open}>
+                    <a class={buttonVariants() + " try"} href={s().Open}>
+                      Open in Ditto ↗
                     </a>
                   </Show>
-                }
-              >
-                <Show when={s().Open}>
-                  <a class={buttonVariants() + " try"} href={s().Open}>
-                    Open in Ditto ↗
-                  </a>
+                  <Show when={s().CanSubscribe}>
+                    <Button
+                      class="subscribe"
+                      disabled={pending()}
+                      onClick={() => void refresh(true)}
+                    >
+                      {pending() ? "Subscribing…" : "Subscribe"}
+                    </Button>
+                  </Show>
                 </Show>
-                <Show when={s().CanSubscribe}>
-                  <Button
-                    class="subscribe"
-                    disabled={pending()}
-                    onClick={() => void refresh(true)}
-                  >
-                    {pending() ? "Subscribing…" : "Subscribe"}
-                  </Button>
-                </Show>
+              </div>
+              <Show when={s().SignedIn && s().Account}>
+                <span class="viewer-account">Signed in as {s().Account}</span>
               </Show>
-            </div>
-            <Show when={s().SignedIn && s().Account}>
-              <p>Signed in as {s().Account}</p>
-            </Show>
-          </>
-        )}
-      </Show>
+            </>
+          )}
+        </Show>
+      </Portal>
       <div hidden={!state()?.SignedIn || state()?.ChatScope !== chat()}>
         <Show keyed when={chat() && JSON.stringify([chat(), selected()])}>
           {(_key) => (

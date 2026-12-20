@@ -284,6 +284,7 @@ const SpaceGraph: Component<{
   data?: SpaceGraphData
   memoryEdges?: boolean
   host?: GraphHost
+  embedded?: boolean
   compactSmallGraph?: boolean
   onSelect?: (node: SpaceNode | null) => void
 }> = (props) => {
@@ -348,7 +349,8 @@ const SpaceGraph: Component<{
   // Keep the existing responsive defaults while allowing the user to collapse
   // the legend at every breakpoint: open on desktop, closed on smaller screens.
   const [legendOpen, setLegendOpen] = createSignal(
-    typeof window !== "undefined" &&
+    !props.embedded &&
+      typeof window !== "undefined" &&
       window.matchMedia("(min-width: 768px)").matches
   )
   const prefersReducedMotion = useReducedMotion()
@@ -777,21 +779,30 @@ const SpaceGraph: Component<{
         if (!d.label) return
         const fontSize = Math.max(13, Math.min(26, d.size * 0.66))
         context.font = `${settings.labelWeight} ${fontSize}px ${settings.labelFont}`
-        const textWidth = context.measureText(d.label).width
+        // Shared note titles can be entire sentences. The full title
+        // remains available in the selection panel and searchable list.
+        const limit = compactViewport ? 16 : 28
+        const label =
+          props.embedded && d.label.length > limit
+            ? Array.from(d.label).slice(0, limit).join("") + "…"
+            : d.label
+        const textWidth = context.measureText(label).width
         const rightX = d.x + d.size + 4
         const x =
-          compactViewport && rightX + textWidth > el.clientWidth - 10
+          (compactViewport || props.embedded) &&
+          rightX + textWidth > el.clientWidth - 10
             ? d.x - d.size - 4 - textWidth
             : rightX
+        if (props.embedded && x < 4) return
         const y = d.y + fontSize / 3
         // Neutral label text over a background halo — region identity is carried
         // by node color, so labels stay calm and readable.
         context.lineJoin = "round"
         context.lineWidth = 3
         context.strokeStyle = haloColor
-        context.strokeText(d.label, x, y)
+        context.strokeText(label, x, y)
         context.fillStyle = labelColor
-        context.fillText(d.label, x, y)
+        context.fillText(label, x, y)
       },
       defaultDrawNodeHover: (context, d, settings) => {
         const fontSize = Math.max(13, Math.min(26, d.size * 0.66))
@@ -1240,7 +1251,7 @@ const SpaceGraph: Component<{
     // regions (regions are size-sorted) so a many-cluster map stays legible — the
     // smaller regions still get colored nets and legend entries.
     const anchors = model.regions
-      .slice(0, MAX_FLOATING_LABELS)
+      .slice(0, props.embedded ? 0 : MAX_FLOATING_LABELS)
       .map((r) => {
         const outer = territory?.labelAnchors.get(r.rank)
         let gx: number

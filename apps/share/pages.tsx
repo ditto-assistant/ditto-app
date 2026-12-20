@@ -139,7 +139,7 @@ function viewerChip(v: D.Viewer) {
 function pageHeader(title: string, username: string, updatedAt: string) {
   return (
     <>
-      <div class="mx-auto mb-8 max-w-2xl text-center">
+      <div class="mb-6 text-left">
         <h1 class="text-3xl font-bold leading-tight max-sm:text-2xl">
           {title}
         </h1>
@@ -522,7 +522,7 @@ function artifactLoadingScript() {
 function ArtifactDownload(data: D.ArtifactDownloadData) {
   return (
     <>
-      <div class="mx-auto w-full max-w-4xl flex-1 px-5 py-12 max-sm:px-4 max-sm:py-8">
+      <div class="mx-auto w-full max-w-4xl flex-1 px-5 py-6 max-sm:px-4 max-sm:py-4">
         {viewerChip(data.Viewer)}
         {pageHeader(data.Title, data.Username, data.UpdatedAt)}
         <div class="mb-6 rounded-lg border border-border bg-card p-6 shadow-paper max-sm:p-4">
@@ -542,7 +542,7 @@ function ArtifactDownload(data: D.ArtifactDownloadData) {
 function ArtifactMemory(data: D.ArtifactMemoryData) {
   return (
     <>
-      <div class="mx-auto w-full max-w-4xl flex-1 px-5 py-12 max-sm:px-4 max-sm:py-8">
+      <div class="mx-auto w-full max-w-4xl flex-1 px-5 py-6 max-sm:px-4 max-sm:py-4">
         {viewerChip(data.Viewer)}
         {pageHeader(data.Title, data.Username, data.UpdatedAt)}
         {copyMarkdownButton(data.MarkdownSource)}
@@ -627,7 +627,7 @@ function ArtifactMemory(data: D.ArtifactMemoryData) {
 function ArtifactImage(data: D.ArtifactImageData) {
   return (
     <>
-      <div class="mx-auto w-full max-w-4xl flex-1 px-5 py-12 max-sm:px-4 max-sm:py-8">
+      <div class="mx-auto w-full max-w-4xl flex-1 px-5 py-6 max-sm:px-4 max-sm:py-4">
         {viewerChip(data.Viewer)}
         {pageHeader(data.Title, data.Username, data.UpdatedAt)}
         <div class="mb-6 rounded-lg border border-border bg-card p-6 shadow-paper max-sm:p-4">
@@ -645,33 +645,81 @@ function ArtifactImage(data: D.ArtifactImageData) {
 function Profile(data: D.ProfileData, env: Env) {
   return (
     <>
-      <div class="mx-auto w-full max-w-4xl flex-1 px-5 py-12 max-sm:px-4 max-sm:py-8">
-        <div class="mx-auto mb-8 max-w-2xl text-center">
-          {data.AvatarURL !== "" ? (
-            <>
-              <img
-                class="mx-auto mb-4 block aspect-square h-24 w-24 rounded-full border border-border object-cover shadow-paper"
-                src={data.AvatarURL}
-                alt={data.DisplayName}
-              />
-            </>
-          ) : null}
-          <h1 class="text-3xl font-bold leading-tight max-sm:text-2xl">
-            {data.DisplayName}
-          </h1>
+      <div class="space-page" data-view="notes">
+        <div class="space-title">
+          {data.AvatarURL && (
+            <img src={data.AvatarURL} alt="" width="48" height="48" />
+          )}
+          <div>
+            <h1>{data.DisplayName}</h1>
+            {data.Bio && <p>{data.Bio}</p>}
+          </div>
         </div>
-        {data.Bio !== "" ? (
-          <>
-            <p class="mx-auto mb-8 max-w-prose text-center text-[0.95rem] leading-relaxed text-muted-foreground">
-              {data.Bio}
+        <div class="space-switch" role="group" aria-label="Space view">
+          <button
+            type="button"
+            data-view-choice="notes"
+            aria-pressed="true"
+            aria-controls="space-notes"
+          >
+            Notes <span id="note-count" />
+          </button>
+          <button
+            type="button"
+            data-view-choice="map"
+            aria-pressed="false"
+            aria-controls="public-space-graph"
+          >
+            Map
+          </button>
+          <button
+            type="button"
+            data-view-choice="ask"
+            aria-pressed="false"
+            aria-controls="profile-actions"
+            hidden
+          >
+            Ask Ditto
+          </button>
+        </div>
+        <div class="space-work">
+          <section aria-label="Public knowledge graph" class="space-library">
+            <p id="public-graph-status" role="status">
+              Loading notes…
             </p>
-          </>
-        ) : null}
-        <div
-          id="profile-actions"
-          data-handle={data.Username}
-          data-app={env.app}
-        ></div>
+            <button
+              type="button"
+              id="public-graph-retry"
+              hidden
+              class="text-link"
+            >
+              Try again
+            </button>
+            <div id="space-notes" hidden>
+              <input
+                type="search"
+                aria-label="Search notes"
+                placeholder="Search notes"
+              />
+              <ul aria-label="Published notes" />
+              <p role="status" hidden>
+                No matching notes.
+              </p>
+            </div>
+            <div
+              id="public-space-graph"
+              data-handle={data.Username}
+              data-renderer={env.graph + "&embed=1"}
+              hidden
+            />
+          </section>
+          <div
+            id="profile-actions"
+            data-handle={data.Username}
+            data-app={env.app}
+          />
+        </div>
+        <script defer src={env.client}></script>
         {(data.ProfileLinks?.length ?? 0) > 0 ? (
           <>
             <ul class="mx-auto mb-8 grid max-w-md gap-3">
@@ -744,40 +792,6 @@ function Profile(data: D.ProfileData, env: Env) {
             </div>
           </>
         ) : null}
-        <section class="mb-6" aria-label="Public knowledge graph">
-          <h2 class="mb-1 text-base font-bold">Knowledge graph</h2>
-          <p class="mb-4 text-sm text-muted-foreground">
-            Select a topic to open its source. Lines connect titles with words
-            in common.
-          </p>
-          <p
-            id="public-graph-status"
-            role="status"
-            class="text-sm text-muted-foreground"
-          >
-            Loading graph…
-          </p>
-          <button
-            type="button"
-            id="public-graph-retry"
-            hidden
-            class="text-link"
-          >
-            Try again
-          </button>
-          <div
-            id="public-space-graph"
-            data-handle={data.Username}
-            hidden
-            style="height:clamp(420px,70svh,720px);overflow:hidden;border-radius:18px"
-          ></div>
-          <script
-            defer
-            id="space-graph-renderer"
-            src={env.graph + "&embed=1"}
-          ></script>
-          <script defer src={env.client}></script>
-        </section>
         {(data.Shares?.length ?? 0) > 0 ? (
           <>
             <div class="mb-6 rounded-lg border border-border bg-card p-6 shadow-paper max-sm:p-4">
@@ -1090,7 +1104,7 @@ function HandleUnavailable(data: D.HandleUnavailableData, env: Env) {
 function ShareDirect(data: D.ShareDirectData) {
   return (
     <>
-      <div class="mx-auto w-full max-w-4xl flex-1 px-5 py-12 max-sm:px-4 max-sm:py-8">
+      <div class="mx-auto w-full max-w-4xl flex-1 px-5 py-6 max-sm:px-4 max-sm:py-4">
         {viewerChip(data.Viewer)}
         {pageHeader(data.Title, data.Username, "")}
         <div class="mb-6 rounded-lg border border-border bg-card p-6 shadow-paper max-sm:p-4">

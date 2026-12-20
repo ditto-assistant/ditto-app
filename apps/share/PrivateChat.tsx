@@ -1,3 +1,4 @@
+import DittoGlyph from "@/components/brand/DittoGlyph"
 import { createSignal, For, onCleanup, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
@@ -183,6 +184,33 @@ export function PrivateChat(props: {
         role="log"
         aria-label="Conversation"
       >
+        <Show when={!turns().length && !pending()}>
+          <div class="ask-intro">
+            <DittoGlyph size={44} label="" />
+            <h2>
+              {props.subject ? "Ask about this topic" : "Ask about these notes"}
+            </h2>
+            <p>Get a private answer with links to the sources.</p>
+            <For
+              each={[
+                "What are the main takeaways?",
+                "Which topics come up most often?",
+              ]}
+            >
+              {(prompt) => (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    replaceDraft(prompt)
+                    box()?.focus()
+                  }}
+                >
+                  {prompt}
+                </Button>
+              )}
+            </For>
+          </div>
+        </Show>
         <For each={turns()}>
           {(turn) => (
             <div>

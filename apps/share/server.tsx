@@ -12,6 +12,7 @@ function documentFor(p: Page, env: Env) {
     case "Profile":
       return (
         <Layout
+          profile
           env={env}
           title={p.data.DisplayName + " on Ditto"}
           description={p.data.Bio || "@" + p.data.Username + "'s Ditto profile"}
@@ -87,7 +88,7 @@ function documentFor(p: Page, env: Env) {
       env={env}
       title={p.data.Title + " - Ditto"}
       description={"Shared " + label + " on Ditto"}
-      url={p.data.BaseURL + "/s/" + p.data.ShareID}
+      url={p.data.ShareID ? p.data.BaseURL + "/s/" + p.data.ShareID : undefined}
       image={p.kind === "ArtifactImage" ? p.data.ImageURL : undefined}
       appearance={p.data.Appearance}
       fullscreen={p.kind === "ArtifactHTML"}

@@ -976,12 +976,31 @@ async function inlineShareChat(share: Page) {
     await share.goto(url)
     const box = share.getByLabel("Message Ditto")
     await box.waitFor()
+    await share.getByLabel("Search notes").fill("Novelty Search episode")
+    await share.locator("#space-notes li").first().waitFor()
+    if (
+      await share.evaluate(() =>
+        performance
+          .getEntriesByType("resource")
+          .some((r) => r.name.includes("/assets/space-graph.js"))
+      )
+    )
+      throw new LabelledFailure("Map code downloaded before opening Map")
     for (const [i, question] of [
       "What subnet does Const talk about the most in episodes 100 through 103?",
       "Which episode was the exception?",
     ].entries()) {
       await share.setViewportSize({ width: i ? 390 : 1280, height: 844 })
       await box.fill(question)
+      if (i) {
+        await share.getByRole("button", { name: /^Notes/ }).click()
+        await share.getByLabel("Search notes").waitFor()
+        await share
+          .getByRole("button", { name: "Ask Ditto", exact: true })
+          .click()
+        if ((await box.inputValue()) !== question)
+          throw new LabelledFailure("Lost mobile draft")
+      }
       const post = share.waitForResponse(
         (r) =>
           r.url().startsWith(base + "/api/profile/chat?") &&

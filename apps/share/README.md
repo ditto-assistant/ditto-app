@@ -19,3 +19,9 @@ Run `bun apps/share/build.ts` at the app root. With sibling checkouts, run
 and fingerprint CSS and client JS. Commit the generated updates in a paired
 backend PR. Keep previous fingerprints for cached documents. Run
 `go tool xgo test ./cmd/share/...` to check the actual embedded renderer.
+
+Notes use the public graph response. The interactive map downloads only after
+Map is chosen. Desktop keeps the conversation beside the library. Mobile
+switches the same panes with Notes, Map and Ask Ditto, preserving drafts.
+Keep the SSR shell on system fonts, avoid loading application providers, and
+compare cold navigations to Share and app.heyditto.ai before release.

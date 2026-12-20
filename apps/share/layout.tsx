@@ -1,3 +1,4 @@
+import DittoLogo from "../../src/components/brand/DittoLogo"
 import type { JSX } from "@solidjs/web"
 import type { PageAppearance } from "./data"
 
@@ -32,6 +33,7 @@ export function Layout(props: {
   url?: string
   image?: string
   appearance?: PageAppearance
+  profile?: boolean
   fullscreen?: boolean
   children: JSX.Element
 }) {
@@ -49,6 +51,7 @@ export function Layout(props: {
   return (
     <html
       lang="en"
+      class={appearance?.Theme === "light" ? undefined : "dark"}
       data-appearance-theme={appearance?.Theme}
       style={styles ? styles + ";" : undefined}
     >
@@ -66,34 +69,31 @@ export function Layout(props: {
         <meta name="twitter:title" content={title} />
         <meta name="twitter:description" content={description} />
         {image && <meta name="twitter:image" content={image} />}
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link
-          rel="preconnect"
-          href="https://fonts.gstatic.com"
-          crossorigin="anonymous"
-        />
-        <link
-          rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=Lora:wght@500;600;700&display=swap"
-        />
         <link rel="stylesheet" href={env.css} />
       </head>
-      <body class={props.fullscreen ? "artifact-page" : undefined}>
-        {props.children}
-        <footer class="border-t border-border bg-card px-4 py-8 text-center">
-          <p class="mb-3 text-sm text-muted-foreground">
-            Made with{" "}
-            <a
-              href={env.app}
-              class="font-medium text-link no-underline hover:text-primary"
-            >
-              Ditto
+      <body class={props.fullscreen ? "artifact-page" : "product-shell"}>
+        {!props.fullscreen && (
+          <header class="share-bar">
+            <a href={env.app} aria-label="Ditto">
+              <DittoLogo size="sm" />
             </a>
-          </p>
-          <a href={env.app} class="cta">
-            {env.signedIn ? "Go to Ditto" : "Join Ditto"}
-          </a>
-        </footer>
+            {props.profile ? (
+              <div id="profile-controls" />
+            ) : (
+              <a href={env.app} class="cta">
+                {env.signedIn ? "Go to Ditto" : "Join Ditto"}
+              </a>
+            )}
+          </header>
+        )}
+        {props.children}
+        {props.fullscreen && (
+          <footer>
+            <a href={env.app} class="cta">
+              {env.signedIn ? "Go to Ditto" : "Join Ditto"}
+            </a>
+          </footer>
+        )}
       </body>
     </html>
   )

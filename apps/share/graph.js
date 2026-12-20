@@ -1,97 +1,182 @@
-;(() => {
-  const host = document.getElementById("public-space-graph")
-  if (!host) return
-  const status = document.getElementById("public-graph-status")
-  const retry = document.getElementById("public-graph-retry")
-  const url =
-    "/api/public/graph?" + new URLSearchParams({ handle: host.dataset.handle })
-  let request, dispose, snapshot
-  // An edge can cache a missing JS asset while the fleet rolls over.
-  // Retry that same version once under a fresh key, including on Try again.
-  let loading
-  function ensureRenderer() {
-    if (window.DittoSpaceGraph) return
-    if (loading) return loading
-    const src = new URL(document.getElementById("space-graph-renderer").src)
-    if (
-      src.origin !== location.origin ||
-      src.pathname !== "/assets/space-graph.js"
-    ) {
-      throw new Error("Unexpected graph asset")
-    }
-    src.searchParams.set("retry", Date.now().toString())
-    loading = new Promise((resolve, reject) => {
-      const script = document.createElement("script")
-      script.src = src.href
-      script.onload = resolve
-      script.onerror = reject
-      document.head.append(script)
-    }).finally(() => {
-      loading = undefined
-    })
-    return loading
-  }
-  function unmount() {
-    snapshot = undefined
-    dispose?.()
-    dispose = undefined
-    host.replaceChildren()
-    host.hidden = true
-    host.dispatchEvent(
-      new CustomEvent("ditto:space-select", { bubbles: true, detail: null })
+// The list and map share a single public snapshot. Keep the interactive
+// renderer off the initial load, including for viewers with no WebGL.
+const host = document.getElementById("public-space-graph")
+const page = document.querySelector(".space-page")
+const notes = document.getElementById("space-notes")
+const status = document.getElementById("public-graph-status")
+const retry = document.getElementById("public-graph-retry")
+const buttons = document.querySelectorAll("[data-view-choice]")
+const narrow = matchMedia("(max-width: 799px)")
+let data, request, dispose, loading, chosen
+let mode = "notes"
+let chat = false
+
+export function enableChat(enabled) {
+  chat = enabled
+  page.dataset.chat = String(enabled)
+  update()
+}
+
+function update() {
+  const view =
+    narrow.matches && chat && (!chosen || chosen === "ask") ? "ask" : mode
+  page.dataset.view = view
+  for (const button of buttons) {
+    button.hidden =
+      button.dataset.viewChoice === "ask" && !(chat && narrow.matches)
+    button.setAttribute(
+      "aria-pressed",
+      String(button.dataset.viewChoice === view)
     )
   }
-  function hide() {
-    request?.abort()
-    host.hidden = true
-  }
-  async function load() {
-    hide()
-    retry.hidden = true
-    status.textContent = "Loading graph…"
-    const { signal } = (request = new AbortController())
-    try {
-      const response = await fetch(url, {
-        signal,
-        cache: "no-store",
-        credentials: "omit",
-      })
-      if (!response.ok) throw new Error()
-      const data = await response.json()
-      if (signal.aborted) return
-      const next = JSON.stringify(data)
-      if (dispose && snapshot === next) {
-        host.hidden = false
-        status.textContent = ""
-        return
-      }
-      unmount()
-      if (!data.nodes.length) {
-        status.textContent = "No public items yet."
-        return
-      }
-      await ensureRenderer()
-      if (signal.aborted) return
-      host.hidden = false
-      dispose = window.DittoSpaceGraph.mount(host, data)
-      snapshot = next
-      status.textContent = ""
-    } catch {
-      if (signal.aborted) return
-      // A failed refresh cannot confirm a topic change. Keep the existing
-      // graph hidden until revalidation succeeds, preserving chat and draft.
-      host.hidden = true
-      status.textContent = "The graph couldn’t load."
-      retry.hidden = false
-    }
-  }
-  retry.addEventListener("click", load)
-  window.addEventListener("pagehide", hide)
-  window.addEventListener("pageshow", (e) => {
-    if (e.persisted) load()
-  })
-  document.addEventListener("visibilitychange", () =>
-    document.hidden ? hide() : load()
+  notes.hidden = view !== "notes" || !data?.nodes.length
+  host.hidden = view !== "map" || !data?.nodes.length
+  if (!host.hidden && !dispose) void mount(data)
+  else if (data?.nodes.length && retry.hidden) status.textContent = ""
+}
+
+function ensureRenderer(reload = false) {
+  if (window.DittoSpaceGraph) return
+  if (loading) return loading
+  const src = new URL(host.dataset.renderer, location.href)
+  if (
+    src.origin !== location.origin ||
+    src.pathname !== "/assets/space-graph.js"
   )
-  load()
-})()
+    throw new Error("Unexpected graph asset")
+  if (reload) src.searchParams.set("retry", Date.now().toString())
+  loading = new Promise((resolve, reject) => {
+    const script = document.createElement("script")
+    script.src = src.href
+    script.onload = () => (window.DittoSpaceGraph ? resolve() : reject())
+    script.onerror = reject
+    document.head.append(script)
+  }).finally(() => {
+    loading = undefined
+  })
+  return loading
+}
+
+async function mount(snapshot) {
+  try {
+    status.textContent = "Loading map…"
+    try {
+      await ensureRenderer()
+    } catch {
+      await ensureRenderer(true)
+    }
+    if (snapshot !== data || host.hidden || dispose) return
+    dispose = window.DittoSpaceGraph.mount(host, data)
+    status.textContent = ""
+  } catch {
+    if (snapshot !== data || host.hidden) return
+    host.hidden = true
+    status.textContent = "Map unavailable. Try again or browse Notes."
+    retry.hidden = false
+  }
+}
+
+const input = notes.querySelector("input")
+function filter() {
+  const query = input.value.trim().toLowerCase()
+  const list = notes.querySelector("ul")
+  const fragment = document.createDocumentFragment()
+  for (const node of data?.nodes ?? []) {
+    if (
+      !(node.title + " " + (node.description ?? ""))
+        .toLowerCase()
+        .includes(query)
+    )
+      continue
+    const row = document.createElement("li")
+    const link = document.createElement("a")
+    const url = new URL(node.url, location.href)
+    if (
+      url.origin !== location.origin ||
+      !/^\/(s\/|public\/memory$)/.test(url.pathname)
+    )
+      continue
+    link.href = url.href
+    link.target = "_blank"
+    link.rel = "noopener noreferrer"
+    const title = document.createElement("strong")
+    title.textContent = node.title
+    link.append(title)
+    if (node.description) {
+      const summary = document.createElement("span")
+      summary.textContent = node.description
+      link.append(summary)
+    }
+    row.append(link)
+    fragment.append(row)
+  }
+  list.replaceChildren(fragment)
+  notes.querySelector("p").hidden = !!list.children.length
+}
+
+let previous
+function hide() {
+  request?.abort()
+  data = undefined
+  host.hidden = notes.hidden = true
+}
+async function load() {
+  hide()
+  retry.hidden = true
+  status.textContent = "Loading notes…"
+  const { signal } = (request = new AbortController())
+  try {
+    const response = await fetch(
+      "/api/public/graph?" +
+        new URLSearchParams({ handle: host.dataset.handle }),
+      { signal, cache: "no-store", credentials: "omit" }
+    )
+    if (!response.ok) throw new Error()
+    const next = await response.json()
+    if (signal.aborted) return
+    if (JSON.stringify(previous) !== JSON.stringify(next)) {
+      dispose?.()
+      dispose = undefined
+      host.replaceChildren()
+      if (previous)
+        host.dispatchEvent(
+          new CustomEvent("ditto:space-select", { bubbles: true, detail: null })
+        )
+      data = next
+      filter()
+      previous = next
+    }
+    data = next
+    document.getElementById("note-count").textContent = String(
+      data.nodes.length
+    )
+    status.textContent = data.nodes.length ? "" : "No public items yet."
+    update()
+  } catch {
+    if (signal.aborted) return
+    data = undefined
+    status.textContent = "The graph couldn’t load."
+    retry.hidden = false
+  }
+}
+for (const button of buttons)
+  button.addEventListener("click", () => {
+    chosen = button.dataset.viewChoice
+    if (chosen !== "ask") mode = chosen
+    if (data?.nodes.length) {
+      retry.hidden = true
+      status.textContent = ""
+    }
+    update()
+  })
+narrow.addEventListener("change", update)
+input.addEventListener("input", filter)
+retry.addEventListener("click", load)
+window.addEventListener("pagehide", hide)
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted) void load()
+})
+document.addEventListener("visibilitychange", () =>
+  document.hidden ? hide() : load()
+)
+void load()
