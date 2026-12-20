@@ -12,21 +12,7 @@ import {
 import { TodoAudit } from "./TodoAudit"
 import { githubPullURL, todoRoute, todoSpaceSupported } from "@/lib/todoRoute"
 import { useNavigate, useSearchParams } from "@solidjs/router"
-import {
-  ArrowDown,
-  ArrowUp,
-  CheckCircle2,
-  ChevronsDown,
-  ChevronsUp,
-  Circle,
-  Link2,
-  ListTodo,
-  Play,
-  Sparkles,
-  Trash2,
-  Undo2,
-  X,
-} from "lucide-solid"
+import { TodoAction, TodoGlyph } from "./TodoGlyph"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import {
   linkLabel,
@@ -105,28 +91,6 @@ function dueLabel(dueAt: string | undefined): string {
   // ("by Friday" -> Friday 00:00 local), so it is shown in the viewer's zone.
   // Formatting it in UTC put it on the previous day east of Greenwich.
   return d.toLocaleDateString(undefined, { month: "short", day: "numeric" })
-}
-
-function PriorityIcon(props: { priority: number }) {
-  return (
-    <>
-      <Show when={props.priority === 1}>
-        <ChevronsUp class="h-4 w-4 text-destructive" aria-hidden="true" />
-      </Show>
-      <Show when={props.priority === 2}>
-        <ArrowUp class="h-4 w-4 text-destructive" aria-hidden="true" />
-      </Show>
-      <Show when={props.priority === 4}>
-        <ArrowDown class="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-      </Show>
-      <Show when={props.priority === 5}>
-        <ChevronsDown
-          class="h-4 w-4 text-muted-foreground"
-          aria-hidden="true"
-        />
-      </Show>
-    </>
-  )
 }
 
 export default function Todos() {
@@ -233,6 +197,7 @@ function Board(props: {
   const [pull, setPull] = createSignal(props.pull)
   const [project, setProject] = createSignal("")
   const [newKey, setNewKey] = createSignal("")
+  const [settings, setSettings] = createSignal(false)
   const [filter, setFilter] = createSignal("")
   const [parent, setParent] = createSignal("")
   const items = createMemo(() => {
@@ -356,19 +321,35 @@ function Board(props: {
       <Card class="w-full max-w-6xl">
         <CardHeader>
           <CardTitle class="flex items-center gap-2">
-            <ListTodo class="h-5 w-5" aria-hidden="true" />
+            <Show
+              when={props.issue}
+              fallback={<TodoGlyph name="board" class="size-6 text-primary" />}
+            >
+              <TodoAction
+                icon="back"
+                label={t(msg("Back to board"))}
+                onClick={() => navigate(todoRoute(props.graph))}
+              />
+            </Show>
             <h1 class="text-lg font-semibold">
               <T>To-dos</T>
             </h1>
             <Show when={todos.isSuccess && !props.issue}>
-              <TodoAudit graph={props.graph} />
+              <div class="ml-auto">
+                <TodoAction
+                  icon="settings"
+                  label={t(msg("Board settings"))}
+                  expanded={settings()}
+                  onClick={() => setSettings(!settings())}
+                />
+              </div>
             </Show>
           </CardTitle>
           <Show
             when={props.graph === "main" && queryData(board)?.extractionEnabled}
           >
             <p class="flex items-center gap-1 text-sm text-muted-foreground">
-              <Sparkles class="h-4 w-4" aria-hidden="true" />
+              <TodoGlyph name="spark" class="size-4" />
               <T>
                 Ditto adds to-dos it finds in what you write and save. Each one
                 shows the words it came from.
@@ -377,10 +358,21 @@ function Board(props: {
           </Show>
         </CardHeader>
         <CardContent class="space-y-6">
-          <Show when={props.issue}>
-            <a class="text-sm underline" href={todoRoute(props.graph)}>
-              <T>Back to board</T>
-            </a>
+          <Show when={settings() && todos.isSuccess && !props.issue}>
+            <section
+              aria-label={t(msg("Board settings"))}
+              class="flex flex-wrap items-center gap-3 rounded-xl bg-muted/60 p-4"
+            >
+              <div>
+                <h2 class="text-sm font-medium">
+                  <T>Board settings</T>
+                </h2>
+                <p class="text-xs text-muted-foreground">
+                  <T>Download this board’s activity and comments as JSON.</T>
+                </p>
+              </div>
+              <TodoAudit graph={props.graph} />
+            </section>
           </Show>
           <Show when={!props.issue}>
             <div class="flex flex-wrap items-center gap-2">
@@ -448,7 +440,7 @@ function Board(props: {
               <Show when={pull()}>
                 <div class="flex items-center gap-2 text-sm">
                   <a
-                    class="truncate underline"
+                    class="truncate rounded-md bg-muted px-3 py-2 hover:bg-accent"
                     target="_blank"
                     rel="noopener noreferrer"
                     href={pull()}
@@ -456,7 +448,7 @@ function Board(props: {
                     {pull()}
                   </a>
                   <Button
-                    variant="ghost"
+                    variant="secondary"
                     size="sm"
                     onClick={() => setPull(undefined)}
                   >
@@ -675,28 +667,26 @@ function LinkChip(props: {
   const t = useT()
   return (
     <span class="inline-flex max-w-full items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs">
-      <Link2 class="h-3 w-3 shrink-0" aria-hidden="true" />
+      <TodoGlyph name="link" class="size-4 shrink-0" />
       <a
         href={safeLinkHref(props.link.url)}
         target="_blank"
         rel="noopener noreferrer"
-        class="truncate underline-offset-2 hover:underline"
+        class="truncate rounded-md px-1 py-2 hover:bg-muted focus-visible:ring-2"
         data-testid="todo-link"
         data-provider={props.link.provider}
       >
         {linkLabel(props.link)}
       </a>
-      <button
-        type="button"
-        class="rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-        aria-label={t(msg("Remove link {{label}}"), {
-          label: linkLabel(props.link),
-        })}
-        disabled={!props.writable}
-        onClick={() => props.onRemove()}
-      >
-        <X class="h-3 w-3" aria-hidden="true" />
-      </button>
+      <Show when={props.writable}>
+        <TodoAction
+          icon="remove"
+          label={t(msg("Remove link {{label}}"), {
+            label: linkLabel(props.link),
+          })}
+          onClick={props.onRemove}
+        />
+      </Show>
     </span>
   )
 }
@@ -736,7 +726,7 @@ function TodoCard(props: {
   }
   return (
     <li
-      class="group rounded-xl border bg-background p-3 shadow-xs"
+      class="rounded-xl bg-background p-3 ring-1 ring-border/50 transition-shadow hover:shadow-sm"
       data-testid="todo-row"
     >
       <div class="flex items-start gap-2">
@@ -755,22 +745,45 @@ function TodoCard(props: {
           class="mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-ring sm:h-6 sm:w-6"
           onClick={() => props.onStatus(done() ? "open" : "done")}
         >
-          <Show
-            when={done()}
-            fallback={<Circle class="h-5 w-5" aria-hidden="true" />}
-          >
-            <CheckCircle2 class="h-5 w-5 text-primary" aria-hidden="true" />
-          </Show>
+          <TodoGlyph
+            name={done() ? "done" : doing() ? "doing" : "open"}
+            class={
+              done()
+                ? "size-5 text-emerald-600"
+                : doing()
+                  ? "size-5 text-blue-500"
+                  : "size-5 text-muted-foreground"
+            }
+          />
         </button>
         <div class="min-w-0 flex-1">
-          <p
-            class={[
-              "text-sm",
-              { "text-muted-foreground line-through": done() },
-            ]}
-          >
-            {props.item.title}
-          </p>
+          <div class="flex min-w-0 items-start gap-1">
+            <p
+              class={[
+                "flex-1 min-w-0 pt-0.5 text-sm font-medium wrap-anywhere",
+                { "text-muted-foreground line-through": done() },
+              ]}
+            >
+              {props.item.title}
+            </p>
+            <Show when={!props.detail}>
+              <div class="-mt-1.5 -mr-1.5">
+                <TodoAction
+                  icon={expanded() ? "collapse" : "expand"}
+                  expanded={expanded()}
+                  label={t(msg("Details for {{title}}"), {
+                    title: props.item.title,
+                  })}
+                  hint={
+                    expanded()
+                      ? t(msg("Collapse details"))
+                      : t(msg("Details and activity"))
+                  }
+                  onClick={() => setExpanded(!expanded())}
+                />
+              </div>
+            </Show>
+          </div>
           <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             <Show when={props.childrenCount}>
               <Badge variant="secondary">
@@ -784,11 +797,12 @@ function TodoCard(props: {
             </Show>
             <Show when={props.item.key}>
               <a
-                class="font-mono hover:underline"
+                class="inline-flex items-center gap-1 rounded-md bg-muted/70 px-2 py-1 font-mono hover:bg-accent hover:text-foreground focus-visible:ring-2"
                 href={todoRoute(props.graph, props.item.key)}
                 data-testid="todo-key"
               >
                 {props.item.key}
+                <TodoGlyph name="external" class="size-3" />
               </a>
             </Show>
             <Show when={(props.item.priority ?? 3) !== 3}>
@@ -796,7 +810,22 @@ function TodoCard(props: {
                 class="inline-flex items-center gap-0.5"
                 data-testid="todo-priority"
               >
-                <PriorityIcon priority={props.item.priority ?? 3} />
+                <TodoGlyph
+                  class={
+                    props.item.priority < 3
+                      ? "size-4 text-destructive"
+                      : "size-4"
+                  }
+                  name={
+                    props.item.priority === 1
+                      ? "highest"
+                      : props.item.priority === 2
+                        ? "high"
+                        : props.item.priority === 4
+                          ? "low"
+                          : "lowest"
+                  }
+                />
                 {t(PRIORITY_LABELS[props.item.priority] ?? msg("Medium"))}
               </span>
             </Show>
@@ -805,176 +834,153 @@ function TodoCard(props: {
                 {t(msg("Due {{date}}"), { date: dueLabel(props.item.dueAt) })}
               </Badge>
             </Show>
-            <Show when={props.item.origin === "extracted"}>
+            <Show when={expanded() && props.item.origin === "extracted"}>
               <Badge variant="secondary">
                 <T>Found by Ditto</T>
               </Badge>
             </Show>
           </div>
-          <Show when={props.item.source}>
-            {(source) => (
-              <SourceBadge source={source()} detail={props.detail} />
-            )}
-          </Show>
-          <Show when={(props.item.links ?? []).length > 0}>
-            <div class="mt-1 flex flex-wrap gap-1">
-              <For each={props.item.links ?? []} keyed={(link) => link.id}>
-                {(link) => (
-                  <LinkChip
-                    link={link()}
-                    writable={props.writable}
-                    onRemove={() =>
-                      void removeLink
-                        .mutate({ id: props.item.id, linkId: link().id })
-                        .catch(() => {})
-                    }
-                  />
-                )}
-              </For>
-            </div>
-          </Show>
-          <Show
-            when={props.item.origin === "extracted" && props.item.sourceText}
-          >
-            {/* Provenance the way About you shows it: what you said, then a
+          <Show when={expanded()}>
+            <Show when={props.item.source}>
+              {(source) => (
+                <SourceBadge source={source()} detail={props.detail} />
+              )}
+            </Show>
+            <Show when={(props.item.links ?? []).length > 0}>
+              <div class="mt-1 flex flex-wrap gap-1">
+                <For each={props.item.links ?? []} keyed={(link) => link.id}>
+                  {(link) => (
+                    <LinkChip
+                      link={link()}
+                      writable={props.writable}
+                      onRemove={() =>
+                        void removeLink
+                          .mutate({ id: props.item.id, linkId: link().id })
+                          .catch(() => {})
+                      }
+                    />
+                  )}
+                </For>
+              </div>
+            </Show>
+            <Show
+              when={props.item.origin === "extracted" && props.item.sourceText}
+            >
+              {/* Provenance the way About you shows it: what you said, then a
                 way to open the memory it came from. */}
-            <p class="mt-1 text-xs text-muted-foreground">
-              <q class="italic" data-testid="todo-source">
-                {props.item.sourceText}
-              </q>
-              <Show when={props.item.sourcePairId}>
-                {" · "}
-                <button
-                  type="button"
-                  class="underline underline-offset-2 hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-60"
-                  disabled={props.openingSource}
-                  onClick={() => props.onViewSource()}
-                >
-                  <T>See the memory</T>
-                </button>
-              </Show>
-            </p>
-          </Show>
-          <Show when={props.item.notes}>
-            <div class="mt-1 whitespace-pre-wrap wrap-anywhere text-xs text-muted-foreground">
-              <Show
-                when={/^https:\/\/github\.com\/[a-zA-Z0-9-]+\/[a-zA-Z0-9_.-]+\/pull\/[1-9]\d*$/.test(
-                  props.item.notes
-                )}
-                fallback={
-                  <SourceBody
-                    text={props.item.notes}
-                    source={props.item.source}
+              <p class="mt-1 text-xs text-muted-foreground">
+                <q class="italic" data-testid="todo-source">
+                  {props.item.sourceText}
+                </q>
+                <Show when={props.item.sourcePairId}>
+                  <TodoAction
+                    icon="spark"
+                    label={t(msg("See the memory"))}
+                    disabled={props.openingSource}
+                    onClick={props.onViewSource}
                   />
-                }
-              >
-                <a
-                  class="underline"
-                  href={props.item.notes}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                </Show>
+              </p>
+            </Show>
+            <Show when={props.item.notes}>
+              <div class="mt-1 whitespace-pre-wrap wrap-anywhere text-xs text-muted-foreground">
+                <Show
+                  when={/^https:\/\/github\.com\/[a-zA-Z0-9-]+\/[a-zA-Z0-9_.-]+\/pull\/[1-9]\d*$/.test(
+                    props.item.notes
+                  )}
+                  fallback={
+                    <SourceBody
+                      text={props.item.notes}
+                      source={props.item.source}
+                    />
+                  }
                 >
-                  {props.item.notes}
-                </a>
-              </Show>
-            </div>
-          </Show>
-          <Show when={props.writable && linking()}>
-            <form class="mt-2 flex gap-1" onSubmit={submitLink}>
-              <label class="sr-only" for={`todo-link-${props.item.id}`}>
-                <T>Link URL</T>
-              </label>
-              <Input
-                id={`todo-link-${props.item.id}`}
-                class="h-8 w-full text-xs"
-                type="url"
-                placeholder={t(msg("Paste an issue, PR or screenshot URL"))}
-                value={url()}
-                onInput={(e) => {
-                  setUrl(e.currentTarget.value)
-                }}
-              />
-              <Button
-                type="submit"
-                size="sm"
-                disabled={!url().trim() || addLink.isPending}
-              >
-                <T>Link</T>
-              </Button>
-            </form>
+                  <a
+                    class="inline-flex max-w-full rounded-lg bg-muted px-2 py-1 hover:bg-accent"
+                    href={props.item.notes}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {props.item.notes}
+                  </a>
+                </Show>
+              </div>
+            </Show>
+            <Show when={props.writable && linking()}>
+              <form class="mt-2 flex gap-1" onSubmit={submitLink}>
+                <label class="sr-only" for={`todo-link-${props.item.id}`}>
+                  <T>Link URL</T>
+                </label>
+                <Input
+                  id={`todo-link-${props.item.id}`}
+                  class="h-8 w-full text-xs"
+                  type="url"
+                  placeholder={t(msg("Paste an issue, PR or screenshot URL"))}
+                  value={url()}
+                  onInput={(e) => {
+                    setUrl(e.currentTarget.value)
+                  }}
+                />
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={!url().trim() || addLink.isPending}
+                >
+                  <T>Link</T>
+                </Button>
+              </form>
+            </Show>
           </Show>
         </div>
       </div>
-      <div class="mt-1 flex flex-wrap items-center justify-end gap-1">
-        <Button
-          class="mr-auto text-xs"
-          variant="ghost"
-          size="sm"
-          aria-expanded={expanded() ? "true" : "false"}
-          onClick={() => setExpanded(!expanded())}
-        >
-          <T>Activity</T>
-        </Button>
-        <Show when={props.writable}>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={t(msg("Link {{title}} to an issue"), {
-              title: props.item.title,
-            })}
-            aria-expanded={linking() ? "true" : "false"}
-            onClick={() => {
-              setLinking(!linking())
-            }}
-          >
-            <Link2 class="h-4 w-4" aria-hidden="true" />
-          </Button>
-          <Show when={!done()}>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={
-                doing()
-                  ? t(msg("Move {{title}} back to To Do"), {
-                      title: props.item.title,
-                    })
-                  : t(msg("Start {{title}}"), { title: props.item.title })
-              }
-              onClick={() => props.onStatus(doing() ? "open" : "doing")}
-            >
-              <Show
-                when={doing()}
-                fallback={<Play class="h-4 w-4" aria-hidden="true" />}
-              >
-                <Undo2 class="h-4 w-4" aria-hidden="true" />
-              </Show>
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={t(msg("Mark {{title}} won't do"), {
-                title: props.item.title,
-              })}
-              onClick={() => props.onStatus("dropped")}
-            >
-              <X class="h-4 w-4" aria-hidden="true" />
-            </Button>
-          </Show>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={t(msg("Delete {{title}}"), { title: props.item.title })}
-            onClick={() => props.onDelete()}
-          >
-            <Trash2 class="h-4 w-4" aria-hidden="true" />
-          </Button>
-        </Show>
-      </div>
       <Show when={expanded()}>
         <Show when={props.writable}>
-          <IssueEditor item={props.item} />
+          <div class="mt-3 flex flex-wrap items-center gap-1 border-t pt-2">
+            <IssueEditor item={props.item} />
+            <TodoAction
+              icon="link"
+              label={t(msg("Link {{title}} to an issue"), {
+                title: props.item.title,
+              })}
+              hint={t(msg("Add link"))}
+              expanded={linking()}
+              onClick={() => setLinking(!linking())}
+            />
+            <Show when={!done()}>
+              <TodoAction
+                icon={doing() ? "back" : "start"}
+                label={
+                  doing()
+                    ? t(msg("Move {{title}} back to To Do"), {
+                        title: props.item.title,
+                      })
+                    : t(msg("Start {{title}}"), { title: props.item.title })
+                }
+                hint={
+                  doing() ? t(msg("Move back to To Do")) : t(msg("Start work"))
+                }
+                onClick={() => props.onStatus(doing() ? "open" : "doing")}
+              />
+              <TodoAction
+                icon="remove"
+                label={t(msg("Mark {{title}} won't do"), {
+                  title: props.item.title,
+                })}
+                hint={t(msg("Won’t do"))}
+                onClick={() => props.onStatus("dropped")}
+              />
+            </Show>
+            <div class="ml-auto">
+              <TodoAction
+                icon="trash"
+                label={t(msg("Delete {{title}}"), { title: props.item.title })}
+                hint={t(msg("Delete issue"))}
+                onClick={props.onDelete}
+              />
+            </div>
+          </div>
         </Show>
-        <Show when={props.detail && props.writable && props.item.key}>
+        <Show when={props.writable && props.item.key}>
           <CodeHandoff
             graph={props.graph}
             alias={props.alias}
@@ -1112,6 +1118,7 @@ function Activity(props: { graph: string; id: string; writable: boolean }) {
 }
 
 function IssueEditor(props: { item: Todo }) {
+  const t = useT()
   const { user } = useAuth()
   const expectedUserID = user()?.uid
   const update = useUpdateTodo()
@@ -1160,12 +1167,14 @@ function IssueEditor(props: { item: Todo }) {
     <Show
       when={editing()}
       fallback={
-        <Button type="button" size="sm" variant="ghost" onClick={begin}>
-          <T>Edit details</T>
-        </Button>
+        <TodoAction
+          icon="pencil"
+          label={t(msg("Edit details"))}
+          onClick={begin}
+        />
       }
     >
-      <form class="mt-2 space-y-2 text-sm" onSubmit={save}>
+      <form class="order-last mt-2 w-full space-y-2 text-sm" onSubmit={save}>
         <label class="block">
           <T>Issue title</T>
           <textarea
@@ -1204,7 +1213,7 @@ function IssueEditor(props: { item: Todo }) {
           <Button
             size="sm"
             type="button"
-            variant="ghost"
+            variant="secondary"
             disabled={update.isPending}
             onClick={() => setEditing(false)}
           >

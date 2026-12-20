@@ -130,6 +130,7 @@ export function CreateSpaceDialog(props: CreateSpaceDialogProps) {
   const companiesQuery = useCompanies()
   const [name, setName] = createSignal("")
   const [description, setDescription] = createSignal("")
+  const [ownersOnly, setOwnersOnly] = createSignal(false)
   const [location, setLocation] = createSignal("personal")
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let nameRef: HTMLInputElement | undefined
@@ -226,6 +227,7 @@ export function CreateSpaceDialog(props: CreateSpaceDialogProps) {
       if (!isOpen) return
       setName("")
       setDescription("")
+      setOwnersOnly(false)
       const orgIds = new Set(
         untrack(orgOptions).map((opt) => opt.value.slice("company:".length))
       )
@@ -269,6 +271,7 @@ export function CreateSpaceDialog(props: CreateSpaceDialogProps) {
               name: trimmed,
               ...(trimmedDesc ? { description: trimmedDesc } : {}),
               ...(companyId ? { companyId } : {}),
+              ...(ownersOnly() ? { ownersOnly: true } : {}),
               ...(parent ? { parent } : {}),
             }
       const res = await createSpace.mutate(payload)
@@ -355,7 +358,10 @@ export function CreateSpaceDialog(props: CreateSpaceDialogProps) {
               disabled={createSpace.isPending}
               aria-label={t(msg("Space location"))}
               data-testid="create-space-location"
-              onChange={(event) => setLocation(event.currentTarget.value)}
+              onChange={(event) => {
+                setOwnersOnly(false)
+                setLocation(event.currentTarget.value)
+              }}
             >
               <option value="personal">{t(msg("Personal"))}</option>
               <Show when={orgOptions().length > 0}>
@@ -378,6 +384,35 @@ export function CreateSpaceDialog(props: CreateSpaceDialogProps) {
               </Show>
             </select>
           </label>
+          <Show
+            when={loadedCompanies()?.some(
+              (company) =>
+                company.kind === "company" &&
+                company.role === "owner" &&
+                location() === `company:${company.id}`
+            )}
+          >
+            <label class="flex cursor-pointer items-start gap-3 rounded-lg border border-border p-3">
+              <input
+                type="checkbox"
+                class="mt-1 size-4 accent-primary"
+                checked={ownersOnly()}
+                disabled={createSpace.isPending}
+                onChange={(event) => setOwnersOnly(event.currentTarget.checked)}
+              />
+              <span class="space-y-1">
+                <span class="block text-sm font-medium">
+                  <T>Organization owners only</T>
+                </span>
+                <span class="block text-xs text-muted-foreground">
+                  <T>
+                    Admins and other members cannot open this Space. You cannot
+                    share it or add subspaces.
+                  </T>
+                </span>
+              </span>
+            </label>
+          </Show>
 
           <label class="block space-y-1">
             <span class={fieldLabelClass}>
