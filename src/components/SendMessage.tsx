@@ -10445,6 +10445,19 @@ export default function SendMessage(props: SendMessageProps) {
     }
     return true
   }
+  // One tap on a touch follow-up suggestion sends it (FB-146). The draft is
+  // empty here (canAcceptWholePrompt), so the suggestion is the whole message.
+  // Focus stays where it is: focusing the field would only raise the phone
+  // keyboard for a message that is already on its way.
+  const sendPromptSuggestion = () => {
+    if (!canAcceptWholePrompt()) return false
+    const accepted = promptSuggestions.accept()
+    if (accepted === null) return false
+    setComposerText(accepted)
+    flush()
+    void handleSubmit()
+    return true
+  }
   const textareaClass = createMemo(() =>
     cn(
       "resize-none w-full px-3 py-2.5 pr-12 rounded-lg transition-all", // Added pr-12 for button space
@@ -12265,6 +12278,7 @@ export default function SendMessage(props: SendMessageProps) {
                   scrollTop={composerScrollTop()}
                   onHeight={setPromptGhostHeight}
                   onAccept={acceptPromptSuggestion}
+                  onSend={sendPromptSuggestion}
                   onDismiss={() => {
                     // Read focus first: hiding the row can drop it on <body>.
                     const fromActions = !!document.activeElement?.closest?.(
