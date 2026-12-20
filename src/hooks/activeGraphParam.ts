@@ -82,10 +82,13 @@ function onlyGraphChanges(
   return before.toString() === after.toString()
 }
 
+// Every applied navigation clears the marker, so a switch that never landed
+// can't swallow a later navigation to the same URL.
 export function consumeGraphSwitchNavigation(destination: string): boolean {
-  if (switchDestination !== destination) return false
+  if (switchDestination === undefined) return false
+  const matches = switchDestination === destination
   switchDestination = undefined
-  return true
+  return matches
 }
 
 let projectLocation: ((search: string) => void) | undefined
