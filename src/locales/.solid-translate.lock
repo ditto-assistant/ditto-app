@@ -79101,6 +79101,82 @@
     "Waiting for the next matching search. Leaving this view cancels permission.": {
       "hash": "5996caf2ad0a03e6",
       "source": "Waiting for the next matching search. Leaving this view cancels permission."
+    },
+    "After connecting Gmail or Calendar, you can answer Ditto’s scan question right in chat. Setup wraps up when you make your first choice or start a conversation, so you can get to using Ditto sooner.": {
+      "hash": "b1e73e1a94ebc6f6",
+      "source": "After connecting Gmail or Calendar, you can answer Ditto’s scan question right in chat. Setup wraps up when you make your first choice or start a conversation, so you can get to using Ditto sooner."
+    },
+    "Allow one matching search on your device": {
+      "hash": "455b94099a34ecb3",
+      "source": "Allow one matching search on your device"
+    },
+    "Answer scan questions inline": {
+      "hash": "d1c2763c797778ea",
+      "source": "Answer scan questions inline"
+    },
+    "Ask Ditto about shared notes": {
+      "hash": "ad5317ace1734228",
+      "source": "Ask Ditto about shared notes"
+    },
+    "Ask private follow-up questions about published notes or a topic and get answers with links to sources. Your chat stays private and clears when you leave or change topics.": {
+      "hash": "8bd292f2f63ee4f2",
+      "source": "Ask private follow-up questions about published notes or a topic and get answers with links to sources. Your chat stays private and clears when you leave or change topics."
+    },
+    "Connect Gmail or Google Calendar. I can search, draft, or schedule when you ask, and I check with you before I send, delete or change anything.": {
+      "hash": "56322ee407b30a79",
+      "source": "Connect Gmail or Google Calendar. I can search, draft, or schedule when you ask, and I check with you before I send, delete or change anything."
+    },
+    "Do you want me to scan your inbox?": {
+      "hash": "6175445bce1f919f",
+      "source": "Do you want me to scan your inbox?"
+    },
+    "Explore shared notes privately": {
+      "hash": "f1004f12340870c8",
+      "source": "Explore shared notes privately"
+    },
+    "Files on shared pages appear once, with their public labels and dates, so you can find the right item more easily.": {
+      "hash": "378311513500ec46",
+      "source": "Files on shared pages appear once, with their public labels and dates, so you can find the right item more easily."
+    },
+    "Find files on shared pages": {
+      "hash": "713c90dad6be98d6",
+      "source": "Find files on shared pages"
+    },
+    "Finish setup from chat": {
+      "hash": "e753de2f5f32c49a",
+      "source": "Finish setup from chat"
+    },
+    "Go": {
+      "hash": "6cc8519b91584e8b",
+      "source": "Go"
+    },
+    "Google Calendar is connected.": {
+      "hash": "f2de4b5015275549",
+      "source": "Google Calendar is connected."
+    },
+    "I couldn’t start the scan. Try again or skip.": {
+      "hash": "809d3406936ff78c",
+      "source": "I couldn’t start the scan. Try again or skip."
+    },
+    "Search privately from a scheduled workflow": {
+      "hash": "eccefcd119f02a81",
+      "source": "Search privately from a scheduled workflow"
+    },
+    "Shared maps now keep labels within the map, and invalid links no longer disrupt the page.": {
+      "hash": "03946a5a9aac5871",
+      "source": "Shared maps now keep labels within the map, and invalid links no longer disrupt the page."
+    },
+    "View shared maps on any screen": {
+      "hash": "169ea09710985e55",
+      "source": "View shared maps on any screen"
+    },
+    "Want me to take a look through your calendar?": {
+      "hash": "3a76ca1d5f585913",
+      "source": "Want me to take a look through your calendar?"
+    },
+    "When a scheduled workflow asks to search memory, you can let your device run that same search once when the workflow runs again. Results stay on your device, and leaving the view or waiting 15 minutes ends the permission.": {
+      "hash": "d62b06cd4b77bd8b",
+      "source": "When a scheduled workflow asks to search memory, you can let your device run that same search once when the workflow runs again. Results stay on your device, and leaving the view or waiting 15 minutes ends the permission."
     }
   }
 }
