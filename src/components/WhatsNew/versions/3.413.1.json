@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Navigate large courses more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep long lesson series organized",
+          "description": "Large course folders containing multiple lesson series are now split into separate modules, making lessons easier to browse. The composer also no longer shows a billing disclaimer while you work through a course."
+        }
+      ]
+    }
+  ]
+}
