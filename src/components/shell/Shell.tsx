@@ -121,6 +121,7 @@ import {
   setRightSidebarFullscreen,
   setRightSidebarOpen,
 } from "@/hooks/useArtifactViewer"
+import { floatingChatYielded } from "./floatingChatYield"
 import { msg, T, useT } from "@/i18n"
 import {
   activateModalFocusTrap,
@@ -515,6 +516,8 @@ export default function Shell(props: ShellProps) {
     () => [nativeChat(), minimized()] as const,
     ([overlay, mini]) => overlay?.update(mini)
   )
+  // An artifact chat open over the full view stands in for the mini chat.
+  const chatYielded = () => floating() && floatingChatYielded()
   const docked = () => stageWidth() >= 720 && !floating()
   createEffect(showDockedLocalBrowser, (open) => {
     if (!open) setBrowserFull(false)
@@ -1399,6 +1402,7 @@ export default function Shell(props: ShellProps) {
           data-floating={
             floating() ? (minimized() ? "mini" : "open") : undefined
           }
+          data-chat-yielded={chatYielded() ? "true" : undefined}
           style={{
             "padding-right":
               showDockedLocalBrowser() && !fullBrowser()
@@ -1430,6 +1434,7 @@ export default function Shell(props: ShellProps) {
             id="main-content"
             class="main-content"
             tabindex="-1"
+            inert={chatYielded() ? true : undefined}
           >
             <Show when={floating()}>
               <button

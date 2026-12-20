@@ -3160,6 +3160,16 @@ html:not(.dark) .studio-shell.product-shell {
   color: var(--app-ink);
   font-size: 14px;
 }
+/* The artifact's own chat is open in its place (FB-152). Hide the window
+   without unmounting #main-content, so the feed, scroll and draft survive. */
+.studio-shell.product-shell
+  .shell-stage[data-floating][data-chat-yielded]
+  > main#main-content {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  animation: none;
+}
 .shell-stage[data-floating="mini"] .shell-main-layer {
   /* Some composer controls set visibility locally. Hide the whole layer
      together without unmounting the feed or dropping a draft. */
