@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   comment: vi.fn(),
   read: vi.fn(),
   write: vi.fn(),
+  save: vi.fn(),
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
@@ -38,6 +39,7 @@ vi.mock("@/lib/composerDrafts", () => ({
 vi.mock("@/hooks/useTodos", () => ({
   useCommentTodo: () => ({ mutate: mocks.comment }),
 }))
+vi.mock("@/lib/artifactDownloads", () => ({ downloadBlob: mocks.save }))
 vi.mock("@/lib/errors", () => ({ notifyError: vi.fn() }))
 vi.mock("@/lib/fetch", () => ({ fetchWithDittoHeadersForUser: mocks.fetch }))
 vi.mock("@/api/agentArtifacts", () => ({
@@ -95,10 +97,11 @@ it("does not fetch until requested and rejects non-raster content", async () => 
   await waitFor(() =>
     expect(mocks.fetch).toHaveBeenCalledWith(
       { uid: "alice" },
-      `main/${id}/${graph}`,
+      expect.any(Function),
       expect.objectContaining({ redirect: "error", cache: "no-store" })
     )
   )
+  expect(mocks.fetch.mock.calls[0][1]("alice")).toBe(`main/${id}/${graph}`)
   expect(screen.queryByRole("img")).toBeNull()
 })
 it("cancels an oversized stream without a length header", async () => {
@@ -200,4 +203,29 @@ it("preserves occupied Space drafts and clears the warning after another tab rem
   expect(mocks.write).not.toHaveBeenCalled()
   window.dispatchEvent(new Event("storage"))
   await waitFor(() => expect(screen.queryByRole("status")).toBeNull())
+})
+
+it("uses the authenticated API builder for downloads and preserves every byte", async () => {
+  const source = {
+    provider: "jira",
+    url: "https://example.atlassian.net/browse/QA-1",
+    id: "ref",
+    artifactId: id,
+    fileName: "test.png",
+  }
+  const original = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 1, 255])
+  mocks.fetch.mockResolvedValueOnce(
+    new Response(original, { headers: { "content-type": "image/png" } })
+  )
+  render(() => (
+    <ImportedEvent source={source} graph={graph} at="" body="Review this" />
+  ))
+  fireEvent.click(screen.getByRole("button", { name: "test.png" }))
+  await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce())
+  const [actor, build] = mocks.fetch.mock.calls[0]
+  expect(actor.uid).toBe("alice")
+  expect(build("alice")).toBe(`main/${id}/${graph}`)
+  expect(
+    new Uint8Array(await mocks.save.mock.calls[0][0].arrayBuffer())
+  ).toEqual(original)
 })

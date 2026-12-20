@@ -174,9 +174,14 @@ export function ScreenshotPreview(props: {
     const current = () =>
       !controller.signal.aborted && user()?.uid === actor.uid
     try {
+      const endpoint = agentArtifactContentPath(
+        "main",
+        props.artifactId,
+        props.graph
+      )
       const response = await fetchWithDittoHeadersForUser(
         actor,
-        agentArtifactContentPath("main", props.artifactId, props.graph),
+        () => endpoint,
         {
           method: "GET",
           cache: "no-store",

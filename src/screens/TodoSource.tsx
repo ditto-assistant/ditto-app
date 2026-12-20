@@ -180,11 +180,12 @@ function AttachmentDownload(props: {
       !controller.signal.aborted && actor.uid === user()?.uid
     setPending(true)
     try {
+      const endpoint = agentArtifactContentPath("main", props.id, props.graph, {
+        download: true,
+      })
       const response = await fetchWithDittoHeadersForUser(
         actor,
-        agentArtifactContentPath("main", props.id, props.graph, {
-          download: true,
-        }),
+        () => endpoint,
         { cache: "no-store", signal: controller.signal, redirect: "error" }
       )
       const blob = await boundedAttachment(response, 25 * 1024 * 1024)
