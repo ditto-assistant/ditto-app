@@ -160,6 +160,38 @@ describe("buildCourseOutline", () => {
     const outline = buildCourseOutline([audio("x", "/M/L 1.mp3")])
     expect(resumeLesson(outline)).toMatchObject({ started: false })
   })
+
+  it("splits large multi-series folders into per-series modules in track order", () => {
+    const files: CourseFile[] = []
+    for (let cd = 1; cd <= 3; cd++) {
+      for (let tr = 1; tr <= 4; tr++) {
+        files.push(
+          audio(`c${cd}t${tr}`, `/Big Pack/Sample CD ${cd} Track ${tr}.mp3`)
+        )
+      }
+    }
+    files.push(audio("b1", "/Big Pack/Bonus Series Track 1.mp3"))
+    files.push(audio("b2", "/Big Pack/Bonus Series Track 2.mp3"))
+    const outline = buildCourseOutline(files)
+    expect(outline.modules.map((m) => m.title)).toEqual([
+      "Bonus Series",
+      "Sample CD 1",
+      "Sample CD 2",
+      "Sample CD 3",
+    ])
+    expect(outline.modules[1]!.lessons.map((l) => l.file.id)).toEqual([
+      "c1t1",
+      "c1t2",
+      "c1t3",
+      "c1t4",
+    ])
+    expect(outline.modules[1]!.lessons.map((l) => l.title)).toEqual([
+      "Track 1",
+      "Track 2",
+      "Track 3",
+      "Track 4",
+    ])
+  })
 })
 
 describe("formatLessonDuration", () => {
