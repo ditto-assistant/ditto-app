@@ -1,5 +1,6 @@
 import { type QueryClient, useQueryClient } from "@tanstack/solid-query"
 import { type Accessor, createEffect, createSignal } from "solid-js"
+import { offerScan } from "@/lib/connectorScan"
 import { toast } from "@/lib/toast"
 import {
   cancelPendingComposioConnection,
@@ -657,14 +658,15 @@ export function useComposioConnectionCompletion(
             toast.info(
               "This account is already connected. Use the existing account."
             )
-          else if (result.ok.status === "active")
-            toast.success(
-              t(msg("{{appName}} connected."), {
-                appName: pending.name ?? pending.slug,
-              }),
-              { id: `composio-connected:${uid}:${pending.id}` }
-            )
-          else if (pending.reconnect)
+          else if (result.ok.status === "active") {
+            if (!offerScan(uid, pending))
+              toast.success(
+                t(msg("{{appName}} connected."), {
+                  appName: pending.name ?? pending.slug,
+                }),
+                { id: `composio-connected:${uid}:${pending.id}` }
+              )
+          } else if (pending.reconnect)
             toast.error(
               t(msg("Couldn't reconnect {{appName}}. Try again."), {
                 appName: pending.name ?? pending.slug,

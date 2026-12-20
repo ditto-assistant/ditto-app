@@ -1,0 +1,134 @@
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  onCleanup,
+  Show,
+} from "solid-js"
+import { completeComposioConnection } from "@/api/composio"
+import { Button } from "@/components/ui/button"
+import { msg, useT } from "@/i18n"
+import { track } from "@/lib/analytics"
+import { dismissScan, scanKey, scanOffers } from "@/lib/connectorScan"
+
+/** Keep the optional question within reach while the transcript loads or scrolls. */
+export default function ConnectorScanQuestion(props: {
+  uid: string
+  threadId: string
+  kgID: string
+}) {
+  const t = useT()
+  const [refresh, setRefresh] = createSignal(0)
+  const [sending, setSending] = createSignal("")
+  const [failed, setFailed] = createSignal("")
+  const offer = createMemo(() => {
+    refresh()
+    return scanOffers(props.uid).find(
+      (row) => row.threadId === props.threadId && row.kgID === props.kgID
+    )
+  })
+  const sync = (event: StorageEvent) => {
+    if (!event.key || event.key === scanKey(props.uid)) setRefresh((n) => n + 1)
+  }
+  window.addEventListener("storage", sync)
+  onCleanup(() => window.removeEventListener("storage", sync))
+  createEffect(
+    () => offer()?.id,
+    (id) => {
+      const row = offer()
+      if (!id || !row) return
+      track(
+        row.slug === "gmail" ? "Gmail Scan Offered" : "Calendar Scan Offered"
+      )
+      const timer = setTimeout(
+        () => setRefresh((n) => n + 1),
+        Math.max(0, row.expires - Date.now())
+      )
+      return () => clearTimeout(timer)
+    }
+  )
+  const answer = async (go: boolean) => {
+    const row = offer()
+    const uid = props.uid
+    if (!uid || !row || sending()) return
+    if (!scanOffers(uid).some((item) => item.id === row.id)) {
+      setRefresh((n) => n + 1)
+      return
+    }
+    const gmail = row.slug === "gmail"
+    if (!go) {
+      track(gmail ? "Gmail Scan Skipped" : "Calendar Scan Skipped")
+      dismissScan(uid, row.id)
+      return
+    }
+    setSending(row.id)
+    setFailed("")
+    track(gmail ? "Gmail Scan Accepted" : "Calendar Scan Accepted")
+    try {
+      const result = await completeComposioConnection(
+        uid,
+        row.slug,
+        row.id,
+        { threadId: row.threadId, kgID: row.kgID },
+        "yes"
+      )
+      if (
+        result.ok?.status === "active" &&
+        !result.ok.reused &&
+        result.ok.connectedAccountId === row.id
+      )
+        dismissScan(uid, row.id)
+      else setFailed(row.id)
+    } catch {
+      setFailed(row.id)
+    } finally {
+      setSending("")
+    }
+  }
+  return (
+    <Show when={offer()}>
+      {(row) => (
+        <section
+          class="mx-auto mb-2 max-w-2xl px-3"
+          aria-label={t(msg("Ditto"))}
+          aria-live="polite"
+        >
+          <div class="rounded-2xl rounded-bl-sm bg-muted px-4 py-3 text-foreground">
+            <p class="mb-1 text-xs font-semibold text-muted-foreground">
+              Ditto
+            </p>
+            <p>
+              {row().slug === "gmail"
+                ? t(msg("Do you want me to scan your inbox?"))
+                : t(msg("Want me to take a look through your calendar?"))}
+            </p>
+            <Show when={failed() === row().id}>
+              <p role="alert">
+                {t(msg("I couldn’t start the scan. Try again or skip."))}
+              </p>
+            </Show>
+            <div class="mt-2 flex gap-2">
+              <Button
+                type="button"
+                class="min-h-11 flex-1"
+                variant="outline"
+                disabled={!!sending()}
+                onClick={() => void answer(false)}
+              >
+                {t(msg("Skip"))}
+              </Button>
+              <Button
+                type="button"
+                class="min-h-11 flex-1"
+                disabled={!!sending()}
+                onClick={() => void answer(true)}
+              >
+                {sending() === row().id ? t(msg("Starting…")) : t(msg("Go"))}
+              </Button>
+            </div>
+          </div>
+        </section>
+      )}
+    </Show>
+  )
+}

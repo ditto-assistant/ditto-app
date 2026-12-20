@@ -370,15 +370,17 @@ export function completeComposioConnection(
   userId: string,
   slug: string,
   connectionId: string,
-  replyTarget?: ComposioReplyTarget
+  replyTarget?: ComposioReplyTarget,
+  scan?: "yes"
 ) {
   const query = replyTarget
     ? "?" +
       new URLSearchParams({
         replyThreadId: replyTarget.threadId,
         replyKG: replyTarget.kgID,
-        ...(slug === "gmail" && replyTarget.gmailScan
-          ? { gmailScan: replyTarget.gmailScan }
+        ...(slug === "googlecalendar" && scan ? { calendarScan: scan } : {}),
+        ...(slug === "gmail" && (scan || replyTarget.gmailScan)
+          ? { gmailScan: scan ?? replyTarget.gmailScan }
           : {}),
       }).toString()
     : ""

@@ -83,10 +83,8 @@ export function connectedStarterCopy(
  *
  * Either answer is saved as the `inbox` step and then handed to Ditto, and the
  * chat moves into Main, where Ditto carries on:
- * - Connected: Ditto's own reply to the connection reads the inbox and
- *   suggests the apps it gets mail from; the suggested agents come next.
- * - No, I'm good: Ditto offers the chat apps it can help in instead
- *   (`onboarding.inbox_declined`), and the agents come after that.
+ * - Connected: an optional scan question appears above the composer.
+ * - Declined: messaging remains available as an optional follow-up.
  *
  * What it says about Gmail is what the connection does: with opt-in, Ditto
  * reads recent mail to find what needs the person (the app-connected reply);
@@ -111,7 +109,8 @@ export default function InboxFirstSetup() {
   const ctx = {
     t,
     uid: () => user()?.uid,
-    save: (body: Parameters<typeof patch.mutate>[0]) => patch.mutate(body),
+    save: (body: Parameters<typeof patch.mutate>[0]) =>
+      patch.mutate(body.steps?.inbox ? { ...body, completed: true } : body),
     // A card is written straight into Main with no live event; a turn
     // streams, and refetching it as well costs nothing.
     delivered: (delivery: { threadId?: string }) =>
@@ -163,10 +162,9 @@ export default function InboxFirstSetup() {
             data-testid="setup-inbox-what"
           >
             <T>
-              You can choose an inbox scan when you connect Gmail. Connect
-              Google Calendar to see what’s coming up. I can also search, draft,
-              or schedule when you ask, and I check with you before I send,
-              delete or change anything.
+              Connect Gmail or Google Calendar. I can search, draft, or schedule
+              when you ask, and I check with you before I send, delete or change
+              anything.
             </T>
           </p>
           <Show when={answer() === null}>
@@ -292,10 +290,7 @@ export default function InboxFirstSetup() {
                   </Show>
                 }
               >
-                <T>
-                  Google Calendar is connected. Give me a moment to look through
-                  it.
-                </T>
+                <T>Google Calendar is connected.</T>
               </Show>
             </p>
           </div>

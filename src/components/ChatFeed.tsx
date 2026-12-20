@@ -307,6 +307,9 @@ import {
 import { useFilesDirectory } from "@/components/files/FilesDirectory"
 import { Glyph } from "@/components/shell/Brand"
 import HomeSurface, { EmptyThread } from "@/components/shell/HomeSurface"
+const ConnectorScanQuestion = lazy(
+  () => import("@/components/chat-message/ConnectorScanQuestion")
+)
 const PersistedSetupTranscript = lazy(
   () => import("@/components/onboarding/PersistedSetupTranscript")
 )
@@ -2946,6 +2949,23 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
               class={["primary-compose-shell", { hidden: !showComposer() }]}
               aria-hidden={showComposer() ? undefined : "true"}
             >
+              <Show
+                when={
+                  showComposer() &&
+                  !connectorDittoSession() &&
+                  activeGraph().ready &&
+                  activeGraph().canWrite &&
+                  authUser()?.uid
+                }
+              >
+                <OptionalLazyBoundary name="ConnectorScanQuestion">
+                  <ConnectorScanQuestion
+                    uid={authUser()?.uid ?? ""}
+                    threadId={activeThreadId() ?? "main"}
+                    kgID={activeGraph().kgID}
+                  />
+                </OptionalLazyBoundary>
+              </Show>
               <Show when={connectorDittoSession()}>
                 <span class="connector-private-context-label">
                   {t(msg("Private · thread included as context"))}
