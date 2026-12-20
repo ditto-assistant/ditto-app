@@ -1,4 +1,4 @@
-import DittoLogo from "../../src/components/brand/DittoLogo"
+import WordmarkOutline from "../../src/components/brand/WordmarkOutline"
 import type { JSX } from "@solidjs/web"
 import type { PageAppearance } from "./data"
 
@@ -81,7 +81,15 @@ export function Layout(props: {
         {!props.fullscreen && (
           <header class="share-bar">
             <a href={env.app} aria-label="Ditto">
-              <DittoLogo size="sm" />
+              <svg
+                viewBox="0 0 3077 732"
+                width="84"
+                height="20"
+                class="ditto-wordmark"
+                aria-hidden="true"
+              >
+                <WordmarkOutline />
+              </svg>
             </a>
             {props.profile ? (
               <div id="profile-controls" />
