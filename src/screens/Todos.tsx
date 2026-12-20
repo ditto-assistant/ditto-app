@@ -926,6 +926,9 @@ function TodoCard(props: {
         </Show>
       </div>
       <Show when={expanded()}>
+        <Show when={props.writable}>
+          <IssueEditor item={props.item} />
+        </Show>
         <Activity
           graph={props.graph}
           id={props.item.id}
@@ -1028,5 +1031,99 @@ function Activity(props: { graph: string; id: string; writable: boolean }) {
         </Show>
       </Show>
     </div>
+  )
+}
+
+function IssueEditor(props: { item: Todo }) {
+  const update = useUpdateTodo()
+  const [editing, setEditing] = createSignal(false)
+  const [title, setTitle] = createSignal("")
+  const [notes, setNotes] = createSignal("")
+  const [base, setBase] = createSignal({ id: "", title: "", notes: "" })
+  const begin = () => {
+    const { id, title, notes } = props.item
+    setBase({ id, title, notes })
+    setTitle(title)
+    setNotes(notes)
+    setEditing(true)
+  }
+  const conflict = () =>
+    base().id !== props.item.id ||
+    base().title !== props.item.title ||
+    base().notes !== props.item.notes
+  const changed = () => title() !== base().title || notes() !== base().notes
+  const save = async (event: SubmitEvent) => {
+    event.preventDefault()
+    if (conflict() || !changed() || !title().trim() || update.isPending) return
+    try {
+      await update.mutate({
+        id: base().id,
+        patch: {
+          ...(title() !== base().title ? { title: title() } : {}),
+          ...(notes() !== base().notes ? { notes: notes() } : {}),
+        },
+      })
+      setEditing(false)
+    } catch {
+      // The mutation reports the error. Keep both fields for retry.
+    }
+  }
+  return (
+    <Show
+      when={editing()}
+      fallback={
+        <Button type="button" size="sm" variant="ghost" onClick={begin}>
+          <T>Edit details</T>
+        </Button>
+      }
+    >
+      <form class="mt-2 space-y-2 text-sm" onSubmit={save}>
+        <label class="block">
+          <T>Issue title</T>
+          <textarea
+            class="block w-full rounded-md border p-2"
+            rows={2}
+            value={title()}
+            disabled={update.isPending}
+            onInput={(e) => setTitle(e.currentTarget.value)}
+          />
+        </label>
+        <label class="block">
+          <T>Description</T>
+          <textarea
+            class="block w-full rounded-md border p-2"
+            rows={6}
+            value={notes()}
+            disabled={update.isPending}
+            onInput={(e) => setNotes(e.currentTarget.value)}
+          />
+        </label>
+        <Show when={conflict()}>
+          <p role="alert">
+            <T>This issue changed. Copy your edits before reopening it.</T>
+          </p>
+        </Show>
+        <div class="flex gap-2">
+          <Button
+            size="sm"
+            type="submit"
+            disabled={
+              conflict() || !changed() || !title().trim() || update.isPending
+            }
+          >
+            <T>Save changes</T>
+          </Button>
+          <Button
+            size="sm"
+            type="button"
+            variant="ghost"
+            disabled={update.isPending}
+            onClick={() => setEditing(false)}
+          >
+            <T>Cancel</T>
+          </Button>
+        </div>
+      </form>
+    </Show>
   )
 }

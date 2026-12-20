@@ -440,6 +440,27 @@ describe("Space to-dos", () => {
       "Migrated"
     )
   })
+  it("edits the full description without rewriting the title", () => {
+    mocks.query.data = {
+      items: [todo({ id: "abc", title: "Keep this", notes: "Before" })],
+      extractionEnabled: false,
+    }
+    render(() => <Todos />)
+    fireEvent.click(screen.getByText("Activity"))
+    flush()
+    fireEvent.click(screen.getByText("Edit details"))
+    flush()
+    const notes = screen.getByLabelText("Description") as HTMLTextAreaElement
+    expect(notes.value).toBe("Before")
+    const body = "  " + "Details 🌎\n".repeat(2000) + "  "
+    fireEvent.input(notes, { target: { value: body } })
+    flush()
+    fireEvent.submit(notes.closest("form")!)
+    expect(mocks.update).toHaveBeenCalledWith({
+      id: "abc",
+      patch: { notes: body },
+    })
+  })
   it("shows comments and posts to the selected issue", () => {
     mocks.query.data = {
       items: [todo({ id: "abc" })],
