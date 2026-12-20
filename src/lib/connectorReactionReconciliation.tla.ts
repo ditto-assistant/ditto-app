@@ -31,9 +31,11 @@ let req1Value = ""
 let req2Id = 0
 let req2Value = ""
 
+let lastAction = "init" // "init" | "fail" | "other"
 let lastFailOutcome = "none" // "none" | "null" | "acknowledged" | "rollback"
 let lastFailExpired = false
 let lastFailAck = false
+let lastFailVisibleBefore = ""
 
 function isSeen(emoji: string): boolean {
   if (emoji === "") return seenEmpty
@@ -65,6 +67,7 @@ function beginTap(desired: string): void {
   intentExpiresAt = timers.clock + 1
   timers.schedule("expire", 1)
   visible = desired
+  lastAction = "other"
   if (latestSeq === 1) {
     req1Id = reqId
     req1Value = desired
@@ -91,6 +94,7 @@ export function fireExpiryTimer(): void {
   if (timers.fireDue("expire") === 0) return
   if (timers.clock < intentExpiresAt) return
   hasIntent = false
+  lastAction = "other"
 }
 
 function settleHttpOk(reqId: number, seq: number, msgVal: string): void {
@@ -99,15 +103,18 @@ function settleHttpOk(reqId: number, seq: number, msgVal: string): void {
   if (!hasIntent) {
     if (seq <= latestSeq) return
     visible = msgVal
+    lastAction = "other"
     return
   }
   if (timers.clock >= intentExpiresAt) return
   if (msgVal === intentDesired) {
     intentAck = true
     visible = msgVal
+    lastAction = "other"
     return
   }
   visible = intentDesired
+  lastAction = "other"
 }
 
 export function reconcileHttp1(): void {
@@ -123,11 +130,14 @@ function settleHttpFail(reqId: number, seq: number): void {
   if (!hasIntent || intentSeq !== seq) return
   const expired = timers.clock >= intentExpiresAt
   const ack = intentAck
+  lastAction = "fail"
   lastFailExpired = expired
   lastFailAck = ack
+  lastFailVisibleBefore = visible
   if (expired) {
     // Mirrors failConnectorReactionIntent: preserve acknowledged after expiry,
-    // otherwise return null so stale rollback never fires.
+    // otherwise return null so stale rollback never fires and intent stays for
+    // the expiry refresh timer.
     lastFailOutcome = ack ? "acknowledged" : "null"
     return
   }
@@ -149,6 +159,7 @@ export function failHttp2(): void {
 }
 
 export function socketFrameA(): void {
+  lastAction = "other"
   if (!hasIntent) {
     visible = "A"
     return
@@ -167,6 +178,7 @@ export function socketFrameA(): void {
 }
 
 export function socketStaleEmpty(): void {
+  lastAction = "other"
   if (!hasIntent) {
     visible = ""
     return
@@ -192,9 +204,15 @@ export function invActiveIntentPreservesVisible(): boolean {
 }
 
 export function invNoRollbackAfterExpiry(): boolean {
-  return !(lastFailExpired && lastFailOutcome === "rollback")
+  if (lastAction === "fail" && lastFailExpired) {
+    return visible === lastFailVisibleBefore && hasIntent
+  }
+  return true
 }
 
 export function invNoErrorReportedForAck(): boolean {
-  return !(lastFailAck && lastFailOutcome !== "acknowledged")
+  if (lastAction === "fail" && lastFailAck) {
+    return lastFailOutcome === "acknowledged" && hasIntent
+  }
+  return true
 }
