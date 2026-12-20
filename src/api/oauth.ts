@@ -164,16 +164,18 @@ export function classifyRedirectOrigin(
       const host = parsed.hostname.toLowerCase()
       const isLoopback =
         host === "localhost" ||
-        host === "127.0.0.1" ||
         host === "::1" ||
-        host === "[::1]"
+        host === "[::1]" ||
+        host.startsWith("127.")
       return {
         origin: parsed.origin,
         isDeviceCallback: isLoopback,
       }
     }
     return {
-      origin: `${parsed.protocol}//${parsed.host}${parsed.pathname}`,
+      origin: parsed.host
+        ? `${parsed.protocol}//${parsed.host}${parsed.pathname}`
+        : `${parsed.protocol}${parsed.pathname}`,
       isDeviceCallback: true,
     }
   } catch {

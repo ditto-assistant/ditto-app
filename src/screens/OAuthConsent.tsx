@@ -889,7 +889,13 @@ export default function OAuthConsent() {
               <T>Verified by Ditto</T>
             </div>
           </Show>
-          <Show when={profile() && profile()?.verified === false}>
+          <Show
+            when={
+              !retiredPartner() &&
+              hasValidParams() &&
+              profile()?.verified !== true
+            }
+          >
             <div
               class="mt-3 flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-left text-xs text-amber-900 dark:text-amber-200"
               data-testid="oauth-app-unverified-notice"

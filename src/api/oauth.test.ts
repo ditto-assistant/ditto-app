@@ -742,12 +742,22 @@ describe("classifyRedirectOrigin and ConsentProfileSchema", () => {
       origin: "http://127.0.0.1:53122",
       isDeviceCallback: true,
     })
+    expect(classifyRedirectOrigin("http://127.0.0.5:3000/callback")).toEqual({
+      origin: "http://127.0.0.5:3000",
+      isDeviceCallback: true,
+    })
     expect(classifyRedirectOrigin("http://localhost:8080/cb")).toEqual({
       origin: "http://localhost:8080",
       isDeviceCallback: true,
     })
     expect(classifyRedirectOrigin("omnisynth://oauth/callback")).toEqual({
       origin: "omnisynth://oauth/callback",
+      isDeviceCallback: true,
+    })
+    expect(
+      classifyRedirectOrigin("com.example.app:/oauth2redirect/provider")
+    ).toEqual({
+      origin: "com.example.app:/oauth2redirect/provider",
       isDeviceCallback: true,
     })
   })
