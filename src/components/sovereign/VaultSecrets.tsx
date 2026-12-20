@@ -168,6 +168,7 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
       session = opened
       setItems(rows)
       setFailed(false)
+      setInterrupted(false)
       armTimeout()
     } catch (e) {
       opened.close()
@@ -302,13 +303,12 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
                             ? "password"
                             : "failed"
                         )
+                    } finally {
+                      if (importing === active) importing = undefined
                     }
                     if (session !== active) return
                     const rows = await active.list()
-                    if (session === active) {
-                      importing = undefined
-                      setItems(rows)
-                    }
+                    if (session === active) setItems(rows)
                   })
                 }}
               >
