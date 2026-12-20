@@ -1,3 +1,8 @@
+import {
+  backgroundReaders,
+  hiddenReaders,
+  keepReaderWindow,
+} from "./backgroundReads"
 import { showComputerPermissionPanel } from "./computerPermissionPanel"
 import {
   app,
@@ -1518,6 +1523,7 @@ if (latestComputerUsePermissions) {
 let drained = false
 let quitting = false
 app.on("before-quit", (event) => {
+  quitting = true
   pendingDesktopOAuth?.handle.cancel()
   cancelGoogleMessagesSignIn("closed")
   try {
@@ -1544,7 +1550,6 @@ app.on("before-quit", (event) => {
   )
     return
   event.preventDefault()
-  quitting = true
   const runtime = localRuntime
   const chats = channelRuntime
   const computer = sharedComputerService
@@ -2102,8 +2107,6 @@ function createAppMenu(onCheckUpdates?: () => void): void {
 
 // Only the trusted primary renderer can keep its own Mac window alive.
 // No action, factor, result or account data crosses this IPC boundary.
-const hiddenReaders = new WeakSet<BrowserWindow>()
-const backgroundReaders = new WeakSet<WebContents>()
 ipcMain.handle("desktop:background-reads", (event, active: unknown) => {
   if (quitting || !trustedSender(event) || typeof active !== "boolean")
     return false
@@ -2136,27 +2139,8 @@ function createMainWindow(): BrowserWindow {
     }),
   })
   desktopAppWebContents.add(mainWindow.webContents)
-  if (process.platform === "darwin") {
-    const contents = mainWindow.webContents
-    const reset = () => {
-      backgroundReaders.delete(contents)
-    }
-    contents.on("render-process-gone", reset)
-    contents.on("did-start-navigation", (details) => {
-      if (details.isMainFrame && !details.isSameDocument) reset()
-    })
-    mainWindow.on("close", (event) => {
-      if (
-        !quitting &&
-        backgroundReaders.has(contents) &&
-        !contents.isDestroyed()
-      ) {
-        event.preventDefault()
-        hiddenReaders.add(mainWindow)
-        mainWindow.hide()
-      }
-    })
-  }
+  if (process.platform === "darwin")
+    keepReaderWindow(mainWindow, () => quitting)
   mainWindow.once("closed", () => {
     if (
       !BrowserWindow.getAllWindows().some(

@@ -1,3 +1,4 @@
+import { getErrorStatus } from "@/types/errors"
 import type {
   AutomationRun,
   getAutomationRun,
@@ -6,6 +7,18 @@ import type {
 } from "@/api/automations"
 import { localQueries } from "./deviceRecall"
 
+// Only list/detail can be retried. A receipt failure is always terminal.
+export function checkPollError(error: Error) {
+  const status = getErrorStatus(error)
+  if (
+    status === 408 ||
+    status === 429 ||
+    (status !== undefined && status >= 500) ||
+    (status === undefined && error instanceof TypeError)
+  )
+    return
+  throw error
+}
 export const recallWindow = 15 * 60_000
 
 export function repeatQueries(action: ProposedAction) {
@@ -48,14 +61,14 @@ export function waitForRecall(template: ProposedAction, gate: Gate) {
     try {
       const response = await gate.runs(userId, automationId)
       if (!valid()) return
-      if (response.err) throw response.err
+      if (response.err) return checkPollError(response.err)
       const next = response.ok.runs
         .filter(eligible)
         .sort((a, b) => Date.parse(a.startedAt!) - Date.parse(b.startedAt!))[0]
       if (!next) return
       const detail = await gate.detail(userId, next.id)
       if (!valid()) return
-      if (detail.err) throw detail.err
+      if (detail.err) return checkPollError(detail.err)
       const { run, actions } = detail.ok
       if (!eligible(run) || run.id !== next.id || actions.length !== 1) return
       const action = actions[0]

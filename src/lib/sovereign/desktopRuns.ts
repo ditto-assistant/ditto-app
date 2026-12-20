@@ -1,3 +1,4 @@
+import { checkPollError } from "./scheduledRecall"
 import { desktopJob, owner, setJobs } from "./desktopOwner"
 import { z } from "zod"
 import {
@@ -92,7 +93,8 @@ export function desktopPoll(template: ProposedAction, gate: Poll) {
       let ids = [runId]
       if (!first) {
         const list = await gate.runs(userId, automationId)
-        if (!gate.current() || list.err) return
+        if (!gate.current()) return
+        if (list.err) return checkPollError(list.err)
         ids = list.ok.runs
           .filter(
             (r) =>
@@ -109,7 +111,8 @@ export function desktopPoll(template: ProposedAction, gate: Poll) {
       for (const next of ids) {
         if (!gate.current()) return
         const d = await gate.detail(userId, next)
-        if (!gate.current() || d.err) return
+        if (!gate.current()) return
+        if (d.err) return checkPollError(d.err)
         const { run, actions } = d.ok
         const a = actions[0]
         if (
