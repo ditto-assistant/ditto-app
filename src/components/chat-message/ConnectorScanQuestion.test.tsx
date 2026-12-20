@@ -37,7 +37,7 @@ it.each(["gmail", "googlecalendar"])(
     ).toBeVisible()
     expect(complete).not.toHaveBeenCalled()
     complete
-      .mockResolvedValueOnce({ ok: { status: "pending" } })
+      .mockResolvedValueOnce({ ok: { status: "finished" } })
       .mockResolvedValueOnce({
         ok: { status: "active", connectedAccountId: "ca", reused: false },
       })
@@ -66,4 +66,18 @@ it("skips without a request, ignores reconnects and already answered grants", ()
     expect(screen.queryByRole("button")).toBeNull()
     expect(complete).not.toHaveBeenCalled()
   })
+})
+
+it("rechecks pending without another tap and retires a reused connection", async () => {
+  offerScan("me", { slug: "gmail", id: "ca", replyTarget: target })
+  complete
+    .mockResolvedValueOnce({ ok: { status: "pending" } })
+    .mockResolvedValueOnce({
+      ok: { status: "active", reused: true, connectedAccountId: "other" },
+    })
+  mount()
+  fireEvent.click(screen.getByText("Go"))
+  await waitFor(() => expect(scanOffers("me")).toEqual([]), { timeout: 3000 })
+  expect(complete).toHaveBeenCalledTimes(2)
+  expect(screen.queryByRole("alert")).toBeNull()
 })

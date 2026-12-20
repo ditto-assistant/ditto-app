@@ -4,6 +4,7 @@ import {
   createSignal,
   onCleanup,
   Show,
+  untrack,
 } from "solid-js"
 import { completeComposioConnection } from "@/api/composio"
 import { Button } from "@/components/ui/button"
@@ -35,7 +36,7 @@ export default function ConnectorScanQuestion(props: {
   createEffect(
     () => offer()?.id,
     (id) => {
-      const row = offer()
+      const row = untrack(offer)
       if (!id || !row) return
       track(
         row.slug === "gmail" ? "Gmail Scan Offered" : "Calendar Scan Offered"
@@ -47,6 +48,10 @@ export default function ConnectorScanQuestion(props: {
       return () => clearTimeout(timer)
     }
   )
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+  })
   const answer = async (go: boolean) => {
     const row = offer()
     const uid = props.uid
@@ -65,20 +70,35 @@ export default function ConnectorScanQuestion(props: {
     setFailed("")
     track(gmail ? "Gmail Scan Accepted" : "Calendar Scan Accepted")
     try {
-      const result = await completeComposioConnection(
-        uid,
-        row.slug,
-        row.id,
-        { threadId: row.threadId, kgID: row.kgID },
-        "yes"
-      )
-      if (
-        result.ok?.status === "active" &&
-        !result.ok.reused &&
-        result.ok.connectedAccountId === row.id
-      )
-        dismissScan(uid, row.id)
-      else setFailed(row.id)
+      // A provider may briefly lose sight of the verified account. Keep
+      // Go disabled during bounded rechecks and stop if the offer changes.
+      for (const delay of [0, 500, 1500, 3000]) {
+        if (delay) await new Promise((resolve) => setTimeout(resolve, delay))
+        if (
+          disposed ||
+          props.uid !== uid ||
+          offer()?.id !== row.id ||
+          !scanOffers(uid).some((item) => item.id === row.id)
+        )
+          return
+        const result = await completeComposioConnection(
+          uid,
+          row.slug,
+          row.id,
+          { threadId: row.threadId, kgID: row.kgID },
+          "yes"
+        )
+        if (result.ok?.status === "pending") continue
+        if (
+          result.ok?.status === "active" &&
+          (result.ok.reused || result.ok.connectedAccountId === row.id)
+        ) {
+          dismissScan(uid, row.id)
+          return
+        }
+        break
+      }
+      setFailed(row.id)
     } catch {
       setFailed(row.id)
     } finally {
