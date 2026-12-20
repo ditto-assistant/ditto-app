@@ -11,6 +11,7 @@ import { VaultSecrets } from "./VaultSecrets"
 const state = vi.hoisted(() => ({
   allowed: false as boolean | undefined,
   enabled: true,
+  configured: true,
   close: vi.fn(),
   open: vi.fn(),
   legacy: vi.fn(),
@@ -28,7 +29,10 @@ vi.mock("@/hooks/useSecrets", () => ({
   }),
   useSecretsKeyring: () => ({
     isSuccess: true,
-    data: { legacyPasswordAllowed: state.allowed },
+    data: {
+      legacyPasswordAllowed: state.allowed,
+      configured: state.configured,
+    },
   }),
 }))
 vi.mock("@/hooks/useSovereignMemory", () => ({
@@ -56,6 +60,7 @@ afterEach(() => {
   cleanup()
   state.allowed = false
   state.enabled = true
+  state.configured = true
   vi.clearAllMocks()
 })
 it("keeps the old form only for explicitly eligible accounts", () => {
@@ -163,4 +168,19 @@ it("discards an outstanding reveal across lock and unlock", async () => {
   await delayed
   await unlock()
   expect(screen.queryByText("stale plaintext")).toBeNull()
+})
+
+it("routes a new eligible account to one device-only vault", () => {
+  state.allowed = true
+  state.configured = false
+  mount()
+  expect(screen.getByText("Set up your vault in Memory privacy")).toBeTruthy()
+  expect(state.legacy).not.toHaveBeenCalled()
+})
+it("retains setup for accounts outside Sovereign", () => {
+  state.allowed = true
+  state.enabled = false
+  state.configured = false
+  mount()
+  expect(screen.getByText("Legacy setup")).toBeTruthy()
 })

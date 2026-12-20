@@ -47,7 +47,10 @@ export function VaultSecrets(props: {
             <Show
               when={
                 keyring.data?.legacyPasswordAllowed === false ||
-                (enabled() && status.isSuccess && status.data?.enrolled)
+                (enabled() &&
+                  (keyring.data?.configured !== true ||
+                    !status.isSuccess ||
+                    status.data?.enrolled))
               }
               fallback={props.children}
             >
