@@ -79045,6 +79045,18 @@
     "Review issues from connected services": {
       "hash": "a09962824c2012e6",
       "source": "Review issues from connected services"
+    },
+    "Get a clear message when a Space link cannot open": {
+      "hash": "14a7b9b668945741",
+      "source": "Get a clear message when a Space link cannot open"
+    },
+    "If a Space is removed, archived, or you no longer have access, Files now explains that it is unavailable instead of showing an empty memory map. Return to Personal Space, or restore an archived Space when that option is available.": {
+      "hash": "06f12e861ac86c7b",
+      "source": "If a Space is removed, archived, or you no longer have access, Files now explains that it is unavailable instead of showing an empty memory map. Return to Personal Space, or restore an archived Space when that option is available."
+    },
+    "Understand unavailable Spaces": {
+      "hash": "fc642cf8fb41fda4",
+      "source": "Understand unavailable Spaces"
     }
   }
 }
