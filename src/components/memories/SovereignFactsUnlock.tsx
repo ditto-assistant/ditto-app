@@ -8,6 +8,7 @@ import { passkeyVaultAvailable } from "@/lib/sovereign/passkey"
 import type { UnlockRequest } from "@/lib/sovereign/unlock"
 
 export function SovereignFactsUnlock(props: {
+  vault?: boolean
   unlock: (request: UnlockRequest) => Promise<void>
 }) {
   const t = useT()
@@ -42,11 +43,13 @@ export function SovereignFactsUnlock(props: {
   return (
     <div class="space-y-3">
       <h2 class="font-semibold">
-        <T>Unlock Sovereign Memory</T>
+        <Show when={props.vault} fallback={<T>Unlock Sovereign Memory</T>}>
+          <T>Unlock your vault</T>
+        </Show>
       </h2>
       <p class="text-sm text-muted-foreground">
         <Show
-          when={passkeyVaultAvailable()}
+          when={!props.vault && passkeyVaultAvailable()}
           fallback={
             <T>
               On a new device, go to Settings → Security to restore your vault

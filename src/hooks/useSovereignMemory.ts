@@ -118,6 +118,7 @@ export interface LocalDeviceView {
   platform: DevicePlatform
   tier: StorageTier
   /** A revocation this device started whose key rotation has not finished. */
+  pendingJoin?: boolean
   pendingRevocation: string | null
 }
 
@@ -136,6 +137,7 @@ export function useLocalSovereignDevice(enabled: Accessor<boolean>) {
         deviceId: device?.deviceId ?? null,
         platform: sovereignPlatform(),
         tier: await store().storageTier(),
+        pendingJoin: !!device && state?.pendingJoin === device.deviceId,
         pendingRevocation: state?.pendingRotation?.targetDeviceId ?? null,
       }
     },
@@ -146,6 +148,7 @@ function useInvalidateSovereign() {
   const client = useQueryClient()
   return () =>
     Promise.all([
+      client.invalidateQueries({ queryKey: ["secrets", "keyring"] }),
       client.invalidateQueries({ queryKey: [SOVEREIGN_STATUS_KEY] }),
       client.invalidateQueries({ queryKey: [SOVEREIGN_ROSTER_KEY] }),
       client.invalidateQueries({ queryKey: [SOVEREIGN_DEVICE_KEY] }),

@@ -1,0 +1,415 @@
+import { useSecretsKeyring, useSecretsList } from "@/hooks/useSecrets"
+import { createSignal, For, onCleanup, Show } from "solid-js"
+import { useAuth } from "@/hooks/useAuth"
+import { useFeaturesAnswer } from "@/hooks/useFeatures"
+import {
+  useSovereignMemoryEnabled,
+  useSovereignStatus,
+} from "@/hooks/useSovereignMemory"
+import { sovereignHttpTransport } from "@/api/sovereignMemory"
+import { SovereignFactsUnlock } from "@/components/memories/SovereignFactsUnlock"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { T } from "@/i18n"
+import { createBrowserDeviceStore } from "@/lib/sovereign/opfsStore"
+import { openSecretSession } from "@/lib/sovereign/secrets"
+import type { UnlockRequest } from "@/lib/sovereign/unlock"
+import type { JSX } from "@solidjs/web"
+
+export function VaultSecrets(props: {
+  children: JSX.Element
+  onSecurity: () => void
+}) {
+  const { user } = useAuth()
+  const answer = useFeaturesAnswer()
+  const keyring = useSecretsKeyring()
+  const enabled = useSovereignMemoryEnabled()
+  const status = useSovereignStatus(() => answer() === "current" && enabled())
+  return (
+    <Show when={user()?.uid} keyed>
+      {(uid) => (
+        <Show
+          when={answer() === "current"}
+          fallback={<T>Checking vault access…</T>}
+        >
+          <Show
+            when={
+              keyring.isSuccess &&
+              keyring.data?.legacyPasswordAllowed !== undefined
+            }
+            fallback={
+              <Button onClick={() => void keyring.refetch()}>
+                <T>Check vault access</T>
+              </Button>
+            }
+          >
+            <Show
+              when={
+                keyring.data?.legacyPasswordAllowed === false ||
+                (enabled() && status.isSuccess && status.data?.enrolled)
+              }
+              fallback={props.children}
+            >
+              <Show
+                when={enabled()}
+                fallback={<T>Your vault is unavailable on this device.</T>}
+              >
+                <Show
+                  when={status.isSuccess}
+                  fallback={
+                    <Button onClick={() => void status.refetch()}>
+                      <T>Check vault access</T>
+                    </Button>
+                  }
+                >
+                  <Show
+                    when={status.data?.enrolled}
+                    fallback={
+                      <Button onClick={props.onSecurity}>
+                        <T>Set up your vault in Memory privacy</T>
+                      </Button>
+                    }
+                  >
+                    <VaultItems uid={uid} onSecurity={props.onSecurity} />
+                  </Show>
+                </Show>
+              </Show>
+            </Show>
+          </Show>
+        </Show>
+      )}
+    </Show>
+  )
+}
+class VerificationFailure extends Error {}
+type Session = Awaited<ReturnType<typeof openSecretSession>>
+function VaultItems(props: { uid: string; onSecurity: () => void }) {
+  const { user } = useAuth()
+  const legacy = useSecretsList()
+  const [source, setSource] = createSignal<string>()
+  const [items, setItems] = createSignal<Awaited<
+    ReturnType<Session["list"]>
+  > | null>(null)
+  const [name, setName] = createSignal("")
+  const [value, setValue] = createSignal("")
+  const [editing, setEditing] = createSignal<string>()
+  const [busy, setBusy] = createSignal(false)
+  const [failed, setFailed] = createSignal<false | true | "verification">(false)
+  const [shown, setShown] = createSignal<{ id: string; value: string }>()
+  const [removing, setRemoving] = createSignal<string>()
+  let generation = 0
+  let session: Session | undefined
+  let hide: ReturnType<typeof setTimeout> | undefined
+  let timeout: ReturnType<typeof setTimeout> | undefined
+  const reset = () => {
+    setValue("")
+    setName("")
+    setEditing(undefined)
+    setSource(undefined)
+    setRemoving(undefined)
+    setShown(undefined)
+    clearTimeout(hide)
+  }
+  const lock = () => {
+    generation++
+    session?.close()
+    session = undefined
+    clearTimeout(timeout)
+    reset()
+    setBusy(false)
+    setItems(null)
+  }
+  const armTimeout = () => {
+    clearTimeout(timeout)
+    timeout = setTimeout(() => {
+      if (busy()) setFailed(true)
+      lock()
+    }, 120000)
+  }
+  const visibility = () => {
+    if (document.hidden) lock()
+  }
+  document.addEventListener("visibilitychange", visibility)
+  onCleanup(() => {
+    document.removeEventListener("visibilitychange", visibility)
+    lock()
+  })
+  const unlock = async (request: UnlockRequest) => {
+    const attempt = ++generation
+    const current = () => generation === attempt && user()?.uid === props.uid
+    const opened = await openSecretSession(
+      {
+        uid: props.uid,
+        transport: sovereignHttpTransport,
+        store: createBrowserDeviceStore(),
+        current,
+      },
+      request
+    )
+    try {
+      const rows = await opened.list()
+      if (!current()) {
+        opened.close()
+        return
+      }
+      session = opened
+      setItems(rows)
+      setFailed(false)
+      armTimeout()
+    } catch (e) {
+      opened.close()
+      throw e
+    }
+  }
+  const run = async (action: (active: Session) => Promise<void>) => {
+    if (!session || busy()) return
+    const attempt = generation
+    armTimeout()
+    setBusy(true)
+    try {
+      await action(session)
+    } catch (error) {
+      if (attempt === generation) {
+        lock()
+        setFailed(error instanceof VerificationFailure ? "verification" : true)
+      }
+    } finally {
+      if (attempt === generation) setBusy(false)
+    }
+  }
+  return (
+    <section class="space-y-4">
+      <h2 class="text-base font-semibold">
+        <T>Vault secrets</T>
+      </h2>
+      <p class="text-sm text-muted-foreground">
+        <T>
+          Your memories and secrets use one vault. Only your devices can open
+          these items. Cloud automations can’t use them.
+        </T>
+      </p>
+      <Show when={failed()}>
+        <p role="alert">
+          <Show
+            when={failed() === "verification"}
+            fallback={
+              <T>
+                Check your connection and unlock again to check your changes.
+              </T>
+            }
+          >
+            <T>
+              The saved value didn’t match. Keep your original copy and unlock
+              again to check the item.
+            </T>
+          </Show>
+        </p>
+      </Show>
+      <Show
+        when={items()}
+        fallback={
+          <>
+            <SovereignFactsUnlock unlock={unlock} vault />
+            <Button variant="outline" onClick={props.onSecurity}>
+              <T>Pair or restore this device</T>
+            </Button>
+          </>
+        }
+      >
+        <div class="flex items-center gap-3">
+          <Button variant="outline" onClick={lock}>
+            <T>Lock now</T>
+          </Button>
+          <T>Locks after two minutes or when hidden.</T>
+        </div>
+        <Show when={legacy.isError}>
+          <Button variant="outline" onClick={() => void legacy.refetch()}>
+            <T>Retry loading older secrets</T>
+          </Button>
+        </Show>
+        <Show when={legacy.isSuccess && legacy.data?.secrets.length}>
+          <section class="space-y-2">
+            <h3>
+              <T>Older secrets</T>
+            </h3>
+            <p>
+              <T>
+                Re-enter each value from your password manager. The original
+                stays in place. Access rules and automation permissions won’t
+                transfer.
+              </T>
+            </p>
+            <For each={legacy.isSuccess ? legacy.data?.secrets : []}>
+              {(row) => {
+                const origin = () => JSON.stringify([row.scope, row.name])
+                return (
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="break-all">
+                      {row.scope ? row.scope + " / " : ""}
+                      {row.name}
+                    </span>
+                    <Show
+                      when={!items()?.some((item) => item.source === origin())}
+                      fallback={<T>Saved in vault</T>}
+                    >
+                      <Button
+                        variant="outline"
+                        disabled={busy() || !!value()}
+                        onClick={() => {
+                          reset()
+                          setName(row.name)
+                          setSource(origin())
+                        }}
+                      >
+                        <T>Re-enter value</T>
+                      </Button>
+                    </Show>
+                  </div>
+                )
+              }}
+            </For>
+          </section>
+        </Show>
+        <For each={items()}>
+          {(row) => (
+            <div class="space-y-2 rounded-xl border border-border p-3">
+              <p class="break-all font-medium">{row.name}</p>
+              <Show when={shown()?.id === row.id}>
+                <code class="block break-all">{shown()?.value}</code>
+              </Show>
+              <div class="flex flex-wrap gap-2">
+                <Button
+                  variant="outline"
+                  disabled={busy()}
+                  onClick={() =>
+                    void run(async (active) => {
+                      if (shown()?.id === row.id) {
+                        setShown(undefined)
+                        return
+                      }
+                      const revealed = await active.reveal(row.id)
+                      if (session !== active) return
+                      setShown({ id: row.id, value: revealed })
+                      clearTimeout(hide)
+                      hide = setTimeout(() => setShown(undefined), 15000)
+                    })
+                  }
+                >
+                  <Show when={shown()?.id === row.id} fallback={<T>Reveal</T>}>
+                    <T>Hide</T>
+                  </Show>
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={busy()}
+                  onClick={() => {
+                    reset()
+                    setEditing(row.id)
+                    setName(row.name)
+                  }}
+                >
+                  <T>Replace</T>
+                </Button>
+                <Show
+                  when={removing() === row.id}
+                  fallback={
+                    <Button
+                      variant="outline"
+                      disabled={busy()}
+                      onClick={() => setRemoving(row.id)}
+                    >
+                      <T>Delete</T>
+                    </Button>
+                  }
+                >
+                  <Button
+                    disabled={busy()}
+                    onClick={() =>
+                      void run(async (active) => {
+                        await active.remove(row.id)
+                        const rows = await active.list()
+                        if (session !== active) return
+                        reset()
+                        setItems(rows)
+                      })
+                    }
+                  >
+                    <T>Confirm deletion</T>
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => setRemoving(undefined)}
+                  >
+                    <T>Cancel</T>
+                  </Button>
+                </Show>
+              </div>
+            </div>
+          )}
+        </For>
+        <form
+          class="space-y-3"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void run(async (active) => {
+              if (source() !== undefined) {
+                const entered = value()
+                const id = await active.save(
+                  name(),
+                  entered,
+                  undefined,
+                  source()
+                )
+                if ((await active.reveal(id)) !== entered)
+                  throw new VerificationFailure()
+              } else await active.save(name(), value(), editing())
+              const rows = await active.list()
+              if (session !== active) return
+              reset()
+              setItems(rows)
+            })
+          }}
+        >
+          <label>
+            <T>Secret name</T>
+            <Input
+              disabled={busy()}
+              required
+              maxlength={128}
+              autocomplete="off"
+              value={name()}
+              onInput={(e) => setName(e.currentTarget.value)}
+            />
+          </label>
+          <label>
+            <T>Secret value</T>
+            <Input
+              disabled={busy()}
+              required
+              maxlength={8192}
+              autocomplete="off"
+              type="password"
+              value={value()}
+              onInput={(e) => setValue(e.currentTarget.value)}
+            />
+          </label>
+          <Button type="submit" disabled={busy() || !name().trim() || !value()}>
+            <Show when={editing()} fallback={<T>Save secret</T>}>
+              <T>Replace secret</T>
+            </Show>
+          </Button>
+          <Show when={editing() || source()}>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy()}
+              onClick={reset}
+            >
+              <T>Cancel</T>
+            </Button>
+          </Show>
+        </form>
+      </Show>
+    </section>
+  )
+}

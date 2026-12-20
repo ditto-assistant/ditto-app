@@ -90,6 +90,19 @@ export default function SecurityKeysTabContent() {
   const passkeyManagementDisabled =
     nativeMobile || bundledDesktopPasskeysUnsupported
   const webAuthnAvailable = !passkeyManagementDisabled && isWebAuthnSupported()
+  const canOpenWindow =
+    bundledDesktopPasskeysUnsupported &&
+    !!window.dittoDesktop?.openPasskeySettings
+  const openPasskeySettings = async () => {
+    if (canOpenWindow) {
+      try {
+        if (await window.dittoDesktop?.openPasskeySettings?.()) return
+      } catch {
+        /* Browser fallback below. */
+      }
+    }
+    await openPasskeysInBrowser()
+  }
   const openPasskeysInBrowser = async () => {
     const url = `${shareableAppOrigin()}/settings/security-keys`
     if (window.dittoDesktop?.openExternal) {
@@ -439,23 +452,29 @@ export default function SecurityKeysTabContent() {
             description={
               passkeysQuery.isError
                 ? t(msg("Couldn't load your passkeys. Try again."))
-                : bundledDesktopPasskeysUnsupported
+                : canOpenWindow
                   ? t(
                       msg(
-                        "Use the same Ditto account in your browser to add a passkey or approve purchases. Return here to see your passkeys."
+                        "Sign in to the same account in a private Ditto window. Close it when you’re done. If your authenticator isn’t available, use your browser."
                       )
                     )
-                  : passkeys().length === 0
+                  : bundledDesktopPasskeysUnsupported
                     ? t(
                         msg(
-                          "No passkeys yet. Add one to approve purchases from this computer."
+                          "Use the same Ditto account in your browser to add a passkey or approve purchases. Return here to see your passkeys."
                         )
                       )
-                    : t(
-                        msg(
-                          "Use a passkey on this computer to verify purchase approvals."
+                    : passkeys().length === 0
+                      ? t(
+                          msg(
+                            "No passkeys yet. Add one to approve purchases from this computer."
+                          )
                         )
-                      )
+                      : t(
+                          msg(
+                            "Use a passkey on this computer to verify purchase approvals."
+                          )
+                        )
             }
             action={
               <ModalButton
@@ -466,7 +485,7 @@ export default function SecurityKeysTabContent() {
                 }
                 onClick={() =>
                   void (bundledDesktopPasskeysUnsupported
-                    ? openPasskeysInBrowser()
+                    ? openPasskeySettings()
                     : handleAddPasskey())
                 }
                 data-testid="add-passkey-btn"
@@ -475,7 +494,12 @@ export default function SecurityKeysTabContent() {
                   when={addingPasskey()}
                   fallback={
                     bundledDesktopPasskeysUnsupported ? (
-                      <T>Add passkey in browser</T>
+                      <Show
+                        when={canOpenWindow}
+                        fallback={<T>Add passkey in browser</T>}
+                      >
+                        <T>Add passkey</T>
+                      </Show>
                     ) : (
                       <T>Add passkey</T>
                     )
@@ -533,6 +557,14 @@ export default function SecurityKeysTabContent() {
             </p>
           </Show>
 
+          <Show when={canOpenWindow}>
+            <ModalButton
+              variant="outline"
+              onClick={() => void openPasskeysInBrowser()}
+            >
+              <T>Add passkey in browser</T>
+            </ModalButton>
+          </Show>
           <Show when={passkeyError()}>
             <p role="alert" class="text-sm text-destructive">
               {passkeyError()}

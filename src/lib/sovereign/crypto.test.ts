@@ -206,6 +206,9 @@ describe("root key wraps", () => {
       toHex(await derivePassphraseKek(pass, argon, randomBytes(16), uid))
     )
     const pbkdf2 = { kind: "pbkdf2-sha256" as const, iterations: 100_000 }
+    await expect(
+      derivePassphraseKek(pass, { ...argon, t: 7 }, salt, uid)
+    ).rejects.toMatchObject({ code: "kdf_params_rejected" })
     const b = await derivePassphraseKek(pass, pbkdf2, salt, uid)
     expect(toHex(b)).not.toBe(toHex(a))
     await expect(

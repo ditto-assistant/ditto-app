@@ -30,6 +30,7 @@ import type {
   SovereignTransport,
 } from "@/api/sovereignMemory"
 import { z } from "zod"
+import { PassphraseKdfSchema } from "./kdfParams"
 import {
   alloc,
   bind,
@@ -230,19 +231,6 @@ async function newDevice(
 // ---------------------------------------------------------------------------
 // Keybag parameters (`kdfParams`, client-defined JSON the relay stores)
 // ---------------------------------------------------------------------------
-
-const PassphraseKdfSchema = z.discriminatedUnion("kind", [
-  z.object({
-    kind: z.literal("argon2id"),
-    t: z.number().int().positive(),
-    m: z.number().int().positive(),
-    p: z.number().int().positive(),
-  }),
-  z.object({
-    kind: z.literal("pbkdf2-sha256"),
-    iterations: z.number().int().positive(),
-  }),
-])
 
 const KeybagParamsSchema = z.object({
   v: z.literal(1),
@@ -998,6 +986,7 @@ interface RestoreInput {
   transport: SovereignTransport
   store: SovereignDeviceStore
   platform: DevicePlatform
+  current?: () => boolean
   /** Known graph ids, to map namespaces back to graphs on this device. */
   kgIds?: string[]
   now?: () => Date
@@ -1124,6 +1113,8 @@ export async function restoreWithFactor(
     // Keep the private keys durable before the relay can accept the ADD,
     // including when the response is lost. A quota error must not add a peer.
     const local = await input.store.readMemories(input.uid)
+    if (input.current && !input.current())
+      throw new VaultError("not_enrolled_here")
     state.pendingJoin = device.deviceId
     await input.store.writeMemories(input.uid, mergeMemories(local, memories))
     await input.store.saveState(input.uid, state)

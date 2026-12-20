@@ -1,3 +1,4 @@
+import { VaultSecrets } from "@/components/sovereign/VaultSecrets"
 import { toast } from "@/lib/toast"
 import { useQueryClient } from "@tanstack/solid-query"
 import { useNavigate } from "@solidjs/router"
@@ -349,7 +350,11 @@ function useSettingsContent(
       case "security-keys":
         return <SecurityKeysTabContent />
       case "secrets":
-        return <SecretsTabContent />
+        return (
+          <VaultSecrets onSecurity={() => onTabChange("security")}>
+            <SecretsTabContent />
+          </VaultSecrets>
+        )
       case "consoles":
         return <ConsolesTabContent />
       case "import":

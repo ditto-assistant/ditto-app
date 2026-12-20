@@ -1,3 +1,4 @@
+import { DevicePairing } from "@/components/sovereign/DevicePairing"
 import {
   Cpu,
   Database,
@@ -378,6 +379,18 @@ export default function SovereignMemoryPanel() {
             </ul>
           </div>
 
+          <Show
+            when={
+              local.isSuccess &&
+              roster.isSuccess &&
+              (localEnrolled() ||
+                !localDeviceId() ||
+                (localData()?.pendingJoin &&
+                  !devices().some((d) => d.deviceId === localDeviceId())))
+            }
+          >
+            <DevicePairing existing={localEnrolled()} onRestored={onRestored} />
+          </Show>
           <Show when={local.isSuccess && !localEnrolled() && roster.isSuccess}>
             <div class="rounded-xl border border-border bg-muted/20 p-4">
               <p class="mb-3 text-sm text-muted-foreground">

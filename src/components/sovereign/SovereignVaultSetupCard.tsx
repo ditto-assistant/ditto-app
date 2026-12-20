@@ -223,9 +223,16 @@ export default function SovereignVaultSetupCard(props: {
         >
           <p class="text-sm text-muted-foreground">
             <T>
-              Your devices encrypt your vault with keys only you hold. Save the
-              recovery PDF before you finish setup. Ditto cannot recover your
-              vault for you.
+              One vault protects your Sovereign memories and new secrets. Your
+              passphrase stays on your device. Save the recovery PDF before you
+              finish setup. Ditto cannot recover your vault for you.
+            </T>
+          </p>
+          <p class="text-sm">
+            <T>
+              Switching closes access to older secrets and pauses automations
+              that use them. Make sure you have a separate copy of every value
+              before switching. You’ll need to re-enter them in Secrets.
             </T>
           </p>
           <div class="flex flex-wrap gap-2">
