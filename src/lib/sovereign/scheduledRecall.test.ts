@@ -115,3 +115,22 @@ it("drops results if permission expires while completing", async () => {
   await expect(waitForRecall(template, gate)()).resolves.toBeUndefined()
   expect(execute).toHaveBeenCalledOnce()
 })
+it("survives transient listing errors but fails closed on permission loss", async () => {
+  const { gate, execute } = fixture()
+  const runs = gate.runs
+  const poll = waitForRecall(template, {
+    ...gate,
+    runs: vi
+      .fn()
+      .mockResolvedValueOnce({ err: new Error("HTTP 503") })
+      .mockImplementation(runs),
+  })
+  await expect(poll()).resolves.toBeUndefined()
+  await expect(poll()).resolves.toEqual(["local"])
+  expect(execute).toHaveBeenCalledOnce()
+  const denied = waitForRecall(template, {
+    ...gate,
+    detail: async () => ({ err: new Error("HTTP 403") }),
+  })
+  await expect(denied()).rejects.toThrow("403")
+})

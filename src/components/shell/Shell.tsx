@@ -8,6 +8,9 @@ import {
 import { detachBrowserChat } from "@/components/desktop/browserChat"
 import { dockedBrowserOpen, dockedBrowserWidth } from "@/lib/dockedBrowserState"
 import { createDeferredOpen } from "@/lib/deferredOpen"
+import { desktopOwner } from "@/lib/sovereign/desktopOwner"
+import { isDesktopApp as nativeDesktop } from "@/lib/platform"
+import { FLAG_SOVEREIGN_MEMORY } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
 import { setAndroidRenderingStabilityEnabled } from "@/lib/androidRenderingStability"
 import { activeBotFor, isBotMainThread } from "./activeBot"
@@ -292,6 +295,13 @@ export default function Shell(props: ShellProps) {
   const [sidebarDragging, setSidebarDragging] = createSignal(false)
   const [sidebarDragOffset, setSidebarDragOffset] = createSignal(0)
   const { user } = useAuth()
+  if (nativeDesktop()) {
+    const enabled = useFeature(FLAG_SOVEREIGN_MEMORY)
+    const current = () => (enabled() ? user()?.uid : undefined)
+    createEffect(current, (uid) => {
+      if (uid) onCleanup(desktopOwner(current))
+    })
+  }
   useChatAppsPrefsSync()
   useStudentSpaceThreadRedirect()
   useCourseHomeLanding()

@@ -1,3 +1,8 @@
+import {
+  backgroundReaders,
+  hiddenReaders,
+  keepReaderWindow,
+} from "./backgroundReads"
 import { showComputerPermissionPanel } from "./computerPermissionPanel"
 import {
   app,
@@ -1518,6 +1523,7 @@ if (latestComputerUsePermissions) {
 let drained = false
 let quitting = false
 app.on("before-quit", (event) => {
+  quitting = true
   pendingDesktopOAuth?.handle.cancel()
   cancelGoogleMessagesSignIn("closed")
   try {
@@ -1544,7 +1550,6 @@ app.on("before-quit", (event) => {
   )
     return
   event.preventDefault()
-  quitting = true
   const runtime = localRuntime
   const chats = channelRuntime
   const computer = sharedComputerService
@@ -2100,6 +2105,16 @@ function createAppMenu(onCheckUpdates?: () => void): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))
 }
 
+// Only the trusted primary renderer can keep its own Mac window alive.
+// No action, factor, result or account data crosses this IPC boundary.
+ipcMain.handle("desktop:background-reads", (event, active: unknown) => {
+  if (quitting || !trustedSender(event) || typeof active !== "boolean")
+    return false
+  if (active) backgroundReaders.add(event.sender)
+  else backgroundReaders.delete(event.sender)
+  return true
+})
+
 function createMainWindow(): BrowserWindow {
   const windowState = readWindowState()
   const iconPath = getAppIconPath()
@@ -2124,6 +2139,8 @@ function createMainWindow(): BrowserWindow {
     }),
   })
   desktopAppWebContents.add(mainWindow.webContents)
+  if (process.platform === "darwin")
+    keepReaderWindow(mainWindow, () => quitting)
   mainWindow.once("closed", () => {
     if (
       !BrowserWindow.getAllWindows().some(
@@ -2698,6 +2715,13 @@ if (hasSingleInstanceLock) {
     createMainWindow()
 
     app.on("activate", () => {
+      const hidden = BrowserWindow.getAllWindows().find(
+        (w) => !w.isDestroyed() && !w.isVisible() && hiddenReaders.has(w)
+      )
+      if (hidden) {
+        hidden.show()
+        return
+      }
       if (BrowserWindow.getAllWindows().length === 0) {
         createMainWindow()
       }

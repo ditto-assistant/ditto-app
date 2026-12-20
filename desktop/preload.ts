@@ -66,6 +66,8 @@ ipcRenderer.on(
 
 contextBridge.exposeInMainWorld("dittoDesktop", {
   platform: "electron",
+  setBackgroundReads: (active: boolean) =>
+    ipcRenderer.invoke("desktop:background-reads", active),
   releaseChannel: desktopReleaseChannel,
   capabilities: capabilitiesBridge,
   identity: identityBridge,
