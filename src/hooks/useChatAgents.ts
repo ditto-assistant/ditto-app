@@ -5,7 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/solid-query"
-import { type Accessor } from "solid-js"
+import { type Accessor, createMemo } from "solid-js"
 import { toast } from "@/lib/toast"
 import {
   acceptAgentTransfer,
@@ -112,6 +112,10 @@ export function useChatAgents(
 
 const EMPTY_ARTIFACT_OWNER_AGENTS: ChatAgent[] = []
 
+function sameOwnerIds(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((id, index) => id === b[index])
+}
+
 /**
  * Resolve artifact owners that predate first-class chat agents.
  *
@@ -127,11 +131,21 @@ export function useArtifactOwnerAgents(
 ) {
   const { user } = useAuth()
   const activeKgID = useActiveGraphKgID()
+  // Callers derive the ids from other queries' data, so they hand over a new
+  // array on every recompute even when the owners are the same. Rebuilding
+  // the query options for each one fed back into those queries during a
+  // Space switch: opening a shared graph from Memories spun the Files
+  // directory in one endless flush and froze the tab (DITTO-4174). Only a
+  // real change of owners may reach the options.
+  const ownerIds = createMemo(
+    () => [...new Set(agentIds().filter(Boolean))].sort().slice(0, 50),
+    { equals: sameOwnerIds }
+  )
 
   return useQuery<ChatAgent[], Error>(() => {
     const uid = user()?.uid ?? ""
     const kgID = activeKgID()
-    const ids = [...new Set(agentIds().filter(Boolean))].sort().slice(0, 50)
+    const ids = ownerIds()
     return {
       queryKey: [
         "artifact-owner-agents",
