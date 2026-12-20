@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Save website passkeys in Sovereign Vault",
+      "features": [
+        {
+          "type": "new",
+          "title": "Approve website passkeys in Ditto Desktop",
+          "description": "When available, approve a website passkey request in Ditto Desktop and save it to Sovereign Vault. Each approval covers only that registration, and Ditto rolls back cancelled registrations."
+        }
+      ]
+    }
+  ]
+}
