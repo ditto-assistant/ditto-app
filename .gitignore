@@ -87,3 +87,4 @@ pglite-debug.log
 
 # TLA-ts failure trace dumps
 Program_TTrace_*.tla
+Program_TTrace_*.bin
