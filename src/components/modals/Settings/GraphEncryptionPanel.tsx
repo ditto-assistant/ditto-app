@@ -54,7 +54,10 @@ export function memoryEncryptionStatus(
   return "done"
 }
 
-export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
+export function GraphEncryptionPanel(props: {
+  kg: Accessor<string>
+  managedBySovereign?: boolean
+}) {
   const t = useT()
   const { locale } = useAppLocale()
   const query = useGraphEncryption(props.kg)
@@ -137,6 +140,7 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
     s.unifiedEncryptionAvailable === true &&
     s.enableBlockedReason === "vault_not_configured"
   const canStart = (s: GraphEncryption) =>
+    !props.managedBySovereign &&
     s.unifiedEncryptionAvailable === true &&
     (s.canEnableEncryption === true || needsVault(s))
   const actionLabel = () => t(msg("Add Space protection"))
@@ -401,6 +405,7 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
             </Show>
             <Show
               when={
+                !props.managedBySovereign &&
                 !draft() &&
                 status() !== "done" &&
                 status() !== "working" &&

@@ -34,6 +34,7 @@ import { Portal } from "@solidjs/web"
 // stay out of the boot bundle (Files alone pulls in the TipTap document
 // editor). Each renders inside its own <Loading> in the surface <Switch>.
 // The Files destination: the Library, or a course Space's course home (DITTO-4054).
+import { Button as RetryPrivacyButton } from "@/components/ui/button"
 import { FLAG_SOVEREIGN_MEMORY } from "@/api/features"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import {
@@ -3029,6 +3030,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const { activeThreadId, sessions, sidebarAgents } = useThreads()
   const activeKgID = useActiveGraphKgID()
   const sovereignOffered = useFeature(FLAG_SOVEREIGN_MEMORY)
+  const privacyPending = () =>
+    mainSurface() === "chat" &&
+    !!authUser()?.uid &&
+    sovereignOffered() &&
+    activeKgID() === undefined
   const personal = () =>
     mainSurface() === "chat" &&
     activeKgID() === "" &&
@@ -3074,23 +3080,42 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       <AssistantFrameContext value={assistantFrame}>
         <Show
           when={
-            !personal() ||
-            (privateStatus.isSuccess &&
-              queryData(privateStatus)?.privateRecall !== true)
+            !privacyPending() &&
+            (!personal() ||
+              (privateStatus.isSuccess &&
+                queryData(privateStatus)?.privateRecall !== true))
           }
           fallback={
             <Show
               when={
+                personal() &&
                 privateStatus.isSuccess &&
                 queryData(privateStatus)?.privateRecall === true
               }
               fallback={
-                <p role="status" class="p-4">
-                  <T>
-                    Checking memory privacy. Chat is paused until Ditto can
-                    verify your settings.
-                  </T>
-                </p>
+                <Show
+                  when={personal() && privateStatus.isError}
+                  fallback={
+                    <p role="status" class="p-4">
+                      <T>
+                        Checking memory privacy. Chat is paused until Ditto can
+                        verify your settings.
+                      </T>
+                    </p>
+                  }
+                >
+                  <div role="alert" class="p-4">
+                    <T>
+                      Chat is paused because Ditto could not verify memory
+                      privacy.
+                    </T>
+                    <RetryPrivacyButton
+                      onClick={() => void privateStatus.refetch()}
+                    >
+                      <T>Try again</T>
+                    </RetryPrivacyButton>
+                  </div>
+                </Show>
               }
             >
               <Loading>

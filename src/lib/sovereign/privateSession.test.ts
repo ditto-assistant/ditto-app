@@ -115,3 +115,33 @@ it("requires encrypted relay readback and retrieves on a second device", async (
     other.recall.ask("Where do I live?", [{ id: "bad", text: "London" }])
   ).rejects.toThrow()
 })
+
+vi.mock("./modelLoader", () => ({
+  loadEmbedder: async () => {
+    const { readFileSync } = await import("node:fs")
+    const { resolve } = await import("node:path")
+    const { createEmbedder } = await import("./embedding")
+    const root = resolve("node_modules/counterparts-model-potion")
+    const buf = readFileSync(resolve(root, "model.safetensors"))
+    return createEmbedder(
+      Uint8Array.from(buf).buffer,
+      readFileSync(resolve(root, "vocab.txt"), "utf8")
+    )
+  },
+}))
+it("matches a related passage with no matching keywords on this device", async () => {
+  const { semanticIndex } = await import("./embedding")
+  const { loadEmbedder } = await import("./modelLoader")
+  const search = semanticIndex(await loadEmbedder())
+  const taxi = { id: "a", text: "I take a taxi before flying" }
+  const question = "How do I get to the airport?"
+  expect(
+    await search(
+      question,
+      [taxi, { id: "b", text: "morning coffee and cereal with fruit" }],
+      () => true
+    )
+  ).toEqual([taxi])
+  expect(await search(question, [], () => true)).toEqual([])
+  await expect(search(question, [taxi], () => false)).rejects.toThrow("Locked")
+})

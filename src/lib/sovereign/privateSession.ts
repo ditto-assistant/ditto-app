@@ -1,3 +1,4 @@
+import { semanticIndex } from "./embedding"
 import { z } from "zod"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import {
@@ -26,6 +27,11 @@ const row = z
   })
   .strict()
 const page = z.object({ records: z.array(row), next: z.string() })
+function advance(seen: Set<string>, next: string) {
+  if (next && seen.has(next)) throw new Error("Stalled")
+  seen.add(next)
+  return next
+}
 const mode = z.object({ enabled: z.boolean() })
 type Ctx = {
   uid: string
@@ -110,6 +116,7 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
       const records = await sync()
       const known = new Map(records.map((r) => [r.id, r]))
       const expected = new Map<string, string>()
+      const cursors = new Set<string>()
       let after = ""
       do {
         check()
@@ -118,8 +125,7 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
           page
         )
         check()
-        if (data.next && data.next <= after) throw new Error("Stalled")
-        after = data.next
+        after = advance(cursors, data.next)
         const ops = []
         for (const r of data.records) {
           const id = prefix + r.id
@@ -155,6 +161,7 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
         throw new Error("Verification failed")
       // Detect edits and insertions behind the cursor while encryption ran.
       // No cutover on a partial read, account switch or changed source.
+      cursors.clear()
       after = ""
       do {
         check()
@@ -163,8 +170,7 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
           page
         )
         check()
-        if (again.next && again.next <= after) throw new Error("Stalled")
-        after = again.next
+        after = advance(cursors, again.next)
         for (const r of again.records) {
           const id = prefix + r.id
           if (restored.get(id) !== JSON.stringify(row.parse(r)))
@@ -183,14 +189,30 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
       if (!result.enabled) throw new Error("Activation paused")
     })
   }
+  let index: ReturnType<typeof semanticIndex> | undefined
   async function search(query: string) {
     return withDeviceLock(ctx.uid, async () => {
       if (!(await read())) throw new Error("Migration required")
       const rows = await sync()
       check()
-      return rankLocal(query, personalPassages(rows, ns)).filter(
+      const items = personalPassages(rows, ns).filter(
         (p) => utf8(p.text).length <= 1600
       )
+      const lexical = rankLocal(query, items)
+      if (!index) {
+        const { loadEmbedder } = await import("./modelLoader")
+        const embed = await loadEmbedder()
+        check()
+        index = semanticIndex(embed)
+      }
+      const semantic = await index(query, items, ctx.current)
+      check()
+      const unique = new Map<string, Passage>()
+      for (let i = 0; i < 5; i++) {
+        for (const hit of [lexical[i], semantic[i]])
+          if (hit && !unique.has(hit.text)) unique.set(hit.text, hit)
+      }
+      return [...unique.values()].slice(0, 5)
     })
   }
   async function ask(question: string, approved: Passage[]) {

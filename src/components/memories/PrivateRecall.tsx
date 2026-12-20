@@ -82,9 +82,10 @@ export function PrivateRecall(props: {
       <Show when={enabled()}>
         <p class="text-sm text-muted-foreground">
           <T>
-            Search runs on this device. Review what you share. Ditto sends your
-            question and selected excerpts through its server to a zero data
-            retention model. Each question starts fresh.
+            Search runs on this device. The first search downloads a 30 MB
+            model. Review what you share. Ditto sends your question and selected
+            excerpts through its server to a zero data retention model. Each
+            question starts fresh.
           </T>
         </p>
         <textarea
@@ -161,8 +162,8 @@ export function PrivateRecall(props: {
         <p role="alert">
           <T>
             Private chat paused. Check your connection and unlock a trusted
-            device. Sync and a zero data retention model must be available. No
-            ordinary chat was started.
+            device. Sync, the local search model and a zero data retention model
+            must be available. No ordinary chat was started.
           </T>
         </p>
         <Button variant="outline" onClick={() => void load()}>

@@ -197,6 +197,18 @@ afterEach(() => {
 })
 
 describe("one Memory encryption flow", async () => {
+  it("keeps one setup action for the personal Space with Sovereign Memory", () => {
+    setServer(graph())
+    flush()
+    render(() => (
+      <GraphEncryptionPanel kg={() => graph().kgId} managedBySovereign />
+    ))
+    flush()
+    expect(screen.getByRole("status")).toHaveTextContent("Standard protection")
+    expect(
+      screen.queryByRole("button", { name: "Add Space protection" })
+    ).toBeNull()
+  })
   it("starts with one plain-language action, no settings choices or automatic enrollment", async () => {
     setServer(graph())
     flush()

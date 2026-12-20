@@ -1,3 +1,5 @@
+import { FLAG_SOVEREIGN_MEMORY } from "@/api/features"
+import { useFeature } from "@/hooks/useFeatures"
 import { VaultSecrets } from "@/components/sovereign/VaultSecrets"
 import { toast } from "@/lib/toast"
 import { useQueryClient } from "@tanstack/solid-query"
@@ -120,6 +122,7 @@ function useSettingsContent(
   showPageTitle: () => boolean,
   accountOnly: () => boolean = () => false
 ) {
+  const sovereign = useFeature(FLAG_SOVEREIGN_MEMORY)
   const t = useT()
   const navigate = useNavigate()
   const { signOut, user } = useAuth()
@@ -340,6 +343,7 @@ function useSettingsContent(
               </summary>
               <KnowledgeGraphsTabContent
                 view="encryption"
+                sovereignPersonal={sovereign()}
                 onOpenSharing={() => onTabChange("groups")}
               />
             </details>
