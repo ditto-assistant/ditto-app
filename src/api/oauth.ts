@@ -124,6 +124,8 @@ export const ConsentProfileSchema = z.object({
   landingURL: z.string().optional(),
   appURL: z.string().optional(),
   ownerName: z.string().optional(),
+  appTrustTier: z.string().optional(),
+  verified: z.boolean().optional(),
   enabled: z.boolean().default(true),
   rationale: z.record(z.string(), z.string()).default({}),
   endpoints: z
@@ -138,6 +140,48 @@ export const ConsentProfileSchema = z.object({
     .default([]),
 })
 export type ConsentProfile = z.infer<typeof ConsentProfileSchema>
+
+export interface RedirectOriginInfo {
+  origin: string
+  isDeviceCallback: boolean
+}
+
+/**
+ * Classifies an OAuth redirect_uri for consent UI disclosure:
+ * - Loopback HTTP(S) (`localhost`, `127.0.0.1`, `[::1]`) and custom native
+ *   schemes (e.g. `omnisynth://callback`) are marked `isDeviceCallback: true`
+ *   so the consent screen always shows a device-callback caution notice.
+ */
+export function classifyRedirectOrigin(
+  redirectUri: string
+): RedirectOriginInfo | null {
+  const trimmed = redirectUri.trim()
+  if (!trimmed) return null
+  try {
+    const parsed = new URL(trimmed)
+    const scheme = parsed.protocol.toLowerCase()
+    if (scheme === "http:" || scheme === "https:") {
+      const host = parsed.hostname.toLowerCase()
+      const isLoopback =
+        host === "localhost" ||
+        host === "::1" ||
+        host === "[::1]" ||
+        host.startsWith("127.")
+      return {
+        origin: parsed.origin,
+        isDeviceCallback: isLoopback,
+      }
+    }
+    return {
+      origin: parsed.host
+        ? `${parsed.protocol}//${parsed.host}${parsed.pathname}`
+        : `${parsed.protocol}${parsed.pathname}`,
+      isDeviceCallback: true,
+    }
+  } catch {
+    return null
+  }
+}
 
 export async function getConsentProfile(
   clientId: string,
