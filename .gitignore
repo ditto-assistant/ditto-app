@@ -84,3 +84,6 @@ pglite-debug.log
 /desktop/runtime/tests/fixtures/acp-mock-agent.mjs
 
 /dist/share/
+
+# TLA-ts failure trace dumps
+Program_TTrace_*.tla
