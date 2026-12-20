@@ -309,6 +309,7 @@ export interface DittoDesktopOAuthAPI {
 }
 
 export interface DittoDesktopAPI {
+  setBackgroundReads?: (active: boolean) => Promise<boolean>
   platform: "electron"
   releaseChannel?: string
   oauth?: DittoDesktopOAuthAPI

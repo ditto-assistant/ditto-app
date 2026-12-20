@@ -1,3 +1,5 @@
+import { DesktopPermission } from "./DesktopPermission"
+import { isDesktopApp } from "@/lib/platform"
 import { ScheduledRecall } from "./ScheduledRecall"
 import { DeviceRecall } from "./DeviceRecall"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
@@ -171,14 +173,7 @@ export const AutomationRunDetail: Component<{
                       >
                         <Show
                           when={a.toolName === "search_memories"}
-                          fallback={
-                            <p>
-                              <T>
-                                This action needs a supported device. Cloud
-                                approval is unavailable.
-                              </T>
-                            </p>
-                          }
+                          fallback={<DesktopPermission action={a} />}
                         >
                           <DeviceRecall
                             action={a}
@@ -264,12 +259,20 @@ export const AutomationRunDetail: Component<{
                     </div>
                     <Show
                       when={
-                        a.toolName === "search_memories" &&
+                        (a.toolName === "search_memories" ||
+                          (isDesktopApp() &&
+                            a.toolName === "discord_read_messages")) &&
                         a.status === "applied" &&
                         a.runId === props.runId
                       }
                     >
-                      <ScheduledRecall action={a} />
+                      <Show
+                        when={isDesktopApp()}
+                        fallback={<ScheduledRecall action={a} />}
+                      >
+                        {" "}
+                        <DesktopPermission action={a} />
+                      </Show>
                     </Show>
                   </div>
                 )}

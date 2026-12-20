@@ -2100,6 +2100,18 @@ function createAppMenu(onCheckUpdates?: () => void): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))
 }
 
+// Only the trusted primary renderer can keep its own Mac window alive.
+// No action, factor, result or account data crosses this IPC boundary.
+const hiddenReaders = new WeakSet<BrowserWindow>()
+const backgroundReaders = new WeakSet<WebContents>()
+ipcMain.handle("desktop:background-reads", (event, active: unknown) => {
+  if (quitting || !trustedSender(event) || typeof active !== "boolean")
+    return false
+  if (active) backgroundReaders.add(event.sender)
+  else backgroundReaders.delete(event.sender)
+  return true
+})
+
 function createMainWindow(): BrowserWindow {
   const windowState = readWindowState()
   const iconPath = getAppIconPath()
@@ -2124,6 +2136,27 @@ function createMainWindow(): BrowserWindow {
     }),
   })
   desktopAppWebContents.add(mainWindow.webContents)
+  if (process.platform === "darwin") {
+    const contents = mainWindow.webContents
+    const reset = () => {
+      backgroundReaders.delete(contents)
+    }
+    contents.on("render-process-gone", reset)
+    contents.on("did-start-navigation", (details) => {
+      if (details.isMainFrame && !details.isSameDocument) reset()
+    })
+    mainWindow.on("close", (event) => {
+      if (
+        !quitting &&
+        backgroundReaders.has(contents) &&
+        !contents.isDestroyed()
+      ) {
+        event.preventDefault()
+        hiddenReaders.add(mainWindow)
+        mainWindow.hide()
+      }
+    })
+  }
   mainWindow.once("closed", () => {
     if (
       !BrowserWindow.getAllWindows().some(
@@ -2698,6 +2731,13 @@ if (hasSingleInstanceLock) {
     createMainWindow()
 
     app.on("activate", () => {
+      const hidden = BrowserWindow.getAllWindows().find(
+        (w) => !w.isDestroyed() && !w.isVisible() && hiddenReaders.has(w)
+      )
+      if (hidden) {
+        hidden.show()
+        return
+      }
       if (BrowserWindow.getAllWindows().length === 0) {
         createMainWindow()
       }
