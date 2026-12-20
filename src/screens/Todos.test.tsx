@@ -185,13 +185,15 @@ describe("Todos", () => {
     })
   })
 
-  it("adds a trimmed to-do and deletes one", async () => {
+  it("preserves long titles and deletes an issue", async () => {
     render(() => <Todos />)
     const input = screen.getByLabelText("New to-do") as HTMLInputElement
-    fireEvent.input(input, { target: { value: "  Call the dentist  " } })
+    const title = "  " + "Call the dentist ".repeat(50) + "  "
+    expect(input.hasAttribute("maxlength")).toBe(false)
+    fireEvent.input(input, { target: { value: title } })
     flush()
     fireEvent.submit(input.closest("form") as HTMLFormElement)
-    expect(mocks.create).toHaveBeenCalledWith({ title: "Call the dentist" })
+    expect(mocks.create).toHaveBeenCalledWith({ title })
     fireEvent.click(
       screen.getByRole("button", { name: "Delete Book the venue" })
     )
@@ -430,9 +432,11 @@ describe("Space to-dos", () => {
     flush()
     expect(screen.getByText("First post")).toBeTruthy()
     const comment = screen.getByLabelText("Comment")
-    fireEvent.input(comment, { target: { value: "  Hello " } })
+    const body = "  " + "Hello 🌎\n".repeat(2000) + "  "
+    expect(comment.hasAttribute("maxlength")).toBe(false)
+    fireEvent.input(comment, { target: { value: body } })
     flush()
     fireEvent.submit(comment.closest("form")!)
-    expect(mocks.comment).toHaveBeenCalledWith({ id: "abc", body: "Hello" })
+    expect(mocks.comment).toHaveBeenCalledWith({ id: "abc", body })
   })
 })

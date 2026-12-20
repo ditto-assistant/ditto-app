@@ -290,9 +290,9 @@ function Board(props: {
   }
   const add = async (event: SubmitEvent) => {
     event.preventDefault()
-    const title = draft().trim()
+    const title = draft()
     if (
-      !title ||
+      !title.trim() ||
       !editable() ||
       !valid() ||
       create.isPending ||
@@ -470,7 +470,6 @@ function Board(props: {
                   onInput={(e) => {
                     setDraft(e.currentTarget.value)
                   }}
-                  maxlength={200}
                 />
                 <Button
                   type="submit"
@@ -935,7 +934,7 @@ function Activity(props: { id: string; writable: boolean }) {
     e.preventDefault()
     if (!props.writable || !draft().trim() || comment.isPending) return
     try {
-      await comment.mutate({ id: props.id, body: draft().trim() })
+      await comment.mutate({ id: props.id, body: draft() })
       setDraft("")
     } catch {
       // The mutation reports the error and preserves the draft.
@@ -981,7 +980,6 @@ function Activity(props: { id: string; writable: boolean }) {
           <form class="space-y-1" onSubmit={post}>
             <textarea
               class="w-full rounded-md border p-2 text-sm"
-              maxlength={4000}
               placeholder={t(msg("Write a comment"))}
               aria-label={t(msg("Comment"))}
               value={draft()}
