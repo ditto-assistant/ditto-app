@@ -79057,6 +79057,18 @@
     "Understand unavailable Spaces": {
       "hash": "fc642cf8fb41fda4",
       "source": "Understand unavailable Spaces"
+    },
+    "Keep keyboard focus in Files": {
+      "hash": "e5852bc5d8ed19f9",
+      "source": "Keep keyboard focus in Files"
+    },
+    "Keep your place when switching Spaces": {
+      "hash": "1c42f1c4641f2037",
+      "source": "Keep your place when switching Spaces"
+    },
+    "When you switch from an unavailable Space to your Personal Space, keyboard focus now moves to the Files pane heading. You can continue navigating the view without losing your place.": {
+      "hash": "67f1590db41e55fe",
+      "source": "When you switch from an unavailable Space to your Personal Space, keyboard focus now moves to the Files pane heading. You can continue navigating the view without losing your place."
     }
   }
 }
