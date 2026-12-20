@@ -79285,6 +79285,90 @@
     "Shared pages now use a dependable Ditto wordmark, while the app keeps its interactive logo presentation.": {
       "hash": "a54d1572b2da5452",
       "source": "Shared pages now use a dependable Ditto wordmark, while the app keeps its interactive logo presentation."
+    },
+    "{{count}} running": {
+      "hash": "2921661d9cd9f451",
+      "source": "{{count}} running"
+    },
+    "Could not open the chat in a new window": {
+      "hash": "b211bd68c4e15999",
+      "source": "Could not open the chat in a new window"
+    },
+    "Couldn't stop the subagent": {
+      "hash": "89b7ff67781b5819",
+      "source": "Couldn't stop the subagent"
+    },
+    "In Ditto Desktop, open a chat in a separate window from its menu or Chat details; choosing it again focuses the existing window. Chat details also shows the subagent jobs started from that conversation, with options to open, pop out, or stop them.": {
+      "hash": "7cdfcda7bc80e281",
+      "source": "In Ditto Desktop, open a chat in a separate window from its menu or Chat details; choosing it again focuses the existing window. Chat details also shows the subagent jobs started from that conversation, with options to open, pop out, or stop them."
+    },
+    "Keep chats close at hand": {
+      "hash": "b1936eb7fd612fdc",
+      "source": "Keep chats close at hand"
+    },
+    "Keep scan choices in the conversation": {
+      "hash": "822d05458875ade9",
+      "source": "Keep scan choices in the conversation"
+    },
+    "Keep setup in sync with your chat": {
+      "hash": "6736496557279f17",
+      "source": "Keep setup in sync with your chat"
+    },
+    "On touch devices, tap Send on a complete follow-up suggestion to send it as your message. Tap the suggestion text to insert it into your draft when you want to edit it first.": {
+      "hash": "48afa8841270f8da",
+      "source": "On touch devices, tap Send on a complete follow-up suggestion to send it as your message. Tap the suggestion text to insert it into your draft when you want to edit it first."
+    },
+    "Open {{name}} in a new window": {
+      "hash": "2bed834aa2294db4",
+      "source": "Open {{name}} in a new window"
+    },
+    "Open a chat in its own window": {
+      "hash": "9097c2d6f0416342",
+      "source": "Open a chat in its own window"
+    },
+    "Open chat in a new window": {
+      "hash": "1d95252db630961e",
+      "source": "Open chat in a new window"
+    },
+    "Open in new window": {
+      "hash": "2f0cf49dfa88f297",
+      "source": "Open in new window"
+    },
+    "Send a suggested reply on mobile": {
+      "hash": "fa8f22d5e8e5c794",
+      "source": "Send a suggested reply on mobile"
+    },
+    "Send follow-ups with one tap": {
+      "hash": "464135331da039d4",
+      "source": "Send follow-ups with one tap"
+    },
+    "Started by {{parent}}": {
+      "hash": "ba511450b4adf0bf",
+      "source": "Started by {{parent}}"
+    },
+    "Stop {{name}}": {
+      "hash": "cf45ef2f32091b73",
+      "source": "Stop {{name}}"
+    },
+    "Subagent stopped": {
+      "hash": "497f585132e6db88",
+      "source": "Subagent stopped"
+    },
+    "Subagents": {
+      "hash": "88296ab3d6665a8e",
+      "source": "Subagents"
+    },
+    "Untitled subagent": {
+      "hash": "a28bd2011a4ffc93",
+      "source": "Untitled subagent"
+    },
+    "Waiting for approval": {
+      "hash": "10c5739b95bdf361",
+      "source": "Waiting for approval"
+    },
+    "Your scan choice stays in the chat transcript, and closing setup stops its outstanding requests. Late connection steps remain available so setup can reflect connections that finish afterward.": {
+      "hash": "6ccd8594b4337e83",
+      "source": "Your scan choice stays in the chat transcript, and closing setup stops its outstanding requests. Late connection steps remain available so setup can reflect connections that finish afterward."
     }
   }
 }
