@@ -195,6 +195,13 @@ it("imports an owner-bound encrypted item locally and preserves replacements on 
     params,
     wrap: await seal(kek, dek, ""),
     items: [
+      { scope: "", name: "BAD", tier: "standard", value: "dsv1.01" },
+      {
+        scope: "s".repeat(120),
+        name: "long-name",
+        tier: "standard",
+        value: "dsv1.02",
+      },
       {
         scope: "",
         name: "DEMO",
@@ -220,7 +227,7 @@ it("imports an owner-bound encrypted item locally and preserves replacements on 
     const vault = await openSecretSession(ctx, request)
     await expect(vault.importOlder("wrong")).rejects.toThrow()
     expect(await vault.list()).toEqual([])
-    await vault.importOlder(password)
+    expect(await vault.importOlder(password)).toBe(2)
     const [first] = await vault.list()
     expect(await vault.reveal(first.id)).toBe(value)
     await vault.save("Updated", "replacement", first.id)

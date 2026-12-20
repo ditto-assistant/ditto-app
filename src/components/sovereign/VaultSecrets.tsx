@@ -1,3 +1,4 @@
+import { OlderPassphraseError } from "@/lib/sovereign/legacyImport"
 import { useSecretsKeyring, useSecretsList } from "@/hooks/useSecrets"
 import { createSignal, For, onCleanup, Show } from "solid-js"
 import { useAuth } from "@/hooks/useAuth"
@@ -98,7 +99,9 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
   const [shown, setShown] = createSignal<{ id: string; value: string }>()
   const [removing, setRemoving] = createSignal<string>()
   let older: HTMLInputElement | undefined
-  const [importError, setImportError] = createSignal(false)
+  const [importError, setImportError] = createSignal<
+    false | "password" | "partial" | "failed"
+  >(false)
   let generation = 0
   let session: Session | undefined
   let hide: ReturnType<typeof setTimeout> | undefined
@@ -273,9 +276,16 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
                   setImportError(false)
                   void run(async (active) => {
                     try {
-                      await active.importOlder(password)
-                    } catch {
-                      if (session === active) setImportError(true)
+                      const skipped = await active.importOlder(password)
+                      if (session === active && skipped)
+                        setImportError("partial")
+                    } catch (error) {
+                      if (session === active)
+                        setImportError(
+                          error instanceof OlderPassphraseError
+                            ? "password"
+                            : "failed"
+                        )
                     }
                     const rows = await active.list()
                     if (session === active) setItems(rows)
@@ -286,10 +296,26 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
               </Button>
               <Show when={importError()}>
                 <p role="alert">
-                  <T>
-                    Some items couldn’t be copied. Lock and unlock again to
-                    retry, or add them individually.
-                  </T>
+                  <Show
+                    when={importError() === "password"}
+                    fallback={
+                      <Show
+                        when={importError() === "partial"}
+                        fallback={
+                          <T>
+                            Couldn’t finish copying. Lock and unlock the vault
+                            to retry.
+                          </T>
+                        }
+                      >
+                        <T>
+                          Some items couldn’t be copied. Add them individually.
+                        </T>
+                      </Show>
+                    }
+                  >
+                    <T>Check your old Secrets passphrase and try again.</T>
+                  </Show>
                 </p>
               </Show>
             </Show>

@@ -6,6 +6,15 @@ const field = z
   .string()
   .max(128)
   .refine((v) => !v.includes("\0"))
+export class OlderPassphraseError extends Error {}
+const legacyRow = z
+  .object({
+    scope: field,
+    name: field,
+    tier: z.enum(["standard", "sealed"]),
+    value: z.string().startsWith("dsv1.").max(65600),
+  })
+  .strict()
 const archive = z
   .object({
     salt: z.string().length(24),
@@ -17,19 +26,7 @@ const archive = z
       })
       .strict(),
     wrap: z.string().length(120),
-    items: z
-      .array(
-        z
-          .object({
-            scope: field,
-            name: field,
-            tier: z.enum(["standard", "sealed"]),
-            value: z.string().startsWith("dsv1.").max(65600),
-          })
-          .strict()
-      )
-      .min(1)
-      .max(512),
+    items: z.array(z.unknown()).min(1).max(512),
   })
   .strict()
 
@@ -65,37 +62,58 @@ export async function importLegacy(
     kek = new Uint8Array(stretched)
     zeroize(secret, stretched)
     check()
-    dek = await unwrapRoot(kek, fromHex(wrap), utf8(""))
+    try {
+      dek = await unwrapRoot(kek, fromHex(wrap), utf8(""))
+    } catch {
+      throw new OlderPassphraseError()
+    }
+    let skipped = 0
     const seen = new Set((await target.list()).map((row) => row.source))
-    for (const row of items) {
+    for (const entry of items) {
+      const parsed = legacyRow.safeParse(entry)
+      if (!parsed.success) {
+        skipped++
+        continue
+      }
+      const row = parsed.data
       check()
       const source = JSON.stringify([row.scope, row.name])
       if (seen.has(source)) continue
-      const blob = fromHex(row.value.slice(5))
-      const aad = utf8(["dsv1", row.scope, row.name, row.tier, ""].join("\0"))
-      const raw = await aesGcmOpen(
-        dek,
-        blob.subarray(0, 12),
-        blob.subarray(12),
-        aad
-      )
+      const label = (row.scope ? row.scope + " / " + row.name : row.name).trim()
+      if (!label || label.length > 128) {
+        skipped++
+        continue
+      }
+      let raw: Bytes | undefined
+      let value: string
       try {
-        const value = fromUtf8(raw)
-        check()
-        const id = await target.save(
-          row.scope ? row.scope + " / " + row.name : row.name,
-          value,
-          undefined,
-          source
+        const blob = fromHex(row.value.slice(5))
+        const aad = utf8(["dsv1", row.scope, row.name, row.tier, ""].join("\0"))
+        raw = await aesGcmOpen(
+          dek,
+          blob.subarray(0, 12),
+          blob.subarray(12),
+          aad
         )
-        if ((await target.reveal(id)) !== value)
-          throw new Error("Import verification failed")
-        seen.add(source)
+        value = fromUtf8(raw)
+      } catch {
+        skipped++
+        continue
       } finally {
         zeroize(raw)
       }
+      check()
+      if (!value.length || value.length > 8192) {
+        skipped++
+        continue
+      }
+      const id = await target.save(label, value, undefined, source)
+      if ((await target.reveal(id)) !== value)
+        throw new Error("Import verification failed")
+      seen.add(source)
     }
     check()
+    return skipped
   } finally {
     zeroize(secret, kek, dek)
   }

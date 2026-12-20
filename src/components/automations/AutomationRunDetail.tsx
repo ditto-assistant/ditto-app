@@ -154,9 +154,10 @@ export const AutomationRunDetail: Component<{
                     </Show>
                     <div class="mt-2 flex gap-2">
                       <Show
-                        when={a.summary.startsWith(
-                          "Waiting for a trusted device · "
-                        )}
+                        when={
+                          a.summary ===
+                          "Waiting for a trusted device · " + a.toolName
+                        }
                         fallback={
                           <Button
                             size="sm"

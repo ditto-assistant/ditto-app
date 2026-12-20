@@ -16,6 +16,8 @@ export function DeviceRecall(props: {
   const [hits, setHits] = createSignal<string[]>()
   const [show, setShow] = createSignal(false)
   let generation = 0
+  let mounted = true
+  const [failed, setFailed] = createSignal(false)
   let timer: ReturnType<typeof setTimeout> | undefined
   const clear = () => {
     generation++
@@ -31,6 +33,7 @@ export function DeviceRecall(props: {
   }
   document.addEventListener("visibilitychange", hide)
   onCleanup(() => {
+    mounted = false
     generation++
     clearTimeout(timer)
     document.removeEventListener("visibilitychange", hide)
@@ -38,7 +41,11 @@ export function DeviceRecall(props: {
   return (
     <Show
       when={props.action.userId === user()?.uid && localQueries(props.action)}
-      keyed={false}
+      fallback={
+        <T>
+          This action needs a supported device. Cloud approval is unavailable.
+        </T>
+      }
     >
       <p>
         <T>
@@ -55,9 +62,24 @@ export function DeviceRecall(props: {
           <Show
             when={show()}
             fallback={
-              <Button onClick={() => setShow(true)}>
-                <T>Search on this device</T>
-              </Button>
+              <>
+                <Show when={failed()}>
+                  <p role="alert">
+                    <T>
+                      Couldn’t complete the local search. Check its status and
+                      try again.
+                    </T>
+                  </p>
+                </Show>
+                <Button
+                  onClick={() => {
+                    setFailed(false)
+                    setShow(true)
+                  }}
+                >
+                  <T>Search on this device</T>
+                </Button>
+              </>
             }
           >
             <SovereignFactsUnlock
@@ -69,20 +91,28 @@ export function DeviceRecall(props: {
                   generation === attempt &&
                   user()?.uid === uid &&
                   !document.hidden
-                const result = await recallLocally(
-                  {
-                    uid,
-                    current,
-                    store: createBrowserDeviceStore(),
-                    transport: sovereignHttpTransport,
-                    platform: "web",
-                  },
-                  props.action,
-                  request
-                )
-                if (current()) {
-                  setHits(result)
-                  timer = setTimeout(clear, 60000)
+                try {
+                  const result = await recallLocally(
+                    {
+                      uid,
+                      current,
+                      store: createBrowserDeviceStore(),
+                      transport: sovereignHttpTransport,
+                      platform: "web",
+                    },
+                    props.action,
+                    request
+                  )
+                  if (current()) {
+                    setHits(result)
+                    timer = setTimeout(clear, 60000)
+                  } else if (mounted) props.done()
+                } catch {
+                  if (current()) {
+                    setShow(false)
+                    setFailed(true)
+                  }
+                  if (mounted) props.done()
                 }
               }}
             />

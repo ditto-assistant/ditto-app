@@ -238,7 +238,12 @@ export async function openSecretSession(ctx: Context, request: UnlockRequest) {
       )
       try {
         check()
-        await importLegacy(JSON.parse(fromUtf8(raw)), password, session, check)
+        return await importLegacy(
+          JSON.parse(fromUtf8(raw)),
+          password,
+          session,
+          check
+        )
       } finally {
         zeroize(raw)
       }
