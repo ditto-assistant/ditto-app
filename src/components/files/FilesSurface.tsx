@@ -388,7 +388,10 @@ function SelectedFilesTray(props: {
                 <BrandIcon name="forward" />
               </button>
             </Show>
-            <h2 id="storage-file-heading">{heading()}</h2>
+            {/* Focusable so a view swap can land focus here (DITTO-4178). */}
+            <h2 id="storage-file-heading" tabindex="-1">
+              {heading()}
+            </h2>
           </div>
           <Show
             when={

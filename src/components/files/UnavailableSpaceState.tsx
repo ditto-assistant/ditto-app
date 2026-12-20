@@ -9,6 +9,46 @@ import {
 } from "@/hooks/useSpaceArchive"
 import { msg, useT } from "@/i18n"
 
+/** How long to keep landing focus in the new view after a switch. */
+const SWITCH_FOCUS_WATCH_MS = 3000
+
+/**
+ * "Switch to Personal Space" unmounts itself when the memory view replaces
+ * this notice, which drops a keyboard user's focus to <body> (DITTO-4178).
+ * Land it on the pane heading instead. The view can remount again once its
+ * queries settle, so watch for a few frames and refocus only while focus has
+ * fallen to <body>; any key or pointer press from the user ends the watch.
+ */
+export function focusSwitchedSpaceView(): void {
+  const started = performance.now()
+  let stopped = false
+  const stop = () => {
+    stopped = true
+    window.removeEventListener("keydown", stop, true)
+    window.removeEventListener("pointerdown", stop, true)
+  }
+  window.addEventListener("keydown", stop, true)
+  window.addEventListener("pointerdown", stop, true)
+  const tick = () => {
+    if (stopped) return
+    const active = document.activeElement
+    if (
+      (!active || active === document.body) &&
+      !document.querySelector("[data-testid=files-unavailable-space]")
+    ) {
+      document
+        .getElementById("storage-file-heading")
+        ?.focus({ preventScroll: true })
+    }
+    if (performance.now() - started < SWITCH_FOCUS_WATCH_MS) {
+      requestAnimationFrame(tick)
+    } else {
+      stop()
+    }
+  }
+  requestAnimationFrame(tick)
+}
+
 /**
  * Shown in the Files memory views (list and map) when `?graph=` names a Space
  * the viewer can't open: a stale or shared link, a removed Space, or one they
@@ -22,7 +62,10 @@ export default function UnavailableSpaceState() {
   const lookup = useActiveArchivedSpaceLookup()
   const restore = useRestoreSpace()
 
-  const switchToPersonal = () => setActiveGraphAlias("main")
+  const switchToPersonal = () => {
+    setActiveGraphAlias("main")
+    focusSwitchedSpaceView()
+  }
 
   return (
     <div

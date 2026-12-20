@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { createSignal, Show } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
@@ -86,5 +87,62 @@ describe("UnavailableSpaceState", () => {
     render(() => <UnavailableSpaceState />)
     fireEvent.click(screen.getByRole("button", { name: "Try again" }))
     expect(mocks.retry).toHaveBeenCalledTimes(1)
+  })
+
+  it("lands keyboard focus on the new view's heading after switching", async () => {
+    const [missing, setMissing] = createSignal(true)
+    mocks.setActiveGraphAlias.mockImplementation(() => setMissing(false))
+    render(() => (
+      <Show
+        when={missing()}
+        fallback={
+          <h2 id="storage-file-heading" tabindex="-1">
+            Personal Space
+          </h2>
+        }
+      >
+        <UnavailableSpaceState />
+      </Show>
+    ))
+    const button = screen.getByRole("button", {
+      name: "Switch to Personal Space",
+    })
+    button.focus()
+    fireEvent.click(button)
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(
+        document.getElementById("storage-file-heading")
+      )
+    )
+  })
+
+  it("leaves focus alone once the user presses a key", async () => {
+    const [missing, setMissing] = createSignal(true)
+    mocks.setActiveGraphAlias.mockImplementation(() => setMissing(false))
+    render(() => (
+      <Show
+        when={missing()}
+        fallback={
+          <h2 id="storage-file-heading" tabindex="-1">
+            Personal Space
+          </h2>
+        }
+      >
+        <UnavailableSpaceState />
+      </Show>
+    ))
+    const button = screen.getByRole("button", {
+      name: "Switch to Personal Space",
+    })
+    button.focus()
+    fireEvent.click(button)
+    fireEvent.keyDown(window, { key: "Tab" })
+    // Let the watch run several frames after the swap.
+    for (let frame = 0; frame < 5; frame++) {
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => resolve())
+      )
+    }
+    expect(document.activeElement).toBe(document.body)
   })
 })
