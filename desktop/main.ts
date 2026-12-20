@@ -136,6 +136,13 @@ import {
 } from "./oauthLoopback"
 import { type DesktopUpdaterHandle, installDesktopUpdater } from "./update"
 import {
+  normalizeThreadWindowId,
+  THREAD_WINDOW_MIN_SIZE,
+  THREAD_WINDOW_SIZE,
+  ThreadWindowRegistry,
+  threadWindowURL,
+} from "./threadWindow"
+import {
   buildDesktopContextMenuTemplate,
   buildDesktopMenuTemplate,
   type DesktopCommand,
@@ -2100,8 +2107,18 @@ function createAppMenu(onCheckUpdates?: () => void): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))
 }
 
-function createMainWindow(): BrowserWindow {
-  const windowState = readWindowState()
+interface DesktopAppWindowOptions {
+  /** A pop-out thread window: its own URL and size, and no saved bounds. */
+  threadWindow?: { url: URL; parent?: BrowserWindow | null }
+}
+
+function createMainWindow(
+  options: DesktopAppWindowOptions = {}
+): BrowserWindow {
+  const threadWindow = options.threadWindow
+  const windowState = threadWindow
+    ? threadWindowBounds(threadWindow.parent)
+    : readWindowState()
   const iconPath = getAppIconPath()
 
   const mainWindow = new BrowserWindow({
@@ -2111,8 +2128,8 @@ function createMainWindow(): BrowserWindow {
       ].hex,
     height: windowState.height,
     icon: existsSync(iconPath) ? iconPath : undefined,
-    minHeight: 640,
-    minWidth: 900,
+    minHeight: threadWindow ? THREAD_WINDOW_MIN_SIZE.height : 640,
+    minWidth: threadWindow ? THREAD_WINDOW_MIN_SIZE.width : 900,
     show: false,
     title: "Ditto",
     width: windowState.width,
@@ -2156,7 +2173,8 @@ function createMainWindow(): BrowserWindow {
   // Keep the native window title independent of the web page's title.
   mainWindow.on("page-title-updated", (event) => event.preventDefault())
 
-  installWindowStatePersistence(mainWindow)
+  // A pop-out's size is its own; the main window's saved bounds stay put.
+  if (!threadWindow) installWindowStatePersistence(mainWindow)
 
   mainWindow.once("ready-to-show", () => {
     mainWindow.show()
@@ -2169,10 +2187,47 @@ function createMainWindow(): BrowserWindow {
     }
   )
 
-  void mainWindow.loadURL(desktopAppURL.toString())
+  void mainWindow.loadURL((threadWindow?.url ?? desktopAppURL).toString())
 
   return mainWindow
 }
+
+/** A pop-out opens offset from the window that asked for it. */
+function threadWindowBounds(parent?: BrowserWindow | null): {
+  height: number
+  width: number
+  x?: number
+  y?: number
+} {
+  const size = { ...THREAD_WINDOW_SIZE }
+  if (!parent || parent.isDestroyed()) return size
+  const bounds = parent.getBounds()
+  return { ...size, x: bounds.x + 48, y: bounds.y + 48 }
+}
+
+const threadWindows = new ThreadWindowRegistry<BrowserWindow>()
+
+ipcMain.handle("desktop:open-thread-window", (event, threadId: unknown) => {
+  if (!trustedSender(event)) return false
+  const id = normalizeThreadWindowId(threadId)
+  if (!id) return false
+  const existing = threadWindows.get(id)
+  if (existing) {
+    if (existing.isMinimized()) existing.restore()
+    existing.show()
+    existing.focus()
+    return true
+  }
+  const window = createMainWindow({
+    threadWindow: {
+      url: threadWindowURL(desktopAppURL, id),
+      parent: BrowserWindow.fromWebContents(event.sender),
+    },
+  })
+  threadWindows.set(id, window)
+  window.once("closed", () => threadWindows.delete(id, window))
+  return true
+})
 
 ipcMain.handle("desktop:passkey-settings", async (event) => {
   if (!trustedSender(event) || !desktopAppWebContents.has(event.sender))

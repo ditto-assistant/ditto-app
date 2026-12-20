@@ -338,6 +338,11 @@ export interface DittoDesktopAPI {
   auth?: DittoDesktopAuthAPI
   clearAuthSession(): Promise<DittoDesktopAuthSessionClearResult>
   openPasskeySettings?(): Promise<boolean>
+  /**
+   * Open one chat in a pop-out window of its own; a second call for the same
+   * chat focuses that window. Absent on desktop builds that predate it.
+   */
+  openThreadWindow?(threadId: string): Promise<boolean>
   openExternal(url: string): Promise<DittoDesktopOpenExternalResult>
   /**
    * MCP OAuth loopback relay (backend docs/mcp-oauth-loopback-relay.md).

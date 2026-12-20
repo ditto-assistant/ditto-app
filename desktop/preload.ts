@@ -476,6 +476,9 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
   },
   openPasskeySettings: (): Promise<boolean> =>
     ipcRenderer.invoke("desktop:passkey-settings"),
+  /** Open one chat in a window of its own (focuses it if already open). */
+  openThreadWindow: (threadId: string): Promise<boolean> =>
+    ipcRenderer.invoke("desktop:open-thread-window", threadId),
   openExternal(url: string): Promise<ExternalOpenResult> {
     return ipcRenderer.invoke("desktop:open-external", url)
   },
