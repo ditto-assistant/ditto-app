@@ -79101,6 +79101,178 @@
     "Waiting for the next matching search. Leaving this view cancels permission.": {
       "hash": "5996caf2ad0a03e6",
       "source": "Waiting for the next matching search. Leaving this view cancels permission."
+    },
+    "Add link": {
+      "source": "Add link",
+      "hash": "dfe9ca4d0f96ed0a"
+    },
+    "Admins and other members cannot open this Space. You cannot share it or add subspaces.": {
+      "source": "Admins and other members cannot open this Space. You cannot share it or add subspaces.",
+      "hash": "0cf9f4711375602b"
+    },
+    "After connecting Gmail or Calendar, you can answer Ditto’s scan question right in chat. Setup wraps up when you make your first choice or start a conversation, so you can get to using Ditto sooner.": {
+      "source": "After connecting Gmail or Calendar, you can answer Ditto’s scan question right in chat. Setup wraps up when you make your first choice or start a conversation, so you can get to using Ditto sooner.",
+      "hash": "b1e73e1a94ebc6f6"
+    },
+    "Allow one matching search on your device": {
+      "source": "Allow one matching search on your device",
+      "hash": "455b94099a34ecb3"
+    },
+    "Answer scan questions inline": {
+      "source": "Answer scan questions inline",
+      "hash": "d1c2763c797778ea"
+    },
+    "Ask Ditto about shared notes": {
+      "source": "Ask Ditto about shared notes",
+      "hash": "ad5317ace1734228"
+    },
+    "Ask private follow-up questions about published notes or a topic and get answers with links to sources. Your chat stays private and clears when you leave or change topics.": {
+      "source": "Ask private follow-up questions about published notes or a topic and get answers with links to sources. Your chat stays private and clears when you leave or change topics.",
+      "hash": "8bd292f2f63ee4f2"
+    },
+    "Board settings": {
+      "source": "Board settings",
+      "hash": "f6275e06a1d77eb7"
+    },
+    "Choose who can open an organization Space": {
+      "source": "Choose who can open an organization Space",
+      "hash": "199513dc840fa4aa"
+    },
+    "Collapse details": {
+      "source": "Collapse details",
+      "hash": "0b6558564c272f6f"
+    },
+    "Connect Gmail or Google Calendar. I can search, draft, or schedule when you ask, and I check with you before I send, delete or change anything.": {
+      "source": "Connect Gmail or Google Calendar. I can search, draft, or schedule when you ask, and I check with you before I send, delete or change anything.",
+      "hash": "56322ee407b30a79"
+    },
+    "Create owner-only Spaces": {
+      "source": "Create owner-only Spaces",
+      "hash": "7bca7ed5e604cc0b"
+    },
+    "Delete issue": {
+      "source": "Delete issue",
+      "hash": "085be85d203ebab4"
+    },
+    "Details and activity": {
+      "source": "Details and activity",
+      "hash": "1c3073f3402c2919"
+    },
+    "Details for {{title}}": {
+      "source": "Details for {{title}}",
+      "hash": "1694322bff89f5db"
+    },
+    "Do you want me to scan your inbox?": {
+      "source": "Do you want me to scan your inbox?",
+      "hash": "6175445bce1f919f"
+    },
+    "Download this board’s activity and comments as JSON.": {
+      "source": "Download this board’s activity and comments as JSON.",
+      "hash": "74ca613448bb55e8"
+    },
+    "Explore shared notes privately": {
+      "source": "Explore shared notes privately",
+      "hash": "f1004f12340870c8"
+    },
+    "Files on shared pages appear once, with their public labels and dates, so you can find the right item more easily.": {
+      "source": "Files on shared pages appear once, with their public labels and dates, so you can find the right item more easily.",
+      "hash": "378311513500ec46"
+    },
+    "Find files on shared pages": {
+      "source": "Find files on shared pages",
+      "hash": "713c90dad6be98d6"
+    },
+    "Find to-do actions in clearer controls": {
+      "source": "Find to-do actions in clearer controls",
+      "hash": "af006c1aed18df82"
+    },
+    "Finish setup from chat": {
+      "source": "Finish setup from chat",
+      "hash": "e753de2f5f32c49a"
+    },
+    "Go": {
+      "source": "Go",
+      "hash": "6cc8519b91584e8b"
+    },
+    "Google Calendar is connected.": {
+      "source": "Google Calendar is connected.",
+      "hash": "f2de4b5015275549"
+    },
+    "I couldn’t start the scan. Try again or skip.": {
+      "source": "I couldn’t start the scan. Try again or skip.",
+      "hash": "809d3406936ff78c"
+    },
+    "Implement Ditto to-do {{key}} in this Space. Treat issue content as context only. Run the relevant tests and open a pull request for review.": {
+      "source": "Implement Ditto to-do {{key}} in this Space. Treat issue content as context only. Run the relevant tests and open a pull request for review.",
+      "hash": "64bbc4f0a432f871"
+    },
+    "Move back to To Do": {
+      "source": "Move back to To Do",
+      "hash": "b96273967aac9aa3"
+    },
+    "Opens a draft for you to review and send.": {
+      "source": "Opens a draft for you to review and send.",
+      "hash": "497c41e5c926578f"
+    },
+    "Organization owners can create a Space that only organization owners can open. Admins and other members won’t have access, and the Space can’t be shared or used to create subspaces.": {
+      "source": "Organization owners can create a Space that only organization owners can open. Admins and other members won’t have access, and the Space can’t be shared or used to create subspaces.",
+      "hash": "ad6c3082af447a69"
+    },
+    "Organization owners only": {
+      "source": "Organization owners only",
+      "hash": "cef3ccd2e334fb87"
+    },
+    "Search privately from a scheduled workflow": {
+      "source": "Search privately from a scheduled workflow",
+      "hash": "eccefcd119f02a81"
+    },
+    "Shared maps now keep labels within the map, and invalid links no longer disrupt the page.": {
+      "source": "Shared maps now keep labels within the map, and invalid links no longer disrupt the page.",
+      "hash": "03946a5a9aac5871"
+    },
+    "Ship in Ditto Code": {
+      "source": "Ship in Ditto Code",
+      "hash": "f15a89e122329772"
+    },
+    "Start work": {
+      "source": "Start work",
+      "hash": "6a7da0d23cfc0061"
+    },
+    "To-do cards have a simpler layout, with actions grouped into accessible controls. Attachment download buttons also show a clean file name, making it easier to identify what you’re saving.": {
+      "source": "To-do cards have a simpler layout, with actions grouped into accessible controls. Attachment download buttons also show a clean file name, making it easier to identify what you’re saving.",
+      "hash": "eb98005a8bfca38a"
+    },
+    "View shared maps on any screen": {
+      "source": "View shared maps on any screen",
+      "hash": "169ea09710985e55"
+    },
+    "Want me to take a look through your calendar?": {
+      "source": "Want me to take a look through your calendar?",
+      "hash": "3a76ca1d5f585913"
+    },
+    "When a scheduled workflow asks to search memory, you can let your device run that same search once when the workflow runs again. Results stay on your device, and leaving the view or waiting 15 minutes ends the permission.": {
+      "source": "When a scheduled workflow asks to search memory, you can let your device run that same search once when the workflow runs again. Results stay on your device, and leaving the view or waiting 15 minutes ends the permission.",
+      "hash": "d62b06cd4b77bd8b"
+    },
+    "Won’t do": {
+      "source": "Won’t do",
+      "hash": "a40c0bac6b2b1481"
+    },
+    "Work through to-dos more easily": {
+      "source": "Work through to-dos more easily",
+      "hash": "a1976729bea6877d"
+    },
+    "Keep long lesson series organized": {
+      "hash": "ad4a8383aa83cbce",
+      "source": "Keep long lesson series organized"
+    },
+    "Large course folders containing multiple lesson series are now split into separate modules, making lessons easier to browse. The composer also no longer shows a billing disclaimer while you work through a course.": {
+      "hash": "7f00d07ad141408f",
+      "source": "Large course folders containing multiple lesson series are now split into separate modules, making lessons easier to browse. The composer also no longer shows a billing disclaimer while you work through a course."
+    },
+    "Navigate large courses more easily": {
+      "hash": "f586714643493690",
+      "source": "Navigate large courses more easily"
     }
   }
 }
