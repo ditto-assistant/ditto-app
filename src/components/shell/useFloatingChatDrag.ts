@@ -1,5 +1,6 @@
 import {
   type Accessor,
+  createEffect,
   createSignal,
   onCleanup,
   onSettled,
@@ -117,8 +118,23 @@ export function useFloatingChatDrag(options: {
       moved: false,
     }
   }
+  // The window can stop floating mid-drag (the artifact chat takes over, or
+  // the native browser-chat window detaches). Drop the drag and put the
+  // offset back, so a hidden mid-drag spot is never shown or saved.
+  const cancelDrag = () => {
+    if (!drag) return
+    const origin = drag.origin
+    drag = null
+    setDragging(false)
+    setOffset(origin)
+  }
+  createEffect(options.enabled, (enabled) => {
+    if (!enabled) cancelDrag()
+  })
+
   const onPointerMove = (event: PointerEvent) => {
     if (!drag || event.pointerId !== drag.pointerId) return
+    if (!untrack(options.enabled)) return cancelDrag()
     const dx = event.clientX - drag.startX
     const dy = event.clientY - drag.startY
     if (!drag.moved) {
@@ -131,6 +147,7 @@ export function useFloatingChatDrag(options: {
   }
   const endDrag = (event: PointerEvent) => {
     if (!drag || event.pointerId !== drag.pointerId) return
+    if (!untrack(options.enabled)) return cancelDrag()
     const moved = drag.moved
     drag = null
     if (!moved) return
