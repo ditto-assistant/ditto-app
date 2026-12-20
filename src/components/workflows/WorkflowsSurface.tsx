@@ -145,7 +145,7 @@ const WorkflowsSurface: Component = () => {
   // the active workspace's list (see useMainAutomationsList).
   const mainAutomationsQ = useMainAutomationsList()
   const activeGraph = useActiveGraphState()
-  const showTodos = useCachedFeature("todo_extraction")
+  const showTodos = useCachedFeature("todo_boards")
   const [showArchived, setShowArchived] = createSignal(false)
   const recipesQ = useRecipesList()
   // Parked runs are the reason this surface exists in its current form: a

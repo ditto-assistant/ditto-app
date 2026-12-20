@@ -7,21 +7,39 @@ import {
 } from "@solidjs/testing-library"
 import { afterEach, expect, it, vi } from "vitest"
 import {
+  boundedAttachment,
   parseScreenshot,
   ScreenshotPreview,
   ScreenshotUpload,
 } from "./TodoScreenshot"
+import { attachmentName, CodeHandoff, ImportedEvent } from "./TodoSource"
 const mocks = vi.hoisted(() => ({
   create: vi.fn(),
   fetch: vi.fn(),
   comment: vi.fn(),
+  read: vi.fn(),
+  write: vi.fn(),
+  save: vi.fn(),
 }))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "alice" }) }),
+  useAuth: () => ({
+    user: () => ({ uid: "alice" }),
+    accountScopedStateVersion: () => 1,
+  }),
+}))
+vi.mock("@/components/code/codeComposer", () => ({
+  CODE_NEW_TASK_DRAFT_AGENT: "code",
+}))
+vi.mock("@/components/code/codeModeState", () => ({ clearCodeTask: vi.fn() }))
+vi.mock("@/lib/composerDrafts", () => ({
+  readLocalDraft: mocks.read,
+  writeLocalDraft: mocks.write,
+  hasRestorableMeta: () => false,
 }))
 vi.mock("@/hooks/useTodos", () => ({
   useCommentTodo: () => ({ mutate: mocks.comment }),
 }))
+vi.mock("@/lib/artifactDownloads", () => ({ downloadBlob: mocks.save }))
 vi.mock("@/lib/errors", () => ({ notifyError: vi.fn() }))
 vi.mock("@/lib/fetch", () => ({ fetchWithDittoHeadersForUser: mocks.fetch }))
 vi.mock("@/api/agentArtifacts", () => ({
@@ -79,10 +97,11 @@ it("does not fetch until requested and rejects non-raster content", async () => 
   await waitFor(() =>
     expect(mocks.fetch).toHaveBeenCalledWith(
       { uid: "alice" },
-      `main/${id}/${graph}`,
+      expect.any(Function),
       expect.objectContaining({ redirect: "error", cache: "no-store" })
     )
   )
+  expect(mocks.fetch.mock.calls[0][1]("alice")).toBe(`main/${id}/${graph}`)
   expect(screen.queryByRole("img")).toBeNull()
 })
 it("cancels an oversized stream without a length header", async () => {
@@ -101,4 +120,112 @@ it("cancels an oversized stream without a length header", async () => {
   fireEvent.click(screen.getByText("View screenshot"))
   await waitFor(() => expect(cancel).toHaveBeenCalledOnce())
   expect(screen.queryByRole("img")).toBeNull()
+})
+
+it("cancels chunked downloads when the cumulative response exceeds the limit", async () => {
+  const cancel = vi.fn()
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array(3))
+      controller.enqueue(new Uint8Array(2))
+    },
+    cancel,
+  })
+  await expect(boundedAttachment(new Response(stream), 4)).rejects.toThrow(
+    "Invalid attachment size"
+  )
+  expect(cancel).toHaveBeenCalledOnce()
+  expect(stream.locked).toBe(false)
+})
+it("explains why a provider reference cannot start a Code draft", () => {
+  render(() => (
+    <CodeHandoff graph={graph} alias="eng/team" issue="owner/repo#32" />
+  ))
+  expect(
+    screen.getByRole("button", { name: "Draft in Ditto Code" })
+  ).toBeDisabled()
+  expect(screen.getByRole("status").textContent).toContain("Ditto issue key")
+})
+
+it("keeps safe file stems and derives the extension from the response type", () => {
+  expect(attachmentName("../../screen shot.exe", "image/png")).toBe(
+    "screen shot.png"
+  )
+  expect(attachmentName("proof.pdf", "text/html")).toBe("attachment.bin")
+  expect(attachmentName("CON.jpg", "image/jpeg")).toBe("attachment.jpg")
+})
+it("keeps imported screenshot markers private and accessible without redundant metadata", () => {
+  const source = {
+    provider: "jira",
+    url: "https://example.atlassian.net/browse/QA-1",
+    id: "ref",
+  }
+  render(() => (
+    <ImportedEvent
+      source={source}
+      graph={graph}
+      at=""
+      body={"ditto-screenshot:" + id}
+    />
+  ))
+  expect(screen.getByRole("button", { name: "View screenshot" })).toBeTruthy()
+  expect(screen.queryByText("ditto-screenshot:" + id)).toBeNull()
+  expect(mocks.fetch).not.toHaveBeenCalled()
+})
+it("does not render a download for ordinary imported discussion", () => {
+  const source = {
+    provider: "jira",
+    url: "https://example.atlassian.net/browse/QA-1",
+    id: "ref",
+  }
+  render(() => (
+    <ImportedEvent
+      source={source}
+      graph={graph}
+      at=""
+      body="Ordinary discussion"
+    />
+  ))
+  expect(screen.getByText("Ordinary discussion")).toBeTruthy()
+  expect(screen.queryByRole("button")).toBeNull()
+})
+
+it("preserves occupied Space drafts and clears the warning after another tab removes the draft", async () => {
+  mocks.read
+    .mockReturnValueOnce({ prompt: "Existing work" })
+    .mockReturnValue(null)
+  render(() => <CodeHandoff graph={graph} alias="org/team" issue="ENG-3" />)
+  fireEvent.click(screen.getByRole("button", { name: "Draft in Ditto Code" }))
+  await screen.findByRole("status")
+  expect(mocks.read).toHaveBeenCalledWith(
+    expect.objectContaining({ kgID: graph, uid: "alice" })
+  )
+  expect(mocks.write).not.toHaveBeenCalled()
+  window.dispatchEvent(new Event("storage"))
+  await waitFor(() => expect(screen.queryByRole("status")).toBeNull())
+})
+
+it("uses the authenticated API builder for downloads and preserves every byte", async () => {
+  const source = {
+    provider: "jira",
+    url: "https://example.atlassian.net/browse/QA-1",
+    id: "ref",
+    artifactId: id,
+    fileName: "test.png",
+  }
+  const original = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 1, 255])
+  mocks.fetch.mockResolvedValueOnce(
+    new Response(original, { headers: { "content-type": "image/png" } })
+  )
+  render(() => (
+    <ImportedEvent source={source} graph={graph} at="" body="Review this" />
+  ))
+  fireEvent.click(screen.getByRole("button", { name: "test.png" }))
+  await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce())
+  const [actor, build] = mocks.fetch.mock.calls[0]
+  expect(actor.uid).toBe("alice")
+  expect(build("alice")).toBe(`main/${id}/${graph}`)
+  expect(
+    new Uint8Array(await mocks.save.mock.calls[0][0].arrayBuffer())
+  ).toEqual(original)
 })

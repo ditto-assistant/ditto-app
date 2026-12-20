@@ -1,4 +1,10 @@
 import {
+  CodeHandoff,
+  ImportedEvent,
+  SourceBadge,
+  SourceBody,
+} from "./TodoSource"
+import {
   parseScreenshot,
   ScreenshotPreview,
   ScreenshotUpload,
@@ -24,6 +30,7 @@ import {
 import { createMemo, createSignal, For, Show } from "solid-js"
 import {
   linkLabel,
+  originalIssue,
   safeLinkHref,
   type Todo,
   todoColumn,
@@ -198,6 +205,7 @@ export default function Todos() {
         {(target) => (
           <Board
             graph={target.id}
+            alias={selected()?.alias ?? ""}
             issue={target.issue}
             pull={target.pull}
             writable={target.id === "main" || !!selected()?.canWrite}
@@ -210,6 +218,7 @@ export default function Todos() {
 const selector =
   "h-11 min-w-0 max-w-full rounded-md border bg-background px-3 text-sm"
 function Board(props: {
+  alias: string
   graph: string
   writable: boolean
   issue: string
@@ -265,7 +274,14 @@ function Board(props: {
         (!project() ||
           project() === "+" ||
           (i.projectKey || "LIFE") === project()) &&
-        [i.key, i.title, i.notes]
+        [
+          i.key,
+          i.title,
+          i.notes,
+          i.source?.provider,
+          i.source?.author,
+          i.source && originalIssue(i.source)?.ref,
+        ]
           .join(" ")
           .toLowerCase()
           .includes(filter().trim().toLowerCase())
@@ -418,7 +434,7 @@ function Board(props: {
                 class="min-w-36 flex-1"
                 type="search"
                 aria-label={t(msg("Search to-dos"))}
-                placeholder={t(msg("Search by key, title or notes"))}
+                placeholder={t(msg("Search issues, people or sources"))}
                 value={filter()}
                 onInput={(e) => setFilter(e.currentTarget.value)}
               />
@@ -577,12 +593,23 @@ function Board(props: {
                   <section
                     aria-labelledby={`todos-${section.status}`}
                     data-testid={`todos-section-${section.status}`}
-                    class="min-w-0 rounded-lg bg-muted/40 p-2"
+                    class="min-w-0 rounded-2xl bg-muted/50 p-3"
                   >
                     <h2
                       id={`todos-${section.status}`}
-                      class="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+                      class="mb-3 flex items-center gap-2 px-1 text-sm font-semibold"
                     >
+                      <span
+                        aria-hidden="true"
+                        class={[
+                          "size-2 rounded-full",
+                          section.status === "done"
+                            ? "bg-emerald-500"
+                            : section.status === "doing"
+                              ? "bg-blue-500"
+                              : "bg-muted-foreground",
+                        ]}
+                      />
                       {t(section.label)} ({grouped()[section.status].length})
                     </h2>
                     <ul class="space-y-2">
@@ -593,6 +620,7 @@ function Board(props: {
                         {(item) => (
                           <TodoCard
                             graph={props.graph}
+                            alias={props.alias}
                             detail={!!props.issue}
                             item={item()}
                             writable={editable()}
@@ -674,6 +702,7 @@ function LinkChip(props: {
 }
 
 function TodoCard(props: {
+  alias: string
   item: Todo
   graph: string
   detail: boolean
@@ -707,7 +736,7 @@ function TodoCard(props: {
   }
   return (
     <li
-      class="group rounded-md border bg-background p-2 shadow-xs"
+      class="group rounded-xl border bg-background p-3 shadow-xs"
       data-testid="todo-row"
     >
       <div class="flex items-start gap-2">
@@ -782,6 +811,11 @@ function TodoCard(props: {
               </Badge>
             </Show>
           </div>
+          <Show when={props.item.source}>
+            {(source) => (
+              <SourceBadge source={source()} detail={props.detail} />
+            )}
+          </Show>
           <Show when={(props.item.links ?? []).length > 0}>
             <div class="mt-1 flex flex-wrap gap-1">
               <For each={props.item.links ?? []} keyed={(link) => link.id}>
@@ -822,12 +856,17 @@ function TodoCard(props: {
             </p>
           </Show>
           <Show when={props.item.notes}>
-            <p class="mt-1 whitespace-pre-wrap wrap-anywhere text-xs text-muted-foreground">
+            <div class="mt-1 whitespace-pre-wrap wrap-anywhere text-xs text-muted-foreground">
               <Show
                 when={/^https:\/\/github\.com\/[a-zA-Z0-9-]+\/[a-zA-Z0-9_.-]+\/pull\/[1-9]\d*$/.test(
                   props.item.notes
                 )}
-                fallback={props.item.notes}
+                fallback={
+                  <SourceBody
+                    text={props.item.notes}
+                    source={props.item.source}
+                  />
+                }
               >
                 <a
                   class="underline"
@@ -838,7 +877,7 @@ function TodoCard(props: {
                   {props.item.notes}
                 </a>
               </Show>
-            </p>
+            </div>
           </Show>
           <Show when={props.writable && linking()}>
             <form class="mt-2 flex gap-1" onSubmit={submitLink}>
@@ -935,6 +974,13 @@ function TodoCard(props: {
         <Show when={props.writable}>
           <IssueEditor item={props.item} />
         </Show>
+        <Show when={props.detail && props.writable && props.item.key}>
+          <CodeHandoff
+            graph={props.graph}
+            alias={props.alias}
+            issue={props.item.key}
+          />
+        </Show>
         <Activity
           graph={props.graph}
           id={props.item.id}
@@ -984,37 +1030,53 @@ function Activity(props: { graph: string; id: string; writable: boolean }) {
         <T>Loading…</T>
       </Show>
       <Show when={history.isSuccess}>
-        <ol class="max-h-64 space-y-3 overflow-y-auto">
+        <ol class="max-h-96 space-y-3 overflow-y-auto">
           <For each={[...(queryData(history)?.events ?? [])].reverse()}>
             {(event) => (
               <li class="wrap-anywhere">
-                <div class="text-muted-foreground">
-                  <time datetime={event.at}>
-                    {new Date(event.at).toLocaleString()}
-                  </time>{" "}
-                  {event.actorUid}
-                </div>
                 <Show
-                  keyed
-                  when={
-                    event.field === "comment" &&
-                    props.graph.startsWith("app_") &&
-                    parseScreenshot(event.to)
-                  }
+                  when={event.source}
                   fallback={
-                    <p class="whitespace-pre-wrap">
-                      {event.field === "comment"
-                        ? event.to
-                        : [event.field, event.from, event.to]
-                            .filter(Boolean)
-                            .join(" → ")}
-                    </p>
+                    <>
+                      <div class="text-muted-foreground">
+                        <time datetime={event.at}>
+                          {new Date(event.at).toLocaleString()}
+                        </time>{" "}
+                        {event.actorUid}
+                      </div>
+                      <Show
+                        keyed
+                        when={
+                          event.field === "comment" &&
+                          props.graph.startsWith("app_") &&
+                          parseScreenshot(event.to)
+                        }
+                        fallback={
+                          <p class="whitespace-pre-wrap">
+                            {event.field === "comment"
+                              ? event.to
+                              : [event.field, event.from, event.to]
+                                  .filter(Boolean)
+                                  .join(" → ")}
+                          </p>
+                        }
+                      >
+                        {(artifactId) => (
+                          <ScreenshotPreview
+                            graph={props.graph}
+                            artifactId={artifactId}
+                          />
+                        )}
+                      </Show>
+                    </>
                   }
                 >
-                  {(artifactId) => (
-                    <ScreenshotPreview
+                  {(source) => (
+                    <ImportedEvent
                       graph={props.graph}
-                      artifactId={artifactId}
+                      source={source()}
+                      body={event.to ?? ""}
+                      at={event.at}
                     />
                   )}
                 </Show>

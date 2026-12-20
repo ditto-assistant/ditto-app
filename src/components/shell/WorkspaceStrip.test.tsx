@@ -550,8 +550,8 @@ describe("WorkspaceStrip", () => {
     expect(input).toHaveValue("Research")
   })
 
-  it("offers the Space board when to-dos are enabled", () => {
-    setTestFlags({ todo_extraction: true })
+  it("offers the Space board independently of extraction", () => {
+    setTestFlags({ todo_boards: true, todo_extraction: false })
     render(() => <WorkspaceStrip />)
     openMenu()
     expect(
@@ -559,6 +559,16 @@ describe("WorkspaceStrip", () => {
         name: "Open to-dos",
       })
     ).toBeVisible()
+  })
+  it("honors a board denial even when extraction is enabled", () => {
+    setTestFlags({ todo_boards: false, todo_extraction: true })
+    render(() => <WorkspaceStrip />)
+    openMenu()
+    expect(
+      within(screen.getByRole("menu")).queryByRole("menuitem", {
+        name: "Open to-dos",
+      })
+    ).toBeNull()
   })
   it("offers From a template when space_templates is enabled", () => {
     setTestFlags({ space_templates: true })

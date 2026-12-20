@@ -123,7 +123,7 @@ export function CodeSidebarPanel(props: {
   const openWorkflow = modal.createOpenHandler(ModalId.newAgent, "workflow")
   const { user } = useAuth()
   const graph = useActiveGraphState()
-  const showTodos = useCachedFeature("todo_extraction")
+  const showTodos = useCachedFeature("todo_boards")
   const list = useCodeTaskList()
   const projects = useProjects()
   const surfaces = useSurfaceCoordinator()

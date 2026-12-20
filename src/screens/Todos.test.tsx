@@ -390,6 +390,30 @@ describe("Space to-dos", () => {
       "/todos?space=app_eng_org&issue=ENG-8"
     )
   })
+  it("links to the original and keeps Jira formatting available on tracker-only boards", () => {
+    mocks.space = "app_eng_org"
+    mocks.issue = "ENG-8"
+    const url = "https://example.atlassian.net/browse/ENG-14"
+    mocks.query.data = {
+      items: [
+        todo({
+          key: "ENG-8",
+          kgId: "app_eng_org",
+          source: { provider: "jira", id: "example/1", url, mode: "mirror" },
+          notes: "Scope\n\nOriginal Jira document (ADF)\n{}",
+        }),
+      ],
+      extractionEnabled: false,
+    }
+    render(() => <Todos />)
+    expect(
+      screen.getByText("Jira · ENG-14").closest("a")?.getAttribute("href")
+    ).toBe(url)
+    expect(screen.getByText("Status mirror")).toBeTruthy()
+    expect(
+      screen.getByText("Original Jira document").closest("details")?.open
+    ).toBe(false)
+  })
   it("never falls back to Personal for a missing Space", () => {
     mocks.space = "app_missing_org"
     render(() => <Todos />)

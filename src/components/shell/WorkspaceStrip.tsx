@@ -95,7 +95,7 @@ export function SidebarSpaceSwitcher(props: {
 export default function WorkspaceStrip(props: WorkspaceStripProps) {
   const t = useT()
   const directory = useWorkspaceDirectory()
-  const canSeeTodos = useFeature("todo_extraction")
+  const canSeeTodos = useFeature("todo_boards")
   const canSeeTemplates = useFeature(FLAG_SPACE_TEMPLATES)
   const [createOpen, setCreateOpen] = createSignal(false)
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
