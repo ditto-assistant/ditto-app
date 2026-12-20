@@ -1,5 +1,5 @@
 import { useCachedFeature } from "@/hooks/useFeatures"
-import { todoRoute } from "@/lib/todoRoute"
+import { activeTodoRoute } from "@/lib/todoRoute"
 import { queryData } from "@/lib/queryData"
 import { SkillImportPanel } from "./SkillImportPanel"
 import type { SkillImportSeed } from "./skillImport"
@@ -1246,10 +1246,14 @@ const WorkflowsSurface: Component = () => {
                               />
                               <T>Show archived</T>
                             </label>
-                            <Show when={showTodos() && activeGraph().ready}>
+                            <Show
+                              when={
+                                showTodos() && activeTodoRoute(activeGraph())
+                              }
+                            >
                               <a
                                 class="text-sm underline-offset-2 hover:underline"
-                                href={todoRoute(activeGraph().kgID)}
+                                href={activeTodoRoute(activeGraph())}
                               >
                                 <T>Open to-dos</T>
                               </a>

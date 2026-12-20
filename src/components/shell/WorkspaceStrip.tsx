@@ -25,7 +25,7 @@ import {
   workspaceLabel,
 } from "@/hooks/useWorkspaceDirectory"
 import { msg, T, useT } from "@/i18n"
-import { todoRoute } from "@/lib/todoRoute"
+import { todoRoute, todoSpaceSupported } from "@/lib/todoRoute"
 import { track } from "@/lib/analytics"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { buildSpaceLink } from "@/lib/spaceLink"
@@ -303,13 +303,17 @@ export default function WorkspaceStrip(props: WorkspaceStripProps) {
               </For>
             </DropdownMenuRadioGroup>
           </div>
-          <Show when={canSeeTodos() && directory.activeWorkspace()}>
+          <Show
+            when={
+              canSeeTodos() && todoSpaceSupported(directory.activeWorkspace())
+            }
+          >
             <div class="workspace-menu-actions">
               <DropdownMenuItem
                 class="workspace-menu-action"
                 onSelect={() => {
                   const space = directory.activeWorkspace()
-                  if (space)
+                  if (space && todoSpaceSupported(space))
                     window.location.assign(
                       todoRoute(space.isMain ? "" : space.kgID)
                     )

@@ -154,11 +154,11 @@ const TodoEventSchema = z.object({
   to: z.string().optional(),
 })
 export const TodoHistorySchema = z.object({ events: z.array(TodoEventSchema) })
-export function commentTodo(id: string, body: string) {
+export function commentTodo(id: string, body: string, expectedUserID?: string) {
   return fetchDittoAPIOrThrow(
     `/api/v5/todos/${encodeURIComponent(id)}/comments`,
     TodoEventSchema,
-    { method: "POST", body: { body } }
+    { method: "POST", body: { body }, expectedUserID }
   )
 }
 

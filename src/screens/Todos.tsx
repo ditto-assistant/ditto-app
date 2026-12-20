@@ -1,5 +1,10 @@
+import {
+  parseScreenshot,
+  ScreenshotPreview,
+  ScreenshotUpload,
+} from "./TodoScreenshot"
 import { TodoAudit } from "./TodoAudit"
-import { githubPullURL, todoRoute } from "@/lib/todoRoute"
+import { githubPullURL, todoRoute, todoSpaceSupported } from "@/lib/todoRoute"
 import { useNavigate, useSearchParams } from "@solidjs/router"
 import {
   ArrowDown,
@@ -132,7 +137,7 @@ export default function Todos() {
   const spaces = createMemo(
     () =>
       queryData(picker)?.knowledgeGraphs.filter(
-        (g) => !g.isMain && g.canRead && g.kgID.startsWith("app_")
+        (g) => !g.isMain && todoSpaceSupported(g)
       ) ?? []
   )
   const selected = () => spaces().find((g) => g.kgID === graph())
@@ -249,13 +254,15 @@ function Board(props: {
       (i) =>
         !i.parentId &&
         i.status !== "dropped" &&
-        (!key() || i.projectKey === key())
+        (!key() || (i.projectKey || "LIFE") === key())
     )
   )
   const visible = createMemo(() =>
     items().filter(
       (i) =>
-        (!project() || project() === "+" || i.projectKey === project()) &&
+        (!project() ||
+          project() === "+" ||
+          (i.projectKey || "LIFE") === project()) &&
         [i.key, i.title, i.notes]
           .join(" ")
           .toLowerCase()
@@ -919,13 +926,17 @@ function TodoCard(props: {
         </Show>
       </div>
       <Show when={expanded()}>
-        <Activity id={props.item.id} writable={props.writable} />
+        <Activity
+          graph={props.graph}
+          id={props.item.id}
+          writable={props.writable}
+        />
       </Show>
     </li>
   )
 }
 
-function Activity(props: { id: string; writable: boolean }) {
+function Activity(props: { graph: string; id: string; writable: boolean }) {
   const history = useTodoHistory(props.id)
   const comment = useCommentTodo()
   const [draft, setDraft] = createSignal("")
@@ -965,18 +976,38 @@ function Activity(props: { id: string; writable: boolean }) {
                   </time>{" "}
                   {event.actorUid}
                 </div>
-                <p class="whitespace-pre-wrap">
-                  {event.field === "comment"
-                    ? event.to
-                    : [event.field, event.from, event.to]
-                        .filter(Boolean)
-                        .join(" → ")}
-                </p>
+                <Show
+                  keyed
+                  when={
+                    event.field === "comment" &&
+                    props.graph.startsWith("app_") &&
+                    parseScreenshot(event.to)
+                  }
+                  fallback={
+                    <p class="whitespace-pre-wrap">
+                      {event.field === "comment"
+                        ? event.to
+                        : [event.field, event.from, event.to]
+                            .filter(Boolean)
+                            .join(" → ")}
+                    </p>
+                  }
+                >
+                  {(artifactId) => (
+                    <ScreenshotPreview
+                      graph={props.graph}
+                      artifactId={artifactId}
+                    />
+                  )}
+                </Show>
               </li>
             )}
           </For>
         </ol>
         <Show when={props.writable}>
+          <Show when={props.graph.startsWith("app_")}>
+            <ScreenshotUpload graph={props.graph} todoId={props.id} />
+          </Show>
           <form class="space-y-1" onSubmit={post}>
             <textarea
               class="w-full rounded-md border p-2 text-sm"

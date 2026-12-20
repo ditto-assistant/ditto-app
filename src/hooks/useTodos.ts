@@ -97,7 +97,8 @@ export function useTodoHistory(id: string) {
 }
 export function useCommentTodo() {
   return useTodoMutation(
-    (vars: { id: string; body: string }) => commentTodo(vars.id, vars.body),
+    (vars: { id: string; body: string; expectedUserID?: string }) =>
+      commentTodo(vars.id, vars.body, vars.expectedUserID),
     msg("Couldn't post the comment")
   )
 }

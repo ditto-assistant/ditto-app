@@ -44,6 +44,9 @@ const mocks = vi.hoisted(() => ({
   },
 }))
 
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "alice" }) }),
+}))
 vi.mock("./TodoAudit", () => ({ TodoAudit: () => null }))
 vi.mock("@solidjs/router", () => ({
   useNavigate: () => mocks.navigate,
@@ -421,6 +424,21 @@ describe("Space to-dos", () => {
       title: "Ship",
       projectKey: "ENG",
     })
+  })
+  it("filters legacy empty project keys as LIFE and offers them as parents", () => {
+    mocks.query.data = {
+      items: [todo({ title: "Migrated", projectKey: "" })],
+      extractionEnabled: false,
+    }
+    render(() => <Todos />)
+    fireEvent.change(screen.getByLabelText("Project"), {
+      target: { value: "LIFE" },
+    })
+    flush()
+    expect(screen.getByText("Migrated")).toBeTruthy()
+    expect(screen.getByLabelText("Parent epic").textContent).toContain(
+      "Migrated"
+    )
   })
   it("shows comments and posts to the selected issue", () => {
     mocks.query.data = {

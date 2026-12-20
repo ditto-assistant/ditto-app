@@ -1,5 +1,5 @@
 import { useCachedFeature } from "@/hooks/useFeatures"
-import { todoRoute } from "@/lib/todoRoute"
+import { activeTodoRoute } from "@/lib/todoRoute"
 import "./Code.css"
 import {
   createEffect,
@@ -330,9 +330,12 @@ export function CodeSidebarPanel(props: {
           <BrandIcon name="plus" size={16} />
           <T>New task</T>
         </DropdownMenuItem>
-        <Show when={showTodos() && graph().ready}>
+        <Show when={showTodos() && activeTodoRoute(graph())}>
           <DropdownMenuItem
-            onSelect={() => window.location.assign(todoRoute(graph().kgID))}
+            onSelect={() => {
+              const url = activeTodoRoute(graph())
+              if (url) window.location.assign(url)
+            }}
           >
             <BrandIcon name="check" size={16} />
             <T>Open to-dos</T>
