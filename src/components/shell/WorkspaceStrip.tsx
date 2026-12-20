@@ -18,6 +18,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { activeGraphAlias } from "@/hooks/activeGraphParam"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useFeature } from "@/hooks/useFeatures"
 import { requestSettings } from "@/hooks/useHomeScreen"
 import {
@@ -95,6 +96,7 @@ export function SidebarSpaceSwitcher(props: {
 export default function WorkspaceStrip(props: WorkspaceStripProps) {
   const t = useT()
   const directory = useWorkspaceDirectory()
+  const activeGraph = useActiveGraphState()
   const canSeeTodos = useFeature("todo_boards")
   const canSeeTemplates = useFeature(FLAG_SPACE_TEMPLATES)
   const [createOpen, setCreateOpen] = createSignal(false)
@@ -131,7 +133,15 @@ export default function WorkspaceStrip(props: WorkspaceStripProps) {
     if (directory.isPending()) return "Loading memory…"
     // Keep the current route identifiable if its directory request fails;
     // this label does not create a selectable graph or imply access.
-    return alias
+    if (directory.error()) return alias
+    // Resolved another way (a moved Space's redirect): name it.
+    const graph = activeGraph()
+    if (graph.status === "resolved") return graph.label
+    if (graph.status === "loading") return "Loading memory…"
+    // Not in the directory: a stale or shared link to a Space the viewer
+    // can't open. Naming the raw alias made it look like a real Space
+    // (DITTO-4177).
+    return t(msg("Unavailable Space"))
   })
 
   const activeIsReadOnly = createMemo(() => {
