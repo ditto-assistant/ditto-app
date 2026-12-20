@@ -1,5 +1,5 @@
 import { createSignal, onCleanup } from "solid-js"
-import { Download } from "lucide-solid"
+import { TodoGlyph } from "./TodoGlyph"
 import { exportTodoAudit } from "@/api/todos"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
@@ -43,7 +43,7 @@ export function TodoAudit(props: { graph: string }) {
       disabled={pending()}
       onClick={() => void save()}
     >
-      <Download class="size-4" aria-hidden="true" />
+      <TodoGlyph name="save" class="size-4" />
       <T>Export audit log</T>
     </Button>
   )

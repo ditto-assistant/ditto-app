@@ -48,7 +48,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: mocks.uid }) }),
 }))
-vi.mock("./TodoAudit", () => ({ TodoAudit: () => null }))
 vi.mock("@solidjs/router", () => ({
   useNavigate: () => mocks.navigate,
   useSearchParams: () => [
@@ -118,6 +117,11 @@ describe("groupTodos ordering", () => {
   })
 })
 
+function expand(title: string) {
+  fireEvent.click(screen.getByRole("button", { name: "Details for " + title }))
+  flush()
+}
+
 describe("Todos", () => {
   beforeEach(() => {
     mocks.space = ""
@@ -155,6 +159,7 @@ describe("Todos", () => {
       "Renew passport"
     )
     expect(screen.queryByText("Learn Rust")).toBeNull()
+    expand("Send Dana the deck")
     expect(screen.getByText("Found by Ditto")).toBeTruthy()
     expect(screen.getByTestId("todo-source").textContent).toBe(
       "I need to send Dana the deck by Friday"
@@ -162,9 +167,35 @@ describe("Todos", () => {
     expect(screen.getByText("Due Nov 6")).toBeTruthy()
   })
 
+  it("keeps the board quiet and exposes audit export through settings", () => {
+    render(() => <Todos />)
+    expect(screen.queryByText("Export audit log")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Edit details" })).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Delete Book the venue" })
+    ).toBeNull()
+    const gear = screen.getByRole("button", { name: "Board settings" })
+    fireEvent.click(gear)
+    flush()
+    expect(gear.getAttribute("aria-expanded")).toBe("true")
+    expect(
+      screen.getByRole("button", { name: "Export audit log" })
+    ).toBeTruthy()
+    fireEvent.click(gear)
+    flush()
+    expect(screen.queryByText("Export audit log")).toBeNull()
+    expand("Book the venue")
+    expect(
+      screen.getByRole("button", { name: "Edit details" }).querySelector("svg")
+    ).toBeTruthy()
+    expect(
+      screen.getByText("Opens a draft for you to review and send.")
+    ).toBeTruthy()
+  })
   it("opens the source memory the way About you does", () => {
     mocks.viewSource.mockClear()
     render(() => <Todos />)
+    expand("Send Dana the deck")
     fireEvent.click(screen.getByRole("button", { name: "See the memory" }))
     expect(mocks.viewSource).toHaveBeenCalledWith("pair-1")
   })
@@ -198,6 +229,7 @@ describe("Todos", () => {
     flush()
     fireEvent.submit(input.closest("form") as HTMLFormElement)
     expect(mocks.create).toHaveBeenCalledWith({ title })
+    expand("Book the venue")
     fireEvent.click(
       screen.getByRole("button", { name: "Delete Book the venue" })
     )
@@ -262,6 +294,7 @@ describe("Todos", () => {
     render(() => <Todos />)
     expect(screen.getByTestId("todo-key").textContent).toBe("WORK-7")
     expect(screen.getByTestId("todo-priority").textContent).toContain("Highest")
+    expand("Fix login")
     const chips = screen.getAllByTestId("todo-link")
     expect(chips.map((c) => c.textContent)).toEqual(["ENG-12", "example.com"])
     expect(chips[0].getAttribute("href")).toBe(
@@ -325,6 +358,7 @@ describe("Todos", () => {
       ],
     }
     render(() => <Todos />)
+    expand("Sketchy")
     const chips = screen.getAllByTestId("todo-link")
     expect(chips).toHaveLength(3)
     expect(chips[0].hasAttribute("href")).toBe(false)
@@ -471,9 +505,9 @@ describe("Space to-dos", () => {
       extractionEnabled: false,
     }
     render(() => <Todos />)
-    fireEvent.click(screen.getByText("Activity"))
+    expand("Keep this")
     flush()
-    fireEvent.click(screen.getByText("Edit details"))
+    fireEvent.click(screen.getByRole("button", { name: "Edit details" }))
     flush()
     const notes = screen.getByLabelText("Description") as HTMLTextAreaElement
     expect(notes.value).toBe("Before")
@@ -493,7 +527,7 @@ describe("Space to-dos", () => {
       extractionEnabled: false,
     }
     render(() => <Todos />)
-    fireEvent.click(screen.getByText("Activity"))
+    expand("Untitled")
     flush()
     expect(screen.getByText("First post")).toBeTruthy()
     const comment = screen.getByLabelText("Comment")

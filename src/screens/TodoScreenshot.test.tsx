@@ -142,7 +142,7 @@ it("explains why a provider reference cannot start a Code draft", () => {
     <CodeHandoff graph={graph} alias="eng/team" issue="owner/repo#32" />
   ))
   expect(
-    screen.getByRole("button", { name: "Draft in Ditto Code" })
+    screen.getByRole("button", { name: "Ship in Ditto Code" })
   ).toBeDisabled()
   expect(screen.getByRole("status").textContent).toContain("Ditto issue key")
 })
@@ -151,6 +151,10 @@ it("keeps safe file stems and derives the extension from the response type", () 
   expect(attachmentName("../../screen shot.exe", "image/png")).toBe(
     "screen shot.png"
   )
+  expect(attachmentName("../../report.exe", "application/octet-stream")).toBe(
+    "report.bin"
+  )
+  expect(attachmentName("meeting.mov", "video/mp4")).toBe("meeting.mp4")
   expect(attachmentName("proof.pdf", "text/html")).toBe("attachment.bin")
   expect(attachmentName("CON.jpg", "image/jpeg")).toBe("attachment.jpg")
 })
@@ -195,7 +199,7 @@ it("preserves occupied Space drafts and clears the warning after another tab rem
     .mockReturnValueOnce({ prompt: "Existing work" })
     .mockReturnValue(null)
   render(() => <CodeHandoff graph={graph} alias="org/team" issue="ENG-3" />)
-  fireEvent.click(screen.getByRole("button", { name: "Draft in Ditto Code" }))
+  fireEvent.click(screen.getByRole("button", { name: "Ship in Ditto Code" }))
   await screen.findByRole("status")
   expect(mocks.read).toHaveBeenCalledWith(
     expect.objectContaining({ kgID: graph, uid: "alice" })
@@ -228,4 +232,27 @@ it("uses the authenticated API builder for downloads and preserves every byte", 
   expect(
     new Uint8Array(await mocks.save.mock.calls[0][0].arrayBuffer())
   ).toEqual(original)
+})
+
+it("shows a safe download for a migrated binary without rendering its raw file caption", () => {
+  const fileName = "../../slides\u202E.png"
+  const source = {
+    provider: "jira",
+    url: "https://example.atlassian.net/browse/QA-1",
+    id: "file",
+    artifactId: id,
+    fileName,
+  }
+  render(() => (
+    <ImportedEvent
+      source={source}
+      graph={graph}
+      at=""
+      body={"Attachment: " + fileName}
+    />
+  ))
+  expect(screen.getByRole("button", { name: "slides.png" })).toBeTruthy()
+  expect(screen.queryByText(/Attachment:/)).toBeNull()
+  expect(screen.queryByText("View screenshot")).toBeNull()
+  expect(mocks.fetch).not.toHaveBeenCalled()
 })
