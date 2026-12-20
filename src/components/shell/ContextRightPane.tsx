@@ -3,7 +3,7 @@ import { Dynamic } from "@solidjs/web"
 import ConversationContext, {
   ConversationMemories,
 } from "./ConversationContext"
-import { Maximize2, Minimize2, X } from "lucide-solid"
+import { AppWindow, Maximize2, Minimize2, X } from "lucide-solid"
 import { FilesRightPaneContent } from "@/components/files/FilesRightPane"
 import { useFilesDirectory } from "@/components/files/FilesDirectory"
 import {
@@ -25,6 +25,13 @@ import { useActiveChatContact } from "./useActiveChatContact"
 import ChatSearchMedia from "./ChatSearchMedia"
 import ChatMemorySavingToggle from "./ChatMemorySavingToggle"
 import CloudComputerRow from "./CloudComputerRow"
+import ThreadSubagents from "./ThreadSubagents"
+import {
+  canPopOutThread,
+  isThreadWindow,
+  openThreadWindow,
+} from "@/desktop/threadWindow"
+import { toast } from "@/lib/toast"
 import { useThreads } from "@/hooks/useThreads"
 import "./ConversationContext.css"
 
@@ -294,6 +301,35 @@ export default function ContextRightPane(
                 )}
               </button>
             </Show>
+            <Show
+              when={
+                !isThreadWindow() &&
+                canPopOutThread(activeThreadId()) &&
+                activeThreadId()
+              }
+            >
+              {(threadId) => (
+                <button
+                  type="button"
+                  class="context-pane__close"
+                  style={{
+                    "margin-left": props.headerDrawer ? undefined : "auto",
+                  }}
+                  aria-label={t(msg("Open chat in a new window"))}
+                  title={t(msg("Open in new window"))}
+                  onClick={() => {
+                    void openThreadWindow(threadId()).then((opened) => {
+                      if (!opened)
+                        toast.error(
+                          t(msg("Could not open the chat in a new window"))
+                        )
+                    })
+                  }}
+                >
+                  <AppWindow class="h-4 w-4" aria-hidden="true" />
+                </button>
+              )}
+            </Show>
             <button
               type="button"
               class="context-pane__close"
@@ -350,6 +386,7 @@ export default function ContextRightPane(
         >
           <ConversationContext threadId={activeThreadId() ?? "main"} />
         </Loading>
+        <ThreadSubagents threadId={activeThreadId() ?? "main"} />
         {/* The computer opens in its own window; details step aside for it. */}
         <CloudComputerRow onOpen={closePane} />
         <Loading
