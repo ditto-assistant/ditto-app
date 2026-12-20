@@ -1,3 +1,4 @@
+import type { PaygQuote } from "@/api/payg"
 import { useQuery } from "@tanstack/solid-query"
 import { useNavigate, useParams } from "@solidjs/router"
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js"
@@ -28,6 +29,24 @@ export default function PartnerStorefront() {
   const [ready, setReady] = createSignal("")
   const [pending, setPending] = createSignal(false)
   const storageKey = () => `storefront:${id()}:${user()?.uid}`
+  const [personal, setPersonal] = createSignal(false)
+  const [quote, setQuote] = createSignal<PaygQuote>()
+  const [refill, setRefill] = createSignal(false)
+  const [limit, setLimit] = createSignal("50")
+  const minimum = () =>
+    Math.max(3250, quote()?.minimumAutoTopupBudgetCents ?? 0)
+  const cap = () => Math.round(Number(limit()) * 100)
+  const valid = () =>
+    /^\d+(\.\d{1,2})?$/.test(limit()) && cap() >= minimum() && cap() <= 1000000
+  const choiceKey = () => `storefront-plan:${id()}`
+  const personalKey = () => storageKey() + ":personal"
+  function choose(value: boolean) {
+    setPersonal(value)
+    setQuote(undefined)
+    setRefill(false)
+    setLimit("50")
+    setMessage("")
+  }
   let generation = 0
   let timer: ReturnType<typeof setTimeout> | undefined
   function reset() {
@@ -38,28 +57,65 @@ export default function PartnerStorefront() {
   async function submit(
     resume = false,
     attempt = 0,
-    organization = name().trim()
+    organization = name().trim(),
+    flex = personal()
   ) {
     const uid = user()?.uid
     if (!uid) {
+      sessionStorage.setItem(choiceKey(), personal() ? "flex" : "team")
       navigate(`/login?redirect=${encodeURIComponent("/build/" + id())}`)
       return
     }
-    if (busy() || !organization) return
+    if (busy() || (!organization && !flex)) return
+    const currentQuote = quote()
+    if (flex && currentQuote && !resume) {
+      if (refill() && !valid()) return
+      if (Date.parse(currentQuote.expiresAt) <= Date.now()) {
+        choose(true)
+        setMessage("Quote expired. Review a fresh quote to continue.")
+        return
+      }
+    }
     const current = generation
-    const key = storageKey()
+    const key = flex ? personalKey() : storageKey()
     setBusy(true)
     setMessage("")
     try {
-      const result = await startSetup(id(), organization, resume, uid)
-      if (current !== generation || key !== storageKey()) return
-      if ("checkout" in result) {
-        sessionStorage.setItem(key, organization)
+      const result = flex
+        ? await startSetup(id(), "", resume, uid, {
+            personal: true,
+            ...(!resume && currentQuote
+              ? {
+                  quoteId: currentQuote.quoteId,
+                  ...(refill()
+                    ? {
+                        autoTopup: {
+                          consent: true,
+                          amountCents: 2500,
+                          thresholdCents: 200,
+                          monthlyBudgetCents: cap(),
+                        },
+                      }
+                    : {}),
+                }
+              : {}),
+          })
+        : await startSetup(id(), organization, resume, uid)
+      if (
+        current !== generation ||
+        key !== (flex ? personalKey() : storageKey())
+      )
+        return
+      if ("quote" in result) {
+        setQuote(result.quote)
+        setRefill(false)
+      } else if ("checkout" in result) {
+        sessionStorage.setItem(key, flex ? "pending" : organization)
         window.location.assign(result.checkout)
       } else if ("pending" in result) {
         setPending(true)
         if (attempt < 5) {
-          setMessage("Checking your subscription…")
+          setMessage("Checking payment…")
           timer = setTimeout(() => void submit(true, attempt + 1), 3000)
         } else {
           setMessage(
@@ -84,6 +140,7 @@ export default function PartnerStorefront() {
       if (initializedKey === key) return
       initializedKey = undefined
       reset()
+      choose(false)
       setName("")
       setBusy(false)
       setMessage("")
@@ -91,19 +148,34 @@ export default function PartnerStorefront() {
       setPending(false)
       if (loading || !loaded || !user()?.uid || isNativePlatform()) return
       initializedKey = key
+      const flexPending = sessionStorage.getItem(personalKey())
       const saved = sessionStorage.getItem(key)
+      choose(
+        Boolean(
+          flexPending ||
+          (!saved &&
+            sessionStorage.getItem(choiceKey()) === "flex" &&
+            queryData(page)?.flexAvailable)
+        )
+      )
+      sessionStorage.removeItem(choiceKey())
       if (
         new URLSearchParams(window.location.search).get("canceled") === "true"
       ) {
-        sessionStorage.removeItem(key)
+        sessionStorage.removeItem(flexPending ? personalKey() : key)
         setName(saved ?? "")
         setMessage("Checkout canceled. You can start again when ready.")
+        return
+      }
+      if (flexPending) {
+        setPending(true)
+        void submit(true, 0, "", true)
         return
       }
       if (saved) {
         setName(saved)
         setPending(true)
-        void submit(true, 0, saved)
+        void submit(true, 0, saved, false)
       }
     }
   )
@@ -160,7 +232,9 @@ export default function PartnerStorefront() {
                   fallback={
                     <>
                       <h2 class="mb-4 text-xl font-semibold">
-                        Your organization is ready
+                        {personal()
+                          ? "Your personal copy is ready"
+                          : "Your organization is ready"}
                       </h2>
                       <Button
                         onClick={() =>
@@ -174,45 +248,146 @@ export default function PartnerStorefront() {
                 >
                   <h2 class="text-xl font-semibold">Make it yours</h2>
                   <p class="mt-3 text-sm text-muted-foreground">
-                    You own the new organization. Connect your own services
-                    after setup. Schedules start paused.
+                    Connect your own services after setup. Schedules start
+                    paused.
                   </p>
                   <Show
                     when={!isNativePlatform()}
                     fallback={<p class="mt-5">Complete setup on the web.</p>}
                   >
-                    <p class="mt-6 font-semibold">
-                      Ditto Pro ·{" "}
-                      {new Intl.NumberFormat("en-US", {
-                        style: "currency",
-                        currency: "USD",
-                      }).format(data().monthlyCents / 100)}
-                      /month
-                    </p>
-                    <p class="mt-2 text-sm text-muted-foreground">
-                      An active Pro plan with room for a new organization is
-                      required. Existing eligible subscribers can start
-                      immediately. New subscriptions renew monthly until
-                      canceled.
-                    </p>
-                    <Show when={user()?.uid}>
-                      <label class="mt-6 block text-sm font-medium">
-                        Organization name
-                        <input
-                          class="mt-2 w-full rounded-lg border bg-background px-3 py-2"
-                          maxlength={80}
-                          value={name()}
-                          disabled={busy() || pending()}
-                          onInput={(e) => setName(e.currentTarget.value)}
-                        />
-                      </label>
+                    <Show
+                      when={
+                        data().flexAvailable && data().flexCents && !pending()
+                      }
+                    >
+                      <fieldset
+                        class="mt-5 grid gap-2 text-sm"
+                        disabled={busy()}
+                      >
+                        <legend class="sr-only">Choose a workspace</legend>
+                        <label class="cursor-pointer rounded-xl border p-3 has-checked:border-current">
+                          <input
+                            type="radio"
+                            name="plan"
+                            checked={personal()}
+                            onChange={() => choose(true)}
+                          />{" "}
+                          <strong>Personal · Flex</strong> · $
+                          {(data().flexCents ?? 0) / 100} once
+                          <span class="mt-1 block">
+                            Your own copy. Pay as you go, with optional
+                            automatic refills. No team organization.
+                          </span>
+                        </label>
+                        <label class="cursor-pointer rounded-xl border p-3 has-checked:border-current">
+                          <input
+                            type="radio"
+                            name="plan"
+                            checked={!personal()}
+                            onChange={() => choose(false)}
+                          />{" "}
+                          <strong>Team · Pro</strong> · $
+                          {data().monthlyCents / 100}/month
+                          <span class="mt-1 block">
+                            A new organization you own. Invite teammates and
+                            work together.
+                          </span>
+                        </label>
+                      </fieldset>
+                    </Show>
+                    <Show
+                      when={!personal()}
+                      fallback={
+                        <Show when={!pending() && quote()}>
+                          {(q) => (
+                            <div class="mt-4 grid gap-3 text-sm">
+                              <p>
+                                Deposit ${(q().grossCents / 100).toFixed(2)} for
+                                $
+                                {(
+                                  (q().grossCents - q().feeReserveCents) /
+                                  100
+                                ).toFixed(2)}{" "}
+                                in usage credit. Applicable tax is calculated at
+                                checkout.
+                              </p>
+                              <label>
+                                <input
+                                  type="checkbox"
+                                  disabled={busy()}
+                                  checked={refill()}
+                                  onChange={(e) =>
+                                    setRefill(e.currentTarget.checked)
+                                  }
+                                />{" "}
+                                Save my card and automatically refill $25 plus
+                                applicable tax when my balance falls below $2
+                                until I turn this off in Billing.
+                              </label>
+                              <Show when={refill()}>
+                                <label>
+                                  Monthly refill limit (USD)
+                                  <input
+                                    type="text"
+                                    inputmode="decimal"
+                                    class="mt-1 w-full rounded-lg border p-2"
+                                    disabled={busy()}
+                                    value={limit()}
+                                    onInput={(e) =>
+                                      setLimit(e.currentTarget.value)
+                                    }
+                                  />
+                                </label>
+                                <p>
+                                  Includes tax on refills. Excludes today’s
+                                  deposit and manual purchases. Enter $
+                                  {(minimum() / 100).toFixed(2)} to $10,000.
+                                </p>
+                              </Show>
+                            </div>
+                          )}
+                        </Show>
+                      }
+                    >
+                      <Show when={!data().flexAvailable}>
+                        <p class="mt-6 font-semibold">
+                          Ditto Pro ·{" "}
+                          {new Intl.NumberFormat("en-US", {
+                            style: "currency",
+                            currency: "USD",
+                          }).format(data().monthlyCents / 100)}
+                          /month
+                        </p>
+                      </Show>
+                      <p class="mt-2 text-sm text-muted-foreground">
+                        An active Pro plan with room for a new organization is
+                        required. Existing eligible subscribers can start
+                        immediately. New subscriptions renew monthly until
+                        canceled.
+                      </p>
+                      <Show when={user()?.uid}>
+                        <label class="mt-6 block text-sm font-medium">
+                          Organization name
+                          <input
+                            class="mt-2 w-full rounded-lg border bg-background px-3 py-2"
+                            maxlength={80}
+                            value={name()}
+                            disabled={busy() || pending()}
+                            onInput={(e) => setName(e.currentTarget.value)}
+                          />
+                        </label>
+                      </Show>
                     </Show>
                     <Button
                       class="store-button mt-5 w-full"
                       disabled={
                         busy() ||
                         isLoading() ||
-                        Boolean(user()?.uid && !name().trim())
+                        (personal()
+                          ? Boolean(
+                              !pending() && quote() && refill() && !valid()
+                            )
+                          : Boolean(user()?.uid && !name().trim()))
                       }
                       onClick={() => {
                         clearTimeout(timer)
@@ -222,9 +397,15 @@ export default function PartnerStorefront() {
                       {busy()
                         ? "Checking…"
                         : pending()
-                          ? "Check subscription"
+                          ? personal()
+                            ? "Check payment"
+                            : "Check subscription"
                           : user()?.uid
-                            ? "Start setup"
+                            ? personal()
+                              ? quote()
+                                ? "Continue to Stripe"
+                                : "Start personal setup"
+                              : "Start setup"
                             : "Sign in or create account"}
                       <ArrowRight size={16} />
                     </Button>
@@ -233,7 +414,10 @@ export default function PartnerStorefront() {
                         class="mt-3 text-sm underline"
                         onClick={() => {
                           reset()
-                          sessionStorage.removeItem(storageKey())
+                          sessionStorage.removeItem(
+                            personal() ? personalKey() : storageKey()
+                          )
+                          choose(personal())
                           setPending(false)
                           setMessage("")
                         }}
