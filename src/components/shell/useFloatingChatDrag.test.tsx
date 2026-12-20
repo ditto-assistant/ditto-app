@@ -9,13 +9,14 @@ afterEach(() => {
   localStorage.clear()
 })
 
-const mount = (enabled = true) => {
+const mount = (initiallyEnabled = true) => {
+  const [enabled, setEnabled] = createSignal(initiallyEnabled)
   const [toggles, setToggles] = createSignal(0)
   let main: HTMLElement | undefined
   render(() => {
     const drag = useFloatingChatDrag({
       element: () => main,
-      enabled: () => enabled,
+      enabled,
     })
     return (
       <main ref={(el) => (main = el)} data-testid="main" style={drag.style()}>
@@ -33,7 +34,11 @@ const mount = (enabled = true) => {
     )
   })
   flush()
-  return { toggles, button: screen.getByRole("button", { name: "Chat" }) }
+  return {
+    toggles,
+    setEnabled,
+    button: screen.getByRole("button", { name: "Chat" }),
+  }
 }
 
 const press = (button: HTMLElement, path: Array<[number, number]>) => {
@@ -109,6 +114,27 @@ describe("useFloatingChatDrag", () => {
     ])
     expect(toggles()).toBe(1)
     expect(offsetOf()).toEqual(["", ""])
+  })
+
+  it("drops a drag, unsaved, when the chat stops floating mid-drag", () => {
+    const { setEnabled, button } = mount()
+    fireEvent.pointerDown(button, {
+      pointerId: 1,
+      button: 0,
+      clientX: 500,
+      clientY: 500,
+    })
+    fireEvent.pointerMove(button, { pointerId: 1, clientX: 400, clientY: 450 })
+    flush()
+    setEnabled(false)
+    flush()
+    fireEvent.pointerMove(button, { pointerId: 1, clientX: 100, clientY: 100 })
+    fireEvent.pointerUp(button, { pointerId: 1, clientX: 100, clientY: 100 })
+    flush()
+    expect(localStorage.getItem(FLOATING_CHAT_OFFSET_KEY)).toBeNull()
+    setEnabled(true)
+    flush()
+    expect(offsetOf()).toEqual(["0px", "0px"])
   })
 
   it("restores a remembered position", () => {
