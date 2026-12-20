@@ -38,6 +38,7 @@ const packet = z
 type Packet = z.infer<typeof packet>
 const request = z
   .object({
+    operation: z.string().uuid(),
     question: z.string().min(1).max(1024),
     thread: z.string().min(1).max(256),
     approvedSearch: z.string().min(1).max(512).optional(),
@@ -177,14 +178,23 @@ export async function checkPairedDesktop(
 }
 // A locked client can sign its own request. It never loads Vault state or receives keys or a transcript.
 export function pairedSession(ctx: Context, to: string, signal: AbortSignal) {
+  let pending:
+    | { question: string; thread: string; operation: string }
+    | undefined
   const rows: { id: string; question: string; answer: string }[] = []
   return {
     history: async () => [...rows],
     async ask(question: string, thread = "main", approvedSearch?: string) {
       const local = await endpoint(ctx)
+      if (
+        !pending ||
+        pending.thread !== thread ||
+        pending.question !== question
+      )
+        pending = { question, thread, operation: crypto.randomUUID() }
       const sent = await local.seal(
         to,
-        request.parse({ question, thread, approvedSearch })
+        request.parse({ ...pending, approvedSearch })
       )
       const reply = await exchange(ctx, { action: "ask", packet: sent }, signal)
       ensure(reply && !signal.aborted)
@@ -193,6 +203,7 @@ export function pairedSession(ctx: Context, to: string, signal: AbortSignal) {
       )
       ensure(ctx.current() && !signal.aborted && !("paused" in result))
       if ("approval" in result) throw new ApprovalRequired(result.approval)
+      pending = undefined
       rows.push({ id: sent.id, question, answer: result.answer })
       return [...rows]
     },
@@ -203,7 +214,8 @@ type Ask = (
   thread: string,
   approved: string | undefined,
   current: () => boolean,
-  receive: (answer: string) => void
+  receive: (answer: string) => void,
+  operation: string
 ) => Promise<unknown>
 export function desktopRelay(ctx: Context, ask: Ask) {
   const { uid, store } = ctx
@@ -271,9 +283,16 @@ export function desktopRelay(ctx: Context, ask: Ask) {
     let result: z.infer<typeof response> = { paused: true }
     try {
       let answer = ""
-      await ask(q.question, q.thread, q.approvedSearch, active, (v) => {
-        answer = v
-      })
+      await ask(
+        q.question,
+        q.thread,
+        q.approvedSearch,
+        active,
+        (v) => {
+          answer = v
+        },
+        p.from + ":" + q.operation
+      )
       if (answer) result = { answer }
     } catch (error) {
       if (error instanceof ApprovalRequired) result = { approval: error.query }

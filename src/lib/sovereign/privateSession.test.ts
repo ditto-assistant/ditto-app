@@ -136,6 +136,32 @@ it("requires encrypted relay readback and retrieves on a second device", async (
   await recall.ask("home", "agent-b")
   expect(sent).toMatchObject({ thread: "agent-b", history: [], passages: [] })
   expect(await other.recall.history()).toHaveLength(8)
+  const write = ctx.store.writeMemories
+  ctx.store.writeMemories = async (user, rows) => {
+    await write(user, rows)
+    if (
+      rows.some(
+        (r) => (r.value as { question?: string })?.question === "Interrupted"
+      )
+    )
+      ctx.current = () => false
+  }
+  await expect(recall.ask("Interrupted")).rejects.toThrow("Locked")
+  ctx.store.writeMemories = write
+  ctx.current = () => true
+  const before = sent
+  const reopened = await openFactSession(ctx, request)
+  const recovered = await reopened.recall.ask("Interrupted")
+  expect(sent).toBe(before)
+  expect(recovered.filter((t) => t.question === "Interrupted")).toHaveLength(1)
+  const records = await ctx.store.readMemories(uid)
+  await write(uid, [
+    ...records,
+    { ...records[0]!, id: "personal-chat:v1:bad", value: {} },
+  ])
+  expect(await reopened.recall.history()).toEqual(recovered)
+  await reopened.recall.ask("Interrupted")
+  expect(sent).not.toBe(before)
   const last = sent
   phone.current = () => false
   await expect(other.recall.ask("Locked")).rejects.toThrow()

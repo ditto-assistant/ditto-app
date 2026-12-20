@@ -62,6 +62,7 @@ export interface DeviceRecord {
 }
 
 export interface VaultState {
+  pendingRecallTurns?: string[]
   recallGrant?: { head: string; peers: string[] }
   recallSeen?: Record<string, number>
   /** Unconfirmed ADD, cleared on a verified acknowledgement or pull. */

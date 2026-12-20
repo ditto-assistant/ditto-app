@@ -32,7 +32,10 @@ function transcript(rows: LocalMemory[], ns: string, thread: string) {
       (r) => r.namespaceId === ns && !r.deleted && r.id.startsWith(turnPrefix)
     )
     .sort((a, b) => a.updatedAt - b.updatedAt || a.id.localeCompare(b.id))
-    .map((r) => ({ id: r.id, ...exchange.parse(r.value) }))
+    .flatMap((r) => {
+      const parsed = exchange.safeParse(r.value)
+      return parsed.success ? [{ id: r.id, ...parsed.data }] : []
+    })
     .filter((t) => (t.thread ?? "main") === thread)
 }
 function boundedText(text: string) {
@@ -239,7 +242,8 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
     thread = "main",
     approvedSearch?: string,
     active = () => true,
-    onAnswer?: (answer: string) => void
+    onAnswer?: (answer: string) => void,
+    remoteOperation?: string
   ) {
     const guard = () => {
       check()
@@ -248,11 +252,36 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
     guard()
     if (!question.trim() || utf8(question).length > 4096)
       throw new Error("Invalid question")
-    const request = await withDeviceLock(ctx.uid, async () => {
+    const id = turnPrefix + (remoteOperation ?? crypto.randomUUID())
+    async function acknowledge(key: string) {
+      const state = await ctx.store.loadState(ctx.uid)
+      guard()
+      state.pendingRecallTurns = state.pendingRecallTurns?.filter(
+        (x) => x !== key
+      )
+      await ctx.store.saveState(ctx.uid, state)
+      guard()
+    }
+    const prepared = await withDeviceLock(ctx.uid, async () => {
       if (!(await read())) throw new Error("Migration required")
       const rows = await sync()
       guard()
       const turns = transcript(rows, ns, thread)
+      // Reconcile only unacknowledged local writes or the exact signed remote
+      // operation. Deliberate repeats after a successful send are new turns.
+      const pending = remoteOperation
+        ? [id]
+        : ((await ctx.store.loadState(ctx.uid)).pendingRecallTurns ?? [])
+      guard()
+      const previous = turns.find(
+        (t) => pending.includes(t.id) && t.question === question
+      )
+      if (previous) {
+        if (!remoteOperation) await acknowledge(previous.id)
+        onAnswer?.(previous.answer)
+        return { saved: turns } as const
+      }
+      if (rows.some((r) => r.id === id)) throw new Error("Operation conflict")
       const history = turns.slice(-6).map(({ question, answer }) => ({
         question,
         answer: boundedText(answer),
@@ -282,15 +311,20 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
           if (hit) unique.set(JSON.stringify([hit.id, hit.text]), hit)
       }
       return {
-        question,
-        thread,
-        approvedSearch,
-        history,
-        passages: [
-          ...new Set(Array.from(unique.values(), (hit) => hit.text)),
-        ].slice(0, 5),
+        request: {
+          question,
+          thread,
+          approvedSearch,
+          history,
+          passages: [
+            ...new Set(Array.from(unique.values(), (hit) => hit.text)),
+          ].slice(0, 5),
+        },
       }
     })
+    guard()
+    if (prepared.saved) return prepared.saved
+    const request = prepared.request
     await getSovereignHybridPolicy(model)
     guard()
     const result = await fetchDittoAPIOrThrow(
@@ -310,7 +344,17 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
         (max, r) => Math.max(max, r.updatedAt + 1),
         Date.now()
       )
-      const id = turnPrefix + crypto.randomUUID()
+      if (rows.some((r) => r.id === id)) throw new Error("Operation conflict")
+      if (!remoteOperation) {
+        const state = await ctx.store.loadState(ctx.uid)
+        guard()
+        state.pendingRecallTurns = [
+          ...(state.pendingRecallTurns ?? []).slice(-31),
+          id,
+        ]
+        await ctx.store.saveState(ctx.uid, state)
+        guard()
+      }
       const value = { thread, question, answer: result.answer }
       await pushMemories({ ...ctx, kgId, ops: [{ id, value }], now: () => now })
       guard()
@@ -322,6 +366,7 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
       guard()
       if (!saved.some((turn) => turn.id === id))
         throw new Error("Sync unavailable")
+      if (!remoteOperation) await acknowledge(id)
       onAnswer?.(result.answer)
       return saved
     })
