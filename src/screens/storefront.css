@@ -221,19 +221,6 @@
     italic 36px Georgia,
     serif;
 }
-.store-cards article .store-mark {
-  width: 54px;
-  height: 54px;
-  font-size: 18px;
-}
-.store-cards article:nth-child(3n + 2) .store-mark {
-  background: var(--store-tint);
-  color: var(--store-ink);
-}
-.store-cards article:nth-child(3n) .store-mark {
-  background: #ffdfa7;
-  color: #572c19;
-}
 .store-section[data-kind="examples"] article {
   background: var(--store-tint);
   border: 0;
@@ -327,5 +314,196 @@
   }
   .store-setup > section:first-child {
     padding: 0 12px;
+  }
+}
+.store-page .pitch-watch,
+.pitch-label,
+.pitch-speaker,
+.pitch-window-title,
+.pitch-choices button {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.store-page .pitch-watch {
+  margin-top: 22px;
+  font-weight: 600;
+  color: var(--store-accent);
+  cursor: pointer;
+}
+.store-page .pitch-watch:hover {
+  text-decoration: underline;
+}
+.pitch-demo,
+.pitch-proof {
+  border-radius: 28px;
+  padding: clamp(24px, 4vw, 60px);
+  margin-bottom: clamp(32px, 5vw, 64px);
+}
+.pitch-demo {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: clamp(22px, 4vw, 64px);
+  background: var(--store-ink);
+  color: white;
+  scroll-margin: 24px;
+}
+.store-page .pitch-label {
+  margin-bottom: 12px;
+  color: var(--store-tint);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-size: 12px;
+  font-weight: 600;
+}
+.pitch-choices {
+  display: grid;
+  gap: 8px;
+  margin-top: 26px;
+}
+.pitch-choices button {
+  justify-content: space-between;
+  text-align: left;
+  cursor: pointer;
+  border: 1px solid #fff4;
+  border-radius: 14px;
+  padding: 13px 16px;
+  color: white;
+  font-size: 16px;
+  font-weight: 500;
+}
+.pitch-choices svg {
+  flex: none;
+}
+.pitch-choices button:hover {
+  background: #ffffff14;
+}
+.pitch-choices button[aria-pressed="true"] {
+  background: var(--store-tint);
+  color: var(--store-ink);
+}
+.pitch-window {
+  background: white;
+  color: var(--store-ink);
+  border-radius: 20px;
+  padding: 0 clamp(16px, 2.5vw, 30px) 28px;
+  min-width: 0;
+}
+.pitch-window-title {
+  padding: 15px 0;
+  border-bottom: 1px solid #0002;
+  color: #52635b;
+  font-size: 13px;
+}
+.pitch-window-title span {
+  font-size: 10px;
+  opacity: 0.65;
+}
+.store-page .pitch-prompt {
+  background: var(--store-tint);
+  padding: 14px 18px;
+  border-radius: 20px 20px 4px;
+  margin: 22px 0 22px auto;
+  max-width: 90%;
+  width: fit-content;
+}
+.pitch-speaker {
+  font-weight: 650;
+  margin-bottom: 10px;
+}
+.store-page .pitch-answer {
+  white-space: pre-line;
+}
+.store-section[data-kind="benefits"] article {
+  padding: 0 22px 0 0;
+  border: none;
+  background: transparent;
+}
+.store-section[data-kind="benefits"] article svg {
+  background: var(--store-tint);
+  padding: 7px;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+}
+.store-section[data-kind="benefits"] h3 {
+  margin-top: 14px;
+}
+.pitch-portrait {
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(ellipse at 50% 120%, #fff9 0 53%, transparent 54%),
+    var(--store-tint);
+  border-radius: 19px 19px 0 0;
+  margin: -28px -28px 0;
+  padding: 26px 0;
+}
+.store-cards article:nth-child(3n + 2) .pitch-portrait {
+  background-color: #ffdfb1;
+}
+.store-cards article:nth-child(3n) .pitch-portrait {
+  background-color: #e4dcff;
+}
+.store-section[data-kind="connectors"] article {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  padding: 6px 16px;
+  display: grid;
+  grid-template-columns: 42px 1fr;
+  gap: 0 14px;
+  align-items: start;
+}
+.store-section[data-kind="connectors"] h3 {
+  margin: 4px 0;
+}
+.store-section[data-kind="connectors"] article p {
+  grid-column: 2;
+}
+.store-section[data-kind="steps"] .store-number {
+  display: block;
+  border-bottom: 1px solid var(--store-accent);
+  padding-bottom: 12px;
+}
+.pitch-proof {
+  background: var(--store-tint);
+  text-align: center;
+}
+.pitch-proof > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 255px), 1fr));
+  gap: 28px;
+}
+.pitch-proof figure {
+  margin: auto;
+  max-width: 760px;
+}
+.pitch-proof svg {
+  margin: 0 auto;
+  color: var(--store-accent);
+}
+.pitch-proof blockquote {
+  font:
+    normal clamp(23px, 2.4vw, 34px)/1.25 Georgia,
+    serif;
+  letter-spacing: -0.025em;
+  margin: 18px auto;
+}
+.pitch-proof figcaption {
+  font-size: 15px;
+  font-weight: 600;
+}
+@media (max-width: 760px) {
+  .pitch-demo {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 24px 16px;
+  }
+  .store-page .pitch-watch {
+    margin-inline: auto;
+  }
+  .store-section[data-kind="connectors"] article {
+    padding: 6px 0;
   }
 }

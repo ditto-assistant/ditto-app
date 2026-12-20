@@ -27,6 +27,8 @@ vi.mock("@/lib/platform", () => ({ isNativePlatform: () => false }))
 vi.mock("@/api/partnerStorefront", () => ({
   getStorePage: async () => ({
     monthlyCents: 9700,
+    flexAvailable: true,
+    flexCents: 500,
     showcase: {
       headline: "Run your practice",
       builtByName: "Studio",
@@ -50,6 +52,7 @@ function mount() {
 }
 beforeEach(() => {
   mocks.signedIn = false
+  mocks.start.mockReset()
   vi.clearAllMocks()
 })
 afterEach(() => {
@@ -112,16 +115,46 @@ it("renders ordered branded sections, connector disclosure and an expandable FAQ
         subtitle: "Studio",
         highlights: [],
         showOrgStats: false,
+        demos: [
+          {
+            title: "Prepare",
+            prompt: "What is next?",
+            response: "Set the agenda.",
+            agent: "Coordinator",
+          },
+          {
+            title: "Follow up",
+            prompt: "Can you summarize?",
+            response: "Your next step is to book a room.",
+            agent: "Coordinator",
+          },
+        ],
+        testimonials: [
+          {
+            quote: "A sample quote for the preview.",
+            attribution: "Fictional user",
+          },
+        ],
         sections: [
           {
             kind: "connectors",
             title: "Your stack",
-            items: [{ title: "Slack", description: "Discuss progress" }],
+            items: [
+              { title: "Slack", description: "Discuss progress" },
+              { title: "Gmail", description: "Prepare replies" },
+              { title: "Google Calendar", description: "Schedule meetings" },
+            ],
           },
           {
             kind: "agents",
             title: "Your agents",
-            items: [{ title: "Coordinator", description: "Prepare agendas" }],
+            items: [
+              {
+                title: "Coordinator",
+                description: "Prepare agendas",
+                avatar: { variant: 0, color: "sky", shape: "ears" },
+              },
+            ],
           },
           {
             kind: "faq",
@@ -136,10 +169,90 @@ it("renders ordered branded sections, connector disclosure and an expandable FAQ
   ))
   expect(
     screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)
-  ).toEqual(["Your stack", "Your agents", "Answers"])
+  ).toEqual(["See it in action", "Your stack", "Your agents", "Answers"])
+  expect(
+    document.querySelectorAll('[data-kind="connectors"] article img').length
+  ).toBe(2)
+  expect(
+    document.querySelector(
+      '[data-kind="agents"] [data-pixel-color="sky"][data-pixel-shape="ears"]'
+    )
+  ).toBeTruthy()
+  expect(screen.getByText("Fictional user")).toBeTruthy()
+  fireEvent.click(screen.getByRole("button", { name: "Follow up" }))
+  expect(
+    await screen.findByText("Your next step is to book a room.")
+  ).toBeTruthy()
+
   expect(screen.getByText(/Connect your own accounts/)).toBeTruthy()
   expect(screen.getByRole("button", { name: "Get started" })).toBeTruthy()
   const question = screen.getByText("Can I edit it?")
   fireEvent.click(question)
   await waitFor(() => expect(question.closest("details")?.open).toBe(true))
+})
+it("keeps personal setup separate and requires an explicit refill choice", async () => {
+  mocks.signedIn = true
+  mocks.start
+    .mockResolvedValueOnce({
+      quote: {
+        quoteId: "q",
+        grossCents: 500,
+        feeReserveCents: 0,
+        expiresAt: new Date(Date.now() + 300000).toISOString(),
+        minimumAutoTopupBudgetCents: 3250,
+      },
+    })
+    .mockResolvedValueOnce({ slug: "personal" })
+  mount()
+  fireEvent.click(await screen.findByText("Personal · Flex"))
+  fireEvent.click(await screen.findByText("Start personal setup"))
+  const refill = (await screen.findByRole("checkbox")) as HTMLInputElement
+  expect(refill.checked).toBe(false)
+  expect(mocks.start).toHaveBeenCalledWith("pilot", "", false, "buyer", {
+    personal: true,
+  })
+  fireEvent.click(refill)
+  const input = await screen.findByLabelText("Monthly refill limit (USD)")
+  fireEvent.input(input, { target: { value: "3" } })
+  await waitFor(() =>
+    expect(
+      (
+        screen
+          .getByText("Continue to Stripe")
+          .closest("button") as HTMLButtonElement
+      ).disabled
+    ).toBe(true)
+  )
+  fireEvent.input(input, { target: { value: "40" } })
+  await waitFor(() =>
+    expect(
+      (
+        screen
+          .getByText("Continue to Stripe")
+          .closest("button") as HTMLButtonElement
+      ).disabled
+    ).toBe(false)
+  )
+  fireEvent.click(screen.getByText("Continue to Stripe"))
+  expect(await screen.findByText("Your personal copy is ready")).toBeTruthy()
+  expect(mocks.start).toHaveBeenLastCalledWith("pilot", "", false, "buyer", {
+    personal: true,
+    quoteId: "q",
+    autoTopup: {
+      consent: true,
+      amountCents: 2500,
+      thresholdCents: 200,
+      monthlyBudgetCents: 4000,
+    },
+  })
+})
+it("resumes a personal deposit without creating an organization", async () => {
+  mocks.signedIn = true
+  sessionStorage.setItem("storefront:pilot:buyer:personal", "pending")
+  mocks.start.mockResolvedValueOnce({ slug: "personal" })
+  mount()
+  expect(await screen.findByText("Your personal copy is ready")).toBeTruthy()
+  expect(mocks.start).toHaveBeenCalledWith("pilot", "", true, "buyer", {
+    personal: true,
+  })
 })
