@@ -34,6 +34,7 @@ import {
   connectorReplyParent,
   connectorSendStatus,
   connectorSurfaceDecision,
+  connectorTimeLabel,
   connectorVisibleReactions,
   filterConnectorParticipants,
   flattenConnectorPages,
@@ -1411,4 +1412,21 @@ it("enables full reply, reaction, edit, and delete actions for local Discord mes
     canDelete: false,
     canDeleteForEveryone: false,
   })
+})
+
+it("does not display or group missing times as the epoch", () => {
+  const items = buildConnectorChatItems([
+    message({ id: "a", sentAt: "" }),
+    message({ id: "b", sentAt: "" }),
+  ])
+  expect(
+    items.map((item) => [
+      connectorTimeLabel(item.sentAt),
+      item.daySeparator,
+      item.continuation,
+    ])
+  ).toEqual([
+    ["", null, false],
+    ["", null, false],
+  ])
 })

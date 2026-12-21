@@ -143,25 +143,27 @@ function composer(action: Action) {
     form.querySelectorAll<HTMLButtonElement>(
       "mws-message-send-button button.send-button"
     )
-  ).filter((el) => el.getClientRects().length)
-  const button = buttons[0]
-  if (
-    buttons.length !== 1 ||
-    button.disabled ||
-    button.getAttribute("aria-disabled") === "true" ||
-    !button.getClientRects().length
-  )
-    return null
-  const rect = button.getBoundingClientRect()
-  if (
-    !button.contains(
+  ).filter((candidate) => {
+    // Google can render two copies. Layout alone doesn't mean a button
+    // is usable. Require exactly one enabled, unobstructed target.
+    if (
+      !candidate.getClientRects().length ||
+      candidate.matches(":disabled") ||
+      candidate.closest(
+        '[aria-disabled="true"],[aria-hidden="true"],[hidden],[inert]'
+      )
+    )
+      return false
+    const rect = candidate.getBoundingClientRect()
+    return candidate.contains(
       document.elementFromPoint(
         rect.left + rect.width / 2,
         rect.top + rect.height / 2
       )
     )
-  )
-    return null
+  })
+  if (buttons.length !== 1) return null
+  const button = buttons[0]
   const previous = rows.map((row) => row.getAttribute("msg-id")!)
   if (!previous.at(-1)) return null
   if (action.op === "submit") {
@@ -225,11 +227,15 @@ export async function sendWebText(
     const code = "(" + composer.toString() + ")(" + JSON.stringify(action) + ")"
     return contents.executeJavaScriptInIsolatedWorld(997, [{ code }])
   }
+  let rejection =
+    "Message not sent. Check the selected chat and any existing draft."
   let staged = false
   let attempted = false
   try {
     if (!(await run("stage"))?.staged) throw new Error()
     staged = true
+    rejection =
+      "Message not sent. Google Messages did not show a single available Send button and a recent message."
     let previous: string[] | undefined
     for (let n = 0; n < 10; n++) {
       await new Promise((resolve) => setTimeout(resolve, 200))
@@ -238,6 +244,7 @@ export async function sendWebText(
     }
     if (!previous) throw new Error()
     check()
+    rejection = "Message not sent. The chat or sending permission changed."
     beforeSend()
     attempted = true
     if (inDitto) {
@@ -272,7 +279,7 @@ export async function sendWebText(
     throw new Error(
       attempted
         ? "Send status unknown. Check Google Messages before retrying."
-        : "Message not sent. Check the selected chat and any existing draft."
+        : rejection
     )
   }
 }
