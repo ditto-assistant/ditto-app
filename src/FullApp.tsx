@@ -99,6 +99,9 @@ const XLocalChatAccountsController = lazy(
 const DesktopEgressController = lazy(
   () => import("@/desktop/DesktopEgressController")
 )
+const DesktopMacComputeController = lazy(
+  () => import("@/desktop/DesktopMacComputeController")
+)
 const MobileEgressController = lazy(
   () => import("@/mobile/MobileEgressController")
 )
@@ -869,6 +872,11 @@ const FullApp = () => {
                               >
                                 <Loading fallback={null}>
                                   <DesktopEgressController />
+                                </Loading>
+                              </Show>
+                              <Show when={window.dittoDesktop?.macRunner}>
+                                <Loading fallback={null}>
+                                  <DesktopMacComputeController />
                                 </Loading>
                               </Show>
                               <Loading fallback={null}>
