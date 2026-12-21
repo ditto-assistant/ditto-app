@@ -761,6 +761,33 @@ tester.run("no-local-focus-restore", rule("no-local-focus-restore"), {
       code: `const el = document.activeElement
         if (!el || el === document.body) return null`,
     },
+    {
+      filename: "src/components/files/FilePreview.tsx",
+      code: `const active = document.activeElement
+        function handler(active, row) {
+          if (active !== document.body && row.isConnected) return true
+          return false
+        }`,
+    },
+    {
+      filename: "src/components/ui/popover.tsx",
+      code: `if (event.target.closest(".menu") || document.activeElement === document.body) {
+          trigger.focus()
+        }`,
+    },
+    {
+      filename: "src/components/files/FilePreview.tsx",
+      code: `function stillConnected(row) {
+          return document.activeElement !== document.body && row.isConnected
+        }`,
+    },
+    {
+      filename: "src/components/files/FilePreview.tsx",
+      code: `const active = document.activeElement
+        if (!active || active === document.body) {
+          button.addEventListener("click", () => other.focus())
+        }`,
+    },
   ],
   invalid: [
     {
@@ -813,6 +840,22 @@ tester.run("no-local-focus-restore", rule("no-local-focus-restore"), {
       code: `const active = document.activeElement
         if (!active || active === document.body || active === document.documentElement) {
           rootRef.focus({ preventScroll: true })
+        }`,
+      errors: [{ messageId: "localFocusRestore" }],
+    },
+    {
+      filename: "src/components/files/FilePreview.tsx",
+      code: `const active = document.activeElement
+        if (!active || active === document.body) {
+          requestAnimationFrame(() => rootRef.focus({ preventScroll: true }))
+        }`,
+      errors: [{ messageId: "localFocusRestore" }],
+    },
+    {
+      filename: "src/components/files/FilePreview.tsx",
+      code: `const active = document.activeElement
+        if (!active || active === document.body) {
+          ;(() => rootRef.focus({ preventScroll: true }))()
         }`,
       errors: [{ messageId: "localFocusRestore" }],
     },

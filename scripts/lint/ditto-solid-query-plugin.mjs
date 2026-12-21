@@ -1513,6 +1513,14 @@ function identifierResolvesToActiveElement(context, node) {
   const ancestors = context.sourceCode.getAncestors(node)
   for (let i = ancestors.length - 1; i >= 0; i--) {
     const ancestor = ancestors[i]
+    if (
+      (ancestor.type === "FunctionDeclaration" ||
+        ancestor.type === "FunctionExpression" ||
+        ancestor.type === "ArrowFunctionExpression") &&
+      (ancestor.params ?? []).some((param) => paramName(param) === node.name)
+    ) {
+      return false
+    }
     const body = Array.isArray(ancestor.body)
       ? ancestor.body
       : ancestor.body?.body
@@ -1527,6 +1535,12 @@ function identifierResolvesToActiveElement(context, node) {
     }
   }
   return false
+}
+
+function paramName(param) {
+  if (param?.type === "AssignmentPattern") return nodeName(param.left)
+  if (param?.type === "RestElement") return nodeName(param.argument)
+  return nodeName(param)
 }
 
 function flattenLogical(expr, operator, parts = []) {
@@ -1566,7 +1580,18 @@ function isNegatedActiveElement(part, context) {
   )
 }
 
-function isInertClosest(part) {
+function selectorMentionsInert(arg) {
+  if (!arg) return false
+  if (arg.type === "Literal" || arg.type === "StringLiteral") {
+    return String(arg.value ?? "").includes("[inert]")
+  }
+  if (arg.type === "TemplateLiteral" && (arg.expressions ?? []).length === 0) {
+    return String(arg.quasis?.[0]?.value?.cooked ?? "").includes("[inert]")
+  }
+  return false
+}
+
+function isInertClosest(part, context) {
   let call = part
   while (call?.type === "UnaryExpression") call = call.argument
   const callee = call?.callee
@@ -1574,7 +1599,9 @@ function isInertClosest(part) {
     (call?.type === "CallExpression" ||
       call?.type === "OptionalCallExpression") &&
     isMemberExpression(callee) &&
-    callee.property?.name === "closest"
+    callee.property?.name === "closest" &&
+    identifierResolvesToActiveElement(context, callee.object) &&
+    selectorMentionsInert(call.arguments?.[0])
   )
 }
 
@@ -1585,7 +1612,10 @@ function isDroppedFocusOrChain(expr, context) {
     isActiveElementBodyCompare(part, context, ["===", "=="])
   )
   const droppedSignal = parts.some((part) => {
-    if (isNegatedActiveElement(part, context) || isInertClosest(part)) {
+    if (
+      isNegatedActiveElement(part, context) ||
+      isInertClosest(part, context)
+    ) {
       return true
     }
     return (
@@ -1613,9 +1643,48 @@ function findDroppedFocusOrChain(expr, context) {
   return false
 }
 
-function nodeCallsFocus(node) {
+function isFunctionNode(node) {
+  return (
+    node?.type === "FunctionDeclaration" ||
+    node?.type === "FunctionExpression" ||
+    node?.type === "ArrowFunctionExpression"
+  )
+}
+
+function callName(node) {
+  const callee = node?.callee
+  if (callee?.type === "Identifier" || callee?.type === "IdentifierReference") {
+    return callee.name
+  }
+  if (isMemberExpression(callee)) return callee.property?.name ?? ""
+  return ""
+}
+
+function isFocusRestoreCallback(parent, node) {
+  if (
+    parent?.type !== "CallExpression" &&
+    parent?.type !== "OptionalCallExpression"
+  ) {
+    return false
+  }
+  if (!(parent.arguments ?? []).includes(node)) return false
+  return /^(?:requestAnimationFrame|queueMicrotask|setTimeout)$/.test(
+    callName(parent)
+  )
+}
+
+function nodeCallsFocus(node, parent) {
   if (!node || typeof node !== "object") return false
-  if (Array.isArray(node)) return node.some(nodeCallsFocus)
+  if (Array.isArray(node))
+    return node.some((child) => nodeCallsFocus(child, parent))
+  if (isFunctionNode(node)) {
+    const invoked =
+      (parent?.type === "CallExpression" ||
+        parent?.type === "OptionalCallExpression") &&
+      parent.callee === node
+    if (!invoked && !isFocusRestoreCallback(parent, node)) return false
+    return nodeCallsFocus(node.body, node)
+  }
   if (
     node.type === "CallExpression" ||
     node.type === "OptionalCallExpression"
@@ -1641,30 +1710,41 @@ function nodeCallsFocus(node) {
     ) {
       continue
     }
-    if (nodeCallsFocus(node[key])) return true
+    if (nodeCallsFocus(node[key], node)) return true
   }
   return false
 }
 
 function isCopiedDroppedFocusGuard(node, context) {
-  const test = node?.type === "IfStatement" ? node.test : node
+  const test =
+    node?.type === "IfStatement"
+      ? node.test
+      : node?.type === "ReturnStatement"
+        ? node.argument
+        : node
   if (!test) return false
 
-  if (test.type === "LogicalExpression" && test.operator === "&&") {
+  if (
+    node?.type === "IfStatement" &&
+    test.type === "LogicalExpression" &&
+    test.operator === "&&"
+  ) {
     const parts = flattenLogical(test, "&&")
     const comparesBody = parts.some((part) =>
       isActiveElementBodyCompare(part, context, ["!==", "!="])
     )
     const checksConnected = parts.some(
       (part) =>
-        isMemberExpression(part) && part.property?.name === "isConnected"
+        isMemberExpression(part) &&
+        part.property?.name === "isConnected" &&
+        identifierResolvesToActiveElement(context, part.object)
     )
     if (comparesBody && checksConnected) return true
   }
 
   if (!findDroppedFocusOrChain(test, context)) return false
-  if (node?.type === "IfStatement") return nodeCallsFocus(node.consequent)
-  return true
+  if (node?.type === "IfStatement") return nodeCallsFocus(node.consequent, node)
+  return node?.type === "ReturnStatement"
 }
 
 function isLocalFocusRestoreName(name) {
@@ -1710,7 +1790,7 @@ const noLocalFocusRestoreRule = {
         context.report({ node: node.test, messageId: "localFocusRestore" })
       },
       ReturnStatement(node) {
-        if (!isCopiedDroppedFocusGuard(node.argument, context)) return
+        if (!isCopiedDroppedFocusGuard(node, context)) return
         context.report({ node: node.argument, messageId: "localFocusRestore" })
       },
     }
