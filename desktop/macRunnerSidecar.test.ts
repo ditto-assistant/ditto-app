@@ -350,9 +350,9 @@ describe("mac-runner platform guard, manifest, and URL allowlist", () => {
       MAC_RUNNER_SIDECAR_MANIFEST.assets["darwin-arm64"]
     )
     expect(urls).toEqual([
-      "https://github.com/ditto-assistant/mac-runner/releases/download/v1.26.0/mac-runner-darwin-arm64",
-      "https://github.com/omniaura/mac-runner/releases/download/v1.26.0/mac-runner-darwin-arm64",
-      "https://downloads.heyditto.ai/mac-runner/v1.26.0/mac-runner-darwin-arm64",
+      "https://github.com/ditto-assistant/mac-runner/releases/download/v1.26.1/mac-runner-darwin-arm64",
+      "https://github.com/omniaura/mac-runner/releases/download/v1.26.1/mac-runner-darwin-arm64",
+      "https://downloads.heyditto.ai/mac-runner/v1.26.1/mac-runner-darwin-arm64",
     ])
   })
 })
