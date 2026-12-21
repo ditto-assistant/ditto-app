@@ -24,6 +24,7 @@ import {
   Switch,
 } from "solid-js"
 import { createStore, reconcile } from "solid-js"
+import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { toast } from "@/lib/toast"
 import { FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH } from "@/api/features"
 import { CreateMCPServerRequest, MCPServer } from "@/api/mcpServers"
@@ -802,13 +803,9 @@ const MCPServersTabContent: Component = () => {
     setEditingServer(null)
     const trigger = formTrigger
     formTrigger = null
-    requestAnimationFrame(() => {
-      // Only rescue focus the closing form dropped; never steal it.
-      const active = document.activeElement
-      if (active && active !== document.body && active.isConnected) return
-      const target = trigger?.isConnected ? trigger : addServerButton
-      target?.focus()
-    })
+    scheduleRestoreFocusIfDropped(() =>
+      trigger?.isConnected ? trigger : addServerButton
+    )
   }
   const [expandedServerId, setExpandedServerId] = createSignal<string | null>(
     null

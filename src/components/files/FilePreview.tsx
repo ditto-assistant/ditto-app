@@ -17,6 +17,7 @@ import {
 } from "solid-js"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { queryData } from "@/lib/queryData"
+import { isFocusDropped } from "@/lib/restoreFocusIfDropped"
 import { toast } from "@/lib/toast"
 import {
   ArrowLeft,
@@ -756,13 +757,7 @@ export default function FilePreview(props: {
       if (renameFocusFrame) cancelAnimationFrame(renameFocusFrame)
       renameFocusFrame = requestAnimationFrame(() => {
         renameFocusFrame = 0
-        if (
-          !disposed &&
-          !renaming() &&
-          (!document.activeElement ||
-            document.activeElement === document.body ||
-            document.activeElement === document.documentElement)
-        ) {
+        if (!disposed && !renaming() && isFocusDropped()) {
           focus()
         }
       })
@@ -1524,12 +1519,7 @@ export default function FilePreview(props: {
         rootRef.contains(active)
       )
         return
-      if (
-        fullscreen() ||
-        !active ||
-        active === document.body ||
-        active === document.documentElement
-      ) {
+      if (fullscreen() || isFocusDropped()) {
         rootRef.focus({ preventScroll: true })
       }
     }

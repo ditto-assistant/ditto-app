@@ -1,6 +1,7 @@
 import { useCachedFeature } from "@/hooks/useFeatures"
 import { activeTodoRoute } from "@/lib/todoRoute"
 import { queryData } from "@/lib/queryData"
+import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { SkillImportPanel } from "./SkillImportPanel"
 import type { SkillImportSeed } from "./skillImport"
 import { useStartGuide } from "./startGuide"
@@ -917,14 +918,9 @@ const WorkflowsSurface: Component = () => {
     setCreatingNew(false)
     setEditorSeed(null)
     if (!trigger) return
-    requestAnimationFrame(() => {
-      // Only rescue focus the closing editor dropped; never steal it (a
-      // navigation to a workflow's page lands focus where it lands).
-      const active = document.activeElement
-      if (active && active !== document.body && active.isConnected) return
-      const target = trigger.isConnected ? trigger : newWorkflowButton
-      if (target?.isConnected) target.focus()
-    })
+    scheduleRestoreFocusIfDropped(() =>
+      trigger.isConnected ? trigger : newWorkflowButton
+    )
   }
   // A template seeds the editor with its steps and, when it has one, the plan
   // they were assembled from, so it opens on its outline (templateEditorSeed).
