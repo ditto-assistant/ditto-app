@@ -224,6 +224,7 @@ import {
   projectFeedInferenceTurns,
 } from "@/lib/inferenceTrace"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
+import { yieldEscapeToFilledField } from "@/lib/fieldOwnsEscape"
 import { useChatSocket } from "@/contexts/ChatSocketContext"
 import { useLiveMode } from "@/contexts/LiveModeContext"
 import {
@@ -3127,6 +3128,9 @@ const SettingsEscapeHotkey: Component = () => {
       ) {
         return
       }
+      // A field with text in it takes Escape first, so a half-written
+      // workflow description or a search survives (DITTO-4195).
+      if (yieldEscapeToFilledField(event)) return
       event.preventDefault()
       track("settings", {
         action: "close",
