@@ -5,6 +5,7 @@ import { parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
 
 const GoogleAccountSchema = z.object({
   youtubeAnalytics: z.boolean().optional(),
+  youtubePublishing: z.boolean().optional(),
   id: z.string(),
   email: z.string(),
   givenName: z.string().optional().default(""),
@@ -66,10 +67,10 @@ export async function updateGoogleSettings(
 export async function getGoogleAuthURL(
   userId: string,
   redirectUri: string,
-  service?: "youtube"
+  service?: "youtube" | "youtube-publish"
 ): Promise<string> {
   const res = await fetchWithDittoHeaders(
-    `${getAPIBaseURL()}/api/v4/users/${userId}/google/auth-url?redirect_uri=${encodeURIComponent(redirectUri)}${service ? "&service=youtube" : ""}`
+    `${getAPIBaseURL()}/api/v4/users/${userId}/google/auth-url?redirect_uri=${encodeURIComponent(redirectUri)}${service ? "&service=" + encodeURIComponent(service) : ""}`
   )
   if (!res.ok) {
     const text = await res.text()

@@ -156,6 +156,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   const githubStatus = useGitHubStatus()
   const googleStatus = useGoogleStatus()
   const youtube = useGoogleOAuth("youtube")
+  const publishYouTube = useGoogleOAuth("youtube-publish")
 
   // Which app's dialog is open. Chat apps are keyed by provider id; the two
   // first-party integrations get reserved ids that no connector can collide
@@ -624,7 +625,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         name: "YouTube Analytics",
         description: t(
           msg(
-            "Read channel views, watch time and engagement directly from YouTube."
+            "Read YouTube reports and optionally upload, edit and schedule videos."
           )
         ),
         categories: ["Social media"],
@@ -1263,21 +1264,44 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         name="YouTube Analytics"
         description={
           <T>
-            Choose the Google account for your channel. Ditto can read reports
-            in chats and workflows. This connection cannot publish videos.
+            Connect for read-only channel reports or add publishing access.
+            Uploads start private. Ditto asks for approval before each change.
           </T>
         }
         status={youtubeAccounts().length ? "connected" : "available"}
       >
         <For each={youtubeAccounts()} keyed={(account) => account.id}>
-          {(account) => <p>{account().email}</p>}
+          {(account) => (
+            <p>
+              <span>{account().email}</span> ·{" "}
+              {account().youtubePublishing ? (
+                <T>Analytics and publishing</T>
+              ) : (
+                <T>Read only</T>
+              )}
+            </p>
+          )}
         </For>
         <Show when={googleStatusData()?.youtubeAvailable}>
           <Button
-            disabled={youtube.isConnecting()}
+            disabled={youtube.isConnecting() || publishYouTube.isConnecting()}
             onClick={() => void youtube.connect()}
           >
-            <T>Connect with Google</T>
+            <T>Connect analytics</T>
+          </Button>
+          <p>
+            <T>
+              Google’s publishing permission includes deleting videos. Ditto
+              offers uploads, captions, thumbnails, edits and release controls
+              only.
+            </T>
+          </p>
+          <Button
+            variant="outline"
+            disabled={youtube.isConnecting() || publishYouTube.isConnecting()}
+            onClick={() => void publishYouTube.connect()}
+          >
+            <T>Connect analytics and publishing</T>
           </Button>
         </Show>
         <Show when={youtubeAccounts().length > 0}>

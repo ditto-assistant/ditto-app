@@ -87,7 +87,7 @@ describe("useGoogleOAuth", () => {
     clearGoogleNativeOAuthPendingFlow()
   })
 
-  function renderOAuth(service?: "youtube") {
+  function renderOAuth(service?: "youtube" | "youtube-publish") {
     let oauth!: ReturnType<typeof useGoogleOAuth>
 
     const Harness = () => {
@@ -129,6 +129,35 @@ describe("useGoogleOAuth", () => {
       "server-code-1",
       GOOGLE_NATIVE_HTTPS_CALLBACK_URL,
       "youtube:state-1"
+    )
+  })
+
+  it("requests management only for YouTube publishing", async () => {
+    const scopes = [
+      "https://www.googleapis.com/auth/youtube.force-ssl",
+      "https://www.googleapis.com/auth/youtube.readonly",
+      "https://www.googleapis.com/auth/yt-analytics.readonly",
+    ]
+    mocks.getGoogleAuthURL.mockResolvedValue(
+      "https://accounts.google.com/o/oauth2/v2/auth?client_id=client-1&state=youtube-publish:state-1&scope=" +
+        encodeURIComponent(scopes.join(" "))
+    )
+    const oauth = renderOAuth("youtube-publish")
+    await oauth().connect()
+    expect(mocks.getGoogleAuthURL).toHaveBeenCalledWith(
+      "user-1",
+      GOOGLE_NATIVE_HTTPS_CALLBACK_URL,
+      "youtube-publish"
+    )
+    expect(mocks.signInWithNativeGoogleWorkspace).toHaveBeenCalledWith(
+      "client-1",
+      scopes
+    )
+    expect(mocks.exchangeGoogleCode).toHaveBeenCalledWith(
+      "user-1",
+      "server-code-1",
+      GOOGLE_NATIVE_HTTPS_CALLBACK_URL,
+      "youtube-publish:state-1"
     )
   })
 

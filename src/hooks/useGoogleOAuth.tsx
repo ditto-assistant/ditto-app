@@ -24,7 +24,7 @@ import { signInWithNativeGoogleWorkspace } from "@/lib/nativeGoogleWorkspaceAuth
  * Web uses a popup window; native Capacitor builds exchange a Google server
  * auth code directly so they do not depend on a browser callback page.
  */
-export function useGoogleOAuth(service?: "youtube") {
+export function useGoogleOAuth(service?: "youtube" | "youtube-publish") {
   const authUrlFor = (uid: string, redirectUri: string) =>
     service
       ? getGoogleAuthURL(uid, redirectUri, service)
