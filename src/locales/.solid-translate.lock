@@ -79869,6 +79869,226 @@
     "Screen readers now encounter a single level-one heading on each page, avoiding duplicate page titles. Settings breadcrumbs also include clear spacing between the section and tab names.": {
       "hash": "fa3a7bd9011e2563",
       "source": "Screen readers now encounter a single level-one heading on each page, avoiding duplicate page titles. Settings breadcrumbs also include clear spacing between the section and tab names."
+    },
+    "{{count}} computers online": {
+      "hash": "5b38dcc893af1879",
+      "source": "{{count}} computers online"
+    },
+    "Account: {0}": {
+      "hash": "d8cd9318e145a089",
+      "source": "Account: {0}"
+    },
+    "Add a project in Desktop": {
+      "hash": "35933323a245b222",
+      "source": "Add a project in Desktop"
+    },
+    "Ask anything using your own subscription and Ditto memories/tools…": {
+      "hash": "60954b3f45b18f8c",
+      "source": "Ask anything using your own subscription and Ditto memories/tools…"
+    },
+    "Automatic status checks paused after repeated errors. Click Check to try again.": {
+      "hash": "1589527fff8deae2",
+      "source": "Automatic status checks paused after repeated errors. Click Check to try again."
+    },
+    "Billing & inference route": {
+      "hash": "618002fe248503d2",
+      "source": "Billing & inference route"
+    },
+    "Bring your own AI subscription": {
+      "hash": "25812ff3ed8571bd",
+      "source": "Bring your own AI subscription"
+    },
+    "Bring Your Own Subscription": {
+      "hash": "1cef1852dd41bbba",
+      "source": "Bring Your Own Subscription"
+    },
+    "Chat with Ditto tools": {
+      "hash": "a8a7353163aa811e",
+      "source": "Chat with Ditto tools"
+    },
+    "ChatGPT account connected": {
+      "hash": "e0c5adabf5df4e31",
+      "source": "ChatGPT account connected"
+    },
+    "ChatGPT connected": {
+      "hash": "d7fa418b955fff28",
+      "source": "ChatGPT connected"
+    },
+    "ChatGPT device code expired": {
+      "hash": "d22ee26efab993ec",
+      "source": "ChatGPT device code expired"
+    },
+    "ChatGPT disconnected": {
+      "hash": "1efa0c6a00d76895",
+      "source": "ChatGPT disconnected"
+    },
+    "ChatGPT subscription": {
+      "hash": "a15c388750390b05",
+      "source": "ChatGPT subscription"
+    },
+    "Code copied": {
+      "hash": "39868c869677162c",
+      "source": "Code copied"
+    },
+    "Connect a ChatGPT Plus, Pro, or Team subscription in Settings, then select its available models in Ditto. You can sign in with a device code and reconnect if your session expires.": {
+      "hash": "8a4cd6b7b505b901",
+      "source": "Connect a ChatGPT Plus, Pro, or Team subscription in Settings, then select its available models in Ditto. You can sign in with a device code and reconnect if your session expires."
+    },
+    "Connect ChatGPT subscription models": {
+      "hash": "bfa79282a3aa9e62",
+      "source": "Connect ChatGPT subscription models"
+    },
+    "Connect your own ChatGPT account with OpenAI's device login. Ditto stores the resulting tokens server-side and can send prompts to models available on your ChatGPT plan.": {
+      "hash": "8ce6b693bd48a702",
+      "source": "Connect your own ChatGPT account with OpenAI's device login. Ditto stores the resulting tokens server-side and can send prompts to models available on your ChatGPT plan."
+    },
+    "Connected ChatGPT accounts add subscription models to Settings → Models.": {
+      "hash": "48b96defb4c19a88",
+      "source": "Connected ChatGPT accounts add subscription models to Settings → Models."
+    },
+    "Couldn't check ChatGPT login status": {
+      "hash": "c6204918e631bc85",
+      "source": "Couldn't check ChatGPT login status"
+    },
+    "Couldn't copy code": {
+      "hash": "1696395f984a8462",
+      "source": "Couldn't copy code"
+    },
+    "Couldn't disconnect ChatGPT": {
+      "hash": "f4350a7f580a66ab",
+      "source": "Couldn't disconnect ChatGPT"
+    },
+    "Couldn't start ChatGPT login": {
+      "hash": "e740df808acaa189",
+      "source": "Couldn't start ChatGPT login"
+    },
+    "Describe what to build, debug, or review in this project…": {
+      "hash": "a9845bcd80d4f5f0",
+      "source": "Describe what to build, debug, or review in this project…"
+    },
+    "Desktop subscription": {
+      "hash": "2505be9763bf1e11",
+      "source": "Desktop subscription"
+    },
+    "Desktop subscription sessions": {
+      "hash": "ff319c5cbcd747ef",
+      "source": "Desktop subscription sessions"
+    },
+    "Device code": {
+      "hash": "666e73d8f72f5422",
+      "source": "Device code"
+    },
+    "Disconnect ChatGPT?": {
+      "hash": "041dbe8b89c22d73",
+      "source": "Disconnect ChatGPT?"
+    },
+    "Ditto Chat": {
+      "hash": "ce54048db2414d3e",
+      "source": "Ditto Chat"
+    },
+    "Hybrid Coding + Chat": {
+      "hash": "d615345bdd3bd33f",
+      "source": "Hybrid Coding + Chat"
+    },
+    "Included with your connected ChatGPT subscription — no Ditto credit charge.": {
+      "hash": "58ef7de57aa069af",
+      "source": "Included with your connected ChatGPT subscription — no Ditto credit charge."
+    },
+    "Initial message": {
+      "hash": "b8b1f50141e5a4b6",
+      "source": "Initial message"
+    },
+    "Let mobile and web start remote chat & coding sessions here": {
+      "hash": "7f94ab96a315b97f",
+      "source": "Let mobile and web start remote chat & coding sessions here"
+    },
+    "No Ditto endpoint available": {
+      "hash": "1ba76bf2f22db6d9",
+      "source": "No Ditto endpoint available"
+    },
+    "No project folder needed": {
+      "hash": "ea73e17ec8ac600b",
+      "source": "No project folder needed"
+    },
+    "None yet. Chat sessions work now; choose a folder under Local project & coding engine for coding sessions.": {
+      "hash": "d2a80598b96f246d",
+      "source": "None yet. Chat sessions work now; choose a folder under Local project & coding engine for coding sessions."
+    },
+    "Open OpenAI": {
+      "hash": "380813c141e87fd6",
+      "source": "Open OpenAI"
+    },
+    "Project folder": {
+      "hash": "59923a31cb78d4b6",
+      "source": "Project folder"
+    },
+    "Requires OpenAI consent in a new browser tab.": {
+      "hash": "155d33a3350de2b2",
+      "source": "Requires OpenAI consent in a new browser tab."
+    },
+    "Retry loading endpoints": {
+      "hash": "7a48ed11fbfebc33",
+      "source": "Retry loading endpoints"
+    },
+    "Run Claude, Gemini, Grok, or Codex on your computer with Ditto tools and control the live session from here.": {
+      "hash": "8245353a67241212",
+      "source": "Run Claude, Gemini, Grok, or Codex on your computer with Ditto tools and control the live session from here."
+    },
+    "Run inside a local project": {
+      "hash": "dfb0b116d14315e1",
+      "source": "Run inside a local project"
+    },
+    "Session mode": {
+      "hash": "27261d20616e3a94",
+      "source": "Session mode"
+    },
+    "Sign in with your ChatGPT account": {
+      "hash": "b42d877963f7370c",
+      "source": "Sign in with your ChatGPT account"
+    },
+    "Signed in · Ready": {
+      "hash": "626d38080653de3a",
+      "source": "Signed in · Ready"
+    },
+    "Signed in natively": {
+      "hash": "5e70a9c06b71b1f5",
+      "source": "Signed in natively"
+    },
+    "Start chats with your coding assistant subscription": {
+      "hash": "800e6d30034751a9",
+      "source": "Start chats with your coding assistant subscription"
+    },
+    "Start Desktop subscription session": {
+      "hash": "1f48cf86afb1e213",
+      "source": "Start Desktop subscription session"
+    },
+    "Start session": {
+      "hash": "b1c52ee3677debeb",
+      "source": "Start session"
+    },
+    "Still waiting for OpenAI approval": {
+      "hash": "35f022273ebf0f0f",
+      "source": "Still waiting for OpenAI approval"
+    },
+    "Stopped checking ChatGPT login after repeated errors. Click Check to retry.": {
+      "hash": "68df959977e16bb6",
+      "source": "Stopped checking ChatGPT login after repeated errors. Click Check to retry."
+    },
+    "Subscription CLI": {
+      "hash": "b6581c3668c3ace6",
+      "source": "Subscription CLI"
+    },
+    "This removes the stored ChatGPT session from your account.": {
+      "hash": "053b9a0b1591be47",
+      "source": "This removes the stored ChatGPT session from your account."
+    },
+    "Use Ditto Desktop to start a chat with a supported sign-in from Claude, Gemini, Grok, or Codex, even without a project folder. You can also choose a hybrid session that combines coding and chat, then open its conversation directly.": {
+      "hash": "155aa24c8e2c8534",
+      "source": "Use Ditto Desktop to start a chat with a supported sign-in from Claude, Gemini, Grok, or Codex, even without a project folder. You can also choose a hybrid session that combines coding and chat, then open its conversation directly."
+    },
+    "Use your own Claude, Gemini, Grok, and Codex subscriptions from Ditto on mobile or web. Ditto Desktop runs each native CLI locally with Ditto MCP tools injected for both Chat sessions (no project folder required) and Hybrid Coding + Chat sessions.": {
+      "hash": "7f2a3e0335299454",
+      "source": "Use your own Claude, Gemini, Grok, and Codex subscriptions from Ditto on mobile or web. Ditto Desktop runs each native CLI locally with Ditto MCP tools injected for both Chat sessions (no project folder required) and Hybrid Coding + Chat sessions."
     }
   }
 }
