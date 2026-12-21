@@ -47,6 +47,7 @@ import {
   parseDittoBrowserLaunchUrl,
 } from "./browserLauncher"
 import { registerEdgeNode } from "./edgeNode"
+import { registerMacRunnerSidecar } from "./macRunnerSidecar"
 import { registerEgressTunnel } from "./egressTunnel"
 import { registerSecurityKeyBridge } from "./securityKeyBridge"
 import { btcliAvailable } from "./btcli"
@@ -790,6 +791,7 @@ registerDesktopCapabilities({
   gamma: gammaTransport,
   getVideoService: getSharedVideoService,
   getVideoAgent: getSharedVideoAgent,
+  getMacRunnerStatus: () => macRunnerSidecarHandle.status(),
   trustedSender,
   isAppContents: (contents) => desktopAppWebContents.has(contents),
   logError: logDesktopError,
@@ -1138,6 +1140,12 @@ computerKillSwitchHandle = computerKillSwitch
 registerEdgeNode({
   desktopMainDir,
   nativeRequire,
+  trustedSender,
+  isAppContents: (contents) => desktopAppWebContents.has(contents),
+  logError: logDesktopError,
+})
+
+const macRunnerSidecarHandle = registerMacRunnerSidecar({
   trustedSender,
   isAppContents: (contents) => desktopAppWebContents.has(contents),
   logError: logDesktopError,
