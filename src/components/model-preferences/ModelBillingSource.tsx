@@ -135,138 +135,170 @@ export const ModelBillingSource: Component<ModelBillingSourceProps> = (
     )
 
   return (
-    <div
-      class={cn(
-        "min-w-0",
-        props.compact
-          ? "model-billing-source-compact flex flex-wrap items-center gap-x-3 gap-y-1"
-          : "space-y-2",
-        props.class
-      )}
-    >
-      <p
-        id={labelId}
-        class={cn("text-xs text-muted-foreground", props.compact && "shrink-0")}
-      >
-        {t(msg("Payment for {{provider}}"), {
-          provider: providerCatalogLabel(props.provider),
-        })}
-      </p>
-      <p id={descriptionId} class="sr-only">
-        <T>
-          Applies to all models using this provider. Your saved key is kept when
-          using Ditto balance.
-        </T>
-      </p>
-      <div
-        role="group"
-        aria-labelledby={labelId}
-        aria-describedby={descriptionId}
-        aria-busy={busy() || loading() ? "true" : "false"}
-        class={cn(
-          "flex min-w-0 gap-2",
-          props.compact && "flex-1 basis-80 flex-wrap"
-        )}
-      >
-        <button
-          type="button"
-          class={buttonClass("ditto")}
-          aria-pressed={selectedSource() === "ditto" ? "true" : "false"}
-          disabled={disabled()}
-          onClick={() => void select("ditto")}
-        >
-          <span
-            class={cn(
-              "flex min-w-0 items-center gap-2",
-              props.compact ? "shrink-0" : "w-full justify-between"
-            )}
-          >
-            <T>Ditto balance</T>
-            <Show when={selectedSource() === "ditto"}>
-              <Check class="size-4 shrink-0" aria-hidden="true" />
-            </Show>
-          </span>
-          <span class="text-xs tabular-nums text-muted-foreground">
-            {ready() ? formatDollarBalance(profile()?.balance) : "—"}
-          </span>
-        </button>
-        <button
-          type="button"
-          class={buttonClass("key")}
-          aria-pressed={
-            status()?.configured
-              ? selectedSource() === "key"
-                ? "true"
-                : "false"
-              : undefined
-          }
-          disabled={disabled()}
-          onClick={() => {
-            if (status()?.configured) void select("key")
-            else {
-              props.onConfigureKey?.()
-              openProviderKeys()
-            }
-          }}
-        >
-          <span
-            class={cn(
-              "flex min-w-0 items-center gap-2",
-              props.compact ? "shrink-0" : "w-full justify-between"
-            )}
-          >
-            <T>Your key</T>
-            <Show when={selectedSource() === "key"}>
-              <Check class="size-4 shrink-0" aria-hidden="true" />
-            </Show>
-          </span>
-          <span class="text-xs text-muted-foreground">
-            {ready()
-              ? status()?.configured
-                ? t(msg("Billed by provider"))
-                : t(msg("Add your key"))
-              : "—"}
-          </span>
-        </button>
-      </div>
-      {/* The status line keeps its height while idle, so a key or balance
-          refetch does not push the provider keys below it (DITTO-2127). */}
-      <p
-        role="status"
-        class={cn(
-          "min-h-4 text-xs text-muted-foreground",
-          props.compact && "basis-full"
-        )}
-      >
-        {busy()
-          ? t(msg("Updating billing…"))
-          : loading()
-            ? t(msg("Loading billing…"))
-            : ""}
-      </p>
-      <Show when={currentError() || loadError()}>
+    <Show
+      when={props.provider !== "chatgpt"}
+      fallback={
         <div
           class={cn(
-            "flex min-w-0 flex-wrap items-center gap-x-2 text-xs",
+            "flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-muted-foreground",
+            props.class
+          )}
+        >
+          <span>
+            <T>
+              Included with your connected ChatGPT subscription — no Ditto
+              credit charge.
+            </T>
+          </span>
+          <button
+            type="button"
+            class="min-h-11 shrink-0 rounded-md px-2 font-medium text-foreground underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-primary"
+            onClick={() => {
+              props.onConfigureKey?.()
+              openProviderKeys()
+            }}
+          >
+            <T>Manage connection</T>
+          </button>
+        </div>
+      }
+    >
+      <div
+        class={cn(
+          "min-w-0",
+          props.compact
+            ? "model-billing-source-compact flex flex-wrap items-center gap-x-3 gap-y-1"
+            : "space-y-2",
+          props.class
+        )}
+      >
+        <p
+          id={labelId}
+          class={cn(
+            "text-xs text-muted-foreground",
+            props.compact && "shrink-0"
+          )}
+        >
+          {t(msg("Payment for {{provider}}"), {
+            provider: providerCatalogLabel(props.provider),
+          })}
+        </p>
+        <p id={descriptionId} class="sr-only">
+          <T>
+            Applies to all models using this provider. Your saved key is kept
+            when using Ditto balance.
+          </T>
+        </p>
+        <div
+          role="group"
+          aria-labelledby={labelId}
+          aria-describedby={descriptionId}
+          aria-busy={busy() || loading() ? "true" : "false"}
+          class={cn(
+            "flex min-w-0 gap-2",
+            props.compact && "flex-1 basis-80 flex-wrap"
+          )}
+        >
+          <button
+            type="button"
+            class={buttonClass("ditto")}
+            aria-pressed={selectedSource() === "ditto" ? "true" : "false"}
+            disabled={disabled()}
+            onClick={() => void select("ditto")}
+          >
+            <span
+              class={cn(
+                "flex min-w-0 items-center gap-2",
+                props.compact ? "shrink-0" : "w-full justify-between"
+              )}
+            >
+              <T>Ditto balance</T>
+              <Show when={selectedSource() === "ditto"}>
+                <Check class="size-4 shrink-0" aria-hidden="true" />
+              </Show>
+            </span>
+            <span class="text-xs tabular-nums text-muted-foreground">
+              {ready() ? formatDollarBalance(profile()?.balance) : "—"}
+            </span>
+          </button>
+          <button
+            type="button"
+            class={buttonClass("key")}
+            aria-pressed={
+              status()?.configured
+                ? selectedSource() === "key"
+                  ? "true"
+                  : "false"
+                : undefined
+            }
+            disabled={disabled()}
+            onClick={() => {
+              if (status()?.configured) void select("key")
+              else {
+                props.onConfigureKey?.()
+                openProviderKeys()
+              }
+            }}
+          >
+            <span
+              class={cn(
+                "flex min-w-0 items-center gap-2",
+                props.compact ? "shrink-0" : "w-full justify-between"
+              )}
+            >
+              <T>Your key</T>
+              <Show when={selectedSource() === "key"}>
+                <Check class="size-4 shrink-0" aria-hidden="true" />
+              </Show>
+            </span>
+            <span class="text-xs text-muted-foreground">
+              {ready()
+                ? status()?.configured
+                  ? t(msg("Billed by provider"))
+                  : t(msg("Add your key"))
+                : "—"}
+            </span>
+          </button>
+        </div>
+        {/* The status line keeps its height while idle, so a key or balance
+          refetch does not push the provider keys below it (DITTO-2127). */}
+        <p
+          role="status"
+          class={cn(
+            "min-h-4 text-xs text-muted-foreground",
             props.compact && "basis-full"
           )}
         >
-          <p role="alert" class="min-w-0 flex-1 text-destructive">
-            {currentError()?.message ||
-              t(msg("Could not load billing settings. Try again."))}
-          </p>
-          <Show when={loadError() || currentError()?.needsRefresh}>
-            <button
-              type="button"
-              class="min-h-11 shrink-0 rounded-md px-2 underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-primary"
-              disabled={busy()}
-              onClick={() => void retry()}
-            >
-              <T>Retry</T>
-            </button>
-          </Show>
-        </div>
-      </Show>
-    </div>
+          {busy()
+            ? t(msg("Updating billing…"))
+            : loading()
+              ? t(msg("Loading billing…"))
+              : ""}
+        </p>
+        <Show when={currentError() || loadError()}>
+          <div
+            class={cn(
+              "flex min-w-0 flex-wrap items-center gap-x-2 text-xs",
+              props.compact && "basis-full"
+            )}
+          >
+            <p role="alert" class="min-w-0 flex-1 text-destructive">
+              {currentError()?.message ||
+                t(msg("Could not load billing settings. Try again."))}
+            </p>
+            <Show when={loadError() || currentError()?.needsRefresh}>
+              <button
+                type="button"
+                class="min-h-11 shrink-0 rounded-md px-2 underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-primary"
+                disabled={busy()}
+                onClick={() => void retry()}
+              >
+                <T>Retry</T>
+              </button>
+            </Show>
+          </div>
+        </Show>
+      </div>
+    </Show>
   )
 }

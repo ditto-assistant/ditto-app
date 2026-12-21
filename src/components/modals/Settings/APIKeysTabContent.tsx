@@ -1,9 +1,11 @@
 import { queryData } from "@/lib/queryData"
 import "./UsageSettings.css"
 import {
+  Copy,
   ExternalLink,
   KeyRound,
   Loader2,
+  Plug,
   ShieldCheck,
   Trash2,
 } from "@/components/shell/AppIcons"
@@ -16,11 +18,14 @@ import {
   deep,
   For,
   Match,
+  onCleanup,
   Show,
+  snapshot,
   Switch,
 } from "solid-js"
 import { createStore, reconcile } from "solid-js"
 import { toast } from "@/lib/toast"
+import type { ChatGPTDeviceLogin, ChatGPTSession } from "@/api/chatgpt"
 import type { KeyStorageProvider, KeyStorageStatus } from "@/api/keyStorage"
 import KeyShareControl from "@/components/modals/Settings/KeyShareControl"
 import { Button } from "@/components/ui/button"
@@ -34,12 +39,19 @@ import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT, Var } from "@/i18n"
 import {
+  useChatGPTSession,
+  useLogoutChatGPT,
+  usePollChatGPTStatus,
+  useStartChatGPTLogin,
+} from "@/hooks/useChatGPT"
+import {
   useDeleteUserKeys,
   useKeyStorageProviders,
   useUpdateUserKeys,
   useUpsertUserKeys,
   useUserKeyStorage,
 } from "@/hooks/useKeyStorage"
+import { isDesktopApp } from "@/lib/platform"
 import { validateProviderBaseURLDraft } from "@/lib/provider-url-validation"
 import { validateProviderAPIKeyDraft } from "@/lib/provider-key-validation"
 import { notifyError } from "@/lib/errors/notifyError"
@@ -58,7 +70,74 @@ type APIKeyCategory = Exclude<KeyStorageProvider["category"], "storage">
 
 const CATEGORY_ORDER: APIKeyCategory[] = ["llm", "search", "link-reader"]
 
+const MAX_CHATGPT_POLL_ERRORS = 3
+
+const CHATGPT_PROVIDER: KeyStorageProvider = {
+  id: "chatgpt",
+  displayName: "ChatGPT",
+  category: "llm",
+  keyType: "oauth",
+  docsUrl: "https://chatgpt.com/",
+  keyPrefixHints: [],
+  params: [],
+  acceptsBaseUrl: false,
+}
+
+function safeVerificationURL(raw?: string): string {
+  if (!raw) return ""
+  try {
+    const parsed = new URL(raw)
+    if (parsed.protocol === "https:") {
+      return parsed.href
+    }
+  } catch {
+    // Reject malformed URLs before rendering or opening.
+  }
+  return ""
+}
+
+function openVerificationURL(raw?: string): void {
+  const safe = safeVerificationURL(raw)
+  if (!safe) return
+  if (isDesktopApp()) {
+    void window.dittoDesktop?.openExternal(safe)
+    return
+  }
+  window.open(safe, "_blank", "noopener,noreferrer")
+}
+
+function chatGPTKeyStatus(
+  session: ChatGPTSession | undefined,
+  pendingLogin: ChatGPTDeviceLogin | null,
+  t: ReturnType<typeof useT>
+): KeyStorageStatus {
+  const status =
+    session?.status ?? (pendingLogin ? "pending" : "unauthenticated")
+  return {
+    id: "",
+    label: "",
+    modelAllow: [],
+    modelDeny: [],
+    provider: "chatgpt",
+    configured: status === "authenticated",
+    enabled: status === "authenticated",
+    keyHint:
+      session?.user?.email ||
+      session?.user?.plan ||
+      (status === "pending"
+        ? t(msg("Waiting for approval"))
+        : t(msg("ChatGPT subscription"))),
+    keyType: status,
+  }
+}
+
 function keyStatusLabel(status?: KeyStorageStatus) {
+  if (status?.provider === "chatgpt") {
+    if (status.configured) return msg("Connected")
+    if (status.keyType === "pending") return msg("Pending")
+    if (status.keyType === "expired") return msg("Expired")
+    return msg("Not connected")
+  }
   if (!status?.configured) return msg("Not connected")
   return status.enabled ? msg("Enabled") : msg("Disabled")
 }
@@ -127,6 +206,179 @@ const ProviderRow: Component<{
   )
 }
 
+const ChatGPTConnectionPanel: Component<{
+  session?: ChatGPTSession
+  pendingLogin: ChatGPTDeviceLogin | null
+  busy: boolean
+  pollingStopped: boolean
+  onStart: () => void
+  onLogout: () => void
+  onCheck: () => void
+  onCopy: () => void
+}> = (props) => {
+  const t = useT()
+  const login = () => props.pendingLogin ?? props.session?.device ?? null
+  const verificationURL = () =>
+    safeVerificationURL(
+      login()?.verificationUriComplete || login()?.verificationUrl
+    )
+  const isAuthenticated = () => props.session?.status === "authenticated"
+
+  return (
+    <div class="space-y-4">
+      <Show
+        when={isAuthenticated()}
+        fallback={
+          <div class="space-y-4">
+            <div class="rounded-md border bg-background/60 p-3">
+              <p class="text-sm text-muted-foreground">
+                <T>
+                  Connect your own ChatGPT account with OpenAI's device login.
+                  Ditto stores the resulting tokens server-side and can send
+                  prompts to models available on your ChatGPT plan.
+                </T>
+              </p>
+            </div>
+            <div class="flex flex-col gap-3 rounded-md border bg-background/60 p-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <div class="text-sm font-medium">
+                  <T>ChatGPT subscription</T>
+                </div>
+                <div class="mt-0.5 text-xs text-muted-foreground">
+                  <T>Requires OpenAI consent in a new browser tab.</T>
+                </div>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                onClick={props.onStart}
+                disabled={props.busy}
+              >
+                <Show
+                  when={!props.busy}
+                  fallback={
+                    <span aria-hidden="true" class="inline-flex">
+                      <Loader2 class="h-4 w-4 animate-spin" />
+                    </span>
+                  }
+                >
+                  <span aria-hidden="true" class="inline-flex">
+                    <Plug class="h-4 w-4" />
+                  </span>
+                </Show>
+                <T>Connect</T>
+              </Button>
+            </div>
+            <Show when={login()}>
+              {(device) => (
+                <div class="rounded-md border bg-background/60 p-3">
+                  <div class="mb-2 flex items-center justify-between gap-3">
+                    <div>
+                      <div class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                        <T>Device code</T>
+                      </div>
+                      <div class="mt-1 font-mono text-lg font-semibold tracking-wide">
+                        {device().userCode}
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={props.onCopy}
+                    >
+                      <span aria-hidden="true" class="inline-flex">
+                        <Copy class="h-4 w-4" />
+                      </span>
+                      <T>Copy</T>
+                    </Button>
+                  </div>
+                  <Show when={props.pollingStopped}>
+                    <p role="status" class="mb-2 text-xs text-muted-foreground">
+                      <T>
+                        Automatic status checks paused after repeated errors.
+                        Click Check to try again.
+                      </T>
+                    </p>
+                  </Show>
+                  <div class="flex flex-wrap gap-2">
+                    <Show when={verificationURL()}>
+                      {(url) => (
+                        <a
+                          href={url()}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium hover:bg-muted"
+                        >
+                          <ExternalLink class="h-4 w-4" />
+                          <T>Open OpenAI</T>
+                        </a>
+                      )}
+                    </Show>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={props.onCheck}
+                      disabled={props.busy}
+                    >
+                      <Show
+                        when={!props.busy}
+                        fallback={
+                          <span aria-hidden="true" class="inline-flex">
+                            <Loader2 class="h-4 w-4 animate-spin" />
+                          </span>
+                        }
+                      >
+                        <span aria-hidden="true" class="inline-flex">
+                          <ShieldCheck class="h-4 w-4" />
+                        </span>
+                      </Show>
+                      <T>Check</T>
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </Show>
+          </div>
+        }
+      >
+        <div class="space-y-4">
+          <div class="rounded-md border bg-background/60 p-3">
+            <div class="flex items-center gap-2 text-sm font-medium text-[var(--app-positive,var(--status-positive))]">
+              <ShieldCheck class="h-4 w-4" />
+              <T>Connected</T>
+            </div>
+            <div class="mt-2 text-sm text-muted-foreground">
+              {props.session?.user?.email ||
+                props.session?.user?.name ||
+                t(msg("ChatGPT account connected"))}
+              <Show when={props.session?.user?.plan}>
+                {(plan) => <span> · {plan()}</span>}
+              </Show>
+            </div>
+          </div>
+          <div class="flex justify-end">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="text-destructive hover:text-destructive"
+              onClick={props.onLogout}
+              disabled={props.busy}
+            >
+              <span aria-hidden="true" class="inline-flex">
+                <Trash2 class="h-4 w-4" />
+              </span>
+              <T>Disconnect</T>
+            </Button>
+          </div>
+        </div>
+      </Show>
+    </div>
+  )
+}
+
 const APIKeysTabContent: Component<{
   embedded?: boolean
   focusProvider?: string
@@ -137,6 +389,10 @@ const APIKeysTabContent: Component<{
   const { user: authUser } = useAuth()
   const providersQuery = useKeyStorageProviders()
   const keysQuery = useUserKeyStorage()
+  const chatGPTSessionQuery = useChatGPTSession()
+  const startChatGPTLoginMutation = useStartChatGPTLogin()
+  const pollChatGPTStatusMutation = usePollChatGPTStatus()
+  const logoutChatGPTMutation = useLogoutChatGPT()
   const upsertMutation = useUpsertUserKeys()
   const updateMutation = useUpdateUserKeys()
   const deleteMutation = useDeleteUserKeys()
@@ -146,6 +402,12 @@ const APIKeysTabContent: Component<{
   const [selectedProviderID, setSelectedProviderID] = createSignal("")
   const [keyDraft, setKeyDraft] = createSignal("")
   const [enabledDraft, setEnabledDraft] = createSignal(true)
+  const [pendingChatGPTLogin, setPendingChatGPTLogin] =
+    createSignal<ChatGPTDeviceLogin | null>(null)
+  const [chatGPTPollStopped, setChatGPTPollStopped] = createSignal(false)
+  const [retainedChatGPT, setRetainedChatGPT] = createSignal<
+    ChatGPTSession | undefined
+  >(undefined)
   // Registry providers (backend#2439) may need connection parameters (e.g.
   // Cloudflare account + gateway id) and custom hosts accept a base URL.
   const [paramsDraft, setParamsDraft] = createSignal<Record<string, string>>({})
@@ -180,6 +442,27 @@ const APIKeysTabContent: Component<{
         setBaseUrlDraft("")
         setEnabledDraft(true)
         setConnectionDraftDirty(false)
+        setPendingChatGPTLogin(null)
+        setChatGPTPollStopped(false)
+        setRetainedChatGPT(undefined)
+      }
+    }
+  )
+  createEffect(
+    () => {
+      const data = queryData(chatGPTSessionQuery)
+      return {
+        error: chatGPTSessionQuery.error,
+        data: data === undefined ? undefined : snapshot(deep(data)),
+      }
+    },
+    ({ error, data }) => {
+      if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
+        setRetainedChatGPT(undefined)
+        return
+      }
+      if (data !== undefined) {
+        setRetainedChatGPT(data)
       }
     }
   )
@@ -223,19 +506,38 @@ const APIKeysTabContent: Component<{
   )
 
   const providers = () => retained.providers
+  const allProviders = createMemo(() => [CHATGPT_PROVIDER, ...providers()])
   const statusesByProvider = createMemo(() => {
     const statuses = new Map<string, KeyStorageStatus>()
     const keys = retained.keys
     for (const status of keys) {
       statuses.set(status.provider, status)
     }
+    statuses.set(
+      "chatgpt",
+      chatGPTKeyStatus(retainedChatGPT(), pendingChatGPTLogin(), t)
+    )
     return statuses
   })
-  const visibleProviders = createMemo(() =>
-    providers().filter((provider) => provider.category === activeCategory())
-  )
+  const visibleProviders = createMemo(() => {
+    const visible = providers().filter(
+      (provider) => provider.category === activeCategory()
+    )
+    if (activeCategory() !== "llm") return visible
+    const openAIIndex = visible.findIndex(
+      (provider) => provider.id === "openai"
+    )
+    if (openAIIndex >= 0) {
+      return [
+        ...visible.slice(0, openAIIndex + 1),
+        CHATGPT_PROVIDER,
+        ...visible.slice(openAIIndex + 1),
+      ]
+    }
+    return [...visible, CHATGPT_PROVIDER]
+  })
   const selectedProvider = createMemo(() =>
-    providers().find((provider) => provider.id === selectedProviderID())
+    allProviders().find((provider) => provider.id === selectedProviderID())
   )
   const selectedStatus = createMemo(() =>
     statusesByProvider().get(selectedProviderID())
@@ -244,6 +546,22 @@ const APIKeysTabContent: Component<{
     upsertMutation.isPending ||
     updateMutation.isPending ||
     deleteMutation.isPending
+  const chatGPTBusy = () =>
+    startChatGPTLoginMutation.isPending ||
+    pollChatGPTStatusMutation.isPending ||
+    logoutChatGPTMutation.isPending
+  const activePendingChatGPTLogin = createMemo(() => {
+    const session = retainedChatGPT()
+    const login =
+      pendingChatGPTLogin() ??
+      (session?.status === "pending" ? (session.device ?? null) : null)
+    if (!login) return null
+    const expiresAtMs = Date.parse(login.expiresAt)
+    if (Number.isFinite(expiresAtMs) && expiresAtMs <= Date.now()) {
+      return null
+    }
+    return login
+  })
   const keyDraftValidationError = createMemo(() => {
     const provider = selectedProvider()
     if (!provider || !keyDraft().trim()) return null
@@ -253,11 +571,12 @@ const APIKeysTabContent: Component<{
   createEffect(
     () => ({
       requested: props.focusProvider,
-      providers: providers(),
+      loaded: providersLoaded(),
+      providers: allProviders(),
       visible: visibleProviders(),
       selected: selectedProviderID(),
     }),
-    ({ requested, providers: available, visible, selected }) => {
+    ({ requested, loaded, providers: available, visible, selected }) => {
       if (
         requested &&
         available.some((provider) => provider.id === requested)
@@ -276,6 +595,7 @@ const APIKeysTabContent: Component<{
         }
         return
       }
+      if (!loaded) return
       const first = visible[0]
       if (!selected && first) {
         setSelectedProviderID(first.id)
@@ -395,8 +715,159 @@ const APIKeysTabContent: Component<{
   const selectCategory = (category: APIKeyCategory) => {
     if (category === activeCategory()) return
     setActiveCategory(category)
-    const first = providers().find((provider) => provider.category === category)
+    const first =
+      providers().find((provider) => provider.category === category) ??
+      (category === "llm" ? CHATGPT_PROVIDER : undefined)
     if (first) setSelectedProviderID(first.id)
+  }
+
+  createEffect(
+    () => ({
+      login: activePendingChatGPTLogin(),
+      stopped: chatGPTPollStopped(),
+    }),
+    ({ login, stopped }) => {
+      if (!login || stopped) return
+      let consecutiveErrors = 0
+      let inFlight = false
+      let disposed = false
+      const interval = window.setInterval(
+        async () => {
+          if (disposed || inFlight || pollChatGPTStatusMutation.isPending) {
+            return
+          }
+          const expiresAtMs = Date.parse(login.expiresAt)
+          if (Number.isFinite(expiresAtMs) && expiresAtMs <= Date.now()) {
+            window.clearInterval(interval)
+            setPendingChatGPTLogin(null)
+            setRetainedChatGPT({ status: "expired" })
+            setChatGPTPollStopped(true)
+            toast.error(t(msg("ChatGPT device code expired")))
+            return
+          }
+          inFlight = true
+          try {
+            const session = await pollChatGPTStatusMutation.mutate()
+            if (disposed) return
+            consecutiveErrors = 0
+            setRetainedChatGPT(session)
+            if (session.status === "authenticated") {
+              window.clearInterval(interval)
+              setPendingChatGPTLogin(null)
+              toast.success(t(msg("ChatGPT connected")))
+            } else if (session.status === "expired") {
+              window.clearInterval(interval)
+              setPendingChatGPTLogin(null)
+              setChatGPTPollStopped(true)
+              toast.error(t(msg("ChatGPT device code expired")))
+            }
+          } catch (error) {
+            if (disposed) return
+            consecutiveErrors += 1
+            if (consecutiveErrors >= MAX_CHATGPT_POLL_ERRORS) {
+              window.clearInterval(interval)
+              setChatGPTPollStopped(true)
+              notifyError(error, t, {
+                operation: t(
+                  msg(
+                    "Stopped checking ChatGPT login after repeated errors. Click Check to retry."
+                  )
+                ),
+                where: "Settings / API Keys",
+              })
+            } else {
+              notifyError(error, t, {
+                operation: t(msg("Couldn't check ChatGPT login status")),
+                where: "Settings / API Keys",
+              })
+            }
+          } finally {
+            inFlight = false
+          }
+        },
+        Math.max(login.interval, 2) * 1000
+      )
+      onCleanup(() => {
+        disposed = true
+        window.clearInterval(interval)
+      })
+    }
+  )
+
+  const startChatGPTLogin = async () => {
+    try {
+      setChatGPTPollStopped(false)
+      const login = await startChatGPTLoginMutation.mutate()
+      setPendingChatGPTLogin(login)
+      openVerificationURL(
+        login.verificationUriComplete || login.verificationUrl
+      )
+    } catch (error) {
+      notifyError(error, t, {
+        operation: t(msg("Couldn't start ChatGPT login")),
+        where: "Settings / API Keys",
+      })
+    }
+  }
+
+  const pollChatGPTStatus = async () => {
+    try {
+      setChatGPTPollStopped(false)
+      const session = await pollChatGPTStatusMutation.mutate()
+      setRetainedChatGPT(session)
+      if (session.status === "authenticated") {
+        setPendingChatGPTLogin(null)
+        toast.success(t(msg("ChatGPT connected")))
+      } else if (session.status === "expired") {
+        setPendingChatGPTLogin(null)
+        toast.error(t(msg("ChatGPT device code expired")))
+      } else {
+        toast.info(t(msg("Still waiting for OpenAI approval")))
+      }
+    } catch (error) {
+      notifyError(error, t, {
+        operation: t(msg("Couldn't check ChatGPT login status")),
+        where: "Settings / API Keys",
+      })
+    }
+  }
+
+  const logoutChatGPT = () => {
+    showConfirmationDialog({
+      title: t(msg("Disconnect ChatGPT?")),
+      content: t(
+        msg("This removes the stored ChatGPT session from your account.")
+      ),
+      confirmLabel: t(msg("Disconnect")),
+      cancelLabel: t(msg("Cancel")),
+      variant: "destructive",
+      onConfirm: async () => {
+        try {
+          const session = await logoutChatGPTMutation.mutate()
+          setPendingChatGPTLogin(null)
+          setChatGPTPollStopped(false)
+          setRetainedChatGPT(session)
+          toast.success(t(msg("ChatGPT disconnected")))
+        } catch (error) {
+          notifyError(error, t, {
+            operation: t(msg("Couldn't disconnect ChatGPT")),
+            where: "Settings / API Keys",
+          })
+        }
+      },
+    })
+  }
+
+  const copyChatGPTCode = async () => {
+    const code =
+      pendingChatGPTLogin()?.userCode || retainedChatGPT()?.device?.userCode
+    if (!code) return
+    try {
+      await navigator.clipboard.writeText(code)
+      toast.success(t(msg("Code copied")))
+    } catch {
+      toast.error(t(msg("Couldn't copy code")))
+    }
   }
 
   const saveSelectedProvider = async () => {
@@ -688,13 +1159,30 @@ const APIKeysTabContent: Component<{
                         <Show when={selectedStatus()?.keyHint}>
                           {(hint) => (
                             <span>
-                              <T>
-                                Stored: <Var>{hint()}</Var>
-                              </T>
+                              <Show
+                                when={provider().id === "chatgpt"}
+                                fallback={
+                                  <T>
+                                    Stored: <Var>{hint()}</Var>
+                                  </T>
+                                }
+                              >
+                                <T>
+                                  Account: <Var>{hint()}</Var>
+                                </T>
+                              </Show>
                             </span>
                           )}
                         </Show>
                       </div>
+                      <Show when={provider().id === "chatgpt"}>
+                        <p class="mt-2 max-w-xl text-sm text-muted-foreground">
+                          <T>
+                            Connected ChatGPT accounts add subscription models
+                            to Settings → Models.
+                          </T>
+                        </p>
+                      </Show>
                       <Show when={providerHelpText(provider())}>
                         {(helpText) => (
                           <p class="mt-2 max-w-xl text-sm text-muted-foreground">
@@ -717,255 +1205,287 @@ const APIKeysTabContent: Component<{
                   </div>
 
                   <div class="space-y-4 p-4">
-                    <div
-                      role="group"
-                      aria-labelledby="provider-api-key-label"
-                      class="rounded-md border bg-background/60 p-3"
-                    >
-                      <label
-                        id="provider-api-key-label"
-                        for="provider-api-key-input"
-                        class="mb-2 block text-xs font-medium uppercase tracking-wide text-muted-foreground"
-                      >
-                        <T>API Key</T>
-                      </label>
-                      <div class="flex flex-col gap-2 sm:flex-row sm:items-start">
-                        <Input
-                          id="provider-api-key-input"
-                          type="text"
-                          autocomplete="off"
-                          autocapitalize="off"
-                          autocorrect="off"
-                          spellcheck={false}
-                          data-1p-ignore="true"
-                          data-lpignore="true"
-                          aria-invalid={
-                            keyDraftValidationError() ? "true" : "false"
-                          }
-                          aria-describedby={
-                            keyDraftValidationError()
-                              ? "api-key-validation-error"
-                              : needsReplacementKey() || connectionResetError()
-                                ? "api-key-connection-help"
-                                : undefined
-                          }
-                          class={cn(
-                            "flex-1",
-                            keyDraft() ? "[-webkit-text-security:disc]" : "",
-                            keyDraftValidationError()
-                              ? "border-destructive focus-visible:ring-destructive/30"
-                              : ""
-                          )}
-                          value={keyDraft()}
-                          placeholder={
-                            selectedStatus()?.configured
-                              ? t(msg("Paste a replacement key"))
-                              : t(msg("Paste API key"))
-                          }
-                          onInput={(event) =>
-                            setKeyDraft(event.currentTarget.value)
-                          }
-                        />
-                        <Button
-                          type="button"
-                          class="w-full sm:w-auto"
-                          onClick={saveSelectedProvider}
-                          disabled={
-                            isBusy() ||
-                            !!keyDraftValidationError() ||
-                            needsReplacementKey() ||
-                            !!connectionResetError() ||
-                            !!connectionURLError()
-                          }
-                        >
-                          <Show
-                            when={!isBusy()}
-                            fallback={
-                              <span aria-hidden="true" class="inline-flex">
-                                <Loader2 class="h-4 w-4 animate-spin" />
-                              </span>
-                            }
-                          >
-                            <span aria-hidden="true" class="inline-flex">
-                              <ShieldCheck class="h-4 w-4" />
-                            </span>
-                          </Show>
-                          <T>Save</T>
-                        </Button>
-                      </div>
-                      <Show when={keyDraftValidationError()}>
-                        {(errorMessage) => (
-                          <p
-                            id="api-key-validation-error"
-                            class="mt-2 text-xs text-destructive"
-                          >
-                            {errorMessage()}
-                          </p>
-                        )}
-                      </Show>
-                      <Show
-                        when={needsReplacementKey() || connectionResetError()}
-                      >
-                        <p
-                          id="api-key-connection-help"
-                          role="status"
-                          class="mt-2 text-xs text-muted-foreground"
-                        >
-                          {connectionResetError() ||
-                            t(
-                              msg(
-                                "Paste a replacement key to save connection changes."
-                              )
-                            )}
-                        </p>
-                      </Show>
-                    </div>
-
                     <Show
-                      when={
-                        provider().params.length > 0 ||
-                        provider().acceptsBaseUrl
-                      }
-                    >
-                      <div
-                        class="space-y-3 rounded-md border bg-background/60 p-3"
-                        data-testid="provider-connection-params"
-                      >
-                        <label class="block text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                          <T>Connection</T>
-                        </label>
-                        <For each={provider().params}>
-                          {(param) => (
-                            <div class="space-y-1">
-                              <label
-                                class="text-sm"
-                                for={`provider-param-${param.name}`}
-                              >
-                                {param.label || param.name}
-                                <Show when={!param.required}>
-                                  <span class="ml-1 text-xs text-muted-foreground">
-                                    <T>(optional)</T>
-                                  </span>
-                                </Show>
-                              </label>
+                      when={provider().id === "chatgpt"}
+                      fallback={
+                        <>
+                          <div
+                            role="group"
+                            aria-labelledby="provider-api-key-label"
+                            class="rounded-md border bg-background/60 p-3"
+                          >
+                            <label
+                              id="provider-api-key-label"
+                              for="provider-api-key-input"
+                              class="mb-2 block text-xs font-medium uppercase tracking-wide text-muted-foreground"
+                            >
+                              <T>API Key</T>
+                            </label>
+                            <div class="flex flex-col gap-2 sm:flex-row sm:items-start">
                               <Input
-                                id={`provider-param-${param.name}`}
-                                aria-invalid={
-                                  parameterURLErrors()[param.name]
-                                    ? "true"
-                                    : "false"
-                                }
-                                aria-describedby={
-                                  parameterURLErrors()[param.name]
-                                    ? `provider-param-${param.name}-error`
-                                    : undefined
-                                }
+                                id="provider-api-key-input"
                                 type="text"
                                 autocomplete="off"
+                                autocapitalize="off"
+                                autocorrect="off"
                                 spellcheck={false}
-                                value={paramsDraft()[param.name] ?? ""}
-                                placeholder={param.placeholder}
-                                onInput={(event) => (
-                                  setConnectionDraftDirty(true),
-                                  setParamsDraft((d) => ({
-                                    ...d,
-                                    [param.name]: event.currentTarget.value,
-                                  }))
+                                data-1p-ignore="true"
+                                data-lpignore="true"
+                                aria-invalid={
+                                  keyDraftValidationError() ? "true" : "false"
+                                }
+                                aria-describedby={
+                                  keyDraftValidationError()
+                                    ? "api-key-validation-error"
+                                    : needsReplacementKey() ||
+                                        connectionResetError()
+                                      ? "api-key-connection-help"
+                                      : undefined
+                                }
+                                class={cn(
+                                  "flex-1",
+                                  keyDraft()
+                                    ? "[-webkit-text-security:disc]"
+                                    : "",
+                                  keyDraftValidationError()
+                                    ? "border-destructive focus-visible:ring-destructive/30"
+                                    : ""
                                 )}
+                                value={keyDraft()}
+                                placeholder={
+                                  selectedStatus()?.configured
+                                    ? t(msg("Paste a replacement key"))
+                                    : t(msg("Paste API key"))
+                                }
+                                onInput={(event) =>
+                                  setKeyDraft(event.currentTarget.value)
+                                }
                               />
-                              <Show when={parameterURLErrors()[param.name]}>
-                                {(error) => (
-                                  <p
-                                    id={`provider-param-${param.name}-error`}
-                                    role="alert"
-                                    class="text-xs text-destructive"
-                                  >
-                                    {t(error())}
-                                  </p>
-                                )}
-                              </Show>
-                            </div>
-                          )}
-                        </For>
-                        <Show when={provider().acceptsBaseUrl}>
-                          <div class="space-y-1">
-                            <label class="text-sm" for="provider-base-url">
-                              <T>Base URL</T>
-                            </label>
-                            <Input
-                              id="provider-base-url"
-                              aria-invalid={
-                                overrideURLError() ? "true" : "false"
-                              }
-                              aria-describedby={
-                                overrideURLError()
-                                  ? "provider-base-url-error"
-                                  : undefined
-                              }
-                              type="url"
-                              autocomplete="off"
-                              spellcheck={false}
-                              value={baseUrlDraft()}
-                              placeholder="https://gateway.example.com/v1"
-                              onInput={(event) => (
-                                setConnectionDraftDirty(true),
-                                setBaseUrlDraft(event.currentTarget.value)
-                              )}
-                            />
-                            <Show when={overrideURLError()}>
-                              {(error) => (
-                                <p
-                                  id="provider-base-url-error"
-                                  role="alert"
-                                  class="text-xs text-destructive"
+                              <Button
+                                type="button"
+                                class="w-full sm:w-auto"
+                                onClick={saveSelectedProvider}
+                                disabled={
+                                  isBusy() ||
+                                  !!keyDraftValidationError() ||
+                                  needsReplacementKey() ||
+                                  !!connectionResetError() ||
+                                  !!connectionURLError()
+                                }
+                              >
+                                <Show
+                                  when={!isBusy()}
+                                  fallback={
+                                    <span
+                                      aria-hidden="true"
+                                      class="inline-flex"
+                                    >
+                                      <Loader2 class="h-4 w-4 animate-spin" />
+                                    </span>
+                                  }
                                 >
-                                  {t(error())}
+                                  <span aria-hidden="true" class="inline-flex">
+                                    <ShieldCheck class="h-4 w-4" />
+                                  </span>
+                                </Show>
+                                <T>Save</T>
+                              </Button>
+                            </div>
+                            <Show when={keyDraftValidationError()}>
+                              {(errorMessage) => (
+                                <p
+                                  id="api-key-validation-error"
+                                  class="mt-2 text-xs text-destructive"
+                                >
+                                  {errorMessage()}
                                 </p>
                               )}
                             </Show>
-                            <p class="text-xs text-muted-foreground">
-                              <T>
-                                Any public host that speaks the OpenAI
-                                chat-completions API, including another Ditto
-                                endpoint.
-                              </T>
-                            </p>
+                            <Show
+                              when={
+                                needsReplacementKey() || connectionResetError()
+                              }
+                            >
+                              <p
+                                id="api-key-connection-help"
+                                role="status"
+                                class="mt-2 text-xs text-muted-foreground"
+                              >
+                                {connectionResetError() ||
+                                  t(
+                                    msg(
+                                      "Paste a replacement key to save connection changes."
+                                    )
+                                  )}
+                              </p>
+                            </Show>
                           </div>
-                        </Show>
-                      </div>
+
+                          <Show
+                            when={
+                              provider().params.length > 0 ||
+                              provider().acceptsBaseUrl
+                            }
+                          >
+                            <div
+                              class="space-y-3 rounded-md border bg-background/60 p-3"
+                              data-testid="provider-connection-params"
+                            >
+                              <label class="block text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                                <T>Connection</T>
+                              </label>
+                              <For each={provider().params}>
+                                {(param) => (
+                                  <div class="space-y-1">
+                                    <label
+                                      class="text-sm"
+                                      for={`provider-param-${param.name}`}
+                                    >
+                                      {param.label || param.name}
+                                      <Show when={!param.required}>
+                                        <span class="ml-1 text-xs text-muted-foreground">
+                                          <T>(optional)</T>
+                                        </span>
+                                      </Show>
+                                    </label>
+                                    <Input
+                                      id={`provider-param-${param.name}`}
+                                      aria-invalid={
+                                        parameterURLErrors()[param.name]
+                                          ? "true"
+                                          : "false"
+                                      }
+                                      aria-describedby={
+                                        parameterURLErrors()[param.name]
+                                          ? `provider-param-${param.name}-error`
+                                          : undefined
+                                      }
+                                      type="text"
+                                      autocomplete="off"
+                                      spellcheck={false}
+                                      value={paramsDraft()[param.name] ?? ""}
+                                      placeholder={param.placeholder}
+                                      onInput={(event) => (
+                                        setConnectionDraftDirty(true),
+                                        setParamsDraft((d) => ({
+                                          ...d,
+                                          [param.name]:
+                                            event.currentTarget.value,
+                                        }))
+                                      )}
+                                    />
+                                    <Show
+                                      when={parameterURLErrors()[param.name]}
+                                    >
+                                      {(error) => (
+                                        <p
+                                          id={`provider-param-${param.name}-error`}
+                                          role="alert"
+                                          class="text-xs text-destructive"
+                                        >
+                                          {t(error())}
+                                        </p>
+                                      )}
+                                    </Show>
+                                  </div>
+                                )}
+                              </For>
+                              <Show when={provider().acceptsBaseUrl}>
+                                <div class="space-y-1">
+                                  <label
+                                    class="text-sm"
+                                    for="provider-base-url"
+                                  >
+                                    <T>Base URL</T>
+                                  </label>
+                                  <Input
+                                    id="provider-base-url"
+                                    aria-invalid={
+                                      overrideURLError() ? "true" : "false"
+                                    }
+                                    aria-describedby={
+                                      overrideURLError()
+                                        ? "provider-base-url-error"
+                                        : undefined
+                                    }
+                                    type="url"
+                                    autocomplete="off"
+                                    spellcheck={false}
+                                    value={baseUrlDraft()}
+                                    placeholder="https://gateway.example.com/v1"
+                                    onInput={(event) => (
+                                      setConnectionDraftDirty(true),
+                                      setBaseUrlDraft(event.currentTarget.value)
+                                    )}
+                                  />
+                                  <Show when={overrideURLError()}>
+                                    {(error) => (
+                                      <p
+                                        id="provider-base-url-error"
+                                        role="alert"
+                                        class="text-xs text-destructive"
+                                      >
+                                        {t(error())}
+                                      </p>
+                                    )}
+                                  </Show>
+                                  <p class="text-xs text-muted-foreground">
+                                    <T>
+                                      Any public host that speaks the OpenAI
+                                      chat-completions API, including another
+                                      Ditto endpoint.
+                                    </T>
+                                  </p>
+                                </div>
+                              </Show>
+                            </div>
+                          </Show>
+
+                          <div class="flex flex-col gap-3 rounded-md border bg-background/60 p-3 sm:flex-row sm:items-center sm:justify-between">
+                            <label class="flex items-center gap-3 text-sm font-medium">
+                              <input
+                                type="checkbox"
+                                checked={enabledDraft()}
+                                onChange={(event) =>
+                                  setEnabledDraft(event.currentTarget.checked)
+                                }
+                                class="h-4 w-4 rounded border-border accent-primary"
+                              />
+                              <T>Enabled</T>
+                            </label>
+                            <Show when={selectedStatus()?.configured}>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                class="text-destructive hover:text-destructive"
+                                onClick={removeSelectedProvider}
+                                disabled={isBusy()}
+                              >
+                                <Trash2 class="h-4 w-4" />
+                                <T>Remove</T>
+                              </Button>
+                            </Show>
+                          </div>
+
+                          <KeyShareControl
+                            provider={provider().id}
+                            configured={!!selectedStatus()?.configured}
+                          />
+                        </>
+                      }
+                    >
+                      <ChatGPTConnectionPanel
+                        session={retainedChatGPT()}
+                        pendingLogin={pendingChatGPTLogin()}
+                        busy={chatGPTBusy()}
+                        pollingStopped={chatGPTPollStopped()}
+                        onStart={startChatGPTLogin}
+                        onLogout={logoutChatGPT}
+                        onCheck={pollChatGPTStatus}
+                        onCopy={copyChatGPTCode}
+                      />
                     </Show>
-
-                    <div class="flex flex-col gap-3 rounded-md border bg-background/60 p-3 sm:flex-row sm:items-center sm:justify-between">
-                      <label class="flex items-center gap-3 text-sm font-medium">
-                        <input
-                          type="checkbox"
-                          checked={enabledDraft()}
-                          onChange={(event) =>
-                            setEnabledDraft(event.currentTarget.checked)
-                          }
-                          class="h-4 w-4 rounded border-border accent-primary"
-                        />
-                        <T>Enabled</T>
-                      </label>
-                      <Show when={selectedStatus()?.configured}>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          class="text-destructive hover:text-destructive"
-                          onClick={removeSelectedProvider}
-                          disabled={isBusy()}
-                        >
-                          <Trash2 class="h-4 w-4" />
-                          <T>Remove</T>
-                        </Button>
-                      </Show>
-                    </div>
-
-                    <KeyShareControl
-                      provider={provider().id}
-                      configured={!!selectedStatus()?.configured}
-                    />
                   </div>
                 </div>
               )}

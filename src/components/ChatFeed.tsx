@@ -1,3 +1,4 @@
+import { PageHeading } from "@/components/shell/PageHeading"
 import { useConversationalOnboarding } from "@/components/onboarding/conversationalOnboardingState"
 import { CONVERSATIONAL_ONBOARDING_MARKER } from "@/lib/conversationalOnboarding"
 import {
@@ -224,6 +225,7 @@ import {
   projectFeedInferenceTurns,
 } from "@/lib/inferenceTrace"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
+import { yieldEscapeToFilledField } from "@/lib/fieldOwnsEscape"
 import { useChatSocket } from "@/contexts/ChatSocketContext"
 import { useLiveMode } from "@/contexts/LiveModeContext"
 import {
@@ -2596,9 +2598,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
               data-main-surface="archived"
             >
               <header class="depth-header navigation-space-header">
-                <h1 class="settings-depth-title">
+                <PageHeading class="settings-depth-title">
                   <T>Archived conversations</T>
-                </h1>
+                </PageHeading>
               </header>
               <div class="settings-detail overflow-auto">
                 <LazyShow
@@ -3127,6 +3129,9 @@ const SettingsEscapeHotkey: Component = () => {
       ) {
         return
       }
+      // A field with text in it takes Escape first, so a half-written
+      // workflow description or a search survives (DITTO-4195).
+      if (yieldEscapeToFilledField(event)) return
       event.preventDefault()
       track("settings", {
         action: "close",

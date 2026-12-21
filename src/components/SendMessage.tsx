@@ -329,6 +329,7 @@ import {
 import { useLLMModelDetails } from "@/hooks/useModelDetails"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { manualModelAccess } from "@/api/billingResources"
+import { useChatGPTConnected } from "@/hooks/useChatGPT"
 import { useSavedKeys } from "@/hooks/useKeyStorage"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useReadAloud } from "@/hooks/useReadAloud"
@@ -1667,9 +1668,11 @@ export default function SendMessage(props: SendMessageProps) {
   const liveMode = useLiveMode()
   const modelBilling = useResourceBilling(() => activeGraph().companyID)
   const savedKeys = useSavedKeys()
-  // Plans without manual models still run a model their own key serves.
+  const chatGPTConnected = useChatGPTConnected()
+  // Plans without manual models still run a model their own key or connected
+  // ChatGPT subscription serves.
   const modelAccess = () =>
-    manualModelAccess(modelBilling.snapshot(), savedKeys())
+    manualModelAccess(modelBilling.snapshot(), savedKeys(), chatGPTConnected())
   const preferences = useModelPreferences(
     () => (activeGraph().companyID ? activeGraph().kgID : undefined),
     () => modelAccess() === "auto"

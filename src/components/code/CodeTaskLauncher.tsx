@@ -16,6 +16,7 @@ import {
   type CodingTaskLaunchResult,
   type CodingTaskTarget,
   defaultRoute,
+  harnessDisplayName,
   harnessRoutes,
   hostLabel,
   launchableMachines,
@@ -38,17 +39,8 @@ type MachineChoice = {
   inference: string
 }
 
-const HARNESS_NAMES: Record<string, string> = {
-  "claude-code": "Claude Code",
-  codex: "Codex",
-  grok: "Grok",
-  cursor: "Cursor",
-  opencode: "OpenCode",
-  antigravity: "Antigravity",
-}
-
 function harnessName(id: string): string {
-  return HARNESS_NAMES[id] ?? id
+  return harnessDisplayName(id)
 }
 
 /**

@@ -79429,6 +79429,666 @@
     "When you clear a search with no matching topics, focus now returns to the topic search field so you can keep typing.": {
       "hash": "ce352af91b50a28f",
       "source": "When you clear a search with no matching topics, focus now returns to the topic search field so you can keep typing."
+    },
+    "Add credits with TAO": {
+      "hash": "fd0586edb4e55d82",
+      "source": "Add credits with TAO"
+    },
+    "Pay with TAO now prepares the crediting step while your mint is finalizing, reducing the time it takes to add credits. If a payment's outcome is uncertain, Ditto keeps it pending so you can check its status before trying again.": {
+      "hash": "5ac092ef6dd5c294",
+      "source": "Pay with TAO now prepares the crediting step while your mint is finalizing, reducing the time it takes to add credits. If a payment's outcome is uncertain, Ditto keeps it pending so you can check its status before trying again."
+    },
+    "Spend less time waiting for TAO payments": {
+      "hash": "c9287cba0dd082c2",
+      "source": "Spend less time waiting for TAO payments"
+    },
+    "Keep your place while working": {
+      "hash": "5e4203ad6716f1a6",
+      "source": "Keep your place while working"
+    },
+    "Return to the control you were using": {
+      "hash": "bc394fe3f5d4ff83",
+      "source": "Return to the control you were using"
+    },
+    "When an update briefly removes the control you’re focused on, Ditto now restores keyboard focus when it returns. Your browser’s scroll position stays put.": {
+      "hash": "01e0c6df72bd456c",
+      "source": "When an update briefly removes the control you’re focused on, Ditto now restores keyboard focus when it returns. Your browser’s scroll position stays put."
+    },
+    "Chat now shares resize measurements and avoids duplicate layout reads while scrolling, helping conversations stay responsive.": {
+      "hash": "d9a3f5f1d881522e",
+      "source": "Chat now shares resize measurements and avoids duplicate layout reads while scrolling, helping conversations stay responsive."
+    },
+    "Chat performance": {
+      "hash": "a0c5d84189a0dfc0",
+      "source": "Chat performance"
+    },
+    "Smoother chat scrolling": {
+      "hash": "250e351e7a1346fc",
+      "source": "Smoother chat scrolling"
+    },
+    "Send X replies more reliably": {
+      "hash": "40a4e8f97c78b339",
+      "source": "Send X replies more reliably"
+    },
+    "Verify X reply forms before sending": {
+      "hash": "e80ec49942692fe3",
+      "source": "Verify X reply forms before sending"
+    },
+    "When X replies are available, Ditto Desktop now verifies the native reply form before submitting, helping it send your reply through the intended form.": {
+      "hash": "5ae7e876d488f160",
+      "source": "When X replies are available, Ditto Desktop now verifies the native reply form before submitting, helping it send your reply through the intended form."
+    },
+    "Apple Silicon Mac required": {
+      "source": "Apple Silicon Mac required",
+      "hash": "70b3aceba65e62ec"
+    },
+    "Attention needed": {
+      "source": "Attention needed",
+      "hash": "146bbb373ed463d6"
+    },
+    "Background compute increases power, thermal, and network usage and runs beta software. You can pause, disable, or uninstall the sidecar at any time.": {
+      "source": "Background compute increases power, thermal, and network usage and runs beta software. You can pause, disable, or uninstall the sidecar at any time.",
+      "hash": "ce544c27d7fc5e36"
+    },
+    "Blocked an untrusted sidecar download URL.": {
+      "source": "Blocked an untrusted sidecar download URL.",
+      "hash": "b67a7ac2e9836be2"
+    },
+    "Concurrent isolated macOS VMs allowed on this Mac.": {
+      "source": "Concurrent isolated macOS VMs allowed on this Mac.",
+      "hash": "955de63a49e0b6ec"
+    },
+    "Confirm all four risk acknowledgments before installing or enabling Mac Compute.": {
+      "source": "Confirm all four risk acknowledgments before installing or enabling Mac Compute.",
+      "hash": "139270814e7902c4"
+    },
+    "Could not download the Mac Compute sidecar. Check your connection and try again.": {
+      "source": "Could not download the Mac Compute sidecar. Check your connection and try again.",
+      "hash": "c99bd606c6bdc82b"
+    },
+    "Could not save those Mac Compute preferences.": {
+      "source": "Could not save those Mac Compute preferences.",
+      "hash": "6cccef158588babe"
+    },
+    "Could not start the Mac Compute sidecar. Try again in a moment.": {
+      "source": "Could not start the Mac Compute sidecar. Try again in a moment.",
+      "hash": "3f1f45a24df0e0fa"
+    },
+    "Couldn't update Ditto Mac Compute. Try again.": {
+      "source": "Couldn't update Ditto Mac Compute. Try again.",
+      "hash": "89933e5923bbff1e"
+    },
+    "Ditto Credits only · No cash payout": {
+      "source": "Ditto Credits only · No cash payout",
+      "hash": "8bb680ee33398131"
+    },
+    "Ditto Credits only (not cash or fiat)": {
+      "source": "Ditto Credits only (not cash or fiat)",
+      "hash": "ed5eff75218ce56b"
+    },
+    "Ditto Credits Settlement (SN118)": {
+      "source": "Ditto Credits Settlement (SN118)",
+      "hash": "842529ded52841ab"
+    },
+    "Ditto Mac Compute": {
+      "source": "Ditto Mac Compute",
+      "hash": "852bea947c5e8be4"
+    },
+    "Ditto Mac Compute requires macOS on Apple Silicon (M1 or newer).": {
+      "source": "Ditto Mac Compute requires macOS on Apple Silicon (M1 or newer).",
+      "hash": "6c730490070b7319"
+    },
+    "Ditto Mac Compute runs only on macOS Apple Silicon (M1 or newer) Macs. No sidecar is installed on this computer.": {
+      "source": "Ditto Mac Compute runs only on macOS Apple Silicon (M1 or newer) Macs. No sidecar is installed on this computer.",
+      "hash": "076e3f44a101a285"
+    },
+    "Ditto manages SN118 Bittensor registration and weight-setting on your behalf, converts α→γ burn, and pays Ditto Credits for frontier model spend — not cash, USD, or fiat payouts.": {
+      "source": "Ditto manages SN118 Bittensor registration and weight-setting on your behalf, converts α→γ burn, and pays Ditto Credits for frontier model spend — not cash, USD, or fiat payouts.",
+      "hash": "f8146e548f8069af"
+    },
+    "Downloads the standalone mac-runner binary on demand from pinned releases and verifies its SHA-256 checksum before execution. It is not bundled inside Ditto Desktop.": {
+      "source": "Downloads the standalone mac-runner binary on demand from pinned releases and verifies its SHA-256 checksum before execution. It is not bundled inside Ditto Desktop.",
+      "hash": "f32c40cf981dce04"
+    },
+    "Earn Ditto Credits with Mac Compute": {
+      "source": "Earn Ditto Credits with Mac Compute",
+      "hash": "57c33b8e59c9e1a3"
+    },
+    "Enable Ditto Mac Compute": {
+      "source": "Enable Ditto Mac Compute",
+      "hash": "250d566f28aaf9ee"
+    },
+    "Idle-only scheduling": {
+      "source": "Idle-only scheduling",
+      "hash": "910ce875419fe2e5"
+    },
+    "Install & Enable Sidecar": {
+      "source": "Install & Enable Sidecar",
+      "hash": "b2175b6b886000e2"
+    },
+    "Install the Mac Compute sidecar before enabling it.": {
+      "source": "Install the Mac Compute sidecar before enabling it.",
+      "hash": "a37ffb96575918e3"
+    },
+    "Integrity:": {
+      "source": "Integrity:",
+      "hash": "02a4acd2e4f3bc07"
+    },
+    "Isolated ephemeral macOS VM workloads": {
+      "source": "Isolated ephemeral macOS VM workloads",
+      "hash": "711c359cf1f08ef5"
+    },
+    "Lifetime: ${{amount}}": {
+      "source": "Lifetime: ${{amount}}",
+      "hash": "4e04cbbef0d8d772"
+    },
+    "Mac Compute off": {
+      "source": "Mac Compute off",
+      "hash": "b3a2a835549552f5"
+    },
+    "Mac Compute paused": {
+      "source": "Mac Compute paused",
+      "hash": "351c706b6c651b0a"
+    },
+    "Mac Compute running": {
+      "source": "Mac Compute running",
+      "hash": "1dcf2117ffddf93d"
+    },
+    "Managed SN118 registration → α burned to γ → Ditto Credits applied toward frontier model spend. No Bittensor wallet required.": {
+      "source": "Managed SN118 registration → α burned to γ → Ditto Credits applied toward frontier model spend. No Bittensor wallet required.",
+      "hash": "dd4342f8c95e4306"
+    },
+    "Maximum VM slots": {
+      "source": "Maximum VM slots",
+      "hash": "2f992a95afc6d2e4"
+    },
+    "No signed Mac Compute sidecar release checksum is pinned in this build yet.": {
+      "source": "No signed Mac Compute sidecar release checksum is pinned in this build yet.",
+      "hash": "44896f199d901c75"
+    },
+    "On supported Apple Silicon Macs, opt in to share idle compute and earn Ditto Credits toward model usage. Pause or disable sharing, set idle and battery preferences, and choose to run one or two tasks at a time.": {
+      "source": "On supported Apple Silicon Macs, opt in to share idle compute and earn Ditto Credits toward model usage. Pause or disable sharing, set idle and battery preferences, and choose to run one or two tasks at a time.",
+      "hash": "191d2587dbf23c45"
+    },
+    "Only accept compute leases while this Mac is idle.": {
+      "source": "Only accept compute leases while this Mac is idle.",
+      "hash": "6639503464745f84"
+    },
+    "Opt-In Consent & Risk Acknowledgment": {
+      "source": "Opt-In Consent & Risk Acknowledgment",
+      "hash": "3c9af0c63bec1ed3"
+    },
+    "Opt-in sidecar": {
+      "source": "Opt-in sidecar",
+      "hash": "3ebaaf22331d51dc"
+    },
+    "Pause compute leases automatically when running on battery power.": {
+      "source": "Pause compute leases automatically when running on battery power.",
+      "hash": "2adeb3f2f197a95b"
+    },
+    "Pause on battery": {
+      "source": "Pause on battery",
+      "hash": "e1d9f0ac6a77b31b"
+    },
+    "Pending: ${{amount}}": {
+      "source": "Pending: ${{amount}}",
+      "hash": "d7f29928ef157120"
+    },
+    "Power, thermal, network, and beta software risks": {
+      "source": "Power, thermal, network, and beta software risks",
+      "hash": "ec726ed67700024b"
+    },
+    "Rent idle Apple Silicon compute": {
+      "source": "Rent idle Apple Silicon compute",
+      "hash": "23539e7b4b86f392"
+    },
+    "Required Mac Compute risk acknowledgments": {
+      "source": "Required Mac Compute risk acknowledgments",
+      "hash": "c722e825d3258c34"
+    },
+    "Review and confirm each disclosure below before Ditto downloads and starts the standalone mac-runner sidecar.": {
+      "source": "Review and confirm each disclosure below before Ditto downloads and starts the standalone mac-runner sidecar.",
+      "hash": "c492bd83560d4c0d"
+    },
+    "Runs ephemeral isolated Apple Silicon macOS VMs using your idle CPU, memory, disk, and bandwidth with Tier 2 host isolation and instant pause or stop controls.": {
+      "source": "Runs ephemeral isolated Apple Silicon macOS VMs using your idle CPU, memory, disk, and bandwidth with Tier 2 host isolation and instant pause or stop controls.",
+      "hash": "dfb97e368eb138d7"
+    },
+    "Separate BSL-1.1 sidecar binary": {
+      "source": "Separate BSL-1.1 sidecar binary",
+      "hash": "da114a0fae55c8fe"
+    },
+    "Set up Mac Compute Sidecar…": {
+      "source": "Set up Mac Compute Sidecar…",
+      "hash": "761f481fd24f6856"
+    },
+    "Share idle Apple Silicon compute to earn Ditto Credits for frontier model spend (powered by SN118 α→γ burn; no Bittensor wallet required).": {
+      "source": "Share idle Apple Silicon compute to earn Ditto Credits for frontier model spend (powered by SN118 α→γ burn; no Bittensor wallet required).",
+      "hash": "4a06e8658b58afcc"
+    },
+    "Share idle Mac compute when available": {
+      "source": "Share idle Mac compute when available",
+      "hash": "6f9abcd72a54733a"
+    },
+    "Sidecar download exceeded the safety size limit.": {
+      "source": "Sidecar download exceeded the safety size limit.",
+      "hash": "a100df36b837c4fe"
+    },
+    "Sidecar SHA-256 verification failed and the binary was refused. Reinstall to try again.": {
+      "source": "Sidecar SHA-256 verification failed and the binary was refused. Reinstall to try again.",
+      "hash": "7eb6b99a16ee737f"
+    },
+    "Sidecar:": {
+      "source": "Sidecar:",
+      "hash": "af40c662d7f79b67"
+    },
+    "Strict SHA-256 verification required before execution (release checksum pending pin)": {
+      "source": "Strict SHA-256 verification required before execution (release checksum pending pin)",
+      "hash": "bf637b781018101c"
+    },
+    "Tier 2 Blocked": {
+      "source": "Tier 2 Blocked",
+      "hash": "6e62d40d74e5ddac"
+    },
+    "Tier 2 isolation checks blocking confidential leases:": {
+      "source": "Tier 2 isolation checks blocking confidential leases:",
+      "hash": "5898f731f61f204d"
+    },
+    "Tier 2 Ready": {
+      "source": "Tier 2 Ready",
+      "hash": "26913be18eaf6e78"
+    },
+    "Uninstall Sidecar": {
+      "source": "Uninstall Sidecar",
+      "hash": "e0462fe20e5c0c13"
+    },
+    "VM slots: {{slots}}": {
+      "source": "VM slots: {{slots}}",
+      "hash": "47fa3296234afd27"
+    },
+    "Escape no longer closes Settings while a text field has content": {
+      "hash": "49ad10e9029d5c41",
+      "source": "Escape no longer closes Settings while a text field has content"
+    },
+    "Keep your text while editing Settings": {
+      "hash": "dea9b530f06194d6",
+      "source": "Keep your text while editing Settings"
+    },
+    "Press Escape in a filled text field to keep your draft and leave the field, or clear a search. Press Escape again to close Settings.": {
+      "hash": "db04541c8d4a2109",
+      "source": "Press Escape in a filled text field to keep your draft and leave the field, or clear a search. Press Escape again to close Settings."
+    },
+    "Attestation challenge expired": {
+      "hash": "40644b3083f12a8f",
+      "source": "Attestation challenge expired"
+    },
+    "Check your VM slot settings and try syncing again.": {
+      "hash": "62be3dd1075cd860",
+      "source": "Check your VM slot settings and try syncing again."
+    },
+    "Confirm all four Mac Compute risk acknowledgments before enrolling this Mac.": {
+      "hash": "d60a215686d48b10",
+      "source": "Confirm all four Mac Compute risk acknowledgments before enrolling this Mac."
+    },
+    "Couldn't sync Ditto Mac Compute": {
+      "hash": "2bd1223ab8d6898f",
+      "source": "Couldn't sync Ditto Mac Compute"
+    },
+    "Ditto couldn't verify this Mac's Secure Enclave signature. Make sure the signed mac-runner sidecar is running and try re-attesting.": {
+      "hash": "4ca9752107b34ffa",
+      "source": "Ditto couldn't verify this Mac's Secure Enclave signature. Make sure the signed mac-runner sidecar is running and try re-attesting."
+    },
+    "Hardware attestation verification failed": {
+      "hash": "207f0c034559a035",
+      "source": "Hardware attestation verification failed"
+    },
+    "Invalid Mac Compute settings": {
+      "hash": "9797acec9539386a",
+      "source": "Invalid Mac Compute settings"
+    },
+    "Last synced: {{time}}": {
+      "hash": "33a166e714eae7c6",
+      "source": "Last synced: {{time}}"
+    },
+    "Mac Compute consent is required": {
+      "hash": "718b4d3f6e37054c",
+      "source": "Mac Compute consent is required"
+    },
+    "Mac Compute is unavailable right now": {
+      "hash": "d3438bd9757aae8b",
+      "source": "Mac Compute is unavailable right now"
+    },
+    "Mac Compute now syncs your enrolled Mac with your Ditto account. Check your registration status, pending and lifetime Ditto Credits, and when your Mac last synced in Mac Compute settings.": {
+      "hash": "e8e56d8cbbe87332",
+      "source": "Mac Compute now syncs your enrolled Mac with your Ditto account. Check your registration status, pending and lifetime Ditto Credits, and when your Mac last synced in Mac Compute settings."
+    },
+    "Managed SN118 Pool: Shadow Mode (0% live emissions). α burned to γ converts to Ditto Credits toward frontier model spend. No Bittensor wallet required.": {
+      "hash": "2ce731102f794625",
+      "source": "Managed SN118 Pool: Shadow Mode (0% live emissions). α burned to γ converts to Ditto Credits toward frontier model spend. No Bittensor wallet required."
+    },
+    "Node:": {
+      "hash": "af037468786b9e51",
+      "source": "Node:"
+    },
+    "Not synced yet": {
+      "hash": "c10529851ad89bd3",
+      "source": "Not synced yet"
+    },
+    "Offline / Sync Error": {
+      "hash": "022ebf565a33c299",
+      "source": "Offline / Sync Error"
+    },
+    "Pending sync": {
+      "hash": "e45ceb73ca49c698",
+      "source": "Pending sync"
+    },
+    "Pending Tier 2 Verification": {
+      "hash": "4df707d620c444d1",
+      "source": "Pending Tier 2 Verification"
+    },
+    "Re-attest & Sync": {
+      "hash": "24151714371edb5d",
+      "source": "Re-attest & Sync"
+    },
+    "Re-attest and sync to enroll this Mac again.": {
+      "hash": "3957bb7edac0222a",
+      "source": "Re-attest and sync to enroll this Mac again."
+    },
+    "Re-attest and sync to register this Mac with Ditto.": {
+      "hash": "6b836034251a3fae",
+      "source": "Re-attest and sync to register this Mac with Ditto."
+    },
+    "Registered (Shadow / Tier 2)": {
+      "hash": "e99defc74b683a77",
+      "source": "Registered (Shadow / Tier 2)"
+    },
+    "Retry sync": {
+      "hash": "b6d7d34f682d96fd",
+      "source": "Retry sync"
+    },
+    "Revoke Mac Compute from the other Ditto account before enrolling this computer here.": {
+      "hash": "b3093994f931b7bf",
+      "source": "Revoke Mac Compute from the other Ditto account before enrolling this computer here."
+    },
+    "See your Mac Compute account activity": {
+      "hash": "b84f31a069917064",
+      "source": "See your Mac Compute account activity"
+    },
+    "Sync Mac Compute status and Ditto Credits": {
+      "hash": "b5936d31388e1da3",
+      "source": "Sync Mac Compute status and Ditto Credits"
+    },
+    "Syncing…": {
+      "hash": "8a046cc90ab0a981",
+      "source": "Syncing…"
+    },
+    "That verification challenge expired or was already used. Re-attest to sync with a fresh challenge.": {
+      "hash": "3ee52889b517bbe4",
+      "source": "That verification challenge expired or was already used. Re-attest to sync with a fresh challenge."
+    },
+    "This Mac Compute node was revoked": {
+      "hash": "2f9c429cd327b0c2",
+      "source": "This Mac Compute node was revoked"
+    },
+    "This Mac is linked to another account": {
+      "hash": "868de48c007303d2",
+      "source": "This Mac is linked to another account"
+    },
+    "This Mac isn't enrolled yet": {
+      "hash": "7bc533167a378497",
+      "source": "This Mac isn't enrolled yet"
+    },
+    "Tier 2 Verified": {
+      "hash": "db99c6c5900ec539",
+      "source": "Tier 2 Verified"
+    },
+    "Too many sync requests": {
+      "hash": "0e38026e1e1ade01",
+      "source": "Too many sync requests"
+    },
+    "Try syncing again in a few minutes.": {
+      "hash": "94886cc15de57932",
+      "source": "Try syncing again in a few minutes."
+    },
+    "Try syncing again in a moment.": {
+      "hash": "7ef8a7051ff79a88",
+      "source": "Try syncing again in a moment."
+    },
+    "Wait a moment, then sync Mac Compute again.": {
+      "hash": "b7d7d545c08d2770",
+      "source": "Wait a moment, then sync Mac Compute again."
+    },
+    "Hear each page title once": {
+      "hash": "f5e85aa63d8f5d39",
+      "source": "Hear each page title once"
+    },
+    "Navigate pages with clearer headings": {
+      "hash": "e33aae8c6d8a7072",
+      "source": "Navigate pages with clearer headings"
+    },
+    "Screen readers now encounter a single level-one heading on each page, avoiding duplicate page titles. Settings breadcrumbs also include clear spacing between the section and tab names.": {
+      "hash": "fa3a7bd9011e2563",
+      "source": "Screen readers now encounter a single level-one heading on each page, avoiding duplicate page titles. Settings breadcrumbs also include clear spacing between the section and tab names."
+    },
+    "{{count}} computers online": {
+      "hash": "5b38dcc893af1879",
+      "source": "{{count}} computers online"
+    },
+    "Account: {0}": {
+      "hash": "d8cd9318e145a089",
+      "source": "Account: {0}"
+    },
+    "Add a project in Desktop": {
+      "hash": "35933323a245b222",
+      "source": "Add a project in Desktop"
+    },
+    "Ask anything using your own subscription and Ditto memories/tools…": {
+      "hash": "60954b3f45b18f8c",
+      "source": "Ask anything using your own subscription and Ditto memories/tools…"
+    },
+    "Automatic status checks paused after repeated errors. Click Check to try again.": {
+      "hash": "1589527fff8deae2",
+      "source": "Automatic status checks paused after repeated errors. Click Check to try again."
+    },
+    "Billing & inference route": {
+      "hash": "618002fe248503d2",
+      "source": "Billing & inference route"
+    },
+    "Bring your own AI subscription": {
+      "hash": "25812ff3ed8571bd",
+      "source": "Bring your own AI subscription"
+    },
+    "Bring Your Own Subscription": {
+      "hash": "1cef1852dd41bbba",
+      "source": "Bring Your Own Subscription"
+    },
+    "Chat with Ditto tools": {
+      "hash": "a8a7353163aa811e",
+      "source": "Chat with Ditto tools"
+    },
+    "ChatGPT account connected": {
+      "hash": "e0c5adabf5df4e31",
+      "source": "ChatGPT account connected"
+    },
+    "ChatGPT connected": {
+      "hash": "d7fa418b955fff28",
+      "source": "ChatGPT connected"
+    },
+    "ChatGPT device code expired": {
+      "hash": "d22ee26efab993ec",
+      "source": "ChatGPT device code expired"
+    },
+    "ChatGPT disconnected": {
+      "hash": "1efa0c6a00d76895",
+      "source": "ChatGPT disconnected"
+    },
+    "ChatGPT subscription": {
+      "hash": "a15c388750390b05",
+      "source": "ChatGPT subscription"
+    },
+    "Code copied": {
+      "hash": "39868c869677162c",
+      "source": "Code copied"
+    },
+    "Connect a ChatGPT Plus, Pro, or Team subscription in Settings, then select its available models in Ditto. You can sign in with a device code and reconnect if your session expires.": {
+      "hash": "8a4cd6b7b505b901",
+      "source": "Connect a ChatGPT Plus, Pro, or Team subscription in Settings, then select its available models in Ditto. You can sign in with a device code and reconnect if your session expires."
+    },
+    "Connect ChatGPT subscription models": {
+      "hash": "bfa79282a3aa9e62",
+      "source": "Connect ChatGPT subscription models"
+    },
+    "Connect your own ChatGPT account with OpenAI's device login. Ditto stores the resulting tokens server-side and can send prompts to models available on your ChatGPT plan.": {
+      "hash": "8ce6b693bd48a702",
+      "source": "Connect your own ChatGPT account with OpenAI's device login. Ditto stores the resulting tokens server-side and can send prompts to models available on your ChatGPT plan."
+    },
+    "Connected ChatGPT accounts add subscription models to Settings → Models.": {
+      "hash": "48b96defb4c19a88",
+      "source": "Connected ChatGPT accounts add subscription models to Settings → Models."
+    },
+    "Couldn't check ChatGPT login status": {
+      "hash": "c6204918e631bc85",
+      "source": "Couldn't check ChatGPT login status"
+    },
+    "Couldn't copy code": {
+      "hash": "1696395f984a8462",
+      "source": "Couldn't copy code"
+    },
+    "Couldn't disconnect ChatGPT": {
+      "hash": "f4350a7f580a66ab",
+      "source": "Couldn't disconnect ChatGPT"
+    },
+    "Couldn't start ChatGPT login": {
+      "hash": "e740df808acaa189",
+      "source": "Couldn't start ChatGPT login"
+    },
+    "Describe what to build, debug, or review in this project…": {
+      "hash": "a9845bcd80d4f5f0",
+      "source": "Describe what to build, debug, or review in this project…"
+    },
+    "Desktop subscription": {
+      "hash": "2505be9763bf1e11",
+      "source": "Desktop subscription"
+    },
+    "Desktop subscription sessions": {
+      "hash": "ff319c5cbcd747ef",
+      "source": "Desktop subscription sessions"
+    },
+    "Device code": {
+      "hash": "666e73d8f72f5422",
+      "source": "Device code"
+    },
+    "Disconnect ChatGPT?": {
+      "hash": "041dbe8b89c22d73",
+      "source": "Disconnect ChatGPT?"
+    },
+    "Ditto Chat": {
+      "hash": "ce54048db2414d3e",
+      "source": "Ditto Chat"
+    },
+    "Hybrid Coding + Chat": {
+      "hash": "d615345bdd3bd33f",
+      "source": "Hybrid Coding + Chat"
+    },
+    "Included with your connected ChatGPT subscription — no Ditto credit charge.": {
+      "hash": "58ef7de57aa069af",
+      "source": "Included with your connected ChatGPT subscription — no Ditto credit charge."
+    },
+    "Initial message": {
+      "hash": "b8b1f50141e5a4b6",
+      "source": "Initial message"
+    },
+    "Let mobile and web start remote chat & coding sessions here": {
+      "hash": "7f94ab96a315b97f",
+      "source": "Let mobile and web start remote chat & coding sessions here"
+    },
+    "No Ditto endpoint available": {
+      "hash": "1ba76bf2f22db6d9",
+      "source": "No Ditto endpoint available"
+    },
+    "No project folder needed": {
+      "hash": "ea73e17ec8ac600b",
+      "source": "No project folder needed"
+    },
+    "None yet. Chat sessions work now; choose a folder under Local project & coding engine for coding sessions.": {
+      "hash": "d2a80598b96f246d",
+      "source": "None yet. Chat sessions work now; choose a folder under Local project & coding engine for coding sessions."
+    },
+    "Open OpenAI": {
+      "hash": "380813c141e87fd6",
+      "source": "Open OpenAI"
+    },
+    "Project folder": {
+      "hash": "59923a31cb78d4b6",
+      "source": "Project folder"
+    },
+    "Requires OpenAI consent in a new browser tab.": {
+      "hash": "155d33a3350de2b2",
+      "source": "Requires OpenAI consent in a new browser tab."
+    },
+    "Retry loading endpoints": {
+      "hash": "7a48ed11fbfebc33",
+      "source": "Retry loading endpoints"
+    },
+    "Run Claude, Gemini, Grok, or Codex on your computer with Ditto tools and control the live session from here.": {
+      "hash": "8245353a67241212",
+      "source": "Run Claude, Gemini, Grok, or Codex on your computer with Ditto tools and control the live session from here."
+    },
+    "Run inside a local project": {
+      "hash": "dfb0b116d14315e1",
+      "source": "Run inside a local project"
+    },
+    "Session mode": {
+      "hash": "27261d20616e3a94",
+      "source": "Session mode"
+    },
+    "Sign in with your ChatGPT account": {
+      "hash": "b42d877963f7370c",
+      "source": "Sign in with your ChatGPT account"
+    },
+    "Signed in · Ready": {
+      "hash": "626d38080653de3a",
+      "source": "Signed in · Ready"
+    },
+    "Signed in natively": {
+      "hash": "5e70a9c06b71b1f5",
+      "source": "Signed in natively"
+    },
+    "Start chats with your coding assistant subscription": {
+      "hash": "800e6d30034751a9",
+      "source": "Start chats with your coding assistant subscription"
+    },
+    "Start Desktop subscription session": {
+      "hash": "1f48cf86afb1e213",
+      "source": "Start Desktop subscription session"
+    },
+    "Start session": {
+      "hash": "b1c52ee3677debeb",
+      "source": "Start session"
+    },
+    "Still waiting for OpenAI approval": {
+      "hash": "35f022273ebf0f0f",
+      "source": "Still waiting for OpenAI approval"
+    },
+    "Stopped checking ChatGPT login after repeated errors. Click Check to retry.": {
+      "hash": "68df959977e16bb6",
+      "source": "Stopped checking ChatGPT login after repeated errors. Click Check to retry."
+    },
+    "Subscription CLI": {
+      "hash": "b6581c3668c3ace6",
+      "source": "Subscription CLI"
+    },
+    "This removes the stored ChatGPT session from your account.": {
+      "hash": "053b9a0b1591be47",
+      "source": "This removes the stored ChatGPT session from your account."
+    },
+    "Use Ditto Desktop to start a chat with a supported sign-in from Claude, Gemini, Grok, or Codex, even without a project folder. You can also choose a hybrid session that combines coding and chat, then open its conversation directly.": {
+      "hash": "155aa24c8e2c8534",
+      "source": "Use Ditto Desktop to start a chat with a supported sign-in from Claude, Gemini, Grok, or Codex, even without a project folder. You can also choose a hybrid session that combines coding and chat, then open its conversation directly."
+    },
+    "Use your own Claude, Gemini, Grok, and Codex subscriptions from Ditto on mobile or web. Ditto Desktop runs each native CLI locally with Ditto MCP tools injected for both Chat sessions (no project folder required) and Hybrid Coding + Chat sessions.": {
+      "hash": "7f2a3e0335299454",
+      "source": "Use your own Claude, Gemini, Grok, and Codex subscriptions from Ditto on mobile or web. Ditto Desktop runs each native CLI locally with Ditto MCP tools injected for both Chat sessions (no project folder required) and Hybrid Coding + Chat sessions."
     }
   }
 }

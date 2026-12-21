@@ -50,6 +50,7 @@ import MobileAppMenu from "@/components/shell/MobileAppMenu"
 import SurfaceSkeleton from "@/components/shell/SurfaceSkeleton"
 import StudioSidebar from "./StudioSidebar"
 import StudioHeaderCard from "./StudioHeaderCard"
+import { pageHasHeading } from "./PageHeading"
 import SettingsHeaderSwitcher from "./SettingsHeaderSwitcher"
 import {
   ShellNavigationContext,
@@ -2367,7 +2368,13 @@ function ShellHeader(props: {
           </button>
         </Show>
         <div class="studio-breadcrumbs">
-          <h1 data-header-page-title>
+          {/* The role changes in place: swapping the element would remount the
+              details button and drop its focus. */}
+          <div
+            data-header-page-title
+            role={pageHasHeading() ? undefined : "heading"}
+            aria-level={pageHasHeading() ? undefined : 1}
+          >
             <Show
               when={detailsFromTitle()}
               fallback={
@@ -2430,7 +2437,7 @@ function ShellHeader(props: {
                 </Show>
               </button>
             </Show>
-          </h1>
+          </div>
         </div>
       </div>
       <Show when={props.isDesktop} fallback={trailingControls()}>

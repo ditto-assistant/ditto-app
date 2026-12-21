@@ -313,6 +313,22 @@ async function measureOneRun(
       }
       await page.keyboard.press("Escape")
       await page.waitForTimeout(250)
+      const backdrop = page.locator(".top-drawer-backdrop").first()
+      if (await backdrop.isVisible().catch(() => false)) {
+        const cancelBtn = page
+          .locator(
+            '#v2-top-drawer-root [role="dialog"]:not([inert]) button:has-text("Cancel"), #v2-top-drawer-root [role="dialog"]:not([inert]) button[aria-label*="Close" i]'
+          )
+          .first()
+        if (await cancelBtn.isVisible().catch(() => false)) {
+          await cancelBtn.click().catch(() => {})
+        } else {
+          await backdrop.dispatchEvent("click").catch(() => {})
+        }
+        await backdrop
+          .waitFor({ state: "hidden", timeout: 5_000 })
+          .catch(() => {})
+      }
     } else {
       newAgentButton.note = "New agent button not visible on mobile viewport"
     }

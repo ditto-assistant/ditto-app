@@ -2,11 +2,16 @@ import { describe, expect, it, vi } from "vitest"
 import type { HostSessionStartRequest, SessionHost } from "@/api/sessionControl"
 import {
   blockedMachines,
+  byosDefaultRoute,
+  byosMachineDefaults,
+  chatLaunchableMachines,
   defaultRoute,
+  harnessDisplayName,
   launchableMachines,
   launchCodingTasks,
   machineDefaults,
   machineNeedsEndpoint,
+  orderedByosHarnesses,
   reconcileInferenceRoute,
   startFingerprint,
   startOutcomeIsDefinite,
@@ -342,5 +347,85 @@ describe("start idempotency", () => {
     await launchCodingTasks([target], "go", { worktree: true }, deps)
     expect(seen[1]!.requestId).toBe(seen[0]!.requestId)
     expect(seen[1]!.worktree).toBe(seen[0]!.worktree)
+  })
+})
+
+describe("BYOS chat launcher helpers", () => {
+  it("allows online machines with zero projects to launch chat sessions", () => {
+    const zeroProjects = host({
+      id: "desk",
+      name: "Mac Studio",
+      inventory: {
+        harnesses: [
+          {
+            id: "gemini",
+            installed: true,
+            startable: true,
+            signedIn: true,
+            inference: ["native"],
+          },
+        ],
+        projects: [],
+      },
+    })
+    const offline = host({ id: "off", online: false })
+    expect(launchableMachines([zeroProjects, offline])).toEqual([])
+    expect(
+      chatLaunchableMachines([zeroProjects, offline]).map((h) => h.id)
+    ).toEqual(["desk"])
+    expect(harnessDisplayName("gemini")).toBe("Gemini")
+  })
+
+  it("orders BYOS harnesses and defaults to native when signed in", () => {
+    const desk = host({
+      inventory: {
+        harnesses: [
+          {
+            id: "codex",
+            installed: true,
+            startable: true,
+            signedIn: false,
+            inference: ["router", "native"],
+          },
+          {
+            id: "gemini",
+            installed: true,
+            startable: true,
+            signedIn: true,
+            inference: ["router", "native"],
+          },
+          {
+            id: "grok",
+            installed: true,
+            startable: true,
+            signedIn: true,
+            inference: ["native"],
+          },
+          {
+            id: "claude-code",
+            installed: true,
+            startable: true,
+            signedIn: false,
+            inference: ["router", "native"],
+          },
+        ],
+        projects: [],
+        defaultInference: "router",
+      },
+    })
+    expect(orderedByosHarnesses(desk)).toEqual([
+      "claude-code",
+      "gemini",
+      "grok",
+      "codex",
+    ])
+    expect(byosDefaultRoute(desk, "gemini")).toBe("native")
+    expect(byosDefaultRoute(desk, "claude-code")).toBe("router")
+    expect(byosMachineDefaults(desk)).toEqual({
+      harness: "gemini",
+      inference: "native",
+      sessionMode: "chat",
+      project: "__ditto_chat__",
+    })
   })
 })

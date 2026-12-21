@@ -1459,6 +1459,340 @@ const noUnsnapshottedQuerySignalRule = {
   },
 }
 
+function lintFilename(context) {
+  return context.filename ?? context.getFilename?.() ?? ""
+}
+
+function isSharedFocusRestoreFile(filename) {
+  return /(?:^|\/)src\/lib\/(?:restoreFocusIfDropped|modal-accessibility)\.[cm]?[jt]sx?$/.test(
+    filename
+  )
+}
+
+function isMemberExpression(node) {
+  return (
+    node?.type === "MemberExpression" || node?.type === "StaticMemberExpression"
+  )
+}
+
+function isNamedIdentifier(node, name) {
+  return (
+    (node?.type === "Identifier" ||
+      node?.type === "IdentifierReference" ||
+      node?.type === "BindingIdentifier") &&
+    node.name === name
+  )
+}
+
+function isDocumentBody(node) {
+  return (
+    isMemberExpression(node) &&
+    isNamedIdentifier(node.object, "document") &&
+    node.property?.name === "body"
+  )
+}
+
+function isDocumentActiveElement(node) {
+  return (
+    isMemberExpression(node) &&
+    isNamedIdentifier(node.object, "document") &&
+    node.property?.name === "activeElement"
+  )
+}
+
+function identifierResolvesToActiveElement(context, node) {
+  if (!node) return false
+  if (isDocumentActiveElement(node)) return true
+  if (
+    node.type !== "Identifier" &&
+    node.type !== "IdentifierReference" &&
+    node.type !== "BindingIdentifier"
+  ) {
+    return false
+  }
+  const ancestors = context.sourceCode.getAncestors(node)
+  for (let i = ancestors.length - 1; i >= 0; i--) {
+    const ancestor = ancestors[i]
+    if (
+      (ancestor.type === "FunctionDeclaration" ||
+        ancestor.type === "FunctionExpression" ||
+        ancestor.type === "ArrowFunctionExpression") &&
+      (ancestor.params ?? []).some((param) =>
+        patternBindsName(param, node.name)
+      )
+    ) {
+      return false
+    }
+    const body = Array.isArray(ancestor.body)
+      ? ancestor.body
+      : ancestor.body?.body
+    if (!Array.isArray(body)) continue
+    for (const stmt of body) {
+      if (stmt.type !== "VariableDeclaration") continue
+      for (const decl of stmt.declarations ?? []) {
+        if (nodeName(decl.id) === node.name) {
+          return isDocumentActiveElement(decl.init)
+        }
+      }
+    }
+  }
+  return false
+}
+
+function flattenLogical(expr, operator, parts = []) {
+  if (expr?.type === "LogicalExpression" && expr.operator === operator) {
+    flattenLogical(expr.left, operator, parts)
+    flattenLogical(expr.right, operator, parts)
+    return parts
+  }
+  parts.push(expr)
+  return parts
+}
+
+function isActiveElementBodyCompare(part, context, operators) {
+  return (
+    part?.type === "BinaryExpression" &&
+    operators.includes(part.operator) &&
+    ((identifierResolvesToActiveElement(context, part.left) &&
+      isDocumentBody(part.right)) ||
+      (isDocumentBody(part.left) &&
+        identifierResolvesToActiveElement(context, part.right)))
+  )
+}
+
+function isDocumentElement(node) {
+  return (
+    isMemberExpression(node) &&
+    isNamedIdentifier(node.object, "document") &&
+    node.property?.name === "documentElement"
+  )
+}
+
+function isNegatedActiveElement(part, context) {
+  return (
+    part?.type === "UnaryExpression" &&
+    part.operator === "!" &&
+    identifierResolvesToActiveElement(context, part.argument)
+  )
+}
+
+function selectorMentionsInert(arg) {
+  if (!arg) return false
+  if (arg.type === "Literal" || arg.type === "StringLiteral") {
+    return String(arg.value ?? "").includes("[inert]")
+  }
+  if (arg.type === "TemplateLiteral" && (arg.expressions ?? []).length === 0) {
+    return String(arg.quasis?.[0]?.value?.cooked ?? "").includes("[inert]")
+  }
+  return false
+}
+
+function isInertClosest(part, context) {
+  let call = part
+  while (call?.type === "UnaryExpression") call = call.argument
+  const callee = call?.callee
+  return (
+    (call?.type === "CallExpression" ||
+      call?.type === "OptionalCallExpression") &&
+    isMemberExpression(callee) &&
+    callee.property?.name === "closest" &&
+    identifierResolvesToActiveElement(context, callee.object) &&
+    selectorMentionsInert(call.arguments?.[0])
+  )
+}
+
+function isDroppedFocusOrChain(expr, context) {
+  if (expr?.type !== "LogicalExpression" || expr.operator !== "||") return false
+  const parts = flattenLogical(expr, "||")
+  const comparesBody = parts.some((part) =>
+    isActiveElementBodyCompare(part, context, ["===", "=="])
+  )
+  const droppedSignal = parts.some((part) => {
+    if (
+      isNegatedActiveElement(part, context) ||
+      isInertClosest(part, context)
+    ) {
+      return true
+    }
+    return (
+      part?.type === "BinaryExpression" &&
+      (part.operator === "===" || part.operator === "==") &&
+      ((identifierResolvesToActiveElement(context, part.left) &&
+        isDocumentElement(part.right)) ||
+        (isDocumentElement(part.left) &&
+          identifierResolvesToActiveElement(context, part.right)))
+    )
+  })
+  return comparesBody && droppedSignal
+}
+
+function findDroppedFocusOrChain(expr, context) {
+  if (!expr || typeof expr !== "object") return false
+  if (isDroppedFocusOrChain(expr, context)) return true
+  if (expr.type === "LogicalExpression" || expr.type === "UnaryExpression") {
+    return (
+      findDroppedFocusOrChain(expr.left, context) ||
+      findDroppedFocusOrChain(expr.right, context) ||
+      findDroppedFocusOrChain(expr.argument, context)
+    )
+  }
+  return false
+}
+
+function isFunctionNode(node) {
+  return (
+    node?.type === "FunctionDeclaration" ||
+    node?.type === "FunctionExpression" ||
+    node?.type === "ArrowFunctionExpression"
+  )
+}
+
+function callName(node) {
+  const callee = node?.callee
+  if (callee?.type === "Identifier" || callee?.type === "IdentifierReference") {
+    return callee.name
+  }
+  if (isMemberExpression(callee)) return callee.property?.name ?? ""
+  return ""
+}
+
+function isFocusRestoreCallback(parent, node) {
+  if (
+    parent?.type !== "CallExpression" &&
+    parent?.type !== "OptionalCallExpression"
+  ) {
+    return false
+  }
+  if (!(parent.arguments ?? []).includes(node)) return false
+  return /^(?:requestAnimationFrame|queueMicrotask|setTimeout)$/.test(
+    callName(parent)
+  )
+}
+
+function nodeCallsFocus(node, parent) {
+  if (!node || typeof node !== "object") return false
+  if (Array.isArray(node))
+    return node.some((child) => nodeCallsFocus(child, parent))
+  if (isFunctionNode(node)) {
+    const invoked =
+      (parent?.type === "CallExpression" ||
+        parent?.type === "OptionalCallExpression") &&
+      parent.callee === node
+    if (!invoked && !isFocusRestoreCallback(parent, node)) return false
+    return nodeCallsFocus(node.body, node)
+  }
+  if (
+    node.type === "CallExpression" ||
+    node.type === "OptionalCallExpression"
+  ) {
+    const callee = node.callee
+    if (
+      callee?.type === "Identifier" ||
+      callee?.type === "IdentifierReference"
+    ) {
+      if (callee.name === "focus") return true
+    }
+    if (isMemberExpression(callee) && callee.property?.name === "focus") {
+      return true
+    }
+  }
+  for (const key of Object.keys(node)) {
+    if (
+      key === "parent" ||
+      key === "loc" ||
+      key === "range" ||
+      key === "start" ||
+      key === "end"
+    ) {
+      continue
+    }
+    if (nodeCallsFocus(node[key], node)) return true
+  }
+  return false
+}
+
+function isCopiedDroppedFocusGuard(node, context) {
+  const test =
+    node?.type === "IfStatement"
+      ? node.test
+      : node?.type === "ReturnStatement"
+        ? node.argument
+        : node
+  if (!test) return false
+
+  if (
+    (node?.type === "IfStatement" || node?.type === "ReturnStatement") &&
+    test.type === "LogicalExpression" &&
+    test.operator === "&&"
+  ) {
+    const parts = flattenLogical(test, "&&")
+    const comparesBody = parts.some((part) =>
+      isActiveElementBodyCompare(part, context, ["!==", "!="])
+    )
+    const checksConnected = parts.some(
+      (part) =>
+        isMemberExpression(part) &&
+        part.property?.name === "isConnected" &&
+        identifierResolvesToActiveElement(context, part.object)
+    )
+    if (comparesBody && checksConnected) return true
+  }
+
+  if (!findDroppedFocusOrChain(test, context)) return false
+  if (node?.type === "IfStatement") return nodeCallsFocus(node.consequent, node)
+  return node?.type === "ReturnStatement"
+}
+
+function isLocalFocusRestoreName(name) {
+  return (
+    /focusWasDropped$/i.test(name) ||
+    /^(?:isFocusDropped|restoreFocusIfDropped|scheduleRestoreFocusIfDropped)$/.test(
+      name
+    )
+  )
+}
+
+const noLocalFocusRestoreRule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Disallow local copies of the dropped-focus restore guard; use restoreFocusIfDropped from @/lib/restoreFocusIfDropped.",
+    },
+    messages: {
+      localFocusRestore:
+        "Do not reimplement the dropped-focus restore check here. When a focused control unmounts, keyboard focus falls to <body> (DITTO-4178 / PR #5790). Call restoreFocusIfDropped() or isFocusDropped() from @/lib/restoreFocusIfDropped.",
+    },
+  },
+  create(context) {
+    const filename = lintFilename(context)
+    if (isSharedFocusRestoreFile(filename)) return {}
+
+    return {
+      FunctionDeclaration(node) {
+        const name = nodeName(node.id)
+        if (isLocalFocusRestoreName(name)) {
+          context.report({ node: node.id, messageId: "localFocusRestore" })
+        }
+      },
+      VariableDeclarator(node) {
+        const name = nodeName(node.id)
+        if (isLocalFocusRestoreName(name)) {
+          context.report({ node: node.id, messageId: "localFocusRestore" })
+        }
+      },
+      IfStatement(node) {
+        if (!isCopiedDroppedFocusGuard(node, context)) return
+        context.report({ node: node.test, messageId: "localFocusRestore" })
+      },
+      ReturnStatement(node) {
+        if (!isCopiedDroppedFocusGuard(node, context)) return
+        context.report({ node: node.argument, messageId: "localFocusRestore" })
+      },
+    }
+  },
+}
+
 export const rules = {
   "no-query-result-destructure": {
     meta: {
@@ -1493,6 +1827,8 @@ export const rules = {
   "no-unsnapshotted-query-signal": noUnsnapshottedQuerySignalRule,
 
   "no-for-key-map-lookup": noForKeyMapLookupRule,
+
+  "no-local-focus-restore": noLocalFocusRestoreRule,
 
   // Backwards-compatible alias for older local configs while the stack rolls out.
   "require-pending-guarded-query-data": requireGuardedQueryDataRule,

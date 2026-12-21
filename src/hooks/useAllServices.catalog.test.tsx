@@ -70,6 +70,9 @@ vi.mock("./useAuth", () => ({
 vi.mock("./useKeyStorage", () => ({
   useUserKeyStorage: () => query("keys"),
 }))
+vi.mock("./useChatGPT", () => ({
+  useChatGPTSession: () => query("chatgptSession"),
+}))
 vi.mock("./useModelsV4", () => ({
   usePromptModelsInfinite: () => query("prompt"),
 }))
@@ -149,17 +152,21 @@ beforeEach(() => {
   setAuthUID("catalog-user")
   for (const name of [
     "keys",
+    "chatgptSession",
     "prompt",
     "openrouter",
+    "chatgpt",
     "gm",
     "openai",
     "anthropic",
     "chutes",
     "engy",
+    "instant",
     "google-ai",
   ])
     queries.set(name, makeQuery())
   settle("keys", { keys: [] })
+  settle("chatgptSession", { status: "unauthenticated" })
 })
 afterEach(cleanup)
 

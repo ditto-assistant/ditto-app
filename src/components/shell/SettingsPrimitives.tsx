@@ -1,3 +1,4 @@
+import { PageHeading } from "@/components/shell/PageHeading"
 import { Component, createUniqueId, Show } from "solid-js"
 import { Dynamic } from "@solidjs/web"
 import { cn } from "@/lib/utils"
@@ -24,7 +25,7 @@ export const SettingsIntro: Component<SettingsIntroProps> = (props) => (
   <header class={cn("settings-intro", props.class)}>
     <div class="settings-intro-copy">
       <Show when={props.title}>
-        <Dynamic component={props.headingLevel === 1 ? "h1" : "h2"}>
+        <Dynamic component={props.headingLevel === 1 ? PageHeading : "h2"}>
           {props.title}
         </Dynamic>
       </Show>

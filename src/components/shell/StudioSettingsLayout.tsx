@@ -74,11 +74,6 @@ export default function StudioSettingsLayout(props: StudioSettingsLayoutProps) {
       }
       data-space={layout()}
     >
-      <Show when={props.enabled && layout() === "settings"}>
-        <header class="studio-settings-heading">
-          <h1>{title()}</h1>
-        </header>
-      </Show>
       <div
         ref={(element) => {
           body = element

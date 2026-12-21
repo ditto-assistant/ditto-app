@@ -54,6 +54,7 @@ import { setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { serviceURL } from "@/lib/previewEnvironment"
 import { DirectorySearch } from "@/components/files/DirectorySearch"
 import { useFusionModels } from "@/hooks/useFusionModels"
+import { useChatGPTConnected } from "@/hooks/useChatGPT"
 import { useSavedKeys, useUserKeyStorage } from "@/hooks/useKeyStorage"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useModelCuration } from "@/hooks/useModelCuration"
@@ -97,6 +98,7 @@ import { ModelComparison } from "./ModelComparison"
 
 const catalogIcons: Record<ProviderCatalogID, typeof SiOpenrouter> = {
   openrouter: SiOpenrouter,
+  chatgpt: SiOpenai,
   engy: SiEngy,
   instant: SiInstant,
   gm: SiGM,
@@ -114,7 +116,9 @@ export const ModelPreferencesModal: Component = () => {
     activeGraph().companyID ? activeGraph().kgID : undefined
   const billing = useResourceBilling(() => activeGraph().companyID)
   const savedKeys = useSavedKeys()
-  const modelAccess = () => manualModelAccess(billing.snapshot(), savedKeys())
+  const chatGPTConnected = useChatGPTConnected()
+  const modelAccess = () =>
+    manualModelAccess(billing.snapshot(), savedKeys(), chatGPTConnected())
   const { user, isLoading } = useAuth()
   return (
     <Show
@@ -190,6 +194,7 @@ export const ModelPreferencesModal: Component = () => {
                 modelAccess() !== "auto"
               }
               ownKeysOnly={() => modelAccess() === "own_keys"}
+              chatGPTConnected={chatGPTConnected}
             />
           </Show>
         </Show>
@@ -297,6 +302,7 @@ const ManualModelPreferences: Component<{
   canWrite: () => boolean
   /** Only the models the caller's own keys run; no Fusion. */
   ownKeysOnly: () => boolean
+  chatGPTConnected: () => boolean
 }> = (props) => {
   const t = useT()
   const [viewMode, setViewMode] = createSignal<"grid" | "list">("list")
@@ -568,8 +574,9 @@ const ManualModelPreferences: Component<{
     const keys = keyStorageQuery.isPending
       ? undefined
       : keyStorageQuery.data?.keys
+    const chatGPT = props.chatGPTConnected()
     const enabled = new Set(
-      userEnabledProviderCatalogs(keys)
+      userEnabledProviderCatalogs(keys, chatGPT)
         .filter((status) => status.enabled)
         .map((status) => status.id)
     )
@@ -577,7 +584,7 @@ const ManualModelPreferences: Component<{
       (id) =>
         enabled.has(id) &&
         (!teeOnly() || isTEECatalogProvider(id)) &&
-        (!props.ownKeysOnly() || providerCatalogHasOwnKey(keys, id))
+        (!props.ownKeysOnly() || providerCatalogHasOwnKey(keys, id, chatGPT))
     ).map((id) => ({
       id,
       label: providerCatalogLabel(id),

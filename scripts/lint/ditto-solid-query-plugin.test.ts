@@ -730,6 +730,153 @@ tester.run("no-for-key-map-lookup", rule("no-for-key-map-lookup"), {
   ],
 })
 
+tester.run("no-local-focus-restore", rule("no-local-focus-restore"), {
+  valid: [
+    {
+      filename: "src/components/workflows/WorkflowEditor.tsx",
+      code: `import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
+        onSettled(() => scheduleRestoreFocusIfDropped(() => viewHeading))`,
+    },
+    {
+      filename: "src/lib/restoreFocusIfDropped.ts",
+      code: `export function isFocusDropped() {
+        const active = document.activeElement
+        return !active || active === document.body
+      }`,
+    },
+    {
+      filename: "src/components/QuickSearch.tsx",
+      code: `const active = document.activeElement
+        if (active instanceof HTMLElement && active !== document.body) keep(active)`,
+    },
+    {
+      filename: "src/components/files/FilePreview.tsx",
+      code: `function rowReady(active, row) {
+        if (active !== document.body && row.isConnected) return true
+        return false
+      }`,
+    },
+    {
+      filename: "packages/video-engine/src/record-lib.ts",
+      code: `const el = document.activeElement
+        if (!el || el === document.body) return null`,
+    },
+    {
+      filename: "src/components/files/FilePreview.tsx",
+      code: `const active = document.activeElement
+        function handler(active, row) {
+          if (active !== document.body && row.isConnected) return true
+          return false
+        }`,
+    },
+    {
+      filename: "src/components/ui/popover.tsx",
+      code: `if (event.target.closest(".menu") || document.activeElement === document.body) {
+          trigger.focus()
+        }`,
+    },
+    {
+      filename: "src/components/files/FilePreview.tsx",
+      code: `function stillConnected(row) {
+          return document.activeElement !== document.body && row.isConnected
+        }`,
+    },
+    {
+      filename: "src/components/files/FilePreview.tsx",
+      code: `const active = document.activeElement
+        if (!active || active === document.body) {
+          button.addEventListener("click", () => other.focus())
+        }`,
+    },
+    {
+      filename: "src/components/files/FilePreview.tsx",
+      code: `const active = document.activeElement
+        function handler({ active }) {
+          return !active || active === document.body
+        }`,
+    },
+  ],
+  invalid: [
+    {
+      filename: "src/components/workflows/WorkflowEditor.tsx",
+      code: `onSettled(() => {
+        const frame = requestAnimationFrame(() => {
+          const active = document.activeElement
+          if (active && active !== document.body && active.isConnected) return
+          if (viewHeading?.isConnected) viewHeading.focus({ preventScroll: true })
+        })
+        return () => cancelAnimationFrame(frame)
+      })`,
+      errors: [{ messageId: "localFocusRestore" }],
+    },
+    {
+      filename: "src/components/notifications/NotificationsPanel.tsx",
+      code: `function focusWasDropped() {
+        const active = document.activeElement
+        return !active || active === document.body || !!active.closest("[inert]")
+      }`,
+      errors: [
+        { messageId: "localFocusRestore" },
+        { messageId: "localFocusRestore" },
+      ],
+    },
+    {
+      filename: "src/components/SubjectSurface.tsx",
+      code: `function subjectFocusWasDropped() {
+        const active = document.activeElement
+        return !active || active === document.body
+      }`,
+      errors: [
+        { messageId: "localFocusRestore" },
+        { messageId: "localFocusRestore" },
+      ],
+    },
+    {
+      filename: "src/components/notifications/NotificationsPanel.tsx",
+      code: `function isFocusDropped() {
+        const active = document.activeElement
+        return !active || active === document.body || !!active.closest("[inert]")
+      }`,
+      errors: [
+        { messageId: "localFocusRestore" },
+        { messageId: "localFocusRestore" },
+      ],
+    },
+    {
+      filename: "src/components/files/FilePreview.tsx",
+      code: `const active = document.activeElement
+        if (!active || active === document.body || active === document.documentElement) {
+          rootRef.focus({ preventScroll: true })
+        }`,
+      errors: [{ messageId: "localFocusRestore" }],
+    },
+    {
+      filename: "src/components/files/FilePreview.tsx",
+      code: `const active = document.activeElement
+        if (!active || active === document.body) {
+          requestAnimationFrame(() => rootRef.focus({ preventScroll: true }))
+        }`,
+      errors: [{ messageId: "localFocusRestore" }],
+    },
+    {
+      filename: "src/components/files/FilePreview.tsx",
+      code: `const active = document.activeElement
+        if (!active || active === document.body) {
+          ;(() => rootRef.focus({ preventScroll: true }))()
+        }`,
+      errors: [{ messageId: "localFocusRestore" }],
+    },
+    {
+      filename: "src/components/workflows/WorkflowEditor.tsx",
+      code: `function focusStillLive() {
+          const active = document.activeElement
+          return active !== document.body && active.isConnected
+        }`,
+      errors: [{ messageId: "localFocusRestore" }],
+    },
+  ],
+})
+
 it("keeps the old pending-guard rule name as a compatibility alias", () => {
   expect(plugin.rules["require-pending-guarded-query-data"]).toBe(
     plugin.rules["require-guarded-query-data"]

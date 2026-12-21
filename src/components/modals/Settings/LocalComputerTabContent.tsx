@@ -20,6 +20,7 @@ import {
 } from "@/components/shell/AppIcons"
 import {
   FLAG_DITTO_EDGE,
+  FLAG_DITTO_MAC_COMPUTE,
   FLAG_LOCAL_COMPUTERS,
   FLAG_OBSIDIAN,
   FLAG_VIDEO_STUDIO,
@@ -69,6 +70,7 @@ import type {
   DesktopLocalBrowserLauncherStatus,
   DesktopLocalBrowserStatus,
   DesktopLocalStatus,
+  DesktopMacRunnerStatus,
   DesktopRemoteStatus,
 } from "@/types/desktop"
 import type {
@@ -111,6 +113,9 @@ const DesktopEgressTunnel = lazy(
 )
 const DesktopEdgeNode = lazy(
   () => import("@/components/desktop/DesktopEdgeNode")
+)
+const DesktopMacRunner = lazy(
+  () => import("@/components/desktop/DesktopMacRunner")
 )
 const DesktopObsidianPanel = lazy(
   () => import("@/components/desktop/DesktopObsidianPanel")
@@ -168,6 +173,7 @@ const LocalComputerTabContent: Component<{ onOpenImport?: () => void }> = (
 
   const obsidianFlag = useFeature(FLAG_OBSIDIAN)
   const edgeFlag = useFeature(FLAG_DITTO_EDGE)
+  const macComputeFlag = useFeature(FLAG_DITTO_MAC_COMPUTE)
   const localComputersFlag = useFeature(FLAG_LOCAL_COMPUTERS)
   const videoStudioFlag = useFeature(FLAG_VIDEO_STUDIO)
   const videoStudio = createVideoStudioStatus()
@@ -186,6 +192,7 @@ const LocalComputerTabContent: Component<{ onOpenImport?: () => void }> = (
   const [obsidian, setObsidian] = createSignal<DesktopObsidianStatus>()
   const [egress, setEgress] = createSignal<DesktopEgressTunnelStatus>()
   const [edge, setEdge] = createSignal<DesktopEdgeNodeStatus>()
+  const [macRunner, setMacRunner] = createSignal<DesktopMacRunnerStatus>()
   const [localBrowserStatus, setLocalBrowserStatus] =
     createSignal<DesktopLocalBrowserStatus>()
   const [localBrowserDockStatus, setLocalBrowserDockStatus] =
@@ -466,15 +473,20 @@ const LocalComputerTabContent: Component<{ onOpenImport?: () => void }> = (
   const refreshNetwork = async () => {
     const egressApi = desktop()?.egressTunnel
     const edgeApi = desktop()?.edgeNode
-    const [egressRes, edgeRes] = await Promise.allSettled([
+    const macRunnerApi = desktop()?.macRunner
+    const [egressRes, edgeRes, macRunnerRes] = await Promise.allSettled([
       egressApi?.status(),
       edgeApi?.status(),
+      macRunnerApi?.status(),
     ])
     if (egressRes.status === "fulfilled" && egressRes.value?.ok) {
       setEgress(egressRes.value.value)
     }
     if (edgeRes.status === "fulfilled" && edgeRes.value?.ok) {
       setEdge(edgeRes.value.value)
+    }
+    if (macRunnerRes.status === "fulfilled" && macRunnerRes.value?.ok) {
+      setMacRunner(macRunnerRes.value.value)
     }
   }
 
@@ -546,6 +558,9 @@ const LocalComputerTabContent: Component<{ onOpenImport?: () => void }> = (
     }
     if (d.edgeNode) {
       cleanups.push(d.edgeNode.onStatus((next) => setEdge(next)))
+    }
+    if (d.macRunner) {
+      cleanups.push(d.macRunner.onStatus((next) => setMacRunner(next)))
     }
     if (d.localBrowser) {
       cleanups.push(
@@ -713,8 +728,16 @@ const LocalComputerTabContent: Component<{ onOpenImport?: () => void }> = (
       Boolean(desktop()?.edgeNode) && (edgeFlag() || edge()?.enabled === true)
   )
 
+  const showMacCompute = createMemo(
+    () =>
+      Boolean(desktop()?.macRunner) &&
+      (macComputeFlag() ||
+        macRunner()?.installed === true ||
+        macRunner()?.enabled === true)
+  )
+
   const showNetworkRow = createMemo(
-    () => Boolean(desktop()?.egressTunnel) || showEdge()
+    () => Boolean(desktop()?.egressTunnel) || showEdge() || showMacCompute()
   )
 
   const networkSummary = createMemo(() => {
@@ -731,6 +754,16 @@ const LocalComputerTabContent: Component<{ onOpenImport?: () => void }> = (
     if (showEdge() && currentEdge) {
       parts.push(
         currentEdge.enabled ? t(msg("Ditto Edge on")) : t(msg("Ditto Edge off"))
+      )
+    }
+    const currentMacRunner = macRunner()
+    if (showMacCompute() && currentMacRunner) {
+      parts.push(
+        currentMacRunner.running
+          ? currentMacRunner.paused
+            ? t(msg("Mac Compute paused"))
+            : t(msg("Mac Compute running"))
+          : t(msg("Mac Compute off"))
       )
     }
     return (
@@ -1481,6 +1514,9 @@ const LocalComputerTabContent: Component<{ onOpenImport?: () => void }> = (
                     </Show>
                     <Show when={showEdge()}>
                       <DesktopEdgeNode />
+                    </Show>
+                    <Show when={showMacCompute()}>
+                      <DesktopMacRunner />
                     </Show>
                   </Match>
                 </Switch>

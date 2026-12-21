@@ -350,6 +350,44 @@ describe("PayWithTaoCard", () => {
     )
   })
 
+  it("keeps the card pending while the spend overlaps mint confirmation", async () => {
+    api.fetchChainGammaStatus.mockResolvedValue(status())
+    const { chain, deps } = fakeDeps({
+      depositAfterMint: 1000000000n,
+      refreshed: status({ creditedUnits: "13500000000" }),
+    })
+    const mint = Promise.withResolvers<{ blockHash: string }>()
+    chain.mint.mockImplementation(async (input, submitted) => {
+      submitted?.()
+      ;(input as { onIncluded?: (hash: string) => void }).onIncluded?.("0x1")
+      return mint.promise
+    })
+    const connectWallets = vi.fn(async () => [
+      {
+        address: BOB,
+        name: "Bob",
+        source: "talisman",
+        cryptoType: "sr25519" as const,
+      },
+    ])
+    renderCard({ deps, connectWallets, desktop: false })
+    const input = await screen.findByLabelText("Amount in TAO")
+    fireEvent.input(input, { target: { value: "0.5" } })
+    // The fake quote doubles the rao: 0.5 TAO → $1.00.
+    expect(await screen.findByTestId("pay-with-tao-quote")).toHaveTextContent(
+      "$1.00"
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Connect wallet" }))
+    const pay = await screen.findByRole("button", { name: "Pay" })
+    fireEvent.click(pay)
+    await waitFor(() => expect(chain.spend).toHaveBeenCalledOnce())
+    expect(screen.queryByText("Credit added.")).toBeNull()
+    expect(notices.success).not.toHaveBeenCalled()
+    mint.resolve({ blockHash: "0x1" })
+    expect(await screen.findByText("Credit added.")).toBeInTheDocument()
+    expect(chain.spend).toHaveBeenCalledOnce()
+  })
+
   it("quotes, connects the wallet, pays, spends and shows the credit", async () => {
     api.fetchChainGammaStatus.mockResolvedValue(status())
     const { chain, deps } = fakeDeps({

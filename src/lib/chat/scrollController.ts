@@ -139,13 +139,16 @@ export const isColumnReverseShrinkClamp = (
   -liveScrollTop >= nextMaxScroll - 1
 
 export const readChatScroll = (el: HTMLElement): ChatScrollMetrics => {
-  const maxScroll = columnReverseMaxScroll(el.scrollHeight, el.clientHeight)
-  const fromLatest = Math.min(maxScroll, Math.max(0, -el.scrollTop))
+  const scrollHeight = el.scrollHeight
+  const clientHeight = el.clientHeight
+  const scrollTop = el.scrollTop
+  const maxScroll = columnReverseMaxScroll(scrollHeight, clientHeight)
+  const fromLatest = Math.min(maxScroll, Math.max(0, -scrollTop))
   const fromOldest = Math.max(0, maxScroll - fromLatest)
   return {
-    scrollTop: el.scrollTop,
-    clientHeight: el.clientHeight,
-    scrollHeight: el.scrollHeight,
+    scrollTop,
+    clientHeight,
+    scrollHeight,
     maxScroll,
     fromLatest,
     fromOldest,
@@ -356,6 +359,8 @@ interface ControllerOptions {
    * the main feed.
    */
   primary?: boolean
+  /** Notified after the controller's ResizeObserver handles a scroll/content resize. */
+  onResize?: () => void
 }
 
 export interface RevealOptions {
@@ -663,11 +668,13 @@ export function createChatScrollController(
   element.addEventListener("scroll", onScroll, { passive: true })
   if (typeof ResizeObserver !== "undefined") {
     resizeObserver = new ResizeObserver(() => {
+      const nextClientHeight = element.clientHeight
+      const nextScrollHeight = element.scrollHeight
       const viewportShrank =
         lastClientHeight > 0 &&
-        element.clientHeight > 0 &&
-        element.clientHeight < lastClientHeight
-      const contentShrank = element.scrollHeight < lastScrollHeight
+        nextClientHeight > 0 &&
+        nextClientHeight < lastClientHeight
+      const contentShrank = nextScrollHeight < lastScrollHeight
       if (!handleViewportResize()) {
         if (lifted) {
           // Shrinking the viewport (e.g. opening the mobile keyboard) must not
@@ -676,7 +683,7 @@ export function createChatScrollController(
         } else {
           const shrinkClamped = isColumnReverseShrinkClamp(
             lastMaxScroll,
-            columnReverseMaxScroll(element.scrollHeight, element.clientHeight),
+            columnReverseMaxScroll(nextScrollHeight, nextClientHeight),
             element.scrollTop
           )
           if (!hasNativeAnchoring || shrinkClamped) {
@@ -686,6 +693,7 @@ export function createChatScrollController(
         syncPinnedToLatest()
       }
       syncGeometry()
+      options.onResize?.()
     })
     resizeObserver.observe(content)
     resizeObserver.observe(element)

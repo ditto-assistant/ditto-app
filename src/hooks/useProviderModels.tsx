@@ -8,6 +8,7 @@ import type { OpenRouterModelQueryFilters } from "./useOpenRouterModels"
 
 export function useProviderModelsInfinite(
   provider:
+    | "chatgpt"
     | "openai"
     | "anthropic"
     | "chutes"

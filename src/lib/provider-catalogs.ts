@@ -2,6 +2,7 @@ import type { KeyStorageStatus } from "@/api/keyStorage"
 
 export const PROVIDER_CATALOG_ORDER = [
   "openrouter",
+  "chatgpt",
   "engy",
   "instant",
   "gm",
@@ -23,6 +24,8 @@ export function providerCatalogLabel(id: ProviderCatalogID) {
   switch (id) {
     case "openrouter":
       return "OpenRouter"
+    case "chatgpt":
+      return "ChatGPT"
     case "gm":
       return "GM"
     case "openai":
@@ -41,36 +44,42 @@ export function providerCatalogLabel(id: ProviderCatalogID) {
 }
 
 export function userEnabledProviderCatalogs(
-  keys: KeyStorageStatus[] | undefined
+  keys: KeyStorageStatus[] | undefined,
+  chatGPTConnected = false
 ): ProviderCatalogStatus[] {
   return PROVIDER_CATALOG_ORDER.map((id) => ({
     id,
     label: providerCatalogLabel(id),
-    enabled: providerCatalogEnabled(keys, id),
+    enabled: providerCatalogEnabled(keys, id, chatGPTConnected),
   }))
 }
 
 // Every provider catalog is available to every user: without a user key the
 // backend routes through Ditto-owned provider keys and bills in Ditto tokens;
 // a configured + enabled user key switches that provider to BYOK routing.
-// Instant (SN46) is the exception: Ditto holds no platform Instant key, so its
-// catalog is listed (and its models routed) only with the user's own key.
+// Instant (SN46) and ChatGPT subscription are the exceptions: Ditto holds no
+// platform credentials for them, so they are listed only when connected.
 export function providerCatalogEnabled(
   keys: KeyStorageStatus[] | undefined,
-  id: ProviderCatalogID
+  id: ProviderCatalogID,
+  chatGPTConnected = false
 ) {
+  if (id === "chatgpt") return chatGPTConnected
   if (id === "instant") return providerCatalogHasOwnKey(keys, id)
   return true
 }
 
 /**
- * Whether the caller's own original key serves this catalog. A plan without
- * manual model selection may only browse such catalogs.
+ * Whether the caller's own original key or connected ChatGPT subscription
+ * serves this catalog. A plan without manual model selection may only browse
+ * such catalogs.
  */
 export function providerCatalogHasOwnKey(
   keys: KeyStorageStatus[] | undefined,
-  id: ProviderCatalogID
+  id: ProviderCatalogID,
+  chatGPTConnected = false
 ) {
+  if (id === "chatgpt") return chatGPTConnected
   const provider = id === "anthropic" ? "claude" : id
   return (keys ?? []).some(
     (key) =>

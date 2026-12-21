@@ -1,4 +1,5 @@
 import { queryData } from "@/lib/queryData"
+import { isFocusDropped } from "@/lib/restoreFocusIfDropped"
 import {
   type Component,
   createMemo,
@@ -125,17 +126,6 @@ let pendingSubjectFocus: {
   opened: boolean
 } | null = null
 
-/** Focus fell out of the page, or still sits in the tray being replaced. */
-function subjectFocusWasDropped(): boolean {
-  const active = document.activeElement
-  return (
-    !active ||
-    active === document.body ||
-    !active.isConnected ||
-    !!active.closest("[inert], .memory-directory.is-file-tray")
-  )
-}
-
 function subjectFocusTarget(id: string): HTMLElement | null {
   const escaped = CSS.escape(id)
   return (
@@ -172,7 +162,11 @@ function watchSubjectFocus(): void {
     endSubjectFocus()
     return
   }
-  if (subjectFocusWasDropped()) {
+  if (
+    isFocusDropped((active) =>
+      Boolean(active.closest(".memory-directory.is-file-tray"))
+    )
+  ) {
     const target = subjectFocusTarget(pending.id)
     if (target) target.focus()
   }
