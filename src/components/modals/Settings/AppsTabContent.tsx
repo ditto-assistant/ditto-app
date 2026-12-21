@@ -806,7 +806,9 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
       githubReady: githubStatusData() !== undefined || githubStatus.isError,
       workspacePending: workspace.isPending(),
       youtubeReady:
-        !!googleStatusData()?.youtubeAvailable || youtubeAccounts().length > 0,
+        !!googleStatusData()?.youtubeAvailable ||
+        youtubeAccounts().length > 0 ||
+        googleStatus.isError,
       googleReady: googleAccounts().length > 0 || googleStatus.isError,
       googleSettled:
         !googleStatus.isPending && googleStatusData() !== undefined,
@@ -857,7 +859,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
       }
       if (builtIn === "youtube-analytics") {
         if (youtubeReady) setOpenAppIdRaw(builtIn)
-        else if (googleSettled || googleStatus.isError) {
+        else if (googleSettled) {
           setOpenAppIdRaw(null)
           setAppDetailRouteState(null)
         }
@@ -1275,8 +1277,22 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
             Uploads start private. Ditto asks for approval before each change.
           </T>
         }
-        status={youtubeAccounts().length ? "connected" : "available"}
+        status={
+          googleStatus.isError
+            ? "attention"
+            : youtubeAccounts().length
+              ? "connected"
+              : "available"
+        }
       >
+        <Show when={googleStatus.isError}>
+          <p role="alert">
+            <T>Couldn’t check your YouTube connection.</T>
+          </p>
+          <Button variant="outline" onClick={() => void googleStatus.refetch()}>
+            <T>Try again</T>
+          </Button>
+        </Show>
         <For each={youtubeAccounts()} keyed={(account) => account.id}>
           {(account) => (
             <p>
