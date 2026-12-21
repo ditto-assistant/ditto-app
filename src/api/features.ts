@@ -98,6 +98,11 @@ export const FLAG_SPACE_TEMPLATES = "space_templates"
 // granted per tester from Backroom. The node stays off until the person turns
 // it on, and a node that is on always shows its switch, flag or not.
 export const FLAG_DITTO_EDGE = "ditto_edge"
+// Ditto Mac Compute (mac-runner desktop sidecar): opt-in Apple Silicon idle
+// compute sharing for Ditto Credits via managed SN118 α→γ burn. Ships off
+// globally; remains visible when installed or enabled so users are never
+// stranded.
+export const FLAG_DITTO_MAC_COMPUTE = "ditto_mac_compute"
 // Multi-account local chat in Ditto Desktop (DITTO-3237): allows signing into
 // multiple Discord accounts simultaneously via QR-code login with explicit
 // per-account routing. Ships off globally (omniaura.ai override); fails closed.

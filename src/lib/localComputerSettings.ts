@@ -15,6 +15,7 @@ export function isLocalComputerSettingsVisible(): boolean {
       desktop.capabilities ||
       desktop.identity ||
       desktop.egressTunnel ||
-      desktop.edgeNode)
+      desktop.edgeNode ||
+      desktop.macRunner)
   )
 }
