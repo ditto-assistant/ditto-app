@@ -183,6 +183,19 @@ describe("useGoogleOAuth", () => {
     expect(oauth().isConnecting()).toBe(false)
   })
 
+  it("does not open native Google sign-in when the backend auth URL is missing YouTube scopes", async () => {
+    mocks.getGoogleAuthURL.mockResolvedValue(
+      "https://accounts.google.com/o/oauth2/v2/auth?state=youtube:state-1&client_id=client-1&scope=%20"
+    )
+    const oauth = renderOAuth("youtube")
+
+    await oauth().connect()
+
+    expect(mocks.signInWithNativeGoogleWorkspace).not.toHaveBeenCalled()
+    expect(mocks.exchangeGoogleCode).not.toHaveBeenCalled()
+    expect(oauth().isConnecting()).toBe(false)
+  })
+
   it("does not open native Google sign-in when the backend auth URL is missing a client id", async () => {
     mocks.getGoogleAuthURL.mockResolvedValue(
       "https://accounts.google.com/o/oauth2/v2/auth?state=state-1"

@@ -805,6 +805,8 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
       chatApps: chat.apps(),
       githubReady: githubStatusData() !== undefined || githubStatus.isError,
       workspacePending: workspace.isPending(),
+      youtubeReady:
+        !!googleStatusData()?.youtubeAvailable || youtubeAccounts().length > 0,
       googleReady: googleAccounts().length > 0 || googleStatus.isError,
       googleSettled:
         !googleStatus.isPending && googleStatusData() !== undefined,
@@ -821,6 +823,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
       githubReady,
       workspacePending,
       googleReady,
+      youtubeReady,
       googleSettled,
       obsidianOn,
       plaidAvailable,
@@ -853,7 +856,11 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         return
       }
       if (builtIn === "youtube-analytics") {
-        if (googleSettled) setOpenAppIdRaw(builtIn)
+        if (youtubeReady) setOpenAppIdRaw(builtIn)
+        else if (googleSettled || googleStatus.isError) {
+          setOpenAppIdRaw(null)
+          setAppDetailRouteState(null)
+        }
         return
       }
       if (builtIn === GOOGLE_APP_ID) {

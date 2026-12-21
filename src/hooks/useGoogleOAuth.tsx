@@ -71,13 +71,16 @@ export function useGoogleOAuth(service?: "youtube" | "youtube-publish") {
 
     clearGoogleNativeOAuthPendingFlow()
 
+    const scopes = service
+      ? (new URL(authURL).searchParams.get("scope") ?? "")
+          .split(/\s+/)
+          .filter(Boolean)
+      : GOOGLE_WORKSPACE_CONNECT_SCOPES
+    if (!scopes.length)
+      throw new Error("Google sign-in failed: missing OAuth scopes.")
     const serverAuthCode = await signInWithNativeGoogleWorkspace(
       serverClientId,
-      service
-        ? (new URL(authURL).searchParams.get("scope") ?? "")
-            .split(" ")
-            .filter(Boolean)
-        : GOOGLE_WORKSPACE_CONNECT_SCOPES
+      scopes
     )
     if (!serverAuthCode) {
       throw new Error("Google sign-in did not return an authorization code.")
