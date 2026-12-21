@@ -79857,6 +79857,18 @@
     "Wait a moment, then sync Mac Compute again.": {
       "hash": "b7d7d545c08d2770",
       "source": "Wait a moment, then sync Mac Compute again."
+    },
+    "Hear each page title once": {
+      "hash": "f5e85aa63d8f5d39",
+      "source": "Hear each page title once"
+    },
+    "Navigate pages with clearer headings": {
+      "hash": "e33aae8c6d8a7072",
+      "source": "Navigate pages with clearer headings"
+    },
+    "Screen readers now encounter a single level-one heading on each page, avoiding duplicate page titles. Settings breadcrumbs also include clear spacing between the section and tab names.": {
+      "hash": "fa3a7bd9011e2563",
+      "source": "Screen readers now encounter a single level-one heading on each page, avoiding duplicate page titles. Settings breadcrumbs also include clear spacing between the section and tab names."
     }
   }
 }
