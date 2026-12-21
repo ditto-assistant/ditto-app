@@ -8,20 +8,52 @@ import {
 } from "@solidjs/testing-library"
 import { TranslationProvider } from "solid-translate"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type {
+  MacComputeEnrollResponse,
+  MacComputeNodeView,
+  MacComputeStatusResponse,
+} from "@/api/macCompute"
 import { setTestFlags } from "@/test/featureFlags"
 import type {
+  DesktopMacRunnerAttestationReport,
   DesktopMacRunnerConsentInput,
   DesktopMacRunnerManifest,
   DesktopMacRunnerPreferencesPatch,
   DesktopMacRunnerStatus,
   DittoDesktopMacRunnerAPI,
 } from "@/types/desktop"
+import { DittoBackendError } from "@/types/errors"
 import DesktopMacRunner from "./DesktopMacRunner"
+
+const apiMocks = vi.hoisted(() => ({
+  requestMacComputeChallenge: vi.fn(),
+  enrollMacComputeNode: vi.fn(),
+  getMacComputeStatus: vi.fn(),
+  sendMacComputeHeartbeat: vi.fn(),
+  revokeMacComputeNode: vi.fn(),
+}))
 
 vi.mock(
   "@/hooks/useFeatures",
   async () => (await import("@/test/featureFlags")).featuresMock
 )
+
+vi.mock("@/api/macCompute", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/macCompute")>()
+  return {
+    ...actual,
+    requestMacComputeChallenge: (...args: unknown[]) =>
+      apiMocks.requestMacComputeChallenge(...args),
+    enrollMacComputeNode: (...args: unknown[]) =>
+      apiMocks.enrollMacComputeNode(...args),
+    getMacComputeStatus: (...args: unknown[]) =>
+      apiMocks.getMacComputeStatus(...args),
+    sendMacComputeHeartbeat: (...args: unknown[]) =>
+      apiMocks.sendMacComputeHeartbeat(...args),
+    revokeMacComputeNode: (...args: unknown[]) =>
+      apiMocks.revokeMacComputeNode(...args),
+  }
+})
 
 const MANIFEST: DesktopMacRunnerManifest = {
   version: "v0.4.0",
@@ -39,6 +71,98 @@ const MANIFEST: DesktopMacRunnerManifest = {
     "managed_sn118_gamma_credits",
     "hardware_power_beta_risks",
   ],
+}
+
+const ATTESTATION_REPORT: DesktopMacRunnerAttestationReport = {
+  payload: {
+    schemaVersion: "mac-runner.attestation.v1",
+    challenge: "challenge-abc",
+    keyBacking: "secure-enclave",
+    tier2Eligible: true,
+  },
+  publicKeyPEM: "-----BEGIN PUBLIC KEY-----\nTEST\n-----END PUBLIC KEY-----",
+  publicKeyBase64: "VEVTVA==",
+  signatureAlgorithm: "ECDSA-P256-SHA256",
+  signatureBase64: "U0lHTkFUVVJF",
+}
+
+function makeNode(patch: Partial<MacComputeNodeView> = {}): MacComputeNodeView {
+  return {
+    id: "12345678-aaaa-bbbb-cccc-ddddeeee9999",
+    nodeFingerprint: "fp-mac-1",
+    keyBacking: "secure-enclave",
+    chipModel: "Apple M4 Pro",
+    hardwareModel: "Mac16,10",
+    unifiedMemoryBytes: 24 * 1024 ** 3,
+    totalPhysicalCores: 12,
+    maxVmSlots: 1,
+    activeVmSlots: 0,
+    availableVmSlots: 1,
+    securityTier: "tier2",
+    tier2Eligible: true,
+    tier2StrictMdmEligible: false,
+    sipEnabled: true,
+    ssvSealed: true,
+    bootSecurity: "full",
+    hardenedRuntime: true,
+    runnerBinarySha256: "a".repeat(64),
+    blockingReasons: [],
+    consentVersion: "mac-compute-v1",
+    acknowledgedRiskIds: [...MANIFEST.requiredRiskIds],
+    consentAcknowledgedAt: "2026-12-21T10:00:00.000Z",
+    managedSn118Hotkey: "5Hotkey",
+    managedRegistrationStatus: "registered",
+    status: "active",
+    lastAttestationAt: "2026-12-21T10:00:00.000Z",
+    lastHeartbeatAt: "2026-12-21T10:01:00.000Z",
+    createdAt: "2026-12-21T10:00:00.000Z",
+    updatedAt: "2026-12-21T10:01:00.000Z",
+    ...patch,
+  }
+}
+
+function makeBackendStatus(
+  patch: Partial<MacComputeStatusResponse> = {}
+): MacComputeStatusResponse {
+  return {
+    mode: "managed_sn118_gamma_credits",
+    settlementAsset: "ditto_credits",
+    cashPayoutSupported: false,
+    sn118Netuid: 118,
+    managedRegistrationStatus: "registered",
+    pendingCreditsUsd: "3.40",
+    lifetimeCreditsUsd: "29.75",
+    lastSyncedAt: "2026-12-21T10:05:00.000Z",
+    platformEndpoint: "/api/v5/mac-compute/status",
+    nodes: [makeNode()],
+    ...patch,
+  }
+}
+
+function makeEnrollResponse(
+  nodePatch: Partial<MacComputeNodeView> = {},
+  statusPatch: Partial<MacComputeStatusResponse> = {}
+): MacComputeEnrollResponse {
+  const node = makeNode(nodePatch)
+  return {
+    ...makeBackendStatus({
+      managedRegistrationStatus: node.managedRegistrationStatus,
+      nodes: [node],
+      ...statusPatch,
+    }),
+    node,
+    verification: {
+      highestEligibleTier: node.tier2Eligible ? "tier2" : "tier1",
+      nodeFingerprint: node.nodeFingerprint,
+      nodeId: node.id,
+      publicKeyPEM: ATTESTATION_REPORT.publicKeyPEM,
+      blockingReasons: [...node.blockingReasons],
+      valid: true,
+      signatureValid: true,
+      tier2Eligible: node.tier2Eligible,
+      tier2StrictMdmEligible: false,
+    },
+  }
 }
 
 function makeStatus(
@@ -184,13 +308,7 @@ function mountBridge(initial: DesktopMacRunnerStatus) {
     ),
     attest: vi.fn(async () => ({
       ok: true as const,
-      value: {
-        payload: {},
-        publicKeyPEM: "",
-        publicKeyBase64: "",
-        signatureAlgorithm: "ECDSA-P256-SHA256",
-        signatureBase64: "",
-      },
+      value: ATTESTATION_REPORT,
     })),
     onStatus: vi.fn((callback: (status: DesktopMacRunnerStatus) => void) => {
       listener = callback
@@ -221,7 +339,41 @@ const mount = () =>
   ))
 
 describe("DesktopMacRunner", () => {
-  beforeEach(() => setTestFlags({}))
+  beforeEach(() => {
+    setTestFlags({})
+    Object.values(apiMocks).forEach((fn) => fn.mockReset())
+    apiMocks.getMacComputeStatus.mockResolvedValue(makeBackendStatus())
+    apiMocks.requestMacComputeChallenge.mockResolvedValue({
+      challenge: "challenge-abc",
+      expiresAt: "2026-12-21T10:10:00.000Z",
+      ttlSeconds: 300,
+    })
+    apiMocks.enrollMacComputeNode.mockResolvedValue(makeEnrollResponse())
+    apiMocks.sendMacComputeHeartbeat.mockImplementation(
+      async (input: { paused?: boolean; maxVmSlots?: number }) => ({
+        node: makeNode({
+          status: input.paused ? "paused" : "active",
+          maxVmSlots: input.maxVmSlots ?? 1,
+          availableVmSlots: input.maxVmSlots ?? 1,
+        }),
+        mode: "managed_sn118_gamma_credits",
+        settlementAsset: "ditto_credits",
+        cashPayoutSupported: false,
+        sn118Netuid: 118,
+      })
+    )
+    apiMocks.revokeMacComputeNode.mockResolvedValue({
+      node: makeNode({
+        status: "revoked",
+        managedRegistrationStatus: "revoked",
+      }),
+      status: makeBackendStatus({
+        managedRegistrationStatus: "revoked",
+        nodes: [],
+      }),
+    })
+  })
+
   afterEach(() => {
     cleanup()
     delete window.dittoDesktop
@@ -262,10 +414,20 @@ describe("DesktopMacRunner", () => {
       await screen.findByTestId("desktop-mac-runner-unsupported")
     ).toBeTruthy()
     expect(screen.queryByTestId("desktop-mac-runner-setup-button")).toBeNull()
+    expect(apiMocks.getMacComputeStatus).not.toHaveBeenCalled()
   })
 
-  it("requires checking all 4 risk disclosures before enabling Install & Enable Sidecar", async () => {
+  it("requires checking all 4 risk disclosures, installs sidecar, and enrolls with backend", async () => {
     setTestFlags({ ditto_mac_compute: true })
+    apiMocks.getMacComputeStatus.mockResolvedValueOnce(
+      makeBackendStatus({
+        managedRegistrationStatus: "not_enrolled",
+        nodes: [],
+        pendingCreditsUsd: "0.00",
+        lifetimeCreditsUsd: "0.00",
+        lastSyncedAt: null,
+      })
+    )
     const { raw } = mountBridge(makeStatus())
     mount()
 
@@ -291,7 +453,6 @@ describe("DesktopMacRunner", () => {
       "hardware_power_beta_risks",
     ] as const
 
-    // None pre-checked; button remains disabled until all 4 are checked.
     for (let i = 0; i < riskIds.length; i += 1) {
       const label = screen.getByTestId(`desktop-mac-runner-risk-${riskIds[i]}`)
       const checkbox = label.querySelector(
@@ -314,10 +475,36 @@ describe("DesktopMacRunner", () => {
         acknowledgedRiskIds: [...riskIds],
       })
     )
+    await waitFor(() => {
+      expect(apiMocks.requestMacComputeChallenge).toHaveBeenCalledTimes(1)
+      expect(raw.attest).toHaveBeenCalledWith("challenge-abc")
+      expect(apiMocks.enrollMacComputeNode).toHaveBeenCalledTimes(1)
+    })
+
     expect(await screen.findByTestId("desktop-mac-runner-active")).toBeTruthy()
+    await waitFor(() => {
+      expect(
+        screen.getByTestId("desktop-mac-runner-tier2-badge").textContent
+      ).toBe("Tier 2 Verified")
+      expect(
+        screen.getByTestId("desktop-mac-runner-pool-badge").textContent
+      ).toBe("Registered (Shadow / Tier 2)")
+      expect(
+        screen.getByTestId("desktop-mac-runner-node-id").textContent
+      ).toContain("12345678…9999")
+      expect(
+        screen.getByTestId("desktop-mac-runner-pool-summary").textContent
+      ).toContain("Shadow Mode (0% live emissions)")
+      expect(
+        screen.getByTestId("desktop-mac-runner-pending-credits").textContent
+      ).toContain("$3.40")
+      expect(
+        screen.getByTestId("desktop-mac-runner-lifetime-credits").textContent
+      ).toContain("$29.75")
+    })
   })
 
-  it("renders live status, Tier 2 ready/blocked posture, pause/resume, preferences, and uninstall", async () => {
+  it("renders live synced status, Tier 2 verified/blocked posture, pause/resume, preferences, Re-attest & Sync, and best-effort revoke on uninstall", async () => {
     setTestFlags({ ditto_mac_compute: true })
     const { raw, push } = mountBridge(activeRunningStatus())
     mount()
@@ -325,9 +512,14 @@ describe("DesktopMacRunner", () => {
     expect(
       (await screen.findByTestId("desktop-mac-runner-state-badge")).textContent
     ).toBe("Running")
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("desktop-mac-runner-tier2-badge").textContent
+      ).toBe("Tier 2 Verified")
+    )
     expect(
-      screen.getByTestId("desktop-mac-runner-tier2-badge").textContent
-    ).toBe("Tier 2 Ready")
+      screen.getByTestId("desktop-mac-runner-pool-badge").textContent
+    ).toBe("Registered (Shadow / Tier 2)")
     expect(
       screen.getByTestId("desktop-mac-runner-hardware").textContent
     ).toContain("Apple M4 Pro")
@@ -337,8 +529,19 @@ describe("DesktopMacRunner", () => {
     expect(
       screen.getByTestId("desktop-mac-runner-credits-card").textContent
     ).toContain("Ditto Credits only")
+    expect(
+      screen.getByTestId("desktop-mac-runner-last-synced").textContent
+    ).not.toContain("Not synced yet")
 
-    // Push Tier 2 Blocked posture with reasons.
+    // Re-attest & Sync triggers a fresh challenge -> attest -> enroll round trip.
+    fireEvent.click(screen.getByTestId("desktop-mac-runner-sync-button"))
+    await waitFor(() => {
+      expect(apiMocks.requestMacComputeChallenge).toHaveBeenCalledTimes(1)
+      expect(raw.attest).toHaveBeenCalledWith("challenge-abc")
+      expect(apiMocks.enrollMacComputeNode).toHaveBeenCalledTimes(1)
+    })
+
+    // Push Tier 2 Blocked posture with reasons (fails closed immediately).
     push(
       activeRunningStatus({
         securityPosture: {
@@ -356,19 +559,28 @@ describe("DesktopMacRunner", () => {
         },
       })
     )
-    await waitFor(() =>
+    await waitFor(() => {
       expect(
         screen.getByTestId("desktop-mac-runner-tier2-badge").textContent
       ).toBe("Tier 2 Blocked")
-    )
+      expect(
+        screen.getByTestId("desktop-mac-runner-pool-badge").textContent
+      ).toBe("Pending Tier 2 Verification")
+    })
     const reasonsEl = screen.getByTestId("desktop-mac-runner-tier2-reasons")
     expect(reasonsEl.textContent).toContain("sip-disabled-or-unverified")
     expect(reasonsEl.textContent).toContain("hardened-runtime-not-enabled")
 
-    // Pause -> Resume
+    // Pause -> Resume dispatches heartbeats
     const pauseBtn = screen.getByTestId("desktop-mac-runner-pause-button")
     fireEvent.click(pauseBtn)
     await waitFor(() => expect(raw.setPaused).toHaveBeenCalledWith(true))
+    await waitFor(() =>
+      expect(apiMocks.sendMacComputeHeartbeat).toHaveBeenCalledWith(
+        expect.objectContaining({ status: "paused", paused: true }),
+        expect.anything()
+      )
+    )
     await waitFor(() =>
       expect(
         screen.getByTestId("desktop-mac-runner-state-badge").textContent
@@ -382,7 +594,7 @@ describe("DesktopMacRunner", () => {
       ).toBe("Running")
     )
 
-    // Update preferences: idle-only, pause-on-battery, max VM slots
+    // Update preferences: idle-only, pause-on-battery, max VM slots (slots sync heartbeat)
     const idleSwitch = screen.getByRole("switch", {
       name: "Idle-only scheduling",
     })
@@ -410,12 +622,38 @@ describe("DesktopMacRunner", () => {
       expect(raw.updatePreferences).toHaveBeenCalledWith({ maxVmSlots: 2 })
     )
     await waitFor(() =>
+      expect(apiMocks.sendMacComputeHeartbeat).toHaveBeenCalledWith(
+        expect.objectContaining({ maxVmSlots: 2 }),
+        expect.anything()
+      )
+    )
+    await waitFor(() =>
       expect(
         screen.getByTestId("desktop-mac-runner-vm-slots").textContent
       ).toContain("0/2")
     )
 
-    // Uninstall transitions cleanly back to not-installed view.
+    // Uninstall calls best-effort revoke BEFORE local uninstall.
+    const callOrder: string[] = []
+    apiMocks.revokeMacComputeNode.mockImplementationOnce(async () => {
+      callOrder.push("revoke")
+      return {
+        node: makeNode({
+          status: "revoked",
+          managedRegistrationStatus: "revoked",
+        }),
+        status: makeBackendStatus({
+          managedRegistrationStatus: "revoked",
+          nodes: [],
+        }),
+      }
+    })
+    const origUninstall = raw.uninstall
+    raw.uninstall = vi.fn(async () => {
+      callOrder.push("uninstall")
+      return origUninstall()
+    })
+
     const uninstallBtn = screen.getByTestId(
       "desktop-mac-runner-uninstall-button"
     )
@@ -423,6 +661,55 @@ describe("DesktopMacRunner", () => {
       expect(uninstallBtn.hasAttribute("disabled")).toBe(false)
     )
     fireEvent.click(uninstallBtn)
+    await waitFor(() => expect(callOrder).toEqual(["revoke", "uninstall"]))
+    expect(
+      await screen.findByTestId("desktop-mac-runner-not-installed")
+    ).toBeTruthy()
+  })
+
+  it("shows Offline / Sync Error without leaking raw backend messages, allows retry, and never blocks uninstall when offline", async () => {
+    setTestFlags({ ditto_mac_compute: true })
+    apiMocks.getMacComputeStatus.mockRejectedValueOnce(
+      new DittoBackendError({
+        status: 503,
+        code: "mac_compute_unavailable",
+        message: "RAW_INTERNAL_POSTGRES_ERROR_SECRET",
+      })
+    )
+    const { raw } = mountBridge(activeRunningStatus())
+    mount()
+
+    const syncErrorEl = await screen.findByTestId(
+      "desktop-mac-runner-sync-error"
+    )
+    expect(
+      screen.getByTestId("desktop-mac-runner-pool-badge").textContent
+    ).toBe("Offline / Sync Error")
+    expect(syncErrorEl.textContent).toContain("Couldn't sync Ditto Mac Compute")
+    expect(syncErrorEl.textContent).toContain(
+      "Try syncing again in a few minutes."
+    )
+    expect(syncErrorEl.textContent).not.toContain(
+      "RAW_INTERNAL_POSTGRES_ERROR_SECRET"
+    )
+
+    // Retry sync recovers cleanly via challenge -> attest -> enroll.
+    fireEvent.click(screen.getByTestId("desktop-mac-runner-retry-sync-button"))
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("desktop-mac-runner-pool-badge").textContent
+      ).toBe("Registered (Shadow / Tier 2)")
+    )
+    expect(screen.queryByTestId("desktop-mac-runner-sync-error")).toBeNull()
+
+    // Even if revoke fails offline, uninstall still succeeds cleanly.
+    apiMocks.revokeMacComputeNode.mockRejectedValueOnce(
+      new TypeError("Failed to fetch")
+    )
+    fireEvent.click(screen.getByTestId("desktop-mac-runner-uninstall-button"))
+    await waitFor(() =>
+      expect(apiMocks.revokeMacComputeNode).toHaveBeenCalled()
+    )
     await waitFor(() => expect(raw.uninstall).toHaveBeenCalledTimes(1))
     expect(
       await screen.findByTestId("desktop-mac-runner-not-installed")

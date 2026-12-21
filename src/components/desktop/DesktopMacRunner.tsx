@@ -1,3 +1,4 @@
+import { RefreshCw } from "lucide-solid"
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js"
 import { FLAG_DITTO_MAC_COMPUTE } from "@/api/features"
 import {
@@ -8,7 +9,13 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import { useFeature } from "@/hooks/useFeatures"
-import { msg, T, useT } from "@/i18n"
+import {
+  formatShortMacComputeNodeId,
+  useMacComputeSync,
+} from "@/hooks/useMacComputeSync"
+import { msg, T, useAppLocale, useT } from "@/i18n"
+import { toUserFacingError } from "@/lib/errors"
+import { cn } from "@/lib/utils"
 import type {
   DesktopMacRunnerManifest,
   DesktopMacRunnerPreferencesPatch,
@@ -50,6 +57,7 @@ function formatGiB(bytes: number | null): string | null {
  */
 export default function DesktopMacRunner() {
   const t = useT()
+  const { locale } = useAppLocale()
   const api = window.dittoDesktop?.macRunner
   const flag = useFeature(FLAG_DITTO_MAC_COMPUTE)
 
@@ -87,6 +95,17 @@ export default function DesktopMacRunner() {
       Boolean(api) &&
       (flag() || status()?.installed === true || status()?.enabled === true)
   )
+
+  const sync = useMacComputeSync({
+    sidecarStatus: status,
+    macRunnerApi: api,
+    enabled: () =>
+      visible() &&
+      Boolean(
+        status()?.supported &&
+        (status()?.installed || status()?.enabled || flag())
+      ),
+  })
 
   const allRisksChecked = createMemo(() =>
     REQUIRED_RISK_IDS.every((id) => risks()[id] === true)
@@ -234,6 +253,7 @@ export default function DesktopMacRunner() {
         setStatus(result.value)
         setSetupOpen(false)
         setRisks(emptyRiskChecks())
+        void sync.enrollOrReattest(result.value)
       } else {
         setErrorCode(result?.code ?? "mac_runner_failed")
       }
@@ -250,8 +270,10 @@ export default function DesktopMacRunner() {
     setErrorCode(null)
     try {
       const result = await api.setEnabled(enabled)
-      if (result?.ok) setStatus(result.value)
-      else setErrorCode(result?.code ?? "mac_runner_failed")
+      if (result?.ok) {
+        setStatus(result.value)
+        void sync.syncLifecycleChange(result.value)
+      } else setErrorCode(result?.code ?? "mac_runner_failed")
     } catch {
       setErrorCode("mac_runner_failed")
     } finally {
@@ -266,8 +288,10 @@ export default function DesktopMacRunner() {
     setErrorCode(null)
     try {
       const result = await api.setPaused(!current.paused)
-      if (result?.ok) setStatus(result.value)
-      else setErrorCode(result?.code ?? "mac_runner_failed")
+      if (result?.ok) {
+        setStatus(result.value)
+        void sync.syncLifecycleChange(result.value)
+      } else setErrorCode(result?.code ?? "mac_runner_failed")
     } catch {
       setErrorCode("mac_runner_failed")
     } finally {
@@ -283,8 +307,12 @@ export default function DesktopMacRunner() {
     setErrorCode(null)
     try {
       const result = await api.updatePreferences(patch)
-      if (result?.ok) setStatus(result.value)
-      else setErrorCode(result?.code ?? "mac_runner_failed")
+      if (result?.ok) {
+        setStatus(result.value)
+        if (patch.maxVmSlots !== undefined) {
+          void sync.syncLifecycleChange(result.value)
+        }
+      } else setErrorCode(result?.code ?? "mac_runner_failed")
     } catch {
       setErrorCode("mac_runner_failed")
     } finally {
@@ -297,6 +325,9 @@ export default function DesktopMacRunner() {
     setBusy(true)
     setErrorCode(null)
     try {
+      // Best-effort backend revoke before removing the local sidecar so
+      // uninstall always succeeds even when offline.
+      await sync.revokeBestEffort()
       const result = await api.uninstall()
       if (result?.ok) {
         setStatus(result.value)
@@ -325,6 +356,98 @@ export default function DesktopMacRunner() {
     const active = current.hardware?.activeVmSlots ?? 0
     const max = current.hardware?.maxVmSlots ?? current.preferences.maxVmSlots
     return `${active}/${max}`
+  })
+
+  const tier2Badge = createMemo(() => {
+    const eligible = sync.effectiveTier2Eligible()
+    if (eligible === null) return null
+    if (!eligible) {
+      return {
+        label: t(msg("Tier 2 Blocked")),
+        variant: "warning" as const,
+      }
+    }
+    return {
+      label: sync.activeNode()
+        ? t(msg("Tier 2 Verified"))
+        : t(msg("Tier 2 Ready")),
+      variant: "success" as const,
+    }
+  })
+
+  const poolBadge = createMemo(() => {
+    const currentSync = sync.syncState()
+    if (currentSync === "offline" || currentSync === "error") {
+      return {
+        label: t(msg("Offline / Sync Error")),
+        variant: "warning" as const,
+      }
+    }
+    const reg = sync.effectiveRegistrationStatus()
+    if (
+      reg === "pending_tier2_verification" ||
+      (sync.activeNode() !== null && sync.effectiveTier2Eligible() === false)
+    ) {
+      return {
+        label: t(msg("Pending Tier 2 Verification")),
+        variant: "warning" as const,
+      }
+    }
+    if (reg === "registered" || reg === "active") {
+      return {
+        label: t(msg("Registered (Shadow / Tier 2)")),
+        variant: "success" as const,
+      }
+    }
+    if (reg === "suspended") {
+      return {
+        label: t(msg("Suspended")),
+        variant: "destructive" as const,
+      }
+    }
+    if (reg === "revoked") {
+      return {
+        label: t(msg("Revoked")),
+        variant: "secondary" as const,
+      }
+    }
+    if (sync.syncing()) {
+      return {
+        label: t(msg("Syncing…")),
+        variant: "secondary" as const,
+      }
+    }
+    return {
+      label: t(msg("Pending sync")),
+      variant: "secondary" as const,
+    }
+  })
+
+  const isShadowRegistered = createMemo(() => {
+    const reg = sync.effectiveRegistrationStatus()
+    return (
+      (reg === "registered" || reg === "active") &&
+      sync.effectiveTier2Eligible() !== false
+    )
+  })
+
+  const syncErrorView = createMemo(() => {
+    const err = sync.syncError()
+    if (!err) return null
+    return toUserFacingError(err, t, {
+      operation: t(msg("Couldn't sync Ditto Mac Compute")),
+    })
+  })
+
+  const lastSyncedText = createMemo(() => {
+    const iso = sync.creditsSummary().lastSyncedAt
+    if (!iso) return t(msg("Not synced yet"))
+    const parsed = new Date(iso)
+    if (Number.isNaN(parsed.getTime())) return t(msg("Not synced yet"))
+    return parsed.toLocaleTimeString(locale(), {
+      hour: "numeric",
+      minute: "2-digit",
+    })
   })
 
   return (
@@ -517,23 +640,22 @@ export default function DesktopMacRunner() {
                   >
                     {stateLabel()}
                   </Badge>
-                  <Show when={status()?.securityPosture}>
-                    {(posture) => (
+                  <Show when={tier2Badge()}>
+                    {(badge) => (
                       <Badge
-                        variant={
-                          posture().tier2Eligible ? "success" : "warning"
-                        }
+                        variant={badge().variant}
                         data-testid="desktop-mac-runner-tier2-badge"
                       >
-                        <Show
-                          when={posture().tier2Eligible}
-                          fallback={<T>Tier 2 Blocked</T>}
-                        >
-                          <T>Tier 2 Ready</T>
-                        </Show>
+                        {badge().label}
                       </Badge>
                     )}
                   </Show>
+                  <Badge
+                    variant={poolBadge().variant}
+                    data-testid="desktop-mac-runner-pool-badge"
+                  >
+                    {poolBadge().label}
+                  </Badge>
                 </div>
 
                 <div class="flex flex-wrap items-center gap-2">
@@ -584,6 +706,19 @@ export default function DesktopMacRunner() {
                 <span data-testid="desktop-mac-runner-vm-slots">
                   {t(msg("VM slots: {{slots}}"), { slots: vmSlotsText() })}
                 </span>
+                <Show when={sync.activeNode()}>
+                  {(node) => (
+                    <span
+                      data-testid="desktop-mac-runner-node-id"
+                      title={node().id}
+                    >
+                      <T>Node:</T>{" "}
+                      <code class="font-mono">
+                        {formatShortMacComputeNodeId(node().id)}
+                      </code>
+                    </span>
+                  )}
+                </Show>
                 <Show when={status()?.installedVersion}>
                   {(version) => (
                     <span>
@@ -595,9 +730,8 @@ export default function DesktopMacRunner() {
 
               <Show
                 when={
-                  status()?.securityPosture &&
-                  !status()!.securityPosture!.tier2Eligible &&
-                  status()!.securityPosture!.blockingReasons.length > 0
+                  sync.effectiveTier2Eligible() === false &&
+                  sync.effectiveBlockingReasons().length > 0
                 }
               >
                 <div
@@ -609,7 +743,7 @@ export default function DesktopMacRunner() {
                   </p>
                   <ul class="mt-1 list-disc space-y-0.5 pl-4 text-muted-foreground">
                     <For
-                      each={status()?.securityPosture?.blockingReasons ?? []}
+                      each={sync.effectiveBlockingReasons()}
                       keyed={(reason) => reason}
                     >
                       {(reason) => (
@@ -620,6 +754,31 @@ export default function DesktopMacRunner() {
                     </For>
                   </ul>
                 </div>
+              </Show>
+
+              <Show when={syncErrorView()}>
+                {(err) => (
+                  <div
+                    role="alert"
+                    class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-xs"
+                    data-testid="desktop-mac-runner-sync-error"
+                  >
+                    <div class="space-y-0.5">
+                      <p class="font-medium text-foreground">{err().title}</p>
+                      <p class="text-muted-foreground">{err().message}</p>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      class="min-h-11"
+                      disabled={busy() || sync.syncing()}
+                      data-testid="desktop-mac-runner-retry-sync-button"
+                      onClick={() => void sync.syncNow()}
+                    >
+                      <T>Retry sync</T>
+                    </Button>
+                  </div>
+                )}
               </Show>
 
               <div class="space-y-1 border-t border-border/60 pt-2">
@@ -729,28 +888,66 @@ export default function DesktopMacRunner() {
                     <T>Ditto Credits only · No cash payout</T>
                   </Badge>
                 </div>
-                <p class="mt-1 text-muted-foreground">
-                  <T>
-                    Managed SN118 registration → α burned to γ → Ditto Credits
-                    applied toward frontier model spend. No Bittensor wallet
-                    required.
-                  </T>
+                <p
+                  class="mt-1 text-muted-foreground"
+                  data-testid="desktop-mac-runner-pool-summary"
+                >
+                  <Show
+                    when={isShadowRegistered()}
+                    fallback={
+                      <T>
+                        Managed SN118 registration → α burned to γ → Ditto
+                        Credits applied toward frontier model spend. No
+                        Bittensor wallet required.
+                      </T>
+                    }
+                  >
+                    <T>
+                      Managed SN118 Pool: Shadow Mode (0% live emissions). α
+                      burned to γ converts to Ditto Credits toward frontier
+                      model spend. No Bittensor wallet required.
+                    </T>
+                  </Show>
                 </p>
-                <div class="mt-2 flex flex-wrap gap-4 text-muted-foreground">
-                  <span>
+                <div class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground">
+                  <span data-testid="desktop-mac-runner-pending-credits">
                     {t(msg("Pending: ${{amount}}"), {
-                      amount: status()?.credits.pendingCreditsUsd ?? "0.00",
+                      amount: sync.creditsSummary().pendingCreditsUsd,
                     })}
                   </span>
-                  <span>
+                  <span data-testid="desktop-mac-runner-lifetime-credits">
                     {t(msg("Lifetime: ${{amount}}"), {
-                      amount: status()?.credits.lifetimeCreditsUsd ?? "0.00",
+                      amount: sync.creditsSummary().lifetimeCreditsUsd,
+                    })}
+                  </span>
+                  <span data-testid="desktop-mac-runner-last-synced">
+                    {t(msg("Last synced: {{time}}"), {
+                      time: lastSyncedText(),
                     })}
                   </span>
                 </div>
               </div>
 
-              <div class="flex justify-end pt-1">
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  class="min-h-11 gap-1.5"
+                  disabled={busy() || sync.syncing()}
+                  data-testid="desktop-mac-runner-sync-button"
+                  onClick={() => void sync.syncNow()}
+                >
+                  <RefreshCw
+                    class={cn("size-3.5", sync.syncing() && "animate-spin")}
+                    aria-hidden="true"
+                  />
+                  <Show
+                    when={sync.syncing()}
+                    fallback={<T>Re-attest &amp; Sync</T>}
+                  >
+                    <T>Syncing…</T>
+                  </Show>
+                </Button>
                 <Button
                   variant="outline"
                   size="sm"
