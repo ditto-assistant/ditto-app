@@ -35,6 +35,8 @@ import {
 import { mainSurface, settingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useShellChrome } from "@/components/onboarding/conversationalOnboardingState"
 import { destinationForSurface, shouldShowChatHistory } from "@/lib/shell"
+import { useFeature } from "@/hooks/useFeatures"
+import { activeTodoRoute } from "@/lib/todoRoute"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { activeGraphIsStudent } from "@/lib/studentPrivateThread"
 import { useCourseHomeShowing } from "@/hooks/useSpaceCourse"
@@ -77,6 +79,19 @@ const CodeSidebarPanel = lazy(() =>
     default: module.CodeSidebarPanel,
   }))
 )
+
+function SidebarTodos() {
+  const enabled = useFeature("todo_boards")
+  const graph = useActiveGraphState()
+  return (
+    <Show when={enabled() && activeTodoRoute(graph())}>
+      <a class="studio-sidebar-todos" href={activeTodoRoute(graph())}>
+        <BrandIcon name="card-stack-check" aria-hidden="true" />
+        <T>To-dos</T>
+      </a>
+    </Show>
+  )
+}
 
 /**
  * Chat owns Apps and Agents. Code owns Router history. The account menu
@@ -166,6 +181,18 @@ export default function StudioSidebar(props: {
           </Loading>
         </div>
       </header>
+      <Show
+        when={
+          chrome.shows("navigation") &&
+          chrome.shows("workspace") &&
+          !isStudent() &&
+          !codeActive()
+        }
+      >
+        <Loading fallback={null}>
+          <SidebarTodos />
+        </Loading>
+      </Show>
       {/* Code lives in the Tools launcher; only a student space keeps the
           Chat/Lessons switch. */}
       <Show
@@ -353,6 +380,19 @@ function StudioDesktopSidebar(props: {
           </button>
           <Launcher onNavigate={props.onNavigate} />
         </header>
+        <Show
+          when={
+            chrome.shows("navigation") &&
+            chrome.shows("workspace") &&
+            !isStudent() &&
+            agentsActive() &&
+            destination() !== "friends"
+          }
+        >
+          <Loading fallback={null}>
+            <SidebarTodos />
+          </Loading>
+        </Show>
         <Show
           when={
             isStudent() &&
