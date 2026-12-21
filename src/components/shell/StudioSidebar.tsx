@@ -186,7 +186,8 @@ export default function StudioSidebar(props: {
           chrome.shows("navigation") &&
           chrome.shows("workspace") &&
           !isStudent() &&
-          !codeActive()
+          !codeActive() &&
+          destination() !== "friends"
         }
       >
         <Loading fallback={null}>

@@ -435,6 +435,16 @@ describe("Studio sidebar: the agents pane", () => {
     }
   )
 
+  it.each([false, true])(
+    "keeps To-dos out of Friends (mobile=%s)",
+    (mobile) => {
+      mocks.featureFlags.todo_boards = true
+      mocks.surface = "friends"
+      render(() => <StudioSidebar mobile={mobile} />)
+      expect(screen.queryByRole("link", { name: "To-dos" })).toBeNull()
+    }
+  )
+
   it("keeps the board link hidden with only extraction enabled", () => {
     mocks.featureFlags.todo_extraction = true
     render(() => <StudioSidebar />)
