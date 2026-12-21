@@ -79477,6 +79477,234 @@
     "When X replies are available, Ditto Desktop now verifies the native reply form before submitting, helping it send your reply through the intended form.": {
       "hash": "5ae7e876d488f160",
       "source": "When X replies are available, Ditto Desktop now verifies the native reply form before submitting, helping it send your reply through the intended form."
+    },
+    "Apple Silicon Mac required": {
+      "hash": "70b3aceba65e62ec",
+      "source": "Apple Silicon Mac required"
+    },
+    "Attention needed": {
+      "hash": "146bbb373ed463d6",
+      "source": "Attention needed"
+    },
+    "Background compute increases power, thermal, and network usage and runs beta software. You can pause, disable, or uninstall the sidecar at any time.": {
+      "hash": "ce544c27d7fc5e36",
+      "source": "Background compute increases power, thermal, and network usage and runs beta software. You can pause, disable, or uninstall the sidecar at any time."
+    },
+    "Blocked an untrusted sidecar download URL.": {
+      "hash": "b67a7ac2e9836be2",
+      "source": "Blocked an untrusted sidecar download URL."
+    },
+    "Concurrent isolated macOS VMs allowed on this Mac.": {
+      "hash": "955de63a49e0b6ec",
+      "source": "Concurrent isolated macOS VMs allowed on this Mac."
+    },
+    "Confirm all four risk acknowledgments before installing or enabling Mac Compute.": {
+      "hash": "139270814e7902c4",
+      "source": "Confirm all four risk acknowledgments before installing or enabling Mac Compute."
+    },
+    "Could not download the Mac Compute sidecar. Check your connection and try again.": {
+      "hash": "c99bd606c6bdc82b",
+      "source": "Could not download the Mac Compute sidecar. Check your connection and try again."
+    },
+    "Could not save those Mac Compute preferences.": {
+      "hash": "6cccef158588babe",
+      "source": "Could not save those Mac Compute preferences."
+    },
+    "Could not start the Mac Compute sidecar. Try again in a moment.": {
+      "hash": "3f1f45a24df0e0fa",
+      "source": "Could not start the Mac Compute sidecar. Try again in a moment."
+    },
+    "Couldn't update Ditto Mac Compute. Try again.": {
+      "hash": "89933e5923bbff1e",
+      "source": "Couldn't update Ditto Mac Compute. Try again."
+    },
+    "Ditto Credits only · No cash payout": {
+      "hash": "8bb680ee33398131",
+      "source": "Ditto Credits only · No cash payout"
+    },
+    "Ditto Credits only (not cash or fiat)": {
+      "hash": "ed5eff75218ce56b",
+      "source": "Ditto Credits only (not cash or fiat)"
+    },
+    "Ditto Credits Settlement (SN118)": {
+      "hash": "842529ded52841ab",
+      "source": "Ditto Credits Settlement (SN118)"
+    },
+    "Ditto Mac Compute": {
+      "hash": "852bea947c5e8be4",
+      "source": "Ditto Mac Compute"
+    },
+    "Ditto Mac Compute requires macOS on Apple Silicon (M1 or newer).": {
+      "hash": "6c730490070b7319",
+      "source": "Ditto Mac Compute requires macOS on Apple Silicon (M1 or newer)."
+    },
+    "Ditto Mac Compute runs only on macOS Apple Silicon (M1 or newer) Macs. No sidecar is installed on this computer.": {
+      "hash": "076e3f44a101a285",
+      "source": "Ditto Mac Compute runs only on macOS Apple Silicon (M1 or newer) Macs. No sidecar is installed on this computer."
+    },
+    "Ditto manages SN118 Bittensor registration and weight-setting on your behalf, converts α→γ burn, and pays Ditto Credits for frontier model spend — not cash, USD, or fiat payouts.": {
+      "hash": "f8146e548f8069af",
+      "source": "Ditto manages SN118 Bittensor registration and weight-setting on your behalf, converts α→γ burn, and pays Ditto Credits for frontier model spend — not cash, USD, or fiat payouts."
+    },
+    "Downloads the standalone mac-runner binary on demand from pinned releases and verifies its SHA-256 checksum before execution. It is not bundled inside Ditto Desktop.": {
+      "hash": "f32c40cf981dce04",
+      "source": "Downloads the standalone mac-runner binary on demand from pinned releases and verifies its SHA-256 checksum before execution. It is not bundled inside Ditto Desktop."
+    },
+    "Earn Ditto Credits with Mac Compute": {
+      "hash": "57c33b8e59c9e1a3",
+      "source": "Earn Ditto Credits with Mac Compute"
+    },
+    "Enable Ditto Mac Compute": {
+      "hash": "250d566f28aaf9ee",
+      "source": "Enable Ditto Mac Compute"
+    },
+    "Idle-only scheduling": {
+      "hash": "910ce875419fe2e5",
+      "source": "Idle-only scheduling"
+    },
+    "Install & Enable Sidecar": {
+      "hash": "b2175b6b886000e2",
+      "source": "Install & Enable Sidecar"
+    },
+    "Install the Mac Compute sidecar before enabling it.": {
+      "hash": "a37ffb96575918e3",
+      "source": "Install the Mac Compute sidecar before enabling it."
+    },
+    "Integrity:": {
+      "hash": "02a4acd2e4f3bc07",
+      "source": "Integrity:"
+    },
+    "Isolated ephemeral macOS VM workloads": {
+      "hash": "711c359cf1f08ef5",
+      "source": "Isolated ephemeral macOS VM workloads"
+    },
+    "Lifetime: ${{amount}}": {
+      "hash": "4e04cbbef0d8d772",
+      "source": "Lifetime: ${{amount}}"
+    },
+    "Mac Compute off": {
+      "hash": "b3a2a835549552f5",
+      "source": "Mac Compute off"
+    },
+    "Mac Compute paused": {
+      "hash": "351c706b6c651b0a",
+      "source": "Mac Compute paused"
+    },
+    "Mac Compute running": {
+      "hash": "1dcf2117ffddf93d",
+      "source": "Mac Compute running"
+    },
+    "Managed SN118 registration → α burned to γ → Ditto Credits applied toward frontier model spend. No Bittensor wallet required.": {
+      "hash": "dd4342f8c95e4306",
+      "source": "Managed SN118 registration → α burned to γ → Ditto Credits applied toward frontier model spend. No Bittensor wallet required."
+    },
+    "Maximum VM slots": {
+      "hash": "2f992a95afc6d2e4",
+      "source": "Maximum VM slots"
+    },
+    "No signed Mac Compute sidecar release checksum is pinned in this build yet.": {
+      "hash": "44896f199d901c75",
+      "source": "No signed Mac Compute sidecar release checksum is pinned in this build yet."
+    },
+    "On supported Apple Silicon Macs, opt in to share idle compute and earn Ditto Credits toward model usage. Pause or disable sharing, set idle and battery preferences, and choose to run one or two tasks at a time.": {
+      "hash": "191d2587dbf23c45",
+      "source": "On supported Apple Silicon Macs, opt in to share idle compute and earn Ditto Credits toward model usage. Pause or disable sharing, set idle and battery preferences, and choose to run one or two tasks at a time."
+    },
+    "Only accept compute leases while this Mac is idle.": {
+      "hash": "6639503464745f84",
+      "source": "Only accept compute leases while this Mac is idle."
+    },
+    "Opt-In Consent & Risk Acknowledgment": {
+      "hash": "3c9af0c63bec1ed3",
+      "source": "Opt-In Consent & Risk Acknowledgment"
+    },
+    "Opt-in sidecar": {
+      "hash": "3ebaaf22331d51dc",
+      "source": "Opt-in sidecar"
+    },
+    "Pause compute leases automatically when running on battery power.": {
+      "hash": "2adeb3f2f197a95b",
+      "source": "Pause compute leases automatically when running on battery power."
+    },
+    "Pause on battery": {
+      "hash": "e1d9f0ac6a77b31b",
+      "source": "Pause on battery"
+    },
+    "Pending: ${{amount}}": {
+      "hash": "d7f29928ef157120",
+      "source": "Pending: ${{amount}}"
+    },
+    "Power, thermal, network, and beta software risks": {
+      "hash": "ec726ed67700024b",
+      "source": "Power, thermal, network, and beta software risks"
+    },
+    "Rent idle Apple Silicon compute": {
+      "hash": "23539e7b4b86f392",
+      "source": "Rent idle Apple Silicon compute"
+    },
+    "Required Mac Compute risk acknowledgments": {
+      "hash": "c722e825d3258c34",
+      "source": "Required Mac Compute risk acknowledgments"
+    },
+    "Review and confirm each disclosure below before Ditto downloads and starts the standalone mac-runner sidecar.": {
+      "hash": "c492bd83560d4c0d",
+      "source": "Review and confirm each disclosure below before Ditto downloads and starts the standalone mac-runner sidecar."
+    },
+    "Runs ephemeral isolated Apple Silicon macOS VMs using your idle CPU, memory, disk, and bandwidth with Tier 2 host isolation and instant pause or stop controls.": {
+      "hash": "dfb97e368eb138d7",
+      "source": "Runs ephemeral isolated Apple Silicon macOS VMs using your idle CPU, memory, disk, and bandwidth with Tier 2 host isolation and instant pause or stop controls."
+    },
+    "Separate BSL-1.1 sidecar binary": {
+      "hash": "da114a0fae55c8fe",
+      "source": "Separate BSL-1.1 sidecar binary"
+    },
+    "Set up Mac Compute Sidecar…": {
+      "hash": "761f481fd24f6856",
+      "source": "Set up Mac Compute Sidecar…"
+    },
+    "Share idle Apple Silicon compute to earn Ditto Credits for frontier model spend (powered by SN118 α→γ burn; no Bittensor wallet required).": {
+      "hash": "4a06e8658b58afcc",
+      "source": "Share idle Apple Silicon compute to earn Ditto Credits for frontier model spend (powered by SN118 α→γ burn; no Bittensor wallet required)."
+    },
+    "Share idle Mac compute when available": {
+      "hash": "6f9abcd72a54733a",
+      "source": "Share idle Mac compute when available"
+    },
+    "Sidecar download exceeded the safety size limit.": {
+      "hash": "a100df36b837c4fe",
+      "source": "Sidecar download exceeded the safety size limit."
+    },
+    "Sidecar SHA-256 verification failed and the binary was refused. Reinstall to try again.": {
+      "hash": "7eb6b99a16ee737f",
+      "source": "Sidecar SHA-256 verification failed and the binary was refused. Reinstall to try again."
+    },
+    "Sidecar:": {
+      "hash": "af40c662d7f79b67",
+      "source": "Sidecar:"
+    },
+    "Strict SHA-256 verification required before execution (release checksum pending pin)": {
+      "hash": "bf637b781018101c",
+      "source": "Strict SHA-256 verification required before execution (release checksum pending pin)"
+    },
+    "Tier 2 Blocked": {
+      "hash": "6e62d40d74e5ddac",
+      "source": "Tier 2 Blocked"
+    },
+    "Tier 2 isolation checks blocking confidential leases:": {
+      "hash": "5898f731f61f204d",
+      "source": "Tier 2 isolation checks blocking confidential leases:"
+    },
+    "Tier 2 Ready": {
+      "hash": "26913be18eaf6e78",
+      "source": "Tier 2 Ready"
+    },
+    "Uninstall Sidecar": {
+      "hash": "e0462fe20e5c0c13",
+      "source": "Uninstall Sidecar"
+    },
+    "VM slots: {{slots}}": {
+      "hash": "47fa3296234afd27",
+      "source": "VM slots: {{slots}}"
     }
   }
 }
