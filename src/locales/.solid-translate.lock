@@ -79453,6 +79453,18 @@
     "When an update briefly removes the control you’re focused on, Ditto now restores keyboard focus when it returns. Your browser’s scroll position stays put.": {
       "hash": "01e0c6df72bd456c",
       "source": "When an update briefly removes the control you’re focused on, Ditto now restores keyboard focus when it returns. Your browser’s scroll position stays put."
+    },
+    "Chat now shares resize measurements and avoids duplicate layout reads while scrolling, helping conversations stay responsive.": {
+      "hash": "d9a3f5f1d881522e",
+      "source": "Chat now shares resize measurements and avoids duplicate layout reads while scrolling, helping conversations stay responsive."
+    },
+    "Chat performance": {
+      "hash": "a0c5d84189a0dfc0",
+      "source": "Chat performance"
+    },
+    "Smoother chat scrolling": {
+      "hash": "250e351e7a1346fc",
+      "source": "Smoother chat scrolling"
     }
   }
 }
