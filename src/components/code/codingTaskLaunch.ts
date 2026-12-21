@@ -226,7 +226,6 @@ export function byosDefaultRoute(host: SessionHost, harness: string): string {
   if (signedIn === true && routes.includes("native")) return "native"
   const machineDefault = host.inventory?.defaultInference ?? ""
   if (machineDefault && routes.includes(machineDefault)) return machineDefault
-  if (signedIn !== false && routes.includes("native")) return "native"
   if (routes.includes("router")) return "router"
   return routes[0] ?? ""
 }

@@ -16,6 +16,9 @@ import {
   hostLabel,
   machineNeedsEndpoint,
   orderedByosHarnesses,
+  pendingStartKeys,
+  startFingerprint,
+  startOutcomeIsDefinite,
   taskTitleFor,
 } from "@/components/code/codingTaskLaunch"
 import { Button } from "@/components/ui/button"
@@ -74,7 +77,6 @@ function DesktopSubscriptionLauncherInner(props: {
   const [prompt, setPrompt] = createSignal("")
   const [busy, setBusy] = createSignal(false)
   const [errorText, setErrorText] = createSignal<string | null>(null)
-  const [requestId, setRequestId] = createSignal("")
 
   const selectedHost = createMemo<SessionHost | undefined>(() => {
     const list = readyHosts()
@@ -106,10 +108,16 @@ function DesktopSubscriptionLauncherInner(props: {
     () => open(),
     (isOpen) => {
       if (!isOpen) return
-      setRequestId(newRequestId())
       setErrorText(null)
       const host = selectedHost()
       if (host) applyHostDefaults(host)
+    }
+  )
+
+  createEffect(
+    () => (open() ? selectedHost() : undefined),
+    (host) => {
+      if (host && host.id !== hostId()) applyHostDefaults(host)
     }
   )
 
@@ -149,7 +157,6 @@ function DesktopSubscriptionLauncherInner(props: {
   const handleHostChange = (nextHostId: string) => {
     const next = readyHosts().find((h) => h.id === nextHostId)
     if (next) applyHostDefaults(next)
-    setRequestId(newRequestId())
   }
 
   const handleHarnessChange = (nextHarness: string) => {
@@ -157,7 +164,6 @@ function DesktopSubscriptionLauncherInner(props: {
     setHarness(nextHarness)
     if (host) setInference(byosDefaultRoute(host, nextHarness))
     setErrorText(null)
-    setRequestId(newRequestId())
   }
 
   const handleModeChange = (nextMode: SessionMode) => {
@@ -166,12 +172,19 @@ function DesktopSubscriptionLauncherInner(props: {
       setProject(availableProjects()[0] ?? "")
     }
     setErrorText(null)
-    setRequestId(newRequestId())
   }
 
   const canSubmit = createMemo(() => {
     const host = selectedHost()
-    if (busy() || !host || !harness() || !prompt().trim()) return false
+    if (
+      busy() ||
+      !host ||
+      !harness() ||
+      !availableHarnesses().includes(harness()) ||
+      !prompt().trim()
+    ) {
+      return false
+    }
     if (sessionMode() === "coding" && !project()) return false
     if (needsEndpoint() && !endpoint()) return false
     return true
@@ -186,8 +199,23 @@ function DesktopSubscriptionLauncherInner(props: {
     const mode = sessionMode()
     const resolvedProject =
       mode === "chat" ? CHAT_SESSION_PROJECT : project().trim()
-    const reqId = requestId() || newRequestId()
-    setRequestId(reqId)
+    const resolvedEndpoint =
+      needsEndpoint() && endpoint() ? endpoint() : undefined
+    const fp = startFingerprint(
+      {
+        kind: "machine",
+        hostId: host.id,
+        name: hostLabel(host),
+        harness: harness(),
+        project: resolvedProject,
+        ...(inference() ? { inference: inference() } : {}),
+        ...(resolvedEndpoint ? { endpoint: resolvedEndpoint } : {}),
+      },
+      text,
+      false
+    )
+    const reqId = pendingStartKeys.get(fp) ?? newRequestId()
+    pendingStartKeys.set(fp, reqId)
     setBusy(true)
     setErrorText(null)
     try {
@@ -199,8 +227,9 @@ function DesktopSubscriptionLauncherInner(props: {
         title: taskTitleFor(text),
         requestId: reqId,
         ...(inference() ? { inference: inference() } : {}),
-        ...(needsEndpoint() && endpoint() ? { endpoint: endpoint() } : {}),
+        ...(resolvedEndpoint ? { endpoint: resolvedEndpoint } : {}),
       })
+      pendingStartKeys.delete(fp)
       void queryClient?.invalidateQueries({
         queryKey: ["remoteSessionDirectory"],
       })
@@ -209,6 +238,7 @@ function DesktopSubscriptionLauncherInner(props: {
       surfaces.openThread(res.threadId)
       props.onNavigate?.()
     } catch (error) {
+      if (startOutcomeIsDefinite(error)) pendingStartKeys.delete(fp)
       const userFacing = toUserFacingError(error, t, {
         operation: "start desktop session",
       })
@@ -351,7 +381,6 @@ function DesktopSubscriptionLauncherInner(props: {
                     disabled={busy()}
                     onChange={(e) => {
                       setInference(e.currentTarget.value)
-                      setRequestId(newRequestId())
                     }}
                   >
                     <For each={availableRoutes()}>
@@ -380,7 +409,6 @@ function DesktopSubscriptionLauncherInner(props: {
                     disabled={busy() || endpointSlugs().length === 0}
                     onChange={(e) => {
                       setEndpoint(e.currentTarget.value)
-                      setRequestId(newRequestId())
                     }}
                   >
                     <Show when={endpointSlugs().length === 0}>
@@ -393,6 +421,16 @@ function DesktopSubscriptionLauncherInner(props: {
                     </For>
                   </select>
                 </div>
+                <Show when={endpointsQuery.isError}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    class="min-h-11"
+                    onClick={() => void endpointsQuery.refetch()}
+                  >
+                    <T>Retry loading endpoints</T>
+                  </Button>
+                </Show>
               </Show>
 
               <fieldset class="space-y-1.5">
@@ -464,7 +502,6 @@ function DesktopSubscriptionLauncherInner(props: {
                     disabled={busy()}
                     onChange={(e) => {
                       setProject(e.currentTarget.value)
-                      setRequestId(newRequestId())
                     }}
                   >
                     <For each={availableProjects()}>

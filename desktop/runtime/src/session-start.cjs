@@ -698,7 +698,10 @@ class SessionStartHost {
 
   record(frame, requestId, sessionId, pid) {
     const harness = this.inventory?.harnesses.find((entry) => entry.id === frame.harness);
-    const isChatSession = frame.sessionMode === "chat" || frame.project === CHAT_SESSION_PROJECT;
+    const isChatSession =
+      frame.sessionMode === "chat" ||
+      frame.project === CHAT_SESSION_PROJECT ||
+      (frame.sessionMode === undefined && !frame.project);
     const project = isChatSession
       ? null
       : this.inventory?.projects.find(
