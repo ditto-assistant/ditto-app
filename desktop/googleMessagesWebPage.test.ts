@@ -193,3 +193,55 @@ it("loads only a listed thread in a fresh document before returning rows", async
   ).toMatchObject([{ id: "m_3", channelId: "opaque-2", content: "Third" }])
   expect(contents.loadURL).toHaveBeenCalledTimes(1)
 })
+
+it("binds the accessible sender and local time to the visible body", async () => {
+  const contents = pairedFixture()
+  const parts = document.querySelectorAll("mws-text-message-part")
+  parts[0].setAttribute(
+    "aria-label",
+    "Sam Lee said: First. Received on August 14, 2026 at 2:52 PM. End-to-end encrypted."
+  )
+  parts[1].setAttribute(
+    "aria-label",
+    "You said: Second. Sent on August 16, 2026 at 12:03 AM. Delivered."
+  )
+  document
+    .querySelector("mws-messages-list")!
+    .append(document.createElement("mws-message-wrapper"))
+  expect(
+    await probeMessagesPage(contents, {
+      op: "messages",
+      id: "opaque_1=",
+      limit: 2,
+    })
+  ).toMatchObject([
+    {
+      author: { displayName: "Sam Lee" },
+      timestamp: new Date(2026, 7, 14, 14, 52).toISOString(),
+    },
+    {
+      author: { displayName: "You" },
+      timestamp: new Date(2026, 7, 16, 0, 3).toISOString(),
+    },
+  ])
+})
+it("does not attribute mismatched labels or dates from the body", async () => {
+  const contents = pairedFixture()
+  const part = document.querySelector("mws-text-message-part")!
+  part.setAttribute(
+    "aria-label",
+    "Other said: First. Received on August 14, 2026 at 2:52 PM."
+  )
+  part.querySelector("span")!.textContent =
+    "First. Received on August 14, 2026 at 2:52 PM."
+  expect(
+    await probeMessagesPage(contents, {
+      op: "messages",
+      id: "opaque_1=",
+      limit: 2,
+    })
+  ).toMatchObject([
+    { author: { displayName: "Unknown sender" }, timestamp: "" },
+    {},
+  ])
+})
