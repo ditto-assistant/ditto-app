@@ -350,9 +350,9 @@ describe("mac-runner platform guard, manifest, and URL allowlist", () => {
       MAC_RUNNER_SIDECAR_MANIFEST.assets["darwin-arm64"]
     )
     expect(urls).toEqual([
-      "https://github.com/ditto-assistant/mac-runner/releases/download/v0.4.0/mac-runner-darwin-arm64",
-      "https://github.com/omniaura/mac-runner/releases/download/v0.4.0/mac-runner-darwin-arm64",
-      "https://downloads.heyditto.ai/mac-runner/v0.4.0/mac-runner-darwin-arm64",
+      "https://github.com/ditto-assistant/mac-runner/releases/download/v1.26.0/mac-runner-darwin-arm64",
+      "https://github.com/omniaura/mac-runner/releases/download/v1.26.0/mac-runner-darwin-arm64",
+      "https://downloads.heyditto.ai/mac-runner/v1.26.0/mac-runner-darwin-arm64",
     ])
   })
 })
@@ -616,9 +616,19 @@ describe("mac-runner download verification, tamper refusal, and loopback lifecyc
     const dir = makeTempDir()
     const fakeDir = makeTempDir()
     const fake = createFakeSidecarBinary(fakeDir)
+    const unpinnedManifest: MacRunnerSidecarManifest = {
+      ...MAC_RUNNER_SIDECAR_MANIFEST,
+      assets: {
+        "darwin-arm64": {
+          filename: "mac-runner-darwin-arm64",
+          sha256: "",
+        },
+      },
+    }
 
     const packagedManager = new MacRunnerSidecarManager({
       userDataDir: dir,
+      manifest: unpinnedManifest,
       platform: "darwin",
       arch: "arm64",
       isPackaged: true,

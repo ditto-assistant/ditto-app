@@ -119,12 +119,13 @@ export interface MacRunnerSidecarManifest {
 /**
  * Pinned release manifest for the standalone BSL-1.1 `mac-runner` sidecar.
  *
- * Kept fail-closed (`sha256: ""`) until a signed and notarized release digest
- * is pinned; unpackaged local dev/tests may pass `DITTO_DESKTOP_MAC_RUNNER_BIN`
- * or an explicit test manifest.
+ * The SHA-256 digest below was verified against the public `v1.26.0` release
+ * of `ditto-assistant/mac-runner`, signed with Developer ID Application
+ * (Omni Aura LLC, Team ID `HS4W876DT9`) with Hardened Runtime enabled and
+ * notarized by Apple.
  */
 export const MAC_RUNNER_SIDECAR_MANIFEST: MacRunnerSidecarManifest = {
-  version: "v0.4.0",
+  version: "v1.26.0",
   license: "BSL-1.1",
   repo: "ditto-assistant/mac-runner",
   fallbackRepos: ["omniaura/mac-runner"],
@@ -132,7 +133,8 @@ export const MAC_RUNNER_SIDECAR_MANIFEST: MacRunnerSidecarManifest = {
   assets: {
     "darwin-arm64": {
       filename: "mac-runner-darwin-arm64",
-      sha256: "",
+      sha256:
+        "04509447560686e51966dac12f2f5f6f5ba6177ae4a2852a2c871aea20937201",
     },
   },
 }
