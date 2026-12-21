@@ -83,6 +83,7 @@ import BackToAgents from "./BackToAgents"
 import { BrandIcon } from "./Brand"
 import AgentRowMenu from "./AgentRowMenu"
 import ChatAppsSection from "./ChatAppsSection"
+import DesktopSubscriptionLauncher from "./DesktopSubscriptionLauncher"
 import GroupChatsSection from "@/components/group-chat/GroupChatsSection"
 import { activeGroupChatId } from "@/lib/groupChatState"
 import { useSidebarContextMenus } from "./contextMenus/useSidebarContextMenus"
@@ -1277,6 +1278,10 @@ export default function BotSidebar(props: {
               onNavigate={props.onNavigate}
             />
             <GroupChatsSection
+              mobile={props.mobile}
+              onNavigate={props.onNavigate}
+            />
+            <DesktopSubscriptionLauncher
               mobile={props.mobile}
               onNavigate={props.onNavigate}
             />

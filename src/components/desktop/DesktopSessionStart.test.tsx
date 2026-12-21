@@ -251,7 +251,7 @@ describe("DesktopSessionStart", () => {
     )
     expect(api.status).toHaveBeenCalledWith("u-1")
     const toggle = screen.getByRole("switch", {
-      name: "Let Ditto start coding sessions on this computer",
+      name: "Let mobile and web start remote chat & coding sessions here",
     }) as HTMLInputElement
     expect(toggle.checked).toBe(false)
     expect(
@@ -264,7 +264,7 @@ describe("DesktopSessionStart", () => {
     const { api } = setupBridge(makeStatus())
     mount()
     const toggle = await screen.findByRole("switch", {
-      name: "Let Ditto start coding sessions on this computer",
+      name: "Let mobile and web start remote chat & coding sessions here",
     })
     await waitFor(() =>
       expect((toggle as HTMLInputElement).disabled).toBe(false)
@@ -294,7 +294,7 @@ describe("DesktopSessionStart", () => {
       screen.getByTestId("desktop-session-start-harnesses")
     ).getAllByRole("listitem")
     expect(rows.map((row) => row.textContent)).toEqual([
-      "Claude CodeDitto Router, CLIProxy (models: 1), Own sign-in (models: 2)Ready",
+      "Claude CodeDitto Router, CLIProxy (models: 1), Own sign-in (models: 2)Signed in · Ready",
       "CodexDitto RouterNot signed in",
       "CursorDitto can't start it yet",
       "PiNot installed",
@@ -322,7 +322,9 @@ describe("DesktopSessionStart", () => {
     )
     expect(
       screen.getByTestId("desktop-session-start-projects").textContent
-    ).toBe("None yet. Choose one under Local project & coding engine.")
+    ).toBe(
+      "None yet. Chat sessions work now; choose a folder under Local project & coding engine for coding sessions."
+    )
     expect(
       screen.getByTestId("desktop-session-start-cliproxy").textContent
     ).toBe("Not running")
@@ -423,7 +425,7 @@ describe("DesktopSessionStart", () => {
     expect(screen.queryByTestId("desktop-session-start-permission")).toBeNull()
 
     const toggle = await screen.findByRole("switch", {
-      name: "Let Ditto start coding sessions on this computer",
+      name: "Let mobile and web start remote chat & coding sessions here",
     })
     await waitFor(() =>
       expect((toggle as HTMLInputElement).disabled).toBe(false)
@@ -518,5 +520,49 @@ describe("DesktopSessionStart", () => {
     await waitFor(() => expect(api.status).toHaveBeenCalledWith("u-2"))
     await Promise.resolve()
     expect(toastError).not.toHaveBeenCalled()
+  })
+
+  it("shows Gemini native subscription CLI and labels chat-mode sessions as Ditto Chat", async () => {
+    setupBridge(
+      makeStatus({
+        enabled: true,
+        inventoryState: "ready",
+        inventory: inventory({
+          projects: [],
+          harnesses: [
+            {
+              id: "gemini",
+              name: "Gemini",
+              installed: true,
+              signedIn: true,
+              startable: true,
+              inference: ["native"],
+              models: { native: ["gemini-2.5-pro"] },
+            },
+          ],
+        }),
+        sessions: [
+          session({
+            harness: "gemini",
+            harnessName: "Gemini",
+            project: "__ditto_chat__",
+            sessionMode: "chat",
+            model: "gemini-2.5-pro",
+            inference: "native",
+            title: "Morning planning",
+          }),
+        ],
+      })
+    )
+    mount()
+    const rows = within(
+      await screen.findByTestId("desktop-session-start-harnesses")
+    ).getAllByRole("listitem")
+    expect(rows.map((row) => row.textContent)).toEqual([
+      "GeminiOwn sign-in (models: 1)Signed in · Ready",
+    ])
+    const sessionRow = screen.getByTestId("desktop-session-start-session")
+    expect(sessionRow.textContent).toContain("Ditto Chat · Own sign-in")
+    expect(sessionRow.textContent).not.toContain("__ditto_chat__")
   })
 })

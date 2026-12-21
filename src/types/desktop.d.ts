@@ -481,6 +481,7 @@ export interface DesktopSessionStartSession {
   harness: string
   harnessName: string | null
   project: string
+  sessionMode?: "chat" | "coding"
   model: string | null
   inference: DesktopSessionStartRoute | null
   permissionMode: string
