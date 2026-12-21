@@ -102,6 +102,7 @@ const CANONICAL_APP_SLUG_TO_INTERNAL: Readonly<Record<string, string>> = {
   "google-workspace": "__google_workspace",
   google_workspace: "__google_workspace",
   __google_workspace: "__google_workspace",
+  "youtube-analytics": "youtube-analytics",
   google: "__google",
   __google: "__google",
   obsidian: "obsidian",
