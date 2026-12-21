@@ -79717,6 +79717,146 @@
     "Press Escape in a filled text field to keep your draft and leave the field, or clear a search. Press Escape again to close Settings.": {
       "hash": "db04541c8d4a2109",
       "source": "Press Escape in a filled text field to keep your draft and leave the field, or clear a search. Press Escape again to close Settings."
+    },
+    "Attestation challenge expired": {
+      "hash": "40644b3083f12a8f",
+      "source": "Attestation challenge expired"
+    },
+    "Check your VM slot settings and try syncing again.": {
+      "hash": "62be3dd1075cd860",
+      "source": "Check your VM slot settings and try syncing again."
+    },
+    "Confirm all four Mac Compute risk acknowledgments before enrolling this Mac.": {
+      "hash": "d60a215686d48b10",
+      "source": "Confirm all four Mac Compute risk acknowledgments before enrolling this Mac."
+    },
+    "Couldn't sync Ditto Mac Compute": {
+      "hash": "2bd1223ab8d6898f",
+      "source": "Couldn't sync Ditto Mac Compute"
+    },
+    "Ditto couldn't verify this Mac's Secure Enclave signature. Make sure the signed mac-runner sidecar is running and try re-attesting.": {
+      "hash": "4ca9752107b34ffa",
+      "source": "Ditto couldn't verify this Mac's Secure Enclave signature. Make sure the signed mac-runner sidecar is running and try re-attesting."
+    },
+    "Hardware attestation verification failed": {
+      "hash": "207f0c034559a035",
+      "source": "Hardware attestation verification failed"
+    },
+    "Invalid Mac Compute settings": {
+      "hash": "9797acec9539386a",
+      "source": "Invalid Mac Compute settings"
+    },
+    "Last synced: {{time}}": {
+      "hash": "33a166e714eae7c6",
+      "source": "Last synced: {{time}}"
+    },
+    "Mac Compute consent is required": {
+      "hash": "718b4d3f6e37054c",
+      "source": "Mac Compute consent is required"
+    },
+    "Mac Compute is unavailable right now": {
+      "hash": "d3438bd9757aae8b",
+      "source": "Mac Compute is unavailable right now"
+    },
+    "Mac Compute now syncs your enrolled Mac with your Ditto account. Check your registration status, pending and lifetime Ditto Credits, and when your Mac last synced in Mac Compute settings.": {
+      "hash": "e8e56d8cbbe87332",
+      "source": "Mac Compute now syncs your enrolled Mac with your Ditto account. Check your registration status, pending and lifetime Ditto Credits, and when your Mac last synced in Mac Compute settings."
+    },
+    "Managed SN118 Pool: Shadow Mode (0% live emissions). α burned to γ converts to Ditto Credits toward frontier model spend. No Bittensor wallet required.": {
+      "hash": "2ce731102f794625",
+      "source": "Managed SN118 Pool: Shadow Mode (0% live emissions). α burned to γ converts to Ditto Credits toward frontier model spend. No Bittensor wallet required."
+    },
+    "Node:": {
+      "hash": "af037468786b9e51",
+      "source": "Node:"
+    },
+    "Not synced yet": {
+      "hash": "c10529851ad89bd3",
+      "source": "Not synced yet"
+    },
+    "Offline / Sync Error": {
+      "hash": "022ebf565a33c299",
+      "source": "Offline / Sync Error"
+    },
+    "Pending sync": {
+      "hash": "e45ceb73ca49c698",
+      "source": "Pending sync"
+    },
+    "Pending Tier 2 Verification": {
+      "hash": "4df707d620c444d1",
+      "source": "Pending Tier 2 Verification"
+    },
+    "Re-attest & Sync": {
+      "hash": "24151714371edb5d",
+      "source": "Re-attest & Sync"
+    },
+    "Re-attest and sync to enroll this Mac again.": {
+      "hash": "3957bb7edac0222a",
+      "source": "Re-attest and sync to enroll this Mac again."
+    },
+    "Re-attest and sync to register this Mac with Ditto.": {
+      "hash": "6b836034251a3fae",
+      "source": "Re-attest and sync to register this Mac with Ditto."
+    },
+    "Registered (Shadow / Tier 2)": {
+      "hash": "e99defc74b683a77",
+      "source": "Registered (Shadow / Tier 2)"
+    },
+    "Retry sync": {
+      "hash": "b6d7d34f682d96fd",
+      "source": "Retry sync"
+    },
+    "Revoke Mac Compute from the other Ditto account before enrolling this computer here.": {
+      "hash": "b3093994f931b7bf",
+      "source": "Revoke Mac Compute from the other Ditto account before enrolling this computer here."
+    },
+    "See your Mac Compute account activity": {
+      "hash": "b84f31a069917064",
+      "source": "See your Mac Compute account activity"
+    },
+    "Sync Mac Compute status and Ditto Credits": {
+      "hash": "b5936d31388e1da3",
+      "source": "Sync Mac Compute status and Ditto Credits"
+    },
+    "Syncing…": {
+      "hash": "8a046cc90ab0a981",
+      "source": "Syncing…"
+    },
+    "That verification challenge expired or was already used. Re-attest to sync with a fresh challenge.": {
+      "hash": "3ee52889b517bbe4",
+      "source": "That verification challenge expired or was already used. Re-attest to sync with a fresh challenge."
+    },
+    "This Mac Compute node was revoked": {
+      "hash": "2f9c429cd327b0c2",
+      "source": "This Mac Compute node was revoked"
+    },
+    "This Mac is linked to another account": {
+      "hash": "868de48c007303d2",
+      "source": "This Mac is linked to another account"
+    },
+    "This Mac isn't enrolled yet": {
+      "hash": "7bc533167a378497",
+      "source": "This Mac isn't enrolled yet"
+    },
+    "Tier 2 Verified": {
+      "hash": "db99c6c5900ec539",
+      "source": "Tier 2 Verified"
+    },
+    "Too many sync requests": {
+      "hash": "0e38026e1e1ade01",
+      "source": "Too many sync requests"
+    },
+    "Try syncing again in a few minutes.": {
+      "hash": "94886cc15de57932",
+      "source": "Try syncing again in a few minutes."
+    },
+    "Try syncing again in a moment.": {
+      "hash": "7ef8a7051ff79a88",
+      "source": "Try syncing again in a moment."
+    },
+    "Wait a moment, then sync Mac Compute again.": {
+      "hash": "b7d7d545c08d2770",
+      "source": "Wait a moment, then sync Mac Compute again."
     }
   }
 }
