@@ -2055,13 +2055,13 @@ button.person-row {
   font-weight: 800;
 }
 
-.friend-profile-hero h1,
+.friend-profile-hero :is(h1, h2),
 .friend-profile-hero p,
 .friend-profile-danger p {
   margin: 0;
 }
 
-.friend-profile-hero h1 {
+.friend-profile-hero :is(h1, h2) {
   margin-top: 8px;
   font-size: 24px;
   line-height: 1.1;
@@ -15346,7 +15346,7 @@ html:has(.product-shell) .solid-grab-badge {
   object-fit: cover;
 }
 
-.profile-card h1 {
+.profile-card h2 {
   margin: 9px 0 1px;
   font-size: 22px;
   font-weight: 740;
