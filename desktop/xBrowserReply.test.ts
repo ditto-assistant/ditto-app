@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest"
 import { ReplyBlocked, XBrowserReplyDriver } from "./xBrowserReply"
 import type { BrowserRuntime } from "./localBrowser"
 
-function fixture() {
+function fixture(native = false) {
   const parent = "2133977087069344236"
   const dom = (
     globalThis as unknown as {
@@ -17,12 +17,20 @@ function fixture() {
  <section><div data-testid="UserAvatar-Container-chosen"></div>
  <div role="textbox" data-testid="tweetTextarea_0" contenteditable="true" tabindex="0"></div>
  <button data-testid="tweetButtonInline">Reply</button></section></main>`
+  if (native)
+    document.body.innerHTML = `<nav><a aria-label="Profile" href="/chosen"></a></nav>
+    <main><article><a href="/quote/status/123">Quoted</a><a href="/author/status/${parent}">Today</a>
+    <form><a href="/chosen"><img></a><textarea aria-label="Post your reply"></textarea>
+    <button type="button">Reply</button></form></article></main>`
   Object.defineProperty(window.HTMLElement.prototype, "getClientRects", {
     configurable: true,
     value: () => [{}],
   })
-  const editor = document.querySelector<HTMLElement>("[role=textbox]")!
-  editor.innerText = "\n"
+  const editor = document.querySelector<HTMLElement>("[role=textbox],textarea")!
+  if (native)
+    document.querySelector<HTMLButtonElement>("main button")!.innerText =
+      "Reply"
+  else editor.innerText = "\n"
   const sent = vi.fn(() => {
     document.body.insertAdjacentHTML(
       "beforeend",
@@ -62,7 +70,9 @@ function fixture() {
         }
         case "Input.insertText":
           expect(document.activeElement).toBe(editor)
-          editor.innerText = String(params.text)
+          if (editor instanceof HTMLTextAreaElement)
+            editor.value = String(params.text)
+          else editor.innerText = String(params.text)
           break
       }
     }
@@ -84,6 +94,42 @@ describe("approved browser replies", () => {
     expect(sendCdp).toHaveBeenCalledWith("Target.closeTarget", {
       targetId: "new",
     })
+  })
+  it("submits once through the native inline reply form", async () => {
+    const { driver, input, sent } = fixture(true)
+    expect(await driver.send(input)).toBe("2222")
+    expect(sent).toHaveBeenCalledTimes(1)
+  })
+  it.each([
+    "avatar",
+    "draft",
+    "parent",
+    "attachment",
+    "duplicate",
+    "dialog",
+    "changed text",
+  ])("blocks unsafe native replies for %s", async (reason) => {
+    const { driver, input, sent, document, editor, controller } = fixture(true)
+    const form = document.querySelector("form")!
+    if (reason === "avatar") form.querySelector("a")!.href = "/other"
+    if (reason === "draft") (editor as HTMLTextAreaElement).value = "prior"
+    if (reason === "parent")
+      document.querySelector("article a:last-of-type")!.remove()
+    if (reason === "attachment") form.append(document.createElement("img"))
+    if (reason === "duplicate") {
+      const other = document.createElement("button")
+      other.innerText = "Reply"
+      form.append(other)
+    }
+    if (reason === "dialog")
+      form.insertAdjacentHTML("afterend", '<div role="dialog"></div>')
+    if (reason === "changed text")
+      input.beforeClick.mockImplementation(() => {
+        ;(editor as HTMLTextAreaElement).value = "edited"
+      })
+    await expect(driver.send(input)).rejects.toThrow()
+    expect(sent).not.toHaveBeenCalled()
+    controller.abort()
   })
   it("switches only through the matching account chooser entry", async () => {
     const { driver, document, input, sent } = fixture()
