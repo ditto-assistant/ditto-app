@@ -749,6 +749,18 @@ tester.run("no-local-focus-restore", rule("no-local-focus-restore"), {
       code: `const active = document.activeElement
         if (active instanceof HTMLElement && active !== document.body) keep(active)`,
     },
+    {
+      filename: "src/components/files/FilePreview.tsx",
+      code: `function rowReady(active, row) {
+        if (active !== document.body && row.isConnected) return true
+        return false
+      }`,
+    },
+    {
+      filename: "packages/video-engine/src/record-lib.ts",
+      code: `const el = document.activeElement
+        if (!el || el === document.body) return null`,
+    },
   ],
   invalid: [
     {
@@ -769,7 +781,10 @@ tester.run("no-local-focus-restore", rule("no-local-focus-restore"), {
         const active = document.activeElement
         return !active || active === document.body || !!active.closest("[inert]")
       }`,
-      errors: [{ messageId: "localFocusRestore" }],
+      errors: [
+        { messageId: "localFocusRestore" },
+        { messageId: "localFocusRestore" },
+      ],
     },
     {
       filename: "src/components/SubjectSurface.tsx",
@@ -777,6 +792,28 @@ tester.run("no-local-focus-restore", rule("no-local-focus-restore"), {
         const active = document.activeElement
         return !active || active === document.body
       }`,
+      errors: [
+        { messageId: "localFocusRestore" },
+        { messageId: "localFocusRestore" },
+      ],
+    },
+    {
+      filename: "src/components/notifications/NotificationsPanel.tsx",
+      code: `function isFocusDropped() {
+        const active = document.activeElement
+        return !active || active === document.body || !!active.closest("[inert]")
+      }`,
+      errors: [
+        { messageId: "localFocusRestore" },
+        { messageId: "localFocusRestore" },
+      ],
+    },
+    {
+      filename: "src/components/files/FilePreview.tsx",
+      code: `const active = document.activeElement
+        if (!active || active === document.body || active === document.documentElement) {
+          rootRef.focus({ preventScroll: true })
+        }`,
       errors: [{ messageId: "localFocusRestore" }],
     },
   ],

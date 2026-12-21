@@ -18,6 +18,7 @@ import {
 import { requestFiles } from "@/hooks/useHomeScreen"
 import { showChat } from "@/components/files/cardSurfaceState"
 import { requestFilePreview } from "@/lib/filePreview"
+import { isFocusDropped } from "@/lib/restoreFocusIfDropped"
 import { msg, T, useT } from "@/i18n"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { closeContextPane } from "./contextPaneNavigation"
@@ -132,12 +133,7 @@ export default function ContextRightPane(
       }
       const timer = window.setTimeout(() => {
         if (!disposed && paneRef?.isConnected && directory.previewTarget()) {
-          const active = document.activeElement
-          if (
-            !active ||
-            active === document.body ||
-            active === document.documentElement
-          ) {
+          if (isFocusDropped()) {
             const previewRoot =
               paneRef.querySelector<HTMLElement>(".file-preview")
             const fallback =

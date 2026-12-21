@@ -1842,7 +1842,9 @@ export const WorkflowEditor: Component<{
   // title instead. A field that took focus itself (a chat draft's "What
   // should change?") keeps it.
   let viewHeading: HTMLHeadingElement | undefined
-  onSettled(() => scheduleRestoreFocusIfDropped(() => viewHeading))
+  onSettled(() =>
+    scheduleRestoreFocusIfDropped(() => viewHeading, { preventScroll: true })
+  )
 
   const showRefusal = (err: unknown) => {
     const raw = workflowInvalidReason(err)

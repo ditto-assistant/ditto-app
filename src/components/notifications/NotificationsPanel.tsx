@@ -1183,7 +1183,7 @@ function focusPendingSurface(): void {
   )
   if (!tab) return
   surfaceFocusPending = false
-  restoreFocusIfDropped(tab)
+  restoreFocusIfDropped(tab, { preventScroll: true })
 }
 function requestSurfaceFocus(): void {
   surfaceFocusPending = true
@@ -1352,7 +1352,9 @@ export const NotificationsSurface: Component<{ onDone?: () => void }> = (
   const done = () => {
     surfaceFocusPending = false
     props.onDone?.()
-    scheduleRestoreFocusIfDropped(() => notificationsTrigger())
+    scheduleRestoreFocusIfDropped(() => notificationsTrigger(), {
+      preventScroll: true,
+    })
   }
   return (
     <section

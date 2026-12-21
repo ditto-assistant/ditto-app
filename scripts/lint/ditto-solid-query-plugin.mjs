@@ -1492,15 +1492,7 @@ function isDocumentBody(node) {
   )
 }
 
-function isActiveElementRead(node) {
-  if (!node) return false
-  if (
-    node.type === "Identifier" ||
-    node.type === "IdentifierReference" ||
-    node.type === "BindingIdentifier"
-  ) {
-    return /^(?:active|activeElement)$/.test(node.name)
-  }
+function isDocumentActiveElement(node) {
   return (
     isMemberExpression(node) &&
     isNamedIdentifier(node.object, "document") &&
@@ -1508,28 +1500,160 @@ function isActiveElementRead(node) {
   )
 }
 
-function isCopiedDroppedFocusGuard(node) {
-  if (node?.type !== "IfStatement") return false
-  const test = node.test
-  if (test?.type !== "LogicalExpression") return false
-
-  if (test.operator === "&&") {
-    const parts = []
-    const walk = (expr) => {
-      if (expr?.type === "LogicalExpression" && expr.operator === "&&") {
-        walk(expr.left)
-        walk(expr.right)
-        return
+function identifierResolvesToActiveElement(context, node) {
+  if (!node) return false
+  if (isDocumentActiveElement(node)) return true
+  if (
+    node.type !== "Identifier" &&
+    node.type !== "IdentifierReference" &&
+    node.type !== "BindingIdentifier"
+  ) {
+    return false
+  }
+  const ancestors = context.sourceCode.getAncestors(node)
+  for (let i = ancestors.length - 1; i >= 0; i--) {
+    const ancestor = ancestors[i]
+    const body = Array.isArray(ancestor.body)
+      ? ancestor.body
+      : ancestor.body?.body
+    if (!Array.isArray(body)) continue
+    for (const stmt of body) {
+      if (stmt.type !== "VariableDeclaration") continue
+      for (const decl of stmt.declarations ?? []) {
+        if (nodeName(decl.id) === node.name) {
+          return isDocumentActiveElement(decl.init)
+        }
       }
-      parts.push(expr)
     }
-    walk(test)
-    const comparesBody = parts.some(
-      (part) =>
-        part?.type === "BinaryExpression" &&
-        (part.operator === "!==" || part.operator === "!=") &&
-        ((isActiveElementRead(part.left) && isDocumentBody(part.right)) ||
-          (isDocumentBody(part.left) && isActiveElementRead(part.right)))
+  }
+  return false
+}
+
+function flattenLogical(expr, operator, parts = []) {
+  if (expr?.type === "LogicalExpression" && expr.operator === operator) {
+    flattenLogical(expr.left, operator, parts)
+    flattenLogical(expr.right, operator, parts)
+    return parts
+  }
+  parts.push(expr)
+  return parts
+}
+
+function isActiveElementBodyCompare(part, context, operators) {
+  return (
+    part?.type === "BinaryExpression" &&
+    operators.includes(part.operator) &&
+    ((identifierResolvesToActiveElement(context, part.left) &&
+      isDocumentBody(part.right)) ||
+      (isDocumentBody(part.left) &&
+        identifierResolvesToActiveElement(context, part.right)))
+  )
+}
+
+function isDocumentElement(node) {
+  return (
+    isMemberExpression(node) &&
+    isNamedIdentifier(node.object, "document") &&
+    node.property?.name === "documentElement"
+  )
+}
+
+function isNegatedActiveElement(part, context) {
+  return (
+    part?.type === "UnaryExpression" &&
+    part.operator === "!" &&
+    identifierResolvesToActiveElement(context, part.argument)
+  )
+}
+
+function isInertClosest(part) {
+  let call = part
+  while (call?.type === "UnaryExpression") call = call.argument
+  const callee = call?.callee
+  return (
+    (call?.type === "CallExpression" ||
+      call?.type === "OptionalCallExpression") &&
+    isMemberExpression(callee) &&
+    callee.property?.name === "closest"
+  )
+}
+
+function isDroppedFocusOrChain(expr, context) {
+  if (expr?.type !== "LogicalExpression" || expr.operator !== "||") return false
+  const parts = flattenLogical(expr, "||")
+  const comparesBody = parts.some((part) =>
+    isActiveElementBodyCompare(part, context, ["===", "=="])
+  )
+  const droppedSignal = parts.some((part) => {
+    if (isNegatedActiveElement(part, context) || isInertClosest(part)) {
+      return true
+    }
+    return (
+      part?.type === "BinaryExpression" &&
+      (part.operator === "===" || part.operator === "==") &&
+      ((identifierResolvesToActiveElement(context, part.left) &&
+        isDocumentElement(part.right)) ||
+        (isDocumentElement(part.left) &&
+          identifierResolvesToActiveElement(context, part.right)))
+    )
+  })
+  return comparesBody && droppedSignal
+}
+
+function findDroppedFocusOrChain(expr, context) {
+  if (!expr || typeof expr !== "object") return false
+  if (isDroppedFocusOrChain(expr, context)) return true
+  if (expr.type === "LogicalExpression" || expr.type === "UnaryExpression") {
+    return (
+      findDroppedFocusOrChain(expr.left, context) ||
+      findDroppedFocusOrChain(expr.right, context) ||
+      findDroppedFocusOrChain(expr.argument, context)
+    )
+  }
+  return false
+}
+
+function nodeCallsFocus(node) {
+  if (!node || typeof node !== "object") return false
+  if (Array.isArray(node)) return node.some(nodeCallsFocus)
+  if (
+    node.type === "CallExpression" ||
+    node.type === "OptionalCallExpression"
+  ) {
+    const callee = node.callee
+    if (
+      callee?.type === "Identifier" ||
+      callee?.type === "IdentifierReference"
+    ) {
+      if (callee.name === "focus") return true
+    }
+    if (isMemberExpression(callee) && callee.property?.name === "focus") {
+      return true
+    }
+  }
+  for (const key of Object.keys(node)) {
+    if (
+      key === "parent" ||
+      key === "loc" ||
+      key === "range" ||
+      key === "start" ||
+      key === "end"
+    ) {
+      continue
+    }
+    if (nodeCallsFocus(node[key])) return true
+  }
+  return false
+}
+
+function isCopiedDroppedFocusGuard(node, context) {
+  const test = node?.type === "IfStatement" ? node.test : node
+  if (!test) return false
+
+  if (test.type === "LogicalExpression" && test.operator === "&&") {
+    const parts = flattenLogical(test, "&&")
+    const comparesBody = parts.some((part) =>
+      isActiveElementBodyCompare(part, context, ["!==", "!="])
     )
     const checksConnected = parts.some(
       (part) =>
@@ -1538,7 +1662,18 @@ function isCopiedDroppedFocusGuard(node) {
     if (comparesBody && checksConnected) return true
   }
 
-  return false
+  if (!findDroppedFocusOrChain(test, context)) return false
+  if (node?.type === "IfStatement") return nodeCallsFocus(node.consequent)
+  return true
+}
+
+function isLocalFocusRestoreName(name) {
+  return (
+    /focusWasDropped$/i.test(name) ||
+    /^(?:isFocusDropped|restoreFocusIfDropped|scheduleRestoreFocusIfDropped)$/.test(
+      name
+    )
+  )
 }
 
 const noLocalFocusRestoreRule = {
@@ -1560,19 +1695,23 @@ const noLocalFocusRestoreRule = {
     return {
       FunctionDeclaration(node) {
         const name = nodeName(node.id)
-        if (/focusWasDropped$/i.test(name)) {
+        if (isLocalFocusRestoreName(name)) {
           context.report({ node: node.id, messageId: "localFocusRestore" })
         }
       },
       VariableDeclarator(node) {
         const name = nodeName(node.id)
-        if (/focusWasDropped$/i.test(name)) {
+        if (isLocalFocusRestoreName(name)) {
           context.report({ node: node.id, messageId: "localFocusRestore" })
         }
       },
       IfStatement(node) {
-        if (!isCopiedDroppedFocusGuard(node)) return
+        if (!isCopiedDroppedFocusGuard(node, context)) return
         context.report({ node: node.test, messageId: "localFocusRestore" })
+      },
+      ReturnStatement(node) {
+        if (!isCopiedDroppedFocusGuard(node.argument, context)) return
+        context.report({ node: node.argument, messageId: "localFocusRestore" })
       },
     }
   },

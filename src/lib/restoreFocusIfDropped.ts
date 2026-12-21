@@ -6,13 +6,15 @@ export function isFocusDropped(
     !active ||
     active === document.body ||
     active === document.documentElement ||
-    !(active instanceof HTMLElement) ||
+    !(active instanceof Element) ||
     !active.isConnected ||
     active.closest("[inert]")
   ) {
     return true
   }
-  return extraDropped?.(active) ?? false
+  return active instanceof HTMLElement
+    ? (extraDropped?.(active) ?? false)
+    : false
 }
 
 export function restoreFocusIfDropped(
@@ -24,9 +26,7 @@ export function restoreFocusIfDropped(
 ): boolean {
   if (!isFocusDropped(options?.extraDropped)) return false
   if (!target?.isConnected) return false
-  target.focus(
-    options?.preventScroll === false ? undefined : { preventScroll: true }
-  )
+  target.focus(options?.preventScroll ? { preventScroll: true } : undefined)
   return document.activeElement === target
 }
 

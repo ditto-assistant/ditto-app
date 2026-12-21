@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   isFocusDropped,
   restoreFocusIfDropped,
@@ -48,6 +48,27 @@ describe("restoreFocusIfDropped", () => {
     expect(isFocusDropped()).toBe(true)
     expect(restoreFocusIfDropped(fallback)).toBe(true)
     expect(document.activeElement).toBe(fallback)
+  })
+
+  it("does not treat a focused SVG element as dropped focus", () => {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg")
+    svg.setAttribute("tabindex", "0")
+    const fallback = document.createElement("button")
+    document.body.append(svg, fallback)
+    svg.focus()
+
+    expect(document.activeElement).toBe(svg)
+    expect(isFocusDropped()).toBe(false)
+    expect(restoreFocusIfDropped(fallback)).toBe(false)
+    expect(document.activeElement).toBe(svg)
+  })
+
+  it("lets the browser scroll the restored control into view by default", () => {
+    const fallback = document.createElement("button")
+    document.body.append(fallback)
+    const focus = vi.spyOn(fallback, "focus")
+    restoreFocusIfDropped(fallback)
+    expect(focus).toHaveBeenCalledWith(undefined)
   })
 
   it("schedules the restore for the next frame", async () => {
