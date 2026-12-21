@@ -788,6 +788,13 @@ tester.run("no-local-focus-restore", rule("no-local-focus-restore"), {
           button.addEventListener("click", () => other.focus())
         }`,
     },
+    {
+      filename: "src/components/files/FilePreview.tsx",
+      code: `const active = document.activeElement
+        function handler({ active }) {
+          return !active || active === document.body
+        }`,
+    },
   ],
   invalid: [
     {
@@ -856,6 +863,14 @@ tester.run("no-local-focus-restore", rule("no-local-focus-restore"), {
       code: `const active = document.activeElement
         if (!active || active === document.body) {
           ;(() => rootRef.focus({ preventScroll: true }))()
+        }`,
+      errors: [{ messageId: "localFocusRestore" }],
+    },
+    {
+      filename: "src/components/workflows/WorkflowEditor.tsx",
+      code: `function focusStillLive() {
+          const active = document.activeElement
+          return active !== document.body && active.isConnected
         }`,
       errors: [{ messageId: "localFocusRestore" }],
     },

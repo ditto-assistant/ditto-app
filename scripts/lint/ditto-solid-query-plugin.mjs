@@ -1517,7 +1517,9 @@ function identifierResolvesToActiveElement(context, node) {
       (ancestor.type === "FunctionDeclaration" ||
         ancestor.type === "FunctionExpression" ||
         ancestor.type === "ArrowFunctionExpression") &&
-      (ancestor.params ?? []).some((param) => paramName(param) === node.name)
+      (ancestor.params ?? []).some((param) =>
+        patternBindsName(param, node.name)
+      )
     ) {
       return false
     }
@@ -1535,12 +1537,6 @@ function identifierResolvesToActiveElement(context, node) {
     }
   }
   return false
-}
-
-function paramName(param) {
-  if (param?.type === "AssignmentPattern") return nodeName(param.left)
-  if (param?.type === "RestElement") return nodeName(param.argument)
-  return nodeName(param)
 }
 
 function flattenLogical(expr, operator, parts = []) {
@@ -1725,7 +1721,7 @@ function isCopiedDroppedFocusGuard(node, context) {
   if (!test) return false
 
   if (
-    node?.type === "IfStatement" &&
+    (node?.type === "IfStatement" || node?.type === "ReturnStatement") &&
     test.type === "LogicalExpression" &&
     test.operator === "&&"
   ) {
