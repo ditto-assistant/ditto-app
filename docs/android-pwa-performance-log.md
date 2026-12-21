@@ -465,3 +465,60 @@ Note: `Chat (from Code)` still exhibits `146` style recalcs / `143` layouts duri
 
 - **Real Android device / installed PWA**: Measured in headless Chromium with Pixel 7 mobile emulation and 4x CPU throttling against the simulator build, not on a physical Android phone.
 - **Long-thread scroll DOM depth**: `sim-history-long` rendered `6` DOM rows in the initial viewport, so scroll jank at 100+ hydrated rows was not exercised.
+
+---
+
+## Run 10 (2026-12-21)
+
+- **Environment**: Boat sandbox `bx_hp6zd8zu` (`ditto-build-garden-peyton-large-90df6b`, `large`, 8 vCPU / 16 GB, AMD EPYC), Chromium headless via Playwright 1.66.1, Android Pixel 7 viewport (`412x915`, `isMobile: true`, `hasTouch: true`), `4x` CPU throttle (`Emulation.setCPUThrottlingRate`), 3 runs per measurement.
+- **Probe scripts**: `scripts/tests/android-pwa-perf-probe.ts` and `scripts/tests/simulator-hidden-views-audit.ts` (`1440x900` desktop viewport).
+
+### Baseline Numbers (3-run medians)
+
+| Flow                               |           Click-to-visible (ms) | Long tasks (>50 ms) |     Long task max (ms) |    Input delay p95 (ms) |                       Scroll jank (>32 ms / >50 ms) |
+| ---------------------------------- | ------------------------------: | ------------------: | ---------------------: | ----------------------: | --------------------------------------------------: |
+| New-agent button                   | 688.56 (range 445.96 to 741.05) |                   3 | 264 (range 184 to 283) |                     n/a |                                                 n/a |
+| Agent switching                    | 472.06 (range 276.67 to 667.51) |                   3 | 192 (range 126 to 255) |                     n/a |                                                 n/a |
+| Thread open (`sim-history-long`)   | 645.74 (range 483.95 to 905.96) |                   2 | 402 (range 281 to 514) |                     n/a |                                                 n/a |
+| Scroll in long thread (6 DOM rows) |                             n/a |                   0 |                      0 |                     n/a |                           0 / 0 (max frame 16.8 ms) |
+| Composer typing (37 keystrokes)    |                             n/a |                   2 | 134 (range 110 to 200) | 7.3 (range 5.5 to 27.8) | key-to-paint p50 23.9 ms, p95 95.5 ms, max 154.9 ms |
+
+### Desktop Hidden-Views Audit Baseline (1440x900, Flag OFF)
+
+| View             | Switch time (ms) | Long tasks >= 50 ms (switch) | Max long task (ms) | DOM mutations (idle 2.5s) | Style recalcs / Layouts (idle) | JS Heap Used (MB) | DOM Nodes |
+| ---------------- | ---------------: | ---------------------------: | -----------------: | ------------------------: | -----------------------------: | ----------------: | --------: |
+| Chat (initial)   |              n/a |                            0 |                  0 |                         9 |                          8 / 8 |              41.3 |      4586 |
+| Code             |              106 |                            0 |                  0 |                         6 |                          2 / 0 |              43.4 |      5405 |
+| Chat (from Code) |              178 |                            1 |                114 |                         6 |                          4 / 4 |              53.4 |      6933 |
+| Settings         |              496 |                            2 |                 59 |                         9 |                          3 / 0 |              45.1 |      6831 |
+| Chat (return)    |               77 |                            0 |                  0 |                         9 |                          3 / 0 |              61.0 |      8268 |
+
+### Hotspot Investigated
+
+- **Target**: `threadOpen` (`sim-history-long`, `645.74 ms` median click-to-visible, `402 ms` max long task) and redundant scroll geometry reads in `ChatScroller` (`src/components/chat/ChatScroller.tsx`) and `createChatScrollController` (`src/lib/chat/scrollController.ts`).
+- **Root cause**:
+  1. Both `ChatScroller` and `createChatScrollController` attached separate `ResizeObserver` instances to `scrollRef` and `contentRef`, firing duplicate observer callbacks on every thread open, resize, and streaming update.
+  2. `readChatScroll` (`src/lib/chat/scrollController.ts`) read `el.scrollHeight`, `el.clientHeight`, and `el.scrollTop` twice per call (6 DOM layout property reads instead of 3), and `createChatScrollController`'s `ResizeObserver` callback similarly re-read `element.clientHeight` and `element.scrollHeight` repeatedly.
+
+### Experiment 10 (Kept)
+
+- **Change**:
+  - In `src/lib/chat/scrollController.ts`, cache `scrollHeight`, `clientHeight`, and `scrollTop` into locals inside `readChatScroll` (cutting DOM geometry reads in half per call), cache `nextClientHeight` and `nextScrollHeight` inside the controller's `ResizeObserver` callback, and add an optional `onResize?: () => void` hook on `ControllerOptions`.
+  - In `src/components/chat/ChatScroller.tsx`, remove the duplicate `ResizeObserver` and pass `onResize: scheduleMeasure` to `createChatScrollController` so both share one observer while keeping `measure` scheduled on `requestAnimationFrame`.
+  - Added a unit test in `src/components/chat/ChatScroller.test.tsx` verifying a single shared `ResizeObserver` is created and still triggers `measure` on resize.
+- **Re-measure (3-run medians, same `bx_hp6zd8zu` sandbox)**:
+  - New-agent button: click-to-visible `688.56 ms` -> `400.37 ms` (range `386.60` to `446.16 ms`, `-41.9%`), long tasks `3` -> `1`, long task max `264 ms` -> `186 ms` (`-29.5%`), long task total `409 ms` -> `186 ms` (`-54.5%`).
+  - Agent switching: click-to-visible `472.06 ms` -> `287.88 ms` (range `259.00` to `361.60 ms`, `-39.0%`), long tasks `3` -> `1`, long task max `192 ms` -> `144 ms` (`-25.0%`), long task total `338 ms` -> `144 ms` (`-57.4%`).
+  - Thread open (`sim-history-long`): click-to-visible `645.74 ms` -> `419.61 ms` (range `398.86` to `611.76 ms`, `-35.0%`), long tasks `2` -> `2`, long task max `402 ms` -> `253 ms` (`-37.1%`), long task total `591 ms` -> `384 ms` (`-35.0%`).
+  - Scroll in long thread (6 DOM rows): `0 / 0` jank, max frame `16.8 ms`, `0` long tasks.
+  - Composer typing (37 keystrokes): key-to-paint p50 `23.9 ms` -> `23.0 ms`, p95 `95.5 ms` -> `66.4 ms` (range `61.6` to `84.7 ms`, non-overlapping vs baseline `86.0` to `144.6 ms`, `-30.5%`), max `154.9 ms` -> `90.2 ms` (`-41.8%`), input delay p95 `7.3 ms` -> `3.5 ms` (`-52.1%`), long task max `134 ms` -> `84 ms` (`-37.3%`).
+  - Desktop Hidden-Views Audit (1440x900): `Chat (from Code)` idle style recalcs/layouts `4 / 4` -> `3 / 3`, `Chat (initial)` idle mutations `9` -> `6`, switch durations remained in the same range (`Code` 167 ms, `Chat (from Code)` 218 ms, `Settings` 539 ms, `Chat (return)` 106 ms).
+- **Decision**: **Kept**. Eliminates duplicate `ResizeObserver` registration and halves DOM layout reads per `readChatScroll` call, with consistent improvements across all four interactive mobile flows and non-overlapping `composerTyping` p95 reduction (`-30.5%`).
+- **Next hypotheses**:
+  1. **Desktop `Chat (return)` DOM node retention (`4,586` -> `8,268`)**: Audit why `simulator-hidden-views-audit.ts` still observes two `settings(display:flex)` surfaces mounted after clicking Back from Settings.
+  2. **Mobile `threadOpen` `toLatest` microtask layout read**: Investigate why `toLatest` inside `queueMicrotask(() => queueMicrotask(flushOpen))` still triggers synchronous style recalculation on `threadOpen`.
+
+### Limitations / Not Measured in Run 10
+
+- **Real Android device / installed PWA**: Measured in headless Chromium with Pixel 7 mobile emulation and 4x CPU throttling against the simulator build, not on a physical Android phone.
+- **Long-thread scroll DOM depth**: `sim-history-long` rendered `6` DOM rows in the initial viewport, so scroll jank at 100+ hydrated rows was not exercised.
