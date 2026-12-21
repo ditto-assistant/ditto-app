@@ -236,6 +236,12 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   const youtubeAccounts = createMemo(() =>
     googleAccounts().filter((a) => a.youtubeAnalytics)
   )
+  const youtubeStatus = (): "attention" | "connected" | "available" =>
+    googleStatus.isError
+      ? "attention"
+      : youtubeAccounts().length
+        ? "connected"
+        : "available"
   const workspace = useGoogleWorkspaceBundle()
   const obsidianEnabled = useFeature(FLAG_OBSIDIAN)
   const plaidLocalEnabled = useFeature(FLAG_PLAID_LOCAL_FIRST)
@@ -631,7 +637,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         categories: ["Social media"],
         icon: <AppRowIcon icon={<YouTubeGlyph />} />,
         connected: youtubeAccounts().length > 0,
-        status: youtubeAccounts().length ? "connected" : "available",
+        status: youtubeStatus(),
         onManage: () => setOpenAppId("youtube-analytics"),
       })
     // Keep legacy account management reachable while its status is unavailable.
@@ -1277,13 +1283,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
             Uploads start private. Ditto asks for approval before each change.
           </T>
         }
-        status={
-          googleStatus.isError
-            ? "attention"
-            : youtubeAccounts().length
-              ? "connected"
-              : "available"
-        }
+        status={youtubeStatus()}
       >
         <Show when={googleStatus.isError}>
           <p role="alert">
