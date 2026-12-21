@@ -72,6 +72,9 @@ export function runMicrotaskFlush(): void {
   if (!pendingFeed && !pendingQueue) return
   const reqId = net.send("invalidate-wave", ops, "wave")
   if (reqId === 0) return
+  if (disposed) {
+    waveStartedAfterDispose = true
+  }
   if (running) {
     concurrentWaveViolation = true
   }
@@ -106,6 +109,9 @@ export function finishWave(): void {
   if (!disposed && (pendingFeed || pendingQueue)) {
     const nextId = net.send("invalidate-wave", ops, "wave-loop")
     if (nextId !== 0) {
+      if (disposed) {
+        waveStartedAfterDispose = true
+      }
       waveId = nextId
       waveHasFeed = pendingFeed
       waveHasQueue = pendingQueue

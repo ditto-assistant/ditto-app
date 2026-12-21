@@ -42,7 +42,7 @@ let inFlightPrompt = ""
 let inFlightUid = ""
 
 let wrongAccountServerWrite = false
-let stalePatchAfterDiscard = false
+let lastDeleteSucceeded = false
 let hydratedStaleOverDirty = false
 let hydratedResurrectedTombstone = false
 
@@ -100,6 +100,7 @@ export function typeDraftV1(): void {
   localPrompt = "hello"
   localUpdatedAt = timers.clock + 1
   localDirty = true
+  lastDeleteSucceeded = false
   pendingExists = true
   pendingPrompt = "hello"
   timers.cancelTag("debounce")
@@ -113,6 +114,7 @@ export function typeDraftV2(): void {
   localPrompt = "hello world"
   localUpdatedAt = timers.clock + 1
   localDirty = true
+  lastDeleteSucceeded = false
   pendingExists = true
   pendingPrompt = "hello world"
   timers.cancelTag("debounce")
@@ -159,6 +161,7 @@ export function discardCurrentDraft(): void {
   localPrompt = ""
   localUpdatedAt = timers.clock + 1
   localDirty = true
+  lastDeleteSucceeded = false
 
   if (inFlightId === 0 && queuedWriteKind === "") {
     const reqId = net.send("delete", discardGen, "")
@@ -191,7 +194,6 @@ export function settleInFlightOk(): void {
   const kind = inFlightKind
   const prompt = inFlightPrompt
   const uid = inFlightUid
-  const reqGen = req.seq
   inFlightId = 0
   inFlightKind = ""
   inFlightPrompt = ""
@@ -203,9 +205,6 @@ export function settleInFlightOk(): void {
 
   serverClock = serverClock + 1
   if (kind === "patch") {
-    if (reqGen < discardGen && !localDirty && localPrompt === "") {
-      stalePatchAfterDiscard = true
-    }
     serverExists = true
     serverPrompt = prompt
     serverUpdatedAt = serverClock
@@ -219,6 +218,7 @@ export function settleInFlightOk(): void {
     serverExists = false
     serverPrompt = ""
     serverUpdatedAt = 0
+    lastDeleteSucceeded = true
   }
 
   startNextQueuedWrite()
@@ -258,7 +258,17 @@ export function invNoWrongAccountWrite(): boolean {
 }
 
 export function invNoStalePatchAfterDiscard(): boolean {
-  return !stalePatchAfterDiscard
+  if (
+    discardGen === 0 ||
+    !lastDeleteSucceeded ||
+    inFlightId !== 0 ||
+    queuedWriteKind !== "" ||
+    pendingExists
+  ) {
+    return true
+  }
+  if (!localExists || localPrompt !== "") return true
+  return !serverExists
 }
 
 export function invDirtyLocalBeatsServer(): boolean {
