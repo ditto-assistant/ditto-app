@@ -473,144 +473,151 @@ describe("mac-runner download verification, tamper refusal, and loopback lifecyc
     expect(existsSync(tamperManager.installPath())).toBe(false)
   })
 
-  it("downloads via allowlisted redirect, verifies SHA-256, spawns with env-only token, re-verifies before relaunch, and cleans up on uninstall", async () => {
-    const dir = makeTempDir()
-    const fakeDir = makeTempDir()
-    const fake = createFakeSidecarBinary(fakeDir)
+  it.skipIf(process.platform === "win32")(
+    "downloads via allowlisted redirect, verifies SHA-256, spawns with env-only token, re-verifies before relaunch, and cleans up on uninstall",
+    async () => {
+      const dir = makeTempDir()
+      const fakeDir = makeTempDir()
+      const fake = createFakeSidecarBinary(fakeDir)
 
-    const manifest: MacRunnerSidecarManifest = {
-      ...MAC_RUNNER_SIDECAR_MANIFEST,
-      assets: {
-        "darwin-arm64": {
-          filename: "mac-runner-darwin-arm64",
-          sha256: fake.sha256,
-        },
-      },
-    }
-
-    const realFetch = globalThis.fetch
-    const mockFetch: typeof fetch = vi.fn(async (input, init) => {
-      const url = String(input)
-      if (url.startsWith("http://127.0.0.1:")) {
-        return realFetch(input, init)
-      }
-      if (url.startsWith("https://github.com/")) {
-        return new Response(null, {
-          status: 302,
-          headers: {
-            location: "https://objects.githubusercontent.com/asset/mac-runner",
+      const manifest: MacRunnerSidecarManifest = {
+        ...MAC_RUNNER_SIDECAR_MANIFEST,
+        assets: {
+          "darwin-arm64": {
+            filename: "mac-runner-darwin-arm64",
+            sha256: fake.sha256,
           },
-        })
+        },
       }
-      return new Response(new Uint8Array(fake.bytes), { status: 200 })
-    }) as unknown as typeof fetch
 
-    const statusUpdates: unknown[] = []
-    const manager = new MacRunnerSidecarManager({
-      userDataDir: dir,
-      platform: "darwin",
-      arch: "arm64",
-      manifest,
-      fetchImpl: mockFetch,
-      onStatusChange: (status) => statusUpdates.push(status),
-    })
-    activeManagers.push(manager)
+      const realFetch = globalThis.fetch
+      const mockFetch: typeof fetch = vi.fn(async (input, init) => {
+        const url = String(input)
+        if (url.startsWith("http://127.0.0.1:")) {
+          return realFetch(input, init)
+        }
+        if (url.startsWith("https://github.com/")) {
+          return new Response(null, {
+            status: 302,
+            headers: {
+              location:
+                "https://objects.githubusercontent.com/asset/mac-runner",
+            },
+          })
+        }
+        return new Response(new Uint8Array(fake.bytes), { status: 200 })
+      }) as unknown as typeof fetch
 
-    const installedStatus = await manager.install(VALID_CONSENT)
-    expect(installedStatus.supported).toBe(true)
-    expect(installedStatus.installed).toBe(true)
-    expect(installedStatus.running).toBe(true)
-    expect(installedStatus.enabled).toBe(true)
-    expect(installedStatus.state).toBe("running")
-    expect(installedStatus.consentValid).toBe(true)
-    expect(installedStatus.hardware?.chipModel).toBe("Apple M4 Pro")
-    expect(installedStatus.securityPosture?.tier2Eligible).toBe(true)
-    expect(installedStatus.credits.settlementAsset).toBe("ditto_credits")
-    expect(installedStatus.credits.cashPayoutSupported).toBe(false)
+      const statusUpdates: unknown[] = []
+      const manager = new MacRunnerSidecarManager({
+        userDataDir: dir,
+        platform: "darwin",
+        arch: "arm64",
+        manifest,
+        fetchImpl: mockFetch,
+        onStatusChange: (status) => statusUpdates.push(status),
+      })
+      activeManagers.push(manager)
 
-    // Config file is persisted with 0o600 permissions.
-    const settingsStat = statSync(join(dir, MAC_RUNNER_SETTINGS_FILE))
-    expect(settingsStat.mode & 0o777).toBe(0o600)
+      const installedStatus = await manager.install(VALID_CONSENT)
+      expect(installedStatus.supported).toBe(true)
+      expect(installedStatus.installed).toBe(true)
+      expect(installedStatus.running).toBe(true)
+      expect(installedStatus.enabled).toBe(true)
+      expect(installedStatus.state).toBe("running")
+      expect(installedStatus.consentValid).toBe(true)
+      expect(installedStatus.hardware?.chipModel).toBe("Apple M4 Pro")
+      expect(installedStatus.securityPosture?.tier2Eligible).toBe(true)
+      expect(installedStatus.credits.settlementAsset).toBe("ditto_credits")
+      expect(installedStatus.credits.cashPayoutSupported).toBe(false)
 
-    // Spawn contract: `sidecar` arg, loopback port=0, 64-hex token in env only, stdin EOF enabled.
-    const spawnRecord = JSON.parse(readFileSync(fake.markerPath, "utf8")) as {
-      argv: string[]
-      host: string
-      portEnv: string
-      tokenLength: number
-      tokenInArgv: boolean
-      exitOnStdinEof: string
-      parentPid: string
+      // Config file is persisted with 0o600 permissions.
+      const settingsStat = statSync(join(dir, MAC_RUNNER_SETTINGS_FILE))
+      expect(settingsStat.mode & 0o777).toBe(0o600)
+
+      // Spawn contract: `sidecar` arg, loopback port=0, 64-hex token in env only, stdin EOF enabled.
+      const spawnRecord = JSON.parse(readFileSync(fake.markerPath, "utf8")) as {
+        argv: string[]
+        host: string
+        portEnv: string
+        tokenLength: number
+        tokenInArgv: boolean
+        exitOnStdinEof: string
+        parentPid: string
+      }
+      expect(spawnRecord.argv).toEqual(["sidecar"])
+      expect(spawnRecord.host).toBe("127.0.0.1")
+      expect(spawnRecord.portEnv).toBe("0")
+      expect(spawnRecord.tokenLength).toBe(64)
+      expect(spawnRecord.tokenInArgv).toBe(false)
+      expect(spawnRecord.exitOnStdinEof).toBe("1")
+      expect(spawnRecord.parentPid).toBe(String(process.pid))
+
+      // Pause, resume, preferences, and attestation all work over authenticated loopback HTTP.
+      const paused = await manager.setPaused(true)
+      expect(paused.state).toBe("paused")
+      expect(paused.paused).toBe(true)
+
+      const resumed = await manager.setPaused(false)
+      expect(resumed.state).toBe("running")
+      expect(resumed.paused).toBe(false)
+
+      const updatedPrefs = await manager.updatePreferences({
+        idleOnly: false,
+        pauseOnBattery: false,
+        maxVmSlots: 2,
+      })
+      expect(updatedPrefs.preferences.idleOnly).toBe(false)
+      expect(updatedPrefs.preferences.pauseOnBattery).toBe(false)
+      expect(updatedPrefs.preferences.maxVmSlots).toBe(2)
+
+      const report = await manager.attest("challenge-abc-123")
+      expect(report.payload.challengeNonce).toBe("challenge-abc-123")
+      expect(report.signatureAlgorithm).toBe("ECDSA-P256-SHA256")
+
+      // Stop and tamper with cached binary on disk -> relaunch MUST refuse with checksum_mismatch.
+      await manager.setEnabled(false)
+      expect(manager.isRunning()).toBe(false)
+      writeFileSync(manager.installPath(), "#!/bin/sh\necho pwned\n")
+      await expect(manager.setEnabled(true)).rejects.toMatchObject({
+        code: "checksum_mismatch",
+      })
+      expect(manager.isRunning()).toBe(false)
+
+      // Uninstall removes downloaded sidecar dir and resets enabled & consent.
+      const afterUninstall = await manager.uninstall()
+      expect(afterUninstall.installed).toBe(false)
+      expect(afterUninstall.enabled).toBe(false)
+      expect(afterUninstall.consent).toBeNull()
+      expect(afterUninstall.state).toBe("not_installed")
+      expect(existsSync(manager.sidecarRootDir)).toBe(false)
+      expect(statusUpdates.length).toBeGreaterThan(0)
     }
-    expect(spawnRecord.argv).toEqual(["sidecar"])
-    expect(spawnRecord.host).toBe("127.0.0.1")
-    expect(spawnRecord.portEnv).toBe("0")
-    expect(spawnRecord.tokenLength).toBe(64)
-    expect(spawnRecord.tokenInArgv).toBe(false)
-    expect(spawnRecord.exitOnStdinEof).toBe("1")
-    expect(spawnRecord.parentPid).toBe(String(process.pid))
+  )
 
-    // Pause, resume, preferences, and attestation all work over authenticated loopback HTTP.
-    const paused = await manager.setPaused(true)
-    expect(paused.state).toBe("paused")
-    expect(paused.paused).toBe(true)
+  it.skipIf(process.platform === "win32")(
+    "tears down cleanly via stdin EOF when /v1/shutdown does not exit immediately",
+    async () => {
+      const dir = makeTempDir()
+      const fakeDir = makeTempDir()
+      const fake = createFakeSidecarBinary(fakeDir, { exitOnShutdown: false })
 
-    const resumed = await manager.setPaused(false)
-    expect(resumed.state).toBe("running")
-    expect(resumed.paused).toBe(false)
+      const manager = new MacRunnerSidecarManager({
+        userDataDir: dir,
+        platform: "darwin",
+        arch: "arm64",
+        isPackaged: false,
+        overrideBinaryPath: fake.path,
+      })
+      activeManagers.push(manager)
 
-    const updatedPrefs = await manager.updatePreferences({
-      idleOnly: false,
-      pauseOnBattery: false,
-      maxVmSlots: 2,
-    })
-    expect(updatedPrefs.preferences.idleOnly).toBe(false)
-    expect(updatedPrefs.preferences.pauseOnBattery).toBe(false)
-    expect(updatedPrefs.preferences.maxVmSlots).toBe(2)
+      const running = await manager.install(VALID_CONSENT)
+      expect(running.running).toBe(true)
 
-    const report = await manager.attest("challenge-abc-123")
-    expect(report.payload.challengeNonce).toBe("challenge-abc-123")
-    expect(report.signatureAlgorithm).toBe("ECDSA-P256-SHA256")
-
-    // Stop and tamper with cached binary on disk -> relaunch MUST refuse with checksum_mismatch.
-    await manager.setEnabled(false)
-    expect(manager.isRunning()).toBe(false)
-    writeFileSync(manager.installPath(), "#!/bin/sh\necho pwned\n")
-    await expect(manager.setEnabled(true)).rejects.toMatchObject({
-      code: "checksum_mismatch",
-    })
-    expect(manager.isRunning()).toBe(false)
-
-    // Uninstall removes downloaded sidecar dir and resets enabled & consent.
-    const afterUninstall = await manager.uninstall()
-    expect(afterUninstall.installed).toBe(false)
-    expect(afterUninstall.enabled).toBe(false)
-    expect(afterUninstall.consent).toBeNull()
-    expect(afterUninstall.state).toBe("not_installed")
-    expect(existsSync(manager.sidecarRootDir)).toBe(false)
-    expect(statusUpdates.length).toBeGreaterThan(0)
-  })
-
-  it("tears down cleanly via stdin EOF when /v1/shutdown does not exit immediately", async () => {
-    const dir = makeTempDir()
-    const fakeDir = makeTempDir()
-    const fake = createFakeSidecarBinary(fakeDir, { exitOnShutdown: false })
-
-    const manager = new MacRunnerSidecarManager({
-      userDataDir: dir,
-      platform: "darwin",
-      arch: "arm64",
-      isPackaged: false,
-      overrideBinaryPath: fake.path,
-    })
-    activeManagers.push(manager)
-
-    const running = await manager.install(VALID_CONSENT)
-    expect(running.running).toBe(true)
-
-    await manager.stop()
-    expect(manager.isRunning()).toBe(false)
-  })
+      await manager.stop()
+      expect(manager.isRunning()).toBe(false)
+    }
+  )
 
   it("ignores DITTO_DESKTOP_MAC_RUNNER_BIN override in packaged builds", async () => {
     const dir = makeTempDir()
