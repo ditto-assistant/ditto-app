@@ -46,6 +46,9 @@ vi.mock("./useAuth", () => ({
 vi.mock("./useKeyStorage", () => ({
   useUserKeyStorage: () => realQuery("keys"),
 }))
+vi.mock("./useChatGPT", () => ({
+  useChatGPTSession: () => realQuery("chatgptSession"),
+}))
 vi.mock("./useModelsV4", () => ({
   usePromptModelsInfinite: () => realQuery("prompt"),
 }))

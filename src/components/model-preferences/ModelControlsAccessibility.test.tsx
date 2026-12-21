@@ -125,6 +125,9 @@ vi.mock("@/hooks/useAuth", () => ({
     isLoading: () => mocks.authLoading,
   }),
 }))
+vi.mock("@/hooks/useChatGPT", () => ({
+  useChatGPTConnected: () => () => false,
+}))
 vi.mock("./TrajectoryControl", () => ({
   TrajectoryControl: () => null,
 }))
