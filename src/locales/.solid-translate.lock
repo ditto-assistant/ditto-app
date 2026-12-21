@@ -80089,6 +80089,30 @@
     "Use your own Claude, Gemini, Grok, and Codex subscriptions from Ditto on mobile or web. Ditto Desktop runs each native CLI locally with Ditto MCP tools injected for both Chat sessions (no project folder required) and Hybrid Coding + Chat sessions.": {
       "hash": "7f2a3e0335299454",
       "source": "Use your own Claude, Gemini, Grok, and Codex subscriptions from Ditto on mobile or web. Ditto Desktop runs each native CLI locally with Ditto MCP tools injected for both Chat sessions (no project folder required) and Hybrid Coding + Chat sessions."
+    },
+    "Ditto Desktop now more reliably shows sender and time details in Google Messages conversations and identifies the correct Send control when preparing a reply.": {
+      "source": "Ditto Desktop now more reliably shows sender and time details in Google Messages conversations and identifies the correct Send control when preparing a reply.",
+      "hash": "5fa1c53ba3ab86a7"
+    },
+    "See message details and send controls": {
+      "source": "See message details and send controls",
+      "hash": "32ed461b18e05e57"
+    },
+    "Use Google Messages more clearly": {
+      "source": "Use Google Messages more clearly",
+      "hash": "6af3c56e6576874f"
+    },
+    "Get to your Space's to-dos faster": {
+      "hash": "86bf9c79bc082f98",
+      "source": "Get to your Space's to-dos faster"
+    },
+    "Open Space to-dos from the sidebar": {
+      "hash": "26ebcf95828d688d",
+      "source": "Open Space to-dos from the sidebar"
+    },
+    "When to-dos are available in a Space, open them directly from the sidebar. Mobile navigation to Friends is also more consistent.": {
+      "hash": "4aea678fe4ab5b08",
+      "source": "When to-dos are available in a Space, open them directly from the sidebar. Mobile navigation to Friends is also more consistent."
     }
   }
 }
