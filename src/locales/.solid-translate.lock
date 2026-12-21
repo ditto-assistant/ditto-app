@@ -79441,6 +79441,18 @@
     "Spend less time waiting for TAO payments": {
       "hash": "c9287cba0dd082c2",
       "source": "Spend less time waiting for TAO payments"
+    },
+    "Keep your place while working": {
+      "hash": "5e4203ad6716f1a6",
+      "source": "Keep your place while working"
+    },
+    "Return to the control you were using": {
+      "hash": "bc394fe3f5d4ff83",
+      "source": "Return to the control you were using"
+    },
+    "When an update briefly removes the control you’re focused on, Ditto now restores keyboard focus when it returns. Your browser’s scroll position stays put.": {
+      "hash": "01e0c6df72bd456c",
+      "source": "When an update briefly removes the control you’re focused on, Ditto now restores keyboard focus when it returns. Your browser’s scroll position stays put."
     }
   }
 }
