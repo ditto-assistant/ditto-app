@@ -16,6 +16,7 @@ export type Model = string
 
 export type Vendor =
   | "openai"
+  | "chatgpt"
   | "anthropic"
   | "google"
   | "google-ai"

@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+import { flush } from "solid-js"
 import {
   fireEvent,
   render,
@@ -7,6 +8,7 @@ import {
   within,
 } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { ChatGPTDeviceLogin, ChatGPTSession } from "@/api/chatgpt"
 import type { KeyStorageProvider, KeyStorageStatus } from "@/api/keyStorage"
 import APIKeysTabContent from "./APIKeysTabContent"
 
@@ -14,18 +16,51 @@ const mocks = vi.hoisted(() => ({
   upsertMutateAsync: vi.fn(),
   updateMutateAsync: vi.fn(),
   deleteMutateAsync: vi.fn(),
+  startChatGPTMutate: vi.fn(),
+  pollChatGPTMutate: vi.fn(),
+  logoutChatGPTMutate: vi.fn(),
   showConfirmationDialog: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
+  toastInfo: vi.fn(),
   providers: [] as KeyStorageProvider[],
   keys: [] as KeyStorageStatus[],
+  chatGPTSession: { status: "unauthenticated" } as ChatGPTSession,
 }))
 
 vi.mock("@/lib/toast", () => ({
   toast: {
     success: mocks.toastSuccess,
     error: mocks.toastError,
+    info: mocks.toastInfo,
   },
+}))
+
+vi.mock("@/hooks/useChatGPT", () => ({
+  useChatGPTSession: () => ({
+    get data() {
+      return mocks.chatGPTSession
+    },
+    isLoading: false,
+    isPending: false,
+    isSuccess: true,
+    isError: false,
+  }),
+  useStartChatGPTLogin: () => ({
+    isPending: false,
+    isSuccess: true,
+    mutate: mocks.startChatGPTMutate,
+  }),
+  usePollChatGPTStatus: () => ({
+    isPending: false,
+    isSuccess: true,
+    mutate: mocks.pollChatGPTMutate,
+  }),
+  useLogoutChatGPT: () => ({
+    isPending: false,
+    isSuccess: true,
+    mutate: mocks.logoutChatGPTMutate,
+  }),
 }))
 
 // The provider/key retention effects scope their stores by uid (#2628).
@@ -127,6 +162,7 @@ describe("APIKeysTabContent", () => {
       },
     ]
     mocks.keys = []
+    mocks.chatGPTSession = { status: "unauthenticated" }
     mocks.upsertMutateAsync.mockResolvedValue({ keys: [] })
   })
 
@@ -420,5 +456,85 @@ describe("APIKeysTabContent", () => {
     ).toBeInTheDocument()
     expect(mocks.upsertMutateAsync).not.toHaveBeenCalled()
     expect(mocks.toastSuccess).not.toHaveBeenCalled()
+  })
+
+  it("stops ChatGPT device polling after 3 consecutive errors", async () => {
+    vi.useFakeTimers()
+    try {
+      const openSpy = vi.spyOn(window, "open").mockReturnValue(null)
+      const login: ChatGPTDeviceLogin = {
+        status: "pending",
+        userCode: "ABCD-1234",
+        verificationUrl: "https://auth.openai.com/codex/device",
+        interval: 2,
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      }
+      mocks.startChatGPTMutate.mockResolvedValue(login)
+      mocks.pollChatGPTMutate.mockRejectedValue(new Error("network down"))
+
+      render(() => <APIKeysTabContent focusProvider="chatgpt" />)
+      flush()
+      const connect = screen.getByRole("button", { name: "Connect" })
+      await fireEvent.click(connect)
+      await Promise.resolve()
+      flush()
+
+      expect(mocks.startChatGPTMutate).toHaveBeenCalledTimes(1)
+      expect(openSpy).toHaveBeenCalledWith(
+        "https://auth.openai.com/codex/device",
+        "_blank",
+        "noopener,noreferrer"
+      )
+
+      // Advance past 5 poll intervals; polling must stop at 3 consecutive errors.
+      for (let i = 0; i < 5; i += 1) {
+        await vi.advanceTimersByTimeAsync(2000)
+        flush()
+      }
+
+      expect(mocks.pollChatGPTMutate).toHaveBeenCalledTimes(3)
+      openSpy.mockRestore()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("resumes ChatGPT polling from an existing pending session device", async () => {
+    vi.useFakeTimers()
+    try {
+      mocks.chatGPTSession = {
+        status: "pending",
+        device: {
+          status: "pending",
+          userCode: "WXYZ-9999",
+          verificationUrl: "https://auth.openai.com/codex/device",
+          interval: 2,
+          expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        },
+      }
+      mocks.pollChatGPTMutate.mockResolvedValue({
+        status: "authenticated",
+        user: {
+          accountId: "acct_1",
+          email: "alice@example.com",
+          plan: "plus",
+        },
+      })
+
+      render(() => <APIKeysTabContent focusProvider="chatgpt" />)
+      flush()
+      expect(screen.getByText("WXYZ-9999")).toBeInTheDocument()
+
+      await vi.advanceTimersByTimeAsync(2000)
+      flush()
+
+      expect(mocks.pollChatGPTMutate).toHaveBeenCalledTimes(1)
+      expect(mocks.toastSuccess).toHaveBeenCalledWith("ChatGPT connected")
+      expect(screen.getAllByText(/alice@example\.com/).length).toBeGreaterThan(
+        0
+      )
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

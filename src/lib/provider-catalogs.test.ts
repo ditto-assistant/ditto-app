@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import type { KeyStorageStatus } from "@/api/keyStorage"
 import {
   providerCatalogEnabled,
+  providerCatalogHasOwnKey,
   userEnabledProviderCatalogs,
 } from "@/lib/provider-catalogs"
 
@@ -52,11 +53,20 @@ describe("provider catalog visibility", () => {
     ).toBe(false)
   })
 
-  it("lists OpenRouter first, then specialty providers, then the rest", () => {
+  it("shows ChatGPT only when a ChatGPT subscription is connected", () => {
+    expect(providerCatalogEnabled(undefined, "chatgpt")).toBe(false)
+    expect(providerCatalogEnabled(baseKeys, "chatgpt", false)).toBe(false)
+    expect(providerCatalogEnabled(undefined, "chatgpt", true)).toBe(true)
+    expect(providerCatalogHasOwnKey(undefined, "chatgpt", false)).toBe(false)
+    expect(providerCatalogHasOwnKey(undefined, "chatgpt", true)).toBe(true)
+  })
+
+  it("lists OpenRouter first, then ChatGPT and specialty providers, then the rest", () => {
     const catalogs = userEnabledProviderCatalogs(undefined)
 
     expect(catalogs).toEqual([
       { id: "openrouter", label: "OpenRouter", enabled: true },
+      { id: "chatgpt", label: "ChatGPT", enabled: false },
       { id: "engy", label: "Engy", enabled: true },
       { id: "instant", label: "Instant", enabled: false },
       { id: "gm", label: "GM", enabled: true },
