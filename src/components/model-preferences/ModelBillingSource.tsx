@@ -152,7 +152,7 @@ export const ModelBillingSource: Component<ModelBillingSourceProps> = (
           </span>
           <button
             type="button"
-            class="min-h-8 shrink-0 rounded-md px-2 font-medium text-foreground underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-primary"
+            class="min-h-11 shrink-0 rounded-md px-2 font-medium text-foreground underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-primary"
             onClick={() => {
               props.onConfigureKey?.()
               openProviderKeys()

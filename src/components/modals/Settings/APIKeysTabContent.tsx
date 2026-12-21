@@ -87,7 +87,7 @@ function safeVerificationURL(raw?: string): string {
   if (!raw) return ""
   try {
     const parsed = new URL(raw)
-    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+    if (parsed.protocol === "https:") {
       return parsed.href
     }
   } catch {
@@ -740,6 +740,7 @@ const APIKeysTabContent: Component<{
           if (Number.isFinite(expiresAtMs) && expiresAtMs <= Date.now()) {
             window.clearInterval(interval)
             setPendingChatGPTLogin(null)
+            setRetainedChatGPT({ status: "expired" })
             setChatGPTPollStopped(true)
             toast.error(t(msg("ChatGPT device code expired")))
             return
@@ -765,7 +766,6 @@ const APIKeysTabContent: Component<{
             consecutiveErrors += 1
             if (consecutiveErrors >= MAX_CHATGPT_POLL_ERRORS) {
               window.clearInterval(interval)
-              setPendingChatGPTLogin(null)
               setChatGPTPollStopped(true)
               notifyError(error, t, {
                 operation: t(

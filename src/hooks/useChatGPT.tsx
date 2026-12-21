@@ -43,8 +43,8 @@ export function useChatGPTConnected(): Accessor<boolean> {
       }
     },
     ({ status, isError }) => {
-      if (status !== undefined) setConnected(status === "authenticated")
-      else if (isError) setConnected(false)
+      if (isError) setConnected(false)
+      else if (status !== undefined) setConnected(status === "authenticated")
     }
   )
   return connected
