@@ -24,6 +24,7 @@ import { useQueryClient } from "@tanstack/solid-query"
 import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 import { queryData } from "@/lib/queryData"
+import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { hasErrorStatus } from "@/types/errors"
 import { GoalText } from "./GoalText"
 import { readWorkflowRefusal } from "./workflowRefusal"
@@ -1841,14 +1842,7 @@ export const WorkflowEditor: Component<{
   // title instead. A field that took focus itself (a chat draft's "What
   // should change?") keeps it.
   let viewHeading: HTMLHeadingElement | undefined
-  onSettled(() => {
-    const frame = requestAnimationFrame(() => {
-      const active = document.activeElement
-      if (active && active !== document.body && active.isConnected) return
-      if (viewHeading?.isConnected) viewHeading.focus({ preventScroll: true })
-    })
-    return () => cancelAnimationFrame(frame)
-  })
+  onSettled(() => scheduleRestoreFocusIfDropped(() => viewHeading))
 
   const showRefusal = (err: unknown) => {
     const raw = workflowInvalidReason(err)

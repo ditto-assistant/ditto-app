@@ -35,6 +35,10 @@ import {
   Workflow,
   X,
 } from "lucide-solid"
+import {
+  restoreFocusIfDropped,
+  scheduleRestoreFocusIfDropped,
+} from "@/lib/restoreFocusIfDropped"
 import { toast } from "@/lib/toast"
 import {
   canDismissNotification,
@@ -1163,12 +1167,6 @@ function notificationsTrigger(): HTMLElement | null {
   )
 }
 
-/** Focus fell out of the page: nothing, the body, or a now-inert drawer. */
-function focusWasDropped(): boolean {
-  const active = document.activeElement
-  return !active || active === document.body || !!active.closest("[inert]")
-}
-
 // "View all" closes the drawer (making its button inert) and opens the full
 // notifications view, which may mount a beat later behind a Loading boundary.
 // Hand keyboard focus to the view's selected tab once it exists (DITTO-4020).
@@ -1185,7 +1183,7 @@ function focusPendingSurface(): void {
   )
   if (!tab) return
   surfaceFocusPending = false
-  if (focusWasDropped()) tab.focus({ preventScroll: true })
+  restoreFocusIfDropped(tab)
 }
 function requestSurfaceFocus(): void {
   surfaceFocusPending = true
@@ -1354,10 +1352,7 @@ export const NotificationsSurface: Component<{ onDone?: () => void }> = (
   const done = () => {
     surfaceFocusPending = false
     props.onDone?.()
-    requestAnimationFrame(() => {
-      if (focusWasDropped())
-        notificationsTrigger()?.focus({ preventScroll: true })
-    })
+    scheduleRestoreFocusIfDropped(() => notificationsTrigger())
   }
   return (
     <section

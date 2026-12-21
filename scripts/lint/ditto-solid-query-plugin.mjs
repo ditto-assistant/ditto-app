@@ -1459,6 +1459,125 @@ const noUnsnapshottedQuerySignalRule = {
   },
 }
 
+function lintFilename(context) {
+  return context.filename ?? context.getFilename?.() ?? ""
+}
+
+function isSharedFocusRestoreFile(filename) {
+  return /(?:^|\/)src\/lib\/(?:restoreFocusIfDropped|modal-accessibility)\.[cm]?[jt]sx?$/.test(
+    filename
+  )
+}
+
+function isMemberExpression(node) {
+  return (
+    node?.type === "MemberExpression" || node?.type === "StaticMemberExpression"
+  )
+}
+
+function isNamedIdentifier(node, name) {
+  return (
+    (node?.type === "Identifier" ||
+      node?.type === "IdentifierReference" ||
+      node?.type === "BindingIdentifier") &&
+    node.name === name
+  )
+}
+
+function isDocumentBody(node) {
+  return (
+    isMemberExpression(node) &&
+    isNamedIdentifier(node.object, "document") &&
+    node.property?.name === "body"
+  )
+}
+
+function isActiveElementRead(node) {
+  if (!node) return false
+  if (
+    node.type === "Identifier" ||
+    node.type === "IdentifierReference" ||
+    node.type === "BindingIdentifier"
+  ) {
+    return /^(?:active|activeElement)$/.test(node.name)
+  }
+  return (
+    isMemberExpression(node) &&
+    isNamedIdentifier(node.object, "document") &&
+    node.property?.name === "activeElement"
+  )
+}
+
+function isCopiedDroppedFocusGuard(node) {
+  if (node?.type !== "IfStatement") return false
+  const test = node.test
+  if (test?.type !== "LogicalExpression") return false
+
+  if (test.operator === "&&") {
+    const parts = []
+    const walk = (expr) => {
+      if (expr?.type === "LogicalExpression" && expr.operator === "&&") {
+        walk(expr.left)
+        walk(expr.right)
+        return
+      }
+      parts.push(expr)
+    }
+    walk(test)
+    const comparesBody = parts.some(
+      (part) =>
+        part?.type === "BinaryExpression" &&
+        (part.operator === "!==" || part.operator === "!=") &&
+        ((isActiveElementRead(part.left) && isDocumentBody(part.right)) ||
+          (isDocumentBody(part.left) && isActiveElementRead(part.right)))
+    )
+    const checksConnected = parts.some(
+      (part) =>
+        isMemberExpression(part) && part.property?.name === "isConnected"
+    )
+    if (comparesBody && checksConnected) return true
+  }
+
+  return false
+}
+
+const noLocalFocusRestoreRule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Disallow local copies of the dropped-focus restore guard; use restoreFocusIfDropped from @/lib/restoreFocusIfDropped.",
+    },
+    messages: {
+      localFocusRestore:
+        "Do not reimplement the dropped-focus restore check here. When a focused control unmounts, keyboard focus falls to <body> (DITTO-4178 / PR #5790). Call restoreFocusIfDropped() or isFocusDropped() from @/lib/restoreFocusIfDropped.",
+    },
+  },
+  create(context) {
+    const filename = lintFilename(context)
+    if (isSharedFocusRestoreFile(filename)) return {}
+
+    return {
+      FunctionDeclaration(node) {
+        const name = nodeName(node.id)
+        if (/focusWasDropped$/i.test(name)) {
+          context.report({ node: node.id, messageId: "localFocusRestore" })
+        }
+      },
+      VariableDeclarator(node) {
+        const name = nodeName(node.id)
+        if (/focusWasDropped$/i.test(name)) {
+          context.report({ node: node.id, messageId: "localFocusRestore" })
+        }
+      },
+      IfStatement(node) {
+        if (!isCopiedDroppedFocusGuard(node)) return
+        context.report({ node: node.test, messageId: "localFocusRestore" })
+      },
+    }
+  },
+}
+
 export const rules = {
   "no-query-result-destructure": {
     meta: {
@@ -1493,6 +1612,8 @@ export const rules = {
   "no-unsnapshotted-query-signal": noUnsnapshottedQuerySignalRule,
 
   "no-for-key-map-lookup": noForKeyMapLookupRule,
+
+  "no-local-focus-restore": noLocalFocusRestoreRule,
 
   // Backwards-compatible alias for older local configs while the stack rolls out.
   "require-pending-guarded-query-data": requireGuardedQueryDataRule,

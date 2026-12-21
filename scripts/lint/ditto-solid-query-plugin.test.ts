@@ -730,6 +730,58 @@ tester.run("no-for-key-map-lookup", rule("no-for-key-map-lookup"), {
   ],
 })
 
+tester.run("no-local-focus-restore", rule("no-local-focus-restore"), {
+  valid: [
+    {
+      filename: "src/components/workflows/WorkflowEditor.tsx",
+      code: `import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
+        onSettled(() => scheduleRestoreFocusIfDropped(() => viewHeading))`,
+    },
+    {
+      filename: "src/lib/restoreFocusIfDropped.ts",
+      code: `export function isFocusDropped() {
+        const active = document.activeElement
+        return !active || active === document.body
+      }`,
+    },
+    {
+      filename: "src/components/QuickSearch.tsx",
+      code: `const active = document.activeElement
+        if (active instanceof HTMLElement && active !== document.body) keep(active)`,
+    },
+  ],
+  invalid: [
+    {
+      filename: "src/components/workflows/WorkflowEditor.tsx",
+      code: `onSettled(() => {
+        const frame = requestAnimationFrame(() => {
+          const active = document.activeElement
+          if (active && active !== document.body && active.isConnected) return
+          if (viewHeading?.isConnected) viewHeading.focus({ preventScroll: true })
+        })
+        return () => cancelAnimationFrame(frame)
+      })`,
+      errors: [{ messageId: "localFocusRestore" }],
+    },
+    {
+      filename: "src/components/notifications/NotificationsPanel.tsx",
+      code: `function focusWasDropped() {
+        const active = document.activeElement
+        return !active || active === document.body || !!active.closest("[inert]")
+      }`,
+      errors: [{ messageId: "localFocusRestore" }],
+    },
+    {
+      filename: "src/components/SubjectSurface.tsx",
+      code: `function subjectFocusWasDropped() {
+        const active = document.activeElement
+        return !active || active === document.body
+      }`,
+      errors: [{ messageId: "localFocusRestore" }],
+    },
+  ],
+})
+
 it("keeps the old pending-guard rule name as a compatibility alias", () => {
   expect(plugin.rules["require-pending-guarded-query-data"]).toBe(
     plugin.rules["require-guarded-query-data"]
