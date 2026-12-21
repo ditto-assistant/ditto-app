@@ -1,10 +1,35 @@
-import type {
-  HostSessionStartRequest,
-  HostSessionStartResult,
-  SessionHost,
+import {
+  CHAT_SESSION_PROJECT,
+  type HostSessionStartRequest,
+  type HostSessionStartResult,
+  type SessionHost,
+  type SessionMode,
 } from "@/api/sessionControl"
 import { formatGeneratedBranchName } from "@/lib/t3code/git"
 import { getErrorStatus } from "@/types/errors"
+
+export const HARNESS_NAMES: Record<string, string> = {
+  "claude-code": "Claude Code",
+  gemini: "Gemini",
+  grok: "Grok",
+  codex: "Codex",
+  cursor: "Cursor",
+  opencode: "OpenCode",
+  pi: "Pi",
+  antigravity: "Antigravity",
+}
+
+export function harnessDisplayName(id: string): string {
+  return HARNESS_NAMES[id] ?? id
+}
+
+/** Preferred ordering for Bring Your Own Subscription CLIs. */
+export const BYOS_HARNESS_ORDER = [
+  "claude-code",
+  "gemini",
+  "grok",
+  "codex",
+] as const
 
 /**
  * Spawning one prompt onto several places at once: the person's own machines
@@ -104,7 +129,7 @@ export function startFingerprint(
 export function launchableMachines(
   hosts: readonly SessionHost[] | undefined
 ): SessionHost[] {
-  return [...(hosts ?? [])]
+  return [...(Array.isArray(hosts) ? hosts : [])]
     .filter(
       (host) =>
         host.online &&
@@ -112,6 +137,25 @@ export function launchableMachines(
         host.revoked !== true &&
         startableHarnesses(host).length > 0 &&
         (host.inventory?.projects.length ?? 0) > 0
+    )
+    .sort((a, b) => hostLabel(a).localeCompare(hostLabel(b)))
+}
+
+/**
+ * Machines that can start a BYOS Ditto Chat session right now. Unlike coding
+ * tasks, chat sessions work even when the machine has 0 code projects
+ * configured (`project: "__ditto_chat__"`).
+ */
+export function chatLaunchableMachines(
+  hosts: readonly SessionHost[] | undefined
+): SessionHost[] {
+  return [...(Array.isArray(hosts) ? hosts : [])]
+    .filter(
+      (host) =>
+        host.online &&
+        host.sessionStart === true &&
+        host.revoked !== true &&
+        startableHarnesses(host).length > 0
     )
     .sort((a, b) => hostLabel(a).localeCompare(hostLabel(b)))
 }
@@ -147,6 +191,67 @@ export function startableHarnesses(host: SessionHost): string[] {
   return (host.inventory?.harnesses ?? [])
     .filter((h) => h.startable)
     .map((h) => h.id)
+}
+
+/**
+ * Startable harnesses ordered for Bring Your Own Subscription launches:
+ * Claude Code, Gemini, Grok, Codex first, then any other startable harness.
+ */
+export function orderedByosHarnesses(host: SessionHost): string[] {
+  const startable = startableHarnesses(host)
+  const rank = (id: string) => {
+    const idx = BYOS_HARNESS_ORDER.indexOf(
+      id as (typeof BYOS_HARNESS_ORDER)[number]
+    )
+    return idx === -1 ? BYOS_HARNESS_ORDER.length : idx
+  }
+  return [...startable].sort((a, b) => rank(a) - rank(b))
+}
+
+export function harnessSignedIn(
+  host: SessionHost,
+  harness: string
+): boolean | null | undefined {
+  return host.inventory?.harnesses.find((h) => h.id === harness)?.signedIn
+}
+
+/**
+ * Default route for BYOS Desktop Subscription launches: prefer `native` (the
+ * user's own subscription CLI) when the CLI is signed in natively and supports
+ * `native`, falling back to the machine default, `router`, or first route.
+ */
+export function byosDefaultRoute(host: SessionHost, harness: string): string {
+  const routes = harnessRoutes(host, harness)
+  const signedIn = harnessSignedIn(host, harness)
+  if (signedIn === true && routes.includes("native")) return "native"
+  const machineDefault = host.inventory?.defaultInference ?? ""
+  if (machineDefault && routes.includes(machineDefault)) return machineDefault
+  if (signedIn !== false && routes.includes("native")) return "native"
+  if (routes.includes("router")) return "router"
+  return routes[0] ?? ""
+}
+
+export function byosMachineDefaults(host: SessionHost): {
+  harness: string
+  inference: string
+  sessionMode: SessionMode
+  project: string
+} {
+  const ordered = orderedByosHarnesses(host)
+  const harness =
+    ordered.find(
+      (id) =>
+        harnessSignedIn(host, id) === true &&
+        harnessRoutes(host, id).includes("native")
+    ) ??
+    ordered[0] ??
+    ""
+  return {
+    harness,
+    inference: harness ? byosDefaultRoute(host, harness) : "",
+    sessionMode: "chat",
+    project: host.inventory?.projects[0] ?? CHAT_SESSION_PROJECT,
+  }
 }
 
 /**

@@ -12,6 +12,23 @@ import { ErrorPaymentRequired } from "@/types/errors"
  * feed keeps rendering as usual.
  */
 
+export const HarnessNameSchema = z.enum([
+  "claude-code",
+  "codex",
+  "grok",
+  "gemini",
+  "cursor",
+  "opencode",
+  "pi",
+])
+export type HarnessName = z.infer<typeof HarnessNameSchema>
+
+export const SessionModeSchema = z.enum(["chat", "coding"])
+export type SessionMode = z.infer<typeof SessionModeSchema>
+
+/** Sentinel project value sent for BYOS Ditto Chat sessions without a local repo. */
+export const CHAT_SESSION_PROJECT = "__ditto_chat__"
+
 export const SessionPlacementKindSchema = z.enum(["cloud", "local", "none"])
 export type SessionPlacementKind = z.infer<typeof SessionPlacementKindSchema>
 
@@ -479,14 +496,18 @@ export const HostSessionStartResultSchema = z.object({
   hostId: z.string(),
   turnId: z.string().optional(),
   requestId: z.string().optional(),
+  sessionMode: SessionModeSchema.optional(),
 })
 export type HostSessionStartResult = z.infer<
   typeof HostSessionStartResultSchema
 >
 
 export interface HostSessionStartRequest {
-  harness: string
-  project: string
+  harness: HarnessName | (string & {})
+  /** Project name or path for coding sessions; omitted or `__ditto_chat__` for chat mode. */
+  project?: string
+  /** `chat` runs a BYOS Ditto Chat session without a project; `coding` runs in a project. */
+  sessionMode?: SessionMode
   prompt: string
   model?: string
   title?: string
