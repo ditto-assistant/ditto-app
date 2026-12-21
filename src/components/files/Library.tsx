@@ -1,3 +1,4 @@
+import { PageHeading } from "@/components/shell/PageHeading"
 import {
   createEffect,
   createMemo,
@@ -106,7 +107,7 @@ export default function Library(props: {
     >
       {props.returnToTasks}
       <header class="library-header">
-        <h1 id="v2-library-title">{t(msg("Library"))}</h1>
+        <PageHeading id="v2-library-title">{t(msg("Library"))}</PageHeading>
         <div class="library-toolbar">
           <LibrarySearch />
           <LibraryTrash />

@@ -1,3 +1,4 @@
+import { PageHeading } from "@/components/shell/PageHeading"
 import { useConversationalOnboarding } from "@/components/onboarding/conversationalOnboardingState"
 import { CONVERSATIONAL_ONBOARDING_MARKER } from "@/lib/conversationalOnboarding"
 import {
@@ -2597,9 +2598,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
               data-main-surface="archived"
             >
               <header class="depth-header navigation-space-header">
-                <h1 class="settings-depth-title">
+                <PageHeading class="settings-depth-title">
                   <T>Archived conversations</T>
-                </h1>
+                </PageHeading>
               </header>
               <div class="settings-detail overflow-auto">
                 <LazyShow

@@ -1,3 +1,4 @@
+import { PageHeading } from "@/components/shell/PageHeading"
 import "./Code.css"
 import {
   createEffect,
@@ -416,9 +417,9 @@ export function CodeSurface(props: {
           fallback={
             <div class="code-start">
               <header class="code-start-header">
-                <h1>
+                <PageHeading>
                   <T>What should Ditto Code do?</T>
-                </h1>
+                </PageHeading>
                 <p>
                   <T>
                     Pick where to work — one repository, several, or none — and
