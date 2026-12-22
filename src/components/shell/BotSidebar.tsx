@@ -1373,6 +1373,11 @@ export default function BotSidebar(props: {
                           }
                         >
                           <input
+                            ref={(field) => {
+                              // Browsers honor `autofocus` once per page, so
+                              // later renames have to focus the field here.
+                              queueMicrotask(() => field.focus())
+                            }}
                             aria-label={t(msg("Section name"))}
                             value={sectionName()}
                             onInput={(event) =>
@@ -1395,7 +1400,6 @@ export default function BotSidebar(props: {
                                 )
                               }
                             }}
-                            autofocus
                           />
                         </Show>
                       </h4>
