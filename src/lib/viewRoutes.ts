@@ -177,7 +177,10 @@ export function isAppOrMessagingUrl(pathname: string, search = ""): boolean {
 /**
  * Whether the shell has a surface for this path. Anything else is a broken or
  * mistyped link and shows a not-found page instead of quietly opening home.
- * Unknown subtabs of a known surface still normalize to its default tab.
+ * The same goes for a Settings tab or Library folder that does not exist
+ * (DITTO-4210); renamed tabs resolve through `normalizeSettingsSurfaceTab`.
+ * Unknown subtabs of the retired Customize prefixes still open that prefix's
+ * first page.
  */
 export function isKnownViewPath(
   pathname: string,
@@ -198,6 +201,13 @@ export function isKnownViewPath(
     segments.length > 2
   ) {
     return false
+  }
+  const sub = segments[1] ?? ""
+  if (head === "files" && sub) {
+    return FILES_LIST_ONLY_SEGMENTS.has(sub) || isFilesCategory(sub)
+  }
+  if (head === "settings" && sub) {
+    return normalizeSettingsSurfaceTab(sub) !== null
   }
   return VIEW_PATH_HEADS.has(head)
 }
@@ -673,18 +683,23 @@ function safeDecodeRouteSegment(value: string): string | null {
     return null
   }
 }
+
+const FILES_CATEGORY_SEGMENTS: ReadonlySet<string> = new Set<FileCategory>([
+  "recents",
+  "favorites",
+  "folders",
+  "all",
+  "docs",
+  "projects",
+  "images",
+  "audio",
+])
+
+function isFilesCategory(value: string): value is FileCategory {
+  return FILES_CATEGORY_SEGMENTS.has(value)
+}
+
 /** `/files` alone is the Library's Suggested tab (`recents`). */
 function normalizeFilesCategory(value: string): FileCategory {
-  return [
-    "recents",
-    "favorites",
-    "folders",
-    "all",
-    "docs",
-    "projects",
-    "images",
-    "audio",
-  ].includes(value)
-    ? (value as FileCategory)
-    : "recents"
+  return isFilesCategory(value) ? value : "recents"
 }
