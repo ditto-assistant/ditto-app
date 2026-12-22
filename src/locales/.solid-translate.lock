@@ -80589,6 +80589,46 @@
     "The “Loading newer messages” status no longer appears during routine background refreshes in an active conversation. It appears when you open a conversation from cached messages or return after being away for a while.": {
       "hash": "e607acc2485b0137",
       "source": "The “Loading newer messages” status no longer appears during routine background refreshes in an active conversation. It appears when you open a conversation from cached messages or return after being away for a while."
+    },
+    "Connect Google Super": {
+      "hash": "dd87b538cda5041d",
+      "source": "Connect Google Super"
+    },
+    "Connect Google Super or choose individual Google services.": {
+      "hash": "2d961c55a2834cf2",
+      "source": "Connect Google Super or choose individual Google services."
+    },
+    "Connecting is optional. Review the permissions in Google before granting access.": {
+      "hash": "0de46bba0e60f436",
+      "source": "Connecting is optional. Review the permissions in Google before granting access."
+    },
+    "Finish signing in with Google in the other window.": {
+      "hash": "e70104402a57ab42",
+      "source": "Finish signing in with Google in the other window."
+    },
+    "Give Ditto access to Gmail, Calendar, Drive and more through Composio in one sign-in. For narrower access, choose individual services below.": {
+      "hash": "f2e85d918bfd135c",
+      "source": "Give Ditto access to Gmail, Calendar, Drive and more through Composio in one sign-in. For narrower access, choose individual services below."
+    },
+    "Google Super": {
+      "hash": "933fdc257a8aa145",
+      "source": "Google Super"
+    },
+    "Google Super connected": {
+      "hash": "a8c0df02002e9322",
+      "source": "Google Super connected"
+    },
+    "Individual services": {
+      "hash": "b28294c6f76a3f2e",
+      "source": "Individual services"
+    },
+    "Manage each connection from its app card in the catalog.": {
+      "hash": "778b9ff59b9c2fe3",
+      "source": "Manage each connection from its app card in the catalog."
+    },
+    "Reconnect Google Super": {
+      "hash": "713da2e6410259a0",
+      "source": "Reconnect Google Super"
     }
   }
 }
