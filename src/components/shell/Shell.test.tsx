@@ -118,6 +118,7 @@ const mocks = vi.hoisted(() => ({
   isDesktop: true,
   mainSurface: "new-chat",
   settingsTab: "general",
+  filesMemoryView: "closed",
   activeThreadID: null as string | null,
   sessions: [] as Array<Record<string, unknown>>,
   agents: [] as ChatAgent[],
@@ -519,7 +520,7 @@ vi.mock("@/hooks/useResourceBilling", () => ({
 vi.mock("@/hooks/useHomeScreen", () => ({
   activeSubjectData: () => null,
   agentTasksView: () => "tasks",
-  filesMemoryView: () => "closed",
+  filesMemoryView: () => mocks.filesMemoryView,
   clearFileSuggestionReviewRequest: vi.fn(),
   fileSuggestionReviewRequest: () => null,
   mainSurface: () => {
@@ -678,6 +679,7 @@ describe("Shell desktop sidebar", () => {
     flush()
     mocks.mainSurface = "new-chat"
     mocks.settingsTab = "general"
+    mocks.filesMemoryView = "closed"
     mocks.activeThreadID = null
     mocks.agents = []
     mocks.sessions = []
@@ -2874,7 +2876,7 @@ describe("Shell desktop sidebar", () => {
       expect(icon).toHaveAttribute("data-v2-provided-icon", providedIcon)
       expect(icon).not.toHaveAttribute("data-hugeicon-icon")
     }
-    for (const name of ["Friends", "Temporary chat", "Memory", "Archive"])
+    for (const name of ["Friends", "Temporary chat", "Memories", "Archive"])
       expect(within(menu).getByRole("menuitem", { name })).toBeVisible()
     expect(
       within(menu).queryByRole("menuitem", { name: "Customize" })
@@ -4224,6 +4226,24 @@ describe("Shell desktop sidebar", () => {
       await fireEvent.pointerUp(item, { pointerType: "mouse", button: 0 })
       await fireEvent.click(item)
       expect(mocks.openSettings).toHaveBeenCalledWith(targetTab)
+    }
+  )
+
+  it.each(["list", "graph"])(
+    "titles the /files memory %s Memories, as its Tools entry does",
+    (view) => {
+      setIsDesktop(false)
+      mocks.mainSurface = "files"
+      mocks.filesMemoryView = view
+      flush()
+      render(() => <Shell chatFeed={<div>Memories canvas</div>} />)
+
+      expect(
+        within(screen.getByRole("banner")).getByRole("heading", {
+          name: "Memories",
+        })
+      ).toBeInTheDocument()
+      expect(document.title).toBe("Memories · Ditto")
     }
   )
 

@@ -646,7 +646,7 @@ describe("Studio sidebar: the agents pane", () => {
     render(() => <StudioSidebar />)
     await openMenu(screen.getByRole("button", { name: "Tools" }))
     const menu = await screen.findByRole("menu")
-    for (const name of ["Library", "Temporary chat", "Memory", "Archive"])
+    for (const name of ["Library", "Temporary chat", "Memories", "Archive"])
       expect(within(menu).getByRole("menuitem", { name })).toBeVisible()
     for (const name of ["Ditto Code", "Settings", "Customize", "Connect apps"])
       expect(within(menu).queryByRole("menuitem", { name })).toBeNull()

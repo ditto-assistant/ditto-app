@@ -2457,7 +2457,7 @@ describe("BotSidebar", () => {
         screen.queryByRole("menuitem", { name: "Mark all read" })
       ).toBeNull()
       expect(screen.queryByRole("menuitem", { name: "Open chat" })).toBeNull()
-      expect(screen.queryByRole("menuitem", { name: "Memory" })).toBeNull()
+      expect(screen.queryByRole("menuitem", { name: "Memories" })).toBeNull()
       window.dispatchEvent(makeTouchPointer("pointerup", { pointerId: 2 }))
       fireEvent.click(ditto)
       expect(mocks.openMainAgent).not.toHaveBeenCalled()

@@ -307,7 +307,7 @@ async function runStudioMobileChatNavigation(page: Page) {
       "Studio mobile drawer must expose exactly one launcher"
     )
     await launcher.click()
-    for (const name of ["Memory", "Library"])
+    for (const name of ["Memories", "Library"])
       await page.getByRole("menuitem", { name, exact: true }).waitFor()
     assert(
       (await page
