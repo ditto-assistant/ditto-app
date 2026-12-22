@@ -73,6 +73,32 @@ export const BillingResourcesSchema = z.object({
       remaining: z.number().nonnegative(),
     })
     .optional(),
+  weeklyLimit: z
+    .object({
+      weekStart: z.string(),
+      weekEnd: z.string(),
+      resetDay: z.string(),
+      included: z.number().nonnegative(),
+      bonusIncluded: z.number().nonnegative(),
+      totalLimit: z.number().nonnegative(),
+      used: z.number().nonnegative(),
+      reserved: z.number().nonnegative(),
+      remaining: z.number().nonnegative(),
+      unlimitedActive: z.boolean(),
+      unlimitedUntil: z.string().optional(),
+      configId: z.string().optional(),
+      migrationNotice: z
+        .object({
+          migratedAt: z.string(),
+          firstWeekStart: z.string(),
+          monthlyPeriodEnd: z.string(),
+          monthlyRemainingCredits: z.number().nonnegative(),
+          graceCredits: z.number().nonnegative(),
+          remainingWeeks: z.number().int().positive(),
+        })
+        .optional(),
+    })
+    .optional(),
   planKey: z.string(),
   planName: z.string(),
   paidSeats: z.number().int().nonnegative(),

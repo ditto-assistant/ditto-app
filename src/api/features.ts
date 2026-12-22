@@ -148,6 +148,10 @@ export const FLAG_TELEPORT_SESSION_HANDOFF = "teleport_session_handoff"
 // chain gamma with a wallet and spends it at Ditto for usage credits. The
 // chain-gamma endpoints answer 404 while it is off for the caller.
 export const FLAG_CHAIN_GAMMA_CREDITS = "chain_gamma_credits"
+// Weekly subscription credit limits (Plus and Pro): replaces monthly credit
+// buckets with fixed weekly limits resetting Mondays at 00:00 UTC. Ships OFF
+// globally by default; fails closed while flags are unresolved.
+export const FLAG_WEEKLY_SUBSCRIPTION_LIMITS = "weekly_subscription_limits"
 // Local computers (DITTO-3253 / DITTO-3255): macOS Computer Use permission
 // onboarding in Ditto Desktop and enrolled host capability reporting. Ships off
 // globally with no overrides; fails closed while unresolved.

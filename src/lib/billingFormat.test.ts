@@ -4,7 +4,9 @@ import {
   formatCredits,
   formatDollarBalance,
   formatSubscriptionStatus,
+  formatTimeUntilReset,
   formatTokenBalance,
+  formatWeeklyLimitSummary,
 } from "./billingFormat"
 
 describe("formatTokenBalance", () => {
@@ -47,5 +49,29 @@ describe("formatDollarBalance", () => {
 describe("formatSubscriptionStatus", () => {
   it("humanizes subscription status values", () => {
     expect(formatSubscriptionStatus("past_due")).toBe("Past Due")
+  })
+})
+
+describe("formatWeeklyLimitSummary", () => {
+  it("renders weekly credit limit with reset day", () => {
+    expect(formatWeeklyLimitSummary(15_000_000_000)).toBe(
+      "15B credits this week, resets Monday"
+    )
+    expect(formatWeeklyLimitSummary(2_500_000_000, "Monday")).toBe(
+      "2.5B credits this week, resets Monday"
+    )
+  })
+})
+
+describe("formatTimeUntilReset", () => {
+  it("formats countdown cleanly across days, hours and minutes", () => {
+    const now = new Date("2026-12-23T12:00:00Z")
+    expect(formatTimeUntilReset("2026-12-28T00:00:00Z", now)).toBe("4d 12h")
+    expect(formatTimeUntilReset("2026-12-23T17:20:00Z", now)).toBe("5h 20m")
+    expect(formatTimeUntilReset("2026-12-23T12:18:00Z", now)).toBe("18m")
+    expect(formatTimeUntilReset("2026-12-23T12:00:20Z", now)).toBe("<1m")
+    expect(formatTimeUntilReset("2026-12-23T12:00:00Z", now)).toBe("")
+    expect(formatTimeUntilReset("2026-12-22T00:00:00Z", now)).toBe("")
+    expect(formatTimeUntilReset("invalid", now)).toBe("")
   })
 })
