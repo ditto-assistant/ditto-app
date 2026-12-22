@@ -37,10 +37,8 @@ const mocks = vi.hoisted(() => {
   return {
     state,
     keyStorageQuery: makeQuery("keyStorageData"),
-    chatGPTSessionQuery: makeQuery("keyStorageData"),
     promptModelsQuery: makeQuery(),
     openRouterModelsQuery: makeQuery(),
-    chatGPTModelsQuery: makeQuery(),
     gmModelsQuery: makeQuery(),
     openAIModelsQuery: makeQuery(),
     anthropicModelsQuery: makeQuery(),
@@ -59,10 +57,6 @@ vi.mock("./useKeyStorage", () => ({
   useUserKeyStorage: () => mocks.keyStorageQuery,
 }))
 
-vi.mock("./useChatGPT", () => ({
-  useChatGPTSession: () => mocks.chatGPTSessionQuery,
-}))
-
 vi.mock("./useModelsV4", () => ({
   usePromptModelsInfinite: () => mocks.promptModelsQuery,
 }))
@@ -78,8 +72,6 @@ vi.mock("./useGMModels", () => ({
 vi.mock("./useProviderModels", () => ({
   useProviderModelsInfinite: (provider: string) => {
     switch (provider) {
-      case "chatgpt":
-        return mocks.chatGPTModelsQuery
       case "openai":
         return mocks.openAIModelsQuery
       case "anthropic":

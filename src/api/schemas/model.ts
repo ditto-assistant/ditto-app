@@ -38,7 +38,6 @@ const BaseModelCapabilitiesSchema = z.object({
   catalogProvider: z
     .enum([
       "openrouter",
-      "chatgpt",
       "gm",
       "openai",
       "anthropic",
