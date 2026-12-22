@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your document in view",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Return to an open document while chatting",
+          "description": "When you resume a chat, a document you already opened stays visible instead of the conversation covering it."
+        }
+      ]
+    }
+  ]
+}
