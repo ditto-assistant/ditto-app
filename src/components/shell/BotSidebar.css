@@ -112,6 +112,12 @@
   font-weight: 500;
 }
 
+/* Only the label is the heading, so its name leaves out the row's actions. */
+.bot-heading__label {
+  display: flex;
+  align-items: center;
+}
+
 .bot-section-remove {
   opacity: 0;
 }
@@ -135,7 +141,8 @@
     min-height: 44px;
   }
 
-  .bot-heading > button {
+  .bot-heading > button,
+  .bot-heading__label > button {
     min-height: 44px;
   }
 }

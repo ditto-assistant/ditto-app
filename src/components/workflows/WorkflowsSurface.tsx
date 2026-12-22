@@ -121,6 +121,7 @@ import { setWorkflowRecommendationStatus } from "@/api/workflowRecommendations"
 import { retainedQueryData } from "./retainedQueryData"
 import { RunUnavailable } from "./RunUnavailable"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
+import { registerSettingsEscapeStep } from "@/lib/settingsEscapeStep"
 import { scrollPageToTop } from "@/lib/scroll-reset-guard"
 import { toast } from "@/lib/toast"
 import "./workflows-surface.css"
@@ -534,6 +535,10 @@ const WorkflowsSurface: Component = () => {
     schedule: EditorSchedule
     revisePrompt?: string
   } | null>(null)
+  // What was typed in "Describe it" before Escape backed out of a new
+  // workflow. New workflow puts it back; Cancel and Create let it go.
+  let typedDescription = ""
+  const [keptDescription, setKeptDescription] = createSignal("")
   const rowKey = (row: WorkflowRow) =>
     row.kind === "automation"
       ? `automation:${row.automation.id}`
@@ -545,6 +550,8 @@ const WorkflowsSurface: Component = () => {
       setEditLoad(null)
       setCreatingNew(false)
       setEditorSeed(null)
+      typedDescription = ""
+      setKeptDescription("")
     }
   )
 
@@ -911,7 +918,10 @@ const WorkflowsSurface: Component = () => {
     setEditorSeed(null)
     setCreatingNew(true)
   }
-  const closeEditor = () => {
+  const closeEditor = (keepDescription = false) => {
+    if (!editorSeed()?.existing)
+      setKeptDescription(keepDescription ? typedDescription : "")
+    typedDescription = ""
     const trigger = editorTrigger
     editorTrigger = null
     setEditLoad(null)
@@ -922,6 +932,14 @@ const WorkflowsSurface: Component = () => {
       trigger.isConnected ? trigger : newWorkflowButton
     )
   }
+  // Escape backs out of the editor to what was under it, as Cancel does (a
+  // draft still saving finishes first). The next Escape leaves Settings.
+  createEffect(creatingNew, (open) => {
+    if (!open) return
+    return registerSettingsEscapeStep(() =>
+      runAfterSurfaceLeave(() => closeEditor(true))
+    )
+  })
   // A template seeds the editor with its steps and, when it has one, the plan
   // they were assembled from, so it opens on its outline (templateEditorSeed).
   const [editorAnchor, setEditorAnchor] = createSignal<HTMLDivElement>()
@@ -1613,7 +1631,11 @@ const WorkflowsSurface: Component = () => {
                     onCreated={() => acceptOrigin(editorSeed()?.origin)}
                     revisePrompt={editorSeed()?.revisePrompt}
                     onViewRuns={() => viewRunsFor(editorSeed()?.existing)}
-                    onDone={closeEditor}
+                    seedPrompt={editorSeed() ? undefined : keptDescription()}
+                    onDescription={(text) => {
+                      typedDescription = text
+                    }}
+                    onDone={() => closeEditor()}
                     onSaved={afterSave}
                   />
                 </Show>

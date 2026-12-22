@@ -8,10 +8,8 @@ import {
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { setTestFlags } from "@/test/featureFlags"
-import {
-  ChatAppConnectionsCard,
-  parseChatAppDiscoveryApps,
-} from "./ChatAppConnectionsCard"
+import { ChatAppConnectionsCard } from "./ChatAppConnectionsCard"
+import { parseChatAppDiscoveryApps } from "./chatAppConnectionsCardProtocol"
 
 vi.mock(
   "@/hooks/useFeatures",

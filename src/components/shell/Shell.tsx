@@ -32,7 +32,7 @@ import {
   untrack,
 } from "solid-js"
 import { setTopDrawerHeaderBusy } from "@/lib/topDrawer"
-import QuickSearch from "@/components/QuickSearch"
+import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import ActivityIsland from "@/components/shell/ActivityIsland"
 import {
   notificationsPopoverOpen,
@@ -181,6 +181,9 @@ const sidebarOpenGestureIntent = (
   return deltaX > 0 && deltaX > Math.abs(deltaY) * 1.2 ? "horizontal" : "cancel"
 }
 
+// Always mounted below, so this loads as soon as the shell has rendered. Its
+// field is then there to take focus inside the tap that opens search.
+const QuickSearch = lazy(() => import("@/components/QuickSearch"))
 const ContextRightPane = lazy(
   () => import("@/components/shell/ContextRightPane")
 )
@@ -2040,9 +2043,9 @@ function ShellHeader(props: {
     if (localHeaderSession()) return localHeaderSession()!.title
     const surface = mainSurface()
     if (surface === "agent-tasks" && agentTasksView() === "code") return "Code"
-    // The memory list and graph live under /files but are what the Launcher
-    // calls Memory (DITTO-1789).
-    if (surface === "files" && filesMemoryView() !== "closed") return "Memory"
+    // The memory list and graph live under /files, but the Launcher and the
+    // page itself call them Memories (DITTO-1789, DITTO-4209).
+    if (surface === "files" && filesMemoryView() !== "closed") return "Memories"
     if (surface !== "chat") {
       return {
         "agent-tasks": "Tasks",
@@ -2482,44 +2485,48 @@ function ShellHeader(props: {
           </Loading>
         </section>
       </Show>
-      <Loading
-        fallback={
-          <Show when={headerSearchOpen()}>
-            <div class="quick-search is-header" aria-busy="true">
-              <div class="quick-search-panel">
-                <div class="quick-search-header">
-                  <label class="search-field quick-search-field">
-                    <BrandIcon name="search" />
-                    <input
-                      disabled
-                      aria-label="Loading search"
-                      placeholder="Search Ditto…"
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    class="icon-action quick-search-close"
-                    aria-label="Close search"
-                    onClick={props.onDismissQuickSearch}
-                  >
-                    <BrandIcon name="close" />
-                  </button>
+      <OptionalLazyBoundary name="QuickSearch">
+        <Loading
+          fallback={
+            <Show when={headerSearchOpen()}>
+              <div class="quick-search is-header" aria-busy="true">
+                <div class="quick-search-panel">
+                  <div class="quick-search-header">
+                    <label class="search-field quick-search-field">
+                      <BrandIcon name="search" />
+                      <input
+                        disabled
+                        aria-label="Loading search"
+                        placeholder="Search Ditto…"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      class="icon-action quick-search-close"
+                      aria-label="Close search"
+                      onClick={props.onDismissQuickSearch}
+                    >
+                      <BrandIcon name="close" />
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
-          </Show>
-        }
-      >
-        <QuickSearch
-          presentation="header"
-          isOpen={headerSearchOpen()}
-          sections={props.quickSearchChatsOnly ? ["agents"] : undefined}
-          showAgentsWhenEmpty={props.quickSearchChatsOnly}
-          placeholder={props.quickSearchChatsOnly ? "Search chats…" : undefined}
-          onClose={props.onCloseQuickSearch}
-          onDismiss={props.onDismissQuickSearch}
-        />
-      </Loading>
+            </Show>
+          }
+        >
+          <QuickSearch
+            presentation="header"
+            isOpen={headerSearchOpen()}
+            sections={props.quickSearchChatsOnly ? ["agents"] : undefined}
+            showAgentsWhenEmpty={props.quickSearchChatsOnly}
+            placeholder={
+              props.quickSearchChatsOnly ? "Search chats…" : undefined
+            }
+            onClose={props.onCloseQuickSearch}
+            onDismiss={props.onDismissQuickSearch}
+          />
+        </Loading>
+      </OptionalLazyBoundary>
     </header>
   )
 }

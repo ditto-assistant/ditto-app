@@ -239,7 +239,7 @@ try {
     ["Library", "files"],
     ["Friends", "friends"],
     ["Temporary chat", "temporary"],
-    ["Memory", "memories"],
+    ["Memories", "memories"],
     ["Archive", "archived"],
   ]
   for (const [label, name] of entries) {

@@ -421,7 +421,7 @@ export function useSidebarContextMenus() {
       {
         kind: "item",
         id: "open-memory",
-        label: t(msg("Memory")),
+        label: t(msg("Memories")),
         icon: () => <BrandIcon name="memory-settings" />,
         onSelect: () => {
           deps.surfaces.openMemories()

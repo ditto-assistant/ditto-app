@@ -23,6 +23,19 @@ const fileMocks = vi.hoisted(() => ({
   enabled: undefined as (() => boolean) | undefined,
   viewArtifact: vi.fn(),
 }))
+// Without a provider, Plural leaves "{n}" in the text; fill it in so tests can
+// read the announced count.
+vi.mock("@/i18n", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/i18n")>()),
+  Plural: (props: { n: number; one: string; other: string }) => (
+    <>
+      {(props.n === 1 ? props.one : props.other).replace(
+        "{n}",
+        String(props.n)
+      )}
+    </>
+  ),
+}))
 const workflowMocks = await vi.hoisted(async () => {
   const { createSignal } = await import("solid-js")
   type ListStatus = "pending" | "error" | "success"
@@ -389,7 +402,7 @@ import QuickSearch from "@/components/QuickSearch"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import type { JSX } from "@solidjs/web"
 
-const searchInput = () => screen.getByRole("textbox", { name: "Search Ditto" })
+const searchInput = () => screen.getByRole("combobox", { name: "Search Ditto" })
 
 describe("QuickSearch keyboard navigation", () => {
   it("queues the dialog picker in the shared drawer and focuses it only when active", async () => {
@@ -414,7 +427,7 @@ describe("QuickSearch keyboard navigation", () => {
     expect(picker).toHaveClass("top-drawer-dialog")
     expect(screen.getAllByRole("dialog")).toHaveLength(1)
     await waitFor(() => expect(searchInput()).toHaveFocus())
-    fireEvent.click(screen.getByRole("button", { name: /Ditto Features/ }))
+    fireEvent.click(screen.getByRole("option", { name: /Ditto Features/ }))
     flush()
     expect(mockOnClose).toHaveBeenCalledOnce()
     expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-1")
@@ -439,7 +452,7 @@ describe("QuickSearch keyboard navigation", () => {
       />
     ))
     fireEvent.click(
-      screen.getByRole("button", { name: "Research brief research/brief.md" })
+      screen.getByRole("option", { name: "Research brief research/brief.md" })
     )
     flush()
     expect(fileMocks.viewArtifact).toHaveBeenCalledWith("brief-7", "research")
@@ -598,6 +611,77 @@ describe("QuickSearch keyboard navigation", () => {
     }
   })
 
+  it("exposes results as listbox options and announces the count", async () => {
+    workflowMocks.automations = [
+      {
+        id: "auto-1",
+        name: "Models digest",
+        status: "active",
+        executionMode: "agentic",
+        recipeId: "",
+        updatedAt: "2026-10-01T00:00:00Z",
+      },
+    ]
+    try {
+      render(() => <QuickSearch isOpen onClose={mockOnClose} />)
+      await Promise.resolve()
+      const count = screen.getByTestId("quick-search-result-count")
+      expect(searchInput()).toHaveAttribute("aria-expanded", "false")
+      expect(searchInput()).not.toHaveAttribute("aria-controls")
+      expect(count).toBeEmptyDOMElement()
+
+      fireEvent.input(searchInput(), { target: { value: "models" } })
+      flush()
+      const options = screen.getAllByRole("option")
+      expect(options.length).toBeGreaterThan(1)
+      expect(searchInput()).toHaveAttribute("aria-expanded", "true")
+      expect(count).toHaveAttribute("role", "status")
+      await vi.waitFor(() =>
+        expect(count).toHaveTextContent(`${options.length} results`)
+      )
+
+      // The input controls exactly the listboxes on screen, in order.
+      const listboxes = screen.getAllByRole("listbox")
+      expect(searchInput().getAttribute("aria-controls")?.split(" ")).toEqual(
+        listboxes.map((listbox) => listbox.id)
+      )
+      expect(
+        screen.getByRole("listbox", { name: "Workflows (1)" })
+      ).toContainElement(screen.getByRole("option", { name: /Models digest/ }))
+      for (const listbox of listboxes)
+        expect(listbox.querySelector("button:not([role='option'])")).toBeNull()
+
+      const selected = () =>
+        screen.getAllByRole("option", { selected: true }).map((row) => row.id)
+      expect(selected()).toEqual([options[0].id])
+      fireEvent.keyDown(searchInput(), { key: "ArrowDown" })
+      flush()
+      expect(selected()).toEqual([options[1].id])
+      expect(searchInput()).toHaveAttribute(
+        "aria-activedescendant",
+        options[1].id
+      )
+    } finally {
+      workflowMocks.automations = []
+    }
+  })
+
+  it("holds the result count until every section has settled", async () => {
+    vi.useFakeTimers()
+    workflowMocks.setRecipesStatus("pending")
+    render(() => <QuickSearch isOpen onClose={mockOnClose} />)
+    fireEvent.input(searchInput(), { target: { value: "models" } })
+    await vi.advanceTimersByTimeAsync(1000)
+    flush()
+    const count = screen.getByTestId("quick-search-result-count")
+    expect(screen.getAllByRole("option").length).toBeGreaterThan(0)
+    expect(count).toBeEmptyDOMElement()
+
+    workflowMocks.setRecipesStatus("success")
+    flush()
+    expect(count).toHaveTextContent(/^\d+ results?$/)
+  })
+
   it("finds workflows by name and opens the selected one", async () => {
     workflowMocks.automations = [
       {
@@ -652,7 +736,7 @@ describe("QuickSearch keyboard navigation", () => {
       })
 
       fireEvent.click(
-        screen.getByRole("button", { name: /Weekly invoice digest/ })
+        screen.getByRole("option", { name: /Weekly invoice digest/ })
       )
       flush()
       expect(workflowMocks.openWorkflowTarget).toHaveBeenLastCalledWith({
@@ -1145,7 +1229,7 @@ describe("QuickSearch keyboard navigation", () => {
     fireEvent.input(input, { target: { value: "aaliyah_legacy_handle" } })
     flush()
     fireEvent.click(
-      screen.getByRole("button", { name: /Aaliyah Ledger Old Telegram/ })
+      screen.getByRole("option", { name: /Aaliyah Ledger Old Telegram/ })
     )
     flush()
 
@@ -1219,7 +1303,7 @@ describe("QuickSearch keyboard navigation", () => {
 
     const avatarOf = (name: RegExp) =>
       screen
-        .getByRole("button", { name })
+        .getByRole("option", { name })
         .querySelector<HTMLElement>('[data-testid="external-chat-avatar"]')
     await vi.waitFor(() =>
       expect(avatarOf(/Pranav/)?.dataset.avatar).toBe("photo")
@@ -1273,7 +1357,7 @@ describe("QuickSearch keyboard navigation", () => {
     flush()
 
     const avatar = screen
-      .getByRole("button", { name: /Picker Telegram Chat/ })
+      .getByRole("option", { name: /Picker Telegram Chat/ })
       .querySelector<HTMLElement>('[data-testid="external-chat-avatar"]')
     expect(avatar?.dataset.provider).toBe("telegram")
   })
@@ -1538,7 +1622,7 @@ describe("QuickSearch keyboard navigation", () => {
     await Promise.resolve()
     const search = screen.getByRole("search")
     const input = searchInput()
-    const row = screen.getByRole("button", {
+    const row = screen.getByRole("option", {
       name: "Research brief research/brief.md",
     })
     expect(fileMocks.enabled?.()).toBe(true)

@@ -61,7 +61,6 @@ import { useUser } from "@/hooks/useUser"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { manualModelAccess } from "@/api/billingResources"
-import { useChatGPTConnected } from "@/hooks/useChatGPT"
 import { useSavedKeys } from "@/hooks/useKeyStorage"
 import { DEFAULT_AUTO_LEVEL } from "@/lib/autoModel"
 import { track } from "@/lib/analytics"
@@ -90,7 +89,6 @@ import type { JSX } from "@solidjs/web"
 const PROVIDER_ORDER = [
   "google",
   "openai",
-  "chatgpt",
   "anthropic",
   "xai",
   "mistral",
@@ -149,15 +147,10 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     activeGraph().canWrite &&
     !!resourceBilling.snapshot()
   const savedKeys = useSavedKeys()
-  const chatGPTConnected = useChatGPTConnected()
   // Pro and legacy pick anything; other plans pick Auto or a model their own
-  // keys or connected ChatGPT subscription run (the backend lists only those).
+  // keys run (the backend lists only those).
   const modelAccess = () =>
-    manualModelAccess(
-      resourceBilling.snapshot(),
-      savedKeys(),
-      chatGPTConnected()
-    )
+    manualModelAccess(resourceBilling.snapshot(), savedKeys())
   const autoOnly = () =>
     resourceBilling.snapshot() === undefined || modelAccess() === "auto"
   const autoModel = useAutoModel(() =>

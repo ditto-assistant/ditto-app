@@ -1,27 +1,10 @@
 import type { Component } from "solid-js"
 import { Match, Show, Switch } from "solid-js"
-import { z } from "zod"
 import { RotateCcw, Workflow } from "@/components/shell/AppIcons"
 import { Button } from "@/components/ui/button"
 import { useOptionalComposeContext } from "@/contexts/ComposeContext"
 import { msg, T, useT } from "@/i18n"
-
-// A receipt, not a live status view: older chat records stay unchanged when
-// the operation finishes, and the agent posts the result in a new turn.
-export const WorkflowAuthoringStartedSchema = z.object({
-  kind: z.literal("workflow_authoring_started"),
-  status: z.enum([
-    "queued",
-    "running",
-    "completed",
-    "failed",
-    "outcome_unknown",
-  ]),
-  operation: z.enum(["create", "update"]),
-  operation_id: z.string().uuid(),
-})
-
-type WorkflowAuthoringStarted = z.infer<typeof WorkflowAuthoringStartedSchema>
+import { type WorkflowAuthoringStarted } from "./workflowAuthoringStartedCardProtocol"
 
 export const WorkflowAuthoringStartedCard: Component<{
   receipt: WorkflowAuthoringStarted

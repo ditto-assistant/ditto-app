@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Get started faster",
+      "features": [
+        {
+          "type": "improved",
+          "title": "A quicker-loading app",
+          "description": "The app now loads less code before it appears. The rich message editor, approval cards, voice recorder, and dialogs load when needed, while your draft, selection, and focus stay in place as the editor becomes available."
+        }
+      ]
+    }
+  ]
+}

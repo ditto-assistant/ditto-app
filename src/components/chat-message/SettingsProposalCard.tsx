@@ -7,40 +7,15 @@ import {
   X,
 } from "@/components/shell/AppIcons"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
-import { z } from "zod"
 import { User } from "@/api/getUser"
-import {
-  UserPreferencesUpdate,
-  UserPreferencesUpdateSchema,
-} from "@/api/userPreferences"
+import { UserPreferencesUpdate } from "@/api/userPreferences"
 import { useAppearance } from "@/components/appearance-provider"
 import { Button } from "@/components/ui/button"
 import { useUser, useUserPreferences } from "@/hooks/useUser"
 import { msg, T, useT } from "@/i18n"
 import { useCardOutcome } from "./cardOutcome"
 import { DEFAULT_BYOK_FALLBACK_LIMIT_CENTS } from "./EnableDittoFallback"
-
-const SettingChangeSchema = z.object({
-  key: z.string(),
-  label: z.string(),
-  from: z.string().default(""),
-  to: z.string(),
-})
-
-/**
- * SettingsProposalSchema mirrors the backend settingsProposal emitted by the
- * in-chat set_* tools (pkg/api/v2/chatv2-settings-tools.go). The tool only
- * PROPOSES a change; this card applies it when the user confirms.
- */
-export const SettingsProposalSchema = z.object({
-  kind: z.literal("settings_proposal"),
-  domain: z.string(),
-  changes: z.array(SettingChangeSchema),
-  patch: UserPreferencesUpdateSchema,
-  status: z.string(),
-})
-
-export type SettingsProposal = z.infer<typeof SettingsProposalSchema>
+import { type SettingsProposal } from "./settingsProposalCardProtocol"
 
 /**
  * patchSatisfiedBy reports whether applying the proposal's patch would be a

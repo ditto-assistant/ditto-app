@@ -1,3 +1,4 @@
+import { hasBlockMarkdownSyntax } from "./composerRichText"
 import { Editor, type JSONContent } from "@tiptap/core"
 import { Paragraph } from "@tiptap/extension-paragraph"
 import { TextSelection } from "@tiptap/pm/state"
@@ -28,7 +29,6 @@ import {
   ComposerTaskListExtension,
   flatToMarkdown,
   flatToPm,
-  hasBlockMarkdownSyntax,
   indentListItem,
   markdownToFlat,
   pmToFlat,

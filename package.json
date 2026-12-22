@@ -1,6 +1,6 @@
 {
   "name": "ditto-pwa",
-  "version": "3.424.0",
+  "version": "3.427.2",
   "private": true,
   "license": "Apache-2.0",
   "workspaces": [
@@ -36,6 +36,7 @@
     "lint:copy": "faircopy lint",
     "check:notification-surfaces": "bun scripts/check-notification-surfaces.ts",
     "check:feed-scroll-writers": "bun scripts/check-feed-scroll-writers.ts",
+    "check:startup-js": "bun scripts/ci/startup-js.ts",
     "check:simulator-coverage": "bun scripts/check-simulator-coverage.ts",
     "verify:tla": "bun scripts/verify-tla.ts",
     "test:simulator-gates": "bun test ./scripts/simulator-gates/gates.test.ts",
@@ -259,7 +260,6 @@
     "onnxruntime-web": "1.26.0",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "6.2.108",
-    "pele": "1.13.0",
     "perfect-debounce": "^2.1.0",
     "prettier": "3.10.3",
     "qrcode": "^1.5.4",

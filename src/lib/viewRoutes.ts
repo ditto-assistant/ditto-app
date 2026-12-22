@@ -177,7 +177,10 @@ export function isAppOrMessagingUrl(pathname: string, search = ""): boolean {
 /**
  * Whether the shell has a surface for this path. Anything else is a broken or
  * mistyped link and shows a not-found page instead of quietly opening home.
- * Unknown subtabs of a known surface still normalize to its default tab.
+ * The same goes for a Settings tab or Library folder that does not exist
+ * (DITTO-4210); renamed tabs resolve through `normalizeSettingsSurfaceTab`.
+ * Unknown subtabs of the retired Customize prefixes still open that prefix's
+ * first page.
  */
 export function isKnownViewPath(
   pathname: string,
@@ -188,24 +191,33 @@ export function isKnownViewPath(
   if (!options?.appPageUrls && APP_PAGE_URL_PATH_HEADS.has(head)) {
     return false
   }
-  // Memory views have no per-item URL (the subject viewer is not part of the
-  // contract), so /files/memories/<topic> is a stale or hand-made link. Show
-  // not-found rather than quietly opening the list over it (DITTO-3823).
+  // Memory views and Tasks have no per-item URL (the subject viewer and the
+  // task detail are not part of the contract), so /files/memories/<topic> or
+  // /files/tasks/<id> is a stale or hand-made link. Show not-found rather than
+  // quietly opening the list over it (DITTO-3823, DITTO-4205).
   if (
     head === "files" &&
-    FILES_MEMORY_VIEW_SEGMENTS.has(segments[1] ?? "") &&
+    FILES_LIST_ONLY_SEGMENTS.has(segments[1] ?? "") &&
     segments.length > 2
   ) {
     return false
   }
+  const sub = segments[1] ?? ""
+  if (head === "files" && sub) {
+    return FILES_LIST_ONLY_SEGMENTS.has(sub) || isFilesCategory(sub)
+  }
+  if (head === "settings" && sub) {
+    return normalizeSettingsSurfaceTab(sub) !== null
+  }
   return VIEW_PATH_HEADS.has(head)
 }
 
-const FILES_MEMORY_VIEW_SEGMENTS = new Set([
+const FILES_LIST_ONLY_SEGMENTS = new Set([
   "memories",
   "graph",
   "insights",
   "about-you",
+  "tasks",
 ])
 
 /** Map a browser pathname to the view it represents. Unknown paths fall home. */
@@ -671,18 +683,23 @@ function safeDecodeRouteSegment(value: string): string | null {
     return null
   }
 }
+
+const FILES_CATEGORY_SEGMENTS: ReadonlySet<string> = new Set<FileCategory>([
+  "recents",
+  "favorites",
+  "folders",
+  "all",
+  "docs",
+  "projects",
+  "images",
+  "audio",
+])
+
+function isFilesCategory(value: string): value is FileCategory {
+  return FILES_CATEGORY_SEGMENTS.has(value)
+}
+
 /** `/files` alone is the Library's Suggested tab (`recents`). */
 function normalizeFilesCategory(value: string): FileCategory {
-  return [
-    "recents",
-    "favorites",
-    "folders",
-    "all",
-    "docs",
-    "projects",
-    "images",
-    "audio",
-  ].includes(value)
-    ? (value as FileCategory)
-    : "recents"
+  return isFilesCategory(value) ? value : "recents"
 }

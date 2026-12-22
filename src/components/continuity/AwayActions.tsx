@@ -1,7 +1,7 @@
+import { ToolApprovalCard } from "@/components/chat-message/feedCards"
 import { createMemo, createSignal, Loading, Show } from "solid-js"
 import { useQueryClient } from "@tanstack/solid-query"
 import { z } from "zod"
-import { ToolApprovalCard } from "@/components/chat-message/ToolApprovalCard"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useAuth } from "@/hooks/useAuth"

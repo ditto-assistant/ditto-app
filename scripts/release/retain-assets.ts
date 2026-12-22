@@ -90,6 +90,10 @@ export function retainAssets(
     index[name] = retired
     retained += 1
   }
+  // Files a damaged index no longer mentions would otherwise stay for good.
+  for (const name of readdirSync(storeAssets)) {
+    if (!(name in index)) rmSync(join(storeAssets, name))
+  }
   writeFileSync(indexPath, JSON.stringify(index))
   return { current: current.length, retained, expired }
 }

@@ -2162,6 +2162,30 @@ describe("BotSidebar", () => {
     expect(screen.queryByRole("button", { name: "Archive Ditto" })).toBeNull()
   })
 
+  it("focuses the section name field every time it opens", async () => {
+    mocks.agentsAvailable = true
+    mocks.sections = [
+      { id: "s1", name: "Work", position: 0, agentIds: [], threadIds: [] },
+    ]
+    render(() => <BotSidebar />)
+
+    for (let time = 0; time < 2; time++) {
+      fireEvent.click(screen.getByRole("button", { name: "Rename Work" }))
+      flush()
+      const field = screen.getByRole("textbox", { name: "Section name" })
+      await waitFor(() => expect(field).toHaveFocus())
+
+      fireEvent.keyDown(field, { key: "Escape" })
+      flush()
+      expect(field).not.toBeInTheDocument()
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Rename Work" })
+        ).toHaveFocus()
+      )
+    }
+  })
+
   it("uses inline two-step confirmation to delete a sidebar section without a banner", () => {
     vi.useFakeTimers()
     try {
@@ -2203,6 +2227,32 @@ describe("BotSidebar", () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it("names the list headings by their label alone, without their actions", () => {
+    mocks.agentsAvailable = true
+    mocks.sections = [
+      { id: "s1", name: "Work", position: 0, agentIds: [], threadIds: [] },
+    ]
+    render(() => <BotSidebar />)
+
+    const agents = screen.getByRole("heading", {
+      level: 3,
+      name: "Your agents",
+    })
+    expect(agents).toHaveTextContent(/^Your agents$/)
+    expect(agents).not.toContainElement(
+      screen.getByRole("button", { name: "New agent" })
+    )
+
+    const work = screen.getByRole("heading", { level: 4, name: "Work" })
+    expect(work).not.toContainElement(
+      screen.getByRole("button", { name: "Delete section Work" })
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Rename Work" }))
+    flush()
+    expect(screen.getByRole("textbox", { name: "Section name" })).toBeVisible()
+    expect(work).toHaveAccessibleName("Work")
   })
 
   it("creates an agent from the list heading", async () => {
@@ -2457,7 +2507,7 @@ describe("BotSidebar", () => {
         screen.queryByRole("menuitem", { name: "Mark all read" })
       ).toBeNull()
       expect(screen.queryByRole("menuitem", { name: "Open chat" })).toBeNull()
-      expect(screen.queryByRole("menuitem", { name: "Memory" })).toBeNull()
+      expect(screen.queryByRole("menuitem", { name: "Memories" })).toBeNull()
       window.dispatchEvent(makeTouchPointer("pointerup", { pointerId: 2 }))
       fireEvent.click(ditto)
       expect(mocks.openMainAgent).not.toHaveBeenCalled()

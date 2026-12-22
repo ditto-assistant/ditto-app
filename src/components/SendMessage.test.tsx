@@ -18,6 +18,8 @@
  * SendMessage depends on 14+ hooks, each backed by context providers.
  * This avoids needing to construct a full provider tree.
  */
+import { InlineVoiceRecorder } from "@/components/lazyVoiceRecorder"
+import { preloadComposerRichEditor } from "@/components/composer/ComposerEditor"
 import {
   cleanup,
   fireEvent as dispatchEvent,
@@ -28,7 +30,15 @@ import {
 } from "@solidjs/testing-library"
 import { createSignal, flush, Loading, omit, untrack } from "solid-js"
 import { Dynamic } from "@solidjs/web"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest"
 import { QueryClient } from "@tanstack/solid-query"
 import type { ChatAgent } from "@/api/chatAgents"
 import { ChatCommandError, type ChatSocketEvent } from "@/api/chatSocket"
@@ -292,7 +302,6 @@ let mockModelDetailsData:
       provider?: string
       catalogProvider?:
         | "openrouter"
-        | "chatgpt"
         | "gm"
         | "openai"
         | "anthropic"
@@ -872,16 +881,6 @@ vi.mock("@/components/theme-provider", () => ({
 const mockMemoryShares = vi.hoisted(() => ({
   ensure: vi.fn(),
   get: vi.fn(),
-  // What a reference chip's query reports (solid-query is mocked wholesale).
-  query: {
-    isSuccess: true,
-    isError: false,
-    dataUpdatedAt: 1,
-    data: { shareId: "Ab3xYz9K2m", title: "Garden plan" } as {
-      shareId: string
-      title: string
-    } | null,
-  },
 }))
 
 vi.mock("@/hooks/useMemoryShare", () => ({
@@ -890,7 +889,6 @@ vi.mock("@/hooks/useMemoryShare", () => ({
     uid ?? "",
     shareId,
   ],
-  useMemoryShare: () => mockMemoryShares.query,
 }))
 
 vi.mock("@/api/memoryShares", () => ({
@@ -1608,9 +1606,7 @@ vi.mock("@/components/ui/dropdown-menu", async () => {
 const mockDeferRichEditorRef = vi.hoisted(() => ({ value: false }))
 
 vi.mock("@/components/composer/ComposerRichEditor", async () => {
-  const { ComposerMentionOverlay } =
-    await import("@/components/ComposerMentionOverlay")
-  const { createSignal, onSettled } = await import("solid-js")
+  const { createSignal, For, onSettled } = await import("solid-js")
   return {
     ComposerRichEditor: (props: {
       ref?: (el: HTMLTextAreaElement) => void
@@ -1641,11 +1637,7 @@ vi.mock("@/components/composer/ComposerRichEditor", async () => {
       "data-has-prompt-suggestion"?: string
       class?: string
     }) => {
-      const [taEl, setTaEl] = createSignal<HTMLTextAreaElement | undefined>(
-        undefined
-      )
       const [text, setText] = createSignal("")
-      const [scrollTop, setScrollTop] = createSignal(0)
       let mountedEl: HTMLTextAreaElement | undefined
       onSettled(() => {
         if (
@@ -1674,7 +1666,6 @@ vi.mock("@/components/composer/ComposerRichEditor", async () => {
             },
           })
         }
-        setTaEl(el)
         if (typeof props.ref === "function" && !mockDeferRichEditorRef.value) {
           props.ref(el)
         }
@@ -1682,12 +1673,22 @@ vi.mock("@/components/composer/ComposerRichEditor", async () => {
       }
       return (
         <>
-          <ComposerMentionOverlay
-            message={text()}
-            mentions={props.mentions ?? []}
-            scrollTop={scrollTop()}
-            textarea={taEl()}
-          />
+          {/* Marks mentions the way buildMentionDecorations does. */}
+          <For
+            each={(props.mentions ?? []).filter((mention) =>
+              text().includes(mention.displayToken)
+            )}
+          >
+            {(mention) => (
+              <span
+                data-composer-mention=""
+                data-mention-kind={mention.mention.type}
+                data-mention-token={mention.displayToken}
+              >
+                {mention.displayToken}
+              </span>
+            )}
+          </For>
           <textarea
             ref={setRef}
             data-testid="chat-composer-textarea"
@@ -1701,10 +1702,7 @@ vi.mock("@/components/composer/ComposerRichEditor", async () => {
               setText(e.currentTarget.value)
               props.onInput?.(e)
             }}
-            onScroll={(e) => {
-              setScrollTop(e.currentTarget.scrollTop)
-              props.onScroll?.(e)
-            }}
+            onScroll={props.onScroll}
             onFocus={props.onFocus}
             onBlur={props.onBlur}
             placeholder={props.placeholder}
@@ -2290,6 +2288,14 @@ afterEach(() => {
 // ============================================================================
 // Tests
 // ============================================================================
+
+// Past startup: ComposerEditor.test.tsx covers the plain field before it.
+beforeAll(async () => {
+  await Promise.all([
+    preloadComposerRichEditor(),
+    InlineVoiceRecorder.preload(),
+  ])
+}, 60_000)
 
 describe("prompt autocomplete in the real composer", () => {
   // The ghost stays mounted while idle (FB-80); "no suggestion" means idle.
@@ -5509,7 +5515,7 @@ describe("SendMessage", () => {
       await waitFor(() => expect(textarea.value).toBe("Use @Notion "))
       const prettyMention = document.querySelector("[data-composer-mention]")
       expect(prettyMention).toHaveTextContent("Notion")
-      expect(prettyMention?.querySelector("img")).toBeInTheDocument()
+      expect(prettyMention).toHaveAttribute("data-mention-kind", "app")
       expect(textarea).toHaveAttribute("data-has-composer-mentions", "true")
 
       textarea.setSelectionRange(textarea.value.length, textarea.value.length)
@@ -15047,7 +15053,7 @@ describe("SendMessage", () => {
 
       const memoryChip = () =>
         document.querySelector(
-          `[data-composer-mention] [data-memory-share-id="${SHARE_ID}"]`
+          `[data-composer-mention][data-mention-kind="memory"][data-mention-token="${TOKEN}"]`
         )
 
       beforeEach(() => {
@@ -15057,12 +15063,6 @@ describe("SendMessage", () => {
           shareId: SHARE_ID,
           title: "Garden plan",
         })
-        mockMemoryShares.query = {
-          isSuccess: true,
-          isError: false,
-          dataUpdatedAt: 1,
-          data: { shareId: SHARE_ID, title: "Garden plan" },
-        }
       })
 
       it("turns a pasted share link into a chip and sends it as a memory reference", async () => {
@@ -15081,9 +15081,7 @@ describe("SendMessage", () => {
         await waitFor(() =>
           expect(textarea.value).toBe(`What did we decide in ${TOKEN} `)
         )
-        await waitFor(() =>
-          expect(memoryChip()).toHaveTextContent("Garden plan")
-        )
+        await waitFor(() => expect(memoryChip()).toBeInTheDocument())
         expect(textarea).toHaveAttribute("data-has-composer-mentions", "true")
         expect(mockMemoryShares.ensure).not.toHaveBeenCalled()
         await waitFor(() =>
@@ -15190,9 +15188,7 @@ describe("SendMessage", () => {
 
         fireEvent.input(textarea, { target: { value: `Recall ${TOKEN}` } })
 
-        await waitFor(() =>
-          expect(memoryChip()).toHaveTextContent("Garden plan")
-        )
+        await waitFor(() => expect(memoryChip()).toBeInTheDocument())
         fireEvent.click(screen.getByLabelText("Send message"))
         await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
         expect(mockPrompt.mock.calls[0]?.[0]).toMatchObject({
@@ -15200,16 +15196,10 @@ describe("SendMessage", () => {
         })
       })
 
-      it("warns about a link the user cannot open and marks the chip unavailable", async () => {
+      it("warns about a link the user cannot open and keeps the reference", async () => {
         mockMemoryShares.get.mockRejectedValue(
           new DittoHTTPError(404, "HTTP 404: share not found")
         )
-        mockMemoryShares.query = {
-          isSuccess: false,
-          isError: true,
-          dataUpdatedAt: 0,
-          data: null,
-        }
         renderSendMessage()
         const textarea = screen.getByTestId(
           "chat-composer-textarea"
@@ -15222,10 +15212,8 @@ describe("SendMessage", () => {
             "You can't open that memory link, so Ditto won't be able to read it."
           )
         )
-        await waitFor(() =>
-          expect(memoryChip()).toHaveAttribute("data-memory-unavailable")
-        )
-        expect(memoryChip()).toHaveTextContent("Unavailable memory")
+        expect(memoryChip()).toBeInTheDocument()
+        expect(textarea.value).toContain(TOKEN)
       })
 
       it("reports a failed lookup as a failed check, not an unreachable link", async () => {
@@ -17820,7 +17808,9 @@ describe("Code mode new-task composer", () => {
     )
     // The workspace chip takes the model picker's slot; chat-only controls
     // step aside.
-    expect(screen.getByTestId("code-workspace-picker")).toBeInTheDocument()
+    expect(
+      await screen.findByTestId("code-workspace-picker")
+    ).toBeInTheDocument()
     expect(screen.queryByTestId("model-button-slot")).toBeNull()
     expect(screen.queryByTestId("composer-temporary-chat")).toBeNull()
 

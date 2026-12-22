@@ -19,6 +19,7 @@ import {
 } from "./useConversationHistory"
 import { buildChatTimeline } from "@/lib/chatTimeline"
 import { messageRenderKey } from "@/lib/messageRenderKeys"
+import { publishChatSocketConnected } from "@/api/chatSocket"
 import { DittoHTTPError } from "@/types/errors"
 import { resetPendingMessageDeletesForTesting } from "@/lib/pendingMessageDeletes"
 import type { MemoryUpdatedEventDetail } from "@/lib/memoryEvents"
@@ -2527,6 +2528,204 @@ describe("cached conversation startup", () => {
     ).toBe(true)
   })
 
+  describe("catching up on newer messages", () => {
+    const key = ["conversations", "user-1", "", "main"]
+    const pair = (id: string, age = 0) => ({
+      id,
+      input: [],
+      output: [],
+      timestamp: new Date(1_800_000_000_000 - age * 1000),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+    })
+    const cachedHead = (updatedAt: number) =>
+      queryClient.setQueryData(
+        key,
+        {
+          pages: [{ items: [pair("cached")], nextCursor: "" }],
+          pageParams: [""],
+        },
+        { updatedAt }
+      )
+    // Holds every request until released, so a refresh can be observed.
+    const holdReads = () => {
+      const waiting: (() => void)[] = []
+      fetchMock.mockImplementation(async () => {
+        await new Promise<void>((resolve) => waiting.push(resolve))
+        return { items: [pair("newest"), pair("cached", 1)], nextCursor: "" }
+      })
+      return () => {
+        for (const resolve of waiting.splice(0)) resolve()
+      }
+    }
+    const openLive = async () => {
+      const release = holdReads()
+      const ctx = renderProvider()
+      await waitFor(() => expect(ctx().isFetching()).toBe(true))
+      release()
+      await waitFor(() => expect(ctx().isFetching()).toBe(false))
+      return { ctx, release }
+    }
+    const refresh = async (
+      ctx: () => ConversationContext,
+      release: () => void
+    ) => {
+      void queryClient.invalidateQueries({ queryKey: key })
+      await waitFor(() => expect(ctx().isFetching()).toBe(true))
+      const catchingUp = ctx().isCatchingUp()
+      release()
+      await waitFor(() => expect(ctx().isFetching()).toBe(false))
+      return catchingUp
+    }
+
+    afterEach(() => {
+      vi.useRealTimers()
+      publishChatSocketConnected(false)
+      flush()
+    })
+
+    it("reports a conversation opened from cache until its head arrives", async () => {
+      cachedHead(Date.now() - 60 * 60 * 1000)
+      const release = holdReads()
+      const ctx = renderProvider()
+      await waitFor(() => expect(ctx().isFetching()).toBe(true))
+      expect(ctx().isCatchingUp()).toBe(true)
+      release()
+      await waitFor(() => expect(ctx().isCatchingUp()).toBe(false))
+      expect(ctx().messages()[0]?.id).toBe("newest")
+    })
+
+    it("stays quiet when an open, current conversation refreshes", async () => {
+      const { ctx, release } = await openLive()
+      expect(await refresh(ctx, release)).toBe(false)
+      expect(await refresh(ctx, release)).toBe(false)
+    })
+
+    it("stays quiet after the reader sends, even if the opening read never finished", async () => {
+      cachedHead(Date.now() - 60 * 60 * 1000)
+      const release = holdReads()
+      const ctx = renderProvider()
+      await waitFor(() => expect(ctx().isCatchingUp()).toBe(true))
+      ctx().addOptimisticMessage([{ type: "text", content: "hi" }])
+      flush()
+      expect(ctx().isCatchingUp()).toBe(false)
+      ctx().finalizeOptimisticMessage("mine")
+      flush()
+      release()
+      await waitFor(() => expect(ctx().isFetching()).toBe(false))
+      expect(await refresh(ctx, release)).toBe(false)
+    })
+
+    it("ignores a short socket gap and reports a long one", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] })
+      publishChatSocketConnected(true)
+      const { ctx, release } = await openLive()
+      // Time spent connected is not a gap.
+      vi.setSystemTime(Date.now() + 10 * 60 * 1000)
+      publishChatSocketConnected(false)
+      flush()
+      vi.setSystemTime(Date.now() + 5 * 1000)
+      expect(await refresh(ctx, release)).toBe(false)
+      vi.setSystemTime(Date.now() + 60 * 1000)
+      expect(await refresh(ctx, release)).toBe(true)
+      expect(await refresh(ctx, release)).toBe(false)
+    })
+
+    it("reports the next conversation again after a switch", async () => {
+      const [thread, setThread] = createSignal<string | null>(null)
+      activeThreadIdAccessor = thread
+      const { ctx, release } = await openLive()
+      setThread("other")
+      flush()
+      await waitFor(() => expect(ctx().isFetching()).toBe(true))
+      expect(ctx().isCatchingUp()).toBe(true)
+      release()
+      await waitFor(() => expect(ctx().isFetching()).toBe(false))
+    })
+
+    it("stays quiet when a turn ends while the opening read is still running", async () => {
+      cachedHead(Date.now() - 60 * 60 * 1000)
+      const release = holdReads()
+      const ctx = renderProvider()
+      await waitFor(() => expect(ctx().isCatchingUp()).toBe(true))
+      const identity = { streamID: "s1", turnID: "t1" }
+      ctx().startRemoteStream("main", "hi", "", identity)
+      flush()
+      expect(ctx().isCatchingUp()).toBe(false)
+      ctx().clearRemoteStream("main", "", identity)
+      flush()
+      expect(ctx().hasActivePendingMessage()).toBe(false)
+      expect(ctx().isFetching()).toBe(true)
+      expect(ctx().isCatchingUp()).toBe(false)
+      release()
+      await waitFor(() => expect(ctx().isFetching()).toBe(false))
+    })
+
+    it("does not lend one conversation's freshness to the next", async () => {
+      const [thread, setThread] = createSignal<string | null>(null)
+      activeThreadIdAccessor = thread
+      const other = ["conversations", "user-1", "", "other"]
+      const { ctx, release } = await openLive()
+      // Two minutes old: fresh enough to open without a request offline.
+      queryClient.setQueryData(
+        other,
+        { pages: [{ items: [pair("old")], nextCursor: "" }], pageParams: [""] },
+        { updatedAt: Date.now() - 2 * 60 * 1000 }
+      )
+      setThread("other")
+      flush()
+      await waitFor(() => expect(ctx().messages()[0]?.id).toBe("old"))
+      expect(ctx().isFetching()).toBe(false)
+      void queryClient.invalidateQueries({ queryKey: other })
+      await waitFor(() => expect(ctx().isFetching()).toBe(true))
+      expect(ctx().isCatchingUp()).toBe(true)
+      release()
+      await waitFor(() => expect(ctx().isFetching()).toBe(false))
+    })
+
+    it("reads the older cached pages alongside the head", async () => {
+      const rows = (start: number) =>
+        Array.from({ length: 5 }, (_, i) => pair(`p${start + i}`, start + i))
+      queryClient.setQueryData(key, {
+        pages: [0, 5, 10].map((start) => ({
+          items: rows(start),
+          nextCursor: String(start + 5),
+        })),
+        pageParams: ["", "5", "10"],
+      })
+      const cursors: (string | null)[] = []
+      let releaseHead!: () => void
+      const head = new Promise<void>((resolve) => {
+        releaseHead = resolve
+      })
+      fetchMock.mockImplementation(async (url: () => string) => {
+        const cursor = new URL(url(), "https://example.test").searchParams.get(
+          "cursor"
+        )
+        cursors.push(cursor)
+        if (!cursor) await head
+        const start = Number(cursor ?? 0)
+        return { items: rows(start), nextCursor: String(start + 5) }
+      })
+      const ctx = renderProvider()
+      await waitFor(() =>
+        expect([...cursors].sort()).toEqual(["10", "5", null])
+      )
+      expect(ctx().isFetching()).toBe(true)
+      releaseHead()
+      await waitFor(() => expect(ctx().isFetching()).toBe(false))
+      // Each page was read once, and the pages still line up.
+      expect(cursors).toHaveLength(3)
+      const data = queryClient.getQueryData<{
+        pages: { items: { id: string }[] }[]
+      }>(key)
+      expect(data?.pages.flatMap((p) => p.items.map((m) => m.id))).toEqual(
+        Array.from({ length: 15 }, (_, i) => `p${i}`)
+      )
+    })
+  })
+
   it("cancels a range refresh before a new local stream can be replaced", async () => {
     let newest = 0
     let resolveOlder: ((page: any) => void) | undefined
@@ -2935,12 +3134,13 @@ describe("thread rehydration never shows another thread's messages", () => {
     const reads: number[] = []
     fetchMock.mockImplementation(async (url: () => string) => {
       const params = new URL(url(), "https://example.test").searchParams
-      const start = Number(params.get("cursor"))
+      // As the server does: a cursor is the last row already read, or none.
+      const start = ids.indexOf(params.get("cursor") ?? "") + 1
       const limit = Number(params.get("limit"))
       reads.push(limit)
       return {
         ...page(ids.slice(start, start + limit)),
-        nextCursor: String(start + limit),
+        nextCursor: ids[start + limit - 1],
       }
     })
     const ctx = renderProvider()
@@ -2956,7 +3156,9 @@ describe("thread rehydration never shows another thread's messages", () => {
       reads.length = 0
       await ctx().refetch()
       expect(rendered()).toEqual(ids.slice(0, 6 + i))
-      expect(reads).toEqual(i === 1 ? [1, 5, 1] : [i + 4, 1, 1])
+      // Only the first arrival moves the boundary the older page was read
+      // ahead from, which costs one extra bounded read.
+      expect(reads).toEqual(i === 1 ? [1, 5, 5, 1] : [i + 4, 1, 1])
     }
     expect(await ctx().fetchNextPageIfIdle()).toBe(true)
     await waitFor(() => expect(rendered()).toEqual(ids.slice(0, 17)))
@@ -2964,7 +3166,7 @@ describe("thread rehydration never shows another thread's messages", () => {
     reads.length = 0
     await ctx().refetch()
     expect(rendered()).toEqual(ids.slice(0, 26))
-    expect(reads).toEqual([11, 9, 1, 5])
+    expect(reads).toEqual([11, 1, 5, 9])
   })
 
   it("preserves the compact agent head and normal older page size on refresh", async () => {

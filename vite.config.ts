@@ -1,6 +1,7 @@
 /// <reference types="vitest/config" />
 import tailwindcss from "@tailwindcss/vite"
 import solidPulse from "@omniaura/solid-pulse/vite"
+import { rm } from "node:fs/promises"
 import { resolve } from "path"
 import solidGrab from "solid-grab/vite"
 import { solidTranslate } from "solid-translate/vite"
@@ -168,6 +169,44 @@ function darkManifestPlugin(): Plugin {
   }
 }
 
+/**
+ * Open the connection to the production API while the app's own scripts are
+ * still downloading, so the first request does not wait for DNS and TLS. The
+ * app's requests send no cookies, and a preconnect is only reused by those
+ * when it is marked crossorigin. Other builds can talk to another backend.
+ */
+const apiPreconnectPlugin = (): Plugin => ({
+  name: "ditto:api-preconnect",
+  apply: "build",
+  transformIndexHtml: () => [
+    {
+      tag: "link",
+      attrs: {
+        rel: "preconnect",
+        href: "https://api.heyditto.ai",
+        crossorigin: true,
+      },
+      injectTo: "head-prepend",
+    },
+  ],
+})
+
+// Vite copies public/ whole. Only the simulator's mock data uses these files,
+// so remove them before the service worker lists what to precache (closeBundle)
+// and before the mobile and desktop builds package the output.
+const dropSimulatorAssets = (): Plugin => ({
+  name: "ditto:drop-simulator-assets",
+  apply: "build",
+  async writeBundle({ dir }) {
+    if (dir) {
+      await rm(resolve(dir, "assets/simulator"), {
+        recursive: true,
+        force: true,
+      })
+    }
+  },
+})
+
 export default defineConfig(({ mode }) => ({
   // The simulator replaces Firebase/API modules with local aliases. Give its
   // dependency optimizer a separate cache so running it beside the normal app
@@ -224,6 +263,8 @@ export default defineConfig(({ mode }) => ({
         })
       },
     },
+    !isSimulator && dropSimulatorAssets(),
+    mode === "production" && !isSimulator && apiPreconnectPlugin(),
     tailwindcss(),
     // Dev-server-only devtools (both plugins are `apply: "serve"`): solid-pulse
     // mounts the agent bridge at /__pulse; solid-grab injects data-solid-source
@@ -617,7 +658,20 @@ export default defineConfig(({ mode }) => ({
                   },
                 ],
               }
-            : undefined,
+            : {
+                groups: [
+                  {
+                    // Every page loads all of App's static dependencies.
+                    // Left alone they are about 100 files, most under 2 KB,
+                    // which compress badly and cost a request each. Nothing
+                    // that only some pages need may join this group.
+                    name: "boot",
+                    // global.css is here so it still precedes App's styles.
+                    test: /[/\\]src[/\\](?:App\.tsx|lib[/\\]firebase\.ts|styles[/\\]global\.css)$/,
+                    includeDependenciesRecursively: true,
+                  },
+                ],
+              },
         chunkFileNames: (chunk) =>
           releaseNotesChunkFileName(chunk.facadeModuleId),
         entryFileNames: "assets/[name]-[hash].js",

@@ -1,6 +1,5 @@
 import { Check, Loader2, MousePointerClick, ShieldAlert, X } from "lucide-solid"
 import { Component, createMemo, createSignal, Show } from "solid-js"
-import { z } from "zod"
 import { confirmBrowserAction } from "@/api/browserSessions"
 import { Button } from "@/components/ui/button"
 import { T } from "@/i18n"
@@ -9,36 +8,7 @@ import {
   createApprovalCollapse,
   DecidedApprovalShell,
 } from "./CollapsibleApprovalCard"
-
-const BrowserTargetSchema = z.object({
-  element_id: z.string().optional(),
-  selector: z.string().optional(),
-  role: z.string().optional(),
-  name: z.string().optional(),
-  text: z.string().optional(),
-})
-
-export const BrowserActionProposalSchema = z.object({
-  kind: z.literal("browser_action_proposal"),
-  status: z.literal("awaiting_confirmation"),
-  confirmationToken: z.string(),
-  action: z.string(),
-  classification: z.literal("externally_consequential"),
-  dry_run: z.object({
-    action: z.string(),
-    target: BrowserTargetSchema,
-    description: z.string(),
-  }),
-})
-
-export type BrowserActionProposal = z.infer<typeof BrowserActionProposalSchema>
-
-export function parseBrowserActionProposal(
-  value: unknown
-): BrowserActionProposal | null {
-  const result = BrowserActionProposalSchema.safeParse(value)
-  return result.success ? result.data : null
-}
+import { type BrowserActionProposal } from "./browserActionApprovalCardProtocol"
 
 const actionLabel = (action: string) => action.replaceAll("_", " ")
 

@@ -1,6 +1,5 @@
 import { Github, Loader2 } from "lucide-solid"
 import { createEffect, createMemo, For, Match, Show, Switch } from "solid-js"
-import { z } from "zod"
 import { Check, ExternalLink } from "@/components/shell/AppIcons"
 import { Button } from "@/components/ui/button"
 import { DITTO_CODE_INSTALL_URL } from "@/components/code/codeGate"
@@ -11,39 +10,7 @@ import {
   reportGitHubOAuthConnected,
 } from "@/lib/interactiveToolResults"
 import { queryData } from "@/lib/queryData"
-
-const GitHubAccessRepoSchema = z.object({
-  repository: z.string().min(1),
-  owner: z.string().optional(),
-  ownerType: z.string().optional(),
-  state: z.string().min(1),
-  admin: z.boolean().optional(),
-  installationId: z.number().optional(),
-  actionUrl: z.string().optional(),
-  installUrl: z.string().optional(),
-  configureUrl: z.string().optional(),
-})
-
-export const GitHubAccessPromptSchema = z.object({
-  kind: z.literal("github_access_prompt"),
-  status: z.string().optional(),
-  state: z.enum([
-    "not_connected",
-    "reconnect_required",
-    "not_installed",
-    "repository_not_selected",
-    "permissions_pending",
-    "suspended",
-    "repository_not_visible",
-  ]),
-  repositories: z.array(GitHubAccessRepoSchema).default([]),
-  actionUrl: z.string().optional(),
-  installUrl: z.string().optional(),
-  configureUrl: z.string().optional(),
-  prompt: z.string().optional(),
-})
-
-export type GitHubAccessPrompt = z.infer<typeof GitHubAccessPromptSchema>
+import { type GitHubAccessPrompt } from "./gitHubAccessPromptCardProtocol"
 
 const ALLOWED_GITHUB_ACTION_PATH =
   /^\/(?:apps\/[A-Za-z0-9._-]+\/installations\/new|settings\/installations(?:\/\d+)?|organizations\/[A-Za-z0-9._-]+\/settings\/installations(?:\/\d+)?)\/?$/

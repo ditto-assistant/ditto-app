@@ -1,5 +1,24 @@
+import {
+  AgentRosterCard,
+  AgentRosterUpdateMarker,
+  ArtifactDeleteApprovalCard,
+  AskUserQuestionToolCard,
+  BrowserActionApprovalCard,
+  BrowserLoginCard,
+  ChatAccountConnectionCard,
+  ChatAppConnectionsCard,
+  FeedbackApprovalCard,
+  FeedbackFollowUpCard,
+  InstagramWriteApprovalCard,
+  PRConversationCard,
+  RecipeApprovalCard,
+  SeedMemoriesDisplay,
+  ToolApprovalCard,
+  TweetDraftCard,
+  WorkflowRunReportCard,
+  XWriteApprovalCard,
+} from "./feedCards"
 import { parsePRCard, type PRCard } from "@/api/prPanel"
-import { PRConversationCard } from "@/components/code/PRPanel"
 import type { ChatProgressState } from "@/lib/chatProgress"
 import AudioPlaybackWaveform from "@/components/AudioPlaybackWaveform"
 import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
@@ -55,13 +74,12 @@ import {
 } from "@/components/shell/AppIcons"
 import { ExternalLink } from "lucide-solid"
 import {
-  ChatAppConnectionsCard,
   type ChatAppDiscoveryApp,
   isChatAppDiscoveryTool,
   isChatConnectorPanelTool,
   parseChatAppDiscoveryApps,
   parseChatConnectorPanelApps,
-} from "./ChatAppConnectionsCard"
+} from "./chatAppConnectionsCardProtocol"
 import {
   Accessor,
   children,
@@ -135,51 +153,29 @@ import {
 } from "@/lib/browserToolResult"
 import { BrowserSessionCard } from "./BrowserSessionCard"
 import {
-  BrowserLoginCard,
   isBrowserLoginOutput,
   parseBrowserLoginResult,
-} from "./BrowserLoginCard"
-import {
-  BrowserActionApprovalCard,
-  parseBrowserActionProposal,
-} from "./BrowserActionApprovalCard"
-import {
-  FeedbackFollowUpCard,
-  parseFeedbackFollowUpProposal,
-} from "./FeedbackFollowUpCard"
-import {
-  ArtifactDeleteApprovalCard,
-  parseArtifactDeleteProposal,
-} from "./ArtifactDeleteApprovalCard"
-import {
-  isRecoverableXReplyError,
-  XWriteApprovalCard,
-} from "./XWriteApprovalCard"
+} from "./browserLoginCardProtocol"
+import { parseBrowserActionProposal } from "./browserActionApprovalCardProtocol"
+import { parseFeedbackFollowUpProposal } from "./feedbackFollowUpCardProtocol"
+import { parseArtifactDeleteProposal } from "./artifactDeleteApprovalCardProtocol"
+import { isRecoverableXReplyError } from "./xWriteApprovalCardProtocol"
 import { parseXWriteProposal } from "@/lib/xWriteClient"
-import { InstagramWriteApprovalCard } from "./InstagramWriteApprovalCard"
 import { parseInstagramWriteProposal } from "@/lib/instagramWriteClient"
-import {
-  FeedbackApprovalCard,
-  parseFeedbackApprovalProposal,
-} from "./FeedbackApprovalCard"
-import {
-  parseRecipeApprovalProposal,
-  RecipeApprovalCard,
-} from "./RecipeApprovalCard"
-import {
-  parseWorkflowRunReport,
-  WorkflowRunReportCard,
-} from "./WorkflowRunReportCard"
-import { SeedMemoriesDisplay } from "./SeedMemoriesDisplay"
+import { parseFeedbackApprovalProposal } from "./feedbackApprovalCardProtocol"
+import { parseRecipeApprovalProposal } from "./recipeApprovalCardProtocol"
+import { parseWorkflowRunReport } from "./workflowRunReportCardProtocol"
 import {
   isGenerativeCardOutput,
   matchGenerativeCard,
   parseStructuredRecord,
   renderGenerativeCard,
 } from "./GenerativeCardRuntime"
-import { skillImportFallback, SkillImportSchema } from "./SkillImportCard"
-import { parseToolApprovalProposal, ToolApprovalCard } from "./ToolApprovalCard"
-import { TweetDraftCard } from "./TweetCard"
+import {
+  skillImportFallback,
+  SkillImportSchema,
+} from "./skillImportCardProtocol"
+import { parseToolApprovalProposal } from "./toolApprovalCardProtocol"
 import { FLAG_ARTIFACT_LINK_REFRESH, FLAG_TWEET_CARD } from "@/api/features"
 import {
   parseTweetDraftCardProposal,
@@ -229,21 +225,16 @@ import {
 import { OpenInChatAppButton } from "./OpenInChatAppButton"
 import { SendProgress } from "./SendProgress"
 import { CardOutcomeProvider } from "./cardOutcome"
-import {
-  ChatAccountConnectionCard,
-  parseConnectorAccountAction,
-} from "./ChatAccountConnectionCard"
-import { AgentRosterCard, AgentRosterUpdateMarker } from "./AgentRosterCard"
+import { parseConnectorAccountAction } from "./chatAccountConnectionCardProtocol"
 import {
   parseAgentRosterResult,
   parseAgentRosterUpdate,
 } from "@/api/agentRosters"
+import { ToolSearchResultsCard } from "./ToolSearchResultsCard"
 import {
   parseToolSearchQuery,
   parseToolSearchResults,
-  ToolSearchResultsCard,
-} from "./ToolSearchResultsCard"
-import { AskUserQuestionToolCard } from "./AskUserQuestionCard"
+} from "./toolSearchResultsCardProtocol"
 import {
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_BODY,
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_TITLE,
@@ -375,6 +366,11 @@ const TOOL_META: Record<
     icon: AtSign,
     activeLabel: msg("Drafting X DM..."),
     doneLabel: msg("Drafted X DM"),
+  },
+  present_telegram_bot_setup: {
+    icon: KeyRound,
+    activeLabel: msg("Preparing Telegram bot setup…"),
+    doneLabel: msg("Opened Telegram bot setup"),
   },
   discord_bot_setup: {
     icon: Hash,

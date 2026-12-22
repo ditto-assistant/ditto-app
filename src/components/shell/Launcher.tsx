@@ -216,7 +216,7 @@ export default function Launcher(props: {
             </For>
             <Cell
               tool="memories"
-              label={t(msg("Memory"))}
+              label={t(msg("Memories"))}
               icon={() => <BrandIcon name="memory-settings" size={20} />}
               onSelect={() => go(() => surfaces.openMemories())}
             />

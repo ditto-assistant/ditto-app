@@ -333,6 +333,11 @@ export const WorkflowEditor: Component<{
   // Open with "Change something…" already asking for this ("Fix it" on a run
   // that found nothing).
   revisePrompt?: string
+  // A description typed earlier and not drafted yet, put back in the box.
+  seedPrompt?: string
+  // The description typed so far, for as long as nothing else on the page
+  // holds it: "" once there is a workflow (kept as a draft of its own).
+  onDescription?: (text: string) => void
   // Where the person started this draft (the chip, a Details row, the chat
   // menu, a suggested workflow). Sent with the create so
   // the funnel can be read end to end; absent for a workflow built by hand.
@@ -565,7 +570,9 @@ export const WorkflowEditor: Component<{
   // control flow (branches, bounded loops, parallel, fan-out) when the goal needs
   // it. A branchy result opens the graph editor; a linear one fills the step list.
   // Regenerating while the graph editor is open reloads it in place.
-  const [prompt, setPrompt] = createSignal(props.revisePrompt ?? "")
+  const [prompt, setPrompt] = createSignal(
+    props.revisePrompt ?? props.seedPrompt ?? ""
+  )
   const [generating, setGenerating] = createSignal(false)
   const [genError, setGenError] = createSignal("")
   // The last thing asked for was a change made on the outline.
@@ -1788,6 +1795,11 @@ export const WorkflowEditor: Component<{
       { defer: true }
     )
   }
+
+  createEffect(
+    () => (describingChange() ? "" : (pendingQuestion()?.request ?? prompt())),
+    (text) => props.onDescription?.(text)
+  )
 
   // The backend's reason goes stale once the workflow changes.
   createEffect(

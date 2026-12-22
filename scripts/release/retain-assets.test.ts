@@ -77,9 +77,12 @@ test("keeps only hashed chunks and never paths from the index", () => {
 })
 
 test("a damaged store starts over instead of blocking the deploy", () => {
-  mkdirSync(join(root, "store"))
+  deploy("a", ["x-aaaaaaaa.js"], 0)
   writeFileSync(join(root, "store/index.json"), "{")
-  expect(deploy("a", ["x-aaaaaaaa.js"], 0)).toMatchObject({ retained: 0 })
+  expect(deploy("b", ["y-bbbbbbbb.js"], 1)).toMatchObject({ retained: 0 })
+  // Nothing will ever expire the file the lost index knew about.
+  expect(existsSync(join(root, "store/assets/x-aaaaaaaa.js"))).toBe(false)
+  expect(existsSync(join(root, "store/assets/y-bbbbbbbb.js"))).toBe(true)
 })
 
 test("refuses a build without chunks", () => {

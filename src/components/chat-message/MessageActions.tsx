@@ -11,7 +11,15 @@ import {
   Trash,
   Volume2,
 } from "@/components/shell/AppIcons"
-import { Component, createMemo, createSignal, onSettled, Show } from "solid-js"
+import {
+  Component,
+  createMemo,
+  createSignal,
+  lazy,
+  Loading,
+  onSettled,
+  Show,
+} from "solid-js"
 import { marked } from "marked"
 import { toast } from "@/lib/toast"
 import { FeedbackType } from "@/api/pairFeedback"
@@ -44,7 +52,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { notifyError } from "@/lib/errors"
 import { isClientPlaceholderPairId } from "@/lib/memory-utils"
 import { canLinkMemoryInGraph } from "@/lib/memoryLinks"
-import MemoryShareDialog from "./MemoryShareDialog"
+import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import ForwardToAgentMenu from "./ForwardToAgentMenu"
 import { openFeedbackCommentDialog } from "./FeedbackCommentModalHost"
 import FeedbackFlagDialog from "./FeedbackFlagDialog"
@@ -134,6 +142,8 @@ interface MessageActionsProps {
   canReply?: boolean
   onReply?: () => void
 }
+
+const MemoryShareDialog = lazy(() => import("./MemoryShareDialog"))
 
 const paragraphTags = "h1, h2, h3, h4, h5, h6, p, blockquote, pre, table"
 
@@ -941,12 +951,16 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
         </div>
       </Show>
       <Show when={canLinkMemory() && shareDialogMounted()}>
-        <MemoryShareDialog
-          open={shareDialogOpen()}
-          pairID={props.pairID}
-          onClose={() => setShareDialogOpen(false)}
-          returnFocus={() => moreActionsTrigger}
-        />
+        <OptionalLazyBoundary name="MemoryShareDialog">
+          <Loading fallback={null}>
+            <MemoryShareDialog
+              open={shareDialogOpen()}
+              pairID={props.pairID}
+              onClose={() => setShareDialogOpen(false)}
+              returnFocus={() => moreActionsTrigger}
+            />
+          </Loading>
+        </OptionalLazyBoundary>
       </Show>
       <Show when={flagDialogMounted()}>
         <FeedbackFlagDialog

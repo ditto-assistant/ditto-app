@@ -3,6 +3,8 @@ import {
   createMemo,
   createSignal,
   For,
+  lazy,
+  Loading,
   Match,
   onCleanup,
   onSettled,
@@ -83,7 +85,6 @@ import BackToAgents from "./BackToAgents"
 import { BrandIcon } from "./Brand"
 import AgentRowMenu from "./AgentRowMenu"
 import ChatAppsSection from "./ChatAppsSection"
-import DesktopSubscriptionLauncher from "./DesktopSubscriptionLauncher"
 import GroupChatsSection from "@/components/group-chat/GroupChatsSection"
 import { activeGroupChatId } from "@/lib/groupChatState"
 import { useSidebarContextMenus } from "./contextMenus/useSidebarContextMenus"
@@ -96,7 +97,10 @@ import {
   reportScopedProviderLane,
   setPendingMessagingRoute,
 } from "@/lib/appPageRoutes"
-import { CloudDiscordPane } from "./CloudDiscordDirectory"
+import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
+// Its lazy chunk would load these after the app stylesheet.
+import "@/desktop/discord-channel-pins.css"
+import "./DiscordDirectory.css"
 import {
   APP_LABELS,
   createAgentMembership,
@@ -113,6 +117,13 @@ import {
   workingAgentIds,
 } from "./agentPane"
 import "./BotSidebar.css"
+
+const DesktopSubscriptionLauncher = lazy(
+  () => import("./DesktopSubscriptionLauncher")
+)
+const CloudDiscordPane = lazy(() => import("./CloudDiscordDirectory"), {
+  export: "CloudDiscordPane",
+})
 
 const agentDescription = (agent: ChatAgent): string => {
   const value = agent.metadata.description
@@ -566,6 +577,10 @@ export default function BotSidebar(props: {
     }
     return ""
   })
+  const leaveDrill = () => {
+    setPendingMessagingRoute(null)
+    setSidebarDrill(null)
+  }
   let autoRequests = 0
   let lastLoaded = 0
   let lastKgID: string | undefined
@@ -1116,15 +1131,21 @@ export default function BotSidebar(props: {
             )
           })()}
         >
-          <CloudDiscordPane
-            mobile={props.mobile}
-            onBack={() => {
-              setPendingMessagingRoute(null)
-              setSidebarDrill(null)
-            }}
-            onBeforeOpen={dropPendingOpen}
-            onNavigate={props.onNavigate}
-          />
+          <OptionalLazyBoundary
+            name="CloudDiscordPane"
+            fallback={(retry) => (
+              <DiscordPanePlaceholder onBack={leaveDrill} onRetry={retry} />
+            )}
+          >
+            <Loading fallback={<DiscordPanePlaceholder onBack={leaveDrill} />}>
+              <CloudDiscordPane
+                mobile={props.mobile}
+                onBack={leaveDrill}
+                onBeforeOpen={dropPendingOpen}
+                onNavigate={props.onNavigate}
+              />
+            </Loading>
+          </OptionalLazyBoundary>
         </Match>
         <Match
           when={(() => {
@@ -1281,10 +1302,14 @@ export default function BotSidebar(props: {
               mobile={props.mobile}
               onNavigate={props.onNavigate}
             />
-            <DesktopSubscriptionLauncher
-              mobile={props.mobile}
-              onNavigate={props.onNavigate}
-            />
+            <OptionalLazyBoundary name="DesktopSubscriptionLauncher">
+              <Loading fallback={null}>
+                <DesktopSubscriptionLauncher
+                  mobile={props.mobile}
+                  onNavigate={props.onNavigate}
+                />
+              </Loading>
+            </OptionalLazyBoundary>
           </Show>
           <Show
             when={!directory.isPending() || agents().length}
@@ -1298,12 +1323,12 @@ export default function BotSidebar(props: {
                 </button>
               </p>
             </Show>
-            <h3 class="bot-heading">
-              <span>
+            <div class="bot-heading">
+              <h3 class="bot-heading__label">
                 <Show when={isStudent()} fallback={<T>Your agents</T>}>
                   <T>Course</T>
                 </Show>
-              </span>
+              </h3>
               <Show when={!isStudent()}>
                 <button
                   type="button"
@@ -1316,59 +1341,68 @@ export default function BotSidebar(props: {
                   </span>
                 </button>
               </Show>
-            </h3>
+            </div>
             <For each={mountedGroups()} keyed={(group) => group.id}>
               {(group) => (
                 <section aria-label={group().name || t(msg("Agents"))}>
                   <Show when={group().name}>
-                    <h4 class="bot-heading">
-                      <Show
-                        when={group().id && editingSection() === group().id}
-                        fallback={
-                          <Show
-                            when={group().id}
-                            fallback={<span>{group().name}</span>}
-                          >
-                            <button
-                              type="button"
-                              aria-label={t(msg("Rename {{name}}"), {
-                                name: group().name,
-                              })}
-                              onClick={() => {
-                                setSectionName(group().name)
-                                setEditingSection(group().id)
-                              }}
+                    <div class="bot-heading">
+                      {/* Named directly: its rename button and field would
+                          otherwise replace the section name. */}
+                      <h4 class="bot-heading__label" aria-label={group().name}>
+                        <Show
+                          when={group().id && editingSection() === group().id}
+                          fallback={
+                            <Show
+                              when={group().id}
+                              fallback={<span>{group().name}</span>}
                             >
-                              {group().name}
-                            </button>
-                          </Show>
-                        }
-                      >
-                        <input
-                          aria-label={t(msg("Section name"))}
-                          value={sectionName()}
-                          onInput={(event) =>
-                            setSectionName(event.currentTarget.value)
+                              <button
+                                type="button"
+                                aria-label={t(msg("Rename {{name}}"), {
+                                  name: group().name,
+                                })}
+                                onClick={() => {
+                                  setSectionName(group().name)
+                                  setEditingSection(group().id)
+                                }}
+                              >
+                                {group().name}
+                              </button>
+                            </Show>
                           }
-                          onBlur={saveSectionName}
-                          onKeyDown={(event) => {
-                            if (event.key === "Enter")
-                              event.currentTarget.blur()
-                            if (event.key === "Escape") {
-                              const heading = event.currentTarget.parentElement
-                              setEditingSection("")
-                              queueMicrotask(() =>
-                                heading
-                                  ?.querySelector<HTMLButtonElement>(
-                                    "button:not(.bot-section-remove)"
-                                  )
-                                  ?.focus()
-                              )
+                        >
+                          <input
+                            ref={(field) => {
+                              // Browsers honor `autofocus` once per page, so
+                              // later renames have to focus the field here.
+                              queueMicrotask(() => field.focus())
+                            }}
+                            aria-label={t(msg("Section name"))}
+                            value={sectionName()}
+                            onInput={(event) =>
+                              setSectionName(event.currentTarget.value)
                             }
-                          }}
-                          autofocus
-                        />
-                      </Show>
+                            onBlur={saveSectionName}
+                            onKeyDown={(event) => {
+                              if (event.key === "Enter")
+                                event.currentTarget.blur()
+                              if (event.key === "Escape") {
+                                const heading =
+                                  event.currentTarget.parentElement
+                                setEditingSection("")
+                                queueMicrotask(() =>
+                                  heading
+                                    ?.querySelector<HTMLButtonElement>(
+                                      "button:not(.bot-section-remove)"
+                                    )
+                                    ?.focus()
+                                )
+                              }
+                            }}
+                          />
+                        </Show>
+                      </h4>
                       <Show when={group().id}>
                         <button
                           type="button"
@@ -1439,7 +1473,7 @@ export default function BotSidebar(props: {
                           </Show>
                         </button>
                       </Show>
-                    </h4>
+                    </div>
                   </Show>
                   <ul
                     class="bot-list"
@@ -1816,6 +1850,35 @@ export default function BotSidebar(props: {
         {armedSectionDeleteLabel()}
       </span>
     </div>
+  )
+}
+
+/** The Discord directory while its code loads, or when it could not. */
+function DiscordPanePlaceholder(props: {
+  onBack: () => void
+  onRetry?: () => void
+}) {
+  return (
+    <section
+      class="bot-threads bot-threads--discord"
+      aria-label={APP_LABELS.discord}
+    >
+      <header class="bot-threads__head">
+        <BackToAgents onBack={props.onBack} />
+      </header>
+      <div class="bot-threads__identity">
+        <ConnectorLogo provider="discord" size={28} />
+        <h3>{APP_LABELS.discord}</h3>
+      </div>
+      <Show when={props.onRetry} fallback={<BotSkeleton />}>
+        <p class="bot-status" role="status">
+          <T>Couldn’t load Discord chats.</T>{" "}
+          <button type="button" onClick={() => props.onRetry?.()}>
+            <T>Try again</T>
+          </button>
+        </p>
+      </Show>
+    </section>
   )
 }
 
