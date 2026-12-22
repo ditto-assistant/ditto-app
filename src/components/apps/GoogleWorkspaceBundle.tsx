@@ -41,6 +41,7 @@ import { cn } from "@/lib/utils"
 import { track } from "@/lib/analytics"
 import AppIcon from "./AppIcon"
 import {
+  GOOGLE_SUPER_SLUG,
   GOOGLE_WORKSPACE_SLUGS,
   summarizeGoogleWorkspace,
 } from "./googleWorkspace"
@@ -214,14 +215,16 @@ export const GoogleWorkspaceBundleDialog: Component<{
     }
   })
 
-  const apps = () => props.bundle.summary().apps
+  const superApp = createMemo(() =>
+    props.bundle.summary().apps.find((app) => app.slug === GOOGLE_SUPER_SLUG)
+  )
+  const apps = createMemo(() =>
+    props.bundle.summary().apps.filter((app) => app.slug !== GOOGLE_SUPER_SLUG)
+  )
   const connectable = createMemo(() =>
     apps().filter((app) => app.connectionStatus !== "connected")
   )
 
-  // Opening the dialog offers everything that is not connected yet; that is the
-  // "select all of Google" case the bundle exists for. Reopening after a run
-  // starts from whatever is still unconnected rather than the stale selection.
   createEffect(
     () => ({
       open: props.open,
@@ -248,8 +251,7 @@ export const GoogleWorkspaceBundleDialog: Component<{
   const allSelected = () =>
     connectable().length > 0 && selectedApps().length === connectable().length
 
-  const runConnect = () => {
-    const queue = selectedApps().map((app) => app.slug)
+  const runConnect = (queue: string[]) => {
     if (queue.length === 0 || running()) return
 
     // The window has to be created inside this click, or the browser treats
@@ -374,9 +376,8 @@ export const GoogleWorkspaceBundleDialog: Component<{
           </DialogTitle>
           <DialogDescription class="text-pretty">
             <T>
-              Pick the Google services Ditto should work with. Google asks for
-              consent once per service; Ditto walks you through them in one
-              window and keeps each one separately disconnectable.
+              Connecting is optional. Review the permissions in Google before
+              granting access.
             </T>
           </DialogDescription>
         </DialogHeader>
@@ -409,70 +410,101 @@ export const GoogleWorkspaceBundleDialog: Component<{
               </div>
             }
           >
-            <div class="flex items-center justify-between gap-3">
-              <p class="text-xs text-muted-foreground" aria-live="polite">
+            <Show when={superApp()}>
+              <div class="space-y-3 rounded-xl border p-4">
+                <h3 class="font-medium">
+                  <T>Google Super</T>
+                </h3>
+                <p class="text-sm text-muted-foreground">
+                  <T>
+                    Give Ditto access to Gmail, Calendar, Drive and more through
+                    Composio in one sign-in. For narrower access, choose
+                    individual services below.
+                  </T>
+                </p>
                 <Show
-                  when={connectable().length > 0}
-                  fallback={<T>Every Google service is connected.</T>}
+                  when={superApp()?.connectionStatus !== "connected"}
+                  fallback={<T>Google Super connected</T>}
                 >
-                  <Plural
-                    n={selectedApps().length}
-                    one="1 service selected"
-                    other="{n} services selected"
-                  />
+                  <Button
+                    type="button"
+                    class="min-h-11"
+                    disabled={running() || selectedApps().length > 0}
+                    onClick={() => runConnect([GOOGLE_SUPER_SLUG])}
+                  >
+                    <Show
+                      when={superApp()?.connectionStatus === "needs_attention"}
+                      fallback={<T>Connect Google Super</T>}
+                    >
+                      <T>Reconnect Google Super</T>
+                    </Show>
+                  </Button>
                 </Show>
-              </p>
-              <Show when={connectable().length > 0}>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  class="min-h-10"
-                  disabled={running()}
-                  onClick={() =>
-                    setSelected(
-                      allSelected()
-                        ? new Set()
-                        : new Set(connectable().map((app) => app.slug))
-                    )
-                  }
-                >
-                  <Show fallback={<T>Select all</T>} when={allSelected()}>
-                    <T>Clear all</T>
+              </div>
+            </Show>
+            <Show when={apps().length > 0}>
+              <h3 class="font-medium">
+                <T>Individual services</T>
+              </h3>
+              <div class="flex items-center justify-between gap-3">
+                <p class="text-xs text-muted-foreground" aria-live="polite">
+                  <Show
+                    when={connectable().length > 0}
+                    fallback={<T>Every Google service is connected.</T>}
+                  >
+                    <Plural
+                      n={selectedApps().length}
+                      one="1 service selected"
+                      other="{n} services selected"
+                    />
                   </Show>
-                </Button>
-              </Show>
-            </div>
-
-            <div class="divide-y divide-border overflow-hidden rounded-lg border border-border">
-              <For each={apps()}>
-                {(app) => (
-                  <GoogleServiceRow
-                    app={app}
-                    selected={selected().has(app.slug)}
+                </p>
+                <Show when={connectable().length > 0}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    class="min-h-10"
                     disabled={running()}
-                    state={stepState()[app.slug]}
-                    onToggle={() => toggle(app.slug)}
-                  />
-                )}
-              </For>
-            </div>
+                    onClick={() =>
+                      setSelected(
+                        allSelected()
+                          ? new Set()
+                          : new Set(connectable().map((app) => app.slug))
+                      )
+                    }
+                  >
+                    <Show fallback={<T>Select all</T>} when={allSelected()}>
+                      <T>Clear all</T>
+                    </Show>
+                  </Button>
+                </Show>
+              </div>
 
+              <div class="divide-y divide-border overflow-hidden rounded-lg border border-border">
+                <For each={apps()}>
+                  {(app) => (
+                    <GoogleServiceRow
+                      app={app}
+                      selected={selected().has(app.slug)}
+                      disabled={running()}
+                      state={stepState()[app.slug]}
+                      onToggle={() => toggle(app.slug)}
+                    />
+                  )}
+                </For>
+              </div>
+            </Show>
             <p class="text-xs text-muted-foreground" aria-live="polite">
               <Show
                 when={running()}
                 fallback={
                   <T>
-                    Each service stays its own connection. Add another account,
-                    rename one, or disconnect it from its app card in the
-                    catalog.
+                    Manage each connection from its app card in the catalog.
                   </T>
                 }
               >
-                <T>
-                  Finish each Google sign-in in the other window. Ditto moves to
-                  the next service on its own; you can leave this open.
-                </T>
+                <T>Finish signing in with Google in the other window.</T>
               </Show>
             </p>
 
@@ -487,26 +519,32 @@ export const GoogleWorkspaceBundleDialog: Component<{
                   <T>Stop</T>
                 </Button>
               </Show>
-              <Button
-                type="button"
-                class="min-h-11"
-                disabled={running() || selectedApps().length === 0}
-                onClick={runConnect}
+              <Show
+                when={running() || selectedApps().length > 0 || !superApp()}
               >
-                <Show when={running()}>
-                  <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
-                </Show>
-                <Show
-                  when={!running()}
-                  fallback={<T>Waiting for the Google window…</T>}
+                <Button
+                  type="button"
+                  class="min-h-11"
+                  disabled={running() || selectedApps().length === 0}
+                  onClick={() =>
+                    runConnect(selectedApps().map((app) => app.slug))
+                  }
                 >
-                  <Plural
-                    n={selectedApps().length}
-                    one="Connect 1 service"
-                    other="Connect {n} services"
-                  />
-                </Show>
-              </Button>
+                  <Show when={running()}>
+                    <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
+                  </Show>
+                  <Show
+                    when={!running()}
+                    fallback={<T>Waiting for the Google window…</T>}
+                  >
+                    <Plural
+                      n={selectedApps().length}
+                      one="Connect 1 service"
+                      other="Connect {n} services"
+                    />
+                  </Show>
+                </Button>
+              </Show>
             </div>
           </Show>
         </Show>
