@@ -17,6 +17,7 @@ describe("activityForProgress", () => {
     expect(tools("web")).toBe("web")
     expect(tools("googledrive")).toBe("reading")
     expect(tools("gmail")).toBe("email")
+    expect(tools("slack")).toBe("message")
     expect(tools("some-new-app", "github")).toBe("code")
     expect(tools("some-new-app")).toBe("computer")
     expect(tools()).toBe("computer")
@@ -29,6 +30,7 @@ describe("activityForProgress", () => {
       "image",
       "github",
       "workflow",
+      "gmail",
       "slack",
     ]) {
       const id = activityForProgress({ phase: "tools", icons: [icon] })

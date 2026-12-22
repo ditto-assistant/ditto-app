@@ -441,7 +441,8 @@ const phone =
   }
 
 export const drafting = phone("page", pageIcon)
-export const messaging = phone("mail", textIcon, letterIcon)
+export const emailing = phone("mail", letterIcon)
+export const texting = phone("mail", textIcon)
 export const picturing = phone("picture", pictureIcon)
 
 // ── Laptop ───────────────────────────────────────────────────────────────

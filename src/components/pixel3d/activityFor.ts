@@ -9,6 +9,7 @@ export type PixelActivity =
   | "code"
   | "image"
   | "email"
+  | "message"
   | "computer"
   | "workflow"
 
@@ -25,14 +26,14 @@ const BY_ICON: Record<string, PixelActivity> = {
   github: "code",
   workflow: "workflow",
   gmail: "email",
-  slack: "email",
-  discord: "email",
-  telegram: "email",
-  whatsapp: "email",
-  signal: "email",
-  messenger: "email",
-  googlemessages: "email",
-  groupme: "email",
+  slack: "message",
+  discord: "message",
+  telegram: "message",
+  whatsapp: "message",
+  signal: "message",
+  messenger: "message",
+  googlemessages: "message",
+  groupme: "message",
 }
 
 /**

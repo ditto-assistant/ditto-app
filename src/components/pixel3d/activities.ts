@@ -4,9 +4,10 @@ import {
   browsing,
   coding,
   drafting,
-  messaging,
+  emailing,
   picturing,
   reading,
+  texting,
   webSearch,
 } from "./devices"
 import {
@@ -135,7 +136,21 @@ const ACTIVITIES: Activity[] = [
       [3.7, "happy"],
       [4.3, "content"]
     ),
-    scene: messaging,
+    scene: emailing,
+    still: 3,
+    at: () => ({}),
+  },
+  {
+    id: "message",
+    kind: "working",
+    mood: faces(
+      4.6,
+      [0, "content"],
+      [3.05, "wink"],
+      [3.7, "happy"],
+      [4.3, "content"]
+    ),
+    scene: texting,
     still: 3,
     at: () => ({}),
   },
