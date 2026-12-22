@@ -2205,6 +2205,32 @@ describe("BotSidebar", () => {
     }
   })
 
+  it("names the list headings by their label alone, without their actions", () => {
+    mocks.agentsAvailable = true
+    mocks.sections = [
+      { id: "s1", name: "Work", position: 0, agentIds: [], threadIds: [] },
+    ]
+    render(() => <BotSidebar />)
+
+    const agents = screen.getByRole("heading", {
+      level: 3,
+      name: "Your agents",
+    })
+    expect(agents).toHaveTextContent(/^Your agents$/)
+    expect(agents).not.toContainElement(
+      screen.getByRole("button", { name: "New agent" })
+    )
+
+    const work = screen.getByRole("heading", { level: 4, name: "Work" })
+    expect(work).not.toContainElement(
+      screen.getByRole("button", { name: "Delete section Work" })
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Rename Work" }))
+    flush()
+    expect(screen.getByRole("textbox", { name: "Section name" })).toBeVisible()
+    expect(work).toHaveAccessibleName("Work")
+  })
+
   it("creates an agent from the list heading", async () => {
     render(() => <BotSidebar />)
     fireEvent.click(screen.getByRole("button", { name: "New agent" }))

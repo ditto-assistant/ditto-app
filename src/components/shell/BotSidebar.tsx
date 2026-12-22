@@ -1323,12 +1323,12 @@ export default function BotSidebar(props: {
                 </button>
               </p>
             </Show>
-            <h3 class="bot-heading">
-              <span>
+            <div class="bot-heading">
+              <h3 class="bot-heading__label">
                 <Show when={isStudent()} fallback={<T>Your agents</T>}>
                   <T>Course</T>
                 </Show>
-              </span>
+              </h3>
               <Show when={!isStudent()}>
                 <button
                   type="button"
@@ -1341,59 +1341,64 @@ export default function BotSidebar(props: {
                   </span>
                 </button>
               </Show>
-            </h3>
+            </div>
             <For each={mountedGroups()} keyed={(group) => group.id}>
               {(group) => (
                 <section aria-label={group().name || t(msg("Agents"))}>
                   <Show when={group().name}>
-                    <h4 class="bot-heading">
-                      <Show
-                        when={group().id && editingSection() === group().id}
-                        fallback={
-                          <Show
-                            when={group().id}
-                            fallback={<span>{group().name}</span>}
-                          >
-                            <button
-                              type="button"
-                              aria-label={t(msg("Rename {{name}}"), {
-                                name: group().name,
-                              })}
-                              onClick={() => {
-                                setSectionName(group().name)
-                                setEditingSection(group().id)
-                              }}
+                    <div class="bot-heading">
+                      {/* Named directly: its rename button and field would
+                          otherwise replace the section name. */}
+                      <h4 class="bot-heading__label" aria-label={group().name}>
+                        <Show
+                          when={group().id && editingSection() === group().id}
+                          fallback={
+                            <Show
+                              when={group().id}
+                              fallback={<span>{group().name}</span>}
                             >
-                              {group().name}
-                            </button>
-                          </Show>
-                        }
-                      >
-                        <input
-                          aria-label={t(msg("Section name"))}
-                          value={sectionName()}
-                          onInput={(event) =>
-                            setSectionName(event.currentTarget.value)
+                              <button
+                                type="button"
+                                aria-label={t(msg("Rename {{name}}"), {
+                                  name: group().name,
+                                })}
+                                onClick={() => {
+                                  setSectionName(group().name)
+                                  setEditingSection(group().id)
+                                }}
+                              >
+                                {group().name}
+                              </button>
+                            </Show>
                           }
-                          onBlur={saveSectionName}
-                          onKeyDown={(event) => {
-                            if (event.key === "Enter")
-                              event.currentTarget.blur()
-                            if (event.key === "Escape") {
-                              const heading = event.currentTarget.parentElement
-                              setEditingSection("")
-                              queueMicrotask(() =>
-                                heading
-                                  ?.querySelector<HTMLButtonElement>(
-                                    "button:not(.bot-section-remove)"
-                                  )
-                                  ?.focus()
-                              )
+                        >
+                          <input
+                            aria-label={t(msg("Section name"))}
+                            value={sectionName()}
+                            onInput={(event) =>
+                              setSectionName(event.currentTarget.value)
                             }
-                          }}
-                          autofocus
-                        />
-                      </Show>
+                            onBlur={saveSectionName}
+                            onKeyDown={(event) => {
+                              if (event.key === "Enter")
+                                event.currentTarget.blur()
+                              if (event.key === "Escape") {
+                                const heading =
+                                  event.currentTarget.parentElement
+                                setEditingSection("")
+                                queueMicrotask(() =>
+                                  heading
+                                    ?.querySelector<HTMLButtonElement>(
+                                      "button:not(.bot-section-remove)"
+                                    )
+                                    ?.focus()
+                                )
+                              }
+                            }}
+                            autofocus
+                          />
+                        </Show>
+                      </h4>
                       <Show when={group().id}>
                         <button
                           type="button"
@@ -1464,7 +1469,7 @@ export default function BotSidebar(props: {
                           </Show>
                         </button>
                       </Show>
-                    </h4>
+                    </div>
                   </Show>
                   <ul
                     class="bot-list"
