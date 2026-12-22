@@ -198,6 +198,7 @@ export interface LocalAccountStatus {
   detail?: string
 }
 export interface LocalStatus {
+  messagesRead?: boolean
   connected: boolean
   readOnly?: boolean
   permissionDenied?: boolean
@@ -358,7 +359,8 @@ export const canSendLocally = (
   !(selection.service === "googlemessages" && status?.readOnly) &&
   selection.service !== "slack" &&
   (selection.service !== "imessage" ||
-    (selection.conversation.kind === "direct" &&
+    (!status?.readOnly &&
+      selection.conversation.kind === "direct" &&
       !!selection.conversation.handle))
 
 const safeRemoteURL = (url?: string) =>

@@ -348,6 +348,7 @@ let channelRuntime:
         ...args: unknown[]
       ): Promise<unknown>
       relayCall(method: string, ...args: unknown[]): Promise<unknown>
+      setMessagesPermission(kind: "read" | "send", enabled: boolean): void
       stopRelayForSuspend(): void
       stopGoogleMessagesSidecar?: () => Promise<void>
       callAs(
@@ -582,6 +583,40 @@ for (const [channel, mode] of [
       try {
         if (
           mode === "channel" &&
+          method === "messages-permission" &&
+          scope === "imessage"
+        ) {
+          const [kind, enabled] = args
+          if (
+            process.platform !== "darwin" ||
+            (kind !== "read" && kind !== "send") ||
+            typeof enabled !== "boolean"
+          )
+            return { ok: false, code: "invalid" }
+          const runtime = getChannelRuntime()
+          if (enabled) {
+            const answer = await dialog.showMessageBox({
+              type: "question",
+              buttons: ["Cancel", "Allow"],
+              defaultId: 0,
+              cancelId: 0,
+              message:
+                kind === "read"
+                  ? "Allow Ditto to read texts on this Mac?"
+                  : "Allow Ditto to send texts as you?",
+              detail:
+                kind === "read"
+                  ? "This lets Ditto read your Messages history. Full Disk Access is a broader macOS permission. This setting applies to all Ditto accounts on this Mac."
+                  : "Ditto can send iMessages from your account in existing one-to-one chats. This applies to all Ditto accounts on this Mac.",
+            })
+            if (answer.response !== 1 || runtime !== channelRuntime || quitting)
+              return { ok: true, value: false }
+          }
+          runtime.setMessagesPermission(kind, enabled)
+          return { ok: true, value: true }
+        }
+        if (
+          mode === "channel" &&
           method === "messages-settings" &&
           (scope === "imessage" || scope === "slack")
         ) {
@@ -591,6 +626,9 @@ for (const [channel, mode] of [
               message:
                 "System privacy settings shortcut is only available on macOS.",
             }
+          }
+          if (scope === "imessage" && app.isPackaged) {
+            shell.showItemInFolder(resolve(process.execPath, "../../.."))
           }
           await shell.openExternal(
             "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"

@@ -1,3 +1,4 @@
+import { MessagesPermissions } from "./MessagesPermissions"
 import {
   bridge,
   channels,
@@ -3601,6 +3602,9 @@ function LocalChatSurfaceInner(props: {
       class="ditto-integrated-chat"
       aria-label={`${localServiceName(service())} local chat`}
     >
+      <Show when={service() === "imessage" && bridge()?.setMessagesPermission}>
+        <MessagesPermissions status={state()?.status} />
+      </Show>
       <LocalChatCloudSync
         selection={selection()}
         accountId={activeConvAccountId() || undefined}
@@ -4210,7 +4214,9 @@ function LocalChatSurfaceInner(props: {
                   >
                     <p>
                       {service() === "imessage"
-                        ? "Allow Ditto Desktop in System Settings → Privacy & Security → Full Disk Access to read Messages."
+                        ? state()?.status?.messagesRead === false
+                          ? "Sending stays off until you allow it separately."
+                          : "Drag Ditto from Finder into Full Disk Access, turn it on, then reopen Ditto."
                         : state()?.status?.configured === false &&
                             !state()?.status?.permissionDenied
                           ? "This build needs the local chat component configured before sign-in is available."
@@ -4747,7 +4753,8 @@ function LocalChatSurfaceInner(props: {
               </Show>
               <Show
                 when={
-                  (service() === "imessage" ||
+                  ((service() === "imessage" &&
+                    state()?.status?.messagesRead !== false) ||
                     (service() === "slack" &&
                       state()?.status?.permissionDenied)) &&
                   !state()?.status?.connected

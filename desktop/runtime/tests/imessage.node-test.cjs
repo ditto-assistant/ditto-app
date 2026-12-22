@@ -9,7 +9,7 @@ const { promisify } = require("node:util");
 const { createRequire } = require("node:module");
 const { createKnowledgePacket } = require("../src/packets.cjs");
 
-async function fixture(t) {
+async function fixture(t, allow = true) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "ditto-imessage-test-"));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
   const database = path.join(directory, "chat.db");
@@ -63,6 +63,10 @@ async function fixture(t) {
   });
   const channels = new module.exports.LocalChannels("/unused", directory);
   channels.imessageDatabase = database;
+  if (allow) {
+    channels.setMessagesPermission("read", true);
+    channels.setMessagesPermission("send", true);
+  }
   return { channels, sends, directory };
 }
 
@@ -163,4 +167,41 @@ test("iMessage preserves plain text and handles corrupt or unsupported archives 
       "DELETE FROM chat_message_join WHERE message_id=(SELECT MAX(ROWID) FROM message); DELETE FROM message WHERE ROWID=(SELECT MAX(ROWID) FROM message);",
     ]);
   }
+});
+
+test("Messages consent is off by default and send cannot bypass read", async (t) => {
+  const { channels, sends, directory } = await fixture(t, false);
+  const fresh = new channels.constructor("/unused", directory);
+  fresh.imessageDatabase = channels.imessageDatabase;
+  assert.equal((await fresh.status("imessage")).connected, false);
+  await assert.rejects(fresh.conversations("imessage"), /disabled/);
+  await assert.rejects(fresh.messages("imessage", "1"), /disabled/);
+  assert.throws(() => fresh.setMessagesPermission("send", true), /read/);
+  fresh.setMessagesPermission("read", true);
+  assert.equal((await fresh.status("imessage")).readOnly, true);
+  await assert.rejects(fresh.send("imessage", "1", "Hi", "+15555550100"), /disabled/);
+  fresh.setMessagesPermission("send", true);
+  const reopened = new channels.constructor("/unused", directory);
+  reopened.imessageDatabase = fresh.imessageDatabase;
+  assert.equal((await reopened.status("imessage")).readOnly, false);
+  reopened.setMessagesPermission("read", false);
+  assert.equal((await reopened.status("imessage")).connected, false);
+  reopened.setMessagesPermission("read", true);
+  assert.equal((await reopened.status("imessage")).readOnly, true);
+  assert.equal(sends.length, 0);
+});
+
+test("the desktop channel host refreshes Messages visibility after consent changes", { skip: process.platform !== "darwin" }, async t => {
+  const { ChannelRuntime } = require("../channel-host.cjs");
+  const { channels, directory } = await fixture(t, false);
+  const host = new ChannelRuntime({ home: directory, binaryDir: "/unused" });
+  host.channels.imessageDatabase = channels.imessageDatabase;
+  t.after(() => host.close());
+  const status = () => host.callAs("test", "status", "imessage");
+  assert.equal((await status()).connected, false);
+  host.setMessagesPermission("read", true);
+  assert.equal((await status()).connected, true);
+  assert.equal((await status()).readOnly, true);
+  host.setMessagesPermission("read", false);
+  assert.equal((await status()).connected, false);
 });

@@ -233,6 +233,10 @@ export interface DesktopChannelBridge {
   ) => Promise<LocalStatus & { expiresInSeconds?: number }>
   channelCancelLogin: (service: LocalService) => Promise<unknown>
   channelLogout: (service: LocalService, accountId?: string) => Promise<unknown>
+  setMessagesPermission?: (
+    kind: "read" | "send",
+    enabled: boolean
+  ) => Promise<unknown>
   messagesSettings: () => Promise<unknown>
   slackSettings?: () => Promise<unknown>
   createPacket: (

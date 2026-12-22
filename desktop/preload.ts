@@ -71,6 +71,8 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
   capabilities: capabilitiesBridge,
   identity: identityBridge,
   channels: {
+    setMessagesPermission: (kind: "read" | "send", enabled: boolean) =>
+      channelCall("messages-permission", "imessage", kind, enabled),
     messagesSettings: () => channelCall("messages-settings", "imessage"),
     ...(process.platform === "darwin"
       ? { slackSettings: () => channelCall("messages-settings", "slack") }

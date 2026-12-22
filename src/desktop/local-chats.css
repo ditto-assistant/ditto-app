@@ -1940,3 +1940,55 @@
   border-radius: 10px;
   background: color-mix(in oklch, var(--primary) 5%, transparent);
 }
+
+.messages-permissions {
+  flex: none;
+  max-height: 50%;
+  overflow: auto;
+  margin: 8px 16px;
+  padding: 10px 16px;
+  border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+  border-radius: 16px;
+}
+.messages-permissions summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+.messages-permissions label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0 4px;
+}
+.messages-permissions small {
+  display: block;
+  color: var(--ditto-muted);
+}
+.messages-permissions input {
+  appearance: none;
+  flex: none;
+  width: 40px;
+  padding: 3px;
+  border-radius: 20px;
+  background: color-mix(in srgb, currentColor 32%, transparent);
+  cursor: pointer;
+}
+.messages-permissions input::before {
+  content: "";
+  display: block;
+  background: white;
+  border-radius: 50%;
+  width: 16px;
+  height: 16px;
+}
+.messages-permissions input:checked {
+  background: #168348;
+}
+.messages-permissions input:checked::before {
+  transform: translateX(18px);
+}
+.messages-permissions input:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
