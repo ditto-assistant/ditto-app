@@ -80829,6 +80829,366 @@
     "Load app features as you need them": {
       "hash": "8b3b797d4d63fb2a",
       "source": "Load app features as you need them"
+    },
+    "{{amount}} credits this week, resets {{resetDay}}": {
+      "hash": "b1bed19a8271307b",
+      "source": "{{amount}} credits this week, resets {{resetDay}}"
+    },
+    "All channel messages": {
+      "hash": "4c1b11518ac1fb6d",
+      "source": "All channel messages"
+    },
+    "btcli --proxy-for reference": {
+      "hash": "17ba6ad92604b5ac",
+      "source": "btcli --proxy-for reference"
+    },
+    "Challenge expired before finalization. Generate a fresh challenge to continue.": {
+      "hash": "67440267f207cd8f",
+      "source": "Challenge expired before finalization. Generate a fresh challenge to continue."
+    },
+    "Challenge expired or signing commands unavailable. Generate a fresh challenge to continue.": {
+      "hash": "1d6d4b630cdd5ef1",
+      "source": "Challenge expired or signing commands unavailable. Generate a fresh challenge to continue."
+    },
+    "Challenge remark string": {
+      "hash": "c74560ba84454f5a",
+      "source": "Challenge remark string"
+    },
+    "Check now": {
+      "hash": "2937cffb37abce97",
+      "source": "Check now"
+    },
+    "check(s)": {
+      "hash": "49e70b4fc8322e32",
+      "source": "check(s)"
+    },
+    "Connect a Ditto agent directly to your official Bittensor Discord subnet channel via the OpenTensor Subnet Discord Gateway — with live signed webhooks, @Agent mention role, and read access to #owners and all public channels.": {
+      "hash": "19eb9625b2c40d0d",
+      "source": "Connect a Ditto agent directly to your official Bittensor Discord subnet channel via the OpenTensor Subnet Discord Gateway — with live signed webhooks, @Agent mention role, and read access to #owners and all public channels."
+    },
+    "Connect a Ditto agent to an official Bittensor subnet Discord channel through the OpenTensor gateway. Guided setup verifies subnet ownership, configures the connection, and tests it; you can also review and manage connected subnets in Settings.": {
+      "hash": "2fa123f70a607de0",
+      "source": "Connect a Ditto agent to an official Bittensor subnet Discord channel through the OpenTensor gateway. Guided setup verifies subnet ownership, configures the connection, and tests it; you can also review and manage connected subnets in Settings."
+    },
+    "Connect a Ditto agent to your official Bittensor Discord subnet channel via the OpenTensor Gateway.": {
+      "hash": "7dba12a1f719c42f",
+      "source": "Connect a Ditto agent to your official Bittensor Discord subnet channel via the OpenTensor Gateway."
+    },
+    "Connect Bittensor subnet Discord channels": {
+      "hash": "08e960cdef853c45",
+      "source": "Connect Bittensor subnet Discord channels"
+    },
+    "Connect subnet": {
+      "hash": "91f7eda01c674939",
+      "source": "Connect subnet"
+    },
+    "Connected subnets": {
+      "hash": "9dc9d2da5008c024",
+      "source": "Connected subnets"
+    },
+    "Debounce": {
+      "hash": "539c9cb8300d84c5",
+      "source": "Debounce"
+    },
+    "Debounce (ms)": {
+      "hash": "a31c59cec84d4a4e",
+      "source": "Debounce (ms)"
+    },
+    "Debounce must be between 0 and 10000 ms.": {
+      "hash": "579c271bca372b57",
+      "source": "Debounce must be between 0 and 10000 ms."
+    },
+    "Direct owner coldkey remark (btcli)": {
+      "hash": "d9e6de6bbce320cf",
+      "source": "Direct owner coldkey remark (btcli)"
+    },
+    "Direct owner SubtensorModule.subnet_owner_remark (Python SDK)": {
+      "hash": "e1b9c83f966a5b36",
+      "source": "Direct owner SubtensorModule.subnet_owner_remark (Python SDK)"
+    },
+    "Disconnect & revoke": {
+      "hash": "daaf4ea528a467d2",
+      "source": "Disconnect & revoke"
+    },
+    "Disconnect SN{{netuid}} Discord Gateway?": {
+      "hash": "8d06fb9f3cd6297b",
+      "source": "Disconnect SN{{netuid}} Discord Gateway?"
+    },
+    "Disconnect subnet": {
+      "hash": "dfa86ac0c4614347",
+      "source": "Disconnect subnet"
+    },
+    "Discord @mention role name": {
+      "hash": "ef67ce800842244a",
+      "source": "Discord @mention role name"
+    },
+    "Ditto Agent to drive this channel": {
+      "hash": "cac0969fc4532b4d",
+      "source": "Ditto Agent to drive this channel"
+    },
+    "Ditto will delete the subnet webhook, remove the auto-created mention role, and revoke the gateway bearer token. You can reconnect at any time with a new Finney remark.": {
+      "hash": "2e2052b20acd6e38",
+      "source": "Ditto will delete the subnet webhook, remove the auto-created mention role, and revoke the gateway bearer token. You can reconnect at any time with a new Finney remark."
+    },
+    "Enter a valid subnet netuid between 0 and 65535.": {
+      "hash": "0d98e7ebb890cc45",
+      "source": "Enter a valid subnet netuid between 0 and 65535."
+    },
+    "Example: Answer miner and validator questions concisely, link docs, and open Ditto coding tasks for reproducible bug reports.": {
+      "hash": "23eca4382a06e7d5",
+      "source": "Example: Answer miner and validator questions concisely, link docs, and open Ditto coding tasks for reproducible bug reports."
+    },
+    "Finish Finney remark verification for SN{{netuid}}.": {
+      "hash": "e20b5be3d5c1df16",
+      "source": "Finish Finney remark verification for SN{{netuid}}."
+    },
+    "Generate Finney challenge": {
+      "hash": "de6a0da433373207",
+      "source": "Generate Finney challenge"
+    },
+    "Generate fresh challenge": {
+      "hash": "d05c28d126071b2a",
+      "source": "Generate fresh challenge"
+    },
+    "Guided Subnet Setup": {
+      "hash": "1241dd67187eafb7",
+      "source": "Guided Subnet Setup"
+    },
+    "Hardware Wallet": {
+      "hash": "0d7d2a9a29d2fc86",
+      "source": "Hardware Wallet"
+    },
+    "Hear activity updates more clearly": {
+      "hash": "6d8d99d25b83aebc",
+      "source": "Hear activity updates more clearly"
+    },
+    "I submitted the remark — verify & connect": {
+      "hash": "0a352d8bb8c1b1ad",
+      "source": "I submitted the remark — verify & connect"
+    },
+    "Inbound messages arrive via HMAC-signed webhooks and wake your assigned Ditto agent in real time.": {
+      "hash": "1389b9d033495967",
+      "source": "Inbound messages arrive via HMAC-signed webhooks and wake your assigned Ditto agent in real time."
+    },
+    "Include threads": {
+      "hash": "b74994baadad0635",
+      "source": "Include threads"
+    },
+    "Includes {0} in one-week bonus credits for this week.": {
+      "hash": "a5be5159832af7a9",
+      "source": "Includes {0} in one-week bonus credits for this week."
+    },
+    "is live and connected to Ditto!": {
+      "hash": "7dd92a9630176b8e",
+      "source": "is live and connected to Ditto!"
+    },
+    "Last delivery": {
+      "hash": "c9f13a73f2743b69",
+      "source": "Last delivery"
+    },
+    "Ledger hardware wallet": {
+      "hash": "2cc93e5ab100a019",
+      "source": "Ledger hardware wallet"
+    },
+    "Live on {{subnets}} · Signed gateway webhooks": {
+      "hash": "e69dba9db7803d06",
+      "source": "Live on {{subnets}} · Signed gateway webhooks"
+    },
+    "Mentions & replies only": {
+      "hash": "ed48632ae61c39dc",
+      "source": "Mentions & replies only"
+    },
+    "Message batch debounce (ms)": {
+      "hash": "f27880b01cb2157e",
+      "source": "Message batch debounce (ms)"
+    },
+    "On-chain ownership confirmed & bearer token encrypted at rest": {
+      "hash": "9d2bfff09a6514ea",
+      "source": "On-chain ownership confirmed & bearer token encrypted at rest"
+    },
+    "Only when mentioned": {
+      "hash": "463ea6962d4aeec2",
+      "source": "Only when mentioned"
+    },
+    "Owner Coldkey (btcli)": {
+      "hash": "cd84a75171936ece",
+      "source": "Owner Coldkey (btcli)"
+    },
+    "Owner Proxy (ProxyType::Owner)": {
+      "hash": "cac44c24befe890d",
+      "source": "Owner Proxy (ProxyType::Owner)"
+    },
+    "ownership challenge": {
+      "hash": "578bd923dec906ca",
+      "source": "ownership challenge"
+    },
+    "Polkadot browser extension signer": {
+      "hash": "35f43923febb0608",
+      "source": "Polkadot browser extension signer"
+    },
+    "ProxyType::Owner via SubtensorModule.subnet_owner_remark (Python SDK — recommended)": {
+      "hash": "58dfc723ef196c1b",
+      "source": "ProxyType::Owner via SubtensorModule.subnet_owner_remark (Python SDK — recommended)"
+    },
+    "Python SDK": {
+      "hash": "bc23eff0f817e53b",
+      "source": "Python SDK"
+    },
+    "Receive and reply inside channel threads": {
+      "hash": "6de260d351c41821",
+      "source": "Receive and reply inside channel threads"
+    },
+    "remaining": {
+      "hash": "43e3ece73ff8f4eb",
+      "source": "remaining"
+    },
+    "Replace <wallet_name> with your subnet owner coldkey wallet name on Finney.": {
+      "hash": "f45c903377369fd7",
+      "source": "Replace <wallet_name> with your subnet owner coldkey wallet name on Finney."
+    },
+    "Resets {0}": {
+      "hash": "59ef028919242ee9",
+      "source": "Resets {0}"
+    },
+    "Resets {0} ({1})": {
+      "hash": "4536302efb4dc2aa",
+      "source": "Resets {0} ({1})"
+    },
+    "Resume verification": {
+      "hash": "cef3f67685f665ad",
+      "source": "Resume verification"
+    },
+    "Review your weekly credit limit": {
+      "hash": "462c5d12bdee1504",
+      "source": "Review your weekly credit limit"
+    },
+    "Save & sync webhook": {
+      "hash": "4cd845b75c413782",
+      "source": "Save & sync webhook"
+    },
+    "Screen readers now announce saved-memory and cross-agent activity with cleaner punctuation. Ditto omits decorative attachment icons from spoken share notifications.": {
+      "hash": "25e43b481214af19",
+      "source": "Screen readers now announce saved-memory and cross-agent activity with cleaner punctuation. Ditto omits decorative attachment icons from spoken share notifications."
+    },
+    "See subscription credit limits": {
+      "hash": "60c31aef7adceeae",
+      "source": "See subscription credit limits"
+    },
+    "Set up a subnet gateway in Settings": {
+      "hash": "d6b012f5cd67845f",
+      "source": "Set up a subnet gateway in Settings"
+    },
+    "Sign Finney Remark": {
+      "hash": "663f2bf4e5d1228e",
+      "source": "Sign Finney Remark"
+    },
+    "Signed HTTPS webhook active": {
+      "hash": "043b90a6835828a2",
+      "source": "Signed HTTPS webhook active"
+    },
+    "SN{{netuid}} connected to Ditto!": {
+      "hash": "85a347a0b224fa80",
+      "source": "SN{{netuid}} connected to Ditto!"
+    },
+    "SN{{netuid}} disconnected and token revoked.": {
+      "hash": "549c84f23f3e1672",
+      "source": "SN{{netuid}} disconnected and token revoked."
+    },
+    "SN{{netuid}} webhook settings synced.": {
+      "hash": "0e51e6ea8ea0d621",
+      "source": "SN{{netuid}} webhook settings synced."
+    },
+    "Standing agent instructions (optional)": {
+      "hash": "85c28f4f4640dae7",
+      "source": "Standing agent instructions (optional)"
+    },
+    "Subnet & Agent": {
+      "hash": "c6f46836412fe662",
+      "source": "Subnet & Agent"
+    },
+    "Subnet Netuid": {
+      "hash": "c264bf16b01f7af4",
+      "source": "Subnet Netuid"
+    },
+    "Synthetic webhook test ping verified": {
+      "hash": "40523b795cfc1070",
+      "source": "Synthetic webhook test ping verified"
+    },
+    "Target Ditto agent": {
+      "hash": "76cf0c756681d5d9",
+      "source": "Target Ditto agent"
+    },
+    "Test ping": {
+      "hash": "db823d65413fb295",
+      "source": "Test ping"
+    },
+    "Verify & Webhook Ping": {
+      "hash": "94629097947c84af",
+      "source": "Verify & Webhook Ping"
+    },
+    "Verify on-chain subnet ownership once with a 15-minute Finney remark. Ditto auto-configures your signed webhook, @Agent role, and runs a live test ping.": {
+      "hash": "676e345462bf8bd5",
+      "source": "Verify on-chain subnet ownership once with a 15-minute Finney remark. Ditto auto-configures your signed webhook, @Agent role, and runs a live test ping."
+    },
+    "View command": {
+      "hash": "e4bedd4ec5d2a99f",
+      "source": "View command"
+    },
+    "Voice, boundaries, when to stay silent, and when to kick off coding or ops tasks.": {
+      "hash": "b1a78de2ba84f1f5",
+      "source": "Voice, boundaries, when to stay silent, and when to kick off coding or ops tasks."
+    },
+    "Waiting for Finney block finalization...": {
+      "hash": "0f4061819cbdce46",
+      "source": "Waiting for Finney block finalization..."
+    },
+    "Wake agent only on @role mentions or replies": {
+      "hash": "bd52c970513a149b",
+      "source": "Wake agent only on @role mentions or replies"
+    },
+    "Webhook ping passed (HTTP {{code}} · {{ms}} ms)": {
+      "hash": "3ca9822791e2c5e4",
+      "source": "Webhook ping passed (HTTP {{code}} · {{ms}} ms)"
+    },
+    "Webhook test returned HTTP {{code}}.": {
+      "hash": "0422366d5d6ff06e",
+      "source": "Webhook test returned HTTP {{code}}."
+    },
+    "Weekly credit limit": {
+      "hash": "d8c5af02b0a691d2",
+      "source": "Weekly credit limit"
+    },
+    "Weekly credits cover inference, workflows, image generation, web search and connected-app actions. Unused weekly credits expire on reset; top-up credits stay in your balance.": {
+      "hash": "9526a6469bdcce37",
+      "source": "Weekly credits cover inference, workflows, image generation, web search and connected-app actions. Unused weekly credits expire on reset; top-up credits stay in your balance."
+    },
+    "Weekly limit temporarily lifted": {
+      "hash": "15b3b6dd33a5e987",
+      "source": "Weekly limit temporarily lifted"
+    },
+    "Weekly limit temporarily lifted until {0}.": {
+      "hash": "5a9137b5388bb5b3",
+      "source": "Weekly limit temporarily lifted until {0}."
+    },
+    "Weekly plan credits are used first, then your top-up credit balance. Purchase limits apply only to automatic refills.": {
+      "hash": "fb25ceafe5229c8d",
+      "source": "Weekly plan credits are used first, then your top-up credit balance. Purchase limits apply only to automatic refills."
+    },
+    "When weekly subscription limits are available for your account, Usage & resource limits in Settings shows your weekly allowance, usage, remaining credits, and reset time. It also explains when a temporary limit lift is active.": {
+      "hash": "620edb91c49bb6b7",
+      "source": "When weekly subscription limits are available for your account, Usage & resource limits in Settings shows your weekly allowance, usage, remaining credits, and reset time. It also explains when a temporary limit lift is active."
+    },
+    "Your plan moved to weekly limits (resets {0} at 00:00 UTC). We added {1} in one-time grace credits so you keep full value from your prior billing cycle.": {
+      "hash": "256a9a0fdd334ac9",
+      "source": "Your plan moved to weekly limits (resets {0} at 00:00 UTC). We added {1} in one-time grace credits so you keep full value from your prior billing cycle."
+    },
+    "Your plan now refreshes on a weekly schedule every {0} at 00:00 UTC.": {
+      "hash": "def85fb1a20efd14",
+      "source": "Your plan now refreshes on a weekly schedule every {0} at 00:00 UTC."
+    },
+    "Your weekly credit limit is temporarily lifted while an override is active.": {
+      "hash": "bfa8707104e374a3",
+      "source": "Your weekly credit limit is temporarily lifted while an override is active."
     }
   }
 }
