@@ -135,24 +135,27 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe("RecipeRunDetail", () => {
-  it("distinguishes scheduled results from verified current observations", () => {
-    mocks.run = run({
-      trigger: "scheduled",
-      stepRuns: [step({ output: "Garden count 23 as of September 29" })],
-    })
-    const view = render(() => (
-      <RecipeRunDetail runId="run-1" onBack={vi.fn()} />
-    ))
-    expect(screen.getByText(/Source freshness unverified/)).toBeVisible()
-    expect(screen.getAllByText(/Garden count 23/).length).toBeGreaterThan(0)
-    view.unmount()
+  it.each(["scheduled", "repeat"])(
+    "distinguishes %s results from verified current observations",
+    (trigger) => {
+      mocks.run = run({
+        trigger,
+        stepRuns: [step({ output: "Garden count 23 as of September 29" })],
+      })
+      const view = render(() => (
+        <RecipeRunDetail runId="run-1" onBack={vi.fn()} />
+      ))
+      expect(screen.getByText(/Source freshness unverified/)).toBeVisible()
+      expect(screen.getAllByText(/Garden count 23/).length).toBeGreaterThan(0)
+      view.unmount()
 
-    // A manual trigger can dispatch a recipe recorded as scheduled.
-    render(() => (
-      <RecipeRunDetail runId="run-1" trigger="manual" onBack={vi.fn()} />
-    ))
-    expect(screen.queryByText(/Source freshness unverified/)).toBeNull()
-  })
+      // A manual trigger can dispatch a recipe recorded as scheduled.
+      render(() => (
+        <RecipeRunDetail runId="run-1" trigger="manual" onBack={vi.fn()} />
+      ))
+      expect(screen.queryByText(/Source freshness unverified/)).toBeNull()
+    }
+  )
 
   it("says a run that found nothing finished but found nothing, with Fix it", () => {
     const onFix = vi.fn()

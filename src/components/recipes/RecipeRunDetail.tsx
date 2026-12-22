@@ -247,6 +247,7 @@ export const RecipeRunDetail: Component<{
     )
   }
 
+  const trigger = () => props.trigger ?? run()?.trigger
   const progress = createMemo(() => runProgress(steps(), recipeData()))
   const upcoming = createMemo(() =>
     isActive() ? upcomingSteps(steps(), recipeData()) : []
@@ -806,7 +807,7 @@ export const RecipeRunDetail: Component<{
                 </h3>
                 <Show
                   when={
-                    (props.trigger ?? r().trigger) === "scheduled" &&
+                    (trigger() === "scheduled" || trigger() === "repeat") &&
                     finalStep()
                   }
                 >
