@@ -80805,6 +80805,18 @@
     "Return to workflows with Escape": {
       "hash": "579367dfbab7e990",
       "source": "Return to workflows with Escape"
+    },
+    "Choose Google services during setup": {
+      "hash": "10f0d3d917657841",
+      "source": "Choose Google services during setup"
+    },
+    "Customize your Google connection": {
+      "hash": "5b40c6adfbbea91f",
+      "source": "Customize your Google connection"
+    },
+    "During onboarding, choose which Google services to connect, with additional services available when you want them. Ditto keeps your inbox scan choice as you finish setup.": {
+      "hash": "e760eab370479a1c",
+      "source": "During onboarding, choose which Google services to connect, with additional services available when you want them. Ditto keeps your inbox scan choice as you finish setup."
     }
   }
 }
