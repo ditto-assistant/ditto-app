@@ -979,13 +979,15 @@ const resolvedSimulatorFeatures = () => ({
 /**
  * `?awayDigest` (or `?awayDigest=quiet`) turns Ditto-speaks-first on in the
  * simulator (DITTO-2887): the first open answers with a message, later ones
- * replay it; `quiet` answers that nothing happened.
+ * replay it; `quiet` answers that nothing happened; `empty` speaks about one
+ * send made on your behalf with nothing waiting on you.
  */
-function simulatorAwayDigestMode(): "speak" | "quiet" | null {
+function simulatorAwayDigestMode(): "speak" | "empty" | "quiet" | null {
   if (typeof window === "undefined") return null
   const params = new URLSearchParams(window.location.search)
   if (!params.has("awayDigest")) return null
-  return params.get("awayDigest") === "quiet" ? "quiet" : "speak"
+  const value = params.get("awayDigest")
+  return value === "quiet" ? "quiet" : value === "empty" ? "empty" : "speak"
 }
 
 let simulatorAwayDigestSpoken = false
@@ -8608,7 +8610,8 @@ const handleSimulatorRequest = (
   // never reach a real backend from a harness.
   if (path === "/api/v5/home/away-digest" && method === "POST") {
     const event = ((options.body ?? {}) as { event?: string }).event
-    if (event === "choice" && simulatorAwayDigestMode() === "speak") {
+    const mode = simulatorAwayDigestMode()
+    if (event === "choice" && (mode === "speak" || mode === "empty")) {
       const { choice, index } = options.body as {
         choice: string
         index?: number
@@ -8617,18 +8620,36 @@ const handleSimulatorRequest = (
       return { handled: true, status: 200, body: { state: "saved" } }
     }
     if (event === "seen") return { handled: true, status: 204 }
-    const mode = simulatorAwayDigestMode()
     if (mode === null)
       return { handled: true, status: 200, body: { state: "off" } }
     if (mode === "quiet")
       return { handled: true, status: 200, body: { state: "quiet" } }
-    const message = {
-      pairId: "sim-away-digest-1",
-      text: "Sam and Priya are waiting on you in Telegram, and one email draft needs your OK. I also finished the Q4 planning summary you asked for. Want help replying to Sam first?",
-      awaySince: new Date(Date.now() - 3 * 3600_000).toISOString(),
-      createdAt: new Date().toISOString(),
-      counts: { finishedJobs: 1, agentSends: 0, waitingChats: 2, needsYou: 1 },
-    }
+    const message =
+      mode === "empty"
+        ? {
+            pairId: "sim-away-digest-1",
+            text: "While you were away, one message was sent on your behalf through Telegram. Nothing is waiting on you.",
+            awaySince: new Date(Date.now() - 3600_000).toISOString(),
+            createdAt: new Date().toISOString(),
+            counts: {
+              finishedJobs: 0,
+              agentSends: 1,
+              waitingChats: 0,
+              needsYou: 0,
+            },
+          }
+        : {
+            pairId: "sim-away-digest-1",
+            text: "Sam and Priya are waiting on you in Telegram, and one email draft needs your OK. I also finished the Q4 planning summary you asked for. Want help replying to Sam first?",
+            awaySince: new Date(Date.now() - 3 * 3600_000).toISOString(),
+            createdAt: new Date().toISOString(),
+            counts: {
+              finishedJobs: 1,
+              agentSends: 0,
+              waitingChats: 2,
+              needsYou: 1,
+            },
+          }
     const state = simulatorAwayDigestSpoken ? "recent" : "new"
     simulatorAwayDigestSpoken = true
     return { handled: true, status: 200, body: { state, message } }

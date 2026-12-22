@@ -1,4 +1,5 @@
 import { ToolApprovalCard } from "@/components/chat-message/feedCards"
+import { ChevronDown, X } from "lucide-solid"
 import { createMemo, createSignal, Loading, Show } from "solid-js"
 import { useQueryClient } from "@tanstack/solid-query"
 import { z } from "zod"
@@ -115,13 +116,43 @@ export default function AwayActions(props: {
   }
   const button =
     "min-h-10 rounded-full px-3 text-sm font-medium hover:bg-muted disabled:opacity-40"
+  // Nothing to page through: the summary is just the reply above, so show a
+  // small toggle under it instead of an empty card.
+  const bare = () => data().dismissed || count() === 0
+  const toggle = () => (
+    <button
+      type="button"
+      data-away-summary-toggle
+      class="inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
+      disabled={busy()}
+      onClick={() => void choose(data().dismissed ? "expand" : "dismiss")}
+    >
+      <Show
+        when={data().dismissed}
+        fallback={<X class="size-3.5" aria-hidden="true" />}
+      >
+        <ChevronDown class="size-3.5" aria-hidden="true" />
+      </Show>
+      {data().dismissed ? t(msg("Show summary")) : t(msg("Hide summary"))}
+    </button>
+  )
   return (
     <section
-      class="mx-auto my-2 w-full max-w-xl rounded-2xl border border-border bg-card p-3 text-card-foreground"
+      class={cn(
+        "mx-auto w-full max-w-xl",
+        bare()
+          ? "-mt-1 mb-2"
+          : "my-2 rounded-2xl border border-border bg-card p-3 text-card-foreground"
+      )}
       aria-label={t(msg("While you were away"))}
       aria-busy={busy() ? "true" : "false"}
     >
-      <div class="flex items-center justify-between gap-1">
+      <div
+        class={cn(
+          "flex items-center gap-1",
+          bare() ? "justify-start" : "justify-between"
+        )}
+      >
         <Show when={!data().dismissed && count() > 0}>
           <div class="flex items-center gap-1">
             <button
@@ -147,14 +178,7 @@ export default function AwayActions(props: {
             </button>
           </div>
         </Show>
-        <button
-          type="button"
-          class={button}
-          disabled={busy()}
-          onClick={() => void choose(data().dismissed ? "expand" : "dismiss")}
-        >
-          {data().dismissed ? t(msg("Show summary")) : t(msg("Dismiss"))}
-        </button>
+        {toggle()}
       </div>
       <Show when={!data().dismissed && current()} keyed>
         {(item) => (
