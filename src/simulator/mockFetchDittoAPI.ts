@@ -678,6 +678,7 @@ const simulatorAIDataConsentVersion = "2026-05-apple-ai-data-sharing"
 
 /** Google Workspace services the empty account's onboarding bundle offers. */
 const SIMULATOR_EMPTY_GOOGLE_APPS = [
+  ["googlesuper", "Google Super", "Connect Google services."],
   ["gmail", "Gmail", "Read, draft, and send email from Ditto."],
   ["googlecalendar", "Google Calendar", "See and schedule events."],
   ["googledrive", "Google Drive", "Find and read files in Drive."],
