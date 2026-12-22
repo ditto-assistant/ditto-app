@@ -254,6 +254,7 @@ export default function WorkspaceStrip(props: WorkspaceStripProps) {
             </span>
             <button
               type="button"
+              role="menuitem"
               class="workspace-menu-close"
               aria-label={t(msg("Close"))}
               onClick={() => {

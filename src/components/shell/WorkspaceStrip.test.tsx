@@ -244,7 +244,7 @@ describe("WorkspaceStrip", () => {
     openMenu()
 
     const menu = screen.getByRole("menu")
-    fireEvent.click(within(menu).getByRole("button", { name: "Close" }))
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Close" }))
     flush()
     vi.runAllTimers()
     flush()
