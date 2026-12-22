@@ -1,5 +1,5 @@
 /** The To-dos board (`/todos`, DITTO-2398): a few read-only cards per Space. */
-import { route, type SimulatorRoute } from "./router"
+import { failure, route, type SimulatorRoute } from "./router"
 
 const todo = (number: number, title: string, status: string, priority = 3) => ({
   id: `sim-todo-${number}`,
@@ -27,4 +27,11 @@ export const todoRoutes: SimulatorRoute[] = [
     items: query.get("graph")?.startsWith("app_") ? [] : PERSONAL,
     extractionEnabled: false,
   })),
+  // One card by key, as a /todos?issue= link looks it up.
+  route("GET", "/api/v5/todos/:id", ({ params, query }) => {
+    const item = query.get("graph")?.startsWith("app_")
+      ? undefined
+      : PERSONAL.find(({ id, key }) => params.id === id || params.id === key)
+    return item ?? failure(404, "That to-do doesn't exist anymore.")
+  }),
 ]

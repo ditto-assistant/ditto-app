@@ -18,6 +18,8 @@
  * SendMessage depends on 14+ hooks, each backed by context providers.
  * This avoids needing to construct a full provider tree.
  */
+import { InlineVoiceRecorder } from "@/components/lazyVoiceRecorder"
+import { preloadComposerRichEditor } from "@/components/composer/ComposerEditor"
 import {
   cleanup,
   fireEvent as dispatchEvent,
@@ -28,7 +30,15 @@ import {
 } from "@solidjs/testing-library"
 import { createSignal, flush, Loading, omit, untrack } from "solid-js"
 import { Dynamic } from "@solidjs/web"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest"
 import { QueryClient } from "@tanstack/solid-query"
 import type { ChatAgent } from "@/api/chatAgents"
 import { ChatCommandError, type ChatSocketEvent } from "@/api/chatSocket"
@@ -2289,6 +2299,14 @@ afterEach(() => {
 // ============================================================================
 // Tests
 // ============================================================================
+
+// Past startup: ComposerEditor.test.tsx covers the plain field before it.
+beforeAll(async () => {
+  await Promise.all([
+    preloadComposerRichEditor(),
+    InlineVoiceRecorder.preload(),
+  ])
+}, 60_000)
 
 describe("prompt autocomplete in the real composer", () => {
   // The ghost stays mounted while idle (FB-80); "no suggestion" means idle.
@@ -17819,7 +17837,9 @@ describe("Code mode new-task composer", () => {
     )
     // The workspace chip takes the model picker's slot; chat-only controls
     // step aside.
-    expect(screen.getByTestId("code-workspace-picker")).toBeInTheDocument()
+    expect(
+      await screen.findByTestId("code-workspace-picker")
+    ).toBeInTheDocument()
     expect(screen.queryByTestId("model-button-slot")).toBeNull()
     expect(screen.queryByTestId("composer-temporary-chat")).toBeNull()
 

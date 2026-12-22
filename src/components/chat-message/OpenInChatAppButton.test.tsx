@@ -6,11 +6,11 @@ import type { ToolApproval } from "@/api/chatToolApprovals"
 import { FLAG_CHAT_CARD_OPEN_IN_APP } from "@/api/features"
 import { clearHydratedChatCardStates } from "@/lib/chatCardState"
 import { clearAllGenUIDrafts } from "@/lib/genUIDrafts"
+import { ToolApprovalCard } from "./ToolApprovalCard"
 import {
   parseToolApprovalProposal,
-  ToolApprovalCard,
   type ToolApprovalProposal,
-} from "./ToolApprovalCard"
+} from "./toolApprovalCardProtocol"
 import MessagePartsRenderer from "./MessagePartsRenderer"
 
 const mocks = vi.hoisted(() => ({

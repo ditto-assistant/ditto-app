@@ -83,6 +83,11 @@ describe("known view paths", () => {
     expect(isKnownViewPath(path)).toBe(false)
   })
 
+  it("does not own a task sub-path (DITTO-4205)", () => {
+    expect(isKnownViewPath("/files/tasks/nope-task")).toBe(false)
+    expect(isKnownViewPath("/files/tasks/")).toBe(true)
+  })
+
   it.each(["/files/memories", "/files/memories/", "/files/all", "/files"])(
     "still owns %s",
     (path) => {

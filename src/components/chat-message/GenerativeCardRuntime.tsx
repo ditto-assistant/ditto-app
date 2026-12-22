@@ -1,18 +1,37 @@
 import { T } from "@/i18n"
 import {
+  ArtifactDeleteApprovalCard,
+  AutomationApprovalCard,
+  ComposioActionApprovalCard,
   DiscordBotSetupCard,
-  DiscordBotSetupCardSchema,
-} from "./DiscordBotSetupCard"
+  FeedbackApprovalCard,
+  GenUICard,
+  GitHubAccessPromptCard,
+  JobApprovalCard,
+  LoginSecretCard,
+  ProviderKeyCard,
+  RecipeApprovalCard,
+  RecipeRunProposalCard,
+  SettingsProposalCard,
+  SkillImportCard,
+  UIActionCard,
+  ViewCard,
+  WorkflowActionProposalCard,
+  WorkflowApprovalCard,
+  WorkflowAuthoringStartedCard,
+  WorkflowCard,
+  WorkflowGuideCard,
+  WorkflowTemplateListCard,
+} from "./feedCards"
+import { DiscordBotSetupCardSchema } from "./discordBotSetupCardProtocol"
 import {
   PRESENT_PROVIDER_KEY_CARD_TOOL,
-  ProviderKeyCard,
   ProviderKeyCardSchema,
-} from "./ProviderKeyCard"
+} from "./providerKeyCardProtocol"
 import {
-  LoginSecretCard,
   LoginSecretCardSchema,
   PRESENT_LOGIN_CARD_TOOL,
-} from "./LoginSecretCard"
+} from "./loginSecretCardProtocol"
 import { lazy, Loading, Show } from "solid-js"
 import { z, type ZodType } from "zod"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
@@ -26,63 +45,27 @@ import {
   findStructuredOutputRecord,
   parseStructuredRecord,
 } from "@/lib/structuredToolOutput"
+import { AutomationApprovalProposalSchema } from "./automationApprovalCardProtocol"
+import { FeedbackApprovalProposalSchema } from "./feedbackApprovalCardProtocol"
+import { JobApprovalProposalSchema } from "./jobApprovalCardProtocol"
+import { GitHubAccessPromptSchema } from "./gitHubAccessPromptCardProtocol"
 import {
-  AutomationApprovalCard,
-  AutomationApprovalProposalSchema,
-} from "./AutomationApprovalCard"
-import {
-  FeedbackApprovalCard,
-  FeedbackApprovalProposalSchema,
-} from "./FeedbackApprovalCard"
-import { JobApprovalCard, JobApprovalProposalSchema } from "./JobApprovalCard"
-import {
-  GitHubAccessPromptCard,
-  GitHubAccessPromptSchema,
-} from "./GitHubAccessPromptCard"
-import {
-  RecipeApprovalCard,
   RecipeApprovalProposalSchema,
   WorkflowAuthoringProposalSchema,
-} from "./RecipeApprovalCard"
-import {
-  RecipeRunProposalCard,
-  RecipeRunProposalSchema,
-} from "./RecipeRunProposalCard"
-import { WorkflowGuideCard, WorkflowGuideSchema } from "./WorkflowGuideCard"
-import {
-  WorkflowActionProposalCard,
-  WorkflowActionProposalSchema,
-} from "./WorkflowActionProposalCard"
-import { WorkflowCard, WorkflowCardSchema } from "./WorkflowCard"
-import { SkillImportCard, SkillImportSchema } from "./SkillImportCard"
-import {
-  WorkflowAuthoringStartedCard,
-  WorkflowAuthoringStartedSchema,
-} from "./WorkflowAuthoringStartedCard"
-import {
-  WorkflowTemplateListCard,
-  WorkflowTemplateListSchema,
-} from "./WorkflowTemplateListCard"
-import {
-  SettingsProposalCard,
-  SettingsProposalSchema,
-} from "./SettingsProposalCard"
-import {
-  ArtifactDeleteApprovalCard,
-  ArtifactDeleteProposalSchema,
-} from "./ArtifactDeleteApprovalCard"
-import { UIActionCard } from "./UIActionCard"
-import {
-  ComposioActionApprovalCard,
-  ComposioActionProposalSchema,
-} from "./ComposioActionApprovalCard"
-import {
-  WorkflowApprovalCard,
-  WorkflowApprovalProposalSchema,
-} from "./WorkflowApprovalCard"
-import { GenUICard, GenUICardTransportSchema } from "./GenUICard"
+} from "./recipeApprovalCardProtocol"
+import { RecipeRunProposalSchema } from "./recipeRunProposalCardProtocol"
+import { WorkflowGuideSchema } from "./workflowGuideCardProtocol"
+import { WorkflowActionProposalSchema } from "./workflowActionProposalCardProtocol"
+import { WorkflowCardSchema } from "./workflowCardProtocol"
+import { SkillImportSchema } from "./skillImportCardProtocol"
+import { WorkflowAuthoringStartedSchema } from "./workflowAuthoringStartedCardProtocol"
+import { WorkflowTemplateListSchema } from "./workflowTemplateListCardProtocol"
+import { SettingsProposalSchema } from "./settingsProposalCardProtocol"
+import { ArtifactDeleteProposalSchema } from "./artifactDeleteApprovalCardProtocol"
+import { ComposioActionProposalSchema } from "./composioActionApprovalCardProtocol"
+import { WorkflowApprovalProposalSchema } from "./workflowApprovalCardProtocol"
+import { GenUICardTransportSchema } from "./genUIProtocol"
 import { BillingControlTransportSchema } from "./genUIProtocol"
-import { ViewCard } from "./ViewCard"
 import { CardOutcomeProvider } from "./cardOutcome"
 import { ViewSchema } from "./viewProtocol"
 import type { JSX } from "@solidjs/web"

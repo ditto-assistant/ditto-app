@@ -1,4 +1,5 @@
-import { createMemo, createSignal, For, Loading, Show } from "solid-js"
+import { createMemo, createSignal, For, lazy, Loading, Show } from "solid-js"
+import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import { FLAG_SPACE_TEMPLATES } from "@/api/features"
 import {
@@ -8,7 +9,6 @@ import {
   groupGraphSwitcherGraphs,
 } from "@/components/graphSwitcherGraphs"
 import { BrandIcon } from "@/components/shell/Brand"
-import { CreateSpaceDialog } from "@/components/shell/CreateSpaceDialog"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -32,6 +32,10 @@ import { track } from "@/lib/analytics"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { buildSpaceLink } from "@/lib/spaceLink"
 import { toast } from "@/lib/toast"
+
+const CreateSpaceDialog = lazy(() => import("./CreateSpaceDialog"), {
+  export: "CreateSpaceDialog",
+})
 
 // Main Memory and personal spaces share one section in both memory menus.
 const PERSONAL_GROUP_LABEL = "Personal"
@@ -368,13 +372,17 @@ export default function WorkspaceStrip(props: WorkspaceStripProps) {
         </DropdownMenuContent>
       </DropdownMenu>
       <Show when={createOpen()}>
-        <CreateSpaceDialog
-          open={createOpen()}
-          onOpenChange={setCreateOpen}
-          onCreated={() => props.onNavigate?.()}
-          returnFocusTo={() => triggerRef}
-          workspaces={directory.workspaces}
-        />
+        <OptionalLazyBoundary name="CreateSpaceDialog">
+          <Loading fallback={null}>
+            <CreateSpaceDialog
+              open={createOpen()}
+              onOpenChange={setCreateOpen}
+              onCreated={() => props.onNavigate?.()}
+              returnFocusTo={() => triggerRef}
+              workspaces={directory.workspaces}
+            />
+          </Loading>
+        </OptionalLazyBoundary>
       </Show>
     </section>
   )
