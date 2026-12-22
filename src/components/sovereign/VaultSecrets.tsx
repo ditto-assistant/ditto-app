@@ -1,3 +1,11 @@
+import { type Draft, ProfileEditor } from "./ProfileEditor"
+import {
+  type Kind,
+  profileKind,
+  profileSource,
+  readProfile,
+  templates,
+} from "@/lib/sovereign/profiles"
 import { OlderPassphraseError } from "@/lib/sovereign/legacyImport"
 import { useSecretsKeyring, useSecretsList } from "@/hooks/useSecrets"
 import { createSignal, For, onCleanup, Show } from "solid-js"
@@ -94,6 +102,7 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
   const [items, setItems] = createSignal<Awaited<
     ReturnType<Session["list"]>
   > | null>(null)
+  const [draft, setDraft] = createSignal<Draft>()
   const [name, setName] = createSignal("")
   const [value, setValue] = createSignal("")
   const [editing, setEditing] = createSignal<string>()
@@ -112,6 +121,7 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
   let hide: ReturnType<typeof setTimeout> | undefined
   let timeout: ReturnType<typeof setTimeout> | undefined
   const reset = () => {
+    setDraft(undefined)
     setValue("")
     setName("")
     setEditing(undefined)
@@ -247,271 +257,380 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
           </Button>
           <T>Locks after two minutes or when hidden.</T>
         </div>
-        <Show when={legacy.isError}>
-          <Button variant="outline" onClick={() => void legacy.refetch()}>
-            <T>Retry loading older secrets</T>
-          </Button>
-        </Show>
-        <Show when={legacy.isSuccess && legacy.data?.secrets.length}>
-          <section class="space-y-2">
-            <h3>
-              <T>Older secrets</T>
-            </h3>
-            <p>
-              <T>
-                Copy eligible personal secrets with your old Secrets passphrase,
-                or re-enter individual values. Your passphrase stays on this
-                device. Originals stay in place. Permissions and connected
-                accounts don’t transfer.
-              </T>
-            </p>
-            <Show
-              when={legacy.data?.secrets.some(
-                (row) =>
-                  !items()?.some(
-                    (item) =>
-                      item.source === JSON.stringify([row.scope, row.name])
-                  )
-              )}
-            >
-              <label>
-                <T>Old Secrets passphrase</T>
-                <Input
-                  type="password"
-                  autocomplete="off"
-                  ref={(el) => {
-                    older = el
-                  }}
-                  disabled={busy()}
-                />
-              </label>
-              <Button
-                disabled={busy() || !!value()}
-                onClick={() => {
-                  if (!older?.value) return
-                  const password = older.value
-                  older.value = ""
-                  setImportError(false)
-                  void run(async (active) => {
-                    try {
-                      importing = active
-                      setInterrupted(false)
-                      const skipped = await active.importOlder(password)
-                      if (session === active && skipped)
-                        setImportError("partial")
-                    } catch (error) {
-                      if (session === active)
-                        setImportError(
-                          error instanceof OlderPassphraseError
-                            ? "password"
-                            : "failed"
+        <Show
+          when={draft()}
+          keyed
+          fallback={
+            <>
+              <div class="space-y-2">
+                <h3 class="font-medium">
+                  <T>Add an item</T>
+                </h3>
+                <div class="flex flex-wrap gap-2">
+                  <For each={Object.keys(templates) as Kind[]}>
+                    {(kind) => (
+                      <Button
+                        variant="outline"
+                        disabled={busy() || !!value() || !!name()}
+                        onClick={() => {
+                          reset()
+                          setDraft({ kind, name: "" })
+                        }}
+                      >
+                        {kind}
+                      </Button>
+                    )}
+                  </For>
+                </div>
+              </div>
+              <Show when={legacy.isError}>
+                <Button variant="outline" onClick={() => void legacy.refetch()}>
+                  <T>Retry loading older secrets</T>
+                </Button>
+              </Show>
+              <Show when={legacy.isSuccess && legacy.data?.secrets.length}>
+                <section class="space-y-2">
+                  <h3>
+                    <T>Older secrets</T>
+                  </h3>
+                  <p>
+                    <T>
+                      Copy eligible personal secrets with your old Secrets
+                      passphrase, or re-enter individual values. Your passphrase
+                      stays on this device. Originals stay in place. Permissions
+                      and connected accounts don’t transfer.
+                    </T>
+                  </p>
+                  <Show
+                    when={legacy.data?.secrets.some(
+                      (row) =>
+                        !items()?.some(
+                          (item) =>
+                            item.source ===
+                            JSON.stringify([row.scope, row.name])
                         )
-                    } finally {
-                      if (importing === active) importing = undefined
-                    }
-                    if (session !== active) return
+                    )}
+                  >
+                    <label>
+                      <T>Old Secrets passphrase</T>
+                      <Input
+                        type="password"
+                        autocomplete="off"
+                        ref={(el) => {
+                          older = el
+                        }}
+                        disabled={busy()}
+                      />
+                    </label>
+                    <Button
+                      disabled={busy() || !!value()}
+                      onClick={() => {
+                        if (!older?.value) return
+                        const password = older.value
+                        older.value = ""
+                        setImportError(false)
+                        void run(async (active) => {
+                          try {
+                            importing = active
+                            setInterrupted(false)
+                            const skipped = await active.importOlder(password)
+                            if (session === active && skipped)
+                              setImportError("partial")
+                          } catch (error) {
+                            if (session === active)
+                              setImportError(
+                                error instanceof OlderPassphraseError
+                                  ? "password"
+                                  : "failed"
+                              )
+                          } finally {
+                            if (importing === active) importing = undefined
+                          }
+                          if (session !== active) return
+                          const rows = await active.list()
+                          if (session === active) setItems(rows)
+                        })
+                      }}
+                    >
+                      <T>Copy personal secrets</T>
+                    </Button>
+                    <Show when={importError()}>
+                      <p role="alert">
+                        <Show
+                          when={importError() === "password"}
+                          fallback={
+                            <Show
+                              when={importError() === "partial"}
+                              fallback={
+                                <T>
+                                  Couldn’t finish copying. Lock and unlock the
+                                  vault to retry.
+                                </T>
+                              }
+                            >
+                              <T>
+                                Some items couldn’t be copied. Add them
+                                individually.
+                              </T>
+                            </Show>
+                          }
+                        >
+                          <T>
+                            Check your old Secrets passphrase and try again.
+                          </T>
+                        </Show>
+                      </p>
+                    </Show>
+                  </Show>
+                  <For each={legacy.isSuccess ? legacy.data?.secrets : []}>
+                    {(row) => {
+                      const origin = () => JSON.stringify([row.scope, row.name])
+                      return (
+                        <div class="flex items-center justify-between gap-2">
+                          <span class="break-all">
+                            {row.scope ? row.scope + " / " : ""}
+                            {row.name}
+                          </span>
+                          <Show
+                            when={
+                              !items()?.some((item) => item.source === origin())
+                            }
+                            fallback={<T>Saved in vault</T>}
+                          >
+                            <Button
+                              variant="outline"
+                              disabled={busy() || !!value()}
+                              onClick={() => {
+                                reset()
+                                setName(row.name)
+                                setSource(origin())
+                              }}
+                            >
+                              <T>Re-enter value</T>
+                            </Button>
+                          </Show>
+                        </div>
+                      )
+                    }}
+                  </For>
+                </section>
+              </Show>
+              <For each={items()}>
+                {(row) => (
+                  <div class="space-y-2 rounded-xl border border-border p-3">
+                    <p class="break-all font-medium">{row.name}</p>
+                    <Show when={shown()?.id === row.id}>
+                      <code class="block break-all">{shown()?.value}</code>
+                    </Show>
+                    <div class="flex flex-wrap gap-2">
+                      <Show
+                        when={profileKind(row.source)}
+                        fallback={
+                          <>
+                            <Button
+                              variant="outline"
+                              disabled={busy()}
+                              onClick={() =>
+                                void run(async (active) => {
+                                  if (shown()?.id === row.id) {
+                                    setShown(undefined)
+                                    return
+                                  }
+                                  const revealed = await active.reveal(row.id)
+                                  if (session !== active) return
+                                  setShown({ id: row.id, value: revealed })
+                                  clearTimeout(hide)
+                                  hide = setTimeout(
+                                    () => setShown(undefined),
+                                    15000
+                                  )
+                                })
+                              }
+                            >
+                              <Show
+                                when={shown()?.id === row.id}
+                                fallback={<T>Reveal</T>}
+                              >
+                                <T>Hide</T>
+                              </Show>
+                            </Button>
+                            <Button
+                              variant="outline"
+                              disabled={busy()}
+                              onClick={() => {
+                                reset()
+                                setEditing(row.id)
+                                setName(row.name)
+                              }}
+                            >
+                              <T>Replace</T>
+                            </Button>
+                          </>
+                        }
+                      >
+                        {(kind) => (
+                          <Button
+                            variant="outline"
+                            disabled={busy() || !!value() || !!name()}
+                            onClick={() =>
+                              void run(async (active) => {
+                                const raw = await active.reveal(row.id)
+                                if (session !== active) return
+                                readProfile(raw)
+                                reset()
+                                setDraft({
+                                  kind: kind(),
+                                  name: row.name,
+                                  id: row.id,
+                                  raw,
+                                })
+                              })
+                            }
+                          >
+                            {kind()} · <T>Manage</T>
+                          </Button>
+                        )}
+                      </Show>
+                      <Show
+                        when={removing() === row.id}
+                        fallback={
+                          <Button
+                            variant="outline"
+                            disabled={busy()}
+                            onClick={() => setRemoving(row.id)}
+                          >
+                            <T>Delete</T>
+                          </Button>
+                        }
+                      >
+                        <Button
+                          disabled={busy()}
+                          onClick={() =>
+                            void run(async (active) => {
+                              await active.remove(row.id)
+                              const rows = await active.list()
+                              if (session !== active) return
+                              reset()
+                              setItems(rows)
+                            })
+                          }
+                        >
+                          <T>Confirm deletion</T>
+                        </Button>
+                        <Button
+                          variant="outline"
+                          onClick={() => setRemoving(undefined)}
+                        >
+                          <T>Cancel</T>
+                        </Button>
+                      </Show>
+                    </div>
+                  </div>
+                )}
+              </For>
+              <form
+                class="space-y-3"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  void run(async (active) => {
+                    if (source() !== undefined) {
+                      const entered = value()
+                      const id = await active.save(
+                        name(),
+                        entered,
+                        undefined,
+                        source()
+                      )
+                      if ((await active.reveal(id)) !== entered)
+                        throw new VerificationFailure()
+                    } else await active.save(name(), value(), editing())
                     const rows = await active.list()
-                    if (session === active) setItems(rows)
+                    if (session !== active) return
+                    reset()
+                    setItems(rows)
                   })
                 }}
               >
-                <T>Copy personal secrets</T>
-              </Button>
-              <Show when={importError()}>
-                <p role="alert">
-                  <Show
-                    when={importError() === "password"}
-                    fallback={
-                      <Show
-                        when={importError() === "partial"}
-                        fallback={
-                          <T>
-                            Couldn’t finish copying. Lock and unlock the vault
-                            to retry.
-                          </T>
-                        }
-                      >
-                        <T>
-                          Some items couldn’t be copied. Add them individually.
-                        </T>
-                      </Show>
-                    }
-                  >
-                    <T>Check your old Secrets passphrase and try again.</T>
-                  </Show>
-                </p>
-              </Show>
-            </Show>
-            <For each={legacy.isSuccess ? legacy.data?.secrets : []}>
-              {(row) => {
-                const origin = () => JSON.stringify([row.scope, row.name])
-                return (
-                  <div class="flex items-center justify-between gap-2">
-                    <span class="break-all">
-                      {row.scope ? row.scope + " / " : ""}
-                      {row.name}
-                    </span>
-                    <Show
-                      when={!items()?.some((item) => item.source === origin())}
-                      fallback={<T>Saved in vault</T>}
-                    >
-                      <Button
-                        variant="outline"
-                        disabled={busy() || !!value()}
-                        onClick={() => {
-                          reset()
-                          setName(row.name)
-                          setSource(origin())
-                        }}
-                      >
-                        <T>Re-enter value</T>
-                      </Button>
-                    </Show>
-                  </div>
-                )
-              }}
-            </For>
-          </section>
-        </Show>
-        <For each={items()}>
-          {(row) => (
-            <div class="space-y-2 rounded-xl border border-border p-3">
-              <p class="break-all font-medium">{row.name}</p>
-              <Show when={shown()?.id === row.id}>
-                <code class="block break-all">{shown()?.value}</code>
-              </Show>
-              <div class="flex flex-wrap gap-2">
-                <Button
-                  variant="outline"
-                  disabled={busy()}
-                  onClick={() =>
-                    void run(async (active) => {
-                      if (shown()?.id === row.id) {
-                        setShown(undefined)
-                        return
-                      }
-                      const revealed = await active.reveal(row.id)
-                      if (session !== active) return
-                      setShown({ id: row.id, value: revealed })
-                      clearTimeout(hide)
-                      hide = setTimeout(() => setShown(undefined), 15000)
-                    })
-                  }
-                >
-                  <Show when={shown()?.id === row.id} fallback={<T>Reveal</T>}>
-                    <T>Hide</T>
-                  </Show>
-                </Button>
-                <Button
-                  variant="outline"
-                  disabled={busy()}
-                  onClick={() => {
-                    reset()
-                    setEditing(row.id)
-                    setName(row.name)
-                  }}
-                >
-                  <T>Replace</T>
-                </Button>
-                <Show
-                  when={removing() === row.id}
-                  fallback={
-                    <Button
-                      variant="outline"
-                      disabled={busy()}
-                      onClick={() => setRemoving(row.id)}
-                    >
-                      <T>Delete</T>
-                    </Button>
-                  }
-                >
-                  <Button
+                <label>
+                  <T>Secret name</T>
+                  <Input
                     disabled={busy()}
-                    onClick={() =>
-                      void run(async (active) => {
-                        await active.remove(row.id)
-                        const rows = await active.list()
-                        if (session !== active) return
-                        reset()
-                        setItems(rows)
-                      })
-                    }
-                  >
-                    <T>Confirm deletion</T>
-                  </Button>
+                    required
+                    maxlength={128}
+                    autocomplete="off"
+                    value={name()}
+                    onInput={(e) => setName(e.currentTarget.value)}
+                  />
+                </label>
+                <label>
+                  <T>Secret value</T>
+                  <Input
+                    disabled={busy()}
+                    required
+                    maxlength={8192}
+                    autocomplete="off"
+                    type="password"
+                    value={value()}
+                    onInput={(e) => setValue(e.currentTarget.value)}
+                  />
+                </label>
+                <Button
+                  type="submit"
+                  disabled={busy() || !name().trim() || !value()}
+                >
+                  <Show when={editing()} fallback={<T>Save secret</T>}>
+                    <T>Replace secret</T>
+                  </Show>
+                </Button>
+                <Show when={editing() || source()}>
                   <Button
+                    type="button"
                     variant="outline"
-                    onClick={() => setRemoving(undefined)}
+                    disabled={busy()}
+                    onClick={reset}
                   >
                     <T>Cancel</T>
                   </Button>
                 </Show>
-              </div>
-            </div>
-          )}
-        </For>
-        <form
-          class="space-y-3"
-          onSubmit={(event) => {
-            event.preventDefault()
-            void run(async (active) => {
-              if (source() !== undefined) {
-                const entered = value()
-                const id = await active.save(
-                  name(),
-                  entered,
-                  undefined,
-                  source()
-                )
-                if ((await active.reveal(id)) !== entered)
-                  throw new VerificationFailure()
-              } else await active.save(name(), value(), editing())
-              const rows = await active.list()
-              if (session !== active) return
-              reset()
-              setItems(rows)
-            })
-          }}
+              </form>
+            </>
+          }
         >
-          <label>
-            <T>Secret name</T>
-            <Input
-              disabled={busy()}
-              required
-              maxlength={128}
-              autocomplete="off"
-              value={name()}
-              onInput={(e) => setName(e.currentTarget.value)}
+          {(item) => (
+            <ProfileEditor
+              draft={item}
+              uid={props.uid}
+              close={reset}
+              current={() =>
+                !!session &&
+                user()?.uid === props.uid &&
+                draft() === item &&
+                !document.hidden
+              }
+              read={async () => {
+                if (!session || !item.id) throw new Error("Locked")
+                return session.reveal(item.id)
+              }}
+              save={async (label, raw) =>
+                run(async (active) => {
+                  const id = await active.save(
+                    label,
+                    raw,
+                    item.id,
+                    item.id ? undefined : profileSource(item.kind),
+                    item.raw
+                  )
+                  if ((await active.reveal(id)) !== raw)
+                    throw new VerificationFailure()
+                  const rows = await active.list()
+                  if (session !== active) return
+                  reset()
+                  setItems(rows)
+                })
+              }
             />
-          </label>
-          <label>
-            <T>Secret value</T>
-            <Input
-              disabled={busy()}
-              required
-              maxlength={8192}
-              autocomplete="off"
-              type="password"
-              value={value()}
-              onInput={(e) => setValue(e.currentTarget.value)}
-            />
-          </label>
-          <Button type="submit" disabled={busy() || !name().trim() || !value()}>
-            <Show when={editing()} fallback={<T>Save secret</T>}>
-              <T>Replace secret</T>
-            </Show>
-          </Button>
-          <Show when={editing() || source()}>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy()}
-              onClick={reset}
-            >
-              <T>Cancel</T>
-            </Button>
-          </Show>
-        </form>
+          )}
+        </Show>
       </Show>
     </section>
   )
