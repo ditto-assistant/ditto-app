@@ -80629,6 +80629,18 @@
     "Reconnect Google Super": {
       "hash": "713da2e6410259a0",
       "source": "Reconnect Google Super"
+    },
+    "Choose how to connect Google": {
+      "hash": "eb10fcacf923fd5b",
+      "source": "Choose how to connect Google"
+    },
+    "Connect Gmail, Calendar, Drive, and more together with one Google Super sign-in, or select only the Google services you want to connect individually.": {
+      "hash": "9b86b2447d177da5",
+      "source": "Connect Gmail, Calendar, Drive, and more together with one Google Super sign-in, or select only the Google services you want to connect individually."
+    },
+    "Connect Google Super or choose individual services": {
+      "hash": "45a042f808125763",
+      "source": "Connect Google Super or choose individual services"
     }
   }
 }
