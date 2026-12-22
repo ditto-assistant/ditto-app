@@ -20178,5 +20178,8 @@
   "Zoom In": "ズームイン",
   "Zoom level": "ズームレベル",
   "Zoom out": "ズームアウト",
-  "Zoom Out": "ズームアウト"
+  "Zoom Out": "ズームアウト",
+  "Hear search results as you navigate": "移動しながら検索結果を音声で確認",
+  "Search more accessibly": "よりアクセシブルに検索",
+  "The Search panel now announces the highlighted result and the result count to assistive technology, making it easier to follow your place as results load across sections.": "検索パネルで、ハイライトされた結果と結果の件数が支援技術に通知されるようになり、セクションをまたいで結果が読み込まれる際にも、自分がどこにいるかを把握しやすくなりました。"
 }

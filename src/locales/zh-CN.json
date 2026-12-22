@@ -20178,5 +20178,8 @@
   "Zoom In": "放大",
   "Zoom level": "缩放级别",
   "Zoom out": "缩小",
-  "Zoom Out": "缩小"
+  "Zoom Out": "缩小",
+  "Hear search results as you navigate": "在浏览时听取搜索结果",
+  "Search more accessibly": "更便捷地进行搜索",
+  "The Search panel now announces the highlighted result and the result count to assistive technology, making it easier to follow your place as results load across sections.": "“搜索”面板现在会向辅助技术播报突出显示的结果和结果数量，让你更容易在结果跨部分加载时跟踪当前位置。"
 }

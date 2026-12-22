@@ -20178,5 +20178,8 @@
   "Zoom In": "Acercar",
   "Zoom level": "Nivel de zoom",
   "Zoom out": "Alejar",
-  "Zoom Out": "Alejar"
+  "Zoom Out": "Alejar",
+  "Hear search results as you navigate": "Escucha los resultados de búsqueda a medida que navegas",
+  "Search more accessibly": "Busca de forma más accesible",
+  "The Search panel now announces the highlighted result and the result count to assistive technology, making it easier to follow your place as results load across sections.": "El panel de búsqueda ahora anuncia el resultado resaltado y el número de resultados a la tecnología de asistencia, lo que facilita saber en qué punto te encuentras mientras los resultados se cargan en las distintas secciones."
 }

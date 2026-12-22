@@ -20178,5 +20178,8 @@
   "Zoom In": "Vergrößern",
   "Zoom level": "Zoomstufe",
   "Zoom out": "Verkleinern",
-  "Zoom Out": "Verkleinern"
+  "Zoom Out": "Verkleinern",
+  "Hear search results as you navigate": "Suchergebnisse beim Navigieren vorlesen lassen",
+  "Search more accessibly": "Barrierefreier suchen",
+  "The Search panel now announces the highlighted result and the result count to assistive technology, making it easier to follow your place as results load across sections.": "Das Suchfenster gibt für Hilfstechnologien jetzt das hervorgehobene Ergebnis und die Anzahl der Ergebnisse aus. So lässt sich die eigene Position leichter verfolgen, während Ergebnisse aus verschiedenen Abschnitten geladen werden."
 }
