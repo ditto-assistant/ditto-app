@@ -1,5 +1,4 @@
 import { ApprovalRequired, desktopRelay } from "./pairedRecall"
-import { semanticIndex } from "./embedding"
 import { z } from "zod"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import {
@@ -7,6 +6,7 @@ import {
   type SovereignTransport,
 } from "@/api/sovereignMemory"
 import { utf8 } from "./bytes"
+import type { LogicalOp } from "./dse1"
 import { withDeviceLock } from "./deviceLock"
 import {
   emptyVaultState,
@@ -14,7 +14,7 @@ import {
   type SovereignDeviceStore,
 } from "./opfsStore"
 import { pullAndMerge, pushMemories } from "./vault"
-import { type Passage, rankLocal } from "./privateRecall"
+import { createRecallIndex, type RecallSource } from "./recallIndex"
 import { MemoryFactSchema } from "@/api/memoryFacts"
 
 const turnPrefix = "personal-chat:v1:"
@@ -26,7 +26,8 @@ const exchange = z
   })
   .strict()
 export type Exchange = z.infer<typeof exchange>
-function transcript(rows: LocalMemory[], ns: string, thread: string) {
+type Turn = Exchange & { id: string }
+function allTurns(rows: LocalMemory[], ns: string): Turn[] {
   return rows
     .filter(
       (r) => r.namespaceId === ns && !r.deleted && r.id.startsWith(turnPrefix)
@@ -36,8 +37,11 @@ function transcript(rows: LocalMemory[], ns: string, thread: string) {
       const parsed = exchange.safeParse(r.value)
       return parsed.success ? [{ id: r.id, ...parsed.data }] : []
     })
-    .filter((t) => (t.thread ?? "main") === thread)
 }
+const inThread = (turns: Turn[], thread: string) =>
+  turns.filter((t) => (t.thread ?? "main") === thread)
+const transcript = (rows: LocalMemory[], ns: string, thread: string) =>
+  inThread(allTurns(rows, ns), thread)
 function boundedText(text: string) {
   // Bound the UTF-8 payload without splitting a code point.
   let bytes = 0,
@@ -60,12 +64,19 @@ const row = z
     response: z.string(),
   })
   .strict()
-const page = z.object({ records: z.array(row), next: z.string() })
+const page = z.object({
+  records: z.array(row),
+  next: z.string(),
+  asOf: z.string().optional(),
+})
+type Row = z.infer<typeof row>
 function advance(seen: Set<string>, next: string) {
   if (next && seen.has(next)) throw new Error("Stalled")
   seen.add(next)
   return next
 }
+const errorName = (error: unknown) =>
+  error instanceof Error ? error.name : "unknown"
 const mode = z.object({ enabled: z.boolean() })
 type Ctx = {
   uid: string
@@ -75,29 +86,48 @@ type Ctx = {
 }
 const model = "openai/gpt-4.1-mini"
 
-export function personalPassages(
+/**
+ * Everything recall may search: saved facts, copied memories and earlier chat
+ * turns, from every conversation. The turns already sent as history are left
+ * out by the caller through `skip`.
+ */
+export function recallSources(
   records: LocalMemory[],
   ns: string,
-  thread = "main"
+  skip: ReadonlySet<string> = new Set()
 ) {
-  const passages: Passage[] = []
+  const sources: RecallSource[] = []
   for (const m of records) {
-    if (m.namespaceId !== ns || m.deleted) continue
+    if (m.namespaceId !== ns || m.deleted || skip.has(m.id)) continue
+    const version = m.updatedAt + ":" + m.deviceId
     if (m.id.startsWith("about-you:v1:")) {
       const f = MemoryFactSchema.parse(m.value)
-      passages.push({ id: m.id, text: [f.topic, f.entity, f.value].join(" ") })
+      sources.push({
+        id: m.id,
+        version,
+        text: [f.topic, f.entity, f.value].join(" "),
+      })
     } else if (m.id.startsWith(prefix)) {
       const v = row.parse(m.value)
       if (m.id !== prefix + v.id) throw new Error("Inconsistent record")
-      if (!v.id.startsWith("fact:") && (v.thread ?? "main") !== thread) continue
-      const text = [v.title, v.description, v.prompt, v.response]
-        .filter(Boolean)
-        .join("\n")
-      for (const chunk of text.match(/[\s\S]{1,400}/gu) ?? [])
-        passages.push({ id: m.id, text: chunk })
+      sources.push({
+        id: m.id,
+        version,
+        text: [v.title, v.description, v.prompt, v.response]
+          .filter(Boolean)
+          .join("\n"),
+      })
+    } else if (m.id.startsWith(turnPrefix)) {
+      const turn = exchange.safeParse(m.value)
+      if (turn.success)
+        sources.push({
+          id: m.id,
+          version,
+          text: turn.data.question + "\n" + turn.data.answer,
+        })
     }
   }
-  return passages
+  return sources
 }
 
 // Replay the signed relay into an empty, disposable view. A local write or a
@@ -150,48 +180,83 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
       (r) => r.namespaceId === ns
     )
   }
+  // Rows are listed by id, so a row that exists throughout is never skipped.
+  async function list(since: string, visit: (rows: Row[]) => Promise<void>) {
+    const cursors = new Set<string>()
+    let after = ""
+    let asOf: string | undefined
+    do {
+      check()
+      const params = new URLSearchParams({ after })
+      if (since) params.set("since", since)
+      const data = await fetchDittoAPIOrThrow(
+        base + "/private-memory-page?" + params.toString(),
+        page
+      )
+      check()
+      asOf ??= data.asOf
+      after = advance(cursors, data.next)
+      await visit(data.records)
+    } while (after)
+    return asOf
+  }
+  async function copiedAt(asOf: string | undefined) {
+    if (!asOf) return
+    const state = await ctx.store.loadState(ctx.uid)
+    check()
+    state.recallCopiedAt = asOf
+    await ctx.store.saveState(ctx.uid, state)
+  }
+  const imported = (records: LocalMemory[]) =>
+    records.filter(
+      (r) => r.namespaceId === ns && !r.deleted && r.id.startsWith(prefix)
+    )
+  const push = async (ops: LogicalOp[], records: LocalMemory[]) => {
+    check()
+    if (!ops.length) return
+    // Sort after what this vault already holds, whatever this clock says.
+    const now = records.reduce(
+      (max, r) => Math.max(max, r.updatedAt + 1),
+      Date.now()
+    )
+    await pushMemories({ ...ctx, kgId, ops, now: () => now })
+  }
+  const canonicalRow = (value: unknown) => JSON.stringify(row.parse(value))
+
   async function migrate(progress: (n: number) => void) {
     return withDeviceLock(ctx.uid, async () => {
       const records = await sync()
       const known = new Map(records.map((r) => [r.id, r]))
       const expected = new Map<string, string>()
-      const cursors = new Set<string>()
-      let after = ""
-      do {
-        check()
-        const data = await fetchDittoAPIOrThrow(
-          base + "/private-memory-page?after=" + encodeURIComponent(after),
-          page
-        )
-        check()
-        after = advance(cursors, data.next)
-        const ops = []
-        for (const r of data.records) {
+      const asOf = await list("", async (rows) => {
+        const ops: LogicalOp[] = []
+        for (const r of rows) {
           const id = prefix + r.id
           if (expected.has(id)) throw new Error("Duplicate")
-          expected.set(id, JSON.stringify(row.parse(r)))
+          expected.set(id, canonicalRow(r))
           const prev = known.get(id)
           if (prev?.deleted) throw new Error("Removed locally")
-          if (
-            !prev ||
-            JSON.stringify(row.parse(prev.value)) !==
-              JSON.stringify(row.parse(r))
-          )
+          if (!prev || canonicalRow(prev.value) !== canonicalRow(r))
             ops.push({ id, value: r })
         }
-        check()
-        if (ops.length) await pushMemories({ ...ctx, kgId, ops })
+        await push(ops, records)
         progress(expected.size)
-      } while (after)
+      })
+      // Until the switch the cloud is the original, so a row it dropped after
+      // an interrupted attempt is dropped here too.
+      await push(
+        imported(records)
+          .filter((r) => !expected.has(r.id))
+          .map((r) => ({ id: r.id, value: null, deleted: true })),
+        records
+      )
       check()
       const verified = await replay(ctx)
       check()
       // Compare the complete set, including extra rows left by interrupted attempts.
       const restored = new Map<string, string>()
-      for (const r of verified) {
-        if (r.namespaceId !== ns || r.deleted || !r.id.startsWith(prefix))
-          continue
-        const canonical = JSON.stringify(row.parse(r.value))
+      for (const r of imported(verified)) {
+        const canonical = canonicalRow(r.value)
         if (expected.get(r.id) !== canonical)
           throw new Error("Verification failed")
         restored.set(r.id, canonical)
@@ -200,24 +265,16 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
         throw new Error("Verification failed")
       // Detect edits and insertions behind the cursor while encryption ran.
       // No cutover on a partial read, account switch or changed source.
-      cursors.clear()
-      after = ""
-      do {
-        check()
-        const again = await fetchDittoAPIOrThrow(
-          base + "/private-memory-page?after=" + encodeURIComponent(after),
-          page
-        )
-        check()
-        after = advance(cursors, again.next)
-        for (const r of again.records) {
+      await list("", async (rows) => {
+        for (const r of rows) {
           const id = prefix + r.id
-          if (restored.get(id) !== JSON.stringify(row.parse(r)))
+          if (restored.get(id) !== canonicalRow(r))
             throw new Error("Cloud records changed")
           restored.delete(id)
         }
-      } while (after)
+      })
       if (restored.size) throw new Error("Cloud records changed")
+      await copiedAt(asOf)
       await getSovereignHybridPolicy(model)
       check()
       const result = await fetchDittoAPIOrThrow(base + "/private-mode", mode, {
@@ -228,13 +285,106 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
       if (!result.enabled) throw new Error("Activation paused")
     })
   }
-  let index: ReturnType<typeof semanticIndex> | undefined
+
+  /**
+   * After the switch, connected apps and tools still save to the cloud. Copy
+   * what they added or changed since the last copy into the vault. Call with
+   * the device lock held.
+   */
+  async function copyChanges(full: boolean, progress?: (n: number) => void) {
+    const records = await sync()
+    const known = new Map(records.map((r) => [r.id, r]))
+    const listed = new Set<string>()
+    const since = full
+      ? ""
+      : ((await ctx.store.loadState(ctx.uid)).recallCopiedAt ?? "")
+    let copied = 0
+    const asOf = await list(since, async (rows) => {
+      const ops: LogicalOp[] = []
+      for (const r of rows) {
+        const id = prefix + r.id
+        listed.add(id)
+        const prev = known.get(id)
+        // The owner removed this one from their devices. Keep it removed.
+        if (prev?.deleted) continue
+        if (!prev || canonicalRow(prev.value) !== canonicalRow(r))
+          ops.push({ id, value: r })
+      }
+      await push(ops, records)
+      copied += ops.length
+      progress?.(listed.size)
+    })
+    const missing = imported(records).filter((r) => !listed.has(r.id))
+    // Every listing ends with all current facts. One that is gone was replaced
+    // by a newer fact, so the old one must not be recalled any more.
+    await push(
+      missing
+        .filter((r) => r.id.startsWith(prefix + "fact:"))
+        .map((r) => ({ id: r.id, value: null, deleted: true })),
+      records
+    )
+    await copiedAt(asOf)
+    return {
+      copied,
+      // A partial listing says nothing about what it leaves out. For a full
+      // one, the owner decides: this may be the last copy of the memory.
+      removedFromCloud:
+        since === ""
+          ? missing
+              .filter((r) => !r.id.startsWith(prefix + "fact:"))
+              .map((r) => r.id)
+          : [],
+    }
+  }
+  /** Copy everything new or changed, and report what the cloud no longer has. */
+  async function refresh(progress?: (n: number) => void) {
+    return withDeviceLock(ctx.uid, async () => {
+      if (!(await read())) throw new Error("Migration required")
+      return copyChanges(true, progress)
+    })
+  }
+  /** Remove copied memories from every trusted device. */
+  async function forget(ids: string[]) {
+    return withDeviceLock(ctx.uid, async () => {
+      const records = await sync()
+      const chosen = new Set(ids)
+      await push(
+        imported(records)
+          .filter((r) => chosen.has(r.id))
+          .map((r) => ({ id: r.id, value: null, deleted: true })),
+        records
+      )
+    })
+  }
+  const search = createRecallIndex()
   async function history(thread = "main") {
     return withDeviceLock(ctx.uid, async () => {
       if (!(await read())) throw new Error("Migration required")
+      try {
+        await copyChanges(false)
+      } catch (error) {
+        // The conversation is still readable. The next open copies again.
+        check()
+        console.warn("Sovereign Memory: copy postponed", errorName(error))
+      }
       const rows = await sync()
       check()
       return transcript(rows, ns, thread)
+    })
+  }
+  /** The best passages for each query, best first, for a scheduled search. */
+  async function find(queries: string[]) {
+    // Before the switch, memories are still searched in the cloud.
+    if (!(await read())) return []
+    return withDeviceLock(ctx.uid, async () => {
+      const sources = recallSources(await sync(), ns)
+      const { loadEmbedder } = await import("./modelLoader")
+      const embed = await loadEmbedder()
+      const texts = new Set<string>()
+      for (const query of queries)
+        for (const hit of await search(query, sources, embed, check))
+          texts.add(hit.text)
+      return [...texts]
     })
   }
   async function ask(
@@ -286,39 +436,21 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
         question,
         answer: boundedText(answer),
       }))
-      const query = question
-      const items = personalPassages(rows, ns, thread).filter(
-        (p) => utf8(p.text).length <= 1600
+      const { loadEmbedder } = await import("./modelLoader")
+      const embed = await loadEmbedder()
+      const hits = await search(
+        question,
+        recallSources(rows, ns, new Set(turns.slice(-6).map((t) => t.id))),
+        embed,
+        guard
       )
-      for (const turn of turns.slice(0, -6)) {
-        for (const text of (turn.question + "\n" + turn.answer).match(
-          /[\s\S]{1,400}/gu
-        ) ?? [])
-          items.push({ id: turn.id, text })
-      }
-      const lexical = rankLocal(query, items)
-      if (!index) {
-        const { loadEmbedder } = await import("./modelLoader")
-        const embed = await loadEmbedder()
-        guard()
-        index = semanticIndex(embed)
-      }
-      const semantic = await index(query, items, ctx.current)
-      guard()
-      const unique = new Map<string, Passage>()
-      for (let i = 0; i < 5; i++) {
-        for (const hit of [lexical[i], semantic[i]])
-          if (hit) unique.set(JSON.stringify([hit.id, hit.text]), hit)
-      }
       return {
         request: {
           question,
           thread,
           approvedSearch,
           history,
-          passages: [
-            ...new Set(Array.from(unique.values(), (hit) => hit.text)),
-          ].slice(0, 5),
+          passages: hits.map((hit) => hit.text),
         },
       }
     })
@@ -371,5 +503,14 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
       return saved
     })
   }
-  return { read, migrate, history, ask, relay: desktopRelay(ctx, ask) }
+  return {
+    read,
+    migrate,
+    refresh,
+    forget,
+    history,
+    find,
+    ask,
+    relay: desktopRelay(ctx, ask),
+  }
 }

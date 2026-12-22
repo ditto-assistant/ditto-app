@@ -63,6 +63,8 @@ export interface DeviceRecord {
 
 export interface VaultState {
   pendingRecallTurns?: string[]
+  /** Server time of the last copy of cloud memories to this device's vault. */
+  recallCopiedAt?: string
   recallGrant?: { head: string; peers: string[] }
   recallSeen?: Record<string, number>
   /** Unconfirmed ADD, cleared on a verified acknowledgement or pull. */

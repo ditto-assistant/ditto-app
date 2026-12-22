@@ -1,6 +1,7 @@
-// Only plaintext from the unlocked personal namespace enters this index.
+// Only plaintext from the unlocked personal namespace is ranked here.
 // Sparse second-order vectors use words that occur together in the user's
-// own passages. No remote embedding calls or persisted search history.
+// own passages. No remote embedding calls or persisted search history. This
+// file is public: Ditto's trained ranker stays on the server and is not here.
 export type Passage = { id: string; text: string }
 const stop = new Set(
   "the a an of in to for is on and my we that you me what where when do did how have this was with from about".split(
@@ -24,7 +25,8 @@ const names = new Map(
     c.split(" ").map((t) => [t, c.split(" ")[0]!] as const)
   )
 )
-const words = (s: string) =>
+/** The distinct search terms of a text, with common synonyms folded together. */
+export const localTerms = (s: string) =>
   new Set(
     (
       s
@@ -35,44 +37,49 @@ const words = (s: string) =>
       .filter((t) => !stop.has(t))
       .map((t) => names.get(t) ?? t)
   )
-export function rankLocal(query: string, items: Passage[]) {
-  const terms = words(query)
-  if (!terms.size) return []
-  const freq = new Map<string, number>()
-  const neighbors = new Map<string, number>()
-  const docs = items.map((item) => {
-    const tokens = words(item.text)
-    let matches = 0
-    for (const t of tokens) {
-      freq.set(t, (freq.get(t) ?? 0) + 1)
-      if (terms.has(t)) matches++
+/** `terms` holds each distinct term once, as an id below `termCount`. */
+export type TokenizedPassage = { item: Passage; terms: Uint32Array }
+export function rankLocal(
+  wanted: ReadonlySet<number>,
+  docs: readonly TokenizedPassage[],
+  termCount: number
+) {
+  if (!wanted.size) return []
+  const freq = new Uint32Array(termCount)
+  const neighbors = new Uint32Array(termCount)
+  const queried = new Uint8Array(termCount)
+  for (const id of wanted) if (id >= 0) queried[id] = 1
+  for (const { terms } of docs) {
+    let matches = false
+    for (const t of terms) {
+      freq[t]!++
+      if (queried[t]) matches = true
     }
-    if (matches)
-      for (const t of tokens) neighbors.set(t, (neighbors.get(t) ?? 0) + 1)
-    return { item, tokens }
-  })
+    if (matches) for (const t of terms) neighbors[t]!++
+  }
   const ranked: { item: Passage; score: number }[] = []
-  for (const { item, tokens } of docs) {
+  for (const { item, terms } of docs) {
     let direct = 0,
       related = 0,
       links = 0
-    for (const t of tokens) {
-      const n = freq.get(t)!
-      const weight = Math.log(1 + items.length / n)
-      if (terms.has(t)) direct += weight
-      else if (n > 1 && n < items.length / 2 && neighbors.has(t)) {
+    for (const t of terms) {
+      const near = neighbors[t]!
+      if (!near) continue
+      const n = freq[t]!
+      const weight = Math.log(1 + docs.length / n)
+      if (queried[t]) direct += weight
+      else if (n > 1 && n < docs.length / 2) {
         links++
-        related += (weight * neighbors.get(t)!) / n
+        related += (weight * near) / n
       }
     }
     if (!direct && links < 2) continue
     const score =
-      (direct + Math.min(related * 0.12, 1)) / Math.sqrt(4 + tokens.size)
+      (direct + Math.min(related * 0.12, 1)) / Math.sqrt(4 + terms.length)
     ranked.push({ item, score })
   }
   ranked.sort((a, b) => b.score - a.score)
   return ranked
     .filter((r) => r.score >= ranked[0]!.score * 0.35)
-    .slice(0, 5)
     .map((r) => r.item)
 }

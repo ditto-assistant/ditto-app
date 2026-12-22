@@ -49,7 +49,7 @@ export function DeviceRecall(props: {
     >
       <p>
         <T>
-          Search personal facts on this device by text. Only completion is
+          Search personal facts and memories on this device. Only completion is
           shared. Results disappear after one minute.
         </T>
       </p>
@@ -119,7 +119,7 @@ export function DeviceRecall(props: {
           </Show>
         }
       >
-        <For each={hits()} fallback={<T>No matching facts</T>}>
+        <For each={hits()} fallback={<T>No matching memories</T>}>
           {(v) => <p class="break-all">{v}</p>}
         </For>
         <Button onClick={clear}>

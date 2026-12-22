@@ -1,4 +1,4 @@
-import { ApprovalRequired } from "@/lib/sovereign/pairedRecall"
+import { ApprovalRequired, DesktopPaused } from "@/lib/sovereign/pairedRecall"
 import { flush } from "solid-js"
 import {
   cleanup,
@@ -24,6 +24,8 @@ function fixture() {
   return {
     read: async () => true,
     migrate: vi.fn(),
+    refresh: vi.fn(async () => ({ copied: 2, removedFromCloud: ["x", "y"] })),
+    forget: vi.fn(async (_ids: string[]) => {}),
     history: vi.fn(async () => [first]),
     ask: vi.fn(async (question: string) => [
       first,
@@ -36,6 +38,19 @@ it("shows activation status without a separate question form", async () => {
   flush()
   await screen.findByText(/Message Ditto as usual/)
   expect(screen.queryByRole("textbox")).toBeNull()
+})
+it("checks for changes and deletes device copies only when asked", async () => {
+  const session = fixture()
+  render(() => <PrivateRecall session={session} />)
+  flush()
+  fireEvent.click(await screen.findByText("Check for changed memories"))
+  await screen.findByText(/Memories copied to your devices/)
+  expect(session.forget).not.toHaveBeenCalled()
+  fireEvent.click(await screen.findByText("Delete them from my devices too"))
+  await waitFor(() => expect(session.forget).toHaveBeenCalledWith(["x", "y"]))
+  await waitFor(() =>
+    expect(screen.queryByText("Delete them from my devices too")).toBeNull()
+  )
 })
 it("keeps earlier messages and sends follow-ups directly, retaining the draft on failure", async () => {
   const session = fixture()
@@ -62,11 +77,16 @@ it("keeps earlier messages and sends follow-ups directly, retaining the draft on
   fireEvent.keyDown(input, { key: "Enter", code: "Enter", cancelable: true })
   await screen.findByRole("alert")
   expect(input.value).toBe("What state?")
+  session.ask.mockRejectedValueOnce(new DesktopPaused())
+  submit()
+  await screen.findByText(/desktop received this message/)
+  expect(screen.queryByText(/Chat paused/)).toBeNull()
+  expect(input.value).toBe("What state?")
   session.ask.mockRejectedValueOnce(new ApprovalRequired("Austin TX"))
   submit()
-  await waitFor(() => expect(session.ask).toHaveBeenCalledTimes(2))
+  await waitFor(() => expect(session.ask).toHaveBeenCalledTimes(3))
   await screen.findByText("Austin TX")
-  expect(session.ask).toHaveBeenCalledTimes(2)
+  expect(session.ask).toHaveBeenCalledTimes(3)
   fireEvent.click(screen.getByText("Share once"))
   await screen.findByText("Texas")
   expect(screen.getByText("Austin")).toBeTruthy()

@@ -4,11 +4,13 @@ import {
   createMemoryDeviceStore,
   createMemoryRelay,
 } from "@/test/sovereignRelay"
+import { AuthRequiredError, DittoHTTPError } from "@/types/errors"
 import { generateRecoveryCode } from "./crypto"
 import { enrollSovereignVault, restoreFromRecovery } from "./vault"
 import {
   ApprovalRequired,
   checkPairedDesktop,
+  DesktopPaused,
   desktopRelay,
   pairedDevices,
   pairedSession,
@@ -88,8 +90,41 @@ it("requires a grant, authenticates both directions and rejects replay without a
   await expect(host.handle(incoming!, signal)).rejects.toThrow()
   api.mockResolvedValueOnce({ packet: outgoing })
   await expect(send()).rejects.toThrow()
+  // A desktop that cannot answer is a different problem from an unreachable
+  // or untrusted one, and the phone says so.
+  ask.mockRejectedValueOnce(new Error("Locked"))
+  await expect(send()).rejects.toBeInstanceOf(DesktopPaused)
   await host.settings({ head, peers: [] })
-  await expect(send()).rejects.toThrow()
-  expect(ask).toHaveBeenCalledTimes(2)
+  const refused = await send().catch((error: unknown) => error)
+  expect(refused).toBeInstanceOf(Error)
+  expect(refused).not.toBeInstanceOf(DesktopPaused)
+  expect(ask).toHaveBeenCalledTimes(3)
   expect(load).not.toHaveBeenCalled()
+})
+it("stops listening when only the owner can fix it, and retries the rest", async () => {
+  vi.useFakeTimers()
+  try {
+    const ctx = { uid: "qa-listen", current: () => true }
+    const host = desktopRelay(
+      ctx as unknown as Parameters<typeof desktopRelay>[0],
+      vi.fn()
+    )
+    const signal = new AbortController().signal
+    for (const error of [
+      new AuthRequiredError(),
+      new DittoHTTPError(402, "Payment required"),
+    ]) {
+      api.mockReset()
+      api.mockRejectedValueOnce(new Error("offline"))
+      api.mockRejectedValueOnce(new DittoHTTPError(503, "Unavailable"))
+      api.mockRejectedValue(error)
+      const stopped = expect(host.listen("desktop", signal)).rejects.toBe(error)
+      await vi.advanceTimersByTimeAsync(5000)
+      await stopped
+      await vi.advanceTimersByTimeAsync(60000)
+      expect(api).toHaveBeenCalledTimes(3)
+    }
+  } finally {
+    vi.useRealTimers()
+  }
 })

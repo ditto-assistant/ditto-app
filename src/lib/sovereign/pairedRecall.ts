@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { DittoHTTPError } from "@/types/errors"
 import type { SovereignTransport } from "@/api/sovereignMemory"
 import { concat, fromB64, fromUtf8, toB64, utf8 } from "./bytes"
 import {
@@ -17,6 +18,12 @@ import { loadVerifiedRoster } from "./vault"
 export class ApprovalRequired extends Error {
   constructor(readonly query: string) {
     super("Search needs approval")
+  }
+}
+/** The desktop is reachable and allowed this device, but could not answer. */
+export class DesktopPaused extends Error {
+  constructor() {
+    super("Paired desktop paused")
   }
 }
 type Context = {
@@ -201,7 +208,8 @@ export function pairedSession(ctx: Context, to: string, signal: AbortSignal) {
       const result = response.parse(
         await (await endpoint(ctx)).open(reply, sent)
       )
-      ensure(ctx.current() && !signal.aborted && !("paused" in result))
+      ensure(ctx.current() && !signal.aborted)
+      if ("paused" in result) throw new DesktopPaused()
       if ("approval" in result) throw new ApprovalRequired(result.approval)
       pending = undefined
       rows.push({ id: sent.id, question, answer: result.answer })
@@ -303,14 +311,21 @@ export function desktopRelay(ctx: Context, ask: Ask) {
     ensure(active())
     await exchange(ctx, { action: "reply", packet: reply }, signal)
   }
+  // Signing in again or fixing billing needs the owner, so waiting cannot
+  // help. Everything else (offline, a busy relay, one bad packet) can recover.
+  const terminal = (error: unknown) =>
+    error instanceof DittoHTTPError &&
+    (error.status === 401 || error.status === 402)
+  /** Resolves when stopped. Rejects when only the owner can restart it. */
   async function listen(device: string, signal: AbortSignal) {
     while (ctx.current() && !signal.aborted) {
       try {
         const p = await exchange(ctx, { action: "listen", device }, signal)
         if (p) await handle(p, signal)
-      } catch {
-        if (!signal.aborted)
-          await new Promise((resolve) => setTimeout(resolve, 2500))
+      } catch (error) {
+        if (signal.aborted) return
+        if (terminal(error)) throw error
+        await new Promise((resolve) => setTimeout(resolve, 2500))
       }
     }
   }

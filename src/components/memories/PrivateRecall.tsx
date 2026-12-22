@@ -5,7 +5,10 @@ import { T } from "@/i18n"
 import type { privateSession } from "@/lib/sovereign/privateSession"
 
 export function PrivateRecall(props: {
-  session: Pick<ReturnType<typeof privateSession>, "read" | "migrate">
+  session: Pick<
+    ReturnType<typeof privateSession>,
+    "read" | "migrate" | "refresh" | "forget"
+  >
 }) {
   const client = useQueryClient()
 
@@ -13,6 +16,8 @@ export function PrivateRecall(props: {
   const [busy, setBusy] = createSignal(false)
   const [error, setError] = createSignal(false)
   const [progress, setProgress] = createSignal(0)
+  const [copied, setCopied] = createSignal<number>()
+  const [removed, setRemoved] = createSignal<string[]>([])
   let disposed = false
   onCleanup(() => {
     disposed = true
@@ -61,6 +66,7 @@ export function PrivateRecall(props: {
           onClick={() =>
             void run(async () => {
               await props.session.migrate(setProgress)
+              if (disposed) return
               setEnabled(true)
               await client.invalidateQueries({ queryKey: ["sovereignStatus"] })
             })
@@ -78,9 +84,56 @@ export function PrivateRecall(props: {
         <p>
           <T>
             Sovereign Memory is on. Message Ditto as usual. Your unlocked device
-            finds relevant memories automatically.
+            finds relevant memories automatically, in every conversation. New
+            memories saved by connected apps are copied when you open a chat.
           </T>
         </p>
+        <Button
+          variant="outline"
+          disabled={busy()}
+          onClick={() =>
+            void run(async () => {
+              setCopied(undefined)
+              setRemoved([])
+              setProgress(0)
+              const result = await props.session.refresh(setProgress)
+              if (disposed) return
+              setCopied(result.copied)
+              setRemoved(result.removedFromCloud)
+            })
+          }
+        >
+          <T>Check for changed memories</T>
+        </Button>
+        <Show when={busy()}>
+          <p role="status">
+            <T>Checking memories</T> · {progress()}
+          </p>
+        </Show>
+        <Show when={copied() !== undefined && !busy()}>
+          <p role="status">
+            <T>Memories copied to your devices</T> · {copied()}
+          </p>
+        </Show>
+        <Show when={removed().length && !busy()}>
+          <p>
+            <T>
+              Memories you deleted from the cloud that your devices still have
+            </T>{" "}
+            · {removed().length}
+          </p>
+          <Button
+            variant="outline"
+            onClick={() =>
+              void run(async () => {
+                await props.session.forget(removed())
+                if (!disposed) setRemoved([])
+              })
+            }
+          >
+            <T>Delete them from my devices too</T>
+          </Button>
+        </Show>
       </Show>
       <Show when={error()}>
         <p role="alert">

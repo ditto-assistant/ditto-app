@@ -11,6 +11,7 @@ import type { privateSession } from "@/lib/sovereign/privateSession"
 import {
   ApprovalRequired,
   checkPairedDesktop,
+  DesktopPaused,
   pairedDevices,
   pairedSession,
 } from "@/lib/sovereign/pairedRecall"
@@ -31,6 +32,7 @@ export function SovereignConversation(props: {
   const [pending, setPending] = createSignal("")
   const [draft, setDraft] = createSignal("")
   const [failed, setFailed] = createSignal(false)
+  const [desktopPaused, setDesktopPaused] = createSignal(false)
   let editor: ComposerTextElement | undefined
   let end: HTMLDivElement | undefined
   let disposed = false
@@ -65,6 +67,7 @@ export function SovereignConversation(props: {
     setApproval("")
     setPending(question)
     setFailed(false)
+    setDesktopPaused(false)
     try {
       const rows = await props.session.ask(
         question,
@@ -79,6 +82,7 @@ export function SovereignConversation(props: {
     } catch (error) {
       if (!disposed) {
         if (error instanceof ApprovalRequired) setApproval(error.query)
+        else if (error instanceof DesktopPaused) setDesktopPaused(true)
         else setFailed(true)
       }
     } finally {
@@ -124,6 +128,15 @@ export function SovereignConversation(props: {
         </div>
       </div>
       <div class="primary-compose-shell mx-auto w-full max-w-3xl p-3">
+        <Show when={desktopPaused()}>
+          <p role="alert">
+            <T>
+              Your desktop received this message but could not answer. On the
+              desktop, check that Sovereign Memory chat is open, unlocked and
+              online, then send again.
+            </T>
+          </p>
+        </Show>
         <Show when={failed()}>
           <p role="alert">
             <T>
@@ -215,6 +228,7 @@ function DesktopControl(props: { relay: Relay }) {
   const [settings, setSettings] =
     createSignal<Awaited<ReturnType<Relay["settings"]>>>()
   const [failed, setFailed] = createSignal(false)
+  const [stopped, setStopped] = createSignal(false)
   let disposed = false
   let controller: AbortController | undefined
   onCleanup(() => {
@@ -226,6 +240,7 @@ function DesktopControl(props: { relay: Relay }) {
     const head = settings()?.head
     setSettings(undefined)
     setFailed(false)
+    setStopped(false)
     try {
       const next = await props.relay.settings(
         peers && head ? { peers, head } : undefined
@@ -233,8 +248,11 @@ function DesktopControl(props: { relay: Relay }) {
       if (disposed) return
       setSettings(next)
       if (next.allowed.length) {
-        controller = new AbortController()
-        void props.relay.listen(next.device, controller.signal)
+        const listening = new AbortController()
+        controller = listening
+        props.relay.listen(next.device, listening.signal).catch(() => {
+          if (!disposed && controller === listening) setStopped(true)
+        })
       }
     } catch {
       if (!disposed) setFailed(true)
@@ -264,6 +282,17 @@ function DesktopControl(props: { relay: Relay }) {
             Access paused. Lock this device and reconnect to check permissions.
           </T>
         </p>
+      </Show>
+      <Show when={stopped()}>
+        <p role="alert">
+          <T>
+            Paired devices can’t reach this desktop. Check that you are signed
+            in and your plan is active.
+          </T>
+        </p>
+        <Button size="sm" onClick={() => void refresh()}>
+          <T>Try again</T>
+        </Button>
       </Show>
       <Show when={settings()} keyed>
         {(s) => (

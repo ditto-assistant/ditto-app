@@ -7,12 +7,19 @@ import {
 import { generateRecoveryCode } from "./crypto"
 import { openFactSession } from "./facts"
 import { enrollSovereignVault, restoreFromRecovery } from "./vault"
-import { rankLocal } from "./privateRecall"
-import { personalPassages } from "./privateSession"
+import { recallSources } from "./privateSession"
+import { createRecallIndex, type RecallSource } from "./recallIndex"
 
 const api = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/fetchDittoAPI", () => ({ fetchDittoAPIOrThrow: api }))
-it("matches concepts locally and excludes secrets and other namespaces", () => {
+const guard = () => {}
+const source = (id: string, text: string, version = "1"): RecallSource => ({
+  id,
+  text,
+  version,
+})
+const nowhere = () => new Float32Array(256)
+it("matches concepts locally and excludes secrets and other namespaces", async () => {
   const record = {
     id: "password",
     namespaceId: "personal",
@@ -22,17 +29,18 @@ it("matches concepts locally and excludes secrets and other namespaces", () => {
     deviceId: "d",
   }
   expect(
-    personalPassages(
+    recallSources(
       [record, { ...record, id: "about-you:v1:foo", namespaceId: "elsewhere" }],
       "personal"
     )
   ).toEqual([])
-  expect(
-    rankLocal("Where do I live?", [
-      { id: "a", text: "My residence is Austin" },
-      { id: "b", text: "A flight to Rome" },
-    ]).map((h) => h.id)
-  ).toEqual(["a"])
+  const hits = await createRecallIndex()(
+    "Where do I live?",
+    [source("a", "My residence is Austin"), source("b", "A flight to Rome")],
+    nowhere,
+    guard
+  )
+  expect(hits.map((h) => h.id)).toEqual(["a"])
 })
 it("requires encrypted relay readback and retrieves on a second device", async () => {
   const uid = "synthetic-private",
@@ -134,7 +142,10 @@ it("requires encrypted relay readback and retrieves on a second device", async (
   expect(await other.recall.history()).toHaveLength(8)
   expect(await recall.history("agent-b")).toEqual([])
   await recall.ask("home", "agent-b")
-  expect(sent).toMatchObject({ thread: "agent-b", history: [], passages: [] })
+  // Recall spans conversations, as it did in the cloud. Only the running
+  // transcript belongs to one conversation.
+  expect(sent).toMatchObject({ thread: "agent-b", history: [] })
+  expect((sent as { passages: string[] }).passages).toContain("home\nAustin")
   expect(await other.recall.history()).toHaveLength(8)
   const write = ctx.store.writeMemories
   ctx.store.writeMemories = async (user, rows) => {
@@ -182,23 +193,179 @@ vi.mock("./modelLoader", () => ({
   },
 }))
 it("matches a related passage with no matching keywords on this device", async () => {
-  const { semanticIndex } = await import("./embedding")
   const { loadEmbedder } = await import("./modelLoader")
-  const search = semanticIndex(await loadEmbedder())
-  const taxi = { id: "a", text: "I take a taxi before flying" }
+  const embed = await loadEmbedder()
+  const search = createRecallIndex()
+  const taxi = source("a", "I take a taxi before flying")
+  const breakfast = source("b", "morning coffee and cereal with fruit")
   const question = "How do I get to the airport?"
-  expect(
-    await search(
-      question,
-      [taxi, { id: "b", text: "morning coffee and cereal with fruit" }],
-      () => true
-    )
-  ).toEqual([taxi])
-  const copy = { ...taxi, id: "b" }
-  expect(await search(question, [copy, taxi], () => true)).toEqual([taxi, copy])
+  const hit = { id: taxi.id, text: taxi.text }
+  expect(await search(question, [taxi, breakfast], embed, guard)).toEqual([hit])
+  expect(await search(question, [], embed, guard)).toEqual([])
   await expect(
-    search(question, [{ ...copy, text: "x".repeat(1601) }], () => true)
-  ).rejects.toThrow("Passage too long")
-  expect(await search(question, [], () => true)).toEqual([])
-  await expect(search(question, [taxi], () => false)).rejects.toThrow("Locked")
+    search(question, [taxi], embed, () => {
+      throw new Error("Locked")
+    })
+  ).rejects.toThrow("Locked")
+})
+it("reads each memory once until it changes, and forgets removed ones", async () => {
+  const embed = vi.fn(nowhere)
+  const search = createRecallIndex()
+  const rows = [source("a", "Rome trip"), source("b", "Paris hotel")]
+  await search("Rome", rows, embed, guard)
+  embed.mockClear()
+  await search("Paris", rows, embed, guard)
+  // Only the question itself.
+  expect(embed).toHaveBeenCalledTimes(1)
+  const edited = [source("a", "Lisbon trip", "2"), rows[1]!]
+  expect(await search("Rome", edited, embed, guard)).toEqual([])
+  expect(await search("Lisbon", edited, embed, guard)).toEqual([
+    { id: "a", text: "Lisbon trip" },
+  ])
+  expect(await search("Lisbon", [rows[1]!], embed, guard)).toEqual([])
+})
+it("leaves room for other memories when one is long", async () => {
+  const long = Array.from(
+    { length: 200 },
+    (_, i) => "Rome itinerary day" + i
+  ).join(" ")
+  const hits = await createRecallIndex()(
+    "Rome itinerary",
+    [source("long", long), source("short", "Rome budget for the itinerary")],
+    nowhere,
+    guard
+  )
+  expect(hits.filter((h) => h.id === "long")).toHaveLength(2)
+  expect(hits.map((h) => h.id)).toContain("short")
+  for (const { text } of hits) expect(text.length).toBeLessThanOrEqual(400)
+})
+it("copies memories saved to the cloud after the switch", async () => {
+  const uid = "synthetic-later",
+    kgId = "user_memories_" + uid
+  const relay = createMemoryRelay(uid)
+  const code = generateRecoveryCode()
+  const ctx = {
+    uid,
+    store: createMemoryDeviceStore(),
+    transport: relay.transport,
+    current: () => true,
+    platform: "desktop" as const,
+  }
+  await enrollSovereignVault({ ...ctx, kgId, recoveryCode: code })
+  const request = { kind: "recovery" as const, code }
+  const { recall } = await openFactSession(ctx, request)
+  const record = (id: string, response: string) => ({
+    id,
+    prompt: "note",
+    response,
+    title: "",
+    description: "",
+  })
+  const home = record("a", "Austin")
+  let cloud = [home, record("b", "old plan"), record("fact:1", "Blue")]
+  let changed = cloud
+  let enabled = false
+  let offline = false
+  let sent: { passages: string[] } = { passages: [] }
+  const since: (string | null)[] = []
+  api.mockImplementation(
+    async (url: string, _schema: unknown, opts?: { body: unknown }) => {
+      if (url.includes("private-memory-page")) {
+        if (offline) throw new Error("offline")
+        const cursor = new URL(url, "https://x").searchParams.get("since")
+        since.push(cursor)
+        return {
+          next: "",
+          asOf: "t" + since.length,
+          records: cursor ? changed : cloud,
+        }
+      }
+      if (url.includes("private-mode")) {
+        if (opts?.body) enabled = true
+        return { enabled }
+      }
+      if (url.includes("hybrid/policy")) return {}
+      sent = opts?.body as typeof sent
+      return { answer: "ok" }
+    }
+  )
+  const stored = async () =>
+    (await ctx.store.readMemories(uid))
+      .filter((r) => !r.deleted && r.id.startsWith("personal-import:v1:"))
+      .map((r) => r.id.slice("personal-import:v1:".length))
+      .sort()
+
+  await recall.migrate(() => {})
+  expect(await stored()).toEqual(["a", "b", "fact:1"])
+  expect(since).toEqual([null, null])
+
+  // Opening a conversation asks only for what changed since the first copy. A
+  // replaced fact is retired; a memory missing from a partial list is not.
+  changed = [record("c", "Zanzibar ferry"), record("fact:2", "Green")]
+  await recall.history()
+  expect(since.at(-1)).toBe("t1")
+  expect(await stored()).toEqual(["a", "b", "c", "fact:2"])
+  await recall.ask("Zanzibar")
+  expect(sent.passages[0]).toBe("note\nZanzibar ferry")
+
+  // A scheduled search covers the same memories as chat.
+  expect(await recall.find(["Zanzibar"])).toContain("note\nZanzibar ferry")
+
+  // Being offline does not hide the conversation.
+  offline = true
+  vi.spyOn(console, "warn").mockImplementation(() => {})
+  expect(await recall.history()).toHaveLength(1)
+  offline = false
+
+  // A full check reports cloud deletions and waits for the owner.
+  cloud = [home, ...changed]
+  const result = await recall.refresh()
+  expect(result).toEqual({
+    copied: 0,
+    removedFromCloud: ["personal-import:v1:b"],
+  })
+  expect(await stored()).toContain("b")
+  await recall.forget(result.removedFromCloud)
+  expect(await stored()).toEqual(["a", "c", "fact:2"])
+  // Removed from the devices stays removed, even if the cloud lists it again.
+  cloud = [home, record("b", "old plan"), ...changed]
+  expect((await recall.refresh()).copied).toBe(0)
+  expect(await stored()).toEqual(["a", "c", "fact:2"])
+})
+it("finishes the switch after a copied memory is deleted from the cloud", async () => {
+  const uid = "synthetic-interrupted",
+    kgId = "user_memories_" + uid
+  const code = generateRecoveryCode()
+  const ctx = {
+    uid,
+    store: createMemoryDeviceStore(),
+    transport: createMemoryRelay(uid).transport,
+    current: () => true,
+    platform: "desktop" as const,
+  }
+  await enrollSovereignVault({ ...ctx, kgId, recoveryCode: code })
+  const { recall } = await openFactSession(ctx, { kind: "recovery", code })
+  const blank = { prompt: "p", response: "r", title: "", description: "" }
+  let records = [
+    { id: "a", ...blank },
+    { id: "b", ...blank },
+  ]
+  let enabled = false
+  let interrupted = true
+  api.mockImplementation(
+    async (url: string, _schema: unknown, opts?: { body: unknown }) => {
+      if (url.includes("private-memory-page")) return { next: "", records }
+      if (url.includes("hybrid/policy")) {
+        if (interrupted) throw new Error("offline")
+        return {}
+      }
+      if (opts?.body) enabled = true
+      return { enabled }
+    }
+  )
+  await expect(recall.migrate(() => {})).rejects.toThrow("offline")
+  interrupted = false
+  records = records.slice(0, 1)
+  await recall.migrate(() => {})
+  expect(enabled).toBe(true)
 })
