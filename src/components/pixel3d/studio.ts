@@ -64,6 +64,8 @@ const WIDE = 146
 const BOLD = 3.6
 const BLEND = 0.35
 const FRAME = 0.03
+/** On slow devices, drawing may take up at most one part in this many. */
+const SHARE = 8
 /** A figure with nothing going on stops moving after this many seconds. */
 const SETTLES = 20
 /** Finished pictures kept for reuse. */
@@ -121,6 +123,8 @@ class Studio {
   private frame = 0
   private timer: ReturnType<typeof setTimeout> | undefined
   private last = 0
+  /** Seconds a round of drawing takes, evened out. */
+  private cost = 0
   dark = isDark()
 
   constructor(private readonly renderer: THREE.WebGLRenderer) {
@@ -204,7 +208,8 @@ class Studio {
   private readonly tick = () => {
     this.frame = 0
     const now = this.now()
-    if (now - this.last < FRAME) return this.wake()
+    const rest = Math.max(FRAME, this.cost * SHARE)
+    if (now - this.last < rest) return this.wake()
     const dt = Math.min(0.1, now - this.last)
     this.last = now
     let next = NEVER
@@ -212,6 +217,7 @@ class Studio {
       if (!seat.visible) continue
       next = Math.min(next, seat.step(now, dt))
     }
+    this.cost += (this.now() - now - this.cost) * 0.2
     if (next < 0.05) this.wake()
     else if (next < Infinity)
       this.timer = setTimeout(() => this.wake(), next * 1000)
