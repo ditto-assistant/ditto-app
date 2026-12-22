@@ -15,6 +15,7 @@ import {
   createMemo,
   createSignal,
   For,
+  lazy,
   Match,
   onCleanup,
   Show,
@@ -312,12 +313,25 @@ export const ChatAppDialog: Component<{
 
             <Show when={app().id !== "groupme"}>
               <SettingsAppSection
-                title={<>/ditto in {app().name}</>}
+                title={
+                  app().id === "telegram" ? (
+                    <T>Your Telegram bots</T>
+                  ) : (
+                    <>/ditto in {app().name}</>
+                  )
+                }
                 description={
-                  <T>
-                    Talk to Ditto from inside the app. It answers from your
-                    memories, and only when you address it.
-                  </T>
+                  app().id === "telegram" ? (
+                    <T>
+                      Manage BotFather bots separately from your personal
+                      account.
+                    </T>
+                  ) : (
+                    <T>
+                      Talk to Ditto from inside the app. It answers from your
+                      memories, and only when you address it.
+                    </T>
+                  )
                 }
               >
                 <Show
@@ -360,6 +374,9 @@ export const ChatAppDialog: Component<{
                       </p>
                     }
                   >
+                    <Match when={app().id === "telegram"}>
+                      <TelegramPanel />
+                    </Match>
                     <Match when={app().bot === "slack"}>
                       <SlackBotPanel
                         paidPlanRequired={props.paidPlanRequired}
@@ -460,6 +477,7 @@ const ReconnectSlack: Component<{
  * and swaps in the new credentials. Slack reauthorizes through its own OAuth
  * button instead.
  */
+const TelegramPanel = lazy(() => import("./TelegramPanel"))
 const reauthorizesInPlace = (appId: string): boolean =>
   appId === "telegram" || appId === "whatsapp" || appId === "googlemessages"
 

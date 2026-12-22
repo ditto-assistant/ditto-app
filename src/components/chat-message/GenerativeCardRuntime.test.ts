@@ -232,6 +232,7 @@ describe("GenerativeCardRuntime", () => {
       // backend#2125's general-purpose card, rendered through the A2UI catalog.
       "gen_ui",
       "ui_action",
+      "present_telegram_bot_setup",
       "discord_bot_setup",
       "provider_key_card",
       "login_secret_card",
@@ -268,6 +269,18 @@ describe("GenerativeCardRuntime", () => {
     }
   )
 
+  it("rejects Telegram setup from untrusted origins", () => {
+    const value = {
+      kind: "present_telegram_bot_setup",
+      version: "1",
+      agent: "a",
+      kg: "",
+    }
+    expect(renderGenerativeCard(value, {})).toBeNull()
+    expect(
+      renderGenerativeCard(value, { originToolName: "discord_bot_setup" })
+    ).toBeNull()
+  })
   it("draws the Discord setup card only for its own tool's result", () => {
     const value = { kind: "discord_bot_setup", version: "1" }
     expect(

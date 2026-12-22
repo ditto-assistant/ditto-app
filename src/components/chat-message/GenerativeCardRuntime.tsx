@@ -1,3 +1,4 @@
+import { T } from "@/i18n"
 import {
   DiscordBotSetupCard,
   DiscordBotSetupCardSchema,
@@ -12,8 +13,8 @@ import {
   LoginSecretCardSchema,
   PRESENT_LOGIN_CARD_TOOL,
 } from "./LoginSecretCard"
-import { Show } from "solid-js"
-import type { ZodType } from "zod"
+import { lazy, Loading, Show } from "solid-js"
+import { z, type ZodType } from "zod"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
 import type { ContentV2 } from "@/types/memory"
 import { ChevronRight } from "@/components/shell/AppIcons"
@@ -190,6 +191,26 @@ const CARD_ADAPTERS = [
   defineCardAdapter("ui_action", UIActionSchema, (action) => (
     <UIActionCard action={action} />
   )),
+  defineCardAdapter(
+    "present_telegram_bot_setup",
+    z.object({
+      kind: z.literal("present_telegram_bot_setup"),
+      version: z.literal("1"),
+      agent: z.string(),
+      kg: z.string(),
+    }),
+    (card) => (
+      <section data-chat-inline-card class="rounded-3xl border bg-card p-4">
+        <h3 class="mb-2 font-semibold">
+          <T>Telegram bot setup</T>
+        </h3>
+        <Loading fallback={<T>Loading…</T>}>
+          <TelegramPanel agent={card.agent} kg={card.kg} />
+        </Loading>
+      </section>
+    ),
+    (_, context) => context.originToolName === "present_telegram_bot_setup"
+  ),
   // Holds a credential field, so only the discord_bot_setup tool's own
   // result (origin stamped by the server, never by a client) draws it.
   defineCardAdapter(
@@ -769,6 +790,11 @@ export function renderGenerativeCard(
   const match = matchGenerativeCard(value)
   if (!match) return null
   if (
+    match.kind === "present_telegram_bot_setup" &&
+    context.originToolName !== match.kind
+  )
+    return null
+  if (
     match.kind === "billing_control" &&
     context.originToolName !== "manage_billing"
   )
@@ -878,3 +904,5 @@ export function renderGenerativeCard(
 
 // Kept here as the canonical parser export for non-card tool result helpers.
 export { parseStructuredRecord }
+
+const TelegramPanel = lazy(() => import("../modals/Settings/TelegramPanel"))

@@ -1,4 +1,4 @@
-import { createSignal, For, Show } from "solid-js"
+import { createEffect, createSignal, For, Show } from "solid-js"
 import {
   AuthRequiredError,
   getErrorStatus,
@@ -19,14 +19,27 @@ const statusSchema = z.object({
   kg: z.string(),
   groups: z.boolean(),
   paired: z.boolean(),
+  payload: z.string().optional(),
+  sender: z.string().optional(),
+  username: z.string().optional(),
+  groupId: z.string().optional(),
 })
 
-export default function TelegramBotSetup(props: { secret: SecretMetadata }) {
+export default function TelegramBotSetup(props: {
+  secret: SecretMetadata
+  initialAgent?: string
+  initialKG?: string
+  inline?: boolean
+}) {
   const t = useT()
   const [info, setInfo] = createSignal<z.infer<typeof statusSchema>>()
   const [state, setState] = createSignal("")
   const [busy, setBusy] = createSignal(false)
-  const [agent, setAgent] = createSignal("")
+  const [agent, setAgent] = createSignal(props.initialAgent ?? "")
+  const [groupID, setGroupID] = createSignal("")
+  const [users, setUsers] = createSignal("")
+  const [brief, setBrief] = createSignal("")
+  const [link, setLink] = createSignal("")
   const [groups, setGroups] = createSignal(false)
   const [code, setCode] = createSignal("")
   const agents = useChatAgents({
@@ -40,10 +53,18 @@ export default function TelegramBotSetup(props: { secret: SecretMetadata }) {
         a.mainThreadId &&
         (a.kind === "main" || a.kind === "chat")
     )
-  const selected = () => choices().find((a) => a.id === agent())
+  const selected = () =>
+    choices().find(
+      (a) =>
+        a.id === agent() &&
+        (!props.initialAgent ||
+          agent() !== props.initialAgent ||
+          (a.kgId ?? "") === props.initialKG)
+    )
   const run = async (action: string) => {
     if (busy()) return
     setBusy(true)
+    if (action !== "status") setLink("")
     try {
       const result = await fetchDittoAPIOrThrow(
         (uid) => `/api/v2/users/${uid}/telegram-bot`,
@@ -51,9 +72,22 @@ export default function TelegramBotSetup(props: { secret: SecretMetadata }) {
         {
           method: "POST",
           body: {
-            action,
+            action: action === "disableGroup" ? "group" : action,
             secret: props.secret.name,
             scope: props.secret.scope,
+            ...(props.secret.providerAccount
+              ? { botID: props.secret.providerAccount.id }
+              : {}),
+            ...(action === "approve" ? { sender: info()?.sender } : {}),
+            ...(action === "group"
+              ? {
+                  group: {
+                    id: Number(groupID()),
+                    users: users().trim().split(/[ ,]+/).map(Number),
+                    brief: brief(),
+                  },
+                }
+              : {}),
             ...(action === "connect"
               ? {
                   agent: selected()?.id,
@@ -65,6 +99,14 @@ export default function TelegramBotSetup(props: { secret: SecretMetadata }) {
           },
         }
       )
+      if (
+        result.payload &&
+        /^[a-z2-7]{26}$/i.test(result.payload) &&
+        /^[a-zA-Z0-9_]{4,32}$/.test(result.name)
+      )
+        setLink("https://t.me/" + result.name + "?start=" + result.payload)
+      if (result.paired || result.sender || result.state === "disconnected")
+        setLink("")
       if (
         result.name ||
         result.state === "disconnected" ||
@@ -87,6 +129,12 @@ export default function TelegramBotSetup(props: { secret: SecretMetadata }) {
       setBusy(false)
     }
   }
+  createEffect(
+    () => props.inline,
+    (enabled) => {
+      if (enabled) void run("status")
+    }
+  )
   const message = () => {
     switch (state()) {
       case "http401":
@@ -107,7 +155,7 @@ export default function TelegramBotSetup(props: { secret: SecretMetadata }) {
       case "disconnected":
         return t(
           msg(
-            "Choose an agent in the current Space you own. Only its main thread can supply private answers. Actions require approval in Ditto."
+            "Choose an agent in a Space you own or administer. Personal bots use the selected main thread. Organization bots require a public brief. Approve actions only in Ditto."
           )
         )
       case "foreign":
@@ -120,15 +168,33 @@ export default function TelegramBotSetup(props: { secret: SecretMetadata }) {
       case "waiting":
         return t(
           msg(
-            "Send /start privately to your bot. Enter the code it sends within five minutes. Never use a code from someone else."
+            "Pair privately, then refresh status here within five minutes. Never forward the link or approve another person."
           )
         )
       case "code":
         return t(msg("Check the code or send /start again after five minutes."))
       case "ready":
         return t(msg("Paired. Send a private question in Telegram."))
+      case "probed":
+        return t(
+          msg(
+            "Agent answered and Telegram accepted the reply. Check for 42 in your private chat."
+          )
+        )
+      case "inference":
+        return t(
+          msg(
+            "The agent could not answer. Refresh status, check your plan and retry the agent test."
+          )
+        )
+      case "groupDenied":
+        return t(
+          msg(
+            "Check the group ID, allowed Telegram IDs and brief. You must administer the group and the bot must be able to verify your role."
+          )
+        )
       case "sent":
-        return t(msg("Test sent. Check your private chat."))
+        return t(msg("Delivery test sent. Run the agent test separately."))
       case "agent":
         return t(
           msg(
@@ -220,21 +286,91 @@ export default function TelegramBotSetup(props: { secret: SecretMetadata }) {
             {info()?.groups ? t(msg("Group help on")) : t(msg("Private only"))}
           </p>
           <Show when={!info()?.paired}>
-            <label>
-              <T>Private pairing code</T>
-              <Input
-                type="password"
-                autocomplete="off"
-                value={code()}
-                onInput={(e) => setCode(e.currentTarget.value)}
-              />
-            </label>
-            <Button
-              disabled={busy() || !code().trim()}
-              onClick={() => void run("confirm")}
-            >
-              <T>Confirm pairing</T>
-            </Button>
+            <div class="space-y-2">
+              <Show
+                when={info()?.sender}
+                fallback={
+                  <Show
+                    when={link()}
+                    fallback={
+                      <Button
+                        disabled={busy()}
+                        onClick={() => void run("pair")}
+                      >
+                        <T>Create private pairing link</T>
+                      </Button>
+                    }
+                  >
+                    <Button
+                      onClick={() =>
+                        window.open(link(), "_blank", "noopener,noreferrer")
+                      }
+                    >
+                      <T>Pair in Telegram</T>
+                    </Button>
+                    <Button
+                      variant="outline"
+                      disabled={busy()}
+                      onClick={() => void run("pair")}
+                    >
+                      <T>New link</T>
+                    </Button>
+                  </Show>
+                }
+              >
+                <p>
+                  <T>
+                    Compare this ID with the private message from your bot.
+                    Confirm only if it matches your account.
+                  </T>
+                </p>
+                <p>
+                  {info()?.username} · {info()?.sender}
+                </p>
+                <Button disabled={busy()} onClick={() => void run("approve")}>
+                  <T>Confirm my Telegram ID</T>
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={busy()}
+                  onClick={() => void run("pair")}
+                >
+                  <T>Reject and start again</T>
+                </Button>
+              </Show>
+            </div>
+            <details open={!props.inline}>
+              <summary>
+                <T>Pair manually</T>
+              </summary>
+              <p>
+                <T>
+                  Send /start privately to this bot. Enter the code here within
+                  five minutes.
+                </T>
+              </p>
+              <Button
+                variant="outline"
+                onClick={() => void navigator.clipboard.writeText("/start")}
+              >
+                <T>Copy /start</T>
+              </Button>
+              <label>
+                <T>Private pairing code</T>
+                <Input
+                  type="password"
+                  autocomplete="off"
+                  value={code()}
+                  onInput={(e) => setCode(e.currentTarget.value)}
+                />
+              </label>
+              <Button
+                disabled={busy() || !code().trim()}
+                onClick={() => void run("confirm")}
+              >
+                <T>Confirm pairing</T>
+              </Button>
+            </details>
           </Show>
           <div class="flex flex-wrap gap-2">
             <Show when={info()?.paired}>
@@ -244,6 +380,13 @@ export default function TelegramBotSetup(props: { secret: SecretMetadata }) {
                 onClick={() => void run("test")}
               >
                 <T>Send test</T>
+              </Button>
+              <Button
+                size="sm"
+                disabled={busy()}
+                onClick={() => void run("probe")}
+              >
+                <T>Test agent reply</T>
               </Button>
             </Show>
             <Button
@@ -263,6 +406,79 @@ export default function TelegramBotSetup(props: { secret: SecretMetadata }) {
               <T>Disconnect</T>
             </Button>
           </div>
+          <Show when={info()?.paired}>
+            <p>
+              <T>
+                Send test checks delivery only. Test agent reply runs a model
+                request using your plan.
+              </T>
+            </p>
+            <details>
+              <summary>
+                <T>Group Q&A</T> · {info()?.groupId || t(msg("Off"))}
+              </summary>
+              <div class="space-y-2 py-2">
+                <p>
+                  <T>
+                    Only listed Telegram users can ask by starting a message
+                    with the bot mention. Everyone in the group can see answers.
+                    Use only public information. No private history or tools are
+                    available.
+                  </T>
+                </p>
+                <label>
+                  <T>Telegram group ID (negative number)</T>
+                  <Input
+                    value={groupID()}
+                    onInput={(e) => setGroupID(e.currentTarget.value)}
+                  />
+                </label>
+                <label>
+                  <T>Allowed numeric Telegram user IDs, separated by commas</T>
+                  <Input
+                    value={users()}
+                    onInput={(e) => setUsers(e.currentTarget.value)}
+                  />
+                </label>
+                <label>
+                  <T>Public brief for this agent</T>
+                  <textarea
+                    class="block w-full rounded-md border bg-background p-2"
+                    value={brief()}
+                    onInput={(e) => setBrief(e.currentTarget.value)}
+                  />
+                </label>
+                <Button
+                  disabled={
+                    busy() ||
+                    !/^-[1-9][0-9]*$/.test(groupID()) ||
+                    !Number.isSafeInteger(Number(groupID())) ||
+                    !users()
+                      .trim()
+                      .split(/[ ,]+/)
+                      .every(
+                        (v) =>
+                          /^[1-9][0-9]*$/.test(v) &&
+                          Number.isSafeInteger(Number(v))
+                      ) ||
+                    !brief().trim()
+                  }
+                  onClick={() => void run("group")}
+                >
+                  <T>Enable for this group</T>
+                </Button>
+                <Show when={info()?.groupId}>
+                  <Button
+                    variant="outline"
+                    disabled={busy()}
+                    onClick={() => void run("disableGroup")}
+                  >
+                    <T>Disable group answers</T>
+                  </Button>
+                </Show>
+              </div>
+            </details>
+          </Show>
           <p class="text-xs text-muted-foreground">
             <T>
               Disconnect before deleting this secret. To rotate, replace the
