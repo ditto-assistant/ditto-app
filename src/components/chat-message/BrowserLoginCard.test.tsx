@@ -70,7 +70,8 @@ vi.mock("./BrowserSessionCard", () => ({
   BrowserSessionCard: () => <div data-testid="live-view" />,
 }))
 
-import { BrowserLoginCard, parseBrowserLoginResult } from "./BrowserLoginCard"
+import { BrowserLoginCard } from "./BrowserLoginCard"
+import { parseBrowserLoginResult } from "./browserLoginCardProtocol"
 
 const renderCard = (raw: Record<string, unknown>) => {
   const result = parseBrowserLoginResult(raw)

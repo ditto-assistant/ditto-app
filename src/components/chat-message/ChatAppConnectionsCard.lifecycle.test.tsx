@@ -9,10 +9,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal, Loading } from "solid-js"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { setTestFlags } from "@/test/featureFlags"
-import {
-  ChatAppConnectionsCard,
-  type ChatAppDiscoveryApp,
-} from "./ChatAppConnectionsCard"
+import { ChatAppConnectionsCard } from "./ChatAppConnectionsCard"
+import { type ChatAppDiscoveryApp } from "./chatAppConnectionsCardProtocol"
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),

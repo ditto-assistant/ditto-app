@@ -628,7 +628,20 @@ export default defineConfig(({ mode }) => ({
                   },
                 ],
               }
-            : undefined,
+            : {
+                groups: [
+                  {
+                    // Every page loads all of App's static dependencies.
+                    // Left alone they are about 100 files, most under 2 KB,
+                    // which compress badly and cost a request each. Nothing
+                    // that only some pages need may join this group.
+                    name: "boot",
+                    // global.css is here so it still precedes App's styles.
+                    test: /[/\\]src[/\\](?:App\.tsx|lib[/\\]firebase\.ts|styles[/\\]global\.css)$/,
+                    includeDependenciesRecursively: true,
+                  },
+                ],
+              },
         chunkFileNames: (chunk) =>
           releaseNotesChunkFileName(chunk.facadeModuleId),
         entryFileNames: "assets/[name]-[hash].js",

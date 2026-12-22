@@ -13,6 +13,7 @@ import {
 } from "./shell/lazyTools"
 import { createPRHandoff } from "./code/prHandoff"
 import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
+import { CardUnavailable } from "@/components/chat-message/feedCards"
 import { useChatQueueSnapshot } from "@/lib/chatQueueSnapshot"
 import { localSelection } from "@/desktop/local-chat-state"
 import { LocalChatSurface } from "@/desktop/lazy-local-chats"
@@ -42,6 +43,17 @@ import { Portal } from "@solidjs/web"
 // stay out of the boot bundle (Files alone pulls in the TipTap document
 // editor). Each renders inside its own <Loading> in the surface <Switch>.
 // The Files destination: the Library, or a course Space's course home (DITTO-4054).
+const CodeTaskBar = lazy(() => import("@/components/code/CodeTaskBar"), {
+  export: "CodeTaskBar",
+})
+const PersonalPRBar = lazy(() => import("@/components/code/PersonalPRBar"), {
+  export: "PersonalPRBar",
+})
+const WorkflowQuestionCard = lazy(
+  () => import("@/components/workflows/WorkflowQuestionCard"),
+  { export: "WorkflowQuestionCard" }
+)
+const BrowserSurface = lazy(() => import("@/components/BrowserSurface"))
 const FilesSurface = lazy(() => import("@/components/course/CourseFilesGate"))
 const AccountSurface = lazy(() => import("@/components/shell/AccountSurface"))
 const FriendsSurface = lazy(() => import("@/components/shell/FriendsSurface"))
@@ -135,8 +147,7 @@ import {
 } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { codeStartViewActive } from "@/components/code/codeModeState"
-import { CodeTaskBar } from "@/components/code/CodeTaskBar"
-import { PersonalPRBar } from "@/components/code/PersonalPRBar"
+import "@/components/code/PRPanel.css"
 import { PersonalPREmptyState } from "@/components/code/PersonalPREmptyState"
 import {
   activePersonalPRThreadId,
@@ -149,7 +160,8 @@ import {
   setActivePersonalPRThreadId,
 } from "@/lib/codeThreads"
 import { isRouterThread } from "@/components/shell/dittoCodeFilter"
-import BrowserSurface from "@/components/BrowserSurface"
+// Its lazy chunk would load this after the app stylesheet.
+import "@/components/computers/ComputerPicker.css"
 import ErrorState from "@/components/ui/ErrorState"
 import { LazyShow } from "@/lib/LazyShow"
 import {
@@ -212,7 +224,6 @@ import {
   refreshAuthoringRunsAtPair,
 } from "@/components/workflows/workflowQuestionNavigation"
 import { workflowQuestionFor } from "@/lib/workflowQuestion"
-import { WorkflowQuestionCard } from "@/components/workflows/WorkflowQuestionCard"
 import {
   activeBackgroundTask,
   BACKGROUND_TASK_ORIGIN,
@@ -2745,19 +2756,23 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                   </Show>
                   <Show when={activeCodeTask()?.jobId}>
                     {(jobId) => (
-                      <Loading fallback={null}>
-                        <CodeTaskBar jobId={jobId()} />
-                      </Loading>
+                      <OptionalLazyBoundary name="CodeTaskBar">
+                        <Loading fallback={null}>
+                          <CodeTaskBar jobId={jobId()} />
+                        </Loading>
+                      </OptionalLazyBoundary>
                     )}
                   </Show>
                   <Show when={activePersonalPRThread()} keyed>
                     {(prThreadId) => (
-                      <Loading fallback={null}>
-                        <PersonalPRBar
-                          threadId={prThreadId}
-                          reviewing={!!streamingAssistant()}
-                        />
-                      </Loading>
+                      <OptionalLazyBoundary name="PersonalPRBar">
+                        <Loading fallback={null}>
+                          <PersonalPRBar
+                            threadId={prThreadId}
+                            reviewing={!!streamingAssistant()}
+                          />
+                        </Loading>
+                      </OptionalLazyBoundary>
                     )}
                   </Show>
                   <ChatScroller
@@ -3054,9 +3069,13 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
         )}
       </Show>
       <Show when={showBrowser()}>
-        <Portal>
-          <BrowserSurface />
-        </Portal>
+        <OptionalLazyBoundary name="BrowserSurface">
+          <Loading fallback={null}>
+            <Portal>
+              <BrowserSurface />
+            </Portal>
+          </Loading>
+        </OptionalLazyBoundary>
       </Show>
     </div>
   )
@@ -3989,16 +4008,21 @@ const MessageRow: Component<MessageRowProps> = (props) => {
       </Show>
       <Show when={workflowQuestion()?.stepRunId} keyed>
         {(_stepRunId) => (
-          <Loading
-            fallback={
-              <p class="app-connected-marker">{systemNotification()}</p>
-            }
+          <OptionalLazyBoundary
+            name="WorkflowQuestionCard"
+            fallback={(retry) => <CardUnavailable onRetry={retry} />}
           >
-            <WorkflowQuestionCard
-              delivery={untrack(() => workflowQuestion()!)}
-              timestamp={props.message.timestamp}
-            />
-          </Loading>
+            <Loading
+              fallback={
+                <p class="app-connected-marker">{systemNotification()}</p>
+              }
+            >
+              <WorkflowQuestionCard
+                delivery={untrack(() => workflowQuestion()!)}
+                timestamp={props.message.timestamp}
+              />
+            </Loading>
+          </OptionalLazyBoundary>
         )}
       </Show>
       <Show when={!workflowQuestion() && systemNotification()}>

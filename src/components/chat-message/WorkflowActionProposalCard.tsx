@@ -15,7 +15,6 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import { z } from "zod"
 import { deleteAutomation } from "@/api/automations"
 import { Button } from "@/components/ui/button"
 import { openWorkflowTarget } from "@/components/workflows/workflowNavigation"
@@ -29,27 +28,7 @@ import { notifyError } from "@/lib/errors"
 import { msg, T, useT } from "@/i18n"
 import { useCardOutcome } from "./cardOutcome"
 import { ProposalStandingApprovalBar } from "./StandingApprovalBar"
-
-/**
- * WorkflowActionProposalSchema mirrors the backend workflowActionProposal
- * emitted by the in-chat manage_workflow tool
- * (pkg/api/v2/chatv2-workflow-manage.go). The tool only PROPOSES; this card
- * pauses, resumes or deletes the workflow when the user clicks its button.
- */
-export const WorkflowActionProposalSchema = z.object({
-  kind: z.literal("workflow_action_proposal"),
-  status: z.string(),
-  action: z.enum(["pause", "resume", "delete"]),
-  recipeId: z.string(),
-  automationId: z.string().optional(),
-  name: z.string(),
-  schedule: z.string().optional(),
-  summary: z.string(),
-})
-
-export type WorkflowActionProposal = z.infer<
-  typeof WorkflowActionProposalSchema
->
+import { type WorkflowActionProposal } from "./workflowActionProposalCardProtocol"
 
 const LABEL = {
   pause: msg("Pause workflow"),

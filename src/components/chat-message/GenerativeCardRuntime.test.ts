@@ -1,7 +1,8 @@
+import { preloadFeedCards } from "./feedCards"
 import { simulatorGenUIForPrompt } from "@/simulator/streams/promptFixtures"
 import { flush } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
-import { describe, expect, it, vi } from "vitest"
+import { beforeAll, describe, expect, it, vi } from "vitest"
 import { onGenUIResponse } from "@/lib/genUIEvents"
 import {
   canOwnAttentionDeckSlot,
@@ -98,6 +99,11 @@ const genUICard = (placement?: "inline" | "attention") => ({
     },
   ],
 })
+
+// Loaded cards render synchronously, as every card after the first does.
+beforeAll(async () => {
+  await preloadFeedCards()
+}, 60_000)
 
 describe("GenerativeCardRuntime", () => {
   it("requires actual manage_billing provenance and keeps billing inline without a generic deck slot", async () => {

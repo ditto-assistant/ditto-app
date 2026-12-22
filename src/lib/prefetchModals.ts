@@ -1,3 +1,5 @@
+import { InlineVoiceRecorder } from "@/components/lazyVoiceRecorder"
+
 /**
  * Prefetch lazy-loaded modal chunks after initial app load.
  * Uses requestIdleCallback to avoid competing with critical resources.
@@ -5,7 +7,9 @@
  */
 export function prefetchModals() {
   const prefetch = () => {
-    // Prefetch Settings first (most commonly accessed)
+    // The microphone first: a tap on it should start recording, not a download
+    InlineVoiceRecorder.preload().catch(() => {})
+    // Then Settings (most commonly accessed)
     import("@/components/modals/Settings")
     // Then other modals in order of likely usage
     import("@/components/modals/ImageViewer")

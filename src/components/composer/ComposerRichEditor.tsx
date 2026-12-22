@@ -63,7 +63,6 @@ import {
 import type { ComposerContextMention } from "@/lib/contextMentions"
 import { findMemoryLinks } from "@/lib/memoryLinks"
 import { cn } from "@/lib/utils"
-import "./composerRichEditor.css"
 
 const SURROUND_CLOSE: Record<string, string> = {
   "(": ")",

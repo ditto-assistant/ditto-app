@@ -1,6 +1,7 @@
 import { useCachedFeature } from "@/hooks/useFeatures"
 import "./Code.css"
-import { PRPanel } from "./PRPanel"
+import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
+import "./PRPanel.css"
 import { NextPR } from "./NextPR"
 import { queueIdentity, readQueue } from "./prQueue"
 import { useQueryClient } from "@tanstack/solid-query"
@@ -18,6 +19,8 @@ import {
 import {
   createMemo,
   createSignal,
+  lazy,
+  Loading,
   Match,
   onCleanup,
   Show,
@@ -38,6 +41,8 @@ import {
   usePersonalPRConversation,
 } from "./usePersonalPRConversation"
 import type { JSX } from "@solidjs/web"
+
+const PRPanel = lazy(() => import("./PRPanel"), { export: "PRPanel" })
 
 function PRStateIcon(props: { state: PersonalPRVisualState; size?: number }) {
   const cls = () =>
@@ -380,11 +385,15 @@ export function PersonalPRBar(props: {
         </Show>
         <Show when={detail()?.pullRequest}>
           {(live) => (
-            <PRPanel
-              source={{ ...live(), threadId: props.threadId }}
-              actor={connection()?.githubUserId}
-              connectionId={connection()?.id}
-            />
+            <OptionalLazyBoundary name="PRPanel">
+              <Loading fallback={null}>
+                <PRPanel
+                  source={{ ...live(), threadId: props.threadId }}
+                  actor={connection()?.githubUserId}
+                  connectionId={connection()?.id}
+                />
+              </Loading>
+            </OptionalLazyBoundary>
           )}
         </Show>
         <Show

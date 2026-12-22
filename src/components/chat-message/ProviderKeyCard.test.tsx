@@ -36,11 +36,11 @@ vi.mock("@/hooks/useKeyStorage", () => ({
 vi.mock("./cardOutcome", () => ({ useCardOutcome: () => mocks.report }))
 vi.mock("@/lib/errors/notifyError", () => ({ notifyError: mocks.notifyError }))
 
+import { ProviderKeyCard } from "./ProviderKeyCard"
 import {
-  ProviderKeyCard,
   ProviderKeyCardSchema,
   type ProviderKeyCardValue,
-} from "./ProviderKeyCard"
+} from "./providerKeyCardProtocol"
 
 const card = (id = "chutes", name = "Chutes"): ProviderKeyCardValue =>
   ProviderKeyCardSchema.parse({

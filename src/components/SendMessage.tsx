@@ -101,7 +101,7 @@ import {
   isComposerTextElement,
 } from "@/lib/chat/composerField"
 import { createComposerScrollFollow } from "@/lib/chat/composerScrollFollow"
-import { hasBlockMarkdownSyntax } from "@/lib/chat/tiptap/composerRichTextDoc"
+import { hasBlockMarkdownSyntax } from "@/lib/chat/tiptap/composerRichText"
 import {
   detectComposerMentionTrigger,
   mentionMatchesQuery,
@@ -196,11 +196,13 @@ import {
 } from "@/lib/composerAttachmentUploads"
 import { chatHeldForConsent } from "@/components/onboarding/conversationalOnboardingState"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
-import { ComposerRichEditor } from "@/components/composer/ComposerRichEditor"
+import { InlineVoiceRecorder } from "@/components/lazyVoiceRecorder"
+import { ComposerEditor } from "@/components/composer/ComposerEditor"
 import { ArtifactMentionPreview } from "@/components/ArtifactMentionPreview"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
-import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
-import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
+import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
+// Its lazy chunk would load this after the app stylesheet.
+import "@/components/model-preferences/ModelCard.css"
 import DictationRecoveryNotice from "@/components/DictationRecoveryNotice"
 import { ProviderKeyRecoveryDialog } from "@/components/ProviderKeyRecoveryDialog"
 import { lazy } from "solid-js"
@@ -439,8 +441,6 @@ import {
   startCodeTaskFromComposer,
 } from "@/components/code/codeComposer"
 import { codeStartViewActive } from "@/components/code/codeModeState"
-import { CodeComposerHarness } from "@/components/code/CodeComposerHarness"
-import { CodeComposerWorkspace } from "@/components/code/CodeComposerWorkspace"
 import {
   activeCodeThreadId,
   codeThreadJobId,
@@ -636,6 +636,38 @@ interface FailedComposerSubmission {
 }
 // Keep File objects and failed attempts through a composer remount in this tab.
 // This is deliberately separate from the current editable/server draft.
+/** The recorder's code could not load: say so, and give the composer back. */
+function VoiceRecorderUnavailable(props: {
+  onRetry: () => void
+  onCancel: () => void
+}) {
+  const t = useT()
+  return (
+    <p class="flex min-h-11 items-center gap-3 px-3 text-sm" role="status">
+      {t(msg("Couldn't load this."))}
+      <button type="button" class="min-h-11" onClick={() => props.onRetry()}>
+        {t(msg("Retry"))}
+      </button>
+      <button type="button" class="min-h-11" onClick={() => props.onCancel()}>
+        {t(msg("Cancel"))}
+      </button>
+    </p>
+  )
+}
+
+const CodeComposerHarness = lazy(
+  () => import("@/components/code/CodeComposerHarness"),
+  { export: "CodeComposerHarness" }
+)
+const CodeComposerWorkspace = lazy(
+  () => import("@/components/code/CodeComposerWorkspace"),
+  { export: "CodeComposerWorkspace" }
+)
+const ModelSwitchModal = lazy(
+  () => import("@/components/modals/ModelSwitchModal"),
+  { export: "ModelSwitchModal" }
+)
+
 const [failedComposerSubmissions, setFailedComposerSubmissions] = createSignal<
   FailedComposerSubmission[]
 >([])
@@ -11270,6 +11302,13 @@ export default function SendMessage(props: SendMessageProps) {
     )
   }
 
+  const cancelVoiceRecording = () => {
+    cancelDictationWrapUp()
+    setDictationScope(null)
+    setRecoverRecordingId(undefined)
+    setIsVoiceRecording(false)
+  }
+
   const vibrateLight = () => triggerHaptic(HapticPattern.Light)
   const contextPointerStarts = new Map<
     number,
@@ -12103,7 +12142,7 @@ export default function SendMessage(props: SendMessageProps) {
                     onClose={closeMobileMentionMenu}
                   />
                 </Loading>
-                <ComposerRichEditor
+                <ComposerEditor
                   ref={attachTextarea}
                   // Stable handle for the simulator harnesses. The placeholder
                   // is state-dependent (queue, streaming, shell variant), so it
@@ -12367,11 +12406,15 @@ export default function SendMessage(props: SendMessageProps) {
                         when={!codeChromeActive()}
                         fallback={
                           <Show when={codeComposerActive()}>
-                            <CodeComposerWorkspace triggerClass="composer-context-chip code-workspace-chip" />
-                            <CodeComposerHarness
-                              triggerClass="composer-context-chip code-harness-chip"
-                              disabled={!isContextPanelVisible()}
-                            />
+                            <OptionalLazyBoundary name="CodeComposerControls">
+                              <Loading fallback={null}>
+                                <CodeComposerWorkspace triggerClass="composer-context-chip code-workspace-chip" />
+                                <CodeComposerHarness
+                                  triggerClass="composer-context-chip code-harness-chip"
+                                  disabled={!isContextPanelVisible()}
+                                />
+                              </Loading>
+                            </OptionalLazyBoundary>
                           </Show>
                         }
                       >
@@ -12666,24 +12709,26 @@ export default function SendMessage(props: SendMessageProps) {
                       onFocusIn={() => setIsContextFocused(true)}
                     >
                       <Show when={isMobileModelPickerMounted()}>
-                        <Loading
-                          fallback={
-                            <div
-                              class="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground"
-                              role="status"
-                            >
-                              <Loader2 class="size-4 animate-spin" />
-                              <T>Loading models...</T>
-                            </div>
-                          }
-                        >
-                          <ModelSwitchModal
-                            isOpen={isMobileModelPickerOpen()}
-                            presentation="drawer"
-                            onClose={closeModelSwitch}
-                            returnFocusTo={modelSwitchReturnFocusTo()}
-                          />
-                        </Loading>
+                        <OptionalLazyBoundary name="ModelSwitchModal">
+                          <Loading
+                            fallback={
+                              <div
+                                class="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground"
+                                role="status"
+                              >
+                                <Loader2 class="size-4 animate-spin" />
+                                <T>Loading models...</T>
+                              </div>
+                            }
+                          >
+                            <ModelSwitchModal
+                              isOpen={isMobileModelPickerOpen()}
+                              presentation="drawer"
+                              onClose={closeModelSwitch}
+                              returnFocusTo={modelSwitchReturnFocusTo()}
+                            />
+                          </Loading>
+                        </OptionalLazyBoundary>
                       </Show>
                     </div>
                   </div>
@@ -12699,55 +12744,76 @@ export default function SendMessage(props: SendMessageProps) {
                 <Show
                   when={!isVoiceRecording()}
                   fallback={
-                    <InlineVoiceRecorder
-                      dictation={voiceRecordingIntent() === "dictation"}
-                      recoverRecordingId={
-                        isLiveDictating() ? recoverRecordingId() : undefined
-                      }
-                      onRecoveryEnded={() => {
-                        setDictationBaseText(composerText())
-                        setRecoverRecordingId(undefined)
-                      }}
-                      initialText={
-                        isLiveComposing() ? dictationBaseText() : undefined
-                      }
-                      audioAttachmentDisabledReason={audioInputDisabledReason()}
-                      onAttachAudio={handleVoiceAttachAudio}
-                      onTranscribe={handleVoiceTranscribe}
-                      onLiveText={
-                        isLiveComposing() ? handleLiveDictationText : undefined
-                      }
-                      onDictationComplete={
-                        isLiveComposing()
-                          ? handleLiveDictationComplete
-                          : undefined
-                      }
-                      onDictationSend={
-                        isLiveComposing() ? handleLiveDictationSend : undefined
-                      }
-                      sendDisabled={
-                        isLiveDictating()
-                          ? showSalesPitch() ||
-                            isUploading() ||
-                            isAuthLoading() ||
-                            sendLatchBlocks() ||
-                            codeTaskStartPending() ||
-                            !!composerWriteBlockedReason() ||
-                            !!codeThreadReplyBlockedReason()
-                          : undefined
-                      }
-                      onRestoreText={
-                        isLiveComposing()
-                          ? handleLiveDictationRestore
-                          : undefined
-                      }
-                      onCancel={() => {
-                        cancelDictationWrapUp()
-                        setDictationScope(null)
-                        setRecoverRecordingId(undefined)
-                        setIsVoiceRecording(false)
-                      }}
-                    />
+                    <OptionalLazyBoundary
+                      name="InlineVoiceRecorder"
+                      fallback={(retry) => (
+                        <VoiceRecorderUnavailable
+                          onRetry={retry}
+                          onCancel={cancelVoiceRecording}
+                        />
+                      )}
+                    >
+                      <Loading
+                        fallback={
+                          <div
+                            class="flex min-h-11 items-center px-3"
+                            role="status"
+                          >
+                            <Loader2 class="size-4 animate-spin" />
+                            <span class="sr-only">{t(msg("Loading…"))}</span>
+                          </div>
+                        }
+                      >
+                        <InlineVoiceRecorder
+                          dictation={voiceRecordingIntent() === "dictation"}
+                          recoverRecordingId={
+                            isLiveDictating() ? recoverRecordingId() : undefined
+                          }
+                          onRecoveryEnded={() => {
+                            setDictationBaseText(composerText())
+                            setRecoverRecordingId(undefined)
+                          }}
+                          initialText={
+                            isLiveComposing() ? dictationBaseText() : undefined
+                          }
+                          audioAttachmentDisabledReason={audioInputDisabledReason()}
+                          onAttachAudio={handleVoiceAttachAudio}
+                          onTranscribe={handleVoiceTranscribe}
+                          onLiveText={
+                            isLiveComposing()
+                              ? handleLiveDictationText
+                              : undefined
+                          }
+                          onDictationComplete={
+                            isLiveComposing()
+                              ? handleLiveDictationComplete
+                              : undefined
+                          }
+                          onDictationSend={
+                            isLiveComposing()
+                              ? handleLiveDictationSend
+                              : undefined
+                          }
+                          sendDisabled={
+                            isLiveDictating()
+                              ? showSalesPitch() ||
+                                isUploading() ||
+                                isAuthLoading() ||
+                                sendLatchBlocks() ||
+                                codeTaskStartPending() ||
+                                !!composerWriteBlockedReason() ||
+                                !!codeThreadReplyBlockedReason()
+                              : undefined
+                          }
+                          onRestoreText={
+                            isLiveComposing()
+                              ? handleLiveDictationRestore
+                              : undefined
+                          }
+                          onCancel={cancelVoiceRecording}
+                        />
+                      </Loading>
+                    </OptionalLazyBoundary>
                   }
                 >
                   <div
@@ -13427,13 +13493,15 @@ export default function SendMessage(props: SendMessageProps) {
           while closed, its catalog queries can suspend during New Chat surface
           restoration and tear down the app-wide shell. */}
       <Show when={isModelSwitchOpen() && isDesktopViewport()}>
-        <Loading fallback={null}>
-          <ModelSwitchModal
-            isOpen
-            onClose={closeModelSwitch}
-            returnFocusTo={modelSwitchReturnFocusTo()}
-          />
-        </Loading>
+        <OptionalLazyBoundary name="ModelSwitchModal">
+          <Loading fallback={null}>
+            <ModelSwitchModal
+              isOpen
+              onClose={closeModelSwitch}
+              returnFocusTo={modelSwitchReturnFocusTo()}
+            />
+          </Loading>
+        </OptionalLazyBoundary>
       </Show>
     </div>
   )

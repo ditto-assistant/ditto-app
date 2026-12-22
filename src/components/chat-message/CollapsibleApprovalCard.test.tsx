@@ -15,27 +15,19 @@ import {
   createApprovalCollapse,
   DecidedApprovalShell,
 } from "./CollapsibleApprovalCard"
+import { ToolApprovalCard } from "./ToolApprovalCard"
 import {
   parseToolApprovalProposal,
-  ToolApprovalCard,
   type ToolApprovalProposal,
-} from "./ToolApprovalCard"
-import {
-  ComposioActionApprovalCard,
-  type ComposioActionProposal,
-} from "./ComposioActionApprovalCard"
-import {
-  BrowserActionApprovalCard,
-  type BrowserActionProposal,
-} from "./BrowserActionApprovalCard"
-import {
-  ArtifactDeleteApprovalCard,
-  type ArtifactDeleteProposal,
-} from "./ArtifactDeleteApprovalCard"
-import {
-  WorkflowApprovalCard,
-  type WorkflowApprovalProposal,
-} from "./WorkflowApprovalCard"
+} from "./toolApprovalCardProtocol"
+import { ComposioActionApprovalCard } from "./ComposioActionApprovalCard"
+import { type ComposioActionProposal } from "./composioActionApprovalCardProtocol"
+import { BrowserActionApprovalCard } from "./BrowserActionApprovalCard"
+import { type BrowserActionProposal } from "./browserActionApprovalCardProtocol"
+import { ArtifactDeleteApprovalCard } from "./ArtifactDeleteApprovalCard"
+import { type ArtifactDeleteProposal } from "./artifactDeleteApprovalCardProtocol"
+import { WorkflowApprovalCard } from "./WorkflowApprovalCard"
+import { type WorkflowApprovalProposal } from "./workflowApprovalCardProtocol"
 
 const mocks = vi.hoisted(() => ({
   getTool: vi.fn(),
