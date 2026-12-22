@@ -80757,6 +80757,42 @@
     "Unknown pages show a not-found message": {
       "hash": "88537dff879a0f8c",
       "source": "Unknown pages show a not-found message"
+    },
+    "Agent list headings are easier to identify": {
+      "source": "Agent list headings are easier to identify",
+      "hash": "9b7e934e035c0fe5"
+    },
+    "Browse spaces in a full-screen view": {
+      "source": "Browse spaces in a full-screen view",
+      "hash": "63d5e9b6c6142458"
+    },
+    "Clearer screen reader navigation": {
+      "source": "Clearer screen reader navigation",
+      "hash": "d07f4b9290a0c7c6"
+    },
+    "Easier space switching on phones": {
+      "source": "Easier space switching on phones",
+      "hash": "c18ea2ec604d8989"
+    },
+    "On phones, the space switcher now opens as a full-screen sheet with a dedicated header, close button, and roomier rows. The compact dropdown remains on larger screens.": {
+      "source": "On phones, the space switcher now opens as a full-screen sheet with a dedicated header, close button, and roomier rows. The compact dropdown remains on larger screens.",
+      "hash": "bb14d469e3be4358"
+    },
+    "Screen readers now announce agent list headings using their label alone, without including nearby action buttons.": {
+      "source": "Screen readers now announce agent list headings using their label alone, without including nearby action buttons.",
+      "hash": "6e80b139d70a104d"
+    },
+    "Rename sections more easily": {
+      "hash": "025660e8838283a4",
+      "source": "Rename sections more easily"
+    },
+    "The name field is ready when you open it": {
+      "hash": "5a817d23467e7097",
+      "source": "The name field is ready when you open it"
+    },
+    "The section name field now receives focus every time you open it, so you can start typing your new name right away.": {
+      "hash": "58a6f3feaffd5820",
+      "source": "The section name field now receives focus every time you open it, so you can start typing your new name right away."
     }
   }
 }
