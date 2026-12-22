@@ -263,9 +263,7 @@ for (const [name, viewport] of [
   await page.getByTestId("consent-agree").click()
   await page.getByTestId("consent-agreed").waitFor({ timeout: 20_000 })
 
-  // Inbox-first setup (DITTO-2777): Ditto asks about the inbox, with Gmail as
-  // a card inside the setup chat, and nothing to start: Ditto carries on in
-  // Main.
+  // The optional Google services card stays inside the setup chat.
   const inboxCard =
     '[data-testid="setup-inbox"] [data-testid="chat-app-connections"]'
   await page.locator(inboxCard).waitFor({ state: "visible", timeout: 20_000 })
@@ -276,14 +274,17 @@ for (const [name, viewport] of [
     .getByRole("button", { name: /^Connect / })
     .count()
   console.log(`audit ${name} inbox step: tiles=${tiles}`)
-  if (tiles !== 2)
+  const connect = page
+    .locator(inboxCard)
+    .getByRole("button", { name: "Connect Google services", exact: true })
+  if (tiles !== 1 || !(await connect.isVisible()))
     failures.push(
-      `${name}: the email/calendar step offered ${tiles} apps, not Gmail and Google Calendar`
+      `${name}: expected a single Connect Google services button, saw ${tiles} connect actions`
     )
   await page.screenshot({ path: `${OUT}/${name}-inbox-step.png` })
   await walk(page, `${name} chat`, "onboarding", desktop)
 
-  // Answered "No, I'm good", the card folds into the person's reply. The
+  // Answered "Maybe later", the card folds into the person's reply. The
   // answer is set on the record, as the later stages are: the simulator has
   // no Main for Ditto's follow-up to land in.
   await page.evaluate(() =>
@@ -298,9 +299,10 @@ for (const [name, viewport] of [
   console.log(
     `audit ${name} inbox answered: reply=${reply} cardGone=${cardGone}`
   )
-  if (reply !== "No, I'm good")
+  if (reply !== "Maybe later")
     failures.push(`${name}: the reply read "${reply}"`)
-  if (!cardGone) failures.push(`${name}: the Gmail card stayed after the no`)
+  if (!cardGone)
+    failures.push(`${name}: the Google services card stayed after skipping`)
   await page.screenshot({ path: `${OUT}/${name}-inbox-answered.png` })
 
   // Asked for the provider keys (the model picker's "Add a provider key"),
