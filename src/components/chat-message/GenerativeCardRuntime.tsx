@@ -208,7 +208,9 @@ const CARD_ADAPTERS = [
     },
     (action, context) =>
       action.action.target !== "apps.telegram-bot" ||
-      context.originToolName === "ui_action"
+      (context.originToolName === "ui_action" &&
+        !!action.agent &&
+        action.kg !== undefined)
   ),
   defineCardAdapter(
     "present_telegram_bot_setup",

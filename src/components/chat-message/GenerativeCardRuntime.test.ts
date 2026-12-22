@@ -281,6 +281,21 @@ describe("GenerativeCardRuntime", () => {
       renderGenerativeCard(value, { originToolName: "search_web" })
     ).toBeNull()
   })
+  it.each([{ agent: "a" }, { kg: "" }, { agent: "", kg: "" }])(
+    "rejects incomplete Telegram settings cards before rendering a wrapper",
+    (fields) => {
+      expect(
+        renderGenerativeCard(
+          {
+            kind: "ui_action",
+            action: { type: "open_setting", target: "apps.telegram-bot" },
+            ...fields,
+          },
+          { originToolName: "ui_action" }
+        )
+      ).toBeNull()
+    }
+  )
   it("rejects Telegram setup from untrusted origins", () => {
     const value = {
       kind: "present_telegram_bot_setup",
