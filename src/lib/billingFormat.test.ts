@@ -6,7 +6,6 @@ import {
   formatSubscriptionStatus,
   formatTimeUntilReset,
   formatTokenBalance,
-  formatWeeklyLimitSummary,
 } from "./billingFormat"
 
 describe("formatTokenBalance", () => {
@@ -49,17 +48,6 @@ describe("formatDollarBalance", () => {
 describe("formatSubscriptionStatus", () => {
   it("humanizes subscription status values", () => {
     expect(formatSubscriptionStatus("past_due")).toBe("Past Due")
-  })
-})
-
-describe("formatWeeklyLimitSummary", () => {
-  it("renders weekly credit limit with reset day", () => {
-    expect(formatWeeklyLimitSummary(15_000_000_000)).toBe(
-      "15B credits this week, resets Monday"
-    )
-    expect(formatWeeklyLimitSummary(2_500_000_000, "Monday")).toBe(
-      "2.5B credits this week, resets Monday"
-    )
   })
 })
 

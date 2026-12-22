@@ -17,6 +17,7 @@ export const ResourceAllowanceSchema = z.object({
   rateQuantity: z.number().positive(),
 })
 export const BillingPlanSchema = z.object({
+  weeklyCreditUnits: z.number().int().positive().optional(),
   planKey: z.string(),
   planVersion: z.string(),
   billingModel: z.literal("flexible_credits").optional(),

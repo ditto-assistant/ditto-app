@@ -417,13 +417,9 @@ describe("resource plans and voluntary migrations", () => {
     expect(payg).toHaveTextContent(
       "Slack, Telegram and one review at a time are included for free"
     )
-    expect(plus).toHaveTextContent(
-      "$19/ month10B credits / month ($10 of usage)"
-    )
-    expect(pro).toHaveTextContent("$97/ month60B credits / month")
-    expect(pro).toHaveTextContent(
-      "4 seats included (+10B/mo per extra seat at $25/mo)"
-    )
+    expect(plus).toHaveTextContent("$19/ monthMonthly usage included")
+    expect(pro).toHaveTextContent("$97/ month6× the monthly usage of Plus")
+    expect(pro).toHaveTextContent("4 seats included (extra seats $25/mo each)")
     expect(choices).not.toHaveTextContent(/top-up|deposit|\.00/)
     expect(screen.queryByText(/1B credits = \$1/)).toBeNull()
     fireEvent.click(within(choices).getByRole("radio", { name: /Pro/ }))
@@ -830,7 +826,7 @@ describe("resource plans and voluntary migrations", () => {
       name: "Choose a Ditto plan",
     })
     const plus = within(choices).getByRole("radio", { name: /Plus/ })
-    expect(plus).toHaveTextContent("0 credits / month")
+    expect(plus).toHaveTextContent("Monthly usage included")
     expect(plus).not.toHaveTextContent("1B credits / month")
   })
   it.each([
@@ -1040,7 +1036,7 @@ describe("resource plans and voluntary migrations", () => {
     fireEvent.click(button)
     flush()
     await waitFor(() => expect(mocks.hostedCheckout).toHaveBeenCalledOnce())
-    client.setQueryData(["resourceBillingPlans"], {
+    client.setQueryData(["resourceBillingPlans", "me"], {
       ...plansFixture(),
       hostedSubscriptions: false,
     })
@@ -1064,7 +1060,7 @@ describe("resource plans and voluntary migrations", () => {
     fireEvent.click(button)
     flush()
     await screen.findByText(/Quoted amount due:/)
-    client.setQueryData(["resourceBillingPlans"], {
+    client.setQueryData(["resourceBillingPlans", "me"], {
       ...plansFixture(),
       hostedSubscriptions: true,
     })
@@ -1200,13 +1196,17 @@ describe("resource plans and voluntary migrations", () => {
       name: "Pro pricing summary",
     })
     expect(within(summary).getByText(/\$97.00/)).toBeTruthy()
-    expect(within(summary).getByText(/60B credits/)).toBeTruthy()
+    expect(
+      within(summary).getByText(/6× the monthly usage of Plus/)
+    ).toBeTruthy()
     fireEvent.input(screen.getByLabelText("Total licensed seats"), {
       target: { value: "6" },
     })
     flush()
     expect(within(summary).getByText(/\$147.00/)).toBeTruthy()
-    expect(within(summary).getByText(/80B credits/)).toBeTruthy()
+    expect(
+      within(summary).getByText(/6× the monthly usage of Plus/)
+    ).toBeTruthy()
     expect(summary).not.toHaveTextContent(/GB/)
     expect(within(summary).getByText(/uses your credit balance/)).toBeTruthy()
     expect(mocks.checkout).not.toHaveBeenCalled()

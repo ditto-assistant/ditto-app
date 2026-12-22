@@ -6,11 +6,7 @@ import { SettingsGroup } from "@/components/shell/SettingsPrimitives"
 import { useCachedFeature } from "@/hooks/useFeatures"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { msg, T, useT, Var } from "@/i18n"
-import {
-  formatCredits,
-  formatTimeUntilReset,
-  formatWeeklyLimitSummary,
-} from "@/lib/billingFormat"
+import { formatCredits, formatTimeUntilReset } from "@/lib/billingFormat"
 import UsageForecastSection from "./UsageForecast"
 
 export function resourceBillingLabel(
@@ -64,6 +60,9 @@ const ResourceUsageCard: Component<{
   const t = useT()
   const billing = useResourceBilling(() => props.companyId)
   const weeklyLimitsEnabled = useCachedFeature(FLAG_WEEKLY_SUBSCRIPTION_LIMITS)
+  const pct = (used: number, total: number) =>
+    Math.max(0, Math.min(100, Math.round((100 * used) / Math.max(total, 1)))) +
+    "%"
   const credits = (value: number) => formatCredits(value, t)
   const activeWeeklyLimit = (current: BillingResources) =>
     weeklyLimitsEnabled() ? current.weeklyLimit : undefined
@@ -154,7 +153,7 @@ const ResourceUsageCard: Component<{
                 <div class="space-y-2 text-sm">
                   <div class="flex flex-wrap items-baseline justify-between gap-2">
                     <h4 class="font-medium">
-                      <T>Weekly credit limit</T>
+                      <T>Weekly usage</T>
                     </h4>
                     <span class="text-xs text-muted-foreground tabular-nums">
                       <Show
@@ -183,11 +182,12 @@ const ResourceUsageCard: Component<{
                     }
                   >
                     <p class="text-sm font-medium tabular-nums">
-                      {formatWeeklyLimitSummary(
-                        weekly().totalLimit,
-                        weekly().resetDay,
-                        t
-                      )}
+                      <T>
+                        <Var>
+                          {pct(weekly().remaining, weekly().totalLimit)}
+                        </Var>{" "}
+                        remaining
+                      </T>
                     </p>
                   </Show>
                   <Show
@@ -196,15 +196,17 @@ const ResourceUsageCard: Component<{
                       <>
                         <p class="tabular-nums">
                           <T>
-                            <Var>{credits(weekly().used)}</Var> used of{" "}
-                            <Var>{credits(weekly().totalLimit)}</Var>. Reserved:{" "}
-                            <Var>{credits(weekly().reserved)}</Var>. Remaining:{" "}
-                            <Var>{credits(weekly().remaining)}</Var>.
+                            <Var>{pct(weekly().used, weekly().totalLimit)}</Var>{" "}
+                            used ·{" "}
+                            <Var>
+                              {pct(weekly().reserved, weekly().totalLimit)}
+                            </Var>{" "}
+                            reserved
                           </T>
                         </p>
                         <progress
                           class="billing-progress h-2 w-full"
-                          aria-label={t(msg("Weekly credit limit"))}
+                          aria-label={t(msg("Weekly usage"))}
                           max={weekly().totalLimit || 1}
                           value={Math.min(
                             weekly().totalLimit || 1,
@@ -219,8 +221,8 @@ const ResourceUsageCard: Component<{
                         when={weekly().unlimitedUntil}
                         fallback={
                           <T>
-                            Your weekly credit limit is temporarily lifted while
-                            an override is active.
+                            Your weekly limit is temporarily lifted while an
+                            override is active.
                           </T>
                         }
                       >
@@ -235,10 +237,7 @@ const ResourceUsageCard: Component<{
                   </Show>
                   <Show when={weekly().bonusIncluded > 0}>
                     <p class="text-xs text-muted-foreground tabular-nums">
-                      <T>
-                        Includes <Var>{credits(weekly().bonusIncluded)}</Var> in
-                        one-week bonus credits for this week.
-                      </T>
+                      <T>Extra usage is included this week.</T>
                     </p>
                   </Show>
                   <Show when={weekly().migrationNotice}>
@@ -259,9 +258,8 @@ const ResourceUsageCard: Component<{
                           <T>
                             Your plan moved to weekly limits (resets{" "}
                             <Var>{weekly().resetDay}</Var> at 00:00 UTC). We
-                            added <Var>{credits(notice().graceCredits)}</Var> in
-                            one-time grace credits so you keep full value from
-                            your prior billing cycle.
+                            added extra usage this week to preserve your
+                            remaining allowance.
                           </T>
                         </Show>
                       </p>
@@ -269,10 +267,9 @@ const ResourceUsageCard: Component<{
                   </Show>
                   <p class="text-xs text-muted-foreground">
                     <T>
-                      Weekly credits cover inference, workflows, image
-                      generation, web search and connected-app actions. Unused
-                      weekly credits expire on reset; top-up credits stay in
-                      your balance.
+                      Your plan covers AI replies, workflows, images, searches
+                      and connected apps. Unused allowance expires every Monday
+                      at 00:00 UTC. Purchased credits carry over.
                     </T>
                   </p>
                 </div>
@@ -286,19 +283,25 @@ const ResourceUsageCard: Component<{
               {(allowance) => (
                 <div class="space-y-2 text-sm">
                   <h4 class="font-medium">
-                    <T>Monthly included credits</T>
+                    <T>Monthly usage</T>
                   </h4>
                   <p class="tabular-nums">
                     <T>
-                      <Var>{credits(allowance().used)}</Var> used of{" "}
-                      <Var>{credits(allowance().granted)}</Var>. Reserved:{" "}
-                      <Var>{credits(allowance().reserved)}</Var>. Remaining:{" "}
-                      <Var>{credits(allowance().remaining)}</Var>.
+                      <Var>{pct(allowance().used, allowance().granted)}</Var>{" "}
+                      used ·{" "}
+                      <Var>
+                        {pct(allowance().reserved, allowance().granted)}
+                      </Var>{" "}
+                      reserved ·{" "}
+                      <Var>
+                        {pct(allowance().remaining, allowance().granted)}
+                      </Var>{" "}
+                      remaining
                     </T>
                   </p>
                   <progress
                     class="billing-progress h-2 w-full"
-                    aria-label={t(msg("Monthly included credits"))}
+                    aria-label={t(msg("Monthly usage"))}
                     max={allowance().granted || 1}
                     value={Math.min(
                       allowance().granted || 1,
@@ -307,9 +310,9 @@ const ResourceUsageCard: Component<{
                   />
                   <p class="text-xs text-muted-foreground">
                     <T>
-                      Included credits are shared across inference, memory,
-                      voice, tools and workflow execution. Memory embeddings are
-                      part of the parent operation's charge.
+                      Included usage is shared across inference, memory, voice,
+                      tools and workflow execution. Memory embeddings are part
+                      of the parent operation's charge.
                     </T>
                   </p>
                 </div>
@@ -385,13 +388,13 @@ const ResourceUsageCard: Component<{
                   when={activeWeeklyLimit(current())}
                   fallback={
                     <T>
-                      Monthly plan credits are used first, then your credit
-                      balance. Purchase limits apply only to automatic refills.
+                      Monthly usage is applied first, then your credit balance.
+                      Purchase limits apply only to automatic refills.
                     </T>
                   }
                 >
                   <T>
-                    Weekly plan credits are used first, then your top-up credit
+                    Weekly usage is applied first, then your top-up credit
                     balance. Purchase limits apply only to automatic refills.
                   </T>
                 </Show>
@@ -413,9 +416,7 @@ const ResourceUsageCard: Component<{
                 billing.snapshot()?.purchaseType === "free" ||
                 billing.snapshot()?.purchaseType === "deposit"
               }
-              fallback={
-                <T>One shared credit allowance funds usage across resources.</T>
-              }
+              fallback={<T>Your plan covers usage across resources.</T>}
             >
               <T>
                 Your credit balance pays for usage on Pay as you go. Add credit

@@ -1,3 +1,4 @@
+import { includedUsage } from "./includedUsage"
 import { type Component, Show } from "solid-js"
 import { type BillingPlan } from "@/api/billingResources"
 import { T, useT, Var } from "@/i18n"
@@ -10,6 +11,7 @@ const money = (value: number) =>
 const BillingPriceSummary: Component<{
   compact?: boolean
   hidePricingLink?: boolean
+  plans?: BillingPlan[]
   plan: BillingPlan
   seats: number
   creditUnitsPerUSD: number
@@ -21,12 +23,7 @@ const BillingPriceSummary: Component<{
     props.plan.monthlyAmountCents +
     extraSeats() * (props.plan.additionalSeatAmountCents ?? 0)
   const recurring = () => props.plan.purchaseType === "subscription"
-  const includedCreditUnits = () =>
-    (props.plan.resources.find(
-      (row) =>
-        row.resource === "inference" && row.quantityUnit === "credit_unit"
-    )?.included ?? 0) +
-    extraSeats() * (props.plan.additionalSeatCreditUnits ?? 0)
+  const usageLabel = () => includedUsage(props.plan, props.plans ?? [], t)
   const depositCreditUnits = () =>
     props.plan.depositAmountCents === undefined
       ? undefined
@@ -103,10 +100,10 @@ const BillingPriceSummary: Component<{
           <Show when={recurring()}>
             <div class="flex justify-between gap-4">
               <dt>
-                <T>Included credits each month</T>
+                <T>Included usage</T>
               </dt>
               <dd class="text-right font-medium tabular-nums">
-                {formatCredits(includedCreditUnits(), t)}
+                {usageLabel()}
               </dd>
             </div>
             <div class="flex justify-between gap-4">
@@ -152,14 +149,12 @@ const BillingPriceSummary: Component<{
                   when={props.seats === 1}
                   fallback={
                     <T>
-                      <Var>{formatCredits(includedCreditUnits(), t)}</Var> each
-                      month · <Var>{props.seats}</Var> seats
+                      <Var>{usageLabel()}</Var> · <Var>{props.seats}</Var> seats
                     </T>
                   }
                 >
                   <T>
-                    <Var>{formatCredits(includedCreditUnits(), t)}</Var> each
-                    month · <Var>{props.seats}</Var> seat
+                    <Var>{usageLabel()}</Var> · <Var>{props.seats}</Var> seat
                   </T>
                 </Show>
               </Show>
@@ -208,8 +203,8 @@ const BillingPriceSummary: Component<{
           <div class="space-y-2 border-t bg-background/50 px-4 py-3 text-xs text-muted-foreground">
             <p>
               <T>
-                Usage consumes credits at the quoted resource rate. Overages use
-                your existing purchased credits. Auto-refill is optional.
+                Usage varies by task and model. Overages use your existing
+                purchased credits. Auto-refill is optional.
               </T>
             </p>
             <Show
