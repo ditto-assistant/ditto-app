@@ -113,6 +113,14 @@ import type { JSX } from "@solidjs/web"
 const CONVERSATION_STALE_TIME_SOCKET_MS = 30 * 60 * 1000
 const CONVERSATION_STALE_TIME_POLLING_MS = 5 * 60 * 1000
 const CONVERSATION_GC_TIME_MS = 24 * 60 * 60 * 1000
+// The chat socket parks itself whenever the tab is hidden and redials on
+// return. A gap shorter than this leaves an open conversation "live": its
+// refresh runs without announcing that newer messages are loading.
+const CONVERSATION_LIVE_GAP_MS = 30 * 1000
+// Rows a history read asks for by default (see fetchConversationHistoryPage).
+const CONVERSATION_PAGE_SIZE = 5
+// Older cached pages a refresh reads alongside the head.
+const CONVERSATION_READ_AHEAD_PAGES = 3
 let anonymousRemoteStreamSequence = 0
 
 /** What an optimistic row carries beyond its content. */
@@ -490,6 +498,13 @@ interface ConversationContextType {
   isFetchingNextPage: Accessor<boolean>
   /** Any conversation request is in flight. */
   isFetching: Accessor<boolean>
+  /**
+   * The feed on screen may be missing newer messages and a request for them is
+   * in flight: it was just opened from cache, or this device was out of touch
+   * for a while. False for the routine background refreshes of a conversation
+   * the reader already has open and current.
+   */
+  isCatchingUp: Accessor<boolean>
   /** Has more pages to load (cached or from server) */
   hasNextPage: Accessor<boolean>
   /** Has cached pages not yet revealed (progressive reveal) */
@@ -1103,7 +1118,19 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
   type BodyEvidence = { kind: "read"; sequence: number } | { kind: "manual" }
   let bodyEvidence = new WeakMap<object, WeakMap<object, BodyEvidence>>()
-  type PageReadAttempt = { sequences: Map<string, number>; headToken?: string }
+  type PageReadAttempt = {
+    sequences: Map<string, number>
+    headToken?: string
+    /** Older pages requested alongside the head, by cursor. */
+    ahead?: Map<
+      string,
+      {
+        size?: number
+        sequence: number
+        page: ReturnType<typeof fetchConversationHistoryPage>
+      }
+    >
+  }
   let pageReadAttempts = new WeakMap<object, PageReadAttempt>()
   let contentObservations = new WeakMap<
     object,
@@ -1818,7 +1845,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const live =
       streamingStore.bySession[getConversationStreamKey(sessionID, graphID)]
     if (live?.pendingMessageId) observeStreamContent(live)
-    const readSequence = ++conversationReadSequence
+    let readSequence = ++conversationReadSequence
     const queryKey = conversationKeys.list(
       uid,
       graphID,
@@ -1883,6 +1910,59 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         : typeof param === "object" && param
           ? param.refreshSize
           : undefined
+    // An infinite query refreshes its pages one after another and commits them
+    // together, so each older cached page held the newest message back by a
+    // round trip. A page's cursor is the last row of the page before it, and a
+    // refresh keeps those boundaries, so the head's request also starts the
+    // older ones. A page whose boundary moved after all is read in order.
+    const startReadAhead = (reads: PageReadAttempt) => {
+      const ahead: NonNullable<PageReadAttempt["ahead"]> = new Map()
+      reads.ahead = ahead
+      const pages = previous?.pages ?? []
+      for (
+        let index = 1;
+        index < pages.length && index <= CONVERSATION_READ_AHEAD_PAGES;
+        index++
+      ) {
+        const before = pages[index - 1]
+        // A page over the default size can end elsewhere on a refresh.
+        if (
+          !before.items.length ||
+          !before.nextCursor ||
+          (index > 1 && before.items.length > CONVERSATION_PAGE_SIZE)
+        )
+          break
+        // The size nextConversationPageParam keeps for a short cached page.
+        const { items, nextCursor } = pages[index]
+        const size =
+          nextCursor && items.length && items.length < CONVERSATION_PAGE_SIZE
+            ? items.length
+            : undefined
+        const page = fetchConversationHistoryPage({
+          refreshSize: size,
+          uid,
+          graphID,
+          sessionID,
+          cursor: before.nextCursor,
+          excludeConnectorBatches,
+          signal,
+        })
+        // Reported where the page is used; an unused one has no reader.
+        page.catch(() => undefined)
+        ahead.set(before.nextCursor, {
+          size,
+          sequence: ++conversationReadSequence,
+          page,
+        })
+      }
+    }
+    const readAhead = cursor ? attempt?.ahead?.get(cursor) : undefined
+    const ahead = readAhead?.size === refreshSize ? readAhead : undefined
+    if (ahead) {
+      attempt?.ahead?.delete(cursor)
+      // Evidence of what this page saw dates from its request, not from now.
+      readSequence = ahead.sequence
+    }
     const result: ConversationResponse = { items: [], nextCursor: "" }
     const visited = new Set<string>()
     const seen = new Set<string>()
@@ -1892,16 +1972,21 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         throw new Error("Conversation pagination did not advance")
       visited.add(cursor)
       // The bounded v5 feed, falling back to v2 on a backend without it.
-      const page = await fetchConversationHistoryPage({
-        compactHead,
-        refreshSize,
-        uid,
-        graphID,
-        sessionID,
-        cursor,
-        excludeConnectorBatches,
-        signal,
-      })
+      const request =
+        ahead && visited.size === 1
+          ? ahead.page
+          : fetchConversationHistoryPage({
+              compactHead,
+              refreshSize,
+              uid,
+              graphID,
+              sessionID,
+              cursor,
+              excludeConnectorBatches,
+              signal,
+            })
+      if (attempt && !cursor) startReadAhead(attempt)
+      const page = await request
       signal?.throwIfAborted()
       hydrateChatCardStates(queryClient, uid, page.cardStates)
       for (const item of page.items) {
@@ -2373,6 +2458,67 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       )
     }
   )
+
+  // Which feed the reader has open and current, and when that was last known.
+  // A conversation becomes live once it settles fresh, or once the reader sends
+  // or watches a turn in it. Keep this after the once-per-open refresh above,
+  // whose invalidation must be visible to the freshness check here.
+  let liveScopeKey = ""
+  let liveAsOf = 0
+  createEffect(
+    () =>
+      [
+        currentConversationScopeKey(),
+        query.fetchStatus,
+        hasActivePendingMessage(),
+        conversationCacheVersion(),
+        chatSocketConnected(),
+      ] as const,
+    ([scopeKey, , pending, , connected]) => {
+      if (liveScopeKey !== scopeKey) liveScopeKey = ""
+      const uid = user()?.uid
+      if (!uid) return
+      const feed = queryClient.getQueryCache().find({
+        queryKey: conversationKeys.list(
+          uid,
+          activeConversationGraphID(),
+          currentConversationSessionId()
+        ),
+        exact: true,
+      })
+      const settled =
+        feed?.state.status === "success" &&
+        feed.state.fetchStatus === "idle" &&
+        !feed.isStaleByTime(
+          connected
+            ? CONVERSATION_STALE_TIME_SOCKET_MS
+            : CONVERSATION_STALE_TIME_POLLING_MS
+        )
+      if (!pending && !settled) return
+      liveScopeKey = scopeKey
+      liveAsOf = Math.max(liveAsOf, feed?.state.dataUpdatedAt ?? 0)
+      if (pending) liveAsOf = Date.now()
+    }
+  )
+  // Until it drops, the socket itself keeps an open conversation current.
+  createEffect(chatSocketConnected, (connected) => {
+    if (!connected) return
+    return () => {
+      liveAsOf = Date.now()
+    }
+  })
+  // Decided once, as the request starts: becoming live is what ends it.
+  const startedBehind = createMemo(() => {
+    if (!isFetchingFeed()) return false
+    const scopeKey = currentConversationScopeKey()
+    return (
+      liveScopeKey !== scopeKey ||
+      (!untrack(chatSocketConnected) &&
+        Date.now() - liveAsOf >= CONVERSATION_LIVE_GAP_MS)
+    )
+  })
+  const isCatchingUp = () =>
+    startedBehind() && !isFetchingOlderPage() && !hasActivePendingMessage()
 
   // Progressive reveal: track how many pages to display (start with 1 = newest page only)
   const [visiblePageCount, setVisiblePageCount] = createSignal(1)
@@ -6123,6 +6269,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       ) !== undefined,
     isError: () => query.isError,
     isFetching: isFetchingFeed,
+    isCatchingUp,
     isFetchingNextPage: isFetchingOlderPage,
     hasNextPage: () => {
       // Has unrevealed cached pages OR has more on server

@@ -2775,10 +2775,8 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                     isStreaming={!!streamingAssistant()}
                     loadingNewer={
                       transcriptShown() &&
-                      conversationHistory.isFetching() &&
-                      !conversationHistory.isFetchingNextPage() &&
+                      conversationHistory.isCatchingUp() &&
                       !showLoadingSkeleton() &&
-                      !conversationHistory.hasActivePendingMessage() &&
                       displayMessages().length > 0
                     }
                     jumpHidden={showHome() || cardSurfaceView() === "cards"}
