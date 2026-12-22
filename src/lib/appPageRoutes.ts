@@ -9,6 +9,7 @@ import {
 import { useAuth } from "@/hooks/useAuth"
 import type { LocalService } from "@/desktop/local-chat-model"
 import type { Session } from "@/api/sessions"
+import { isThreadWindow } from "@/desktop/threadWindow"
 
 export type SidebarUrlState = "open" | "closed"
 
@@ -101,6 +102,7 @@ const CANONICAL_APP_SLUG_TO_INTERNAL: Readonly<Record<string, string>> = {
   "google-workspace": "__google_workspace",
   google_workspace: "__google_workspace",
   __google_workspace: "__google_workspace",
+  "youtube-analytics": "youtube-analytics",
   google: "__google",
   __google: "__google",
   obsidian: "obsidian",
@@ -172,6 +174,8 @@ export const DESKTOP_SIDEBAR_STORAGE_KEY = "ditto.v2.desktopSidebarCollapsed"
 
 export function loadDesktopSidebarCollapsed(): boolean {
   if (typeof window === "undefined") return false
+  // A pop-out thread window opens on its chat alone.
+  if (isThreadWindow()) return true
   try {
     return window.localStorage.getItem(DESKTOP_SIDEBAR_STORAGE_KEY) === "true"
   } catch {
@@ -180,6 +184,8 @@ export function loadDesktopSidebarCollapsed(): boolean {
 }
 
 export function persistDesktopSidebarCollapsed(collapsed: boolean): void {
+  // The main window's preference is not a pop-out's to change.
+  if (isThreadWindow()) return
   try {
     window.localStorage.setItem(DESKTOP_SIDEBAR_STORAGE_KEY, String(collapsed))
   } catch {

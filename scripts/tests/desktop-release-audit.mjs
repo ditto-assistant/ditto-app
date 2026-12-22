@@ -99,6 +99,10 @@ for (const [snippet, reason] of [
   ["ditto-google-messages-bridge", "refuse a stale AGPL bridge binary"],
   ['"--publish",\n    "never"', "never publish from electron-builder"],
   [
+    "config.afterSign = afterSign",
+    "run Windows Castlabs EVS VMP signing in afterSign after Authenticode signing",
+  ],
+  [
     "env: { ...env, PATH: builderPath }",
     "keep node_modules/.bin (the @heyditto/cli `ditto`) off the notarization PATH",
   ],
@@ -109,6 +113,11 @@ const builder = parse(read("electron-builder.yml"))
 check(
   Array.isArray(builder.files) && builder.files.includes("dist-renderer/**"),
   "electron-builder.yml must package dist-renderer/** inside the signed app bundle"
+)
+check(
+  builder.electronDownload?.mirror ===
+    "https://github.com/castlabs/electron-releases/releases/download/",
+  "electron-builder.yml must download Castlabs Electron for Content Security releases for Widevine CDM support"
 )
 check(
   builder.mac?.identity === null,

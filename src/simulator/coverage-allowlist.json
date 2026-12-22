@@ -606,11 +606,6 @@
       "reason": "Not yet answered by the simulator: baseline recorded when the coverage gate was adopted (DITTO-3935); back it or give a specific reason in DITTO-3937."
     },
     {
-      "method": "GET",
-      "path": "/api/v5/todos",
-      "reason": "Not yet answered by the simulator: baseline recorded when the coverage gate was adopted (DITTO-3935); back it or give a specific reason in DITTO-3937."
-    },
-    {
       "method": "POST",
       "path": "/api/v5/todos",
       "reason": "Not yet answered by the simulator: baseline recorded when the coverage gate was adopted (DITTO-3935); back it or give a specific reason in DITTO-3937."

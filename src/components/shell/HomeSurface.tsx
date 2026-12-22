@@ -1,3 +1,4 @@
+import { PageHeading } from "@/components/shell/PageHeading"
 import { useAuth } from "@/hooks/useAuth"
 import { pendingCrew } from "@/lib/crewPlan"
 import { createMemo, For, lazy, Loading, Show } from "solid-js"
@@ -101,9 +102,9 @@ export function EmptyThread() {
             aria-label={t(msg("Start a conversation"))}
             data-testid="chat-empty-hero"
           >
-            <h1 class="chat-empty-hero-title">
+            <PageHeading class="chat-empty-hero-title">
               {t(msg("What's on your mind?"))}
-            </h1>
+            </PageHeading>
             <p class="chat-empty-hero-subtitle">
               {t(
                 msg(

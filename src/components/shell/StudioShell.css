@@ -987,7 +987,7 @@
 .studio-breadcrumbs > span {
   flex: none;
 }
-.studio-breadcrumbs > h1 {
+.studio-breadcrumbs > [data-header-page-title] {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -997,8 +997,9 @@
   font-weight: 600;
   margin: 0;
   line-height: 1.5;
+  letter-spacing: -0.025em;
 }
-.studio-breadcrumbs > h1:has(.studio-chat-logo) {
+.studio-breadcrumbs > [data-header-page-title]:has(.studio-chat-logo) {
   font-size: 14px;
 }
 .studio-chat-logo {
@@ -1613,7 +1614,7 @@ html .product-shell.studio-shell .settings-header-trigger {
   .studio-shell .studio-header-leading {
     gap: 0;
   }
-  .studio-shell .studio-breadcrumbs > :not(h1) {
+  .studio-shell .studio-breadcrumbs > :not([data-header-page-title]) {
     display: none;
   }
   @starting-style {
@@ -1650,7 +1651,7 @@ html .product-shell.studio-shell .settings-header-trigger {
   .studio-shell.product-shell .shell-header[data-device] {
     padding-inline: 8px;
   }
-  .studio-breadcrumbs > h1 {
+  .studio-breadcrumbs > [data-header-page-title] {
     gap: 6px;
   }
 }
@@ -2418,7 +2419,10 @@ html:not(.dark) .studio-shell.product-shell {
     max-width: calc(100% - 2 * var(--app-bar-side-reserve));
     transform: translate(-50%, -50%);
   }
-  .studio-shell .shell-header[data-device="desktop"] .studio-breadcrumbs > h1 {
+  .studio-shell
+    .shell-header[data-device="desktop"]
+    .studio-breadcrumbs
+    > [data-header-page-title] {
     max-width: 100%;
   }
 
@@ -2477,7 +2481,7 @@ html:not(.dark) .studio-shell.product-shell {
   .studio-shell
     .shell-header[data-device="desktop"]
     .studio-breadcrumbs
-    > h1
+    > [data-header-page-title]
     > .studio-header-title {
     font-size: 14px;
   }
@@ -2735,7 +2739,7 @@ html:not(.dark) .studio-shell.product-shell {
   .studio-shell
     .shell-header[data-compact-agent-header="true"]
     .studio-breadcrumbs
-    > h1 {
+    > [data-header-page-title] {
     max-width: 100%;
   }
   .studio-shell
@@ -3132,7 +3136,11 @@ html:not(.dark) .studio-shell.product-shell {
 .studio-shell.product-shell .shell-stage[data-floating] > main#main-content {
   position: fixed;
   z-index: 121;
-  inset: auto 16px max(10px, env(safe-area-inset-bottom)) auto;
+  /* --floating-chat-x/y move the window from its default spot when the
+     person drags it by the header (useFloatingChatDrag). */
+  inset: auto calc(16px - var(--floating-chat-x, 0px))
+    calc(max(10px, env(safe-area-inset-bottom)) - var(--floating-chat-y, 0px))
+    auto;
   width: min(540px, 100% - 32px);
   height: min(42dvh - 20px, 380px);
   display: grid;
@@ -3151,6 +3159,10 @@ html:not(.dark) .studio-shell.product-shell {
   height: 46px;
 }
 .studio-shell .floating-chat-toggle {
+  /* The header doubles as the drag handle for the window. */
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
   display: flex;
   gap: 8px;
   align-items: center;
@@ -3159,6 +3171,19 @@ html:not(.dark) .studio-shell.product-shell {
   background: var(--app-surface);
   color: var(--app-ink);
   font-size: 14px;
+}
+.studio-shell main#main-content[data-dragging] .floating-chat-toggle {
+  cursor: grabbing;
+}
+/* The artifact's own chat is open in its place (FB-152). Hide the window
+   without unmounting #main-content, so the feed, scroll and draft survive. */
+.studio-shell.product-shell
+  .shell-stage[data-floating][data-chat-yielded]
+  > main#main-content {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  animation: none;
 }
 .shell-stage[data-floating="mini"] .shell-main-layer {
   /* Some composer controls set visibility locally. Hide the whole layer
@@ -3174,7 +3199,9 @@ html:not(.dark) .studio-shell.product-shell {
   .studio-shell.product-shell
     .shell-stage[data-floating="open"]
     > main#main-content {
-    inset: auto 6px max(6px, env(safe-area-inset-bottom)) 6px;
+    inset: auto calc(6px - var(--floating-chat-x, 0px))
+      calc(max(6px, env(safe-area-inset-bottom)) - var(--floating-chat-y, 0px))
+      calc(6px + var(--floating-chat-x, 0px));
     width: auto;
     height: 56dvh;
   }

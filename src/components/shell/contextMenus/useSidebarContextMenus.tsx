@@ -1,5 +1,12 @@
 import { useQueryClient } from "@tanstack/solid-query"
-import { Archive, ArrowRightLeft, BellOff, EyeOff, Volume2 } from "lucide-solid"
+import {
+  AppWindow,
+  Archive,
+  ArrowRightLeft,
+  BellOff,
+  EyeOff,
+  Volume2,
+} from "lucide-solid"
 import { createEffect, getOwner, onCleanup, runWithOwner } from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
 import { setConnectorThreadMemorySaving } from "@/api/connectors"
@@ -47,6 +54,7 @@ import {
 import { shareableAppOrigin } from "@/lib/spaceLink"
 import { toast } from "@/lib/toast"
 import { setLocalSelection } from "@/desktop/local-chat-state"
+import { canPopOutThread, openThreadWindow } from "@/desktop/threadWindow"
 
 export type SidebarContextMenuTrigger =
   | MouseEvent
@@ -960,6 +968,17 @@ export function useSidebarContextMenus() {
             },
           ]
         : []),
+      ...(canPopOutThread(session.id)
+        ? [
+            {
+              kind: "item" as const,
+              id: "open-thread-window",
+              label: t(msg("Open in new window")),
+              icon: () => <AppWindow size={15} />,
+              onSelect: () => popOutThread(session.id),
+            },
+          ]
+        : []),
       {
         kind: "item",
         id: "toggle-pin",
@@ -1117,6 +1136,13 @@ export function useSidebarContextMenus() {
 
     openEntries(event, entries, {
       ariaLabel: t(msg("Chat actions for {{title}}"), { title }),
+    })
+  }
+
+  const popOutThread = (threadId: string) => {
+    void openThreadWindow(threadId).then((opened) => {
+      if (!opened)
+        toast.error(t(msg("Could not open the chat in a new window")))
     })
   }
 

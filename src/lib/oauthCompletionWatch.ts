@@ -12,7 +12,7 @@
  */
 export interface OAuthCompletionWatchOptions {
   /** Starts a refetch of the state `isComplete` reads. */
-  refresh: () => void
+  refresh: () => void | Promise<unknown>
   /** Whether the refreshed state shows the connection finished. */
   isComplete: () => boolean
   onComplete: () => void
@@ -30,6 +30,7 @@ export function watchOAuthCompletion(
 ): () => void {
   const target = options.target ?? window
   let stopped = false
+  let refreshing = false
   const stop = () => {
     if (stopped) return
     stopped = true
@@ -37,14 +38,28 @@ export function watchOAuthCompletion(
     target.clearTimeout(deadline)
     target.removeEventListener("focus", tick)
   }
+  const completeIfReady = (): boolean => {
+    if (stopped || !options.isComplete()) return false
+    stop()
+    options.onComplete()
+    return true
+  }
   function tick() {
-    if (stopped) return
-    if (options.isComplete()) {
-      stop()
-      options.onComplete()
-      return
+    if (stopped || completeIfReady() || refreshing) return
+    const result = options.refresh()
+    if (
+      result !== null &&
+      result !== undefined &&
+      typeof (result as PromiseLike<unknown>).then === "function"
+    ) {
+      refreshing = true
+      void Promise.resolve(result)
+        .catch(() => undefined)
+        .finally(() => {
+          refreshing = false
+          completeIfReady()
+        })
     }
-    options.refresh()
   }
   const timer = target.setInterval(
     tick,

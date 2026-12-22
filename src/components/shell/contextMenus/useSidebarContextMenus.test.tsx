@@ -927,6 +927,72 @@ describe("useSidebarContextMenus", () => {
     )
   })
 
+  it("opens a chat in a new desktop window only where the desktop supports it", async () => {
+    const queryClient = new QueryClient()
+    const chat: Session = {
+      ...sampleConnectorSession,
+      id: "chat-popout",
+      type: "chat",
+      threadKind: "normal",
+      title: "Pop me out",
+      metadata: {},
+    }
+    function PopOutHarness() {
+      const menus = useSidebarContextMenus()
+      return (
+        <button
+          type="button"
+          data-testid="popout-thread-btn"
+          onContextMenu={(e) => menus.openThreadContextMenu(e, chat)}
+        >
+          Thread
+        </button>
+      )
+    }
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <AppTranslationProvider>
+          <ContextMenuProvider>
+            <PopOutHarness />
+          </ContextMenuProvider>
+        </AppTranslationProvider>
+      </QueryClientProvider>
+    ))
+    flush()
+
+    const openMenu = () => {
+      fireEvent.contextMenu(screen.getByTestId("popout-thread-btn"), {
+        clientX: 40,
+        clientY: 200,
+      })
+      flush()
+    }
+
+    // Web and older desktop builds have no pop-out.
+    openMenu()
+    expect(
+      screen.queryByRole("menuitem", { name: "Open in new window" })
+    ).toBeNull()
+    fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: "Escape",
+    })
+    flush()
+
+    const openThreadWindow = vi.fn(async () => true)
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = { openThreadWindow }
+    try {
+      openMenu()
+      fireEvent.click(
+        screen.getByRole("menuitem", { name: "Open in new window" })
+      )
+      await waitFor(() =>
+        expect(openThreadWindow).toHaveBeenCalledWith("chat-popout")
+      )
+    } finally {
+      delete (window as { dittoDesktop?: unknown }).dittoDesktop
+    }
+  })
+
   it("shares the in-flight chat archive guard across separate menu hook instances", async () => {
     let resolveArchive!: () => void
     updateThread.mockImplementationOnce(

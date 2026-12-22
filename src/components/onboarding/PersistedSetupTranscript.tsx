@@ -182,15 +182,8 @@ export default function PersistedSetupTranscript() {
           <div class="ditto-welcome__group">
             <span class="ditto-welcome__avatar" role="img" aria-label="Ditto" />
             <div class="ditto-welcome__bubbles">
-              <p class="ditto-welcome__bubble">
-                <T>Thanks! Can I help with your email or calendar?</T>
-              </p>
               <p class="ditto-welcome__bubble is-last">
-                <T>
-                  Connect Gmail or Google Calendar. I can search, draft, or
-                  schedule when you ask, and I check with you before I send,
-                  delete or change anything.
-                </T>
+                <T>Thanks! Can I help with your email or calendar?</T>
               </p>
             </div>
           </div>

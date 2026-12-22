@@ -324,3 +324,35 @@
   height: 44px;
   min-height: 44px;
 }
+
+.studio-sidebar-todos {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 9px;
+  min-height: 36px;
+  padding: 0 10px;
+  margin-block: 2px 6px;
+  border-radius: 10px;
+  color: var(--app-ink);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.studio-sidebar-todos:is(:hover, :focus-visible) {
+  background: var(--app-raised);
+}
+
+.studio-sidebar-todos[aria-current="page"] {
+  background: color-mix(in srgb, var(--app-action, #4c8dff) 16%, transparent);
+}
+
+.studio-sidebar-todos:focus-visible {
+  outline: 2px solid currentColor;
+}
+
+.is-mobile-home .studio-sidebar-todos {
+  margin-inline: 14px;
+  min-height: 44px;
+}

@@ -72,6 +72,7 @@ import {
   applyApprovedSurfaceNavigation,
   deferSurfaceLeave,
 } from "@/lib/surfaceLeaveGuard"
+import { TODO_ROUTE_PARAMS } from "@/lib/todoRoute"
 import { takeWebPushLaunchSurface } from "@/lib/webPush"
 import {
   isMobileSidebarHistoryState,
@@ -115,6 +116,7 @@ const PRE_AUTH_PAGE_SURFACES: ReadonlySet<ParsedView["surface"]> = new Set([
   "archived",
   "temporary",
   "agent-tasks",
+  "todos",
 ])
 
 export function preAuthPageView(
@@ -838,6 +840,8 @@ export default function ViewUrlSync() {
         query.delete("artifact")
         query.delete("owner")
       }
+      if (surfaces.surface() !== "todos")
+        for (const param of TODO_ROUTE_PARAMS) query.delete(param)
       const search = query.toString()
       const desired = desiredPath + (search ? `?${search}` : "")
       return {

@@ -119,23 +119,28 @@ export function createDedicatedGraph(
     parentAppID?: string
     parentGroupId?: string
     companyId?: string
+    ownersOnly?: boolean
     metadata?: Record<string, unknown>
   }
 ): Promise<Result<AppResponse>> {
-  return fetchDittoAPI("/api/v5/graphs", AppResponseSchema, {
-    method: "POST",
-    body: {
-      name,
-      ...(opts?.description ? { description: opts.description } : {}),
-      ...(opts?.parent ? { parent: opts.parent } : {}),
-      ...(opts?.parentAppID ? { parentAppID: opts.parentAppID } : {}),
-      ...(opts?.parentGroupId ? { parentGroupId: opts.parentGroupId } : {}),
-      ...(opts?.companyId ? { companyId: opts.companyId } : {}),
-      ...(opts?.metadata && Object.keys(opts.metadata).length > 0
-        ? { metadata: opts.metadata }
-        : {}),
-    },
-  })
+  return fetchDittoAPI(
+    opts?.ownersOnly ? "/api/v5/graphs/owners-only" : "/api/v5/graphs",
+    AppResponseSchema,
+    {
+      method: "POST",
+      body: {
+        name,
+        ...(opts?.description ? { description: opts.description } : {}),
+        ...(opts?.parent ? { parent: opts.parent } : {}),
+        ...(opts?.parentAppID ? { parentAppID: opts.parentAppID } : {}),
+        ...(opts?.parentGroupId ? { parentGroupId: opts.parentGroupId } : {}),
+        ...(opts?.companyId ? { companyId: opts.companyId } : {}),
+        ...(opts?.metadata && Object.keys(opts.metadata).length > 0
+          ? { metadata: opts.metadata }
+          : {}),
+      },
+    }
+  )
 }
 
 // ===== company-owned graphs =====

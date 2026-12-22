@@ -40,20 +40,57 @@ beforeEach(() => {
   })
 })
 
+it.each([
+  { prior: null, eligible: true },
+  { prior: { deposit: { balance: 123 }, spendable: 123 }, eligible: false },
+  { prior: {}, eligible: false },
+])(
+  "checks the parent before using an included deposit ($prior)",
+  async ({ prior, eligible }) => {
+    const at = vi.fn(async (hash: string) => ({
+      call: {
+        gammaRuntimeApi: {
+          getGammaDeposit: async () => ({
+            toJSON: () =>
+              hash === "parent"
+                ? prior
+                : { deposit: { balance: 456 }, spendable: 456 },
+          }),
+        },
+      },
+    }))
+    fake.create.mockResolvedValue({
+      genesisHash: { toHex: () => FINNEY_GENESIS },
+      rpc: { chain: { getHeader: async () => ({ parentHash: "parent" }) } },
+      at,
+      disconnect: fake.apiDisconnect,
+    })
+    const chain = await connectChainGamma(endpoint)
+    expect(await chain.deposit(PAYMENT_KEY, "mint")).toEqual(
+      eligible ? { balance: 456n, spendable: 456n } : null
+    )
+    expect(at.mock.calls.flat()).toEqual(
+      eligible ? ["parent", "mint"] : ["parent"]
+    )
+  }
+)
+
 describe("mint deadline", () => {
   afterEach(() => vi.useRealTimers())
 
   // A fake extrinsic whose signAndSend asks the signer, as @polkadot/api
   // does, then hears nothing back from the node.
-  function withFakeMint(free = 1000000n) {
+  function withFakeMint(free = 1000000n, results: unknown[] = []) {
     const submitted = vi.fn()
     const signAndSend = vi.fn(
       async (
         _address: string,
-        options: { signer: { signPayload(p: unknown): Promise<unknown> } }
+        options: { signer: { signPayload(p: unknown): Promise<unknown> } },
+        notify: (result: unknown) => void
       ) => {
         await options.signer.signPayload({ address: "5x" })
         submitted()
+        results.forEach(notify)
         return () => undefined
       }
     )
@@ -79,6 +116,36 @@ describe("mint deadline", () => {
     })
     return { submitted }
   }
+
+  it("reports only successful inclusion and retraction while waiting for finality", async () => {
+    const status = { isInBlock: true, asInBlock: { toHex: () => "0xblock" } }
+    withFakeMint(1000000n, [
+      { status, events: [] },
+      {
+        status,
+        events: [{ event: { section: "system", method: "ExtrinsicSuccess" } }],
+      },
+      { status: { isRetracted: true } },
+      {
+        status: { isFinalized: true, asFinalized: { toHex: () => "0xfinal" } },
+      },
+    ])
+    const chain = await connectChainGamma(endpoint)
+    const onIncluded = vi.fn()
+    expect(
+      await chain.mint({
+        coldkey: "5x",
+        signer: {
+          signPayload: vi.fn(async () => ({ id: 1, signature: "0x01" })),
+        },
+        hotkey: "5y",
+        amountRao: 1n,
+        minAmountOut: 1n,
+        onIncluded,
+      })
+    ).toEqual({ blockHash: "0xfinal" })
+    expect(onIncluded.mock.calls).toEqual([["0xblock"], [null]])
+  })
 
   it("reserves the existential deposit and fee before asking for a signature", async () => {
     const { submitted } = withFakeMint(12n)

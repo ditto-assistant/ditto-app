@@ -288,3 +288,134 @@
 .chat-library .context-file > span {
   grid-template-columns: minmax(0, 1fr);
 }
+
+/* Subagents this chat started (FB-143). */
+.thread-subagents {
+  margin: 16px 0 12px;
+  padding: 12px;
+  border: 1px solid var(--app-line);
+  border-radius: 14px;
+  background: color-mix(in oklab, var(--app-raised) 45%, transparent);
+}
+.thread-subagents__header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.thread-subagents__header strong {
+  color: var(--app-ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+.thread-subagents__header small {
+  margin-left: auto;
+  color: var(--app-muted);
+  font-size: 12px;
+}
+.thread-subagents__icon {
+  display: inline-flex;
+  color: var(--app-muted);
+}
+.thread-subagents__list,
+.thread-subagents__children {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.thread-subagents__children {
+  margin-left: 14px;
+  padding-left: 10px;
+  border-left: 1px solid var(--app-line);
+}
+.thread-subagents__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+.thread-subagents__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--app-muted);
+}
+.thread-subagents__item[data-status="running"]
+  > .thread-subagents__row
+  .thread-subagents__dot,
+.thread-subagents__item[data-status="pending"]
+  > .thread-subagents__row
+  .thread-subagents__dot {
+  background: var(--app-studio-accent, var(--app-ink));
+}
+.thread-subagents__item[data-status="failed"]
+  > .thread-subagents__row
+  .thread-subagents__dot {
+  background: var(--destructive, #d33);
+}
+.thread-subagents__copy {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 2px;
+  min-width: 0;
+}
+.thread-subagents__copy strong,
+.thread-subagents__copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.thread-subagents__copy strong {
+  color: var(--app-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.thread-subagents__copy small {
+  color: var(--app-muted);
+  font-size: 12px;
+}
+.thread-subagents__actions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+.thread-subagents__action,
+.thread-subagents__icon-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  min-height: 32px;
+  border: 1px solid var(--app-line);
+  border-radius: 999px;
+  background: var(--app-surface);
+  color: var(--app-ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+.thread-subagents__action {
+  padding: 0 12px;
+}
+.thread-subagents__action:hover,
+.thread-subagents__icon-action:hover:not(:disabled) {
+  background: var(--app-control-hover);
+}
+.thread-subagents__icon-action:disabled {
+  opacity: 0.5;
+}
+.thread-subagents__action:focus-visible,
+.thread-subagents__icon-action:focus-visible {
+  outline: 2px solid var(--app-studio-accent, var(--app-ink));
+  outline-offset: 2px;
+}
+@media (pointer: coarse) {
+  .thread-subagents__action,
+  .thread-subagents__icon-action {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

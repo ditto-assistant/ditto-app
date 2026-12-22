@@ -574,7 +574,7 @@ export function currentLiveSurfaceKey(state: LiveShellState): string {
       // are opened with open_agent); `activeAgentId` names it.
       return state.mainChat ? "chat.main" : "chat"
     default:
-      // friends, temporary, browser, studio
+      // friends, temporary, browser, studio, todos
       return state.surface
   }
 }

@@ -1,4 +1,5 @@
 import { createEffect, createSignal, For, onSettled, Show } from "solid-js"
+import { CHAT_SESSION_PROJECT } from "@/api/sessionControl"
 import {
   SettingsGroup,
   SettingsRow,
@@ -73,6 +74,7 @@ function harnessState(
   if (!harness.installed) return t(msg("Not installed"))
   if (!harness.startable) return t(msg("Ditto can't start it yet"))
   if (harness.signedIn === false) return t(msg("Not signed in"))
+  if (harness.signedIn === true) return t(msg("Signed in · Ready"))
   return t(msg("Ready"))
 }
 
@@ -308,12 +310,13 @@ export default function DesktopSessionStart() {
     })
   }
 
-  const label = () => t(msg("Let Ditto start coding sessions on this computer"))
+  const label = () =>
+    t(msg("Let mobile and web start remote chat & coding sessions here"))
 
   return (
     <Show when={Boolean(api)}>
       <SettingsGroup
-        title={t(msg("Coding sessions from Ditto"))}
+        title={t(msg("Bring Your Own Subscription"))}
         action={
           <Button
             variant="ghost"
@@ -331,7 +334,7 @@ export default function DesktopSessionStart() {
             title={label()}
             description={t(
               msg(
-                "Ditto can start Claude Code, Codex or Grok sessions here when you ask it to, in the project folder you chose. Sessions run through the Ditto CLI that comes with Ditto Desktop and use your heyditto profile's inference route unless you pick another."
+                "Use your own Claude, Gemini, Grok, and Codex subscriptions from Ditto on mobile or web. Ditto Desktop runs each native CLI locally with Ditto MCP tools injected for both Chat sessions (no project folder required) and Hybrid Coding + Chat sessions."
               )
             )}
             action={
@@ -548,7 +551,7 @@ export default function DesktopSessionStart() {
                               .join(", ")
                           : t(
                               msg(
-                                "None yet. Choose one under Local project & coding engine."
+                                "None yet. Chat sessions work now; choose a folder under Local project & coding engine for coding sessions."
                               )
                             )}
                       </dd>
@@ -630,9 +633,14 @@ export default function DesktopSessionStart() {
                   {(session) => {
                     const name = () =>
                       session().harnessName ?? session().harness
+                    const projectLabel = () =>
+                      session().sessionMode === "chat" ||
+                      session().project === CHAT_SESSION_PROJECT
+                        ? t(msg("Ditto Chat"))
+                        : session().project
                     const meta = () =>
                       [
-                        session().project,
+                        projectLabel(),
                         routeLabel(session().inference, t),
                         session().model ?? "",
                         relativeTime(session().startedAt, now(), t),

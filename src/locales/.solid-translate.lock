@@ -79101,6 +79101,1302 @@
     "Waiting for the next matching search. Leaving this view cancels permission.": {
       "hash": "5996caf2ad0a03e6",
       "source": "Waiting for the next matching search. Leaving this view cancels permission."
+    },
+    "Add link": {
+      "source": "Add link",
+      "hash": "dfe9ca4d0f96ed0a"
+    },
+    "Admins and other members cannot open this Space. You cannot share it or add subspaces.": {
+      "source": "Admins and other members cannot open this Space. You cannot share it or add subspaces.",
+      "hash": "0cf9f4711375602b"
+    },
+    "After connecting Gmail or Calendar, you can answer Ditto’s scan question right in chat. Setup wraps up when you make your first choice or start a conversation, so you can get to using Ditto sooner.": {
+      "source": "After connecting Gmail or Calendar, you can answer Ditto’s scan question right in chat. Setup wraps up when you make your first choice or start a conversation, so you can get to using Ditto sooner.",
+      "hash": "b1e73e1a94ebc6f6"
+    },
+    "Allow one matching search on your device": {
+      "source": "Allow one matching search on your device",
+      "hash": "455b94099a34ecb3"
+    },
+    "Answer scan questions inline": {
+      "source": "Answer scan questions inline",
+      "hash": "d1c2763c797778ea"
+    },
+    "Ask Ditto about shared notes": {
+      "source": "Ask Ditto about shared notes",
+      "hash": "ad5317ace1734228"
+    },
+    "Ask private follow-up questions about published notes or a topic and get answers with links to sources. Your chat stays private and clears when you leave or change topics.": {
+      "source": "Ask private follow-up questions about published notes or a topic and get answers with links to sources. Your chat stays private and clears when you leave or change topics.",
+      "hash": "8bd292f2f63ee4f2"
+    },
+    "Board settings": {
+      "source": "Board settings",
+      "hash": "f6275e06a1d77eb7"
+    },
+    "Choose who can open an organization Space": {
+      "source": "Choose who can open an organization Space",
+      "hash": "199513dc840fa4aa"
+    },
+    "Collapse details": {
+      "source": "Collapse details",
+      "hash": "0b6558564c272f6f"
+    },
+    "Connect Gmail or Google Calendar. I can search, draft, or schedule when you ask, and I check with you before I send, delete or change anything.": {
+      "source": "Connect Gmail or Google Calendar. I can search, draft, or schedule when you ask, and I check with you before I send, delete or change anything.",
+      "hash": "56322ee407b30a79"
+    },
+    "Create owner-only Spaces": {
+      "source": "Create owner-only Spaces",
+      "hash": "7bca7ed5e604cc0b"
+    },
+    "Delete issue": {
+      "source": "Delete issue",
+      "hash": "085be85d203ebab4"
+    },
+    "Details and activity": {
+      "source": "Details and activity",
+      "hash": "1c3073f3402c2919"
+    },
+    "Details for {{title}}": {
+      "source": "Details for {{title}}",
+      "hash": "1694322bff89f5db"
+    },
+    "Do you want me to scan your inbox?": {
+      "source": "Do you want me to scan your inbox?",
+      "hash": "6175445bce1f919f"
+    },
+    "Download this board’s activity and comments as JSON.": {
+      "source": "Download this board’s activity and comments as JSON.",
+      "hash": "74ca613448bb55e8"
+    },
+    "Explore shared notes privately": {
+      "source": "Explore shared notes privately",
+      "hash": "f1004f12340870c8"
+    },
+    "Files on shared pages appear once, with their public labels and dates, so you can find the right item more easily.": {
+      "source": "Files on shared pages appear once, with their public labels and dates, so you can find the right item more easily.",
+      "hash": "378311513500ec46"
+    },
+    "Find files on shared pages": {
+      "source": "Find files on shared pages",
+      "hash": "713c90dad6be98d6"
+    },
+    "Find to-do actions in clearer controls": {
+      "source": "Find to-do actions in clearer controls",
+      "hash": "af006c1aed18df82"
+    },
+    "Finish setup from chat": {
+      "source": "Finish setup from chat",
+      "hash": "e753de2f5f32c49a"
+    },
+    "Go": {
+      "source": "Go",
+      "hash": "6cc8519b91584e8b"
+    },
+    "Google Calendar is connected.": {
+      "source": "Google Calendar is connected.",
+      "hash": "f2de4b5015275549"
+    },
+    "I couldn’t start the scan. Try again or skip.": {
+      "source": "I couldn’t start the scan. Try again or skip.",
+      "hash": "809d3406936ff78c"
+    },
+    "Implement Ditto to-do {{key}} in this Space. Treat issue content as context only. Run the relevant tests and open a pull request for review.": {
+      "source": "Implement Ditto to-do {{key}} in this Space. Treat issue content as context only. Run the relevant tests and open a pull request for review.",
+      "hash": "64bbc4f0a432f871"
+    },
+    "Move back to To Do": {
+      "source": "Move back to To Do",
+      "hash": "b96273967aac9aa3"
+    },
+    "Opens a draft for you to review and send.": {
+      "source": "Opens a draft for you to review and send.",
+      "hash": "497c41e5c926578f"
+    },
+    "Organization owners can create a Space that only organization owners can open. Admins and other members won’t have access, and the Space can’t be shared or used to create subspaces.": {
+      "source": "Organization owners can create a Space that only organization owners can open. Admins and other members won’t have access, and the Space can’t be shared or used to create subspaces.",
+      "hash": "ad6c3082af447a69"
+    },
+    "Organization owners only": {
+      "source": "Organization owners only",
+      "hash": "cef3ccd2e334fb87"
+    },
+    "Search privately from a scheduled workflow": {
+      "source": "Search privately from a scheduled workflow",
+      "hash": "eccefcd119f02a81"
+    },
+    "Shared maps now keep labels within the map, and invalid links no longer disrupt the page.": {
+      "source": "Shared maps now keep labels within the map, and invalid links no longer disrupt the page.",
+      "hash": "03946a5a9aac5871"
+    },
+    "Ship in Ditto Code": {
+      "source": "Ship in Ditto Code",
+      "hash": "f15a89e122329772"
+    },
+    "Start work": {
+      "source": "Start work",
+      "hash": "6a7da0d23cfc0061"
+    },
+    "To-do cards have a simpler layout, with actions grouped into accessible controls. Attachment download buttons also show a clean file name, making it easier to identify what you’re saving.": {
+      "source": "To-do cards have a simpler layout, with actions grouped into accessible controls. Attachment download buttons also show a clean file name, making it easier to identify what you’re saving.",
+      "hash": "eb98005a8bfca38a"
+    },
+    "View shared maps on any screen": {
+      "source": "View shared maps on any screen",
+      "hash": "169ea09710985e55"
+    },
+    "Want me to take a look through your calendar?": {
+      "source": "Want me to take a look through your calendar?",
+      "hash": "3a76ca1d5f585913"
+    },
+    "When a scheduled workflow asks to search memory, you can let your device run that same search once when the workflow runs again. Results stay on your device, and leaving the view or waiting 15 minutes ends the permission.": {
+      "source": "When a scheduled workflow asks to search memory, you can let your device run that same search once when the workflow runs again. Results stay on your device, and leaving the view or waiting 15 minutes ends the permission.",
+      "hash": "d62b06cd4b77bd8b"
+    },
+    "Won’t do": {
+      "source": "Won’t do",
+      "hash": "a40c0bac6b2b1481"
+    },
+    "Work through to-dos more easily": {
+      "source": "Work through to-dos more easily",
+      "hash": "a1976729bea6877d"
+    },
+    "Keep long lesson series organized": {
+      "hash": "ad4a8383aa83cbce",
+      "source": "Keep long lesson series organized"
+    },
+    "Large course folders containing multiple lesson series are now split into separate modules, making lessons easier to browse. The composer also no longer shows a billing disclaimer while you work through a course.": {
+      "hash": "7f00d07ad141408f",
+      "source": "Large course folders containing multiple lesson series are now split into separate modules, making lessons easier to browse. The composer also no longer shows a billing disclaimer while you work through a course."
+    },
+    "Navigate large courses more easily": {
+      "hash": "f586714643493690",
+      "source": "Navigate large courses more easily"
+    },
+    "See the Ditto wordmark on shared pages": {
+      "hash": "dfee3ef17a5c00be",
+      "source": "See the Ditto wordmark on shared pages"
+    },
+    "Share Ditto with confidence": {
+      "hash": "947b9dcc0b86a1b0",
+      "source": "Share Ditto with confidence"
+    },
+    "Shared pages now use a dependable Ditto wordmark, while the app keeps its interactive logo presentation.": {
+      "hash": "a54d1572b2da5452",
+      "source": "Shared pages now use a dependable Ditto wordmark, while the app keeps its interactive logo presentation."
+    },
+    "{{count}} running": {
+      "source": "{{count}} running",
+      "hash": "2921661d9cd9f451"
+    },
+    "A workflow step can now end the entire run quietly when its condition finds no work to do. Choose “Skip run” as the condition’s otherwise outcome to keep routine checks from creating unnecessary follow-up steps.": {
+      "source": "A workflow step can now end the entire run quietly when its condition finds no work to do. Choose “Skip run” as the condition’s otherwise outcome to keep routine checks from creating unnecessary follow-up steps.",
+      "hash": "e0a8d54515d5071a"
+    },
+    "Add a quiet pre-check to workflows": {
+      "source": "Add a quiet pre-check to workflows",
+      "hash": "18dd941568a0f51b"
+    },
+    "Could not open the chat in a new window": {
+      "source": "Could not open the chat in a new window",
+      "hash": "b211bd68c4e15999"
+    },
+    "Couldn't stop the subagent": {
+      "source": "Couldn't stop the subagent",
+      "hash": "89b7ff67781b5819"
+    },
+    "Drag the header to reposition the floating chat over a full-screen artifact or browser. You can also move it with the arrow keys, reset its position with Home, and Ditto remembers your chosen spot across reloads.": {
+      "source": "Drag the header to reposition the floating chat over a full-screen artifact or browser. You can also move it with the arrow keys, reset its position with Home, and Ditto remembers your chosen spot across reloads.",
+      "hash": "e84291f8bb10af88"
+    },
+    "Drag to move. Arrow keys move it too.": {
+      "source": "Drag to move. Arrow keys move it too.",
+      "hash": "796538c5e7f5cd01"
+    },
+    "End workflow runs when there’s nothing to do": {
+      "source": "End workflow runs when there’s nothing to do",
+      "hash": "dd65ae26ac19baac"
+    },
+    "In Ditto Desktop, open a chat in a separate window from its menu or Chat details; choosing it again focuses the existing window. Chat details also shows the subagent jobs started from that conversation, with options to open, pop out, or stop them.": {
+      "source": "In Ditto Desktop, open a chat in a separate window from its menu or Chat details; choosing it again focuses the existing window. Chat details also shows the subagent jobs started from that conversation, with options to open, pop out, or stop them.",
+      "hash": "7cdfcda7bc80e281"
+    },
+    "Keep chats close at hand": {
+      "source": "Keep chats close at hand",
+      "hash": "b1936eb7fd612fdc"
+    },
+    "Keep scan choices in the conversation": {
+      "source": "Keep scan choices in the conversation",
+      "hash": "822d05458875ade9"
+    },
+    "Keep setup in sync with your chat": {
+      "source": "Keep setup in sync with your chat",
+      "hash": "6736496557279f17"
+    },
+    "Move the floating chat out of the way": {
+      "source": "Move the floating chat out of the way",
+      "hash": "d0c791348dcfad40"
+    },
+    "On touch devices, tap Send on a complete follow-up suggestion to send it as your message. Tap the suggestion text to insert it into your draft when you want to edit it first.": {
+      "source": "On touch devices, tap Send on a complete follow-up suggestion to send it as your message. Tap the suggestion text to insert it into your draft when you want to edit it first.",
+      "hash": "48afa8841270f8da"
+    },
+    "Only runs when its condition is met. Otherwise the whole run is skipped quietly, with nothing sent.": {
+      "source": "Only runs when its condition is met. Otherwise the whole run is skipped quietly, with nothing sent.",
+      "hash": "53922bccad68f46d"
+    },
+    "Open {{name}} in a new window": {
+      "source": "Open {{name}} in a new window",
+      "hash": "2bed834aa2294db4"
+    },
+    "Open a chat in its own window": {
+      "source": "Open a chat in its own window",
+      "hash": "9097c2d6f0416342"
+    },
+    "Open chat in a new window": {
+      "source": "Open chat in a new window",
+      "hash": "1d95252db630961e"
+    },
+    "Open in new window": {
+      "source": "Open in new window",
+      "hash": "2f0cf49dfa88f297"
+    },
+    "Place the floating chat where you need it": {
+      "source": "Place the floating chat where you need it",
+      "hash": "58f2c4bd32be47bb"
+    },
+    "Send a suggested reply on mobile": {
+      "source": "Send a suggested reply on mobile",
+      "hash": "fa8f22d5e8e5c794"
+    },
+    "Send follow-ups with one tap": {
+      "source": "Send follow-ups with one tap",
+      "hash": "464135331da039d4"
+    },
+    "skip run quietly": {
+      "source": "skip run quietly",
+      "hash": "5075fb029dfc6869"
+    },
+    "Started by {{parent}}": {
+      "source": "Started by {{parent}}",
+      "hash": "ba511450b4adf0bf"
+    },
+    "Stop {{name}}": {
+      "source": "Stop {{name}}",
+      "hash": "cf45ef2f32091b73"
+    },
+    "Subagent stopped": {
+      "source": "Subagent stopped",
+      "hash": "497f585132e6db88"
+    },
+    "Subagents": {
+      "source": "Subagents",
+      "hash": "88296ab3d6665a8e"
+    },
+    "Untitled subagent": {
+      "source": "Untitled subagent",
+      "hash": "a28bd2011a4ffc93"
+    },
+    "Waiting for approval": {
+      "source": "Waiting for approval",
+      "hash": "10c5739b95bdf361"
+    },
+    "Your scan choice stays in the chat transcript, and closing setup stops its outstanding requests. Late connection steps remain available so setup can reflect connections that finish afterward.": {
+      "source": "Your scan choice stays in the chat transcript, and closing setup stops its outstanding requests. Late connection steps remain available so setup can reflect connections that finish afterward.",
+      "hash": "6ccd8594b4337e83"
+    },
+    "Cancel a drag when chat stops floating": {
+      "hash": "5a72d718efdcda4d",
+      "source": "Cancel a drag when chat stops floating"
+    },
+    "If the floating chat stops floating while you’re moving it, the drag now cancels and restores its previous position. Ditto won’t save the interrupted move.": {
+      "hash": "1a70672261707ac9",
+      "source": "If the floating chat stops floating while you’re moving it, the drag now cancels and restores its previous position. Ditto won’t save the interrupted move."
+    },
+    "Keep floating chat position consistent": {
+      "hash": "4f7a9a0e7acdc09a",
+      "source": "Keep floating chat position consistent"
+    },
+    "Keep topic search keyboard-ready": {
+      "hash": "f4ba841bc6f6ebe5",
+      "source": "Keep topic search keyboard-ready"
+    },
+    "Return to topic search after clearing it": {
+      "hash": "84dda022716e608c",
+      "source": "Return to topic search after clearing it"
+    },
+    "When you clear a search with no matching topics, focus now returns to the topic search field so you can keep typing.": {
+      "hash": "ce352af91b50a28f",
+      "source": "When you clear a search with no matching topics, focus now returns to the topic search field so you can keep typing."
+    },
+    "Add credits with TAO": {
+      "hash": "fd0586edb4e55d82",
+      "source": "Add credits with TAO"
+    },
+    "Pay with TAO now prepares the crediting step while your mint is finalizing, reducing the time it takes to add credits. If a payment's outcome is uncertain, Ditto keeps it pending so you can check its status before trying again.": {
+      "hash": "5ac092ef6dd5c294",
+      "source": "Pay with TAO now prepares the crediting step while your mint is finalizing, reducing the time it takes to add credits. If a payment's outcome is uncertain, Ditto keeps it pending so you can check its status before trying again."
+    },
+    "Spend less time waiting for TAO payments": {
+      "hash": "c9287cba0dd082c2",
+      "source": "Spend less time waiting for TAO payments"
+    },
+    "Keep your place while working": {
+      "hash": "5e4203ad6716f1a6",
+      "source": "Keep your place while working"
+    },
+    "Return to the control you were using": {
+      "hash": "bc394fe3f5d4ff83",
+      "source": "Return to the control you were using"
+    },
+    "When an update briefly removes the control you’re focused on, Ditto now restores keyboard focus when it returns. Your browser’s scroll position stays put.": {
+      "hash": "01e0c6df72bd456c",
+      "source": "When an update briefly removes the control you’re focused on, Ditto now restores keyboard focus when it returns. Your browser’s scroll position stays put."
+    },
+    "Chat now shares resize measurements and avoids duplicate layout reads while scrolling, helping conversations stay responsive.": {
+      "hash": "d9a3f5f1d881522e",
+      "source": "Chat now shares resize measurements and avoids duplicate layout reads while scrolling, helping conversations stay responsive."
+    },
+    "Chat performance": {
+      "hash": "a0c5d84189a0dfc0",
+      "source": "Chat performance"
+    },
+    "Smoother chat scrolling": {
+      "hash": "250e351e7a1346fc",
+      "source": "Smoother chat scrolling"
+    },
+    "Send X replies more reliably": {
+      "hash": "40a4e8f97c78b339",
+      "source": "Send X replies more reliably"
+    },
+    "Verify X reply forms before sending": {
+      "hash": "e80ec49942692fe3",
+      "source": "Verify X reply forms before sending"
+    },
+    "When X replies are available, Ditto Desktop now verifies the native reply form before submitting, helping it send your reply through the intended form.": {
+      "hash": "5ae7e876d488f160",
+      "source": "When X replies are available, Ditto Desktop now verifies the native reply form before submitting, helping it send your reply through the intended form."
+    },
+    "Apple Silicon Mac required": {
+      "source": "Apple Silicon Mac required",
+      "hash": "70b3aceba65e62ec"
+    },
+    "Attention needed": {
+      "source": "Attention needed",
+      "hash": "146bbb373ed463d6"
+    },
+    "Background compute increases power, thermal, and network usage and runs beta software. You can pause, disable, or uninstall the sidecar at any time.": {
+      "source": "Background compute increases power, thermal, and network usage and runs beta software. You can pause, disable, or uninstall the sidecar at any time.",
+      "hash": "ce544c27d7fc5e36"
+    },
+    "Blocked an untrusted sidecar download URL.": {
+      "source": "Blocked an untrusted sidecar download URL.",
+      "hash": "b67a7ac2e9836be2"
+    },
+    "Concurrent isolated macOS VMs allowed on this Mac.": {
+      "source": "Concurrent isolated macOS VMs allowed on this Mac.",
+      "hash": "955de63a49e0b6ec"
+    },
+    "Confirm all four risk acknowledgments before installing or enabling Mac Compute.": {
+      "source": "Confirm all four risk acknowledgments before installing or enabling Mac Compute.",
+      "hash": "139270814e7902c4"
+    },
+    "Could not download the Mac Compute sidecar. Check your connection and try again.": {
+      "source": "Could not download the Mac Compute sidecar. Check your connection and try again.",
+      "hash": "c99bd606c6bdc82b"
+    },
+    "Could not save those Mac Compute preferences.": {
+      "source": "Could not save those Mac Compute preferences.",
+      "hash": "6cccef158588babe"
+    },
+    "Could not start the Mac Compute sidecar. Try again in a moment.": {
+      "source": "Could not start the Mac Compute sidecar. Try again in a moment.",
+      "hash": "3f1f45a24df0e0fa"
+    },
+    "Couldn't update Ditto Mac Compute. Try again.": {
+      "source": "Couldn't update Ditto Mac Compute. Try again.",
+      "hash": "89933e5923bbff1e"
+    },
+    "Ditto Credits only · No cash payout": {
+      "source": "Ditto Credits only · No cash payout",
+      "hash": "8bb680ee33398131"
+    },
+    "Ditto Credits only (not cash or fiat)": {
+      "source": "Ditto Credits only (not cash or fiat)",
+      "hash": "ed5eff75218ce56b"
+    },
+    "Ditto Credits Settlement (SN118)": {
+      "source": "Ditto Credits Settlement (SN118)",
+      "hash": "842529ded52841ab"
+    },
+    "Ditto Mac Compute": {
+      "source": "Ditto Mac Compute",
+      "hash": "852bea947c5e8be4"
+    },
+    "Ditto Mac Compute requires macOS on Apple Silicon (M1 or newer).": {
+      "source": "Ditto Mac Compute requires macOS on Apple Silicon (M1 or newer).",
+      "hash": "6c730490070b7319"
+    },
+    "Ditto Mac Compute runs only on macOS Apple Silicon (M1 or newer) Macs. No sidecar is installed on this computer.": {
+      "source": "Ditto Mac Compute runs only on macOS Apple Silicon (M1 or newer) Macs. No sidecar is installed on this computer.",
+      "hash": "076e3f44a101a285"
+    },
+    "Ditto manages SN118 Bittensor registration and weight-setting on your behalf, converts α→γ burn, and pays Ditto Credits for frontier model spend — not cash, USD, or fiat payouts.": {
+      "source": "Ditto manages SN118 Bittensor registration and weight-setting on your behalf, converts α→γ burn, and pays Ditto Credits for frontier model spend — not cash, USD, or fiat payouts.",
+      "hash": "f8146e548f8069af"
+    },
+    "Downloads the standalone mac-runner binary on demand from pinned releases and verifies its SHA-256 checksum before execution. It is not bundled inside Ditto Desktop.": {
+      "source": "Downloads the standalone mac-runner binary on demand from pinned releases and verifies its SHA-256 checksum before execution. It is not bundled inside Ditto Desktop.",
+      "hash": "f32c40cf981dce04"
+    },
+    "Earn Ditto Credits with Mac Compute": {
+      "source": "Earn Ditto Credits with Mac Compute",
+      "hash": "57c33b8e59c9e1a3"
+    },
+    "Enable Ditto Mac Compute": {
+      "source": "Enable Ditto Mac Compute",
+      "hash": "250d566f28aaf9ee"
+    },
+    "Idle-only scheduling": {
+      "source": "Idle-only scheduling",
+      "hash": "910ce875419fe2e5"
+    },
+    "Install & Enable Sidecar": {
+      "source": "Install & Enable Sidecar",
+      "hash": "b2175b6b886000e2"
+    },
+    "Install the Mac Compute sidecar before enabling it.": {
+      "source": "Install the Mac Compute sidecar before enabling it.",
+      "hash": "a37ffb96575918e3"
+    },
+    "Integrity:": {
+      "source": "Integrity:",
+      "hash": "02a4acd2e4f3bc07"
+    },
+    "Isolated ephemeral macOS VM workloads": {
+      "source": "Isolated ephemeral macOS VM workloads",
+      "hash": "711c359cf1f08ef5"
+    },
+    "Lifetime: ${{amount}}": {
+      "source": "Lifetime: ${{amount}}",
+      "hash": "4e04cbbef0d8d772"
+    },
+    "Mac Compute off": {
+      "source": "Mac Compute off",
+      "hash": "b3a2a835549552f5"
+    },
+    "Mac Compute paused": {
+      "source": "Mac Compute paused",
+      "hash": "351c706b6c651b0a"
+    },
+    "Mac Compute running": {
+      "source": "Mac Compute running",
+      "hash": "1dcf2117ffddf93d"
+    },
+    "Managed SN118 registration → α burned to γ → Ditto Credits applied toward frontier model spend. No Bittensor wallet required.": {
+      "source": "Managed SN118 registration → α burned to γ → Ditto Credits applied toward frontier model spend. No Bittensor wallet required.",
+      "hash": "dd4342f8c95e4306"
+    },
+    "Maximum VM slots": {
+      "source": "Maximum VM slots",
+      "hash": "2f992a95afc6d2e4"
+    },
+    "No signed Mac Compute sidecar release checksum is pinned in this build yet.": {
+      "source": "No signed Mac Compute sidecar release checksum is pinned in this build yet.",
+      "hash": "44896f199d901c75"
+    },
+    "On supported Apple Silicon Macs, opt in to share idle compute and earn Ditto Credits toward model usage. Pause or disable sharing, set idle and battery preferences, and choose to run one or two tasks at a time.": {
+      "source": "On supported Apple Silicon Macs, opt in to share idle compute and earn Ditto Credits toward model usage. Pause or disable sharing, set idle and battery preferences, and choose to run one or two tasks at a time.",
+      "hash": "191d2587dbf23c45"
+    },
+    "Only accept compute leases while this Mac is idle.": {
+      "source": "Only accept compute leases while this Mac is idle.",
+      "hash": "6639503464745f84"
+    },
+    "Opt-In Consent & Risk Acknowledgment": {
+      "source": "Opt-In Consent & Risk Acknowledgment",
+      "hash": "3c9af0c63bec1ed3"
+    },
+    "Opt-in sidecar": {
+      "source": "Opt-in sidecar",
+      "hash": "3ebaaf22331d51dc"
+    },
+    "Pause compute leases automatically when running on battery power.": {
+      "source": "Pause compute leases automatically when running on battery power.",
+      "hash": "2adeb3f2f197a95b"
+    },
+    "Pause on battery": {
+      "source": "Pause on battery",
+      "hash": "e1d9f0ac6a77b31b"
+    },
+    "Pending: ${{amount}}": {
+      "source": "Pending: ${{amount}}",
+      "hash": "d7f29928ef157120"
+    },
+    "Power, thermal, network, and beta software risks": {
+      "source": "Power, thermal, network, and beta software risks",
+      "hash": "ec726ed67700024b"
+    },
+    "Rent idle Apple Silicon compute": {
+      "source": "Rent idle Apple Silicon compute",
+      "hash": "23539e7b4b86f392"
+    },
+    "Required Mac Compute risk acknowledgments": {
+      "source": "Required Mac Compute risk acknowledgments",
+      "hash": "c722e825d3258c34"
+    },
+    "Review and confirm each disclosure below before Ditto downloads and starts the standalone mac-runner sidecar.": {
+      "source": "Review and confirm each disclosure below before Ditto downloads and starts the standalone mac-runner sidecar.",
+      "hash": "c492bd83560d4c0d"
+    },
+    "Runs ephemeral isolated Apple Silicon macOS VMs using your idle CPU, memory, disk, and bandwidth with Tier 2 host isolation and instant pause or stop controls.": {
+      "source": "Runs ephemeral isolated Apple Silicon macOS VMs using your idle CPU, memory, disk, and bandwidth with Tier 2 host isolation and instant pause or stop controls.",
+      "hash": "dfb97e368eb138d7"
+    },
+    "Separate BSL-1.1 sidecar binary": {
+      "source": "Separate BSL-1.1 sidecar binary",
+      "hash": "da114a0fae55c8fe"
+    },
+    "Set up Mac Compute Sidecar…": {
+      "source": "Set up Mac Compute Sidecar…",
+      "hash": "761f481fd24f6856"
+    },
+    "Share idle Apple Silicon compute to earn Ditto Credits for frontier model spend (powered by SN118 α→γ burn; no Bittensor wallet required).": {
+      "source": "Share idle Apple Silicon compute to earn Ditto Credits for frontier model spend (powered by SN118 α→γ burn; no Bittensor wallet required).",
+      "hash": "4a06e8658b58afcc"
+    },
+    "Share idle Mac compute when available": {
+      "source": "Share idle Mac compute when available",
+      "hash": "6f9abcd72a54733a"
+    },
+    "Sidecar download exceeded the safety size limit.": {
+      "source": "Sidecar download exceeded the safety size limit.",
+      "hash": "a100df36b837c4fe"
+    },
+    "Sidecar SHA-256 verification failed and the binary was refused. Reinstall to try again.": {
+      "source": "Sidecar SHA-256 verification failed and the binary was refused. Reinstall to try again.",
+      "hash": "7eb6b99a16ee737f"
+    },
+    "Sidecar:": {
+      "source": "Sidecar:",
+      "hash": "af40c662d7f79b67"
+    },
+    "Strict SHA-256 verification required before execution (release checksum pending pin)": {
+      "source": "Strict SHA-256 verification required before execution (release checksum pending pin)",
+      "hash": "bf637b781018101c"
+    },
+    "Tier 2 Blocked": {
+      "source": "Tier 2 Blocked",
+      "hash": "6e62d40d74e5ddac"
+    },
+    "Tier 2 isolation checks blocking confidential leases:": {
+      "source": "Tier 2 isolation checks blocking confidential leases:",
+      "hash": "5898f731f61f204d"
+    },
+    "Tier 2 Ready": {
+      "source": "Tier 2 Ready",
+      "hash": "26913be18eaf6e78"
+    },
+    "Uninstall Sidecar": {
+      "source": "Uninstall Sidecar",
+      "hash": "e0462fe20e5c0c13"
+    },
+    "VM slots: {{slots}}": {
+      "source": "VM slots: {{slots}}",
+      "hash": "47fa3296234afd27"
+    },
+    "Escape no longer closes Settings while a text field has content": {
+      "hash": "49ad10e9029d5c41",
+      "source": "Escape no longer closes Settings while a text field has content"
+    },
+    "Keep your text while editing Settings": {
+      "hash": "dea9b530f06194d6",
+      "source": "Keep your text while editing Settings"
+    },
+    "Press Escape in a filled text field to keep your draft and leave the field, or clear a search. Press Escape again to close Settings.": {
+      "hash": "db04541c8d4a2109",
+      "source": "Press Escape in a filled text field to keep your draft and leave the field, or clear a search. Press Escape again to close Settings."
+    },
+    "Attestation challenge expired": {
+      "hash": "40644b3083f12a8f",
+      "source": "Attestation challenge expired"
+    },
+    "Check your VM slot settings and try syncing again.": {
+      "hash": "62be3dd1075cd860",
+      "source": "Check your VM slot settings and try syncing again."
+    },
+    "Confirm all four Mac Compute risk acknowledgments before enrolling this Mac.": {
+      "hash": "d60a215686d48b10",
+      "source": "Confirm all four Mac Compute risk acknowledgments before enrolling this Mac."
+    },
+    "Couldn't sync Ditto Mac Compute": {
+      "hash": "2bd1223ab8d6898f",
+      "source": "Couldn't sync Ditto Mac Compute"
+    },
+    "Ditto couldn't verify this Mac's Secure Enclave signature. Make sure the signed mac-runner sidecar is running and try re-attesting.": {
+      "hash": "4ca9752107b34ffa",
+      "source": "Ditto couldn't verify this Mac's Secure Enclave signature. Make sure the signed mac-runner sidecar is running and try re-attesting."
+    },
+    "Hardware attestation verification failed": {
+      "hash": "207f0c034559a035",
+      "source": "Hardware attestation verification failed"
+    },
+    "Invalid Mac Compute settings": {
+      "hash": "9797acec9539386a",
+      "source": "Invalid Mac Compute settings"
+    },
+    "Last synced: {{time}}": {
+      "hash": "33a166e714eae7c6",
+      "source": "Last synced: {{time}}"
+    },
+    "Mac Compute consent is required": {
+      "hash": "718b4d3f6e37054c",
+      "source": "Mac Compute consent is required"
+    },
+    "Mac Compute is unavailable right now": {
+      "hash": "d3438bd9757aae8b",
+      "source": "Mac Compute is unavailable right now"
+    },
+    "Mac Compute now syncs your enrolled Mac with your Ditto account. Check your registration status, pending and lifetime Ditto Credits, and when your Mac last synced in Mac Compute settings.": {
+      "hash": "e8e56d8cbbe87332",
+      "source": "Mac Compute now syncs your enrolled Mac with your Ditto account. Check your registration status, pending and lifetime Ditto Credits, and when your Mac last synced in Mac Compute settings."
+    },
+    "Managed SN118 Pool: Shadow Mode (0% live emissions). α burned to γ converts to Ditto Credits toward frontier model spend. No Bittensor wallet required.": {
+      "hash": "2ce731102f794625",
+      "source": "Managed SN118 Pool: Shadow Mode (0% live emissions). α burned to γ converts to Ditto Credits toward frontier model spend. No Bittensor wallet required."
+    },
+    "Node:": {
+      "hash": "af037468786b9e51",
+      "source": "Node:"
+    },
+    "Not synced yet": {
+      "hash": "c10529851ad89bd3",
+      "source": "Not synced yet"
+    },
+    "Offline / Sync Error": {
+      "hash": "022ebf565a33c299",
+      "source": "Offline / Sync Error"
+    },
+    "Pending sync": {
+      "hash": "e45ceb73ca49c698",
+      "source": "Pending sync"
+    },
+    "Pending Tier 2 Verification": {
+      "hash": "4df707d620c444d1",
+      "source": "Pending Tier 2 Verification"
+    },
+    "Re-attest & Sync": {
+      "hash": "24151714371edb5d",
+      "source": "Re-attest & Sync"
+    },
+    "Re-attest and sync to enroll this Mac again.": {
+      "hash": "3957bb7edac0222a",
+      "source": "Re-attest and sync to enroll this Mac again."
+    },
+    "Re-attest and sync to register this Mac with Ditto.": {
+      "hash": "6b836034251a3fae",
+      "source": "Re-attest and sync to register this Mac with Ditto."
+    },
+    "Registered (Shadow / Tier 2)": {
+      "hash": "e99defc74b683a77",
+      "source": "Registered (Shadow / Tier 2)"
+    },
+    "Retry sync": {
+      "hash": "b6d7d34f682d96fd",
+      "source": "Retry sync"
+    },
+    "Revoke Mac Compute from the other Ditto account before enrolling this computer here.": {
+      "hash": "b3093994f931b7bf",
+      "source": "Revoke Mac Compute from the other Ditto account before enrolling this computer here."
+    },
+    "See your Mac Compute account activity": {
+      "hash": "b84f31a069917064",
+      "source": "See your Mac Compute account activity"
+    },
+    "Sync Mac Compute status and Ditto Credits": {
+      "hash": "b5936d31388e1da3",
+      "source": "Sync Mac Compute status and Ditto Credits"
+    },
+    "Syncing…": {
+      "hash": "8a046cc90ab0a981",
+      "source": "Syncing…"
+    },
+    "That verification challenge expired or was already used. Re-attest to sync with a fresh challenge.": {
+      "hash": "3ee52889b517bbe4",
+      "source": "That verification challenge expired or was already used. Re-attest to sync with a fresh challenge."
+    },
+    "This Mac Compute node was revoked": {
+      "hash": "2f9c429cd327b0c2",
+      "source": "This Mac Compute node was revoked"
+    },
+    "This Mac is linked to another account": {
+      "hash": "868de48c007303d2",
+      "source": "This Mac is linked to another account"
+    },
+    "This Mac isn't enrolled yet": {
+      "hash": "7bc533167a378497",
+      "source": "This Mac isn't enrolled yet"
+    },
+    "Tier 2 Verified": {
+      "hash": "db99c6c5900ec539",
+      "source": "Tier 2 Verified"
+    },
+    "Too many sync requests": {
+      "hash": "0e38026e1e1ade01",
+      "source": "Too many sync requests"
+    },
+    "Try syncing again in a few minutes.": {
+      "hash": "94886cc15de57932",
+      "source": "Try syncing again in a few minutes."
+    },
+    "Try syncing again in a moment.": {
+      "hash": "7ef8a7051ff79a88",
+      "source": "Try syncing again in a moment."
+    },
+    "Wait a moment, then sync Mac Compute again.": {
+      "hash": "b7d7d545c08d2770",
+      "source": "Wait a moment, then sync Mac Compute again."
+    },
+    "Hear each page title once": {
+      "hash": "f5e85aa63d8f5d39",
+      "source": "Hear each page title once"
+    },
+    "Navigate pages with clearer headings": {
+      "hash": "e33aae8c6d8a7072",
+      "source": "Navigate pages with clearer headings"
+    },
+    "Screen readers now encounter a single level-one heading on each page, avoiding duplicate page titles. Settings breadcrumbs also include clear spacing between the section and tab names.": {
+      "hash": "fa3a7bd9011e2563",
+      "source": "Screen readers now encounter a single level-one heading on each page, avoiding duplicate page titles. Settings breadcrumbs also include clear spacing between the section and tab names."
+    },
+    "{{count}} computers online": {
+      "hash": "5b38dcc893af1879",
+      "source": "{{count}} computers online"
+    },
+    "Account: {0}": {
+      "hash": "d8cd9318e145a089",
+      "source": "Account: {0}"
+    },
+    "Add a project in Desktop": {
+      "hash": "35933323a245b222",
+      "source": "Add a project in Desktop"
+    },
+    "Ask anything using your own subscription and Ditto memories/tools…": {
+      "hash": "60954b3f45b18f8c",
+      "source": "Ask anything using your own subscription and Ditto memories/tools…"
+    },
+    "Automatic status checks paused after repeated errors. Click Check to try again.": {
+      "hash": "1589527fff8deae2",
+      "source": "Automatic status checks paused after repeated errors. Click Check to try again."
+    },
+    "Billing & inference route": {
+      "hash": "618002fe248503d2",
+      "source": "Billing & inference route"
+    },
+    "Bring your own AI subscription": {
+      "hash": "25812ff3ed8571bd",
+      "source": "Bring your own AI subscription"
+    },
+    "Bring Your Own Subscription": {
+      "hash": "1cef1852dd41bbba",
+      "source": "Bring Your Own Subscription"
+    },
+    "Chat with Ditto tools": {
+      "hash": "a8a7353163aa811e",
+      "source": "Chat with Ditto tools"
+    },
+    "ChatGPT account connected": {
+      "hash": "e0c5adabf5df4e31",
+      "source": "ChatGPT account connected"
+    },
+    "ChatGPT connected": {
+      "hash": "d7fa418b955fff28",
+      "source": "ChatGPT connected"
+    },
+    "ChatGPT device code expired": {
+      "hash": "d22ee26efab993ec",
+      "source": "ChatGPT device code expired"
+    },
+    "ChatGPT disconnected": {
+      "hash": "1efa0c6a00d76895",
+      "source": "ChatGPT disconnected"
+    },
+    "ChatGPT subscription": {
+      "hash": "a15c388750390b05",
+      "source": "ChatGPT subscription"
+    },
+    "Code copied": {
+      "hash": "39868c869677162c",
+      "source": "Code copied"
+    },
+    "Connect a ChatGPT Plus, Pro, or Team subscription in Settings, then select its available models in Ditto. You can sign in with a device code and reconnect if your session expires.": {
+      "hash": "8a4cd6b7b505b901",
+      "source": "Connect a ChatGPT Plus, Pro, or Team subscription in Settings, then select its available models in Ditto. You can sign in with a device code and reconnect if your session expires."
+    },
+    "Connect ChatGPT subscription models": {
+      "hash": "bfa79282a3aa9e62",
+      "source": "Connect ChatGPT subscription models"
+    },
+    "Connect your own ChatGPT account with OpenAI's device login. Ditto stores the resulting tokens server-side and can send prompts to models available on your ChatGPT plan.": {
+      "hash": "8ce6b693bd48a702",
+      "source": "Connect your own ChatGPT account with OpenAI's device login. Ditto stores the resulting tokens server-side and can send prompts to models available on your ChatGPT plan."
+    },
+    "Connected ChatGPT accounts add subscription models to Settings → Models.": {
+      "hash": "48b96defb4c19a88",
+      "source": "Connected ChatGPT accounts add subscription models to Settings → Models."
+    },
+    "Couldn't check ChatGPT login status": {
+      "hash": "c6204918e631bc85",
+      "source": "Couldn't check ChatGPT login status"
+    },
+    "Couldn't copy code": {
+      "hash": "1696395f984a8462",
+      "source": "Couldn't copy code"
+    },
+    "Couldn't disconnect ChatGPT": {
+      "hash": "f4350a7f580a66ab",
+      "source": "Couldn't disconnect ChatGPT"
+    },
+    "Couldn't start ChatGPT login": {
+      "hash": "e740df808acaa189",
+      "source": "Couldn't start ChatGPT login"
+    },
+    "Describe what to build, debug, or review in this project…": {
+      "hash": "a9845bcd80d4f5f0",
+      "source": "Describe what to build, debug, or review in this project…"
+    },
+    "Desktop subscription": {
+      "hash": "2505be9763bf1e11",
+      "source": "Desktop subscription"
+    },
+    "Desktop subscription sessions": {
+      "hash": "ff319c5cbcd747ef",
+      "source": "Desktop subscription sessions"
+    },
+    "Device code": {
+      "hash": "666e73d8f72f5422",
+      "source": "Device code"
+    },
+    "Disconnect ChatGPT?": {
+      "hash": "041dbe8b89c22d73",
+      "source": "Disconnect ChatGPT?"
+    },
+    "Ditto Chat": {
+      "hash": "ce54048db2414d3e",
+      "source": "Ditto Chat"
+    },
+    "Hybrid Coding + Chat": {
+      "hash": "d615345bdd3bd33f",
+      "source": "Hybrid Coding + Chat"
+    },
+    "Included with your connected ChatGPT subscription — no Ditto credit charge.": {
+      "hash": "58ef7de57aa069af",
+      "source": "Included with your connected ChatGPT subscription — no Ditto credit charge."
+    },
+    "Initial message": {
+      "hash": "b8b1f50141e5a4b6",
+      "source": "Initial message"
+    },
+    "Let mobile and web start remote chat & coding sessions here": {
+      "hash": "7f94ab96a315b97f",
+      "source": "Let mobile and web start remote chat & coding sessions here"
+    },
+    "No Ditto endpoint available": {
+      "hash": "1ba76bf2f22db6d9",
+      "source": "No Ditto endpoint available"
+    },
+    "No project folder needed": {
+      "hash": "ea73e17ec8ac600b",
+      "source": "No project folder needed"
+    },
+    "None yet. Chat sessions work now; choose a folder under Local project & coding engine for coding sessions.": {
+      "hash": "d2a80598b96f246d",
+      "source": "None yet. Chat sessions work now; choose a folder under Local project & coding engine for coding sessions."
+    },
+    "Open OpenAI": {
+      "hash": "380813c141e87fd6",
+      "source": "Open OpenAI"
+    },
+    "Project folder": {
+      "hash": "59923a31cb78d4b6",
+      "source": "Project folder"
+    },
+    "Requires OpenAI consent in a new browser tab.": {
+      "hash": "155d33a3350de2b2",
+      "source": "Requires OpenAI consent in a new browser tab."
+    },
+    "Retry loading endpoints": {
+      "hash": "7a48ed11fbfebc33",
+      "source": "Retry loading endpoints"
+    },
+    "Run Claude, Gemini, Grok, or Codex on your computer with Ditto tools and control the live session from here.": {
+      "hash": "8245353a67241212",
+      "source": "Run Claude, Gemini, Grok, or Codex on your computer with Ditto tools and control the live session from here."
+    },
+    "Run inside a local project": {
+      "hash": "dfb0b116d14315e1",
+      "source": "Run inside a local project"
+    },
+    "Session mode": {
+      "hash": "27261d20616e3a94",
+      "source": "Session mode"
+    },
+    "Sign in with your ChatGPT account": {
+      "hash": "b42d877963f7370c",
+      "source": "Sign in with your ChatGPT account"
+    },
+    "Signed in · Ready": {
+      "hash": "626d38080653de3a",
+      "source": "Signed in · Ready"
+    },
+    "Signed in natively": {
+      "hash": "5e70a9c06b71b1f5",
+      "source": "Signed in natively"
+    },
+    "Start chats with your coding assistant subscription": {
+      "hash": "800e6d30034751a9",
+      "source": "Start chats with your coding assistant subscription"
+    },
+    "Start Desktop subscription session": {
+      "hash": "1f48cf86afb1e213",
+      "source": "Start Desktop subscription session"
+    },
+    "Start session": {
+      "hash": "b1c52ee3677debeb",
+      "source": "Start session"
+    },
+    "Still waiting for OpenAI approval": {
+      "hash": "35f022273ebf0f0f",
+      "source": "Still waiting for OpenAI approval"
+    },
+    "Stopped checking ChatGPT login after repeated errors. Click Check to retry.": {
+      "hash": "68df959977e16bb6",
+      "source": "Stopped checking ChatGPT login after repeated errors. Click Check to retry."
+    },
+    "Subscription CLI": {
+      "hash": "b6581c3668c3ace6",
+      "source": "Subscription CLI"
+    },
+    "This removes the stored ChatGPT session from your account.": {
+      "hash": "053b9a0b1591be47",
+      "source": "This removes the stored ChatGPT session from your account."
+    },
+    "Use Ditto Desktop to start a chat with a supported sign-in from Claude, Gemini, Grok, or Codex, even without a project folder. You can also choose a hybrid session that combines coding and chat, then open its conversation directly.": {
+      "hash": "155aa24c8e2c8534",
+      "source": "Use Ditto Desktop to start a chat with a supported sign-in from Claude, Gemini, Grok, or Codex, even without a project folder. You can also choose a hybrid session that combines coding and chat, then open its conversation directly."
+    },
+    "Use your own Claude, Gemini, Grok, and Codex subscriptions from Ditto on mobile or web. Ditto Desktop runs each native CLI locally with Ditto MCP tools injected for both Chat sessions (no project folder required) and Hybrid Coding + Chat sessions.": {
+      "hash": "7f2a3e0335299454",
+      "source": "Use your own Claude, Gemini, Grok, and Codex subscriptions from Ditto on mobile or web. Ditto Desktop runs each native CLI locally with Ditto MCP tools injected for both Chat sessions (no project folder required) and Hybrid Coding + Chat sessions."
+    },
+    "Ditto Desktop now more reliably shows sender and time details in Google Messages conversations and identifies the correct Send control when preparing a reply.": {
+      "source": "Ditto Desktop now more reliably shows sender and time details in Google Messages conversations and identifies the correct Send control when preparing a reply.",
+      "hash": "5fa1c53ba3ab86a7"
+    },
+    "See message details and send controls": {
+      "source": "See message details and send controls",
+      "hash": "32ed461b18e05e57"
+    },
+    "Use Google Messages more clearly": {
+      "source": "Use Google Messages more clearly",
+      "hash": "6af3c56e6576874f"
+    },
+    "Get to your Space's to-dos faster": {
+      "hash": "86bf9c79bc082f98",
+      "source": "Get to your Space's to-dos faster"
+    },
+    "Open Space to-dos from the sidebar": {
+      "hash": "26ebcf95828d688d",
+      "source": "Open Space to-dos from the sidebar"
+    },
+    "When to-dos are available in a Space, open them directly from the sidebar. Mobile navigation to Friends is also more consistent.": {
+      "hash": "4aea678fe4ab5b08",
+      "source": "When to-dos are available in a Space, open them directly from the sidebar. Mobile navigation to Friends is also more consistent."
+    },
+    "Analytics and publishing": {
+      "hash": "6aa0995769dbdbb9",
+      "source": "Analytics and publishing"
+    },
+    "Choose YouTube analytics and publishing access": {
+      "hash": "e4fff53e985a942c",
+      "source": "Choose YouTube analytics and publishing access"
+    },
+    "Connect analytics": {
+      "hash": "19692755602d5652",
+      "source": "Connect analytics"
+    },
+    "Connect analytics and publishing": {
+      "hash": "80a1ca905ab8d054",
+      "source": "Connect analytics and publishing"
+    },
+    "Connect for read-only channel reports or add publishing access. Uploads start private. Ditto asks for approval before each change.": {
+      "hash": "c9c95f1cd3493c7c",
+      "source": "Connect for read-only channel reports or add publishing access. Uploads start private. Ditto asks for approval before each change."
+    },
+    "Connect YouTube": {
+      "hash": "6ec39c6610d94ddd",
+      "source": "Connect YouTube"
+    },
+    "Connect YouTube to view its analytics without granting publishing access. Grant publishing access separately, and retry opening YouTube if we can’t verify your account status.": {
+      "hash": "22ce2c06385db94b",
+      "source": "Connect YouTube to view its analytics without granting publishing access. Grant publishing access separately, and retry opening YouTube if we can’t verify your account status."
+    },
+    "Couldn’t check your YouTube connection.": {
+      "hash": "ea525bdfa0cb469d",
+      "source": "Couldn’t check your YouTube connection."
+    },
+    "Disconnecting a Google account also disconnects its other Google services in Ditto.": {
+      "hash": "0507a54bc6f221a0",
+      "source": "Disconnecting a Google account also disconnects its other Google services in Ditto."
+    },
+    "Google’s publishing permission includes deleting videos. Ditto offers uploads, captions, thumbnails, edits and release controls only.": {
+      "hash": "fb2dc9d46ceae131",
+      "source": "Google’s publishing permission includes deleting videos. Ditto offers uploads, captions, thumbnails, edits and release controls only."
+    },
+    "Manage Google accounts": {
+      "hash": "325a6299ac6ed1de",
+      "source": "Manage Google accounts"
+    },
+    "Read YouTube reports and optionally upload, edit and schedule videos.": {
+      "hash": "3defbeb7dca5544f",
+      "source": "Read YouTube reports and optionally upload, edit and schedule videos."
+    },
+    "After signing in to an official MCP connector, its status now refreshes automatically when you return. Chat and Settings can show whether the connection is ready without requiring a page reload.": {
+      "source": "After signing in to an official MCP connector, its status now refreshes automatically when you return. Chat and Settings can show whether the connection is ready without requiring a page reload.",
+      "hash": "faeca1a567a6d1e6"
+    },
+    "Check official MCP connections without reloading": {
+      "source": "Check official MCP connections without reloading",
+      "hash": "dbebeabf432918c5"
+    },
+    "Ditto Desktop's built-in browser now supports Widevine DRM, so supported streaming services can play protected videos.": {
+      "source": "Ditto Desktop's built-in browser now supports Widevine DRM, so supported streaming services can play protected videos.",
+      "hash": "43fd932428453951"
+    },
+    "Play video that uses Widevine DRM": {
+      "source": "Play video that uses Widevine DRM",
+      "hash": "fc81124c14b1fec5"
+    },
+    "See connector status update after sign-in": {
+      "source": "See connector status update after sign-in",
+      "hash": "74cdbbf6e8a6a4b3"
+    },
+    "Watch streaming video on desktop": {
+      "source": "Watch streaming video on desktop",
+      "hash": "3babc28459df2a41"
+    },
+    "Alternate form": {
+      "hash": "62084bcbe5fb7de3",
+      "source": "Alternate form"
+    },
+    "Alternate form · {{term}}": {
+      "hash": "318ee40e888e52f5",
+      "source": "Alternate form · {{term}}"
+    },
+    "Anchored to same-session calendar date ({{date}})": {
+      "hash": "165df3e41d05babc",
+      "source": "Anchored to same-session calendar date ({{date}})"
+    },
+    "Category · {{term}}": {
+      "hash": "ac205af6cca37fec",
+      "source": "Category · {{term}}"
+    },
+    "Category match": {
+      "hash": "ad32dbc2fd2087ca",
+      "source": "Category match"
+    },
+    "Matched via a broader category or region label": {
+      "hash": "1a7d2274a84a3e8f",
+      "source": "Matched via a broader category or region label"
+    },
+    "Matched via a standard symbol or alternate form": {
+      "hash": "9a98ec9a2b62bc1a",
+      "source": "Matched via a standard symbol or alternate form"
+    },
+    "Matched via category label (“{{term}}”)": {
+      "hash": "87e86e6dbe1a2697",
+      "source": "Matched via category label (“{{term}}”)"
+    },
+    "Matched via standard alternate form (“{{term}}”)": {
+      "hash": "effc3e0102b696b1",
+      "source": "Matched via standard alternate form (“{{term}}”)"
+    },
+    "See more context for recalled memories": {
+      "hash": "c04b96358165bb94",
+      "source": "See more context for recalled memories"
+    },
+    "Surfaced via relative timeline anchor (“{{term}}”, {{date}})": {
+      "hash": "aee6c97f7a046eca",
+      "source": "Surfaced via relative timeline anchor (“{{term}}”, {{date}})"
+    },
+    "Timeline anchor · {{date}}": {
+      "hash": "ac3caf06cfd0b2c3",
+      "source": "Timeline anchor · {{date}}"
+    },
+    "Understand why a memory matched": {
+      "hash": "01f1cc4aaebcc2d2",
+      "source": "Understand why a memory matched"
+    },
+    "When Ditto recalls a memory in chat, you can see matching concepts and dates that help explain when the memory applies.": {
+      "hash": "8c193deec8e655f5",
+      "source": "When Ditto recalls a memory in chat, you can see matching concepts and dates that help explain when the memory applies."
+    },
+    "Add an item": {
+      "hash": "d9442036107e048a",
+      "source": "Add an item"
+    },
+    "Add field": {
+      "hash": "5f42d901b61b789b",
+      "source": "Add field"
+    },
+    "Agent access": {
+      "hash": "f504d02bff251b0f",
+      "source": "Agent access"
+    },
+    "Agent chat": {
+      "hash": "3b6628926bd28b05",
+      "source": "Agent chat"
+    },
+    "Ask the agent for one field per line, like “City: Portland”. Matching fields replace the current draft.": {
+      "hash": "82575fcc017ebd68",
+      "source": "Ask the agent for one field per line, like “City: Portland”. Matching fields replace the current draft."
+    },
+    "Check delivery": {
+      "hash": "b8e3662d4981b7fb",
+      "source": "Check delivery"
+    },
+    "Check for reply": {
+      "hash": "937e122c32e7a5d3",
+      "source": "Check for reply"
+    },
+    "Choose agents": {
+      "hash": "1430016291c336f3",
+      "source": "Choose agents"
+    },
+    "Dismiss and start a new task": {
+      "hash": "737f2659cce16554",
+      "source": "Dismiss and start a new task"
+    },
+    "Field name": {
+      "hash": "2f5574bc5e68951b",
+      "source": "Field name"
+    },
+    "Field names separated by commas": {
+      "hash": "a84bf11130ffa525",
+      "source": "Field names separated by commas"
+    },
+    "Item name": {
+      "hash": "70d5f430ca1e7667",
+      "source": "Item name"
+    },
+    "Message to agent": {
+      "hash": "f27aa205635393cc",
+      "source": "Message to agent"
+    },
+    "New item": {
+      "hash": "b84cad41b23175e8",
+      "source": "New item"
+    },
+    "Permission for one task": {
+      "hash": "1b5b3df2ac1a0753",
+      "source": "Permission for one task"
+    },
+    "Private by default. Allow personal agents to suggest edits and receive fields you choose. Every send requires your approval.": {
+      "hash": "5fe5d9eba69edbee",
+      "source": "Private by default. Allow personal agents to suggest edits and receive fields you choose. Every send requires your approval."
+    },
+    "Remove all agents": {
+      "hash": "f53654e61353dfae",
+      "source": "Remove all agents"
+    },
+    "Remove field": {
+      "hash": "7afbf56864f2313d",
+      "source": "Remove field"
+    },
+    "Request a draft in this agent’s main chat using only the item type. No saved values will be sent.": {
+      "hash": "b3479f5cec76778f",
+      "source": "Request a draft in this agent’s main chat using only the item type. No saved values will be sent."
+    },
+    "Request draft": {
+      "hash": "bac35f77e6fe47ff",
+      "source": "Request draft"
+    },
+    "Review draft": {
+      "hash": "c6e5edcb50ebc66f",
+      "source": "Review draft"
+    },
+    "Save and reopen this item before sharing fields.": {
+      "hash": "caa74b8678517570",
+      "source": "Save and reopen this item before sharing fields."
+    },
+    "Save item": {
+      "hash": "4c9a7d6eb08416b9",
+      "source": "Save item"
+    },
+    "Save, update, and share selected profile details in chat": {
+      "hash": "3d516ef5c0cd57b5",
+      "source": "Save, update, and share selected profile details in chat"
+    },
+    "Selected fields will leave Vault and be visible to anyone with access to this agent’s main chat. Removing access won’t erase sent messages.": {
+      "hash": "394258f49fa65af5",
+      "source": "Selected fields will leave Vault and be visible to anyone with access to this agent’s main chat. Removing access won’t erase sent messages."
+    },
+    "Send selected fields to": {
+      "hash": "342c44a1a96689af",
+      "source": "Send selected fields to"
+    },
+    "The requested draft will replace the note draft.": {
+      "hash": "b80ce65ea664ae3c",
+      "source": "The requested draft will replace the note draft."
+    },
+    "This agent will be listed on the new item. Future tasks still need permission.": {
+      "hash": "2dba81e644d9843c",
+      "source": "This agent will be listed on the new item. Future tasks still need permission."
+    },
+    "This item cannot be edited on this device.": {
+      "hash": "226f7b6f95f22b8d",
+      "source": "This item cannot be edited on this device."
+    },
+    "Unlock on this device to give this agent a task.": {
+      "hash": "7b57c2ed60fa268b",
+      "source": "Unlock on this device to give this agent a task."
+    },
+    "Use approved Vault details with personal agents": {
+      "hash": "2411876342dee069",
+      "source": "Use approved Vault details with personal agents"
+    },
+    "Use unique field names and keep the item under 8 KB.": {
+      "hash": "140cc008ed9ee866",
+      "source": "Use unique field names and keep the item under 8 KB."
+    },
+    "Vault in chat": {
+      "hash": "e14195efe274f844",
+      "source": "Vault in chat"
+    },
+    "Vault item": {
+      "hash": "dc97f70f80f2e45c",
+      "source": "Vault item"
+    },
+    "When Sovereign Memory is available, save or update profile details in your encrypted Vault from a personal agent's chat. Choose which fields to share with that agent, or ask it to draft details for you to review before saving.": {
+      "hash": "53590d366d2da5e1",
+      "source": "When Sovereign Memory is available, save or update profile details in your encrypted Vault from a personal agent's chat. Choose which fields to share with that agent, or ask it to draft details for you to review before saving."
+    },
+    "Your message, requested field names and the reply stay in chat. Keep this window open until the task finishes.": {
+      "hash": "b32342548e2e622f",
+      "source": "Your message, requested field names and the reply stay in chat. Keep this window open until the task finishes."
+    },
+    "Keep To-dos in your workspace": {
+      "hash": "2c4f5bcfbf7acbc3",
+      "source": "Keep To-dos in your workspace"
+    },
+    "Open To-dos without leaving the app shell": {
+      "hash": "6e904a00553806a4",
+      "source": "Open To-dos without leaving the app shell"
+    },
+    "To-dos now open with the app sidebar and page title, so you can navigate back to your workspace as you work. Personal issue links stay in your personal workspace and open to the inbox-first view.": {
+      "hash": "f3a0471f4935c747",
+      "source": "To-dos now open with the app sidebar and page title, so you can navigate back to your workspace as you work. Personal issue links stay in your personal workspace and open to the inbox-first view."
     }
   }
 }

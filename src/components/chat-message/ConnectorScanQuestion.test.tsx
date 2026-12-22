@@ -22,7 +22,7 @@ afterEach(() => {
 })
 
 it.each(["gmail", "googlecalendar"])(
-  "keeps %s scoped through remount and sends only on Go",
+  "keeps %s scoped through remount and sends only on Yes",
   async (slug) => {
     offerScan("me", { slug, id: "ca", replyTarget: target })
     mount("other").unmount()
@@ -41,9 +41,9 @@ it.each(["gmail", "googlecalendar"])(
       .mockResolvedValueOnce({
         ok: { status: "active", connectedAccountId: "ca", reused: false },
       })
-    fireEvent.click(screen.getByText("Go"))
+    fireEvent.click(screen.getByText("Yes"))
     await screen.findByRole("alert")
-    fireEvent.click(screen.getByText("Go"))
+    fireEvent.click(screen.getByText("Yes"))
     await waitFor(() => expect(scanOffers("me")).toEqual([]))
     expect(complete).toHaveBeenCalledWith("me", slug, "ca", target, "yes")
   }
@@ -59,7 +59,7 @@ it("skips without a request, ignores reconnects and already answered grants", ()
   ).toBe(false)
   mount()
   offerScan("me", pending)
-  return screen.findByText("Skip").then((button) => {
+  return screen.findByText("No").then((button) => {
     fireEvent.click(button)
     cleanup()
     mount()
@@ -76,7 +76,9 @@ it("rechecks pending without another tap and retires a reused connection", async
       ok: { status: "active", reused: true, connectedAccountId: "other" },
     })
   mount()
-  fireEvent.click(screen.getByText("Go"))
+  fireEvent.click(screen.getByText("Yes"))
+  await screen.findByRole("status")
+  expect(screen.queryByRole("button")).toBeNull()
   await waitFor(() => expect(scanOffers("me")).toEqual([]), { timeout: 3000 })
   expect(complete).toHaveBeenCalledTimes(2)
   expect(screen.queryByRole("alert")).toBeNull()

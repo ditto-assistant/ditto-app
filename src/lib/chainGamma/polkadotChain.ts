@@ -26,7 +26,10 @@ import type { WalletTransactionSigner } from "@/lib/bittensorWallet"
 /** A runtime API result; only its codec JSON is read. */
 type RuntimeCall = (...args: unknown[]) => Promise<{ toJSON(): unknown }>
 
-function runtimeCall(api: ApiPromise, name: string): RuntimeCall | undefined {
+function runtimeCall(
+  api: Pick<ApiPromise, "call">,
+  name: string
+): RuntimeCall | undefined {
   const section = (api.call as unknown as Record<string, unknown>)[
     "gammaRuntimeApi"
   ] as Record<string, RuntimeCall | undefined> | undefined
@@ -72,6 +75,7 @@ function sendSignedByWallet(
     coldkey: string
     signer: WalletTransactionSigner
     onSigned?: () => void
+    onIncluded?: (blockHash: string | null) => void
   },
   onSubmitted: ((hash?: string) => void) | undefined,
   funding: "tao" | "stake" = "tao"
@@ -99,7 +103,22 @@ function sendSignedByWallet(
       return tx.signAndSend(
         input.coldkey,
         { signer: signer as unknown as Signer },
-        callback
+        (result) => {
+          callback(result)
+          if (!input.onIncluded) return
+          if (result.status.isRetracted) input.onIncluded(null)
+          if (
+            result.status.isInBlock &&
+            !result.dispatchError &&
+            result.events.some(
+              ({ event }) =>
+                event.section === "system" &&
+                event.method === "ExtrinsicSuccess"
+            )
+          ) {
+            input.onIncluded(result.status.asInBlock.toHex())
+          }
+        }
       )
     },
     {
@@ -200,8 +219,24 @@ export async function connectChainGamma(
       return quoteGammaFromJSON((await call(netuid, amountRao)).toJSON())
     },
 
-    async deposit(hotkey) {
-      const call = runtimeCall(api, "getGammaDeposit")
+    async deposit(hotkey, blockHash) {
+      // A spend can outlive a retracted mint. Only pipeline from an
+      // explicitly empty parent, never from an unreadable prior deposit.
+      if (blockHash) {
+        const header = await api.rpc.chain.getHeader(blockHash)
+        const before = runtimeCall(
+          await api.at(header.parentHash),
+          "getGammaDeposit"
+        )
+        if (!before) return null
+        const prior = (await before(netuid, hotkey)).toJSON()
+        if (prior !== null && depositFromJSON(prior)?.balance !== 0n)
+          return null
+      }
+      const call = runtimeCall(
+        blockHash ? await api.at(blockHash) : api,
+        "getGammaDeposit"
+      )
       if (!call) return null
       return depositFromJSON((await call(netuid, hotkey)).toJSON())
     },

@@ -108,10 +108,14 @@ describe("MemoryGraphOverview search and map", () => {
     expect(topicButtons()).toHaveLength(0)
     expect(count(0)).toBeVisible()
     expect(screen.getByText("No matching topics")).toBeVisible()
-    fireEvent.click(screen.getByRole("button", { name: "Clear search" }))
+    const clear = screen.getByRole("button", { name: "Clear search" })
+    clear.focus()
+    fireEvent.click(clear)
     flush()
     expect(topicButtons()).toHaveLength(2)
     expect(count(2)).toBeVisible()
+    expect(search).toHaveValue("")
+    expect(document.activeElement).toBe(search)
   })
 
   it("uses singular wording for one topic and one subject", async () => {

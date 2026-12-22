@@ -81,6 +81,7 @@ import {
   toggleNotificationsPopover,
 } from "../notifications/notificationList"
 import ProfileMenu from "./ProfileMenu"
+import { PageHeading } from "./PageHeading"
 import Shell from "./Shell"
 import { type ChatAgent, ChatAgentSchema } from "@/api/chatAgents"
 import { useShellNavigation } from "./ShellNavigationContext"
@@ -4127,6 +4128,32 @@ describe("Shell desktop sidebar", () => {
     )
   })
 
+  it("gives up its level 1 heading while the page has its own", () => {
+    const [pageReady, setPageReady] = createSignal(false)
+    render(() => (
+      <Shell
+        chatFeed={
+          <Show when={pageReady()}>
+            <PageHeading>Own page heading</PageHeading>
+          </Show>
+        }
+      />
+    ))
+    const title = document.querySelector("[data-header-page-title]")!
+    expect(screen.getByRole("heading", { level: 1 })).toBe(title)
+
+    setPageReady(true)
+    flush()
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "Own page heading"
+    )
+    expect(title).toBeInTheDocument()
+
+    setPageReady(false)
+    flush()
+    expect(screen.getByRole("heading", { level: 1 })).toBe(title)
+  })
+
   it("owns the desktop Settings detail title and route back to Account", async () => {
     mocks.mainSurface = "settings"
     mocks.settingsTab = "preferences"
@@ -4137,7 +4164,7 @@ describe("Shell desktop sidebar", () => {
     const heading = within(header).getByRole("heading", {
       name: /General/,
     })
-    expect(heading).toHaveTextContent("Settings")
+    expect(heading).toHaveTextContent("Settings, General")
     // The section name in the bar is the section switcher, in both sidebar
     // states, so folding the panel never inserts a picker into the page.
     const trigger = within(heading).getByRole("button", {

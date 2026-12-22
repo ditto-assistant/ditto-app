@@ -337,6 +337,19 @@ describe("V2 primary destination routes", () => {
     }
   )
 
+  it("round trips To-dos as a surface of its own", () => {
+    expect(isKnownViewPath("/todos")).toBe(true)
+    expect(parsePathToView("/todos", "?issue=LIFE-2").surface).toBe("todos")
+    expect(
+      buildViewPath({
+        surface: "todos",
+        threadId: null,
+        settingsTab: "general",
+        memoriesTab: "map",
+      })
+    ).toBe("/todos")
+  })
+
   it("keeps the Tasks folder distinct from Code mode", () => {
     expect(parsePathToView("/files/tasks").codeView).toBeUndefined()
     const base = {

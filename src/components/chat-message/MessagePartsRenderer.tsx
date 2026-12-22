@@ -376,6 +376,11 @@ const TOOL_META: Record<
     activeLabel: msg("Drafting X DM..."),
     doneLabel: msg("Drafted X DM"),
   },
+  present_telegram_bot_setup: {
+    icon: KeyRound,
+    activeLabel: msg("Preparing Telegram bot setup…"),
+    doneLabel: msg("Opened Telegram bot setup"),
+  },
   discord_bot_setup: {
     icon: Hash,
     activeLabel: msg("Getting Discord bot setup steps..."),
@@ -4321,6 +4326,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               | "fuzzy_match"
               | "entity_timeline"
               | "temporal_anchor"
+              | "taxonomic_match"
+              | "canonical_gloss"
             bridgeTerm?: string
             linkedDate?: string
             temporalState?: "current" | "historical" | "superseded" | "rival"

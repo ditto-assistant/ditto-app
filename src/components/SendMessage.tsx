@@ -134,6 +134,7 @@ import {
   FLAG_COMPOSER_SINGLE_SEND_GUARD,
   FLAG_DOCX_ARTIFACTS,
   FLAG_FOLD_THREADS,
+  FLAG_SOVEREIGN_MEMORY,
   FLAG_SPACE_MENTIONS,
 } from "@/api/features"
 import { type ConversationSurfaceContext } from "@/api/sessions"
@@ -201,7 +202,6 @@ import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
 import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
 import DictationRecoveryNotice from "@/components/DictationRecoveryNotice"
-import CourseBillingNotice from "@/components/CourseBillingNotice"
 import { ProviderKeyRecoveryDialog } from "@/components/ProviderKeyRecoveryDialog"
 import { lazy } from "solid-js"
 import { isCryptoPurchaseSurface } from "@/lib/platform"
@@ -1025,6 +1025,7 @@ export function resetComposerAttachmentModeForTests(): void {
 
 export default function SendMessage(props: SendMessageProps) {
   const t = useT()
+  const vaultEnabled = useFeature(FLAG_SOVEREIGN_MEMORY)
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
   const chatPlacementEnabled = useFeature(FLAG_CHAT_PLACEMENT)
   const foldThreadsEnabled = useFeature(FLAG_FOLD_THREADS)
@@ -2341,6 +2342,7 @@ export default function SendMessage(props: SendMessageProps) {
       return false
     }
   }
+  const ChatVault = lazy(() => import("./sovereign/ChatVault"))
   const TaoCheckout = lazy(() => import("./TaoCheckout"))
   const [checkoutOwner, setCheckoutOwner] = createSignal<string>()
   const openCheckout = () => {
@@ -3980,6 +3982,19 @@ export default function SendMessage(props: SendMessageProps) {
       activeThreadId() ?? newThreadDraftAgentID() ?? activeAgentId(),
       mainSurface(),
     ])
+  const [vaultScope, setVaultScope] = createSignal<string>()
+  const canOpenVault = () =>
+    vaultEnabled() &&
+    activeGraph().ready &&
+    activeKgID() === "" &&
+    !!authUser()?.uid &&
+    !pendingAgentThread() &&
+    !newThreadDraftAgentID()
+  const vaultCurrent = () =>
+    canOpenVault() && vaultScope() === composerScopeKey()
+  createEffect(vaultCurrent, (open) => {
+    if (!open) setVaultScope(undefined)
+  })
   /** New Thread's draft scope and the created thread's it became. */
   let createdThreadDraftMove: { from: string; to: string } | null = null
   const [replyTargetError, setReplyTargetError] = createSignal<string | null>(
@@ -10446,6 +10461,19 @@ export default function SendMessage(props: SendMessageProps) {
     }
     return true
   }
+  // One tap on a touch follow-up suggestion sends it (FB-146). The draft is
+  // empty here (canAcceptWholePrompt), so the suggestion is the whole message.
+  // Focus stays where it is: focusing the field would only raise the phone
+  // keyboard for a message that is already on its way.
+  const sendPromptSuggestion = () => {
+    if (!canAcceptWholePrompt()) return false
+    const accepted = promptSuggestions.accept()
+    if (accepted === null) return false
+    setComposerText(accepted)
+    flush()
+    void handleSubmit()
+    return true
+  }
   const textareaClass = createMemo(() =>
     cn(
       "resize-none w-full px-3 py-2.5 pr-12 rounded-lg transition-all", // Added pr-12 for button space
@@ -11312,6 +11340,14 @@ export default function SendMessage(props: SendMessageProps) {
             void user.refetch()
             handleDismissUsageCard()
           }}
+        />
+      </Show>
+      <Show when={vaultCurrent()}>
+        <ChatVault
+          uid={authUser()!.uid}
+          thread={activeAgentId()}
+          current={vaultCurrent}
+          close={() => setVaultScope(undefined)}
         />
       </Show>
       <UsageLimitDialog
@@ -12266,6 +12302,7 @@ export default function SendMessage(props: SendMessageProps) {
                   scrollTop={composerScrollTop()}
                   onHeight={setPromptGhostHeight}
                   onAccept={acceptPromptSuggestion}
+                  onSend={sendPromptSuggestion}
                   onDismiss={() => {
                     // Read focus first: hiding the row can drop it on <body>.
                     const fromActions = !!document.activeElement?.closest?.(
@@ -12649,9 +12686,6 @@ export default function SendMessage(props: SendMessageProps) {
                   </div>
                 </>
 
-                <Show when={activeGraphIsStudent(activeGraph())}>
-                  <CourseBillingNotice kgID={activeKgID()} />
-                </Show>
                 <Show when={!isVoiceRecording()}>
                   <DictationRecoveryNotice
                     uid={authUser()?.uid}
@@ -12874,6 +12908,21 @@ export default function SendMessage(props: SendMessageProps) {
                               >
                                 <BrandIcon name="mic" />
                                 <span>Audio message</span>
+                              </DropdownMenuItem>
+                            </Show>
+                            <Show when={canOpenVault()}>
+                              <DropdownMenuItem
+                                class="composer-menu-item"
+                                onSelect={() => {
+                                  const scope = composerScopeKey()
+                                  compactAttachAction = () => {
+                                    if (scope === composerScopeKey())
+                                      setVaultScope(scope)
+                                  }
+                                }}
+                              >
+                                <KeyRound class="brand-icon" />
+                                <T>Vault</T>
                               </DropdownMenuItem>
                             </Show>
                             <DropdownMenuItem

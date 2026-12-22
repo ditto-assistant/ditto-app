@@ -179,6 +179,91 @@ function moduleKey(title: string): string {
 
 export const UNGROUPED_MODULE_TITLE = "More lessons"
 
+/**
+ * Folders with at least this many audio files are split into sub-modules when
+ * their filenames form multiple recognizable series (e.g. "CD 1 Track 1..N",
+ * "CD 2 Track 1..N"), keeping long multi-disc folders scannable and in order.
+ */
+const LARGE_FOLDER_SPLIT_THRESHOLD = 12
+
+interface RawAudioEntry {
+  file: CourseFile
+  name: string
+  folder: string
+  parsed: ParsedLessonName
+  durationSeconds: number
+  progress: LessonProgressState | null
+}
+
+function splitLargeFolder(
+  folder: string,
+  entries: readonly RawAudioEntry[]
+): Array<{
+  id: string
+  title: string
+  items: Array<Omit<CourseLesson, "index">>
+}> | null {
+  if (entries.length < LARGE_FOLDER_SPLIT_THRESHOLD) return null
+  const bySeries = new Map<string, { title: string; items: RawAudioEntry[] }>()
+  const remainder: RawAudioEntry[] = []
+  let matchedCount = 0
+
+  for (const entry of entries) {
+    if (entry.parsed.module) {
+      const seriesKey = moduleKey(entry.parsed.module)
+      const bucket = bySeries.get(seriesKey) ?? {
+        title: entry.parsed.module,
+        items: [],
+      }
+      bucket.items.push(entry)
+      bySeries.set(seriesKey, bucket)
+      matchedCount += 1
+    } else {
+      remainder.push(entry)
+    }
+  }
+
+  if (bySeries.size < 2 || matchedCount * 2 < entries.length) return null
+
+  const folderId = `folder:${moduleKey(folder)}`
+  const out: Array<{
+    id: string
+    title: string
+    items: Array<Omit<CourseLesson, "index">>
+  }> = []
+
+  for (const [seriesKey, bucket] of bySeries.entries()) {
+    const id = `${folderId}::${seriesKey}`
+    out.push({
+      id,
+      title: bucket.title,
+      items: bucket.items.map((e) => ({
+        file: e.file,
+        moduleId: id,
+        number: e.parsed.number,
+        title: e.parsed.title || e.name,
+        durationSeconds: e.durationSeconds,
+        progress: e.progress,
+      })),
+    })
+  }
+  if (remainder.length > 0) {
+    out.push({
+      id: folderId,
+      title: folder,
+      items: remainder.map((e) => ({
+        file: e.file,
+        moduleId: folderId,
+        number: e.parsed.number,
+        title: e.name,
+        durationSeconds: e.durationSeconds,
+        progress: e.progress,
+      })),
+    })
+  }
+  return out
+}
+
 export function buildCourseOutline(
   files: readonly CourseFile[],
   options: {
@@ -188,6 +273,10 @@ export function buildCourseOutline(
 ): CourseOutline {
   const durations = options.durations ?? new Map()
   const progress = options.progress ?? new Map()
+  const folderBuckets = new Map<
+    string,
+    { title: string; entries: RawAudioEntry[] }
+  >()
   const groups = new Map<
     string,
     { title: string; items: Array<Omit<CourseLesson, "index">> }
@@ -201,33 +290,60 @@ export function buildCourseOutline(
     }
     const name = courseFileName(file)
     const folder = courseFolder(file.path)
-    let moduleTitle: string
-    let number: number | null
-    let title: string
-    if (folder) {
-      moduleTitle = folder
-      const parsed = parseLessonName(name)
-      number = parsed.number
-      title = name
-    } else {
-      const parsed = parseLessonName(name)
-      moduleTitle = parsed.module ?? UNGROUPED_MODULE_TITLE
-      number = parsed.number
-      title = parsed.module ? parsed.title : name
-    }
-    const key = (folder ? "folder:" : "name:") + moduleKey(moduleTitle)
-    const group = groups.get(key) ?? { title: moduleTitle, items: [] }
+    const parsed = parseLessonName(name)
     const state = progress.get(file.id) ?? null
+    const durationSeconds =
+      durations.get(file.id) || (state?.durationSeconds ?? 0) || 0
+
+    if (folder) {
+      const fKey = moduleKey(folder)
+      const bucket = folderBuckets.get(fKey) ?? { title: folder, entries: [] }
+      bucket.entries.push({
+        file,
+        name,
+        folder,
+        parsed,
+        durationSeconds,
+        progress: state,
+      })
+      folderBuckets.set(fKey, bucket)
+      continue
+    }
+
+    const moduleTitle = parsed.module ?? UNGROUPED_MODULE_TITLE
+    const key = `name:${moduleKey(moduleTitle)}`
+    const group = groups.get(key) ?? { title: moduleTitle, items: [] }
     group.items.push({
       file,
       moduleId: key,
-      number,
-      title,
-      durationSeconds:
-        durations.get(file.id) || (state?.durationSeconds ?? 0) || 0,
+      number: parsed.number,
+      title: parsed.module ? parsed.title : name,
+      durationSeconds,
       progress: state,
     })
     groups.set(key, group)
+  }
+
+  for (const [fKey, bucket] of folderBuckets.entries()) {
+    const split = splitLargeFolder(bucket.title, bucket.entries)
+    if (split) {
+      for (const sub of split) {
+        groups.set(sub.id, { title: sub.title, items: sub.items })
+      }
+      continue
+    }
+    const key = `folder:${fKey}`
+    groups.set(key, {
+      title: bucket.title,
+      items: bucket.entries.map((e) => ({
+        file: e.file,
+        moduleId: key,
+        number: e.parsed.number,
+        title: e.name,
+        durationSeconds: e.durationSeconds,
+        progress: e.progress,
+      })),
+    })
   }
 
   const modules: CourseModule[] = [...groups.entries()]

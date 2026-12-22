@@ -31,6 +31,8 @@ import {
   type RequestSettingsOptions,
   requestStudio,
   requestTemporaryChats,
+  requestTodoBoard,
+  requestTodos,
   returnFromSettings,
   setFilesMemoryView,
   setFilesRouteState,
@@ -131,6 +133,8 @@ export interface SurfaceCoordinator {
   ) => void
   returnFromSettings: () => void
   openArchive: () => void
+  /** The active Space's to-do board. */
+  openTodoBoard: () => void
   openMemories: (tab?: MemoriesTab) => void
   openAgentTasks: () => void
   /** Ditto Code mode: the agent-tasks surface's Code view (`/code`). */
@@ -364,6 +368,11 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     requestArchive()
   }
 
+  const openTodoBoard = (): void => {
+    leaveCardSurface()
+    requestTodoBoard()
+  }
+
   const openMemories = (tab?: MemoriesTab): void => {
     leaveCardSurface()
     if (tab) setMemoriesTab(tab)
@@ -454,6 +463,11 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
       case "archived":
         openArchive()
         break
+      case "todos":
+        // Its Space, issue and pull request stay in the URL.
+        leaveCardSurface()
+        requestTodos()
+        break
       case "memories":
         if (view.filesMemoryView) {
           openFiles()
@@ -523,6 +537,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     openSettings: navigation(openSettings),
     returnFromSettings: navigation(returnFromSettings),
     openArchive: navigation(openArchive),
+    openTodoBoard: navigation(openTodoBoard),
     openMemories: navigation(openMemories),
     openAgentTasks: navigation(openAgentTasks),
     openCode: navigation(openCode),

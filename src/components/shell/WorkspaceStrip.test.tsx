@@ -6,6 +6,7 @@ import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import { setTestFlags } from "@/test/featureFlags"
 
 const mocks = vi.hoisted(() => ({
+  openTodoBoard: vi.fn(),
   activeAlias: "main",
   activeGraphState: { status: "main", label: "Personal Space" } as {
     status: "main" | "resolved" | "loading" | "missing"
@@ -78,6 +79,10 @@ vi.mock("@/hooks/useCompanies", () => ({
 
 vi.mock("@/hooks/useHomeScreen", () => ({
   requestSettings: mocks.requestSettings,
+}))
+
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({ openTodoBoard: mocks.openTodoBoard }),
 }))
 
 vi.mock("@/hooks/activeGraphParam", () => ({
@@ -591,6 +596,20 @@ describe("WorkspaceStrip", () => {
       })
     ).toBeVisible()
   })
+  it("opens the board in the app through the surface coordinator", () => {
+    setTestFlags({ todo_boards: true })
+    const onNavigate = vi.fn()
+    render(() => <WorkspaceStrip compact onNavigate={onNavigate} />)
+    openMenu()
+    const item = within(screen.getByRole("menu")).getByRole("menuitem", {
+      name: "Open to-dos",
+    })
+    item.focus()
+    fireEvent.keyDown(item, { key: "Enter" })
+    flush()
+    expect(mocks.openTodoBoard).toHaveBeenCalledOnce()
+    expect(onNavigate).toHaveBeenCalledOnce()
+  })
   it("honors a board denial even when extraction is enabled", () => {
     setTestFlags({ todo_boards: false, todo_extraction: true })
     render(() => <WorkspaceStrip />)
@@ -687,6 +706,55 @@ describe("WorkspaceStrip", () => {
     expect(mocks.setActiveGraphAlias).toHaveBeenCalledWith("legal-a1b2c3")
   })
 
+  it.each(["owner", "admin"] as const)(
+    "restricts owner-only Space creation for an organization %s",
+    async (role) => {
+      mocks.companies = [
+        { id: "company-1", name: "Acme", slug: "acme", kind: "company", role },
+      ]
+      mocks.createSpaceMutate.mockResolvedValue({
+        appID: "legal-1",
+        slug: "legal",
+        alias: "acme/legal",
+        name: "Legal",
+      })
+      render(() => <WorkspaceStrip compact />)
+      openMenu()
+      selectMenuItem(
+        within(screen.getByRole("menu")).getByRole("menuitem", {
+          name: "New Space",
+        })
+      )
+      const dialog = within(screen.getByRole("dialog", { name: "New Space" }))
+      fireEvent.input(dialog.getByLabelText("New Space name"), {
+        target: { value: "Legal" },
+      })
+      fireEvent.change(dialog.getByTestId("create-space-location"), {
+        target: { value: "company:company-1" },
+      })
+      flush()
+      const restriction = dialog.queryByRole("checkbox", {
+        name: /Organization owners only/,
+      })
+      if (role === "admin") {
+        expect(restriction).toBeNull()
+        return
+      }
+      expect(restriction).not.toBeChecked()
+      fireEvent.click(restriction!)
+      flush()
+      expect(restriction).toBeChecked()
+      fireEvent.click(dialog.getByRole("button", { name: "Create Space" }))
+      await Promise.resolve()
+      flush()
+      expect(mocks.createSpaceMutate).toHaveBeenCalledWith({
+        name: "Legal",
+        companyId: "company-1",
+        ownersOnly: true,
+      })
+    }
+  )
+
   it("lets the user pick an Organization or Subspace location and description when creating a Space", async () => {
     setTestFlags({})
     mocks.companies = [
@@ -759,6 +827,11 @@ describe("WorkspaceStrip", () => {
     expect(optionValues).not.toContain("parent:friend-space-1")
     expect(optionValues).not.toContain("parent:otherorg/guest-space")
     expect(optionValues).not.toContain("company:company-other")
+    fireEvent.change(locationSelect, { target: { value: "company:company-1" } })
+    flush()
+    fireEvent.click(
+      within(dialog).getByRole("checkbox", { name: /Organization owners only/ })
+    )
 
     fireEvent.change(locationSelect, {
       target: { value: "parent:acme/ditto/subnet" },

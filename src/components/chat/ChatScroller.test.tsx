@@ -644,4 +644,40 @@ describe("ChatScroller", () => {
 
     await waitFor(() => expect(approach).toHaveBeenCalledTimes(1))
   })
+
+  it("shares one ResizeObserver with the scroll controller and still measures on resize", async () => {
+    let observerCount = 0
+    let callback: ResizeObserverCallback | undefined
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(cb: ResizeObserverCallback) {
+          observerCount += 1
+          callback = cb
+        }
+        observe() {}
+        disconnect() {}
+      }
+    )
+    const onAtTopChange = vi.fn()
+    render(() => (
+      <ChatScroller onAtTopChange={onAtTopChange}>
+        <div class="message-pair" data-message-id="m-1">
+          Hello
+        </div>
+      </ChatScroller>
+    ))
+    flush()
+    expect(observerCount).toBe(1)
+
+    const view = document.querySelector<HTMLElement>(".chat-scroll-view")!
+    Object.defineProperties(view, {
+      scrollTop: { configurable: true, writable: true, value: -1800 },
+      scrollHeight: { configurable: true, value: 2400 },
+      clientHeight: { configurable: true, value: 600 },
+    })
+    callback?.([], {} as ResizeObserver)
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    expect(onAtTopChange).toHaveBeenCalledWith(true)
+  })
 })

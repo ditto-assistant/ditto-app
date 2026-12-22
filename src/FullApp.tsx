@@ -99,6 +99,9 @@ const XLocalChatAccountsController = lazy(
 const DesktopEgressController = lazy(
   () => import("@/desktop/DesktopEgressController")
 )
+const DesktopMacComputeController = lazy(
+  () => import("@/desktop/DesktopMacComputeController")
+)
 const MobileEgressController = lazy(
   () => import("@/mobile/MobileEgressController")
 )
@@ -155,7 +158,6 @@ const GraphTransfers = lazy(() => import("@/screens/GraphTransfers"))
 const AccountExportDownload = lazy(
   () => import("@/screens/AccountExportDownload")
 )
-const Todos = lazy(() => import("@/screens/Todos"))
 const KgKeyClaim = lazy(() => import("@/screens/KgKeyClaim"))
 const AppConsent = lazy(() => import("@/screens/AppConsent"))
 const ReferralLanding = lazy(() => import("@/screens/ReferralLanding"))
@@ -669,25 +671,6 @@ const FullAppRouter = createRouter({
         },
 
         {
-          // Ditto to-dos (DITTO-2398); the "Ditto found a to-do" notification
-          // links here. A standalone page outside the app shell's onboarding
-          // gate, so it asks for the Terms itself before anything can be
-          // added (DITTO-2776).
-          path: "/todos",
-          component: () => (
-            <Loading fallback={<PageLoader />}>
-              <AuthenticatedRoute>
-                <ConsentGate>
-                  <Layout class="device-auth-layout">
-                    <Todos />
-                  </Layout>
-                </ConsentGate>
-              </AuthenticatedRoute>
-            </Loading>
-          ),
-        },
-
-        {
           path: "/kg/claim/:token",
           component: () => (
             <Loading fallback={<PageLoader />}>
@@ -869,6 +852,11 @@ const FullApp = () => {
                               >
                                 <Loading fallback={null}>
                                   <DesktopEgressController />
+                                </Loading>
+                              </Show>
+                              <Show when={window.dittoDesktop?.macRunner}>
+                                <Loading fallback={null}>
+                                  <DesktopMacComputeController />
                                 </Loading>
                               </Show>
                               <Loading fallback={null}>

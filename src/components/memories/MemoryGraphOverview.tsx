@@ -46,6 +46,7 @@ const MemoryGraphOverview: Component<{
   const clusterButtons = new Map<number, HTMLButtonElement>()
   let backButton: HTMLButtonElement | undefined = undefined
   let topicsHeading: HTMLHeadingElement | undefined = undefined
+  let topicSearchInput: HTMLInputElement | undefined = undefined
   let bypassCache = false
   const request = createMemo(async () => {
     const kg = activeKgID()
@@ -270,6 +271,9 @@ const MemoryGraphOverview: Component<{
                         aria-hidden="true"
                       />
                       <input
+                        ref={(element) => {
+                          topicSearchInput = element
+                        }}
                         type="search"
                         value={topicSearch()}
                         onInput={(event) =>
@@ -312,7 +316,12 @@ const MemoryGraphOverview: Component<{
                       </p>
                       <button
                         type="button"
-                        onClick={() => setTopicSearch("")}
+                        onClick={() => {
+                          // The button unmounts with the empty state, so hand
+                          // focus back to the search before clearing it.
+                          topicSearchInput?.focus()
+                          setTopicSearch("")
+                        }}
                         class="min-h-11 rounded-lg border border-border px-4 text-sm text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         {t(msg("Clear search"))}

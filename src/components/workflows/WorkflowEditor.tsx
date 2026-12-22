@@ -24,6 +24,7 @@ import { useQueryClient } from "@tanstack/solid-query"
 import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 import { queryData } from "@/lib/queryData"
+import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { hasErrorStatus } from "@/types/errors"
 import { GoalText } from "./GoalText"
 import { readWorkflowRefusal } from "./workflowRefusal"
@@ -1841,14 +1842,9 @@ export const WorkflowEditor: Component<{
   // title instead. A field that took focus itself (a chat draft's "What
   // should change?") keeps it.
   let viewHeading: HTMLHeadingElement | undefined
-  onSettled(() => {
-    const frame = requestAnimationFrame(() => {
-      const active = document.activeElement
-      if (active && active !== document.body && active.isConnected) return
-      if (viewHeading?.isConnected) viewHeading.focus({ preventScroll: true })
-    })
-    return () => cancelAnimationFrame(frame)
-  })
+  onSettled(() =>
+    scheduleRestoreFocusIfDropped(() => viewHeading, { preventScroll: true })
+  )
 
   const showRefusal = (err: unknown) => {
     const raw = workflowInvalidReason(err)
@@ -2583,8 +2579,7 @@ export const WorkflowEditor: Component<{
         <Show when={step.condition}>
           {(condition) => (
             <p class={cn("mb-2", helperText)} data-step-condition>
-              <Show
-                when={condition().otherwise === "stop"}
+              <Switch
                 fallback={
                   <T>
                     Only runs when its condition is met. Otherwise it is
@@ -2592,11 +2587,19 @@ export const WorkflowEditor: Component<{
                   </T>
                 }
               >
-                <T>
-                  Only runs when its condition is met. Otherwise the workflow
-                  stops here.
-                </T>
-              </Show>
+                <Match when={condition().otherwise === "stop"}>
+                  <T>
+                    Only runs when its condition is met. Otherwise the workflow
+                    stops here.
+                  </T>
+                </Match>
+                <Match when={condition().otherwise === "skip_run"}>
+                  <T>
+                    Only runs when its condition is met. Otherwise the whole run
+                    is skipped quietly, with nothing sent.
+                  </T>
+                </Match>
+              </Switch>
             </p>
           )}
         </Show>

@@ -23,7 +23,15 @@ import { useDittoQuery } from "@/lib/useDittoQuery"
 
 const EMPTY_MCP_SERVERS = { servers: [] as MCPServer[] }
 
-export function useMCPServersList(enabled: boolean | Accessor<boolean> = true) {
+export interface UseMCPServersListOptions {
+  refetchOnMount?: boolean | "always"
+  refetchOnWindowFocus?: boolean | "always"
+}
+
+export function useMCPServersList(
+  enabled: boolean | Accessor<boolean> = true,
+  options: UseMCPServersListOptions = {}
+) {
   const { user } = useAuth()
   const query = useDittoQuery({
     queryKey: "mcpServers",
@@ -33,6 +41,8 @@ export function useMCPServersList(enabled: boolean | Accessor<boolean> = true) {
     // the query transitions from disabled to fetching.
     placeholderData: EMPTY_MCP_SERVERS,
     staleTime: 60 * 1000,
+    refetchOnMount: options.refetchOnMount,
+    refetchOnWindowFocus: options.refetchOnWindowFocus,
     enabled,
   })
   return withCachedQueryData(query, () => ["mcpServers", user()?.uid], {
@@ -75,6 +85,7 @@ export function useCreateMCPServer(copy: MutationCopy = {}) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["mcpServers"] })
+      queryClient.invalidateQueries({ queryKey: ["agent-tools"] })
       if (!copy.silent) toast.success(t(msg("MCP server created")))
     },
     onError: (error: Error) => {
@@ -106,6 +117,7 @@ export function useUpdateMCPServer(copy: MutationCopy = {}) {
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ["mcpServers"] })
       queryClient.invalidateQueries({ queryKey: ["mcpServer", variables.id] })
+      queryClient.invalidateQueries({ queryKey: ["agent-tools"] })
       if (!copy.silent) toast.success(t(msg("MCP server updated")))
     },
     onError: (error: Error) => {
@@ -148,6 +160,7 @@ export function useDisconnectMCPServerOAuth() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["mcpServers"] })
+      queryClient.invalidateQueries({ queryKey: ["agent-tools"] })
       toast.success("MCP server disconnected")
     },
     // The copy comes from the error's code and carries its reference; the
@@ -180,6 +193,7 @@ export function useDeleteMCPServer(copy: MutationCopy = {}) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["mcpServers"] })
+      queryClient.invalidateQueries({ queryKey: ["agent-tools"] })
       if (!copy.silent) toast.success(t(msg("MCP server deleted")))
     },
     onError: (error: Error) => {
@@ -245,6 +259,7 @@ export function useRefreshMCPServerTools() {
       const invalidation = queryClient.invalidateQueries({
         queryKey: ["mcpServers"],
       })
+      void queryClient.invalidateQueries({ queryKey: ["agent-tools"] })
       toast.success(formatMCPToolsRefreshSummary(data, t))
       return invalidation
     },

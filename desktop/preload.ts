@@ -9,6 +9,7 @@ import { computerKillSwitchPreload } from "./preloadComputerKillSwitch"
 import { computerPermissionsPreload } from "./preloadComputerPermissions"
 import { computerRelayPreload } from "./preloadComputerRelay"
 import { edgeNodePreload } from "./preloadEdgeNode"
+import { macRunnerPreload } from "./preloadMacRunner"
 import { egressTunnelPreload } from "./preloadEgressTunnel"
 import { localBrowserPreload } from "./preloadLocalBrowser"
 import { securityKeyBridgePreload } from "./preloadSecurityKeyBridge"
@@ -320,6 +321,7 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
   computerRelay: computerRelayPreload,
   localBrowser: localBrowserPreload,
   edgeNode: edgeNodePreload,
+  macRunner: macRunnerPreload,
   egressTunnel: egressTunnelPreload,
   googleMessages: {
     supportsWebPairing: true,
@@ -476,6 +478,9 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
   },
   openPasskeySettings: (): Promise<boolean> =>
     ipcRenderer.invoke("desktop:passkey-settings"),
+  /** Open one chat in a window of its own (focuses it if already open). */
+  openThreadWindow: (threadId: string): Promise<boolean> =>
+    ipcRenderer.invoke("desktop:open-thread-window", threadId),
   openExternal(url: string): Promise<ExternalOpenResult> {
     return ipcRenderer.invoke("desktop:open-external", url)
   },

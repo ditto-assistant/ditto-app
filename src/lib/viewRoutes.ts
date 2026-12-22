@@ -50,6 +50,7 @@ import {
  *   /ai[/:tab], /connections[/:tab], /customize[/:tab]
  *                        retired Customize URLs; they open the same page in
  *                        Settings and are replaced by its /settings URL
+ *   /todos               to-dos (?space=, ?issue=, ?pull= pick what it shows)
  *   /chat/archive        archived conversations
  *   /files/tasks         task execution (legacy /agents redirects here)
  *   /code                Ditto Code mode (the agent-tasks surface's Code view;
@@ -141,6 +142,7 @@ export const VIEW_PATH_HEADS: ReadonlySet<string> = new Set([
   "tasks",
   "agents",
   "automations",
+  "todos",
 ])
 
 /**
@@ -368,6 +370,13 @@ export function parsePathToView(
         settingsTab: null,
         memoriesTab: null,
       }
+    case "todos":
+      return {
+        surface: "todos",
+        threadId: null,
+        settingsTab: null,
+        memoriesTab: null,
+      }
     case "studio":
       return {
         surface: studioPreviewEnabled ? "studio" : "chat",
@@ -553,6 +562,8 @@ export function buildViewPath(args: {
         : "/files"
     case "friends":
       return "/friends"
+    case "todos":
+      return "/todos"
     case "studio":
       return studioPreviewEnabled ? "/studio" : "/"
     case "browser":

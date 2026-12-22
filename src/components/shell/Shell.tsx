@@ -6,6 +6,7 @@ import {
   FLAG_LOCAL_COMPUTERS,
 } from "@/api/features"
 import { detachBrowserChat } from "@/components/desktop/browserChat"
+import { useFloatingChatDrag } from "./useFloatingChatDrag"
 import { dockedBrowserOpen, dockedBrowserWidth } from "@/lib/dockedBrowserState"
 import { createDeferredOpen } from "@/lib/deferredOpen"
 import { useFeature } from "@/hooks/useFeatures"
@@ -49,6 +50,7 @@ import MobileAppMenu from "@/components/shell/MobileAppMenu"
 import SurfaceSkeleton from "@/components/shell/SurfaceSkeleton"
 import StudioSidebar from "./StudioSidebar"
 import StudioHeaderCard from "./StudioHeaderCard"
+import { pageHasHeading } from "./PageHeading"
 import SettingsHeaderSwitcher from "./SettingsHeaderSwitcher"
 import {
   ShellNavigationContext,
@@ -121,6 +123,7 @@ import {
   setRightSidebarFullscreen,
   setRightSidebarOpen,
 } from "@/hooks/useArtifactViewer"
+import { floatingChatYielded } from "./floatingChatYield"
 import { msg, T, useT } from "@/i18n"
 import {
   activateModalFocusTrap,
@@ -515,6 +518,14 @@ export default function Shell(props: ShellProps) {
     () => [nativeChat(), minimized()] as const,
     ([overlay, mini]) => overlay?.update(mini)
   )
+  // An artifact chat open over the full view stands in for the mini chat.
+  const chatYielded = () => floating() && floatingChatYielded()
+  // The floating window can be dragged by its header (FB-151). In the native
+  // browser-chat window the OS window owns the position instead.
+  const floatingDrag = useFloatingChatDrag({
+    element: () => chatMain,
+    enabled: () => floating() && !nativeChat() && !chatYielded(),
+  })
   const docked = () => stageWidth() >= 720 && !floating()
   createEffect(showDockedLocalBrowser, (open) => {
     if (!open) setBrowserFull(false)
@@ -1399,6 +1410,7 @@ export default function Shell(props: ShellProps) {
           data-floating={
             floating() ? (minimized() ? "mini" : "open") : undefined
           }
+          data-chat-yielded={chatYielded() ? "true" : undefined}
           style={{
             "padding-right":
               showDockedLocalBrowser() && !fullBrowser()
@@ -1430,6 +1442,9 @@ export default function Shell(props: ShellProps) {
             id="main-content"
             class="main-content"
             tabindex="-1"
+            style={floatingDrag.style()}
+            data-dragging={floatingDrag.dragging() ? "true" : undefined}
+            inert={chatYielded() ? true : undefined}
           >
             <Show when={floating()}>
               <button
@@ -1439,7 +1454,12 @@ export default function Shell(props: ShellProps) {
                 aria-label={
                   minimized() ? t(msg("Open chat")) : t(msg("Minimize chat"))
                 }
-                onClick={() => setMinimized(!minimized())}
+                title={t(msg("Drag to move. Arrow keys move it too."))}
+                {...floatingDrag.handlers}
+                onClick={() => {
+                  if (floatingDrag.consumeClick()) return
+                  setMinimized(!minimized())
+                }}
               >
                 {minimized() ? (
                   <MessageCircle size={17} />
@@ -2033,6 +2053,7 @@ function ShellHeader(props: {
         memories: "Memories",
         "new-chat": "Chats",
         temporary: "Temporary chat",
+        todos: "To-dos",
         // Desktop renders SettingsHeaderSwitcher instead.
         settings: "Settings",
         archived: "Archive",
@@ -2348,7 +2369,13 @@ function ShellHeader(props: {
           </button>
         </Show>
         <div class="studio-breadcrumbs">
-          <h1 data-header-page-title>
+          {/* The role changes in place: swapping the element would remount the
+              details button and drop its focus. */}
+          <div
+            data-header-page-title
+            role={pageHasHeading() ? undefined : "heading"}
+            aria-level={pageHasHeading() ? undefined : 1}
+          >
             <Show
               when={detailsFromTitle()}
               fallback={
@@ -2411,7 +2438,7 @@ function ShellHeader(props: {
                 </Show>
               </button>
             </Show>
-          </h1>
+          </div>
         </div>
       </div>
       <Show when={props.isDesktop} fallback={trailingControls()}>

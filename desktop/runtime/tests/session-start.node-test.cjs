@@ -619,3 +619,44 @@ test("fleet starts respect device consent and forward a distinct frame to the bu
   state.grant = null;
   assert.equal((await host.start(request())).ok, false);
 });
+
+test("chat mode sessions start with zero configured projects and forward gemini + sessionMode", async (t) => {
+  const { host, attachment, calls } = setup(t, { projects: [] });
+  host.attach(attachment, {});
+  await host.refresh({ force: true });
+
+  const request = frame({
+    harness: "gemini",
+    project: "__ditto_chat__",
+    sessionMode: "chat",
+    inference: "native",
+    title: "Daily briefing",
+  });
+  const result = await host.start(request);
+  assert.equal(result.ok, true);
+  assert.equal(result.sessionId, `session-${request.requestId.slice(0, 8)}`);
+
+  const starts = calls().filter((entry) => entry.command === "host start");
+  assert.equal(starts.length, 1);
+  assert.deepEqual(starts[0].argv, ["host", "start"]);
+  assert.equal(starts[0].frame.harness, "gemini");
+  assert.equal(starts[0].frame.project, "__ditto_chat__");
+  assert.equal(starts[0].frame.sessionMode, "chat");
+  assert.equal(starts[0].frame.inference, "native");
+
+  const [session] = host.status().sessions;
+  assert.equal(session.harness, "gemini");
+  assert.equal(session.harnessName, "Gemini");
+  assert.equal(session.project, "__ditto_chat__");
+  assert.equal(session.sessionMode, "chat");
+
+  const badMode = await host.start(frame({ sessionMode: "hybrid" }));
+  assert.equal(badMode.ok, false);
+  assert.equal(badMode.error.code, "invalid_request");
+
+  host.stopAll();
+  await waitFor(
+    () => host.status().sessions.every((entry) => entry.status === "ended"),
+    "chat session to stop",
+  );
+});
