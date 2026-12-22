@@ -184,3 +184,64 @@ it("retains setup for accounts outside Sovereign", () => {
   mount()
   expect(screen.getByText("Legacy setup")).toBeTruthy()
 })
+
+it("creates a private address, reopens it and clears the editor on lock", async () => {
+  let raw = ""
+  let source = ""
+  const save = vi.fn(
+    async (_name: string, value: string, _id: unknown, tag: string) => {
+      raw = value
+      source = tag
+      return "address"
+    }
+  )
+  state.open.mockResolvedValue({
+    save,
+    reveal: async () => raw,
+    list: async () => (raw ? [{ id: "address", name: "Home", source }] : []),
+    close: state.close,
+  })
+  mount()
+  const input = screen.getByLabelText(/Vault passphrase or recovery code/)
+  fireEvent.input(input, { target: { value: "synthetic password" } })
+  flush()
+  fireEvent.submit(input.closest("form")!)
+  fireEvent.click(await screen.findByText("Address"))
+  flush()
+  fireEvent.input(screen.getByLabelText("Item name"), {
+    target: { value: "Home" },
+  })
+  fireEvent.input(screen.getByLabelText("City"), {
+    target: { value: "Portland" },
+  })
+  flush()
+  fireEvent.click(screen.getByText("Save item"))
+  await waitFor(() => expect(save).toHaveBeenCalledOnce())
+  expect(JSON.parse(raw)).toEqual({
+    fields: [{ label: "City", value: "Portland" }],
+    agents: [],
+  })
+  fireEvent.click(await screen.findByText(/Manage/))
+  await screen.findByDisplayValue("Portland")
+  fireEvent.click(screen.getByText("Lock now"))
+  flush()
+  expect(screen.queryByDisplayValue("Portland")).toBeNull()
+})
+it("leaves the vault unlocked when a paired client saved an unsupported profile", async () => {
+  state.open.mockResolvedValue({
+    list: async () => [
+      { name: "Future", source: "profile:v1:Address:test", id: "future" },
+    ],
+    reveal: async () => JSON.stringify({ future: true }),
+    close: state.close,
+  })
+  mount()
+  const input = screen.getByLabelText(/Vault passphrase or recovery code/)
+  fireEvent.input(input, { target: { value: "synthetic password" } })
+  flush()
+  fireEvent.submit(input.closest("form")!)
+  fireEvent.click(await screen.findByText(/Manage/))
+  await screen.findByText("This item cannot be edited on this device.")
+  expect(screen.getByText("Delete")).toBeTruthy()
+  expect(state.close).not.toHaveBeenCalled()
+})

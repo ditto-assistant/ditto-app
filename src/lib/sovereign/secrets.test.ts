@@ -94,6 +94,15 @@ describe("one vault", () => {
     expect(await peer.list()).toEqual([{ id, name: "Synthetic login" }])
     expect(await peer.reveal(id)).toBe("synthetic sensitive value")
     await peer.save("Renamed", "changed synthetic value", id)
+    await expect(
+      vault.save(
+        "Stale",
+        "replacement",
+        id,
+        undefined,
+        "synthetic sensitive value"
+      )
+    ).rejects.toThrow("Item changed")
     expect(await vault.reveal(id)).toBe("changed synthetic value")
     const other = { ...browser, store: createMemoryDeviceStore() }
     await expect(
