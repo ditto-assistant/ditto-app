@@ -12223,6 +12223,8 @@ export const ArtifactBody: Component<{
         {(() => {
           const meta = () =>
             props.artifact.metadata as Record<string, unknown> | undefined
+          const projectDir = () =>
+            deployableArtifactProjectTarget(props.artifact)?.projectDir
           return (
             <div class="flex h-full flex-col">
               <div class="flex items-center gap-2 border-b border-border bg-muted/30 px-4 py-2">
@@ -12235,6 +12237,17 @@ export const ArtifactBody: Component<{
                   </span>
                 </Show>
                 <Show when={serviceUrl()}>
+                  <Show
+                    when={
+                      !projectDir() &&
+                      meta()?.projectType !== "code" &&
+                      (props.onRedeployProject || props.onUnpublishProject)
+                    }
+                  >
+                    <span role="status" class="text-xs text-muted-foreground">
+                      <T>Project folder missing. Publishing is unavailable.</T>
+                    </span>
+                  </Show>
                   <div class="ml-auto">
                     <DropdownMenu>
                       <DropdownMenuTrigger
@@ -12253,35 +12266,28 @@ export const ArtifactBody: Component<{
                           <ExternalLink class="h-4 w-4" />
                           <T>Copy app URL</T>
                         </DropdownMenuItem>
-                        <Show when={props.onRedeployProject}>
+                        <Show when={props.onRedeployProject && projectDir()}>
                           <DropdownMenuItem
                             disabled={props.projectActionsDisabled}
                             onClick={() => {
-                              const projectDir = meta()?.projectDir as
-                                | string
-                                | undefined
-                              if (!projectDir) return
-                              void props.onRedeployProject!(projectDir)
+                              const dir = projectDir()
+                              if (!dir) return
+                              void props.onRedeployProject!(dir)
                             }}
                           >
                             <RefreshCw class="h-4 w-4" />
                             <T>Publish changes</T>
                           </DropdownMenuItem>
                         </Show>
-                        <DropdownMenuSeparator />
-                        <Show when={props.onUnpublishProject}>
+                        <Show when={props.onUnpublishProject && projectDir()}>
+                          <DropdownMenuSeparator />
                           <DropdownMenuItem
                             variant="destructive"
                             disabled={props.projectActionsDisabled}
                             onClick={() => {
-                              const projectDir = meta()?.projectDir as
-                                | string
-                                | undefined
-                              if (!projectDir || !serviceUrl()) return
-                              void props.onUnpublishProject!(
-                                projectDir,
-                                serviceUrl()!
-                              )
+                              const dir = projectDir()
+                              if (!dir || !serviceUrl()) return
+                              void props.onUnpublishProject!(dir, serviceUrl()!)
                             }}
                           >
                             <X class="h-4 w-4" />
