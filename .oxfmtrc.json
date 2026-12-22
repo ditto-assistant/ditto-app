@@ -17,8 +17,6 @@
     "desktop/transport/HostProcess.ts",
     "desktop/transport/tailscale*.ts",
     "desktop/transport/remote*.ts",
-    "desktop/transport/relayUrl*.ts",
-    "desktop/transport/connectAuth*.ts",
     "dist-electron/**",
     "release/**",
     ".agents/**",

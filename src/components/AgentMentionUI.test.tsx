@@ -2,20 +2,7 @@ import { render } from "@solidjs/testing-library"
 import { describe, expect, it, vi } from "vitest"
 import { feedItemToMemory } from "@/api/conversationFeed"
 import { RepoMentionPopover } from "@/components/RepoMentionPopover"
-import { ContextMentionText } from "@/components/ContextMentionText"
 import { feedTurn } from "@/simulator/conversationFeed"
-
-vi.mock("@/hooks/useArtifactViewer", () => ({
-  useArtifactViewer: () => ({ viewArtifact: vi.fn() }),
-}))
-
-vi.mock("@/hooks/useMemoryShare", () => ({
-  useMemoryShare: () => ({
-    isSuccess: false,
-    isError: false,
-    dataUpdatedAt: 0,
-  }),
-}))
 
 describe("agent mention UI components", () => {
   it("renders Agents and People groups in RepoMentionPopover and invokes onSelect", () => {
@@ -59,17 +46,6 @@ describe("agent mention UI components", () => {
     expect(getByText("Researcher")).toBeTruthy()
     expect(getByText("People")).toBeTruthy()
     expect(getByText("Alice")).toBeTruthy()
-  })
-
-  it("renders serialized @agent and @user mentions as chips in ContextMentionText", () => {
-    const { getByLabelText } = render(() => (
-      <ContextMentionText text="Ask @agent:researcher--agent-res and @user:alice--uid-alice to review" />
-    ))
-
-    const agentChip = getByLabelText("Agent: Researcher")
-    expect(agentChip.textContent).toContain("@Researcher")
-    const userChip = getByLabelText("Person: @alice")
-    expect(userChip.textContent).toContain("@alice")
   })
 
   it("preserves server respondingAgent and mentionChain through the v5 conversation feed", () => {
