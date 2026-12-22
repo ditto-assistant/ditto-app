@@ -1606,7 +1606,7 @@ vi.mock("@/components/ui/dropdown-menu", async () => {
 const mockDeferRichEditorRef = vi.hoisted(() => ({ value: false }))
 
 vi.mock("@/components/composer/ComposerRichEditor", async () => {
-  const { createSignal, For, onSettled, Show } = await import("solid-js")
+  const { createSignal, For, onSettled } = await import("solid-js")
   return {
     ComposerRichEditor: (props: {
       ref?: (el: HTMLTextAreaElement) => void
@@ -1673,26 +1673,19 @@ vi.mock("@/components/composer/ComposerRichEditor", async () => {
       }
       return (
         <>
-          {/* Stands in for the rich editor's inline chips. */}
+          {/* Marks mentions the way buildMentionDecorations does. */}
           <For
             each={(props.mentions ?? []).filter((mention) =>
               text().includes(mention.displayToken)
             )}
           >
             {(mention) => (
-              <span data-composer-mention>
-                <span
-                  data-memory-share-id={
-                    mention.mention.type === "memory"
-                      ? mention.mention.id
-                      : undefined
-                  }
-                >
-                  {mention.displayToken}
-                </span>
-                <Show when={mention.iconUrl}>
-                  {(iconUrl) => <img src={iconUrl()} alt="" />}
-                </Show>
+              <span
+                data-composer-mention=""
+                data-mention-kind={mention.mention.type}
+                data-mention-token={mention.displayToken}
+              >
+                {mention.displayToken}
               </span>
             )}
           </For>
@@ -5522,7 +5515,7 @@ describe("SendMessage", () => {
       await waitFor(() => expect(textarea.value).toBe("Use @Notion "))
       const prettyMention = document.querySelector("[data-composer-mention]")
       expect(prettyMention).toHaveTextContent("Notion")
-      expect(prettyMention?.querySelector("img")).toBeInTheDocument()
+      expect(prettyMention).toHaveAttribute("data-mention-kind", "app")
       expect(textarea).toHaveAttribute("data-has-composer-mentions", "true")
 
       textarea.setSelectionRange(textarea.value.length, textarea.value.length)
@@ -15060,7 +15053,7 @@ describe("SendMessage", () => {
 
       const memoryChip = () =>
         document.querySelector(
-          `[data-composer-mention] [data-memory-share-id="${SHARE_ID}"]`
+          `[data-composer-mention][data-mention-kind="memory"][data-mention-token="${TOKEN}"]`
         )
 
       beforeEach(() => {
