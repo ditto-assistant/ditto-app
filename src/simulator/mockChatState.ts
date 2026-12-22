@@ -1964,20 +1964,21 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
                   ) === "empty"
                     ? []
                     : [
-                    { kind: "approval", id: "sim-away-1" },
-                    { kind: "approval", id: "sim-away-2" },
-                    {
-                      kind: "reply",
-                      id: "external:telegram-sim-1",
-                      provider: "Telegram",
-                      label: "Launch crew",
-                    },
-                    {
-                      kind: "job",
-                      id: "sim-job-001",
-                      label: "Agent task updates",
-                    },
-                  ]).map((item, i) => ({
+                        { kind: "approval", id: "sim-away-1" },
+                        { kind: "approval", id: "sim-away-2" },
+                        {
+                          kind: "reply",
+                          id: "external:telegram-sim-1",
+                          provider: "Telegram",
+                          label: "Launch crew",
+                        },
+                        {
+                          kind: "job",
+                          id: "sim-job-001",
+                          label: "Agent task updates",
+                        },
+                      ]
+                  ).map((item, i) => ({
                     ...item,
                     state:
                       sessionStorage.getItem("sim-away-" + i) === "skip"
