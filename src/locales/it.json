@@ -8203,7 +8203,6 @@
   "Health": "Salute",
   "Healthy": "Sano",
   "Hear each page title once": "Ascolta ogni titolo di pagina una sola volta",
-  "Hear search results as you navigate": "Ascolta i risultati di ricerca mentre navighi",
   "Hear the Needs you count clearly": "Ascolta chiaramente il conteggio di «Esigenze tue»",
   "Hear which agent you're messaging": "Scopri con quale agente stai comunicando",
   "Hear which app each connection button belongs to": "Scopri a quale app appartiene ciascun pulsante di connessione",
@@ -14676,7 +14675,6 @@
   "Search messages and browse shared files": "Cerca messaggi e sfoglia i file condivisi",
   "Search models": "Cerca modelli",
   "Search models…": "Cerca modelli…",
-  "Search more accessibly": "Cerca in modo più accessibile",
   "Search names, usernames, or email": "Cerca nomi, nomi utente o e-mail",
   "Search now finds relevant memories through your subject graph, not just keyword matching. If Ditto knows a subject related to your search, it pulls in all linked memories automatically.": "Ora la ricerca trova le memorie pertinenti attraverso il tuo grafo degli argomenti, non solo tramite la corrispondenza delle parole chiave. Se Ditto conosce un argomento correlato alla tua ricerca, include automaticamente tutte le memorie collegate.",
   "Search older messages": "Cerca messaggi meno recenti",
@@ -17201,7 +17199,6 @@
   "The Scripts screen has been replaced by the Memory Dashboard, making it easier to find and revisit your conversations.": "La schermata Script è stata sostituita dalla Dashboard delle memorie, rendendo più facile trovare e rivedere le tue conversazioni.",
   "The scroll-to-bottom button now appears on desktop when content overflows, not just on mobile devices.": "Il pulsante per scorrere fino in fondo ora appare sul desktop quando il contenuto supera lo spazio disponibile, non solo sui dispositivi mobili.",
   "The search palette now explains when you haven’t searched memory content yet instead of saying there are no results. Press Enter to search memories when there is nothing else to open.": "La tavolozza di ricerca ora spiega quando non hai ancora cercato nei contenuti della memoria, invece di indicare che non ci sono risultati. Premi Invio per cercare nelle memorie quando non c'è altro da aprire.",
-  "The Search panel now announces the highlighted result and the result count to assistive technology, making it easier to follow your place as results load across sections.": "Il pannello di ricerca ora annuncia il risultato evidenziato e il numero di risultati alle tecnologie assistive, rendendo più facile seguire la propria posizione mentre i risultati vengono caricati nelle varie sezioni.",
   "The secret is encrypted by Ditto and never shown again.": "Il segreto è crittografato da Ditto e non verrà più mostrato.",
   "The selected accounts receive the same permissions. Each account approves using its own sign-in on this browser.": "Gli account selezionati ricevono le stesse autorizzazioni. Ogni account approva usando il proprio accesso su questo browser.",
   "The selected agent and chat now have a clearer highlight in the sidebar, making it easier to tell which conversation is open.": "L'agente e la chat selezionati ora sono evidenziati più chiaramente nella barra laterale, rendendo più facile capire quale conversazione è aperta.",
@@ -19551,7 +19548,7 @@
   "Workflow Run cards now keep their status and dismissal state consistent as live updates arrive. Repeated clicks and delayed updates are less likely to undo a completed action or show an outdated result.": "Le schede delle esecuzioni dei flussi di lavoro ora mantengono coerenti lo stato e lo stato di chiusura quando arrivano aggiornamenti in tempo reale. È meno probabile che clic ripetuti e aggiornamenti ritardati annullino un'azione completata o mostrino un risultato obsoleto.",
   "Workflow run cards show status and results in chat, with inline approval prompts so you can review each action before confirming it. Workflow details also make it easier to review run history.": "Le schede delle esecuzioni dei workflow mostrano lo stato e i risultati nella chat, con richieste di approvazione integrate che ti consentono di esaminare ogni azione prima di confermarla. I dettagli del workflow facilitano inoltre l’esame della cronologia delle esecuzioni.",
   "Workflow runs": "Esecuzioni dei workflow",
-  "Workflow runs in chat now show the active step and its position in the workflow, so you can follow progress as it happens. On narrow screens, step progress is easier to view alongside the run controls.": "Le esecuzioni del flusso di lavoro nella chat ora mostrano il passaggio attivo e la sua posizione nel flusso di lavoro, così puoi seguire l'avanzamento man mano che avviene. Sui display più stretti, è più facile visualizzare l'avanzamento dei passaggi insieme ai controlli dell'esecuzione.",
+  "Workflow runs in chat now show the active step and its position in the workflow, so you can follow progress as it happens. On narrow screens, step progress is easier to view alongside the run controls.": "Le esecuzioni dei flussi di lavoro nella chat ora mostrano il passaggio attivo e la sua posizione nel flusso di lavoro, così puoi seguire l'avanzamento in tempo reale. Sugli schermi stretti, è più facile visualizzare l'avanzamento dei passaggi accanto ai controlli dell'esecuzione.",
   "Workflow saved": "Flusso di lavoro salvato",
   "Workflow saved, but your choice could not be recorded. Try again.": "Workflow salvato, ma non è stato possibile registrare la tua scelta. Riprova.",
   "Workflow scheduled": "Flusso di lavoro pianificato",
@@ -20181,5 +20178,8 @@
   "Zoom In": "Ingrandisci",
   "Zoom level": "Livello di zoom",
   "Zoom out": "Rimpicciolisci",
-  "Zoom Out": "Rimpicciolisci"
+  "Zoom Out": "Rimpicciolisci",
+  "Hear search results as you navigate": "Ascolta i risultati di ricerca mentre navighi",
+  "Search more accessibly": "Cerca in modo più accessibile",
+  "The Search panel now announces the highlighted result and the result count to assistive technology, making it easier to follow your place as results load across sections.": "Il pannello di ricerca ora annuncia il risultato evidenziato e il numero di risultati alle tecnologie assistive, rendendo più facile seguire la propria posizione mentre i risultati vengono caricati nelle varie sezioni."
 }
