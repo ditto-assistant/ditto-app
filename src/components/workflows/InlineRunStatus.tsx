@@ -39,7 +39,8 @@ import {
 } from "@/lib/workflowQuestion"
 import { insetBox, SecondaryAction, textActionLook } from "./WorkflowActions"
 import { openWorkflowTarget } from "./workflowNavigation"
-import { T, useT } from "@/i18n"
+import AgentProgressLine from "@/components/chat-message/AgentProgressLine"
+import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { DittoHTTPError } from "@/types/errors"
@@ -55,6 +56,7 @@ const PREVIEW_CHARS = 900
 export const InlineRunStatus: Component<{
   recipeId: string
   runId: string
+  totalSteps?: number
   // A delivered question owns only its own step. The original chat-started
   // card follows the whole run, including each subsequent question.
   delivery?: WorkflowQuestionDelivery
@@ -86,6 +88,29 @@ export const InlineRunStatus: Component<{
     steps().find(
       (s) => s.status === "running" || s.status === "awaiting_approval"
     )
+  // The outline is the plan, stepRuns is only the history so far.
+  const progress = createMemo(() => {
+    if (status() !== "running" || pendingQuestion(data())) return
+    const step = current()
+    if (step && step.status !== "running") return
+    const total = props.totalSteps ?? 0
+    const position = step ? step.position + 1 : 0
+    const known = position > 0 && position <= total
+    const previous = steps().findLast((s) => s.status === "completed" && s.name)
+    return {
+      summary: step?.name || t(msg("Running…")),
+      detail: previous
+        ? t(msg("Completed {{step}}"), { step: previous.name })
+        : known
+          ? undefined
+          : t(msg("Workflow in progress")),
+      icons: [],
+      updateId: steps().length,
+      at: run.dataUpdatedAt,
+      step: known ? position : undefined,
+      total: known ? total : undefined,
+    }
+  })
   const saved = createMemo(() =>
     findSavedFiles(steps(), data()?.actions ?? [], data()?.events ?? [])
   )
@@ -196,7 +221,10 @@ export const InlineRunStatus: Component<{
 
   return (
     <div
-      class={cn("mt-3 min-w-0 [overflow-wrap:anywhere]", insetBox)}
+      class={cn(
+        "mt-3 min-w-0 [overflow-wrap:anywhere]",
+        !progress() && insetBox
+      )}
       aria-live="polite"
       data-workflow-run-id={props.runId}
       data-workflow-step-run-id={
@@ -221,6 +249,9 @@ export const InlineRunStatus: Component<{
         <Show when={detail() && !data()}>
           <T>This question is no longer available.</T>
         </Show>
+        <Show when={progress()}>
+          {(live) => <AgentProgressLine progress={live()} />}
+        </Show>
         <div
           class={[
             "flex-wrap items-center justify-between gap-x-2 gap-y-1",
@@ -229,8 +260,10 @@ export const InlineRunStatus: Component<{
           hidden={hideHeader()}
         >
           <span
+            hidden={!!progress()}
             class={[
-              "flex min-w-0 gap-1.5 text-sm",
+              "min-w-0 gap-1.5 text-sm",
+              { flex: !progress() },
               {
                 "items-center": !failureLine(),
                 // A failure's sentence wraps; its icon stays on the first line.

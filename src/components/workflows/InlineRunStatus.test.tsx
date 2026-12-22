@@ -100,6 +100,38 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe("InlineRunStatus", () => {
+  it("shows the live workflow step in the chat progress card", () => {
+    mocks.run = {
+      id: "run-1",
+      recipeId: "r1",
+      status: "running",
+      stepRuns: [
+        step(null),
+        {
+          ...step(null, "running"),
+          id: "s2",
+          name: "Check updates",
+          position: 1,
+        },
+      ],
+    }
+    render(() => <InlineRunStatus recipeId="r1" runId="run-1" totalSteps={3} />)
+    const bar = screen.getByRole("progressbar", { name: "Check updates" })
+    expect(bar).toHaveAttribute("aria-valuenow", "2")
+    expect(bar).toHaveAttribute("aria-valuemax", "3")
+    expect(screen.getByRole("button", { name: "Open run" })).toBeVisible()
+  })
+
+  it("does not guess a step count when the outline is missing", () => {
+    mocks.run = {
+      id: "run-1",
+      recipeId: "r1",
+      status: "running",
+      stepRuns: [step(null, "running")],
+    }
+    render(() => <InlineRunStatus recipeId="r1" runId="run-1" />)
+    expect(screen.getByRole("progressbar")).not.toHaveAttribute("aria-valuenow")
+  })
   it("never shows a sibling run from another workflow", () => {
     mocks.run = {
       id: "run-1",

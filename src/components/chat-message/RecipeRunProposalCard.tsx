@@ -376,6 +376,7 @@ export const RecipeRunProposalCard: Component<{
               <InlineRunStatus
                 recipeId={props.proposal.recipeId}
                 runId={id()}
+                totalSteps={summary().length}
               />
             )}
           </Show>
