@@ -243,6 +243,7 @@ import {
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import ConnectorTranscript from "./ConnectorTranscript"
 import { parseConnectorToolMessages } from "@/lib/connectorToolMessages"
+import PixelTyping from "@/components/pixel3d/PixelTyping"
 import { useThinkingAgentName } from "./thinkingAgentContext"
 import {
   SaveAsWorkflowButton,
@@ -5216,9 +5217,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   role="status"
                   aria-label={t(msg("Ditto is replying"))}
                 >
-                  <span />
-                  <span />
-                  <span />
+                  <PixelTyping>
+                    <span />
+                    <span />
+                    <span />
+                  </PixelTyping>
                 </div>
               }
             >

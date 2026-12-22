@@ -1,0 +1,1009 @@
+import * as THREE from "three"
+import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js"
+import type { PixelRenderVals } from "@/components/chat/pixelEngine"
+import { inkFor, outline, type Outline, type RigState, tone } from "./rig"
+
+/**
+ * Pixel as a real 3D model.
+ *
+ * - Body: the head outline spun around its vertical axis, so every 2D head
+ *   shape has a matching 3D body.
+ * - Face: the production face paths, painted on a texture and projected onto
+ *   the front of the body. The eyes are exactly the ones Pixel already has.
+ * - Limbs: rounded bars that run deep into the body, so joints have no seams.
+ * - Look: hard two-tone shading, a lit edge, a dark outline (each part's shell
+ *   turned inside out) and real shadows from the arms onto the body.
+ *
+ * Units match the 2D artwork (the body is about 88 wide). The origin is on
+ * the ground between the feet, +y is up and +z faces the camera.
+ */
+
+const DEG = Math.PI / 180
+const OUTLINE = 1.9
+type TubeSpec = {
+  radius: number
+  /** Roundness of the hand or foot end. */
+  corner: number
+  /** Extra width where the limb leaves the body, like a soft shoulder. */
+  flare: number
+  /** Length hidden inside the body. */
+  root: number
+  /** How far past the body its shading carries on into the limb. */
+  blend: number
+}
+const ARM = { len: 22, radius: 7.4, corner: 5, flare: 3.2, root: 9, blend: 8.5 }
+const LEG = { len: 14.4, radius: 8, corner: 5, flare: 1, root: 7, blend: 4.5 }
+
+// ── Geometry ─────────────────────────────────────────────────────────────
+/** Points along and around a limb. Small Pixels get by with half as many. */
+type Detail = { rows: number; seg: number }
+const FINE: Detail = { rows: 34, seg: 28 }
+const COARSE: Detail = { rows: 22, seg: 18 }
+
+/** The body as an ellipsoid, close enough to borrow its surface direction. */
+type BodyShape = { centre: number; half: number; tall: number }
+
+/** How sharply a limb may turn. At 1 its inner side folds into itself. */
+const SHARPEST = 0.72
+/** The sharpest turn along a curve, outside the part hidden in the body. */
+function sharpness({ v0, v1, v2, v3 }: THREE.CubicBezierCurve3, k: number) {
+  let worst = 0
+  for (let i = 0; i < 3; i++) {
+    const [a, b, c, d] = [v0, v1, v2, v3].map((v) => v.getComponent(i))
+    // Pulled toward the straight line by `k`.
+    const e = b + (a + (d - a) / 3 - b) * k
+    const f = c + (a + ((d - a) * 2) / 3 - c) * k
+    BEND[i] = [3 * (e - a), 6 * (f - 2 * e + a), 3 * (d - 3 * f + 3 * e - a)]
+  }
+  for (let t = 0.2; t <= 1.001; t += 0.05) {
+    BEND.forEach(([a, b, c], i) => {
+      velocity.setComponent(i, a + b * t + c * t * t)
+      turning.setComponent(i, b + 2 * c * t)
+    })
+    const speed = Math.max(0.5, velocity.length())
+    worst = Math.max(worst, turning.cross(velocity).length() / speed ** 3)
+  }
+  return worst
+}
+/** Straightens a limb just enough that it never folds over itself. */
+function unkink(curve: THREE.CubicBezierCurve3, radius: number) {
+  const most = SHARPEST / radius
+  if (sharpness(curve, 0) <= most) return
+  let [low, high] = [0, 1]
+  for (let i = 0; i < 7; i++) {
+    const k = (low + high) / 2
+    if (sharpness(curve, k) > most) low = k
+    else high = k
+  }
+  const { v0, v1, v2, v3 } = curve
+  v1.lerp(at.copy(v0).lerp(v3, 1 / 3), high)
+  v2.lerp(at.copy(v0).lerp(v3, 2 / 3), high)
+}
+
+/** A limb that can bend: a tube whose points are laid along a curve. */
+class LimbTube {
+  readonly geometry = new THREE.BufferGeometry()
+  /** Same points, but with true surface directions, for the outline. */
+  readonly shell = new THREE.BufferGeometry()
+  readonly curve = new THREE.CubicBezierCurve3()
+  private readonly pos: THREE.Float32BufferAttribute
+  private readonly past: Float32Array
+
+  constructor(
+    private readonly spec: TubeSpec,
+    private readonly detail: Detail
+  ) {
+    const { rows, seg } = detail
+    this.past = new Float32Array(rows)
+    this.pos = new THREE.Float32BufferAttribute(
+      new Float32Array((rows * seg + 2) * 3),
+      3
+    )
+    const idx: number[] = []
+    const start = rows * seg
+    const last = (rows - 1) * seg
+    for (let j = 0; j < seg; j++) {
+      const k = (j + 1) % seg
+      idx.push(start, k, j, start + 1, last + j, last + k)
+      for (let a = 0; a < last; a += seg) {
+        const b = a + seg
+        idx.push(a + j, a + k, b + j, b + j, a + k, b + k)
+      }
+    }
+    for (const g of [this.geometry, this.shell]) {
+      g.setAttribute("position", this.pos)
+      g.setIndex(idx)
+    }
+    this.curve.arcLengthDivisions = 40
+  }
+
+  /** Call after moving the curve. */
+  update(body: BodyShape) {
+    const { curve, pos, past } = this
+    const { rows, seg } = this.detail
+    const { radius, corner, flare, root, blend } = this.spec
+    unkink(curve, radius)
+    curve.updateArcLengths()
+    const total = curve.getLength()
+    // Any starting sideways direction works; it is carried along the curve so
+    // the tube never twists.
+    curve.getTangentAt(0, tangent)
+    across.set(0, 0, 1).cross(tangent)
+    if (across.lengthSq() < 0.01) across.set(1, 0, 0).cross(tangent)
+    for (let i = 0; i < rows; i++) {
+      // Plenty of rows go to the rounded hand end.
+      const t = i / (rows - 1)
+      const left =
+        t < 0.6
+          ? total - ((total - corner) * t) / 0.6
+          : corner * (1 - Math.sin(((t - 0.6) / 0.4) * (Math.PI / 2)))
+      const u = 1 - left / total
+      curve.getPointAt(u, at)
+      curve.getTangentAt(u, tangent)
+      across.addScaledVector(tangent, -across.dot(tangent)).normalize()
+      other.crossVectors(tangent, across)
+      past[i] = Math.max(0, total * u - root)
+      const joint = 1 - THREE.MathUtils.smoothstep(past[i], 0, 10)
+      const inset = Math.max(0, corner - left)
+      const r =
+        radius -
+        corner +
+        Math.sqrt(Math.max(0, corner * corner - inset * inset)) +
+        flare * joint * joint
+      for (let j = 0; j < seg; j++) {
+        const a = (j / seg) * 2 * Math.PI
+        const c = Math.cos(a) * r
+        const d = Math.sin(a) * r
+        pos.setXYZ(
+          i * seg + j,
+          at.x + across.x * c + other.x * d,
+          at.y + across.y * c + other.y * d,
+          at.z + across.z * c + other.z * d
+        )
+      }
+    }
+    pos.setXYZ(rows * seg, curve.v0.x, curve.v0.y, curve.v0.z)
+    pos.setXYZ(rows * seg + 1, curve.v3.x, curve.v3.y, curve.v3.z)
+    pos.needsUpdate = true
+    this.shell.computeVertexNormals()
+
+    // Near the joint, face the light the way the body does. The shading then
+    // runs straight from one into the other, with no line between them.
+    const real = this.shell.getAttribute("normal") as THREE.BufferAttribute
+    let soft = this.geometry.getAttribute("normal") as THREE.BufferAttribute
+    if (!soft) {
+      soft = new THREE.Float32BufferAttribute(
+        new Float32Array(pos.count * 3),
+        3
+      )
+      this.geometry.setAttribute("normal", soft)
+    }
+    const flat = (body.half / body.tall) ** 2
+    for (let v = 0; v < pos.count; v++) {
+      const row =
+        v < rows * seg ? Math.floor(v / seg) : v === rows * seg ? 0 : -1
+      const keep =
+        row < 0 ? 1 : THREE.MathUtils.smoothstep(past[row], blend * 0.2, blend)
+      at.fromBufferAttribute(real, v)
+      if (keep < 1) {
+        other
+          .set(pos.getX(v), (pos.getY(v) - body.centre) * flat, pos.getZ(v))
+          .normalize()
+        at.lerp(other, 1 - keep).normalize()
+      }
+      soft.setXYZ(v, at.x, at.y, at.z)
+    }
+    soft.needsUpdate = true
+  }
+
+  dispose() {
+    this.geometry.dispose()
+    this.shell.dispose()
+  }
+}
+
+type Row = { y: number; x: number; r: number }
+
+/** Measures the outline finely enough to give a smooth surface. */
+function profile(o: Outline): { rows: Row[]; ear?: [number, number] } {
+  const mid = o.x + o.w / 2
+  // A dip in the middle of the top edge means the shape has ears.
+  let crown = o.y
+  while (!o.inside(mid, crown + 0.05) && crown < o.y + o.h) crown += 0.1
+  const eared = crown > o.y + 5
+  const top = eared ? crown : o.y
+  const widest = o.edges(o.y + o.h / 2)
+  const edge = (y: number, from: number, to: number) => {
+    let a = from
+    let b = to
+    for (let i = 0; i < 18; i++) {
+      const m = (a + b) / 2
+      if (o.inside(m, y)) a = m
+      else b = m
+    }
+    return a
+  }
+  const N = 72
+  const h = o.y + o.h - top
+  const rows: Row[] = []
+  for (let i = 1; i < N; i++) {
+    const y = top + (h * (1 - Math.cos((Math.PI * i) / N))) / 2
+    // Rounded rows near the top can miss the middle on lopsided shapes.
+    let c = (widest[0] + widest[1]) / 2
+    if (!o.inside(c, y)) {
+      const [l, r] = o.edges(y)
+      c = (l + r) / 2
+    }
+    const l = edge(y, c, o.x - 1)
+    const r = edge(y, c, o.x + o.w + 1)
+    rows.push({ y, x: (l + r) / 2, r: (r - l) / 2 })
+  }
+  if (eared) {
+    // Round the scalp off underneath the ears.
+    const join = crown + 11
+    const at = rows.find((row) => row.y >= join)?.r ?? 30
+    for (const row of rows) {
+      if (row.y >= join) break
+      row.x = mid
+      row.r = at * Math.sqrt(1 - ((join - row.y) / (join - top)) ** 2)
+    }
+  }
+  // Take out the last of the measuring noise.
+  for (let pass = 0; pass < 2; pass++) {
+    const r = rows.map((row) => row.r)
+    for (let i = 1; i < rows.length - 1; i++)
+      rows[i].r = (r[i - 1] + 2 * r[i] + r[i + 1]) / 4
+  }
+  return { rows, ear: eared ? [o.edges(o.y + 1)[0], o.y] : undefined }
+}
+
+function bodyGeometry(rows: Row[], o: Outline, ground: number) {
+  const AROUND = 96
+  const pos: number[] = []
+  const idx: number[] = []
+  for (const { y, x, r } of rows) {
+    for (let j = 0; j < AROUND; j++) {
+      const a = (j / AROUND) * 2 * Math.PI
+      pos.push(x - 60 + r * Math.sin(a), ground - y, r * Math.cos(a))
+    }
+  }
+  const last = rows.length - 1
+  const topY = rows[0].y - (rows[1].y - rows[0].y) / 3
+  pos.push(rows[0].x - 60, ground - topY, 0)
+  pos.push(rows[last].x - 60, ground - (o.y + o.h), 0)
+  const top = rows.length * AROUND
+  for (let j = 0; j < AROUND; j++) {
+    const k = (j + 1) % AROUND
+    idx.push(top, j, k)
+    idx.push(top + 1, last * AROUND + k, last * AROUND + j)
+    for (let i = 0; i < last; i++) {
+      const a = i * AROUND
+      const b = a + AROUND
+      idx.push(a + j, b + j, a + k, b + j, b + k, a + k)
+    }
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3))
+  g.setIndex(idx)
+  g.computeVertexNormals()
+  return g
+}
+
+// ── Materials ────────────────────────────────────────────────────────────
+/** Two flat tones with a slightly soft step, so the edge isn't jagged. */
+function toonRamp() {
+  const n = 256
+  const data = new Uint8Array(n)
+  for (let i = 0; i < n; i++) {
+    const lambert = (i / (n - 1)) * 2 - 1
+    data[i] = 255 * THREE.MathUtils.smoothstep(lambert, 0.2, 0.235)
+  }
+  const t = new THREE.DataTexture(data, n, 1, THREE.RedFormat)
+  t.magFilter = THREE.LinearFilter
+  t.minFilter = THREE.LinearFilter
+  t.needsUpdate = true
+  return t
+}
+
+/** Draws only what lies within `w` of a point. Off when `w` is 0. */
+type Keep = { value: THREE.Vector4 }
+
+/**
+ * `behind` pushes a shell back in depth only, so it shows around the outside
+ * of the whole figure but never where one part crosses another.
+ */
+function shellMaterial(
+  ink: THREE.Color,
+  width: number,
+  behind = 0,
+  keep: Keep = { value: new THREE.Vector4(0, 0, 0, 0) }
+) {
+  return new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    uniforms: {
+      ink: { value: ink },
+      width: { value: width },
+      behind: { value: behind },
+      keep,
+    },
+    vertexShader: `
+      varying vec3 vIn;
+      uniform float width;
+      uniform float behind;
+      void main() {
+        vIn = position;
+        vec4 at = modelViewMatrix
+          * vec4(position + normalize(normal) * width, 1.0);
+        gl_Position = projectionMatrix * at;
+        vec4 back = projectionMatrix * vec4(at.xy, at.z - behind, 1.0);
+        gl_Position.z = back.z / back.w * gl_Position.w;
+      }`,
+    fragmentShader: `
+      uniform vec3 ink;
+      uniform vec4 keep;
+      varying vec3 vIn;
+      void main() {
+        if (keep.w > 0.0 && distance(vIn, keep.xyz) > keep.w) discard;
+        gl_FragColor = vec4(ink, 1.0);
+        #include <colorspace_fragment>
+      }`,
+  })
+}
+
+/**
+ * Sharp corners split a shape's faces apart; the outline needs them joined, or
+ * it breaks open at every edge.
+ */
+function joinedShell(geo: THREE.BufferGeometry) {
+  const shell = geo.clone()
+  shell.deleteAttribute("normal")
+  shell.deleteAttribute("uv")
+  const joined = mergeVertices(shell, 0.01)
+  joined.computeVertexNormals()
+  return joined
+}
+
+// ── Face ─────────────────────────────────────────────────────────────────
+const FACE_UNITS = 100
+/** Top-left corner of the painted area, in 2D artwork units. */
+const FACE_AT = { x: 10, y: 0 }
+
+function pathCentreY(d: string) {
+  const o = outline(d)
+  return o.y + o.h / 2
+}
+
+/** Paints the production face, without its blush. `open` squeezes the eyes shut for a blink. */
+function paintFace(
+  ctx: CanvasRenderingContext2D,
+  vals: PixelRenderVals,
+  open: number
+) {
+  const { f } = vals
+  const px = ctx.canvas.width
+  const k = px / FACE_UNITS
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.clearRect(0, 0, px, px)
+  const reset = (dy = 0) =>
+    ctx.setTransform(k, 0, 0, k, -FACE_AT.x * k, (dy - FACE_AT.y) * k)
+  ctx.lineCap = "round"
+  ctx.lineJoin = "round"
+  reset()
+  ctx.fillStyle = "#191827"
+  ctx.strokeStyle = "#191827"
+  const line = (d: string | undefined, width: number, alpha = 1) => {
+    if (!d) return
+    ctx.globalAlpha = alpha
+    ctx.lineWidth = width
+    ctx.stroke(new Path2D(d))
+  }
+  line(f.brows, Number(vals.browWidth), Number(vals.browOpacity))
+  if (f.eyesFill) {
+    const p = new Path2D(f.eyesFill)
+    if (open < 1) {
+      const cy = pathCentreY(f.eyesFill)
+      ctx.translate(0, cy)
+      ctx.scale(1, open)
+      ctx.translate(0, -cy)
+    }
+    ctx.globalAlpha = 1
+    ctx.fill(p)
+    ctx.lineWidth = 2.4
+    ctx.stroke(p)
+    reset()
+  }
+  line(f.eyesStroke, 2.6)
+  line(f.bags, 1.6, 0.5)
+  reset(5)
+  line(f.mouthStroke, 2.6)
+  if (f.mouthFill) {
+    ctx.globalAlpha = 1
+    ctx.fill(new Path2D(f.mouthFill))
+    line(f.mouthFill, 2.4)
+  }
+}
+
+// ── Lighting ─────────────────────────────────────────────────────────────
+/** Ambient is the shadow tone; ambient plus sun is the exact body colour. */
+export function addLights(scene: THREE.Scene, shadowSize = 2048) {
+  const shade = new THREE.Color().setRGB(0.56, 0.6, 0.67)
+  scene.add(new THREE.AmbientLight(shade, Math.PI))
+  const sun = new THREE.DirectionalLight(
+    new THREE.Color().setRGB(1 - shade.r, 1 - shade.g, 1 - shade.b),
+    Math.PI
+  )
+  sun.position.set(-95, 190, 175)
+  sun.target.position.set(0, 45, 0)
+  sun.castShadow = true
+  sun.shadow.mapSize.set(shadowSize, shadowSize)
+  sun.shadow.normalBias = 1.2
+  sun.shadow.radius = 1.5
+  Object.assign(sun.shadow.camera, {
+    left: -115,
+    right: 115,
+    top: 115,
+    bottom: -115,
+    near: 20,
+    far: 560,
+  })
+  scene.add(sun, sun.target)
+  return sun
+}
+
+/**
+ * A real point for a paw to touch. Both are in the space Pixel stands in, so
+ * the paw stays put on a thing even while the body leans or breathes.
+ */
+export type Touch = {
+  /** Where the very tip of the paw goes. */
+  at: THREE.Vector3
+  /** Which way the forearm points as it gets there. */
+  along: THREE.Vector3
+  /** 0 = arm at rest, 1 = paw fully there. */
+  w?: number
+  /** Height the arm grows from, and degrees round from the front. */
+  from?: number
+  root?: number
+}
+
+// ── The model ────────────────────────────────────────────────────────────
+/** Somewhere for a hand to go, measured from the body's surface. */
+export type Reach = {
+  /** 0 = arm at rest, 1 = hand fully there. */
+  w: number
+  /** Degrees round from the front, toward that hand's own side. */
+  phi: number
+  /** Height above the ground. */
+  y: number
+  /** Distance out from the surface to the fingertips. */
+  out: number
+  /** Which way the forearm points: across the front, up, and away. */
+  aim: [across: number, up: number, away: number]
+  /** Height the arm grows from. Defaults to a little toward the hand. */
+  from?: number
+  /** Direction the arm grows from. Defaults to a little outside `phi`. */
+  root?: number
+}
+
+type Limb = {
+  group: THREE.Group
+  side: number
+  tube: LimbTube
+  /** The hand's or foot's own angle, which trails behind the limb. */
+  trail: { x: number; v: number; set: boolean }
+}
+
+export class PixelModel {
+  readonly root = new THREE.Group()
+  /** Turns, leans and squashes; the ground shadow stays outside it. */
+  private readonly figure = new THREE.Group()
+  private readonly bodyParts = new THREE.Group()
+  private readonly arms: Limb[] = []
+  private readonly legs: Limb[] = []
+  private readonly skin: THREE.MeshToonMaterial
+  private readonly bodySkin: THREE.MeshToonMaterial
+  private readonly shell: THREE.ShaderMaterial
+  /** A lighter line outside the outline, so it still reads on dark. */
+  private readonly glow: THREE.ShaderMaterial
+  private readonly ink = new THREE.Color()
+  private readonly glowInk = new THREE.Color()
+  private readonly rim = { value: new THREE.Color() }
+  private readonly ramp = toonRamp()
+  private readonly face: CanvasRenderingContext2D
+  private readonly faceMap: THREE.CanvasTexture
+  /** Where the painted face sits: left, top and size, in figure space. */
+  private readonly faceBox = { value: new THREE.Vector4(0, 0, FACE_UNITS, 0) }
+  private readonly gaze = new THREE.Vector2()
+  private readonly groundShadow: THREE.Mesh<
+    THREE.CircleGeometry,
+    THREE.MeshBasicMaterial
+  >
+  private o!: Outline
+  private ground = 108
+  private headPath = ""
+  private headColor = ""
+  private painted: { vals?: PixelRenderVals; open: number } = { open: -1 }
+  private lastJump = 0
+  private readonly propSkins = new Map<string, THREE.MeshToonMaterial>()
+  private readonly softSkins = new Map<string, THREE.MeshToonMaterial>()
+  /** Height of the middle of the body, for framing. */
+  centre = 50
+
+  /** `facePx` is the face texture's size; small Pixels need far less. */
+  constructor(facePx = 1024) {
+    const canvas = document.createElement("canvas")
+    canvas.width = facePx
+    canvas.height = facePx
+    this.face = canvas.getContext("2d")!
+    this.faceMap = new THREE.CanvasTexture(canvas)
+    this.faceMap.colorSpace = THREE.SRGBColorSpace
+    this.faceMap.anisotropy = 8
+    this.skin = this.toon(false)
+    this.bodySkin = this.toon(true)
+    this.shell = shellMaterial(this.ink, OUTLINE)
+    this.glow = shellMaterial(this.glowInk, OUTLINE + 0.8, 120)
+    this.groundShadow = new THREE.Mesh(
+      new THREE.CircleGeometry(1, 64),
+      new THREE.MeshBasicMaterial({
+        color: "#000",
+        depthWrite: false,
+        // Blended by hand so it is drawn first, underneath every layer.
+        blending: THREE.CustomBlending,
+        blendSrcAlpha: THREE.OneFactor,
+        blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+      })
+    )
+    this.groundShadow.rotation.x = -Math.PI / 2
+    this.groundShadow.renderOrder = -1
+    this.root.add(this.groundShadow, this.figure)
+    this.figure.add(this.bodyParts)
+    for (const side of [-1, 1]) {
+      for (const [list, spec] of [
+        [this.arms, ARM],
+        [this.legs, LEG],
+      ] as const) {
+        const tube = new LimbTube(spec, facePx > 512 ? FINE : COARSE)
+        const group = this.part(tube.geometry, this.skin, tube.shell)
+        // The points move every frame, so the stored bounds would be stale.
+        for (const mesh of group.children) mesh.frustumCulled = false
+        list.push({ group, side, tube, trail: { x: 0, v: 0, set: false } })
+      }
+    }
+    for (const { group } of [...this.arms, ...this.legs]) this.figure.add(group)
+  }
+
+  /** A surface plus its inside-out shell, which draws the outline. */
+  private part(
+    geo: THREE.BufferGeometry,
+    skin: THREE.Material,
+    shell: THREE.BufferGeometry = geo
+  ) {
+    const g = new THREE.Group()
+    const mesh = new THREE.Mesh(geo, skin)
+    mesh.castShadow = true
+    mesh.receiveShadow = true
+    g.add(
+      mesh,
+      new THREE.Mesh(shell, this.shell),
+      new THREE.Mesh(shell, this.glow)
+    )
+    return g
+  }
+
+  /** Thickens the lines, so they hold up when Pixel is drawn very small. */
+  setLine(width: number) {
+    this.shell.uniforms.width.value = width
+    this.glow.uniforms.width.value = width + 0.8
+  }
+
+  /** Something for Pixel to hold, in the same drawn style. */
+  propPart(geo: THREE.BufferGeometry, color: string, outlined = true) {
+    let skin = this.propSkins.get(color)
+    if (!skin) {
+      skin = new THREE.MeshToonMaterial({ gradientMap: this.ramp, color })
+      this.propSkins.set(color, skin)
+    }
+    if (outlined) return this.part(geo, skin, joinedShell(geo))
+    const g = new THREE.Group()
+    g.add(new THREE.Mesh(geo, skin))
+    return g
+  }
+
+  /** A prop shaded, lit and outlined exactly like Pixel's own body. */
+  softPart(geo: THREE.BufferGeometry, color: string) {
+    let skin = this.softSkins.get(color)
+    if (!skin) {
+      skin = this.toon(false, { value: new THREE.Color(tone(color, 0.55)) })
+      skin.color.set(color)
+      this.softSkins.set(color, skin)
+    }
+    return this.part(geo, skin, joinedShell(geo))
+  }
+
+  private toon(withFace: boolean, rim = this.rim) {
+    const m = new THREE.MeshToonMaterial({ gradientMap: this.ramp })
+    m.onBeforeCompile = (shader) => {
+      shader.uniforms.rimColor = rim
+      shader.uniforms.faceMap = { value: this.faceMap }
+      shader.uniforms.faceBox = this.faceBox
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying vec3 vAt;")
+        .replace(
+          "#include <begin_vertex>",
+          "#include <begin_vertex>\nvAt = position;"
+        )
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          "#include <common>",
+          `#include <common>
+          varying vec3 vAt;
+          uniform vec3 rimColor;
+          uniform sampler2D faceMap;
+          uniform vec4 faceBox;
+`
+        )
+        .replace(
+          "#include <normal_fragment_maps>",
+          `#include <normal_fragment_maps>
+          {
+            // A gentle roll from light to dark under the flat tones, for volume.
+            float turn = dot(normal, vec3(-0.42, 0.72, 0.55));
+            diffuseColor.rgb *= 0.86 + 0.17 * smoothstep(-0.5, 0.95, turn);
+            // A thin lit edge on the upper left, where the light comes from.
+            float side = dot(normalize(normal.xy + 1e-5), normalize(vec2(-0.75, 0.66)));
+            float edge = 1.0 - normal.z;
+            float w = fwidth(edge) + 0.01;
+            float lit = smoothstep(0.62 - w, 0.62 + w, edge * smoothstep(0.25, 1.0, side));
+            diffuseColor.rgb = mix(diffuseColor.rgb, rimColor, lit);
+          }
+          ${
+            withFace
+              ? `if (vAt.z > 0.0) {
+            vec2 uvFace = vec2(vAt.x - faceBox.x, faceBox.z - (faceBox.y - vAt.y)) / faceBox.z;
+            vec4 ink = texture2D(faceMap, uvFace);
+            diffuseColor.rgb = mix(diffuseColor.rgb, ink.rgb, ink.a);
+          }`
+              : ""
+          }`
+        )
+    }
+    m.customProgramCacheKey = () => (withFace ? "pixel-face" : "pixel-plain")
+    return m
+  }
+
+  setLook(headPath: string, headColor: string) {
+    if (headColor !== this.headColor) {
+      this.headColor = headColor
+      this.skin.color.set(headColor)
+      this.bodySkin.color.set(headColor)
+      this.rim.value.set(tone(headColor, 0.45))
+      this.ink.set(inkFor(headColor))
+      this.glowInk.set(tone(headColor, -0.58))
+    }
+    if (headPath === this.headPath) return
+    this.headPath = headPath
+    this.o = outline(headPath)
+    // The same gap under the body as the 2D version, filled by the legs.
+    this.ground = this.o.y + this.o.h + 6
+    this.setGaze(this.gaze.x, this.gaze.y)
+    this.centre = this.ground - (this.o.y + this.o.h / 2)
+    this.disposeBody()
+    const { rows, ear } = profile(this.o)
+    this.bodyParts.add(
+      this.part(bodyGeometry(rows, this.o, this.ground), this.bodySkin)
+    )
+    if (ear) {
+      const geo = new THREE.LatheGeometry(
+        [
+          [0, 27],
+          [1.2, 26.6],
+          [2.4, 25],
+          [6, 16],
+          [10, 6],
+          [11, 0],
+          [0, -6],
+        ]
+          .reverse()
+          .map(([x, y]) => new THREE.Vector2(x, y)),
+        40
+      )
+      for (const side of [-1, 1]) {
+        const g = this.part(geo, this.skin)
+        const tip = new THREE.Vector3(
+          side * (60 - ear[0]),
+          this.ground - ear[1],
+          0
+        )
+        const base = new THREE.Vector3(side * 22, tip.y - 21, 0)
+        g.position.copy(base)
+        g.quaternion.setFromUnitVectors(UP, tip.sub(base).normalize())
+        this.bodyParts.add(g)
+      }
+    }
+    // The face lines up with the ground height, which just changed.
+    this.bodySkin.needsUpdate = true
+  }
+
+  /** Shows the extra line that keeps the outline readable on dark. */
+  setDark(dark: boolean) {
+    this.glow.visible = dark
+  }
+
+  setGaze(x: number, y: number) {
+    this.gaze.set(x, y)
+    this.faceBox.value.x = FACE_AT.x - 60 + x
+    this.faceBox.value.y = this.ground - FACE_AT.y + y
+  }
+
+  setFace(vals: PixelRenderVals, open: number) {
+    const o = Math.round(open * 6) / 6
+    if (this.painted.vals === vals && this.painted.open === o) return
+    this.painted = { vals, open: o }
+    paintFace(this.face, vals, Math.max(0.08, o))
+    this.faceMap.needsUpdate = true
+  }
+
+  /** Lets a hand or foot lag behind its limb, overshoot a little and settle. */
+  private trailing(limb: Limb, goal: number, dt: number) {
+    const { trail } = limb
+    if (!trail.set) {
+      trail.x = goal
+      trail.set = true
+    }
+    // Small steps keep the spring steady when frames are slow.
+    for (let left = Math.min(dt, 0.1); left > 0; left -= 0.008) {
+      const h = Math.min(left, 0.008)
+      trail.v += (210 * (goal - trail.x) - 15 * trail.v) * h
+      trail.x += trail.v * h
+    }
+    return trail.x
+  }
+
+  pose(
+    s: RigState,
+    opts: {
+      arms: boolean
+      legs: boolean
+      yaw: number
+      nod: number
+      roll: number
+      /** Seconds since the last frame. */
+      dt: number
+      /** Seconds on the idle clock, or 0 to hold still. */
+      time: number
+      reach?: { l?: Reach; r?: Reach }
+      touch?: { l?: Touch; r?: Touch }
+      /** 1 = sitting down with the legs out in front. */
+      sit?: number
+    }
+  ) {
+    const sit = opts.sit ?? 0
+    const { o, ground } = this
+    const { jump, squash, lean, look } = s.body
+    const half = o.w / 2
+    const roll = (lean + opts.roll) * DEG
+    const tipped = Math.sin(Math.min(Math.PI / 2, Math.abs(roll)))
+    // Big rolls lie down on the side instead of sinking through the floor.
+    const down = Math.abs(roll) > 0.3 ? tipped : 0
+    const body = { centre: this.centre, half, tall: o.h / 2 }
+    const rise = opts.dt > 0 ? (jump - this.lastJump) / opts.dt : 0
+    this.lastJump = jump
+    // Hands get left behind on the way up and float on the way down.
+    const drag = Math.max(-28, Math.min(28, -rise * 0.14))
+    // Whole body.
+    this.figure.position.set(
+      -Math.sign(roll) * down * this.centre,
+      jump + down * (half - 4) - sit * 5,
+      0
+    )
+    this.figure.rotation.set(opts.nod * DEG, (opts.yaw + look) * DEG, 0)
+    this.figure.rotation.order = "ZXY"
+    this.figure.rotation.z = -roll
+    const wide = 1 + squash * 0.9
+    this.figure.scale.set(wide, 1 - squash, wide)
+    this.figure.updateMatrix()
+    inverse.copy(this.figure.matrix).invert()
+    // Arms.
+    const ys = o.y + o.h * 0.6
+    const H = ground - ys
+    const [xl, xr] = o.edges(ys)
+    for (const limb of this.arms) {
+      const { group, side, tube } = limb
+      group.visible = opts.arms
+      if (!opts.arms) continue
+      const arm = side < 0 ? s.l : s.r
+      const { v0, v1, v2, v3 } = tube.curve
+      // 1 = hand on the chin.
+      const chin = THREE.MathUtils.smoothstep(arm.f, 0.4, 0.7)
+      const R = Math.abs((side < 0 ? xl : xr) - 60)
+      // Reaching forward slides the shoulder a little around the body.
+      const reach = Math.max(-40, Math.min(65, arm.f * 80))
+      const swing = THREE.MathUtils.lerp(reach, 32, chin) * DEG
+      out.set(side * Math.cos(swing), 0, Math.sin(swing))
+      shoulder.copy(out).multiplyScalar(R * 0.92)
+      shoulder.y = H - 3 * chin
+
+      // Lying down, the arm underneath tucks in against the body.
+      const under = Math.sign(roll) === side ? down : 0
+      // The two arms are never quite in step.
+      const own = side * 2 + 2 * Math.sin(opts.time * 1.3 + side * 0.9)
+      const upper = THREE.MathUtils.lerp(arm.a + own, -88, under)
+      // The forearm falls a bit further down, or up, than the upper arm.
+      const curl = 16 * Math.sin(upper * DEG)
+      const lower = this.trailing(limb, upper + curl, opts.dt) + drag
+      const a = upper * DEG
+      const b = THREE.MathUtils.lerp(lower, -88, under) * DEG
+      const f = Math.min(arm.f, 0.45)
+      dir.set(side * Math.cos(a) * (1 - f), Math.sin(a), f).normalize()
+      v0.copy(shoulder).addScaledVector(out, -ARM.root)
+      // Leave the body square on, then bend toward the hand.
+      v1.copy(shoulder).addScaledVector(out, 3).addScaledVector(dir, 3)
+      v3.copy(shoulder).addScaledVector(dir, ARM.len * 0.42)
+      dir.set(side * Math.cos(b) * (1 - f), Math.sin(b), f).normalize()
+      v3.addScaledVector(dir, ARM.len * 0.58)
+      v2.copy(v3).addScaledVector(dir, -10)
+
+      // Reaching: the shoulder slides round to near the hand, so the arm stays
+      // short and stands clear of the body instead of wrapping around it.
+      const goal = side < 0 ? opts.reach?.l : opts.reach?.r
+      for (const to of [
+        { ...CHIN, w: chin, y: ground - (o.y + o.h * 0.75) },
+        goal,
+      ]) {
+        if (!to || to.w <= 0) continue
+        const [cl, cr] = o.edges(ground - to.y)
+        const far = Math.abs((side < 0 ? cl : cr) - 60) + to.out
+        const phi = to.phi * DEG
+        const [cross, up, away] = to.aim
+        hand.set(side * far * Math.sin(phi), to.y, far * Math.cos(phi))
+        dir
+          .set(
+            side * (away * Math.sin(phi) - cross * Math.cos(phi)),
+            up,
+            away * Math.cos(phi) + cross * Math.sin(phi)
+          )
+          .normalize()
+        const root =
+          Math.min(
+            96,
+            to.root ??
+              to.phi + 16 + 16 * THREE.MathUtils.smoothstep(to.phi, 25, 45)
+          ) * DEG
+        const rootY =
+          to.from ?? THREE.MathUtils.clamp(H + (to.y - H) * 0.4, 18, 52)
+        const [bl, br] = o.edges(ground - rootY)
+        const wide = Math.abs((side < 0 ? bl : br) - 60) * 0.92
+        out.set(side * Math.sin(root), 0, Math.cos(root))
+        elbow.copy(out).multiplyScalar(wide).setY(rootY)
+        v0.lerp(other.copy(elbow).addScaledVector(out, -ARM.root), to.w)
+        v1.lerp(other.copy(elbow).addScaledVector(out, 10), to.w)
+        v2.lerp(other.copy(hand).addScaledVector(dir, -11), to.w)
+        v3.lerp(hand, to.w)
+      }
+      const touch = side < 0 ? opts.touch?.l : opts.touch?.r
+      if (touch && (touch.w ?? 1) > 0) {
+        const w = touch.w ?? 1
+        hand.copy(touch.at).applyMatrix4(inverse)
+        dir.copy(touch.along).transformDirection(inverse)
+        // The shoulder sits low on the side, so the arm stays off the face.
+        const round =
+          (touch.root ??
+            THREE.MathUtils.clamp(56 + side * hand.x * 0.5, 38, 82)) * DEG
+        const y = touch.from ?? THREE.MathUtils.clamp(hand.y - 1, 20, 40)
+        const [bl, br] = o.edges(ground - y)
+        const wide = Math.abs((side < 0 ? bl : br) - 60) * 0.92
+        out.set(side * Math.sin(round), 0, Math.cos(round))
+        elbow.copy(out).multiplyScalar(wide).setY(y)
+        v0.lerp(other.copy(elbow).addScaledVector(out, -ARM.root), w)
+        // A short reach gets a short bend, so the arm doesn't loop.
+        const span = elbow.distanceTo(hand)
+        other.copy(elbow).addScaledVector(out, Math.min(10, span * 0.36))
+        other.y += 3
+        v1.lerp(other, w)
+        other.copy(hand).addScaledVector(dir, -Math.min(15, span * 0.5))
+        v2.lerp(other, w)
+        v3.lerp(hand, w)
+      }
+      tube.update(body)
+    }
+    // Legs: planted when standing, pushing off into a jump, dangling in the air.
+    const yh = o.y + o.h - 9
+    const [hl, hr] = o.edges(yh)
+    const air = Math.min(1, jump / 8)
+    const push = Math.max(0, Math.min(5, rise * 0.05)) * (1 - air * 0.5)
+    // The feet keep to the floor while the body tips and squashes above them.
+    stance
+      .makeRotationY((opts.yaw + look) * DEG)
+      .setPosition(this.figure.position)
+      .premultiply(inverse)
+    for (const limb of this.legs) {
+      const { group, side, tube } = limb
+      group.visible = opts.legs
+      if (!opts.legs) continue
+      const lift = side < 0 ? s.fl : s.fr
+      const { v0, v1, v2, v3 } = tube.curve
+      // In the air the feet swing back on the way up and forward to land.
+      const kick = this.trailing(
+        limb,
+        air * Math.max(-7, Math.min(7, -rise * 0.05)),
+        opts.dt
+      )
+      const x = ((side < 0 ? hl : hr) - 60) * 0.6
+      const hip = ground - yh
+      v0.set(x, hip, 5.5 + sit * 12)
+      v3.set(
+        x + side * (5.8 + air),
+        hip - LEG.len + lift * 0.75 - push + sit * 13.4,
+        5.5 + lift * 0.5 + kick + sit * 30
+      )
+      // A lifted leg folds at the knee instead of sliding up like a piston.
+      v1.set(
+        x + side * 2,
+        hip - LEG.len * 0.33 * (1 - sit),
+        5.5 + lift * 0.6 + sit * 19
+      )
+      v2.set(
+        v3.x - side * 1.4,
+        v3.y + LEG.len * 0.33 * (1 - sit),
+        5.5 + lift * 0.9 + kick * 0.4 + sit * 22
+      )
+      if (!down) for (const v of [v2, v3]) v.applyMatrix4(stance)
+      tube.update(body)
+    }
+    const away = Math.min(1, jump / 26)
+    const r = half * 0.8 * (1 + squash * 0.7) * (1 - away * 0.45)
+    this.groundShadow.scale.set(r, r * 0.8, 1)
+    this.groundShadow.position.y = 0.1
+    this.groundShadow.material.opacity = 0.24 * (1 - away * 0.55)
+  }
+
+  private disposeBody() {
+    for (const part of [...this.bodyParts.children]) {
+      ;(part.children[0] as THREE.Mesh).geometry.dispose()
+      this.bodyParts.remove(part)
+    }
+  }
+
+  dispose() {
+    this.disposeBody()
+    for (const { tube } of [...this.arms, ...this.legs]) tube.dispose()
+    for (const skins of [this.propSkins, this.softSkins])
+      for (const skin of skins.values()) skin.dispose()
+    this.groundShadow.geometry.dispose()
+    this.groundShadow.material.dispose()
+    this.skin.dispose()
+    this.bodySkin.dispose()
+    this.shell.dispose()
+    this.glow.dispose()
+    this.ramp.dispose()
+    this.faceMap.dispose()
+  }
+}
+
+/** Hand resting on the chin, beside the mouth. */
+const CHIN: Omit<Reach, "w" | "y"> = {
+  phi: 20,
+  out: 11,
+  aim: [0.45, 1, 0.1],
+  from: 17,
+  root: 52,
+}
+const UP = new THREE.Vector3(0, 1, 0)
+const dir = new THREE.Vector3()
+const out = new THREE.Vector3()
+const shoulder = new THREE.Vector3()
+const hand = new THREE.Vector3()
+const elbow = new THREE.Vector3()
+const at = new THREE.Vector3()
+const tangent = new THREE.Vector3()
+const across = new THREE.Vector3()
+const other = new THREE.Vector3()
+const inverse = new THREE.Matrix4()
+const stance = new THREE.Matrix4()
+const velocity = new THREE.Vector3()
+const turning = new THREE.Vector3()
+const BEND = [
+  [0, 0, 0],
+  [0, 0, 0],
+  [0, 0, 0],
+]

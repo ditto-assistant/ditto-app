@@ -1,0 +1,616 @@
+import * as THREE from "three"
+import type { ChatEmoteMotion } from "@/lib/chatEmote"
+import { type Activity, activityById, calmClock } from "./activities"
+import { faceFor } from "./faces"
+import type { Frame } from "./frames"
+import { addLights, PixelModel } from "./model"
+import { armPoseFor, createRigStepper } from "./rig"
+import { Stage } from "./stage"
+
+/**
+ * Draws every 3D Pixel in the app.
+ *
+ * Browsers only allow a handful of 3D canvases, so there is one, off screen,
+ * and each Pixel on the page is a plain canvas that gets a copy.
+ *
+ * - A Pixel at ease is a still picture. Its blinks and glances are a few more
+ *   pictures, all kept, so a long agent list costs next to nothing.
+ * - A Pixel at work, or on the composer, is animated at 30 frames a second,
+ *   and only while it is on screen.
+ */
+export type PixelWish = {
+  /** Head outline in the companion's 120-unit artwork space. */
+  path: string
+  color: string
+  /** Size on the page, in CSS pixels. */
+  width: number
+  height: number
+  mood: string
+  /** Something to act out, from activities.ts. */
+  activity?: string
+  /** Blinks and looks around while at ease. */
+  awake?: boolean
+  /** Sets the rhythm of blinks and glances, so a list is never in step. */
+  seed?: number
+  /** The whole figure, standing free, as on the composer. */
+  figure?: PixelFigure
+}
+export type PixelFigure = {
+  /** CSS pixels for each unit of the artwork. */
+  scale: number
+  /** Where the middle and the ground are, in CSS pixels from the top left. */
+  x: number
+  ground: number
+  yaw: number
+  pitch: number
+}
+export type PixelSeat = {
+  set: (wish: PixelWish) => void
+  /** Pixels out of sight aren't drawn. */
+  show: (visible: boolean) => void
+  /** A one-off movement of the whole figure. */
+  play: (motion: ChatEmoteMotion | "squash") => void
+  leave: () => void
+}
+
+const { smoothstep, lerp, degToRad } = THREE.MathUtils
+const FOV = 20
+/** How far above Pixel the camera looks down from. */
+const UP = degToRad(8)
+/** Units across the picture: tight on Pixel itself, or with room for props. */
+const CLOSE = 112
+const WIDE = 146
+/** Outline width, in model units. Small Pixels need a bolder line. */
+const BOLD = 3.6
+const BLEND = 0.35
+const FRAME = 0.03
+/** A figure with nothing going on stops moving after this many seconds. */
+const SETTLES = 20
+/** Finished pictures kept for reuse. */
+const KEEP = 240
+
+/** Seconds until something wants drawing again, 0 for the next frame. */
+type Next = number
+const NEVER: Next = Infinity
+
+let house: Studio | undefined
+
+/** Resolves to false when this device can't draw Pixels well in 3D. */
+export async function openStudio(): Promise<boolean> {
+  if (house) return true
+  let renderer: THREE.WebGLRenderer
+  try {
+    renderer = new THREE.WebGLRenderer({
+      alpha: true,
+      // Smooth edges come from drawing extra pixels. Built-in smoothing lets
+      // buried parts of the arms and legs sparkle through the surface.
+      antialias: false,
+      // Without a graphics card the flat Pixel is the better one.
+      failIfMajorPerformanceCaveat: true,
+    })
+  } catch {
+    return false
+  }
+  const studio = new Studio(renderer)
+  await studio.warmUp()
+  house = studio
+  return true
+}
+
+/** Gives a canvas on the page its own Pixel. Draws it straight away. */
+export function seatPixel(
+  canvas: HTMLCanvasElement,
+  wish: PixelWish
+): PixelSeat | undefined {
+  return house?.seat(canvas, wish)
+}
+
+const calm =
+  typeof matchMedia === "function"
+    ? matchMedia("(prefers-reduced-motion: reduce)")
+    : undefined
+const isDark = () => document.documentElement.classList.contains("dark")
+
+class Studio {
+  private readonly scene = new THREE.Scene()
+  private readonly camera = new THREE.PerspectiveCamera(FOV, 1, 50, 2000)
+  private readonly seats = new Set<Seat>()
+  private readonly stills = new Map<string, HTMLCanvasElement>()
+  private readonly model = new PixelModel(512)
+  private readonly stage = new Stage(this.model)
+  private frame = 0
+  private timer: ReturnType<typeof setTimeout> | undefined
+  private last = 0
+  dark = isDark()
+
+  constructor(private readonly renderer: THREE.WebGLRenderer) {
+    renderer.shadowMap.enabled = true
+    renderer.shadowMap.autoUpdate = false
+    renderer.setPixelRatio(1)
+    renderer.setSize(160, 160, false)
+    addLights(this.scene, 1024)
+    this.add(this.model)
+    new MutationObserver(() => {
+      if (this.dark === isDark()) return
+      this.dark = isDark()
+      this.redraw()
+    }).observe(document.documentElement, { attributeFilter: ["class"] })
+    calm?.addEventListener?.("change", () => this.redraw())
+    renderer.domElement.addEventListener("webglcontextrestored", () =>
+      this.redraw()
+    )
+  }
+
+  /** Prepares the shaders in the background, so the first picture is quick. */
+  async warmUp() {
+    const model = new PixelModel(512)
+    const stage = new Stage(model)
+    const { scene } = activityById("thinking")
+    model.setLook("M60 8A46 46 0 1 1 60 100A46 46 0 1 1 60 8Z", "#44D7DF")
+    model.setFace(faceFor("happy"), 1)
+    stage.play(scene, 1, 0, {})
+    this.scene.add(model.root)
+    model.setDark(true)
+    await this.renderer.compileAsync(this.scene, this.camera)
+    this.scene.remove(model.root)
+    stage.dispose()
+  }
+
+  add(model: PixelModel) {
+    model.root.visible = false
+    this.scene.add(model.root)
+  }
+  remove(model: PixelModel) {
+    this.scene.remove(model.root)
+  }
+
+  seat(canvas: HTMLCanvasElement, wish: PixelWish): PixelSeat {
+    const seat = new Seat(this, canvas, wish)
+    this.seats.add(seat)
+    seat.step(this.now(), 0)
+    this.wake()
+    return {
+      set: (next) => {
+        seat.set(next, this.now())
+        this.wake()
+      },
+      show: (visible) => {
+        if (seat.visible === visible) return
+        seat.visible = visible
+        if (visible) this.wake()
+      },
+      play: (motion) => {
+        seat.play(motion)
+        this.wake()
+      },
+      leave: () => {
+        this.seats.delete(seat)
+        seat.dispose()
+      },
+    }
+  }
+
+  private now() {
+    return performance.now() / 1000
+  }
+  private redraw() {
+    for (const seat of this.seats) seat.stale = true
+    this.wake()
+  }
+  private wake() {
+    clearTimeout(this.timer)
+    if (!this.frame) this.frame = requestAnimationFrame(this.tick)
+  }
+  private readonly tick = () => {
+    this.frame = 0
+    const now = this.now()
+    if (now - this.last < FRAME) return this.wake()
+    const dt = Math.min(0.1, now - this.last)
+    this.last = now
+    let next = NEVER
+    for (const seat of this.seats) {
+      if (!seat.visible) continue
+      next = Math.min(next, seat.step(now, dt))
+    }
+    if (next < 0.05) this.wake()
+    else if (next < Infinity)
+      this.timer = setTimeout(() => this.wake(), next * 1000)
+  }
+
+  /** Points the camera at a square picture `units` across. */
+  aimSquare(units: number, y: number) {
+    this.aim(units, 0, y)
+    this.camera.aspect = 1
+    this.camera.updateProjectionMatrix()
+  }
+  aim(units: number, x: number, y: number, up = UP) {
+    const dist = units / 2 / Math.tan(degToRad(FOV / 2))
+    const { camera } = this
+    camera.position.set(x, y + dist * Math.sin(up), dist * Math.cos(up))
+    camera.lookAt(x, y, 0)
+    camera.near = Math.max(5, dist - 200)
+    camera.far = dist + 200
+  }
+  aspect(aspect: number) {
+    this.camera.aspect = aspect
+    this.camera.updateProjectionMatrix()
+  }
+
+  /** Draws one Pixel as the camera stands, and copies it to `canvas`. */
+  shoot(model: PixelModel, canvas: HTMLCanvasElement) {
+    const { renderer } = this
+    const { width: w, height: h } = canvas
+    const source = renderer.domElement
+    if (source.width < w || source.height < h)
+      renderer.setSize(
+        Math.max(source.width, w),
+        Math.max(source.height, h),
+        false
+      )
+    model.root.visible = true
+    renderer.shadowMap.needsUpdate = true
+    renderer.setViewport(0, 0, w, h)
+    renderer.setScissor(0, 0, w, h)
+    renderer.setScissorTest(true)
+    renderer.clear()
+    renderer.render(this.scene, this.camera)
+    model.root.visible = false
+    const ctx = canvas.getContext("2d")
+    if (!ctx) return
+    ctx.clearRect(0, 0, w, h)
+    ctx.drawImage(source, 0, source.height - h, w, h, 0, 0, w, h)
+  }
+
+  /** Pixel at ease. Each picture is only ever drawn once. */
+  still(wish: PixelWish, px: number, turn: number, open: number) {
+    const { path, color, mood } = wish
+    const key = [path, color, mood, px, turn, open, this.dark].join("|")
+    let picture = this.stills.get(key)
+    if (picture) this.stills.delete(key)
+    else {
+      picture = document.createElement("canvas")
+      picture.width = px
+      picture.height = px
+      this.model.setLook(path, color)
+      this.model.setFace(faceFor(mood), open)
+      this.stage.frame(undefined)
+      this.stage.play(undefined, 0, 0, { base: { turn } })
+      this.stage.look(BOLD, this.dark)
+      this.aimSquare(CLOSE, 55)
+      this.shoot(this.model, picture)
+      if (this.stills.size >= KEEP) {
+        const [oldest] = this.stills.keys()
+        this.stills.delete(oldest)
+      }
+    }
+    // The most recently used ones go to the back of the queue.
+    this.stills.set(key, picture)
+    return picture
+  }
+}
+
+/** One Pixel on the page. */
+class Seat {
+  visible = true
+  stale = true
+  private shown?: HTMLCanvasElement
+  private player?: Player
+  private body?: Body
+  /** Drops the player once Pixel has put its things away. */
+  private until = Infinity
+
+  constructor(
+    private readonly studio: Studio,
+    private readonly canvas: HTMLCanvasElement,
+    private wish: PixelWish
+  ) {
+    this.size()
+    this.set(wish, performance.now() / 1000)
+  }
+
+  private size() {
+    const { canvas, wish } = this
+    const scale = Math.min(3, (window.devicePixelRatio || 1) * 2)
+    const w = Math.round(wish.width * scale)
+    const h = Math.round(wish.height * scale)
+    if (canvas.width === w && canvas.height === h) return
+    canvas.width = w
+    canvas.height = h
+    this.shown = undefined
+  }
+
+  set(wish: PixelWish, now: number) {
+    this.wish = wish
+    this.stale = true
+    this.size()
+    if (wish.figure) {
+      this.body ??= new Body(this.studio)
+      this.body.set(wish, now)
+      return
+    }
+    if (wish.activity) {
+      this.until = Infinity
+      this.player ??= new Player(this.studio)
+      this.player.play(activityById(wish.activity), now)
+    } else if (this.player && this.until === Infinity) {
+      this.until = now + BLEND
+      this.player.play(undefined, now)
+    }
+  }
+
+  play(motion: ChatEmoteMotion | "squash") {
+    this.body?.play(motion)
+  }
+
+  /** Draws whatever has changed. */
+  step(now: number, dt: number): Next {
+    const { wish, studio, canvas } = this
+    if (this.body) return this.body.step(now, dt, canvas, this.refresh())
+    if (this.player) {
+      if (now < this.until && !(calm?.matches && this.until < Infinity)) {
+        this.shown = undefined
+        return this.player.step(now, dt, wish, canvas, this.refresh())
+      }
+      this.player.dispose()
+      this.player = undefined
+      this.until = Infinity
+    }
+    this.stale = false
+    const { turn, open, next } = atEase(now, wish)
+    const picture = studio.still(wish, canvas.width, turn, open)
+    if (picture !== this.shown) {
+      this.shown = picture
+      const ctx = canvas.getContext("2d")
+      ctx?.clearRect(0, 0, canvas.width, canvas.height)
+      ctx?.drawImage(picture, 0, 0)
+    }
+    return next
+  }
+
+  private refresh() {
+    const { stale } = this
+    this.stale = false
+    return stale
+  }
+
+  dispose() {
+    this.player?.dispose()
+    this.body?.dispose()
+  }
+}
+
+/** Pixel turned a little to one side reads as a solid thing, not a sticker. */
+const REST_TURN = 10
+/** Blinks and glances, in few enough steps that every picture is reused. */
+function atEase(now: number, { awake, seed = 0 }: PixelWish) {
+  if (!awake || calm?.matches) return { turn: REST_TURN, open: 1, next: NEVER }
+  const b = (now + seed) % 5.8
+  const shut = Math.max(0, 1 - Math.abs(b - 5.2) / 0.1)
+  const g = (now + seed * 1.7) % 13.7
+  const left = smoothstep(g, 4, 4.5) - smoothstep(g, 7, 7.5)
+  const right = smoothstep(g, 9.5, 9.9) - smoothstep(g, 11, 11.4)
+  const turn = REST_TURN - 26 * left + 8 * right
+  const wait = (at: number, clock: number, loop: number) =>
+    (at - clock + loop) % loop
+  const busy = shut > 0 || (left > 0 && left < 1) || (right > 0 && right < 1)
+  return {
+    turn: Math.round(turn / 2) * 2,
+    open: Math.round((1 - shut) * 3) / 3,
+    next: busy
+      ? 0
+      : Math.max(
+          0.05,
+          Math.min(
+            wait(5.1, b, 5.8),
+            ...[4, 7, 9.5, 11].map((at) => wait(at, g, 13.7))
+          )
+        ),
+  }
+}
+
+/** Pixel acting something out with its props. */
+class Player {
+  private readonly model = new PixelModel(512)
+  private readonly stage = new Stage(this.model)
+  private activity?: Activity
+  private began = 0
+  private from?: Frame
+  private last?: Frame
+  private units = CLOSE
+  private wasUnits = CLOSE
+  private mood = ""
+  private nextMood = ""
+  private changed = -1
+
+  constructor(private readonly studio: Studio) {
+    studio.add(this.model)
+  }
+
+  play(activity: Activity | undefined, now: number) {
+    if (this.last && activity === this.activity) return
+    this.from = this.last
+    this.wasUnits = this.units
+    this.activity = activity
+    this.began = now
+  }
+
+  step(
+    now: number,
+    dt: number,
+    wish: PixelWish,
+    canvas: HTMLCanvasElement,
+    stale: boolean
+  ): Next {
+    const { model, stage, studio, activity } = this
+    const still = !!calm?.matches
+    if (still && !stale) return NEVER
+    const age = now - this.began
+    let t = activity?.kind === "working" ? calmClock(age) : age
+    if (still) t = activity?.still ?? activity?.once ?? 1.2
+    const k = still ? 1 : smoothstep(age, 0, BLEND)
+
+    // A new expression arrives behind a quick blink, so faces never flick.
+    const wants = activity?.mood ?? wish.mood
+    const mood = typeof wants === "string" ? wants : wants(t)
+    if (mood !== this.nextMood) {
+      this.nextMood = mood
+      this.changed = now
+    }
+    const since = now - this.changed
+    if (!this.mood || still || since >= 0.08) this.mood = this.nextMood
+    const swap = still ? 0 : Math.max(0, 1 - Math.abs(since - 0.08) / 0.08)
+    const blink = still
+      ? 0
+      : Math.max(0, 1 - Math.abs((now % 5.3) - 3.1) / 0.09)
+    model.setLook(wish.path, wish.color)
+    model.setFace(faceFor(this.mood), 1 - Math.max(blink, swap))
+
+    const base = activity?.at(t) ?? { turn: REST_TURN }
+    stage.frame(activity?.scene, base.x)
+    this.last = stage.play(activity?.scene, t, still ? 0 : dt, {
+      live: !still,
+      k,
+      base,
+      from: this.from,
+    })
+    stage.look(BOLD, studio.dark)
+    // Step back to make room for the props, and in again afterwards.
+    this.units = lerp(this.wasUnits, activity ? WIDE : CLOSE, k)
+    studio.aimSquare(this.units, lerp(55, 54, k))
+    studio.shoot(model, canvas)
+    if (still) return NEVER
+    return activity?.once && age > activity.once + 0.5 ? NEVER : 0
+  }
+
+  dispose() {
+    this.studio.remove(this.model)
+    this.stage.dispose()
+  }
+}
+
+/** Movements of the whole body. Arms and legs follow through in rig.ts. */
+const MOVES: Record<
+  string,
+  {
+    ms: number
+    at: (p: number) => { nod?: number; turn?: number; squash?: number }
+  }
+> = {
+  nod: {
+    ms: 620,
+    at: (p) => ({ nod: 13 * Math.sin(3 * Math.PI * p) * (1 - p) }),
+  },
+  shake: {
+    ms: 620,
+    at: (p) => ({ turn: 16 * Math.sin(4 * Math.PI * p) * (1 - p) }),
+  },
+  squash: {
+    ms: 300,
+    at: (p) => ({ squash: 0.11 * Math.sin(2 * Math.PI * p) * (p - 1) }),
+  },
+}
+/** How each way of holding the arms is carried by the rest of the body. */
+const POSTURE: Record<string, { nod: number; squash: number }> = {
+  droop: { nod: 3, squash: 0.035 },
+  up: { nod: -4, squash: -0.02 },
+  chin: { nod: 2, squash: 0 },
+}
+
+/** The large Pixel on the composer: moods, gestures and idle habits. */
+class Body {
+  private readonly model = new PixelModel(512)
+  private readonly rig = createRigStepper("rest")
+  private wish!: PixelWish
+  private move?: { name: string; ms: number }
+  private clock = 0
+  private stirred = 0
+  private readonly held = { nod: 0, squash: 0, yaw: 0, pitch: 0 }
+
+  constructor(private readonly studio: Studio) {
+    studio.add(this.model)
+  }
+
+  set(wish: PixelWish, now: number) {
+    this.wish = wish
+    this.stirred = now
+  }
+
+  play(motion: string) {
+    this.rig.play(motion, 1)
+    if (MOVES[motion]) this.move = { name: motion, ms: 0 }
+    this.stirred = performance.now() / 1000
+  }
+
+  step(
+    now: number,
+    dt: number,
+    canvas: HTMLCanvasElement,
+    stale: boolean
+  ): Next {
+    const { wish, model, studio, held } = this
+    const { figure } = wish
+    if (!figure) return NEVER
+    const still = !!calm?.matches
+    const resting = now - this.stirred > SETTLES
+    const blinkAt = now % 5.3
+    const blink = still ? 0 : Math.max(0, 1 - Math.abs(blinkAt - 3.1) / 0.09)
+    if ((still || (resting && !blink)) && !stale) {
+      // Blinks carry on while the rest of Pixel stands still.
+      return still ? NEVER : Math.max(0.05, (3.01 - blinkAt + 5.3) % 5.3)
+    }
+    if (!still && !resting) this.clock += dt
+
+    let off: { nod?: number; turn?: number; squash?: number } = {}
+    if (this.move) {
+      this.move.ms += dt * 1000
+      const { ms, at } = MOVES[this.move.name]
+      const p = this.move.ms / ms
+      if (p >= 1) this.move = undefined
+      else if (!still) off = at(p)
+    }
+    const pose = armPoseFor(wish.mood, false)
+    const settle = still ? 1 : 1 - Math.exp(-dt / 0.14)
+    const want = POSTURE[pose] ?? { nod: 0, squash: 0 }
+    held.nod += (want.nod - held.nod) * settle
+    held.squash += (want.squash - held.squash) * settle
+    held.yaw += (figure.yaw - held.yaw) * settle
+    held.pitch += (figure.pitch - held.pitch) * settle
+
+    model.setLook(wish.path, wish.color)
+    model.setFace(faceFor(wish.mood), 1 - blink)
+    // Held still, the arms still need time to swing to where they belong.
+    const input = { pose, bob: this.clock, habits: !figure.yaw, canLook: true }
+    let s = this.rig.step(resting ? 0 : dt * 1000, input)
+    if (still) for (let i = 0; i < 60; i++) s = this.rig.step(33, input)
+    s.body.squash +=
+      held.squash +
+      (off.squash ?? 0) +
+      (still ? 0 : 0.012 * Math.sin((this.clock / 4) * 2 * Math.PI))
+    model.pose(s, {
+      arms: true,
+      legs: true,
+      yaw: held.yaw + (off.turn ?? 0),
+      nod: held.nod - held.pitch + (off.nod ?? 0),
+      roll: 0,
+      dt: resting ? 0 : dt,
+      time: still ? 0 : this.clock,
+    })
+    model.setLine(2.1)
+    model.setDark(studio.dark)
+    const { width, height } = wish
+    const units = height / figure.scale
+    studio.aim(
+      units,
+      (width / 2 - figure.x) / figure.scale,
+      (figure.ground - height / 2) / figure.scale
+    )
+    studio.aspect(width / height)
+    studio.shoot(model, canvas)
+    return still ? NEVER : 0
+  }
+
+  dispose() {
+    this.studio.remove(this.model)
+    this.model.dispose()
+  }
+}

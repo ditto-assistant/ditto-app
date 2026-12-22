@@ -26,6 +26,10 @@ import {
   PixelFace,
   type PixelShape,
 } from "@/components/shell/PixelAvatar"
+import { createOnScreen } from "@/components/shell/PaperAvatar"
+import { pixelIsFlat } from "@/components/pixel3d/pixel3d"
+import PixelFigure from "@/components/pixel3d/PixelFigure"
+import type { PixelSeat } from "@/components/pixel3d/studio"
 import type { LiveModeState } from "@/contexts/LiveModeContext"
 import { pixelLiveHostRef } from "@/lib/pixelLiveHost"
 import {
@@ -97,6 +101,10 @@ export function PixelCompanion(props: PixelCompanionProps) {
   let fxRef: HTMLDivElement | undefined
   let hostRef: HTMLDivElement | undefined
   let lieAnim: Animation | null = null
+  /** The 3D Pixel, which acts out its own movements once it is up. */
+  let seat: PixelSeat | undefined
+  const [clip, setClip] = createSignal<HTMLDivElement>()
+  const onScreen = createOnScreen(clip)
 
   const [size, setSize] = createSignal(112)
   const [yaw, setYaw] = createSignal(0)
@@ -436,14 +444,16 @@ export function PixelCompanion(props: PixelCompanionProps) {
 
       // Squash-and-stretch pop on expression transition
       if (mood !== "flat" && mood !== "sleepy") {
-        hostRef?.animate(
-          [
-            { transform: "scale(0.9, 1.09)" },
-            { transform: "scale(1.06, 0.95)", offset: 0.55 },
-            { transform: "scale(1)" },
-          ],
-          { duration: 280, easing: "ease-out" }
-        )
+        if (seat) seat.play("squash")
+        else
+          hostRef?.animate(
+            [
+              { transform: "scale(0.9, 1.09)" },
+              { transform: "scale(1.06, 0.95)", offset: 0.55 },
+              { transform: "scale(1)" },
+            ],
+            { duration: 280, easing: "ease-out" }
+          )
       }
 
       const motion: ChatEmoteMotion =
@@ -451,7 +461,8 @@ export function PixelCompanion(props: PixelCompanionProps) {
           ? (emote.motion ?? defaultMotionForMood(mood))
           : defaultMotionForMood(mood)
 
-      if (motion === "lie") {
+      // The 3D Pixel dozes on its feet instead of falling over.
+      if (motion === "lie" && !seat) {
         if (!lieAnim && fxRef) {
           lieAnim = fxRef.animate(
             [
@@ -482,7 +493,9 @@ export function PixelCompanion(props: PixelCompanionProps) {
         )
       }
 
-      if (motion === "hop" && fxRef) {
+      if (seat) {
+        seat.play(motion)
+      } else if (motion === "hop" && fxRef) {
         fxRef.animate(
           [
             { transform: "translateY(0)" },
@@ -536,6 +549,7 @@ export function PixelCompanion(props: PixelCompanionProps) {
       <div
         ref={(el) => {
           clipRef = el
+          setClip(el)
           liveHostRef(el)
         }}
         class="pixel-companion-clip"
@@ -563,6 +577,16 @@ export function PixelCompanion(props: PixelCompanionProps) {
           </Show>
           <div ref={fxRef} class="pixel-companion-fx" aria-hidden="true">
             <div ref={hostRef} class="pixel-companion-host">
+              <PixelFigure
+                shape={displayShape()}
+                color={displayHeadColor()}
+                mood={effectiveMood()}
+                width={size()}
+                yaw={yaw()}
+                pitch={pitch()}
+                visible={onScreen()}
+                onSeat={(next) => (seat = next)}
+              />
               <svg
                 id={vals().uid}
                 class="pixel-companion-svg"
@@ -605,84 +629,94 @@ export function PixelCompanion(props: PixelCompanionProps) {
                   class="pxbob"
                   style={{ "animation-delay": vals().animDelay }}
                 >
-                  <path
-                    class="pixel-companion-head"
-                    d={headShape().outer}
-                    fill={displayHeadColor()}
-                  />
+                  <Show when={pixelIsFlat()}>
+                    <path
+                      class="pixel-companion-head"
+                      d={headShape().outer}
+                      fill={displayHeadColor()}
+                    />
+                  </Show>
                   <Show
                     when={!idleScout()}
                     fallback={
-                      <g
-                        class="pixel-companion-idle"
-                        transform="translate(5 -2) scale(1.1)"
-                      >
-                        <PixelFace face="calm" readers={false} />
-                      </g>
+                      <Show when={pixelIsFlat()}>
+                        <g
+                          class="pixel-companion-idle"
+                          transform="translate(5 -2) scale(1.1)"
+                        >
+                          <PixelFace face="calm" readers={false} />
+                        </g>
+                      </Show>
                     }
                   >
-                    <g class="pixel-companion-expression" color="#191827">
-                      <path d={vals().f.cheeks} fill="#ef776b" opacity="0.35" />
-                      <g
-                        fill="none"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                      >
-                        <g class={vals().f.browAnim}>
-                          <path
-                            d={vals().f.brows}
-                            stroke="currentColor"
-                            stroke-width={vals().browWidth}
-                            stroke-opacity={vals().browOpacity}
-                          />
-                        </g>
-                        <g class={vals().f.eyeAnim}>
-                          <g
-                            class={vals().eyeCls}
-                            style={{ "animation-delay": vals().animDelay }}
-                          >
+                    <Show when={pixelIsFlat()}>
+                      <g class="pixel-companion-expression" color="#191827">
+                        <path
+                          d={vals().f.cheeks}
+                          fill="#ef776b"
+                          opacity="0.35"
+                        />
+                        <g
+                          fill="none"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        >
+                          <g class={vals().f.browAnim}>
                             <path
-                              d={vals().f.eyesFill}
-                              fill="currentColor"
+                              d={vals().f.brows}
+                              stroke="currentColor"
+                              stroke-width={vals().browWidth}
+                              stroke-opacity={vals().browOpacity}
+                            />
+                          </g>
+                          <g class={vals().f.eyeAnim}>
+                            <g
+                              class={vals().eyeCls}
+                              style={{ "animation-delay": vals().animDelay }}
+                            >
+                              <path
+                                d={vals().f.eyesFill}
+                                fill="currentColor"
+                                stroke="currentColor"
+                                stroke-width="2.4"
+                              />
+                            </g>
+                            <path
+                              class={vals().shutCls}
+                              style={{ "animation-delay": vals().animDelay }}
+                              d={vals().f.eyesShut}
                               stroke="currentColor"
                               stroke-width="2.4"
                             />
+                            <path
+                              d={vals().f.eyesStroke}
+                              stroke="currentColor"
+                              stroke-width="2.6"
+                            />
                           </g>
                           <path
-                            class={vals().shutCls}
-                            style={{ "animation-delay": vals().animDelay }}
-                            d={vals().f.eyesShut}
+                            d={vals().f.bags}
                             stroke="currentColor"
-                            stroke-width="2.4"
+                            stroke-width="1.6"
+                            stroke-opacity="0.5"
                           />
                           <path
-                            d={vals().f.eyesStroke}
+                            d={vals().f.mouthStroke}
                             stroke="currentColor"
                             stroke-width="2.6"
+                            transform="translate(0 5)"
+                          />
+                          <path
+                            d={vals().f.mouthFill}
+                            fill="currentColor"
+                            stroke="currentColor"
+                            stroke-width="2.4"
+                            transform="translate(0 5)"
                           />
                         </g>
-                        <path
-                          d={vals().f.bags}
-                          stroke="currentColor"
-                          stroke-width="1.6"
-                          stroke-opacity="0.5"
-                        />
-                        <path
-                          d={vals().f.mouthStroke}
-                          stroke="currentColor"
-                          stroke-width="2.6"
-                          transform="translate(0 5)"
-                        />
-                        <path
-                          d={vals().f.mouthFill}
-                          fill="currentColor"
-                          stroke="currentColor"
-                          stroke-width="2.4"
-                          transform="translate(0 5)"
-                        />
                       </g>
-                    </g>
-                    <Show when={vals().bookOn}>
+                    </Show>
+                    <Show when={vals().bookOn && pixelIsFlat()}>
                       <image
                         href={vals().f.bookImg}
                         x="13.2"

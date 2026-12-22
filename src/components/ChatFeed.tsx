@@ -22,6 +22,8 @@ import { genUIAnswerFor, registerGenUIAnswer } from "@/lib/genUIAnswers"
 import { type MessageReplyRole, parseReplyMetadata } from "@/lib/messageReply"
 import { toast } from "@/lib/toast"
 import { useThinkingAgentName } from "@/components/chat-message/thinkingAgentContext"
+import { resolvePixelLookForThread } from "@/components/live/livePixelLook"
+import { TypingPixelLookContext } from "@/components/pixel3d/PixelTyping"
 import {
   type Component,
   createEffect,
@@ -3095,6 +3097,14 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       activeKgID()
     )
   )
+  const typingLook = createMemo(() =>
+    resolvePixelLookForThread(
+      activeThreadId(),
+      sessions(),
+      sidebarAgents(),
+      activeKgID()
+    )
+  )
   // A Ditto Code task is a chat thread that reads as one document, so its
   // replies stay flat; every other chat frames Ditto's replies as bubbles
   // (DITTO-2635). Same test as the surface's activeCodeTask, minus the job id:
@@ -3116,9 +3126,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   })
   return (
     <ThinkingAgentNameContext value={thinkingName}>
-      <AssistantFrameContext value={assistantFrame}>
-        <ChatFeedSurface {...props} />
-      </AssistantFrameContext>
+      <TypingPixelLookContext value={typingLook}>
+        <AssistantFrameContext value={assistantFrame}>
+          <ChatFeedSurface {...props} />
+        </AssistantFrameContext>
+      </TypingPixelLookContext>
     </ThinkingAgentNameContext>
   )
 }

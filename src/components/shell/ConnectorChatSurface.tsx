@@ -6,6 +6,7 @@ import {
   localSelection,
   resolveConversationAccountId,
 } from "@/desktop/local-chat-state"
+import PixelTyping from "@/components/pixel3d/PixelTyping"
 import {
   extractLocalMessageId,
   localError,
@@ -6814,11 +6815,15 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
             data-testid="connector-typing"
             data-progress-kind={replyProgress()?.kind}
           >
-            <span class="connector-typing-dots" aria-hidden="true">
-              <span />
-              <span />
-              <span />
-            </span>
+            {/* Only Ditto is a Pixel: people and other bots keep the dots. */}
+            <Show
+              when={replyProgress()?.kind === "ditto"}
+              fallback={<TypingDots />}
+            >
+              <PixelTyping activity="writing">
+                <TypingDots />
+              </PixelTyping>
+            </Show>
             {label()}
           </p>
         )}
@@ -7423,3 +7428,13 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
 }
 
 export default ConnectorChatSurface
+
+function TypingDots() {
+  return (
+    <span class="connector-typing-dots" aria-hidden="true">
+      <span />
+      <span />
+      <span />
+    </span>
+  )
+}

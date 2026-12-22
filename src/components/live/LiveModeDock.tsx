@@ -25,7 +25,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { chatHeaderTitle } from "@/components/shell/chatHeaderTitle"
-import type { PixelShape } from "@/components/shell/PixelAvatar"
+import { PIXEL_PALETTES, type PixelShape } from "@/components/shell/PixelAvatar"
 import {
   COMPANION_HEAD_SHAPES,
   computePixelRenderVals,
@@ -67,6 +67,9 @@ import {
   liveDockObstacles,
   registerComposerLiveEntry,
 } from "@/lib/liveDockObstacles"
+import { pixelIsFlat } from "@/components/pixel3d/pixel3d"
+import PixelFigure from "@/components/pixel3d/PixelFigure"
+import type { PixelSeat } from "@/components/pixel3d/studio"
 import { pixelLiveHostMounted } from "@/lib/pixelLiveHost"
 import { cn } from "@/lib/utils"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
@@ -96,6 +99,8 @@ export interface LiveOrbViewProps {
   emoteSeq?: number
   /** Agent's Pixel head shape and holographic colour palette. */
   shape?: PixelShape
+  /** The agent's own colour, as in the agent list. */
+  headColor?: string
   tint?: string
   rimColor?: string
   coreColor?: string
@@ -115,6 +120,9 @@ export interface LiveOrbViewProps {
   onRestart: () => void
 }
 
+/** Matches .live-orb-pixel-svg. */
+const LIVE_PIXEL_WIDTH = 52
+
 /** The floating live session: a floating Ditto Pixel avatar with its caption and controls. */
 export function LiveOrbView(props: LiveOrbViewProps): JSX.Element {
   const t = useT()
@@ -132,6 +140,7 @@ export function LiveOrbView(props: LiveOrbViewProps): JSX.Element {
   let fxRef: HTMLDivElement | undefined
   let hostRef: HTMLDivElement | undefined
   let lieAnim: Animation | null = null
+  let seat: PixelSeat | undefined
   let lastAnimatedKey = ""
 
   const reducedMotion = () =>
@@ -148,20 +157,23 @@ export function LiveOrbView(props: LiveOrbViewProps): JSX.Element {
       if (typeof hostRef?.animate !== "function") return
 
       if (mood !== "flat" && mood !== "sleepy") {
-        hostRef.animate(
-          [
-            { transform: "scale(0.9, 1.09)" },
-            { transform: "scale(1.06, 0.95)", offset: 0.55 },
-            { transform: "scale(1)" },
-          ],
-          { duration: 280, easing: "ease-out" }
-        )
+        if (seat) seat.play("squash")
+        else
+          hostRef.animate(
+            [
+              { transform: "scale(0.9, 1.09)" },
+              { transform: "scale(1.06, 0.95)", offset: 0.55 },
+              { transform: "scale(1)" },
+            ],
+            { duration: 280, easing: "ease-out" }
+          )
       }
 
       const motion: ChatEmoteMotion =
         explicitMotion || defaultMotionForMood(mood)
 
-      if (motion === "lie") {
+      // The 3D Pixel dozes on its feet instead of falling over.
+      if (motion === "lie" && !seat) {
         if (!lieAnim && fxRef) {
           lieAnim = fxRef.animate(
             [
@@ -192,7 +204,9 @@ export function LiveOrbView(props: LiveOrbViewProps): JSX.Element {
         )
       }
 
-      if (motion === "hop" && fxRef) {
+      if (seat) {
+        seat.play(motion)
+      } else if (motion === "hop" && fxRef) {
         fxRef.animate(
           [
             { transform: "translateY(0)" },
@@ -333,6 +347,14 @@ export function LiveOrbView(props: LiveOrbViewProps): JSX.Element {
           <span class="live-orb-ring" aria-hidden="true" />
           <div ref={fxRef} class="live-orb-pixel-fx">
             <div ref={hostRef} class="live-orb-pixel-host">
+              <PixelFigure
+                shape={displayShape()}
+                color={props.headColor ?? PIXEL_PALETTES.tide.compactTop}
+                mood={effectiveMood()}
+                width={LIVE_PIXEL_WIDTH}
+                visible
+                onSeat={(next) => (seat = next)}
+              />
               <svg
                 id={vals().uid}
                 class="pixel-companion-svg live-orb-pixel-svg"
@@ -431,109 +453,111 @@ export function LiveOrbView(props: LiveOrbViewProps): JSX.Element {
                   style={{ "animation-delay": vals().animDelay }}
                 >
                   <g class="pxflick">
-                    <path
-                      d={headShape().outer}
-                      fill={`url(#${vals().fillId})`}
-                    />
-                    <path
-                      clip-path={`url(#${vals().uid}-clip)`}
-                      d={vals().gridBack}
-                      stroke="#FFFFFF"
-                      stroke-opacity="0.035"
-                      stroke-width="0.7"
-                      fill="none"
-                    />
-                    <path
-                      clip-path={`url(#${vals().uid}-clip)`}
-                      d={vals().gridFront}
-                      stroke="#FFFFFF"
-                      stroke-opacity="0.1"
-                      stroke-width="0.8"
-                      fill="none"
-                    />
-                    <path
-                      d={headShape().outer}
-                      fill={`url(#${vals().rimId})`}
-                    />
-                    <path
-                      d={headShape().outer}
-                      stroke={vals().tint}
-                      stroke-width="2.4"
-                      stroke-linejoin="round"
-                      fill="none"
-                      filter={`url(#${vals().uid}-glow)`}
-                    />
-                    <path
-                      d={headShape().inner}
-                      stroke="#E8FEFF"
-                      stroke-width="0.8"
-                      stroke-opacity="0.7"
-                      stroke-linejoin="round"
-                      fill="none"
-                    />
-                    <path
-                      d={vals().f.cheeks}
-                      fill={vals().mouth}
-                      opacity="0.35"
-                    />
-                    <g
-                      filter={`url(#${vals().uid}-glow)`}
-                      fill="none"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                    >
-                      <g class={vals().f.browAnim}>
-                        <path
-                          d={vals().f.brows}
-                          stroke={displayRim()}
-                          stroke-width={vals().browWidth}
-                          stroke-opacity={vals().browOpacity}
-                        />
-                      </g>
-                      <g class={vals().f.eyeAnim}>
-                        <g
-                          class={vals().eyeCls}
-                          style={{ "animation-delay": vals().animDelay }}
-                        >
+                    <Show when={pixelIsFlat()}>
+                      <path
+                        d={headShape().outer}
+                        fill={`url(#${vals().fillId})`}
+                      />
+                      <path
+                        clip-path={`url(#${vals().uid}-clip)`}
+                        d={vals().gridBack}
+                        stroke="#FFFFFF"
+                        stroke-opacity="0.035"
+                        stroke-width="0.7"
+                        fill="none"
+                      />
+                      <path
+                        clip-path={`url(#${vals().uid}-clip)`}
+                        d={vals().gridFront}
+                        stroke="#FFFFFF"
+                        stroke-opacity="0.1"
+                        stroke-width="0.8"
+                        fill="none"
+                      />
+                      <path
+                        d={headShape().outer}
+                        fill={`url(#${vals().rimId})`}
+                      />
+                      <path
+                        d={headShape().outer}
+                        stroke={vals().tint}
+                        stroke-width="2.4"
+                        stroke-linejoin="round"
+                        fill="none"
+                        filter={`url(#${vals().uid}-glow)`}
+                      />
+                      <path
+                        d={headShape().inner}
+                        stroke="#E8FEFF"
+                        stroke-width="0.8"
+                        stroke-opacity="0.7"
+                        stroke-linejoin="round"
+                        fill="none"
+                      />
+                      <path
+                        d={vals().f.cheeks}
+                        fill={vals().mouth}
+                        opacity="0.35"
+                      />
+                      <g
+                        filter={`url(#${vals().uid}-glow)`}
+                        fill="none"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <g class={vals().f.browAnim}>
                           <path
-                            d={vals().f.eyesFill}
+                            d={vals().f.brows}
+                            stroke={displayRim()}
+                            stroke-width={vals().browWidth}
+                            stroke-opacity={vals().browOpacity}
+                          />
+                        </g>
+                        <g class={vals().f.eyeAnim}>
+                          <g
+                            class={vals().eyeCls}
+                            style={{ "animation-delay": vals().animDelay }}
+                          >
+                            <path
+                              d={vals().f.eyesFill}
+                              stroke="#FFFFFF"
+                              stroke-width="2.4"
+                            />
+                          </g>
+                          <path
+                            class={vals().shutCls}
+                            style={{ "animation-delay": vals().animDelay }}
+                            d={vals().f.eyesShut}
                             stroke="#FFFFFF"
                             stroke-width="2.4"
                           />
+                          <path
+                            d={vals().f.eyesStroke}
+                            stroke="#FFFFFF"
+                            stroke-width="2.6"
+                          />
                         </g>
                         <path
-                          class={vals().shutCls}
-                          style={{ "animation-delay": vals().animDelay }}
-                          d={vals().f.eyesShut}
-                          stroke="#FFFFFF"
-                          stroke-width="2.4"
+                          d={vals().f.bags}
+                          stroke="#B9F6F8"
+                          stroke-width="1.6"
+                          stroke-opacity="0.5"
                         />
                         <path
-                          d={vals().f.eyesStroke}
-                          stroke="#FFFFFF"
+                          d={vals().f.mouthStroke}
+                          stroke={vals().mouth}
                           stroke-width="2.6"
+                          transform="translate(0 5)"
+                        />
+                        <path
+                          d={vals().f.mouthFill}
+                          stroke={vals().mouth}
+                          stroke-width="2.4"
+                          transform="translate(0 5)"
                         />
                       </g>
-                      <path
-                        d={vals().f.bags}
-                        stroke="#B9F6F8"
-                        stroke-width="1.6"
-                        stroke-opacity="0.5"
-                      />
-                      <path
-                        d={vals().f.mouthStroke}
-                        stroke={vals().mouth}
-                        stroke-width="2.6"
-                        transform="translate(0 5)"
-                      />
-                      <path
-                        d={vals().f.mouthFill}
-                        stroke={vals().mouth}
-                        stroke-width="2.4"
-                        transform="translate(0 5)"
-                      />
-                    </g>
-                    <Show when={vals().bookOn}>
+                    </Show>
+                    <Show when={vals().bookOn && pixelIsFlat()}>
                       <image
                         href={vals().f.bookImg}
                         x="13.2"
@@ -1301,6 +1325,7 @@ export function LiveModeDock(): JSX.Element {
           }
           emoteSeq={callEmote()?.seq}
           shape={callPixelLook().shape}
+          headColor={PIXEL_PALETTES[callPixelLook().color].compactTop}
           tint={callPixelLook().tint}
           rimColor={callPixelLook().rimColor}
           coreColor={callPixelLook().coreColor}

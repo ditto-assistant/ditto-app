@@ -1,4 +1,5 @@
 import { Cloud, Lock } from "lucide-solid"
+import PixelTyping from "@/components/pixel3d/PixelTyping"
 import {
   createMemo,
   createSignal,
@@ -2066,9 +2067,11 @@ export default function DesktopLocalShell() {
                                             msg("Ditto is thinking")
                                           )}
                                         >
-                                          <span />
-                                          <span />
-                                          <span />
+                                          <PixelTyping>
+                                            <span />
+                                            <span />
+                                            <span />
+                                          </PixelTyping>
                                         </div>
                                       </div>
                                     </CardContent>

@@ -7,6 +7,8 @@ import {
   Show,
 } from "solid-js"
 import type { ComposioApp } from "@/api/composio"
+import { activityForProgress } from "@/components/pixel3d/activityFor"
+import PixelTyping from "@/components/pixel3d/PixelTyping"
 import { useOptionalQueryClient } from "@/lib/autoDecision"
 import type { ChatProgressState } from "@/lib/chatProgress"
 import {
@@ -63,7 +65,8 @@ function IconBadge(props: { icon: ResolvedProgressIcon; index: number }) {
 
 /**
  * Single-line rolling agent progress bar (Claude Code / Grok / Codex inspired):
- * - Leftmost overlapping app icon stack (1 icon or overlapping stack of up to 4)
+ * - Leftmost tiny Pixel doing what the update says (when 3D is available)
+ * - Overlapping app icon stack (1 icon or overlapping stack of up to 4)
  * - Left-justified concise summary (3-5 words, single-line even on mobile)
  * - Smooth bottom-up wipe transition between consecutive updates
  * - Gentle muted-gray to bright-white left-to-right shimmer wave
@@ -181,6 +184,9 @@ export default function AgentProgressLine(props: AgentProgressLineProps) {
       aria-label={props.ariaLabel}
     >
       <div class="chat-progress-row">
+        <PixelTyping activity={activityForProgress(props.progress)}>
+          {undefined}
+        </PixelTyping>
         <Show when={props.progress.icons.length > 0}>
           <span
             class="chat-progress-icons"

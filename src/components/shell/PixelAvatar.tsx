@@ -1,4 +1,7 @@
 import { createMemo, createSignal, Match, Show, Switch } from "solid-js"
+import { COMPANION_HEAD_SHAPES } from "@/components/chat/pixelEngine"
+import Pixel3D from "@/components/pixel3d/Pixel3D"
+import { pixelIsFlat } from "@/components/pixel3d/pixel3d"
 import type { ChatEmoteMood } from "@/lib/chatEmote"
 import { createOnScreen, type PaperLook } from "./PaperAvatar"
 import {
@@ -399,6 +402,16 @@ function faceKindFor(mood?: ChatEmoteMood, working?: boolean): FaceKind {
   return working ? "thinking" : "calm"
 }
 
+/**
+ * Two moods draw their eyes as effects (hearts, sunglasses) that only the
+ * composer's Pixel wears, so an avatar takes the nearest full face.
+ */
+function figureMood(mood: ChatEmoteMood = "happy"): ChatEmoteMood {
+  if (mood === "love") return "admire"
+  if (mood === "cool") return "smirk"
+  return mood
+}
+
 function PixelPropBehind(props: { prop: PixelProp; palette: PaletteSpec }) {
   return (
     <Switch>
@@ -752,6 +765,9 @@ export default function PixelAvatar(props: PixelAvatarProps) {
   // Staggered blink offset per agent so a list of Pixels never blinks in unison.
   const blinkDelay = () =>
     `-${((fnv1a(props.id || "main") % 58) / 10).toFixed(1)}s`
+  // Outfits only exist as drawings, so an avatar wearing one stays flat.
+  const dressed = () => !compact() && !props.hideProp && look().prop !== "none"
+  const flat = () => dressed() || pixelIsFlat()
   const viewBox = () => (compact() ? "-4 -4 108 108" : "-14 -20 128 136")
 
   return (
@@ -781,30 +797,50 @@ export default function PixelAvatar(props: PixelAvatarProps) {
       }}
       aria-hidden="true"
     >
-      <svg
-        class="pixel-avatar__svg"
-        viewBox={viewBox()}
-        width={props.size}
-        height={props.size}
-        overflow="visible"
-        aria-hidden="true"
-      >
-        {/* Vector motion group — crisp on retina screens (DITTO-1901) */}
-        <g data-sway="">
-          <Show when={!compact() && !props.hideProp}>
-            <PixelPropBehind prop={look().prop} palette={palette()} />
-          </Show>
+      <Show when={!dressed()}>
+        <Pixel3D
+          class="pixel-avatar__3d"
+          wish={{
+            path: COMPANION_HEAD_SHAPES[look().shape].outer,
+            color: palette().compactTop,
+            width: props.size,
+            height: props.size,
+            mood: figureMood(props.mood),
+            activity: props.working ? "thinking" : undefined,
+            awake: !!props.active,
+            seed: (fnv1a(props.id || "main") % 137) / 10,
+          }}
+          visible={visible()}
+        />
+      </Show>
+      <Show when={flat()}>
+        <svg
+          class="pixel-avatar__svg"
+          viewBox={viewBox()}
+          width={props.size}
+          height={props.size}
+          overflow="visible"
+          aria-hidden="true"
+        >
+          {/* Vector motion group — crisp on retina screens (DITTO-1901) */}
+          <g data-sway="">
+            <Show when={!compact() && !props.hideProp}>
+              <PixelPropBehind prop={look().prop} palette={palette()} />
+            </Show>
 
-          <path d={shapePath()} fill={palette().compactTop} />
-          <PixelFace
-            face={face()}
-            readers={!compact() && !props.hideProp && look().prop === "readers"}
-          />
-          <Show when={!compact() && !props.hideProp}>
-            <PixelPropFront prop={look().prop} palette={palette()} />
-          </Show>
-        </g>
-      </svg>
+            <path d={shapePath()} fill={palette().compactTop} />
+            <PixelFace
+              face={face()}
+              readers={
+                !compact() && !props.hideProp && look().prop === "readers"
+              }
+            />
+            <Show when={!compact() && !props.hideProp}>
+              <PixelPropFront prop={look().prop} palette={palette()} />
+            </Show>
+          </g>
+        </svg>
+      </Show>
     </span>
   )
 }
