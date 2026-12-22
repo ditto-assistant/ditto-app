@@ -268,6 +268,16 @@ describe("inbox-first setup (DITTO-2777)", () => {
     )
     expect(screen.getByTestId("connect-googlecalendar")).toBeInTheDocument()
   })
+  it("distinguishes an empty eligible catalog from a failed load", () => {
+    startSetup()
+    card.stale = true
+    card.connected = () =>
+      ["gmail", "googlecalendar", "googledrive"].map((slug) => ({ slug }))
+    renderSetup()
+    expect(screen.getByText("Unavailable for this account")).toBeInTheDocument()
+    expect(screen.getByTestId("setup-inbox-decline")).toBeInTheDocument()
+    expect(patch.mutate).not.toHaveBeenCalled()
+  })
   it("does not finish setup on a stale connected catalog row", async () => {
     startSetup()
     card.stale = true

@@ -125,7 +125,7 @@ export default function GoogleSetupPicker(props: {
             <div class="py-4 text-sm text-muted-foreground" role="status">
               <Show
                 when={bundle.isPending()}
-                fallback={<T>We couldn't load your Google apps.</T>}
+                fallback={<T>Unavailable for this account</T>}
               >
                 <T>Loading…</T>
               </Show>
