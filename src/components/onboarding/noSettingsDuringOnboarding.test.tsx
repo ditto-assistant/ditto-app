@@ -39,6 +39,9 @@ vi.mock("@/hooks/useComposioApps", () => ({
 vi.mock("@/hooks/useMCPServers", () => ({
   useMCPServersList: () => ({ isPending: true, isPlaceholderData: true }),
 }))
+vi.mock("@/api/brandedConnectors", () => ({
+  useBrandedConnectors: () => ({ isPending: true }),
+}))
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({ activeThreadId: () => "onboarding-thread" }),
 }))

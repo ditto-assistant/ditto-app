@@ -19,6 +19,7 @@ import { useOfficialMcpApps } from "./useOfficialMcpApps"
 const state = vi.hoisted(() => ({
   servers: [] as MCPServer[],
   fetchCount: 0,
+  failServers: false,
   createServer: vi.fn(),
   startOAuth: vi.fn(),
 }))
@@ -50,6 +51,9 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
   fetchDittoAPIOrThrow: async (url: string) => {
     if (url === "/api/v2/mcp/servers") {
       state.fetchCount += 1
+      if (state.failServers) {
+        throw new Error("mcp servers unavailable")
+      }
       return { servers: state.servers.map((server) => ({ ...server })) }
     }
     if (url === "/api/v5/branded-connectors") {
@@ -129,6 +133,7 @@ describe("useOfficialMcpApps fresh server list across surfaces (DITTO-2624)", ()
   beforeEach(() => {
     state.servers = []
     state.fetchCount = 0
+    state.failServers = false
     state.createServer.mockReset()
     state.startOAuth.mockReset()
     vi.spyOn(window, "open").mockReturnValue({
@@ -262,5 +267,106 @@ describe("useOfficialMcpApps fresh server list across surfaces (DITTO-2624)", ()
         "connected"
       )
     )
+  })
+
+  it("keeps server-provided status on ChatAppConnectionsCard when the initial MCP server fetch fails", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    state.failServers = true
+
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <ChatAppConnectionsCard
+          apps={[
+            {
+              slug: "mcp-highlevel",
+              name: "HighLevel",
+              source: "ditto",
+              connectionStatus: "connected",
+            },
+          ]}
+        />
+      </QueryClientProvider>
+    ))
+
+    await waitFor(() => expect(state.fetchCount).toBe(1))
+    expect(
+      screen.getByRole("group", { name: "HighLevel, connected" })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: "Connect HighLevel" })).toBeNull()
+  })
+
+  it("matches hand-added HighLevel MCP servers by normalized URL without connector metadata", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    state.servers = [
+      highlevelServer({
+        connector: undefined,
+        oauth_status: "connected",
+        config: {
+          url: "https://SERVICES.LEADCONNECTORHQ.COM/mcp/v2/",
+          auth_type: "oauth",
+        },
+      }),
+    ]
+
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <ChatAppConnectionsCard
+          apps={[
+            {
+              slug: "mcp-highlevel",
+              name: "HighLevel",
+              source: "ditto",
+              connectionStatus: "available",
+              connectUrl:
+                "/connections/apps?connect=mcp-highlevel&connectSource=ditto",
+            },
+          ]}
+        />
+      </QueryClientProvider>
+    ))
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("group", { name: "HighLevel, connected" })
+      ).toBeInTheDocument()
+    )
+    expect(screen.queryByRole("link", { name: "Connect HighLevel" })).toBeNull()
+  })
+
+  it("keeps the connect link actionable when a branded MCP server has expired OAuth credentials", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    state.servers = [highlevelServer({ oauth_status: "expired" })]
+
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <ChatAppConnectionsCard
+          apps={[
+            {
+              slug: "mcp-highlevel",
+              name: "HighLevel",
+              source: "ditto",
+              connectionStatus: "available",
+              connectUrl:
+                "/connections/apps?connect=mcp-highlevel&connectSource=ditto",
+            },
+          ]}
+        />
+      </QueryClientProvider>
+    ))
+
+    await waitFor(() => {
+      const link = screen.getByRole("link", { name: "Connect HighLevel" })
+      expect(link).toHaveAttribute(
+        "href",
+        "/connections/apps?connect=mcp-highlevel&connectSource=ditto"
+      )
+      expect(link).toHaveTextContent("Needs attention")
+    })
   })
 })

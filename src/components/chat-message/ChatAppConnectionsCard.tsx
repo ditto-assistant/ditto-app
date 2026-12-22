@@ -19,8 +19,13 @@ import { Button } from "@/components/ui/button"
 import { Check, Plug } from "@/components/shell/AppIcons"
 import { useAuth } from "@/hooks/useAuth"
 import { useComposioApps } from "@/hooks/useComposioApps"
+import { useBrandedConnectors } from "@/api/brandedConnectors"
 import { useMCPServersList } from "@/hooks/useMCPServers"
-import { officialMcpAppStatus } from "@/components/apps/officialMcpApps"
+import {
+  findOfficialMcpServer,
+  officialMcpAppStatus,
+} from "@/components/apps/officialMcpApps"
+import { brandedConnectorForKey } from "@/lib/brandedConnectors"
 import {
   pendingComposioAppConnect,
   pendingComposioAppReconnect,
@@ -208,33 +213,57 @@ function CardBody(props: {
       refetchOnWindowFocus: "always",
     }
   )
+  const brandedConnectors = useBrandedConnectors(
+    () => brandedMcpConnectorIds().length > 0
+  )
   const liveBrandedMcpStatuses = createMemo(() => {
     void user()?.uid
     const ids = brandedMcpConnectorIds()
     const statuses = new Map<string, string>()
+    const data = queryData(mcpServers)
     if (
       ids.length === 0 ||
       !user()?.uid ||
       mcpServers.isPending ||
-      mcpServers.isPlaceholderData
+      mcpServers.isPlaceholderData ||
+      (mcpServers.isError && !mcpServers.dataUpdatedAt) ||
+      !data
     ) {
       return statuses
     }
-    const servers = queryData(mcpServers)?.servers ?? []
+    const servers = data.servers
+    const catalogById = new Map(
+      (queryData(brandedConnectors)?.connectors ?? []).map((connector) => [
+        connector.id.toLowerCase(),
+        connector,
+      ])
+    )
+    const catalogPending = brandedConnectors.isPending
     for (const id of ids) {
-      const matches = servers.filter((server) => server.connector?.id === id)
-      const best =
-        matches.find(
-          (server) =>
-            officialMcpAppStatus(server, server.connector) === "connected"
-        ) ??
-        matches.find((server) => server.config.auth_type === "oauth") ??
-        matches[0]
+      const connector =
+        catalogById.get(id.toLowerCase()) ?? brandedConnectorForKey(id)
+      const best = connector
+        ? findOfficialMcpServer(connector, servers)
+        : (() => {
+            const matches = servers.filter(
+              (server) =>
+                server.connector?.id.toLowerCase() === id.toLowerCase()
+            )
+            return (
+              matches.find(
+                (server) =>
+                  officialMcpAppStatus(server, server.connector) === "connected"
+              ) ??
+              matches.find((server) => server.config.auth_type === "oauth") ??
+              matches[0]
+            )
+          })()
       if (!best) {
+        if (!connector && catalogPending) continue
         statuses.set(`mcp-${id}`, "available")
         continue
       }
-      const next = officialMcpAppStatus(best, best.connector)
+      const next = officialMcpAppStatus(best, connector ?? best.connector)
       statuses.set(`mcp-${id}`, next === "attention" ? "needs_attention" : next)
     }
     return statuses
@@ -434,8 +463,10 @@ function CardBody(props: {
                     <Match
                       when={
                         !inSetup() &&
-                        status() === "available" &&
-                        app.connectionStatus === "available"
+                        app.connectionStatus === "available" &&
+                        (status() === "available" ||
+                          (app.slug.startsWith("mcp-") &&
+                            status() === "needs_attention"))
                       }
                     >
                       <Button
