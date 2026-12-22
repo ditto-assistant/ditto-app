@@ -42422,6 +42422,10 @@
       "hash": "2d00bf2568f2bde0",
       "source": "Couldn't open that chat"
     },
+    "Couldn't open that to-do. It may have been moved or deleted.": {
+      "hash": "2c9e5b3769e42a71",
+      "source": "Couldn't open that to-do. It may have been moved or deleted."
+    },
     "Couldn't save your agreement.": {
       "hash": "85ce546b4c560b08",
       "source": "Couldn't save your agreement."
@@ -78829,10 +78833,6 @@
     "This issue changed. Copy your edits before reopening it.": {
       "hash": "66006b18594f4e37",
       "source": "This issue changed. Copy your edits before reopening it."
-    },
-    "This issue is unavailable on this board.": {
-      "hash": "112ec45f70efb5d8",
-      "source": "This issue is unavailable on this board."
     },
     "This Space is unavailable. Choose another Space or check your access.": {
       "hash": "ca54b5e638d6123c",
