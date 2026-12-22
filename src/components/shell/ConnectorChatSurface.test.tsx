@@ -1,7 +1,14 @@
 /** Native connector-chat rendering, composer, and Ditto ChatFeed handoff. */
 
-import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import {
+  fireEvent,
+  render as renderBare,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal, flush, onCleanup } from "solid-js"
+import type { JSX } from "@solidjs/web"
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import { TranslationProvider } from "solid-translate"
 import german from "@/locales/de.json"
@@ -91,8 +98,7 @@ vi.mock("@/components/InlineVoiceRecorder", () => ({
 
 /**
  * The connector composer's drafts go through the SAME store as the Ditto
- * composer. Only solid-query's wiring is replaced here (the surface renders
- * without a QueryClientProvider); `@/lib/composerDrafts` itself is real, so
+ * composer. Only the draft hook's query wiring is replaced here; `@/lib/composerDrafts` itself is real, so
  * these tests exercise the actual keying, precedence and tombstone rules
  * rather than a stand-in for them. The hook's own query behaviour is covered
  * in src/hooks/useComposerDraft.test.tsx.
@@ -373,6 +379,17 @@ const field = () =>
   screen.getByRole("textbox") as unknown as HTMLTextAreaElement
 
 const composer = () => screen.getByTestId("connector-composer")
+
+// The surface reads the shared query cache (contact labels), as it does under
+// the app's root provider. Each render gets its own empty cache.
+const render = (ui: () => JSX.Element) => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  return renderBare(() => (
+    <QueryClientProvider client={client}>{ui()}</QueryClientProvider>
+  ))
+}
 
 const type = (value: string) => {
   fireEvent.input(field(), { target: { value } })
