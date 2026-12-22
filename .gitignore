@@ -12,6 +12,7 @@ node_modules/
 
 # production
 /build
+/.retained-assets/
 /apps/auth/dist/
 
 # misc

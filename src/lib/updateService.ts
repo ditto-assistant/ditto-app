@@ -966,7 +966,14 @@ export const CHUNK_ERROR_PATTERNS = [
 
 // Pure predicate: is this error a stale-chunk / outdated-version load failure?
 // Side-effect free, so error boundaries can branch on it during render.
+//
+// Never while offline: the service worker holds only the app shell ahead of
+// time, so a feature opened for the first time without a connection fails with
+// the same message. That says nothing about the build, and "updating" could
+// not help.
 export const isOutdatedChunkError = (error: unknown): boolean => {
+  if (typeof navigator !== "undefined" && navigator.onLine === false)
+    return false
   const err = error as { message?: string; name?: string }
   const message = typeof error === "string" ? error : err?.message
   return (
