@@ -80805,6 +80805,30 @@
     "Return to workflows with Escape": {
       "hash": "579367dfbab7e990",
       "source": "Return to workflows with Escape"
+    },
+    "Choose Google services during setup": {
+      "source": "Choose Google services during setup",
+      "hash": "10f0d3d917657841"
+    },
+    "Customize your Google connection": {
+      "source": "Customize your Google connection",
+      "hash": "5b40c6adfbbea91f"
+    },
+    "During onboarding, choose which Google services to connect, with additional services available when you want them. Ditto keeps your inbox scan choice as you finish setup.": {
+      "source": "During onboarding, choose which Google services to connect, with additional services available when you want them. Ditto keeps your inbox scan choice as you finish setup.",
+      "hash": "e760eab370479a1c"
+    },
+    "Ditto loads the essential app shell first, then downloads and caches other parts of the app when you use them. This reduces what needs to load before you can get started, while tabs opened before a release can still load features during the update.": {
+      "hash": "3446957a4e7dbcbe",
+      "source": "Ditto loads the essential app shell first, then downloads and caches other parts of the app when you use them. This reduces what needs to load before you can get started, while tabs opened before a release can still load features during the update."
+    },
+    "Get started with less loading": {
+      "hash": "9ced41db46269a11",
+      "source": "Get started with less loading"
+    },
+    "Load app features as you need them": {
+      "hash": "8b3b797d4d63fb2a",
+      "source": "Load app features as you need them"
     }
   }
 }
