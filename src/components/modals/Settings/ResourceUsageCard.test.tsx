@@ -1,1 +1,420 @@
-{"commandId":"cmd_efw7e4z96br6","cwd":".","exitCode":0,"finishedAt":"2026-12-22T04:59:47.435Z","launcherFailed":false,"noticedMs":5,"oomKilled":false,"signal":null,"startMs":5,"startedAt":"2026-12-22T04:59:47.383Z","stderr":"","stderrTruncated":false,"stdout":"import { render, screen } from \"@solidjs/testing-library\"\nimport { flush } from \"solid-js\"\nimport { beforeEach, describe, expect, it, vi } from \"vitest\"\nimport { resourcesFixture } from \"./resourceBilling.test.fixtures\"\nimport ResourceUsageCard from \"./ResourceUsageCard\"\n\nconst mocks = vi.hoisted(() => ({\n  snapshot: undefined as ReturnType<typeof resourcesFixture> | undefined,\n  save: vi.fn(),\n  weeklyLimitsEnabled: false,\n}))\nvi.mock(\"./UsageForecast\", () => ({ default: () => null }))\nvi.mock(\"@/hooks/useFeatures\", () => ({\n  useCachedFeature: () => () => mocks.weeklyLimitsEnabled,\n}))\nvi.mock(\"@/hooks/useResourceBilling\", () => ({\n  useResourceBilling: () => ({\n    snapshot: () => mocks.snapshot,\n    query: { isError: false },\n  }),\n}))\nvi.mock(\"@/api/billingResources\", async (original) => ({\n  ...(await original<typeof import(\"@/api/billingResources\")>()),\n  updateResourceSpending: mocks.save,\n}))\n\ndescribe(\"resource credit usage\", () => {\n  beforeEach(() => {\n    mocks.snapshot = resourcesFixture()\n    mocks.save.mockReset()\n    mocks.weeklyLimitsEnabled = false\n  })\n\n  it.each([\"free\", \"deposit\", \"subscription\"] as const)(\n    \"shows existing credits without requiring usage consent or a budget for %s\",\n    (purchaseType) => {\n      const current = resourcesFixture({ purchaseType })\n      mocks.snapshot = {\n        ...current,\n        wallet: {\n          ...current.wallet,\n          overageEnabled: false,\n          spendingBudgetCreditUnits: 1,\n        },\n      }\n      render(() => <ResourceUsageCard />)\n      expect(screen.getByText(\"Credit balance\")).toBeTruthy()\n      expect(screen.getByText(\"25B credits\")).toBeTruthy()\n      expect(screen.getByText(\"5B credits\")).toBeTruthy()\n      expect(screen.getByText(\"20B credits\")).toBeTruthy()\n      expect(\n        screen.getByText(\n          /Monthly plan credits are used first, then your credit balance\\./\n        )\n      ).toBeTruthy()\n      expect(\n        screen.getByText(/Purchase limits apply only to automatic refills\\./)\n      ).toBeTruthy()\n      expect(screen.queryByRole(\"checkbox\")).toBeNull()\n      expect(\n        screen.queryByLabelText(\"Monthly paid usage budget (USD)\")\n      ).toBeNull()\n      expect(\n        screen.queryByRole(\"button\", { name: \"Save usage budget\" })\n      ).toBeNull()\n      expect(mocks.save).not.toHaveBeenCalled()\n    }\n  )\n\n  it(\"describes one shared allowance without showing storage capacity\", () => {\n    mocks.snapshot = resourcesFixture({\n      billingModel: \"flexible_credits\",\n      purchaseType: \"subscription\",\n      periodEnd: \"2026-11-01T00:00:00Z\",\n    })\n    render(() => <ResourceUsageCard />)\n    expect(\n      screen.getByText(\n        \"One shared credit allowance funds usage across resources.\"\n      )\n    ).toBeTruthy()\n    expect(screen.getByText(/This usage allowance period ends:/)).toBeTruthy()\n    expect(screen.getByText(\"Spaces\")).toBeTruthy()\n    expect(screen.queryByText(/storage|GB/i)).toBeNull()\n  })\n\n  it(\"shows one flexible allowance without separate save and voice quotas\", () => {\n    mocks.snapshot = resourcesFixture({\n      billingModel: \"flexible_credits\",\n      flexibleAllowance: {\n        granted: 10000000000,\n        used: 2000000000,\n        reserved: 1000000000,\n        remaining: 7000000000,\n      },\n    })\n    render(() => <ResourceUsageCard />)\n    expect(screen.getByText(/2B credits used of 10B credits/)).toBeTruthy()\n    expect(\n      screen.getByRole(\"progressbar\", { name: \"Monthly included credits\" })\n    ).toBeTruthy()\n    expect(screen.queryByText(\"Standard memory saves\")).toBeNull()\n    expect(screen.queryByText(\"Voice minutes\")).toBeNull()\n  })\n\n  it(\"never displays an owner's personal balance on the owner-funded org surface\", () => {\n    mocks.snapshot = resourcesFixture({\n      billingModel: \"flexible_credits\",\n      ownerFunded: true,\n      fundingOwnerUID: \"owner\",\n    })\n    render(() => <ResourceUsageCard companyId=\"org\" canManage />)\n    expect(screen.queryByText(\"Credit balance\")).toBeNull()\n    expect(screen.queryByText(/Monthly plan credits are used first/)).toBeNull()\n  })\n\n  it.each([\"free\", \"deposit\"] as const)(\n    \"does not invent a monthly allowance for %s access\",\n    (purchaseType) => {\n      mocks.snapshot = resourcesFixture({\n        billingModel: \"flexible_credits\",\n        purchaseType,\n        planKey: purchaseType === \"deposit\" ? \"payg\" : \"free\",\n        flexibleAllowance: undefined,\n      })\n      render(() => <ResourceUsageCard />)\n      expect(\n        screen.getByText(\n          /Your credit balance pays for usage on Pay as you go\\./\n        )\n      ).toBeTruthy()\n      expect(screen.queryByText(/Monthly allowances reset/)).toBeNull()\n      expect(\n        screen.queryByRole(\"progressbar\", { name: \"Monthly included credits\" })\n      ).toBeNull()\n    }\n  )\n\n  it.each([\"free\", \"deposit\"] as const)(\n    \"shows only the credit balance, not an empty allowance, for %s (DITTO-2647)\",\n    (purchaseType) => {\n      const current = resourcesFixture({\n        billingModel: \"flexible_credits\",\n        purchaseType,\n        planKey: purchaseType === \"deposit\" ? \"payg\" : \"free\",\n        // What the backend reports for Free and Flex: no monthly grant.\n        flexibleAllowance: { granted: 0, used: 0, reserved: 0, remaining: 0 },\n      })\n      mocks.snapshot = {\n        ...current,\n        wallet: {\n          ...current.wallet,\n          balance: 1_000_000_000,\n          reserved: 0,\n          available: 1_000_000_000,\n        },\n      }\n      render(() => <ResourceUsageCard />)\n      expect(screen.queryByText(\"Monthly included credits\")).toBeNull()\n      expect(screen.queryByText(/used of/)).toBeNull()\n      expect(\n        screen.getByText(\"Credit balance\").nextElementSibling\n      ).toHaveTextContent(\"1B credits\")\n    }\n  )\n\n  it(\"keeps an included allowance visible once it has been used up\", () => {\n    mocks.snapshot = resourcesFixture({\n      billingModel: \"flexible_credits\",\n      flexibleAllowance: {\n        granted: 10000000000,\n        used: 10000000000,\n        reserved: 0,\n        remaining: 0,\n      },\n    })\n    render(() => <ResourceUsageCard />)\n    expect(screen.getByText(/10B credits used of 10B credits/)).toBeTruthy()\n  })\n\n  it(\"shows a payment reconciliation hold while keeping stored data accessible\", () => {\n    const current = resourcesFixture()\n    mocks.snapshot = {\n      ...current,\n      wallet: { ...current.wallet, paymentHold: true },\n    }\n    render(() => <ResourceUsageCard />)\n    expect(screen.getByText(/refunded or disputed payment/)).toBeTruthy()\n    expect(screen.getByText(/reading, export and deletion/)).toBeTruthy()\n  })\n\n  it(\"omits progress for zero capacity and retains positive capacity progress\", () => {\n    mocks.snapshot = resourcesFixture({\n      capacities: [\n        { resource: \"app\", limit: 0, used: 0, reserved: 0 },\n        { resource: \"published_site\", limit: 2, used: 1, reserved: 0 },\n      ],\n    })\n    render(() => <ResourceUsageCard />)\n    expect(\n      screen.queryByRole(\"progressbar\", { name: \"Developer-distribution apps\" })\n    ).toBeNull()\n    expect(\n      screen.getByRole(\"progressbar\", { name: \"Published sites\" })\n    ).toHaveAttribute(\"max\", \"2\")\n  })\n\n  it(\"shows spaces as unlimited, with no progress toward a cap\", () => {\n    mocks.snapshot = resourcesFixture({\n      capacities: [{ resource: \"space\", limit: -1, used: 37, reserved: 0 }],\n    })\n    render(() => <ResourceUsageCard />)\n    expect(screen.getByText(\"Spaces\")).toBeTruthy()\n    expect(screen.getByText(/37 \\/\\s*Unlimited/)).toBeTruthy()\n    expect(screen.queryByRole(\"progressbar\", { name: \"Spaces\" })).toBeNull()\n  })\n\n  it(\"shows saved and active workflows as unlimited, with no progress toward a cap\", () => {\n    mocks.snapshot = resourcesFixture({\n      capacities: [\n        { resource: \"active_workflow\", limit: -1, used: 140, reserved: 0 },\n        { resource: \"saved_workflow\", limit: -1, used: 260, reserved: 0 },\n      ],\n    })\n    render(() => <ResourceUsageCard />)\n    expect(screen.getByText(/140 \\/\\s*Unlimited/)).toBeTruthy()\n    expect(screen.getByText(/260 \\/\\s*Unlimited/)).toBeTruthy()\n    expect(\n      screen.queryByRole(\"progressbar\", { name: \"Active workflows\" })\n    ).toBeNull()\n    expect(\n      screen.queryByRole(\"progressbar\", { name: \"Saved workflows\" })\n    ).toBeNull()\n  })\n\n  it(\"hides unavailable allowances without inventing a quota\", () => {\n    mocks.snapshot = resourcesFixture({\n      status: \"unavailable\",\n      enabled: false,\n      resources: [],\n      capacities: [],\n    })\n    render(() => <ResourceUsageCard />)\n    expect(screen.queryByText(\"Usage & resource limits\")).toBeNull()\n  })\n\n  it(\"keeps the monthly allowance view when weekly_subscription_limits is off\", () => {\n    mocks.weeklyLimitsEnabled = false\n    mocks.snapshot = resourcesFixture({\n      billingModel: \"flexible_credits\",\n      flexibleAllowance: {\n        granted: 10_000_000_000,\n        used: 2_000_000_000,\n        reserved: 0,\n        remaining: 8_000_000_000,\n      },\n      weeklyLimit: {\n        weekStart: \"2026-12-21T00:00:00Z\",\n        weekEnd: \"2026-12-28T00:00:00Z\",\n        resetDay: \"Monday\",\n        included: 3_000_000_000,\n        bonusIncluded: 0,\n        totalLimit: 3_000_000_000,\n        used: 1_000_000_000,\n        reserved: 0,\n        remaining: 2_000_000_000,\n        unlimitedActive: false,\n      },\n    })\n    render(() => <ResourceUsageCard />)\n    expect(screen.getByText(\"Monthly included credits\")).toBeTruthy()\n    expect(screen.queryByText(\"Weekly credit limit\")).toBeNull()\n  })\n\n  it(\"renders weekly limit meter, reset countdown and migration notice when flag is on\", () => {\n    mocks.weeklyLimitsEnabled = true\n    mocks.snapshot = resourcesFixture({\n      billingModel: \"flexible_credits\",\n      purchaseType: \"subscription\",\n      flexibleAllowance: {\n        granted: 10_000_000_000,\n        used: 2_000_000_000,\n        reserved: 0,\n        remaining: 8_000_000_000,\n      },\n      weeklyLimit: {\n        weekStart: \"2026-12-21T00:00:00Z\",\n        weekEnd: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString(),\n        resetDay: \"Monday\",\n        included: 3_000_000_000,\n        bonusIncluded: 1_500_000_000,\n        totalLimit: 4_500_000_000,\n        used: 1_000_000_000,\n        reserved: 500_000_000,\n        remaining: 3_000_000_000,\n        unlimitedActive: false,\n        migrationNotice: {\n          migratedAt: \"2026-12-22T00:00:00Z\",\n          firstWeekStart: \"2026-12-21T00:00:00Z\",\n          monthlyPeriodEnd: \"2027-01-10T00:00:00Z\",\n          monthlyRemainingCredits: 10_500_000_000,\n          graceCredits: 1_500_000_000,\n          remainingWeeks: 3,\n        },\n      },\n    })\n    render(() => <ResourceUsageCard />)\n    expect(screen.getByText(\"Weekly credit limit\")).toBeTruthy()\n    expect(\n      screen.getByText(\"4.5B credits this week, resets Monday\")\n    ).toBeTruthy()\n    expect(\n      screen.getByRole(\"progressbar\", { name: \"Weekly credit limit\" })\n    ).toBeTruthy()\n    expect(screen.getByText(/1B credits used of 4\\.5B credits/)).toBeTruthy()\n    expect(\n      screen.getByText(/1\\.5B credits in one-time grace credits/)\n    ).toBeTruthy()\n    expect(\n      screen.getByText(\n        /Weekly plan credits are used first, then your top-up credit balance\\./\n      )\n    ).toBeTruthy()\n    expect(screen.queryByText(\"Monthly included credits\")).toBeNull()\n  })\n\n  it(\"refreshes the weekly reset countdown over time and omits empty parentheses once elapsed\", async () => {\n    vi.useFakeTimers()\n    try {\n      vi.setSystemTime(new Date(\"2026-12-27T23:58:00Z\"))\n      mocks.weeklyLimitsEnabled = true\n      mocks.snapshot = resourcesFixture({\n        billingModel: \"flexible_credits\",\n        purchaseType: \"subscription\",\n        weeklyLimit: {\n          weekStart: \"2026-12-21T00:00:00Z\",\n          weekEnd: \"2026-12-28T00:00:00Z\",\n          resetDay: \"Monday\",\n          included: 3_000_000_000,\n          bonusIncluded: 0,\n          totalLimit: 3_000_000_000,\n          used: 500_000_000,\n          reserved: 0,\n          remaining: 2_500_000_000,\n          unlimitedActive: false,\n        },\n      })\n      render(() => <ResourceUsageCard />)\n      expect(screen.getByText(/Resets Monday \\(2m\\)/)).toBeTruthy()\n      await vi.advanceTimersByTimeAsync(60_000)\n      flush()\n      expect(screen.getByText(/Resets Monday \\(1m\\)/)).toBeTruthy()\n      await vi.advanceTimersByTimeAsync(120_000)\n      flush()\n      expect(screen.getByText(/^Resets Monday$/)).toBeTruthy()\n      expect(screen.queryByText(/\\(\\)/)).toBeNull()\n    } finally {\n      vi.useRealTimers()\n    }\n  })\n\n  it(\"hides the capped summary and progress meter when unlimitedActive is true with or without unlimitedUntil\", () => {\n    mocks.weeklyLimitsEnabled = true\n    mocks.snapshot = resourcesFixture({\n      billingModel: \"flexible_credits\",\n      purchaseType: \"subscription\",\n      weeklyLimit: {\n        weekStart: \"2026-12-21T00:00:00Z\",\n        weekEnd: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString(),\n        resetDay: \"Monday\",\n        included: 3_000_000_000,\n        bonusIncluded: 0,\n        totalLimit: 3_000_000_000,\n        used: 3_000_000_000,\n        reserved: 0,\n        remaining: 0,\n        unlimitedActive: true,\n        unlimitedUntil: \"2026-12-28T00:00:00Z\",\n      },\n    })\n    const first = render(() => <ResourceUsageCard />)\n    expect(screen.getByText(\"Weekly limit temporarily lifted\")).toBeTruthy()\n    expect(\n      screen.getByText(/Weekly limit temporarily lifted until/)\n    ).toBeTruthy()\n    expect(screen.queryByText(/credits this week, resets Monday/)).toBeNull()\n    expect(\n      screen.queryByRole(\"progressbar\", { name: \"Weekly credit limit\" })\n    ).toBeNull()\n    first.unmount()\n\n    mocks.snapshot = resourcesFixture({\n      billingModel: \"flexible_credits\",\n      purchaseType: \"subscription\",\n      weeklyLimit: {\n        weekStart: \"2026-12-21T00:00:00Z\",\n        weekEnd: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString(),\n        resetDay: \"Monday\",\n        included: 3_000_000_000,\n        bonusIncluded: 0,\n        totalLimit: 3_000_000_000,\n        used: 3_000_000_000,\n        reserved: 0,\n        remaining: 0,\n        unlimitedActive: true,\n      },\n    })\n    render(() => <ResourceUsageCard />)\n    expect(screen.getByText(\"Weekly limit temporarily lifted\")).toBeTruthy()\n    expect(\n      screen.getByText(\n        /Your weekly credit limit is temporarily lifted while an override is active\\./\n      )\n    ).toBeTruthy()\n    expect(screen.queryByText(/credits this week, resets Monday/)).toBeNull()\n    expect(\n      screen.queryByRole(\"progressbar\", { name: \"Weekly credit limit\" })\n    ).toBeNull()\n  })\n})\n","stdoutTruncated":false,"success":true,"timedOut":false}
+import { render, screen } from "@solidjs/testing-library"
+import { flush } from "solid-js"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { resourcesFixture } from "./resourceBilling.test.fixtures"
+import ResourceUsageCard from "./ResourceUsageCard"
+
+const mocks = vi.hoisted(() => ({
+  snapshot: undefined as ReturnType<typeof resourcesFixture> | undefined,
+  save: vi.fn(),
+  weeklyLimitsEnabled: false,
+}))
+vi.mock("./UsageForecast", () => ({ default: () => null }))
+vi.mock("@/hooks/useFeatures", () => ({
+  useCachedFeature: () => () => mocks.weeklyLimitsEnabled,
+}))
+vi.mock("@/hooks/useResourceBilling", () => ({
+  useResourceBilling: () => ({
+    snapshot: () => mocks.snapshot,
+    query: { isError: false },
+  }),
+}))
+vi.mock("@/api/billingResources", async (original) => ({
+  ...(await original<typeof import("@/api/billingResources")>()),
+  updateResourceSpending: mocks.save,
+}))
+
+describe("resource credit usage", () => {
+  beforeEach(() => {
+    mocks.snapshot = resourcesFixture()
+    mocks.save.mockReset()
+    mocks.weeklyLimitsEnabled = false
+  })
+
+  it.each(["free", "deposit", "subscription"] as const)(
+    "shows existing credits without requiring usage consent or a budget for %s",
+    (purchaseType) => {
+      const current = resourcesFixture({ purchaseType })
+      mocks.snapshot = {
+        ...current,
+        wallet: {
+          ...current.wallet,
+          overageEnabled: false,
+          spendingBudgetCreditUnits: 1,
+        },
+      }
+      render(() => <ResourceUsageCard />)
+      expect(screen.getByText("Credit balance")).toBeTruthy()
+      expect(screen.getByText("25B credits")).toBeTruthy()
+      expect(screen.getByText("5B credits")).toBeTruthy()
+      expect(screen.getByText("20B credits")).toBeTruthy()
+      expect(
+        screen.getByText(
+          /Monthly plan credits are used first, then your credit balance\./
+        )
+      ).toBeTruthy()
+      expect(
+        screen.getByText(/Purchase limits apply only to automatic refills\./)
+      ).toBeTruthy()
+      expect(screen.queryByRole("checkbox")).toBeNull()
+      expect(
+        screen.queryByLabelText("Monthly paid usage budget (USD)")
+      ).toBeNull()
+      expect(
+        screen.queryByRole("button", { name: "Save usage budget" })
+      ).toBeNull()
+      expect(mocks.save).not.toHaveBeenCalled()
+    }
+  )
+
+  it("describes one shared allowance without showing storage capacity", () => {
+    mocks.snapshot = resourcesFixture({
+      billingModel: "flexible_credits",
+      purchaseType: "subscription",
+      periodEnd: "2026-11-01T00:00:00Z",
+    })
+    render(() => <ResourceUsageCard />)
+    expect(
+      screen.getByText(
+        "One shared credit allowance funds usage across resources."
+      )
+    ).toBeTruthy()
+    expect(screen.getByText(/This usage allowance period ends:/)).toBeTruthy()
+    expect(screen.getByText("Spaces")).toBeTruthy()
+    expect(screen.queryByText(/storage|GB/i)).toBeNull()
+  })
+
+  it("shows one flexible allowance without separate save and voice quotas", () => {
+    mocks.snapshot = resourcesFixture({
+      billingModel: "flexible_credits",
+      flexibleAllowance: {
+        granted: 10000000000,
+        used: 2000000000,
+        reserved: 1000000000,
+        remaining: 7000000000,
+      },
+    })
+    render(() => <ResourceUsageCard />)
+    expect(screen.getByText(/2B credits used of 10B credits/)).toBeTruthy()
+    expect(
+      screen.getByRole("progressbar", { name: "Monthly included credits" })
+    ).toBeTruthy()
+    expect(screen.queryByText("Standard memory saves")).toBeNull()
+    expect(screen.queryByText("Voice minutes")).toBeNull()
+  })
+
+  it("never displays an owner's personal balance on the owner-funded org surface", () => {
+    mocks.snapshot = resourcesFixture({
+      billingModel: "flexible_credits",
+      ownerFunded: true,
+      fundingOwnerUID: "owner",
+    })
+    render(() => <ResourceUsageCard companyId="org" canManage />)
+    expect(screen.queryByText("Credit balance")).toBeNull()
+    expect(screen.queryByText(/Monthly plan credits are used first/)).toBeNull()
+  })
+
+  it.each(["free", "deposit"] as const)(
+    "does not invent a monthly allowance for %s access",
+    (purchaseType) => {
+      mocks.snapshot = resourcesFixture({
+        billingModel: "flexible_credits",
+        purchaseType,
+        planKey: purchaseType === "deposit" ? "payg" : "free",
+        flexibleAllowance: undefined,
+      })
+      render(() => <ResourceUsageCard />)
+      expect(
+        screen.getByText(
+          /Your credit balance pays for usage on Pay as you go\./
+        )
+      ).toBeTruthy()
+      expect(screen.queryByText(/Monthly allowances reset/)).toBeNull()
+      expect(
+        screen.queryByRole("progressbar", { name: "Monthly included credits" })
+      ).toBeNull()
+    }
+  )
+
+  it.each(["free", "deposit"] as const)(
+    "shows only the credit balance, not an empty allowance, for %s (DITTO-2647)",
+    (purchaseType) => {
+      const current = resourcesFixture({
+        billingModel: "flexible_credits",
+        purchaseType,
+        planKey: purchaseType === "deposit" ? "payg" : "free",
+        // What the backend reports for Free and Flex: no monthly grant.
+        flexibleAllowance: { granted: 0, used: 0, reserved: 0, remaining: 0 },
+      })
+      mocks.snapshot = {
+        ...current,
+        wallet: {
+          ...current.wallet,
+          balance: 1_000_000_000,
+          reserved: 0,
+          available: 1_000_000_000,
+        },
+      }
+      render(() => <ResourceUsageCard />)
+      expect(screen.queryByText("Monthly included credits")).toBeNull()
+      expect(screen.queryByText(/used of/)).toBeNull()
+      expect(
+        screen.getByText("Credit balance").nextElementSibling
+      ).toHaveTextContent("1B credits")
+    }
+  )
+
+  it("keeps an included allowance visible once it has been used up", () => {
+    mocks.snapshot = resourcesFixture({
+      billingModel: "flexible_credits",
+      flexibleAllowance: {
+        granted: 10000000000,
+        used: 10000000000,
+        reserved: 0,
+        remaining: 0,
+      },
+    })
+    render(() => <ResourceUsageCard />)
+    expect(screen.getByText(/10B credits used of 10B credits/)).toBeTruthy()
+  })
+
+  it("shows a payment reconciliation hold while keeping stored data accessible", () => {
+    const current = resourcesFixture()
+    mocks.snapshot = {
+      ...current,
+      wallet: { ...current.wallet, paymentHold: true },
+    }
+    render(() => <ResourceUsageCard />)
+    expect(screen.getByText(/refunded or disputed payment/)).toBeTruthy()
+    expect(screen.getByText(/reading, export and deletion/)).toBeTruthy()
+  })
+
+  it("omits progress for zero capacity and retains positive capacity progress", () => {
+    mocks.snapshot = resourcesFixture({
+      capacities: [
+        { resource: "app", limit: 0, used: 0, reserved: 0 },
+        { resource: "published_site", limit: 2, used: 1, reserved: 0 },
+      ],
+    })
+    render(() => <ResourceUsageCard />)
+    expect(
+      screen.queryByRole("progressbar", { name: "Developer-distribution apps" })
+    ).toBeNull()
+    expect(
+      screen.getByRole("progressbar", { name: "Published sites" })
+    ).toHaveAttribute("max", "2")
+  })
+
+  it("shows spaces as unlimited, with no progress toward a cap", () => {
+    mocks.snapshot = resourcesFixture({
+      capacities: [{ resource: "space", limit: -1, used: 37, reserved: 0 }],
+    })
+    render(() => <ResourceUsageCard />)
+    expect(screen.getByText("Spaces")).toBeTruthy()
+    expect(screen.getByText(/37 \/\s*Unlimited/)).toBeTruthy()
+    expect(screen.queryByRole("progressbar", { name: "Spaces" })).toBeNull()
+  })
+
+  it("shows saved and active workflows as unlimited, with no progress toward a cap", () => {
+    mocks.snapshot = resourcesFixture({
+      capacities: [
+        { resource: "active_workflow", limit: -1, used: 140, reserved: 0 },
+        { resource: "saved_workflow", limit: -1, used: 260, reserved: 0 },
+      ],
+    })
+    render(() => <ResourceUsageCard />)
+    expect(screen.getByText(/140 \/\s*Unlimited/)).toBeTruthy()
+    expect(screen.getByText(/260 \/\s*Unlimited/)).toBeTruthy()
+    expect(
+      screen.queryByRole("progressbar", { name: "Active workflows" })
+    ).toBeNull()
+    expect(
+      screen.queryByRole("progressbar", { name: "Saved workflows" })
+    ).toBeNull()
+  })
+
+  it("hides unavailable allowances without inventing a quota", () => {
+    mocks.snapshot = resourcesFixture({
+      status: "unavailable",
+      enabled: false,
+      resources: [],
+      capacities: [],
+    })
+    render(() => <ResourceUsageCard />)
+    expect(screen.queryByText("Usage & resource limits")).toBeNull()
+  })
+
+  it("keeps the monthly allowance view when weekly_subscription_limits is off", () => {
+    mocks.weeklyLimitsEnabled = false
+    mocks.snapshot = resourcesFixture({
+      billingModel: "flexible_credits",
+      flexibleAllowance: {
+        granted: 10_000_000_000,
+        used: 2_000_000_000,
+        reserved: 0,
+        remaining: 8_000_000_000,
+      },
+      weeklyLimit: {
+        weekStart: "2026-12-21T00:00:00Z",
+        weekEnd: "2026-12-28T00:00:00Z",
+        resetDay: "Monday",
+        included: 3_000_000_000,
+        bonusIncluded: 0,
+        totalLimit: 3_000_000_000,
+        used: 1_000_000_000,
+        reserved: 0,
+        remaining: 2_000_000_000,
+        unlimitedActive: false,
+      },
+    })
+    render(() => <ResourceUsageCard />)
+    expect(screen.getByText("Monthly included credits")).toBeTruthy()
+    expect(screen.queryByText("Weekly credit limit")).toBeNull()
+  })
+
+  it("renders weekly limit meter, reset countdown and migration notice when flag is on", () => {
+    mocks.weeklyLimitsEnabled = true
+    mocks.snapshot = resourcesFixture({
+      billingModel: "flexible_credits",
+      purchaseType: "subscription",
+      flexibleAllowance: {
+        granted: 10_000_000_000,
+        used: 2_000_000_000,
+        reserved: 0,
+        remaining: 8_000_000_000,
+      },
+      weeklyLimit: {
+        weekStart: "2026-12-21T00:00:00Z",
+        weekEnd: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString(),
+        resetDay: "Monday",
+        included: 3_000_000_000,
+        bonusIncluded: 1_500_000_000,
+        totalLimit: 4_500_000_000,
+        used: 1_000_000_000,
+        reserved: 500_000_000,
+        remaining: 3_000_000_000,
+        unlimitedActive: false,
+        migrationNotice: {
+          migratedAt: "2026-12-22T00:00:00Z",
+          firstWeekStart: "2026-12-21T00:00:00Z",
+          monthlyPeriodEnd: "2027-01-10T00:00:00Z",
+          monthlyRemainingCredits: 10_500_000_000,
+          graceCredits: 1_500_000_000,
+          remainingWeeks: 3,
+        },
+      },
+    })
+    render(() => <ResourceUsageCard />)
+    expect(screen.getByText("Weekly credit limit")).toBeTruthy()
+    expect(
+      screen.getByText("4.5B credits this week, resets Monday")
+    ).toBeTruthy()
+    expect(
+      screen.getByRole("progressbar", { name: "Weekly credit limit" })
+    ).toBeTruthy()
+    expect(screen.getByText(/1B credits used of 4\.5B credits/)).toBeTruthy()
+    expect(
+      screen.getByText(/1\.5B credits in one-time grace credits/)
+    ).toBeTruthy()
+    expect(
+      screen.getByText(
+        /Weekly plan credits are used first, then your top-up credit balance\./
+      )
+    ).toBeTruthy()
+    expect(screen.queryByText("Monthly included credits")).toBeNull()
+  })
+
+  it("refreshes the weekly reset countdown over time and omits empty parentheses once elapsed", async () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date("2026-12-27T23:58:00Z"))
+      mocks.weeklyLimitsEnabled = true
+      mocks.snapshot = resourcesFixture({
+        billingModel: "flexible_credits",
+        purchaseType: "subscription",
+        weeklyLimit: {
+          weekStart: "2026-12-21T00:00:00Z",
+          weekEnd: "2026-12-28T00:00:00Z",
+          resetDay: "Monday",
+          included: 3_000_000_000,
+          bonusIncluded: 0,
+          totalLimit: 3_000_000_000,
+          used: 500_000_000,
+          reserved: 0,
+          remaining: 2_500_000_000,
+          unlimitedActive: false,
+        },
+      })
+      render(() => <ResourceUsageCard />)
+      expect(screen.getByText(/Resets Monday \(2m\)/)).toBeTruthy()
+      await vi.advanceTimersByTimeAsync(60_000)
+      flush()
+      expect(screen.getByText(/Resets Monday \(1m\)/)).toBeTruthy()
+      await vi.advanceTimersByTimeAsync(120_000)
+      flush()
+      expect(screen.getByText(/^Resets Monday$/)).toBeTruthy()
+      expect(screen.queryByText(/\(\)/)).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("hides the capped summary and progress meter when unlimitedActive is true with or without unlimitedUntil", () => {
+    mocks.weeklyLimitsEnabled = true
+    mocks.snapshot = resourcesFixture({
+      billingModel: "flexible_credits",
+      purchaseType: "subscription",
+      weeklyLimit: {
+        weekStart: "2026-12-21T00:00:00Z",
+        weekEnd: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString(),
+        resetDay: "Monday",
+        included: 3_000_000_000,
+        bonusIncluded: 0,
+        totalLimit: 3_000_000_000,
+        used: 3_000_000_000,
+        reserved: 0,
+        remaining: 0,
+        unlimitedActive: true,
+        unlimitedUntil: "2026-12-28T00:00:00Z",
+      },
+    })
+    const first = render(() => <ResourceUsageCard />)
+    expect(screen.getByText("Weekly limit temporarily lifted")).toBeTruthy()
+    expect(
+      screen.getByText(/Weekly limit temporarily lifted until/)
+    ).toBeTruthy()
+    expect(screen.queryByText(/credits this week, resets Monday/)).toBeNull()
+    expect(
+      screen.queryByRole("progressbar", { name: "Weekly credit limit" })
+    ).toBeNull()
+    first.unmount()
+
+    mocks.snapshot = resourcesFixture({
+      billingModel: "flexible_credits",
+      purchaseType: "subscription",
+      weeklyLimit: {
+        weekStart: "2026-12-21T00:00:00Z",
+        weekEnd: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString(),
+        resetDay: "Monday",
+        included: 3_000_000_000,
+        bonusIncluded: 0,
+        totalLimit: 3_000_000_000,
+        used: 3_000_000_000,
+        reserved: 0,
+        remaining: 0,
+        unlimitedActive: true,
+      },
+    })
+    render(() => <ResourceUsageCard />)
+    expect(screen.getByText("Weekly limit temporarily lifted")).toBeTruthy()
+    expect(
+      screen.getByText(
+        /Your weekly credit limit is temporarily lifted while an override is active\./
+      )
+    ).toBeTruthy()
+    expect(screen.queryByText(/credits this week, resets Monday/)).toBeNull()
+    expect(
+      screen.queryByRole("progressbar", { name: "Weekly credit limit" })
+    ).toBeNull()
+  })
+})

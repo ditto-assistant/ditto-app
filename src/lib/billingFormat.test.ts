@@ -1,1 +1,77 @@
-{"commandId":"cmd_xvoozjodexly","cwd":".","exitCode":0,"finishedAt":"2026-12-22T04:59:46.592Z","launcherFailed":false,"noticedMs":2,"oomKilled":false,"signal":null,"startMs":1,"startedAt":"2026-12-22T04:59:46.577Z","stderr":"","stderrTruncated":false,"stdout":"import { describe, expect, it } from \"vitest\"\nimport {\n  formatCreditAmount,\n  formatCredits,\n  formatDollarBalance,\n  formatSubscriptionStatus,\n  formatTimeUntilReset,\n  formatTokenBalance,\n  formatWeeklyLimitSummary,\n} from \"./billingFormat\"\n\ndescribe(\"formatTokenBalance\", () => {\n  it(\"formats raw token balances with compact suffixes and three decimals\", () => {\n    expect(formatTokenBalance(0)).toBe(\"0.000 credits\")\n    expect(formatTokenBalance(999)).toBe(\"999.000 credits\")\n    expect(formatTokenBalance(1_000)).toBe(\"1.000K credits\")\n    expect(formatTokenBalance(2_500_000)).toBe(\"2.500M credits\")\n    expect(formatTokenBalance(5_000_000_000)).toBe(\"5.000B credits\")\n    expect(formatTokenBalance(1_250_000_000_000)).toBe(\"1.250T credits\")\n  })\n})\n\ndescribe(\"formatCredits\", () => {\n  it(\"formats credit amounts without trailing zeros or dollar conversion\", () => {\n    expect(formatCreditAmount(0)).toBe(\"0\")\n    expect(formatCreditAmount(undefined)).toBe(\"0\")\n    expect(formatCreditAmount(Number.NaN)).toBe(\"0\")\n    expect(formatCreditAmount(500_000_000)).toBe(\"500M\")\n    expect(formatCreditAmount(2_500_000_000)).toBe(\"2.5B\")\n    expect(formatCreditAmount(5_000_000_000)).toBe(\"5B\")\n    expect(formatCreditAmount(60_000_000_000)).toBe(\"60B\")\n    expect(formatCreditAmount(1_250_000_000_000)).toBe(\"1.25T\")\n    // Values just below a suffix boundary promote cleanly instead of \"1,000K\"/\"1,000M\"/\"1,000B\".\n    expect(formatCreditAmount(999_999)).toBe(\"1M\")\n    expect(formatCreditAmount(999_999_999)).toBe(\"1B\")\n    expect(formatCreditAmount(999_999_999_999)).toBe(\"1T\")\n    expect(formatCredits(0)).toBe(\"0 credits\")\n    expect(formatCredits(60_000_000_000)).toBe(\"60B credits\")\n    expect(formatCredits(3_860_000_000)).toBe(\"3.86B credits\")\n  })\n})\n\ndescribe(\"formatDollarBalance\", () => {\n  it(\"formats raw token balances as dollar-equivalent balances\", () => {\n    expect(formatDollarBalance(5_000_000_000)).toBe(\"$5.00\")\n  })\n})\n\ndescribe(\"formatSubscriptionStatus\", () => {\n  it(\"humanizes subscription status values\", () => {\n    expect(formatSubscriptionStatus(\"past_due\")).toBe(\"Past Due\")\n  })\n})\n\ndescribe(\"formatWeeklyLimitSummary\", () => {\n  it(\"renders weekly credit limit with reset day\", () => {\n    expect(formatWeeklyLimitSummary(15_000_000_000)).toBe(\n      \"15B credits this week, resets Monday\"\n    )\n    expect(formatWeeklyLimitSummary(2_500_000_000, \"Monday\")).toBe(\n      \"2.5B credits this week, resets Monday\"\n    )\n  })\n})\n\ndescribe(\"formatTimeUntilReset\", () => {\n  it(\"formats countdown cleanly across days, hours and minutes\", () => {\n    const now = new Date(\"2026-12-23T12:00:00Z\")\n    expect(formatTimeUntilReset(\"2026-12-28T00:00:00Z\", now)).toBe(\"4d 12h\")\n    expect(formatTimeUntilReset(\"2026-12-23T17:20:00Z\", now)).toBe(\"5h 20m\")\n    expect(formatTimeUntilReset(\"2026-12-23T12:18:00Z\", now)).toBe(\"18m\")\n    expect(formatTimeUntilReset(\"2026-12-23T12:00:20Z\", now)).toBe(\"<1m\")\n    expect(formatTimeUntilReset(\"2026-12-23T12:00:00Z\", now)).toBe(\"\")\n    expect(formatTimeUntilReset(\"2026-12-22T00:00:00Z\", now)).toBe(\"\")\n    expect(formatTimeUntilReset(\"invalid\", now)).toBe(\"\")\n  })\n})\n","stdoutTruncated":false,"success":true,"timedOut":false}
+import { describe, expect, it } from "vitest"
+import {
+  formatCreditAmount,
+  formatCredits,
+  formatDollarBalance,
+  formatSubscriptionStatus,
+  formatTimeUntilReset,
+  formatTokenBalance,
+  formatWeeklyLimitSummary,
+} from "./billingFormat"
+
+describe("formatTokenBalance", () => {
+  it("formats raw token balances with compact suffixes and three decimals", () => {
+    expect(formatTokenBalance(0)).toBe("0.000 credits")
+    expect(formatTokenBalance(999)).toBe("999.000 credits")
+    expect(formatTokenBalance(1_000)).toBe("1.000K credits")
+    expect(formatTokenBalance(2_500_000)).toBe("2.500M credits")
+    expect(formatTokenBalance(5_000_000_000)).toBe("5.000B credits")
+    expect(formatTokenBalance(1_250_000_000_000)).toBe("1.250T credits")
+  })
+})
+
+describe("formatCredits", () => {
+  it("formats credit amounts without trailing zeros or dollar conversion", () => {
+    expect(formatCreditAmount(0)).toBe("0")
+    expect(formatCreditAmount(undefined)).toBe("0")
+    expect(formatCreditAmount(Number.NaN)).toBe("0")
+    expect(formatCreditAmount(500_000_000)).toBe("500M")
+    expect(formatCreditAmount(2_500_000_000)).toBe("2.5B")
+    expect(formatCreditAmount(5_000_000_000)).toBe("5B")
+    expect(formatCreditAmount(60_000_000_000)).toBe("60B")
+    expect(formatCreditAmount(1_250_000_000_000)).toBe("1.25T")
+    // Values just below a suffix boundary promote cleanly instead of "1,000K"/"1,000M"/"1,000B".
+    expect(formatCreditAmount(999_999)).toBe("1M")
+    expect(formatCreditAmount(999_999_999)).toBe("1B")
+    expect(formatCreditAmount(999_999_999_999)).toBe("1T")
+    expect(formatCredits(0)).toBe("0 credits")
+    expect(formatCredits(60_000_000_000)).toBe("60B credits")
+    expect(formatCredits(3_860_000_000)).toBe("3.86B credits")
+  })
+})
+
+describe("formatDollarBalance", () => {
+  it("formats raw token balances as dollar-equivalent balances", () => {
+    expect(formatDollarBalance(5_000_000_000)).toBe("$5.00")
+  })
+})
+
+describe("formatSubscriptionStatus", () => {
+  it("humanizes subscription status values", () => {
+    expect(formatSubscriptionStatus("past_due")).toBe("Past Due")
+  })
+})
+
+describe("formatWeeklyLimitSummary", () => {
+  it("renders weekly credit limit with reset day", () => {
+    expect(formatWeeklyLimitSummary(15_000_000_000)).toBe(
+      "15B credits this week, resets Monday"
+    )
+    expect(formatWeeklyLimitSummary(2_500_000_000, "Monday")).toBe(
+      "2.5B credits this week, resets Monday"
+    )
+  })
+})
+
+describe("formatTimeUntilReset", () => {
+  it("formats countdown cleanly across days, hours and minutes", () => {
+    const now = new Date("2026-12-23T12:00:00Z")
+    expect(formatTimeUntilReset("2026-12-28T00:00:00Z", now)).toBe("4d 12h")
+    expect(formatTimeUntilReset("2026-12-23T17:20:00Z", now)).toBe("5h 20m")
+    expect(formatTimeUntilReset("2026-12-23T12:18:00Z", now)).toBe("18m")
+    expect(formatTimeUntilReset("2026-12-23T12:00:20Z", now)).toBe("<1m")
+    expect(formatTimeUntilReset("2026-12-23T12:00:00Z", now)).toBe("")
+    expect(formatTimeUntilReset("2026-12-22T00:00:00Z", now)).toBe("")
+    expect(formatTimeUntilReset("invalid", now)).toBe("")
+  })
+})
