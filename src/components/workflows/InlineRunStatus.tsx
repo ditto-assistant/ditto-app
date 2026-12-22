@@ -14,6 +14,7 @@ import {
   runFailure,
   type SavedFile,
   selectResultStep,
+  stepNumber,
   stoppedAtLine,
 } from "@/components/recipes/runPresentation"
 import {
@@ -23,9 +24,14 @@ import {
   Loader2,
 } from "@/components/shell/AppIcons"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
-import { foundNothing, pendingQuestion } from "@/api/recipes"
+import {
+  foundNothing,
+  pendingQuestion,
+  type RecipeStepRun,
+} from "@/api/recipes"
 import {
   useAnswerRecipeRun,
+  useRecipe,
   useRecipeRunDetail,
   useRecipeRuns,
 } from "@/hooks/useRecipes"
@@ -56,7 +62,6 @@ const PREVIEW_CHARS = 900
 export const InlineRunStatus: Component<{
   recipeId: string
   runId: string
-  totalSteps?: number
   // A delivered question owns only its own step. The original chat-started
   // card follows the whole run, including each subsequent question.
   delivery?: WorkflowQuestionDelivery
@@ -88,29 +93,10 @@ export const InlineRunStatus: Component<{
     steps().find(
       (s) => s.status === "running" || s.status === "awaiting_approval"
     )
-  // The outline is the plan, stepRuns is only the history so far.
-  const progress = createMemo(() => {
-    if (status() !== "running" || pendingQuestion(data())) return
-    const step = current()
-    if (step && step.status !== "running") return
-    const total = props.totalSteps ?? 0
-    const position = step ? step.position + 1 : 0
-    const known = position > 0 && position <= total
-    const previous = steps().findLast((s) => s.status === "completed" && s.name)
-    return {
-      summary: step?.name || t(msg("Running…")),
-      detail: previous
-        ? `✓ ${previous.name}`
-        : known
-          ? undefined
-          : t(msg("Workflow in progress")),
-      icons: [],
-      updateId: steps().length,
-      at: run.dataUpdatedAt,
-      step: known ? position : undefined,
-      total: known ? total : undefined,
-    }
-  })
+  const running = () =>
+    status() === "running" &&
+    !pendingQuestion(data()) &&
+    (!current() || current()?.status === "running")
   const saved = createMemo(() =>
     findSavedFiles(steps(), data()?.actions ?? [], data()?.events ?? [])
   )
@@ -223,7 +209,7 @@ export const InlineRunStatus: Component<{
     <div
       class={cn(
         "mt-3 min-w-0 [overflow-wrap:anywhere]",
-        !progress() && insetBox
+        !running() && insetBox
       )}
       aria-live="polite"
       data-workflow-run-id={props.runId}
@@ -249,21 +235,25 @@ export const InlineRunStatus: Component<{
         <Show when={detail() && !data()}>
           <T>This question is no longer available.</T>
         </Show>
-        <Show when={progress()}>
-          {(live) => <AgentProgressLine progress={live()} />}
+        <Show when={running()}>
+          <LiveWorkflowProgress
+            recipeId={props.recipeId}
+            steps={steps()}
+            at={run.dataUpdatedAt}
+          />
         </Show>
         <div
           class={[
             "flex-wrap items-center justify-between gap-x-2 gap-y-1",
-            { flex: !hideHeader(), "mt-2": !!progress() },
+            { flex: !hideHeader(), "mt-2": running() },
           ]}
           hidden={hideHeader()}
         >
           <span
-            hidden={!!progress()}
+            hidden={running()}
             class={[
               "min-w-0 gap-1.5 text-sm",
-              { flex: !progress() },
+              { flex: !running() },
               {
                 "items-center": !failureLine(),
                 // A failure's sentence wraps; its icon stays on the first line.
@@ -384,11 +374,13 @@ export const InlineRunStatus: Component<{
                   <Show
                     when={status() === "awaiting_approval"}
                     fallback={
-                      <span class="truncate">
-                        <Show when={current()} fallback={<T>Running…</T>}>
-                          {(s) => s().name}
-                        </Show>
-                      </span>
+                      <Show when={!running()}>
+                        <span class="truncate">
+                          <Show when={current()} fallback={<T>Running…</T>}>
+                            {(s) => s().name}
+                          </Show>
+                        </span>
+                      </Show>
                     }
                   >
                     <T>Waiting for your approval</T>
@@ -496,4 +488,40 @@ const SavedFileButtons: Component<{ files: SavedFile[] }> = (props) => {
       )}
     </For>
   )
+}
+
+// Load the outline only while running. Step runs are history, so their
+// length and raw positions cannot tell us the total or editor ordinal.
+const LiveWorkflowProgress: Component<{
+  recipeId: string
+  steps: RecipeStepRun[]
+  at: number
+}> = (props) => {
+  const t = useT()
+  const recipe = useRecipe(() => props.recipeId)
+  const progress = createMemo(() => {
+    const step = props.steps.find((s) => s.status === "running")
+    const plan = untrackedQueryData(recipe)
+    const known =
+      step?.stepId &&
+      plan?.id === props.recipeId &&
+      plan.steps.some((s) => s.id === step.stepId)
+    const previous = props.steps.findLast(
+      (s) => s.status === "completed" && s.name
+    )
+    return {
+      summary: step?.name || t(msg("Running…")),
+      detail: previous
+        ? `✓ ${previous.name}`
+        : known
+          ? undefined
+          : t(msg("Workflow in progress")),
+      icons: [],
+      updateId: props.steps.length,
+      at: props.at,
+      step: known ? stepNumber(step, plan) : undefined,
+      total: known ? plan.steps.length : undefined,
+    }
+  })
+  return <AgentProgressLine progress={progress()} />
 }

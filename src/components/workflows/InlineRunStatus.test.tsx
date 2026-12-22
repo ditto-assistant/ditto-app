@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
+  plan: undefined as Record<string, unknown> | undefined,
   run: undefined as Record<string, unknown> | undefined,
   runError: undefined as unknown,
   refetchFailed: undefined as (() => boolean) | undefined,
@@ -16,6 +17,11 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock("@/hooks/useRecipes", () => ({
+  useRecipe: () => ({
+    isSuccess: !!mocks.plan,
+    data: mocks.plan,
+    dataUpdatedAt: 1,
+  }),
   useAnswerRecipeRun: () => ({ isPending: false, mutate: mocks.answer }),
   useRecipeRuns: (recipeId: () => string | undefined) => ({
     get isSuccess() {
@@ -91,6 +97,7 @@ const step = (output: unknown, status = "completed") => ({
 beforeEach(() => {
   mocks.open.mockReset()
   mocks.refetch.mockReset()
+  mocks.plan = undefined
   mocks.run = undefined
   mocks.runError = undefined
   mocks.refetchFailed = undefined
@@ -101,6 +108,14 @@ afterEach(cleanup)
 
 describe("InlineRunStatus", () => {
   it("shows the live workflow step in the chat progress card", () => {
+    mocks.plan = {
+      id: "r1",
+      steps: [
+        { id: "st3", position: 100 },
+        { id: "st1", position: 10 },
+        { id: "st2", position: 50 },
+      ],
+    }
     mocks.run = {
       id: "run-1",
       recipeId: "r1",
@@ -111,11 +126,12 @@ describe("InlineRunStatus", () => {
           ...step(null, "running"),
           id: "s2",
           name: "Check updates",
-          position: 1,
+          stepId: "st2",
+          position: 50,
         },
       ],
     }
-    render(() => <InlineRunStatus recipeId="r1" runId="run-1" totalSteps={3} />)
+    render(() => <InlineRunStatus recipeId="r1" runId="run-1" />)
     const bar = screen.getByRole("progressbar", { name: "Check updates" })
     expect(bar).toHaveAttribute("aria-valuenow", "2")
     expect(bar).toHaveAttribute("aria-valuemax", "3")
