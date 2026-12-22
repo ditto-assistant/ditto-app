@@ -618,6 +618,7 @@ class LocalChannels {
     fs.writeFileSync(temporary, JSON.stringify(next), { flag: "wx", mode: 0o600 });
     fs.renameSync(temporary, this.messagesFile);
     this.messagesConsent = next;
+    this.invalidateConversations("imessage");
   }
 
   requireMessagesAccess(send = false) {
@@ -1040,6 +1041,7 @@ class LocalChannels {
   }
 
   async conversations(service, accountId = "") {
+    if (service === "imessage") this.requireMessagesAccess();
     const safeAccountId = validateAccountId(accountId);
     const key = safeAccountId ? this.mux.cacheKey(service, safeAccountId) : service;
     const cached = this.cache.get(key);
@@ -1059,7 +1061,6 @@ class LocalChannels {
       if (!this.linkedin) value = [];
       else value = await this.linkedin.conversations(safeAccountId);
     } else if (service === "imessage") {
-      this.requireMessagesAccess();
       const rows = await sqliteRows(
         this.imessageDatabase,
         `SELECT c.ROWID AS id, c.display_name, c.chat_identifier, c.style, h.id AS handle,
@@ -1127,6 +1128,7 @@ class LocalChannels {
     if (service === "imessage") {
       if (!/^\d+$/.test(conversationId)) throw new Error("Invalid iMessage conversation.");
       this.requireMessagesAccess();
+      const consent = this.messagesConsent;
       const rows = await sqliteRows(
         this.imessageDatabase,
         `SELECT m.ROWID AS id,m.text,m.is_from_me,h.id AS handle,
@@ -1136,6 +1138,7 @@ class LocalChannels {
         LEFT JOIN handle h ON h.ROWID=m.handle_id WHERE cmj.chat_id=${conversationId}
         ORDER BY m.date DESC LIMIT ${safeLimit}`,
       );
+      if (consent !== this.messagesConsent) throw new Error("Messages access was disabled or changed.");
       return rows.reverse().map((row) => ({
         id: String(row.id),
         channelId: conversationId,
@@ -1254,6 +1257,7 @@ class LocalChannels {
       // Recheck the database rather than trusting a renderer's cached recipient.
       // Group chats and ambiguous recipients must stay read-only at the IPC boundary.
       this.requireMessagesAccess(true);
+      const consent = this.messagesConsent;
       const [destination] = await sqliteRows(
         this.imessageDatabase,
         `SELECT c.style, COUNT(DISTINCT h.id) AS recipient_count, MAX(h.id) AS handle
@@ -1270,7 +1274,7 @@ class LocalChannels {
         throw new Error("This iMessage chat needs a verified phone number or email to send.");
       const script =
         'on run argv\nset targetHandle to item 1 of argv\nset messageText to item 2 of argv\ntell application "Messages"\nset targetService to first service whose service type = iMessage\nset targetBuddy to buddy targetHandle of targetService\nsend messageText to targetBuddy\nend tell\nend run';
-      this.requireMessagesAccess(true);
+      if (consent !== this.messagesConsent) throw new Error("Messages access was disabled or changed.");
       await execFileAsync("/usr/bin/osascript", ["-e", script, "--", handle, text], {
         timeout: 30000,
       });

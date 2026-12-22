@@ -184,7 +184,11 @@ test("Messages consent is off by default and send cannot bypass read", async (t)
   const reopened = new channels.constructor("/unused", directory);
   reopened.imessageDatabase = fresh.imessageDatabase;
   assert.equal((await reopened.status("imessage")).readOnly, false);
+  assert.ok((await reopened.conversations("imessage")).length);
+  const inFlight = reopened.messages("imessage", "1");
   reopened.setMessagesPermission("read", false);
+  await assert.rejects(reopened.conversations("imessage"), /disabled/);
+  await assert.rejects(inFlight, /disabled/);
   assert.equal((await reopened.status("imessage")).connected, false);
   reopened.setMessagesPermission("read", true);
   assert.equal((await reopened.status("imessage")).readOnly, true);
