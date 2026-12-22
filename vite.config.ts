@@ -247,7 +247,10 @@ export default defineConfig(({ mode }) => ({
     ...(isSimulator && !simulatorKeepsPwa
       ? []
       : [
-          appShellPlugin(),
+          // These modes build no worker, so they have no worker client either.
+          ...(mode === "capacitor" || mode === "chrome-extension"
+            ? []
+            : [appShellPlugin()]),
           VitePWA({
             disable: mode === "capacitor" || mode === "chrome-extension",
             // "prompt", NOT autoUpdate. In autoUpdate mode vite-plugin-pwa's
