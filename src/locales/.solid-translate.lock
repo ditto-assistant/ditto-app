@@ -80241,6 +80241,150 @@
     "When Ditto recalls a memory in chat, you can see matching concepts and dates that help explain when the memory applies.": {
       "hash": "8c193deec8e655f5",
       "source": "When Ditto recalls a memory in chat, you can see matching concepts and dates that help explain when the memory applies."
+    },
+    "Add an item": {
+      "hash": "d9442036107e048a",
+      "source": "Add an item"
+    },
+    "Add field": {
+      "hash": "5f42d901b61b789b",
+      "source": "Add field"
+    },
+    "Agent access": {
+      "hash": "f504d02bff251b0f",
+      "source": "Agent access"
+    },
+    "Agent chat": {
+      "hash": "3b6628926bd28b05",
+      "source": "Agent chat"
+    },
+    "Ask the agent for one field per line, like “City: Portland”. Matching fields replace the current draft.": {
+      "hash": "82575fcc017ebd68",
+      "source": "Ask the agent for one field per line, like “City: Portland”. Matching fields replace the current draft."
+    },
+    "Check delivery": {
+      "hash": "b8e3662d4981b7fb",
+      "source": "Check delivery"
+    },
+    "Check for reply": {
+      "hash": "937e122c32e7a5d3",
+      "source": "Check for reply"
+    },
+    "Choose agents": {
+      "hash": "1430016291c336f3",
+      "source": "Choose agents"
+    },
+    "Dismiss and start a new task": {
+      "hash": "737f2659cce16554",
+      "source": "Dismiss and start a new task"
+    },
+    "Field name": {
+      "hash": "2f5574bc5e68951b",
+      "source": "Field name"
+    },
+    "Field names separated by commas": {
+      "hash": "a84bf11130ffa525",
+      "source": "Field names separated by commas"
+    },
+    "Item name": {
+      "hash": "70d5f430ca1e7667",
+      "source": "Item name"
+    },
+    "Message to agent": {
+      "hash": "f27aa205635393cc",
+      "source": "Message to agent"
+    },
+    "New item": {
+      "hash": "b84cad41b23175e8",
+      "source": "New item"
+    },
+    "Permission for one task": {
+      "hash": "1b5b3df2ac1a0753",
+      "source": "Permission for one task"
+    },
+    "Private by default. Allow personal agents to suggest edits and receive fields you choose. Every send requires your approval.": {
+      "hash": "5fe5d9eba69edbee",
+      "source": "Private by default. Allow personal agents to suggest edits and receive fields you choose. Every send requires your approval."
+    },
+    "Remove all agents": {
+      "hash": "f53654e61353dfae",
+      "source": "Remove all agents"
+    },
+    "Remove field": {
+      "hash": "7afbf56864f2313d",
+      "source": "Remove field"
+    },
+    "Request a draft in this agent’s main chat using only the item type. No saved values will be sent.": {
+      "hash": "b3479f5cec76778f",
+      "source": "Request a draft in this agent’s main chat using only the item type. No saved values will be sent."
+    },
+    "Request draft": {
+      "hash": "bac35f77e6fe47ff",
+      "source": "Request draft"
+    },
+    "Review draft": {
+      "hash": "c6e5edcb50ebc66f",
+      "source": "Review draft"
+    },
+    "Save and reopen this item before sharing fields.": {
+      "hash": "caa74b8678517570",
+      "source": "Save and reopen this item before sharing fields."
+    },
+    "Save item": {
+      "hash": "4c9a7d6eb08416b9",
+      "source": "Save item"
+    },
+    "Save, update, and share selected profile details in chat": {
+      "hash": "3d516ef5c0cd57b5",
+      "source": "Save, update, and share selected profile details in chat"
+    },
+    "Selected fields will leave Vault and be visible to anyone with access to this agent’s main chat. Removing access won’t erase sent messages.": {
+      "hash": "394258f49fa65af5",
+      "source": "Selected fields will leave Vault and be visible to anyone with access to this agent’s main chat. Removing access won’t erase sent messages."
+    },
+    "Send selected fields to": {
+      "hash": "342c44a1a96689af",
+      "source": "Send selected fields to"
+    },
+    "The requested draft will replace the note draft.": {
+      "hash": "b80ce65ea664ae3c",
+      "source": "The requested draft will replace the note draft."
+    },
+    "This agent will be listed on the new item. Future tasks still need permission.": {
+      "hash": "2dba81e644d9843c",
+      "source": "This agent will be listed on the new item. Future tasks still need permission."
+    },
+    "This item cannot be edited on this device.": {
+      "hash": "226f7b6f95f22b8d",
+      "source": "This item cannot be edited on this device."
+    },
+    "Unlock on this device to give this agent a task.": {
+      "hash": "7b57c2ed60fa268b",
+      "source": "Unlock on this device to give this agent a task."
+    },
+    "Use approved Vault details with personal agents": {
+      "hash": "2411876342dee069",
+      "source": "Use approved Vault details with personal agents"
+    },
+    "Use unique field names and keep the item under 8 KB.": {
+      "hash": "140cc008ed9ee866",
+      "source": "Use unique field names and keep the item under 8 KB."
+    },
+    "Vault in chat": {
+      "hash": "e14195efe274f844",
+      "source": "Vault in chat"
+    },
+    "Vault item": {
+      "hash": "dc97f70f80f2e45c",
+      "source": "Vault item"
+    },
+    "When Sovereign Memory is available, save or update profile details in your encrypted Vault from a personal agent's chat. Choose which fields to share with that agent, or ask it to draft details for you to review before saving.": {
+      "hash": "53590d366d2da5e1",
+      "source": "When Sovereign Memory is available, save or update profile details in your encrypted Vault from a personal agent's chat. Choose which fields to share with that agent, or ask it to draft details for you to review before saving."
+    },
+    "Your message, requested field names and the reply stay in chat. Keep this window open until the task finishes.": {
+      "hash": "b32342548e2e622f",
+      "source": "Your message, requested field names and the reply stay in chat. Keep this window open until the task finishes."
     }
   }
 }
