@@ -81393,6 +81393,18 @@
     "Simpler Google setup": {
       "hash": "cbb6dead7f98e633",
       "source": "Simpler Google setup"
+    },
+    "Keep your document in view": {
+      "hash": "baefea361e3d44a1",
+      "source": "Keep your document in view"
+    },
+    "Return to an open document while chatting": {
+      "hash": "967bce97a41b10c9",
+      "source": "Return to an open document while chatting"
+    },
+    "When you resume a chat, a document you already opened stays visible instead of the conversation covering it.": {
+      "hash": "e7a96661d2697b4a",
+      "source": "When you resume a chat, a document you already opened stays visible instead of the conversation covering it."
     }
   }
 }
