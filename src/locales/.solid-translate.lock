@@ -80113,6 +80113,54 @@
     "When to-dos are available in a Space, open them directly from the sidebar. Mobile navigation to Friends is also more consistent.": {
       "hash": "4aea678fe4ab5b08",
       "source": "When to-dos are available in a Space, open them directly from the sidebar. Mobile navigation to Friends is also more consistent."
+    },
+    "Analytics and publishing": {
+      "hash": "6aa0995769dbdbb9",
+      "source": "Analytics and publishing"
+    },
+    "Choose YouTube analytics and publishing access": {
+      "hash": "e4fff53e985a942c",
+      "source": "Choose YouTube analytics and publishing access"
+    },
+    "Connect analytics": {
+      "hash": "19692755602d5652",
+      "source": "Connect analytics"
+    },
+    "Connect analytics and publishing": {
+      "hash": "80a1ca905ab8d054",
+      "source": "Connect analytics and publishing"
+    },
+    "Connect for read-only channel reports or add publishing access. Uploads start private. Ditto asks for approval before each change.": {
+      "hash": "c9c95f1cd3493c7c",
+      "source": "Connect for read-only channel reports or add publishing access. Uploads start private. Ditto asks for approval before each change."
+    },
+    "Connect YouTube": {
+      "hash": "6ec39c6610d94ddd",
+      "source": "Connect YouTube"
+    },
+    "Connect YouTube to view its analytics without granting publishing access. Grant publishing access separately, and retry opening YouTube if we can’t verify your account status.": {
+      "hash": "22ce2c06385db94b",
+      "source": "Connect YouTube to view its analytics without granting publishing access. Grant publishing access separately, and retry opening YouTube if we can’t verify your account status."
+    },
+    "Couldn’t check your YouTube connection.": {
+      "hash": "ea525bdfa0cb469d",
+      "source": "Couldn’t check your YouTube connection."
+    },
+    "Disconnecting a Google account also disconnects its other Google services in Ditto.": {
+      "hash": "0507a54bc6f221a0",
+      "source": "Disconnecting a Google account also disconnects its other Google services in Ditto."
+    },
+    "Google’s publishing permission includes deleting videos. Ditto offers uploads, captions, thumbnails, edits and release controls only.": {
+      "hash": "fb2dc9d46ceae131",
+      "source": "Google’s publishing permission includes deleting videos. Ditto offers uploads, captions, thumbnails, edits and release controls only."
+    },
+    "Manage Google accounts": {
+      "hash": "325a6299ac6ed1de",
+      "source": "Manage Google accounts"
+    },
+    "Read YouTube reports and optionally upload, edit and schedule videos.": {
+      "hash": "3defbeb7dca5544f",
+      "source": "Read YouTube reports and optionally upload, edit and schedule videos."
     }
   }
 }
