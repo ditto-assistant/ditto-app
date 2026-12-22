@@ -80385,6 +80385,18 @@
     "Your message, requested field names and the reply stay in chat. Keep this window open until the task finishes.": {
       "hash": "b32342548e2e622f",
       "source": "Your message, requested field names and the reply stay in chat. Keep this window open until the task finishes."
+    },
+    "Keep To-dos in your workspace": {
+      "hash": "2c4f5bcfbf7acbc3",
+      "source": "Keep To-dos in your workspace"
+    },
+    "Open To-dos without leaving the app shell": {
+      "hash": "6e904a00553806a4",
+      "source": "Open To-dos without leaving the app shell"
+    },
+    "To-dos now open with the app sidebar and page title, so you can navigate back to your workspace as you work. Personal issue links stay in your personal workspace and open to the inbox-first view.": {
+      "hash": "f3a0471f4935c747",
+      "source": "To-dos now open with the app sidebar and page title, so you can navigate back to your workspace as you work. Personal issue links stay in your personal workspace and open to the inbox-first view."
     }
   }
 }
