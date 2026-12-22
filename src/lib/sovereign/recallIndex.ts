@@ -14,7 +14,8 @@ type Entry = {
   passages: (TokenizedPassage & { vector: QuantizedVector })[]
 }
 
-const LIMIT = 5
+/** How many excerpts the model is given. */
+export const LIMIT = 5
 /** One long memory must not take every excerpt the model is given. */
 const PER_SOURCE = 2
 
@@ -65,7 +66,8 @@ export function createRecallIndex() {
     query: string,
     sources: RecallSource[],
     embed: Embed,
-    guard: () => void
+    guard: () => void,
+    limit = LIMIT
   ): Promise<Passage[]> {
     guard()
     let started = performance.now()
@@ -117,12 +119,12 @@ export function createRecallIndex() {
       .filter((hit) => hit.score >= hits[0]!.score * 0.8)
       .map((hit) => hit.item)
     guard()
-    return merge(lexical, semantic)
+    return merge(lexical, semantic, limit)
   }
 }
 
 /** Alternate the two rankings, skipping repeats and crowded sources. */
-function merge(lexical: Passage[], semantic: Passage[]) {
+function merge(lexical: Passage[], semantic: Passage[], limit: number) {
   const picked: Passage[] = []
   const texts = new Set<string>()
   const perSource = new Map<string, number>()
@@ -134,7 +136,7 @@ function merge(lexical: Passage[], semantic: Passage[]) {
       perSource.set(hit.id, used + 1)
       texts.add(hit.text)
       picked.push(hit)
-      if (picked.length === LIMIT) return picked
+      if (picked.length === limit) return picked
     }
   return picked
 }

@@ -26,6 +26,7 @@ function fixture() {
     migrate: vi.fn(),
     refresh: vi.fn(async () => ({ copied: 2, removedFromCloud: ["x", "y"] })),
     forget: vi.fn(async (_ids: string[]) => {}),
+    serverOrder: vi.fn(async (allow?: boolean) => allow === true),
     history: vi.fn(async () => [first]),
     ask: vi.fn(async (question: string) => [
       first,
@@ -38,6 +39,20 @@ it("shows activation status without a separate question form", async () => {
   flush()
   await screen.findByText(/Message Ditto as usual/)
   expect(screen.queryByRole("textbox")).toBeNull()
+})
+it("leaves server ordering off until the owner turns it on", async () => {
+  const session = fixture()
+  render(() => <PrivateRecall session={session} />)
+  flush()
+  const control = await screen.findByRole("switch", {
+    name: "Better matches with Ditto's server",
+  })
+  expect(control).not.toBeChecked()
+  await waitFor(() => expect(control).toBeEnabled())
+  expect(session.serverOrder.mock.calls).toEqual([[]])
+  fireEvent.click(control)
+  await waitFor(() => expect(control).toBeChecked())
+  expect(session.serverOrder).toHaveBeenLastCalledWith(true)
 })
 it("checks for changes and deletes device copies only when asked", async () => {
   const session = fixture()

@@ -369,3 +369,75 @@ it("finishes the switch after a copied memory is deleted from the cloud", async 
   await recall.migrate(() => {})
   expect(enabled).toBe(true)
 })
+
+it("sends excerpts to be ordered only after the owner allows it", async () => {
+  const uid = "synthetic-order",
+    kgId = "user_memories_" + uid
+  const relay = createMemoryRelay(uid)
+  const code = generateRecoveryCode()
+  const ctx = {
+    uid,
+    store: createMemoryDeviceStore(),
+    transport: relay.transport,
+    current: () => true,
+    platform: "desktop" as const,
+  }
+  await enrollSovereignVault({ ...ctx, kgId, recoveryCode: code })
+  const { recall } = await openFactSession(ctx, {
+    kind: "recovery" as const,
+    code,
+  })
+  let enabled = false
+  let failing = false
+  const offered: string[][] = []
+  let given: string[] = []
+  api.mockImplementation(
+    async (url: string, _schema: unknown, opts?: { body: unknown }) => {
+      if (url.includes("private-memory-page"))
+        return {
+          next: "",
+          records: Array.from({ length: 30 }, (_, i) => ({
+            id: "m" + i,
+            prompt: "garden plan " + i,
+            response: "tomato bed number " + i,
+            title: "",
+            description: "",
+          })),
+        }
+      if (url.includes("private-mode")) {
+        if (opts?.body) enabled = true
+        return { enabled }
+      }
+      if (url.includes("hybrid/policy")) return {}
+      const body = opts?.body as { passages: string[] }
+      if (url.includes("private-rerank")) {
+        offered.push(body.passages)
+        if (failing) throw new Error("unavailable")
+        return { order: [19, 3, 3, 99, 0, 7, 8] }
+      }
+      given = body.passages
+      return { answer: "Noted" }
+    }
+  )
+  await recall.migrate(() => {})
+  expect(await recall.serverOrder()).toBe(false)
+  await recall.ask("Which tomato garden plan?")
+  expect(offered).toHaveLength(0)
+  expect(given).toHaveLength(5)
+
+  expect(await recall.serverOrder(true)).toBe(true)
+  await recall.ask("Which tomato garden plan?", "b")
+  expect(offered).toHaveLength(1)
+  const sent = offered[0]!
+  expect(sent).toHaveLength(20)
+  // Repeats and unknown positions are ignored.
+  expect(given).toEqual([sent[19], sent[3], sent[0], sent[7], sent[8]])
+
+  failing = true
+  await recall.ask("Which tomato garden plan?", "c")
+  expect(given).toEqual(offered[1]!.slice(0, 5))
+
+  expect(await recall.serverOrder(false)).toBe(false)
+  await recall.ask("Which tomato garden plan?", "d")
+  expect(offered).toHaveLength(2)
+})

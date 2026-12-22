@@ -14,7 +14,7 @@ import {
   type SovereignDeviceStore,
 } from "./opfsStore"
 import { pullAndMerge, pushMemories } from "./vault"
-import { createRecallIndex, type RecallSource } from "./recallIndex"
+import { createRecallIndex, LIMIT, type RecallSource } from "./recallIndex"
 import { MemoryFactSchema } from "@/api/memoryFacts"
 
 const turnPrefix = "personal-chat:v1:"
@@ -85,6 +85,9 @@ type Ctx = {
   current: () => boolean
 }
 const model = "openai/gpt-4.1-mini"
+/** How many excerpts leave the device when the owner allows server ordering. */
+const CANDIDATES = 20
+const ordered = z.object({ order: z.array(z.number().int().nonnegative()) })
 
 /**
  * Everything recall may search: saved facts, copied memories and earlier chat
@@ -357,6 +360,38 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
     })
   }
   const search = createRecallIndex()
+  /** Whether this device may send excerpts to the server to be ordered. */
+  async function serverOrder(allow?: boolean) {
+    return withDeviceLock(ctx.uid, async () => {
+      const state = await ctx.store.loadState(ctx.uid)
+      check()
+      if (allow !== undefined) {
+        state.recallRerank = allow
+        await ctx.store.saveState(ctx.uid, state)
+      }
+      return state.recallRerank === true
+    })
+  }
+  /** The best excerpts for the model. Any failure keeps this device's order. */
+  async function choose(question: string, thread: string, found: string[]) {
+    if (found.length <= LIMIT) return found
+    try {
+      const { order } = await fetchDittoAPIOrThrow(
+        base + "/private-rerank",
+        ordered,
+        {
+          method: "POST",
+          body: { question, thread, passages: found },
+          signal: AbortSignal.timeout(4000),
+        }
+      )
+      const best = [...new Set(order)].flatMap((i) => found[i] ?? [])
+      if (best.length) return best.slice(0, LIMIT)
+    } catch (error) {
+      console.warn("Sovereign Memory: server order skipped", errorName(error))
+    }
+    return found.slice(0, LIMIT)
+  }
   async function history(thread = "main") {
     return withDeviceLock(ctx.uid, async () => {
       if (!(await read())) throw new Error("Migration required")
@@ -436,15 +471,18 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
         question,
         answer: boundedText(answer),
       }))
+      const allowed = (await ctx.store.loadState(ctx.uid)).recallRerank === true
       const { loadEmbedder } = await import("./modelLoader")
       const embed = await loadEmbedder()
       const hits = await search(
         question,
         recallSources(rows, ns, new Set(turns.slice(-6).map((t) => t.id))),
         embed,
-        guard
+        guard,
+        allowed ? CANDIDATES : LIMIT
       )
       return {
+        allowed,
         request: {
           question,
           thread,
@@ -459,6 +497,10 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
     const request = prepared.request
     await getSovereignHybridPolicy(model)
     guard()
+    if (prepared.allowed) {
+      request.passages = await choose(question, thread, request.passages)
+      guard()
+    }
     const result = await fetchDittoAPIOrThrow(
       base + "/private-answer",
       z.union([
@@ -511,6 +553,7 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
     history,
     find,
     ask,
+    serverOrder,
     relay: desktopRelay(ctx, ask),
   }
 }

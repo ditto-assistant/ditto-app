@@ -1,16 +1,24 @@
-import { createEffect, createSignal, onCleanup, Show } from "solid-js"
+import {
+  createEffect,
+  createSignal,
+  createUniqueId,
+  onCleanup,
+  Show,
+} from "solid-js"
 import { useQueryClient } from "@tanstack/solid-query"
 import { Button } from "@/components/ui/button"
-import { T } from "@/i18n"
+import { Switch } from "@/components/ui/switch"
+import { msg, T, useT } from "@/i18n"
 import type { privateSession } from "@/lib/sovereign/privateSession"
 
 export function PrivateRecall(props: {
   session: Pick<
     ReturnType<typeof privateSession>,
-    "read" | "migrate" | "refresh" | "forget"
+    "read" | "migrate" | "refresh" | "forget" | "serverOrder"
   >
 }) {
   const client = useQueryClient()
+  const t = useT()
 
   const [enabled, setEnabled] = createSignal<boolean>()
   const [busy, setBusy] = createSignal(false)
@@ -18,6 +26,8 @@ export function PrivateRecall(props: {
   const [progress, setProgress] = createSignal(0)
   const [copied, setCopied] = createSignal<number>()
   const [removed, setRemoved] = createSignal<string[]>([])
+  const [serverOrder, setServerOrder] = createSignal(false)
+  const orderId = createUniqueId()
   let disposed = false
   onCleanup(() => {
     disposed = true
@@ -36,7 +46,11 @@ export function PrivateRecall(props: {
   }
   const load = () =>
     run(async () => {
-      setEnabled(await props.session.read())
+      const on = await props.session.read()
+      const allowed = on && (await props.session.serverOrder())
+      if (disposed) return
+      setServerOrder(allowed)
+      setEnabled(on)
     })
   createEffect(
     () => props.session,
@@ -88,6 +102,33 @@ export function PrivateRecall(props: {
             memories saved by connected apps are copied when you open a chat.
           </T>
         </p>
+        <div class="flex items-start justify-between gap-4">
+          <div class="space-y-1">
+            <p class="text-sm font-medium">
+              <T>Better matches with Ditto's server</T>
+            </p>
+            <p id={orderId} class="text-sm text-muted-foreground">
+              <T>
+                Off by default. When on, this device sends your message and up
+                to 20 excerpts it found to Ditto's server, which picks the best
+                five. Ditto does not store them or share the rest with a model
+                provider. This setting applies to this device only.
+              </T>
+            </p>
+          </div>
+          <Switch
+            aria-label={t(msg("Better matches with Ditto's server"))}
+            aria-describedby={orderId}
+            checked={serverOrder()}
+            disabled={busy()}
+            onChange={(on: boolean) =>
+              void run(async () => {
+                const allowed = await props.session.serverOrder(on)
+                if (!disposed) setServerOrder(allowed)
+              })
+            }
+          />
+        </div>
         <Button
           variant="outline"
           disabled={busy()}
