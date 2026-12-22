@@ -11,9 +11,6 @@ vi.mock("@/hooks/useKeyStorage", () => ({
   useSavedKeys: () => () => undefined,
   useUserKeyStorage: () => ({ isPending: true }),
 }))
-vi.mock("@/hooks/useChatGPT", () => ({
-  useChatGPTConnected: () => () => false,
-}))
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => "main",
   useActiveGraphState: () => () => ({
