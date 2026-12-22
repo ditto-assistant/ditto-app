@@ -425,56 +425,26 @@ const openMenu = async (trigger: HTMLElement) => {
 
 describe("Studio sidebar: the agents pane", () => {
   it.each([false, true])(
-    "links directly to boards without extraction (mobile=%s)",
-    (mobile) => {
-      mocks.featureFlags.todo_boards = true
-      render(() => <StudioSidebar mobile={mobile} />)
-      expect(screen.getByRole("link", { name: "To-dos" })).toHaveAttribute(
-        "href",
-        "/todos"
-      )
-    }
-  )
-
-  it.each([false, true])(
-    "opens To-dos inside the shell and closes the drawer (mobile=%s)",
+    "keeps To-dos in Tools, not in a row of its own (mobile=%s)",
     async (mobile) => {
       mocks.featureFlags.todo_boards = true
       const onNavigate = vi.fn()
       render(() => <StudioSidebar mobile={mobile} onNavigate={onNavigate} />)
-      const link = screen.getByRole("link", { name: "To-dos" })
-      expect(link).not.toHaveAttribute("aria-current")
-      expect(await fireEvent.click(link)).toBe(false)
+      expect(screen.queryByText("To-dos")).toBeNull()
+      await fireEvent.pointerDown(
+        screen.getByRole("button", { name: "Tools" }),
+        { pointerType: "mouse", button: 0 }
+      )
+      flush()
+      const item = await screen.findByRole("menuitem", { name: "To-dos" })
+      await fireEvent.pointerDown(item, { pointerType: "mouse", button: 0 })
+      await fireEvent.pointerUp(item, { pointerType: "mouse", button: 0 })
+      await fireEvent.click(item)
+      flush()
       expect(mocks.openTodoBoard).toHaveBeenCalledOnce()
       expect(onNavigate).toHaveBeenCalledOnce()
     }
   )
-
-  it("marks To-dos as the current page", () => {
-    mocks.featureFlags.todo_boards = true
-    mocks.surface = "todos"
-    render(() => <StudioSidebar />)
-    expect(screen.getByRole("link", { name: "To-dos" })).toHaveAttribute(
-      "aria-current",
-      "page"
-    )
-  })
-
-  it.each([false, true])(
-    "keeps To-dos out of Friends (mobile=%s)",
-    (mobile) => {
-      mocks.featureFlags.todo_boards = true
-      mocks.surface = "friends"
-      render(() => <StudioSidebar mobile={mobile} />)
-      expect(screen.queryByRole("link", { name: "To-dos" })).toBeNull()
-    }
-  )
-
-  it("keeps the board link hidden with only extraction enabled", () => {
-    mocks.featureFlags.todo_extraction = true
-    render(() => <StudioSidebar />)
-    expect(screen.queryByRole("link", { name: "To-dos" })).toBeNull()
-  })
 
   it("shows agents with Search and the launcher in the header and the account at the bottom", async () => {
     render(() => <StudioSidebar />)

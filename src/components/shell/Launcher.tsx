@@ -11,7 +11,9 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { useFeature } from "@/hooks/useFeatures"
 import { activeGraphIsStudent } from "@/lib/studentPrivateThread"
+import { activeTodoRoute } from "@/lib/todoRoute"
 import { localServiceName, localServices } from "@/desktop/local-chat-state"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { msg, T, useT } from "@/i18n"
@@ -32,10 +34,14 @@ import {
 } from "./agentPane"
 import "./Launcher.css"
 
+type LauncherTool = PrimaryDestination | "todos"
+
 /** Destinations that left the pane for the launcher, in the order shown.
-    Code joined them when the Chat/Code toggle went away. */
-const TOOL_DESTINATIONS: readonly PrimaryDestination[] = [
+    Code joined them when the Chat/Code toggle went away, and To-dos when its
+    row above the agents did. */
+const TOOL_DESTINATIONS: readonly LauncherTool[] = [
   "code",
+  "todos",
   "files",
   "studio",
   "friends",
@@ -60,16 +66,29 @@ export default function Launcher(props: {
   const activeGraph = useActiveGraphState()
   // A student space has Lessons, not Code.
   const isStudent = () => activeGraphIsStudent(activeGraph())
+  const todoBoards = useFeature("todo_boards")
+  // Only a Space with a board of its own offers To-dos.
+  const showTodos = () =>
+    todoBoards() && !isStudent() && !!activeTodoRoute(activeGraph())
   const tools = () =>
-    TOOL_DESTINATIONS.filter(
-      (id) =>
-        !(id === "code" && isStudent()) &&
-        ALL_DESTINATIONS.some((item) => item.id === id)
+    TOOL_DESTINATIONS.filter((id) =>
+      id === "todos"
+        ? showTodos()
+        : !(id === "code" && isStudent()) &&
+          ALL_DESTINATIONS.some((item) => item.id === id)
     )
-  const toolLabel = (id: PrimaryDestination): string =>
-    id === "temporary"
-      ? t(msg("Temporary chat"))
-      : t(ALL_DESTINATIONS.find((item) => item.id === id)!.label)
+  const toolLabel = (id: LauncherTool): string => {
+    if (id === "todos") return t(msg("To-dos"))
+    if (id === "temporary") return t(msg("Temporary chat"))
+    return t(ALL_DESTINATIONS.find((item) => item.id === id)!.label)
+  }
+  const toolIcon = (id: LauncherTool): IconName =>
+    id === "todos" ? "card-stack-check" : destinationIcon(id)
+  const openTool = (id: LauncherTool): void => {
+    if (id === "todos") surfaces.openTodoBoard()
+    else if (id === "temporary") surfaces.openTemporaryChats()
+    else surfaces.openPrimary(id)
+  }
 
   const go = (action: () => void) => {
     action()
@@ -198,19 +217,8 @@ export default function Launcher(props: {
                 <Cell
                   tool={id}
                   label={toolLabel(id)}
-                  icon={() => (
-                    <BrandIcon
-                      name={destinationIcon(id) as IconName}
-                      size={20}
-                    />
-                  )}
-                  onSelect={() =>
-                    go(() =>
-                      id === "temporary"
-                        ? surfaces.openTemporaryChats()
-                        : surfaces.openPrimary(id)
-                    )
-                  }
+                  icon={() => <BrandIcon name={toolIcon(id)} size={20} />}
+                  onSelect={() => go(() => openTool(id))}
                 />
               )}
             </For>

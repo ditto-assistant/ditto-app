@@ -8,6 +8,7 @@ import {
 import { flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { type ChatAgent, ChatAgentSchema } from "@/api/chatAgents"
+import { setTestFlags } from "@/test/featureFlags"
 import Launcher from "./Launcher"
 
 const mocks = vi.hoisted(() => ({
@@ -25,11 +26,18 @@ const mocks = vi.hoisted(() => ({
     | "googlemessages"
   )[],
   openPrimary: vi.fn(),
+  openTodoBoard: vi.fn(),
   student: false,
+  graph: { alias: "main", ready: true, status: "main", kgID: "" },
   prepare: vi.fn(),
 }))
 
 vi.mock("./prepareTool", () => ({ prepareTool: mocks.prepare }))
+
+vi.mock(
+  "@/hooks/useFeatures",
+  async () => (await import("@/test/featureFlags")).featuresMock
+)
 
 // Settings entry points read the onboarding stage, scoped to this account.
 vi.mock("@/hooks/useAuth", () => ({
@@ -52,6 +60,7 @@ vi.mock("./agentPane", async (importOriginal) => ({
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
     openPrimary: mocks.openPrimary,
+    openTodoBoard: mocks.openTodoBoard,
     openTemporaryChats: vi.fn(),
     openMemories: vi.fn(),
     openArchive: vi.fn(),
@@ -60,6 +69,7 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
 // The real activeGraphIsStudent reads these fields.
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => () => ({
+    ...mocks.graph,
     isStudent: mocks.student,
     role: mocks.student ? "student" : "owner",
   }),
@@ -75,6 +85,9 @@ afterEach(() => {
   mocks.apps = []
   mocks.localServices = []
   mocks.openPrimary.mockClear()
+  mocks.openTodoBoard.mockClear()
+  mocks.graph = { alias: "main", ready: true, status: "main", kgID: "" }
+  setTestFlags({})
   mocks.prepare.mockClear()
   mocks.student = false
   delete (window as { dittoDesktop?: unknown }).dittoDesktop
@@ -151,6 +164,44 @@ describe("Tools launcher", () => {
     await fireEvent.click(code)
     flush()
     expect(mocks.openPrimary).toHaveBeenCalledWith("code")
+  })
+
+  it("opens the to-do board from Tools, next to Code", async () => {
+    setTestFlags({ todo_boards: true })
+    const onNavigate = vi.fn()
+    render(() => <Launcher onNavigate={onNavigate} />)
+    const menu = await openLauncher()
+    const items = within(menu).getAllByRole("menuitem")
+    expect(items.map((item) => item.textContent?.trim()).slice(0, 2)).toEqual([
+      "Code",
+      "To-dos",
+    ])
+    await fireEvent.pointerDown(items[1], { pointerType: "mouse", button: 0 })
+    await fireEvent.pointerUp(items[1], { pointerType: "mouse", button: 0 })
+    await fireEvent.click(items[1])
+    flush()
+    expect(mocks.openTodoBoard).toHaveBeenCalledOnce()
+    expect(onNavigate).toHaveBeenCalledOnce()
+    expect(mocks.openPrimary).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["boards are off", { todo_extraction: true }, {}, false],
+    ["the space is a student's", { todo_boards: true }, {}, true],
+    [
+      "the space has no board",
+      { todo_boards: true },
+      { alias: "@ada", status: "resolved", kgID: "other" },
+      false,
+    ],
+  ])("leaves To-dos out when %s", async (_, flags, graph, student) => {
+    setTestFlags(flags)
+    Object.assign(mocks.graph, graph)
+    mocks.student = student
+    render(() => <Launcher />)
+    const menu = await openLauncher()
+    expect(within(menu).queryByRole("menuitem", { name: "To-dos" })).toBeNull()
+    expect(within(menu).getByText("Library")).toBeVisible()
   })
 
   it("leaves Code out of a student space's Tools", async () => {
