@@ -81205,6 +81205,122 @@
     "When there are no actions to review, hide or show the while-you-were-away summary with a small labeled toggle beneath the reply. When actions are available, the same toggle appears in the summary card.": {
       "hash": "bd7dcb4e7df4f794",
       "source": "When there are no actions to review, hide or show the while-you-were-away summary with a small labeled toggle beneath the reply. When actions are available, the same toggle appears in the summary card."
+    },
+    "{{seats}} seats included (extra seats {{price}}/mo each). Custom domains & manual models.": {
+      "hash": "05be73dad89fa155",
+      "source": "{{seats}} seats included (extra seats {{price}}/mo each). Custom domains & manual models."
+    },
+    "{0} · {1} seat": {
+      "hash": "c45ba785bef83fa1",
+      "source": "{0} · {1} seat"
+    },
+    "{0} · {1} seats": {
+      "hash": "ec79a5a0adce6742",
+      "source": "{0} · {1} seats"
+    },
+    "{0} remaining": {
+      "hash": "dc8d32fc49e1e099",
+      "source": "{0} remaining"
+    },
+    "{0} used · {1} reserved": {
+      "hash": "e6e818bd29405d2a",
+      "source": "{0} used · {1} reserved"
+    },
+    "{0} used · {1} reserved · {2} remaining": {
+      "hash": "f25793c19146473e",
+      "source": "{0} used · {1} reserved · {2} remaining"
+    },
+    "6× the monthly usage of Plus": {
+      "hash": "e205d279ecba45a9",
+      "source": "6× the monthly usage of Plus"
+    },
+    "6× the weekly usage of Plus": {
+      "hash": "d260d35bee22a803",
+      "source": "6× the weekly usage of Plus"
+    },
+    "Billing settings now show percentage meters for included usage on web and mobile. Each meter compares your usage with the matching plan allowance, unit, and billing window so you can see how much of your included amount you’ve used.": {
+      "hash": "83ef3436edfd184f",
+      "source": "Billing settings now show percentage meters for included usage on web and mobile. Each meter compares your usage with the matching plan allowance, unit, and billing window so you can see how much of your included amount you’ve used."
+    },
+    "Extra usage is included this week.": {
+      "hash": "0751732cc14b589f",
+      "source": "Extra usage is included this week."
+    },
+    "Included usage": {
+      "hash": "17926825b8adb89d",
+      "source": "Included usage"
+    },
+    "Included usage is shared across inference, memory, voice, tools and workflow execution. Memory embeddings are part of the parent operation's charge.": {
+      "hash": "608bfb4df6b10af4",
+      "source": "Included usage is shared across inference, memory, voice, tools and workflow execution. Memory embeddings are part of the parent operation's charge."
+    },
+    "Monthly usage": {
+      "hash": "8525c1d2c395d578",
+      "source": "Monthly usage"
+    },
+    "Monthly usage included": {
+      "hash": "58e17cc1d11e4baa",
+      "source": "Monthly usage included"
+    },
+    "Monthly usage is applied first, then your credit balance. Purchase limits apply only to automatic refills.": {
+      "hash": "f618b76ff6c56de3",
+      "source": "Monthly usage is applied first, then your credit balance. Purchase limits apply only to automatic refills."
+    },
+    "Resets Monday at 00:00 UTC. Unused allowance expires. Purchased credits carry over.": {
+      "hash": "7b749fcfc69fa7d8",
+      "source": "Resets Monday at 00:00 UTC. Unused allowance expires. Purchased credits carry over."
+    },
+    "See resource usage as a percentage": {
+      "hash": "51c0e095b0829bd2",
+      "source": "See resource usage as a percentage"
+    },
+    "Shared monthly usage": {
+      "hash": "9313eecbcb2e0eb1",
+      "source": "Shared monthly usage"
+    },
+    "Shared weekly usage": {
+      "hash": "d91107ee33951f03",
+      "source": "Shared weekly usage"
+    },
+    "Start Pro from your personal billing, then authorize this org to use your shared usage. An unbound org cannot purchase a separate wallet subscription.": {
+      "hash": "f02c1815e37e15eb",
+      "source": "Start Pro from your personal billing, then authorize this org to use your shared usage. An unbound org cannot purchase a separate wallet subscription."
+    },
+    "Understand your included usage": {
+      "hash": "0c4dc4054ed905c2",
+      "source": "Understand your included usage"
+    },
+    "Usage varies by task and model. Overages use your existing purchased credits. Auto-refill is optional.": {
+      "hash": "d1ef5572d287028b",
+      "source": "Usage varies by task and model. Overages use your existing purchased credits. Auto-refill is optional."
+    },
+    "Weekly usage": {
+      "hash": "8f794d34f4851df0",
+      "source": "Weekly usage"
+    },
+    "Weekly usage included": {
+      "hash": "aef7fb667a10c324",
+      "source": "Weekly usage included"
+    },
+    "Weekly usage is applied first, then your top-up credit balance. Purchase limits apply only to automatic refills.": {
+      "hash": "c789fa2b1b40859f",
+      "source": "Weekly usage is applied first, then your top-up credit balance. Purchase limits apply only to automatic refills."
+    },
+    "Your plan covers AI replies, workflows, images, searches and connected apps. Unused allowance expires every Monday at 00:00 UTC. Purchased credits carry over.": {
+      "hash": "0710516dca191754",
+      "source": "Your plan covers AI replies, workflows, images, searches and connected apps. Unused allowance expires every Monday at 00:00 UTC. Purchased credits carry over."
+    },
+    "Your plan covers usage across resources.": {
+      "hash": "10bb0e0ebcac1ee1",
+      "source": "Your plan covers usage across resources."
+    },
+    "Your plan moved to weekly limits (resets {0} at 00:00 UTC). We added extra usage this week to preserve your remaining allowance.": {
+      "hash": "184f2fe9590b1a3b",
+      "source": "Your plan moved to weekly limits (resets {0} at 00:00 UTC). We added extra usage this week to preserve your remaining allowance."
+    },
+    "Your weekly limit is temporarily lifted while an override is active.": {
+      "hash": "a53f1a2e5b559b97",
+      "source": "Your weekly limit is temporarily lifted while an override is active."
     }
   }
 }
