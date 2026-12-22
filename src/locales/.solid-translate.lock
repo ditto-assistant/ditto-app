@@ -50662,6 +50662,10 @@
       "source": "No skills Ditto can import yet",
       "hash": "ffb48451b45c374e"
     },
+    "No skills or workflows ready to use": {
+      "hash": "41983465e8cdbb18",
+      "source": "No skills or workflows ready to use"
+    },
     "No skills to import": {
       "source": "No skills to import",
       "hash": "b59db4dd0f0e1c92"
@@ -54821,6 +54825,10 @@
     "Add one when a tool needs a key, like an API key or a Discord bot token.": {
       "hash": "e7d1030956ebf934",
       "source": "Add one when a tool needs a key, like an API key or a Discord bot token."
+    },
+    "Add or turn them on in Settings › Skills or Settings › Workflows.": {
+      "hash": "1330ccad53c68c1e",
+      "source": "Add or turn them on in Settings › Skills or Settings › Workflows."
     },
     "Add passkey": {
       "hash": "ffc92f64f0e41371",
