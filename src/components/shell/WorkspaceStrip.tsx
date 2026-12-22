@@ -19,8 +19,9 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { activeGraphAlias } from "@/hooks/activeGraphParam"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useFeature } from "@/hooks/useFeatures"
-import { requestSettings, requestTodoBoard } from "@/hooks/useHomeScreen"
+import { requestSettings } from "@/hooks/useHomeScreen"
 import {
   useWorkspaceDirectory,
   workspaceLabel,
@@ -96,6 +97,7 @@ export function SidebarSpaceSwitcher(props: {
 export default function WorkspaceStrip(props: WorkspaceStripProps) {
   const t = useT()
   const directory = useWorkspaceDirectory()
+  const surfaces = useSurfaceCoordinator()
   const activeGraph = useActiveGraphState()
   const canSeeTodos = useFeature("todo_boards")
   const canSeeTemplates = useFeature(FLAG_SPACE_TEMPLATES)
@@ -324,7 +326,7 @@ export default function WorkspaceStrip(props: WorkspaceStripProps) {
                 onSelect={() => {
                   const space = directory.activeWorkspace()
                   if (!space || !todoSpaceSupported(space)) return
-                  requestTodoBoard()
+                  surfaces.openTodoBoard()
                   props.onNavigate?.()
                 }}
               >

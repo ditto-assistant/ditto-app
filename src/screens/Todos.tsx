@@ -108,13 +108,24 @@ function dueLabel(dueAt: string | undefined): string {
 export default function Todos() {
   const [params, setParams] = useSearchParams()
   const activeGraph = useActiveGraphState()
-  // A link names its Space; without one the board is the active Space's.
-  const graph = () =>
-    String(
-      params.space ||
-        (activeGraph().status === "main" ? "main" : activeGraph().kgID)
-    )
-  const showBoard = () => setParams({ issue: undefined, pull: undefined })
+  // A link names its Space, and an issue or pull request without one is
+  // personal. Otherwise the board is the active Space's.
+  const graph = () => {
+    if (params.space) return String(params.space)
+    if (params.issue || params.pull || activeGraph().status === "main")
+      return "main"
+    return activeGraph().kgID
+  }
+  const showBoard = () =>
+    setParams({
+      // Stay on the personal board while another Space is active.
+      space:
+        graph() === "main" && activeGraph().status !== "main"
+          ? "main"
+          : params.space || undefined,
+      issue: undefined,
+      pull: undefined,
+    })
   // To-dos pressed again while this page shows one issue or another Space.
   createEffect(
     todoBoardRequests,
@@ -183,7 +194,7 @@ export default function Todos() {
             <Show
               when={
                 picker.isPending ||
-                (!params.space && activeGraph().status === "loading")
+                (!graph() && activeGraph().status === "loading")
               }
               fallback={
                 <T>

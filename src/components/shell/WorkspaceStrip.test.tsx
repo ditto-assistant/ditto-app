@@ -6,6 +6,7 @@ import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import { setTestFlags } from "@/test/featureFlags"
 
 const mocks = vi.hoisted(() => ({
+  openTodoBoard: vi.fn(),
   activeAlias: "main",
   activeGraphState: { status: "main", label: "Personal Space" } as {
     status: "main" | "resolved" | "loading" | "missing"
@@ -78,6 +79,10 @@ vi.mock("@/hooks/useCompanies", () => ({
 
 vi.mock("@/hooks/useHomeScreen", () => ({
   requestSettings: mocks.requestSettings,
+}))
+
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({ openTodoBoard: mocks.openTodoBoard }),
 }))
 
 vi.mock("@/hooks/activeGraphParam", () => ({
@@ -590,6 +595,20 @@ describe("WorkspaceStrip", () => {
         name: "Open to-dos",
       })
     ).toBeVisible()
+  })
+  it("opens the board in the app through the surface coordinator", () => {
+    setTestFlags({ todo_boards: true })
+    const onNavigate = vi.fn()
+    render(() => <WorkspaceStrip compact onNavigate={onNavigate} />)
+    openMenu()
+    const item = within(screen.getByRole("menu")).getByRole("menuitem", {
+      name: "Open to-dos",
+    })
+    item.focus()
+    fireEvent.keyDown(item, { key: "Enter" })
+    flush()
+    expect(mocks.openTodoBoard).toHaveBeenCalledOnce()
+    expect(onNavigate).toHaveBeenCalledOnce()
   })
   it("honors a board denial even when extraction is enabled", () => {
     setTestFlags({ todo_boards: false, todo_extraction: true })

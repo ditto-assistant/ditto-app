@@ -424,6 +424,20 @@ describe("Space to-dos", () => {
     mocks.active = { status: "main", kgID: "", alias: "main" }
   })
 
+  it.each(["issue", "pull"] as const)(
+    "opens a personal %s link while another Space is active",
+    (kind) => {
+      mocks.active = { status: "resolved", kgID: "app_eng_org", alias: "eng" }
+      mocks[kind] = kind === "issue" ? "LIFE-2" : "ditto/app/7"
+      render(() => <Todos />)
+      expect(screen.getByRole("combobox", { name: "Space" })).toHaveValue(
+        "main"
+      )
+      mocks.active = { status: "main", kgID: "", alias: "main" }
+      mocks[kind] = ""
+    }
+  )
+
   it("goes back to the board from an issue, in place or from the sidebar", () => {
     mocks.issue = "ENG-8"
     mocks.setParams.mockClear()
