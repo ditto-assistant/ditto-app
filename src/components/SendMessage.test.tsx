@@ -292,7 +292,6 @@ let mockModelDetailsData:
       provider?: string
       catalogProvider?:
         | "openrouter"
-        | "chatgpt"
         | "gm"
         | "openai"
         | "anthropic"

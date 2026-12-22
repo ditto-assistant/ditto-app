@@ -86,9 +86,6 @@ vi.mock("@/hooks/useResourceBilling", () => ({
 vi.mock("@/hooks/useKeyStorage", () => ({
   useSavedKeys: () => () => mocks.savedKeys,
 }))
-vi.mock("@/hooks/useChatGPT", () => ({
-  useChatGPTConnected: () => () => false,
-}))
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => () => mocks.graph,
 }))

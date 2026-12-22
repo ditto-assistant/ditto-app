@@ -33,7 +33,6 @@ import {
 } from "@/components/shell/SettingsPrimitives"
 import { msg, T, useT } from "@/i18n"
 import { useAllServices } from "@/hooks/useAllServices"
-import { useChatGPTConnected } from "@/hooks/useChatGPT"
 import { useDittoCodeSettings } from "@/hooks/useDittoCodeSettings"
 import { useUserKeyStorage } from "@/hooks/useKeyStorage"
 import type { ProviderCatalogID } from "@/lib/provider-catalogs"
@@ -51,7 +50,6 @@ import type { JSX } from "@solidjs/web"
 // (agentjobs.AgentModel), used when the user has not selected one.
 const DEFAULT_DITTO_CODE_MODEL = "openai/gpt-6-sol"
 const DIRECT_CODE_CATALOGS = new Set([
-  "chatgpt",
   "gm",
   "openai",
   "anthropic",
@@ -215,7 +213,6 @@ const DittoCodeTabContent: Component = () => {
   const t = useT()
   const dittoCode = useDittoCodeSettings()
   const services = useAllServices()
-  const chatGPTConnected = useChatGPTConnected()
   const keyStorageQuery = useUserKeyStorage()
   const { user } = useAuth()
   const client = useQueryClient()
@@ -278,7 +275,7 @@ const DittoCodeTabContent: Component = () => {
     }
     const keys = retainedKeys()?.keys
     const enabled = new Set(
-      userEnabledProviderCatalogs(keys, chatGPTConnected())
+      userEnabledProviderCatalogs(keys)
         .filter((status) => status.enabled)
         .map((status) => status.id)
     )

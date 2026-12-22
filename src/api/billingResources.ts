@@ -211,13 +211,10 @@ export type ManualModelAccess = "all" | "own_keys" | "auto"
 
 export function manualModelAccess(
   snapshot: BillingResources | undefined,
-  keys: Parameters<typeof hasOwnModelKey>[0],
-  chatGPTConnected = false
+  keys: Parameters<typeof hasOwnModelKey>[0]
 ): ManualModelAccess {
   if (!flexiblePlanRestricts(snapshot, "manualModels")) return "all"
-  return snapshot && (hasOwnModelKey(keys) || chatGPTConnected)
-    ? "own_keys"
-    : "auto"
+  return snapshot && hasOwnModelKey(keys) ? "own_keys" : "auto"
 }
 /** Convert budget dollars at credit-unit precision; never round authorized spending up. */
 export function dollarsToCreditUnits(
