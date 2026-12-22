@@ -93,6 +93,8 @@ function renderBody(artifact: () => AgentArtifact, edit = false) {
       editorRestoreToken={0}
       imageHydrationToken={0}
       editorFocusToken={0}
+      onRedeployProject={vi.fn()}
+      onUnpublishProject={vi.fn()}
       twoPane={false}
     />
   ))
@@ -156,6 +158,18 @@ describe("legacy ArtifactBody HTML preview sandbox (DITTO-400)", () => {
       expectOpaqueInlineFrame(onlyFrame())
     }
   )
+
+  it("explains missing project files and restores actions when metadata loads", () => {
+    const [artifact, setArtifact] = createSignal(
+      htmlArtifact({ serviceUrl: LIVE_APP })
+    )
+    renderBody(artifact)
+    expect(screen.getByText(/Project folder missing/)).toBeTruthy()
+    setArtifact(htmlArtifact({ serviceUrl: LIVE_APP, projectDir: "page" }))
+    flush()
+    expect(screen.queryByText(/Project folder missing/)).toBeNull()
+    expect(onlyFrame().src.replace(/\/$/, "")).toBe(LIVE_APP)
+  })
 
   it("loads a deployed app on its own origin, never the app's", () => {
     renderBody(() => htmlArtifact({ serviceUrl: LIVE_APP }))
