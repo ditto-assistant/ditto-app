@@ -80709,6 +80709,30 @@
     "When no skills or workflows are ready to use, the slash menu now explains that and points you to Settings. Searching still shows “No matching” when there are no results.": {
       "hash": "faa4a3638d266bba",
       "source": "When no skills or workflows are ready to use, the slash menu now explains that and points you to Settings. Searching still shows “No matching” when there are no results."
+    },
+    "Follow workflow progress in chat": {
+      "hash": "77af4719823cbe3b",
+      "source": "Follow workflow progress in chat"
+    },
+    "Hear search results as you navigate": {
+      "hash": "8d5dc6e005002829",
+      "source": "Hear search results as you navigate"
+    },
+    "Search more accessibly": {
+      "hash": "6bb4cec87c1d7c04",
+      "source": "Search more accessibly"
+    },
+    "See the active step as a workflow runs": {
+      "hash": "b9e5b59e9b791dcc",
+      "source": "See the active step as a workflow runs"
+    },
+    "The Search panel now announces the highlighted result and the result count to assistive technology, making it easier to follow your place as results load across sections.": {
+      "hash": "ab8bf0e38eb4e3be",
+      "source": "The Search panel now announces the highlighted result and the result count to assistive technology, making it easier to follow your place as results load across sections."
+    },
+    "Workflow runs in chat now show the active step and its position in the workflow, so you can follow progress as it happens. On narrow screens, step progress is easier to view alongside the run controls.": {
+      "hash": "e6671af0e9e52806",
+      "source": "Workflow runs in chat now show the active step and its position in the workflow, so you can follow progress as it happens. On narrow screens, step progress is easier to view alongside the run controls."
     }
   }
 }
