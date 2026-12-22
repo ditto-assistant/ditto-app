@@ -80161,6 +80161,86 @@
     "Read YouTube reports and optionally upload, edit and schedule videos.": {
       "hash": "3defbeb7dca5544f",
       "source": "Read YouTube reports and optionally upload, edit and schedule videos."
+    },
+    "After signing in to an official MCP connector, its status now refreshes automatically when you return. Chat and Settings can show whether the connection is ready without requiring a page reload.": {
+      "source": "After signing in to an official MCP connector, its status now refreshes automatically when you return. Chat and Settings can show whether the connection is ready without requiring a page reload.",
+      "hash": "faeca1a567a6d1e6"
+    },
+    "Check official MCP connections without reloading": {
+      "source": "Check official MCP connections without reloading",
+      "hash": "dbebeabf432918c5"
+    },
+    "Ditto Desktop's built-in browser now supports Widevine DRM, so supported streaming services can play protected videos.": {
+      "source": "Ditto Desktop's built-in browser now supports Widevine DRM, so supported streaming services can play protected videos.",
+      "hash": "43fd932428453951"
+    },
+    "Play video that uses Widevine DRM": {
+      "source": "Play video that uses Widevine DRM",
+      "hash": "fc81124c14b1fec5"
+    },
+    "See connector status update after sign-in": {
+      "source": "See connector status update after sign-in",
+      "hash": "74cdbbf6e8a6a4b3"
+    },
+    "Watch streaming video on desktop": {
+      "source": "Watch streaming video on desktop",
+      "hash": "3babc28459df2a41"
+    },
+    "Alternate form": {
+      "hash": "62084bcbe5fb7de3",
+      "source": "Alternate form"
+    },
+    "Alternate form · {{term}}": {
+      "hash": "318ee40e888e52f5",
+      "source": "Alternate form · {{term}}"
+    },
+    "Anchored to same-session calendar date ({{date}})": {
+      "hash": "165df3e41d05babc",
+      "source": "Anchored to same-session calendar date ({{date}})"
+    },
+    "Category · {{term}}": {
+      "hash": "ac205af6cca37fec",
+      "source": "Category · {{term}}"
+    },
+    "Category match": {
+      "hash": "ad32dbc2fd2087ca",
+      "source": "Category match"
+    },
+    "Matched via a broader category or region label": {
+      "hash": "1a7d2274a84a3e8f",
+      "source": "Matched via a broader category or region label"
+    },
+    "Matched via a standard symbol or alternate form": {
+      "hash": "9a98ec9a2b62bc1a",
+      "source": "Matched via a standard symbol or alternate form"
+    },
+    "Matched via category label (“{{term}}”)": {
+      "hash": "87e86e6dbe1a2697",
+      "source": "Matched via category label (“{{term}}”)"
+    },
+    "Matched via standard alternate form (“{{term}}”)": {
+      "hash": "effc3e0102b696b1",
+      "source": "Matched via standard alternate form (“{{term}}”)"
+    },
+    "See more context for recalled memories": {
+      "hash": "c04b96358165bb94",
+      "source": "See more context for recalled memories"
+    },
+    "Surfaced via relative timeline anchor (“{{term}}”, {{date}})": {
+      "hash": "aee6c97f7a046eca",
+      "source": "Surfaced via relative timeline anchor (“{{term}}”, {{date}})"
+    },
+    "Timeline anchor · {{date}}": {
+      "hash": "ac3caf06cfd0b2c3",
+      "source": "Timeline anchor · {{date}}"
+    },
+    "Understand why a memory matched": {
+      "hash": "01f1cc4aaebcc2d2",
+      "source": "Understand why a memory matched"
+    },
+    "When Ditto recalls a memory in chat, you can see matching concepts and dates that help explain when the memory applies.": {
+      "hash": "8c193deec8e655f5",
+      "source": "When Ditto recalls a memory in chat, you can see matching concepts and dates that help explain when the memory applies."
     }
   }
 }
