@@ -7972,7 +7972,6 @@
   "Get clearer auto top-up settings": "Bénéficiez de paramètres de recharge automatique plus clairs",
   "Get clearer feedback while recording": "Obtenir des informations plus claires pendant l’enregistrement",
   "Get clearer guidance when the menu is empty": "Obtenir des indications plus claires lorsque le menu est vide",
-  "Get clearer instructions for JSON imports": "Obtenez des instructions plus claires pour les importations JSON",
   "Get clearer results from social posts": "Obtenez des résultats plus clairs à partir des publications sur les réseaux sociaux",
   "Get clearer setup guidance": "Bénéficier d’instructions de configuration plus claires",
   "Get clearer sign-in and rate-limit guidance": "Obtenez des indications plus claires sur la connexion et les limites de débit",
@@ -8688,7 +8687,6 @@
   "Import into {{graph}}?": "Importer dans {{graph}} ?",
   "Import into Ditto Browser": "Importer dans Ditto Browser",
   "Import memories": "Importer des souvenirs",
-  "Import memories from JSON": "Importer des mémoires depuis un fichier JSON",
   "Import memory": "Importer une mémoire",
   "Import preview ready": "Aperçu de l’importation prêt",
   "Import Safari bookmarks and history": "Importer les favoris et l’historique Safari",
@@ -19434,7 +19432,6 @@
   "When Google sign-in isn't available in your region, Ditto now explains the restriction on the sign-in screen instead of showing an unclear Google error.": "Lorsque la connexion avec Google n'est pas disponible dans votre région, Ditto explique désormais la restriction sur l'écran de connexion au lieu d'afficher un message d'erreur Google peu clair.",
   "When group chats are available on your account, create a conversation with multiple people and agents, follow replies as they stream, and see who wrote each message. Add or remove participants from the chat, and mention agents when you want to direct a message to them.": "Lorsque les discussions de groupe sont disponibles sur votre compte, créez une conversation avec plusieurs personnes et agents, suivez les réponses au fur et à mesure qu’elles s’affichent et voyez qui a écrit chaque message. Ajoutez ou supprimez des participants de la discussion et mentionnez les agents lorsque vous souhaitez leur adresser un message.",
   "When importing a ChatGPT export from chat, select the conversations you want on your device before you upload the export for preview.": "Lors de l’importation d’une exportation ChatGPT depuis une conversation, sélectionnez sur votre appareil les conversations souhaitées avant de téléverser l’exportation pour aperçu.",
-  "When importing a memory export as JSON, Settings now explains how to open the file and paste its contents. An example shows the format Ditto expects.": "Lors de l’importation d’une exportation de mémoires au format JSON, les paramètres expliquent désormais comment ouvrir le fichier et en coller le contenu. Un exemple montre le format attendu par Ditto.",
   "When Instagram scheduling is available in Ditto Desktop, you can ask Instagram to publish eligible posts even while your computer is off. If Instagram cannot hold a post, Ditto keeps it scheduled on your computer; posts that require Touch ID at publish time stay on the device.": "Lorsque la programmation Instagram est disponible dans Ditto Desktop, vous pouvez demander à Instagram de publier les publications éligibles même lorsque votre ordinateur est éteint. Si Instagram ne peut pas conserver une publication, Ditto la garde programmée sur votre ordinateur ; les publications qui nécessitent Touch ID au moment de leur publication restent sur l’appareil.",
   "When it is, this link will open the agent's conversation.": "Une fois disponible, ce lien ouvrira la conversation avec l’agent.",
   "When it runs": "Quand il s'exécute",
@@ -20334,5 +20331,8 @@
   "Zoom In": "Zoom avant",
   "Zoom level": "Niveau de zoom",
   "Zoom out": "Zoom arrière",
-  "Zoom Out": "Zoom arrière"
+  "Zoom Out": "Zoom arrière",
+  "Get clearer instructions for JSON imports": "Obtenez des instructions plus claires pour les importations JSON",
+  "Import memories from JSON": "Importer des mémoires depuis un fichier JSON",
+  "When importing a memory export as JSON, Settings now explains how to open the file and paste its contents. An example shows the format Ditto expects.": "Lors de l’importation d’une exportation de mémoires au format JSON, les paramètres expliquent désormais comment ouvrir le fichier et en coller le contenu. Un exemple montre le format attendu par Ditto."
 }

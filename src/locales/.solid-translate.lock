@@ -81323,28 +81323,28 @@
       "source": "Your weekly limit is temporarily lifted while an override is active."
     },
     "Find To-dos in Tools": {
-      "source": "Find To-dos in Tools",
-      "hash": "57d47e1db985f6eb"
+      "hash": "57d47e1db985f6eb",
+      "source": "Find To-dos in Tools"
     },
     "Open To-dos from the Tools launcher": {
-      "source": "Open To-dos from the Tools launcher",
-      "hash": "b59007b7098917c9"
+      "hash": "b59007b7098917c9",
+      "source": "Open To-dos from the Tools launcher"
     },
     "To-dos now live in the Tools launcher instead of a separate sidebar row. They appear there after onboarding reveals your workspace.": {
-      "source": "To-dos now live in the Tools launcher instead of a separate sidebar row. They appear there after onboarding reveals your workspace.",
-      "hash": "d28eb38275e4d7d0"
+      "hash": "d28eb38275e4d7d0",
+      "source": "To-dos now live in the Tools launcher instead of a separate sidebar row. They appear there after onboarding reveals your workspace."
     },
     "Get clearer instructions for JSON imports": {
-      "hash": "8b827ff1ec3c7eed",
-      "source": "Get clearer instructions for JSON imports"
+      "source": "Get clearer instructions for JSON imports",
+      "hash": "8b827ff1ec3c7eed"
     },
     "Import memories from JSON": {
-      "hash": "70e6248096712044",
-      "source": "Import memories from JSON"
+      "source": "Import memories from JSON",
+      "hash": "70e6248096712044"
     },
     "When importing a memory export as JSON, Settings now explains how to open the file and paste its contents. An example shows the format Ditto expects.": {
-      "hash": "87cab0a00c8ece64",
-      "source": "When importing a memory export as JSON, Settings now explains how to open the file and paste its contents. An example shows the format Ditto expects."
+      "source": "When importing a memory export as JSON, Settings now explains how to open the file and paste its contents. An example shows the format Ditto expects.",
+      "hash": "87cab0a00c8ece64"
     }
   }
 }

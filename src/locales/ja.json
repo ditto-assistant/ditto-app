@@ -7972,7 +7972,6 @@
   "Get clearer auto top-up settings": "自動チャージの設定をより分かりやすくする",
   "Get clearer feedback while recording": "録画中のフィードバックをより分かりやすく",
   "Get clearer guidance when the menu is empty": "メニューが空の場合に、より分かりやすい案内を表示する",
-  "Get clearer instructions for JSON imports": "JSON インポートの手順がより明確に",
   "Get clearer results from social posts": "ソーシャル投稿からより明確な結果を取得",
   "Get clearer setup guidance": "セットアップの案内をわかりやすくする",
   "Get clearer sign-in and rate-limit guidance": "サインインとレート制限に関する、より分かりやすい案内",
@@ -8688,7 +8687,6 @@
   "Import into {{graph}}?": "{{graph}}にインポートしますか？",
   "Import into Ditto Browser": "Ditto Browserにインポート",
   "Import memories": "メモリをインポート",
-  "Import memories from JSON": "JSON からメモリーをインポート",
   "Import memory": "メモリをインポート",
   "Import preview ready": "インポートのプレビューを表示する準備ができました",
   "Import Safari bookmarks and history": "Safariのブックマークと履歴をインポートする",
@@ -19434,7 +19432,6 @@
   "When Google sign-in isn't available in your region, Ditto now explains the restriction on the sign-in screen instead of showing an unclear Google error.": "お住まいの地域でGoogleログインを利用できない場合、DittoはわかりにくいGoogleエラーを表示する代わりに、ログイン画面で制限について説明するようになりました。",
   "When group chats are available on your account, create a conversation with multiple people and agents, follow replies as they stream, and see who wrote each message. Add or remove participants from the chat, and mention agents when you want to direct a message to them.": "アカウントでグループチャットを利用できる場合は、複数のユーザーやエージェントとの会話を作成し、返信が届く様子をリアルタイムで確認したり、各メッセージの作成者を確認したりできます。チャットへの参加者の追加や削除、エージェントにメッセージを直接送る際のメンションも行えます。",
   "When importing a ChatGPT export from chat, select the conversations you want on your device before you upload the export for preview.": "チャットからChatGPTのエクスポートをインポートする際は、エクスポートをアップロードしてプレビューする前に、デバイスに保存したい会話を選択してください。",
-  "When importing a memory export as JSON, Settings now explains how to open the file and paste its contents. An example shows the format Ditto expects.": "メモリーのエクスポートを JSON としてインポートする際に、ファイルを開いて内容を貼り付ける方法が「設定」に表示されるようになりました。Ditto が想定する形式の例も示されます。",
   "When Instagram scheduling is available in Ditto Desktop, you can ask Instagram to publish eligible posts even while your computer is off. If Instagram cannot hold a post, Ditto keeps it scheduled on your computer; posts that require Touch ID at publish time stay on the device.": "Ditto DesktopでInstagramの予約投稿を利用できる場合、コンピューターの電源が切れていても、対象の投稿をInstagramに公開するよう依頼できます。Instagramで投稿を保持できない場合、Dittoはコンピューター上で投稿の予約を維持します。公開時にTouch IDが必要な投稿はデバイス上に残ります。",
   "When it is, this link will open the agent's conversation.": "利用可能になると、このリンクからエージェントとの会話を開けます。",
   "When it runs": "実行時",
@@ -20334,5 +20331,8 @@
   "Zoom In": "ズームイン",
   "Zoom level": "ズームレベル",
   "Zoom out": "ズームアウト",
-  "Zoom Out": "ズームアウト"
+  "Zoom Out": "ズームアウト",
+  "Get clearer instructions for JSON imports": "JSON インポートの手順がより明確に",
+  "Import memories from JSON": "JSON からメモリーをインポート",
+  "When importing a memory export as JSON, Settings now explains how to open the file and paste its contents. An example shows the format Ditto expects.": "メモリーのエクスポートを JSON としてインポートする際に、ファイルを開いて内容を貼り付ける方法が「設定」に表示されるようになりました。Ditto が想定する形式の例も示されます。"
 }
