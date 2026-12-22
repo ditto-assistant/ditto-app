@@ -1,0 +1,32 @@
+/* Pixel as the profile picture of a reply. On wide screens it has a column of
+   its own to the left; on phones it stands in the name line, so the reply
+   keeps the full width. */
+.reply-pixel {
+  flex: none;
+  line-height: 0;
+}
+
+.chat-assistant-who:has(> .reply-pixel) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+@media (max-width: 767px) {
+  .chat-assistant-who > .reply-pixel {
+    margin: -4px 0 0 -4px;
+  }
+}
+
+@media (min-width: 768px) {
+  :has(> .chat-assistant-who > .reply-pixel) {
+    position: relative;
+    padding-left: 50px;
+  }
+
+  .chat-assistant-who > .reply-pixel {
+    position: absolute;
+    top: -4px;
+    left: 0;
+  }
+}

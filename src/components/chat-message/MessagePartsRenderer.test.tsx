@@ -6847,10 +6847,10 @@ describe("MessagePartsRenderer hideToolDetails (consumer main chat)", () => {
     expect(
       screen.queryByText(/Internal developer chain of thought/i)
     ).toBeNull()
-    expect(screen.queryByTestId("chat-typing-dots")).toBeNull()
+    expect(screen.queryByTestId("chat-typing-label")).toBeNull()
   })
 
-  it("shows clean typing dots while streaming before any parts arrive", () => {
+  it("says it is thinking while streaming before any parts arrive", () => {
     render(() => (
       <MessagePartsRenderer
         parts={[]}
@@ -6860,10 +6860,10 @@ describe("MessagePartsRenderer hideToolDetails (consumer main chat)", () => {
         isMessageStreaming
       />
     ))
-    expect(screen.getByTestId("chat-typing-dots")).toBeInTheDocument()
+    expect(screen.getByTestId("chat-typing-label")).toBeInTheDocument()
   })
 
-  it("shows clean typing dots while streaming tool calls before primary output arrives", () => {
+  it("says it is thinking while streaming tool calls before primary output arrives", () => {
     const parts: ContentV2[] = [
       {
         type: "tool_call",
@@ -6884,7 +6884,7 @@ describe("MessagePartsRenderer hideToolDetails (consumer main chat)", () => {
         isMessageStreaming
       />
     ))
-    expect(screen.getByTestId("chat-typing-dots")).toBeInTheDocument()
+    expect(screen.getByTestId("chat-typing-label")).toBeInTheDocument()
     expect(screen.queryByText(/Working/i)).toBeNull()
     expect(screen.queryByText(/Details/i)).toBeNull()
   })
@@ -7148,10 +7148,10 @@ describe("MessagePartsRenderer liveProgress", () => {
     )
     expect(screen.getByTestId("chat-progress-icon-googledrive")).toBeTruthy()
     expect(screen.getByTestId("chat-progress-icon-googledocs")).toBeTruthy()
-    expect(container.querySelector(".chat-typing-dots")).toBeNull()
+    expect(container.querySelector(".chat-typing-label")).toBeNull()
   })
 
-  it("falls back to typing dots while streaming when liveProgress is absent", () => {
+  it("says it is thinking while streaming when liveProgress is absent", () => {
     const { container } = render(() => (
       <MessagePartsRenderer
         parts={[]}
@@ -7162,7 +7162,7 @@ describe("MessagePartsRenderer liveProgress", () => {
       />
     ))
     expect(screen.queryByTestId("chat-progress-line")).toBeNull()
-    expect(container.querySelector(".chat-typing-dots")).toBeTruthy()
+    expect(container.querySelector(".chat-typing-label")).toBeTruthy()
   })
 
   it("replaces AgentProgressLine once visible assistant text arrives", () => {
@@ -7242,7 +7242,7 @@ describe("MessagePartsRenderer liveProgress", () => {
     expect(screen.getByTestId("chat-progress-summary").textContent).toBe(
       "Opening the webpage"
     )
-    expect(container.querySelector(".chat-typing-dots")).toBeNull()
+    expect(container.querySelector(".chat-typing-label")).toBeNull()
   })
 
   it("renders resumed AgentProgressLine underneath pre-tool narration when tools run mid-turn", () => {
@@ -7273,7 +7273,7 @@ describe("MessagePartsRenderer liveProgress", () => {
     expect(screen.getByTestId("chat-progress-summary").textContent).toBe(
       "Opening the webpage"
     )
-    expect(container.querySelector(".chat-typing-dots")).toBeNull()
+    expect(container.querySelector(".chat-typing-label")).toBeNull()
   })
 
   it("keeps AgentProgressLine visible when the only text part is deferred", () => {
@@ -7303,7 +7303,7 @@ describe("MessagePartsRenderer liveProgress", () => {
     expect(screen.getByTestId("chat-progress-summary").textContent).toBe(
       "Checking your memories"
     )
-    expect(container.querySelector(".chat-typing-dots")).toBeNull()
+    expect(container.querySelector(".chat-typing-label")).toBeNull()
   })
 
   it("keeps latest interleaved text visible through tool calls until the next text part arrives", () => {
@@ -7360,7 +7360,7 @@ describe("MessagePartsRenderer liveProgress", () => {
     expect(screen.getByTestId("chat-progress-summary").textContent).toBe(
       "Checking your calendar"
     )
-    expect(container.querySelector(".chat-typing-dots")).toBeNull()
+    expect(container.querySelector(".chat-typing-label")).toBeNull()
 
     // Once the next text part arrives after the tool step, the older intermediate
     // text folds away and the newer text takes over cleanly.
@@ -7377,7 +7377,7 @@ describe("MessagePartsRenderer liveProgress", () => {
     expect(screen.queryByText("Let me check your calendar first.")).toBeNull()
     expect(screen.getByText("Your afternoon is completely free.")).toBeTruthy()
     expect(screen.queryByTestId("chat-progress-line")).toBeNull()
-    expect(container.querySelector(".chat-typing-dots")).toBeNull()
+    expect(container.querySelector(".chat-typing-label")).toBeNull()
   })
 })
 

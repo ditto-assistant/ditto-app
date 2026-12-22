@@ -1,5 +1,5 @@
 import { Cloud, Lock } from "lucide-solid"
-import PixelTyping from "@/components/pixel3d/PixelTyping"
+import ReplyPixel from "@/components/pixel3d/ReplyPixel"
 import {
   createMemo,
   createSignal,
@@ -1962,6 +1962,7 @@ export default function DesktopLocalShell() {
                                             fallback={
                                               <div class="prose dark:prose-invert max-w-none text-base chat-text-agent">
                                                 <div class="chat-assistant-who not-prose">
+                                                  <ReplyPixel />
                                                   <T>Ditto</T>
                                                 </div>
                                                 <MarkdownRenderer
@@ -2028,6 +2029,7 @@ export default function DesktopLocalShell() {
                                     <CardContent class="p-3 sm:p-4 relative">
                                       <div class="prose dark:prose-invert max-w-none text-base chat-text-agent">
                                         <div class="chat-assistant-who not-prose">
+                                          <ReplyPixel streaming written />
                                           <T>Ditto</T>
                                         </div>
                                         <MarkdownRenderer
@@ -2058,20 +2060,17 @@ export default function DesktopLocalShell() {
                                     <CardContent class="p-3 sm:p-4 relative">
                                       <div class="prose dark:prose-invert max-w-none text-base chat-text-agent">
                                         <div class="chat-assistant-who not-prose">
+                                          <ReplyPixel streaming />
                                           <T>Ditto</T>
                                         </div>
                                         <div
-                                          class="chat-typing-dots"
+                                          class="chat-typing-label"
                                           role="status"
                                           aria-label={t(
                                             msg("Ditto is thinking")
                                           )}
                                         >
-                                          <PixelTyping>
-                                            <span />
-                                            <span />
-                                            <span />
-                                          </PixelTyping>
+                                          {t(msg("Thinking..."))}
                                         </div>
                                       </div>
                                     </CardContent>

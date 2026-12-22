@@ -1,4 +1,4 @@
-import { createEffect, Show } from "solid-js"
+import { createEffect, createMemo, Show, untrack } from "solid-js"
 import { pixelIsFlat, pixelStudio, wantPixel3D } from "./pixel3d"
 import type { PixelSeat, PixelWish } from "./studio"
 
@@ -18,6 +18,7 @@ export default function Pixel3D(props: {
 }) {
   let canvas!: HTMLCanvasElement
   let seat: PixelSeat | undefined
+  const wish = createMemo(() => props.wish)
   wantPixel3D()
 
   return (
@@ -29,8 +30,8 @@ export default function Pixel3D(props: {
   function Canvas() {
     createEffect(pixelStudio, (studio) => {
       if (!studio) return
-      seat = studio.seatPixel(canvas, props.wish)
-      seat?.show(props.visible)
+      seat = studio.seatPixel(canvas, untrack(wish))
+      seat?.show(untrack(() => props.visible))
       props.onSeat?.(seat)
       return () => {
         seat?.leave()
@@ -38,10 +39,7 @@ export default function Pixel3D(props: {
         props.onSeat?.(undefined)
       }
     })
-    createEffect(
-      () => props.wish,
-      (wish) => seat?.set(wish)
-    )
+    createEffect(wish, (next) => seat?.set(next))
     createEffect(
       () => props.visible,
       (visible) => seat?.show(visible)
@@ -52,8 +50,8 @@ export default function Pixel3D(props: {
         class={["pixel-3d", props.class]}
         style={{
           display: "block",
-          width: `${props.wish.width}px`,
-          height: `${props.wish.height}px`,
+          width: `${wish().width}px`,
+          height: `${wish().height}px`,
         }}
         aria-hidden="true"
       />

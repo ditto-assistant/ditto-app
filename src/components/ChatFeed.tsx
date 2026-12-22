@@ -3097,14 +3097,16 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       activeKgID()
     )
   )
-  const typingLook = createMemo(() =>
+  const lookFor = (threadId: string | null | undefined) =>
     resolvePixelLookForThread(
-      activeThreadId(),
+      threadId,
       sessions(),
       sidebarAgents(),
       activeKgID()
     )
-  )
+  const chatLook = createMemo(() => lookFor(activeThreadId()))
+  const typingLook = (agentId?: string) =>
+    agentId ? lookFor(agentId) : chatLook()
   // A Ditto Code task is a chat thread that reads as one document, so its
   // replies stay flat; every other chat frames Ditto's replies as bubbles
   // (DITTO-2635). Same test as the surface's activeCodeTask, minus the job id:

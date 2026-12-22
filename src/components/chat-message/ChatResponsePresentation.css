@@ -76,10 +76,13 @@ html:not(.dark) .chat-assistant-who {
   padding: 2px 0;
 }
 
-/* Room for the tiny Pixel, so it stands clear of the lines around it. */
-.chat-typing-dots:has(> .pixel-typing),
-.chat-progress-line:has(.pixel-typing):not(.has-detail) {
-  height: 2.125rem;
+/* The words beside a Pixel that is acting out the wait. */
+.chat-typing-label {
+  display: flex;
+  align-items: center;
+  height: 1.5rem;
+  font-size: 0.875rem;
+  color: var(--app-muted, var(--muted-foreground));
 }
 
 .chat-progress-line.has-detail {

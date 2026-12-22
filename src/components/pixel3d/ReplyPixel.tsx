@@ -1,0 +1,77 @@
+import { createEffect, createSignal, useContext } from "solid-js"
+import PixelAvatar from "@/components/shell/PixelAvatar"
+import { activeChatEmote } from "@/lib/chatEmote"
+import type { ChatProgressState } from "@/lib/chatProgress"
+import { activityForProgress } from "./activityFor"
+import { TypingPixelLookContext } from "./PixelTyping"
+import "./ReplyPixel.css"
+
+/** The size Pixel's props are designed to be read at. */
+const SIZE = 40
+/** How long Pixel keeps the mood a reply ended on before it settles. */
+const MOOD_HOLD_MS = 7500
+
+/**
+ * The profile picture beside a reply from Ditto or an agent. While the reply
+ * is on its way it is also the typing indicator: Pixel acts out what is being
+ * done, then stands still beside the finished reply. Decorative; the name and
+ * the status next to it say the same in words.
+ */
+export default function ReplyPixel(props: {
+  /** The agent that wrote the reply, when it isn't the chat's own. */
+  agentId?: string
+  graphId?: string
+  sessionId?: string
+  streaming?: boolean
+  /** Some of the answer is already on screen. */
+  written?: boolean
+  progress?: ChatProgressState
+}) {
+  const lookFor = useContext(TypingPixelLookContext)
+  const look = () => lookFor(props.agentId)
+  // Only a reply seen arriving has a mood and blinks. Older ones are pictures.
+  const [fresh, setFresh] = createSignal(false)
+  const [moody, setMoody] = createSignal(false)
+  createEffect(
+    () => !!props.streaming,
+    (streaming, before) => {
+      if (streaming) {
+        setFresh(true)
+        setMoody(true)
+      } else if (before) {
+        const timer = setTimeout(() => setMoody(false), MOOD_HOLD_MS)
+        return () => clearTimeout(timer)
+      }
+    }
+  )
+  const mood = () => {
+    if (!moody()) return undefined
+    const emote = activeChatEmote(props.graphId, props.sessionId)
+    return emote && emote.phase !== "draft" ? emote.mood : undefined
+  }
+  const activity = () => {
+    if (!props.streaming) return undefined
+    const { progress } = props
+    if (props.written && !progress?.resumedAfterContent) return "writing"
+    return activityForProgress(progress)
+  }
+  return (
+    <span
+      class="reply-pixel"
+      data-testid="reply-pixel"
+      data-activity={activity()}
+      aria-hidden="true"
+    >
+      <PixelAvatar
+        id={props.agentId ?? props.sessionId ?? "main"}
+        size={SIZE}
+        pixelLook={look()}
+        hideProp
+        active={fresh()}
+        working={props.streaming}
+        activity={activity()}
+        mood={mood()}
+      />
+    </span>
+  )
+}

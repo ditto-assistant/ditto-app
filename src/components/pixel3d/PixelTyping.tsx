@@ -1,11 +1,5 @@
 import type { JSX } from "@solidjs/web"
-import {
-  type Accessor,
-  createContext,
-  createSignal,
-  Show,
-  useContext,
-} from "solid-js"
+import { createContext, createSignal, Show, useContext } from "solid-js"
 import { COMPANION_HEAD_SHAPES } from "@/components/chat/pixelEngine"
 import { createOnScreen } from "@/components/shell/PaperAvatar"
 import {
@@ -21,13 +15,12 @@ import "./PixelTyping.css"
 type Look = { color: PixelColor; shape: PixelShape }
 
 /**
- * How the agent a chat belongs to looks, so its typing indicator is that same
- * agent. Anywhere else it is Ditto's own Pixel.
+ * How the agent a chat belongs to looks, or another agent by its id, so its
+ * Pixel is that same agent. Anywhere else it is Ditto's own Pixel.
  */
-export const TypingPixelLookContext = createContext<Accessor<Look>>(() => ({
-  color: "tide",
-  shape: "round",
-}))
+export const TypingPixelLookContext = createContext<(agentId?: string) => Look>(
+  () => ({ color: "tide", shape: "round" })
+)
 
 /** The size Pixel's props are designed to be read at. */
 const FULL = 40

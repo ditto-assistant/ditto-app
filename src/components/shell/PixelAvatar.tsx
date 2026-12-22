@@ -1,6 +1,7 @@
 import { createMemo, createSignal, Match, Show, Switch } from "solid-js"
 import { COMPANION_HEAD_SHAPES } from "@/components/chat/pixelEngine"
 import Pixel3D from "@/components/pixel3d/Pixel3D"
+import type { PixelActivity } from "@/components/pixel3d/activityFor"
 import { pixelIsFlat } from "@/components/pixel3d/pixel3d"
 import type { ChatEmoteMood } from "@/lib/chatEmote"
 import { createOnScreen, type PaperLook } from "./PaperAvatar"
@@ -731,6 +732,8 @@ export interface PixelAvatarProps {
   hideProp?: boolean
   /** A reply is in flight: Pixel switches to working motion. */
   working?: boolean
+  /** What a working Pixel is seen doing. */
+  activity?: PixelActivity
   /** Selected/current agent. */
   active?: boolean
   /** Live emotive mood override (e.g. from Jev stream on Main Ditto). */
@@ -806,7 +809,9 @@ export default function PixelAvatar(props: PixelAvatarProps) {
             width: props.size,
             height: props.size,
             mood: figureMood(props.mood),
-            activity: props.working ? "thinking" : undefined,
+            activity: props.working
+              ? (props.activity ?? "thinking")
+              : undefined,
             awake: !!props.active,
             seed: (fnv1a(props.id || "main") % 137) / 10,
           }}

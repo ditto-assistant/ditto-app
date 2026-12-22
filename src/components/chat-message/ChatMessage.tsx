@@ -50,6 +50,7 @@ import {
 import AgentMessageLabel from "./AgentMessageLabel"
 import RecalledMemories from "./RecalledMemories"
 import ReplyStartLine from "./ReplyStartLine"
+import ReplyPixel from "@/components/pixel3d/ReplyPixel"
 import MarkdownRenderer from "../MarkdownRenderer"
 import ConnectorTranscript from "./ConnectorTranscript"
 import "./ConnectorTranscript.css"
@@ -795,6 +796,18 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       (part) => part.type !== "seed_memories" && part.type !== "token_usage"
     )
   )
+  const liveProgress = () =>
+    props.sessionId !== undefined && isStreaming() && isAssistantBubble()
+      ? (activeChatProgress(props.sessionId, props.kgID) ??
+        (isChatProgressSuppressed(props.sessionId, props.kgID)
+          ? undefined
+          : initialAppConnectedProgress(props.appConnectedLabel, t)))
+      : undefined
+  const hasAnswerText = createMemo(() =>
+    (props.outputParts ?? []).some(
+      (part) => part.type === "text" && !!part.content?.trim()
+    )
+  )
   // Leaving the phone layout unmounts the sheet without a close; forget it
   // was open (and any pending lift swallow) so returning does not reopen it
   // without a gesture or eat the next tap.
@@ -1283,25 +1296,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                     isMessageStreaming={isStreaming()}
                                     compactAssistant
                                     hideToolDetails={isAssistantBubble()}
-                                    liveProgress={
-                                      props.sessionId !== undefined &&
-                                      isStreaming() &&
-                                      isAssistantBubble()
-                                        ? (activeChatProgress(
-                                            props.sessionId,
-                                            props.kgID
-                                          ) ??
-                                          (isChatProgressSuppressed(
-                                            props.sessionId,
-                                            props.kgID
-                                          )
-                                            ? undefined
-                                            : initialAppConnectedProgress(
-                                                props.appConnectedLabel,
-                                                t
-                                              )))
-                                        : undefined
-                                    }
+                                    liveProgress={liveProgress()}
                                     answerBubble={isAssistantBubble()}
                                     usageInMenu={usageInMenu()}
                                     saveAsWorkflow={props.saveAsWorkflow}
@@ -1330,6 +1325,18 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                               props.respondingAgent?.id
                                             }
                                           >
+                                            <Show when={isAssistantBubble()}>
+                                              <ReplyPixel
+                                                agentId={
+                                                  props.respondingAgent?.id
+                                                }
+                                                graphId={props.kgID}
+                                                sessionId={props.sessionId}
+                                                streaming={isStreaming()}
+                                                written={hasAnswerText()}
+                                                progress={liveProgress()}
+                                              />
+                                            </Show>
                                             <span>
                                               {props.respondingAgent?.name ||
                                                 assistantDisplayName()}

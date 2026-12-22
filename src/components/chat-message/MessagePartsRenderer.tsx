@@ -243,7 +243,6 @@ import {
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import ConnectorTranscript from "./ConnectorTranscript"
 import { parseConnectorToolMessages } from "@/lib/connectorToolMessages"
-import PixelTyping from "@/components/pixel3d/PixelTyping"
 import { useThinkingAgentName } from "./thinkingAgentContext"
 import {
   SaveAsWorkflowButton,
@@ -5212,16 +5211,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               when={props.liveProgress}
               fallback={
                 <div
-                  class="chat-typing-dots not-prose"
-                  data-testid="chat-typing-dots"
+                  class="chat-typing-label not-prose"
+                  data-testid="chat-typing-label"
                   role="status"
                   aria-label={t(msg("Ditto is replying"))}
                 >
-                  <PixelTyping>
-                    <span />
-                    <span />
-                    <span />
-                  </PixelTyping>
+                  {t(msg("Thinking..."))}
                 </div>
               }
             >
