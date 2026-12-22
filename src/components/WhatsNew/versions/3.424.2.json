@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep chat refreshes quiet",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See the catch-up notice only when chat may be behind",
+          "description": "The newer-messages notice now appears when you open a cached conversation or return after being away, rather than during routine background refreshes in a live chat. Chat also loads cached history sooner so updates appear without waiting for every page."
+        }
+      ]
+    }
+  ]
+}
