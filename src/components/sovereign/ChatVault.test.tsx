@@ -19,7 +19,12 @@ afterEach(() => {
   vi.resetAllMocks()
 })
 const key = JSON.stringify(["a", "thread"])
-async function mount(allowed = true, interrupted = false, delay = false) {
+async function mount(
+  allowed = true,
+  interrupted = false,
+  delay = false,
+  changed = false
+) {
   let lastID = ""
   let first = true
   let raw = JSON.stringify({
@@ -57,7 +62,8 @@ async function mount(allowed = true, interrupted = false, delay = false) {
           },
         ],
       }
-    if (url.endsWith("/shares")) return { shares: [], invites: [] }
+    if (url.endsWith("/shares"))
+      return { shares: changed && posted.length ? [{}] : [], invites: [] }
     if (opts.method === "POST") {
       lastID = opts.body.clientMessageID
       posted.push(opts.body.content)
@@ -195,4 +201,17 @@ it("checks the original reply after a network interruption without posting twice
   )
   await waitFor(() => expect(save).toHaveBeenCalledOnce(), { timeout: 4500 })
   expect(posted).toHaveLength(1)
+})
+
+it("shows the save failure separately when delivery completed but sharing changed", async () => {
+  const { save } = await mount(true, false, false, true)
+  await choose("Update")
+  fireEvent.click(await screen.findByRole("checkbox", { name: "City" }))
+  message()
+  fireEvent.click(screen.getByText("Allow update"))
+  await screen.findByText(/Agent access changed/, {}, { timeout: 4000 })
+  expect(screen.getByText(/agent completed the previous message/)).toBeTruthy()
+  expect(save).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByText("Dismiss and start a new task"))
+  flush()
 })

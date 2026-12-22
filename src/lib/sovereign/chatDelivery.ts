@@ -45,11 +45,29 @@ export function deliveryReceipt(uid: string, thread: string) {
       { expectedUserID: uid, signal, cache: "no-store" }
     )
     const row = result.items.find((item) => item.clientMessageID === id)
-    if (!row)
-      return "Delivery is unconfirmed. Check this chat and Vault before starting another task."
-    if (row.status === "failed" || row.status === "canceled")
-      return "The previous message did not finish. Check this chat before starting another task."
-    return "Your last message reached this chat. Check Vault for any changes. Nothing was sent again."
+    if (row?.status === "completed")
+      return {
+        waiting: false,
+        message:
+          "The agent completed the previous message. Check Vault for any changes. Nothing was sent again.",
+      }
+    if (row?.status === "failed" || row?.status === "canceled")
+      return {
+        waiting: false,
+        message:
+          "The previous message did not finish. Check this chat before starting another task.",
+      }
+    if (row?.status === "queued" || row?.status === "running")
+      return {
+        waiting: true,
+        message:
+          "The previous message is queued or running. Check again before starting another task.",
+      }
+    return {
+      waiting: false,
+      message:
+        "Delivery is unconfirmed. Check this chat and Vault before starting another task.",
+    }
   }
   return { read, start, finish, check }
 }

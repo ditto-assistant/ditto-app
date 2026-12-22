@@ -49,7 +49,8 @@ export default function ChatVault(props: {
   const pending = deliveryReceipt(uid, thread)
   const [resume, setResume] = createSignal<string>()
   const [interrupted, setInterrupted] = createSignal(pending.read())
-  const [outcome, setOutcome] = createSignal("")
+  const [outcome, setOutcome] =
+    createSignal<Awaited<ReturnType<typeof pending.check>>>()
   const controller = new AbortController()
   const { signal } = controller
   let session: VaultSession | undefined
@@ -98,13 +99,12 @@ export default function ChatVault(props: {
 
   const reconcile = async (id: string) => {
     setInterrupted(id)
-    setOutcome("")
-    const message = await pending
-      .check(id, signal)
-      .catch(
-        () =>
-          "Couldn’t verify delivery. Check chat and Vault before starting another task."
-      )
+    setOutcome(undefined)
+    const message = await pending.check(id, signal).catch(() => ({
+      waiting: true,
+      message:
+        "Couldn’t verify delivery. Check chat and Vault before starting another task.",
+    }))
     if (current()) setOutcome(message)
   }
   const unlock = async (request: UnlockRequest) => {
@@ -263,6 +263,14 @@ export default function ChatVault(props: {
       if (prior) {
         setResume(undefined)
         await reconcile(prior)
+        if (current())
+          setError(
+            e instanceof SharedChatError
+              ? "Agent access changed. No Vault fields were updated. Choose an unshared agent."
+              : mode() === "Use"
+                ? "Couldn’t confirm the field handoff. Check this chat before trying again."
+                : "Couldn’t confirm the Vault change. Reopen the item before trying again."
+          )
         return
       }
       if (current())
@@ -329,10 +337,22 @@ export default function ChatVault(props: {
               fallback={
                 <>
                   <p role="status">
-                    {outcome() || "Checking previous delivery…"}
+                    {outcome()?.message || "Checking previous delivery…"}
                   </p>
                   <Button
+                    variant="outline"
                     disabled={!outcome() || busy()}
+                    onClick={() => {
+                      const id = interrupted()
+                      if (id) void reconcile(id)
+                    }}
+                  >
+                    <T>Check delivery</T>
+                  </Button>
+                  <Button
+                    disabled={
+                      !outcome() || outcome()?.waiting === true || busy()
+                    }
                     onClick={() => {
                       const id = interrupted()
                       if (id) pending.finish(id)
