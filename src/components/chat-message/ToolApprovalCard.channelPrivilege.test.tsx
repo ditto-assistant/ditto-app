@@ -8,7 +8,8 @@ import {
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ToolApproval } from "@/api/chatToolApprovals"
-import { ToolApprovalCard, type ToolApprovalProposal } from "./ToolApprovalCard"
+import { ToolApprovalCard } from "./ToolApprovalCard"
+import { type ToolApprovalProposal } from "./toolApprovalCardProtocol"
 
 const api = vi.hoisted(() => ({
   get: vi.fn(),

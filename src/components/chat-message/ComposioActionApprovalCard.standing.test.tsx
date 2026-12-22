@@ -9,10 +9,8 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ComposioActionProposalResponse } from "@/api/composio"
 import type { StandingApprovalGrant } from "@/api/standingApprovals"
-import {
-  ComposioActionApprovalCard,
-  type ComposioActionProposal,
-} from "./ComposioActionApprovalCard"
+import { ComposioActionApprovalCard } from "./ComposioActionApprovalCard"
+import { type ComposioActionProposal } from "./composioActionApprovalCardProtocol"
 
 const api = vi.hoisted(() => ({
   get: vi.fn(),

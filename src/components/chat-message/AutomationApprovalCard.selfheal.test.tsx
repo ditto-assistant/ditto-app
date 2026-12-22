@@ -61,10 +61,8 @@ vi.mock("@/components/automations/AutomationForm", () => ({
   },
 }))
 
-import {
-  AutomationApprovalCard,
-  AutomationApprovalProposalSchema,
-} from "./AutomationApprovalCard"
+import { AutomationApprovalCard } from "./AutomationApprovalCard"
+import { AutomationApprovalProposalSchema } from "./automationApprovalCardProtocol"
 import type { JSX } from "@solidjs/web"
 
 const withQuery = (ui: () => JSX.Element) => {

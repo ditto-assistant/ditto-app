@@ -1,3 +1,4 @@
+import { preloadFeedCards } from "./feedCards"
 import { createPRHandoff } from "../code/prHandoff"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { flush, Show } from "solid-js"
@@ -10,7 +11,15 @@ import {
   within,
 } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest"
 import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
 import type { ContentV2 } from "@/api/getMemories"
 import type { ChatProgressState } from "@/lib/chatProgress"
@@ -320,6 +329,11 @@ const openActivity = () => {
   expect(activityToggle).toHaveAttribute("aria-expanded", "true")
   return activityToggle
 }
+
+// Loaded cards render synchronously, as every card after the first does.
+beforeAll(async () => {
+  await preloadFeedCards()
+}, 60_000)
 
 describe("MessagePartsRenderer activity grouping", () => {
   it.each([

@@ -121,9 +121,9 @@ vi.mock("@/components/workflows/workflowNavigation", () => ({
 
 import {
   __resetSupersededProposals,
-  parseRecipeApprovalProposal,
   RecipeApprovalCard,
 } from "./RecipeApprovalCard"
+import { parseRecipeApprovalProposal } from "./recipeApprovalCardProtocol"
 
 const withQuery = (ui: () => JSX.Element) => {
   const queryClient = new QueryClient({

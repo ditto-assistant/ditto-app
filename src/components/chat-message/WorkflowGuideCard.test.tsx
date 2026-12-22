@@ -10,7 +10,8 @@ vi.mock("@/i18n", () => ({
 }))
 
 import { startGuidePrompt } from "@/components/workflows/startGuide"
-import { WorkflowGuideCard, WorkflowGuideSchema } from "./WorkflowGuideCard"
+import { WorkflowGuideCard } from "./WorkflowGuideCard"
+import { WorkflowGuideSchema } from "./workflowGuideCardProtocol"
 import type { JSX } from "@solidjs/web"
 
 describe("a guide started in a chat", () => {

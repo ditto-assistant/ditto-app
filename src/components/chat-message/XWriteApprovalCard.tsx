@@ -49,6 +49,7 @@ import {
   createApprovalCollapse,
   DecidedApprovalShell,
 } from "./CollapsibleApprovalCard"
+import { isRecoverableXReplyError } from "./xWriteApprovalCardProtocol"
 
 const ACTION_TITLES: Readonly<Record<XWriteAction, string>> = {
   create_post: msg("Post to X"),
@@ -164,18 +165,6 @@ export interface XWriteCardPersistResult {
   claimToken?: string
   postId?: string
   postUrl?: string
-}
-
-// Earlier Desktop versions only persisted the generic X error code and text.
-// Only a known rejection is safe to hand off. Never treat a timeout as one.
-export function isRecoverableXReplyError(error: unknown): error is string {
-  return (
-    typeof error === "string" &&
-    (error.startsWith("Ditto Browser stopped before sending. ") ||
-      /^X rejected the request: HTTP 404( \[POST api\.x\.com\/graphql (CreateTweet|createTweetNoteTweetMutation), attempt [12], (empty|JSON|markup|text)(, X code \d{1,5})?\])?$/.test(
-        error
-      ))
-  )
 }
 
 const STALE_APPLYING_RECOVERY_MS = 10 * 60_000

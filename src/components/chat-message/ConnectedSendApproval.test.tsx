@@ -21,11 +21,11 @@ import { clearAllGenUIDrafts, genUIDraftFor } from "@/lib/genUIDrafts"
 import { toast } from "@/lib/toast"
 import { DittoHTTPError } from "@/types/errors"
 import { resetGmailSentReceiptsForTest } from "./gmailSentReceipt"
+import { ToolApprovalCard } from "./ToolApprovalCard"
 import {
   parseToolApprovalProposal,
-  ToolApprovalCard,
   type ToolApprovalProposal,
-} from "./ToolApprovalCard"
+} from "./toolApprovalCardProtocol"
 
 // Held WhatsApp, Slack and Gmail sends drawn as the message or email they
 // are, and edited in place (DITTO-2469). Production components; only the

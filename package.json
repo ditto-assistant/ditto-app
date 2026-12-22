@@ -36,6 +36,7 @@
     "lint:copy": "faircopy lint",
     "check:notification-surfaces": "bun scripts/check-notification-surfaces.ts",
     "check:feed-scroll-writers": "bun scripts/check-feed-scroll-writers.ts",
+    "check:startup-js": "bun scripts/ci/startup-js.ts",
     "check:simulator-coverage": "bun scripts/check-simulator-coverage.ts",
     "verify:tla": "bun scripts/verify-tla.ts",
     "test:simulator-gates": "bun test ./scripts/simulator-gates/gates.test.ts",

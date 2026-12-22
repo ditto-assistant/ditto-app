@@ -1,11 +1,20 @@
 /// <reference lib="dom" />
+import { preloadFeedCards } from "./feedCards"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import {
   cleanup,
   render as renderWithoutClient,
   screen,
 } from "@solidjs/testing-library"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest"
 import type { ContentV2 } from "@/api/getMemories"
 import { setTestFlags } from "@/test/featureFlags"
 
@@ -217,6 +226,11 @@ function instagramWriteParts(status: string): ContentV2[] {
     },
   ]
 }
+
+// Loaded cards render synchronously, as every card after the first does.
+beforeAll(async () => {
+  await preloadFeedCards()
+}, 60_000)
 
 describe("MessagePartsRenderer Instagram write proposal rendering", () => {
   beforeEach(() => {
