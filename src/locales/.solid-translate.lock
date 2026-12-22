@@ -80793,6 +80793,18 @@
     "The section name field now receives focus every time you open it, so you can start typing your new name right away.": {
       "hash": "58a6f3feaffd5820",
       "source": "The section name field now receives focus every time you open it, so you can start typing your new name right away."
+    },
+    "Keep your place when leaving a new workflow": {
+      "hash": "b66c5ae8c7f6d2d5",
+      "source": "Keep your place when leaving a new workflow"
+    },
+    "Press Escape in the inline workflow editor to return to the Workflows page instead of leaving Settings. Your description stays available when you reopen New workflow, and another Escape takes you out of Settings.": {
+      "hash": "959fa68f231038df",
+      "source": "Press Escape in the inline workflow editor to return to the Workflows page instead of leaving Settings. Your description stays available when you reopen New workflow, and another Escape takes you out of Settings."
+    },
+    "Return to workflows with Escape": {
+      "hash": "579367dfbab7e990",
+      "source": "Return to workflows with Escape"
     }
   }
 }
