@@ -522,3 +522,59 @@ Note: `Chat (from Code)` still exhibits `146` style recalcs / `143` layouts duri
 
 - **Real Android device / installed PWA**: Measured in headless Chromium with Pixel 7 mobile emulation and 4x CPU throttling against the simulator build, not on a physical Android phone.
 - **Long-thread scroll DOM depth**: `sim-history-long` rendered `6` DOM rows in the initial viewport, so scroll jank at 100+ hydrated rows was not exercised.
+
+
+---
+
+## Run 11 (2026-12-22)
+
+- **Environment**: Boat sandbox `bx_hp6zd8zu` (`ditto-build-garden-peyton-large-90df6b`, `large`, 8 vCPU / 16 GB, AMD EPYC), Chromium headless via Playwright 1.66.1, Android Pixel 7 viewport (`412x915`, `isMobile: true`, `hasTouch: true`), `4x` CPU throttle (`Emulation.setCPUThrottlingRate`), 3 runs per measurement.
+- **Probe scripts**: `scripts/tests/android-pwa-perf-probe.ts` and `scripts/tests/simulator-hidden-views-audit.ts` (`1440x900` desktop viewport).
+
+### Baseline Numbers (3-run medians)
+
+| Flow | Click-to-visible (ms) | Long tasks (>50 ms) | Long task max (ms) | Input delay p95 (ms) | Scroll jank (>32 ms / >50 ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| New-agent button | 739.94 (range 670.26 to 812.88) | 2 | 212 (range 203 to 233) | n/a | n/a |
+| Agent switching | 550.28 (range 471.31 to 650.79) | 3 | 236 (range 228 to 324) | n/a | n/a |
+| Thread open (`sim-history-long`) | 723.78 (range 698.02 to 885.88) | 2 | 450 (range 437 to 535) | n/a | n/a |
+| Scroll in long thread (6 DOM rows) | n/a | 0 | 0 | n/a | 0 / 0 (max frame 16.8 ms) |
+| Composer typing (37 keystrokes) | n/a | 2 | 193 (range 150 to 254) | 9.3 (range 6.3 to 15.2) | key-to-paint p50 24.6 ms, p95 132.3 ms, max 175.7 ms |
+
+### Desktop Hidden-Views Audit Baseline (1440x900, Flag OFF)
+
+| View | Switch time (ms) | Long tasks >= 50 ms (switch) | Max long task (ms) | DOM mutations (idle 2.5s) | Style recalcs / Layouts (idle) | JS Heap Used (MB) | DOM Nodes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Chat (initial) | n/a | 0 | 0 | 9 | 8 / 8 | 41.8 | 4287 |
+| Code | 168 | 0 | 0 | 9 | 3 / 0 | 54.3 | 5121 |
+| Chat (from Code) | 282 | 1 | 185 | 9 | 4 / 4 | 64.7 | 6650 |
+| Settings | 690 | 2 | 120 | 9 | 3 / 0 | 45.4 | 6644 |
+| Chat (return) | 155 | 1 | 71 | 9 | 3 / 0 | 64.9 | 8125 |
+
+### Hotspot Profiled (CDP CPU + Performance.getMetrics, 4x CPU throttle)
+
+- **Target**: `threadOpen` (`sim-history-long`, `723.78 ms` median click-to-visible, `2` long tasks, max `450 ms`, total `693 ms`).
+- **CDP profile finding**: During thread open, `RecalcStyleCount=22` (`288 ms`), `LayoutCount=17` (`18 ms`), and the top two non-devtools application frames were `readChatScroll` (`108.5 ms` self time) and `publishComposerGrowth` (`src/components/SendMessage.tsx`, `56.2 ms` self time).
+- **Observation**: `ChatTimePositionBar` (`src/components/chat/ChatTimePositionBar.tsx`) attached a second `ResizeObserver`, `scroll` listener, and `requestAnimationFrame` loop calling `readChatScroll(container)` alongside `ChatScroller`'s own `measure()` pass.
+
+### Experiment 11 (Reverted)
+
+- **Hypothesis**: Add `subscribeMetrics` to `ScrollOverlayControls` in `src/components/chat/ChatScroller.tsx` and subscribe `ChatTimePositionBar` to `ChatScroller`'s already-computed `ChatScrollMetrics` so `ChatTimePositionBar` removes its duplicate `ResizeObserver`, `scroll` listener, `rAF` loop, and `readChatScroll` call.
+- **Re-measure (3-run medians, same `bx_hp6zd8zu` sandbox)**:
+  - New-agent button: `739.94 ms` -> `690.46 ms` (range `657.13` to `1137.72 ms`), long tasks `2` (max `217 ms`, range `200` to `402 ms`).
+  - Agent switching: `550.28 ms` -> `556.41 ms` (range `528.88` to `796.89 ms`), long tasks `3` (max `301 ms`).
+  - Thread open (`sim-history-long`): `723.78 ms` -> `969.71 ms` (range `826.71` to `1075.83 ms`), long tasks `2` (max `633 ms`, range `445` to `682 ms`).
+  - Scroll in long thread (6 DOM rows): `0 / 0` jank, max frame `16.8 ms`, `0` long tasks.
+  - Composer typing (37 keystrokes): key-to-paint p50 `24.6 ms` -> `29.3 ms`, p95 `132.3 ms` -> `136.9 ms` (range `109.4` to `159.9 ms`), max `175.7 ms` -> `166.8 ms`, input delay p95 `9.3 ms` -> `11.9 ms`, `2` long tasks (max `171 ms`).
+  - Desktop Hidden-Views Audit (1440x900): idle DOM mutations dropped `9` -> `6` across all 5 views and idle style recalcs dropped by 1 per view (`8 -> 7`, `3 -> 2`, `4 -> 3`, `3 -> 2`, `3 -> 2`), with `jsEventListeners` down by 7 to 9, but switch times were slower under concurrent Boat host load (`Code` 690 ms, `Chat (from Code)` 474 ms, `Settings` 936 ms).
+- **Validation**: `bunx vitest run src/components/chat/ChatScroller.test.tsx` (18/18 passed) before revert.
+- **Decision**: **Reverted**. Although the change cleanly removed a duplicate `ResizeObserver` and lowered desktop idle mutations (`9` -> `6`) and idle style recalcs, the Android PWA mobile flows showed no reliable improvement (`threadOpen` regressed from `723.78 ms` to `969.71 ms` and `composerTyping` p95 stayed flat at `132.3 ms` -> `136.9 ms`). The first synchronous layout read inside `threadOpen` (`readChatScroll` / `toLatest` + `publishComposerGrowth`) still absorbs the 288 ms `RecalcStyleDuration` on newly mounted thread DOM regardless of whether `ChatTimePositionBar` runs a second `readChatScroll` in `rAF`.
+- **Next hypotheses**:
+  1. **Eliminate synchronous `publishComposerGrowth` (`56.2 ms` self time) on `threadOpen`**: When opening a thread with an empty compact composer (`!composerExpanded && !isVoiceRecording && !composerText && !hasComposerAttachments`), defer or skip the `form.offsetHeight` forced layout inside `SendMessage.tsx`'s effect (keeping `ComposerDrawerStyle.test.ts` contract intact).
+  2. **Desktop `Chat (return)` DOM node growth (`4,287` -> `8,125`)**: Audit why `simulator-hidden-views-audit.ts` clicks Back into two mounted `settings(display:flex)` surfaces and where the `+1,529` DOM nodes retained after `Code -> Chat` come from.
+
+### Limitations / Not Measured in Run 11
+
+- **Real Android device / installed PWA**: Measured in headless Chromium with Pixel 7 mobile emulation and 4x CPU throttling against the simulator build, not on a physical Android phone.
+- **Long-thread scroll DOM depth**: `sim-history-long` rendered `6` DOM rows in the initial viewport, so scroll jank at 100+ hydrated rows was not exercised.
+- **Boat host load variance**: During the AFTER probe run, `bx_hp6zd8zu` reported 1-minute/5-minute load averages of `1.10 / 2.80 / 4.52` (with `ascii-lazyfs` at 54% CPU), contributing to higher tail variance in Runs 2 and 3.
