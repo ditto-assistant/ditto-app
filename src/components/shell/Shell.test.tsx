@@ -147,6 +147,7 @@ const mocks = vi.hoisted(() => ({
 }))
 
 const [isDesktopSignal, setIsDesktopSignal] = createSignal(true)
+const [spaceName, setSpaceName] = createSignal("")
 const [mainSurfaceTick, setMainSurfaceTick] = createSignal(0)
 const setIsDesktop = (value: boolean): void => {
   mocks.isDesktop = value
@@ -451,10 +452,10 @@ vi.mock("@/components/shell/ChatContactsSidebar", () => ({
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => "",
   useActiveGraphState: () => () => ({
-    alias: "main",
-    kgID: "",
-    status: "main" as const,
-    label: "Personal Space",
+    alias: spaceName() || "main",
+    kgID: spaceName(),
+    status: spaceName() ? "resolved" : "main",
+    label: spaceName() || "Personal Space",
     canWrite: true,
     canAdminister: true,
     owned: true,
@@ -671,6 +672,7 @@ describe("Shell desktop sidebar", () => {
   }
 
   beforeEach(() => {
+    setSpaceName("")
     clearPendingAgentThread()
     flush()
     window.localStorage.removeItem("ditto.v2.desktopSidebarCollapsed")
@@ -2227,6 +2229,23 @@ describe("Shell desktop sidebar", () => {
       })
     }
   })
+
+  it.each(["chat", "new-chat"] as const)(
+    "keeps the active Space visible in %s until switching back",
+    (surface) => {
+      setIsDesktop(false)
+      mocks.mainSurface = surface
+      render(() => <Shell chatFeed={<textarea aria-label="Draft" />} />)
+      const header = document.querySelector<HTMLElement>(".shell-header")!
+      expect(header.querySelector(".chat-space-label")).toBeNull()
+      setSpaceName("Sandbox")
+      flush()
+      expect(within(header).getByText("Space: Sandbox")).toBeVisible()
+      setSpaceName("")
+      flush()
+      expect(header.querySelector(".chat-space-label")).toBeNull()
+    }
+  )
 
   it.each([true, false])(
     "gives only one header drawer ownership while switching chat details on desktop=%s",
