@@ -677,12 +677,19 @@ export const normalizeSettingsSurfaceTab = (
     case "recipes":
       return "workflows"
     // Chat connections folded into Apps, which now lists every integration.
-    // Old deep links and the stored last-tab value still resolve.
+    // Old deep links and the stored last-tab value still resolve. The backend
+    // sends "chats" as the reconnect link for personal chat connectors, and
+    // "app-store" was the tab Apps replaced.
     case "connections":
+    case "chats":
+    case "app-store":
       return "apps"
     // Companies, App development and Model routing (the "router"/"endpoints"
     // tab) moved to admin.heyditto.ai and developer.heyditto.ai. Old deep
     // links, CLI links and stored tab values land on the page linking there.
+    // App development was called Partner, then Admin, before Developer.
+    case "partner":
+    case "admin":
     case "companies":
     case "developer":
     case "endpoints":
