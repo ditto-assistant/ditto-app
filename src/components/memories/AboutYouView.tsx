@@ -305,9 +305,9 @@ const FactsBody: Component<{ facts: MemoryFactsController }> = ({ facts }) => {
                   }
                 >
                   <T>
-                    Your devices sync these facts in encrypted form. Only
-                    excerpts you select in private chat are shared with the
-                    model.
+                    Your devices sync these facts in encrypted form. In private
+                    chat, this device picks the few excerpts that fit your
+                    question and shares only those with the model.
                   </T>
                 </Show>
               </p>

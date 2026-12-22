@@ -3114,6 +3114,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     schema: SovereignStatusSchema,
     enabled: personal,
     staleTime: 30000,
+    // Another device can switch this account while the chat stays open.
+    refetchOnWindowFocus: true,
+    refetchInterval: 60000,
   })
   const thinkingName = createMemo(() =>
     thinkingAgentName(
