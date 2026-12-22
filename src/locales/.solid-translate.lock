@@ -80161,6 +80161,18 @@
     "Read YouTube reports and optionally upload, edit and schedule videos.": {
       "hash": "3defbeb7dca5544f",
       "source": "Read YouTube reports and optionally upload, edit and schedule videos."
+    },
+    "Ditto Desktop's built-in browser now supports Widevine DRM, so supported streaming services can play protected videos.": {
+      "hash": "43fd932428453951",
+      "source": "Ditto Desktop's built-in browser now supports Widevine DRM, so supported streaming services can play protected videos."
+    },
+    "Play video that uses Widevine DRM": {
+      "hash": "fc81124c14b1fec5",
+      "source": "Play video that uses Widevine DRM"
+    },
+    "Watch streaming video on desktop": {
+      "hash": "3babc28459df2a41",
+      "source": "Watch streaming video on desktop"
     }
   }
 }
