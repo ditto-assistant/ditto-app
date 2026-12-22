@@ -80745,6 +80745,18 @@
     "The top bar and menu entries now call the page Memories, matching its heading, sidebar label, and browser tab.": {
       "hash": "9c4092b59be03cda",
       "source": "The top bar and menu entries now call the page Memories, matching its heading, sidebar label, and browser tab."
+    },
+    "Clearer navigation": {
+      "hash": "1f11ed8bf545bcdf",
+      "source": "Clearer navigation"
+    },
+    "Opening an unrecognized Settings tab or Library folder now shows a Page not found message instead of taking you to a different page. Older tab links continue to redirect to their updated destinations.": {
+      "hash": "a6a80b0caf8bdca1",
+      "source": "Opening an unrecognized Settings tab or Library folder now shows a Page not found message instead of taking you to a different page. Older tab links continue to redirect to their updated destinations."
+    },
+    "Unknown pages show a not-found message": {
+      "hash": "88537dff879a0f8c",
+      "source": "Unknown pages show a not-found message"
     }
   }
 }
