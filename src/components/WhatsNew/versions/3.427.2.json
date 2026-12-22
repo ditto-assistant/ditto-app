@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Rename sections more easily",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "The name field is ready when you open it",
+          "description": "The section name field now receives focus every time you open it, so you can start typing your new name right away."
+        }
+      ]
+    }
+  ]
+}
