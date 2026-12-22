@@ -3,7 +3,10 @@ import { msg, type TranslateFn } from "@/i18n"
 
 function allowance(plan: BillingPlan) {
   if (plan.weeklyCreditUnits) return plan.weeklyCreditUnits
-  const inference = plan.resources.find((item) => item.resource === "inference")
+  const inference = plan.resources.find(
+    (item) =>
+      item.resource === "inference" && item.quantityUnit === "credit_unit"
+  )
   return inference ? inference.included * inference.creditUnitsPerQuantity : 0
 }
 
@@ -13,10 +16,16 @@ export function includedUsage(
   plans: BillingPlan[],
   t: TranslateFn
 ) {
-  const plus = plans.find((p) => p.planKey === "solo")
+  const plus = plans.find(
+    (p) =>
+      p.planKey === "solo" &&
+      p.purchaseType === "subscription" &&
+      p.planVersion === plan.planVersion
+  )
   const weekly = !!plan.weeklyCreditUnits
   if (
     plan.planKey === "pro" &&
+    plan.purchaseType === "subscription" &&
     plus &&
     weekly === !!plus.weeklyCreditUnits &&
     allowance(plus) > 0 &&

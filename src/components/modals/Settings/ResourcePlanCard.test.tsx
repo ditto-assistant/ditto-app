@@ -813,13 +813,31 @@ describe("resource plans and voluntary migrations", () => {
     expect(flex).not.toHaveTextContent(/top-up|deposit/)
     expect(flex).not.toHaveTextContent(/\$5/)
   })
+  it.each(["deposit", "old-version", "different-window"])(
+    "avoids a misleading comparison with a %s baseline",
+    async (variant) => {
+      const plans = plansFixture()
+      const plus = plans.plans.find((plan) => plan.planKey === "solo")!
+      if (variant === "deposit") plus.purchaseType = "deposit"
+      if (variant === "old-version") plus.planVersion = "legacy"
+      if (variant === "different-window") plus.weeklyCreditUnits = 10000000000
+      mocks.plans.mockResolvedValue(plans)
+      renderCard()
+      const choices = await screen.findByRole("radiogroup", {
+        name: "Choose a Ditto plan",
+      })
+      expect(
+        within(choices).getByRole("radio", { name: /Pro/ })
+      ).not.toHaveTextContent("6×")
+    }
+  )
   it("does not convert non-credit inference quantities into credits", async () => {
     const plans = plansFixture()
     const allowance = plans.plans
       .find((plan) => plan.planKey === "solo")!
       .resources.find((resource) => resource.resource === "inference")!
     allowance.quantityUnit = "standard_unit"
-    allowance.included = 1_000_000_000
+    allowance.included = 10_000_000_000
     mocks.plans.mockResolvedValue(plans)
     renderCard()
     const choices = await screen.findByRole("radiogroup", {
@@ -827,7 +845,10 @@ describe("resource plans and voluntary migrations", () => {
     })
     const plus = within(choices).getByRole("radio", { name: /Plus/ })
     expect(plus).toHaveTextContent("Monthly usage included")
-    expect(plus).not.toHaveTextContent("1B credits / month")
+    expect(plus).not.toHaveTextContent("10B credits / month")
+    expect(
+      within(choices).getByRole("radio", { name: /Pro/ })
+    ).toHaveTextContent("Shared monthly usage")
   })
   it.each([
     ["plus", "Plus"],
