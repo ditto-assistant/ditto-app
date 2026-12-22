@@ -771,7 +771,10 @@ const MCPServersTabContent: Component = () => {
     FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH
   )
   const queryClient = useQueryClient()
-  const serversQuery = useMCPServersList()
+  const serversQuery = useMCPServersList(true, {
+    refetchOnMount: "always",
+    refetchOnWindowFocus: "always",
+  })
   // Silent: a partner's server is announced as its app, not as a server.
   const createServerMutation = useCreateMCPServer({ silent: true })
   const updateServerMutation = useUpdateMCPServer()
@@ -937,7 +940,8 @@ const MCPServersTabContent: Component = () => {
   }
 
   const refetchServers = () => {
-    queryClient.invalidateQueries({ queryKey: ["mcpServers"] })
+    void queryClient.invalidateQueries({ queryKey: ["agent-tools"] })
+    return queryClient.invalidateQueries({ queryKey: ["mcpServers"] })
   }
 
   // The OAuth callback page posts a completion hint from the popup.

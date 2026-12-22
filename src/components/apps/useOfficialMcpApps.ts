@@ -118,7 +118,10 @@ export function useOfficialMcpApps(options: {
   const desktopSystemBrowserOAuth = useCachedFeature(
     FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH
   )
-  const serversQuery = useMCPServersList()
+  const serversQuery = useMCPServersList(true, {
+    refetchOnMount: "always",
+    refetchOnWindowFocus: "always",
+  })
   const catalogQuery = useBrandedConnectors()
   // These are the partner's app to the person, so the copy is the app's own.
   const createServer = useCreateMCPServer({ silent: true })
@@ -196,7 +199,7 @@ export function useOfficialMcpApps(options: {
       return
     }
     const stop = watchOAuthCompletion({
-      refresh: () => void serversQuery.refetch(),
+      refresh: () => serversQuery.refetch(),
       isComplete: () =>
         officialMcpAppStatus(
           servers().find((server) => server.id === serverId),
