@@ -45,9 +45,13 @@ export function applyChanges(
   const seen = new Set<string>()
   const fields = [...profile.fields]
   for (const field of changes) {
-    if (!labels.includes(field.label) || seen.has(field.label))
-      throw new Error("Unexpected field")
-    seen.add(field.label)
+    const normalized = field.label.toLowerCase()
+    const canonical = labels.find(
+      (label) => label.trim().toLowerCase() === normalized
+    )
+    if (!canonical || seen.has(normalized)) throw new Error("Unexpected field")
+    field.label = canonical.trim()
+    seen.add(normalized)
     const index = fields.findIndex(
       (f) => f.label.toLowerCase() === field.label.toLowerCase()
     )
@@ -74,9 +78,12 @@ function pause(signal: AbortSignal) {
   })
 }
 
+export class AwaitingAnswer extends Error {}
+
 export async function writeFromChat(
   input: Delivery & {
     session: VaultSession
+    resume?: boolean
     task: string
     labels: string[]
     name: string
@@ -101,16 +108,19 @@ export async function writeFromChat(
       JSON.stringify(labels),
   ].join("\n")
   const current = () => input.current() && !signal.aborted
-  await deliver(
-    input,
-    prompt,
-    async () =>
-      !existing || (await session.reveal(existing.id)) === existing.raw
-  )
+  if (!input.resume)
+    await deliver(
+      input,
+      prompt,
+      async () =>
+        !existing || (await session.reveal(existing.id)) === existing.raw
+    )
   for (let attempt = 0; attempt < 45 && current(); attempt++) {
-    await pause(signal)
+    if (!input.resume || attempt > 0) await pause(signal)
     if (!current()) break
-    const answer = await draftReply(uid, agent, signal, prompt)
+    const answer = await draftReply(uid, agent, signal, prompt).catch(() => {
+      throw new AwaitingAnswer()
+    })
     if (!answer) continue
     const raw = applyChanges(answer, labels, key, existing?.raw)
     await verifyRecipient(input)
@@ -125,5 +135,5 @@ export async function writeFromChat(
     if ((await session.reveal(id)) !== raw) throw new Error("Unverified")
     return id
   }
-  throw new Error("No matching answer")
+  throw new AwaitingAnswer()
 }

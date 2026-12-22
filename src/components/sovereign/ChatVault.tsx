@@ -1,3 +1,4 @@
+import { deliveryReceipt } from "@/lib/sovereign/chatDelivery"
 import { createSignal, For, onCleanup, Show } from "solid-js"
 import { sovereignHttpTransport } from "@/api/sovereignMemory"
 import { SovereignFactsUnlock } from "@/components/memories/SovereignFactsUnlock"
@@ -12,7 +13,11 @@ import {
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { T } from "@/i18n"
-import { type VaultSession, writeFromChat } from "@/lib/sovereign/chatVault"
+import {
+  AwaitingAnswer,
+  type VaultSession,
+  writeFromChat,
+} from "@/lib/sovereign/chatVault"
 import { createBrowserDeviceStore } from "@/lib/sovereign/opfsStore"
 import {
   personalAgents,
@@ -41,6 +46,10 @@ export default function ChatVault(props: {
   close: () => void
 }) {
   const { uid, thread } = props
+  const pending = deliveryReceipt(uid, thread)
+  const [resume, setResume] = createSignal<string>()
+  const [interrupted, setInterrupted] = createSignal(pending.read())
+  const [outcome, setOutcome] = createSignal("")
   const controller = new AbortController()
   const { signal } = controller
   let session: VaultSession | undefined
@@ -87,6 +96,17 @@ export default function ChatVault(props: {
     lock()
   })
 
+  const reconcile = async (id: string) => {
+    setInterrupted(id)
+    setOutcome("")
+    const message = await pending
+      .check(id, signal)
+      .catch(
+        () =>
+          "Couldn’t verify delivery. Check chat and Vault before starting another task."
+      )
+    if (current()) setOutcome(message)
+  }
   const unlock = async (request: UnlockRequest) => {
     const list = await personalAgents(uid, signal)
     if (!current()) return
@@ -118,6 +138,8 @@ export default function ChatVault(props: {
       )
       session = opened
       setAgent(recipients[0])
+      const prior = pending.read()
+      if (prior) await reconcile(prior)
       setError("")
       arm()
     } catch (e) {
@@ -182,12 +204,14 @@ export default function ChatVault(props: {
       target = agent(),
       existing = picked()
     if (!active || !target || busy() || !current() || !valid()) return
+    const clientMessageID = resume() ?? crypto.randomUUID()
     const delivery = {
       uid,
       agent: target,
       signal,
       current,
-      clientMessageID: crypto.randomUUID(),
+      clientMessageID,
+      beforePost: () => pending.start(clientMessageID),
       task: task(),
     }
     setBusy(true)
@@ -209,6 +233,7 @@ export default function ChatVault(props: {
         await writeFromChat({
           ...delivery,
           existing,
+          resume: !!resume(),
           session: active,
           kind: kind(),
           name: name(),
@@ -216,6 +241,7 @@ export default function ChatVault(props: {
         })
       }
       if (!current()) return
+      pending.finish(clientMessageID)
       setReceipt(
         mode() === "Use"
           ? "Sent the selected fields to this chat."
@@ -225,6 +251,20 @@ export default function ChatVault(props: {
       )
       lock()
     } catch (e) {
+      if (!current()) return
+      if (e instanceof AwaitingAnswer) {
+        setResume(clientMessageID)
+        setError(
+          "The request was sent. Check for its reply without sending another message."
+        )
+        return
+      }
+      const prior = pending.read()
+      if (prior) {
+        setResume(undefined)
+        await reconcile(prior)
+        return
+      }
       if (current())
         setError(
           e instanceof SharedChatError
@@ -284,154 +324,185 @@ export default function ChatVault(props: {
             when={agent()}
             fallback={<SovereignFactsUnlock vault unlock={unlock} />}
           >
-            <fieldset disabled={busy()} class="min-w-0 space-y-3">
-              <div class="flex gap-2">
-                <For each={["Save", "Update", "Use"] as Mode[]}>
-                  {(action) => (
-                    <Button
-                      aria-pressed={mode() === action ? "true" : "false"}
-                      variant={mode() === action ? "default" : "outline"}
-                      onClick={() => {
-                        if (mode() !== action) {
-                          reset()
-                          setKind("Address")
-                          setMode(action)
-                        }
-                      }}
-                    >
-                      {action}
-                    </Button>
-                  )}
-                </For>
-              </div>
-              <Show
-                when={mode() === "Save"}
-                fallback={
-                  <>
-                    <label class="block">
-                      <T>Vault item</T>
-                      <select
-                        class="block min-h-11 w-full rounded-md border bg-background"
-                        value={picked()?.id ?? ""}
-                        onChange={(e) => void choose(e.currentTarget.value)}
+            <Show
+              when={!interrupted()}
+              fallback={
+                <>
+                  <p role="status">
+                    {outcome() || "Checking previous delivery…"}
+                  </p>
+                  <Button
+                    disabled={!outcome() || busy()}
+                    onClick={() => {
+                      const id = interrupted()
+                      if (id) pending.finish(id)
+                      setInterrupted(undefined)
+                      reset()
+                    }}
+                  >
+                    <T>Dismiss and start a new task</T>
+                  </Button>
+                </>
+              }
+            >
+              <fieldset
+                disabled={busy() || !!resume()}
+                class="min-w-0 space-y-3"
+              >
+                <div class="flex gap-2">
+                  <For each={["Save", "Update", "Use"] as Mode[]}>
+                    {(action) => (
+                      <Button
+                        aria-pressed={mode() === action ? "true" : "false"}
+                        variant={mode() === action ? "default" : "outline"}
+                        onClick={() => {
+                          if (mode() !== action) {
+                            reset()
+                            setKind("Address")
+                            setMode(action)
+                          }
+                        }}
                       >
-                        <option value="">Choose an item</option>
-                        <For each={items()}>
-                          {(item) => (
-                            <option value={item.id}>
-                              {item.name} · {item.kind}
-                            </option>
+                        {action}
+                      </Button>
+                    )}
+                  </For>
+                </div>
+                <Show
+                  when={mode() === "Save"}
+                  fallback={
+                    <>
+                      <label class="block">
+                        <T>Vault item</T>
+                        <select
+                          class="block min-h-11 w-full rounded-md border bg-background"
+                          value={picked()?.id ?? ""}
+                          onChange={(e) => void choose(e.currentTarget.value)}
+                        >
+                          <option value="">Choose an item</option>
+                          <For each={items()}>
+                            {(item) => (
+                              <option value={item.id}>
+                                {item.name} · {item.kind}
+                              </option>
+                            )}
+                          </For>
+                        </select>
+                      </label>
+                      <Show when={picked()}>
+                        <p class="text-sm">
+                          {mode() === "Use"
+                            ? "Send only these fields. They will remain in chat history."
+                            : "Allow changes to these fields only. Existing values stay on this device."}
+                        </p>
+                        <For each={choices()}>
+                          {(label) => (
+                            <label class="flex min-h-9 items-center gap-2 break-all">
+                              <input
+                                type="checkbox"
+                                checked={selected().includes(label)}
+                                onChange={(e) =>
+                                  setSelected(
+                                    e.currentTarget.checked
+                                      ? [...selected(), label]
+                                      : selected().filter((l) => l !== label)
+                                  )
+                                }
+                              />
+                              {label}
+                              <Show when={mode() === "Use"}>
+                                {" "}
+                                ·{" "}
+                                {
+                                  existingFields().find(
+                                    (f) => f.label === label
+                                  )?.value
+                                }
+                              </Show>
+                            </label>
                           )}
                         </For>
-                      </select>
-                    </label>
-                    <Show when={picked()}>
-                      <p class="text-sm">
-                        {mode() === "Use"
-                          ? "Send only these fields. They will remain in chat history."
-                          : "Allow changes to these fields only. Existing values stay on this device."}
-                      </p>
-                      <For each={choices()}>
-                        {(label) => (
-                          <label class="flex min-h-9 items-center gap-2 break-all">
-                            <input
-                              type="checkbox"
-                              checked={selected().includes(label)}
-                              onChange={(e) =>
-                                setSelected(
-                                  e.currentTarget.checked
-                                    ? [...selected(), label]
-                                    : selected().filter((l) => l !== label)
-                                )
-                              }
-                            />
-                            {label}
-                            <Show when={mode() === "Use"}>
-                              {" "}
-                              ·{" "}
-                              {
-                                existingFields().find((f) => f.label === label)
-                                  ?.value
-                              }
-                            </Show>
-                          </label>
-                        )}
-                      </For>
-                    </Show>
-                  </>
-                }
-              >
-                <label class="block">
-                  <T>New item</T>
-                  <select
-                    class="block min-h-11 w-full rounded-md border bg-background"
-                    value={kind()}
-                    onChange={(e) => setKind(e.currentTarget.value as Kind)}
-                  >
-                    <For each={Object.keys(templates)}>
-                      {(k) => <option>{k}</option>}
-                    </For>
-                  </select>
-                </label>
-                <label class="block">
-                  <T>Item name</T>
-                  <Input
-                    maxlength={128}
-                    value={name()}
-                    autocomplete="off"
-                    onInput={(e) => setName(e.currentTarget.value)}
-                  />
-                </label>
-                <Show when={kind() === "Custom fields"}>
+                      </Show>
+                    </>
+                  }
+                >
                   <label class="block">
-                    <T>Field names separated by commas</T>
+                    <T>New item</T>
+                    <select
+                      class="block min-h-11 w-full rounded-md border bg-background"
+                      value={kind()}
+                      onChange={(e) => setKind(e.currentTarget.value as Kind)}
+                    >
+                      <For each={Object.keys(templates)}>
+                        {(k) => <option>{k}</option>}
+                      </For>
+                    </select>
+                  </label>
+                  <label class="block">
+                    <T>Item name</T>
                     <Input
-                      maxlength={512}
-                      value={custom()}
-                      onInput={(e) => setCustom(e.currentTarget.value)}
+                      maxlength={128}
+                      value={name()}
+                      autocomplete="off"
+                      onInput={(e) => setName(e.currentTarget.value)}
                     />
                   </label>
+                  <Show when={kind() === "Custom fields"}>
+                    <label class="block">
+                      <T>Field names separated by commas</T>
+                      <Input
+                        maxlength={512}
+                        value={custom()}
+                        onInput={(e) => setCustom(e.currentTarget.value)}
+                      />
+                    </label>
+                  </Show>
+                  <p class="text-sm">
+                    <T>
+                      This agent will be listed on the new item. Future tasks
+                      still need permission.
+                    </T>
+                  </p>
                 </Show>
-                <p class="text-sm">
+                <label class="block">
+                  <T>Message to agent</T>
+                  <Textarea
+                    maxlength={1024}
+                    value={task()}
+                    onInput={(e) => setTask(e.currentTarget.value)}
+                    placeholder={
+                      mode() === "Use"
+                        ? "Fill the form and show me before submitting."
+                        : "Save the details we just discussed."
+                    }
+                  />
+                </label>
+                <p class="text-sm text-muted-foreground">
                   <T>
-                    This agent will be listed on the new item. Future tasks
-                    still need permission.
+                    Your message, requested field names and the reply stay in
+                    chat. Keep this window open until the task finishes.
                   </T>
                 </p>
+                <Button
+                  class="w-full"
+                  disabled={!valid() || !!resume()}
+                  onClick={() => void submit()}
+                >
+                  {busy()
+                    ? "Working…"
+                    : mode() === "Use"
+                      ? "Send selected fields"
+                      : mode() === "Update"
+                        ? "Allow update"
+                        : "Allow save"}
+                </Button>
+              </fieldset>
+              <Show when={resume()}>
+                <Button disabled={busy()} onClick={() => void submit()}>
+                  <T>Check for reply</T>
+                </Button>
               </Show>
-              <label class="block">
-                <T>Message to agent</T>
-                <Textarea
-                  maxlength={1024}
-                  value={task()}
-                  onInput={(e) => setTask(e.currentTarget.value)}
-                  placeholder={
-                    mode() === "Use"
-                      ? "Fill the form and show me before submitting."
-                      : "Save the details we just discussed."
-                  }
-                />
-              </label>
-              <p class="text-sm text-muted-foreground">
-                <T>
-                  Your message, requested field names and the reply stay in
-                  chat. Keep this window open until the task finishes.
-                </T>
-              </p>
-              <Button
-                class="w-full"
-                disabled={!valid()}
-                onClick={() => void submit()}
-              >
-                {busy()
-                  ? "Working…"
-                  : mode() === "Use"
-                    ? "Send selected fields"
-                    : mode() === "Update"
-                      ? "Allow update"
-                      : "Allow save"}
-              </Button>
-            </fieldset>
+            </Show>
           </Show>
           <Show when={error()}>
             <p role="alert">{error()}</p>

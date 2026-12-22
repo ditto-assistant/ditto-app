@@ -111,3 +111,19 @@ it("requires field selection, sends only the selected value and removes access",
   flush()
   expect(screen.queryByRole("button", { name: /Send selected/ })).toBeNull()
 })
+it("keeps the user's draft available when a paired device has newer data", async () => {
+  const { ProfileConflict } = await import("@/lib/sovereign/profiles")
+  save.mockRejectedValueOnce(new ProfileConflict("Item changed"))
+  request.mockResolvedValueOnce(directory)
+  mount(true)
+  await screen.findByRole("combobox")
+  fireEvent.input(screen.getByLabelText("City"), { target: { value: "Tokyo" } })
+  flush()
+  fireEvent.click(screen.getByText("Save item"))
+  await screen.findByText(/changed on another device/)
+  expect(screen.getByDisplayValue("Tokyo")).toBeTruthy()
+  expect(
+    (screen.getByText("Cancel").closest("fieldset") as HTMLFieldSetElement)
+      .disabled
+  ).toBe(false)
+})

@@ -19,7 +19,9 @@ afterEach(() => {
   vi.resetAllMocks()
 })
 const key = JSON.stringify(["a", "thread"])
-async function mount(allowed = true) {
+async function mount(allowed = true, interrupted = false, delay = false) {
+  let lastID = ""
+  let first = true
   let raw = JSON.stringify({
     fields: [
       { label: "City", value: "Portland" },
@@ -57,8 +59,15 @@ async function mount(allowed = true) {
       }
     if (url.endsWith("/shares")) return { shares: [], invites: [] }
     if (opts.method === "POST") {
+      lastID = opts.body.clientMessageID
       posted.push(opts.body.content)
       return { messageID: "m" }
+    }
+    if (url.includes("/chat/messages?"))
+      return { items: [{ clientMessageID: lastID, status: "completed" }] }
+    if (url.includes("/conversations?") && delay && first) {
+      first = false
+      throw Error("offline")
     }
     if (url.includes("/conversations?"))
       return {
@@ -88,7 +97,7 @@ async function mount(allowed = true) {
   fireEvent.input(input, { target: { value: "synthetic password" } })
   flush()
   fireEvent.submit(input.closest("form")!)
-  await screen.findByText("Update")
+  if (!interrupted) await screen.findByText("Update")
   return { posted, save, close }
 }
 async function choose(mode: string) {
@@ -148,6 +157,12 @@ it("cancels an outstanding write when leaving the chat", async () => {
   cleanup()
   expect(close).toHaveBeenCalledOnce()
   expect(save).not.toHaveBeenCalled()
+  const reopened = await mount(true, true)
+  await screen.findByText(/Delivery is unconfirmed/)
+  expect(screen.queryByText("Allow save")).toBeNull()
+  fireEvent.click(screen.getByText("Dismiss and start a new task"))
+  await screen.findByText("Update")
+  expect(reopened.posted).toHaveLength(0)
 })
 it("blocks duplicate labels before sending custom fields", async () => {
   const { posted } = await mount()
@@ -167,4 +182,17 @@ it("blocks duplicate labels before sending custom fields", async () => {
       .disabled
   ).toBe(true)
   expect(posted).toHaveLength(0)
+})
+
+it("checks the original reply after a network interruption without posting twice", async () => {
+  const { posted, save } = await mount(true, false, true)
+  await choose("Update")
+  fireEvent.click(await screen.findByRole("checkbox", { name: "City" }))
+  message()
+  fireEvent.click(screen.getByText("Allow update"))
+  fireEvent.click(
+    await screen.findByText("Check for reply", {}, { timeout: 4500 })
+  )
+  await waitFor(() => expect(save).toHaveBeenCalledOnce(), { timeout: 4500 })
+  expect(posted).toHaveLength(1)
 })

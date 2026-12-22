@@ -1,3 +1,4 @@
+import { ProfileConflict } from "./profiles"
 import { z } from "zod"
 import {
   requestLegacyImport,
@@ -205,7 +206,7 @@ export async function openSecretSession(ctx: Context, request: UnlockRequest) {
             throw new Error("Unknown vault item")
           const prior = await open(id, previous.value)
           if (expected !== undefined && prior.value !== expected)
-            throw new Error("Item changed")
+            throw new ProfileConflict("Item changed")
           origin = prior.source?.replace(/^pending:/, "")
         } else if (source !== undefined) {
           for (const row of rows) {

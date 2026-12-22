@@ -107,6 +107,7 @@ export interface Delivery {
   signal: AbortSignal
   current: () => boolean
   clientMessageID: string
+  beforePost?: () => void
 }
 
 export async function requestDraft(input: Delivery, kind: Kind) {
@@ -170,6 +171,7 @@ export async function deliver(
   await verifyRecipient(input)
   if ((verify && !(await verify())) || !input.current() || signal.aborted)
     throw new Error("Review again")
+  input.beforePost?.()
   await fetchDittoAPIOrThrow(
     "/api/v5/agents/" + encodeURIComponent(agent.thread) + "/chat/messages?kg=",
     z.object({ messageID: z.string().min(1) }),

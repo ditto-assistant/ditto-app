@@ -1,6 +1,7 @@
 import { type Draft, ProfileEditor } from "./ProfileEditor"
 import {
   type Kind,
+  ProfileConflict,
   profileKind,
   profileSource,
   readProfile,
@@ -198,6 +199,8 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
     try {
       await action(session)
     } catch (error) {
+      if (error instanceof ProfileConflict && attempt === generation)
+        throw error
       if (attempt === generation) {
         lock()
         setFailed(error instanceof VerificationFailure ? "verification" : true)

@@ -55,3 +55,13 @@ it("keeps the original label when updating with a template", () => {
     JSON.parse(applyChanges(answer, ["City"], "agent", current)).fields
   ).toEqual([{ label: "CITY", value: "Bath" }])
 })
+it("canonicalizes the allowed labels and rejects case variants of duplicates", () => {
+  const change = { label: "city", value: "Bath" }
+  expect(
+    JSON.parse(applyChanges(JSON.stringify([change]), ["City"], "agent"))
+      .fields[0].label
+  ).toBe("City")
+  expect(() =>
+    applyChanges(JSON.stringify([change, city]), ["City"], "agent")
+  ).toThrow()
+})

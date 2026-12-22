@@ -7,6 +7,7 @@ import {
   encodeProfile,
   type Kind,
   type Profile,
+  ProfileConflict,
   proposal,
   readProfile,
   templates,
@@ -72,7 +73,11 @@ export function ProfileEditor(props: {
     try {
       await work()
     } catch (error) {
-      if (current() && error instanceof SharedChatError) {
+      if (current() && error instanceof ProfileConflict) {
+        setStatus(
+          "This item changed on another device. Your draft is still here. Copy any edits you want to keep, then cancel and reopen the item."
+        )
+      } else if (current() && error instanceof SharedChatError) {
         setStatus(
           "Choose an agent without shared access or pending invitations."
         )
@@ -81,7 +86,7 @@ export function ProfileEditor(props: {
           "Couldn’t confirm this action. Check the chat or reopen the item before retrying."
         )
     } finally {
-      if (current()) setBusy(false)
+      setBusy(false)
     }
   }
   const load = () =>

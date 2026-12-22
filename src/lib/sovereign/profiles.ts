@@ -133,3 +133,5 @@ export function shareFields(raw: string, agent: string, selected: number[]) {
   if (!fields.length) throw new Error("No fields")
   return JSON.stringify(fields)
 }
+
+export class ProfileConflict extends Error {}
