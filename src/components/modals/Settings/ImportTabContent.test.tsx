@@ -129,6 +129,20 @@ describe("ImportTabContent layout", () => {
     expect(passportMocks.uploadPassportImport).not.toHaveBeenCalled()
   })
 
+  it("describes the paste field without promising a JSON file picker", async () => {
+    render(() => (
+      <TestRouter
+        url="/"
+        routes={[{ path: "*", component: ImportTabContent }]}
+      />
+    ))
+    await screen.findByLabelText("Paste JSON")
+    expect(screen.queryByText(/choose a \.json file/i)).toBeNull()
+    expect(screen.getByText(/paste the contents/i).textContent).toContain(
+      '"memories"'
+    )
+  })
+
   it("offers a single Claude picker accepting JSON exports and Code transcripts", async () => {
     passportMocks.listVendors.mockResolvedValue({
       ok: [

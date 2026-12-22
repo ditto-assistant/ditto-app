@@ -718,7 +718,10 @@ export default function ImportTabContent() {
           </label>
           <div class="flex min-w-0 max-w-full flex-col gap-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">
             <p class="text-foreground">{currentVendorDetails().hint}</p>
-            <p>{currentVendorDetails().instructions}</p>
+            <p>
+              {currentVendorDetails().settingsInstructions ??
+                currentVendorDetails().instructions}
+            </p>
           </div>
         </div>
 
