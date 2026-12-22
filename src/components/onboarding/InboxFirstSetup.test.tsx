@@ -55,30 +55,47 @@ vi.mock("@/components/AIDataConsentDetails", () => ({
 vi.mock("@/components/MarkdownRenderer", () => ({
   default: (props: { children: string }) => <div>{props.children}</div>,
 }))
-// The card has its own tests; here it reports what it was given and draws
-// the footer with the apps the test calls connected.
 const card = vi.hoisted(() => ({
   connected: (() => []) as () => unknown[],
-  rendered: [] as string[],
-  flag: undefined as string | undefined,
-  title: undefined as string | undefined,
+  returned: vi.fn(),
+  pending: (() => false) as () => boolean,
 }))
-vi.mock("@/components/chat-message/ChatAppConnectionsCard", () => ({
-  ChatAppConnectionsCard: (props: {
-    apps: { slug: string }[]
-    flag?: string
-    title?: string
-    footer?: (connected: () => unknown[]) => unknown
-  }) => {
-    card.rendered = props.apps.map((app) => app.slug)
-    card.flag = props.flag
-    card.title = props.title
-    return (
-      <section data-testid="chat-app-connections">
-        {props.footer?.(() => card.connected()) as never}
-      </section>
-    )
-  },
+vi.mock("@/components/apps/GoogleWorkspaceBundle", () => ({
+  useGoogleWorkspaceBundle: () => ({
+    isPending: () => false,
+    isError: () => false,
+    summary: () => ({
+      apps: ["googlesuper", "gmail", "googlecalendar", "googledrive"].map(
+        (slug, i) => ({
+          slug,
+          name: ["Google Super", "Gmail", "Google Calendar", "Google Drive"][i],
+          iconUrl: "",
+          connections: [{ id: slug, status: "ACTIVE" }],
+          connectionStatus: card
+            .connected()
+            .some((a) => (a as { slug: string }).slug === slug)
+            ? "connected"
+            : "available",
+        })
+      ),
+    }),
+  }),
+}))
+vi.mock("@/components/chat-message/ChatComposioConnectButton", () => ({
+  ChatComposioConnectButton: (props: {
+    slug: string
+    reply: boolean
+    onStart: () => void
+    children: never
+  }) => (
+    <button
+      onClick={props.onStart}
+      data-testid={"connect-" + props.slug}
+      data-reply={String(props.reply)}
+    >
+      {props.children}
+    </button>
+  ),
 }))
 const mocks = vi.hoisted(() => ({
   notifyError: vi.fn(),
@@ -106,6 +123,11 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
 }))
 vi.mock("@/hooks/useComposioConnectionCompletion", () => ({
   useComposioConnectionCompletion: vi.fn(),
+  markComposioAuthorizationReturned: card.returned,
+  pendingComposioAppConnect: (_uid: string, slug: string) =>
+    card.pending() && slug === "gmail"
+      ? { id: slug, authorizing: false, notFinished: true }
+      : undefined,
 }))
 vi.mock("@/components/modals/Settings/APIKeysTabContent", () => ({
   default: () => <p>Provider keys form</p>,
@@ -128,6 +150,7 @@ describe("inbox-first setup (DITTO-2777)", () => {
     resetSetupFollowUps()
     setTestFlags({ inbox_first_setup: true })
     card.connected = () => []
+    card.pending = () => false
     patch.mutate.mockImplementation(async (body) => {
       setup.publish({
         ...setup.steps,
@@ -154,9 +177,18 @@ describe("inbox-first setup (DITTO-2777)", () => {
         .getByTestId("setup-inbox")
         .querySelectorAll(".ditto-welcome__bubble")
     ).toHaveLength(1)
-    expect(card.rendered).toEqual(["googlesuper", "gmail", "googlecalendar"])
-    expect(card.flag).toBe("inbox_first_setup")
-    expect(card.title).toBe("Email & calendar")
+    expect(screen.queryByText("Google Super")).toBeNull()
+    expect(screen.getByRole("switch", { name: "Gmail" })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    )
+    expect(
+      screen.getByRole("switch", { name: "Google Calendar" })
+    ).toHaveAttribute("aria-checked", "true")
+    expect(screen.getByTestId("connect-gmail")).toHaveAttribute(
+      "data-reply",
+      "false"
+    )
     expect(
       screen.getByRole("button", { name: "No, I'm good" })
     ).toBeInTheDocument()
@@ -214,28 +246,63 @@ describe("inbox-first setup (DITTO-2777)", () => {
     expect(mocks.post).not.toHaveBeenCalled()
   })
 
-  it("takes a Google Super connection as the answer, without an encryption request", async () => {
+  it("offers only selected grants, including optional Google services", async () => {
+    startSetup()
+    renderSetup()
+    await fireEvent.click(screen.getByText("More apps"))
+    expect(
+      screen.getByRole("switch", { name: "Google Drive" })
+    ).toHaveAttribute("aria-checked", "false")
+    await fireEvent.click(screen.getByText("Select all"))
+    expect(
+      screen.getByRole("switch", { name: "Google Drive" })
+    ).toHaveAttribute("aria-checked", "true")
+    await fireEvent.click(screen.getByText("Clear all"))
+    expect(screen.queryByTestId("connect-gmail")).toBeNull()
+    await fireEvent.click(
+      screen.getByRole("switch", { name: "Google Calendar" })
+    )
+    expect(screen.getByTestId("connect-googlecalendar")).toBeInTheDocument()
+  })
+  it("keeps setup mounted until the scan verification settles", async () => {
+    startSetup()
+    const [pending, setPending] = createSignal(true)
+    card.pending = pending
+    const [connected, setConnected] = createSignal<unknown[]>([])
+    card.connected = connected as Accessor<unknown[]>
+    renderSetup()
+    setConnected([{ slug: "gmail" }])
+    await Promise.resolve()
+    expect(patch.mutate).not.toHaveBeenCalled()
+    await waitFor(() =>
+      expect(card.returned).toHaveBeenCalledWith("u1", "gmail")
+    )
+    setPending(false)
+    await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
+  })
+  it("steps through selected grants without finishing after the first", async () => {
     startSetup()
     const [connected, setConnected] = createSignal<unknown[]>([])
     card.connected = connected as Accessor<unknown[]>
     renderSetup()
+    await fireEvent.click(screen.getByTestId("connect-gmail"))
+    setConnected([{ slug: "gmail" }])
+    await waitFor(() =>
+      expect(screen.getByTestId("connect-googlecalendar")).toBeInTheDocument()
+    )
     expect(patch.mutate).not.toHaveBeenCalled()
-    setConnected([{ slug: "googlesuper" }])
+    setConnected([{ slug: "gmail" }, { slug: "googlecalendar" }])
     await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
-    expect(patch.mutate).toHaveBeenCalledExactlyOnceWith({
+    expect(patch.mutate).toHaveBeenCalledWith({
       completed: true,
       steps: {
         apps: "completed",
         inbox: "completed",
-        "inbox-googlesuper": "completed",
+        "inbox-gmail": "completed",
+        "inbox-calendar": "completed",
       },
     })
-    expect(mocks.post).not.toHaveBeenCalled()
-    expect(screen.getByTestId("setup-inbox-connected")).toHaveTextContent(
-      "Google Super is connected."
-    )
   })
-
   it("takes a Gmail connection as the answer, without an encryption request", async () => {
     startSetup()
     const [connected, setConnected] = createSignal<unknown[]>([])
