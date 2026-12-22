@@ -16,6 +16,7 @@ import {
   createSignal,
   For,
   lazy,
+  Loading,
   Match,
   onCleanup,
   Show,
@@ -174,6 +175,25 @@ const DITTO_DESKTOP_DOWNLOAD_URL = "https://heyditto.ai/downloads"
 function desktopGoogleMessagesBridge() {
   if (typeof window === "undefined") return undefined
   return window.dittoDesktop?.googleMessages
+}
+
+const TelegramPanel = lazy(() => import("./TelegramPanel"))
+function TelegramSection() {
+  const [expanded, setExpanded] = createSignal(false)
+  return (
+    <Show
+      when={expanded()}
+      fallback={
+        <Button variant="outline" onClick={() => setExpanded(true)}>
+          <T>Set up or manage bots</T>
+        </Button>
+      }
+    >
+      <Loading fallback={<T>Loading bots…</T>}>
+        <TelegramPanel />
+      </Loading>
+    </Show>
+  )
 }
 
 export const ChatAppDialog: Component<{
@@ -375,7 +395,7 @@ export const ChatAppDialog: Component<{
                     }
                   >
                     <Match when={app().id === "telegram"}>
-                      <TelegramPanel />
+                      <TelegramSection />
                     </Match>
                     <Match when={app().bot === "slack"}>
                       <SlackBotPanel
@@ -477,7 +497,6 @@ const ReconnectSlack: Component<{
  * and swaps in the new credentials. Slack reauthorizes through its own OAuth
  * button instead.
  */
-const TelegramPanel = lazy(() => import("./TelegramPanel"))
 const reauthorizesInPlace = (appId: string): boolean =>
   appId === "telegram" || appId === "whatsapp" || appId === "googlemessages"
 

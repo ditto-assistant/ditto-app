@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useChatAgents } from "@/hooks/useChatAgents"
 import { msg, T, useT } from "@/i18n"
+import { copyTextToClipboard } from "@/lib/clipboard"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
 const statusSchema = z.object({
@@ -20,6 +21,7 @@ const statusSchema = z.object({
   groups: z.boolean(),
   paired: z.boolean(),
   payload: z.string().optional(),
+  diagnostic: z.string().optional(),
   sender: z.string().optional(),
   username: z.string().optional(),
   groupId: z.string().optional(),
@@ -39,6 +41,7 @@ export default function TelegramBotSetup(props: {
   const [groupID, setGroupID] = createSignal("")
   const [users, setUsers] = createSignal("")
   const [brief, setBrief] = createSignal("")
+  const [copyResult, setCopyResult] = createSignal("")
   const [link, setLink] = createSignal("")
   const [groups, setGroups] = createSignal(false)
   const [code, setCode] = createSignal("")
@@ -59,6 +62,7 @@ export default function TelegramBotSetup(props: {
         a.id === agent() &&
         (!props.initialAgent ||
           agent() !== props.initialAgent ||
+          props.initialKG === undefined ||
           (a.kgId ?? "") === props.initialKG)
     )
   const run = async (action: string) => {
@@ -182,6 +186,7 @@ export default function TelegramBotSetup(props: {
           )
         )
       case "inference":
+        if (info()?.diagnostic) return info()?.diagnostic
         return t(
           msg(
             "The agent could not answer. Refresh status, check your plan and retry the agent test."
@@ -198,7 +203,7 @@ export default function TelegramBotSetup(props: {
       case "agent":
         return t(
           msg(
-            "Select an active agent in a Space you own. Disconnect first to change an existing selection."
+            "Select an active agent in a Space you own or administer. Disconnect first to change agents."
           )
         )
       case "credential":
@@ -246,7 +251,7 @@ export default function TelegramBotSetup(props: {
             <T>Agent</T>
             <select
               class="mt-1 block w-full rounded-md border bg-background p-2"
-              value={agent()}
+              value={selected()?.id ?? ""}
               onChange={(e) => setAgent(e.currentTarget.value)}
             >
               <option value="">{t(msg("Choose an agent"))}</option>
@@ -286,7 +291,7 @@ export default function TelegramBotSetup(props: {
             {info()?.groups ? t(msg("Group help on")) : t(msg("Private only"))}
           </p>
           <Show when={!info()?.paired}>
-            <div class="space-y-2">
+            <div class="flex flex-wrap items-center gap-2">
               <Show
                 when={info()?.sender}
                 fallback={
@@ -351,10 +356,17 @@ export default function TelegramBotSetup(props: {
               </p>
               <Button
                 variant="outline"
-                onClick={() => void navigator.clipboard.writeText("/start")}
+                onClick={async () =>
+                  setCopyResult(
+                    (await copyTextToClipboard("/start"))
+                      ? t(msg("Copied"))
+                      : t(msg("Copy failed. Type /start in Telegram."))
+                  )
+                }
               >
                 <T>Copy /start</T>
               </Button>
+              <span aria-live="polite">{copyResult()}</span>
               <label>
                 <T>Private pairing code</T>
                 <Input
