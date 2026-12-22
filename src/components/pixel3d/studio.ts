@@ -3,6 +3,7 @@ import type { ChatEmoteMotion } from "@/lib/chatEmote"
 import { type Activity, activityById, calmClock } from "./activities"
 import { faceFor } from "./faces"
 import type { Frame } from "./frames"
+import { type AtEase, atEase } from "./idle"
 import { addLights, PixelModel } from "./model"
 import { armPoseFor, createRigStepper } from "./rig"
 import { Stage } from "./stage"
@@ -13,8 +14,8 @@ import { Stage } from "./stage"
  * Browsers only allow a handful of 3D canvases, so there is one, off screen,
  * and each Pixel on the page is a plain canvas that gets a copy.
  *
- * - A Pixel at ease is a still picture. Its blinks and glances are a few more
- *   pictures, all kept, so a long agent list costs next to nothing.
+ * - A Pixel at ease is a still picture, kept for reuse. Now and then it moves
+ *   for a second or two, so a long agent list costs next to nothing.
  * - A Pixel at work, or on the composer, is animated at 30 frames a second,
  *   and only while it is on screen.
  */
@@ -28,9 +29,11 @@ export type PixelWish = {
   mood: string
   /** Something to act out, from activities.ts. */
   activity?: string
-  /** Blinks and looks around while at ease. */
+  /** Blinks and moves about more while at ease. */
   awake?: boolean
-  /** Sets the rhythm of blinks and glances, so a list is never in step. */
+  /** Holds one position at ease and never moves, like a photograph. */
+  posed?: boolean
+  /** Picks the positions and the rhythm, so a list is never in step. */
   seed?: number
   /** The whole figure, standing free, as on the composer. */
   figure?: PixelFigure
@@ -58,10 +61,13 @@ const FOV = 20
 /** How far above Pixel the camera looks down from. */
 const UP = degToRad(8)
 /** Units across the picture: tight on Pixel itself, or with room for props. */
-const CLOSE = 112
+const CLOSE = 125
 const WIDE = 146
 /** Outline width, in model units. Small Pixels need a bolder line. */
 const BOLD = 3.6
+/** Where Pixel stands in the close picture. It sinks a little to sit. */
+const MIDDLE = 3
+const heightAtEase = (frame: Frame) => 55 - 5 * frame.sit
 const BLEND = 0.35
 const FRAME = 0.03
 /** On slow devices, drawing may take up at most one part in this many. */
@@ -224,8 +230,8 @@ class Studio {
   }
 
   /** Points the camera at a square picture `units` across. */
-  aimSquare(units: number, y: number) {
-    this.aim(units, 0, y)
+  aimSquare(units: number, x: number, y: number) {
+    this.aim(units, x, y)
     this.camera.aspect = 1
     this.camera.updateProjectionMatrix()
   }
@@ -267,23 +273,30 @@ class Studio {
     ctx.drawImage(source, 0, source.height - h, w, h, 0, 0, w, h)
   }
 
-  /** Pixel at ease. Each picture is only ever drawn once. */
-  still(wish: PixelWish, px: number, turn: number, open: number) {
-    const { path, color, mood } = wish
-    const key = [path, color, mood, px, turn, open, this.dark].join("|")
+  /** Draws Pixel at ease, standing still or part-way through a movement. */
+  rest(wish: PixelWish, ease: AtEase, open: number, canvas: HTMLCanvasElement) {
+    const { model, stage } = this
+    model.setLook(wish.path, wish.color)
+    model.setFace(faceFor(moodAtEase(wish, ease)), open)
+    model.settle()
+    stage.frame(undefined, ease.frame.x)
+    stage.play(undefined, 0, 0, { base: ease.frame })
+    stage.look(BOLD, this.dark)
+    this.aimSquare(CLOSE, MIDDLE, heightAtEase(ease.frame))
+    this.shoot(model, canvas)
+  }
+  /** Pixel holding still. Each picture is only ever drawn once. */
+  still(wish: PixelWish, ease: AtEase, open: number, px: number) {
+    const { path, color } = wish
+    const mood = moodAtEase(wish, ease)
+    const key = [path, color, mood, px, ease.key, open, this.dark].join("|")
     let picture = this.stills.get(key)
     if (picture) this.stills.delete(key)
     else {
       picture = document.createElement("canvas")
       picture.width = px
       picture.height = px
-      this.model.setLook(path, color)
-      this.model.setFace(faceFor(mood), open)
-      this.stage.frame(undefined)
-      this.stage.play(undefined, 0, 0, { base: { turn } })
-      this.stage.look(BOLD, this.dark)
-      this.aimSquare(CLOSE, 55)
-      this.shoot(this.model, picture)
+      this.rest(wish, ease, open, picture)
       if (this.stills.size >= KEEP) {
         const [oldest] = this.stills.keys()
         this.stills.delete(oldest)
@@ -336,7 +349,7 @@ class Seat {
     }
     if (wish.activity) {
       this.until = Infinity
-      this.player ??= new Player(this.studio)
+      this.player ??= new Player(this.studio, resting(now, wish).frame)
       this.player.play(activityById(wish.activity), now)
     } else if (this.player && this.until === Infinity) {
       this.until = now + BLEND
@@ -362,8 +375,13 @@ class Seat {
       this.until = Infinity
     }
     this.stale = false
-    const { turn, open, next } = atEase(now, wish)
-    const picture = studio.still(wish, canvas.width, turn, open)
+    const { open, next, ...ease } = resting(now, wish)
+    if (!ease.key) {
+      this.shown = undefined
+      studio.rest(wish, { ...ease, next }, open, canvas)
+      return next
+    }
+    const picture = studio.still(wish, { ...ease, next }, open, canvas.width)
     if (picture !== this.shown) {
       this.shown = picture
       const ctx = canvas.getContext("2d")
@@ -385,34 +403,34 @@ class Seat {
   }
 }
 
-/** Pixel turned a little to one side reads as a solid thing, not a sticker. */
-const REST_TURN = 10
-/** Blinks and glances, in few enough steps that every picture is reused. */
-function atEase(now: number, { awake, seed = 0 }: PixelWish) {
-  if (!awake || calm?.matches) return { turn: REST_TURN, open: 1, next: NEVER }
+/** How long Pixel keeps one position, in seconds. */
+const SPELL = 24
+/** Pixels in a list, where any movement adds up, take their time. */
+const LONG_SPELL = 80
+
+/** How Pixel is resting right now, and when that next changes. */
+function resting(now: number, { awake, posed, seed = 0 }: PixelWish) {
+  const frozen = posed || calm?.matches
+  const ease = atEase(now, seed, frozen ? Infinity : awake ? SPELL : LONG_SPELL)
+  if (!awake || frozen) return { ...ease, open: 1 }
   const b = (now + seed) % 5.8
   const shut = Math.max(0, 1 - Math.abs(b - 5.2) / 0.1)
-  const g = (now + seed * 1.7) % 13.7
-  const left = smoothstep(g, 4, 4.5) - smoothstep(g, 7, 7.5)
-  const right = smoothstep(g, 9.5, 9.9) - smoothstep(g, 11, 11.4)
-  const turn = REST_TURN - 26 * left + 8 * right
-  const wait = (at: number, clock: number, loop: number) =>
-    (at - clock + loop) % loop
-  const busy = shut > 0 || (left > 0 && left < 1) || (right > 0 && right < 1)
   return {
-    turn: Math.round(turn / 2) * 2,
+    ...ease,
+    // In few enough steps that every picture is reused.
     open: Math.round((1 - shut) * 3) / 3,
-    next: busy
-      ? 0
-      : Math.max(
-          0.05,
-          Math.min(
-            wait(5.1, b, 5.8),
-            ...[4, 7, 9.5, 11].map((at) => wait(at, g, 13.7))
-          )
-        ),
+    next:
+      shut > 0
+        ? 0
+        : Math.max(
+            ease.next && 0.05,
+            Math.min(ease.next, (5.1 - b + 5.8) % 5.8)
+          ),
   }
 }
+/** A mood that was asked for wins over the one that suits the position. */
+const moodAtEase = (wish: PixelWish, ease: AtEase) =>
+  wish.mood === "happy" ? ease.mood : wish.mood
 
 /** Pixel acting something out with its props. */
 class Player {
@@ -421,19 +439,22 @@ class Player {
   private activity?: Activity
   private began = 0
   private from?: Frame
-  private last?: Frame
   private units = CLOSE
   private wasUnits = CLOSE
   private mood = ""
   private nextMood = ""
   private changed = -1
 
-  constructor(private readonly studio: Studio) {
+  /** `last` is how Pixel was standing before it got to work. */
+  constructor(
+    private readonly studio: Studio,
+    private last: Frame
+  ) {
     studio.add(this.model)
   }
 
   play(activity: Activity | undefined, now: number) {
-    if (this.last && activity === this.activity) return
+    if (this.began && activity === this.activity) return
     this.from = this.last
     this.wasUnits = this.units
     this.activity = activity
@@ -456,7 +477,8 @@ class Player {
     const k = still ? 1 : smoothstep(age, 0, BLEND)
 
     // A new expression arrives behind a quick blink, so faces never flick.
-    const wants = activity?.mood ?? wish.mood
+    const ease = activity ? undefined : resting(now, wish)
+    const wants = activity?.mood ?? moodAtEase(wish, ease!)
     const mood = typeof wants === "string" ? wants : wants(t)
     if (mood !== this.nextMood) {
       this.nextMood = mood
@@ -471,7 +493,7 @@ class Player {
     model.setLook(wish.path, wish.color)
     model.setFace(faceFor(this.mood), 1 - Math.max(blink, swap))
 
-    const base = activity?.at(t) ?? { turn: REST_TURN }
+    const base = activity?.at(t) ?? ease!.frame
     stage.frame(activity?.scene, base.x)
     this.last = stage.play(activity?.scene, t, still ? 0 : dt, {
       live: !still,
@@ -482,7 +504,13 @@ class Player {
     stage.look(BOLD, studio.dark)
     // Step back to make room for the props, and in again afterwards.
     this.units = lerp(this.wasUnits, activity ? WIDE : CLOSE, k)
-    studio.aimSquare(this.units, lerp(55, 54, k))
+    // 0 up close, 1 with room for props.
+    const back = (this.units - CLOSE) / (WIDE - CLOSE)
+    studio.aimSquare(
+      this.units,
+      lerp(MIDDLE, 0, back),
+      lerp(heightAtEase(this.last), 54, back)
+    )
     studio.shoot(model, canvas)
     if (still) return NEVER
     return activity?.once && age > activity.once + 0.5 ? NEVER : 0

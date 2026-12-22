@@ -91,6 +91,7 @@ export function mixFrames(a: Frame, b: Frame, k: number): Frame {
         aim: from.aim.map((v, i) => lerp(v, to.aim[i], k)) as Reach["aim"],
         from: blend(from.from, to.from, k),
         root: blend(from.root, to.root, k),
+        bow: lerp(from.bow ?? 0, to.bow ?? 0, k),
       }
     } else out[key] = lerp(a[key], b[key], k)
   }

@@ -736,6 +736,8 @@ export interface PixelAvatarProps {
   activity?: PixelActivity
   /** Selected/current agent. */
   active?: boolean
+  /** Strikes one pose and keeps it, picked by this. */
+  pose?: string
   /** Live emotive mood override (e.g. from Jev stream on Main Ditto). */
   mood?: ChatEmoteMood
 }
@@ -813,7 +815,8 @@ export default function PixelAvatar(props: PixelAvatarProps) {
               ? (props.activity ?? "thinking")
               : undefined,
             awake: !!props.active,
-            seed: (fnv1a(props.id || "main") % 137) / 10,
+            posed: props.pose !== undefined && !props.active,
+            seed: (fnv1a(props.pose || props.id || "main") % 9973) / 10,
           }}
           visible={visible()}
         />

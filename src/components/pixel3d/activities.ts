@@ -345,23 +345,6 @@ const ACTIVITIES: Activity[] = [
     at: () => ({}),
   },
   {
-    id: "idle",
-    kind: "other",
-    mood: faces(
-      14,
-      [0, "happy"],
-      [6, "smirk"],
-      [8.4, "happy"],
-      [11.5, "cozy"],
-      [13, "happy"]
-    ),
-    at: (t) => ({
-      turn: 15 * hold(t % 14, 6, 6.6, 7.8, 8.4),
-      lean: 2 * hold(t % 14, 11.4, 11.9, 12.6, 13.1),
-      squash: 0.012 * wave(t, 4),
-    }),
-  },
-  {
     id: "offline",
     kind: "other",
     mood: "sleepy",

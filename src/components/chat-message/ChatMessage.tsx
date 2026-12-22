@@ -1330,6 +1330,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                                 agentId={
                                                   props.respondingAgent?.id
                                                 }
+                                                replyId={props.menuProps.id}
                                                 graphId={props.kgID}
                                                 sessionId={props.sessionId}
                                                 streaming={isStreaming()}

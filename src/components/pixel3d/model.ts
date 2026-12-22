@@ -483,6 +483,8 @@ export type Reach = {
   from?: number
   /** Direction the arm grows from. Defaults to a little outside `phi`. */
   root?: number
+  /** Sticks the elbow out this much further. */
+  bow?: number
 }
 
 type Limb = {
@@ -759,6 +761,14 @@ export class PixelModel {
     return trail.x
   }
 
+  /** Lets go of any leftover swing, so a pose looks the same every time. */
+  settle() {
+    for (const { trail } of [...this.arms, ...this.legs]) {
+      trail.set = false
+      trail.v = 0
+    }
+  }
+
   pose(
     s: RigState,
     opts: {
@@ -876,8 +886,9 @@ export class PixelModel {
         out.set(side * Math.sin(root), 0, Math.cos(root))
         elbow.copy(out).multiplyScalar(wide).setY(rootY)
         v0.lerp(other.copy(elbow).addScaledVector(out, -ARM.root), to.w)
-        v1.lerp(other.copy(elbow).addScaledVector(out, 10), to.w)
-        v2.lerp(other.copy(hand).addScaledVector(dir, -11), to.w)
+        const bow = to.bow ?? 0
+        v1.lerp(other.copy(elbow).addScaledVector(out, 10 + bow), to.w)
+        v2.lerp(other.copy(hand).addScaledVector(dir, -11 - bow), to.w)
         v3.lerp(hand, to.w)
       }
       const touch = side < 0 ? opts.touch?.l : opts.touch?.r

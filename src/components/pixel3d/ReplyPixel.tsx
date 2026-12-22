@@ -20,6 +20,8 @@ const MOOD_HOLD_MS = 7500
 export default function ReplyPixel(props: {
   /** The agent that wrote the reply, when it isn't the chat's own. */
   agentId?: string
+  /** Gives each reply its own pose. */
+  replyId?: string
   graphId?: string
   sessionId?: string
   streaming?: boolean
@@ -68,6 +70,7 @@ export default function ReplyPixel(props: {
         pixelLook={look()}
         hideProp
         active={fresh()}
+        pose={props.replyId ?? ""}
         working={props.streaming}
         activity={activity()}
         mood={mood()}
