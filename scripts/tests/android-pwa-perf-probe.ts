@@ -345,7 +345,7 @@ async function measureOneRun(
     const agentButtons = page
       .locator('.bot-row button, [data-testid*="agent-row"] button, nav button')
       .filter({
-        hasNotText: /New agent|Settings|Memory|Files/i,
+        hasNotText: /New agent|Settings|Memory|Memories|Files/i,
       })
     const count = await agentButtons.count()
     let targetIdx = -1
