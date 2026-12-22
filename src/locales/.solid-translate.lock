@@ -80161,6 +80161,30 @@
     "Read YouTube reports and optionally upload, edit and schedule videos.": {
       "hash": "3defbeb7dca5544f",
       "source": "Read YouTube reports and optionally upload, edit and schedule videos."
+    },
+    "Ditto Desktop's built-in browser now supports Widevine DRM, so supported streaming services can play protected videos.": {
+      "source": "Ditto Desktop's built-in browser now supports Widevine DRM, so supported streaming services can play protected videos.",
+      "hash": "43fd932428453951"
+    },
+    "Play video that uses Widevine DRM": {
+      "source": "Play video that uses Widevine DRM",
+      "hash": "fc81124c14b1fec5"
+    },
+    "Watch streaming video on desktop": {
+      "source": "Watch streaming video on desktop",
+      "hash": "3babc28459df2a41"
+    },
+    "After signing in to an official MCP connector, its status now refreshes automatically when you return. Chat and Settings can show whether the connection is ready without requiring a page reload.": {
+      "hash": "faeca1a567a6d1e6",
+      "source": "After signing in to an official MCP connector, its status now refreshes automatically when you return. Chat and Settings can show whether the connection is ready without requiring a page reload."
+    },
+    "Check official MCP connections without reloading": {
+      "hash": "dbebeabf432918c5",
+      "source": "Check official MCP connections without reloading"
+    },
+    "See connector status update after sign-in": {
+      "hash": "74cdbbf6e8a6a4b3",
+      "source": "See connector status update after sign-in"
     }
   }
 }
