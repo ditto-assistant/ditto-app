@@ -1660,6 +1660,17 @@ html .product-shell.studio-shell .settings-header-trigger {
     gap: 10px;
   }
 }
+/* Keep the Space name readable beside the phone bar actions. */
+@media (max-width: 359px) {
+  .studio-shell
+    .shell-header[data-compact-agent-header="true"]
+    .header-title-pill:has(.chat-space-label) {
+    padding-inline: 5px;
+  }
+  .header-title-pill:has(.chat-space-label) .studio-chat-logo {
+    display: none;
+  }
+}
 @media (max-width: 360px) {
   .studio-shell.product-shell .shell-header[data-device] {
     padding-inline: 8px;
