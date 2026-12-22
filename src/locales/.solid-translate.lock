@@ -80641,6 +80641,54 @@
     "Connect Google Super or choose individual services": {
       "hash": "45a042f808125763",
       "source": "Connect Google Super or choose individual services"
+    },
+    "A quicker-loading app": {
+      "source": "A quicker-loading app",
+      "hash": "7bed5f49ccbca0d2"
+    },
+    "Get started faster": {
+      "source": "Get started faster",
+      "hash": "5e08804037150e70"
+    },
+    "The app now loads less code before it appears. The rich message editor, approval cards, voice recorder, and dialogs load when needed, while your draft, selection, and focus stay in place as the editor becomes available.": {
+      "source": "The app now loads less code before it appears. The rich message editor, approval cards, voice recorder, and dialogs load when needed, while your draft, selection, and focus stay in place as the editor becomes available.",
+      "hash": "abe35f074211393d"
+    },
+    "Add Google Super": {
+      "hash": "598ce9f2b96d0d3a",
+      "source": "Add Google Super"
+    },
+    "Choose Google Super or individual services": {
+      "hash": "adc929a2cc4e98df",
+      "source": "Choose Google Super or individual services"
+    },
+    "Google Super connects Gmail, Calendar, Drive and more through Composio in one sign-in. For less access, choose just Gmail or Calendar. You can skip this step.": {
+      "hash": "1979b9d43a0876c9",
+      "source": "Google Super connects Gmail, Calendar, Drive and more through Composio in one sign-in. For less access, choose just Gmail or Calendar. You can skip this step."
+    },
+    "Google Super is connected.": {
+      "hash": "7c708e6733e06f75",
+      "source": "Google Super is connected."
+    },
+    "Keep individual services": {
+      "hash": "48912aa2226d501c",
+      "source": "Keep individual services"
+    },
+    "Set up Google during onboarding": {
+      "hash": "d96f0e8d78a11d45",
+      "source": "Set up Google during onboarding"
+    },
+    "Show Google Super": {
+      "hash": "e7769d3e22e98de0",
+      "source": "Show Google Super"
+    },
+    "When setting up email and calendar, you can now start with Google Super to connect Gmail, Calendar, Drive, and more in one sign-in, or choose just Gmail or Calendar. Connecting is optional.": {
+      "hash": "d254568d67a5cf62",
+      "source": "When setting up email and calendar, you can now start with Google Super to connect Gmail, Calendar, Drive, and more in one sign-in, or choose just Gmail or Calendar. Connecting is optional."
+    },
+    "Your individual connections stay active for existing workflows. Use the same Google account to combine matching actions in search. Keep separate accounts for work and personal use.": {
+      "hash": "78e10e13365ee803",
+      "source": "Your individual connections stay active for existing workflows. Use the same Google account to combine matching actions in search. Keep separate accounts for work and personal use."
     }
   }
 }
