@@ -80733,6 +80733,18 @@
     "The Search panel now announces the highlighted result and the result count to assistive technology, making it easier to follow your place as results load across sections.": {
       "source": "The Search panel now announces the highlighted result and the result count to assistive technology, making it easier to follow your place as results load across sections.",
       "hash": "ab8bf0e38eb4e3be"
+    },
+    "Consistent memory labels": {
+      "hash": "4e05645651b196b0",
+      "source": "Consistent memory labels"
+    },
+    "Find Memories under one name": {
+      "hash": "00237736b05c3939",
+      "source": "Find Memories under one name"
+    },
+    "The top bar and menu entries now call the page Memories, matching its heading, sidebar label, and browser tab.": {
+      "hash": "9c4092b59be03cda",
+      "source": "The top bar and menu entries now call the page Memories, matching its heading, sidebar label, and browser tab."
     }
   }
 }
