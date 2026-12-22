@@ -210,6 +210,7 @@ interface RegisterLocalBrowserOptions {
   onAutonomousSocialOriginsChange?: (origins: string[]) => void
   trustedSender: (event: IpcMainInvokeEvent) => boolean
   isAppContents: (contents: WebContents) => boolean
+  waitForWidevineReady?: () => Promise<void>
   openExternal?: (url: string) => Promise<void>
   logError: (message: string, error?: unknown) => void
 }
@@ -575,6 +576,7 @@ export function registerLocalBrowser(
             return result.response === 1
           },
           isAutomationDriving: () => automationDriving,
+          waitForWidevineReady: options.waitForWidevineReady,
           confirmExtensionInstall: async (details?: {
             id?: string
             localizedName?: string

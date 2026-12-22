@@ -24,5 +24,5 @@ codesign --verify --deep --strict "$qa/adhoc/Ditto.app"
 /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$qa/adhoc/Ditto.app" "$qa/adhoc/Ditto-1.0.1-mac-arm64.zip"
 node scripts/desktop-update-metadata.mjs 1.0.1 "$qa/adhoc/Ditto-1.0.1-mac-arm64.zip" "$qa/adhoc/latest-mac.yml"
 rm -f "$APPLE_API_KEY"
-unset CSC_LINK CSC_KEY_PASSWORD APPLE_API_KEY APPLE_API_KEY_ID APPLE_API_ISSUER
+unset CSC_LINK CSC_KEY_PASSWORD APPLE_API_KEY APPLE_API_KEY_ID APPLE_API_ISSUER CASTLABS_EVS_ACCOUNT_NAME CASTLABS_EVS_PASSWORD EVS_ACCOUNT_NAME EVS_PASSWD
 node scripts/tests/desktop-signed-update-qa.mjs "$qa"
