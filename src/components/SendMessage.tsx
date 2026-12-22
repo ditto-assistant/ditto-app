@@ -9421,6 +9421,23 @@ export default function SendMessage(props: SendMessageProps) {
         ordinaryFiles = files.filter((_, i) => types[i] === null && !skills[i])
         if (!ordinaryFiles.length) return
       }
+      // Only offer ordinary JSON to the text attachment path after the
+      // history detector has reserved exports and uncertain matches.
+      ordinaryFiles = ordinaryFiles.map((file) =>
+        /\.json$/i.test(file.name) &&
+        [
+          "",
+          "application/json",
+          "text/json",
+          "text/plain",
+          "application/octet-stream",
+        ].includes(file.type)
+          ? new File([file], file.name + ".md", {
+              type: "text/markdown",
+              lastModified: file.lastModified,
+            })
+          : file
+      )
     }
     const routing = routeAttachmentFiles(
       ordinaryFiles,
