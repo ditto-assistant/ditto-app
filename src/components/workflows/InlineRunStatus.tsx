@@ -100,7 +100,7 @@ export const InlineRunStatus: Component<{
     return {
       summary: step?.name || t(msg("Running…")),
       detail: previous
-        ? t(msg("Completed {{step}}"), { step: previous.name })
+        ? `✓ ${previous.name}`
         : known
           ? undefined
           : t(msg("Workflow in progress")),
@@ -255,7 +255,7 @@ export const InlineRunStatus: Component<{
         <div
           class={[
             "flex-wrap items-center justify-between gap-x-2 gap-y-1",
-            { flex: !hideHeader() },
+            { flex: !hideHeader(), "mt-2": !!progress() },
           ]}
           hidden={hideHeader()}
         >
