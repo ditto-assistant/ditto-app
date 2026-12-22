@@ -81321,6 +81321,18 @@
     "Your weekly limit is temporarily lifted while an override is active.": {
       "hash": "a53f1a2e5b559b97",
       "source": "Your weekly limit is temporarily lifted while an override is active."
+    },
+    "Find To-dos in Tools": {
+      "hash": "57d47e1db985f6eb",
+      "source": "Find To-dos in Tools"
+    },
+    "Open To-dos from the Tools launcher": {
+      "hash": "b59007b7098917c9",
+      "source": "Open To-dos from the Tools launcher"
+    },
+    "To-dos now live in the Tools launcher instead of a separate sidebar row. They appear there after onboarding reveals your workspace.": {
+      "hash": "d28eb38275e4d7d0",
+      "source": "To-dos now live in the Tools launcher instead of a separate sidebar row. They appear there after onboarding reveals your workspace."
     }
   }
 }
