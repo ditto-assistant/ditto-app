@@ -40,6 +40,9 @@ vi.mock("@/hooks/useComposioApps", () => ({
   useComposioApps: () => ({ isPending: true }),
   useConnectComposioApp: () => composio,
 }))
+vi.mock("@/hooks/useMCPServers", () => ({
+  useMCPServersList: () => ({ isPending: true, isPlaceholderData: true }),
+}))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "new-account" }) }),
 }))

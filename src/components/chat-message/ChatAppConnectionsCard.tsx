@@ -19,6 +19,8 @@ import { Button } from "@/components/ui/button"
 import { Check, Plug } from "@/components/shell/AppIcons"
 import { useAuth } from "@/hooks/useAuth"
 import { useComposioApps } from "@/hooks/useComposioApps"
+import { useMCPServersList } from "@/hooks/useMCPServers"
+import { officialMcpAppStatus } from "@/components/apps/officialMcpApps"
 import {
   pendingComposioAppConnect,
   pendingComposioAppReconnect,
@@ -187,6 +189,56 @@ function CardBody(props: {
     limit: 5,
     enabled: slugs().length > 0,
   }))
+  const brandedMcpConnectorIds = createMemo(() =>
+    [
+      ...new Set(
+        props.apps
+          .filter(
+            (app) => app.source === "ditto" && app.slug.startsWith("mcp-")
+          )
+          .map((app) => app.slug.slice("mcp-".length))
+          .filter(Boolean)
+      ),
+    ].sort()
+  )
+  const mcpServers = useMCPServersList(
+    () => brandedMcpConnectorIds().length > 0,
+    {
+      refetchOnMount: "always",
+      refetchOnWindowFocus: "always",
+    }
+  )
+  const liveBrandedMcpStatuses = createMemo(() => {
+    void user()?.uid
+    const ids = brandedMcpConnectorIds()
+    const statuses = new Map<string, string>()
+    if (
+      ids.length === 0 ||
+      !user()?.uid ||
+      mcpServers.isPending ||
+      mcpServers.isPlaceholderData
+    ) {
+      return statuses
+    }
+    const servers = queryData(mcpServers)?.servers ?? []
+    for (const id of ids) {
+      const matches = servers.filter((server) => server.connector?.id === id)
+      const best =
+        matches.find(
+          (server) =>
+            officialMcpAppStatus(server, server.connector) === "connected"
+        ) ??
+        matches.find((server) => server.config.auth_type === "oauth") ??
+        matches[0]
+      if (!best) {
+        statuses.set(`mcp-${id}`, "available")
+        continue
+      }
+      const next = officialMcpAppStatus(best, best.connector)
+      statuses.set(`mcp-${id}`, next === "attention" ? "needs_attention" : next)
+    }
+    return statuses
+  })
   const liveApps = createMemo(() => {
     void user()?.uid
     const selected = slugs()
@@ -224,8 +276,13 @@ function CardBody(props: {
     }
   }
   const effectiveStatus = (app: ChatAppDiscoveryApp): string => {
-    if (app.source !== "composio")
-      return setup?.status(app.slug) ?? app.connectionStatus
+    if (app.source !== "composio") {
+      return (
+        setup?.status(app.slug) ??
+        liveBrandedMcpStatuses().get(app.slug) ??
+        app.connectionStatus
+      )
+    }
     const current =
       liveApps().get(app.slug)?.connectionStatus ?? app.connectionStatus
     const uid = user()?.uid
@@ -375,7 +432,11 @@ function CardBody(props: {
                       </Button>
                     </Match>
                     <Match
-                      when={!inSetup() && app.connectionStatus === "available"}
+                      when={
+                        !inSetup() &&
+                        status() === "available" &&
+                        app.connectionStatus === "available"
+                      }
                     >
                       <Button
                         as="a"

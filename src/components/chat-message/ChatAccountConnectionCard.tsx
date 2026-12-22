@@ -405,7 +405,10 @@ function McpServerSignInButton(props: {
   const desktopSystemBrowserOAuth = useCachedFeature(
     FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH
   )
-  const servers = useMCPServersList()
+  const servers = useMCPServersList(true, {
+    refetchOnMount: "always",
+    refetchOnWindowFocus: "always",
+  })
   const [busy, setBusy] = createSignal(false)
   const server = () =>
     queryData(servers)?.servers.find((each) => each.id === props.serverId)
@@ -438,7 +441,7 @@ function McpServerSignInButton(props: {
         popup.location.href = authorizationURL
         stopWatch?.()
         stopWatch = watchOAuthCompletion({
-          refresh: () => void servers.refetch(),
+          refresh: () => servers.refetch(),
           isComplete: connected,
           onComplete: () => {
             stopWatch = undefined
