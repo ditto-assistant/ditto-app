@@ -4321,6 +4321,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               | "fuzzy_match"
               | "entity_timeline"
               | "temporal_anchor"
+              | "taxonomic_match"
+              | "canonical_gloss"
             bridgeTerm?: string
             linkedDate?: string
             temporalState?: "current" | "historical" | "superseded" | "rival"
