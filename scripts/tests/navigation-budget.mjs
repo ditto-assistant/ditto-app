@@ -352,6 +352,39 @@ try {
     }
     assert.ok(median <= medianLimit, group + " median paint outside budget")
   }
+
+  // A reload can replay a remote turn after the Library restored a file.
+  // Wait for the response indicator so a dropped frame cannot pass this check.
+  await page.goto(origin)
+  await page.waitForFunction(() => window.__dittoSimulator)
+  await page.locator(".bot-primary__card").waitFor()
+  await page.evaluate(() =>
+    window.__dittoSimulator.openFilesPreview("sim-artifact-markdown", "main")
+  )
+  const memo = page.locator('[contenteditable="true"]').filter({
+    hasText: "Ship workspace import in stages",
+  })
+  await memo.waitFor({ timeout: 5000 })
+  const accepted = await page.evaluate(() =>
+    window.__dittoSimulator.emitChatFrame({
+      type: "stream.start",
+      topic: "thread:sim-user-001\x00main",
+      threadID: "main",
+      agentID: "main",
+      graphID: "",
+      streamID: "remote-stream",
+      turnID: "remote-turn",
+      messageID: "remote-turn",
+      content: "Remote request",
+      seq: 1,
+    })
+  )
+  assert.ok(accepted, "Simulator did not accept the remote turn")
+  await page
+    .getByText("Ditto is responding…", { exact: true })
+    .first()
+    .waitFor({ timeout: 5000 })
+  assert.ok(await memo.isVisible(), "Remote reply displaced the open file")
 } finally {
   await browser?.close()
   await server.close()

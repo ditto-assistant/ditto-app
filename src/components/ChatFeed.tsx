@@ -1643,8 +1643,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     (pendingId, prevPendingId) => {
       if (!pendingId && prevPendingId) settledForTurnKey = undefined
       if (pendingId && !prevPendingId) {
-        // Leave the New Chat surface when user sends a message.
-        setMainSurface("chat")
         // A command-driven send streams under a `remote-<turnID>` id too;
         // the slot's localSend mark is what tells it from another device.
         // Only a send from here moves the feed; another device's stream
@@ -1656,6 +1654,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
           localSend: streamingAssistant()?.localSend,
           composerFocused: isComposerFocused(),
         })
+        // A socket replay can arrive after Files has restored a document.
+        // Only a send from this device should bring chat to the front.
+        if (!isRemote) setMainSurface("chat")
         // Before the scroll owner exists the localSend effect below
         // settles the turn once it does.
         if (
