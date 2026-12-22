@@ -106,6 +106,8 @@ export default function WorkspaceStrip(props: WorkspaceStripProps) {
   const canSeeTodos = useFeature("todo_boards")
   const canSeeTemplates = useFeature(FLAG_SPACE_TEMPLATES)
   const [createOpen, setCreateOpen] = createSignal(false)
+  // Controlled so the phone sheet's close button can dismiss the menu.
+  const [menuOpen, setMenuOpen] = createSignal(false)
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let triggerRef: HTMLButtonElement | undefined
 
@@ -210,7 +212,12 @@ export default function WorkspaceStrip(props: WorkspaceStripProps) {
     >
       {/* Non-modal so the New Space dialog owns #root isolation cleanly when
           opened from this menu (matching ThreadRowMenu and StudioAccount). */}
-      <DropdownMenu modal={false} placement={props.placement ?? "bottom-start"}>
+      <DropdownMenu
+        modal={false}
+        open={menuOpen()}
+        onOpenChange={setMenuOpen}
+        placement={props.placement ?? "bottom-start"}
+      >
         <DropdownMenuTrigger
           ref={triggerRef}
           class="workspace-trigger"
@@ -239,6 +246,24 @@ export default function WorkspaceStrip(props: WorkspaceStripProps) {
             if (createOpen()) event.preventDefault()
           }}
         >
+          {/* Phones show the menu as a full-screen sheet (app.css); this
+              header gives it a title and a close target. Hidden elsewhere. */}
+          <div class="workspace-menu-header">
+            <span class="workspace-menu-title">
+              <T>Spaces</T>
+            </span>
+            <button
+              type="button"
+              class="workspace-menu-close"
+              aria-label={t(msg("Close"))}
+              onClick={() => {
+                setMenuOpen(false)
+                triggerRef?.focus({ preventScroll: true })
+              }}
+            >
+              <BrandIcon name="close" />
+            </button>
+          </div>
           <div class="workspace-menu-list">
             <Show when={directory.workspaces().length === 0}>
               <div class="workspace-menu-status">

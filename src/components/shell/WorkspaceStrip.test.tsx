@@ -239,6 +239,22 @@ describe("WorkspaceStrip", () => {
     ).not.toBeInTheDocument()
   })
 
+  it("closes from the sheet header's close button", () => {
+    render(() => <WorkspaceStrip />)
+    openMenu()
+
+    const menu = screen.getByRole("menu")
+    fireEvent.click(within(menu).getByRole("button", { name: "Close" }))
+    flush()
+    vi.runAllTimers()
+    flush()
+
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: /^Memory: Personal Space/ })
+    ).toHaveAttribute("aria-expanded", "false")
+  })
+
   it("groups personal and shared memories in the dropdown", () => {
     render(() => <WorkspaceStrip />)
     openMenu()
