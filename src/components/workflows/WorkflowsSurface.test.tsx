@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
 import WorkflowsSurface from "./WorkflowsSurface"
+import { runSettingsEscapeStep } from "@/lib/settingsEscapeStep"
 import { toast } from "@/lib/toast"
 import { openWorkflowTarget } from "./workflowNavigation"
 import { DittoHTTPError } from "@/types/errors"
@@ -354,6 +355,8 @@ vi.mock("./WorkflowEditor", () => ({
     entry?: string
     seedDraftId?: string
     starters?: () => unknown
+    seedPrompt?: string
+    onDescription?: (text: string) => void
     onCreated?: (recipeId: string) => void
     onDone: () => void
   }) => (
@@ -368,6 +371,11 @@ vi.mock("./WorkflowEditor", () => ({
       <button type="button" onClick={() => props.onDone()}>
         Editor cancels
       </button>
+      <textarea
+        aria-label="Describe it"
+        value={props.seedPrompt ?? ""}
+        onInput={(e) => props.onDescription?.(e.currentTarget.value)}
+      />
       <pre data-testid="editor-seed">
         {JSON.stringify({
           steps: props.seedSteps?.length ?? 0,
@@ -1044,6 +1052,41 @@ describe("WorkflowsSurface row actions", () => {
         screen.getByRole("button", { name: "New workflow" })
       )
     )
+  })
+
+  it("backs out of a new workflow on Escape and keeps what was typed", async () => {
+    renderSurface(
+      new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    )
+    const open = async () => {
+      const button = await screen.findByRole("button", {
+        name: "New workflow",
+      })
+      button.focus()
+      fireEvent.click(button)
+      flush()
+      return screen.findByLabelText<HTMLTextAreaElement>("Describe it")
+    }
+
+    // Nothing is open, so Escape is left to Settings.
+    await screen.findByRole("button", { name: "New workflow" })
+    expect(runSettingsEscapeStep()).toBe(false)
+
+    fireEvent.input(await open(), { target: { value: "Email me on Mondays" } })
+    expect(runSettingsEscapeStep()).toBe(true)
+    flush()
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "New workflow" })
+      )
+    )
+    expect(runSettingsEscapeStep()).toBe(false)
+
+    // Reopening has the description; Cancel lets it go.
+    expect((await open()).value).toBe("Email me on Mondays")
+    fireEvent.click(screen.getByRole("button", { name: "Editor cancels" }))
+    flush()
+    expect((await open()).value).toBe("")
   })
 
   it("lands on the live run after Run now", async () => {

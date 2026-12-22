@@ -238,6 +238,7 @@ import {
 } from "@/lib/inferenceTrace"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
 import { yieldEscapeToFilledField } from "@/lib/fieldOwnsEscape"
+import { runSettingsEscapeStep } from "@/lib/settingsEscapeStep"
 import { useChatSocket } from "@/contexts/ChatSocketContext"
 import { useLiveMode } from "@/contexts/LiveModeContext"
 import {
@@ -3158,6 +3159,9 @@ const SettingsEscapeHotkey: Component = () => {
       // workflow description or a search survives (DITTO-4195).
       if (yieldEscapeToFilledField(event)) return
       event.preventDefault()
+      // A view opened inside the page (New workflow) backs out to the page
+      // before Escape leaves Settings (DITTO-4216).
+      if (runSettingsEscapeStep()) return
       track("settings", {
         action: "close",
         context: "surface",
