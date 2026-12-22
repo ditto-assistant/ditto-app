@@ -102,6 +102,7 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
   const [items, setItems] = createSignal<Awaited<
     ReturnType<Session["list"]>
   > | null>(null)
+  const [unsupported, setUnsupported] = createSignal<string>()
   const [draft, setDraft] = createSignal<Draft>()
   const [name, setName] = createSignal("")
   const [value, setValue] = createSignal("")
@@ -122,6 +123,7 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
   let timeout: ReturnType<typeof setTimeout> | undefined
   const reset = () => {
     setDraft(undefined)
+    setUnsupported(undefined)
     setValue("")
     setName("")
     setEditing(undefined)
@@ -476,7 +478,12 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
                               void run(async (active) => {
                                 const raw = await active.reveal(row.id)
                                 if (session !== active) return
-                                readProfile(raw)
+                                try {
+                                  readProfile(raw)
+                                } catch {
+                                  setUnsupported(row.id)
+                                  return
+                                }
                                 reset()
                                 setDraft({
                                   kind: kind(),
@@ -490,6 +497,11 @@ function VaultItems(props: { uid: string; onSecurity: () => void }) {
                             {kind()} · <T>Manage</T>
                           </Button>
                         )}
+                      </Show>
+                      <Show when={unsupported() === row.id}>
+                        <p role="alert">
+                          <T>This item cannot be edited on this device.</T>
+                        </p>
                       </Show>
                       <Show
                         when={removing() === row.id}

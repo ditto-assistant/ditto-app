@@ -54,16 +54,26 @@ it("asks for an address draft without values and waits for review before saving"
     .mockResolvedValueOnce(directory)
     .mockResolvedValueOnce({ shares: [], invites: [] })
     .mockResolvedValueOnce({ messageID: "m" })
-    .mockResolvedValueOnce({
-      items: [{ output: [{ type: "text", content: "City: Boston" }] }],
-    })
+    .mockImplementationOnce(async () => ({
+      items: [
+        {
+          agentSaved: false,
+          authorUID: "u",
+          sessionID: "thread",
+          input: [
+            { type: "text", content: request.mock.calls[3][2].body.content },
+          ],
+          output: [{ type: "text", content: "City: Boston" }],
+        },
+      ],
+    }))
   mount(false)
   fireEvent.click(await screen.findByRole("checkbox"))
   flush()
   fireEvent.click(screen.getByText("Request draft"))
   await screen.findByText(/Draft requested/)
   expect(request.mock.calls[3][2].body.content).not.toContain("Home")
-  fireEvent.click(screen.getByText("Review latest reply"))
+  fireEvent.click(screen.getByText("Review draft"))
   await screen.findByDisplayValue("Boston")
   expect(save).not.toHaveBeenCalled()
   fireEvent.click(screen.getByText("Save item"))

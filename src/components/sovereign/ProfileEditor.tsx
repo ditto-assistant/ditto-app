@@ -12,7 +12,7 @@ import {
   templates,
 } from "@/lib/sovereign/profiles"
 import {
-  latestReply,
+  draftReply,
   personalAgents,
   type Recipient,
   recipientKey,
@@ -43,7 +43,10 @@ export function ProfileEditor(props: {
       ? stored.fields
       : templates[kind].map((label) => ({
           label,
-          value: stored.fields.find((f) => f.label === label)?.value ?? "",
+          value:
+            stored.fields.find(
+              (f) => f.label.toLowerCase() === label.toLowerCase()
+            )?.value ?? "",
         }))
   const [fields, setFields] = createSignal(initial)
   const [name, setName] = createSignal(props.draft.name)
@@ -90,11 +93,16 @@ export function ProfileEditor(props: {
     })
   const update = (i: number, patch: Partial<Profile["fields"][number]>) =>
     setFields((prev) => prev.map((f, j) => (i === j ? { ...f, ...patch } : f)))
+  const [pending, setPending] = createSignal<{
+    recipient: string
+    prompt: string
+  }>()
   const ask = () =>
     run(async () => {
       const target = agent()
       if (!target || !allowed().includes(recipient())) return
-      await requestDraft(
+      setPending(undefined)
+      const prompt = await requestDraft(
         {
           uid: props.uid,
           agent: target,
@@ -104,17 +112,28 @@ export function ProfileEditor(props: {
         },
         kind
       )
-      if (current())
-        setStatus(
-          "Draft requested. Once the agent answers, review its latest reply."
-        )
+      if (current()) {
+        setPending({ recipient: recipientKey(target), prompt })
+        setStatus("Draft requested. Review the draft when the agent answers.")
+      }
     })
   const importReply = () =>
     run(async () => {
       const target = agent()
       if (!target || !allowed().includes(recipient())) return
-      const reply = await latestReply(props.uid, target, controller.signal)
+      const request = pending()
+      if (!request || request.recipient !== recipientKey(target)) return
+      const reply = await draftReply(
+        props.uid,
+        target,
+        controller.signal,
+        request.prompt
+      )
       if (!current()) return
+      if (!reply) {
+        setStatus("No matching draft yet. Try again after the agent replies.")
+        return
+      }
       const next = proposal(kind, reply, fields())
       if (!next) {
         setStatus("No matching fields in the latest reply.")
@@ -316,7 +335,7 @@ export function ProfileEditor(props: {
                     </T>
                   }
                 >
-                  <T>The latest reply will replace the note draft.</T>
+                  <T>The requested draft will replace the note draft.</T>
                 </Show>
               </p>
               <p class="text-sm text-muted-foreground">
@@ -329,8 +348,12 @@ export function ProfileEditor(props: {
                 <Button variant="outline" onClick={() => void ask()}>
                   <T>Request draft</T>
                 </Button>
-                <Button variant="outline" onClick={() => void importReply()}>
-                  <T>Review latest reply</T>
+                <Button
+                  disabled={pending()?.recipient !== recipient()}
+                  variant="outline"
+                  onClick={() => void importReply()}
+                >
+                  <T>Review draft</T>
                 </Button>
               </div>
               <Show

@@ -26,6 +26,7 @@ import {
   profileKind,
   readProfile,
   templates,
+  validLabels,
 } from "@/lib/sovereign/profiles"
 import { openSecretSession } from "@/lib/sovereign/secrets"
 import type { UnlockRequest } from "@/lib/sovereign/unlock"
@@ -174,9 +175,7 @@ export default function ChatVault(props: {
   const valid = () =>
     !!name().trim() &&
     !!task().trim() &&
-    labels().length > 0 &&
-    labels().length <= 32 &&
-    labels().every((l) => l.length <= 80) &&
+    validLabels(labels()) &&
     (mode() === "Save" || !!picked())
   const submit = async () => {
     const active = session,
@@ -193,7 +192,8 @@ export default function ChatVault(props: {
     }
     setBusy(true)
     setError("")
-    arm()
+    clearTimeout(timer)
+    timer = setTimeout(close, 180000)
     try {
       if (mode() === "Use" && existing) {
         const selectedIndices = existingFields().flatMap((f, i) =>
@@ -233,7 +233,11 @@ export default function ChatVault(props: {
         )
     } finally {
       setBusy(false)
+      if (current()) arm()
     }
+  }
+  const activity = () => {
+    if (!busy() && current()) arm()
   }
   return (
     <Dialog
@@ -242,7 +246,12 @@ export default function ChatVault(props: {
         if (!open) close()
       }}
     >
-      <DialogContent class="max-h-[85dvh] overflow-y-auto">
+      <DialogContent
+        onInput={activity}
+        onPointerDown={activity}
+        onKeyDown={activity}
+        class="max-h-[85dvh] overflow-y-auto"
+      >
         <DialogHeader>
           <DialogTitle>
             <T>Vault in chat</T>

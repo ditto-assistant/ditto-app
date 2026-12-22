@@ -149,3 +149,22 @@ it("cancels an outstanding write when leaving the chat", async () => {
   expect(close).toHaveBeenCalledOnce()
   expect(save).not.toHaveBeenCalled()
 })
+it("blocks duplicate labels before sending custom fields", async () => {
+  const { posted } = await mount()
+  fireEvent.change(screen.getByRole("combobox"), {
+    target: { value: "Custom fields" },
+  })
+  flush()
+  fireEvent.input(screen.getByLabelText("Item name"), {
+    target: { value: "Details" },
+  })
+  fireEvent.input(screen.getByLabelText(/Field names separated/), {
+    target: { value: "City, CITY" },
+  })
+  message()
+  expect(
+    (screen.getByText("Allow save").closest("button") as HTMLButtonElement)
+      .disabled
+  ).toBe(true)
+  expect(posted).toHaveLength(0)
+})

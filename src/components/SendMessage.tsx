@@ -3995,6 +3995,9 @@ export default function SendMessage(props: SendMessageProps) {
     !newThreadDraftAgentID()
   const vaultCurrent = () =>
     canOpenVault() && vaultScope() === composerScopeKey()
+  createEffect(vaultCurrent, (open) => {
+    if (!open) setVaultScope(undefined)
+  })
   /** New Thread's draft scope and the created thread's it became. */
   let createdThreadDraftMove: { from: string; to: string } | null = null
   const [replyTargetError, setReplyTargetError] = createSignal<string | null>(

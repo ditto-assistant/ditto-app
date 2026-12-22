@@ -1,8 +1,9 @@
 import { z } from "zod"
-import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+
 import {
   deliver,
   type Delivery,
+  draftReply,
   recipientKey,
   verifyRecipient,
 } from "./profileAgents"
@@ -11,54 +12,11 @@ import {
   type Kind,
   profileSource,
   readProfile,
+  validLabels,
 } from "./profiles"
 import type { openSecretSession } from "./secrets"
 
 export type VaultSession = Awaited<ReturnType<typeof openSecretSession>>
-const part = z.object({
-  type: z.string(),
-  content: z.string().nullish(),
-  truncated: z.unknown().optional(),
-  deferred: z.unknown().optional(),
-})
-const turn = z.object({
-  authorUID: z.string().optional(),
-  sessionID: z.string().optional(),
-  agentSaved: z.boolean(),
-  input: z.array(part).nullish(),
-  output: z.array(part).nullish(),
-})
-const page = z.object({ items: z.array(turn).nullish() })
-function complete(p: z.infer<typeof part>) {
-  return (
-    (p.type === "text" || p.type === "text/markdown") &&
-    !p.truncated &&
-    !p.deferred
-  )
-}
-// Never apply the latest chat response by position. Match the complete,
-// one-time prompt inside the same authenticated personal conversation.
-export function matchingAnswer(
-  rows: z.infer<typeof turn>[],
-  request: { uid: string; thread: string; prompt: string }
-) {
-  for (const row of rows) {
-    if (
-      row.agentSaved ||
-      (row.authorUID && row.authorUID !== request.uid) ||
-      (row.sessionID || "main") !== request.thread
-    )
-      continue
-    if (
-      row.input?.length !== 1 ||
-      !complete(row.input[0]) ||
-      row.input[0].content !== request.prompt
-    )
-      continue
-    if (row.output?.length === 1 && complete(row.output[0]))
-      return row.output[0].content || undefined
-  }
-}
 const patch = z
   .array(
     z
@@ -90,9 +48,11 @@ export function applyChanges(
     if (!labels.includes(field.label) || seen.has(field.label))
       throw new Error("Unexpected field")
     seen.add(field.label)
-    const index = fields.findIndex((f) => f.label === field.label)
+    const index = fields.findIndex(
+      (f) => f.label.toLowerCase() === field.label.toLowerCase()
+    )
     if (index < 0) fields.push(field)
-    else fields[index] = field
+    else fields[index] = { ...fields[index], value: field.value }
   }
   const result = encodeProfile({ fields, agents: profile.agents })
   if (!result) throw new Error("Invalid item")
@@ -127,7 +87,7 @@ export async function writeFromChat(
   const { uid, agent, signal, labels, existing, session } = input
   const key = recipientKey(agent)
   if (
-    !labels.length ||
+    !validLabels(labels) ||
     !input.task.trim() ||
     !input.name.trim() ||
     (existing && !readProfile(existing.raw).agents.includes(key))
@@ -147,24 +107,10 @@ export async function writeFromChat(
     async () =>
       !existing || (await session.reveal(existing.id)) === existing.raw
   )
-  const params = new URLSearchParams({
-    limit: "5",
-    session_id: agent.thread,
-    graph: "user_memories_" + uid,
-  })
   for (let attempt = 0; attempt < 45 && current(); attempt++) {
     await pause(signal)
     if (!current()) break
-    const result = await fetchDittoAPIOrThrow(
-      "/api/v5/users/" + encodeURIComponent(uid) + "/conversations?" + params,
-      page,
-      { expectedUserID: uid, signal, cache: "no-store" }
-    )
-    const answer = matchingAnswer(result.items ?? [], {
-      uid,
-      thread: agent.thread,
-      prompt,
-    })
+    const answer = await draftReply(uid, agent, signal, prompt)
     if (!answer) continue
     const raw = applyChanges(answer, labels, key, existing?.raw)
     await verifyRecipient(input)

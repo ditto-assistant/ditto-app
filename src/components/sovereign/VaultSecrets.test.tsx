@@ -227,3 +227,21 @@ it("creates a private address, reopens it and clears the editor on lock", async 
   flush()
   expect(screen.queryByDisplayValue("Portland")).toBeNull()
 })
+it("leaves the vault unlocked when a paired client saved an unsupported profile", async () => {
+  state.open.mockResolvedValue({
+    list: async () => [
+      { name: "Future", source: "profile:v1:Address:test", id: "future" },
+    ],
+    reveal: async () => JSON.stringify({ future: true }),
+    close: state.close,
+  })
+  mount()
+  const input = screen.getByLabelText(/Vault passphrase or recovery code/)
+  fireEvent.input(input, { target: { value: "synthetic password" } })
+  flush()
+  fireEvent.submit(input.closest("form")!)
+  fireEvent.click(await screen.findByText(/Manage/))
+  await screen.findByText("This item cannot be edited on this device.")
+  expect(screen.getByText("Delete")).toBeTruthy()
+  expect(state.close).not.toHaveBeenCalled()
+})

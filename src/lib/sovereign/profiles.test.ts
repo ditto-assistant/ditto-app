@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest"
-import { encodeProfile, proposal, shareFields } from "./profiles"
-import { latestReply, recipientKey, sendProfile } from "./profileAgents"
+import { encodeProfile, proposal, shareFields, validLabels } from "./profiles"
+import { draftReply, recipientKey, sendProfile } from "./profileAgents"
 
 const request = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/fetchDittoAPI", () => ({ fetchDittoAPIOrThrow: request }))
@@ -94,28 +94,31 @@ it("sends just the approved fields to the confirmed personal thread", async () =
   expect(opts.body.content).toContain("Portland")
   expect(opts.body.content).not.toContain("555")
 })
-it("only imports complete visible text", async () => {
-  request
-    .mockReset()
-    .mockResolvedValueOnce({
-      items: [
-        {
-          output: [
-            { type: "reasoning", content: "private" },
-            { type: "text", content: "City: Boston" },
-          ],
-        },
-      ],
-    })
-    .mockResolvedValueOnce({
-      items: [
-        { output: [{ type: "text", content: "City: Bos", truncated: true }] },
-      ],
-    })
-  expect(await latestReply("u", agent, input.signal)).toBe("City: Boston")
-  expect(await latestReply("u", agent, input.signal)).toBe("")
+it("rejects invalid field labels before drafting", () => {
+  expect(validLabels(["City", "city"])).toBe(false)
+  expect(validLabels(["A\u2028B"])).toBe(false)
+  expect(proposal("Custom fields", "A\u2028B: Portland", [])).toBeUndefined()
 })
-
+it("ignores empty feeds and unrelated or partial answers", async () => {
+  const row = {
+    agentSaved: false,
+    authorUID: "u",
+    sessionID: "t",
+    input: [{ type: "text", content: "request" }],
+    output: [{ type: "text", content: "City: Boston" }],
+  }
+  for (const data of [
+    {},
+    { items: null },
+    { items: [{ ...row, input: [] }] },
+    { items: [{ ...row, output: [{ ...row.output[0], truncated: {} }] }] },
+  ]) {
+    request.mockReset().mockResolvedValueOnce(data)
+    expect(
+      await draftReply("u", agent, input.signal, "request")
+    ).toBeUndefined()
+  }
+})
 it("does not send to a shared agent or one with a pending invite", async () => {
   for (const access of [
     { shares: [{}], invites: [] },

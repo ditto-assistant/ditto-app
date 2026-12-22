@@ -51,6 +51,14 @@ const field = z
     value: z.string().min(1).max(8192),
   })
   .strict()
+export function validLabels(labels: string[]) {
+  return (
+    labels.length > 0 &&
+    labels.length <= 32 &&
+    labels.every((label) => field.shape.label.safeParse(label).success) &&
+    new Set(labels.map((l) => l.trim().toLowerCase())).size === labels.length
+  )
+}
 const schema = z
   .object({
     fields: z.array(field).min(1).max(32),
@@ -92,7 +100,12 @@ export function proposal(
     const label = match[1].replaceAll("**", "").trim()
     const value = match[2].trim()
     const key = label.toLowerCase()
-    if (!label || !value || /^(blank|n\/a)$/i.test(value)) continue
+    if (
+      !field.shape.label.safeParse(label).success ||
+      !value ||
+      /^(blank|n\/a)$/i.test(value)
+    )
+      continue
     if (
       kind !== "Custom fields" &&
       !templates[kind].some((k) => k.toLowerCase() === key)

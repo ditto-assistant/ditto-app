@@ -1,5 +1,6 @@
 import { expect, it } from "vitest"
-import { applyChanges, matchingAnswer } from "./chatVault"
+import { applyChanges } from "./chatVault"
+import { matchingAnswer } from "./profileAgents"
 import { encodeProfile } from "./profiles"
 
 const city = { label: "City", value: "London" }
@@ -43,4 +44,14 @@ it("only accepts the scoped answer to this exact chat request", () => {
     { output: [{ type: "text", content: answer, truncated: {} }] },
   ])
     expect(matchingAnswer([{ ...row, ...changed }], request)).toBeUndefined()
+})
+
+it("keeps the original label when updating with a template", () => {
+  const current = encodeProfile({
+    agents: ["agent"],
+    fields: [{ label: "CITY", value: "London" }],
+  })!
+  expect(
+    JSON.parse(applyChanges(answer, ["City"], "agent", current)).fields
+  ).toEqual([{ label: "CITY", value: "Bath" }])
 })
