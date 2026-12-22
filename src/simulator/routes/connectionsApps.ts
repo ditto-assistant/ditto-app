@@ -854,4 +854,220 @@ export const appConnectionRoutes: SimulatorRoute[] = [
         ? { success: true }
         : failure(404, "The app or connection was not found.")
   ),
+
+  // --- Bittensor Subnet Discord Gateway ---------------------------------------
+  ...buildSimulatorBittensorDiscordRoutes(),
 ]
+
+function buildSimulatorBittensorDiscordRoutes(): SimulatorRoute[] {
+  interface SimBittensorConn {
+    id: string
+    netuid: number
+    status: string
+    challengeId: string
+    challengeRemark: string
+    challengeExpiresAt: string | null
+    agentId: string
+    mentionRoleName: string
+    mentionRoleId: string
+    onlyWhenMentioned: boolean
+    ignoreSelf: boolean
+    ignoreBots: boolean
+    includeThreads: boolean
+    debounceMs: number
+    instructions: string
+    channelId: string
+    channelName: string
+    subnetName: string
+    polls: number
+  }
+  const simConns = new Map<string, SimBittensorConn>()
+
+  const makeCommands = (netuid: number, remark: string) => ({
+    netuid,
+    remark,
+    ownerColdkeyBtcli: `btcli tx remark --remark "${remark}" -w <wallet_name> --network finney`,
+    ownerProxyNote:
+      "ProxyType::Owner excludes System.remark — use SubtensorModule.subnet_owner_remark(netuid, remark) via your Owner proxy.",
+    ownerProxyPython: `inner_call = subtensor.substrate.compose_call(call_module="SubtensorModule", call_function="subnet_owner_remark", call_params={"netuid": ${netuid}, "remark": "${remark}"})`,
+    ownerProxyBtcli: `btcli tx remark --remark "${remark}" -w <proxy_wallet_name> --proxy-for <owner_coldkey_ss58> --network finney`,
+    hardwareLedgerBtcli: `btcli tx remark --remark "${remark}" -w <wallet_name> --ledger --network finney`,
+    hardwareExtensionBtcli: `btcli tx remark --remark "${remark}" -w <wallet_name> --signer extension --network finney`,
+    pythonSdkDirect: `call = subtensor.substrate.compose_call(call_module="SubtensorModule", call_function="subnet_owner_remark", call_params={"netuid": ${netuid}, "remark": "${remark}"})`,
+  })
+
+  const serialize = (c: SimBittensorConn) => ({
+    id: c.id,
+    netuid: c.netuid,
+    status: c.status,
+    challengeId: c.challengeId,
+    challengeRemark: c.challengeRemark,
+    challengeExpiresAt: c.challengeExpiresAt,
+    signingCommands: c.challengeRemark
+      ? makeCommands(c.netuid, c.challengeRemark)
+      : null,
+    agentId: c.agentId,
+    mentionRoleName: c.mentionRoleName,
+    mentionRoleId: c.mentionRoleId,
+    onlyWhenMentioned: c.onlyWhenMentioned,
+    ignoreSelf: c.ignoreSelf,
+    ignoreBots: c.ignoreBots,
+    includeThreads: c.includeThreads,
+    debounceMs: c.debounceMs,
+    instructions: c.instructions,
+    channelId: c.channelId,
+    channelName: c.channelName,
+    subnetName: c.subnetName,
+    webhookHealth:
+      c.status === "active"
+        ? {
+            mention_role_id: c.mentionRoleId,
+            mention_role_name: c.mentionRoleName,
+            total_delivered: 4,
+            total_failed: 0,
+            consecutive_failures: 0,
+            last_delivery_at: CONNECTED_AT,
+          }
+        : null,
+  })
+
+  return [
+    route("GET", "/api/v5/users/:userId/bittensor-discord/connections", () => ({
+      connections: Array.from(simConns.values()).map(serialize),
+    })),
+    route(
+      "POST",
+      "/api/v5/users/:userId/bittensor-discord/challenges",
+      ({ body }) => {
+        const netuid = Number(body.netuid ?? 118)
+        const id = `sim-bt-sn-${netuid}`
+        const remark = `discord-gateway:register:${netuid}:simnonce123`
+        const expiresAt = new Date(Date.now() + 15 * 60_000).toISOString()
+        const conn: SimBittensorConn = {
+          id,
+          netuid,
+          status: "pending_challenge",
+          challengeId: `sim-ch-${netuid}`,
+          challengeRemark: remark,
+          challengeExpiresAt: expiresAt,
+          agentId: typeof body.agentId === "string" ? body.agentId : "main",
+          mentionRoleName:
+            typeof body.mentionRoleName === "string" && body.mentionRoleName
+              ? body.mentionRoleName
+              : `SN${netuid} Agent`,
+          mentionRoleId: "",
+          onlyWhenMentioned: Boolean(body.onlyWhenMentioned),
+          ignoreSelf: body.ignoreSelf !== false,
+          ignoreBots: body.ignoreBots !== false,
+          includeThreads: body.includeThreads !== false,
+          debounceMs: Number(body.debounceMs ?? 1500),
+          instructions:
+            typeof body.instructions === "string" ? body.instructions : "",
+          channelId: "",
+          channelName: "",
+          subnetName: "",
+          polls: 0,
+        }
+        simConns.set(id, conn)
+        return {
+          connection: serialize(conn),
+          challengeId: conn.challengeId,
+          netuid,
+          remark,
+          expiresAt,
+          ttlSeconds: 900,
+          signingCommands: makeCommands(netuid, remark),
+        }
+      }
+    ),
+    route(
+      "POST",
+      "/api/v5/users/:userId/bittensor-discord/connections/:connectionId/confirm",
+      ({ params }) => {
+        const conn = simConns.get(params.connectionId)
+        if (!conn) return failure(404, "Connection not found")
+        conn.polls += 1
+        if (conn.polls < 2 && conn.status !== "active") {
+          return {
+            status: "pending",
+            connection: serialize(conn),
+            webhookSynced: false,
+          }
+        }
+        conn.status = "active"
+        conn.challengeId = ""
+        conn.challengeRemark = ""
+        conn.challengeExpiresAt = null
+        conn.channelId = `118000000000000${conn.netuid}`
+        conn.channelName = String(conn.netuid)
+        conn.subnetName = `Subnet ${conn.netuid}`
+        conn.mentionRoleId = `role-sn-${conn.netuid}`
+        return {
+          status: "confirmed",
+          connection: serialize(conn),
+          webhookSynced: true,
+          webhookTest: {
+            ok: true,
+            status_code: 200,
+            latency_ms: 31,
+            event_id: "sim-evt-ping",
+          },
+        }
+      }
+    ),
+    route(
+      "PATCH",
+      "/api/v5/users/:userId/bittensor-discord/connections/:connectionId",
+      ({ params, body }) => {
+        const conn = simConns.get(params.connectionId)
+        if (!conn) return failure(404, "Connection not found")
+        if (typeof body.agentId === "string") conn.agentId = body.agentId
+        if (typeof body.mentionRoleName === "string")
+          conn.mentionRoleName = body.mentionRoleName
+        if (typeof body.onlyWhenMentioned === "boolean")
+          conn.onlyWhenMentioned = body.onlyWhenMentioned
+        if (typeof body.ignoreSelf === "boolean")
+          conn.ignoreSelf = body.ignoreSelf
+        if (typeof body.ignoreBots === "boolean")
+          conn.ignoreBots = body.ignoreBots
+        if (typeof body.includeThreads === "boolean")
+          conn.includeThreads = body.includeThreads
+        if (typeof body.debounceMs === "number")
+          conn.debounceMs = body.debounceMs
+        if (typeof body.instructions === "string")
+          conn.instructions = body.instructions
+        return { connection: serialize(conn) }
+      }
+    ),
+    route(
+      "POST",
+      "/api/v5/users/:userId/bittensor-discord/connections/:connectionId/test",
+      ({ params }) => {
+        const conn = simConns.get(params.connectionId)
+        if (!conn) return failure(404, "Connection not found")
+        return {
+          test: {
+            ok: true,
+            status_code: 200,
+            latency_ms: 28,
+            event_id: "sim-evt-test",
+          },
+          connection: serialize(conn),
+        }
+      }
+    ),
+    route(
+      "DELETE",
+      "/api/v5/users/:userId/bittensor-discord/connections/:connectionId",
+      ({ params }) => {
+        const existed = simConns.delete(params.connectionId)
+        if (!existed) return failure(404, "Connection not found")
+        return {
+          disconnected: true,
+          webhookDeleted: true,
+          tokenRevoked: true,
+        }
+      }
+    ),
+  ]
+}

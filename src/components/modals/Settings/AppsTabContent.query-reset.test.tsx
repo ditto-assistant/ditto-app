@@ -189,6 +189,16 @@ vi.mock("@/hooks/useDiscord", () => ({
     error: null,
   }),
 }))
+vi.mock("@/hooks/useBittensorDiscord", () => ({
+  useBittensorDiscordConnections: () => ({
+    isSuccess: true,
+    isError: false,
+    isPending: false,
+    data: { connections: [] },
+    error: null,
+    refetch: vi.fn(),
+  }),
+}))
 vi.mock("@/hooks/useFeatures", () => ({
   useFeatures: () => ({
     isSuccess: true,
