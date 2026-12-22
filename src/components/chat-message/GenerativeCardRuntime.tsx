@@ -188,9 +188,28 @@ const CARD_ADAPTERS = [
       onItemActivate={context.onItemActivate}
     />
   )),
-  defineCardAdapter("ui_action", UIActionSchema, (action) => (
-    <UIActionCard action={action} />
-  )),
+  defineCardAdapter(
+    "ui_action",
+    UIActionSchema.extend({
+      agent: z.string().optional(),
+      kg: z.string().optional(),
+    }),
+    (action, context) => {
+      if (action.action.target === "apps.telegram-bot") {
+        if (
+          context.originToolName !== "ui_action" ||
+          !action.agent ||
+          action.kg === undefined
+        )
+          return null
+        return <TelegramCard agent={action.agent} kg={action.kg} />
+      }
+      return <UIActionCard action={action} />
+    },
+    (action, context) =>
+      action.action.target !== "apps.telegram-bot" ||
+      context.originToolName === "ui_action"
+  ),
   defineCardAdapter(
     "present_telegram_bot_setup",
     z.object({
@@ -199,16 +218,7 @@ const CARD_ADAPTERS = [
       agent: z.string(),
       kg: z.string(),
     }),
-    (card) => (
-      <section data-chat-inline-card class="rounded-3xl border bg-card p-4">
-        <h3 class="mb-2 font-semibold">
-          <T>Telegram bot setup</T>
-        </h3>
-        <Loading fallback={<T>Loading…</T>}>
-          <TelegramPanel agent={card.agent} kg={card.kg} />
-        </Loading>
-      </section>
-    ),
+    (card) => <TelegramCard agent={card.agent} kg={card.kg} />,
     (_, context) => context.originToolName === "present_telegram_bot_setup"
   ),
   // Holds a credential field, so only the discord_bot_setup tool's own
@@ -906,3 +916,16 @@ export function renderGenerativeCard(
 export { parseStructuredRecord }
 
 const TelegramPanel = lazy(() => import("../modals/Settings/TelegramPanel"))
+
+function TelegramCard(card: { agent: string; kg: string }) {
+  return (
+    <section data-chat-inline-card class="rounded-3xl border bg-card p-4">
+      <h3 class="mb-2 font-semibold">
+        <T>Telegram bot setup</T>
+      </h3>
+      <Loading fallback={<T>Loading…</T>}>
+        <TelegramPanel agent={card.agent} kg={card.kg} />
+      </Loading>
+    </section>
+  )
+}

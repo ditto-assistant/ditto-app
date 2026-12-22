@@ -269,6 +269,18 @@ describe("GenerativeCardRuntime", () => {
     }
   )
 
+  it("requires server provenance for the Telegram settings presenter", () => {
+    const value = {
+      kind: "ui_action",
+      action: { type: "open_setting", target: "apps.telegram-bot" },
+      agent: "a",
+      kg: "",
+    }
+    expect(renderGenerativeCard(value, {})).toBeNull()
+    expect(
+      renderGenerativeCard(value, { originToolName: "search_web" })
+    ).toBeNull()
+  })
   it("rejects Telegram setup from untrusted origins", () => {
     const value = {
       kind: "present_telegram_bot_setup",
