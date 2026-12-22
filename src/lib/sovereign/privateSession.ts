@@ -497,10 +497,12 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
     const request = prepared.request
     await getSovereignHybridPolicy(model)
     guard()
-    if (prepared.allowed) {
-      request.passages = await choose(question, thread, request.passages)
-      guard()
-    }
+    // Ask again right before sending: the owner may have just turned it off.
+    request.passages =
+      prepared.allowed && (await serverOrder())
+        ? await choose(question, thread, request.passages)
+        : request.passages.slice(0, LIMIT)
+    guard()
     const result = await fetchDittoAPIOrThrow(
       base + "/private-answer",
       z.union([

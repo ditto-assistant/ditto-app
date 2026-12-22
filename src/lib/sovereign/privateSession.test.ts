@@ -389,6 +389,7 @@ it("sends excerpts to be ordered only after the owner allows it", async () => {
   })
   let enabled = false
   let failing = false
+  let duringPolicy = async () => {}
   const offered: string[][] = []
   let given: string[] = []
   api.mockImplementation(
@@ -408,7 +409,10 @@ it("sends excerpts to be ordered only after the owner allows it", async () => {
         if (opts?.body) enabled = true
         return { enabled }
       }
-      if (url.includes("hybrid/policy")) return {}
+      if (url.includes("hybrid/policy")) {
+        await duringPolicy()
+        return {}
+      }
       const body = opts?.body as { passages: string[] }
       if (url.includes("private-rerank")) {
         offered.push(body.passages)
@@ -437,7 +441,9 @@ it("sends excerpts to be ordered only after the owner allows it", async () => {
   await recall.ask("Which tomato garden plan?", "c")
   expect(given).toEqual(offered[1]!.slice(0, 5))
 
-  expect(await recall.serverOrder(false)).toBe(false)
+  // Turning it off also stops a question that is already on its way.
+  duringPolicy = async () => void (await recall.serverOrder(false))
   await recall.ask("Which tomato garden plan?", "d")
+  expect(given).toHaveLength(5)
   expect(offered).toHaveLength(2)
 })
