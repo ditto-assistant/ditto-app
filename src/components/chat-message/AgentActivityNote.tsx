@@ -12,6 +12,7 @@ import {
 import { msg, T, useT } from "@/i18n"
 import type { AgentActivityNoteKind } from "@/lib/agentActivityNote"
 import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
+import { joinSpokenParts, spokenPreview } from "@/lib/spokenLabel"
 
 import { AgentReplyingIndicator } from "./AgentReplyingIndicator"
 
@@ -64,14 +65,12 @@ export function AgentActivityNote(props: {
         class="agent-activity-row agent-activity-note-trigger"
         aria-haspopup="dialog"
         aria-expanded={open() ? "true" : "false"}
-        aria-label={[
+        aria-label={joinSpokenParts([
           props.label,
-          props.live ? t(msg("Ditto is replying")) : "",
-          props.preview,
+          props.live && t(msg("Ditto is replying")),
+          spokenPreview(props.preview),
           action(),
-        ]
-          .filter(Boolean)
-          .join(". ")}
+        ])}
         aria-busy={props.live ? "true" : undefined}
         data-testid="agent-activity-note-trigger"
         onClick={() => {
