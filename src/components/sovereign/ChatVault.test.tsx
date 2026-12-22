@@ -1,0 +1,151 @@
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { flush } from "solid-js"
+import { afterEach, expect, it, vi } from "vitest"
+import ChatVault from "./ChatVault"
+const mocks = vi.hoisted(() => ({ open: vi.fn(), request: vi.fn() }))
+vi.mock("@/lib/sovereign/secrets", () => ({ openSecretSession: mocks.open }))
+vi.mock("@/lib/fetchDittoAPI", () => ({ fetchDittoAPIOrThrow: mocks.request }))
+vi.mock("@/lib/sovereign/opfsStore", () => ({
+  createBrowserDeviceStore: () => ({}),
+}))
+afterEach(() => {
+  cleanup()
+  vi.resetAllMocks()
+})
+const key = JSON.stringify(["a", "thread"])
+async function mount(allowed = true) {
+  let raw = JSON.stringify({
+    fields: [
+      { label: "City", value: "Portland" },
+      { label: "ZIP", value: "01000" },
+    ],
+    agents: allowed ? [key] : [],
+  })
+  const save = vi.fn(async (_name: string, value: string) => {
+    raw = value
+    return "item"
+  })
+  const close = vi.fn()
+  const posted: string[] = []
+  mocks.open.mockResolvedValue({
+    save,
+    close,
+    list: async () => [
+      { id: "item", name: "Home", source: "profile:v1:Address:test" },
+    ],
+    reveal: async () => raw,
+  })
+  mocks.request.mockImplementation(async (url, _schema, opts) => {
+    if (url.includes("/chat-agents?"))
+      return {
+        agents: [
+          {
+            id: "a",
+            mainThreadId: "thread",
+            name: "Helper",
+            kind: "chat",
+            status: "active",
+            kgId: "",
+          },
+        ],
+      }
+    if (url.endsWith("/shares")) return { shares: [], invites: [] }
+    if (opts.method === "POST") {
+      posted.push(opts.body.content)
+      return { messageID: "m" }
+    }
+    if (url.includes("/conversations?"))
+      return {
+        items: [
+          {
+            agentSaved: false,
+            authorUID: "u",
+            sessionID: "thread",
+            input: [{ type: "text", content: posted[0] }],
+            output: [
+              {
+                type: "text",
+                content: JSON.stringify([{ label: "City", value: "Paris" }]),
+              },
+            ],
+          },
+        ],
+      }
+    throw Error("unexpected request")
+  })
+  render(() => (
+    <ChatVault uid="u" current={() => true} thread="thread" close={() => {}} />
+  ))
+  const input = await screen.findByLabelText(
+    /Vault passphrase or recovery code/
+  )
+  fireEvent.input(input, { target: { value: "synthetic password" } })
+  flush()
+  fireEvent.submit(input.closest("form")!)
+  await screen.findByText("Update")
+  return { posted, save, close }
+}
+async function choose(mode: string) {
+  fireEvent.click(screen.getByText(mode))
+  flush()
+  fireEvent.change(screen.getByRole("combobox"), { target: { value: "item" } })
+}
+function message() {
+  fireEvent.input(screen.getByLabelText("Message to agent"), {
+    target: { value: "Do this task" },
+  })
+  flush()
+}
+it("uses a selected value in the task and locks after delivery", async () => {
+  const { posted, close } = await mount()
+  await choose("Use")
+  fireEvent.click(await screen.findByRole("checkbox", { name: /Portland/ }))
+  message()
+  fireEvent.click(screen.getByText("Send selected fields"))
+  await screen.findByText("Sent the selected fields to this chat.")
+  expect(posted[0]).toContain("Do this task")
+  expect(posted[0]).toContain("Portland")
+  expect(posted[0]).not.toContain("01000")
+  expect(close).toHaveBeenCalledOnce()
+})
+it("applies an update from the matching turn without sending old values", async () => {
+  const { posted, save } = await mount()
+  await choose("Update")
+  fireEvent.click(await screen.findByRole("checkbox", { name: "City" }))
+  message()
+  fireEvent.click(screen.getByText("Allow update"))
+  await waitFor(() => expect(save).toHaveBeenCalledOnce(), { timeout: 4000 })
+  expect(posted[0]).not.toContain("Portland")
+  expect(posted[0]).not.toContain("01000")
+  expect(
+    JSON.parse(save.mock.calls[0][1]).fields.map(
+      (f: { value: string }) => f.value
+    )
+  ).toEqual(["Paris", "01000"])
+})
+it("does not allow a previously revoked agent to use or change an item", async () => {
+  const { posted, save } = await mount(false)
+  await choose("Update")
+  await screen.findByText(/This item is private/)
+  expect(screen.queryByRole("checkbox")).toBeNull()
+  expect(posted).toHaveLength(0)
+  expect(save).not.toHaveBeenCalled()
+})
+it("cancels an outstanding write when leaving the chat", async () => {
+  const { posted, save, close } = await mount()
+  fireEvent.input(screen.getByLabelText("Item name"), {
+    target: { value: "Home" },
+  })
+  message()
+  fireEvent.click(screen.getByText("Allow save"))
+  await waitFor(() => expect(posted).toHaveLength(1))
+  cleanup()
+  expect(close).toHaveBeenCalledOnce()
+  expect(save).not.toHaveBeenCalled()
+})

@@ -134,6 +134,7 @@ import {
   FLAG_COMPOSER_SINGLE_SEND_GUARD,
   FLAG_DOCX_ARTIFACTS,
   FLAG_FOLD_THREADS,
+  FLAG_SOVEREIGN_MEMORY,
   FLAG_SPACE_MENTIONS,
 } from "@/api/features"
 import { type ConversationSurfaceContext } from "@/api/sessions"
@@ -1025,6 +1026,7 @@ export function resetComposerAttachmentModeForTests(): void {
 
 export default function SendMessage(props: SendMessageProps) {
   const t = useT()
+  const vaultEnabled = useFeature(FLAG_SOVEREIGN_MEMORY)
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
   const chatPlacementEnabled = useFeature(FLAG_CHAT_PLACEMENT)
   const foldThreadsEnabled = useFeature(FLAG_FOLD_THREADS)
@@ -2343,6 +2345,7 @@ export default function SendMessage(props: SendMessageProps) {
       return false
     }
   }
+  const ChatVault = lazy(() => import("./sovereign/ChatVault"))
   const TaoCheckout = lazy(() => import("./TaoCheckout"))
   const [checkoutOwner, setCheckoutOwner] = createSignal<string>()
   const openCheckout = () => {
@@ -3982,6 +3985,16 @@ export default function SendMessage(props: SendMessageProps) {
       activeThreadId() ?? newThreadDraftAgentID() ?? activeAgentId(),
       mainSurface(),
     ])
+  const [vaultScope, setVaultScope] = createSignal<string>()
+  const canOpenVault = () =>
+    vaultEnabled() &&
+    activeGraph().ready &&
+    activeKgID() === "" &&
+    !!authUser()?.uid &&
+    !pendingAgentThread() &&
+    !newThreadDraftAgentID()
+  const vaultCurrent = () =>
+    canOpenVault() && vaultScope() === composerScopeKey()
   /** New Thread's draft scope and the created thread's it became. */
   let createdThreadDraftMove: { from: string; to: string } | null = null
   const [replyTargetError, setReplyTargetError] = createSignal<string | null>(
@@ -11329,6 +11342,14 @@ export default function SendMessage(props: SendMessageProps) {
           }}
         />
       </Show>
+      <Show when={vaultCurrent()}>
+        <ChatVault
+          uid={authUser()!.uid}
+          thread={activeAgentId()}
+          current={vaultCurrent}
+          close={() => setVaultScope(undefined)}
+        />
+      </Show>
       <UsageLimitDialog
         onTao={taoEnabled() ? openCheckout : undefined}
         open={usageLimitDialogOpen()}
@@ -12887,6 +12908,21 @@ export default function SendMessage(props: SendMessageProps) {
                               >
                                 <BrandIcon name="mic" />
                                 <span>Audio message</span>
+                              </DropdownMenuItem>
+                            </Show>
+                            <Show when={canOpenVault()}>
+                              <DropdownMenuItem
+                                class="composer-menu-item"
+                                onSelect={() => {
+                                  const scope = composerScopeKey()
+                                  compactAttachAction = () => {
+                                    if (scope === composerScopeKey())
+                                      setVaultScope(scope)
+                                  }
+                                }}
+                              >
+                                <KeyRound class="brand-icon" />
+                                <T>Vault</T>
                               </DropdownMenuItem>
                             </Show>
                             <DropdownMenuItem
