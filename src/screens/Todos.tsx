@@ -54,6 +54,7 @@ import { PageHeading } from "@/components/shell/PageHeading"
 import { useAuth } from "@/hooks/useAuth"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { queryData } from "@/lib/queryData"
+import { hasErrorStatus } from "@/types/errors"
 
 // Todos is the Ditto to-do tracker (DITTO-2398), modeled on Jira: every to-do
 // has a key ("LIFE-12"), a priority, links to issues elsewhere, and sits in one
@@ -105,6 +106,9 @@ function dueLabel(dueAt: string | undefined): string {
   return d.toLocaleDateString(undefined, { month: "short", day: "numeric" })
 }
 
+const isIssueKey = (key: string) =>
+  /^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$/.test(key)
+
 export default function Todos() {
   const [params, setParams] = useSearchParams()
   const activeGraph = useActiveGraphState()
@@ -135,10 +139,7 @@ export default function Todos() {
     },
     { defer: true }
   )
-  const issue = () => {
-    const key = String(params.issue || "").toUpperCase()
-    return /^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$/.test(key) ? key : ""
-  }
+  const issue = () => String(params.issue || "").toUpperCase()
   const route = createMemo(() => ({
     id: graph(),
     issue: issue(),
@@ -235,7 +236,9 @@ function Board(props: {
   const t = useT()
   const [offset, setOffset] = createSignal(0)
   const board = useTodos(props.graph, offset, props.issue)
-  const single = useTodoIssue(props.graph, props.issue)
+  // A link whose key can't be a to-do's is missing without asking the server.
+  const malformed = !!props.issue && !isIssueKey(props.issue)
+  const single = useTodoIssue(props.graph, malformed ? "" : props.issue)
   const todos = props.issue ? single : board
   const [pull, setPull] = createSignal(props.pull)
   const [project, setProject] = createSignal("")
@@ -295,6 +298,12 @@ function Board(props: {
           .includes(filter().trim().toLowerCase())
     )
   )
+  const missing = () =>
+    !!props.issue &&
+    (malformed ||
+      (todos.isError
+        ? hasErrorStatus(todos.error, 404) || hasErrorStatus(todos.error, 403)
+        : todos.isSuccess && total() === 0))
   const editable = () => props.writable && todos.isSuccess && !todos.isError
   const parentItem = () => parents().find((i) => i.id === parent())
   const create = useCreateTodo()
@@ -575,7 +584,19 @@ function Board(props: {
               </div>
             </Show>
           </Show>
-          <Show when={todos.isError}>
+          <Show when={missing()}>
+            <p
+              class="text-sm text-muted-foreground"
+              role="status"
+              data-testid="todo-missing"
+            >
+              <T>
+                Couldn't open that to-do. It may have been moved or deleted.
+              </T>
+            </p>
+          </Show>
+
+          <Show when={todos.isError && !missing()}>
             <div class="space-y-2" role="alert">
               <p class="text-sm">
                 <T>Couldn't load your to-dos.</T>
@@ -586,21 +607,17 @@ function Board(props: {
             </div>
           </Show>
 
-          <Show when={todos.isPending}>
+          <Show when={todos.isPending && !missing()}>
             <p class="text-sm text-muted-foreground" aria-live="polite">
               <T>Loading…</T>
             </p>
           </Show>
 
-          <Show when={todos.isSuccess && total() === 0}>
+          <Show when={todos.isSuccess && !props.issue && total() === 0}>
             <p class="text-sm text-muted-foreground" data-testid="todos-empty">
               <Show
                 when={filter() || project()}
-                fallback={
-                  <Show when={props.issue} fallback={<T>Nothing to do yet.</T>}>
-                    <T>This issue is unavailable on this board.</T>
-                  </Show>
-                }
+                fallback={<T>Nothing to do yet.</T>}
               >
                 <T>No matches. Clear the search or choose another project.</T>
               </Show>
