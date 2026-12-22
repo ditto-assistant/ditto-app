@@ -1,4 +1,5 @@
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import type { ComposioConnection } from "@/api/composio"
 import { useGoogleWorkspaceBundle } from "@/components/apps/GoogleWorkspaceBundle"
 import { GOOGLE_SUPER_SLUG } from "@/components/apps/googleWorkspace"
 import { GOOGLE_APP_ICONS } from "@/components/apps/GoogleIcons"
@@ -14,6 +15,8 @@ import {
 } from "@/hooks/useComposioConnectionCompletion"
 import { msg, T, useT } from "@/i18n"
 
+const usable = (c: ComposioConnection) =>
+  c.status === "ACTIVE" && !c.needsReconnect
 const starter = (slug: string) => slug === "gmail" || slug === "googlecalendar"
 
 export default function GoogleSetupPicker(props: {
@@ -34,7 +37,9 @@ export default function GoogleSetupPicker(props: {
       .apps.filter(
         (a) =>
           a.slug !== GOOGLE_SUPER_SLUG &&
-          ["available", "connecting", "connected"].includes(a.connectionStatus)
+          (a.connectionStatus === "connected"
+            ? a.connections.some(usable)
+            : ["available", "connecting"].includes(a.connectionStatus))
       )
   )
   const pending = (slug: string) =>
@@ -47,9 +52,7 @@ export default function GoogleSetupPicker(props: {
       const row = pending(app.slug)
       return row &&
         app.connectionStatus === "connected" &&
-        app.connections.some(
-          (c) => c.id === row.id && c.status === "ACTIVE" && !c.needsReconnect
-        )
+        app.connections.some((c) => c.id === row.id && usable(c))
         ? [row.id]
         : []
     })

@@ -58,6 +58,7 @@ vi.mock("@/components/MarkdownRenderer", () => ({
 const card = vi.hoisted(() => ({
   connected: (() => []) as () => unknown[],
   returned: vi.fn(),
+  stale: false,
   pending: (() => false) as () => boolean,
 }))
 vi.mock("@/components/apps/GoogleWorkspaceBundle", () => ({
@@ -70,7 +71,9 @@ vi.mock("@/components/apps/GoogleWorkspaceBundle", () => ({
           slug,
           name: ["Google Super", "Gmail", "Google Calendar", "Google Drive"][i],
           iconUrl: "",
-          connections: [{ id: slug, status: "ACTIVE" }],
+          connections: [
+            { id: slug, status: "ACTIVE", needsReconnect: card.stale },
+          ],
           connectionStatus: card
             .connected()
             .some((a) => (a as { slug: string }).slug === slug)
@@ -151,6 +154,7 @@ describe("inbox-first setup (DITTO-2777)", () => {
     setTestFlags({ inbox_first_setup: true })
     card.connected = () => []
     card.pending = () => false
+    card.stale = false
     patch.mutate.mockImplementation(async (body) => {
       setup.publish({
         ...setup.steps,
@@ -262,6 +266,16 @@ describe("inbox-first setup (DITTO-2777)", () => {
     await fireEvent.click(
       screen.getByRole("switch", { name: "Google Calendar" })
     )
+    expect(screen.getByTestId("connect-googlecalendar")).toBeInTheDocument()
+  })
+  it("does not finish setup on a stale connected catalog row", async () => {
+    startSetup()
+    card.stale = true
+    card.connected = () => [{ slug: "gmail" }]
+    renderSetup()
+    await Promise.resolve()
+    expect(patch.mutate).not.toHaveBeenCalled()
+    expect(screen.queryByText("Done")).toBeNull()
     expect(screen.getByTestId("connect-googlecalendar")).toBeInTheDocument()
   })
   it("keeps setup mounted until the scan verification settles", async () => {
