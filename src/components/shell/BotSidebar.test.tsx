@@ -2162,6 +2162,30 @@ describe("BotSidebar", () => {
     expect(screen.queryByRole("button", { name: "Archive Ditto" })).toBeNull()
   })
 
+  it("focuses the section name field every time it opens", async () => {
+    mocks.agentsAvailable = true
+    mocks.sections = [
+      { id: "s1", name: "Work", position: 0, agentIds: [], threadIds: [] },
+    ]
+    render(() => <BotSidebar />)
+
+    for (let time = 0; time < 2; time++) {
+      fireEvent.click(screen.getByRole("button", { name: "Rename Work" }))
+      flush()
+      const field = screen.getByRole("textbox", { name: "Section name" })
+      await waitFor(() => expect(field).toHaveFocus())
+
+      fireEvent.keyDown(field, { key: "Escape" })
+      flush()
+      expect(field).not.toBeInTheDocument()
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Rename Work" })
+        ).toHaveFocus()
+      )
+    }
+  })
+
   it("uses inline two-step confirmation to delete a sidebar section without a banner", () => {
     vi.useFakeTimers()
     try {
