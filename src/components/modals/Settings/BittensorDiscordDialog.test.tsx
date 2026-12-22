@@ -17,6 +17,8 @@ const mocks = vi.hoisted(() => ({
   testWebhook: vi.fn(),
   disconnectConnection: vi.fn(),
   copyText: vi.fn(),
+  toastSuccess: vi.fn(),
+  toastError: vi.fn(),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -44,16 +46,13 @@ vi.mock("@/hooks/useConfirmationDialog", () => ({
 }))
 
 vi.mock("@/lib/clipboard", () => ({
-  copyTextToClipboard: (text: string) => {
-    mocks.copyText(text)
-    return Promise.resolve()
-  },
+  copyTextToClipboard: (text: string) => Promise.resolve(mocks.copyText(text)),
 }))
 
 vi.mock("@/lib/toast", () => ({
   toast: {
-    success: vi.fn(),
-    error: vi.fn(),
+    success: (...args: unknown[]) => mocks.toastSuccess(...args),
+    error: (...args: unknown[]) => mocks.toastError(...args),
   },
 }))
 
@@ -103,6 +102,9 @@ describe("BittensorDiscordDialog", () => {
     mocks.testWebhook.mockReset()
     mocks.disconnectConnection.mockReset()
     mocks.copyText.mockReset()
+    mocks.copyText.mockReturnValue(true)
+    mocks.toastSuccess.mockReset()
+    mocks.toastError.mockReset()
   })
 
   afterEach(() => {
@@ -197,6 +199,166 @@ describe("BittensorDiscordDialog", () => {
     })
     expect(
       screen.getByText(/Synthetic webhook test ping verified/i)
+    ).toBeTruthy()
+  })
+
+  it("shows an error toast instead of Copied when clipboard write fails", async () => {
+    mocks.copyText.mockReturnValue(false)
+    mocks.startChallenge.mockResolvedValue({
+      ok: {
+        connection: {
+          id: "conn-118",
+          netuid: 118,
+          status: "pending_challenge",
+          agentId: "main",
+          mentionRoleName: "SN118 Agent",
+        },
+        challengeId: "ch-118",
+        netuid: 118,
+        remark: "discord-gateway:register:118:deadbeef",
+        expiresAt: new Date(Date.now() + 14 * 60_000).toISOString(),
+        ttlSeconds: 840,
+        signingCommands: {
+          netuid: 118,
+          remark: "discord-gateway:register:118:deadbeef",
+          ownerColdkeyBtcli:
+            "btcli tx remark --remark 'discord-gateway:register:118:deadbeef' -w <wallet_name> --network finney",
+          ownerProxyNote: "ProxyType::Owner excludes System.remark",
+          ownerProxyPython: 'call_function="subnet_owner_remark"',
+          ownerProxyBtcli: "btcli tx remark --proxy-for <owner>",
+          hardwareLedgerBtcli: "btcli tx remark --ledger",
+          hardwareExtensionBtcli: "btcli tx remark --signer extension",
+          pythonSdkDirect: 'call_function="subnet_owner_remark"',
+        },
+      },
+      err: null,
+    })
+
+    renderDialog()
+    await fireEvent.click(
+      await screen.findByRole("button", { name: /Generate Finney challenge/i })
+    )
+    const copyBtns = await screen.findAllByRole("button", { name: /^Copy$/i })
+    await fireEvent.click(copyBtns[0]!)
+
+    await waitFor(() => {
+      expect(mocks.toastError).toHaveBeenCalledWith(
+        "Failed to copy to clipboard"
+      )
+    })
+    expect(screen.queryByRole("button", { name: /^Copied$/i })).toBeNull()
+  })
+
+  it("keeps polling alive across transient confirmation errors while challenge is valid", async () => {
+    vi.useFakeTimers()
+    try {
+      mocks.startChallenge.mockResolvedValue({
+        ok: {
+          connection: {
+            id: "conn-118",
+            netuid: 118,
+            status: "pending_challenge",
+            agentId: "main",
+            mentionRoleName: "SN118 Agent",
+          },
+          challengeId: "ch-118",
+          netuid: 118,
+          remark: "discord-gateway:register:118:deadbeef",
+          expiresAt: new Date(Date.now() + 14 * 60_000).toISOString(),
+          ttlSeconds: 840,
+          signingCommands: {
+            netuid: 118,
+            remark: "discord-gateway:register:118:deadbeef",
+            ownerColdkeyBtcli: "btcli tx remark",
+            ownerProxyNote: "note",
+            ownerProxyPython: "py",
+            ownerProxyBtcli: "btcli",
+            hardwareLedgerBtcli: "ledger",
+            hardwareExtensionBtcli: "ext",
+            pythonSdkDirect: "sdk",
+          },
+        },
+        err: null,
+      })
+
+      mocks.confirmConnection
+        .mockResolvedValueOnce({
+          ok: null,
+          err: { status: 503, message: "Temporary gateway error" },
+        })
+        .mockResolvedValueOnce({
+          ok: {
+            status: "confirmed",
+            connection: {
+              id: "conn-118",
+              netuid: 118,
+              status: "active",
+              agentId: "main",
+              mentionRoleName: "SN118 Agent",
+              mentionRoleId: "role-118",
+              channelName: "118",
+            },
+            webhookSynced: true,
+          },
+          err: null,
+        })
+
+      renderDialog()
+      await vi.advanceTimersByTimeAsync(10)
+      await fireEvent.click(
+        screen.getByRole("button", { name: /Generate Finney challenge/i })
+      )
+      await vi.advanceTimersByTimeAsync(10)
+      await fireEvent.click(
+        screen.getByRole("button", {
+          name: /I submitted the remark — verify & connect/i,
+        })
+      )
+      await vi.advanceTimersByTimeAsync(10)
+      expect(mocks.confirmConnection).toHaveBeenCalledTimes(1)
+
+      // Next automatic 4s poll should still fire and recover.
+      await vi.advanceTimersByTimeAsync(4100)
+      expect(mocks.confirmConnection).toHaveBeenCalledTimes(2)
+      expect(screen.getByText(/is live and connected to Ditto!/i)).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("returns to configure step with an error when resuming a challenge without signingCommands", async () => {
+    mocks.connections = [
+      {
+        id: "conn-expired",
+        netuid: 118,
+        status: "pending_challenge",
+        agentId: "main",
+        mentionRoleName: "SN118 Agent",
+        onlyWhenMentioned: false,
+        ignoreSelf: true,
+        ignoreBots: true,
+        includeThreads: true,
+        debounceMs: 1500,
+        instructions: "",
+        challengeRemark: "discord-gateway:register:118:expirednonce",
+        challengeExpiresAt: null,
+        signingCommands: null,
+      },
+    ]
+
+    renderDialog()
+    const resumeBtn = await screen.findByRole("button", {
+      name: /Resume verification/i,
+    })
+    await fireEvent.click(resumeBtn)
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Challenge expired or signing commands unavailable/i)
+      ).toBeTruthy()
+    })
+    expect(
+      screen.getByRole("button", { name: /Generate Finney challenge/i })
     ).toBeTruthy()
   })
 })

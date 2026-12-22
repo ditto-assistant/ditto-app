@@ -109,7 +109,11 @@ const CopyCommandBlock: Component<{
   })
 
   const handleCopy = async () => {
-    await copyTextToClipboard(props.command)
+    const ok = await copyTextToClipboard(props.command)
+    if (!ok) {
+      toast.error(t(msg("Failed to copy to clipboard")))
+      return
+    }
     setCopied(true)
     if (timer) clearTimeout(timer)
     timer = setTimeout(() => setCopied(false), 1800)
@@ -660,7 +664,9 @@ export const BittensorDiscordDialog: Component<BittensorDiscordDialogProps> = (
         )
       }
     } catch (err) {
-      setPolling(false)
+      if (remainingSeconds() <= 0) {
+        setPolling(false)
+      }
       setWizardError(toUserFacingError(err).message)
     }
   }
@@ -776,8 +782,19 @@ export const BittensorDiscordDialog: Component<BittensorDiscordDialogProps> = (
     setActiveExpiresAt(conn.challengeExpiresAt ?? "")
     setActiveCommands(conn.signingCommands ?? null)
     setConfirmResult(null)
-    setWizardError(null)
     setShowWizard(true)
+    if (!conn.signingCommands) {
+      setWizardError(
+        t(
+          msg(
+            "Challenge expired or signing commands unavailable. Generate a fresh challenge to continue."
+          )
+        )
+      )
+      setStep("configure")
+      return
+    }
+    setWizardError(null)
     setStep("sign")
   }
 

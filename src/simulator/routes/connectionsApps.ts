@@ -957,8 +957,8 @@ function buildSimulatorBittensorDiscordRoutes(): SimulatorRoute[] {
               : `SN${netuid} Agent`,
           mentionRoleId: "",
           onlyWhenMentioned: Boolean(body.onlyWhenMentioned),
-          ignoreSelf: true,
-          ignoreBots: true,
+          ignoreSelf: body.ignoreSelf !== false,
+          ignoreBots: body.ignoreBots !== false,
           includeThreads: body.includeThreads !== false,
           debounceMs: Number(body.debounceMs ?? 1500),
           instructions:
@@ -1026,6 +1026,10 @@ function buildSimulatorBittensorDiscordRoutes(): SimulatorRoute[] {
           conn.mentionRoleName = body.mentionRoleName
         if (typeof body.onlyWhenMentioned === "boolean")
           conn.onlyWhenMentioned = body.onlyWhenMentioned
+        if (typeof body.ignoreSelf === "boolean")
+          conn.ignoreSelf = body.ignoreSelf
+        if (typeof body.ignoreBots === "boolean")
+          conn.ignoreBots = body.ignoreBots
         if (typeof body.includeThreads === "boolean")
           conn.includeThreads = body.includeThreads
         if (typeof body.debounceMs === "number")
