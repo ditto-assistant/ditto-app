@@ -534,7 +534,7 @@ describe("WorkspaceStrip", () => {
 
     selectMenuItem(newSpaceItem)
 
-    const dialog = screen.getByRole("dialog", { name: "New Space" })
+    const dialog = await screen.findByRole("dialog", { name: "New Space" })
     const input = within(dialog).getByLabelText("New Space name")
     const submit = within(dialog).getByRole("button", { name: "Create Space" })
     expect(submit).toBeDisabled()
@@ -570,7 +570,7 @@ describe("WorkspaceStrip", () => {
     )
     selectMenuItem(newSpaceItem)
 
-    const dialog = screen.getByRole("dialog", { name: "New Space" })
+    const dialog = await screen.findByRole("dialog", { name: "New Space" })
     const input = within(dialog).getByLabelText("New Space name")
     fireEvent.input(input, { target: { value: "Research" } })
     flush()
@@ -662,7 +662,7 @@ describe("WorkspaceStrip", () => {
       })
     )
 
-    const dialog = screen.getByRole("dialog", { name: "New Space" })
+    const dialog = await screen.findByRole("dialog", { name: "New Space" })
     fireEvent.input(within(dialog).getByLabelText("New Space name"), {
       target: { value: "Launch QA" },
     })
@@ -692,7 +692,7 @@ describe("WorkspaceStrip", () => {
       })
     )
 
-    const dialog = screen.getByRole("dialog", { name: "New Space" })
+    const dialog = await screen.findByRole("dialog", { name: "New Space" })
     fireEvent.input(within(dialog).getByLabelText("New Space name"), {
       target: { value: "Legal" },
     })
@@ -725,7 +725,9 @@ describe("WorkspaceStrip", () => {
           name: "New Space",
         })
       )
-      const dialog = within(screen.getByRole("dialog", { name: "New Space" }))
+      const dialog = within(
+        await screen.findByRole("dialog", { name: "New Space" })
+      )
       fireEvent.input(dialog.getByLabelText("New Space name"), {
         target: { value: "Legal" },
       })
@@ -811,7 +813,7 @@ describe("WorkspaceStrip", () => {
       })
     )
 
-    const dialog = screen.getByRole("dialog", { name: "New Space" })
+    const dialog = await screen.findByRole("dialog", { name: "New Space" })
     fireEvent.input(within(dialog).getByLabelText("New Space name"), {
       target: { value: "Legal" },
     })
@@ -857,7 +859,7 @@ describe("WorkspaceStrip", () => {
     )
   })
 
-  it("hides company parent options while organization membership is still loading", () => {
+  it("hides company parent options while organization membership is still loading", async () => {
     setTestFlags({})
     mocks.companiesPending = true
     mocks.workspaces.mockReturnValue([personal, company, nested, readOnly])
@@ -870,7 +872,7 @@ describe("WorkspaceStrip", () => {
       })
     )
 
-    const dialog = screen.getByRole("dialog", { name: "New Space" })
+    const dialog = await screen.findByRole("dialog", { name: "New Space" })
     const locationSelect = within(dialog).getByTestId(
       "create-space-location"
     ) as HTMLSelectElement
@@ -898,7 +900,7 @@ describe("WorkspaceStrip", () => {
     )
     selectMenuItem(newSpaceItem)
 
-    const dialog = screen.getByRole("dialog", { name: "New Space" })
+    const dialog = await screen.findByRole("dialog", { name: "New Space" })
     fireEvent.input(within(dialog).getByLabelText("New Space name"), {
       target: { value: "Guarded" },
     })

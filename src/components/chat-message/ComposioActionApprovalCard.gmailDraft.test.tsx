@@ -45,10 +45,8 @@ vi.mock("@/api/approvalContacts", () => ({
   searchApprovalContacts: mocks.contacts,
 }))
 
-import {
-  ComposioActionApprovalCard,
-  type ComposioActionProposal,
-} from "./ComposioActionApprovalCard"
+import { ComposioActionApprovalCard } from "./ComposioActionApprovalCard"
+import { type ComposioActionProposal } from "./composioActionApprovalCardProtocol"
 
 const ID = "4fe876a5-485a-4fa8-b771-b9c1570f2832"
 const DRAFT_ID = "r-draft-100"

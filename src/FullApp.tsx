@@ -59,8 +59,6 @@ import { useRegionStatus } from "@/hooks/useRegionStatus"
 import { ReadAloudProvider } from "@/hooks/useReadAloud"
 import { SettingsSidebarProvider } from "@/hooks/useSettingsSidebar"
 import { ThreadProvider, useThreads } from "@/hooks/useThreads"
-import { NewThreadModal } from "@/components/threads/NewThreadModal"
-import { NewAgentModal } from "@/components/agent-tasks/NewAgentModal"
 import { msg, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { LazyShow } from "@/lib/LazyShow"
@@ -226,6 +224,26 @@ const ArtifactsSkeletonModal = () => {
   )
 }
 
+/** Holds the frame of the agent, chat and task editors while they load. */
+const EditorSkeletonModal = (props: {
+  id: (typeof ModalId)["newThread" | "newAgent"]
+}) => {
+  const t = useT()
+  return (
+    <Modal
+      id={props.id}
+      title={t(msg("Loading…"))}
+      initialSize={{ width: 660, height: 720 }}
+    >
+      <div class="flex h-full flex-col gap-4 p-4" aria-hidden="true">
+        <div class="h-10 w-full animate-skeleton-pulse rounded bg-muted/60" />
+        <div class="h-24 w-full animate-skeleton-pulse rounded bg-muted/45" />
+        <div class="h-10 w-full animate-skeleton-pulse rounded bg-muted/60" />
+      </div>
+    </Modal>
+  )
+}
+
 const modalRegistry: ModalRegistry = {
   [ModalId.imageViewer]: {
     component: () => (
@@ -269,13 +287,37 @@ const modalRegistry: ModalRegistry = {
     ),
   },
   [ModalId.newThread]: {
-    component: () => <NewThreadModal />,
+    component: () => (
+      <LazyShow
+        load={() =>
+          import("@/components/threads/NewThreadModal").then((module) => ({
+            default: module.NewThreadModal,
+          }))
+        }
+        fallback={<EditorSkeletonModal id={ModalId.newThread} />}
+        cacheKey="new-thread-modal"
+      >
+        {(NewThreadModal) => <NewThreadModal />}
+      </LazyShow>
+    ),
   },
   [ModalId.keyboardShortcuts]: {
     component: () => <KeyboardShortcutsModal />,
   },
   [ModalId.newAgent]: {
-    component: () => <NewAgentModal />,
+    component: () => (
+      <LazyShow
+        load={() =>
+          import("@/components/agent-tasks/NewAgentModal").then((module) => ({
+            default: module.NewAgentModal,
+          }))
+        }
+        fallback={<EditorSkeletonModal id={ModalId.newAgent} />}
+        cacheKey="new-agent-modal"
+      >
+        {(NewAgentModal) => <NewAgentModal />}
+      </LazyShow>
+    ),
   },
 }
 

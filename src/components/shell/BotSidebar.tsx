@@ -3,6 +3,8 @@ import {
   createMemo,
   createSignal,
   For,
+  lazy,
+  Loading,
   Match,
   onCleanup,
   onSettled,
@@ -83,7 +85,6 @@ import BackToAgents from "./BackToAgents"
 import { BrandIcon } from "./Brand"
 import AgentRowMenu from "./AgentRowMenu"
 import ChatAppsSection from "./ChatAppsSection"
-import DesktopSubscriptionLauncher from "./DesktopSubscriptionLauncher"
 import GroupChatsSection from "@/components/group-chat/GroupChatsSection"
 import { activeGroupChatId } from "@/lib/groupChatState"
 import { useSidebarContextMenus } from "./contextMenus/useSidebarContextMenus"
@@ -96,7 +97,10 @@ import {
   reportScopedProviderLane,
   setPendingMessagingRoute,
 } from "@/lib/appPageRoutes"
-import { CloudDiscordPane } from "./CloudDiscordDirectory"
+import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
+// Its lazy chunk would load these after the app stylesheet.
+import "@/desktop/discord-channel-pins.css"
+import "./DiscordDirectory.css"
 import {
   APP_LABELS,
   createAgentMembership,
@@ -113,6 +117,13 @@ import {
   workingAgentIds,
 } from "./agentPane"
 import "./BotSidebar.css"
+
+const DesktopSubscriptionLauncher = lazy(
+  () => import("./DesktopSubscriptionLauncher")
+)
+const CloudDiscordPane = lazy(() => import("./CloudDiscordDirectory"), {
+  export: "CloudDiscordPane",
+})
 
 const agentDescription = (agent: ChatAgent): string => {
   const value = agent.metadata.description
@@ -566,6 +577,10 @@ export default function BotSidebar(props: {
     }
     return ""
   })
+  const leaveDrill = () => {
+    setPendingMessagingRoute(null)
+    setSidebarDrill(null)
+  }
   let autoRequests = 0
   let lastLoaded = 0
   let lastKgID: string | undefined
@@ -1116,15 +1131,21 @@ export default function BotSidebar(props: {
             )
           })()}
         >
-          <CloudDiscordPane
-            mobile={props.mobile}
-            onBack={() => {
-              setPendingMessagingRoute(null)
-              setSidebarDrill(null)
-            }}
-            onBeforeOpen={dropPendingOpen}
-            onNavigate={props.onNavigate}
-          />
+          <OptionalLazyBoundary
+            name="CloudDiscordPane"
+            fallback={(retry) => (
+              <DiscordPanePlaceholder onBack={leaveDrill} onRetry={retry} />
+            )}
+          >
+            <Loading fallback={<DiscordPanePlaceholder onBack={leaveDrill} />}>
+              <CloudDiscordPane
+                mobile={props.mobile}
+                onBack={leaveDrill}
+                onBeforeOpen={dropPendingOpen}
+                onNavigate={props.onNavigate}
+              />
+            </Loading>
+          </OptionalLazyBoundary>
         </Match>
         <Match
           when={(() => {
@@ -1281,10 +1302,14 @@ export default function BotSidebar(props: {
               mobile={props.mobile}
               onNavigate={props.onNavigate}
             />
-            <DesktopSubscriptionLauncher
-              mobile={props.mobile}
-              onNavigate={props.onNavigate}
-            />
+            <OptionalLazyBoundary name="DesktopSubscriptionLauncher">
+              <Loading fallback={null}>
+                <DesktopSubscriptionLauncher
+                  mobile={props.mobile}
+                  onNavigate={props.onNavigate}
+                />
+              </Loading>
+            </OptionalLazyBoundary>
           </Show>
           <Show
             when={!directory.isPending() || agents().length}
@@ -1816,6 +1841,35 @@ export default function BotSidebar(props: {
         {armedSectionDeleteLabel()}
       </span>
     </div>
+  )
+}
+
+/** The Discord directory while its code loads, or when it could not. */
+function DiscordPanePlaceholder(props: {
+  onBack: () => void
+  onRetry?: () => void
+}) {
+  return (
+    <section
+      class="bot-threads bot-threads--discord"
+      aria-label={APP_LABELS.discord}
+    >
+      <header class="bot-threads__head">
+        <BackToAgents onBack={props.onBack} />
+      </header>
+      <div class="bot-threads__identity">
+        <ConnectorLogo provider="discord" size={28} />
+        <h3>{APP_LABELS.discord}</h3>
+      </div>
+      <Show when={props.onRetry} fallback={<BotSkeleton />}>
+        <p class="bot-status" role="status">
+          <T>Couldn’t load Discord chats.</T>{" "}
+          <button type="button" onClick={() => props.onRetry?.()}>
+            <T>Try again</T>
+          </button>
+        </p>
+      </Show>
+    </section>
   )
 }
 

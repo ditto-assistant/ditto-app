@@ -7,12 +7,7 @@ import {
   X,
 } from "@/components/shell/AppIcons"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
-import { z } from "zod"
-import {
-  approveAgentWorkflow,
-  cancelAgentWorkflow,
-  WorkflowPlanSchema,
-} from "@/api/agentWorkflows"
+import { approveAgentWorkflow, cancelAgentWorkflow } from "@/api/agentWorkflows"
 import { Button } from "@/components/ui/button"
 import { useAgentWorkflowDetail } from "@/hooks/useAgentWorkflows"
 import { useAuth } from "@/hooks/useAuth"
@@ -24,6 +19,7 @@ import {
   createApprovalCollapse,
   DecidedApprovalShell,
 } from "./CollapsibleApprovalCard"
+import { type WorkflowApprovalProposal } from "./workflowApprovalCardProtocol"
 
 type CardState = "pending" | "applying" | "applied" | "cancelled" | "error"
 
@@ -35,28 +31,6 @@ function statusToCardState(status: string | undefined): CardState {
   if (status === "cancelled") return "cancelled"
   return "applied" // fanning_out/running/synthesizing/completed/failed → launched
 }
-
-/**
- * WorkflowApprovalProposalSchema mirrors the JSON envelope the backend's
- * execute_agent_workflow tool emits (pkg/api/v2/chatv2-tools.go). The tool
- * only PLANS — this card commits the plan when the user clicks Apply. The
- * approve endpoint is intentionally NOT an LLM tool, so this click is the
- * single structural gate before workers run.
- */
-export const WorkflowApprovalProposalSchema = z.object({
-  kind: z.literal("workflow_approval_proposal"),
-  status: z.string(),
-  workflowId: z.string(),
-  goal: z.string(),
-  plan: WorkflowPlanSchema.nullable().optional(),
-  estimatedMillicents: z.number(),
-  billingMode: z.string().optional(),
-  createdAt: z.string().optional(),
-})
-
-export type WorkflowApprovalProposal = z.infer<
-  typeof WorkflowApprovalProposalSchema
->
 
 function formatCost(millicents: number): string {
   if (!Number.isFinite(millicents) || millicents <= 0) return "$0.00"

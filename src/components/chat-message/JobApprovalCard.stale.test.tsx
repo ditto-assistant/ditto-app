@@ -93,7 +93,8 @@ vi.mock("@/api/agentJobs", () => ({
   cancelAgentJob: vi.fn(),
 }))
 
-import { JobApprovalCard, JobApprovalProposalSchema } from "./JobApprovalCard"
+import { JobApprovalCard } from "./JobApprovalCard"
+import { JobApprovalProposalSchema } from "./jobApprovalCardProtocol"
 import type { JSX } from "@solidjs/web"
 
 const withQuery = (ui: () => JSX.Element) => {

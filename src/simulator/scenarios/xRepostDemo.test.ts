@@ -9,7 +9,7 @@ import {
 } from "vitest"
 import { ToolApprovalSchema } from "@/api/chatToolApprovals"
 import { parseComposioActionProposal } from "@/components/chat-message/ComposioActionApprovalCard"
-import { parseToolApprovalProposal } from "@/components/chat-message/ToolApprovalCard"
+import { parseToolApprovalProposal } from "@/components/chat-message/toolApprovalCardProtocol"
 import type { PromptOptions } from "../streams/simulatePrompt"
 import { SIMULATOR_USER_ID } from "../simulatorConfig"
 import { resetSimulatorScenarioCache } from "../simulatorScenario"

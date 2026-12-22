@@ -1,10 +1,8 @@
 import { createEffect, Show } from "solid-js"
 import { FLAG_INBOX_FIRST_SETUP } from "@/api/features"
 import type { OnboardingStepResolution } from "@/api/onboardingProfile"
-import {
-  ChatAppConnectionsCard,
-  type ChatAppDiscoveryApp,
-} from "@/components/chat-message/ChatAppConnectionsCard"
+import { ChatAppConnectionsCard } from "@/components/chat-message/ChatAppConnectionsCard"
+import { type ChatAppDiscoveryApp } from "@/components/chat-message/chatAppConnectionsCardProtocol"
 import { BrandIcon } from "@/components/shell/Brand"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"

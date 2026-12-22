@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Todo } from "@/api/todos"
+import { DittoHTTPError } from "@/types/errors"
 import { requestTodoBoard } from "@/hooks/useHomeScreen"
 import Todos, { groupTodos } from "./Todos"
 
@@ -32,6 +33,8 @@ const mocks = vi.hoisted(() => ({
   remove: vi.fn(() => Promise.resolve({})),
   space: "",
   issue: "",
+  single: undefined as object | undefined,
+  lookup: vi.fn(),
   pull: "",
   comment: vi.fn(() => Promise.resolve({})),
   create: vi.fn(() => Promise.resolve({})),
@@ -89,7 +92,10 @@ vi.mock("@/hooks/useTodos", () => ({
   }),
   useCommentTodo: () => ({ mutate: mocks.comment, isPending: false }),
   useTodos: () => mocks.query,
-  useTodoIssue: () => ({ isSuccess: true, data: mocks.query.data.items[0] }),
+  useTodoIssue: (_graph: string, issue: string) => {
+    mocks.lookup(issue)
+    return mocks.single ?? { isSuccess: true, data: mocks.query.data.items[0] }
+  },
   useCreateTodo: () => ({ mutate: mocks.create, isPending: false }),
   useUpdateTodo: () => ({ mutate: mocks.update, isPending: false }),
   useDeleteTodo: () => ({ mutate: mocks.remove, isPending: false }),
@@ -410,6 +416,51 @@ describe("Space to-dos", () => {
     mocks.space = ""
     mocks.issue = ""
     mocks.pull = ""
+    mocks.single = undefined
+  })
+
+  const MISSING = "Couldn't open that to-do. It may have been moved or deleted."
+
+  it("says a link's to-do couldn't be opened when the server has none", () => {
+    mocks.issue = "QA-1"
+    mocks.single = {
+      isPending: false,
+      isSuccess: false,
+      isError: true,
+      error: new DittoHTTPError(404, "HTTP 404"),
+      refetch: vi.fn(),
+    }
+    render(() => <Todos />)
+    expect(screen.getByText(MISSING)).toBeTruthy()
+    // Trying again can't bring it back.
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(screen.getByRole("button", { name: "Back to board" })).toBeTruthy()
+  })
+
+  it("says so for a key no to-do can have, without looking it up", () => {
+    mocks.issue = "<script>"
+    // A lookup without a key stays disabled, which reads as pending.
+    mocks.single = { isPending: true, isSuccess: false, isError: false }
+    mocks.lookup.mockClear()
+    render(() => <Todos />)
+    expect(screen.getByText(MISSING)).toBeTruthy()
+    expect(screen.queryByText("Loading…")).toBeNull()
+    expect(screen.queryByLabelText("New to-do")).toBeNull()
+    expect(mocks.lookup).toHaveBeenCalledWith("")
+  })
+
+  it("still offers a retry when the lookup itself failed", () => {
+    mocks.issue = "QA-1"
+    mocks.single = {
+      isPending: false,
+      isSuccess: false,
+      isError: true,
+      error: new DittoHTTPError(503, "HTTP 503"),
+      refetch: vi.fn(),
+    }
+    render(() => <Todos />)
+    expect(screen.getByRole("alert")).toBeTruthy()
+    expect(screen.queryByText(MISSING)).toBeNull()
   })
   it("shows the active Space's board when the link names none", () => {
     mocks.active = { status: "resolved", kgID: "app_eng_org", alias: "eng" }

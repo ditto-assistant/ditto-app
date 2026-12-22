@@ -42422,6 +42422,10 @@
       "hash": "2d00bf2568f2bde0",
       "source": "Couldn't open that chat"
     },
+    "Couldn't open that to-do. It may have been moved or deleted.": {
+      "hash": "2c9e5b3769e42a71",
+      "source": "Couldn't open that to-do. It may have been moved or deleted."
+    },
     "Couldn't save your agreement.": {
       "hash": "85ce546b4c560b08",
       "source": "Couldn't save your agreement."
@@ -78830,10 +78834,6 @@
       "hash": "66006b18594f4e37",
       "source": "This issue changed. Copy your edits before reopening it."
     },
-    "This issue is unavailable on this board.": {
-      "hash": "112ec45f70efb5d8",
-      "source": "This issue is unavailable on this board."
-    },
     "This Space is unavailable. Choose another Space or check your access.": {
       "hash": "ca54b5e638d6123c",
       "source": "This Space is unavailable. Choose another Space or check your access."
@@ -80629,6 +80629,18 @@
     "Reconnect Google Super": {
       "hash": "713da2e6410259a0",
       "source": "Reconnect Google Super"
+    },
+    "Choose how to connect Google": {
+      "hash": "eb10fcacf923fd5b",
+      "source": "Choose how to connect Google"
+    },
+    "Connect Gmail, Calendar, Drive, and more together with one Google Super sign-in, or select only the Google services you want to connect individually.": {
+      "hash": "9b86b2447d177da5",
+      "source": "Connect Gmail, Calendar, Drive, and more together with one Google Super sign-in, or select only the Google services you want to connect individually."
+    },
+    "Connect Google Super or choose individual services": {
+      "hash": "45a042f808125763",
+      "source": "Connect Google Super or choose individual services"
     }
   }
 }

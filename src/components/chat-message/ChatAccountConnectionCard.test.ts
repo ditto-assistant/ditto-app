@@ -3,7 +3,7 @@ import {
   CONNECT_MCP_SERVER_TOOL,
   OFFER_ACCOUNT_CONNECTION_TOOL,
   parseConnectorAccountAction,
-} from "./ChatAccountConnectionCard"
+} from "./chatAccountConnectionCardProtocol"
 
 const reconnect = {
   kind: "connector_account_action",

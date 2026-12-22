@@ -12,7 +12,6 @@ import {
   Loading,
   Show,
 } from "solid-js"
-import { z } from "zod"
 import type { JSX } from "@solidjs/web"
 import { deleteAutomation } from "@/api/automations"
 import { formatCron } from "@/components/automations/cronFormat"
@@ -58,35 +57,10 @@ import {
   type TypedDraft,
   typedProblem,
 } from "@/components/workflows/typedInputs"
+import { type WorkflowCardData } from "./workflowCardProtocol"
 
 // The editor is the whole Workflows editor; load it only when Edit is pressed.
 const WorkflowEditDialog = lazy(() => import("./WorkflowEditDialog"))
-
-/**
- * WorkflowCardSchema mirrors the backend workflowCard
- * (pkg/api/v2/chatv2-workflow-card.go): a SAVED workflow, drawn by
- * show_workflow, or by create_workflow when the user asked for a workflow they
- * already have (alreadyExists). The fields are a snapshot; the card reads the
- * workflow's live state so a card drawn earlier never offers a stale button.
- */
-export const WorkflowCardSchema = z.object({
-  kind: z.literal("workflow_card"),
-  recipeId: z.string(),
-  automationId: z.string().optional(),
-  name: z.string(),
-  // Empty string is the user's main workspace, like recipe_run_proposal.
-  kgId: z.string().default(""),
-  description: z.string().optional(),
-  schedule: z.string().optional(),
-  state: z.enum(["active", "paused", "manual"]),
-  alreadyExists: z.boolean().optional(),
-  // The run this card's Run now started last, written into the stored card,
-  // so a reloaded card still follows and opens it (DITTO-1227).
-  lastRunId: z.string().nullish(),
-  overlappingRunIds: z.string().nullish().catch(undefined),
-})
-
-export type WorkflowCardData = z.infer<typeof WorkflowCardSchema>
 
 // Tool-card stamps are strings. A malformed sibling list must not hide the
 // primary run or turn an arbitrary string into an API path.

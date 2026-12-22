@@ -16,11 +16,11 @@ import {
   containsSensitiveToken,
   type TweetDraftCardProposal,
 } from "@/lib/tweetCardState"
+import { ToolApprovalCard } from "./ToolApprovalCard"
 import {
   parseToolApprovalProposal,
-  ToolApprovalCard,
   type ToolApprovalProposal,
-} from "./ToolApprovalCard"
+} from "./toolApprovalCardProtocol"
 import { TweetCard, TweetDraftCard } from "./TweetCard"
 
 const api = vi.hoisted(() => ({

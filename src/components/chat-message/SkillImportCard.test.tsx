@@ -2,7 +2,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { createSignal, flush } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { SkillImportCard, SkillImportSchema } from "./SkillImportCard"
+import { SkillImportCard } from "./SkillImportCard"
+import { SkillImportSchema } from "./skillImportCardProtocol"
 
 const mocks = vi.hoisted(() => ({
   uid: (): string => "user-1",
