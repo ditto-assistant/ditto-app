@@ -11,9 +11,16 @@ import {
 } from "./TodoScreenshot"
 import { TodoAudit } from "./TodoAudit"
 import { githubPullURL, todoRoute, todoSpaceSupported } from "@/lib/todoRoute"
-import { useNavigate, useSearchParams } from "@solidjs/router"
+import { useSearchParams } from "@solidjs/router"
 import { TodoAction, TodoGlyph } from "./TodoGlyph"
-import { createMemo, createSignal, For, Show } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Show,
+  untrack,
+} from "solid-js"
 import {
   linkLabel,
   originalIssue,
@@ -41,6 +48,9 @@ import {
 } from "@/hooks/useTodos"
 import { msg, T, useT } from "@/i18n"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { todoBoardRequests } from "@/hooks/useHomeScreen"
+import { PageHeading } from "@/components/shell/PageHeading"
 import { useAuth } from "@/hooks/useAuth"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { queryData } from "@/lib/queryData"
@@ -48,7 +58,9 @@ import { queryData } from "@/lib/queryData"
 // Todos is the Ditto to-do tracker (DITTO-2398), modeled on Jira: every to-do
 // has a key ("LIFE-12"), a priority, links to issues elsewhere, and sits in one
 // of three columns. Ditto adds the to-dos it finds in saved memories; the
-// "Ditto found N to-dos" notification links here (/todos).
+// "Ditto found N to-dos" notification links here (/todos). It renders inside
+// the shell (TodosSurface), and its Space, issue and pull request live in the
+// URL.
 
 const SECTIONS: { status: TodoStatus; label: string }[] = [
   { status: "open", label: msg("To Do") },
@@ -95,7 +107,23 @@ function dueLabel(dueAt: string | undefined): string {
 
 export default function Todos() {
   const [params, setParams] = useSearchParams()
-  const graph = () => String(params.space || "main")
+  const activeGraph = useActiveGraphState()
+  // A link names its Space; without one the board is the active Space's.
+  const graph = () =>
+    String(
+      params.space ||
+        (activeGraph().status === "main" ? "main" : activeGraph().kgID)
+    )
+  const showBoard = () => setParams({ issue: undefined, pull: undefined })
+  // To-dos pressed again while this page shows one issue or another Space.
+  createEffect(
+    todoBoardRequests,
+    () => {
+      if (untrack(() => params.space || params.issue || params.pull))
+        setParams({ space: undefined, issue: undefined, pull: undefined })
+    },
+    { defer: true }
+  )
   const issue = () => {
     const key = String(params.issue || "").toUpperCase()
     return /^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$/.test(key) ? key : ""
@@ -153,7 +181,10 @@ export default function Todos() {
         fallback={
           <p role="status">
             <Show
-              when={picker.isPending}
+              when={
+                picker.isPending ||
+                (!params.space && activeGraph().status === "loading")
+              }
               fallback={
                 <T>
                   This Space is unavailable. Choose another Space or check your
@@ -172,6 +203,7 @@ export default function Todos() {
             alias={selected()?.alias ?? ""}
             issue={target.issue}
             pull={target.pull}
+            onBack={showBoard}
             writable={target.id === "main" || !!selected()?.canWrite}
           />
         )}
@@ -187,9 +219,9 @@ function Board(props: {
   writable: boolean
   issue: string
   pull?: string
+  onBack: () => void
 }) {
   const t = useT()
-  const navigate = useNavigate()
   const [offset, setOffset] = createSignal(0)
   const board = useTodos(props.graph, offset, props.issue)
   const single = useTodoIssue(props.graph, props.issue)
@@ -328,12 +360,12 @@ function Board(props: {
               <TodoAction
                 icon="back"
                 label={t(msg("Back to board"))}
-                onClick={() => navigate(todoRoute(props.graph))}
+                onClick={() => props.onBack()}
               />
             </Show>
-            <h1 class="text-lg font-semibold">
+            <PageHeading class="text-lg font-semibold">
               <T>To-dos</T>
-            </h1>
+            </PageHeading>
             <Show when={todos.isSuccess && !props.issue}>
               <div class="ml-auto">
                 <TodoAction
@@ -649,10 +681,6 @@ function Board(props: {
               </For>
             </div>
           </Show>
-
-          <Button variant="outline" onClick={() => navigate("/")}>
-            <T>Go to Ditto</T>
-          </Button>
         </CardContent>
       </Card>
     </div>
@@ -705,6 +733,7 @@ function TodoCard(props: {
   onViewSource: () => void
 }) {
   const t = useT()
+  const activeGraph = useActiveGraphState()
   const addLink = useAddTodoLink()
   const removeLink = useRemoveTodoLink()
   const [expanded, setExpanded] = createSignal(props.detail)
@@ -798,7 +827,11 @@ function TodoCard(props: {
             <Show when={props.item.key}>
               <a
                 class="inline-flex items-center gap-1 rounded-md bg-muted/70 px-2 py-1 font-mono hover:bg-accent hover:text-foreground focus-visible:ring-2"
-                href={todoRoute(props.graph, props.item.key)}
+                href={todoRoute(
+                  props.graph,
+                  props.item.key,
+                  activeGraph().alias
+                )}
                 data-testid="todo-key"
               >
                 {props.item.key}

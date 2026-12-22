@@ -20,13 +20,13 @@ import {
 import { activeGraphAlias } from "@/hooks/activeGraphParam"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useFeature } from "@/hooks/useFeatures"
-import { requestSettings } from "@/hooks/useHomeScreen"
+import { requestSettings, requestTodoBoard } from "@/hooks/useHomeScreen"
 import {
   useWorkspaceDirectory,
   workspaceLabel,
 } from "@/hooks/useWorkspaceDirectory"
 import { msg, T, useT } from "@/i18n"
-import { todoRoute, todoSpaceSupported } from "@/lib/todoRoute"
+import { todoSpaceSupported } from "@/lib/todoRoute"
 import { track } from "@/lib/analytics"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { buildSpaceLink } from "@/lib/spaceLink"
@@ -323,10 +323,9 @@ export default function WorkspaceStrip(props: WorkspaceStripProps) {
                 class="workspace-menu-action"
                 onSelect={() => {
                   const space = directory.activeWorkspace()
-                  if (space && todoSpaceSupported(space))
-                    window.location.assign(
-                      todoRoute(space.isMain ? "" : space.kgID)
-                    )
+                  if (!space || !todoSpaceSupported(space)) return
+                  requestTodoBoard()
+                  props.onNavigate?.()
                 }}
               >
                 <BrandIcon name="check" />

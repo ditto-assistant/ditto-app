@@ -80,12 +80,30 @@ const CodeSidebarPanel = lazy(() =>
   }))
 )
 
-function SidebarTodos() {
+function SidebarTodos(props: { onNavigate?: () => void }) {
+  const surfaces = useSurfaceCoordinator()
   const enabled = useFeature("todo_boards")
   const graph = useActiveGraphState()
   return (
     <Show when={enabled() && activeTodoRoute(graph())}>
-      <a class="studio-sidebar-todos" href={activeTodoRoute(graph())}>
+      <a
+        class="studio-sidebar-todos"
+        href={activeTodoRoute(graph())}
+        aria-current={mainSurface() === "todos" ? "page" : undefined}
+        onClick={(event) => {
+          if (
+            event.button !== 0 ||
+            event.metaKey ||
+            event.ctrlKey ||
+            event.shiftKey ||
+            event.altKey
+          )
+            return
+          event.preventDefault()
+          surfaces.openTodoBoard()
+          props.onNavigate?.()
+        }}
+      >
         <BrandIcon name="card-stack-check" aria-hidden="true" />
         <T>To-dos</T>
       </a>
@@ -191,7 +209,7 @@ export default function StudioSidebar(props: {
         }
       >
         <Loading fallback={null}>
-          <SidebarTodos />
+          <SidebarTodos onNavigate={props.onNavigate} />
         </Loading>
       </Show>
       {/* Code lives in the Tools launcher; only a student space keeps the
@@ -391,7 +409,7 @@ function StudioDesktopSidebar(props: {
           }
         >
           <Loading fallback={null}>
-            <SidebarTodos />
+            <SidebarTodos onNavigate={props.onNavigate} />
           </Loading>
         </Show>
         <Show
