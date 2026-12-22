@@ -1,3 +1,4 @@
+import { ScheduledSourceNotice } from "@/components/automations/ScheduledSourceNotice"
 import { queryData } from "@/lib/queryData"
 import { showTechnicalDetails } from "@/components/workflows/technicalDetails"
 import { modelRoutingSummary } from "@/lib/autoModel"
@@ -803,6 +804,14 @@ export const RecipeRunDetail: Component<{
                 <h3 id="run-result-heading" class={cn(sectionHeading, "mb-3")}>
                   <T>Result</T>
                 </h3>
+                <Show
+                  when={
+                    (props.trigger ?? r().trigger) === "scheduled" &&
+                    finalStep()
+                  }
+                >
+                  <ScheduledSourceNotice />
+                </Show>
                 <Show when={savedFiles().length > 0}>
                   <SavedFilesList files={savedFiles()} class="mb-2" />
                 </Show>

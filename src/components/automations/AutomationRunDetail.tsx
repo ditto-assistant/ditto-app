@@ -1,3 +1,4 @@
+import { ScheduledSourceNotice } from "@/components/automations/ScheduledSourceNotice"
 import { ScheduledRecall } from "./ScheduledRecall"
 import { DeviceRecall } from "./DeviceRecall"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
@@ -215,6 +216,9 @@ export const AutomationRunDetail: Component<{
                 <h4 class="mb-1 text-sm font-medium">
                   <T>Output</T>
                 </h4>
+                <Show when={run()!.trigger === "scheduled"}>
+                  <ScheduledSourceNotice />
+                </Show>
                 <div class="text-base leading-relaxed wrap-anywhere">
                   <MarkdownRenderer>{run()!.output}</MarkdownRenderer>
                 </div>
