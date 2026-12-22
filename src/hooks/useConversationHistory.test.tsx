@@ -2644,6 +2644,46 @@ describe("cached conversation startup", () => {
       await waitFor(() => expect(ctx().isFetching()).toBe(false))
     })
 
+    it("stays quiet when a turn ends while the opening read is still running", async () => {
+      cachedHead(Date.now() - 60 * 60 * 1000)
+      const release = holdReads()
+      const ctx = renderProvider()
+      await waitFor(() => expect(ctx().isCatchingUp()).toBe(true))
+      const identity = { streamID: "s1", turnID: "t1" }
+      ctx().startRemoteStream("main", "hi", "", identity)
+      flush()
+      expect(ctx().isCatchingUp()).toBe(false)
+      ctx().clearRemoteStream("main", "", identity)
+      flush()
+      expect(ctx().hasActivePendingMessage()).toBe(false)
+      expect(ctx().isFetching()).toBe(true)
+      expect(ctx().isCatchingUp()).toBe(false)
+      release()
+      await waitFor(() => expect(ctx().isFetching()).toBe(false))
+    })
+
+    it("does not lend one conversation's freshness to the next", async () => {
+      const [thread, setThread] = createSignal<string | null>(null)
+      activeThreadIdAccessor = thread
+      const other = ["conversations", "user-1", "", "other"]
+      const { ctx, release } = await openLive()
+      // Two minutes old: fresh enough to open without a request offline.
+      queryClient.setQueryData(
+        other,
+        { pages: [{ items: [pair("old")], nextCursor: "" }], pageParams: [""] },
+        { updatedAt: Date.now() - 2 * 60 * 1000 }
+      )
+      setThread("other")
+      flush()
+      await waitFor(() => expect(ctx().messages()[0]?.id).toBe("old"))
+      expect(ctx().isFetching()).toBe(false)
+      void queryClient.invalidateQueries({ queryKey: other })
+      await waitFor(() => expect(ctx().isFetching()).toBe(true))
+      expect(ctx().isCatchingUp()).toBe(true)
+      release()
+      await waitFor(() => expect(ctx().isFetching()).toBe(false))
+    })
+
     it("reads the older cached pages alongside the head", async () => {
       const rows = (start: number) =>
         Array.from({ length: 5 }, (_, i) => pair(`p${start + i}`, start + i))

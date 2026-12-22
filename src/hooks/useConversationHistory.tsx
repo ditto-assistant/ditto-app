@@ -2475,7 +2475,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         chatSocketConnected(),
       ] as const,
     ([scopeKey, , pending, , connected]) => {
-      if (liveScopeKey !== scopeKey) liveScopeKey = ""
+      if (liveScopeKey !== scopeKey) {
+        liveScopeKey = ""
+        liveAsOf = 0
+      }
       const uid = user()?.uid
       if (!uid) return
       const feed = queryClient.getQueryCache().find({
@@ -2507,9 +2510,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       liveAsOf = Date.now()
     }
   })
-  // Decided once, as the request starts: becoming live is what ends it.
+  // Decided as the request starts, and again when a turn ends during it: that
+  // turn made the conversation live, so the rest of the request stays quiet.
   const startedBehind = createMemo(() => {
-    if (!isFetchingFeed()) return false
+    if (!isFetchingFeed() || hasActivePendingMessage()) return false
     const scopeKey = currentConversationScopeKey()
     return (
       liveScopeKey !== scopeKey ||
@@ -2517,8 +2521,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         Date.now() - liveAsOf >= CONVERSATION_LIVE_GAP_MS)
     )
   })
-  const isCatchingUp = () =>
-    startedBehind() && !isFetchingOlderPage() && !hasActivePendingMessage()
+  const isCatchingUp = () => startedBehind() && !isFetchingOlderPage()
 
   // Progressive reveal: track how many pages to display (start with 1 = newest page only)
   const [visiblePageCount, setVisiblePageCount] = createSignal(1)
