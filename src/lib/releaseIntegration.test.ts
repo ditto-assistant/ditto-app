@@ -93,7 +93,12 @@ describe("semantic-release integration", () => {
     expect(baselineIndex).toBeGreaterThan(-1)
     expect(releaseIndex).toBeGreaterThan(baselineIndex)
     expect(versionIndex).toBeGreaterThan(releaseIndex)
-    expect(source.match(/continue-on-error: true/g)).toHaveLength(2)
+    // The release job's own steps; the deploy job has optional ones too.
+    const releaseSteps = source.slice(
+      0,
+      source.indexOf("\n  build_and_deploy:")
+    )
+    expect(releaseSteps.match(/continue-on-error: true/g)).toHaveLength(2)
     expect(source).toContain("Report release failures")
     expect(source).toContain('git push origin "v$package_version"')
     expect(source).not.toMatch(/git push origin (main|HEAD)/)

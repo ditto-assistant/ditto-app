@@ -340,6 +340,22 @@ jobs:
           VITE_GOOGLE_REDIRECT_HOSTS: ${{ vars.GOOGLE_REDIRECT_HOSTS }}
           VITE_WEBSOCKET_URL: ${{ secrets.VITE_WEBSOCKET_URL }}
 
+      # Tabs opened before this release still ask for the previous builds'
+      # chunks. Hosting serves only what this deploy uploads, so add the ones
+      # retired in the last 48 hours (see the script). Best-effort: without
+      # them those tabs get the "Update required" prompt instead.
+      - name: Restore recently deployed chunks
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .retained-assets
+          key: live-assets-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: live-assets-
+      - name: Keep recently deployed chunks available
+        id: retain
+        continue-on-error: true
+        run: bun scripts/release/retain-assets.ts build .retained-assets
+
       - name: Configure production consent redirects
         if: vars.AUTH_CONSENT_ENABLED == 'true'
         env:
@@ -352,3 +368,12 @@ jobs:
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
           channelId: live
           projectId: ditto-app-dev
+
+      # After the deploy, so only builds that went live are remembered.
+      - name: Save recently deployed chunks
+        if: steps.retain.outcome == 'success'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .retained-assets
+          key: live-assets-${{ github.run_id }}-${{ github.run_attempt }}
