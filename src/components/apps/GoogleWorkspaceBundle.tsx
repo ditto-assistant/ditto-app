@@ -221,6 +221,15 @@ export const GoogleWorkspaceBundleDialog: Component<{
   const apps = createMemo(() =>
     props.bundle.summary().apps.filter((app) => app.slug !== GOOGLE_SUPER_SLUG)
   )
+  const hasIndividual = () =>
+    apps().some((app) => app.connectionStatus === "connected")
+  const [keepIndividual, setKeepIndividual] = createSignal(false)
+  createEffect(
+    () => props.open,
+    (open) => {
+      if (!open) setKeepIndividual(false)
+    }
+  )
   const connectable = createMemo(() =>
     apps().filter((app) => app.connectionStatus !== "connected")
   )
@@ -410,7 +419,25 @@ export const GoogleWorkspaceBundleDialog: Component<{
               </div>
             }
           >
-            <Show when={superApp()}>
+            <Show
+              when={
+                superApp() &&
+                (!keepIndividual() ||
+                  !hasIndividual() ||
+                  superApp()?.connectionStatus !== "available")
+              }
+              fallback={
+                <Show when={superApp() && keepIndividual()}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => setKeepIndividual(false)}
+                  >
+                    <T>Show Google Super</T>
+                  </Button>
+                </Show>
+              }
+            >
               <div class="space-y-3 rounded-xl border p-4">
                 <h3 class="font-medium">
                   <T>Google Super</T>
@@ -422,6 +449,16 @@ export const GoogleWorkspaceBundleDialog: Component<{
                     individual services below.
                   </T>
                 </p>
+                <Show when={hasIndividual()}>
+                  <p class="text-sm">
+                    <T>
+                      Your individual connections stay active for existing
+                      workflows. Use the same Google account to combine matching
+                      actions in search. Keep separate accounts for work and
+                      personal use.
+                    </T>
+                  </p>
+                </Show>
                 <Show
                   when={superApp()?.connectionStatus !== "connected"}
                   fallback={<T>Google Super connected</T>}
@@ -434,11 +471,33 @@ export const GoogleWorkspaceBundleDialog: Component<{
                   >
                     <Show
                       when={superApp()?.connectionStatus === "needs_attention"}
-                      fallback={<T>Connect Google Super</T>}
+                      fallback={
+                        <Show
+                          when={hasIndividual()}
+                          fallback={<T>Connect Google Super</T>}
+                        >
+                          <T>Add Google Super</T>
+                        </Show>
+                      }
                     >
                       <T>Reconnect Google Super</T>
                     </Show>
                   </Button>
+                  <Show
+                    when={
+                      hasIndividual() &&
+                      superApp()?.connectionStatus === "available"
+                    }
+                  >
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      disabled={running()}
+                      onClick={() => setKeepIndividual(true)}
+                    >
+                      <T>Keep individual services</T>
+                    </Button>
+                  </Show>
                 </Show>
               </div>
             </Show>

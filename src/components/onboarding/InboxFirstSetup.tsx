@@ -14,6 +14,14 @@ import { useSetupSteps } from "./conversationalOnboardingState"
 import { reportSetupWrite } from "./reportSetupWrite"
 import { notifyError } from "@/lib/errors"
 
+const GOOGLE_SUPER: ChatAppDiscoveryApp = {
+  slug: "googlesuper",
+  name: "Google Super",
+  source: "composio",
+  connectionStatus: "available",
+  connectUrl: "/connections/apps?connect=googlesuper&connectSource=composio",
+}
+
 const GMAIL: ChatAppDiscoveryApp = {
   slug: "gmail",
   name: "Gmail",
@@ -30,13 +38,18 @@ const GOOGLE_CALENDAR: ChatAppDiscoveryApp = {
   connectUrl: "/connections/apps?connect=googlecalendar&connectSource=composio",
 }
 
-const STARTER_APPS: ChatAppDiscoveryApp[] = [GMAIL, GOOGLE_CALENDAR]
+const STARTER_APPS: ChatAppDiscoveryApp[] = [
+  GOOGLE_SUPER,
+  GMAIL,
+  GOOGLE_CALENDAR,
+]
 
 const where = "Setup chat › Email & calendar"
 
 export function connectedStarterCopy(
   steps: Readonly<Record<string, OnboardingStepResolution>>
-): "both" | "calendar" | "gmail" | "unknown" {
+): "super" | "both" | "calendar" | "gmail" | "unknown" {
+  if (steps["inbox-googlesuper"] === "completed") return "super"
   const hasGmail = steps["inbox-gmail"] === "completed"
   const hasCalendar = steps["inbox-calendar"] === "completed"
   if (hasGmail && hasCalendar) return "both"
@@ -99,21 +112,27 @@ export default function InboxFirstSetup() {
           </p>
           <Show when={answer() === null}>
             <div class="ditto-welcome__attachment">
+              <p class="text-sm text-muted-foreground">
+                <T>
+                  Google Super connects Gmail, Calendar, Drive and more through
+                  Composio in one sign-in. For less access, choose just Gmail or
+                  Calendar. You can skip this step.
+                </T>
+              </p>
               <ChatAppConnectionsCard
                 apps={STARTER_APPS}
                 flag={FLAG_INBOX_FIRST_SETUP}
                 title={t(msg("Email & calendar"))}
                 footer={(connected) => {
                   const recordedApps = new Set<string>()
-                  // Connecting either Gmail or Google Calendar answers this
-                  // step and moves setup on automatically; connecting the
-                  // second app later still records its step without sending a
-                  // duplicate completion.
+                  // Record the grant that was actually verified. Super does
+                  // not create standalone Gmail or Calendar connections.
                   createEffect(
                     () =>
-                      connected().filter(
-                        (app) =>
-                          app.slug === "gmail" || app.slug === "googlecalendar"
+                      connected().filter((app) =>
+                        STARTER_APPS.some(
+                          (starter) => starter.slug === app.slug
+                        )
                       ),
                     (connectedApps) => {
                       if (connectedApps.length === 0) return
@@ -121,21 +140,12 @@ export default function InboxFirstSetup() {
                         string,
                         OnboardingStepResolution
                       > = {}
-                      if (
-                        connectedApps.some((app) => app.slug === "gmail") &&
-                        !recordedApps.has("gmail")
-                      ) {
-                        recordedApps.add("gmail")
-                        extraSteps["inbox-gmail"] = "completed"
-                      }
-                      if (
-                        connectedApps.some(
-                          (app) => app.slug === "googlecalendar"
-                        ) &&
-                        !recordedApps.has("googlecalendar")
-                      ) {
-                        recordedApps.add("googlecalendar")
-                        extraSteps["inbox-calendar"] = "completed"
+                      for (const app of connectedApps) {
+                        if (recordedApps.has(app.slug)) continue
+                        recordedApps.add(app.slug)
+                        const step =
+                          app.slug === "googlecalendar" ? "calendar" : app.slug
+                        extraSteps["inbox-" + step] = "completed"
                       }
                       if (!decided) {
                         finish({
@@ -206,7 +216,14 @@ export default function InboxFirstSetup() {
                     fallback={
                       <Show
                         when={connectedStarterCopy(steps()) === "gmail"}
-                        fallback={<T>Your account is connected.</T>}
+                        fallback={
+                          <Show
+                            when={connectedStarterCopy(steps()) === "super"}
+                            fallback={<T>Your account is connected.</T>}
+                          >
+                            <T>Google Super is connected.</T>
+                          </Show>
+                        }
                       >
                         <T>Gmail is connected.</T>
                       </Show>
