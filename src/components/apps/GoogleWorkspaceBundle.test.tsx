@@ -81,6 +81,62 @@ describe("GoogleWorkspaceBundleDialog on bundled ditto-desktop://app", () => {
     })
   })
 
+  it.each(["googlesuper", "gmail"])(
+    "requires a click and starts only the chosen %s consent",
+    async (slug) => {
+      const open = vi.spyOn(window, "open").mockReturnValue({
+        closed: false,
+        close: vi.fn(),
+        location: { href: "about:blank" },
+      } as unknown as Window)
+      try {
+        mocks.connectMutate.mockResolvedValueOnce({
+          redirectUrl: "https://connect.composio.dev/" + slug,
+          connectedAccountId: "ca-" + slug,
+        })
+        const summary = summarizeGoogleWorkspace([
+          makeGoogleApp("gmail", "Gmail"),
+          makeGoogleApp("googlesuper", "Google Super"),
+        ])
+        const bundle: GoogleWorkspaceBundle = {
+          summary: createMemo(() => summary),
+          isPending: () => false,
+          isError: () => false,
+          refetch: vi.fn(),
+          isConnected: vi.fn(async () => false),
+        }
+        render(() => (
+          <GoogleWorkspaceBundleDialog
+            bundle={bundle}
+            open={true}
+            onOpenChange={vi.fn()}
+          />
+        ))
+        flush()
+        expect(open).not.toHaveBeenCalled()
+        expect(mocks.connectMutate).not.toHaveBeenCalled()
+        expect(summary.suggestedSlugs).toEqual([])
+        if (slug === "gmail") {
+          fireEvent.click(screen.getByRole("button", { name: /Select all/i }))
+          flush()
+        }
+        fireEvent.click(
+          screen.getByRole("button", {
+            name:
+              slug === "gmail" ? /Connect 1 service/i : /Connect Google Super/i,
+          })
+        )
+        flush()
+        await waitFor(() =>
+          expect(mocks.connectMutate).toHaveBeenCalledTimes(1)
+        )
+        expect(mocks.connectMutate.mock.calls[0]?.[0].slug).toBe(slug)
+      } finally {
+        open.mockRestore()
+      }
+    }
+  )
+
   it("advances through each Google service via the desktop OAuth bridge after backend confirmation", async () => {
     const steps: Array<
       ReturnType<

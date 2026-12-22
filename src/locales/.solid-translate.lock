@@ -80397,6 +80397,238 @@
     "To-dos now open with the app sidebar and page title, so you can navigate back to your workspace as you work. Personal issue links stay in your personal workspace and open to the inbox-first view.": {
       "hash": "f3a0471f4935c747",
       "source": "To-dos now open with the app sidebar and page title, so you can navigate back to your workspace as you work. Personal issue links stay in your personal workspace and open to the inbox-first view."
+    },
+    "Add bot": {
+      "source": "Add bot",
+      "hash": "4cc11408e76c022d"
+    },
+    "Agent answered and Telegram accepted the reply. Check for 42 in your private chat.": {
+      "source": "Agent answered and Telegram accepted the reply. Check for 42 in your private chat.",
+      "hash": "5bad296ad7d04070"
+    },
+    "Allowed numeric Telegram user IDs, separated by commas": {
+      "source": "Allowed numeric Telegram user IDs, separated by commas",
+      "hash": "d6b643462bda6be1"
+    },
+    "and send /newbot. Choose a name and a username ending in bot. Keep group privacy on. Enter the token and vault passphrase only in the secure form. Never send them or a pairing code in chat.": {
+      "source": "and send /newbot. Choose a name and a username ending in bot. Keep group privacy on. Enter the token and vault passphrase only in the secure form. Never send them or a pairing code in chat.",
+      "hash": "782a96dc1d8f50c5"
+    },
+    "Check the group ID, allowed Telegram IDs and brief. You must administer the group and the bot must be able to verify your role.": {
+      "source": "Check the group ID, allowed Telegram IDs and brief. You must administer the group and the bot must be able to verify your role.",
+      "hash": "05a0922a6f5ca50b"
+    },
+    "Choose a saved bot": {
+      "source": "Choose a saved bot",
+      "hash": "2b8fb3cb80a46027"
+    },
+    "Choose an agent in a Space you own or administer. Personal bots use the selected main thread. Organization bots require a public brief. Approve actions only in Ditto.": {
+      "source": "Choose an agent in a Space you own or administer. Personal bots use the selected main thread. Organization bots require a public brief. Approve actions only in Ditto.",
+      "hash": "0b7808f621ec6aa5"
+    },
+    "Compare this ID with the private message from your bot. Confirm only if it matches your account.": {
+      "source": "Compare this ID with the private message from your bot. Confirm only if it matches your account.",
+      "hash": "595cc1cdcba58d5d"
+    },
+    "Confirm my Telegram ID": {
+      "source": "Confirm my Telegram ID",
+      "hash": "fa23e24018229e2f"
+    },
+    "Connect your own bot without signing in to personal Telegram. Each bot needs a separate secret and a paid chat plan.": {
+      "source": "Connect your own bot without signing in to personal Telegram. Each bot needs a separate secret and a paid chat plan.",
+      "hash": "750119286979de1d"
+    },
+    "Copy /start": {
+      "source": "Copy /start",
+      "hash": "2d942f28f9977e19"
+    },
+    "Copy failed. Type /start in Telegram.": {
+      "source": "Copy failed. Type /start in Telegram.",
+      "hash": "70c44c8c6697e20f"
+    },
+    "Create private pairing link": {
+      "source": "Create private pairing link",
+      "hash": "e7b16a4b6b5047e8"
+    },
+    "Delivery test sent. Run the agent test separately.": {
+      "source": "Delivery test sent. Run the agent test separately.",
+      "hash": "79cd8b57698ca32b"
+    },
+    "Disable group answers": {
+      "source": "Disable group answers",
+      "hash": "1269455e840f17ca"
+    },
+    "Enable for this group": {
+      "source": "Enable for this group",
+      "hash": "0b8595a8ec0aeb28"
+    },
+    "Group Q&A": {
+      "source": "Group Q&A",
+      "hash": "9ef014b86512b9a7"
+    },
+    "Loading bots…": {
+      "source": "Loading bots…",
+      "hash": "4c946e0ff52607f8"
+    },
+    "Manage BotFather bots separately from your personal account.": {
+      "source": "Manage BotFather bots separately from your personal account.",
+      "hash": "076d40f9b45bf685"
+    },
+    "Manage Telegram bots from chat": {
+      "source": "Manage Telegram bots from chat",
+      "hash": "50f49bb0b17a23be"
+    },
+    "New link": {
+      "source": "New link",
+      "hash": "98ee0dfb338d5bfc"
+    },
+    "Only listed Telegram users can ask by starting a message with the bot mention. Everyone in the group can see answers. Use only public information. No private history or tools are available.": {
+      "source": "Only listed Telegram users can ask by starting a message with the bot mention. Everyone in the group can see answers. Use only public information. No private history or tools are available.",
+      "hash": "e2114b249994f221"
+    },
+    "Opened Telegram bot setup": {
+      "source": "Opened Telegram bot setup",
+      "hash": "d01f04101eb543fe"
+    },
+    "Pair in Telegram": {
+      "source": "Pair in Telegram",
+      "hash": "cf5facc2d43148b3"
+    },
+    "Pair manually": {
+      "source": "Pair manually",
+      "hash": "9abd4bd2f2a532ff"
+    },
+    "Pair privately, then refresh status here within five minutes. Never forward the link or approve another person.": {
+      "source": "Pair privately, then refresh status here within five minutes. Never forward the link or approve another person.",
+      "hash": "1393738f1775f4ea"
+    },
+    "Preparing Telegram bot setup…": {
+      "source": "Preparing Telegram bot setup…",
+      "hash": "c32730030dedb663"
+    },
+    "Public brief for this agent": {
+      "source": "Public brief for this agent",
+      "hash": "ddfe78420f9cf9b3"
+    },
+    "Reject and start again": {
+      "source": "Reject and start again",
+      "hash": "d5606502031a63d4"
+    },
+    "Retry loading Secrets": {
+      "source": "Retry loading Secrets",
+      "hash": "f02dc17432d54458"
+    },
+    "Select an active agent in a Space you own or administer. Disconnect first to change agents.": {
+      "source": "Select an active agent in a Space you own or administer. Disconnect first to change agents.",
+      "hash": "89fe6a5b382c4dd4"
+    },
+    "Send /start privately to this bot. Enter the code here within five minutes.": {
+      "source": "Send /start privately to this bot. Enter the code here within five minutes.",
+      "hash": "8ca0b96baea7a442"
+    },
+    "Send test checks delivery only. Test agent reply runs a model request using your plan.": {
+      "source": "Send test checks delivery only. Test agent reply runs a model request using your plan.",
+      "hash": "39cb1910dc514f5c"
+    },
+    "Set up and manage your Telegram bot in Ditto": {
+      "source": "Set up and manage your Telegram bot in Ditto",
+      "hash": "2defd8005d9a64c3"
+    },
+    "Set up or manage bots": {
+      "source": "Set up or manage bots",
+      "hash": "88052025259b2ef3"
+    },
+    "Telegram bot setup": {
+      "source": "Telegram bot setup",
+      "hash": "d54c63551ca91239"
+    },
+    "Telegram group ID (negative number)": {
+      "source": "Telegram group ID (negative number)",
+      "hash": "9d79ff50a5f0ba23"
+    },
+    "Test agent reply": {
+      "source": "Test agent reply",
+      "hash": "ed6634a255a641bf"
+    },
+    "The agent could not answer. Refresh status, check your plan and retry the agent test.": {
+      "source": "The agent could not answer. Refresh status, check your plan and retry the agent test.",
+      "hash": "3fcefa63c0522765"
+    },
+    "Verified bot": {
+      "source": "Verified bot",
+      "hash": "7354b136b5ffccbe"
+    },
+    "When Telegram bot connections are available for your account, you can start setup from an agent chat or Connectors. Ditto guides you through connecting the bot and lets you manage its settings in a chat card.": {
+      "source": "When Telegram bot connections are available for your account, you can start setup from an agent chat or Connectors. Ditto guides you through connecting the bot and lets you manage its settings in a chat card.",
+      "hash": "34740e3e8b2d5744"
+    },
+    "Your Telegram bots": {
+      "source": "Your Telegram bots",
+      "hash": "b04b29fd6a420e71"
+    },
+    "A lighter inference inspector": {
+      "hash": "ae4fcd0a2763d7fd",
+      "source": "A lighter inference inspector"
+    },
+    "Inference traces now load only while the inspector is open, reducing background work during chats. Your selected trace is still there when you close and reopen the inspector.": {
+      "hash": "915570ef32c40f2e",
+      "source": "Inference traces now load only while the inspector is open, reducing background work during chats. Your selected trace is still there when you close and reopen the inspector."
+    },
+    "Load inference traces when you need them": {
+      "hash": "8794b8dac7b3976e",
+      "source": "Load inference traces when you need them"
+    },
+    "Quieter chat catch-up": {
+      "hash": "bcf8ba9739ca6cb8",
+      "source": "Quieter chat catch-up"
+    },
+    "See loading status only when a chat needs to catch up": {
+      "hash": "10543420abbff6bd",
+      "source": "See loading status only when a chat needs to catch up"
+    },
+    "The “Loading newer messages” status no longer appears during routine background refreshes in an active conversation. It appears when you open a conversation from cached messages or return after being away for a while.": {
+      "hash": "e607acc2485b0137",
+      "source": "The “Loading newer messages” status no longer appears during routine background refreshes in an active conversation. It appears when you open a conversation from cached messages or return after being away for a while."
+    },
+    "Connect Google Super": {
+      "hash": "dd87b538cda5041d",
+      "source": "Connect Google Super"
+    },
+    "Connect Google Super or choose individual Google services.": {
+      "hash": "2d961c55a2834cf2",
+      "source": "Connect Google Super or choose individual Google services."
+    },
+    "Connecting is optional. Review the permissions in Google before granting access.": {
+      "hash": "0de46bba0e60f436",
+      "source": "Connecting is optional. Review the permissions in Google before granting access."
+    },
+    "Finish signing in with Google in the other window.": {
+      "hash": "e70104402a57ab42",
+      "source": "Finish signing in with Google in the other window."
+    },
+    "Give Ditto access to Gmail, Calendar, Drive and more through Composio in one sign-in. For narrower access, choose individual services below.": {
+      "hash": "f2e85d918bfd135c",
+      "source": "Give Ditto access to Gmail, Calendar, Drive and more through Composio in one sign-in. For narrower access, choose individual services below."
+    },
+    "Google Super": {
+      "hash": "933fdc257a8aa145",
+      "source": "Google Super"
+    },
+    "Google Super connected": {
+      "hash": "a8c0df02002e9322",
+      "source": "Google Super connected"
+    },
+    "Individual services": {
+      "hash": "b28294c6f76a3f2e",
+      "source": "Individual services"
+    },
+    "Manage each connection from its app card in the catalog.": {
+      "hash": "778b9ff59b9c2fe3",
+      "source": "Manage each connection from its app card in the catalog."
+    },
+    "Reconnect Google Super": {
+      "hash": "713da2e6410259a0",
+      "source": "Reconnect Google Super"
     }
   }
 }
