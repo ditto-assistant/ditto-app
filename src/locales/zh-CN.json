@@ -20331,5 +20331,8 @@
   "Zoom In": "放大",
   "Zoom level": "缩放级别",
   "Zoom out": "缩小",
-  "Zoom Out": "缩小"
+  "Zoom Out": "缩小",
+  "Get clearer instructions for JSON imports": "获取更清晰的 JSON 导入说明",
+  "Import memories from JSON": "从 JSON 导入记忆",
+  "When importing a memory export as JSON, Settings now explains how to open the file and paste its contents. An example shows the format Ditto expects.": "以 JSON 格式导入记忆导出文件时，设置现在会说明如何打开文件并粘贴其内容。示例展示了 Ditto 期望的格式。"
 }

@@ -20331,5 +20331,8 @@
   "Zoom In": "Ingrandisci",
   "Zoom level": "Livello di zoom",
   "Zoom out": "Rimpicciolisci",
-  "Zoom Out": "Rimpicciolisci"
+  "Zoom Out": "Rimpicciolisci",
+  "Get clearer instructions for JSON imports": "Ottieni istruzioni più chiare per le importazioni JSON",
+  "Import memories from JSON": "Importa memorie da JSON",
+  "When importing a memory export as JSON, Settings now explains how to open the file and paste its contents. An example shows the format Ditto expects.": "Quando importi un’esportazione di memorie in formato JSON, nelle Impostazioni viene ora spiegato come aprire il file e incollarne il contenuto. Un esempio mostra il formato previsto da Ditto."
 }

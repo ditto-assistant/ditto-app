@@ -20331,5 +20331,8 @@
   "Zoom In": "ズームイン",
   "Zoom level": "ズームレベル",
   "Zoom out": "ズームアウト",
-  "Zoom Out": "ズームアウト"
+  "Zoom Out": "ズームアウト",
+  "Get clearer instructions for JSON imports": "JSON インポートの手順がより明確に",
+  "Import memories from JSON": "JSON からメモリーをインポート",
+  "When importing a memory export as JSON, Settings now explains how to open the file and paste its contents. An example shows the format Ditto expects.": "メモリーのエクスポートを JSON としてインポートする際に、ファイルを開いて内容を貼り付ける方法が「設定」に表示されるようになりました。Ditto が想定する形式の例も示されます。"
 }
