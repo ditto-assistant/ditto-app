@@ -154,7 +154,7 @@ describe("inbox-first setup (DITTO-2777)", () => {
         .getByTestId("setup-inbox")
         .querySelectorAll(".ditto-welcome__bubble")
     ).toHaveLength(1)
-    expect(card.rendered).toEqual(["gmail", "googlecalendar"])
+    expect(card.rendered).toEqual(["googlesuper", "gmail", "googlecalendar"])
     expect(card.flag).toBe("inbox_first_setup")
     expect(card.title).toBe("Email & calendar")
     expect(
@@ -212,6 +212,28 @@ describe("inbox-first setup (DITTO-2777)", () => {
     await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
     expect(patch.mutate).toHaveBeenCalledTimes(2)
     expect(mocks.post).not.toHaveBeenCalled()
+  })
+
+  it("takes a Google Super connection as the answer, without an encryption request", async () => {
+    startSetup()
+    const [connected, setConnected] = createSignal<unknown[]>([])
+    card.connected = connected as Accessor<unknown[]>
+    renderSetup()
+    expect(patch.mutate).not.toHaveBeenCalled()
+    setConnected([{ slug: "googlesuper" }])
+    await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
+    expect(patch.mutate).toHaveBeenCalledExactlyOnceWith({
+      completed: true,
+      steps: {
+        apps: "completed",
+        inbox: "completed",
+        "inbox-googlesuper": "completed",
+      },
+    })
+    expect(mocks.post).not.toHaveBeenCalled()
+    expect(screen.getByTestId("setup-inbox-connected")).toHaveTextContent(
+      "Google Super is connected."
+    )
   })
 
   it("takes a Gmail connection as the answer, without an encryption request", async () => {

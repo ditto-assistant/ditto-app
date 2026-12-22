@@ -81,6 +81,42 @@ describe("GoogleWorkspaceBundleDialog on bundled ditto-desktop://app", () => {
     })
   })
 
+  it("lets existing users keep individual access and reconsider without starting OAuth", () => {
+    const summary = summarizeGoogleWorkspace([
+      { ...makeGoogleApp("gmail", "Gmail"), connectionStatus: "connected" },
+      makeGoogleApp("googlesuper", "Google Super"),
+      makeGoogleApp("googlecalendar", "Google Calendar"),
+    ])
+    const bundle: GoogleWorkspaceBundle = {
+      summary: createMemo(() => summary),
+      isPending: () => false,
+      isError: () => false,
+      refetch: vi.fn(),
+      isConnected: vi.fn(async () => false),
+    }
+    render(() => (
+      <GoogleWorkspaceBundleDialog
+        bundle={bundle}
+        open={true}
+        onOpenChange={vi.fn()}
+      />
+    ))
+    flush()
+    const upgrade = () =>
+      screen.queryByRole("button", { name: "Add Google Super" })
+    expect(upgrade()).toBeTruthy()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Keep individual services" })
+    )
+    flush()
+    expect(upgrade()).toBeNull()
+    expect(screen.getByText("Gmail")).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Show Google Super" }))
+    flush()
+    expect(upgrade()).toBeTruthy()
+    expect(mocks.connectMutate).not.toHaveBeenCalled()
+  })
+
   it.each(["googlesuper", "gmail"])(
     "requires a click and starts only the chosen %s consent",
     async (slug) => {
