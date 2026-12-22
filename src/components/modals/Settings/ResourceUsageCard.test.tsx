@@ -6,8 +6,12 @@ import ResourceUsageCard from "./ResourceUsageCard"
 const mocks = vi.hoisted(() => ({
   snapshot: undefined as ReturnType<typeof resourcesFixture> | undefined,
   save: vi.fn(),
+  weeklyLimitsEnabled: false,
 }))
 vi.mock("./UsageForecast", () => ({ default: () => null }))
+vi.mock("@/hooks/useFeatures", () => ({
+  useCachedFeature: () => () => mocks.weeklyLimitsEnabled,
+}))
 vi.mock("@/hooks/useResourceBilling", () => ({
   useResourceBilling: () => ({
     snapshot: () => mocks.snapshot,
@@ -23,6 +27,7 @@ describe("resource credit usage", () => {
   beforeEach(() => {
     mocks.snapshot = resourcesFixture()
     mocks.save.mockReset()
+    mocks.weeklyLimitsEnabled = false
   })
 
   it.each(["free", "deposit", "subscription"] as const)(
@@ -236,5 +241,85 @@ describe("resource credit usage", () => {
     })
     render(() => <ResourceUsageCard />)
     expect(screen.queryByText("Usage & resource limits")).toBeNull()
+  })
+
+  it("keeps the monthly allowance view when weekly_subscription_limits is off", () => {
+    mocks.weeklyLimitsEnabled = false
+    mocks.snapshot = resourcesFixture({
+      billingModel: "flexible_credits",
+      flexibleAllowance: {
+        granted: 10_000_000_000,
+        used: 2_000_000_000,
+        reserved: 0,
+        remaining: 8_000_000_000,
+      },
+      weeklyLimit: {
+        weekStart: "2026-12-21T00:00:00Z",
+        weekEnd: "2026-12-28T00:00:00Z",
+        resetDay: "Monday",
+        included: 3_000_000_000,
+        bonusIncluded: 0,
+        totalLimit: 3_000_000_000,
+        used: 1_000_000_000,
+        reserved: 0,
+        remaining: 2_000_000_000,
+        unlimitedActive: false,
+      },
+    })
+    render(() => <ResourceUsageCard />)
+    expect(screen.getByText("Monthly included credits")).toBeTruthy()
+    expect(screen.queryByText("Weekly credit limit")).toBeNull()
+  })
+
+  it("renders weekly limit meter, reset countdown and migration notice when flag is on", () => {
+    mocks.weeklyLimitsEnabled = true
+    mocks.snapshot = resourcesFixture({
+      billingModel: "flexible_credits",
+      purchaseType: "subscription",
+      flexibleAllowance: {
+        granted: 10_000_000_000,
+        used: 2_000_000_000,
+        reserved: 0,
+        remaining: 8_000_000_000,
+      },
+      weeklyLimit: {
+        weekStart: "2026-12-21T00:00:00Z",
+        weekEnd: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString(),
+        resetDay: "Monday",
+        included: 3_000_000_000,
+        bonusIncluded: 1_500_000_000,
+        totalLimit: 4_500_000_000,
+        used: 1_000_000_000,
+        reserved: 500_000_000,
+        remaining: 3_000_000_000,
+        unlimitedActive: false,
+        migrationNotice: {
+          migratedAt: "2026-12-22T00:00:00Z",
+          firstWeekStart: "2026-12-21T00:00:00Z",
+          monthlyPeriodEnd: "2027-01-10T00:00:00Z",
+          monthlyRemainingCredits: 10_500_000_000,
+          graceCredits: 1_500_000_000,
+          remainingWeeks: 3,
+        },
+      },
+    })
+    render(() => <ResourceUsageCard />)
+    expect(screen.getByText("Weekly credit limit")).toBeTruthy()
+    expect(
+      screen.getByText("4.5B credits this week, resets Monday")
+    ).toBeTruthy()
+    expect(
+      screen.getByRole("progressbar", { name: "Weekly credit limit" })
+    ).toBeTruthy()
+    expect(screen.getByText(/1B credits used of 4\.5B credits/)).toBeTruthy()
+    expect(
+      screen.getByText(/1\.5B credits in one-time grace credits/)
+    ).toBeTruthy()
+    expect(
+      screen.getByText(
+        /Weekly plan credits are used first, then your top-up credit balance\./
+      )
+    ).toBeTruthy()
+    expect(screen.queryByText("Monthly included credits")).toBeNull()
   })
 })

@@ -1,10 +1,16 @@
 import { type Component, For, Show } from "solid-js"
 import { type BillingResources } from "@/api/billingResources"
+import { FLAG_WEEKLY_SUBSCRIPTION_LIMITS } from "@/api/features"
 import { Button } from "@/components/ui/button"
 import { SettingsGroup } from "@/components/shell/SettingsPrimitives"
+import { useCachedFeature } from "@/hooks/useFeatures"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { msg, T, useT, Var } from "@/i18n"
-import { formatCredits } from "@/lib/billingFormat"
+import {
+  formatCredits,
+  formatTimeUntilReset,
+  formatWeeklyLimitSummary,
+} from "@/lib/billingFormat"
 import UsageForecastSection from "./UsageForecast"
 
 export function resourceBillingLabel(
@@ -57,7 +63,10 @@ const ResourceUsageCard: Component<{
 }> = (props) => {
   const t = useT()
   const billing = useResourceBilling(() => props.companyId)
+  const weeklyLimitsEnabled = useCachedFeature(FLAG_WEEKLY_SUBSCRIPTION_LIMITS)
   const credits = (value: number) => formatCredits(value, t)
+  const activeWeeklyLimit = (current: BillingResources) =>
+    weeklyLimitsEnabled() ? current.weeklyLimit : undefined
   const ready = () =>
     !!billing.snapshot() && billing.snapshot()?.status !== "unavailable"
   const body = () => (
@@ -110,6 +119,7 @@ const ResourceUsageCard: Component<{
             </Show>
             <Show
               when={
+                !activeWeeklyLimit(current()) &&
                 current().periodEnd &&
                 current().purchaseType !== "free" &&
                 current().purchaseType !== "deposit"
@@ -122,7 +132,111 @@ const ResourceUsageCard: Component<{
                 </T>
               </p>
             </Show>
-            <Show when={includedAllowance(current())}>
+            <Show when={activeWeeklyLimit(current())}>
+              {(weekly) => (
+                <div class="space-y-2 text-sm">
+                  <div class="flex flex-wrap items-baseline justify-between gap-2">
+                    <h4 class="font-medium">
+                      <T>Weekly credit limit</T>
+                    </h4>
+                    <span class="text-xs text-muted-foreground tabular-nums">
+                      <T>
+                        Resets <Var>{weekly().resetDay}</Var> (
+                        <Var>{formatTimeUntilReset(weekly().weekEnd)}</Var>)
+                      </T>
+                    </span>
+                  </div>
+                  <p class="text-sm font-medium tabular-nums">
+                    {formatWeeklyLimitSummary(
+                      weekly().totalLimit,
+                      weekly().resetDay,
+                      t
+                    )}
+                  </p>
+                  <Show
+                    when={weekly().unlimitedActive && weekly().unlimitedUntil}
+                    fallback={
+                      <>
+                        <p class="tabular-nums">
+                          <T>
+                            <Var>{credits(weekly().used)}</Var> used of{" "}
+                            <Var>{credits(weekly().totalLimit)}</Var>. Reserved:{" "}
+                            <Var>{credits(weekly().reserved)}</Var>. Remaining:{" "}
+                            <Var>{credits(weekly().remaining)}</Var>.
+                          </T>
+                        </p>
+                        <progress
+                          class="billing-progress h-2 w-full"
+                          aria-label={t(msg("Weekly credit limit"))}
+                          max={weekly().totalLimit || 1}
+                          value={Math.min(
+                            weekly().totalLimit || 1,
+                            weekly().used + weekly().reserved
+                          )}
+                        />
+                      </>
+                    }
+                  >
+                    <p class="text-xs text-muted-foreground">
+                      <T>
+                        Weekly limit temporarily lifted until{" "}
+                        <Var>
+                          {new Date(weekly().unlimitedUntil!).toLocaleString()}
+                        </Var>
+                        .
+                      </T>
+                    </p>
+                  </Show>
+                  <Show when={weekly().bonusIncluded > 0}>
+                    <p class="text-xs text-muted-foreground tabular-nums">
+                      <T>
+                        Includes <Var>{credits(weekly().bonusIncluded)}</Var> in
+                        one-week bonus credits for this week.
+                      </T>
+                    </p>
+                  </Show>
+                  <Show when={weekly().migrationNotice}>
+                    {(notice) => (
+                      <p
+                        role="status"
+                        class="rounded-md border border-border bg-muted/40 p-2 text-xs text-muted-foreground"
+                      >
+                        <Show
+                          when={notice().graceCredits > 0}
+                          fallback={
+                            <T>
+                              Your plan now refreshes on a weekly schedule every{" "}
+                              <Var>{weekly().resetDay}</Var> at 00:00 UTC.
+                            </T>
+                          }
+                        >
+                          <T>
+                            Your plan moved to weekly limits (resets{" "}
+                            <Var>{weekly().resetDay}</Var> at 00:00 UTC). We
+                            added <Var>{credits(notice().graceCredits)}</Var> in
+                            one-time grace credits so you keep full value from
+                            your prior billing cycle.
+                          </T>
+                        </Show>
+                      </p>
+                    )}
+                  </Show>
+                  <p class="text-xs text-muted-foreground">
+                    <T>
+                      Weekly credits cover inference, workflows, image
+                      generation, web search and connected-app actions. Unused
+                      weekly credits expire on reset; top-up credits stay in
+                      your balance.
+                    </T>
+                  </p>
+                </div>
+              )}
+            </Show>
+            <Show
+              when={
+                !activeWeeklyLimit(current()) && includedAllowance(current())
+              }
+            >
               {(allowance) => (
                 <div class="space-y-2 text-sm">
                   <h4 class="font-medium">
@@ -221,10 +335,20 @@ const ResourceUsageCard: Component<{
                 </Show>
               </dl>
               <p class="text-xs text-muted-foreground">
-                <T>
-                  Monthly plan credits are used first, then your credit balance.
-                  Purchase limits apply only to automatic refills.
-                </T>
+                <Show
+                  when={activeWeeklyLimit(current())}
+                  fallback={
+                    <T>
+                      Monthly plan credits are used first, then your credit
+                      balance. Purchase limits apply only to automatic refills.
+                    </T>
+                  }
+                >
+                  <T>
+                    Weekly plan credits are used first, then your top-up credit
+                    balance. Purchase limits apply only to automatic refills.
+                  </T>
+                </Show>
               </p>
             </Show>
           </>
