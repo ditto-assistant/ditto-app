@@ -376,6 +376,11 @@ const TOOL_META: Record<
     activeLabel: msg("Drafting X DM..."),
     doneLabel: msg("Drafted X DM"),
   },
+  present_telegram_bot_setup: {
+    icon: KeyRound,
+    activeLabel: msg("Preparing Telegram bot setup…"),
+    doneLabel: msg("Opened Telegram bot setup"),
+  },
   discord_bot_setup: {
     icon: Hash,
     activeLabel: msg("Getting Discord bot setup steps..."),
