@@ -9,7 +9,7 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { msg, T, useT } from "@/i18n"
 import { SETUP_APPS_STEP } from "@/lib/conversationalOnboarding"
 import { useSetupSteps } from "./conversationalOnboardingState"
-import { reportSetupWrite } from "./reportSetupWrite"
+
 import { notifyError } from "@/lib/errors"
 
 const where = "Setup chat › Email & calendar"
@@ -27,7 +27,7 @@ export function connectedStarterCopy(
 }
 
 /** Save the connector decision and move to Main. A verified connection
- * offers a scan separately. */
+ * leaves individual service grants to Google. */
 export default function InboxFirstSetup() {
   const t = useT()
   const { user } = useAuth()
@@ -42,8 +42,8 @@ export default function InboxFirstSetup() {
   }
 
   // This write ends onboarding. Setup-only cards are invalid afterwards.
-  // The verified connection owns the optional scan question.
-  const recordedApps = new Set<string>()
+  // A bundle connection confirms no particular service or scan permission.
+
   let decided = false
   const finish = (steps: Record<string, OnboardingStepResolution>) => {
     const uid = user()?.uid
@@ -77,43 +77,22 @@ export default function InboxFirstSetup() {
           <p
             class={["ditto-welcome__bubble", { "is-last": answer() !== null }]}
           >
-            <T>Thanks! Can I help with your email or calendar?</T>
+            <T>
+              I can help with your inbox, schedule, and files. You choose what I
+              can access when Google asks.
+            </T>
           </p>
           <Show when={answer() === null}>
             <div class="ditto-welcome__attachment">
               <GoogleSetupPicker
                 onSkip={() => finish({ inbox: "skipped" })}
-                onComplete={(slugs) => {
-                  const extraSteps: Record<string, OnboardingStepResolution> =
-                    {}
-                  for (const slug of slugs) {
-                    if (recordedApps.has(slug)) continue
-                    recordedApps.add(slug)
-                    if (slug === "gmail" || slug === "googlecalendar")
-                      extraSteps[
-                        slug === "gmail" ? "inbox-gmail" : "inbox-calendar"
-                      ] = "completed"
-                  }
-                  if (!decided) {
-                    finish({
-                      [SETUP_APPS_STEP]: "completed",
-                      inbox: "completed",
-                      ...extraSteps,
-                    })
-                    return
-                  }
-                  const uid = user()?.uid
-                  if (uid && Object.keys(extraSteps).length) {
-                    const body = { steps: extraSteps }
-                    reportSetupWrite(
-                      patch.mutate(body),
-                      body,
-                      t,
-                      { operation: t(msg("Couldn't save your answer")), where },
-                      { uid, current: () => user()?.uid }
-                    )
-                  }
-                }}
+                onComplete={() =>
+                  finish({
+                    [SETUP_APPS_STEP]: "completed",
+                    inbox: "completed",
+                    "inbox-googlesuper": "completed",
+                  })
+                }
               />
             </div>
           </Show>
@@ -123,7 +102,7 @@ export default function InboxFirstSetup() {
       <Show when={answer() === "declined"}>
         <div class="ditto-welcome__reply" data-testid="setup-inbox-answer">
           <p class="ditto-welcome__bubble is-user is-last">
-            <T>No, I'm good</T>
+            <T>Maybe later</T>
           </p>
         </div>
       </Show>
@@ -146,7 +125,7 @@ export default function InboxFirstSetup() {
                             when={connectedStarterCopy(steps()) === "super"}
                             fallback={<T>Your account is connected.</T>}
                           >
-                            <T>Google Super is connected.</T>
+                            <T>Google services are connected.</T>
                           </Show>
                         }
                       >
