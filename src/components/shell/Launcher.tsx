@@ -1,6 +1,7 @@
 import { createSignal, For, Show } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import { useShellChrome } from "@/components/onboarding/conversationalOnboardingState"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -66,10 +67,15 @@ export default function Launcher(props: {
   const activeGraph = useActiveGraphState()
   // A student space has Lessons, not Code.
   const isStudent = () => activeGraphIsStudent(activeGraph())
+  const chrome = useShellChrome()
   const todoBoards = useFeature("todo_boards")
-  // Only a Space with a board of its own offers To-dos.
+  // Only a Space with a board of its own offers To-dos, and only once
+  // onboarding has revealed the workspace.
   const showTodos = () =>
-    todoBoards() && !isStudent() && !!activeTodoRoute(activeGraph())
+    chrome.shows("workspace") &&
+    todoBoards() &&
+    !isStudent() &&
+    !!activeTodoRoute(activeGraph())
   const tools = () =>
     TOOL_DESTINATIONS.filter((id) =>
       id === "todos"

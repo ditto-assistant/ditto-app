@@ -8,6 +8,7 @@ import {
 import { flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { type ChatAgent, ChatAgentSchema } from "@/api/chatAgents"
+import { setConversationalOnboarding } from "@/components/onboarding/conversationalOnboardingState"
 import { setTestFlags } from "@/test/featureFlags"
 import Launcher from "./Launcher"
 
@@ -202,6 +203,23 @@ describe("Tools launcher", () => {
     const menu = await openLauncher()
     expect(within(menu).queryByRole("menuitem", { name: "To-dos" })).toBeNull()
     expect(within(menu).getByText("Library")).toBeVisible()
+  })
+
+  it("holds To-dos back until onboarding reveals the workspace", async () => {
+    setTestFlags({ todo_boards: true })
+    setConversationalOnboarding({ uid: "launcher-user", stage: "connect" })
+    flush()
+    try {
+      render(() => <Launcher />)
+      const menu = await openLauncher()
+      expect(within(menu).queryByText("To-dos")).toBeNull()
+      setConversationalOnboarding(null)
+      flush()
+      expect(within(menu).getByText("To-dos")).toBeVisible()
+    } finally {
+      setConversationalOnboarding(null)
+      flush()
+    }
   })
 
   it("leaves Code out of a student space's Tools", async () => {
