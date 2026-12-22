@@ -1236,7 +1236,7 @@ export async function runNarrowChatLayout(
       name: "Search Ditto",
       exact: true,
     })
-    const input = search.getByRole("textbox", {
+    const input = search.getByRole("combobox", {
       name: "Search Ditto",
       exact: true,
     })

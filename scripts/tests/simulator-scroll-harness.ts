@@ -427,7 +427,7 @@ async function verifyHeaderSearchPreservesReading(
     for (const closeWith of ["Escape", "Close search"] as const) {
       await openSearch()
       const search = header.locator(".quick-search.is-header")
-      const input = search.getByRole("textbox", {
+      const input = search.getByRole("combobox", {
         name: "Search Ditto",
         exact: true,
       })
@@ -8836,7 +8836,7 @@ async function main() {
               .click()
             await sidebar.waitFor({ state: "hidden", timeout: 15_000 })
             const search = header.locator(".quick-search.is-header")
-            const input = search.getByRole("textbox", {
+            const input = search.getByRole("combobox", {
               name: "Search Ditto",
               exact: true,
             })
