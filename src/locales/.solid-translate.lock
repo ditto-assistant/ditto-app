@@ -81345,6 +81345,42 @@
     "When importing a memory export as JSON, Settings now explains how to open the file and paste its contents. An example shows the format Ditto expects.": {
       "source": "When importing a memory export as JSON, Settings now explains how to open the file and paste its contents. An example shows the format Ditto expects.",
       "hash": "87cab0a00c8ece64"
+    },
+    "Attach JSON files to chat": {
+      "hash": "7318ff87da4e0fc9",
+      "source": "Attach JSON files to chat"
+    },
+    "Connect Google services": {
+      "hash": "230d871f4db0caae",
+      "source": "Connect Google services"
+    },
+    "Ditto checks JSON files for supported chat history formats first. If a file isn't recognized as an export, you can still attach it to your message as text.": {
+      "hash": "6924420c3c870841",
+      "source": "Ditto checks JSON files for supported chat history formats first. If a file isn't recognized as an export, you can still attach it to your message as text."
+    },
+    "Google services": {
+      "hash": "f431a2975da3a4b8",
+      "source": "Google services"
+    },
+    "Google services are connected.": {
+      "hash": "8b9f0e882ca2171f",
+      "source": "Google services are connected."
+    },
+    "Google shows the full permission list. Ditto can only use the access you approve.": {
+      "hash": "6ddc882d6a002be1",
+      "source": "Google shows the full permission list. Ditto can only use the access you approve."
+    },
+    "I can help with your inbox, schedule, and files. You choose what I can access when Google asks.": {
+      "hash": "9034a9716bde13c8",
+      "source": "I can help with your inbox, schedule, and files. You choose what I can access when Google asks."
+    },
+    "Maybe later": {
+      "hash": "2ac741e6203af759",
+      "source": "Maybe later"
+    },
+    "Send regular JSON files as attachments": {
+      "hash": "f8d253f520ac5b72",
+      "source": "Send regular JSON files as attachments"
     }
   }
 }
