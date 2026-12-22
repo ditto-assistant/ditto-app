@@ -344,6 +344,10 @@
   background: var(--app-raised);
 }
 
+.studio-sidebar-todos[aria-current="page"] {
+  background: color-mix(in srgb, var(--app-action, #4c8dff) 16%, transparent);
+}
+
 .studio-sidebar-todos:focus-visible {
   outline: 2px solid currentColor;
 }

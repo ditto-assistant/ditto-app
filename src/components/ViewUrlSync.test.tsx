@@ -516,6 +516,34 @@ describe("ViewUrlSync", () => {
   })
 })
 
+describe("To-dos", () => {
+  const open = (search: string) => {
+    let surfaces!: ReturnType<typeof useSurfaceCoordinator>
+    setPathname("/todos")
+    setSearch(search)
+    flush()
+    render(() => {
+      surfaces = useSurfaceCoordinator()
+      return <ViewUrlSync />
+    })
+    flush()
+    return surfaces
+  }
+
+  it("opens a to-do link in the shell with its query intact", () => {
+    open("?space=app_a_b&issue=ENG-2")
+    expect(mainSurface()).toBe("todos")
+    expect(navigate).not.toHaveBeenCalled()
+  })
+
+  it("drops the to-do query but keeps the Space when leaving", () => {
+    const surfaces = open("?space=app_a_b&issue=ENG-2&graph=team")
+    surfaces.openFriends()
+    flush()
+    expect(navigate.mock.lastCall?.[0]).toBe("/friends?graph=team")
+  })
+})
+
 describe("guarded router history", () => {
   // Review on #3934: while our own pop out of Settings is pending, only the
   // first Back (ours) skips the leave guard. A second Back the user presses

@@ -45,6 +45,7 @@ import { Portal } from "@solidjs/web"
 const FilesSurface = lazy(() => import("@/components/course/CourseFilesGate"))
 const AccountSurface = lazy(() => import("@/components/shell/AccountSurface"))
 const FriendsSurface = lazy(() => import("@/components/shell/FriendsSurface"))
+const TodosSurface = lazy(() => import("@/components/shell/TodosSurface"))
 const StudioEntrySurface = lazy(
   () => import("@/components/shell/StudioEntrySurface")
 )
@@ -2320,6 +2321,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const showStudio = createMemo(() => mainSurface() === "studio")
   const showFriends = createMemo(() => mainSurface() === "friends")
   const showTemporary = createMemo(() => mainSurface() === "temporary")
+  const showTodos = createMemo(() => mainSurface() === "todos")
   const showBrowser = browserOpen
   const showSettings = createMemo(() => mainSurface() === "settings")
   const showArchive = createMemo(() => mainSurface() === "archived")
@@ -2573,6 +2575,12 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
           <Match when={showFriends()}>
             <Loading fallback={<SurfaceSkeleton />}>
               <FriendsSurface />
+            </Loading>
+          </Match>
+
+          <Match when={showTodos()}>
+            <Loading fallback={<SurfaceSkeleton />}>
+              <TodosSurface />
             </Loading>
           </Match>
 

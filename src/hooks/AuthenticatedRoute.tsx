@@ -62,8 +62,11 @@ export default function AuthenticatedRoute(props: AuthenticatedRouteProps) {
           // A lapsed MCP sign-in's notice (DITTO-1639).
           (/^\/(?:settings|connections|customize)\/mcp\/?$/.test(pathname) &&
             new URLSearchParams(search).has("reconnect"))
+        // To-do links come from notifications and name a Space or an issue.
+        const todoDestination = /^\/todos\/?$/.test(pathname)
         if (
           preserveRedirect === false &&
+          !todoDestination &&
           !invitationDestination &&
           !connectorDestination
         ) {

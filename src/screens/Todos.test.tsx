@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Todo } from "@/api/todos"
+import { requestTodoBoard } from "@/hooks/useHomeScreen"
 import Todos, { groupTodos } from "./Todos"
 
 const todo = (over: Partial<Todo>): Todo => ({
@@ -25,7 +26,8 @@ const todo = (over: Partial<Todo>): Todo => ({
 
 const mocks = vi.hoisted(() => ({
   uid: "alice",
-  navigate: vi.fn(),
+  setParams: vi.fn(),
+  active: { status: "main", kgID: "", alias: "main" },
   update: vi.fn(() => Promise.resolve({})),
   remove: vi.fn(() => Promise.resolve({})),
   space: "",
@@ -49,11 +51,13 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: mocks.uid }) }),
 }))
 vi.mock("@solidjs/router", () => ({
-  useNavigate: () => mocks.navigate,
   useSearchParams: () => [
     { space: mocks.space, issue: mocks.issue, pull: mocks.pull },
-    vi.fn(),
+    mocks.setParams,
   ],
+}))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => () => mocks.active,
 }))
 vi.mock("@/hooks/useMemoryViewer", () => ({
   useMemoryViewer: () => ({
@@ -407,6 +411,51 @@ describe("Space to-dos", () => {
     mocks.issue = ""
     mocks.pull = ""
   })
+  it("shows the active Space's board when the link names none", () => {
+    mocks.active = { status: "resolved", kgID: "app_eng_org", alias: "eng" }
+    mocks.query.data.items = [todo({ key: "ENG-8", kgId: "app_eng_org" })]
+    render(() => <Todos />)
+    expect(screen.getByRole("combobox", { name: "Space" })).toHaveValue(
+      "app_eng_org"
+    )
+    expect(screen.getByTestId("todo-key").getAttribute("href")).toBe(
+      "/todos?space=app_eng_org&issue=ENG-8&graph=eng"
+    )
+    mocks.active = { status: "main", kgID: "", alias: "main" }
+  })
+
+  it.each(["issue", "pull"] as const)(
+    "opens a personal %s link while another Space is active",
+    (kind) => {
+      mocks.active = { status: "resolved", kgID: "app_eng_org", alias: "eng" }
+      mocks[kind] = kind === "issue" ? "LIFE-2" : "ditto/app/7"
+      render(() => <Todos />)
+      expect(screen.getByRole("combobox", { name: "Space" })).toHaveValue(
+        "main"
+      )
+      mocks.active = { status: "main", kgID: "", alias: "main" }
+      mocks[kind] = ""
+    }
+  )
+
+  it("goes back to the board from an issue, in place or from the sidebar", () => {
+    mocks.issue = "ENG-8"
+    mocks.setParams.mockClear()
+    render(() => <Todos />)
+    fireEvent.click(screen.getByRole("button", { name: "Back to board" }))
+    expect(mocks.setParams).toHaveBeenCalledWith({
+      issue: undefined,
+      pull: undefined,
+    })
+    requestTodoBoard()
+    flush()
+    expect(mocks.setParams).toHaveBeenLastCalledWith({
+      space: undefined,
+      issue: undefined,
+      pull: undefined,
+    })
+  })
+
   it("keeps issue details in the selected Space and opens discussion", () => {
     mocks.space = "app_eng_org"
     mocks.issue = "ENG-8"

@@ -2053,6 +2053,7 @@ function ShellHeader(props: {
         memories: "Memories",
         "new-chat": "Chats",
         temporary: "Temporary chat",
+        todos: "To-dos",
         // Desktop renders SettingsHeaderSwitcher instead.
         settings: "Settings",
         archived: "Archive",

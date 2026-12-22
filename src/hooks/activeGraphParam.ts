@@ -2,6 +2,7 @@ import {
   applyApprovedSurfaceNavigation,
   deferSurfaceLeave,
 } from "@/lib/surfaceLeaveGuard"
+import { TODO_ROUTE_PARAMS } from "@/lib/todoRoute"
 import { useLocation, useNavigate, useSearchParams } from "@solidjs/router"
 import {
   createEffect,
@@ -164,6 +165,8 @@ export function buildGraphSwitchLocation(args: {
   }
   params.delete("artifact")
   params.delete("owner")
+  // A to-do board follows the Space just picked.
+  for (const param of TODO_ROUTE_PARAMS) params.delete(param)
   const search = params.toString()
   return `${graphSwitchPathname(args.pathname)}${search ? `?${search}` : ""}${args.hash}`
 }

@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { activeGraphAlias } from "@/hooks/activeGraphParam"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useFeature } from "@/hooks/useFeatures"
 import { requestSettings } from "@/hooks/useHomeScreen"
 import {
@@ -26,7 +27,7 @@ import {
   workspaceLabel,
 } from "@/hooks/useWorkspaceDirectory"
 import { msg, T, useT } from "@/i18n"
-import { todoRoute, todoSpaceSupported } from "@/lib/todoRoute"
+import { todoSpaceSupported } from "@/lib/todoRoute"
 import { track } from "@/lib/analytics"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { buildSpaceLink } from "@/lib/spaceLink"
@@ -96,6 +97,7 @@ export function SidebarSpaceSwitcher(props: {
 export default function WorkspaceStrip(props: WorkspaceStripProps) {
   const t = useT()
   const directory = useWorkspaceDirectory()
+  const surfaces = useSurfaceCoordinator()
   const activeGraph = useActiveGraphState()
   const canSeeTodos = useFeature("todo_boards")
   const canSeeTemplates = useFeature(FLAG_SPACE_TEMPLATES)
@@ -323,10 +325,9 @@ export default function WorkspaceStrip(props: WorkspaceStripProps) {
                 class="workspace-menu-action"
                 onSelect={() => {
                   const space = directory.activeWorkspace()
-                  if (space && todoSpaceSupported(space))
-                    window.location.assign(
-                      todoRoute(space.isMain ? "" : space.kgID)
-                    )
+                  if (!space || !todoSpaceSupported(space)) return
+                  surfaces.openTodoBoard()
+                  props.onNavigate?.()
                 }}
               >
                 <BrandIcon name="check" />

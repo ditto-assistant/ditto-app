@@ -158,7 +158,6 @@ const GraphTransfers = lazy(() => import("@/screens/GraphTransfers"))
 const AccountExportDownload = lazy(
   () => import("@/screens/AccountExportDownload")
 )
-const Todos = lazy(() => import("@/screens/Todos"))
 const KgKeyClaim = lazy(() => import("@/screens/KgKeyClaim"))
 const AppConsent = lazy(() => import("@/screens/AppConsent"))
 const ReferralLanding = lazy(() => import("@/screens/ReferralLanding"))
@@ -666,25 +665,6 @@ const FullAppRouter = createRouter({
                 <Layout class="device-auth-layout">
                   <GraphTransfers />
                 </Layout>
-              </AuthenticatedRoute>
-            </Loading>
-          ),
-        },
-
-        {
-          // Ditto to-dos (DITTO-2398); the "Ditto found a to-do" notification
-          // links here. A standalone page outside the app shell's onboarding
-          // gate, so it asks for the Terms itself before anything can be
-          // added (DITTO-2776).
-          path: "/todos",
-          component: () => (
-            <Loading fallback={<PageLoader />}>
-              <AuthenticatedRoute>
-                <ConsentGate>
-                  <Layout class="device-auth-layout">
-                    <Todos />
-                  </Layout>
-                </ConsentGate>
               </AuthenticatedRoute>
             </Loading>
           ),
