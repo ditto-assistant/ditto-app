@@ -71,24 +71,6 @@ export function formatCredits(creditUnits?: number, t?: TranslateFn): string {
 }
 
 /**
- * Formats a subscriber's weekly credit limit headline, e.g.
- * "15B credits this week, resets Monday".
- */
-export function formatWeeklyLimitSummary(
-  creditUnits?: number,
-  resetDay = "Monday",
-  t?: TranslateFn
-): string {
-  const amount = formatCreditAmount(creditUnits)
-  return t
-    ? t(msg("{{amount}} credits this week, resets {{resetDay}}"), {
-        amount,
-        resetDay,
-      })
-    : `${amount} credits this week, resets ${resetDay}`
-}
-
-/**
  * Formats remaining duration until the next weekly reset (Monday 00:00 UTC),
  * e.g. "3d 4h", "5h 20m", "18m", or "<1m".
  */

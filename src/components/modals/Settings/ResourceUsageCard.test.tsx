@@ -50,7 +50,7 @@ describe("resource credit usage", () => {
       expect(screen.getByText("20B credits")).toBeTruthy()
       expect(
         screen.getByText(
-          /Monthly plan credits are used first, then your credit balance\./
+          /Monthly usage is applied first, then your credit balance\./
         )
       ).toBeTruthy()
       expect(
@@ -75,9 +75,7 @@ describe("resource credit usage", () => {
     })
     render(() => <ResourceUsageCard />)
     expect(
-      screen.getByText(
-        "One shared credit allowance funds usage across resources."
-      )
+      screen.getByText("Your plan covers usage across resources.")
     ).toBeTruthy()
     expect(screen.getByText(/This usage allowance period ends:/)).toBeTruthy()
     expect(screen.getByText("Spaces")).toBeTruthy()
@@ -95,9 +93,11 @@ describe("resource credit usage", () => {
       },
     })
     render(() => <ResourceUsageCard />)
-    expect(screen.getByText(/2B credits used of 10B credits/)).toBeTruthy()
     expect(
-      screen.getByRole("progressbar", { name: "Monthly included credits" })
+      screen.getByText(/20% used · 10% reserved · 70% remaining/)
+    ).toBeTruthy()
+    expect(
+      screen.getByRole("progressbar", { name: "Monthly usage" })
     ).toBeTruthy()
     expect(screen.queryByText("Standard memory saves")).toBeNull()
     expect(screen.queryByText("Voice minutes")).toBeNull()
@@ -111,7 +111,7 @@ describe("resource credit usage", () => {
     })
     render(() => <ResourceUsageCard companyId="org" canManage />)
     expect(screen.queryByText("Credit balance")).toBeNull()
-    expect(screen.queryByText(/Monthly plan credits are used first/)).toBeNull()
+    expect(screen.queryByText(/Monthly usage is applied first/)).toBeNull()
   })
 
   it.each(["free", "deposit"] as const)(
@@ -131,7 +131,7 @@ describe("resource credit usage", () => {
       ).toBeTruthy()
       expect(screen.queryByText(/Monthly allowances reset/)).toBeNull()
       expect(
-        screen.queryByRole("progressbar", { name: "Monthly included credits" })
+        screen.queryByRole("progressbar", { name: "Monthly usage" })
       ).toBeNull()
     }
   )
@@ -156,7 +156,7 @@ describe("resource credit usage", () => {
         },
       }
       render(() => <ResourceUsageCard />)
-      expect(screen.queryByText("Monthly included credits")).toBeNull()
+      expect(screen.queryByText("Monthly usage")).toBeNull()
       expect(screen.queryByText(/used of/)).toBeNull()
       expect(
         screen.getByText("Credit balance").nextElementSibling
@@ -175,7 +175,7 @@ describe("resource credit usage", () => {
       },
     })
     render(() => <ResourceUsageCard />)
-    expect(screen.getByText(/10B credits used of 10B credits/)).toBeTruthy()
+    expect(screen.getByText(/100% used/)).toBeTruthy()
   })
 
   it("shows a payment reconciliation hold while keeping stored data accessible", () => {
@@ -268,8 +268,8 @@ describe("resource credit usage", () => {
       },
     })
     render(() => <ResourceUsageCard />)
-    expect(screen.getByText("Monthly included credits")).toBeTruthy()
-    expect(screen.queryByText("Weekly credit limit")).toBeNull()
+    expect(screen.getByText("Monthly usage")).toBeTruthy()
+    expect(screen.queryByText("Weekly usage")).toBeNull()
   })
 
   it("renders weekly limit meter, reset countdown and migration notice when flag is on", () => {
@@ -305,23 +305,19 @@ describe("resource credit usage", () => {
       },
     })
     render(() => <ResourceUsageCard />)
-    expect(screen.getByText("Weekly credit limit")).toBeTruthy()
+    expect(screen.getByText("Weekly usage")).toBeTruthy()
+    expect(screen.getByText("67% remaining")).toBeTruthy()
     expect(
-      screen.getByText("4.5B credits this week, resets Monday")
+      screen.getByRole("progressbar", { name: "Weekly usage" })
     ).toBeTruthy()
-    expect(
-      screen.getByRole("progressbar", { name: "Weekly credit limit" })
-    ).toBeTruthy()
-    expect(screen.getByText(/1B credits used of 4\.5B credits/)).toBeTruthy()
-    expect(
-      screen.getByText(/1\.5B credits in one-time grace credits/)
-    ).toBeTruthy()
+    expect(screen.getByText(/22% used · 11% reserved/)).toBeTruthy()
+    expect(screen.getByText(/extra usage this week/)).toBeTruthy()
     expect(
       screen.getByText(
-        /Weekly plan credits are used first, then your top-up credit balance\./
+        /Weekly usage is applied first, then your top-up credit balance\./
       )
     ).toBeTruthy()
-    expect(screen.queryByText("Monthly included credits")).toBeNull()
+    expect(screen.queryByText("Monthly usage")).toBeNull()
   })
 
   it("refreshes the weekly reset countdown over time and omits empty parentheses once elapsed", async () => {
@@ -385,7 +381,7 @@ describe("resource credit usage", () => {
     ).toBeTruthy()
     expect(screen.queryByText(/credits this week, resets Monday/)).toBeNull()
     expect(
-      screen.queryByRole("progressbar", { name: "Weekly credit limit" })
+      screen.queryByRole("progressbar", { name: "Weekly usage" })
     ).toBeNull()
     first.unmount()
 
@@ -409,12 +405,12 @@ describe("resource credit usage", () => {
     expect(screen.getByText("Weekly limit temporarily lifted")).toBeTruthy()
     expect(
       screen.getByText(
-        /Your weekly credit limit is temporarily lifted while an override is active\./
+        /Your weekly limit is temporarily lifted while an override is active\./
       )
     ).toBeTruthy()
     expect(screen.queryByText(/credits this week, resets Monday/)).toBeNull()
     expect(
-      screen.queryByRole("progressbar", { name: "Weekly credit limit" })
+      screen.queryByRole("progressbar", { name: "Weekly usage" })
     ).toBeNull()
   })
 })

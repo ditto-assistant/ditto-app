@@ -417,13 +417,9 @@ describe("resource plans and voluntary migrations", () => {
     expect(payg).toHaveTextContent(
       "Slack, Telegram and one review at a time are included for free"
     )
-    expect(plus).toHaveTextContent(
-      "$19/ month10B credits / month ($10 of usage)"
-    )
-    expect(pro).toHaveTextContent("$97/ month60B credits / month")
-    expect(pro).toHaveTextContent(
-      "4 seats included (+10B/mo per extra seat at $25/mo)"
-    )
+    expect(plus).toHaveTextContent("$19/ monthMonthly usage included")
+    expect(pro).toHaveTextContent("$97/ month6× the monthly usage of Plus")
+    expect(pro).toHaveTextContent("4 seats included (extra seats $25/mo each)")
     expect(choices).not.toHaveTextContent(/top-up|deposit|\.00/)
     expect(screen.queryByText(/1B credits = \$1/)).toBeNull()
     fireEvent.click(within(choices).getByRole("radio", { name: /Pro/ }))
@@ -817,21 +813,42 @@ describe("resource plans and voluntary migrations", () => {
     expect(flex).not.toHaveTextContent(/top-up|deposit/)
     expect(flex).not.toHaveTextContent(/\$5/)
   })
+  it.each(["deposit", "old-version", "different-window"])(
+    "avoids a misleading comparison with a %s baseline",
+    async (variant) => {
+      const plans = plansFixture()
+      const plus = plans.plans.find((plan) => plan.planKey === "solo")!
+      if (variant === "deposit") plus.purchaseType = "deposit"
+      if (variant === "old-version") plus.planVersion = "legacy"
+      if (variant === "different-window") plus.weeklyCreditUnits = 10000000000
+      mocks.plans.mockResolvedValue(plans)
+      renderCard()
+      const choices = await screen.findByRole("radiogroup", {
+        name: "Choose a Ditto plan",
+      })
+      expect(
+        within(choices).getByRole("radio", { name: /Pro/ })
+      ).not.toHaveTextContent("6×")
+    }
+  )
   it("does not convert non-credit inference quantities into credits", async () => {
     const plans = plansFixture()
     const allowance = plans.plans
       .find((plan) => plan.planKey === "solo")!
       .resources.find((resource) => resource.resource === "inference")!
     allowance.quantityUnit = "standard_unit"
-    allowance.included = 1_000_000_000
+    allowance.included = 10_000_000_000
     mocks.plans.mockResolvedValue(plans)
     renderCard()
     const choices = await screen.findByRole("radiogroup", {
       name: "Choose a Ditto plan",
     })
     const plus = within(choices).getByRole("radio", { name: /Plus/ })
-    expect(plus).toHaveTextContent("0 credits / month")
-    expect(plus).not.toHaveTextContent("1B credits / month")
+    expect(plus).toHaveTextContent("Monthly usage included")
+    expect(plus).not.toHaveTextContent("10B credits / month")
+    expect(
+      within(choices).getByRole("radio", { name: /Pro/ })
+    ).toHaveTextContent("Shared monthly usage")
   })
   it.each([
     ["plus", "Plus"],
@@ -1040,7 +1057,7 @@ describe("resource plans and voluntary migrations", () => {
     fireEvent.click(button)
     flush()
     await waitFor(() => expect(mocks.hostedCheckout).toHaveBeenCalledOnce())
-    client.setQueryData(["resourceBillingPlans"], {
+    client.setQueryData(["resourceBillingPlans", "me"], {
       ...plansFixture(),
       hostedSubscriptions: false,
     })
@@ -1064,7 +1081,7 @@ describe("resource plans and voluntary migrations", () => {
     fireEvent.click(button)
     flush()
     await screen.findByText(/Quoted amount due:/)
-    client.setQueryData(["resourceBillingPlans"], {
+    client.setQueryData(["resourceBillingPlans", "me"], {
       ...plansFixture(),
       hostedSubscriptions: true,
     })
@@ -1200,13 +1217,17 @@ describe("resource plans and voluntary migrations", () => {
       name: "Pro pricing summary",
     })
     expect(within(summary).getByText(/\$97.00/)).toBeTruthy()
-    expect(within(summary).getByText(/60B credits/)).toBeTruthy()
+    expect(
+      within(summary).getByText(/6× the monthly usage of Plus/)
+    ).toBeTruthy()
     fireEvent.input(screen.getByLabelText("Total licensed seats"), {
       target: { value: "6" },
     })
     flush()
     expect(within(summary).getByText(/\$147.00/)).toBeTruthy()
-    expect(within(summary).getByText(/80B credits/)).toBeTruthy()
+    expect(
+      within(summary).getByText(/6× the monthly usage of Plus/)
+    ).toBeTruthy()
     expect(summary).not.toHaveTextContent(/GB/)
     expect(within(summary).getByText(/uses your credit balance/)).toBeTruthy()
     expect(mocks.checkout).not.toHaveBeenCalled()

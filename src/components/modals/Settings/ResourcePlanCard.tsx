@@ -1,3 +1,4 @@
+import { includedUsage } from "./includedUsage"
 import { deepData, queryData } from "@/lib/queryData"
 import { useLocation } from "@solidjs/router"
 import { useQuery } from "@tanstack/solid-query"
@@ -72,7 +73,7 @@ const WebResourcePlanCard: Component<{
   const { user } = useAuth()
   const resources = useResourceBilling(() => props.companyId)
   const plansQuery = useQuery(() => ({
-    queryKey: ["resourceBillingPlans"],
+    queryKey: ["resourceBillingPlans", user()?.uid],
     queryFn: getBillingPlans,
     retry: false,
     staleTime: 60_000,
@@ -1078,7 +1079,7 @@ const WebResourcePlanCard: Component<{
                   <p role="status" class="text-sm">
                     <T>
                       Start Pro from your personal billing, then authorize this
-                      org to use your shared credits. An unbound org cannot
+                      org to use your shared usage. An unbound org cannot
                       purchase a separate wallet subscription.
                     </T>
                   </p>
@@ -1161,12 +1162,6 @@ const WebResourcePlanCard: Component<{
                         const deposit = () => plan.purchaseType === "deposit"
                         const displayName = () =>
                           deposit() ? paygTierName() : plan.name
-                        const includedUnits = () =>
-                          plan.resources.find(
-                            (resource) =>
-                              resource.resource === "inference" &&
-                              resource.quantityUnit === "credit_unit"
-                          )?.included ?? 0
                         const depositCreditUnits = () =>
                           plan.depositAmountCents === undefined
                             ? undefined
@@ -1320,23 +1315,7 @@ const WebResourcePlanCard: Component<{
                                         ),
                                       }
                                     )
-                                : t(
-                                    msg(
-                                      "{{credits}} / month ({{amount}} of usage)"
-                                    ),
-                                    {
-                                      credits: formatCredits(
-                                        includedUnits(),
-                                        t
-                                      ),
-                                      amount: planPrice(
-                                        Math.round(
-                                          (includedUnits() * 100) /
-                                            plans().creditUnitsPerUSD
-                                        )
-                                      ),
-                                    }
-                                  )}
+                                : includedUsage(plan, plans().plans, t)}
                             </span>
                             <span class="text-xs text-muted-foreground">
                               {deposit()
@@ -1349,13 +1328,10 @@ const WebResourcePlanCard: Component<{
                                   ? (plan.includedSeats ?? 1) > 1
                                     ? t(
                                         msg(
-                                          "{{seats}} seats included (+{{extraCredits}}/mo per extra seat at {{price}}/mo). Custom domains & manual models."
+                                          "{{seats}} seats included (extra seats {{price}}/mo each). Custom domains & manual models."
                                         ),
                                         {
                                           seats: plan.includedSeats ?? 1,
-                                          extraCredits: formatCreditAmount(
-                                            plan.additionalSeatCreditUnits ?? 0
-                                          ),
                                           price: planPrice(
                                             plan.additionalSeatAmountCents ?? 0
                                           ),
@@ -1782,6 +1758,7 @@ const WebResourcePlanCard: Component<{
                           compact
                           hidePricingLink
                           plan={target()!}
+                          plans={plans().plans}
                           seats={next().paidSeats}
                           creditUnitsPerUSD={plans().creditUnitsPerUSD}
                         />
