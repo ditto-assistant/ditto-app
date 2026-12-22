@@ -1,5 +1,7 @@
 import { z } from "zod"
 import { projectsPath } from "@/api/projects"
+import { getAPIBaseURL } from "@/firebaseConfig"
+import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
 /**
@@ -22,6 +24,18 @@ export const AgentPhoneFieldSchema = z.object({
 })
 export type AgentPhoneField = z.infer<typeof AgentPhoneFieldSchema>
 
+export const AgentPhoneIntakeStepSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  prompt: z.string(),
+  fieldKey: z.string().optional().default(""),
+  fieldLabel: z.string().optional().default(""),
+  helpText: z.string().optional().default(""),
+  escalateOn: z.string().optional().default(""),
+  required: z.boolean().optional().default(true),
+})
+export type AgentPhoneIntakeStep = z.infer<typeof AgentPhoneIntakeStepSchema>
+
 export const AgentPhoneSettingsSchema = z.object({
   enabled: z.boolean(),
   inboundVoiceEnabled: z.boolean(),
@@ -39,6 +53,17 @@ export const AgentPhoneSettingsSchema = z.object({
   maxConcurrentCalls: z.number(),
   outboundDailyLimit: z.number(),
   smsDailyLimit: z.number(),
+  recordingEnabled: z.boolean().optional().default(false),
+  recordingDisclosure: z.string().optional().default(""),
+  liveNotesEnabled: z.boolean().optional().default(true),
+  intakeMode: z.enum(["flexible", "scripted"]).optional().default("flexible"),
+  intakeScript: z
+    .array(AgentPhoneIntakeStepSchema)
+    .nullish()
+    .transform((v) => v ?? []),
+  humanTakeoverEnabled: z.boolean().optional().default(false),
+  humanTakeoverPhoneNumber: z.string().optional().default(""),
+  humanTakeoverWhisper: z.string().optional().default(""),
 })
 export type AgentPhoneSettings = z.infer<typeof AgentPhoneSettingsSchema>
 
@@ -240,6 +265,55 @@ const TranscriptTurnSchema = z.object({
   agent: z.string().optional().default(""),
 })
 
+export const AgentPhoneRecordingSchema = z.object({
+  status: z.string(),
+  durationSeconds: z.number().optional().default(0),
+  available: z.boolean(),
+  completedAt: z.string().optional(),
+})
+export type AgentPhoneRecording = z.infer<typeof AgentPhoneRecordingSchema>
+
+export const AgentPhoneLiveNotesSchema = z.object({
+  updatedAt: z.string().optional(),
+  summary: z.string().optional().default(""),
+  keyPoints: z
+    .array(z.string())
+    .nullish()
+    .transform((v) => v ?? []),
+  capturedFields: z
+    .array(CapturedFieldSchema)
+    .nullish()
+    .transform((v) => v ?? []),
+  openQuestions: z
+    .array(z.string())
+    .nullish()
+    .transform((v) => v ?? []),
+  turnCount: z.number().optional().default(0),
+  fallback: z.boolean().optional(),
+})
+export type AgentPhoneLiveNotes = z.infer<typeof AgentPhoneLiveNotesSchema>
+
+export const AgentPhoneScriptStepProgressSchema = z.object({
+  stepId: z.string(),
+  title: z.string(),
+  fieldKey: z.string().optional().default(""),
+  status: z.enum(["pending", "asked", "captured", "declined"]),
+  value: z.string().optional().default(""),
+})
+export type AgentPhoneScriptStepProgress = z.infer<
+  typeof AgentPhoneScriptStepProgressSchema
+>
+
+export const AgentPhoneTakeoverSchema = z.object({
+  status: z.string(),
+  targetPhoneNumber: z.string().optional().default(""),
+  reason: z.string().optional().default(""),
+  requestedBy: z.string().optional().default(""),
+  requestedAt: z.string().optional(),
+  completedAt: z.string().optional(),
+})
+export type AgentPhoneTakeover = z.infer<typeof AgentPhoneTakeoverSchema>
+
 export const AgentPhoneCallSchema = z.object({
   id: z.string(),
   direction: z.enum(["inbound", "outbound"]),
@@ -255,6 +329,11 @@ export const AgentPhoneCallSchema = z.object({
   durationSeconds: z.number(),
   createdAt: z.string(),
   endedAt: z.string().optional(),
+  liveNotesUpdatedAt: z.string().optional(),
+  recording: AgentPhoneRecordingSchema.optional(),
+  liveNotes: AgentPhoneLiveNotesSchema.optional(),
+  scriptProgress: z.array(AgentPhoneScriptStepProgressSchema).optional(),
+  takeover: AgentPhoneTakeoverSchema.optional(),
   capture: PhoneCaptureSchema.optional(),
   transcript: z.array(TranscriptTurnSchema).optional(),
 })
@@ -348,6 +427,47 @@ export function endAgentPhoneCall(
     AgentPhoneCallSchema,
     { method: "POST" }
   )
+}
+
+/** Poll one call for live notes, intake script progress and transcript turns. */
+export function getAgentPhoneCall(
+  agentId: string,
+  callId: string,
+  kg?: string
+): Promise<AgentPhoneCall> {
+  return fetchDittoAPIOrThrow(
+    phonePath(agentId, `/calls/${seg(callId)}`, kg),
+    AgentPhoneCallSchema
+  )
+}
+
+/** Redirect an active AI call to a human phone number with a whisper briefing. */
+export function takeoverAgentPhoneCall(
+  agentId: string,
+  callId: string,
+  request: { targetPhoneNumber?: string; reason?: string },
+  kg?: string
+): Promise<AgentPhoneCall> {
+  return fetchDittoAPIOrThrow(
+    phonePath(agentId, `/calls/${seg(callId)}/takeover`, kg),
+    AgentPhoneCallSchema,
+    { method: "POST", body: request }
+  )
+}
+
+/** Fetch the authenticated dual-channel MP3 recording blob for a completed call. */
+export async function fetchAgentPhoneCallRecordingBlob(
+  agentId: string,
+  callId: string,
+  kg?: string
+): Promise<Blob> {
+  const response = await fetchWithDittoHeaders(
+    `${getAPIBaseURL()}${phonePath(agentId, `/calls/${seg(callId)}/recording`, kg)}`
+  )
+  if (!response.ok) {
+    throw new Error(`Recording fetch failed (${response.status})`)
+  }
+  return response.blob()
 }
 
 export function retryAgentPhoneCallCapture(

@@ -179,6 +179,21 @@ vi.mock("@/hooks/useActiveGraph", () => ({
   },
 }))
 
+let mockAgentTelephonyEnabled = false
+
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: (flag?: string) => () =>
+    flag === "agent_telephony" ? mockAgentTelephonyEnabled : false,
+}))
+
+vi.mock("@/components/agents/AgentPhoneDialog", () => ({
+  AgentPhoneDialog: (props: { agentId: string; agentName: string }) => (
+    <div data-testid="agent-phone-dialog">
+      {props.agentId}|{props.agentName}
+    </div>
+  ),
+}))
+
 vi.mock("@/components/agents/AgentProjectsDialog", () => ({
   AgentProjectsDialog: (props: { agentId: string; agentName: string }) => (
     <div data-testid="agent-projects-dialog">
@@ -1569,6 +1584,46 @@ describe("NewThreadModal", () => {
     flush()
     expect(screen.queryByTestId("edit-agent-projects-button")).toBeNull()
     expect(screen.queryByTestId("edit-agent-skills-button")).toBeNull()
+  })
+
+  it("gates the Phone capability button behind agent_telephony and opens AgentPhoneDialog when enabled", async () => {
+    mockKgID = ""
+    setMockKgVersion((v) => v + 1)
+    mockEditingSession = {
+      id: "agent-intake",
+      type: "chat",
+      title: "Legal Intake",
+      status: "active",
+      pinned: false,
+      agentId: "agent-intake",
+      threadKind: "main",
+      createdAt: "2026-12-21T00:00:00Z",
+      updatedAt: "2026-12-21T00:00:00Z",
+    }
+
+    mockAgentTelephonyEnabled = false
+    const first = render(() => <NewThreadModal />)
+    flush()
+    expect(screen.queryByTestId("edit-agent-phone-button")).toBeNull()
+    first.unmount()
+
+    mockAgentTelephonyEnabled = true
+    try {
+      render(() => <NewThreadModal />)
+      flush()
+      const btn = screen.getByTestId("edit-agent-phone-button")
+      expect(btn).toBeInTheDocument()
+      fireEvent.click(btn)
+      flush()
+      await vi.waitFor(() => {
+        flush()
+        expect(screen.getByTestId("agent-phone-dialog")).toHaveTextContent(
+          "agent-intake|Legal Intake"
+        )
+      })
+    } finally {
+      mockAgentTelephonyEnabled = false
+    }
   })
 
   it("defers tool discovery until Tool permissions is opened when creating a new agent", () => {

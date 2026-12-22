@@ -46,6 +46,8 @@ import { useThreads } from "@/hooks/useThreads"
 import { requestMainAgent } from "@/hooks/useHomeScreen"
 import { useTopSubjects } from "@/hooks/useTopSubjects"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
+import { FLAG_AGENT_TELEPHONY } from "@/api/features"
+import { useFeature } from "@/hooks/useFeatures"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
@@ -96,6 +98,11 @@ import {
 const LazyAgentProjectsDialog = lazy(() =>
   import("@/components/agents/AgentProjectsDialog").then((module) => ({
     default: module.AgentProjectsDialog,
+  }))
+)
+const LazyAgentPhoneDialog = lazy(() =>
+  import("@/components/agents/AgentPhoneDialog").then((module) => ({
+    default: module.AgentPhoneDialog,
   }))
 )
 const LazyAgentSkillsDialog = lazy(() =>
@@ -214,8 +221,9 @@ export function NewThreadModal() {
   const [toolMode, setToolMode] = createSignal<AgentToolMode>("all")
   const [selectedTools, setSelectedTools] = createSignal<string[]>([])
   const [capabilityDialog, setCapabilityDialog] = createSignal<
-    "projects" | "skills" | null
+    "projects" | "skills" | "phone" | null
   >(null)
+  const agentTelephonyEnabled = useFeature(FLAG_AGENT_TELEPHONY)
   const [editorKgID, setEditorKgID] = createSignal<string | undefined>(
     undefined
   )
@@ -1759,6 +1767,32 @@ export function NewThreadModal() {
                       class="shrink-0 text-muted-foreground"
                     />
                   </button>
+                  <Show when={agentTelephonyEnabled()}>
+                    <button
+                      type="button"
+                      data-testid="edit-agent-phone-button"
+                      onClick={() => setCapabilityDialog("phone")}
+                      class="flex min-h-16 items-center gap-3 rounded-2xl border border-border px-4 py-3 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:col-span-2"
+                    >
+                      <BrandIcon name="phone" size={20} />
+                      <span class="min-w-0 flex-1">
+                        <span class="block text-sm font-semibold">
+                          <T>Phone</T>
+                        </span>
+                        <span class="mt-0.5 block text-xs text-muted-foreground">
+                          <T>
+                            Number, call recording, scripted intake &amp; human
+                            takeover
+                          </T>
+                        </span>
+                      </span>
+                      <BrandIcon
+                        name="forward"
+                        size={16}
+                        class="shrink-0 text-muted-foreground"
+                      />
+                    </button>
+                  </Show>
                 </div>
               )}
             </Show>
@@ -1952,6 +1986,57 @@ export function NewThreadModal() {
               <Show when={`${target().kgId}:${target().agentId}`} keyed>
                 {(_scopeKey) => (
                   <LazyAgentSkillsDialog
+                    drawerPriority
+                    agentId={target().agentId}
+                    agentName={target().agentName}
+                    onClose={() => setCapabilityDialog(null)}
+                  />
+                )}
+              </Show>
+            </Loading>
+          </Errored>
+        )}
+      </Show>
+      <Show when={capabilityDialog() === "phone" && capabilitiesTarget()}>
+        {(target) => (
+          <Errored
+            fallback={(_error, reset) => (
+              <Dialog
+                open
+                drawerPriority
+                onOpenChange={(open) => !open && setCapabilityDialog(null)}
+              >
+                <DialogContent class="max-w-sm">
+                  <DialogHeader>
+                    <DialogTitle>
+                      <T>Couldn’t open Phone</T>
+                    </DialogTitle>
+                    <DialogDescription>
+                      <T>
+                        Check your connection and try again to manage this
+                        agent’s phone settings.
+                      </T>
+                    </DialogDescription>
+                  </DialogHeader>
+                  <DialogFooter class="gap-2">
+                    <Button
+                      variant="outline"
+                      onClick={() => setCapabilityDialog(null)}
+                    >
+                      <T>Close</T>
+                    </Button>
+                    <Button onClick={reset}>
+                      <T>Try again</T>
+                    </Button>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
+            )}
+          >
+            <Loading fallback={null}>
+              <Show when={`${target().kgId}:${target().agentId}`} keyed>
+                {(_scopeKey) => (
+                  <LazyAgentPhoneDialog
                     drawerPriority
                     agentId={target().agentId}
                     agentName={target().agentName}

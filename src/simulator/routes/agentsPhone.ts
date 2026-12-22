@@ -42,6 +42,14 @@ const defaultSettings = (): AgentPhoneSettings => ({
   maxConcurrentCalls: 2,
   outboundDailyLimit: 20,
   smsDailyLimit: 50,
+  recordingEnabled: false,
+  recordingDisclosure: "",
+  liveNotesEnabled: true,
+  intakeMode: "flexible",
+  intakeScript: [],
+  humanTakeoverEnabled: false,
+  humanTakeoverPhoneNumber: "",
+  humanTakeoverWhisper: "",
 })
 
 function stateFor(agentId: string): AgentPhoneState {
@@ -110,6 +118,21 @@ function sampleHistory(): Pick<AgentPhoneState, "calls" | "threads"> {
         durationSeconds: 143,
         createdAt: ago(35),
         endedAt: ago(33),
+        recording: {
+          status: "completed",
+          durationSeconds: 141,
+          available: true,
+          completedAt: ago(33),
+        },
+        liveNotes: {
+          updatedAt: ago(33),
+          summary:
+            "Caller Jane Doe requested a roof repair quote for storm damage and asked for a callback tomorrow morning.",
+          keyPoints: ["Caller: Jane Doe", "Callback: +1 415 555 0142"],
+          capturedFields: [],
+          openQuestions: [],
+          turnCount: 4,
+        },
         capture,
         transcript: [
           {
@@ -327,6 +350,41 @@ export const agentPhoneRoutes: SimulatorRoute[] = [
         createdAt: new Date().toISOString(),
       }
       state.calls = [call, ...state.calls]
+      return call
+    }
+  ),
+  route(
+    "GET",
+    "/api/v5/chat-agents/:agentId/phone/calls/:callId",
+    ({ params }) => {
+      const call = stateFor(params.agentId).calls.find(
+        (c) => c.id === params.callId
+      )
+      if (!call)
+        return failure(404, "That call, message or number wasn't found.")
+      return call
+    }
+  ),
+  route(
+    "POST",
+    "/api/v5/chat-agents/:agentId/phone/calls/:callId/takeover",
+    ({ params, body }) => {
+      const state = stateFor(params.agentId)
+      const call = state.calls.find((c) => c.id === params.callId)
+      if (!call)
+        return failure(404, "That call, message or number wasn't found.")
+      const target =
+        text(body.targetPhoneNumber) || state.settings.humanTakeoverPhoneNumber
+      if (!target) {
+        return failure(400, "Configure a human takeover phone number first.")
+      }
+      call.takeover = {
+        status: "transferring",
+        targetPhoneNumber: target,
+        reason: text(body.reason) || "Human takeover requested",
+        requestedBy: "sim-user",
+        requestedAt: new Date().toISOString(),
+      }
       return call
     }
   ),

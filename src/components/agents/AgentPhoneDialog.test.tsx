@@ -1,12 +1,16 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { flush } from "solid-js"
 import { describe, expect, it, vi } from "vitest"
-import type { AgentPhone } from "@/api/agentPhone"
+import type { AgentPhone, AgentPhoneCall } from "@/api/agentPhone"
 
 const api = vi.hoisted(() => ({
   getAgentPhone: vi.fn(),
   saveAgentPhone: vi.fn(),
   getAgentPhoneHistory: vi.fn(),
+  getAgentPhoneCall: vi.fn(),
+  takeoverAgentPhoneCall: vi.fn(),
+  fetchAgentPhoneCallRecordingBlob: vi.fn(),
   listWritableGraphs: vi.fn(),
   searchPhoneNumbers: vi.fn(),
   provisionAgentPhoneNumber: vi.fn(),
@@ -39,6 +43,14 @@ const basePhone = (overrides: Partial<AgentPhone> = {}): AgentPhone => ({
     maxConcurrentCalls: 2,
     outboundDailyLimit: 20,
     smsDailyLimit: 50,
+    recordingEnabled: false,
+    recordingDisclosure: "",
+    liveNotesEnabled: true,
+    intakeMode: "flexible",
+    intakeScript: [],
+    humanTakeoverEnabled: false,
+    humanTakeoverPhoneNumber: "",
+    humanTakeoverWhisper: "",
   },
   number: {
     id: "n1",
@@ -60,12 +72,12 @@ const basePhone = (overrides: Partial<AgentPhone> = {}): AgentPhone => ({
   ...overrides,
 })
 
-function renderDialog(onClose = vi.fn()) {
+function renderDialog(onClose = vi.fn(), calls: AgentPhoneCall[] = []) {
   api.listWritableGraphs.mockResolvedValue([
     { kgID: "user_memories_u1", name: "Personal", isMain: true, role: "owner" },
     { kgID: "app_crm_u1", name: "CRM", isMain: false, role: "owner" },
   ])
-  api.getAgentPhoneHistory.mockResolvedValue({ calls: [], smsThreads: [] })
+  api.getAgentPhoneHistory.mockResolvedValue({ calls, smsThreads: [] })
   render(() => (
     <QueryClientProvider client={new QueryClient()}>
       <AgentPhoneDialog
@@ -121,6 +133,7 @@ describe("AgentPhoneDialog", () => {
     fireEvent.input(screen.getByTestId("agent-phone-greeting"), {
       target: { value: "Acme intake, how can I help?" },
     })
+    flush()
     fireEvent.click(screen.getByTestId("agent-phone-save"))
 
     await waitFor(() => expect(api.saveAgentPhone).toHaveBeenCalledTimes(1))
@@ -133,7 +146,147 @@ describe("AgentPhoneDialog", () => {
     ).toEqual(["name", "callback_number", "reason", "follow_up"])
   })
 
+  it("configures scripted legal client intake, call recording, and human takeover", async () => {
+    api.saveAgentPhone.mockClear()
+    api.getAgentPhone.mockResolvedValue(basePhone())
+    api.saveAgentPhone.mockImplementation(
+      async (_id: string, settings: AgentPhone["settings"]) =>
+        basePhone({ revision: 4, settings })
+    )
+    renderDialog()
+
+    expect(await screen.findByTestId("agent-phone-number")).toBeInTheDocument()
+
+    // Switch to scripted client intake and load legal preset.
+    fireEvent.click(screen.getByTestId("agent-phone-intake-mode-scripted"))
+    fireEvent.click(
+      await screen.findByTestId("agent-phone-legal-script-template")
+    )
+    expect(
+      await screen.findAllByTestId("agent-phone-script-step")
+    ).toHaveLength(7)
+
+    // Enable recording + custom disclosure.
+    const recToggle = screen
+      .getByTestId("agent-phone-recording-enabled")
+      .querySelector("input,button,[role='switch']") as HTMLElement
+    fireEvent.click(recToggle)
+    const disclosure = await screen.findByTestId(
+      "agent-phone-recording-disclosure"
+    )
+    fireEvent.input(disclosure, {
+      target: { value: "This legal intake call is recorded." },
+    })
+
+    // Enable human takeover + set E.164 destination.
+    const tkToggle = screen
+      .getByTestId("agent-phone-takeover-enabled")
+      .querySelector("input,button,[role='switch']") as HTMLElement
+    fireEvent.click(tkToggle)
+    const tkNumber = await screen.findByTestId("agent-phone-takeover-number")
+    fireEvent.input(tkNumber, { target: { value: "+14155550199" } })
+    flush()
+
+    fireEvent.click(screen.getByTestId("agent-phone-save"))
+    await waitFor(() => expect(api.saveAgentPhone).toHaveBeenCalledTimes(1))
+    const [, saved] = api.saveAgentPhone.mock.calls[0]
+    expect(saved.intakeMode).toBe("scripted")
+    expect(saved.intakeScript).toHaveLength(7)
+    expect(saved.recordingEnabled).toBe(true)
+    expect(saved.recordingDisclosure).toBe(
+      "This legal intake call is recorded."
+    )
+    expect(saved.humanTakeoverEnabled).toBe(true)
+    expect(saved.humanTakeoverPhoneNumber).toBe("+14155550199")
+  })
+
+  it("displays live notes, script progress, and triggers human takeover on an active call", async () => {
+    const activeCall: AgentPhoneCall = {
+      id: "call-live-1",
+      direction: "inbound",
+      status: "in-progress",
+      outcome: "in_progress",
+      participant: "+14155550188",
+      objective: "",
+      endReason: "",
+      captureStatus: "none",
+      captureError: "",
+      memoryKgId: "",
+      memoryPairId: "",
+      durationSeconds: 45,
+      createdAt: "2026-12-21T18:00:00Z",
+      liveNotes: {
+        summary: "Prospective client Alex Rivera calling about lease dispute.",
+        keyPoints: ["Commercial lease dispute", "Hearing next week"],
+        capturedFields: [],
+        openQuestions: ["Opposing counsel name"],
+        turnCount: 4,
+      },
+      scriptProgress: [
+        {
+          stepId: "caller_name",
+          title: "Caller full name",
+          fieldKey: "caller_name",
+          status: "captured",
+          value: "Alex Rivera",
+        },
+        {
+          stepId: "opposing_parties",
+          title: "Opposing parties",
+          fieldKey: "opposing_parties",
+          status: "asked",
+          value: "",
+        },
+      ],
+    }
+    api.getAgentPhone.mockResolvedValue(
+      basePhone({
+        settings: {
+          ...basePhone().settings,
+          humanTakeoverEnabled: true,
+          humanTakeoverPhoneNumber: "+14155550199",
+        },
+      })
+    )
+    api.getAgentPhoneCall.mockResolvedValue(activeCall)
+    api.takeoverAgentPhoneCall.mockResolvedValue({
+      ...activeCall,
+      takeover: {
+        status: "transferring",
+        targetPhoneNumber: "+14155550199",
+        reason: "Human takeover requested",
+        requestedBy: "u1",
+      },
+    })
+
+    renderDialog(vi.fn(), [activeCall])
+    expect(await screen.findByTestId("agent-phone-number")).toBeInTheDocument()
+
+    fireEvent.click(screen.getByTestId("agent-phone-tab-activity"))
+    expect(
+      await screen.findByTestId("agent-phone-live-call")
+    ).toBeInTheDocument()
+    expect(screen.getByTestId("agent-phone-live-notes")).toHaveTextContent(
+      "Prospective client Alex Rivera calling about lease dispute."
+    )
+    expect(screen.getByTestId("agent-phone-script-progress")).toHaveTextContent(
+      "Caller full name: Alex Rivera"
+    )
+
+    fireEvent.click(screen.getByTestId("agent-phone-takeover-btn"))
+    await waitFor(() =>
+      expect(api.takeoverAgentPhoneCall).toHaveBeenCalledTimes(1)
+    )
+    expect(api.takeoverAgentPhoneCall).toHaveBeenCalledWith(
+      "agent-1",
+      "call-live-1",
+      { targetPhoneNumber: "+14155550199", reason: undefined },
+      undefined
+    )
+  })
+
   it("buys a number with one idempotency key reused across retries", async () => {
+    api.provisionAgentPhoneNumber.mockReset()
     api.getAgentPhone.mockResolvedValue(
       basePhone({
         number: null,
@@ -175,7 +328,9 @@ describe("AgentPhoneDialog", () => {
     await waitFor(() =>
       expect(api.provisionAgentPhoneNumber).toHaveBeenCalledTimes(1)
     )
-    fireEvent.click(await screen.findByText("Get this number"))
+    const retryButton = await screen.findByText("Get this number")
+    await waitFor(() => expect(retryButton).not.toBeDisabled())
+    fireEvent.click(retryButton)
     await waitFor(() =>
       expect(api.provisionAgentPhoneNumber).toHaveBeenCalledTimes(2)
     )
