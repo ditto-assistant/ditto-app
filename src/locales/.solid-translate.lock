@@ -80697,6 +80697,18 @@
     "Your individual connections stay active for existing workflows. Use the same Google account to combine matching actions in search. Keep separate accounts for work and personal use.": {
       "hash": "78e10e13365ee803",
       "source": "Your individual connections stay active for existing workflows. Use the same Google account to combine matching actions in search. Keep separate accounts for work and personal use."
+    },
+    "Find ready-to-use skills and workflows": {
+      "hash": "68de5de79e92eb27",
+      "source": "Find ready-to-use skills and workflows"
+    },
+    "Get clearer guidance when the menu is empty": {
+      "hash": "25df4123eac04366",
+      "source": "Get clearer guidance when the menu is empty"
+    },
+    "When no skills or workflows are ready to use, the slash menu now explains that and points you to Settings. Searching still shows “No matching” when there are no results.": {
+      "hash": "faa4a3638d266bba",
+      "source": "When no skills or workflows are ready to use, the slash menu now explains that and points you to Settings. Searching still shows “No matching” when there are no results."
     }
   }
 }
