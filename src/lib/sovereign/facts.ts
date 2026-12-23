@@ -1,3 +1,4 @@
+import { privateSession } from "./privateSession"
 import {
   type MemoryFact,
   type MemoryFactList,
@@ -129,6 +130,7 @@ async function createSession(ctx: Context, ns: string) {
     })
   const initial = await sync()
   return {
+    recall: privateSession(ctx, kgId, ns),
     initial,
     sync,
     async save(input: SaveMemoryFactInput, replaceId?: string) {

@@ -403,7 +403,7 @@ describe("SettingsSurfaceContent", () => {
       expect(activeTab()).toBe(value)
       expect(await screen.findByText(content, { exact: false })).toBeVisible()
       if (value === "security") {
-        const disclosure = screen.getByText("Additional protection by Space")
+        const disclosure = screen.getByText("Existing cloud memories by Space")
         expect(
           screen.getByText("Encryption settings content")
         ).not.toBeVisible()

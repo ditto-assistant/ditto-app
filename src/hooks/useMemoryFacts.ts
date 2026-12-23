@@ -45,6 +45,9 @@ const HISTORY_POLL_MS = 15_000
 export interface MemoryFactsController {
   scope: Accessor<string>
   sovereign: Accessor<boolean>
+  recall?: Accessor<
+    Awaited<ReturnType<typeof openFactSession>>["recall"] | undefined
+  >
   locked: Accessor<boolean>
   unlock: (request: UnlockRequest) => Promise<void>
   lock: () => void
@@ -176,6 +179,7 @@ export function useMemoryFacts(): MemoryFactsController {
     scope,
     sovereign,
     lock,
+    recall: () => active()?.session.recall,
     locked: () => sovereign() && !active(),
     sync: async () => {
       const session = active()?.session
