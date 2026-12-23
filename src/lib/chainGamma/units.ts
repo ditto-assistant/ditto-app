@@ -5,6 +5,7 @@
  */
 
 const UNITS_PER_COIN = 1_000_000_000n
+export const GAMMA_UNITS_PER_CENT = UNITS_PER_COIN / 100n
 const COIN_DECIMALS = 9
 
 /** The chain refuses a spend under 0.1 gamma unless it empties the deposit. */
@@ -58,7 +59,7 @@ export function formatCoinUnits(units: bigint): string {
  * more credit than the chain minted: 12_509_999_999n → "$12.50".
  */
 export function formatGammaUsd(units: bigint): string {
-  const cents = (units < 0n ? 0n : units) / 10_000_000n
+  const cents = (units < 0n ? 0n : units) / GAMMA_UNITS_PER_CENT
   const whole = cents / 100n
   const rest = (cents % 100n).toString().padStart(2, "0")
   return `$${whole.toLocaleString("en-US")}.${rest}`

@@ -5,14 +5,16 @@ import {
   For,
   latest,
   lazy,
+  Match,
   onSettled,
   Show,
   snapshot,
+  Switch,
 } from "solid-js"
-import { z } from "zod"
 import {
   AgentSkillsSchema,
   agentSkillsUrl,
+  availableSkills,
   saveAgentSkills,
   writeSkillFolder,
 } from "@/api/agentSkills"
@@ -25,6 +27,7 @@ import {
   PrimaryAction,
   SecondaryAction,
 } from "@/components/workflows/WorkflowActions"
+import { useOptionalComposeContext } from "@/contexts/ComposeContext"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
@@ -34,50 +37,13 @@ import { latestQueryData } from "@/lib/queryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { cn } from "@/lib/utils"
 import { WorkflowCard } from "./WorkflowCard"
+import { type Receipt } from "./skillImportCardProtocol"
 
 const ManageSkills = lazy(() =>
   import("@/components/agents/AgentSkillsDialog").then((m) => ({
     default: m.AgentSkillsDialog,
   }))
 )
-const saved = z.object({
-  kind: z.literal("skill_imported"),
-  status: z.literal("created"),
-  name: z.string().trim().min(1),
-  source: z.string().trim().min(1),
-  invocation: z.string().trim().min(1),
-  limitations: z.array(z.string()).nullish(),
-  kgId: z.string().min(1),
-  agentId: z.string().min(1),
-})
-
-export const SkillImportSchema = z.discriminatedUnion("type", [
-  saved.extend({
-    type: z.literal("skill"),
-    folderId: z.string().uuid().optional(),
-    owner: z.string().optional(),
-    revision: z.number().int().positive(),
-  }),
-  saved.extend({
-    type: z.literal("workflow"),
-    agentId: z.literal("main"),
-    recipeId: z.string().min(1),
-  }),
-])
-
-type Receipt = z.infer<typeof SkillImportSchema>
-
-// Keep this exact match in sync with streamSkillImport's plain-text answer.
-// If the server adds anything to it, the extra guidance must remain visible.
-export function skillImportFallback(receipt: Receipt) {
-  const answer =
-    receipt.type === "workflow"
-      ? `Workflow saved. To start it here, say “${receipt.invocation}”.`
-      : `Skill saved. Type \`${receipt.invocation}\` followed by your input to try it here.`
-  return receipt.limitations?.length
-    ? answer + "\n\n" + receipt.limitations.join(" ")
-    : answer
-}
 
 // Display remote provenance as text. A source isn't a trusted navigation
 // target, and query parameters, fragments and credentials don't belong here.
@@ -92,18 +58,40 @@ function sourceLabel(source: string) {
   return source
 }
 
-const ImportDetails: Component<{ receipt: Receipt }> = (props) => (
-  <div class="mt-1 space-y-1 wrap-anywhere">
-    <div class={cn(helperText, "break-all")}>
-      <T>
-        From <Var>{sourceLabel(props.receipt.source)}</Var>
-      </T>
+const ImportDetails: Component<{ receipt: Receipt }> = (props) => {
+  const source = () => sourceLabel(props.receipt.source)
+  const summary = () =>
+    source()
+      .split("/")
+      .slice(0, source().startsWith("github.com/") ? 3 : 1)
+      .join("/") || "…"
+  return (
+    <div class="mt-1 space-y-1 wrap-anywhere">
+      <Show
+        when={source() !== summary()}
+        fallback={
+          <div class={helperText}>
+            <T>
+              From <Var>{source()}</Var>
+            </T>
+          </div>
+        }
+      >
+        <details class={helperText}>
+          <summary class="cursor-pointer">
+            <T>
+              Source · <Var>{summary()}</Var>
+            </T>
+          </summary>
+          <div class="select-text break-all">{source()}</div>
+        </details>
+      </Show>
+      <For each={props.receipt.limitations ?? []}>
+        {(line) => <div class="text-sm">{line}</div>}
+      </For>
     </div>
-    <For each={props.receipt.limitations ?? []}>
-      {(line) => <div class="text-sm">{line}</div>}
-    </For>
-  </div>
-)
+  )
+}
 
 export const SkillImportCard: Component<{ receipt: Receipt }> = (props) => {
   const client = useQueryClient()
@@ -169,7 +157,7 @@ const SavedSkill: Component<{
 }> = (props) => {
   const t = useT()
   const client = useQueryClient()
-  const { user, isCurrentPrincipal } = useAuth()
+  const { user, isCurrentPrincipal, accountScopedStateVersion } = useAuth()
   const receipt = props.receipt
   const agent = receipt.agentId
   const kg = receipt.kgId === "user_memories_" + user()?.uid ? "" : receipt.kgId
@@ -294,6 +282,38 @@ const SavedSkill: Component<{
       })
     },
   }))
+  const compose = useOptionalComposeContext()
+  const canUse = () => {
+    const data = view()
+    if (
+      !compose ||
+      compose.appliedAccountScope() !==
+        `${accountScopedStateVersion()}:${user()?.uid}` ||
+      compose.editingMessage() ||
+      !data ||
+      catalog.isFetching ||
+      undo.isPending
+    )
+      return false
+    const skill = receipt.folderId
+      ? data.folders?.find((folder) => folder.id === receipt.folderId)?.skill
+      : data.skills.find((item) => item.name === receipt.name)
+    return (
+      skill?.enabled &&
+      availableSkills(data).find((item) => item.name === receipt.name) ===
+        skill &&
+      receipt.invocation === "/" + skill.name
+    )
+  }
+  const useInChat = () => {
+    if (!compose || !stillInScope() || !latest(canUse)) return
+    const draft = latest(compose.message)
+    const command = receipt.invocation
+    if (draft === command) compose.setMessage(command + " ")
+    else if (draft.split(/\s/, 1)[0] !== command)
+      compose.setMessage(command + " " + draft)
+    compose.focusMainInput()
+  }
   const [copied, setCopied] = createSignal<boolean>()
   return (
     <div class={cn("my-2 flex items-start gap-3 wrap-anywhere", cardBox)}>
@@ -316,22 +336,71 @@ const SavedSkill: Component<{
         </Show>
         <ImportDetails receipt={receipt} />
         <Show when={!undone() && !removed()}>
-          <div class="mt-3 text-sm">
-            <T>Try it here</T>{" "}
-            <code class="select-all rounded bg-muted px-1.5 py-0.5">
-              {receipt.invocation}
-            </code>
-          </div>
           <ActionRow class="mt-3" aria-live="polite">
-            <PrimaryAction
-              onClick={async () =>
-                setCopied(await copyTextToClipboard(receipt.invocation))
+            <Show
+              when={compose && props.inScope()}
+              fallback={
+                <>
+                  <div class="text-sm">
+                    <T>Try it here</T>{" "}
+                    <code class="select-all rounded bg-muted px-1.5 py-0.5">
+                      {receipt.invocation}
+                    </code>
+                  </div>
+
+                  <PrimaryAction
+                    onClick={async () =>
+                      setCopied(await copyTextToClipboard(receipt.invocation))
+                    }
+                  >
+                    <Show when={copied()} fallback={<T>Copy command</T>}>
+                      <T>Copied</T>
+                    </Show>
+                  </PrimaryAction>
+                </>
               }
             >
-              <Show when={copied()} fallback={<T>Copy command</T>}>
-                <T>Copied</T>
-              </Show>
-            </PrimaryAction>
+              <Switch
+                fallback={
+                  <span class={helperText}>
+                    <T>This skill is unavailable in this chat.</T>
+                  </span>
+                }
+              >
+                <Match when={undo.isPending}>
+                  <span class={helperText}>
+                    <T>Removing skill…</T>
+                  </span>
+                </Match>
+                <Match when={catalog.isFetching}>
+                  <span class={helperText}>
+                    <T>Checking skill…</T>
+                  </span>
+                </Match>
+                <Match when={catalog.isError}>
+                  <span class={helperText}>
+                    <T>Couldn’t check this skill.</T>
+                  </span>
+                  <SecondaryAction
+                    onClick={() => {
+                      if (stillInScope()) void catalog.refetch()
+                    }}
+                  >
+                    <T>Try again</T>
+                  </SecondaryAction>
+                </Match>
+                <Match when={compose?.editingMessage()}>
+                  <span class={helperText}>
+                    <T>Finish editing to use this skill.</T>
+                  </span>
+                </Match>
+                <Match when={canUse()}>
+                  <PrimaryAction onClick={useInChat}>
+                    <T>Use in chat</T>
+                  </PrimaryAction>
+                </Match>
+              </Switch>
+            </Show>
             <Show when={receipt.folderId && props.inScope()}>
               <SecondaryAction onClick={() => setManage(true)}>
                 <T>Manage sharing</T>

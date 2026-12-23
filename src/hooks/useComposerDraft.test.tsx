@@ -544,6 +544,7 @@ describe("useComposerDraft restoration", () => {
       { accountVersion: 0, uid: "user-a", agentID: "thread-9", kgID: "" },
       { prompt: "thread reply draft", updatedAt: 10 }
     )
+    const scan = vi.spyOn(queryClient.getQueryCache(), "find")
     const [agentID, setAgentID] = createSignal("root")
     const draft = mount({ agentID })
     expect(draft().hydration()?.prompt).toBe("root message draft")
@@ -557,6 +558,7 @@ describe("useComposerDraft restoration", () => {
     await waitFor(() =>
       expect(draft().hydration()?.prompt).toBe("root message draft")
     )
+    expect(scan).not.toHaveBeenCalled()
   })
 
   it("never shows one account the other account's draft", async () => {

@@ -536,6 +536,12 @@ const GOOGLE_MESSAGES_SIGN_IN_HOSTS = new Set([
   "ogs.google.com",
 ])
 
+export const GOOGLE_PASSKEY_ORIGINS = Object.freeze(
+  Array.from(GOOGLE_MESSAGES_SIGN_IN_HOSTS)
+    .filter((host) => host.startsWith("accounts.google."))
+    .map((host) => "https://" + host)
+)
+
 export function isGoogleMessagesSignInNavigationURL(value: string): boolean {
   const url = parseURL(value)
   if (!url || url.protocol !== "https:") return false

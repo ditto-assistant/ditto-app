@@ -538,25 +538,57 @@ export const workspaceGraphRoutes: SimulatorRoute[] = [
   route("POST", "/api/v5/graphs", ({ body }) => {
     const name = text(body.name)
     if (!name) return failure(422, "Space name is required")
-    const companyId = text(body.companyId)
+    const description = text(body.description)
+    let companyId = text(body.companyId)
     if (companyId) {
       const company = findCompany(companyId)
       if (!company) return failure(404, "Company not found")
       if (!isManager(company))
         return failure(403, "Only company managers can add Spaces")
     }
+    const parentAlias = text(body.parent)
     const parentGroupId = text(body.parentGroupId)
-    const parent = parentGroupId ? findApp(parentGroupId) : undefined
+    let parent = parentGroupId ? findApp(parentGroupId) : undefined
+    if (!parent && parentAlias) {
+      const graphMatch = accessibleKnowledgeGraphs().find(
+        (g) => g.alias === parentAlias || g.appID === parentAlias
+      )
+      if (graphMatch?.appID) parent = findApp(graphMatch.appID)
+    }
+    if (parent?.companyId) {
+      if (companyId && companyId !== parent.companyId) {
+        return failure(400, "Parent Space belongs to a different company")
+      }
+      if (!companyId) {
+        const parentCompany = findCompany(parent.companyId)
+        if (!parentCompany || !isManager(parentCompany))
+          return failure(403, "Only company managers can add Spaces")
+        companyId = parent.companyId
+      }
+    }
     const app = newApp({
       name,
       companyId,
-      parentAppID: text(body.parentAppID),
+      parentAppID: text(body.parentAppID) || (parent ? parent.appID : ""),
       parentGroupId: parent ? parent.appID : "",
     })
+    if (description) {
+      app.metadata.description = description
+    }
     if (parent && !parent.isMain)
       app.path = `${parent.path || parent.slug}/${app.slug}`
     workspace.apps.push(app)
-    return appResponse(app)
+    const resolvedAlias =
+      accessibleKnowledgeGraphs().find((g) => g.appID === app.appID)?.alias ||
+      app.appID
+    return {
+      ...appResponse(app),
+      alias: resolvedAlias,
+      description: app.metadata.description,
+      mainAgentID: `main:${app.kgID}`,
+      parentGroupId: app.parentGroupId,
+      ownerCompanyID: app.companyId,
+    }
   }),
   route("POST", "/api/v5/graphs/:appId/promote", ({ params, body }) => {
     const { app, error } = ownedApp(params.appId)

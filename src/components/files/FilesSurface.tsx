@@ -36,6 +36,8 @@ import {
 } from "@/components/files/filePreviewFocusReturn"
 import { useFilesDirectory } from "@/components/files/FilesDirectory"
 import MemoryGraphFiles from "@/components/files/MemoryGraphFiles"
+import UnavailableSpaceState from "@/components/files/UnavailableSpaceState"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import {
   filesMemoryView,
   filesReturnSurface,
@@ -322,7 +324,13 @@ function SelectedFilesTray(props: {
   const t = useT()
   const directory = useFilesDirectory()
   const workspaces = useWorkspaceDirectory()
+  const activeGraph = useActiveGraphState()
+  // A ?graph= link to a Space the viewer can't open (stale, removed, no
+  // access) must not draw an empty memory map as if that Space existed.
+  const spaceMissing = () =>
+    props.memoriesSelected && activeGraph().status === "missing"
   const activeGraphTitle = (): string => {
+    if (spaceMissing()) return t(msg("Unavailable Space"))
     const graph = workspaces.activeWorkspace()
     if (!graph) return t(msg("Memory"))
     if (graph.isMain) return t(msg("Personal Space"))
@@ -380,7 +388,10 @@ function SelectedFilesTray(props: {
                 <BrandIcon name="forward" />
               </button>
             </Show>
-            <h2 id="storage-file-heading">{heading()}</h2>
+            {/* Focusable so a view swap can land focus here (DITTO-4178). */}
+            <h2 id="storage-file-heading" tabindex="-1">
+              {heading()}
+            </h2>
           </div>
           <Show
             when={
@@ -429,29 +440,31 @@ function SelectedFilesTray(props: {
         when={props.memoriesSelected}
         fallback={<FileDirectoryList variant="main" />}
       >
-        <Show
-          when={props.memoryGraphOpen}
-          fallback={
-            <div role="region" aria-label={t(msg("Memories and subjects"))}>
-              <MemoryGraphFiles onOpenGraph={props.onOpenMemoryGraph} />
-              <h3>{t(msg("Subjects"))}</h3>
-              <SubjectDirectory fileTray />
-            </div>
-          }
-        >
-          <div
-            class="memory-files-graph"
-            role="region"
-            aria-label={`${activeGraphTitle()} knowledge graph`}
+        <Show when={!spaceMissing()} fallback={<UnavailableSpaceState />}>
+          <Show
+            when={props.memoryGraphOpen}
+            fallback={
+              <div role="region" aria-label={t(msg("Memories and subjects"))}>
+                <MemoryGraphFiles onOpenGraph={props.onOpenMemoryGraph} />
+                <h3>{t(msg("Subjects"))}</h3>
+                <SubjectDirectory fileTray />
+              </div>
+            }
           >
-            <Loading
-              fallback={<div role="status">Loading knowledge graph…</div>}
+            <div
+              class="memory-files-graph"
+              role="region"
+              aria-label={`${activeGraphTitle()} knowledge graph`}
             >
-              <SidebarErrorBoundary context="files_memory_map">
-                <MemoryMapView />
-              </SidebarErrorBoundary>
-            </Loading>
-          </div>
+              <Loading
+                fallback={<div role="status">Loading knowledge graph…</div>}
+              >
+                <SidebarErrorBoundary context="files_memory_map">
+                  <MemoryMapView />
+                </SidebarErrorBoundary>
+              </Loading>
+            </div>
+          </Show>
         </Show>
       </Show>
     </section>

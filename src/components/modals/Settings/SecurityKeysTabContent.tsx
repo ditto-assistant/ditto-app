@@ -90,8 +90,21 @@ export default function SecurityKeysTabContent() {
   const passkeyManagementDisabled =
     nativeMobile || bundledDesktopPasskeysUnsupported
   const webAuthnAvailable = !passkeyManagementDisabled && isWebAuthnSupported()
+  const canOpenWindow =
+    bundledDesktopPasskeysUnsupported &&
+    !!window.dittoDesktop?.openPasskeySettings
+  const openPasskeySettings = async () => {
+    if (canOpenWindow) {
+      try {
+        if (await window.dittoDesktop?.openPasskeySettings?.()) return
+      } catch {
+        /* Browser fallback below. */
+      }
+    }
+    await openPasskeysInBrowser()
+  }
   const openPasskeysInBrowser = async () => {
-    const url = `${shareableAppOrigin()}/settings?id=passkeys`
+    const url = `${shareableAppOrigin()}/settings/security-keys`
     if (window.dittoDesktop?.openExternal) {
       try {
         const result = await window.dittoDesktop.openExternal(url)
@@ -160,6 +173,17 @@ export default function SecurityKeysTabContent() {
     },
     staleTime: 30_000,
   }))
+
+  // Browser registration uses the real HTTPS origin. Re-read the signed-in
+  // account on return, including when the list is still within staleTime.
+  onSettled(() => {
+    if (!bundledDesktopPasskeysUnsupported) return
+    const refresh = () => {
+      if (auth.user()?.uid) void passkeysQuery.refetch()
+    }
+    window.addEventListener("focus", refresh)
+    return () => window.removeEventListener("focus", refresh)
+  })
 
   const [addingPasskey, setAddingPasskey] = createSignal(false)
   const [passkeyError, setPasskeyError] = createSignal("")
@@ -428,26 +452,59 @@ export default function SecurityKeysTabContent() {
             description={
               passkeysQuery.isError
                 ? t(msg("Couldn't load your passkeys. Try again."))
-                : passkeys().length === 0
+                : canOpenWindow
                   ? t(
                       msg(
-                        "No passkeys yet. Add one to approve purchases from this computer."
+                        "Sign in to the same account in a private Ditto window. Close it when you’re done. If your authenticator isn’t available, use your browser."
                       )
                     )
-                  : t(
-                      msg(
-                        "Use a passkey on this computer to verify purchase approvals."
+                  : bundledDesktopPasskeysUnsupported
+                    ? t(
+                        msg(
+                          "Use the same Ditto account in your browser to add a passkey or approve purchases. Return here to see your passkeys."
+                        )
                       )
-                    )
+                    : passkeys().length === 0
+                      ? t(
+                          msg(
+                            "No passkeys yet. Add one to approve purchases from this computer."
+                          )
+                        )
+                      : t(
+                          msg(
+                            "Use a passkey on this computer to verify purchase approvals."
+                          )
+                        )
             }
             action={
               <ModalButton
                 variant="default"
-                disabled={!webAuthnAvailable || addingPasskey()}
-                onClick={() => void handleAddPasskey()}
+                disabled={
+                  (!webAuthnAvailable && !bundledDesktopPasskeysUnsupported) ||
+                  addingPasskey()
+                }
+                onClick={() =>
+                  void (bundledDesktopPasskeysUnsupported
+                    ? openPasskeySettings()
+                    : handleAddPasskey())
+                }
                 data-testid="add-passkey-btn"
               >
-                <Show when={addingPasskey()} fallback={<T>Add passkey</T>}>
+                <Show
+                  when={addingPasskey()}
+                  fallback={
+                    bundledDesktopPasskeysUnsupported ? (
+                      <Show
+                        when={canOpenWindow}
+                        fallback={<T>Add passkey in browser</T>}
+                      >
+                        <T>Add passkey</T>
+                      </Show>
+                    ) : (
+                      <T>Add passkey</T>
+                    )
+                  }
+                >
                   <T>Adding…</T>
                 </Show>
               </ModalButton>
@@ -472,58 +529,42 @@ export default function SecurityKeysTabContent() {
             </div>
           </Show>
 
-          <Show when={!webAuthnAvailable}>
-            <div class="space-y-2">
-              <p class="text-xs text-muted-foreground">
-                <Show
-                  when={bundledDesktopPasskeysUnsupported}
-                  fallback={
-                    <Show
-                      when={nativeMobile}
-                      fallback={
-                        <T>
-                          Passkeys are not supported in this browser. Open Ditto
-                          in a WebAuthn-capable browser to add a passkey.
-                        </T>
-                      }
-                    >
-                      <T>
-                        Passkeys can be added, removed, and used to approve
-                        purchases on heyditto.ai in a browser or in Ditto
-                        Desktop.
-                      </T>
-                    </Show>
-                  }
-                >
+          <Show when={!webAuthnAvailable && !bundledDesktopPasskeysUnsupported}>
+            <p class="text-xs text-muted-foreground">
+              <Show
+                when={nativeMobile}
+                fallback={
                   <T>
-                    Passkeys are bound to heyditto.ai and can&apos;t be added or
-                    used inside Ditto Desktop. Open heyditto.ai in your browser
-                    to manage passkeys or approve purchases.
+                    Passkeys are not supported in this browser. Open Ditto in a
+                    WebAuthn-capable browser to add a passkey.
                   </T>
-                </Show>
-              </p>
-              <Show when={bundledDesktopPasskeysUnsupported}>
-                <ModalButton
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => void openPasskeysInBrowser()}
-                  data-testid="open-passkeys-in-browser-btn"
-                >
-                  <T>Open heyditto.ai in browser</T>
-                </ModalButton>
+                }
+              >
+                <T>
+                  Open heyditto.ai in a browser to manage passkeys or approve
+                  purchases.
+                </T>
               </Show>
-            </div>
+            </p>
           </Show>
 
           <Show when={webAuthnAvailable}>
             <p class="text-xs text-muted-foreground">
               <T>
-                Once a passkey is added, purchase approvals require verifying on
-                heyditto.ai or in Ditto Desktop.
+                Use this passkey to approve purchases on heyditto.ai. It does
+                not unlock your vault.
               </T>
             </p>
           </Show>
 
+          <Show when={canOpenWindow}>
+            <ModalButton
+              variant="outline"
+              onClick={() => void openPasskeysInBrowser()}
+            >
+              <T>Add passkey in browser</T>
+            </ModalButton>
+          </Show>
           <Show when={passkeyError()}>
             <p role="alert" class="text-sm text-destructive">
               {passkeyError()}

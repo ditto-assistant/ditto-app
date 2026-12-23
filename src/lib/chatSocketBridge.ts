@@ -1046,6 +1046,12 @@ export function streamErrorDisplayMessage(event: ChatSocketEvent): string {
       return "**Your subscription has expired.** Renew it in Settings → Usage to continue."
     case "resource_payment_hold":
       return "**Your billing needs attention.** Resolve the payment hold in Settings → Usage to continue."
+    case "course_coach_limit_reached":
+      return "**You've reached this course's monthly coach limit.** Ask your instructor for more."
+    case "course_coach_credits_required":
+      return "**This course's coach uses your Ditto credits.** Add credits in Settings → Usage to keep using the coach."
+    case "course_coach_billing_refused":
+      return "**This course's coach billing changed.** Send your message again."
     case "resource_spend_limit_reached":
       return "**Monthly spending limit reached.** An owner or admin can raise it in Settings → Usage."
     case "wallet_funds_exhausted":
@@ -1631,6 +1637,50 @@ export interface QueueSnapshotPatch {
  * when the frame is not a queue snapshot. A messages snapshot yields one patch
  * (the frame's agent); a summary snapshot yields one patch per agent in its list.
  */
+export interface QueueCompletedPairLink {
+  graphID: string
+  agentID: string
+  turnID: string
+  pairID: string
+}
+
+/**
+ * Extract durable `turnID -> resultPairID` links carried by a
+ * `queue.messages.snapshot` frame so active and background threads can
+ * reconcile sent rows whose `pair.created`/`stream.done` frames were missed
+ * (for example, Android PWA backgrounding followed by `resume.miss`).
+ */
+export function queueSnapshotCompletedPairs(
+  event: ChatSocketEvent
+): QueueCompletedPairLink[] {
+  if (event.type !== "queue.messages.snapshot") return []
+  const agentID = agentIDForEvent(event)
+  if (!agentID) return []
+  const links: QueueCompletedPairLink[] = []
+  for (const raw of readSnapshotItems(event.data)) {
+    const parsed = ChatSocketEventSchema.safeParse(raw)
+    if (!parsed.success) continue
+    const row = parsed.data
+    const turnID = row.turnID || row.messageID || row.id
+    const pairID = (row.metadata as { resultPairID?: unknown } | null)
+      ?.resultPairID
+    if (
+      turnID &&
+      row.status === "completed" &&
+      typeof pairID === "string" &&
+      pairID
+    ) {
+      links.push({
+        graphID: row.graphID || event.graphID,
+        agentID: row.agentID || agentID,
+        turnID,
+        pairID,
+      })
+    }
+  }
+  return links
+}
+
 export function planQueueSnapshot(
   event: ChatSocketEvent
 ): QueueSnapshotPatch[] | null {

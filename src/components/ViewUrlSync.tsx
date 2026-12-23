@@ -8,6 +8,7 @@ import {
 } from "solid-js"
 import {
   consumeCanonicalGraphNavigation,
+  consumeGraphSwitchNavigation,
   projectActiveGraphLocation,
 } from "@/hooks/activeGraphParam"
 import {
@@ -20,6 +21,7 @@ import { useThreads } from "@/hooks/useThreads"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { isKnownPersonalPRThread } from "@/lib/codeThreads"
+import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import {
   buildViewPath,
@@ -70,6 +72,7 @@ import {
   applyApprovedSurfaceNavigation,
   deferSurfaceLeave,
 } from "@/lib/surfaceLeaveGuard"
+import { TODO_ROUTE_PARAMS } from "@/lib/todoRoute"
 import { takeWebPushLaunchSurface } from "@/lib/webPush"
 import {
   isMobileSidebarHistoryState,
@@ -113,6 +116,7 @@ const PRE_AUTH_PAGE_SURFACES: ReadonlySet<ParsedView["surface"]> = new Set([
   "archived",
   "temporary",
   "agent-tasks",
+  "todos",
 ])
 
 export function preAuthPageView(
@@ -409,8 +413,10 @@ export default function ViewUrlSync() {
         traversedTo = undefined
         replaceNormalization = true
 
-        if (consumeCanonicalGraphNavigation(destination) && untrack(hydrated))
-          return
+        // Consume both markers on every applied navigation.
+        const canonicalWrite = consumeCanonicalGraphNavigation(destination)
+        const switchWrite = consumeGraphSwitchNavigation(destination)
+        if ((canonicalWrite || switchWrite) && untrack(hydrated)) return
         const firstHydration = !untrack(hydrated)
         const initialLaunch = !window.__dittoInitialViewHydrated
         window.__dittoInitialViewHydrated = true
@@ -496,6 +502,11 @@ export default function ViewUrlSync() {
         const parsed = parsePathToView(pathname, search, {
           appPageUrls: appUrlsOn,
         })
+        // Optimistic agent IDs are transient placeholders that must never be
+        // restored from browser history (e.g. via Back or a stale bookmark).
+        if (parsed.threadId && isOptimisticAgentId(parsed.threadId)) {
+          parsed.threadId = null
+        }
 
         if (!appUrlsOn) {
           setPendingMessagingRoute(null)
@@ -755,6 +766,12 @@ export default function ViewUrlSync() {
         appliedPath() !== location.pathname + location.search
       )
         return
+      // Do not push transient optimistic agent placeholder IDs into the
+      // browser URL/history while creation is in flight; wait until the real
+      // server-assigned agent ID replaces it.
+      if (isOptimisticAgentId(surfaces.activeThreadId())) {
+        return
+      }
       if (
         !mobileNavDisabledForDesktop() &&
         (mobileHomeOpen() ||
@@ -823,6 +840,8 @@ export default function ViewUrlSync() {
         query.delete("artifact")
         query.delete("owner")
       }
+      if (surfaces.surface() !== "todos")
+        for (const param of TODO_ROUTE_PARAMS) query.delete(param)
       const search = query.toString()
       const desired = desiredPath + (search ? `?${search}` : "")
       return {

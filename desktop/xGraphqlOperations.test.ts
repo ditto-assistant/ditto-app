@@ -240,7 +240,7 @@ describe("x.com persisted GraphQL operation ids", () => {
     })
     const ids = new XGraphqlOperationIds({ resolve })
     expect(ids.url("CreateTweet")).toBe(
-      `https://x.com/i/api/graphql/${PINNED_X_GRAPHQL_OPERATION_IDS.CreateTweet}/CreateTweet`
+      `https://api.x.com/graphql/${PINNED_X_GRAPHQL_OPERATION_IDS.CreateTweet}/CreateTweet`
     )
     const a = ids.refresh("CreateTweet")
     const b = ids.refresh("CreateRetweet")
@@ -261,7 +261,7 @@ describe("x.com persisted GraphQL operation ids", () => {
     )
   })
 
-  it("extracts rotated CreateTweet ids with extra providedVariables while url() still targets x.com/i/api/graphql", () => {
+  it("extracts rotated CreateTweet ids with extra providedVariables and targets api.x.com/graphql", () => {
     const liveShapeSnippet =
       "params:{id:`NwgCWZ8TWUGzqDDvW7Mutg`,metadata:{},name:`CreateTweet`,operationKind:`mutation`,text:null,providedVariables:{__relay_internal__pv__xclientsfeaturesappviewerisloggedinrelayprovider:r,__relay_internal__pv__composerv2enabledrelayprovider:ee}}"
     expect(extractXGraphqlOperationIds(liveShapeSnippet)).toEqual(
@@ -274,7 +274,7 @@ describe("x.com persisted GraphQL operation ids", () => {
       },
     })
     expect(ids.url("CreateTweet")).toBe(
-      "https://x.com/i/api/graphql/NwgCWZ8TWUGzqDDvW7Mutg/CreateTweet"
+      "https://api.x.com/graphql/NwgCWZ8TWUGzqDDvW7Mutg/CreateTweet"
     )
   })
 })

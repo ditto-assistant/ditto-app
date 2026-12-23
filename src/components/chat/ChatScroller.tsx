@@ -44,10 +44,12 @@ interface ChatScrollerProps {
   /** Consulted once per resetKey: a saved position to resume instead. */
   resumeReadingPosition?: () => ChatScrollPosition | null
   isStreaming?: boolean
+  /** Refreshing the latest page over a visible cached transcript. */
+  loadingNewer?: boolean
   /** Hide the jump control (e.g. while another surface covers the feed). */
   jumpHidden?: boolean
   onAtTopChange?: (atTop: boolean) => void
-  /** A scroll toward older content has come within two viewport heights. */
+  /** A scroll toward older content is nearing the loaded edge. */
   onApproachingOlder?: () => void
   /** A nonempty feed does not fill its viewport, so it cannot be scrolled. */
   onUnderfilled?: () => void
@@ -93,8 +95,19 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
     props.onApproachingOlder?.()
   }
   let olderIntentUntil = 0
-  const nearOldest = (metrics: ReturnType<typeof readChatScroll>) =>
-    metrics.maxScroll > 0 && metrics.fromOldest <= metrics.clientHeight * 2
+  const nearOldest = (
+    metrics: ReturnType<typeof readChatScroll>,
+    movingOlder: boolean
+  ) => {
+    // A refresh can hold the older-page request behind several reads.
+    // Allow one more screen for deep scrolling, without extending
+    // the automatic follow-up range on page growth or a peek at recent turns.
+    const deepScroll = movingOlder && metrics.fromLatest >= metrics.clientHeight
+    return (
+      metrics.maxScroll > 0 &&
+      metrics.fromOldest <= metrics.clientHeight * (deepScroll ? 3 : 2)
+    )
+  }
   const noteOlderIntent = () => {
     // Covers a touch fling after the finger lifts, without interpreting later
     // programmatic scroll or layout changes as a request for older history.
@@ -136,15 +149,20 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
         isStreaming: !!props.isStreaming,
       })
     )
+    // A single gallery can overflow by only a few pixels. Load enough
+    // history for a real scroll gesture without treating it as the top.
     const underfilled =
-      metrics.maxScroll === 0 &&
-      !!contentRef.querySelector(".message-pair[data-message-id]")
-    setAtTop(metrics.atOldest || underfilled)
+      metrics.maxScroll <= 16 &&
+      (metrics.maxScroll === 0
+        ? !!contentRef.querySelector(".message-pair[data-message-id]")
+        : contentRef.querySelectorAll(".message-pair[data-message-id]")
+            .length === 1)
+    setAtTop(metrics.atOldest || (underfilled && metrics.maxScroll === 0))
     if (underfilled) props.onUnderfilled?.()
     if (
       (movingOlder || grew) &&
       performance.now() <= olderIntentUntil &&
-      nearOldest(metrics)
+      nearOldest(metrics, movingOlder && !grew)
     ) {
       requestOlder()
     }
@@ -160,15 +178,12 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
       // Only the main feed resumes a reading position, so only it is the
       // primary controller a surface departure saves.
       primary: !!props.resumeReadingPosition,
+      onResize: scheduleMeasure,
     })
     props.onController?.(controller)
     flushOpen()
-    const observer = new ResizeObserver(scheduleMeasure)
-    observer.observe(scrollRef)
-    observer.observe(contentRef)
     scheduleMeasure()
     return () => {
-      observer.disconnect()
       if (measureFrame !== undefined) cancelAnimationFrame(measureFrame)
       props.onController?.(null)
       controller?.dispose()
@@ -203,7 +218,9 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
       setAwayFromLatest(false)
       openPending = true
       // Before the first settle there is no controller yet; onSettled flushes.
-      queueMicrotask(flushOpen)
+      // Let sibling effects finish their queued DOM writes before the
+      // controller reads scrollTop. Still restore before the first paint.
+      queueMicrotask(() => queueMicrotask(flushOpen))
     }
   )
 
@@ -218,6 +235,24 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
   }
 
   const jumpPress = createJumpLatestPress()
+
+  // Fast cache checks should not flash a status. Reset the delay on a
+  // thread change even when the next conversation is refreshing too.
+  const refreshKey = () =>
+    props.loadingNewer && !props.isStreaming && !props.jumpHidden
+      ? (props.resetKey ?? "")
+      : null
+  const [delayedKey, setDelayedKey] = createSignal<string | null>(null)
+  createEffect(refreshKey, (key) => {
+    setDelayedKey(null)
+    if (key === null) return
+    const timer = setTimeout(() => setDelayedKey(key), 120)
+    return () => clearTimeout(timer)
+  })
+  // Delay only the entrance. Remove the status in the same render as
+  // the new messages, without waiting for the timer effect to reset.
+  const showRefresh = () =>
+    delayedKey() !== null && delayedKey() === refreshKey()
 
   const jumpLabel = () =>
     props.isStreaming
@@ -344,6 +379,12 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
         scrollToLatest: jumpToLatest,
       })}
 
+      <Show when={showRefresh()}>
+        <div class="chat-refresh-status" role="status" aria-atomic="true">
+          {t(msg("Loading newer messages…"))}
+        </div>
+      </Show>
+
       <Show when={awayFromLatest() && !props.jumpHidden}>
         <button
           type="button"
@@ -360,7 +401,7 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
           onClick={(event) => {
             event.preventDefault()
             jumpToLatest()
-            jumpPress.release()
+            jumpPress.release(event.currentTarget)
           }}
         >
           <ChevronDown size={16} aria-hidden="true" />

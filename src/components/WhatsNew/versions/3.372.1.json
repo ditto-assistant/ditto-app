@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A smoother interface",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Lighter avatar animations",
+          "description": "Pixel avatars now use fewer resources while idle, helping keep the interface responsive."
+        }
+      ]
+    }
+  ]
+}

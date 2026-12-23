@@ -1,3 +1,4 @@
+import { workflowCompletionHref } from "@/lib/workflowCompletion"
 import { createMemo, createSignal, untrack } from "solid-js"
 import { notificationEventData } from "@/api/notifications"
 import { plainText } from "@/lib/plainText"
@@ -1037,6 +1038,22 @@ function replaceServerNotificationsImpl(
       if (!entry.serverId || serverArrivals.has(id)) next.set(id, entry)
     }
     for (const row of rows) {
+      // A fetch started before answer acceptance may still say this exact
+      // question is open. A later step, even in the same run, is independent.
+      const previous = current.get(row.id)
+      if (
+        previous?.done &&
+        previous.workflowQuestion &&
+        row.serverKind === "workflow_needs_you" &&
+        ((!row.workflowQuestion && row.actionable === false) ||
+          (row.workflowQuestion?.runId === previous.workflowQuestion.runId &&
+            row.workflowQuestion.stepRunId ===
+              previous.workflowQuestion.stepRunId &&
+            needsYou(row)))
+      ) {
+        next.set(row.id, previous)
+        continue
+      }
       const localFeedback = runtimes.has(row.id)
         ? current.get(row.id)?.feedback
         : undefined
@@ -1148,7 +1165,7 @@ export function ingestSocketNotification(
       serverId: serverId || undefined,
       title: data.title,
       body: data.body ?? "",
-      href: data.href,
+      href: workflowCompletionHref(data) ?? data.href,
       taskTarget:
         taskScope?.userId &&
         data.resourceType === "agent_job" &&

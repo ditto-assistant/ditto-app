@@ -8,6 +8,8 @@ import {
   parsePathToView,
 } from "./viewRoutes"
 import { redactAnalyticsPath } from "./analyticsPrivacy"
+import { SETTINGS_TABS } from "./navigationSpaces"
+import { FILE_CATEGORIES } from "@/components/files/filesState"
 
 describe("ordinary chat launch", () => {
   it.each([
@@ -64,7 +66,6 @@ describe("known view paths", () => {
     "/connections/apps",
     "/customize",
     "/customize/models",
-    "/settings/not-a-tab",
     "/memories",
     "/code",
     "/tasks",
@@ -83,12 +84,52 @@ describe("known view paths", () => {
     expect(isKnownViewPath(path)).toBe(false)
   })
 
+  it("does not own a task sub-path (DITTO-4205)", () => {
+    expect(isKnownViewPath("/files/tasks/nope-task")).toBe(false)
+    expect(isKnownViewPath("/files/tasks/")).toBe(true)
+  })
+
   it.each(["/files/memories", "/files/memories/", "/files/all", "/files"])(
     "still owns %s",
     (path) => {
       expect(isKnownViewPath(path)).toBe(true)
     }
   )
+
+  it.each([
+    "/settings/nope-tab",
+    "/settings/nope-tab/x",
+    "/files/nope-folder",
+    "/files/nope-folder/x",
+  ])("does not own the unknown tab or folder %s (DITTO-4210)", (path) => {
+    expect(isKnownViewPath(path)).toBe(false)
+  })
+
+  it.each([
+    "/settings",
+    "/settings/",
+    ...SETTINGS_TABS.map((tab) => `/settings/${tab}`),
+    // Renamed or moved tabs keep opening the page that replaced them.
+    "/settings/account",
+    "/settings/friends",
+    "/settings/archived",
+    "/settings/billing",
+    "/settings/api-keys",
+    "/settings/graphs",
+    "/settings/recipes",
+    "/settings/memory",
+    "/settings/chats",
+    "/settings/apps/slack",
+    ...FILE_CATEGORIES.map(({ id }) => `/files/${id}`),
+    "/files/tasks",
+    "/files/insights",
+    // Retired Customize links never dead-end.
+    "/ai/unknown",
+    "/customize/unknown",
+    "/connections/unknown",
+  ])("still owns %s (DITTO-4210)", (path) => {
+    expect(isKnownViewPath(path)).toBe(true)
+  })
 
   it.each(["/nope", "/nonexistent-xyz", "/home", "/connect"])(
     "does not own %s (DITTO-1771)",
@@ -202,6 +243,11 @@ describe("retired Customize URLs open Settings (DITTO-2472)", () => {
     // Provider keys moved from Plans & usage to Models (DITTO-2127).
     ["/settings/api-keys", "models"],
     ["/settings/billing", "usage"],
+    // The backend's reconnect link for personal chat connectors.
+    ["/settings/chats", "apps"],
+    ["/settings/app-store", "apps"],
+    ["/settings/partner", "consoles"],
+    ["/settings/admin", "consoles"],
     // Ditto Code lives under Models; Teleport has its own tab under Data controls.
     ["/connections/ditto-code", "ditto-code"],
     ["/connections/teleport", "teleport"],
@@ -336,6 +382,19 @@ describe("V2 primary destination routes", () => {
       })
     }
   )
+
+  it("round trips To-dos as a surface of its own", () => {
+    expect(isKnownViewPath("/todos")).toBe(true)
+    expect(parsePathToView("/todos", "?issue=LIFE-2").surface).toBe("todos")
+    expect(
+      buildViewPath({
+        surface: "todos",
+        threadId: null,
+        settingsTab: "general",
+        memoriesTab: "map",
+      })
+    ).toBe("/todos")
+  })
 
   it("keeps the Tasks folder distinct from Code mode", () => {
     expect(parsePathToView("/files/tasks").codeView).toBeUndefined()

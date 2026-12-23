@@ -84,6 +84,7 @@ const SecretsTabContent: Component = () => {
   const [renaming, setRenaming] = createSignal<SecretMetadata>()
   // Vault creation invalidates the keyring query before its one-time code is
   // handed off. Keep the same setup card mounted until the user saves the kit.
+  const [setupRequested, setSetupRequested] = createSignal<string>()
   const [setupActive, setSetupActive] = createSignal(false)
   const [editing, setEditing] = createSignal<SecretMetadata | undefined>()
   const [rotateOpen, setRotateOpen] = createSignal(false)
@@ -179,14 +180,30 @@ const SecretsTabContent: Component = () => {
       <SettingsIntro
         title={<T>Secrets</T>}
         description={
-          <T>
-            Logins and keys Ditto can use for you, locked with a passphrase only
-            you know.
-          </T>
+          <T>Manage logins and keys that Ditto can use on your behalf.</T>
         }
       />
 
       <Switch>
+        <Match
+          when={
+            !setupActive() &&
+            configured() === false &&
+            (!user()?.uid || setupRequested() !== user()?.uid)
+          }
+        >
+          <SettingsGroup title={<T>Logins and keys</T>}>
+            <p class="text-sm text-muted-foreground">
+              <T>
+                You only need to set up Secrets if you want Ditto to use a login
+                or key. Your memory settings won’t change.
+              </T>
+            </p>
+            <Button onClick={() => setSetupRequested(user()?.uid)}>
+              <T>Set up Secrets</T>
+            </Button>
+          </SettingsGroup>
+        </Match>
         <Match when={setupActive() || configured() === false}>
           <VaultSetupCard
             onSetupStarted={() => setSetupActive(true)}

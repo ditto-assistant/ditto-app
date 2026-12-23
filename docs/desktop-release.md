@@ -104,6 +104,10 @@ environment:
 | `CSC_LINK`, `CSC_KEY_PASSWORD`                          | Developer ID Application certificate (.p12, base64)                               |
 | `APPLE_API_KEY`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | App Store Connect API key for notarization (`APPLE_API_KEY` is a path to the .p8) |
 | `DITTO_DESKTOP_REQUIRE_SIGNING=true`                    | Fail instead of producing an unsigned build                                       |
+| `CASTLABS_EVS_ACCOUNT_NAME`, `CASTLABS_EVS_PASSWORD`    | Castlabs EVS credentials for production Widevine VMP signing (`sign-pkg`)         |
+| `DITTO_DESKTOP_REQUIRE_VMP_SIGNING=true`                | Fail instead of skipping production VMP signing when EVS credentials are absent   |
+
+Ditto Desktop ships Castlabs Electron for Content Security (`castlabs/electron-releases`, `electronDownload.mirror` in `electron-builder.yml`) so Ditto Browser supports Google Widevine CDM (`com.widevine.alpha`). Castlabs EVS VMP signing (`scripts/desktop/evs-vmp-sign.cjs`) respects platform signing order so existing auto-updates remain unbroken: on macOS it runs in `afterPack` before Apple Developer ID codesigning and notarization (`codesign` seals the generated `.sig` files inside `Ditto.app`, preserving Squirrel.Mac verification and designated requirements); on Windows it runs in `afterSign` after Authenticode signing and before NSIS packaging (preserving `NsisUpdater` signature verification).
 
 Signed builds use the hardened runtime with `desktop/entitlements.mac.plist`
 for the Electron app and helpers, and `desktop/entitlements.sidecar.plist` (an
@@ -266,6 +270,23 @@ Add these repository secrets to ditto-app:
     `ditto-assistant/ditto-desktop-releases` only. Give it a bounded expiry and
     rotate the repository secret before it expires.
 
-Not configured yet: the passkey platform-authenticator entitlement
-(`DITTO_DESKTOP_WEBAUTHN_KEYCHAIN_GROUP`), Intel/universal macOS builds
+### Optional device-bound Touch ID passkeys
+
+The default release has no WebAuthn keychain group. For a signed Apple silicon
+release, provision the production app ID with Keychain Sharing and export its
+Developer ID distribution profile. Keep the profile outside the checkout.
+Set both variables before building the Electron main bundle and staging the release.
+
+- `DITTO_DESKTOP_WEBAUTHN_KEYCHAIN_GROUP=HS4W876DT9.ai.omniaura.ditto.desktop.webauthn`
+- `DITTO_DESKTOP_WEBAUTHN_PROFILE` points to the local `.provisionprofile`.
+
+Only the main app requests the dedicated group. Set the same group variable for
+every independent verification step, including the publisher. Run
+`bash scripts/desktop/verify-signatures.sh /path/to/Ditto.app` on the signed
+artifact. Enable the build and verifier settings together only after testing a
+signed build with a newly registered device-bound passkey. Existing iCloud
+passkeys for third-party domains require separate browser support and Apple
+authorization. This option does not enable that capability.
+
+Remaining targets include Intel/universal macOS builds
 (the native helpers are built for the host architecture), Windows ARM64, and Linux.

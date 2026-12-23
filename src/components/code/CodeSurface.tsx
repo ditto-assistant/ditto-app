@@ -1,7 +1,9 @@
+import { PageHeading } from "@/components/shell/PageHeading"
 import "./Code.css"
 import {
   createEffect,
   createSignal,
+  lazy,
   Loading,
   onCleanup,
   onSettled,
@@ -18,9 +20,9 @@ import {
 import {
   FLAG_CODE_TASK_REPO_URLS,
   FLAG_PERSONAL_PR_INBOX,
+  FLAG_REMOTE_CODING_TASKS,
 } from "@/api/features"
 import type { LLMModel } from "@/api/services"
-import { AgentJobDetail } from "@/components/agent-tasks/AgentJobDetail"
 import {
   useActiveGraphState,
   writableActiveGraphTarget,
@@ -73,11 +75,19 @@ import { CodeAttentionStrip } from "./CodeAttentionStrip"
 import { resolveUsableCodeModel } from "./CodeComposerHarness"
 import { CodeGateCard, useCodeGate } from "./CodeGateCard"
 import { CodeConnectedHostsStrip } from "./CodeRemotePanel"
+import { CodeTaskLauncher } from "./CodeTaskLauncher"
 import { CodeSidebarPanel } from "./CodeSidebarPanel"
 import { PersonalPullRequests } from "./PersonalPullRequests"
 import { createStartTimeoutGuard } from "./startTimeoutGuard"
 import { useCodeTask, useCodeTaskList } from "./useCodeTasks"
 import type { JSX } from "@solidjs/web"
+
+// Opening Tools can prepare the Code start view. Keep task transcripts
+// out of that request until a specific job is actually selected.
+const AgentJobDetail = lazy(
+  () => import("@/components/agent-tasks/AgentJobDetail"),
+  { export: "AgentJobDetail" }
+)
 
 /** The chat composer's textarea, which Code mode borrows for new tasks. */
 const focusComposer = () =>
@@ -112,6 +122,7 @@ export function CodeSurface(props: {
   const surfaces = useSurfaceCoordinator()
   const repoUrlsSupported = useFeature(FLAG_CODE_TASK_REPO_URLS)
   const personalPRInboxEnabled = useFeature(FLAG_PERSONAL_PR_INBOX)
+  const remoteCodingTasksEnabled = useFeature(FLAG_REMOTE_CODING_TASKS)
   const dittoCode = useDittoCodeSettings()
   const savedKeys = useSavedKeys()
   const graph = useActiveGraphState()
@@ -406,9 +417,9 @@ export function CodeSurface(props: {
           fallback={
             <div class="code-start">
               <header class="code-start-header">
-                <h1>
+                <PageHeading>
                   <T>What should Ditto Code do?</T>
-                </h1>
+                </PageHeading>
                 <p>
                   <T>
                     Pick where to work — one repository, several, or none — and
@@ -426,6 +437,11 @@ export function CodeSurface(props: {
               </Loading>
               <Show when={personalPRInboxEnabled()}>
                 <PersonalPullRequests />
+              </Show>
+              <Show when={remoteCodingTasksEnabled()}>
+                <Loading fallback={null}>
+                  <CodeTaskLauncher />
+                </Loading>
               </Show>
               <Loading fallback={null}>
                 <CodeConnectedHostsStrip />

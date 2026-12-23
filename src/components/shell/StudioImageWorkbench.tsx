@@ -1,3 +1,4 @@
+import { PageHeading } from "@/components/shell/PageHeading"
 import {
   createEffect,
   createMemo,
@@ -435,7 +436,7 @@ export default function StudioImageWorkbench() {
       <div class="studio-image-heading">
         <div>
           <p class="studio-entry-eyebrow">Image Studio · internal preview</p>
-          <h1>Create and revise an image</h1>
+          <PageHeading>Create and revise an image</PageHeading>
           <p class="studio-entry-intro">
             Create a real image, revise a saved version, and download the
             selected Library file.

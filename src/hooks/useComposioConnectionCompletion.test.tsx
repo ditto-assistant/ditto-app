@@ -1,3 +1,4 @@
+import { scanOffers } from "@/lib/connectorScan"
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
@@ -1195,3 +1196,60 @@ it("transitions a mounted consumer's legacy reconnect row from verifying to aban
     vi.useRealTimers()
   }
 })
+
+it.each(["yes", "skip"] as const)(
+  "keeps Gmail %s tied to its account through remount",
+  async (gmailScan) => {
+    mocks.complete.mockResolvedValue({
+      ok: { status: "pending", connectedAccountId: "ca-choice", reused: false },
+    })
+    const track = mount()
+    const target = { threadId: "main", kgID: "", gmailScan }
+    track("gmail", "ca-choice", "Gmail", false, target)
+    await waitFor(() =>
+      expect(mocks.complete).toHaveBeenCalledWith(
+        "completion-user",
+        "gmail",
+        "ca-choice",
+        target
+      )
+    )
+    cleanup()
+    mocks.complete.mockClear()
+    mount()
+    window.dispatchEvent(new Event("focus"))
+    await waitFor(() =>
+      expect(mocks.complete).toHaveBeenCalledWith(
+        "completion-user",
+        "gmail",
+        "ca-choice",
+        target
+      )
+    )
+  }
+)
+
+it.each(["gmail", "googlecalendar"])(
+  "offers an inline scan only after %s is active",
+  async (slug) => {
+    const target = { threadId: "main", kgID: "" }
+    mocks.complete
+      .mockResolvedValueOnce({
+        ok: { status: "pending", connectedAccountId: "ca-new", reused: false },
+      })
+      .mockResolvedValue({
+        ok: { status: "active", connectedAccountId: "ca-new", reused: false },
+      })
+    const track = mount()
+    track(slug, "ca-new", slug, false, target)
+    await waitFor(() => expect(mocks.complete).toHaveBeenCalledTimes(1))
+    expect(scanOffers("completion-user")).toEqual([])
+    window.dispatchEvent(new Event("focus"))
+    await waitFor(() =>
+      expect(scanOffers("completion-user")).toMatchObject([
+        { slug, id: "ca-new", ...target },
+      ])
+    )
+    expect(mocks.success).not.toHaveBeenCalled()
+  }
+)

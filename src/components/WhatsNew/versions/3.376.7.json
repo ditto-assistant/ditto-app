@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use connected chats on your phone",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Open message actions with a press and hold",
+          "description": "In connected chats, press and hold a message to open its menu on your phone. The reaction picker also stays clear of the composer, so you can reach every reaction."
+        }
+      ]
+    }
+  ]
+}

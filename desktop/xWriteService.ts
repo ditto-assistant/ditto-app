@@ -10,7 +10,8 @@
  *   Electron main process via a native OS confirmation dialog showing the
  *   action, resolved target/recipient, and full text. The renderer CANNOT
  *   self-assert `userApproved: true` to bypass `always_ask`.
- * - Every HTTP request (including encrypted DM executors) flows through
+ * - Approved text replies use a verified Ditto Browser profile and the local presence gate.
+ * - Every direct HTTP request (including encrypted DM executors) flows through
  *   `XLocalAuthManager.executeAuthorizedXRequest`, which enforces:
  *   1. Strict HTTPS host allowlist (`x.com`, `api.x.com`, `upload.x.com`, `upload.twitter.com`).
  *   2. `writeApprovalMode` (`"always_ask"` vs opt-in `"allow_autonomous"`).
@@ -25,6 +26,7 @@
  *   - DM text and PINs are NEVER logged, NEVER persisted to disk, and NEVER
  *     echoed in receipts or error messages.
  */
+import { ReplyBlocked, type XBrowserReplyDriver } from "./xBrowserReply"
 import { app, dialog, ipcMain } from "electron"
 import type { BrowserWindow, IpcMainInvokeEvent } from "electron"
 import { createHash, randomUUID } from "node:crypto"
@@ -32,6 +34,7 @@ import fs from "node:fs"
 import path from "node:path"
 import {
   PINNED_X_GRAPHQL_OPERATION_IDS,
+  X_GRAPHQL_BASE_URL,
   XGraphqlOperationIds,
   type XGraphqlOperationName,
 } from "./xGraphqlOperations"
@@ -46,7 +49,7 @@ import {
 export const X_WRITE_CHANNEL = "desktop:x-write"
 
 // x.com Relay persisted mutations. The web client POSTs `{ queryId,
-// variables }` to `/i/api/graphql/<id>/<name>` (no `features` payload); the
+// variables }` to `https://api.x.com/graphql/<id>/<name>` (no `features` payload); the
 // server checks the variables against the persisted operation, so they must
 // match its argument list exactly (`dark_request` and `tweet_id` are gone) and
 // include the Relay "provided variables" it declares. The ids rotate with
@@ -58,10 +61,10 @@ export const X_CREATE_NOTE_TWEET_QUERY_ID =
   PINNED_X_GRAPHQL_OPERATION_IDS.createTweetNoteTweetMutation
 export const X_CREATE_RETWEET_QUERY_ID =
   PINNED_X_GRAPHQL_OPERATION_IDS.CreateRetweet
-export const X_WEB_CREATE_TWEET_URL = `https://x.com/i/api/graphql/${X_CREATE_TWEET_QUERY_ID}/CreateTweet`
+export const X_WEB_CREATE_TWEET_URL = `${X_GRAPHQL_BASE_URL}/${X_CREATE_TWEET_QUERY_ID}/CreateTweet`
 /** Posts longer than the standard limit (X Premium long posts). */
-export const X_WEB_CREATE_NOTE_TWEET_URL = `https://x.com/i/api/graphql/${X_CREATE_NOTE_TWEET_QUERY_ID}/createTweetNoteTweetMutation`
-export const X_WEB_CREATE_RETWEET_URL = `https://x.com/i/api/graphql/${X_CREATE_RETWEET_QUERY_ID}/CreateRetweet`
+export const X_WEB_CREATE_NOTE_TWEET_URL = `${X_GRAPHQL_BASE_URL}/${X_CREATE_NOTE_TWEET_QUERY_ID}/createTweetNoteTweetMutation`
+export const X_WEB_CREATE_RETWEET_URL = `${X_GRAPHQL_BASE_URL}/${X_CREATE_RETWEET_QUERY_ID}/CreateRetweet`
 
 /**
  * Relay provided variables declared by CreateTweet and
@@ -72,6 +75,10 @@ export const X_TWEET_MUTATION_PROVIDED_VARIABLES: Readonly<
   Record<string, boolean>
 > = {
   __relay_internal__pv__xclientsfeaturesappviewerisloggedinrelayprovider: true,
+  __relay_internal__pv__brandpartnerlabelenabledrelayprovider: false,
+  __relay_internal__pv__brandpartnerreviewenabledrelayprovider: false,
+  __relay_internal__pv__xclientsfeaturestweetcomponentsmediavideochaptersfetchenabledrelayprovider: false,
+  __relay_internal__pv__composerv2enabledrelayprovider: false,
   __relay_internal__pv__replydownvoteenabledrelayprovider: false,
   __relay_internal__pv__xclientsfeaturestweetcomponentspostctapostctafetchenabledrelayprovider: false,
   __relay_internal__pv__xclientsfeaturestweetcomponentsgrokanalyzepostrelayprovider: false,
@@ -145,6 +152,7 @@ export type XReplySettings =
   | "verified"
 
 export interface XWriteExecuteRequest {
+  readonly senderAccountId?: string
   readonly proposalId?: string
   readonly idempotencyKey?: string
   readonly action: XWriteActionType
@@ -190,6 +198,7 @@ export interface XWriteProposalStatus {
 }
 
 export interface XWriteCapabilities {
+  readonly browserReplySupported?: boolean
   readonly encryptedDmSupported: boolean
 }
 
@@ -466,8 +475,12 @@ function sanitizeReceiptForLedger(raw: Record<string, unknown>): XWriteReceipt {
 }
 
 export interface XWriteServiceOptions {
+  readonly browserReply?: Pick<XBrowserReplyDriver, "send">
   readonly authManager: Pick<
     XLocalAuthManager,
+    | "authorizeBrowserReply"
+    | "statusWithHandles"
+    | "withSender"
     | "executeAuthorizedXRequest"
     | "readSessionCookiesForMainProcess"
     | "getSessionPolicy"
@@ -714,6 +727,7 @@ const PRE_DISPATCH_AUTH_ERRORS = new Set<XWriteServiceErrorCode>([
 ])
 
 export class XWriteService {
+  private readonly browserReply?: XWriteServiceOptions["browserReply"]
   private readonly authManager: XWriteServiceOptions["authManager"]
   private readonly confirmWriteAction?: XWriteServiceOptions["confirmWriteAction"]
   private readonly ledger: XWriteProposalLedger
@@ -727,6 +741,7 @@ export class XWriteService {
   private readonly inFlightIdempotencyKeys = new Set<string>()
 
   constructor(options: XWriteServiceOptions) {
+    this.browserReply = options.browserReply
     this.authManager = options.authManager
     this.confirmWriteAction = options.confirmWriteAction
     this.ledger = options.ledger ?? new MemoryXWriteProposalLedger()
@@ -740,6 +755,7 @@ export class XWriteService {
 
   getCapabilities(): XWriteCapabilities {
     return {
+      ...(this.browserReply ? { browserReplySupported: true } : {}),
       encryptedDmSupported: Boolean(this.encryptedDmExecutor),
     }
   }
@@ -852,7 +868,9 @@ export class XWriteService {
     secretsToRedact: readonly string[]
   ): Promise<unknown> {
     let sentUrl = ""
+    let attempts = 0
     const send = () => {
+      attempts++
       const url = this.operationIds.url(name)
       sentUrl = url
       return this.requestJson(
@@ -864,6 +882,8 @@ export class XWriteService {
           presenceReason: auth.presenceReason,
           isDM: false,
           body: xGraphqlMutationBody(url, variables, providedVariables),
+          operation: name,
+          attempt: attempts,
         },
         secretsToRedact
       )
@@ -899,6 +919,8 @@ export class XWriteService {
   private async requestJson(
     url: string,
     init: {
+      operation?: XGraphqlOperationName
+      attempt?: number
       method: "GET" | "POST"
       mutating: boolean
       userApproved: boolean
@@ -952,7 +974,30 @@ export class XWriteService {
 
     const apiErrorDetail = extractErrorDetail(parsed)
     if (!response.ok || apiErrorDetail) {
-      const detail = apiErrorDetail || `HTTP ${response.status}`
+      // Never include the URL, headers, draft or arbitrary provider text in 404 diagnostics.
+      const shape = !rawText.trim()
+        ? "empty"
+        : parsed !== null
+          ? "JSON"
+          : rawText.trimStart().startsWith("<")
+            ? "markup"
+            : "text"
+      const providerCode = (parsed as { errors?: { code?: unknown }[] } | null)
+        ?.errors?.[0]?.code
+      const code =
+        typeof providerCode === "number" &&
+        Number.isInteger(providerCode) &&
+        providerCode >= 0 &&
+        providerCode <= 99999
+          ? `, X code ${providerCode}`
+          : ""
+      const diagnostic =
+        init.operation && response.status === 404
+          ? ` [POST api.x.com/graphql ${init.operation}, attempt ${init.attempt}, ${shape}${code}]`
+          : ""
+      const detail = diagnostic
+        ? `HTTP 404${diagnostic}`
+        : apiErrorDetail || `HTTP ${response.status}`
       if (init.isDM && isXPinOrEncryptedDMError(response.status, detail)) {
         throw new XWriteServiceError(
           "x_dm_pin_required",
@@ -960,7 +1005,9 @@ export class XWriteService {
           true
         )
       }
-      this.logError(`X local write returned HTTP ${response.status}`)
+      this.logError(
+        `X local write returned HTTP ${response.status}${diagnostic}`
+      )
       throw new XWriteServiceError(
         "x_api_error",
         redactSensitiveText(
@@ -978,6 +1025,26 @@ export class XWriteService {
   }
 
   async execute(request: XWriteExecuteRequest): Promise<XWriteReceipt> {
+    const status = this.authManager.status()
+    const id = request.senderAccountId ?? status.account?.id
+    if (
+      !id ||
+      !(status.accounts ?? (status.account ? [status.account] : [])).some(
+        (account) => account.id === id
+      )
+    ) {
+      throw new XWriteServiceError(
+        "not_connected",
+        "The selected X account is no longer connected.",
+        true
+      )
+    }
+    return this.authManager.withSender(id, () => this.executeForSender(request))
+  }
+
+  private async executeForSender(
+    request: XWriteExecuteRequest
+  ): Promise<XWriteReceipt> {
     const proposalId = (request.proposalId ?? "").trim()
     if (proposalId && !PROPOSAL_ID_REGEX.test(proposalId)) {
       throw new XWriteServiceError(
@@ -1123,7 +1190,10 @@ export class XWriteService {
 
   private deriveFallbackIdempotencyKey(request: XWriteExecuteRequest): string {
     if (!VALID_ACTIONS.has(request.action)) return ""
-    const account = (this.authManager.status().account?.username ?? "")
+    // Resolving a display handle must not change a pending write’s deduplication key.
+    const account = (
+      this.authManager.status({ stored: true }).account?.username ?? ""
+    )
       .trim()
       .toLowerCase()
     // SHA-256 is one-way so DM drafts never appear in ledger keys.
@@ -1147,7 +1217,15 @@ export class XWriteService {
     markDispatched: () => void
   ): Promise<XWriteReceipt> {
     const presenceReason = presenceReasonForAction(request.action)
-    const secretsToRedact = this.collectSecretsToRedact(request)
+    const browserReply =
+      request.action === "reply_post" &&
+      !request.mediaIds?.length &&
+      this.authManager.getSessionPolicy().writeApprovalMode === "always_ask"
+        ? this.browserReply
+        : undefined
+    const secretsToRedact = browserReply
+      ? []
+      : this.collectSecretsToRedact(request)
 
     const rawMediaIds = request.mediaIds ?? []
     const validMediaIds = rawMediaIds
@@ -1257,13 +1335,83 @@ export class XWriteService {
           )
         }
         const targetUrl = `https://x.com/i/web/status/${targetPostId}`
+        const selected = browserReply
+          ? (await this.authManager.statusWithHandles({ forReply: true }))
+              .account
+          : undefined
+        if (
+          browserReply &&
+          selected &&
+          isXIdPlaceholderUsername(selected.username)
+        ) {
+          throw new XWriteServiceError(
+            "x_api_error",
+            "Ditto Browser stopped before sending. X did not identify the selected account. Check the sender and try again.",
+            true
+          )
+        }
         const userApproved = await this.authorizeInMainProcess({
           action: "reply_post",
-          targetLabel: `Post #${targetPostId}`,
+          targetLabel: browserReply
+            ? `Post #${targetPostId} in Ditto Browser (may switch the active X account)`
+            : `Post #${targetPostId}`,
           targetUrl,
           text,
           mediaCount: mediaEntities.length,
         })
+        if (browserReply) {
+          if (!selected)
+            throw new XWriteServiceError(
+              "not_connected",
+              "Reconnect the selected X account.",
+              true
+            )
+          const auth = await this.authManager.authorizeBrowserReply(
+            userApproved,
+            selected.username,
+            presenceReason
+          )
+          let attempted = false
+          try {
+            const postId = await browserReply.send({
+              handle: auth.handle,
+              targetPostId,
+              text,
+              signal: auth.signal,
+              beforeClick: () => {
+                auth.check()
+                markDispatched()
+                attempted = true
+              },
+            })
+            if (
+              !attempted ||
+              !NUMERIC_ID_REGEX.test(postId) ||
+              postId === targetPostId
+            )
+              throw new Error("Missing receipt")
+            return {
+              action: "reply_post",
+              postId,
+              postUrl: `https://x.com/${auth.handle}/status/${postId}`,
+            }
+          } catch (error) {
+            if (error instanceof ReplyBlocked || !attempted) {
+              throw new XWriteServiceError(
+                "x_api_error",
+                "Ditto Browser stopped before sending. " +
+                  (error instanceof ReplyBlocked
+                    ? error.message
+                    : "Check browser control and sign in to X."),
+                true
+              )
+            }
+            throw new XWriteServiceError(
+              "outcome_uncertain",
+              "Ditto Browser could not confirm this reply. Check X before trying again."
+            )
+          }
+        }
         markDispatched()
         const parsed = await this.postMutation(
           this.tweetMutationName(text),
@@ -1640,6 +1788,7 @@ export type XWriteIpcResult =
   | { ok: false; code: XWriteServiceErrorCode; message?: string }
 
 export interface RegisterXWriteServiceOptions {
+  readonly browserReply?: XWriteServiceOptions["browserReply"]
   readonly authManager: XLocalAuthManager
   readonly trustedSender: (event: IpcMainInvokeEvent) => boolean
   readonly isQuitting: () => boolean
@@ -1706,6 +1855,7 @@ export function registerXWriteService(
 
   const service = new XWriteService({
     authManager: options.authManager,
+    browserReply: options.browserReply,
     confirmWriteAction: options.confirmWriteAction ?? defaultConfirmWriteAction,
     ledger: options.ledger ?? defaultLedger,
     encryptedDmExecutor: options.encryptedDmExecutor,
@@ -1776,6 +1926,10 @@ export function registerXWriteService(
         // Note: renderer-supplied `userApproved` is intentionally ignored.
         // Main process owns confirmation under `always_ask`.
         const receipt = await service.execute({
+          senderAccountId:
+            typeof raw.senderAccountId === "string"
+              ? raw.senderAccountId
+              : undefined,
           proposalId:
             typeof raw.proposalId === "string" ? raw.proposalId : undefined,
           idempotencyKey:

@@ -12,6 +12,7 @@ export type ConversationPageParam =
   | {
       cursor: string
       through: ConversationBoundary
+      refreshSize?: number
     }
 
 export function oldestLoadedConversation(
@@ -50,9 +51,19 @@ export function nextConversationPageParam(
 ): ConversationPageParam | undefined {
   if (!lastPage.nextCursor) return
   const through = conversationRefreshBoundary(previous, pages.length)
-  return through
-    ? { cursor: lastPage.nextCursor, through }
-    : lastPage.nextCursor
+  if (!through) return lastPage.nextCursor
+  // An unknown burst can push a refresh into the next cached page. Only
+  // request its remaining suffix, then preserve that smaller page on future
+  // refreshes. Never derive a cursor from a row ID.
+  const cached = previous?.pages[pages.length]
+  const lastID = lastPage.items.at(-1)?.id
+  if (cached?.nextCursor && lastID) {
+    const index = cached.items.findIndex((item) => item.id === lastID)
+    const remaining = cached.items.length - index - 1
+    if (remaining > 0 && remaining < 5)
+      return { cursor: lastPage.nextCursor, through, refreshSize: remaining }
+  }
+  return { cursor: lastPage.nextCursor, through }
 }
 
 export function reachesConversationBoundary(

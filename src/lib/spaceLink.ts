@@ -66,3 +66,31 @@ export function signedOutSpaceDestination(search: string): string | null {
   if (!alias || !alias.trim() || alias.trim() === "main") return null
   return `/?${new URLSearchParams({ graph: alias.trim() }).toString()}`
 }
+
+// Subscription links are public previews. Never forward arbitrary query data
+// into the login redirect, or interpret a malformed child as the main Space.
+export function subscriptionHandle(value: string): string | null {
+  const handle = value.trim().replace(/^@/, "")
+  return /^[\w.-]+(?:\/[\w.-]+)?$/.test(handle) &&
+    !handle.split("/").some((part) => part === "." || part === "..")
+    ? handle
+    : null
+}
+
+function campaignSuffix(search: string) {
+  const tags = new URLSearchParams()
+  for (const [key, value] of new URLSearchParams(search)) {
+    if (/^(utm_[a-z0-9_]+|twclid|gclid|fbclid|msclkid)$/i.test(key)) {
+      tags.append(key, value)
+    }
+  }
+  return tags.size ? "&" + tags.toString() : ""
+}
+
+export function subscriptionDestination(handle: string, search = ""): string {
+  return "/?subscribe=@" + handle + campaignSuffix(search)
+}
+
+export function subscribedSpaceDestination(alias: string, search: string) {
+  return "/?" + new URLSearchParams({ graph: alias }) + campaignSuffix(search)
+}

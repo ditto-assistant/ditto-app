@@ -4,6 +4,7 @@ import {
   formatCredits,
   formatDollarBalance,
   formatSubscriptionStatus,
+  formatTimeUntilReset,
   formatTokenBalance,
 } from "./billingFormat"
 
@@ -47,5 +48,18 @@ describe("formatDollarBalance", () => {
 describe("formatSubscriptionStatus", () => {
   it("humanizes subscription status values", () => {
     expect(formatSubscriptionStatus("past_due")).toBe("Past Due")
+  })
+})
+
+describe("formatTimeUntilReset", () => {
+  it("formats countdown cleanly across days, hours and minutes", () => {
+    const now = new Date("2026-12-23T12:00:00Z")
+    expect(formatTimeUntilReset("2026-12-28T00:00:00Z", now)).toBe("4d 12h")
+    expect(formatTimeUntilReset("2026-12-23T17:20:00Z", now)).toBe("5h 20m")
+    expect(formatTimeUntilReset("2026-12-23T12:18:00Z", now)).toBe("18m")
+    expect(formatTimeUntilReset("2026-12-23T12:00:20Z", now)).toBe("<1m")
+    expect(formatTimeUntilReset("2026-12-23T12:00:00Z", now)).toBe("")
+    expect(formatTimeUntilReset("2026-12-22T00:00:00Z", now)).toBe("")
+    expect(formatTimeUntilReset("invalid", now)).toBe("")
   })
 })

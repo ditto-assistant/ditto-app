@@ -446,6 +446,46 @@ function classify(
       reportable: false,
     }
   }
+  // A course Space's student billing (DITTO-4055). The org-funded allowance
+  // for this student is used up: only the instructor can raise it.
+  if (code === "course_coach_limit_reached") {
+    return {
+      title: t(msg("Course coach limit reached")),
+      message: t(
+        msg(
+          "You've reached this course's monthly coach limit. Ask your instructor for more."
+        )
+      ),
+      action: "request_access",
+      retryable: true,
+      reportable: false,
+    }
+  }
+  // The course bills the student's own credits and none are left.
+  if (code === "course_coach_credits_required") {
+    return {
+      title: t(msg("Add credits to keep using the coach")),
+      message: t(
+        msg(
+          "This course's coach uses your Ditto credits. Add credits to keep using the coach."
+        )
+      ),
+      action: "add_credits",
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "course_coach_billing_refused") {
+    return {
+      title: t(msg("Coach billing changed")),
+      message: t(
+        msg("This course's coach billing changed. Send your message again.")
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: false,
+    }
+  }
   // An org's monthly spending limit (or this member's share of it) is used
   // up. Credits may remain, so "add credits" would be wrong; an owner or admin
   // raises the limit. Before the 402 fallback below.

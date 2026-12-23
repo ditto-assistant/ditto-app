@@ -20,6 +20,7 @@ vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
   useAccessibleKnowledgeGraphs: () => ({
     isPending: false,
     isSuccess: true,
+    isRefetchError: false,
     data: { knowledgeGraphs: mocks.graphs },
   }),
 }))
@@ -112,6 +113,25 @@ const readOnlySpace: AccessibleKnowledgeGraph = {
   canWrite: false,
   name: "Read Only",
   owned: false,
+}
+
+const nestedCompanySpace: AccessibleKnowledgeGraph = {
+  alias: "omniaura/ditto/subnet",
+  kgID: "app_subnet-f9fe90_u1",
+  isMain: false,
+  isCompanyMain: false,
+  appID: "subnet-f9fe90",
+  graphSlug: "subnet",
+  graphPath: "ditto/subnet",
+  mode: "company",
+  role: "admin",
+  canRead: true,
+  canWrite: true,
+  name: "Subnet",
+  owned: false,
+  companyID: "company-omniaura",
+  companySlug: "omniaura",
+  companyName: "Omniaura",
 }
 
 describe("MoveAgentDialog & MoveAgentModalHost", () => {
@@ -293,5 +313,44 @@ describe("MoveAgentDialog & MoveAgentModalHost", () => {
 
     await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
     expect(moveAgentTarget()).toBeNull()
+  })
+
+  it("moves a custom agent from Personal Space into a nested company Space like omniaura/ditto/subnet", async () => {
+    mocks.graphs = [personalSpace, workSpace, nestedCompanySpace, readOnlySpace]
+    const onOpenChange = vi.fn()
+    const onMoved = vi.fn()
+    render(() => (
+      <MoveAgentDialog
+        agent={customAgent}
+        currentKgID=""
+        open
+        onOpenChange={onOpenChange}
+        onMoved={onMoved}
+      />
+    ))
+
+    const companyOption = screen.getByTestId(
+      "move-agent-destination-omniaura/ditto/subnet"
+    )
+    expect(companyOption).toBeInTheDocument()
+    expect(companyOption.textContent).toContain("Subnet")
+    expect(companyOption.textContent).toContain("Inside ditto")
+
+    fireEvent.click(companyOption)
+    flush()
+    fireEvent.click(screen.getByTestId("move-agent-confirm"))
+    flush()
+
+    await waitFor(() => expect(mocks.mutate).toHaveBeenCalledOnce())
+    expect(mocks.mutate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agentId: "agent-1",
+        input: { targetKg: "app_subnet-f9fe90_u1" },
+        kg: undefined,
+        destinationLabel: "Subnet",
+      })
+    )
+    expect(onMoved).toHaveBeenCalledWith(nestedCompanySpace)
+    expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 })

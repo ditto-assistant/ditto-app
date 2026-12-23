@@ -26,6 +26,7 @@ export class ChainGammaError extends Error {
       | "chain_gamma_rpc_untrusted"
       | "chain_gamma_wrong_chain"
       | "chain_gamma_quote_failed"
+      | "chain_gamma_insufficient_balance"
       | "chain_gamma_tx_failed"
       | "chain_gamma_tx_dropped"
       | "chain_gamma_no_deposit"

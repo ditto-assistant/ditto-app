@@ -103,6 +103,7 @@ const mocks = vi.hoisted(() => ({
   openThread: vi.fn(),
   openMainAgent: vi.fn(),
   openSettings: vi.fn(),
+  openTodoBoard: vi.fn(),
   startFeedbackReport: vi.fn(),
   switchAccount: vi.fn(async () => {}),
   signOut: vi.fn(async () => {}),
@@ -423,6 +424,35 @@ const openMenu = async (trigger: HTMLElement) => {
 }
 
 describe("Studio sidebar: the agents pane", () => {
+  it.each([false, true])(
+    "keeps To-dos in Tools, not in a row of its own (mobile=%s)",
+    async (mobile) => {
+      mocks.featureFlags.todo_boards = true
+      const onNavigate = vi.fn()
+      render(() => <StudioSidebar mobile={mobile} onNavigate={onNavigate} />)
+      expect(screen.queryByText("To-dos")).toBeNull()
+      if (mobile)
+        await fireEvent.click(
+          screen.getByRole("button", { name: "Apps and tools" })
+        )
+      else
+        await fireEvent.pointerDown(
+          screen.getByRole("button", { name: "Tools" }),
+          { pointerType: "mouse", button: 0 }
+        )
+      flush()
+      const item = await screen.findByRole(mobile ? "button" : "menuitem", {
+        name: "To-dos",
+      })
+      await fireEvent.pointerDown(item, { pointerType: "mouse", button: 0 })
+      await fireEvent.pointerUp(item, { pointerType: "mouse", button: 0 })
+      await fireEvent.click(item)
+      flush()
+      expect(mocks.openTodoBoard).toHaveBeenCalledOnce()
+      expect(onNavigate).toHaveBeenCalledOnce()
+    }
+  )
+
   it("shows agents with Search and the launcher in the header and the account at the bottom", async () => {
     render(() => <StudioSidebar />)
     const pane = document.getElementById("desktop-context-pane")!
@@ -474,7 +504,13 @@ describe("Studio sidebar: the agents pane", () => {
     async (mobile) => {
       mocks.connectedApps = false
       render(() => <StudioSidebar mobile={mobile} />)
-      const prompt = screen.getByRole("button", { name: /^Connect apps/ })
+      if (mobile)
+        await fireEvent.click(
+          screen.getByRole("button", { name: "Apps and tools" })
+        )
+      const prompt = await screen.findByRole("button", {
+        name: /^Connect apps/,
+      })
       expect(prompt).toBeVisible()
       await fireEvent.click(prompt)
       expect(mocks.openSettings).toHaveBeenCalledWith("apps")
@@ -593,7 +629,7 @@ describe("Studio sidebar: the agents pane", () => {
     render(() => <StudioSidebar />)
     await openMenu(screen.getByRole("button", { name: "Tools" }))
     const menu = await screen.findByRole("menu")
-    for (const name of ["Library", "Temporary chat", "Memory", "Archive"])
+    for (const name of ["Library", "Temporary chat", "Memories", "Archive"])
       expect(within(menu).getByRole("menuitem", { name })).toBeVisible()
     for (const name of ["Ditto Code", "Settings", "Customize", "Connect apps"])
       expect(within(menu).queryByRole("menuitem", { name })).toBeNull()
@@ -645,41 +681,23 @@ describe("Studio sidebar: the agents pane", () => {
     expect(
       await within(code).findByRole("navigation", { name: "Code tasks" })
     ).toBeVisible()
-    // Top-level Chat | Code mode toggle switches directly between modes without
-    // a redundant "Back to agents" bar on Code, using native button activation.
-    const modeGroup = within(code).getByRole("group", {
-      name: "Workspace mode",
-    })
-    const codeBtn = within(modeGroup).getByRole("button", { name: "Code" })
-    const chatBtn = within(modeGroup).getByRole("button", { name: "Chat" })
-    expect(codeBtn).toHaveAttribute("aria-pressed", "true")
-    expect(chatBtn).toHaveAttribute("aria-pressed", "false")
+    // Code is a tool like Library: no Chat | Code toggle, and the same way
+    // back to the agents.
     expect(
-      within(code).queryByRole("button", { name: "Back to agents" })
+      within(code).queryByRole("group", { name: "Workspace mode" })
     ).toBeNull()
     mocks.openPrimary.mockClear()
-    await fireEvent.keyDown(modeGroup, { key: "ArrowLeft" })
-    flush()
-    expect(mocks.openPrimary).not.toHaveBeenCalled()
-    await fireEvent.click(chatBtn)
+    await fireEvent.click(
+      within(code).getByRole("button", { name: "Back to agents" })
+    )
     flush()
     expect(mocks.openPrimary).toHaveBeenLastCalledWith("chats")
     cleanup()
 
-    // Mobile home exposes the same Chat | Code toggle, invokes onNavigate, and renders Code tasks inline.
-    const mobileNavigate = vi.fn()
+    // Mobile home has no Chat | Code toggle either; Code is in Tools.
     mocks.surface = "chat"
-    render(() => <StudioSidebar mobile onNavigate={mobileNavigate} />)
-    const mobileModes = screen.getByRole("group", { name: "Workspace mode" })
-    expect(
-      within(mobileModes).getByRole("button", { name: "Chat" })
-    ).toHaveAttribute("aria-pressed", "true")
-    await fireEvent.click(
-      within(mobileModes).getByRole("button", { name: "Code" })
-    )
-    flush()
-    expect(mocks.openPrimary).toHaveBeenLastCalledWith("code")
-    expect(mobileNavigate).toHaveBeenCalledOnce()
+    render(() => <StudioSidebar mobile />)
+    expect(screen.queryByRole("group", { name: "Workspace mode" })).toBeNull()
     cleanup()
 
     mocks.surface = "agent-tasks"
@@ -688,6 +706,7 @@ describe("Studio sidebar: the agents pane", () => {
     expect(
       await screen.findByRole("navigation", { name: "Code tasks" })
     ).toBeVisible()
+    expect(screen.getByRole("button", { name: "Back to agents" })).toBeVisible()
     cleanup()
 
     // A former Customize page is a Settings page: same panel, same way out.
@@ -934,6 +953,32 @@ describe("mobile pane omits deprecated Home row", () => {
     expect(screen.queryByRole("button", { name: "Home" })).toBeNull()
   })
 
+  it("returns from Code to Agents without opening Main Ditto on mobile", async () => {
+    mocks.surface = "agent-tasks"
+    codeView.value = "code"
+    const navigate = vi.fn()
+    const [returned, setReturned] = createSignal(false)
+    render(() => (
+      <StudioSidebar
+        mobile
+        returningToAgents={returned()}
+        onLeaveCodeList={() => setReturned(true)}
+        onNavigate={navigate}
+      />
+    ))
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Back to agents" })
+    )
+    flush()
+    expect(screen.getByRole("heading", { name: "Agents" })).toBeVisible()
+    expect(navigate).not.toHaveBeenCalled()
+    expect(mocks.openPrimary).not.toHaveBeenCalled()
+    cleanup()
+    render(() => <StudioSidebar mobile returningToAgents />)
+    expect(screen.getByRole("heading", { name: "Agents" })).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Back to agents" })).toBeNull()
+  })
+
   it("heads the phone home with the space and an Agents title, and opens search from the bottom dock", async () => {
     mocks.surface = "chat"
     render(() => <StudioSidebar mobile />)
@@ -1045,7 +1090,9 @@ describe("mobile pane omits deprecated Home row", () => {
         screen.getByRole("button", { name: "Account menu for Rowan Ellis" })
       )
       expect(screen.queryByRole("menuitem", { name: "Settings" })).toBeNull()
-      await openMenu(screen.getByRole("button", { name: "Tools" }))
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Apps and tools" })
+      )
       expect(screen.queryByRole("menuitem", { name: "Settings" })).toBeNull()
       unmountMobile()
 

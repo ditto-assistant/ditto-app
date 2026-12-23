@@ -1,6 +1,6 @@
 import { omit } from "solid-js"
 
-import { cn } from "@/lib/utils"
+import { cn } from "@/lib/cn"
 import type { ComponentProps, JSX } from "@solidjs/web"
 
 function Textarea(props: ComponentProps<"textarea">) {
@@ -15,9 +15,13 @@ function Textarea(props: ComponentProps<"textarea">) {
     ...(typeof local.style === "object" ? local.style : {}),
   })
 
+  // `field-sizing: content` sizes the field to its text, so one long run with
+  // no break points (a pasted URL) became its min-content width and pushed
+  // grid/flex parents wider than the panel. `overflow-wrap: anywhere` lets
+  // that run break, which also shrinks min-content (break-word does not).
   const className = () =>
     cn(
-      "placeholder:text-muted-foreground aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive flex field-sizing-content min-h-16 w-full rounded-md border-none bg-card px-3 py-2 text-base shadow-surface transition-[color,box-shadow] outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-50 md:text-sm",
+      "placeholder:text-muted-foreground aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive flex field-sizing-content min-h-16 w-full [overflow-wrap:anywhere] rounded-md border-none bg-card px-3 py-2 text-base shadow-surface transition-[color,box-shadow] outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-50 md:text-sm",
       local.class
     )
 

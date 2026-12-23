@@ -7,10 +7,14 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const {
+  CHROME_ACTION_CHANNEL,
+  CHROME_TOOLBAR_HEIGHT,
   ElectronBrowserRuntime,
   buildCleanChromeUserAgent,
   isAllowedBrowserUrl,
+  normalizeToolbarUrlInput,
 } = require("../src/electron-browser-runtime.cjs");
+const { parseChromeExtensionId } = require("../src/browser-extensions-bridge.cjs");
 
 function createFakeElectron() {
   const createdWindows = [];
@@ -177,7 +181,13 @@ test("ElectronBrowserRuntime launches in-process via webContents.debugger with a
   const partitionDir = path.join(tmpDir, "userData", "Partitions", "ditto-browser");
   fs.mkdirSync(partitionDir, { recursive: true });
   fs.writeFileSync(path.join(partitionDir, "Cookies"), "dummy");
+  let manualWindows = null;
   const runtime = new ElectronBrowserRuntime({
+    installManualPasskeys: (session, windows) => {
+      assert.equal(session, fake.fakeSession);
+      manualWindows = windows;
+      return () => { manualWindows = null; };
+    },
     userDataDir: path.join(tmpDir, "userData"),
     profileDir: path.join(tmpDir, "profile"),
     downloadsDir: path.join(tmpDir, "downloads"),
@@ -345,17 +355,27 @@ test("ElectronBrowserRuntime launches in-process via webContents.debugger with a
   assert.equal(fake.createdWindows[0].isDestroyed(), false);
 
   // stopAutomation detaches debugger without destroying the user's window, and re-launch does not duplicate CDP listeners.
+  assert.equal(manualWindows, null);
+  for (const win of fake.createdWindows) win.isFocused = () => win === fake.createdWindows[0];
   await runtime.stopAutomation("user_pause");
+  assert.deepEqual(manualWindows(), [fake.createdWindows[0]]);
   assert.equal(runtime.isRunning(), false);
   assert.equal(fake.createdWindows[0].isDestroyed(), false);
   assert.equal(fake.createdWindows[0].webContents.debugger.isAttached(), false);
 
   await runtime.launch();
+  assert.equal(manualWindows, null);
   const reattachEvents = [];
   const unsubReattach = runtime.onCdpEvent("Page.loadEventFired", (p) => reattachEvents.push(p));
   fake.createdWindows[0].webContents.debugger.emit("message", {}, "Page.loadEventFired", { ts: 1 });
   unsubReattach();
   assert.equal(reattachEvents.length, 1);
+
+  await runtime.stopAutomation("user_pause");
+  assert.equal(typeof manualWindows, "function");
+  for (const win of fake.createdWindows) if (!win.isDestroyed()) win.destroy();
+  assert.equal(manualWindows, null);
+  await runtime.launch();
 
   // wipeProfile closes windows, clears Electron session storage/cache, and removes both profileDir and partition storage.
   const wiped = await runtime.wipeProfile();
@@ -434,4 +454,387 @@ test("ElectronBrowserRuntime discards stale isolated world IDs when navigation c
   assert.equal(evalOk.result.value, "ok");
 
   await runtime.close("done");
+});
+
+test("normalizeToolbarUrlInput handles domains, localhost, IPv4, searches, and blocks unsafe schemes", () => {
+  assert.equal(normalizeToolbarUrlInput("https://example.com/a"), "https://example.com/a");
+  assert.equal(normalizeToolbarUrlInput("example.com"), "https://example.com");
+  assert.equal(normalizeToolbarUrlInput("localhost:3000/app"), "http://localhost:3000/app");
+  assert.equal(normalizeToolbarUrlInput("127.0.0.1:8080/health"), "http://127.0.0.1:8080/health");
+  assert.equal(normalizeToolbarUrlInput("192.168.1.10"), "http://192.168.1.10");
+  assert.equal(normalizeToolbarUrlInput("192.168.1.10:8080/admin?tab=1"), "http://192.168.1.10:8080/admin?tab=1");
+  assert.equal(normalizeToolbarUrlInput("https://192.168.1.10"), "https://192.168.1.10");
+  assert.equal(
+    normalizeToolbarUrlInput("ditto browser"),
+    "https://www.google.com/search?q=ditto%20browser",
+  );
+  assert.equal(normalizeToolbarUrlInput("chrome://settings"), "");
+  assert.equal(normalizeToolbarUrlInput("file:///etc/passwd"), "");
+  assert.equal(normalizeToolbarUrlInput("javascript:alert(1)"), "");
+});
+
+test("ElectronBrowserRuntime uses shared multi-tab WebContentsView shell with toolbar IPC and appMode dock layout", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-ebr-shell-"));
+  const fake = createFakeElectron();
+  const createdViews = [];
+  const ipcHandlers = new Map();
+  const sentChromeStates = [];
+
+  class FakeWebContentsView {
+    constructor(opts) {
+      this.opts = opts;
+      this.bounds = { x: 0, y: 0, width: 0, height: 0 };
+      this.visible = false;
+      this.closed = false;
+      this.currentUrl = "about:blank";
+      this.currentTitle = "Blank";
+      const dbgEmitter = new EventEmitter();
+      let attached = false;
+      const wcEmitter = new EventEmitter();
+      this.webContents = Object.assign(wcEmitter, {
+        getURL: () => this.currentUrl,
+        getTitle: () => this.currentTitle,
+        isLoading: () => false,
+        canGoBack: () => false,
+        canGoForward: () => false,
+        loadURL: async (url) => {
+          this.currentUrl = url;
+          this.currentTitle = `Title:${url}`;
+          wcEmitter.emit("did-navigate", {}, url);
+        },
+        close: () => {
+          this.closed = true;
+        },
+        setWindowOpenHandler: () => {},
+        debugger: Object.assign(dbgEmitter, {
+          isAttached: () => attached,
+          attach: () => {
+            attached = true;
+          },
+          detach: () => {
+            attached = false;
+          },
+          sendCommand: async () => ({}),
+        }),
+      });
+      createdViews.push(this);
+    }
+    setBounds(b) {
+      this.bounds = { ...b };
+    }
+    setVisible(v) {
+      this.visible = Boolean(v);
+    }
+  }
+
+  class ShellBrowserWindow extends fake.electron.BrowserWindow {
+    constructor(opts) {
+      super(opts);
+      this.loadedFiles = [];
+      this.childViews = [];
+      this.contentView = {
+        addChildView: (v) => this.childViews.push(v),
+        removeChildView: (v) => {
+          this.childViews = this.childViews.filter((item) => item !== v);
+        },
+      };
+      this.webContents.send = (channel, payload) => {
+        sentChromeStates.push({ channel, payload });
+      };
+    }
+    getContentSize() {
+      return [this.bounds.width, this.bounds.height];
+    }
+    async loadFile(filePath) {
+      this.loadedFiles.push(filePath);
+    }
+  }
+
+  const electronWithShell = {
+    ...fake.electron,
+    BrowserWindow: ShellBrowserWindow,
+    WebContentsView: FakeWebContentsView,
+    ipcMain: {
+      handle: (channel, fn) => ipcHandlers.set(channel, fn),
+      removeHandler: (channel) => ipcHandlers.delete(channel),
+    },
+  };
+
+  try {
+    const runtime = new ElectronBrowserRuntime({
+      profileDir: path.join(tmpDir, "profile"),
+      electronModules: electronWithShell,
+      showWindow: false,
+    });
+
+    await runtime.launch({ initialUrl: "https://example.com/" });
+    assert.equal(fake.createdWindows.length, 1);
+    assert.equal(createdViews.length, 1);
+    assert.equal(fake.createdWindows[0].loadedFiles.length, 1);
+    assert.match(fake.createdWindows[0].loadedFiles[0], /browser-chrome-toolbar\.html$/);
+    assert.equal(createdViews[0].visible, true);
+    assert.equal(createdViews[0].bounds.y, CHROME_TOOLBAR_HEIGHT);
+
+    // Second tab reuses the SAME shell window and activates view #2.
+    const tab2 = await runtime.sendCdp("Target.createTarget", { url: "https://example.org/" });
+    assert.equal(fake.createdWindows.length, 1);
+    assert.equal(createdViews.length, 2);
+    assert.equal(createdViews[0].visible, false);
+    assert.equal(createdViews[1].visible, true);
+
+    // Untrusted web tab sender cannot invoke toolbar IPC.
+    const handler = ipcHandlers.get(CHROME_ACTION_CHANNEL);
+    assert.equal(typeof handler, "function");
+    await assert.rejects(
+      () => handler({ sender: createdViews[0].webContents }, { type: "new-tab" }),
+      /Unauthorized browser chrome action sender/,
+    );
+
+    // Trusted toolbar sender can navigate active tab and switch tabs.
+    await handler(
+      { sender: fake.createdWindows[0].webContents },
+      { type: "navigate", url: "iana.org" },
+    );
+    assert.equal(createdViews[1].currentUrl, "https://iana.org");
+
+    const targetsBeforeClose = (await runtime.sendCdp("Target.getTargets")).targetInfos;
+    assert.equal(targetsBeforeClose.length, 2);
+
+    // Closing tab 2 keeps shell window alive with tab 1 active.
+    await runtime.sendCdp("Target.closeTarget", { targetId: tab2.targetId });
+    assert.equal(createdViews[1].closed, true);
+    assert.equal(createdViews[0].visible, true);
+    assert.equal(fake.createdWindows[0].destroyed, false);
+    assert.equal(sentChromeStates.length > 0, true);
+
+    // Closing the last tab tears down shell window and cleans up IPC handler.
+    await runtime.close("done");
+    assert.equal(ipcHandlers.has(CHROME_ACTION_CHANNEL), false);
+    assert.equal(fake.createdWindows[0].destroyed, true);
+
+    // Docked appMode uses frameless window and y=0 (no duplicate toolbar).
+    await runtime.launch({ appMode: "https://example.com/" });
+    const dockedWin = fake.createdWindows[fake.createdWindows.length - 1];
+    assert.equal(dockedWin.opts.frame, false);
+    assert.equal(dockedWin.loadedFiles.length, 0);
+    assert.equal(createdViews[createdViews.length - 1].bounds.y, 0);
+    await runtime.close("done-docked");
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("parseChromeExtensionId accepts bare IDs and Chrome Web Store URLs and rejects invalid inputs", () => {
+  const sampleId = "ddkjiahejlhfcafbddmgiahcphecmpfh";
+  assert.equal(parseChromeExtensionId(sampleId), sampleId);
+  assert.equal(parseChromeExtensionId(`  ${sampleId.toUpperCase()}  `), sampleId);
+  assert.equal(
+    parseChromeExtensionId(`https://chromewebstore.google.com/detail/ublock-origin-lite/${sampleId}`),
+    sampleId,
+  );
+  assert.equal(
+    parseChromeExtensionId(`https://chrome.google.com/webstore/detail/test/${sampleId}?hl=en`),
+    sampleId,
+  );
+  assert.equal(parseChromeExtensionId("https://evil.example/detail/" + sampleId), "");
+  assert.equal(parseChromeExtensionId("not-an-extension-id"), "");
+  assert.equal(parseChromeExtensionId("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"), "");
+});
+
+test("ElectronBrowserRuntime integrates electron-chrome-extensions and electron-chrome-web-store with security gates", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-ebr-ext-"));
+  const fake = createFakeElectron();
+  const defaultSession = { name: "default" };
+  const loadedExtensions = new Map();
+  let wcIdSeq = 100;
+
+  fake.fakeSession.extensions = {
+    getAllExtensions: () => Array.from(loadedExtensions.values()),
+    getExtension: (id) => loadedExtensions.get(id) || null,
+    loadExtension: async (dir) => {
+      const ext = { id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", name: "Test Ext", version: "1.0.0", path: dir };
+      loadedExtensions.set(ext.id, ext);
+      return ext;
+    },
+    removeExtension: async (id) => {
+      loadedExtensions.delete(id);
+    },
+  };
+
+  const events = [];
+  const crxHandledSessions = [];
+  const instancesBySession = new WeakMap();
+  class FakeElectronChromeExtensions {
+    static fromSession(sess) {
+      return instancesBySession.get(sess);
+    }
+    static handleCRXProtocol(sess) {
+      crxHandledSessions.push(sess);
+    }
+    constructor(opts) {
+      if (instancesBySession.has(opts.session)) {
+        throw new Error("Extensions instance already exists for the given session");
+      }
+      this.opts = opts;
+      instancesBySession.set(opts.session, this);
+      events.push("ece:ctor");
+    }
+    addTab(wc, win) {
+      events.push(`ece:addTab:${wc.id}:${Boolean(win)}`);
+    }
+    selectTab(wc) {
+      events.push(`ece:selectTab:${wc.id}`);
+    }
+    removeTab(wc) {
+      events.push(`ece:removeTab:${wc.id}`);
+    }
+  }
+
+  let capturedWebStoreOpts = null;
+  const uninstalledIds = [];
+  const fakeWebStoreModule = {
+    installChromeWebStore: async (opts) => {
+      capturedWebStoreOpts = opts;
+      events.push("cws:init");
+    },
+    installExtension: async (id, opts) => {
+      const ext = {
+        id,
+        name: "Store Extension",
+        version: "2.1.0",
+        path: path.join(opts.extensionsPath, id, "2.1.0"),
+      };
+      loadedExtensions.set(id, ext);
+      events.push(`cws:install:${id}`);
+      return ext;
+    },
+    uninstallExtension: async (id) => {
+      uninstalledIds.push(id);
+      loadedExtensions.delete(id);
+      events.push(`cws:uninstall:${id}`);
+    },
+    updateExtensions: async () => {
+      events.push("cws:update");
+    },
+  };
+
+  const electronWithIds = {
+    ...fake.electron,
+    BrowserWindow: class extends fake.electron.BrowserWindow {
+      constructor(opts) {
+        super(opts);
+        this.webContents.id = ++wcIdSeq;
+      }
+    },
+    session: {
+      ...fake.electron.session,
+      defaultSession,
+    },
+  };
+
+  let driving = false;
+  let userAllowsInstall = true;
+
+  try {
+    const runtime = new ElectronBrowserRuntime({
+      profileDir: path.join(tmpDir, "profile"),
+      electronModules: electronWithIds,
+      chromeExtensionsModule: { ElectronChromeExtensions: FakeElectronChromeExtensions },
+      chromeWebStoreModule: fakeWebStoreModule,
+      isAutomationDriving: () => driving,
+      confirmExtensionInstall: async () => userAllowsInstall,
+      showWindow: false,
+    });
+
+    await runtime.launch({ initialUrl: "https://example.com/" });
+    assert.deepEqual(crxHandledSessions, [defaultSession]);
+    assert.equal(events.includes("ece:ctor"), true);
+    assert.equal(events.includes("cws:init"), true);
+    assert.equal(events.some((e) => e.startsWith("ece:addTab:")), true);
+    assert.equal(events.some((e) => e.startsWith("ece:selectTab:")), true);
+
+    const chromeState = runtime._buildChromeState();
+    assert.equal(typeof chromeState.activeWebContentsId, "number");
+    assert.equal(chromeState.partition, "persist:ditto-browser");
+
+    // beforeInstall blocks silent installs when automation is driving.
+    assert.ok(capturedWebStoreOpts);
+    assert.equal(capturedWebStoreOpts.minimumManifestVersion, 3);
+    driving = true;
+    assert.deepEqual(await capturedWebStoreOpts.beforeInstall({ id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }), {
+      action: "deny",
+    });
+
+    // When interactive, beforeInstall respects confirmExtensionInstall.
+    driving = false;
+    userAllowsInstall = false;
+    assert.deepEqual(await capturedWebStoreOpts.beforeInstall({ id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }), {
+      action: "deny",
+    });
+    userAllowsInstall = true;
+    assert.deepEqual(await capturedWebStoreOpts.beforeInstall({ id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }), {
+      action: "allow",
+    });
+
+    // Programmatic Chrome Web Store install + options page tab creation for loaded extension.
+    const storeId = "ddkjiahejlhfcafbddmgiahcphecmpfh";
+    const installed = await runtime.installWebStoreExtension(
+      `https://chromewebstore.google.com/detail/ublock-origin-lite/${storeId}`,
+    );
+    assert.equal(installed.id, storeId);
+    assert.equal(installed.name, "Store Extension");
+
+    const eceInst = instancesBySession.get(fake.fakeSession);
+    const [extTabWc] = await eceInst.opts.createTab({
+      url: `chrome-extension://${storeId}/options.html`,
+      active: true,
+    });
+    assert.equal(extTabWc.getURL(), `chrome-extension://${storeId}/options.html`);
+
+    // Unloaded extension URLs are still rejected.
+    await assert.rejects(
+      () => eceInst.opts.createTab({ url: "chrome-extension://cccccccccccccccccccccccccccccccc/options.html" }),
+      /only http\(s\) URLs/i,
+    );
+
+    // Removing a store extension calls uninstallExtension to clean up disk state.
+    await runtime.removeExtension(storeId);
+    assert.deepEqual(uninstalledIds, [storeId]);
+    assert.equal(runtime.listExtensions().length, 0);
+
+    // Legacy sessions without getExtension() still call session.removeExtension() after store uninstall.
+    const legacyRemoved = [];
+    const legacySession = {
+      removeExtension: async (id) => {
+        legacyRemoved.push(id);
+      },
+      getAllExtensions: () => [],
+    };
+    const { BrowserExtensionManager } = require("../src/browser-extension-manager.cjs");
+    const legacyMgr = new BrowserExtensionManager({
+      getSession: () => legacySession,
+      getExtensionsDir: () => path.join(tmpDir, "legacy-ext"),
+      chromeWebStoreModule: {
+        uninstallExtension: async () => {},
+      },
+    });
+    await legacyMgr.removeExtension(storeId);
+    assert.deepEqual(legacyRemoved, [storeId]);
+
+    await runtime.close("done");
+
+    // Re-creating a second runtime on the same session reuses ElectronChromeExtensions without throwing.
+    const runtime2 = new ElectronBrowserRuntime({
+      profileDir: path.join(tmpDir, "profile"),
+      electronModules: electronWithIds,
+      chromeExtensionsModule: { ElectronChromeExtensions: FakeElectronChromeExtensions },
+      chromeWebStoreModule: fakeWebStoreModule,
+      showWindow: false,
+    });
+    await runtime2.launch({ initialUrl: "https://example.org/" });
+    assert.equal(events.filter((e) => e === "ece:ctor").length, 1);
+    await runtime2.close("done2");
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

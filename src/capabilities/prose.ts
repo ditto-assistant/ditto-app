@@ -401,6 +401,33 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     ],
   },
   {
+    tab: "email-sequences",
+    category: "integrations",
+    summary:
+      "Run cold email outreach from your own Google inboxes. A sequence is a first email and up to nine follow-ups with personalised placeholders. Each inbox keeps to a daily limit that warms up over time and to its sending hours, every email carries a footer and an unsubscribe link, and emails can wait in an approval queue until you approve them.",
+    exampleQueries: [
+      "how do I send a cold email sequence",
+      "set up email outreach",
+      "approve my outreach emails",
+      "add recipients to a sequence",
+      "can Ditto replace Instantly",
+    ],
+    howTo: [
+      "Open Settings → Email sequences",
+      "Add a sending inbox (a Google account connected with permission to send)",
+      "Create a sequence, set it to Active, then paste recipients with a header row and check the list before adding them",
+      "Approve, edit or reject emails in the approval queue",
+    ],
+    keywords: [
+      "cold email",
+      "outreach",
+      "sequence",
+      "follow-up",
+      "unsubscribe",
+    ],
+    requires: ["email_sequences"],
+  },
+  {
     tab: "workflows",
     category: "code",
     summary:

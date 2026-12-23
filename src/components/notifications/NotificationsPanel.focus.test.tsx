@@ -3,6 +3,7 @@ import { flush, Show } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
+  notificationsPopoverOpen,
   resetNotificationsForTest,
   toggleNotificationsPopover,
 } from "@/components/notifications/notificationList"
@@ -134,5 +135,51 @@ describe("Notifications full view focus (DITTO-4020)", () => {
     await new Promise((resolve) => requestAnimationFrame(resolve))
     await new Promise((resolve) => requestAnimationFrame(resolve))
     expect(document.activeElement).toBe(document.body)
+  })
+})
+
+describe("Notifications drawer Escape (DITTO-4089)", () => {
+  it("closes the drawer before a page-level Escape handler sees it", () => {
+    // Stands in for the Settings Escape hotkey: registered on document
+    // before the drawer opened, so in bubble phase it ran first.
+    const pageEscape = vi.fn()
+    document.addEventListener("keydown", pageEscape)
+    try {
+      render(() => <Harness />)
+      toggleNotificationsPopover(true)
+      flush()
+      const drawer = document.getElementById("header-notifications-drawer")
+      expect(drawer?.getAttribute("data-active")).toBe("true")
+
+      fireEvent.keyDown(drawer!, { key: "Escape" })
+      flush()
+
+      expect(notificationsPopoverOpen()).toBe(false)
+      expect(pageEscape).not.toHaveBeenCalled()
+    } finally {
+      document.removeEventListener("keydown", pageEscape)
+    }
+  })
+
+  it("closes from an editor that consumes Escape (chat composer)", () => {
+    render(() => (
+      <>
+        <Harness />
+        <div
+          contenteditable="true"
+          aria-label="Composer"
+          onKeyDown={(event) => {
+            if (event.key === "Escape") event.preventDefault()
+          }}
+        />
+      </>
+    ))
+    toggleNotificationsPopover(true)
+    flush()
+
+    fireEvent.keyDown(screen.getByLabelText("Composer"), { key: "Escape" })
+    flush()
+
+    expect(notificationsPopoverOpen()).toBe(false)
   })
 })

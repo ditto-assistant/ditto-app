@@ -114,6 +114,10 @@ function needsSharedOwnerWaitForFeed(
 }
 
 export async function fetchConversationHistoryPage(options: {
+  /** Start or preserve a single-pair head ahead of older history. */
+  compactHead?: boolean
+  /** Requested rows for a bounded v5 refresh, including a partial continuation. */
+  refreshSize?: number
   uid: string
   graphID: string
   sessionID: string
@@ -125,7 +129,10 @@ export async function fetchConversationHistoryPage(options: {
   if (needsSharedOwnerWaitForFeed(graphID, sessionID)) {
     await waitForSharedAgentsRegistry(undefined, signal)
   }
-  const params = new URLSearchParams({ limit: "5" })
+  // Resolve the latest answer before downloading and mounting older Markdown.
+  // The scroller fills a short viewport through the normal server cursor.
+  const compact = options.compactHead && !cursor && sessionID !== "main"
+  const params = new URLSearchParams({ limit: compact ? "1" : "5" })
   if (cursor) params.set("cursor", cursor)
   if (sessionID !== "main") params.set("session_id", sessionID)
   if (options.excludeConnectorBatches)
@@ -138,6 +145,13 @@ export async function fetchConversationHistoryPage(options: {
   }
   if (!feedV5Unavailable()) {
     const v5 = new URLSearchParams(params)
+    if (
+      options.refreshSize &&
+      Number.isSafeInteger(options.refreshSize) &&
+      options.refreshSize > 0
+    ) {
+      v5.set("limit", String(Math.min(20, options.refreshSize)))
+    }
     if (graphID) v5.set("graph", graphID)
     try {
       const page = await fetchDittoAPIOrThrow(

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Strengthen security for Telegram connections",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Update Telegram connection security",
+          "description": "Ditto Desktop's Telegram connection now uses an updated security component to address a vulnerability in how it handles message data."
+        }
+      ]
+    }
+  ]
+}

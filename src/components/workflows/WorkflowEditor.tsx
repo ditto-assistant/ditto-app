@@ -24,6 +24,7 @@ import { useQueryClient } from "@tanstack/solid-query"
 import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 import { queryData } from "@/lib/queryData"
+import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { hasErrorStatus } from "@/types/errors"
 import { GoalText } from "./GoalText"
 import { readWorkflowRefusal } from "./workflowRefusal"
@@ -332,6 +333,11 @@ export const WorkflowEditor: Component<{
   // Open with "Change something…" already asking for this ("Fix it" on a run
   // that found nothing).
   revisePrompt?: string
+  // A description typed earlier and not drafted yet, put back in the box.
+  seedPrompt?: string
+  // The description typed so far, for as long as nothing else on the page
+  // holds it: "" once there is a workflow (kept as a draft of its own).
+  onDescription?: (text: string) => void
   // Where the person started this draft (the chip, a Details row, the chat
   // menu, a suggested workflow). Sent with the create so
   // the funnel can be read end to end; absent for a workflow built by hand.
@@ -564,7 +570,9 @@ export const WorkflowEditor: Component<{
   // control flow (branches, bounded loops, parallel, fan-out) when the goal needs
   // it. A branchy result opens the graph editor; a linear one fills the step list.
   // Regenerating while the graph editor is open reloads it in place.
-  const [prompt, setPrompt] = createSignal(props.revisePrompt ?? "")
+  const [prompt, setPrompt] = createSignal(
+    props.revisePrompt ?? props.seedPrompt ?? ""
+  )
   const [generating, setGenerating] = createSignal(false)
   const [genError, setGenError] = createSignal("")
   // The last thing asked for was a change made on the outline.
@@ -1788,6 +1796,11 @@ export const WorkflowEditor: Component<{
     )
   }
 
+  createEffect(
+    () => (describingChange() ? "" : (pendingQuestion()?.request ?? prompt())),
+    (text) => props.onDescription?.(text)
+  )
+
   // The backend's reason goes stale once the workflow changes.
   createEffect(
     () => recipeSpec(),
@@ -1834,6 +1847,16 @@ export const WorkflowEditor: Component<{
     }
   )
   const requestClose = () => runAfterSurfaceLeave(() => props.onDone())
+
+  // This view replaces whatever opened it (the list's "New workflow", a
+  // template card, a workflow's Edit), so that control is gone and focus
+  // falls to <body>. Land keyboard and screen reader users on the view's
+  // title instead. A field that took focus itself (a chat draft's "What
+  // should change?") keeps it.
+  let viewHeading: HTMLHeadingElement | undefined
+  onSettled(() =>
+    scheduleRestoreFocusIfDropped(() => viewHeading, { preventScroll: true })
+  )
 
   const showRefusal = (err: unknown) => {
     const raw = workflowInvalidReason(err)
@@ -2568,8 +2591,7 @@ export const WorkflowEditor: Component<{
         <Show when={step.condition}>
           {(condition) => (
             <p class={cn("mb-2", helperText)} data-step-condition>
-              <Show
-                when={condition().otherwise === "stop"}
+              <Switch
                 fallback={
                   <T>
                     Only runs when its condition is met. Otherwise it is
@@ -2577,11 +2599,19 @@ export const WorkflowEditor: Component<{
                   </T>
                 }
               >
-                <T>
-                  Only runs when its condition is met. Otherwise the workflow
-                  stops here.
-                </T>
-              </Show>
+                <Match when={condition().otherwise === "stop"}>
+                  <T>
+                    Only runs when its condition is met. Otherwise the workflow
+                    stops here.
+                  </T>
+                </Match>
+                <Match when={condition().otherwise === "skip_run"}>
+                  <T>
+                    Only runs when its condition is met. Otherwise the whole run
+                    is skipped quietly, with nothing sent.
+                  </T>
+                </Match>
+              </Switch>
             </p>
           )}
         </Show>
@@ -3013,7 +3043,13 @@ export const WorkflowEditor: Component<{
             <Show
               when={fromChat()}
               fallback={
-                <h3 class={viewTitle}>
+                <h3
+                  ref={(el: HTMLHeadingElement) => {
+                    viewHeading = el
+                  }}
+                  tabindex={-1}
+                  class={cn(viewTitle, "focus:outline-none")}
+                >
                   {isEdit() && !continuing() ? (
                     <T>Edit workflow</T>
                   ) : (

@@ -28,6 +28,7 @@ import { useQueryClient } from "@tanstack/solid-query"
 import {
   CONDITION_OPS,
   type ConditionOp,
+  type ConditionOtherwise,
   createRecipe,
   type EdgeKind,
   INPUT_TYPES,
@@ -161,7 +162,7 @@ interface ConditionForm {
   key: string
   op: ConditionOp
   value: string
-  otherwise: "skip" | "stop"
+  otherwise: ConditionOtherwise
 }
 
 const blankCondition = (): ConditionForm => ({
@@ -179,7 +180,10 @@ const conditionToForm = (c: StepCondition | null | undefined): ConditionForm =>
         key: c.key ?? "",
         op: (c.op as ConditionOp) ?? "equals",
         value: c.value ?? "",
-        otherwise: c.otherwise === "stop" ? "stop" : "skip",
+        otherwise:
+          c.otherwise === "stop" || c.otherwise === "skip_run"
+            ? c.otherwise
+            : "skip",
       }
     : blankCondition()
 
@@ -3139,7 +3143,7 @@ const StepConditionEditor: Component<{
                 value={c().otherwise}
                 onChange={(e) =>
                   set({
-                    otherwise: e.currentTarget.value as "skip" | "stop",
+                    otherwise: e.currentTarget.value as ConditionOtherwise,
                   })
                 }
               >
@@ -3148,6 +3152,9 @@ const StepConditionEditor: Component<{
                 </option>
                 <option class={optionClass} value="stop">
                   Stop the workflow (run completes)
+                </option>
+                <option class={optionClass} value="skip_run">
+                  Skip the whole run quietly (pre-check)
                 </option>
               </select>
             )}

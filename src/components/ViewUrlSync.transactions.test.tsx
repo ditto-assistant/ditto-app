@@ -643,6 +643,21 @@ it("gives the embedded Memory folder a stable URL and restores its graph subview
   await waitFor(() => expect(filesMemoryView()).toBe("graph"))
 })
 
+it("opens another Space's graph map in one click from the Memories list (DITTO-4176)", async () => {
+  mount("/files/memories?graph=team-a")
+  await waitFor(() => expect(mainSurface()).toBe("files"))
+  expect(filesMemoryView()).toBe("list")
+  // MemoryGraphFiles.openGraph: switch Space, then open the map.
+  setActiveGraphAlias("team-b")
+  setFilesMemoryView("graph")
+  await waitFor(() => expect(activeGraphAlias()).toBe("team-b"))
+  await waitFor(() => expect(window.location.pathname).toBe("/files/graph"))
+  expect(filesMemoryView()).toBe("graph")
+  expect(new URLSearchParams(window.location.search).get("graph")).toBe(
+    "team-b"
+  )
+})
+
 it("hydrates an approved incoming link without asking the editor twice", async () => {
   mount("/chat/shared-thread?graph=team-a")
   await waitFor(() => expect(thread()).toBe("shared-thread"))

@@ -1,8 +1,12 @@
+import { useAuth } from "@/hooks/useAuth"
+import { createMobileAgentPins } from "./mobileAgentPins"
 import {
   createEffect,
   createMemo,
   createSignal,
   For,
+  lazy,
+  Loading,
   Match,
   onCleanup,
   onSettled,
@@ -54,14 +58,12 @@ import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
-import { activeChatEmote, memoryOrbPulseCount } from "@/lib/chatEmote"
+import { activeChatEmote } from "@/lib/chatEmote"
 import {
   announceSidebarBurrowIfSwitching,
   beginPixelStageSwitch,
   clearPendingPixelStage,
-  pendingPixelStage,
   pixelStageKeyFor,
-  stagedPixelAgentId,
 } from "@/lib/pixelStage"
 import { thinkingNameForAgent } from "@/components/shell/thinkingAgentName"
 import { mainAgentVisibleName } from "@/lib/mainAgentIdentity"
@@ -97,9 +99,13 @@ import {
   reportScopedProviderLane,
   setPendingMessagingRoute,
 } from "@/lib/appPageRoutes"
-import { CloudDiscordPane } from "./CloudDiscordDirectory"
+import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
+// Its lazy chunk would load these after the app stylesheet.
+import "@/desktop/discord-channel-pins.css"
+import "./DiscordDirectory.css"
 import {
   APP_LABELS,
+  createAgentMembership,
   isMainAgentActiveThread,
   isOtherAppsContainer,
   mainThreadIdOf,
@@ -113,6 +119,13 @@ import {
   workingAgentIds,
 } from "./agentPane"
 import "./BotSidebar.css"
+
+const DesktopSubscriptionLauncher = lazy(
+  () => import("./DesktopSubscriptionLauncher")
+)
+const CloudDiscordPane = lazy(() => import("./CloudDiscordDirectory"), {
+  export: "CloudDiscordPane",
+})
 
 const agentDescription = (agent: ChatAgent): string => {
   const value = agent.metadata.description
@@ -158,11 +171,11 @@ function writeCollapsed(ids: ReadonlySet<string>): void {
   }
 }
 
-function WorkingLabel(props: { name: string }) {
+function WorkingLabel(props: { name: string; needsYou?: boolean }) {
   const t = useT()
   return (
     <span
-      class="bot-row__working"
+      class={props.needsYou ? "sr-only" : "bot-row__working"}
       aria-label={t(msg("{{name}} is thinking…"), { name: props.name })}
     >
       <span class="bot-row__live" />
@@ -296,11 +309,13 @@ export default function BotSidebar(props: {
   // Every agent with a reply in flight animates, not just the open one. A
   // fallback Main (Personal or a fresh Space) is not in the directory yet, so
   // include it explicitly while its first reply streams (DITTO-2163).
-  const working = createMemo(() => {
+  const working = createAgentMembership(() => {
+    const ids = streamingThreadIds()
+    if (!ids.length) return new Set<string>()
     const main = primary()
     const list = agents()
     return workingAgentIds(
-      streamingThreadIds(),
+      ids,
       threads.sessions(),
       main && !list.includes(main) ? [main, ...list] : list,
       threadAgentId
@@ -315,11 +330,28 @@ export default function BotSidebar(props: {
   const others = createMemo(() =>
     pane.others().filter((agent) => !archived().has(agent.id))
   )
+  const kgID = useActiveGraphKgID()
+  const activeGraph = useActiveGraphState()
+  const isStudent = () => activeGraphIsStudent(activeGraph())
+  const { user } = useAuth()
+  const mobilePins = () => !!props.mobile && !isStudent()
+  const pins = createMobileAgentPins({
+    scope: () => JSON.stringify(["home-pins", user()?.uid, kgID()]),
+    enabled: mobilePins,
+    others,
+    press: longPress,
+    save: (agent, pinned) =>
+      updateAgent.mutate({
+        agentId: agent.id,
+        kg: agent.kgId || undefined,
+        input: { pinned },
+      }),
+  })
   const sessionById = createMemo(
     () => new Map(threads.sessions().map((session) => [session.id, session]))
   )
   const groupedAgents = createMemo(() => {
-    const all = others()
+    const all = mobilePins() ? others().filter((a) => !a.pinned) : others()
     if (!sections.available())
       return [{ id: "", name: "", agents: all, threadIds: [] as string[] }]
     const entries = sections.sections().map((section) => {
@@ -544,10 +576,7 @@ export default function BotSidebar(props: {
     writeCollapsed(next)
   }
 
-  const kgID = useActiveGraphKgID()
-  const activeGraph = useActiveGraphState()
   const queryClient = tryUseQueryClient()
-  const isStudent = () => activeGraphIsStudent(activeGraph())
   const sectionDeleteConfirm = useInlineActionConfirm(
     () => kgID() || "personal"
   )
@@ -564,6 +593,10 @@ export default function BotSidebar(props: {
     }
     return ""
   })
+  const leaveDrill = () => {
+    setPendingMessagingRoute(null)
+    setSidebarDrill(null)
+  }
   let autoRequests = 0
   let lastLoaded = 0
   let lastKgID: string | undefined
@@ -626,18 +659,21 @@ export default function BotSidebar(props: {
 
   const mainThreadOf = (agent: ChatAgent): string => mainThreadIdOf(agent)
   const onChat = () => mainSurface() === "chat"
-  // DITTO-2802: an agent row shows its selection in the click's own frame;
-  // opening the agent's chat (composer, transcript, queries) runs right after
-  // that frame paints. Doing both in one flush kept the row unselected for
-  // the whole surface mount (~75 ms at native speed, ~4x that on a slow
-  // phone). The latest click wins; the navigation is still guarded, and if
-  // the guard keeps the reader where they are the row falls back to the real
-  // active state.
-  //
-  // Any navigation that lands before the paint wins over the pending open,
-  // wherever it came from (a recent chat, a remote session, the header, a
-  // shortcut, the address bar): the open runs only if the surface and the
-  // active chat are still what they were at the click.
+  // Start the orb immediately. On desktop, coalesce the click in a microtask
+  // so the transcript and its first read don't wait for a sidebar-only frame
+  // (animation frames can stall in a background desktop window). On mobile
+  // paint the selection first to keep slow surface mounts off the tap frame.
+  // Navigation elsewhere still wins over a pending open.
+  const scheduleOpen = (open: () => void): (() => void) => {
+    if (props.mobile) return afterNextPaint(open)
+    let cancelled = false
+    queueMicrotask(() => {
+      if (!cancelled) open()
+    })
+    return () => {
+      cancelled = true
+    }
+  }
   const [pendingAgentId, setPendingAgentId] = createSignal<string | null>(null)
   let pendingStageToken: number | undefined
   let pendingOpen: (() => void) | undefined
@@ -647,13 +683,13 @@ export default function BotSidebar(props: {
   // Taken at the LATEST click: a navigation between two clicks belongs before
   // the second one, so it must not cancel it.
   let atClick = ""
-  const openAfterPaint = (agent: ChatAgent, open: () => void): void => {
-    setPendingAgentId(agent.id)
-    pendingStageToken = beginPixelStageSwitch(agent)
+  const queueAgentOpen = (agent: ChatAgent, open: () => void): void => {
     pendingOpen = open
     atClick = navigationState()
-    if (cancelPendingOpen) return
-    cancelPendingOpen = afterNextPaint(() => {
+    // Queue navigation before the preview signals schedule Solid's flush.
+    // Desktop can commit the transcript and the orb in the same microtask
+    // checkpoint. Mobile keeps its separate post-paint navigation.
+    cancelPendingOpen ??= scheduleOpen(() => {
       const run = pendingOpen
       const token = pendingStageToken
       pendingOpen = undefined
@@ -681,9 +717,11 @@ export default function BotSidebar(props: {
         }
       }
     })
+    setPendingAgentId(agent.id)
+    pendingStageToken = beginPixelStageSwitch(agent)
   }
-  // Any other open from this pane supersedes an agent open still waiting for
-  // the paint; otherwise that callback would reopen the agent over it.
+  // Any other open from this pane supersedes a pending agent open;
+  // otherwise that callback would reopen the agent over it.
   const dropPendingOpen = (): void => {
     cancelPendingOpen?.()
     cancelPendingOpen = undefined
@@ -704,7 +742,7 @@ export default function BotSidebar(props: {
   /**
    * The row's selection: a click not yet opened wins over the open chat.
    * Phone home is a full-screen inbox (not a pane beside an open chat), so no
-   * agent row is marked selected or departed there.
+   * agent row is marked selected there.
    */
   const isShownActive = (agent: ChatAgent): boolean => {
     if (props.mobile) return false
@@ -745,28 +783,12 @@ export default function BotSidebar(props: {
       ? mainAgentVisibleName(agent.name, t(msg("Ditto")))
       : agent.name
 
-  const isDeparted = (agent: ChatAgent): boolean => {
-    if (props.mobile) return false
-    if (
-      typeof agent.metadata.logoKey === "string" &&
-      agent.metadata.logoKey.length > 0
-    )
-      return false
-    if (!isShownActive(agent)) return false
-    const key = pixelStageKeyFor(agent)
-    return (
-      pendingAgentId() === agent.id ||
-      pendingPixelStage()?.agentKey === key ||
-      stagedPixelAgentId() === key
-    )
-  }
-
   // Every agent, Ditto included, opens on its conversation's latest messages;
   // no thread is created. Threads are started only on purpose (New Thread in
   // the ··· menu) or opened from the list (DITTO-1753).
   const openBot = (agent: ChatAgent): void => {
     const switchingAgent = !isActive(agent)
-    openAfterPaint(agent, () => {
+    queueAgentOpen(agent, () => {
       if (isStudent()) {
         const currentKg = kgID()
         const existing = findStudentPrivateSessionForAgent(
@@ -830,13 +852,17 @@ export default function BotSidebar(props: {
     else next.delete(id)
     setArchived(next)
   }
-  const restoreAgent = async (agent: ChatAgent): Promise<void> => {
+  const restoreAgent = async (
+    agentId: string,
+    kg: string | undefined
+  ): Promise<void> => {
     try {
       await updateAgent.mutate({
-        agentId: agent.id,
+        agentId,
+        kg,
         input: { status: "active" },
       })
-      setArchivedFlag(agent.id, false)
+      setArchivedFlag(agentId, false)
     } catch {
       // useUpdateChatAgent reports the failure.
     }
@@ -844,36 +870,42 @@ export default function BotSidebar(props: {
   // Archive, not delete: the agent leaves the pane and its chats stay in
   // Archive, so it can come back immediately via Undo or from Archived.
   const archiveAgent = async (agent: ChatAgent): Promise<void> => {
-    if (archivingAgentIds.has(agent.id)) return
-    archivingAgentIds.add(agent.id)
+    // Undo can run after navigation. Bind both writes to the original row.
+    const agentId = agent.id
+    const kg = agent.kgId || undefined
+    if (archivingAgentIds.has(agentId)) return
+    archivingAgentIds.add(agentId)
     try {
       await updateAgent.mutate({
-        agentId: agent.id,
+        agentId,
+        kg,
         input: { status: "archived" },
       })
     } catch {
       return
     } finally {
-      archivingAgentIds.delete(agent.id)
+      archivingAgentIds.delete(agentId)
     }
-    setArchivedFlag(agent.id, true)
+    setArchivedFlag(agentId, true)
     if (isActive(agent)) surfaces.openMainAgent()
     toast.success(t(msg("{{name}} archived"), { name: agent.name }), {
       duration: 8_000,
       action: {
         label: t(msg("Undo")),
-        onClick: () => void restoreAgent(agent),
+        onClick: () => void restoreAgent(agentId, kg),
       },
     })
   }
 
   const newBot = (): void => {
     // A modal changes neither the surface nor the chat, so the navigation
-    // guard cannot see it: drop the pending agent open explicitly.
+    // guard cannot see it: drop the pending agent open explicitly. Keep Mobile
+    // Home open behind the modal so cancelling returns to the agent list and
+    // creating an agent closes Mobile Home via requestMainAgent() directly onto
+    // the new agent.
     dropPendingOpen()
     threads.setEditingSession(null)
     modal.createOpenHandler(ModalId.newThread, undefined, "agent")()
-    props.onNavigate?.()
   }
 
   // The newest message when the directory sent one; otherwise what the
@@ -1057,8 +1089,57 @@ export default function BotSidebar(props: {
     </Show>
   )
 
+  const agentHandlers = (agent: () => ChatAgent, section: () => string) =>
+    pins.handlers(
+      agent,
+      (trigger) => {
+        if (isOptimisticAgentId(agent().id)) return
+        contextMenus.openAgentContextMenu(trigger, agent(), {
+          onShowHistory: () =>
+            setSidebarDrill({
+              kind: "agent",
+              agent: agent(),
+            }),
+          onArchive: () => archiveAgent(agent()),
+          onNavigate: props.onNavigate,
+          onMoved: () => {
+            const drill = sidebarDrill()
+            if (drill?.kind === "agent" && drill.agent.id === agent().id) {
+              setSidebarDrill(null)
+            }
+            props.onNavigate?.()
+          },
+          sections: sections.sections(),
+          sectionId: section() || undefined,
+          onTogglePin: mobilePins()
+            ? () =>
+                void pins.move(
+                  agent(),
+                  agent().pinned ? null : pins.pinned().length
+                )
+            : undefined,
+          onNewSection: sections.agentsAvailable()
+            ? () => void createSectionFor(agent())
+            : undefined,
+          onMoveSection: sections.agentsAvailable()
+            ? (id) =>
+                void (id
+                  ? sections.fileAgent(id, agent().id)
+                  : sections.unfileAgent(agent().id))
+            : undefined,
+        })
+      },
+      () => !isStudent() && !isOptimisticAgentId(agent().id)
+    )
+
+  const tiles = createMemo(() =>
+    mobilePins()
+      ? [primary(), ...pins.pinned()].filter((a): a is ChatAgent => !!a)
+      : []
+  )
   return (
     <div
+      ref={pins.bind}
       class="bot-sidebar"
       data-directory-fetching={directory.isFetching() ? "" : undefined}
     >
@@ -1115,15 +1196,21 @@ export default function BotSidebar(props: {
             )
           })()}
         >
-          <CloudDiscordPane
-            mobile={props.mobile}
-            onBack={() => {
-              setPendingMessagingRoute(null)
-              setSidebarDrill(null)
-            }}
-            onBeforeOpen={dropPendingOpen}
-            onNavigate={props.onNavigate}
-          />
+          <OptionalLazyBoundary
+            name="CloudDiscordPane"
+            fallback={(retry) => (
+              <DiscordPanePlaceholder onBack={leaveDrill} onRetry={retry} />
+            )}
+          >
+            <Loading fallback={<DiscordPanePlaceholder onBack={leaveDrill} />}>
+              <CloudDiscordPane
+                mobile={props.mobile}
+                onBack={leaveDrill}
+                onBeforeOpen={dropPendingOpen}
+                onNavigate={props.onNavigate}
+              />
+            </Loading>
+          </OptionalLazyBoundary>
         </Match>
         <Match
           when={(() => {
@@ -1159,9 +1246,101 @@ export default function BotSidebar(props: {
           )}
         </Match>
         <Match when={true}>
+          <Show when={mobilePins()}>
+            <div
+              class="home-pins"
+              role="group"
+              aria-label={t(msg("Pinned agents"))}
+              data-dragging={pins.drag() ? "" : undefined}
+            >
+              <For each={tiles()} keyed={(a) => a.id}>
+                {(agent, index) => {
+                  const press =
+                    agent().kind === "main"
+                      ? longPress.rowHandlers((trigger) =>
+                          contextMenus.openAgentContextMenu(trigger, agent(), {
+                            onShowHistory: () =>
+                              setSidebarDrill({
+                                kind: "agent",
+                                agent: agent(),
+                              }),
+                            onNavigate: props.onNavigate,
+                          })
+                        )
+                      : agentHandlers(
+                          agent,
+                          () =>
+                            sections
+                              .sections()
+                              .find((s) => s.agentIds.includes(agent().id))
+                              ?.id ?? ""
+                        )
+                  return (
+                    <button
+                      type="button"
+                      class="home-pin"
+                      data-pin-index={index() + (primary() ? 0 : 1)}
+                      data-agent-thread={mainThreadOf(agent())}
+                      data-drop={
+                        pins.drag()?.index === index() - (primary() ? 1 : 0)
+                          ? ""
+                          : undefined
+                      }
+                      aria-keyshortcuts="Shift+F10"
+                      onPointerDown={press.onPointerDown}
+                      onPointerMove={press.onPointerMove}
+                      onPointerUp={press.onPointerUp}
+                      onPointerCancel={press.onPointerCancel}
+                      onContextMenu={press.onContextMenu}
+                      onKeyDown={press.onKeyDown}
+                      onClick={(event) => {
+                        if (!longPress.consumeSuppressedClick(event))
+                          openBot(agent())
+                      }}
+                    >
+                      <AgentAvatar
+                        agent={agent()}
+                        size={84}
+                        working={isWorking(agent())}
+                        mood={
+                          activeChatEmote(
+                            agent().kgId || null,
+                            mainThreadOf(agent())
+                          )?.mood
+                        }
+                      />
+                      <span class="home-pin__caption">
+                        <span class="home-pin__name">{agentName(agent())}</span>
+                        <NeedsYou agent={agent()} />
+                        <UnreadCount agent={agent()} />
+                      </span>
+                    </button>
+                  )
+                }}
+              </For>
+            </div>
+            <Show when={pins.drag()}>
+              {(drag) => (
+                <div
+                  class="home-pin-ghost"
+                  aria-hidden="true"
+                  style={{ left: drag().x + "px", top: drag().y + "px" }}
+                >
+                  <AgentAvatar agent={drag().agent} size={52} />
+                  {drag().index === null && drag().agent.pinned
+                    ? t(msg("Unpin"))
+                    : drag().index != null
+                      ? t(msg("Pin"))
+                      : agentName(drag().agent)}
+                </div>
+              )}
+            </Show>
+          </Show>
           <Show
             when={
-              !isStudent() || pane.others().length === 0 ? primary() : undefined
+              !mobilePins() && (!isStudent() || pane.others().length === 0)
+                ? primary()
+                : undefined
             }
           >
             {(main) => {
@@ -1203,11 +1382,6 @@ export default function BotSidebar(props: {
                         size={props.mobile ? 44 : 40}
                         working={isWorking(main())}
                         active={isShownActive(main())}
-                        departed={isDeparted(main())}
-                        memoryPulse={memoryOrbPulseCount(
-                          main().kgId || null,
-                          mainThreadOf(main())
-                        )}
                         mood={
                           activeChatEmote(
                             main().kgId || null,
@@ -1227,7 +1401,10 @@ export default function BotSidebar(props: {
                       </span>
                       <span class="bot-row__meta">
                         <Show when={isWorking(main())}>
-                          <WorkingLabel name={thinkingNameForAgent(main())} />
+                          <WorkingLabel
+                            name={thinkingNameForAgent(main())}
+                            needsYou={needsYouOf(main()) > 0}
+                          />
                         </Show>
                         <Show
                           when={!isWorking(main()) && lastMessageTime(main())}
@@ -1264,24 +1441,36 @@ export default function BotSidebar(props: {
             }}
           </Show>
           <Show when={!isStudent()}>
-            <ChatAppsSection
-              onConnect={
-                chrome.shows("settings")
-                  ? () => {
-                      surfaces.openSettings("apps")
-                      props.onNavigate?.()
-                    }
-                  : undefined
-              }
-              apps={pane.apps}
-              aiApps={pane.aiApps}
-              mobile={props.mobile}
-              onNavigate={props.onNavigate}
-            />
+            <Show when={!props.mobile}>
+              <ChatAppsSection
+                onConnect={
+                  chrome.shows("settings")
+                    ? () => {
+                        surfaces.openSettings("apps")
+                        props.onNavigate?.()
+                      }
+                    : undefined
+                }
+                apps={pane.apps}
+                aiApps={pane.aiApps}
+                mobile={props.mobile}
+                onNavigate={props.onNavigate}
+              />
+            </Show>
             <GroupChatsSection
               mobile={props.mobile}
               onNavigate={props.onNavigate}
             />
+            <Show when={!props.mobile}>
+              <OptionalLazyBoundary name="DesktopSubscriptionLauncher">
+                <Loading fallback={null}>
+                  <DesktopSubscriptionLauncher
+                    mobile={props.mobile}
+                    onNavigate={props.onNavigate}
+                  />
+                </Loading>
+              </OptionalLazyBoundary>
+            </Show>
           </Show>
           <Show
             when={!directory.isPending() || agents().length}
@@ -1295,12 +1484,12 @@ export default function BotSidebar(props: {
                 </button>
               </p>
             </Show>
-            <h3 class="bot-heading">
-              <span>
+            <div class="bot-heading">
+              <h3 class="bot-heading__label">
                 <Show when={isStudent()} fallback={<T>Your agents</T>}>
                   <T>Course</T>
                 </Show>
-              </span>
+              </h3>
               <Show when={!isStudent()}>
                 <button
                   type="button"
@@ -1313,59 +1502,68 @@ export default function BotSidebar(props: {
                   </span>
                 </button>
               </Show>
-            </h3>
+            </div>
             <For each={mountedGroups()} keyed={(group) => group.id}>
               {(group) => (
                 <section aria-label={group().name || t(msg("Agents"))}>
                   <Show when={group().name}>
-                    <h4 class="bot-heading">
-                      <Show
-                        when={group().id && editingSection() === group().id}
-                        fallback={
-                          <Show
-                            when={group().id}
-                            fallback={<span>{group().name}</span>}
-                          >
-                            <button
-                              type="button"
-                              aria-label={t(msg("Rename {{name}}"), {
-                                name: group().name,
-                              })}
-                              onClick={() => {
-                                setSectionName(group().name)
-                                setEditingSection(group().id)
-                              }}
+                    <div class="bot-heading">
+                      {/* Named directly: its rename button and field would
+                          otherwise replace the section name. */}
+                      <h4 class="bot-heading__label" aria-label={group().name}>
+                        <Show
+                          when={group().id && editingSection() === group().id}
+                          fallback={
+                            <Show
+                              when={group().id}
+                              fallback={<span>{group().name}</span>}
                             >
-                              {group().name}
-                            </button>
-                          </Show>
-                        }
-                      >
-                        <input
-                          aria-label={t(msg("Section name"))}
-                          value={sectionName()}
-                          onInput={(event) =>
-                            setSectionName(event.currentTarget.value)
+                              <button
+                                type="button"
+                                aria-label={t(msg("Rename {{name}}"), {
+                                  name: group().name,
+                                })}
+                                onClick={() => {
+                                  setSectionName(group().name)
+                                  setEditingSection(group().id)
+                                }}
+                              >
+                                {group().name}
+                              </button>
+                            </Show>
                           }
-                          onBlur={saveSectionName}
-                          onKeyDown={(event) => {
-                            if (event.key === "Enter")
-                              event.currentTarget.blur()
-                            if (event.key === "Escape") {
-                              const heading = event.currentTarget.parentElement
-                              setEditingSection("")
-                              queueMicrotask(() =>
-                                heading
-                                  ?.querySelector<HTMLButtonElement>(
-                                    "button:not(.bot-section-remove)"
-                                  )
-                                  ?.focus()
-                              )
+                        >
+                          <input
+                            ref={(field) => {
+                              // Browsers honor `autofocus` once per page, so
+                              // later renames have to focus the field here.
+                              queueMicrotask(() => field.focus())
+                            }}
+                            aria-label={t(msg("Section name"))}
+                            value={sectionName()}
+                            onInput={(event) =>
+                              setSectionName(event.currentTarget.value)
                             }
-                          }}
-                          autofocus
-                        />
-                      </Show>
+                            onBlur={saveSectionName}
+                            onKeyDown={(event) => {
+                              if (event.key === "Enter")
+                                event.currentTarget.blur()
+                              if (event.key === "Escape") {
+                                const heading =
+                                  event.currentTarget.parentElement
+                                setEditingSection("")
+                                queueMicrotask(() =>
+                                  heading
+                                    ?.querySelector<HTMLButtonElement>(
+                                      "button:not(.bot-section-remove)"
+                                    )
+                                    ?.focus()
+                                )
+                              }
+                            }}
+                          />
+                        </Show>
+                      </h4>
                       <Show when={group().id}>
                         <button
                           type="button"
@@ -1436,7 +1634,7 @@ export default function BotSidebar(props: {
                           </Show>
                         </button>
                       </Show>
-                    </h4>
+                    </div>
                   </Show>
                   <ul
                     class="bot-list"
@@ -1507,48 +1705,9 @@ export default function BotSidebar(props: {
                     </For>
                     <For each={group().agents} keyed={(agent) => agent.id}>
                       {(agent) => {
-                        const agentPress = longPress.rowHandlers(
-                          (trigger) => {
-                            if (isOptimisticAgentId(agent().id)) return
-                            contextMenus.openAgentContextMenu(
-                              trigger,
-                              agent(),
-                              {
-                                onShowHistory: () =>
-                                  setSidebarDrill({
-                                    kind: "agent",
-                                    agent: agent(),
-                                  }),
-                                onArchive: () => archiveAgent(agent()),
-                                onNavigate: props.onNavigate,
-                                onMoved: () => {
-                                  const drill = sidebarDrill()
-                                  if (
-                                    drill?.kind === "agent" &&
-                                    drill.agent.id === agent().id
-                                  ) {
-                                    setSidebarDrill(null)
-                                  }
-                                  props.onNavigate?.()
-                                },
-                                sections: sections.sections(),
-                                sectionId: group().id || undefined,
-                                onNewSection: sections.agentsAvailable()
-                                  ? () => void createSectionFor(agent())
-                                  : undefined,
-                                onMoveSection: sections.agentsAvailable()
-                                  ? (id) =>
-                                      void (id
-                                        ? sections.fileAgent(id, agent().id)
-                                        : sections.unfileAgent(agent().id))
-                                  : undefined,
-                              }
-                            )
-                          },
-                          {
-                            enabled: () =>
-                              !isStudent() && !isOptimisticAgentId(agent().id),
-                          }
+                        const agentPress = agentHandlers(
+                          agent,
+                          () => group().id
                         )
                         return (
                           <li class="bot-row">
@@ -1559,6 +1718,7 @@ export default function BotSidebar(props: {
                                 aria-current={
                                   isShownActive(agent()) ? "page" : undefined
                                 }
+                                data-agent-thread={mainThreadOf(agent())}
                                 data-unread={
                                   unreadOf(agent()) > 0 ? "" : undefined
                                 }
@@ -1582,14 +1742,11 @@ export default function BotSidebar(props: {
                               >
                                 <AgentAvatar
                                   agent={agent()}
-                                  size={props.mobile ? 44 : 36}
+                                  size={
+                                    mobilePins() ? 52 : props.mobile ? 44 : 36
+                                  }
                                   working={isWorking(agent())}
                                   active={isShownActive(agent())}
-                                  departed={isDeparted(agent())}
-                                  memoryPulse={memoryOrbPulseCount(
-                                    agent().kgId || null,
-                                    mainThreadOf(agent())
-                                  )}
                                 />
                                 <span class="bot-row__copy">
                                   <span class="bot-row__name">
@@ -1605,6 +1762,7 @@ export default function BotSidebar(props: {
                                   <Show when={isWorking(agent())}>
                                     <WorkingLabel
                                       name={thinkingNameForAgent(agent())}
+                                      needsYou={needsYouOf(agent()) > 0}
                                     />
                                   </Show>
                                   <Show
@@ -1816,6 +1974,35 @@ export default function BotSidebar(props: {
         {armedSectionDeleteLabel()}
       </span>
     </div>
+  )
+}
+
+/** The Discord directory while its code loads, or when it could not. */
+function DiscordPanePlaceholder(props: {
+  onBack: () => void
+  onRetry?: () => void
+}) {
+  return (
+    <section
+      class="bot-threads bot-threads--discord"
+      aria-label={APP_LABELS.discord}
+    >
+      <header class="bot-threads__head">
+        <BackToAgents onBack={props.onBack} />
+      </header>
+      <div class="bot-threads__identity">
+        <ConnectorLogo provider="discord" size={28} />
+        <h3>{APP_LABELS.discord}</h3>
+      </div>
+      <Show when={props.onRetry} fallback={<BotSkeleton />}>
+        <p class="bot-status" role="status">
+          <T>Couldn’t load Discord chats.</T>{" "}
+          <button type="button" onClick={() => props.onRetry?.()}>
+            <T>Try again</T>
+          </button>
+        </p>
+      </Show>
+    </section>
   )
 }
 
@@ -2039,7 +2226,7 @@ function BotThreads(props: {
   drill: SidebarDrill
   mobile?: boolean
   onBack: () => void
-  /** Drops an agent open of the parent pane still waiting for the paint. */
+  /** Drops an agent open still pending in the parent pane. */
   onBeforeOpen?: () => void
   onNavigate?: () => void
   isStreaming: (threadId: string) => boolean

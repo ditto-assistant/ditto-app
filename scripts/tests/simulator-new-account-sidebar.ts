@@ -114,8 +114,14 @@ async function checkPane(
   await page.goto(`${BASE}/?scenario=${scenario}`, {
     waitUntil: "domcontentloaded",
   })
-  await page.waitForSelector("#main-content", { timeout: 30_000 })
+  // An unconsented fresh account holds the shell behind the welcome modal
+  // until consent is accepted; wait for whichever mounts first.
+  await page
+    .locator('[data-testid="welcome-modal"], #main-content')
+    .first()
+    .waitFor({ state: "visible", timeout: 30_000 })
   await passWelcome(page)
+  await page.waitForSelector("#main-content", { timeout: 30_000 })
   await assertDittoLeadsPane(page, `${scenario} first load`, `${scenario}-1`)
 
   await page.locator(".bot-primary__card").click()

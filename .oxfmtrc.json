@@ -9,6 +9,7 @@
   "arrowParens": "always",
   "ignorePatterns": [
     "desktop/runtime/vendor/**",
+    "src/lib/t3code/**",
     "src/a2ui/vendor/*.css",
     "desktop/runtime/native/**",
     "desktop/runtime/src/**",
@@ -16,8 +17,6 @@
     "desktop/transport/HostProcess.ts",
     "desktop/transport/tailscale*.ts",
     "desktop/transport/remote*.ts",
-    "desktop/transport/relayUrl*.ts",
-    "desktop/transport/connectAuth*.ts",
     "dist-electron/**",
     "release/**",
     ".agents/**",

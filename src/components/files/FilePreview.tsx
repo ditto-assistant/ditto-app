@@ -17,6 +17,7 @@ import {
 } from "solid-js"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { queryData } from "@/lib/queryData"
+import { isFocusDropped } from "@/lib/restoreFocusIfDropped"
 import { toast } from "@/lib/toast"
 import {
   ArrowLeft,
@@ -75,6 +76,7 @@ import type {
   PreparedDocumentAssistantProposal,
 } from "@/components/artifacts/documentAssistantEditor"
 import { useDocumentAssistant } from "@/hooks/useDocumentAssistant"
+import { yieldFloatingChat } from "@/components/shell/floatingChatYield"
 import {
   canAutoApplyDocumentProposal,
   type DocumentAssistantSubmission,
@@ -755,13 +757,7 @@ export default function FilePreview(props: {
       if (renameFocusFrame) cancelAnimationFrame(renameFocusFrame)
       renameFocusFrame = requestAnimationFrame(() => {
         renameFocusFrame = 0
-        if (
-          !disposed &&
-          !renaming() &&
-          (!document.activeElement ||
-            document.activeElement === document.body ||
-            document.activeElement === document.documentElement)
-        ) {
+        if (!disposed && !renaming() && isFocusDropped()) {
           focus()
         }
       })
@@ -1523,12 +1519,7 @@ export default function FilePreview(props: {
         rootRef.contains(active)
       )
         return
-      if (
-        fullscreen() ||
-        !active ||
-        active === document.body ||
-        active === document.documentElement
-      ) {
+      if (fullscreen() || isFocusDropped()) {
         rootRef.focus({ preventScroll: true })
       }
     }
@@ -1823,6 +1814,10 @@ export default function FilePreview(props: {
     documentAssistant.stop()
     setAssistantOpen(false)
   }
+  // The artifact's own chat replaces the floating mini chat while it is open.
+  createEffect(assistantOpen, (open) => {
+    if (open) return yieldFloatingChat()
+  })
   const canApplyAssistant = (submission: DocumentAssistantSubmission) => {
     if (
       assistantRequestDisabled() ||

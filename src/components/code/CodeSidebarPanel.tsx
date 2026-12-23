@@ -1,3 +1,5 @@
+import { useCachedFeature } from "@/hooks/useFeatures"
+import { activeTodoRoute } from "@/lib/todoRoute"
 import "./Code.css"
 import {
   createEffect,
@@ -121,6 +123,7 @@ export function CodeSidebarPanel(props: {
   const openWorkflow = modal.createOpenHandler(ModalId.newAgent, "workflow")
   const { user } = useAuth()
   const graph = useActiveGraphState()
+  const showTodos = useCachedFeature("todo_boards")
   const list = useCodeTaskList()
   const projects = useProjects()
   const surfaces = useSurfaceCoordinator()
@@ -327,6 +330,17 @@ export function CodeSidebarPanel(props: {
           <BrandIcon name="plus" size={16} />
           <T>New task</T>
         </DropdownMenuItem>
+        <Show when={showTodos() && activeTodoRoute(graph())}>
+          <DropdownMenuItem
+            onSelect={() => {
+              const url = activeTodoRoute(graph())
+              if (url) window.location.assign(url)
+            }}
+          >
+            <BrandIcon name="check" size={16} />
+            <T>Open to-dos</T>
+          </DropdownMenuItem>
+        </Show>
         <DropdownMenuItem onSelect={() => openWorkflow()}>
           <BrandIcon name="workflow" size={16} />
           <T>New workflow…</T>

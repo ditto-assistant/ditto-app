@@ -1,3 +1,6 @@
+import { FLAG_SOVEREIGN_MEMORY } from "@/api/features"
+import { useFeature } from "@/hooks/useFeatures"
+import { VaultSecrets } from "@/components/sovereign/VaultSecrets"
 import { toast } from "@/lib/toast"
 import { useQueryClient } from "@tanstack/solid-query"
 import { useNavigate } from "@solidjs/router"
@@ -31,6 +34,7 @@ import LocalComputerTabContent from "@/components/modals/Settings/LocalComputerT
 import FriendsTabContent from "@/components/modals/Settings/FriendsTabContent"
 import ImportTabContent from "@/components/modals/Settings/ImportTabContent"
 import KnowledgeGraphsTabContent from "@/components/modals/Settings/KnowledgeGraphsTabContent"
+import { SovereignMemorySection } from "@/components/modals/Settings/SovereignMemoryPanel"
 import MergeSettingsGroups from "@/components/merge/MergeSettingsGroups"
 import KeyboardShortcutsTabContent from "@/components/modals/Settings/KeyboardShortcutsTabContent"
 import NotificationsTabContent from "@/components/modals/Settings/NotificationsTabContent"
@@ -46,6 +50,7 @@ import InstructionExtensionsSection from "@/components/modals/Settings/Instructi
 import PreferencesTabContent from "@/components/modals/Settings/PreferencesTabContent"
 import ReceiptsTabContent from "@/components/modals/Settings/ReceiptsTabContent"
 import ReferralsTabContent from "@/components/modals/Settings/ReferralsTabContent"
+import EmailSequencesTabContent from "@/components/modals/Settings/EmailSequencesTabContent"
 import StorageTabContent from "@/components/modals/Settings/StorageTabContent"
 import TeleportTabContent from "@/components/modals/Settings/TeleportTabContent"
 import UsageTabContent from "@/components/modals/Settings/UsageTabContent"
@@ -118,6 +123,7 @@ function useSettingsContent(
   showPageTitle: () => boolean,
   accountOnly: () => boolean = () => false
 ) {
+  const sovereign = useFeature(FLAG_SOVEREIGN_MEMORY)
   const t = useT()
   const navigate = useNavigate()
   const { signOut, user } = useAuth()
@@ -264,6 +270,8 @@ function useSettingsContent(
         return <ReceiptsTabContent />
       case "referrals":
         return <ReferralsTabContent />
+      case "email-sequences":
+        return <EmailSequencesTabContent />
       case "feedback":
         return <FeedbackTabContent />
       case "apps":
@@ -319,17 +327,41 @@ function useSettingsContent(
         )
       case "security":
         return (
-          <KnowledgeGraphsTabContent
-            view="encryption"
-            onOpenSharing={() => onTabChange("groups")}
-          />
+          <div class="space-y-6">
+            <div class="space-y-1">
+              <h2 class="text-base font-semibold">
+                <T>Memory privacy</T>
+              </h2>
+              <p class="text-sm text-muted-foreground">
+                <T>Ditto encrypts saved memories at rest automatically.</T>
+              </p>
+            </div>
+            <SovereignMemorySection />
+            <details
+              data-space-protection=""
+              class="rounded-xl border border-border p-4"
+            >
+              <summary class="cursor-pointer font-medium">
+                <T>Existing cloud memories by Space</T>
+              </summary>
+              <KnowledgeGraphsTabContent
+                view="encryption"
+                sovereignPersonal={sovereign()}
+                onOpenSharing={() => onTabChange("groups")}
+              />
+            </details>
+          </div>
         )
       case "approvals":
         return <StandingApprovalsTabContent />
       case "security-keys":
         return <SecurityKeysTabContent />
       case "secrets":
-        return <SecretsTabContent />
+        return (
+          <VaultSecrets onSecurity={() => onTabChange("security")}>
+            <SecretsTabContent />
+          </VaultSecrets>
+        )
       case "consoles":
         return <ConsolesTabContent />
       case "import":
@@ -654,6 +686,9 @@ export function SettingsSurfaceContent(props: {
                     </Match>
                     <Match when={activeTab() === "referrals"}>
                       {content.tabContent("referrals")}
+                    </Match>
+                    <Match when={activeTab() === "email-sequences"}>
+                      {content.tabContent("email-sequences")}
                     </Match>
                     <Match when={activeTab() === "feedback"}>
                       {content.tabContent("feedback")}

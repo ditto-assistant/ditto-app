@@ -43,7 +43,7 @@ describe("billing price disclosures", () => {
       expect(
         screen.getByRole("region", { name: "Pro pricing summary" })
       ).toHaveTextContent(
-        `60B credits each month · ${seats} ${seats === 1 ? "seat" : "seats"}`
+        `Shared monthly usage · ${seats} ${seats === 1 ? "seat" : "seats"}`
       )
     }
   )
@@ -58,7 +58,7 @@ describe("billing price disclosures", () => {
     ))
     expect(
       screen.getByRole("region", { name: "Pro pricing summary" })
-    ).toHaveTextContent("80B credits")
+    ).toHaveTextContent("Shared monthly usage")
     expect(
       screen.getByRole("region", { name: "Pro pricing summary" })
     ).toHaveTextContent("$147.00 / month")
@@ -75,7 +75,7 @@ describe("billing price disclosures", () => {
     ))
     const region = screen.getByRole("region", { name: "Pro pricing summary" })
     expect(region).toHaveTextContent("$147.00 / month")
-    expect(region).toHaveTextContent("80B credits each month")
+    expect(region).toHaveTextContent("Shared monthly usage")
     expect(region).not.toHaveTextContent(/storage|GB/i)
     expect(screen.getByText(/uses your credit balance/)).toHaveTextContent(
       "Auto-refill stays off unless you turn it on."
@@ -182,7 +182,7 @@ describe("billing price disclosures", () => {
     ))
     expect(
       screen.getByRole("region", { name: "Plus pricing summary" })
-    ).toHaveTextContent("0 credits")
+    ).toHaveTextContent("Monthly usage included")
     expect(screen.queryByText("10B credits")).not.toBeInTheDocument()
   })
   it("displays an unavailable deposit amount without inventing a zero-dollar price", () => {

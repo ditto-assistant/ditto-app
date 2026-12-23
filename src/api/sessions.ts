@@ -282,6 +282,7 @@ export type Session = z.infer<typeof SessionSchema>
 export type ConversationSurfaceContext = {
   kind: "temporary_chat"
   version: 1
+  spaceTrial?: import("@/lib/spaceTrial").SpaceTrial
 }
 
 export const TEMPORARY_CHAT_SURFACE_CONTEXT: ConversationSurfaceContext =

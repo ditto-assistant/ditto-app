@@ -2,6 +2,7 @@ import { showComputerPermissionPanel } from "./computerPermissionPanel"
 import {
   app,
   BrowserWindow,
+  components,
   dialog,
   ipcMain,
   Menu,
@@ -47,6 +48,7 @@ import {
   parseDittoBrowserLaunchUrl,
 } from "./browserLauncher"
 import { registerEdgeNode } from "./edgeNode"
+import { registerMacRunnerSidecar } from "./macRunnerSidecar"
 import { registerEgressTunnel } from "./egressTunnel"
 import { registerSecurityKeyBridge } from "./securityKeyBridge"
 import { btcliAvailable } from "./btcli"
@@ -60,6 +62,8 @@ import {
   signInToGoogleMessages,
 } from "./googleMessagesSignIn"
 import { GoogleMessagesSidecarManager } from "./googleMessagesSidecar"
+import { GoogleMessagesWeb } from "./googleMessagesWeb"
+import { GoogleMessagesWindow } from "./googleMessagesWindow"
 import { GoogleMessagesVault } from "./googleMessagesVault"
 import { LinkedInCdpDriver } from "./linkedinCdpDriver"
 import {
@@ -75,7 +79,9 @@ import { registerLocalWallet } from "./localWallet"
 import { registerGammaWallet } from "./gammaWallet"
 import { registerPlaidLocal } from "./plaidLocalService"
 import { registerAgentTraceBackup } from "./agentTraces/service"
+import { isPublicXSession } from "./xPublicProfile"
 import { registerXLocalAuth } from "./xLocalAuth"
+import { XBrowserReplyDriver } from "./xBrowserReply"
 import { registerXWriteService } from "./xWriteService"
 import { registerInstagramLocalAuth } from "./instagramLocalAuth"
 import { registerInstagramWriteService } from "./instagramWriteService"
@@ -118,6 +124,7 @@ import {
   CLIPBOARD_READ_PROMPT_COPY,
   createClipboardReadConsent,
 } from "./clipboardReadConsent"
+import { formatAgentPaint } from "./agentPaint"
 import { DesktopFileLogger, sanitizeDesktopLogValue } from "./logging"
 import {
   type ActivityLeaseHandle,
@@ -130,6 +137,13 @@ import {
   stopOAuthLoopback,
 } from "./oauthLoopback"
 import { type DesktopUpdaterHandle, installDesktopUpdater } from "./update"
+import {
+  normalizeThreadWindowId,
+  THREAD_WINDOW_MIN_SIZE,
+  THREAD_WINDOW_SIZE,
+  ThreadWindowRegistry,
+  threadWindowURL,
+} from "./threadWindow"
 import {
   buildDesktopContextMenuTemplate,
   buildDesktopMenuTemplate,
@@ -283,6 +297,24 @@ function machineChatConnectorsEnabled(): boolean {
 
 /** The Ditto account the renderer last declared active; null when none. */
 let activeDesktopUid: string | null = null
+const messagesWindow = new GoogleMessagesWindow()
+let messagesOwner: string | null = null
+const messagesWeb = new GoogleMessagesWeb(
+  () => (messagesOwner === activeDesktopUid ? messagesOwner : null),
+  getLocalChannelsDir,
+  (contents) => googleMessagesSignInWebContents.add(contents)
+)
+
+function endMessagesSession() {
+  messagesOwner = null
+  messagesWeb.detach()
+  void messagesWindow.clear().catch(() => {
+    logDesktopError(
+      "Failed to clear private Messages session",
+      new Error("cleanup failed")
+    )
+  })
+}
 
 function migrateDesktopSessionsForAccount(uid: string): void {
   try {
@@ -432,6 +464,7 @@ function getChannelRuntime() {
         cancelCaptcha: () => cancelDiscordCaptcha("closed"),
       },
       googleMessagesDeps: {
+        webConnector: messagesWeb,
         sidecar: googleMessagesSidecar,
         vault: googleMessagesVault,
         isSessionPersistenceEnabled: () =>
@@ -476,9 +509,22 @@ function getChannelRuntime() {
         }),
       },
       emit: (event: unknown) => {
-        for (const window of BrowserWindow.getAllWindows())
-          if (desktopAppWebContents.has(window.webContents))
-            window.webContents.send("desktop:channel-event", event)
+        // Login events are broadcast, but only one window should report
+        // each native outcome, even when a second window starts a login.
+        const channel = event as { service?: string; event?: string }
+        let report =
+          channel?.service === "discord" &&
+          (channel.event === "login.completed" ||
+            channel.event === "login.failed")
+        for (const window of BrowserWindow.getAllWindows()) {
+          if (!desktopAppWebContents.has(window.webContents)) continue
+          window.webContents.send(
+            "desktop:channel-event",
+            report ? { ...channel, reportHealth: true } : event
+          )
+          report = false
+          if (channel?.event === "connection.restore_result") break
+        }
       },
       connectorAccess: {
         enabled: () => machineChatConnectorsEnabled(),
@@ -759,6 +805,7 @@ registerDesktopCapabilities({
   gamma: gammaTransport,
   getVideoService: getSharedVideoService,
   getVideoAgent: getSharedVideoAgent,
+  getMacRunnerStatus: () => macRunnerSidecarHandle.status(),
   trustedSender,
   isAppContents: (contents) => desktopAppWebContents.has(contents),
   logError: logDesktopError,
@@ -1022,10 +1069,32 @@ let computerKillSwitchHandle:
     }
   | undefined
 
+let widevineReadyPromise: Promise<void> | null = null
+const ensureWidevineReady = (): Promise<void> => {
+  if (!widevineReadyPromise) {
+    if (typeof components?.whenReady === "function") {
+      const pending = Promise.resolve()
+        .then(() => components.whenReady())
+        .then(() => undefined)
+        .catch((error) => {
+          if (widevineReadyPromise === pending) {
+            widevineReadyPromise = null
+          }
+          logDesktopError("Widevine CDM component readiness failed", error)
+        })
+      widevineReadyPromise = pending
+    } else {
+      widevineReadyPromise = Promise.resolve()
+    }
+  }
+  return widevineReadyPromise
+}
+
 const localBrowserHandle: LocalBrowserHandle = registerLocalBrowser({
   desktopMainDir,
   nativeRequire,
   getLocalPolicy: getSharedComputerLocalPolicy,
+  waitForWidevineReady: ensureWidevineReady,
   onControlAction: (action, params) =>
     computerRelayHandle
       ? computerRelayHandle.callControlAction(action, params)
@@ -1097,31 +1166,7 @@ const computerKillSwitch = registerComputerKillSwitch({
       await sharedComputerService.stop()
     }
   },
-  openSafetySettings: () => {
-    const focusedCandidate = BrowserWindow.getFocusedWindow()
-    const focused =
-      (focusedCandidate &&
-      !focusedCandidate.isDestroyed() &&
-      desktopAppWebContents.has(focusedCandidate.webContents)
-        ? focusedCandidate
-        : null) ??
-      BrowserWindow.getAllWindows().find(
-        (win) =>
-          !win.isDestroyed() && desktopAppWebContents.has(win.webContents)
-      )
-    if (focused && !focused.isDestroyed()) {
-      focused.show()
-      focused.focus()
-      focused.webContents.send("desktop:command", "settings")
-      return
-    }
-    const created = createMainWindow()
-    created.webContents.once("did-finish-load", () => {
-      if (!created.isDestroyed()) {
-        created.webContents.send("desktop:command", "settings")
-      }
-    })
-  },
+  openSafetySettings: () => sendDesktopCommand("settings"),
   trustedSender,
   isAppContents: (contents) => desktopAppWebContents.has(contents),
   logError: logDesktopError,
@@ -1131,6 +1176,12 @@ computerKillSwitchHandle = computerKillSwitch
 registerEdgeNode({
   desktopMainDir,
   nativeRequire,
+  trustedSender,
+  isAppContents: (contents) => desktopAppWebContents.has(contents),
+  logError: logDesktopError,
+})
+
+const macRunnerSidecarHandle = registerMacRunnerSidecar({
   trustedSender,
   isAppContents: (contents) => desktopAppWebContents.has(contents),
   logError: logDesktopError,
@@ -1271,6 +1322,13 @@ const xLocalAuthManager = registerXLocalAuth({
 })
 
 registerXWriteService({
+  browserReply: new XBrowserReplyDriver(() => {
+    if (quitting) return
+    const driver = localBrowserHandle.getDriver()
+    return driver.enabled && !driver.isHumanControlActive?.()
+      ? localBrowserHandle.getRuntime()
+      : undefined
+  }),
   authManager: xLocalAuthManager,
   trustedSender,
   isQuitting: () => quitting,
@@ -1408,6 +1466,8 @@ desktopIdentityHandle = registerDesktopIdentity({
       incomingUid
     ),
   onAccountActivated: (uid) => {
+    if (messagesOwner !== uid) endMessagesSession()
+    messagesOwner = uid || null
     activeDesktopUid = uid || null
     // The next account's own opt-in decides whether this computer advertises.
     sessionStart.settingsChanged()
@@ -1423,6 +1483,7 @@ desktopIdentityHandle = registerDesktopIdentity({
     migrateDesktopSessionsForAccount(uid)
   },
   onAccountSignedOut: () => {
+    endMessagesSession()
     activeDesktopUid = null
     sessionStart.settingsChanged()
     notifyConnectorAccessChanged()
@@ -1433,6 +1494,13 @@ desktopIdentityHandle = registerDesktopIdentity({
     }
   },
   onAccountForgotten: async (uid) => {
+    if (messagesOwner === uid) endMessagesSession()
+    void messagesWeb.forget(uid).catch(() => {
+      logDesktopError(
+        "Failed to remove Google Messages browser data",
+        new Error("Profile cleanup failed")
+      )
+    })
     // Signing an account out of this computer removes its access, not the
     // computer's connector sessions. Stored grants are revoked even while
     // machine mode is off, so turning it back on cannot revive them.
@@ -1464,6 +1532,7 @@ desktopIdentityHandle = registerDesktopIdentity({
     return { enabled: next.enabled }
   },
   onAccountSwitch: async () => {
+    endMessagesSession()
     try {
       // Machine mode keeps chat connectors signed in; the next account's
       // grants decide what it may use (applied on activation).
@@ -1846,6 +1915,12 @@ function installNavigationGuards(contents: WebContents): void {
   })
 
   contents.on("will-navigate", (event, navigationURL) => {
+    // A background X lookup must never open an external browser.
+    if (isPublicXSession(contents.session)) {
+      // The lookup's will-frame-navigate guard restricts the exact X paths.
+      if (!navigationURL.startsWith("https://x.com/")) event.preventDefault()
+      return
+    }
     const decision = classifyNavigationURL(navigationURL, desktopAppOrigin, {
       allowAuthNavigation: authNavigationWebContents.has(contents),
       allowConnectionNavigation: connectionPopupWebContents.has(contents),
@@ -1866,7 +1941,9 @@ function installNavigationGuards(contents: WebContents): void {
       return
     }
 
-    logDesktopError("Blocked navigation URL", navigationURL)
+    if (!googleMessagesSignInWebContents.has(contents)) {
+      logDesktopError("Blocked navigation URL", navigationURL)
+    }
   })
 
   contents.on("will-attach-webview", (event) => {
@@ -2006,9 +2083,34 @@ function installSessionGuards(): void {
 }
 
 function sendDesktopCommand(command: DesktopCommand): void {
-  const focusedWindow = BrowserWindow.getFocusedWindow()
-  if (!focusedWindow || focusedWindow.isDestroyed()) return
-  focusedWindow.webContents.send("desktop:command", command)
+  const focusedCandidate = BrowserWindow.getFocusedWindow()
+  const focused =
+    (focusedCandidate &&
+    !focusedCandidate.isDestroyed() &&
+    desktopAppWebContents.has(focusedCandidate.webContents)
+      ? focusedCandidate
+      : null) ??
+    BrowserWindow.getAllWindows().find(
+      (win) => !win.isDestroyed() && desktopAppWebContents.has(win.webContents)
+    )
+  if (focused && !focused.isDestroyed()) {
+    focused.show()
+    focused.focus()
+  }
+  const target = focused ?? createMainWindow()
+  const deliver = () => {
+    if (
+      !target.isDestroyed() &&
+      desktopAppWebContents.has(target.webContents)
+    ) {
+      target.webContents.send("desktop:command", command)
+    }
+  }
+  if (!focused || target.webContents.isLoadingMainFrame()) {
+    target.webContents.once("did-finish-load", deliver)
+  } else {
+    deliver()
+  }
 }
 
 let menuStopped = false
@@ -2049,8 +2151,18 @@ function createAppMenu(onCheckUpdates?: () => void): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))
 }
 
-function createMainWindow(): BrowserWindow {
-  const windowState = readWindowState()
+interface DesktopAppWindowOptions {
+  /** A pop-out thread window: its own URL and size, and no saved bounds. */
+  threadWindow?: { url: URL; parent?: BrowserWindow | null }
+}
+
+function createMainWindow(
+  options: DesktopAppWindowOptions = {}
+): BrowserWindow {
+  const threadWindow = options.threadWindow
+  const windowState = threadWindow
+    ? threadWindowBounds(threadWindow.parent)
+    : readWindowState()
   const iconPath = getAppIconPath()
 
   const mainWindow = new BrowserWindow({
@@ -2060,8 +2172,8 @@ function createMainWindow(): BrowserWindow {
       ].hex,
     height: windowState.height,
     icon: existsSync(iconPath) ? iconPath : undefined,
-    minHeight: 640,
-    minWidth: 900,
+    minHeight: threadWindow ? THREAD_WINDOW_MIN_SIZE.height : 640,
+    minWidth: threadWindow ? THREAD_WINDOW_MIN_SIZE.width : 900,
     show: false,
     title: "Ditto",
     width: windowState.width,
@@ -2073,11 +2185,40 @@ function createMainWindow(): BrowserWindow {
     }),
   })
   desktopAppWebContents.add(mainWindow.webContents)
+  mainWindow.once("closed", () => {
+    if (
+      !BrowserWindow.getAllWindows().some(
+        (win) =>
+          !win.isDestroyed() && desktopAppWebContents.has(win.webContents)
+      )
+    ) {
+      messagesWeb.detach()
+    }
+  })
+
+  // Local opt-in only. The isolated preload sends only numeric timings.
+  if (
+    process.platform === "darwin" &&
+    existsSync(join(app.getPath("logs"), "agent-paint.enabled"))
+  ) {
+    mainWindow.webContents.ipc.handle(
+      "desktop:agent-paint",
+      (event, sample: unknown) => {
+        if (!trustedSender(event)) return
+        const message = formatAgentPaint(sample)
+        if (message) desktopLogger.log(message)
+      }
+    )
+    mainWindow.webContents.on("dom-ready", () => {
+      mainWindow.webContents.send("desktop:observe-agent-paint")
+    })
+  }
 
   // Keep the native window title independent of the web page's title.
   mainWindow.on("page-title-updated", (event) => event.preventDefault())
 
-  installWindowStatePersistence(mainWindow)
+  // A pop-out's size is its own; the main window's saved bounds stay put.
+  if (!threadWindow) installWindowStatePersistence(mainWindow)
 
   mainWindow.once("ready-to-show", () => {
     mainWindow.show()
@@ -2090,10 +2231,56 @@ function createMainWindow(): BrowserWindow {
     }
   )
 
-  void mainWindow.loadURL(desktopAppURL.toString())
+  void mainWindow.loadURL((threadWindow?.url ?? desktopAppURL).toString())
 
   return mainWindow
 }
+
+/** A pop-out opens offset from the window that asked for it. */
+function threadWindowBounds(parent?: BrowserWindow | null): {
+  height: number
+  width: number
+  x?: number
+  y?: number
+} {
+  const size = { ...THREAD_WINDOW_SIZE }
+  if (!parent || parent.isDestroyed()) return size
+  const bounds = parent.getBounds()
+  return { ...size, x: bounds.x + 48, y: bounds.y + 48 }
+}
+
+const threadWindows = new ThreadWindowRegistry<BrowserWindow>()
+
+ipcMain.handle("desktop:open-thread-window", (event, threadId: unknown) => {
+  if (!trustedSender(event)) return false
+  const id = normalizeThreadWindowId(threadId)
+  if (!id) return false
+  const existing = threadWindows.get(id)
+  if (existing) {
+    if (existing.isMinimized()) existing.restore()
+    existing.show()
+    existing.focus()
+    return true
+  }
+  const window = createMainWindow({
+    threadWindow: {
+      url: threadWindowURL(desktopAppURL, id),
+      parent: BrowserWindow.fromWebContents(event.sender),
+    },
+  })
+  threadWindows.set(id, window)
+  window.once("closed", () => threadWindows.delete(id, window))
+  return true
+})
+
+ipcMain.handle("desktop:passkey-settings", async (event) => {
+  if (!trustedSender(event) || !desktopAppWebContents.has(event.sender))
+    return false
+  const parent = BrowserWindow.fromWebContents(event.sender)
+  if (!parent) return false
+  const { openPasskeyWindow } = await import("./identity/passkeyWindow")
+  return openPasskeyWindow(parent, desktopReleaseChannel ?? "")
+})
 
 ipcMain.handle("desktop:open-external", async (event, url: unknown) => {
   if (!trustedSender(event)) return { error: "Unauthorized", ok: false }
@@ -2143,6 +2330,7 @@ ipcMain.handle("desktop:clear-auth-session", async (event) => {
     return { error: "Unauthorized desktop auth session cleanup", ok: false }
   }
 
+  endMessagesSession()
   let authSessionCleared = false
   try {
     await clearDesktopAuthProviderSessionData()
@@ -2368,6 +2556,59 @@ ipcMain.handle("desktop:browser-sign-in-cancel", (event) => {
   return { ok: true }
 })
 
+ipcMain.handle(
+  "desktop:google-messages-sending",
+  async (event, id: unknown, enabled: unknown) => {
+    const owner = messagesOwner
+    const valid = () =>
+      !quitting &&
+      trustedSender(event) &&
+      owner &&
+      messagesOwner === owner &&
+      owner === activeDesktopUid &&
+      messagesWeb.activeAccountId() === id
+    try {
+      if (typeof id !== "string" || typeof enabled !== "boolean" || !valid())
+        return false
+      if (enabled) {
+        const answer = await dialog.showMessageBox({
+          type: "question",
+          message: "Allow sending from Ditto?",
+          detail:
+            "You and authorized agents can send texts to any existing Google Messages chat on this account without another confirmation. Carrier charges may apply. Turn this off in Google Messages → Account.",
+          buttons: ["Cancel", "Allow sending"],
+          defaultId: 0,
+          cancelId: 0,
+          noLink: true,
+        })
+        if (answer.response !== 1 || !valid()) return false
+      }
+      messagesWeb.setSending(id, enabled)
+      return true
+    } catch {
+      return false
+    }
+  }
+)
+
+ipcMain.handle("desktop:google-messages-window", async (event) => {
+  if (
+    quitting ||
+    !trustedSender(event) ||
+    !messagesOwner ||
+    messagesOwner !== activeDesktopUid
+  )
+    return { ok: false }
+  try {
+    const ok = await messagesWindow.open(messagesOwner, (contents) => {
+      googleMessagesSignInWebContents.add(contents)
+    })
+    return { ok }
+  } catch {
+    return { ok: false }
+  }
+})
+
 // Google Messages Account pairing: opens an isolated in-memory sign-in window
 // and returns only the filtered Google auth cookies so the renderer can start
 // emoji pairing through Ditto's hosted backend (no AGPL code in Desktop).
@@ -2554,6 +2795,9 @@ if (hasSingleInstanceLock) {
     desktopUpdater = updater
     createAppMenu(updater?.check)
     createMainWindow()
+    // Warm Widevine CDM in the background after the main window is created so
+    // cold startup and offline launches are never blocked.
+    void ensureWidevineReady()
 
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) {

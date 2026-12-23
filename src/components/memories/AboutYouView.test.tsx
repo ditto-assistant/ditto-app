@@ -72,6 +72,9 @@ function mount(
     mode === "ready" ? { topics: TOPICS, facts, past } : undefined
   )
   state.controller = {
+    scope: () => "standard",
+    sovereign: () => false,
+    locked: () => false,
     enabled: () => mode !== "off",
     flagKnown: () => true,
     loading: () => mode === "loading",

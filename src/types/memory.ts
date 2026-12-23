@@ -106,6 +106,8 @@ export type MemoryMatchKind =
   | "fuzzy_match"
   | "entity_timeline"
   | "temporal_anchor"
+  | "taxonomic_match"
+  | "canonical_gloss"
 
 export interface DisambiguatedName {
   mention: string

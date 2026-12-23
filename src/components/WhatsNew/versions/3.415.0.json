@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Place the floating chat where you need it",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Move the floating chat out of the way",
+          "description": "Drag the header to reposition the floating chat over a full-screen artifact or browser. You can also move it with the arrow keys, reset its position with Home, and Ditto remembers your chosen spot across reloads."
+        }
+      ]
+    }
+  ]
+}

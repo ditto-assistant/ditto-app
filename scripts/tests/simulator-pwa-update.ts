@@ -21,13 +21,19 @@
  * within PWA_MAX_RELOAD_MS (10 s), even with a 60 s image in flight: the
  * outgoing worker drops its open fetches (public/update-sw.js) rather than
  * holding the update for them.
+ *
+ * The precache holds the app shell only, so the old-tab scenarios also check a
+ * page that first opens Settings after its build was replaced, and the offline
+ * ones that the shell still starts without a server. Those throw on failure.
  */
 import { createHash } from "node:crypto"
-import { readFile, stat } from "node:fs/promises"
+import { cp, mkdtemp, readFile, rm, stat } from "node:fs/promises"
 import { createServer, type ServerResponse } from "node:http"
 import type { AddressInfo } from "node:net"
+import { tmpdir } from "node:os"
 import { extname, join, resolve, sep } from "node:path"
 import { type BrowserContext, chromium, type Page } from "playwright"
+import { retainAssets } from "../release/retain-assets"
 
 const buildA = resolve(process.env.PWA_BUILD_A ?? "build-pwa-a")
 const buildB = resolve(process.env.PWA_BUILD_B ?? "build-pwa-b")
@@ -46,7 +52,16 @@ const slowImageMs = positiveNumber(process.env.PWA_SLOW_IMAGE_MS, 60_000)
 // per-worker deadline the original bug hit.
 const maxReloadMs = positiveNumber(process.env.PWA_MAX_RELOAD_MS, 10_000)
 
+// Build B as the deploy workflow publishes it: with A's retired chunks.
+const scratch = await mkdtemp(join(tmpdir(), "pwa-retained-"))
+const retainedB = join(scratch, "b")
+await cp(buildA, join(scratch, "a"), { recursive: true })
+await cp(buildB, retainedB, { recursive: true })
+retainAssets(join(scratch, "a"), join(scratch, "store"))
+retainAssets(retainedB, join(scratch, "store"))
+
 let current = buildA
+let serverDown = false
 const contentTypes: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -90,7 +105,12 @@ const send = async (response: ServerResponse, root: string, path: string) => {
 }
 
 const slowHits = new Map<string, number>()
+const served: { path: string; status: number }[] = []
 const server = createServer((request, response) => {
+  if (serverDown) {
+    request.socket.destroy()
+    return
+  }
   const url = new URL(request.url ?? "/", "http://harness.local")
   if (url.pathname === "/__slow-image") {
     // Stands in for a slow avatar or connector thumbnail: an image request
@@ -118,6 +138,9 @@ const server = createServer((request, response) => {
     response.on("close", () => clearTimeout(timer))
     return
   }
+  response.on("finish", () =>
+    served.push({ path: url.pathname, status: response.statusCode })
+  )
   void send(
     response,
     current,
@@ -178,6 +201,11 @@ const workerStates = (page: Page) =>
 /** Loads build A and makes sure its worker controls the page. */
 const openControlled = async (context: BrowserContext): Promise<Page> => {
   const page = await context.newPage()
+  await page.addInitScript(() =>
+    window.addEventListener("update-ready", () => {
+      ;(window as unknown as { __harnessReady: boolean }).__harnessReady = true
+    })
+  )
   await page.goto(`${origin}/`)
   await booted(page)
   await page.evaluate(() => navigator.serviceWorker.ready)
@@ -190,17 +218,26 @@ const openControlled = async (context: BrowserContext): Promise<Page> => {
   return page
 }
 
+/**
+ * Routine updates show no prompt (UpdateNotification.tsx), so wait for the
+ * update service's own event. Watching `registration.waiting` is not enough:
+ * the service may not have finished registering yet, and cannot apply it.
+ */
+const updateWaiting = (page: Page) =>
+  page.waitForFunction(
+    () => !!(window as unknown as { __harnessReady?: boolean }).__harnessReady,
+    null,
+    { timeout: 60_000 }
+  )
+
 /** Deploys build B and has the page discover it, as the 5 minute poll would. */
-const discoverUpdate = async (page: Page) => {
-  deploy(buildB)
+const discoverUpdate = async (page: Page, build = buildB) => {
+  deploy(build)
   await page.evaluate(async () => {
     const registration = await navigator.serviceWorker.getRegistration()
     await registration?.update()
   })
-  await page
-    .getByRole("button", { name: /Update now/ })
-    .first()
-    .waitFor({ state: "visible", timeout: 60_000 })
+  await updateWaiting(page)
 }
 
 const pressUpdate = async (page: Page): Promise<Outcome> => {
@@ -214,10 +251,8 @@ const pressUpdate = async (page: Page): Promise<Outcome> => {
     ;(window as unknown as { __harnessMark: boolean }).__harnessMark = true
   })
   const started = Date.now()
-  await page
-    .getByRole("button", { name: /Update now/ })
-    .first()
-    .click()
+  // What the update prompt and the idle update both run.
+  await page.evaluate(() => void window.__updateSW?.())
   let result: Outcome["result"] = "stuck"
   while (Date.now() - started < outcomeTimeoutMs) {
     await page.waitForTimeout(250)
@@ -309,6 +344,51 @@ const imageLoaded = (page: Page, key: string, timeout: number) =>
       () => false
     )
 
+const mark = (page: Page) =>
+  page.evaluate(() => {
+    ;(window as unknown as { __harnessMark: boolean }).__harnessMark = true
+  })
+const isMarked = (page: Page) =>
+  page.evaluate(
+    () => !!(window as unknown as { __harnessMark?: boolean }).__harnessMark
+  )
+
+/** Opens Settings > Billing, whose chunk no page loads before it is asked to. */
+const openSettings = async (page: Page) => {
+  await page
+    .getByRole("button", { name: /Account menu/ })
+    .first()
+    .click()
+  await page.getByText("Settings", { exact: true }).first().click()
+  await page.getByText("Billing", { exact: true }).first().click()
+}
+const settingsShown = (page: Page) =>
+  page
+    .getByText("Plans & usage", { exact: true })
+    .first()
+    .waitFor({ state: "visible", timeout: 20_000 })
+
+const DRAFT = "unsent words from the old tab"
+const check = (ok: boolean, message: string) => {
+  if (!ok) throw new Error(message)
+}
+
+/** Opens Settings in a page whose build is no longer the deployed one. */
+const settingsFromOldBuild = async (page: Page) => {
+  await mark(page)
+  const from = served.length
+  await openSettings(page)
+  await settingsShown(page)
+  check(await isMarked(page), "the old tab reloaded")
+  const chunk = served
+    .slice(from)
+    .find(({ path }) => /^\/assets\/Settings-[\w-]+\.js$/.test(path))
+  check(!!chunk, "Settings did not come from the host; nothing was tested")
+  const inB = await stat(join(buildB, chunk!.path)).catch(() => undefined)
+  check(!inB, `${chunk!.path} is also in build B; nothing was tested`)
+  log(`old tab loaded ${chunk!.path} -> ${chunk!.status}`)
+}
+
 type Scenario = (context: BrowserContext) => Promise<Outcome[]>
 
 const scenarios: Record<string, Scenario> = {
@@ -369,13 +449,100 @@ const scenarios: Record<string, Scenario> = {
     const page = await openControlled(context)
     const other = await openControlled(context)
     await discoverUpdate(page)
-    await other
-      .getByRole("button", { name: /Update now/ })
-      .first()
-      .waitFor({ state: "visible", timeout: 60_000 })
+    await updateWaiting(other)
     const first = await pressUpdate(page)
     const second = await pressUpdate(other)
     return [first, second]
+  },
+  /** A tab from before the deploy opens a feature it never loaded. */
+  async "old-tab-new-chunk"(context) {
+    const page = await openControlled(context)
+    await discoverUpdate(page, retainedB)
+    await settingsFromOldBuild(page)
+    return []
+  },
+  /** The same, once another tab has put the new worker in charge. */
+  async "old-tab-new-worker"(context) {
+    const page = await openControlled(context)
+    const other = await openControlled(context)
+    await discoverUpdate(page, retainedB)
+    const outcome = await pressUpdate(page)
+    await settingsFromOldBuild(other)
+    return [outcome]
+  },
+  /**
+   * The chunk is gone from the host too (a tab older than the grace period).
+   * The tab cannot stay on its build, so it must reload onto B by itself, with
+   * the unsent message intact.
+   */
+  async "old-tab-chunk-expired"(context) {
+    const page = await openControlled(context)
+    const composer = page.locator("[contenteditable=true], textarea").last()
+    await composer.click()
+    await page.keyboard.type(DRAFT)
+    // Past the composer's local-save debounce.
+    await page.waitForTimeout(1000)
+    deploy(buildB)
+    await mark(page)
+    await openSettings(page)
+    await page.waitForFunction(
+      () =>
+        !(window as unknown as { __harnessMark?: boolean }).__harnessMark &&
+        window.__dittoBooted === true,
+      null,
+      { timeout: 45_000 }
+    )
+    const main = await page
+      .locator('script[type="module"][src*="/assets/main-"]')
+      .getAttribute("src")
+    check(
+      !!(await stat(join(buildB, main ?? "?")).catch(() => undefined)),
+      `reloaded onto ${main}, which is not build B`
+    )
+    await page.goto(`${origin}/`)
+    await booted(page)
+    await page
+      .getByText(DRAFT)
+      .first()
+      .waitFor({ state: "visible", timeout: 15_000 })
+    return []
+  },
+  /** With no server: the shell starts, and a feature used before still opens. */
+  async "offline-visited"(context) {
+    const page = await openControlled(context)
+    await openSettings(page)
+    await settingsShown(page)
+    serverDown = true
+    await context.setOffline(true)
+    await page.goto(`${origin}/`)
+    await booted(page)
+    await openSettings(page)
+    await settingsShown(page)
+    return []
+  },
+  /** With no server, a feature never used is not mistaken for an update. */
+  async "offline-unvisited"(context) {
+    const page = await openControlled(context)
+    serverDown = true
+    await context.setOffline(true)
+    await page.reload()
+    await booted(page)
+    await mark(page)
+    await openSettings(page)
+    await page.waitForTimeout(5000)
+    const retry = page.getByRole("button", { name: "Reload Chat" })
+    await retry.waitFor({ state: "visible", timeout: 10_000 })
+    check(await isMarked(page), "the offline page reloaded itself")
+    check(
+      (await page.getByText("Update required").count()) === 0,
+      "the offline page said an update is required"
+    )
+    serverDown = false
+    await context.setOffline(false)
+    await retry.click()
+    await settingsShown(page)
+    check(await isMarked(page), "recovering reloaded the page")
+    return []
   },
 }
 
@@ -392,6 +559,7 @@ for (const name of selected) {
   const scenario = scenarios[name]
   if (!scenario) throw new Error(`unknown scenario ${name}`)
   deploy(buildA)
+  serverDown = false
   const context = await browser.newContext()
   try {
     const outcomes = await scenario(context)
@@ -411,6 +579,7 @@ for (const name of selected) {
 await browser.close()
 server.close()
 server6.close()
+await rm(scratch, { recursive: true, force: true })
 log("summary", JSON.stringify(summary))
 log(`scenarios=${selected.length} failed=${failed}`)
 process.exit(failed ? 1 : 0)

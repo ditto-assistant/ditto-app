@@ -2,17 +2,22 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { ErrorPaymentRequired } from "@/types/errors"
 import {
   answerSessionPrompt,
+  CHAT_SESSION_PROJECT,
   CommandCatalogSchema,
   commandUnavailable,
   filterCommands,
+  HarnessNameSchema,
   HostListSchema,
+  HostSessionStartResultSchema,
   isRemoteControlTierError,
   parseCommandInput,
   placementLabel,
   RemoteControlTierError,
   type SessionCommand,
   SessionControlSchema,
+  SessionModeSchema,
   sessionPath,
+  startHostSession,
   submitSessionTurn,
   SubmitTurnResponseSchema,
 } from "./sessionControl"
@@ -291,3 +296,55 @@ it.each(["running", "finished"])(
     expect(result).toEqual({ turnId: "already-admitted", status })
   }
 )
+
+describe("BYOS chat & hybrid session start schemas", () => {
+  beforeEach(() => {
+    mocks.fetchDittoAPIOrThrow.mockReset()
+  })
+
+  it("recognizes gemini alongside claude-code, codex and grok", () => {
+    for (const h of ["claude-code", "gemini", "grok", "codex"]) {
+      expect(HarnessNameSchema.parse(h)).toBe(h)
+    }
+    expect(SessionModeSchema.parse("chat")).toBe("chat")
+    expect(SessionModeSchema.parse("coding")).toBe("coding")
+  })
+
+  it("starts a BYOS chat session without a local project", async () => {
+    mocks.fetchDittoAPIOrThrow.mockResolvedValue({
+      threadId: "thread-gemini-1",
+      sessionId: "sess-gemini-1",
+      hostId: "host-1",
+      sessionMode: "chat",
+    })
+    const res = await startHostSession("host-1", {
+      harness: "gemini",
+      sessionMode: "chat",
+      project: CHAT_SESSION_PROJECT,
+      inference: "native",
+      prompt: "Check my schedule",
+      requestId: "11111111-1111-4111-8111-111111111111",
+    })
+    expect(HostSessionStartResultSchema.parse(res)).toEqual({
+      threadId: "thread-gemini-1",
+      sessionId: "sess-gemini-1",
+      hostId: "host-1",
+      sessionMode: "chat",
+    })
+    expect(mocks.fetchDittoAPIOrThrow).toHaveBeenCalledWith(
+      "/api/v5/hosts/host-1/sessions",
+      HostSessionStartResultSchema,
+      {
+        method: "POST",
+        body: {
+          harness: "gemini",
+          sessionMode: "chat",
+          project: "__ditto_chat__",
+          inference: "native",
+          prompt: "Check my schedule",
+          requestId: "11111111-1111-4111-8111-111111111111",
+        },
+      }
+    )
+  })
+})

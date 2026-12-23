@@ -370,13 +370,18 @@ export function completeComposioConnection(
   userId: string,
   slug: string,
   connectionId: string,
-  replyTarget?: ComposioReplyTarget
+  replyTarget?: ComposioReplyTarget,
+  scan?: "yes"
 ) {
   const query = replyTarget
     ? "?" +
       new URLSearchParams({
         replyThreadId: replyTarget.threadId,
         replyKG: replyTarget.kgID,
+        ...(slug === "googlecalendar" && scan ? { calendarScan: scan } : {}),
+        ...(slug === "gmail" && (scan || replyTarget.gmailScan)
+          ? { gmailScan: scan ?? replyTarget.gmailScan }
+          : {}),
       }).toString()
     : ""
   return fetchDittoAPI(
@@ -388,6 +393,7 @@ export function completeComposioConnection(
 
 /** Immutable chat destination captured before starting hosted authorization. */
 export interface ComposioReplyTarget {
+  gmailScan?: "yes" | "skip"
   threadId: string
   kgID: string
 }

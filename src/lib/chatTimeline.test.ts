@@ -624,3 +624,39 @@ describe("buildChatTimeline folded threads", () => {
     ])
   })
 })
+
+it("omits old completion receipts without hiding approvals, replies or ordinary messages", () => {
+  const receipt: Memory = {
+    ...memory("receipt", "2026-12-18"),
+    source: "notification",
+    agentSaved: true,
+    input: [
+      {
+        type: "text",
+        content:
+          "**Daily — Completed**\n\nReport\n[View run details](/settings/recipes?r=a&run=b)",
+      },
+    ],
+  }
+  const kept: Memory[] = [
+    {
+      ...receipt,
+      id: "approval",
+      input: [
+        {
+          type: "text",
+          content: receipt.input![0].content.replace(
+            "Completed",
+            "Waiting for your approval"
+          ),
+        },
+      ],
+    },
+    { ...receipt, id: "mine", source: "chat" },
+    { ...receipt, id: "reply", output: [{ type: "text", content: "reply" }] },
+  ]
+  expect(buildChatTimeline([receipt, ...kept], [])).toEqual(
+    buildChatTimeline(kept, [])
+  )
+  expect(buildChatTimeline([receipt], [])).toEqual([])
+})

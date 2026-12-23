@@ -307,7 +307,6 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
   const [category, setCategory] = createSignal<FileCategory>("recents")
   const [agentFilter, setAgentFilter] = createSignal<string | null>(null)
   const [sourceFilter, setSourceFilter] = createSignal<FileSourceFilter>("all")
-  const [sort, setSort] = createSignal<FileSort>("date")
   const [selectedArtifact, setSelectedArtifact] =
     createSignal<AgentArtifact | null>(null)
   const [previewTarget, setPreviewTarget] =
@@ -364,13 +363,22 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
   >(new Set())
   const [libraryPreferences, setLibraryPreferences] =
     createSignal<LibraryPreferences>(readLibraryPreferences())
-  const saveLibraryPreferences = (next: LibraryPreferences): void => {
-    if (!writeLibraryPreferences(next)) {
+  const updateLibraryPreferences = (
+    update: (current: LibraryPreferences) => LibraryPreferences
+  ): void => {
+    let saved = true
+    setLibraryPreferences((current) => {
+      const next = update(current)
+      saved = writeLibraryPreferences(next)
+      return next
+    })
+    if (!saved) {
       toast.error("Could not save your Library view on this device.")
     }
-    // The choice still applies for this session even if storage refused it.
-    setLibraryPreferences(next)
   }
+  const sort = (): FileSort => libraryPreferences().sort ?? "date"
+  const selectSort = (nextSort: FileSort): void =>
+    updateLibraryPreferences((current) => ({ ...current, sort: nextSort }))
   const toggleTypeFilter = (type: LibraryTypeFilter): void => {
     const next = new Set(typeFilter())
     if (next.has(type)) next.delete(type)
@@ -483,13 +491,26 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
   // client-side makes a full page look short and a category look empty while
   // matching rows sit behind the cursor — an account whose newest 200 files
   // are all text would see an empty Images tab despite owning hundreds.
+  // Keep local matches responsive without sending every prefix to the server.
+  const [settledSearch, setSettledSearch] = createSignal("")
+  const searchTerm = () => (category() === "projects" ? "" : query().trim())
+  const settling = () => !!searchTerm() && searchTerm() !== settledSearch()
+  createEffect(searchTerm, (term) => {
+    if (!term) {
+      setSettledSearch("")
+      return
+    }
+    const timer = setTimeout(() => setSettledSearch(term), 250)
+    return () => clearTimeout(timer)
+  })
   const artifactsQuery = useRecentArtifactsInfinite({
-    enabled: directoryActive,
+    enabled: () => directoryActive() && !settling(),
     pageSize: () => 100,
     // Legacy standalone apps were stored at apps/*.html without projectDir.
     // Ask narrowly for that path family; the user's Projects search remains a
     // local filter over the resulting app rows and aggregated projects.
-    query: () => (category() === "projects" ? "apps/" : query().trim()),
+    query: () =>
+      category() === "projects" ? "apps/" : searchTerm() ? settledSearch() : "",
     // Mirrors artifactMatchesCategory exactly. "doc" is the server's name
     // for that function's default branch: not an image, not audio, not a
     // bookmark or memory.
@@ -679,6 +700,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
   })
 
   const unknownArtifactOwnerIds = createMemo(() => {
+    if (chatAgentsQuery.isPending) return []
     const known = new Set(baseAgentRoster().map((agent) => agent.id))
     return [
       ...new Set(
@@ -1024,6 +1046,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
 
   /** True while pages are being pulled purely to satisfy a client-side filter. */
   const filterDraining = () =>
+    !settling() &&
     clientSideFilterActive() &&
     !artifactsQuery.isError &&
     !(driveListingActive() && library.isError()) &&
@@ -1049,11 +1072,9 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
   )
 
   const categoryPending = () =>
-    category() === "projects"
-      ? projectsQuery.isPending ||
-        artifactsQuery.isPending ||
-        artifactsQuery.isPending
-      : artifactsQuery.isPending
+    settling() ||
+    artifactsQuery.isPending ||
+    (category() === "projects" && projectsQuery.isPending)
   const categoryError = () =>
     category() === "projects"
       ? projectsQuery.isError || artifactsQuery.isError
@@ -1630,7 +1651,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
         // applies until one is made on this device.
         layout: () => libraryPreferences().layout ?? preferences().layout,
         selectLayout: (layout) =>
-          saveLibraryPreferences({ ...libraryPreferences(), layout }),
+          updateLibraryPreferences((current) => ({ ...current, layout })),
         starredOnly,
         setStarredOnly,
         isStarred,
@@ -1673,7 +1694,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
         selectCategory,
         selectAgentFilter: setAgentFilter,
         selectSourceFilter: setSourceFilter,
-        selectSort: setSort,
+        selectSort,
         recentAccessedAt,
         openArtifact,
         openArtifactById,
@@ -1690,13 +1711,14 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
         closeAppDomains,
         createDocument,
         openUploadPicker,
-        hasMoreFiles: () => !!artifactsQuery.hasNextPage,
+        hasMoreFiles: () => !settling() && !!artifactsQuery.hasNextPage,
         loadingMoreFiles: () => artifactsQuery.isFetchingNextPage,
         // Explicit, not automatic. The old surface auto-paged to exhaustion,
         // which is how a 1000-row page per agent turned into the burst this
         // change exists to remove; the user asks for more rows instead.
         loadMoreFiles: () => {
           if (
+            !settling() &&
             artifactsQuery.hasNextPage &&
             !artifactsQuery.isFetchingNextPage
           ) {
@@ -1722,7 +1744,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
         },
         showHidden: () => libraryPreferences().showHidden,
         setShowHidden: (showHidden) =>
-          saveLibraryPreferences({ ...libraryPreferences(), showHidden }),
+          updateLibraryPreferences((current) => ({ ...current, showHidden })),
       }}
     >
       {props.children}

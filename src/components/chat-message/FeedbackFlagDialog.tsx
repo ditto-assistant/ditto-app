@@ -1,3 +1,4 @@
+import { useMessageBack } from "./useMessageBack"
 import { Flag } from "@/components/shell/AppIcons"
 import { Component, createSignal, For } from "solid-js"
 import { Button } from "@/components/ui/button"
@@ -29,6 +30,7 @@ const FLAG_REASON_OPTIONS: { value: FeedbackFlagReason; label: string }[] = [
 ]
 
 const FeedbackFlagDialog: Component<FeedbackFlagDialogProps> = (props) => {
+  useMessageBack(() => props.open)
   const t = useT()
   const [selectedReason, setSelectedReason] =
     createSignal<FeedbackFlagReason>("inappropriate")

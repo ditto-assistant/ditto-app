@@ -71,6 +71,32 @@ export function formatCredits(creditUnits?: number, t?: TranslateFn): string {
 }
 
 /**
+ * Formats remaining duration until the next weekly reset (Monday 00:00 UTC),
+ * e.g. "3d 4h", "5h 20m", "18m", or "<1m".
+ */
+export function formatTimeUntilReset(
+  resetAtIso: string,
+  now: Date = new Date()
+): string {
+  const targetMs = Date.parse(resetAtIso)
+  if (Number.isNaN(targetMs)) return ""
+  const diffMs = targetMs - now.getTime()
+  if (diffMs <= 0) return ""
+  const totalMinutes = Math.floor(diffMs / 60_000)
+  if (totalMinutes < 1) return "<1m"
+  const days = Math.floor(totalMinutes / (60 * 24))
+  const hours = Math.floor((totalMinutes % (60 * 24)) / 60)
+  const minutes = totalMinutes % 60
+  if (days > 0) {
+    return hours > 0 ? `${days}d ${hours}h` : `${days}d`
+  }
+  if (hours > 0) {
+    return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`
+  }
+  return `${minutes}m`
+}
+
+/**
  * Format a single message's cost (same unit as user.balance: 1e9 credits =
  * $1). Per-message costs are usually sub-cent, so unlike formatDollarBalance
  * this keeps enough precision to be meaningful: >= $0.01 uses 2 decimals,

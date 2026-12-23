@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Get mention suggestions ready sooner",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Prepare mentions as you open the composer",
+          "description": "Desktop now starts looking up mention suggestions when you open the editor, so they can be ready sooner as you write. App resources also arrive in larger blocks to make desktop loading more efficient."
+        }
+      ]
+    }
+  ]
+}

@@ -269,6 +269,9 @@ describe("SecretsTabContent", () => {
     // button, because none of them mean anything yet.
     mocks.state.configured = false
     render(() => <SecretsTabContent />)
+    expect(screen.queryByText("Create your vault")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Set up Secrets" }))
+    flush()
     expect(screen.getByText("Create your vault")).toBeInTheDocument()
     expect(screen.queryByText("Active unlocks")).not.toBeInTheDocument()
   })
@@ -283,6 +286,8 @@ describe("SecretsTabContent", () => {
       return { recoveryCode: `ditto_rec_${"a".repeat(64)}` }
     })
     render(() => <SecretsTabContent />)
+    fireEvent.click(screen.getByRole("button", { name: "Set up Secrets" }))
+    flush()
     fireEvent.input(screen.getByLabelText("Choose a passphrase"), {
       target: { value: "Synthetic handoff passphrase" },
     })

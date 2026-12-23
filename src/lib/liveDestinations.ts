@@ -185,6 +185,12 @@ const TAB_DESTINATIONS: Record<
       "graphs",
     ],
   },
+  "email-sequences": {
+    label: "Email sequences",
+    description:
+      "Cold email outreach from your own Google inboxes, with an approval queue.",
+    aliases: ["cold email", "outreach", "email outreach", "sequences"],
+  },
   workflows: {
     label: "Workflows",
     description: "Scheduled and one-time automations and recipes.",
@@ -511,6 +517,7 @@ const ROUTE_PREFIXES = [
   "/agent/claim",
   "/apps/invite",
   "/companies/join",
+  "/build",
   "/apps/tryout",
   "/graphs/transfers",
   "/kg/claim",
@@ -573,7 +580,7 @@ export function currentLiveSurfaceKey(state: LiveShellState): string {
       // are opened with open_agent); `activeAgentId` names it.
       return state.mainChat ? "chat.main" : "chat"
     default:
-      // friends, temporary, browser, studio
+      // friends, temporary, browser, studio, todos
       return state.surface
   }
 }

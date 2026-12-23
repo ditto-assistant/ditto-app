@@ -12,6 +12,7 @@ node_modules/
 
 # production
 /build
+/.retained-assets/
 /apps/auth/dist/
 
 # misc
@@ -82,3 +83,9 @@ pglite-debug.log
 /release/
 /desktop/runtime/native/
 /desktop/runtime/tests/fixtures/acp-mock-agent.mjs
+
+/dist/share/
+
+# TLA-ts failure trace dumps
+Program_TTrace_*.tla
+Program_TTrace_*.bin

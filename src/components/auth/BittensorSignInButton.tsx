@@ -93,7 +93,7 @@ export function BittensorSignInButton(props: {
     <Show when={available()}>
       <Button
         variant="outline"
-        class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
+        class="mb-2 min-h-12 w-full rounded-md border-border bg-input font-semibold shadow-none"
         aria-label={t(msg("Sign in with TAO"))}
         disabled={props.disabled}
         onClick={() => {
@@ -103,7 +103,12 @@ export function BittensorSignInButton(props: {
         data-testid="bittensor-sign-in"
       >
         <SiTao class="h-4 w-4" aria-hidden="true" />
-        <T>Sign in with TAO</T>
+        <span>
+          <T>Sign in with TAO</T>
+          <span class="block text-xs font-normal text-muted-foreground">
+            <T>Sign a message. No payment.</T>
+          </span>
+        </span>
       </Button>
       <Dialog open={open()} onOpenChange={handleOpenChange}>
         <DialogContent class="sm:max-w-md">

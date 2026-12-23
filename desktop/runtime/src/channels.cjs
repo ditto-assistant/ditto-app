@@ -8,6 +8,7 @@ const readline = require("node:readline");
 const QRCode = require("qrcode");
 const { imessageText } = require("./imessage-text.cjs");
 const { LocalSlackReader } = require("./local-slack.cjs");
+const { GoogleMessagesWebChannel } = require("./google-messages-web-channel.cjs");
 const { GoogleMessagesChannel } = require("./google-messages-channel.cjs");
 const { LinkedInChannel } = require("./linkedin-channel.cjs");
 const {
@@ -38,6 +39,8 @@ const SAFE_DIAGNOSTIC_CODES = new Set([
 ]);
 
 function classifyDiagnosticError(code, rawMessage) {
+  if (typeof rawMessage === "string" && /"code"\s*:\s*40333\b/.test(rawMessage))
+    return "discord_blocked_40333";
   const cleanCode = typeof code === "string" ? code.trim().toLowerCase() : "";
   if (SAFE_DIAGNOSTIC_CODES.has(cleanCode)) return cleanCode;
   const raw = typeof rawMessage === "string" ? rawMessage : "";
@@ -408,7 +411,22 @@ class LocalChannels {
         )
           onEvent({ service, ...message });
       },
-      onDiagnostic: (diagnostic) => writeDiagnostic(service, diagnostic),
+      onDiagnostic: (diagnostic) => {
+        writeDiagnostic(service, diagnostic);
+        if (service === "discord" && diagnostic.method === "connection.restore") {
+          // A successful RPC can still return connected:false. An empty
+          // account list alone is not evidence of a failed sign-in.
+          const reason = diagnostic.connected
+            ? "success"
+            : diagnostic.code || diagnostic.detailCode ||
+              (diagnostic.outcome === "ok" ? "disconnected" : "other");
+          try {
+            onEvent({ service, event: "connection.restore_result", data: { reason } });
+          } catch {
+            // A closing renderer must not interrupt the restore RPC.
+          }
+        }
+      },
       onExit: () => {
         if (service === "discord") {
           this.invalidateDiscordCaptcha();
@@ -446,6 +464,13 @@ class LocalChannels {
             onEvent: gmHooks.onEvent,
           })
         : null);
+    if (options?.googleMessagesDeps?.webConnector) {
+      this.googleMessages = new GoogleMessagesWebChannel(
+        this.googleMessages,
+        options.googleMessagesDeps.webConnector,
+        gmHooks.onEvent,
+      );
+    }
     const liHooks = hooks("linkedin");
     this.linkedin =
       options?.linkedin ||
@@ -831,8 +856,9 @@ class LocalChannels {
         throw new Error("Multi-account login is not yet available for googlemessages.");
       }
       this.invalidateConversations(service);
-      const method =
-        options && typeof options === "object" && options.method === "qr" ? "qr" : "google";
+      if (options?.method === "web" && !(this.googleMessages instanceof GoogleMessagesWebChannel))
+        throw new Error("Google Messages web pairing is unavailable.");
+      const method = options?.method === "web" ? "web" : options?.method === "qr" ? "qr" : "google";
       return this.googleMessages.startLogin({ method });
     }
     if (service === "linkedin") {
@@ -926,7 +952,7 @@ class LocalChannels {
     if (service === "googlemessages") {
       this.invalidateConversations(service);
       this.loginCodes.delete(service);
-      return this.googleMessages ? this.googleMessages.logout() : { connected: false };
+      return this.googleMessages ? this.googleMessages.logout(accountId) : { connected: false };
     }
     if (service === "linkedin") {
       this.invalidateConversations(service);
@@ -1001,7 +1027,10 @@ class LocalChannels {
     const safeAccountId = validateAccountId(accountId);
     const key = safeAccountId ? this.mux.cacheKey(service, safeAccountId) : service;
     const cached = this.cache.get(key);
-    if (cached && Date.now() - cached.at < 15000) return cached.value;
+    const webSession = service === "googlemessages" && this.googleMessages instanceof GoogleMessagesWebChannel &&
+      (this.googleMessages.web.active() || safeAccountId.startsWith("gm-web-"));
+    if (!webSession &&
+        cached && Date.now() - cached.at < 15000) return cached.value;
     const serviceAuthVersion = this.serviceAuthVersions.get(service) || 0;
     const scopedVersion = this.conversationVersions.get(key) || 0;
     const scopedCacheVersion = this.cacheVersions.get(key) || 0;
@@ -1049,7 +1078,7 @@ class LocalChannels {
     // Only populate the short-lived cache if no directory/message event invalidated
     // this key while the request was in flight; still return the fetched rows.
     if (
-      scopedCacheVersion === (this.cacheVersions.get(key) || 0) &&
+      !webSession && scopedCacheVersion === (this.cacheVersions.get(key) || 0) &&
       serviceCacheVersion === (this.serviceCacheVersions.get(service) || 0)
     ) {
       this.cache.set(key, { at: Date.now(), value });
@@ -1174,6 +1203,8 @@ class LocalChannels {
       if (typeof actionId !== "string" || !/^[a-f0-9-]{36}$/i.test(actionId))
         throw new Error("A local send needs a stable intent identity.");
       return this.googleMessages.send(conversationId, text, actionId, {
+        accountId: safeAccountId,
+        beforeSend: options?.beforeSend,
         attachmentPaths,
         attachments,
       });

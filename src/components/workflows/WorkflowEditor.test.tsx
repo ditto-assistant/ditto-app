@@ -550,6 +550,29 @@ const planReply = (over: Record<string, unknown>) => ({
   },
 })
 
+describe("a description typed before backing out", () => {
+  it("is put back in the box and reported as it changes", () => {
+    const onDescription = vi.fn()
+    render(() => (
+      <WorkflowEditor
+        seedPrompt="Email me on Mondays"
+        onDescription={onDescription}
+        onDone={() => {}}
+      />
+    ))
+    flush()
+    const box = screen.getByLabelText<HTMLTextAreaElement>(
+      "Describe it, and Ditto drafts it"
+    )
+    expect(box.value).toBe("Email me on Mondays")
+    expect(onDescription).toHaveBeenLastCalledWith("Email me on Mondays")
+
+    fireEvent.input(box, { target: { value: "Email me on Fridays" } })
+    flush()
+    expect(onDescription).toHaveBeenLastCalledWith("Email me on Fridays")
+  })
+})
+
 describe("the plan comes first", () => {
   it("shows the plan and fills in the schedule while the steps are written", async () => {
     const steps = deferred<unknown>()
@@ -980,6 +1003,15 @@ describe("the plan comes first", () => {
     expect(
       screen.getByRole("button", { name: "Create workflow" }).parentElement
     ).not.toHaveClass("hidden")
+  })
+
+  it("lands focus on its title when it opens in place of what opened it", async () => {
+    render(() => <WorkflowEditor onDone={() => {}} />)
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", { name: "New workflow" })
+      )
+    )
   })
 
   it("reads a draft opened again as a new workflow still to create", () => {

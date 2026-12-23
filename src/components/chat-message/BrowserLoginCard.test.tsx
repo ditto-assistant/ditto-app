@@ -70,7 +70,8 @@ vi.mock("./BrowserSessionCard", () => ({
   BrowserSessionCard: () => <div data-testid="live-view" />,
 }))
 
-import { BrowserLoginCard, parseBrowserLoginResult } from "./BrowserLoginCard"
+import { BrowserLoginCard } from "./BrowserLoginCard"
+import { parseBrowserLoginResult } from "./browserLoginCardProtocol"
 
 const renderCard = (raw: Record<string, unknown>) => {
   const result = parseBrowserLoginResult(raw)
@@ -101,6 +102,63 @@ describe("BrowserLoginCard", () => {
     mocks.report.mockReset()
     mocks.requestSettings.mockReset()
     mocks.keyring = { configured: true }
+  })
+
+  it("binds the site and limits access when unlocking the named login for this chat and resumes the agent", async () => {
+    mocks.unlock.mockResolvedValue({ ok: { id: "g1" } })
+    renderCard({
+      ...session,
+      kind: "browser_login_unlock",
+      status: "unlock_required",
+      host: "example.com",
+      login: "EXAMPLE_LOGIN",
+      scope: "work",
+      sessionKind: "browser_site",
+      sessionId: "example.com|" + "a".repeat(64),
+    })
+    fireEvent.input(screen.getByLabelText("Vault passphrase"), {
+      target: { value: "pass phrase" },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: /unlock/i }))
+    await waitFor(() =>
+      expect(mocks.report).toHaveBeenCalledWith(
+        "approved",
+        "Unlocked EXAMPLE_LOGIN"
+      )
+    )
+    expect(mocks.forPage).toHaveBeenCalledWith("https://example.com")
+    expect(mocks.unlock).toHaveBeenCalledWith({
+      sessionKind: "browser_site",
+      sessionId: "example.com|" + "a".repeat(64),
+      passphrase: "pass phrase",
+      scope: "work",
+      ttlSeconds: 14400,
+      names: ["EXAMPLE_LOGIN"],
+    })
+    expect(screen.getByTestId("live-view")).toBeTruthy()
+  })
+
+  it("rejects a grant for another site", async () => {
+    mocks.unlock.mockResolvedValue({ ok: { id: "g1" } })
+    renderCard({
+      ...session,
+      kind: "browser_login_unlock",
+      status: "unlock_required",
+      host: "example.com",
+      login: "EXAMPLE_LOGIN",
+      scope: "work",
+      sessionKind: "browser_site",
+      sessionId: "other.com|" + "a".repeat(64),
+    })
+    fireEvent.input(screen.getByLabelText("Vault passphrase"), {
+      target: { value: "pass phrase" },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: /unlock/i }))
+    await Promise.resolve()
+    expect(mocks.forPage).not.toHaveBeenCalled()
+    expect(mocks.unlock).not.toHaveBeenCalled()
   })
 
   it("unlocks only the named login for this chat and resumes the agent", async () => {

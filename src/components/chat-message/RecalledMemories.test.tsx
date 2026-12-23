@@ -369,4 +369,38 @@ describe("RecalledMemories", () => {
     expect(pills[1]).not.toHaveTextContent("Timeline anchor")
     expect(pills[1]).not.toHaveTextContent("→")
   })
+
+  it("renders taxonomic_match and canonical_gloss provenance badges cleanly", () => {
+    const part: ContentV2 = {
+      type: "seed_memories",
+      content: JSON.stringify({
+        memories: [
+          {
+            pairID: "tax-1",
+            preview: "Booked a tasting in Bordeaux",
+            matchKind: "taxonomic_match",
+            bridgeTerm: "wine region",
+          },
+          {
+            pairID: "gloss-1",
+            preview: "Order 5 kg of Cu wire",
+            matchKind: "canonical_gloss",
+            bridgeTerm: "copper",
+          },
+        ],
+      }),
+    }
+
+    render(() => <RecalledMemories parts={[part]} starting={false} />)
+    const pills = screen.getAllByTestId("recalled-memory-pill")
+    expect(pills).toHaveLength(2)
+
+    expect(pills[0]).toHaveAttribute("data-match-kind", "taxonomic_match")
+    expect(pills[0]).toHaveTextContent("Category match")
+    expect(pills[0].getAttribute("title")).toContain("wine region")
+
+    expect(pills[1]).toHaveAttribute("data-match-kind", "canonical_gloss")
+    expect(pills[1]).toHaveTextContent("Alternate form")
+    expect(pills[1].getAttribute("title")).toContain("copper")
+  })
 })

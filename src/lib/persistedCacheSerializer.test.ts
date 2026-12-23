@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import {
   deserializePersistedCache,
   serializePersistedCache,
+  serializeQuerySnapshot,
 } from "./persistedCacheSerializer"
 
 describe("persisted cache serializer", () => {
@@ -71,5 +72,58 @@ describe("persisted cache serializer", () => {
       serializePersistedCache({ at: new Date(Number.NaN) })
     )
     expect(restored.at).toBeNull()
+  })
+})
+
+describe("cooperative query snapshots", () => {
+  it("matches DPC1 for nested dates, separators, and repeated values", async () => {
+    const entry = {
+      data: [new Date(4000), { toJSON: () => ({ d: new Date(99) }) }],
+      title: '😃 "queries":[]\\n',
+    }
+    const client = {
+      timestamp: 1,
+      buster: "b",
+      clientState: { mutations: [], queries: [entry, null, entry] },
+    }
+    expect(await serializeQuerySnapshot(client, () => true)).toEqual(
+      serializePersistedCache(client)
+    )
+    const extra = { ...client, meta: { queries: [] } }
+    expect(await serializeQuerySnapshot(extra, () => true)).toEqual(
+      serializePersistedCache(extra)
+    )
+  })
+  it("abandons work on account change between slices", async () => {
+    const later = vi.fn(() => 2)
+    let time = 0
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => time)
+    const queries = [
+      {
+        get data() {
+          time = 6
+          return 1
+        },
+      },
+      {
+        get data() {
+          return later()
+        },
+      },
+    ]
+    const yieldTask = vi.fn(async () => {})
+    try {
+      expect(
+        await serializeQuerySnapshot(
+          { clientState: { queries } },
+          () => false,
+          yieldTask
+        )
+      ).toBe("")
+      expect(yieldTask).toHaveBeenCalledOnce()
+      expect(later).not.toHaveBeenCalled()
+    } finally {
+      clock.mockRestore()
+    }
   })
 })

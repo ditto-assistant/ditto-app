@@ -12,6 +12,13 @@ import {
 } from "@/lib/xWriteClient"
 import { XWriteApprovalCard } from "./XWriteApprovalCard"
 
+vi.mock("@/hooks/useFeatures", () => ({ useFeature: () => () => true }))
+vi.mock("@/hooks/useMediaQuery", () => ({ useMediaQuery: () => () => true }))
+const browserMock = vi.hoisted(() => vi.fn())
+vi.mock("@/lib/dockedBrowserState", () => ({
+  dockedBrowserOpen: () => false,
+  openDockedBrowser: browserMock,
+}))
 const outcomeMock = vi.hoisted(() => vi.fn())
 vi.mock("./cardOutcome", () => ({
   useCardOutcome: () => outcomeMock,
@@ -156,6 +163,7 @@ describe("XWriteApprovalCard", () => {
 
     await waitFor(() => expect(executeSpy).toHaveBeenCalledTimes(1))
     expect(executeSpy).toHaveBeenCalledWith({
+      senderAccountId: "424242",
       proposalId: "prop-ui-1",
       action: "create_post",
       text: "Final user-edited tweet!",
@@ -918,4 +926,134 @@ describe("XWriteApprovalCard", () => {
       authSpy.mockRestore()
     }
   })
+
+  it("preselects the requested sender and submits the account chosen on this reply", async () => {
+    const status = makeStatus()
+    const accounts = [
+      { ...status.account!, policy: status.policy },
+      { id: "222", username: "team", name: "Team", policy: status.policy },
+    ]
+    const execute = vi.fn(async () => ({
+      ok: true as const,
+      value: { action: "reply_post" as const, postId: "777" },
+    }))
+    const adapter: XWriteBridgeAdapter = {
+      getStatus: async () => ({ ...status, accounts }),
+      execute,
+    }
+    const proposal = fixture({
+      action: "reply_post",
+      toolName: "x_reply_post",
+      targetPostId: "123456",
+      targetAccount: "@Team",
+    })
+    render(() => (
+      <XWriteApprovalCard
+        proposal={proposal}
+        executeOptions={{ adapter }}
+        persistence={{
+          loadStatus: async () => "pending",
+          saveStatus: async () => {},
+        }}
+      />
+    ))
+    const picker = await screen.findByRole("combobox")
+    expect((picker as HTMLSelectElement).value).toBe("222")
+    fireEvent.change(picker, { target: { value: "424242" } })
+    flush()
+    fireEvent.click(screen.getByTestId("x-write-approve-button"))
+    await waitFor(() =>
+      expect(execute).toHaveBeenCalledWith(
+        expect.objectContaining({
+          senderAccountId: "424242",
+          targetPostId: "123456",
+        })
+      )
+    )
+  })
+
+  it.each([false, true])(
+    "offers a user-initiated composer for explicit reply 404s (restored %s)",
+    async (restored) => {
+      vi.stubGlobal("dittoDesktop", {
+        localBrowser: {
+          dockOpen: vi.fn(),
+          dockStatus: async () => ({ ok: true, value: { dockEnabled: true } }),
+        },
+      })
+      browserMock.mockClear()
+      const message = restored
+        ? "X rejected the request: HTTP 404"
+        : "X rejected the request: HTTP 404 [POST api.x.com/graphql CreateTweet, attempt 1, JSON, X code 34]"
+      const execute = vi.fn(async () => ({
+        ok: false as const,
+        code: "x_api_error",
+        message,
+      }))
+      const adapter: XWriteBridgeAdapter = {
+        getCapabilities: async () => ({
+          ok: true,
+          capabilities: {
+            browserReplySupported: true,
+            encryptedDmSupported: false,
+          },
+        }),
+        getStatus: async () => makeStatus(),
+        execute,
+        getProposalStatus: async (proposalId) => ({
+          ok: true,
+          status: { proposalId, executed: false, outcome: "pending" },
+        }),
+      }
+      const proposal = fixture({
+        action: "reply_post",
+        toolName: "x_reply_post",
+        targetPostId: "2130000000000000001",
+      })
+      render(() => (
+        <XWriteApprovalCard
+          proposal={restored ? { ...proposal, status: "failed" } : proposal}
+          executeOptions={{ adapter }}
+          persistence={{
+            loadStatus: async () =>
+              restored
+                ? {
+                    status: "failed",
+                    outcome: "failed",
+                    errorCode: "x_api_error",
+                    error: message,
+                  }
+                : "pending",
+            saveStatus: async () => {},
+          }}
+        />
+      ))
+      if (!restored) {
+        const btn = screen.getByTestId(
+          "x-write-approve-button"
+        ) as HTMLButtonElement
+        await waitFor(() => expect(btn.disabled).toBe(false))
+        expect(screen.queryByText("Finish on X")).toBeNull()
+        fireEvent.click(btn)
+      }
+      const link = await screen.findByRole("link", { name: "Finish on X" })
+      expect(screen.getByText(/Ditto Browser will switch/)).toBeTruthy()
+      const edited = "a & b + c? #idea 🚀"
+      fireEvent.input(screen.getByTestId("x-write-draft-textarea"), {
+        target: { value: edited },
+      })
+      flush()
+      const url = new URL((link as HTMLAnchorElement).href)
+      expect(url.origin + url.pathname).toBe("https://x.com/intent/post")
+      expect(url.searchParams.get("text")).toBe(edited)
+      expect(url.searchParams.get("in_reply_to")).toBe("2130000000000000001")
+      expect(browserMock).not.toHaveBeenCalled()
+      fireEvent.click(
+        screen.getByRole("button", { name: "Open in Ditto Browser" })
+      )
+      await waitFor(() => expect(browserMock).toHaveBeenCalledWith(url.href))
+      vi.unstubAllGlobals()
+      expect(execute).toHaveBeenCalledTimes(restored ? 0 : 1)
+    }
+  )
 })

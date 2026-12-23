@@ -18,6 +18,8 @@
  * SendMessage depends on 14+ hooks, each backed by context providers.
  * This avoids needing to construct a full provider tree.
  */
+import { InlineVoiceRecorder } from "@/components/lazyVoiceRecorder"
+import { preloadComposerRichEditor } from "@/components/composer/ComposerEditor"
 import {
   cleanup,
   fireEvent as dispatchEvent,
@@ -28,7 +30,15 @@ import {
 } from "@solidjs/testing-library"
 import { createSignal, flush, Loading, omit, untrack } from "solid-js"
 import { Dynamic } from "@solidjs/web"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest"
 import { QueryClient } from "@tanstack/solid-query"
 import type { ChatAgent } from "@/api/chatAgents"
 import { ChatCommandError, type ChatSocketEvent } from "@/api/chatSocket"
@@ -117,20 +127,28 @@ const spaceMentionsFeature = vi.hoisted(() => ({ enabled: false }))
 const composerScrollFollowFeature = vi.hoisted(() => ({ enabled: false }))
 const finishedStreamDraftGuardFeature = vi.hoisted(() => ({ enabled: false }))
 const composerSingleSendGuardFeature = vi.hoisted(() => ({ enabled: false }))
+const walletCheckout = vi.hoisted(() => ({ enabled: false }))
+vi.mock("./TaoCheckout", () => ({
+  default: (props: { resume: () => void }) => (
+    <button onClick={props.resume}>Continue chatting</button>
+  ),
+}))
 const resolveMockFeature = (key: string) =>
-  key === "code_task_followups"
-    ? localCards.codeFollowups
-    : (key === "chat_placement" && homePlacement.enabled) ||
-      (key === "bittensor_inference" && bittensorInference.enabled) ||
-      (key === "agent_mentions" && agentMentionsFeature.enabled) ||
-      (key === "space_mentions" && spaceMentionsFeature.enabled) ||
-      (key === "composer_scroll_follow" &&
-        composerScrollFollowFeature.enabled) ||
-      (key === "composer_finished_stream_draft_guard" &&
-        finishedStreamDraftGuardFeature.enabled) ||
-      (key === "composer_single_send_guard" &&
-        (composerSingleSendGuardFeature.enabled ||
-          mockComposerSingleSendGuardEnabled[0]()))
+  key === "chain_gamma_credits"
+    ? walletCheckout.enabled
+    : key === "code_task_followups"
+      ? localCards.codeFollowups
+      : (key === "chat_placement" && homePlacement.enabled) ||
+        (key === "bittensor_inference" && bittensorInference.enabled) ||
+        (key === "agent_mentions" && agentMentionsFeature.enabled) ||
+        (key === "space_mentions" && spaceMentionsFeature.enabled) ||
+        (key === "composer_scroll_follow" &&
+          composerScrollFollowFeature.enabled) ||
+        (key === "composer_finished_stream_draft_guard" &&
+          finishedStreamDraftGuardFeature.enabled) ||
+        (key === "composer_single_send_guard" &&
+          (composerSingleSendGuardFeature.enabled ||
+            mockComposerSingleSendGuardEnabled[0]()))
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: (key: string) => () => resolveMockFeature(key),
   useCachedFeature: (key: string) => () => resolveMockFeature(key),
@@ -398,6 +416,8 @@ const mockQueryClient = {
     (...args: Parameters<QueryClient["invalidateQueries"]>) =>
       mockCacheClient.invalidateQueries(...args)
   ),
+  defaultQueryOptions:
+    mockCacheClient.defaultQueryOptions.bind(mockCacheClient),
   getQueryCache: () => mockCacheClient.getQueryCache(),
   cancelQueries: vi.fn((...args: Parameters<QueryClient["cancelQueries"]>) =>
     mockCacheClient.cancelQueries(...args)
@@ -861,16 +881,6 @@ vi.mock("@/components/theme-provider", () => ({
 const mockMemoryShares = vi.hoisted(() => ({
   ensure: vi.fn(),
   get: vi.fn(),
-  // What a reference chip's query reports (solid-query is mocked wholesale).
-  query: {
-    isSuccess: true,
-    isError: false,
-    dataUpdatedAt: 1,
-    data: { shareId: "Ab3xYz9K2m", title: "Garden plan" } as {
-      shareId: string
-      title: string
-    } | null,
-  },
 }))
 
 vi.mock("@/hooks/useMemoryShare", () => ({
@@ -879,7 +889,6 @@ vi.mock("@/hooks/useMemoryShare", () => ({
     uid ?? "",
     shareId,
   ],
-  useMemoryShare: () => mockMemoryShares.query,
 }))
 
 vi.mock("@/api/memoryShares", () => ({
@@ -959,6 +968,7 @@ vi.mock("@/lib/memoryEvents", () => ({
 }))
 
 vi.mock("@/lib/platform", () => ({
+  isCryptoPurchaseSurface: () => !mockIsNativePlatform,
   getPlatformInfo: () => mockPlatformInfo,
   isNativePlatform: () => mockIsNativePlatform,
 }))
@@ -1596,9 +1606,7 @@ vi.mock("@/components/ui/dropdown-menu", async () => {
 const mockDeferRichEditorRef = vi.hoisted(() => ({ value: false }))
 
 vi.mock("@/components/composer/ComposerRichEditor", async () => {
-  const { ComposerMentionOverlay } =
-    await import("@/components/ComposerMentionOverlay")
-  const { createSignal, onSettled } = await import("solid-js")
+  const { createSignal, For, onSettled } = await import("solid-js")
   return {
     ComposerRichEditor: (props: {
       ref?: (el: HTMLTextAreaElement) => void
@@ -1607,6 +1615,7 @@ vi.mock("@/components/composer/ComposerRichEditor", async () => {
       onSelect?: (e: Event) => void
       onCompositionStart?: (e: CompositionEvent) => void
       onCompositionEnd?: (e: CompositionEvent) => void
+      onMouseDown?: (e: MouseEvent) => void
       onInput?: (e: Event) => void
       onScroll?: (e: Event) => void
       onFocus?: (e: FocusEvent) => void
@@ -1628,11 +1637,7 @@ vi.mock("@/components/composer/ComposerRichEditor", async () => {
       "data-has-prompt-suggestion"?: string
       class?: string
     }) => {
-      const [taEl, setTaEl] = createSignal<HTMLTextAreaElement | undefined>(
-        undefined
-      )
       const [text, setText] = createSignal("")
-      const [scrollTop, setScrollTop] = createSignal(0)
       let mountedEl: HTMLTextAreaElement | undefined
       onSettled(() => {
         if (
@@ -1661,7 +1666,6 @@ vi.mock("@/components/composer/ComposerRichEditor", async () => {
             },
           })
         }
-        setTaEl(el)
         if (typeof props.ref === "function" && !mockDeferRichEditorRef.value) {
           props.ref(el)
         }
@@ -1669,15 +1673,26 @@ vi.mock("@/components/composer/ComposerRichEditor", async () => {
       }
       return (
         <>
-          <ComposerMentionOverlay
-            message={text()}
-            mentions={props.mentions ?? []}
-            scrollTop={scrollTop()}
-            textarea={taEl()}
-          />
+          {/* Marks mentions the way buildMentionDecorations does. */}
+          <For
+            each={(props.mentions ?? []).filter((mention) =>
+              text().includes(mention.displayToken)
+            )}
+          >
+            {(mention) => (
+              <span
+                data-composer-mention=""
+                data-mention-kind={mention.mention.type}
+                data-mention-token={mention.displayToken}
+              >
+                {mention.displayToken}
+              </span>
+            )}
+          </For>
           <textarea
             ref={setRef}
             data-testid="chat-composer-textarea"
+            onMouseDown={props.onMouseDown}
             onKeyDown={props.onKeyDown}
             onKeyUp={props.onKeyUp}
             onSelect={props.onSelect}
@@ -1687,10 +1702,7 @@ vi.mock("@/components/composer/ComposerRichEditor", async () => {
               setText(e.currentTarget.value)
               props.onInput?.(e)
             }}
-            onScroll={(e) => {
-              setScrollTop(e.currentTarget.scrollTop)
-              props.onScroll?.(e)
-            }}
+            onScroll={props.onScroll}
             onFocus={props.onFocus}
             onBlur={props.onBlur}
             placeholder={props.placeholder}
@@ -1814,6 +1826,7 @@ vi.mock("@/components/ui/tooltip", () => ({
 // Mock lucide-solid icons as simple spans
 vi.mock("lucide-solid", () => ({
   AlertTriangle: () => <span data-testid="icon-alert-triangle" />,
+  ArrowUp: () => <span data-testid="icon-arrow-up" />,
   AtSign: () => <span data-testid="icon-at-sign" />,
   AudioLines: () => <span data-testid="icon-audio" />,
   Brain: () => <span data-testid="icon-brain" />,
@@ -2276,6 +2289,14 @@ afterEach(() => {
 // Tests
 // ============================================================================
 
+// Past startup: ComposerEditor.test.tsx covers the plain field before it.
+beforeAll(async () => {
+  await Promise.all([
+    preloadComposerRichEditor(),
+    InlineVoiceRecorder.preload(),
+  ])
+}, 60_000)
+
 describe("prompt autocomplete in the real composer", () => {
   // The ghost stays mounted while idle (FB-80); "no suggestion" means idle.
   const shownGhost = () => {
@@ -2575,7 +2596,7 @@ describe("prompt autocomplete in the real composer", () => {
       )
       textarea.focus()
       expect(screen.getByTestId("prompt-suggestion-accept")).toHaveTextContent(
-        "Press space to accept"
+        "Send"
       )
       expect(screen.getByTestId("prompt-suggestion-key")).toHaveTextContent(
         "Space"
@@ -2607,6 +2628,73 @@ describe("prompt autocomplete in the real composer", () => {
       expect(fireEvent(textarea, space(" "))).toBe(true)
     }
   )
+
+  it("sends a followup suggestion with one tap on its touch button (FB-146)", async () => {
+    mockPromptAutocomplete[1](true)
+    mockPromptSuggestionStream.mockImplementation(
+      async (_user, _request, _signal, delta) => {
+        delta("Try that again.")
+        return true
+      }
+    )
+    mockActiveThreadId[1]("existing-thread")
+    renderSendMessage()
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    fireEvent.input(textarea, { target: { value: "Summarize the decisions." } })
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+    await waitFor(() =>
+      expect(mockPromptSuggestionStream).toHaveBeenCalledOnce()
+    )
+    await waitFor(() =>
+      expect(screen.getByTestId("prompt-suggestion-text")).toHaveTextContent(
+        "Try that again."
+      )
+    )
+    const button = screen.getByTestId("prompt-suggestion-accept")
+    await waitFor(() => expect(button).not.toHaveAttribute("aria-disabled"))
+    expect(button).toHaveAttribute("data-action", "send")
+    expect(button).toHaveAccessibleName("Send: Try that again.")
+    fireEvent.click(button)
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(2))
+    expect(JSON.stringify(mockPrompt.mock.calls[1]?.[0])).toContain(
+      "Try that again."
+    )
+  })
+
+  it("inserts, without sending, when the followup ghost text itself is tapped", async () => {
+    mockPromptAutocomplete[1](true)
+    mockPromptSuggestionStream.mockImplementation(
+      async (_user, _request, _signal, delta) => {
+        delta("Try that again.")
+        return true
+      }
+    )
+    mockActiveThreadId[1]("existing-thread")
+    renderSendMessage()
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    fireEvent.input(textarea, { target: { value: "Summarize the decisions." } })
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+    await waitFor(() =>
+      expect(mockPromptSuggestionStream).toHaveBeenCalledOnce()
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("prompt-suggestion-accept")
+      ).not.toHaveAttribute("aria-disabled")
+    )
+    fireEvent.click(screen.getByTestId("prompt-suggestion-text"))
+    expect(textarea.value).toBe("Try that again.")
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(mockPrompt).toHaveBeenCalledOnce()
+  })
 
   it("renders distinct Tab (Accept) and Esc (Dismiss) hint chips with labels, tooltips, and mirror parity", async () => {
     const h = await begin()
@@ -2823,6 +2911,26 @@ describe("history imports in the composer", () => {
     expect(mockDocuments[0]()).toEqual([])
     expect(mockUploadFile).not.toHaveBeenCalled()
   })
+
+  it.each(["application/json", "text/plain", "application/octet-stream", ""])(
+    "attaches ordinary JSON natively after excluding history exports (%s)",
+    async (type) => {
+      const { chat, container } = setup()
+      const picker = container.querySelector<HTMLInputElement>("#pdf-upload")!
+      const data = '{"code":"SAMPLE-42","count":18}'
+      const file = new File([data], "data.json", { type })
+      Object.defineProperty(picker, "files", {
+        value: createMockFileList([file]),
+      })
+      fireEvent.input(picker)
+      await waitFor(() => expect(mockUploadFile).toHaveBeenCalledOnce())
+      const uploaded = mockDocuments[0]()[0]!
+      expect(uploaded.name).toBe("data.json")
+      expect(uploaded.type).toBe("application/json")
+      expect(await uploaded.text()).toBe(data)
+      expect(chat.current()).toBeUndefined()
+    }
+  )
 
   it("queues only the ordinary files in a mixed picker selection", async () => {
     const { chat, container } = setup()
@@ -4764,6 +4872,43 @@ describe("SendMessage", () => {
       }
     )
 
+    it("waits for refreshed space skills before offering cached slash commands", async () => {
+      const [fetching, setFetching] = createSignal(true)
+      realComposerQueries.set("threadSkills", () => ({
+        status: "success",
+        isPending: false,
+        get isFetching() {
+          return fetching()
+        },
+        get data() {
+          return {
+            scope: { kgId: "" },
+            skills: [
+              {
+                name: fetching() ? "relay-old" : "relay-new",
+                description: "Relay",
+                enabled: true,
+              },
+            ],
+          }
+        },
+        dataUpdatedAt: 1,
+      }))
+      renderSendMessage()
+      fireEvent.input(screen.getByTestId("chat-composer-textarea"), {
+        target: { value: "/relay" },
+      })
+      const picker = () => mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      await waitFor(() => expect(picker()?.isLoading).toBe(true))
+      expect(picker()?.items).toHaveLength(0)
+      setFetching(false)
+      await waitFor(() =>
+        expect(picker()?.items.map((item) => item.key)).toEqual([
+          "skill:relay-new",
+        ])
+      )
+    })
+
     it("surfaces skills and active workflows under /, supports mixed-case filtering and keyboard navigation, and sends identical workflow mentions as @", async () => {
       const workflowId = "1a2b3c4d-0000-4000-8000-000000000000"
       const draftId = "2b3c4d5e-0000-4000-8000-000000000000"
@@ -5390,7 +5535,7 @@ describe("SendMessage", () => {
       await waitFor(() => expect(textarea.value).toBe("Use @Notion "))
       const prettyMention = document.querySelector("[data-composer-mention]")
       expect(prettyMention).toHaveTextContent("Notion")
-      expect(prettyMention?.querySelector("img")).toBeInTheDocument()
+      expect(prettyMention).toHaveAttribute("data-mention-kind", "app")
       expect(textarea).toHaveAttribute("data-has-composer-mentions", "true")
 
       textarea.setSelectionRange(textarea.value.length, textarea.value.length)
@@ -5509,6 +5654,64 @@ describe("SendMessage", () => {
       expect(picker?.items.some((item) => item.label === "Google Drive")).toBe(
         true
       )
+    })
+
+    it("paints desktop agent options before enabling connected sources", async () => {
+      agentMentionsFeature.enabled = true
+      Object.assign(mockPlatformInfo, { isDesktopApp: true })
+      try {
+        mockSidebarAgents[1]([
+          {
+            id: "agent-search",
+            kind: "chat",
+            name: "Search",
+            mainThreadId: "agent-search",
+            kgId: "",
+            status: "active",
+            pinned: false,
+            threadCount: 1,
+            lastActivityAt: null,
+            metadata: {},
+            connections: [],
+          },
+        ])
+        renderSendMessage()
+        const editor = screen.getByTestId("chat-composer-textarea")
+        const enter = (value: string) => {
+          fireEvent.input(editor, {
+            target: { value, selectionStart: value.length },
+          })
+          flush()
+        }
+        const sources = mockUseMCPServersList.mock.calls[0]![0]!
+        const rect = vi.spyOn(editor, "getBoundingClientRect")
+        const height = vi.fn(() => 40)
+        Object.defineProperty(editor, "scrollHeight", {
+          configurable: true,
+          get: height,
+        })
+        composerScrollFollowFeature.enabled = true
+        enter("@")
+        expect(height).not.toHaveBeenCalled()
+        expect(rect).not.toHaveBeenCalled()
+        expect(
+          mockRepoMentionPopover.mock.calls
+            .at(-1)?.[0]
+            .items.some((item) => item.label === "Search")
+        ).toBe(true)
+        expect(sources()).toBe(false)
+        enter("@sea")
+        expect(sources()).toBe(true)
+        enter("")
+        enter("@")
+        expect(sources()).toBe(false)
+        await waitFor(() => expect(sources()).toBe(true))
+        enter("")
+        expect(sources()).toBe(false)
+      } finally {
+        composerScrollFollowFeature.enabled = false
+        Object.assign(mockPlatformInfo, { isDesktopApp: false })
+      }
     })
 
     it("passes live sidebar ChatAgent records on @ mention agent options so the menu reuses AgentAvatar", () => {
@@ -5661,7 +5864,34 @@ describe("SendMessage", () => {
       expect(screen.queryByTestId("composer-space-scope-chip")).toBeNull()
     })
 
-    it("proactively schedules non-blocking idle warming on scope changes and composer focus without enabling lazy observers", () => {
+    it("warms scoped mentions on editor press but not agent autofocus", async () => {
+      const sources = await import("@/lib/prefetchMentionSources")
+      const warm = vi
+        .spyOn(sources, "prefetchScopedMentionSources")
+        .mockImplementation(() => {})
+      try {
+        renderSendMessage()
+        mockActiveThreadId[1]("thread-42")
+        flush()
+        const editor = screen.getByTestId("chat-composer-textarea")
+        fireEvent.focus(editor)
+        fireEvent.mouseDown(editor, { button: 2 })
+        expect(warm).not.toHaveBeenCalled()
+        fireEvent.mouseDown(editor, { button: 0 })
+        expect(warm).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({
+            threadId: "thread-42",
+            includeFiles: true,
+            includeWorkflows: false,
+          }),
+          expect.anything()
+        )
+      } finally {
+        warm.mockRestore()
+      }
+    })
+
+    it("warms mentions on Main but waits for typing after an agent switch", () => {
       const scheduled = new Map<number, IdleRequestCallback>()
       let nextHandle = 1
       const originalIdle = window.requestIdleCallback
@@ -5699,17 +5929,18 @@ describe("SendMessage", () => {
         expect(prefetchQuery).not.toHaveBeenCalled()
         expect(prefetchInfiniteQuery).not.toHaveBeenCalled()
 
-        // Switching threads cancels the stale idle task and schedules the new thread scope.
+        // Switching threads cancels the stale idle task.
         mockActiveThreadId[1]("thread-42")
         flush()
         expect(window.cancelIdleCallback).toHaveBeenCalledWith(1)
-        expect(window.requestIdleCallback).toHaveBeenCalledTimes(2)
-
-        // Focusing the composer cancels the pending scope idle task and schedules one idle refresh while closed.
         const textarea = screen.getByTestId("chat-composer-textarea")
         fireEvent.focus(textarea)
-        expect(window.cancelIdleCallback).toHaveBeenCalledWith(2)
-        expect(window.requestIdleCallback).toHaveBeenCalledTimes(3)
+        expect(window.requestIdleCallback).toHaveBeenCalledTimes(1)
+        expect(scheduled.size).toBe(0)
+
+        fireEvent.input(textarea, { target: { value: "Check" } })
+        flush()
+        expect(window.requestIdleCallback).toHaveBeenCalledTimes(2)
         expect(scheduled.size).toBe(1)
         expect(prefetchQuery).not.toHaveBeenCalled()
       } finally {
@@ -8622,7 +8853,7 @@ describe("SendMessage", () => {
         role: "assistant",
         author: "Ditto",
         preview:
-          "Yes. I would frame it as a staged rollout starting with Picker and drive.file.",
+          "Yes. I would frame it as a staged rollout starting with **Picker** and drive.file.",
         available: true,
       })
       renderSendMessage()
@@ -14842,7 +15073,7 @@ describe("SendMessage", () => {
 
       const memoryChip = () =>
         document.querySelector(
-          `[data-composer-mention] [data-memory-share-id="${SHARE_ID}"]`
+          `[data-composer-mention][data-mention-kind="memory"][data-mention-token="${TOKEN}"]`
         )
 
       beforeEach(() => {
@@ -14852,12 +15083,6 @@ describe("SendMessage", () => {
           shareId: SHARE_ID,
           title: "Garden plan",
         })
-        mockMemoryShares.query = {
-          isSuccess: true,
-          isError: false,
-          dataUpdatedAt: 1,
-          data: { shareId: SHARE_ID, title: "Garden plan" },
-        }
       })
 
       it("turns a pasted share link into a chip and sends it as a memory reference", async () => {
@@ -14876,9 +15101,7 @@ describe("SendMessage", () => {
         await waitFor(() =>
           expect(textarea.value).toBe(`What did we decide in ${TOKEN} `)
         )
-        await waitFor(() =>
-          expect(memoryChip()).toHaveTextContent("Garden plan")
-        )
+        await waitFor(() => expect(memoryChip()).toBeInTheDocument())
         expect(textarea).toHaveAttribute("data-has-composer-mentions", "true")
         expect(mockMemoryShares.ensure).not.toHaveBeenCalled()
         await waitFor(() =>
@@ -14985,9 +15208,7 @@ describe("SendMessage", () => {
 
         fireEvent.input(textarea, { target: { value: `Recall ${TOKEN}` } })
 
-        await waitFor(() =>
-          expect(memoryChip()).toHaveTextContent("Garden plan")
-        )
+        await waitFor(() => expect(memoryChip()).toBeInTheDocument())
         fireEvent.click(screen.getByLabelText("Send message"))
         await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
         expect(mockPrompt.mock.calls[0]?.[0]).toMatchObject({
@@ -14995,16 +15216,10 @@ describe("SendMessage", () => {
         })
       })
 
-      it("warns about a link the user cannot open and marks the chip unavailable", async () => {
+      it("warns about a link the user cannot open and keeps the reference", async () => {
         mockMemoryShares.get.mockRejectedValue(
           new DittoHTTPError(404, "HTTP 404: share not found")
         )
-        mockMemoryShares.query = {
-          isSuccess: false,
-          isError: true,
-          dataUpdatedAt: 0,
-          data: null,
-        }
         renderSendMessage()
         const textarea = screen.getByTestId(
           "chat-composer-textarea"
@@ -15017,10 +15232,8 @@ describe("SendMessage", () => {
             "You can't open that memory link, so Ditto won't be able to read it."
           )
         )
-        await waitFor(() =>
-          expect(memoryChip()).toHaveAttribute("data-memory-unavailable")
-        )
-        expect(memoryChip()).toHaveTextContent("Unavailable memory")
+        expect(memoryChip()).toBeInTheDocument()
+        expect(textarea.value).toContain(TOKEN)
       })
 
       it("reports a failed lookup as a failed check, not an unreachable link", async () => {
@@ -16370,6 +16583,22 @@ describe("SendMessage", () => {
   // BYOK Required
   // --------------------------------------------------------------------------
   describe("out-of-usage card", () => {
+    it("wallet checkout keeps the draft and never resends on return", async () => {
+      walletCheckout.enabled = true
+      sessionStorage.setItem("ditto:tao-login", mockAuthUser[0]()!.uid)
+      try {
+        Object.assign(mockUserData, { balance: 0, planTier: 0 })
+        mockMessage[1]("my draft")
+        renderSendMessage()
+        fireEvent.click(screen.getByLabelText("Send message"))
+        fireEvent.click(await screen.findByText("Continue chatting"))
+        expect(mockPrompt).not.toHaveBeenCalled()
+        expect(mockMessage[0]()).toBe("my draft")
+      } finally {
+        walletCheckout.enabled = false
+        sessionStorage.removeItem("ditto:tao-login")
+      }
+    })
     it("shows the out-of-tokens card when balance is zero", () => {
       Object.assign(mockUserData, { balance: 0, planTier: 0 })
       renderSendMessage()
@@ -17599,7 +17828,9 @@ describe("Code mode new-task composer", () => {
     )
     // The workspace chip takes the model picker's slot; chat-only controls
     // step aside.
-    expect(screen.getByTestId("code-workspace-picker")).toBeInTheDocument()
+    expect(
+      await screen.findByTestId("code-workspace-picker")
+    ).toBeInTheDocument()
     expect(screen.queryByTestId("model-button-slot")).toBeNull()
     expect(screen.queryByTestId("composer-temporary-chat")).toBeNull()
 

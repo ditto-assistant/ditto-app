@@ -275,13 +275,23 @@ export function bittensorRefusal(
         "retry",
         true
       )
+    case "chain_gamma_insufficient_balance":
+      return verdict(
+        t(msg("Insufficient TAO")),
+        t(
+          msg(
+            "Choose another wallet or lower the amount to leave enough TAO for the network fee."
+          )
+        ),
+        "fix_input"
+      )
     case "chain_gamma_tx_failed":
     case "chain_gamma_tx_dropped":
       return verdict(
         t(msg("The payment didn't go through")),
         t(
           msg(
-            "The network refused it, often because the price moved. Check your wallet, then try again."
+            "The network rejected the transaction. Check your wallet before trying again."
           )
         ),
         "retry",
@@ -383,6 +393,91 @@ export function bittensorRefusal(
         "retry",
         true
       )
+    // Ditto Mac Compute (/api/v5/mac-compute/*).
+    case "mac_compute_unavailable":
+      return verdict(
+        t(msg("Mac Compute is unavailable right now")),
+        t(msg("Try syncing again in a few minutes.")),
+        "retry",
+        true
+      )
+    case "mac_compute_rate_limited":
+      return verdict(
+        t(msg("Too many sync requests")),
+        t(msg("Wait a moment, then sync Mac Compute again.")),
+        "wait",
+        true
+      )
+    case "mac_compute_consent_required":
+      return verdict(
+        t(msg("Mac Compute consent is required")),
+        t(
+          msg(
+            "Confirm all four Mac Compute risk acknowledgments before enrolling this Mac."
+          )
+        ),
+        "fix_input"
+      )
+    case "mac_compute_challenge_invalid":
+      return verdict(
+        t(msg("Attestation challenge expired")),
+        t(
+          msg(
+            "That verification challenge expired or was already used. Re-attest to sync with a fresh challenge."
+          )
+        ),
+        "retry",
+        true
+      )
+    case "mac_compute_attestation_failed":
+      return verdict(
+        t(msg("Hardware attestation verification failed")),
+        t(
+          msg(
+            "Ditto couldn't verify this Mac's Secure Enclave signature. Make sure the signed mac-runner sidecar is running and try re-attesting."
+          )
+        ),
+        "retry",
+        true
+      )
+    case "mac_compute_node_conflict":
+      return verdict(
+        t(msg("This Mac is linked to another account")),
+        t(
+          msg(
+            "Revoke Mac Compute from the other Ditto account before enrolling this computer here."
+          )
+        )
+      )
+    case "mac_compute_node_not_found":
+      return verdict(
+        t(msg("This Mac isn't enrolled yet")),
+        t(msg("Re-attest and sync to register this Mac with Ditto.")),
+        "retry",
+        true
+      )
+    case "mac_compute_node_revoked":
+      return verdict(
+        t(msg("This Mac Compute node was revoked")),
+        t(msg("Re-attest and sync to enroll this Mac again.")),
+        "update_settings"
+      )
+    case "mac_compute_invalid_input":
+      return verdict(
+        t(msg("Invalid Mac Compute settings")),
+        t(msg("Check your VM slot settings and try syncing again.")),
+        "fix_input"
+      )
+    case "mac_compute_failed":
+      return {
+        ...verdict(
+          t(msg("Couldn't sync Ditto Mac Compute")),
+          t(msg("Try syncing again in a moment.")),
+          "retry",
+          true
+        ),
+        reportable: true,
+      }
     default:
       return undefined
   }

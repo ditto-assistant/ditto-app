@@ -56,6 +56,7 @@ import {
 import { updateUserName } from "@/api/updateUserName"
 import { SignedInAccountsList } from "@/components/ActingAccountChooser"
 import { BittensorSignInButton } from "@/components/auth/BittensorSignInButton"
+import { ChatGPTSignInButton } from "@/components/auth/ChatGPTSignInButton"
 import { DesktopInstantStart } from "@/components/auth/DesktopInstantStart"
 import {
   EMAIL_LINK_RATE_LIMIT_COOLDOWN_S,
@@ -163,6 +164,7 @@ import {
   parseOnboardingAcquisition,
 } from "@/lib/onboardingIntent"
 import { rememberLanding } from "@/lib/landingNote"
+import { clearTermsConsentSnapshot } from "@/lib/tosConsentSnapshot"
 import type { JSX } from "@solidjs/web"
 import type { DittoDesktopBrowserSignInProvider } from "@/types/desktop"
 
@@ -910,6 +912,7 @@ const LoginForm = (props: LoginFormProps) => {
     if (isNewUser) {
       if (!options?.newAccount) claimCampaign(user, true)
       localStorage.removeItem("hasSeenTOS")
+      clearTermsConsentSnapshot(user.uid)
     }
 
     const email = user.email
@@ -1971,6 +1974,12 @@ const LoginForm = (props: LoginFormProps) => {
         await signOutIfActiveUser(user.uid)
         return
       }
+      // A per-tab presentation preference only. Never use it for authorization.
+      try {
+        sessionStorage.setItem("ditto:tao-login", user.uid)
+      } catch {
+        /* Storage may be disabled. */
+      }
       await handlePostSocialSignIn(user, method, undefined, {
         newAccount: session.newAccount,
         signal,
@@ -2363,7 +2372,7 @@ const LoginForm = (props: LoginFormProps) => {
                   <T>Sign in to Ditto</T>
                 </h1>
                 <p class="mx-auto mt-1.5 max-w-xs text-center text-sm leading-5 text-muted-foreground sm:mt-2 sm:leading-6">
-                  <T>Continue to your memories.</T>
+                  <T>Continue to Ditto.</T>
                 </p>
               </>
             }
@@ -2466,9 +2475,9 @@ const LoginForm = (props: LoginFormProps) => {
                   start.
                 </T>
               ) : isCreatingAccount() ? (
-                <T>Create your account to start building memory with Ditto.</T>
+                <T>Create your free account and give Ditto its first job.</T>
               ) : (
-                <T>Continue to your memories.</T>
+                <T>Continue to Ditto.</T>
               )}
             </p>
           </Loading>
@@ -2482,7 +2491,7 @@ const LoginForm = (props: LoginFormProps) => {
             }
           >
             <p class="mx-auto mt-2 max-w-xs text-center text-xs leading-5 text-muted-foreground/80">
-              <T>The AI assistant that remembers you across every chat.</T>
+              <T>One agent that runs everything.</T>
             </p>
           </Show>
         </div>
@@ -3007,9 +3016,17 @@ const LoginForm = (props: LoginFormProps) => {
                   Both collapsibles share one wrapper so the collapsed one
                   doesn't claim its own space-y gap. */}
                 <div>
+                  <Show when={!isCreatingAccount()}>
+                    <ChatGPTSignInButton disabled={isAuthBusy()} />
+                    <BittensorSignInButton
+                      disabled={isAuthBusy()}
+                      onSession={handleBittensorSession}
+                    />
+                  </Show>
                   <Show when={isCreatingAccount()}>
                     <Collapsible open={!emailSignupMode()}>
                       <div class="flex flex-col gap-2 sm:gap-3">
+                        <ChatGPTSignInButton disabled={isAuthBusy()} />
                         <BittensorSignInButton
                           disabled={isAuthBusy()}
                           onSession={handleBittensorSession}
@@ -3257,10 +3274,6 @@ const LoginForm = (props: LoginFormProps) => {
                 </div>
               </div>
               <div class="flex flex-col gap-2 sm:gap-3">
-                <BittensorSignInButton
-                  disabled={isAuthBusy()}
-                  onSession={handleBittensorSession}
-                />
                 <SocialProviderList />
               </div>
             </Show>

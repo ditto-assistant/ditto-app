@@ -1,5 +1,19 @@
+import { PageHeading } from "@/components/shell/PageHeading"
+import { useConversationalOnboarding } from "@/components/onboarding/conversationalOnboardingState"
+import { CONVERSATIONAL_ONBOARDING_MARKER } from "@/lib/conversationalOnboarding"
+import {
+  onboardingLocalRevision,
+  readLocalOnboarding,
+} from "@/lib/onboardingLocalState"
+import { scanKey, scanOffers } from "@/lib/connectorScan"
+import {
+  CodeSurface,
+  MemoriesSurface,
+  TemporaryChatSurface,
+} from "./shell/lazyTools"
 import { createPRHandoff } from "./code/prHandoff"
 import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
+import { CardUnavailable } from "@/components/chat-message/feedCards"
 import { useChatQueueSnapshot } from "@/lib/chatQueueSnapshot"
 import { localSelection } from "@/desktop/local-chat-state"
 import { LocalChatSurface } from "@/desktop/lazy-local-chats"
@@ -28,14 +42,32 @@ import { Portal } from "@solidjs/web"
 // DITTO-2802: surfaces that are not on screen until the reader opens them
 // stay out of the boot bundle (Files alone pulls in the TipTap document
 // editor). Each renders inside its own <Loading> in the surface <Switch>.
-const FilesSurface = lazy(() => import("@/components/files/FilesSurface"))
+// The Files destination: the Library, or a course Space's course home (DITTO-4054).
+import { Button as RetryPrivacyButton } from "@/components/ui/button"
+import { FLAG_SOVEREIGN_MEMORY } from "@/api/features"
+import { useDittoQuery } from "@/lib/useDittoQuery"
+import {
+  SOVEREIGN_STATUS_URL,
+  SovereignStatusSchema,
+} from "@/api/sovereignMemory"
+const PrivateChat = lazy(() => import("@/components/memories/PrivateChat"))
+const CodeTaskBar = lazy(() => import("@/components/code/CodeTaskBar"), {
+  export: "CodeTaskBar",
+})
+const PersonalPRBar = lazy(() => import("@/components/code/PersonalPRBar"), {
+  export: "PersonalPRBar",
+})
+const WorkflowQuestionCard = lazy(
+  () => import("@/components/workflows/WorkflowQuestionCard"),
+  { export: "WorkflowQuestionCard" }
+)
+const BrowserSurface = lazy(() => import("@/components/BrowserSurface"))
+const FilesSurface = lazy(() => import("@/components/course/CourseFilesGate"))
 const AccountSurface = lazy(() => import("@/components/shell/AccountSurface"))
 const FriendsSurface = lazy(() => import("@/components/shell/FriendsSurface"))
+const TodosSurface = lazy(() => import("@/components/shell/TodosSurface"))
 const StudioEntrySurface = lazy(
   () => import("@/components/shell/StudioEntrySurface")
-)
-const TemporaryChatSurface = lazy(
-  () => import("@/components/shell/TemporaryChatSurface")
 )
 const AgentTasksSurface = lazy(() =>
   import("@/components/agent-tasks/AgentTasksSurface").then((module) => ({
@@ -45,17 +77,11 @@ const AgentTasksSurface = lazy(() =>
 // A connector chat (Telegram, Slack, GroupMe, ...), the Code surface and
 // Memories are only on screen once opened; each renders inside its own
 // <Loading>.
-const MemoriesSurface = lazy(() => import("@/components/MemoriesSurface"))
 const ConnectorChatSurface = lazy(
   () => import("@/components/shell/ConnectorChatSurface")
 )
 const GroupChatSurface = lazy(
   () => import("@/components/group-chat/GroupChatSurface")
-)
-const CodeSurface = lazy(() =>
-  import("@/components/code/CodeSurface").then((module) => ({
-    default: module.CodeSurface,
-  }))
 )
 import { createHotkey } from "@/lib/hotkeys"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
@@ -111,7 +137,10 @@ import {
   foldedThreadMarkers,
 } from "@/lib/foldedThreads"
 import { movedFromOrigin } from "@/lib/conversationMove"
-import { createReleaseScheduler } from "@/lib/conversationRetention"
+import {
+  createReleaseScheduler,
+  MAX_INITIAL_SAVES,
+} from "@/lib/conversationRetention"
 import { resolveMainAgentIdentity } from "@/lib/mainAgentIdentity"
 import { useHeldConversationMove } from "@/hooks/useHeldConversationMove"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
@@ -126,8 +155,7 @@ import {
 } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { codeStartViewActive } from "@/components/code/codeModeState"
-import { CodeTaskBar } from "@/components/code/CodeTaskBar"
-import { PersonalPRBar } from "@/components/code/PersonalPRBar"
+import "@/components/code/PRPanel.css"
 import { PersonalPREmptyState } from "@/components/code/PersonalPREmptyState"
 import {
   activePersonalPRThreadId,
@@ -140,7 +168,8 @@ import {
   setActivePersonalPRThreadId,
 } from "@/lib/codeThreads"
 import { isRouterThread } from "@/components/shell/dittoCodeFilter"
-import BrowserSurface from "@/components/BrowserSurface"
+// Its lazy chunk would load this after the app stylesheet.
+import "@/components/computers/ComputerPicker.css"
 import ErrorState from "@/components/ui/ErrorState"
 import { LazyShow } from "@/lib/LazyShow"
 import {
@@ -203,7 +232,6 @@ import {
   refreshAuthoringRunsAtPair,
 } from "@/components/workflows/workflowQuestionNavigation"
 import { workflowQuestionFor } from "@/lib/workflowQuestion"
-import { WorkflowQuestionCard } from "@/components/workflows/WorkflowQuestionCard"
 import {
   activeBackgroundTask,
   BACKGROUND_TASK_ORIGIN,
@@ -217,11 +245,13 @@ import {
   projectFeedInferenceTurns,
 } from "@/lib/inferenceTrace"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
+import { yieldEscapeToFilledField } from "@/lib/fieldOwnsEscape"
+import { runSettingsEscapeStep } from "@/lib/settingsEscapeStep"
 import { useChatSocket } from "@/contexts/ChatSocketContext"
 import { useLiveMode } from "@/contexts/LiveModeContext"
 import {
   AccessibleKnowledgeGraphsContext,
-  useAccessibleKnowledgeGraphs,
+  useFeedAccessibleKnowledgeGraphs,
 } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
@@ -237,6 +267,11 @@ import {
   useSenderTagResolver,
 } from "@/hooks/useSenderTagResolver"
 import { useThreads } from "@/hooks/useThreads"
+import {
+  agentHistoryWindow,
+  type AgentHistoryWindow,
+  hasHiddenReply,
+} from "@/lib/chat/agentHistoryWindow"
 import { shouldDeferHiddenChatWork } from "@/lib/chat/hiddenChatFeedGate"
 import { useFeature } from "@/hooks/useFeatures"
 import {
@@ -302,6 +337,9 @@ import {
 import { useFilesDirectory } from "@/components/files/FilesDirectory"
 import { Glyph } from "@/components/shell/Brand"
 import HomeSurface, { EmptyThread } from "@/components/shell/HomeSurface"
+const ConnectorScanQuestion = lazy(
+  () => import("@/components/chat-message/ConnectorScanQuestion")
+)
 const PersistedSetupTranscript = lazy(
   () => import("@/components/onboarding/PersistedSetupTranscript")
 )
@@ -333,6 +371,7 @@ import { NotificationsSurface } from "@/components/notifications/NotificationsPa
 import {
   getNotification,
   ingestSocketNotification,
+  notificationsPopoverOpen,
   removeNotification,
   setNotificationScope,
   upsertNotification,
@@ -378,6 +417,7 @@ import { getErrorCode } from "@/types/errors"
 const HISTORY_RELEASE_DELAY_MS = 1500
 
 interface ChatFeedProps {
+  canSendSovereign?: boolean
   sendMessage: JSX.Element
 }
 
@@ -816,13 +856,32 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     const MAX_BUSY_WAITS = 10
     while (
       !targetEl &&
-      pagesLoaded < MAX_REPLY_JUMP_PAGES &&
       runId === replyJumpRunId &&
       feedKey() === scope &&
-      view.isConnected &&
-      (conversationHistory.hasUnrevealedPages() ||
-        conversationHistory.hasNextPage())
+      view.isConnected
     ) {
+      // Check IDs before mounting history. A missing target can go directly
+      // to pagination. Recheck after each fetch as those rows may now be local.
+      const start = renderWindow().start
+      if (hasHiddenReply(chatDisplayMessages(), start, target.pairID)) {
+        revealLocalHistory()
+        await waitForPaintFrame()
+        if (
+          runId !== replyJumpRunId ||
+          feedKey() !== scope ||
+          !view.isConnected
+        )
+          return
+        targetEl = findReplyTargetElement(view, target)
+        if (!targetEl && renderWindow().start >= start) break
+        continue
+      }
+      if (
+        pagesLoaded >= MAX_REPLY_JUMP_PAGES ||
+        (!conversationHistory.hasUnrevealedPages() &&
+          !conversationHistory.hasNextPage())
+      )
+        break
       let progressed = false
       try {
         progressed = await conversationHistory.fetchNextPageIfIdle()
@@ -887,13 +946,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       if (runId !== replyJumpRunId || feedKey() !== scope || !view.isConnected)
         return
       targetEl = findReplyTargetElement(view, target)
-      if (
-        !targetEl &&
-        !conversationHistory.hasUnrevealedPages() &&
-        !conversationHistory.hasNextPage()
-      ) {
-        break
-      }
     }
 
     if (runId !== replyJumpRunId || feedKey() !== scope || !view.isConnected) {
@@ -994,8 +1046,13 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     refetchOnWindowFocus: false,
     retry: false,
   }))
+  // Gate on activeGraph().ready so an unresolved ("loading") or unavailable
+  // ("missing") Space — whose fallback kgID is "" — never reads Personal Main's
+  // cached failed prompts at chatQueueKey("", "main").
   const chatQueueState = useChatQueueSnapshot(() =>
-    chatQueueKey(activeGraph().kgID, activeAgentID())
+    activeGraph().ready
+      ? chatQueueKey(activeGraph().kgID, activeAgentID())
+      : ["chat-queue", "__unavailable__"]
   )
   // A turn deleted while saving and then saved while the app was closed
   // reaches no rename here; its queue row names the saved pair instead.
@@ -1235,7 +1292,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     }
   )
 
-  const accessibleGraphs = useAccessibleKnowledgeGraphs()
+  const accessibleGraphs = useFeedAccessibleKnowledgeGraphs()
   const companies = useCompanies()
   const canModerateActiveGraph = createChatFeedModeration(
     accessibleGraphs,
@@ -1349,17 +1406,24 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       autoLoadFailed.has(scope) ||
       conversationHistory.isLoading() ||
       conversationHistory.isFetchingNextPage() ||
-      !conversationHistory.hasNextPage()
+      (!hasLocalHistory() && !conversationHistory.hasNextPage())
     )
       return
     autoLoadPending.add(scope)
     let succeeded = false
     let failed = false
     try {
-      succeeded = await conversationHistory.fetchNextPageIfIdle()
+      const local = hasLocalHistory()
+      if (local) {
+        revealLocalHistory()
+        succeeded = true
+      } else {
+        succeeded = await conversationHistory.fetchNextPageIfIdle(underfill)
+      }
       if (succeeded) {
-        if (olderLoadError()?.scope === scope) setOlderLoadError(null)
-        if (resumeOlderPage === scope) {
+        // A local reveal cannot satisfy a deferred server read or reply jump.
+        if (!local && olderLoadError()?.scope === scope) setOlderLoadError(null)
+        if (!local && resumeOlderPage === scope) {
           resumeOlderPage = undefined
           resumeOlderPageStaleCursor = false
         }
@@ -1511,8 +1575,10 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       if (feedKey() !== scope || !view?.isConnected) return "done"
       if (!feedScroll?.metrics().atLatest) return "done"
       const oldest = oldestVisibleMessageId(view)
-      if (!oldest || conversationHistory.releaseScrolledHistory(oldest))
-        return "done"
+      if (!oldest) return "done"
+      if (renderWindow().windowed && !conversationHistory.releaseBlocked())
+        revealLocalHistory(oldest)
+      if (conversationHistory.releaseScrolledHistory(oldest)) return "done"
       return conversationHistory.releaseBlocked() ? "busy" : "done"
     })
   }
@@ -1529,7 +1595,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       autoLoadFailed.has(scope) ||
       conversationHistory.isLoading() ||
       conversationHistory.isFetchingNextPage() ||
-      !conversationHistory.hasNextPage()
+      (!hasLocalHistory() && !conversationHistory.hasNextPage())
     )
       return
     void fetchApproachingOlderMessages(false, true)
@@ -1586,8 +1652,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     (pendingId, prevPendingId) => {
       if (!pendingId && prevPendingId) settledForTurnKey = undefined
       if (pendingId && !prevPendingId) {
-        // Leave the New Chat surface when user sends a message.
-        setMainSurface("chat")
         // A command-driven send streams under a `remote-<turnID>` id too;
         // the slot's localSend mark is what tells it from another device.
         // Only a send from here moves the feed; another device's stream
@@ -1599,6 +1663,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
           localSend: streamingAssistant()?.localSend,
           composerFocused: isComposerFocused(),
         })
+        // A socket replay can arrive after Files has restored a document.
+        // Only a send from this device should bring chat to the front.
+        if (!isRemote) setMainSurface("chat")
         // Before the scroll owner exists the localSend effect below
         // settles the turn once it does.
         if (
@@ -1638,7 +1705,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   // Rows deleted while still saving stay hidden through refetches, socket
   // projections and reloads until their saved pair is gone (ditto-app#4064).
   const displayMessages = createMemo(() => {
-    if (chatWorkDeferred()) return []
+    if (chatWorkDeferred() || !activeGraph().ready) return []
     return withoutPendingDeletes(messages()).slice().reverse()
   })
   const isLoading = createMemo(
@@ -1646,15 +1713,62 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       !isNewChatSurface() &&
       (switchingThread() || conversationHistory.isLoading() || isAuthLoading())
   )
-  const visibleFailedPrompts = createMemo(() =>
-    failedPrompts().filter(
+  const visibleFailedPrompts = createMemo(() => {
+    if (!activeGraph().ready) return []
+    return failedPrompts().filter(
       (prompt) =>
         !isTurnPendingDelete(prompt.messageID || prompt.id) &&
         !isTurnPendingDelete(prompt.clientMessageID)
     )
-  )
+  })
   // Rows deleted while saving do not count: a thread whose only rows were
   // deleted shows its empty state.
+  // Keep the welcome exchange mounted after the connector decision, even
+  // before Main receives its first server turn. Never replace active setup
+  // during OAuth verification, since its card records the connection.
+  const onboardingPhase = useConversationalOnboarding()
+  const hasSetupTranscript = createMemo(() => {
+    const uid = authUser()?.uid
+    if (
+      !uid ||
+      activeAgentID() !== MAIN_SESSION_ID ||
+      activeKgID() ||
+      onboardingPhase()
+    )
+      return false
+    onboardingLocalRevision()
+    const local = readLocalOnboarding(uid)
+    return (
+      local.completed &&
+      !!local.steps.inbox &&
+      local.steps[CONVERSATIONAL_ONBOARDING_MARKER] === "completed"
+    )
+  })
+  // Verification can settle in another tab before the question mounts here.
+  const [storageRevision, setStorageRevision] = createSignal(0)
+  const scanChanged = (event: StorageEvent) => {
+    if (!event.key || event.key === scanKey(authUser()?.uid ?? ""))
+      setStorageRevision((n) => n + 1)
+  }
+  window.addEventListener("storage", scanChanged)
+  onCleanup(() => window.removeEventListener("storage", scanChanged))
+  const showScan = createMemo(() => {
+    storageRevision()
+    const uid = authUser()?.uid
+    if (
+      !uid ||
+      onboardingPhase() ||
+      !showComposer() ||
+      connectorDittoSession() ||
+      !activeGraph().ready ||
+      !activeGraph().canWrite
+    )
+      return false
+    return scanOffers(uid).some(
+      (row) =>
+        row.threadId === activeAgentID() && row.kgID === activeGraph().kgID
+    )
+  })
   const hasContentRaw = createMemo(
     () => displayMessages().length > 0 || visibleFailedPrompts().length > 0
   )
@@ -1685,9 +1799,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const onlyPendingDeletes = () =>
     !hasContentRaw() && (messages().length > 0 || failedPrompts().length > 0)
   const hasContent = () =>
-    hasContentRaw() || (feedReadiness().ready && !onlyPendingDeletes())
-  // First-run setup lives on its own route (/onboarding) now; the feed only
-  // ever renders real history.
+    showScan() ||
+    hasSetupTranscript() ||
+    hasContentRaw() ||
+    (feedReadiness().ready && !onlyPendingDeletes())
+  // Transient scan offers do not latch the feed once dismissed.
   const chatDisplayMessages = displayMessages
   // Moving a conversation that was placed in the wrong chat into one of its
   // own, from the divider above it, and carrying out a request that had to
@@ -2069,6 +2185,41 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       `${authUser()?.uid ?? ""}:${activeKgID()}:${activeThreadId() ?? "main"}`
   )
 
+  const [reveal, setReveal] = createSignal<{
+    revision: number
+    trimTo?: string
+  }>({ revision: 0 })
+  const savedTailCount = () => {
+    const rows = chatDisplayMessages()
+    let count = 0
+    // Bound the first mount even for agents with only scheduled activity.
+    while (
+      count < MAX_INITIAL_SAVES &&
+      count < rows.length &&
+      isAgentSavedMemoryPair(rows[rows.length - 1 - count]!)
+    )
+      count++
+    return count
+  }
+  const renderWindow = createMemo((previous?: AgentHistoryWindow) =>
+    agentHistoryWindow(
+      previous,
+      feedKey(),
+      !!activeThreadId(),
+      chatDisplayMessages(),
+      reveal(),
+      savedTailCount()
+    )
+  )
+  const renderedMessages = createMemo(() => {
+    const start = renderWindow().start
+    const rows = chatDisplayMessages()
+    return start ? rows.slice(start) : rows
+  })
+  const hasLocalHistory = () => renderWindow().start > 0
+  const revealLocalHistory = (trimTo?: string) =>
+    setReveal((current) => ({ revision: current.revision + 1, trimTo }))
+
   // DITTO-2802: "If it is not visible, don't load it." Older history is paged
   // only into a transcript the reader can see. Memories, Files, Settings and
   // the other surfaces unmount the scroller; the notification cards keep it
@@ -2192,6 +2343,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const showStudio = createMemo(() => mainSurface() === "studio")
   const showFriends = createMemo(() => mainSurface() === "friends")
   const showTemporary = createMemo(() => mainSurface() === "temporary")
+  const showTodos = createMemo(() => mainSurface() === "todos")
   const showBrowser = browserOpen
   const showSettings = createMemo(() => mainSurface() === "settings")
   const showArchive = createMemo(() => mainSurface() === "archived")
@@ -2448,6 +2600,12 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
             </Loading>
           </Match>
 
+          <Match when={showTodos()}>
+            <Loading fallback={<SurfaceSkeleton />}>
+              <TodosSurface />
+            </Loading>
+          </Match>
+
           <Match when={showTemporary()}>
             <Loading fallback={<SurfaceSkeleton />}>
               <TemporaryChatSurface />
@@ -2470,9 +2628,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
               data-main-surface="archived"
             >
               <header class="depth-header navigation-space-header">
-                <h1 class="settings-depth-title">
+                <PageHeading class="settings-depth-title">
                   <T>Archived conversations</T>
-                </h1>
+                </PageHeading>
               </header>
               <div class="settings-detail overflow-auto">
                 <LazyShow
@@ -2609,19 +2767,23 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                   </Show>
                   <Show when={activeCodeTask()?.jobId}>
                     {(jobId) => (
-                      <Loading fallback={null}>
-                        <CodeTaskBar jobId={jobId()} />
-                      </Loading>
+                      <OptionalLazyBoundary name="CodeTaskBar">
+                        <Loading fallback={null}>
+                          <CodeTaskBar jobId={jobId()} />
+                        </Loading>
+                      </OptionalLazyBoundary>
                     )}
                   </Show>
                   <Show when={activePersonalPRThread()} keyed>
                     {(prThreadId) => (
-                      <Loading fallback={null}>
-                        <PersonalPRBar
-                          threadId={prThreadId}
-                          reviewing={!!streamingAssistant()}
-                        />
-                      </Loading>
+                      <OptionalLazyBoundary name="PersonalPRBar">
+                        <Loading fallback={null}>
+                          <PersonalPRBar
+                            threadId={prThreadId}
+                            reviewing={!!streamingAssistant()}
+                          />
+                        </Loading>
+                      </OptionalLazyBoundary>
                     )}
                   </Show>
                   <ChatScroller
@@ -2637,6 +2799,12 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                       takeChatSurfaceReturn(feedKey())
                     }
                     isStreaming={!!streamingAssistant()}
+                    loadingNewer={
+                      transcriptShown() &&
+                      conversationHistory.isCatchingUp() &&
+                      !showLoadingSkeleton() &&
+                      displayMessages().length > 0
+                    }
                     jumpHidden={showHome() || cardSurfaceView() === "cards"}
                     onController={(controller) => {
                       feedScroll = controller
@@ -2753,8 +2921,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                           >
                             <HistoryImportContext value={historyChat}>
                               <MessagesList
+                                showScan={showScan()}
                                 reserveLatestTurn={reserveLatestTurn()}
-                                messages={chatDisplayMessages()}
+                                messages={renderedMessages()}
                                 failedPrompts={visibleFailedPrompts()}
                                 streamingAssistant={streamingAssistant()}
                                 userAvatarSrc={userAvatarSrc()}
@@ -2775,6 +2944,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                                 isStreaming={!!streamingAssistant()}
                                 isSummarizing={liveMode.isSummarizing()}
                                 hasEarlierMessages={
+                                  hasLocalHistory() ||
                                   conversationHistory.hasNextPage() ||
                                   conversationHistory.hasUnrevealedPages()
                                 }
@@ -2908,9 +3078,13 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
         )}
       </Show>
       <Show when={showBrowser()}>
-        <Portal>
-          <BrowserSurface />
-        </Portal>
+        <OptionalLazyBoundary name="BrowserSurface">
+          <Loading fallback={null}>
+            <Portal>
+              <BrowserSurface />
+            </Portal>
+          </Loading>
+        </OptionalLazyBoundary>
       </Show>
     </div>
   )
@@ -2924,6 +3098,28 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const { user: authUser } = useAuth()
   const { activeThreadId, sessions, sidebarAgents } = useThreads()
   const activeKgID = useActiveGraphKgID()
+  const privacyGraph = useActiveGraphState()
+  const sovereignOffered = useFeature(FLAG_SOVEREIGN_MEMORY)
+  const privacyPending = () =>
+    mainSurface() === "chat" &&
+    !!authUser()?.uid &&
+    sovereignOffered() &&
+    activeKgID() === undefined
+  const personal = () =>
+    mainSurface() === "chat" &&
+    activeKgID() === "" &&
+    !!authUser()?.uid &&
+    sovereignOffered()
+  const privateStatus = useDittoQuery({
+    queryKey: "sovereignStatus",
+    url: SOVEREIGN_STATUS_URL,
+    schema: SovereignStatusSchema,
+    enabled: personal,
+    staleTime: 30000,
+    // Another device can switch this account while the chat stays open.
+    refetchOnWindowFocus: true,
+    refetchInterval: 60000,
+  })
   const thinkingName = createMemo(() =>
     thinkingAgentName(
       activeThreadId(),
@@ -2954,7 +3150,79 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   return (
     <ThinkingAgentNameContext value={thinkingName}>
       <AssistantFrameContext value={assistantFrame}>
-        <ChatFeedSurface {...props} />
+        <Show
+          when={
+            !privacyPending() &&
+            (!personal() ||
+              (privateStatus.isSuccess &&
+                queryData(privateStatus)?.privateRecall !== true))
+          }
+          fallback={
+            <Show
+              when={
+                personal() &&
+                privateStatus.isSuccess &&
+                queryData(privateStatus)?.privateRecall === true
+              }
+              fallback={
+                <Show
+                  when={personal() && privateStatus.isError}
+                  fallback={
+                    <p role="status" class="p-4">
+                      <Show
+                        when={
+                          privacyPending() &&
+                          privacyGraph().status === "missing"
+                        }
+                        fallback={
+                          <T>
+                            Checking memory privacy. Chat is paused until Ditto
+                            can verify your settings.
+                          </T>
+                        }
+                      >
+                        <T>
+                          This Space is unavailable. Select another Space in the
+                          sidebar to continue.
+                        </T>
+                      </Show>
+                    </p>
+                  }
+                >
+                  <div role="alert" class="p-4">
+                    <T>
+                      Chat is paused because Ditto could not verify memory
+                      privacy.
+                    </T>
+                    <RetryPrivacyButton
+                      onClick={() => void privateStatus.refetch()}
+                    >
+                      <T>Try again</T>
+                    </RetryPrivacyButton>
+                  </div>
+                </Show>
+              }
+            >
+              <Loading>
+                <Show
+                  when={props.canSendSovereign}
+                  fallback={
+                    <p role="status">
+                      <T>Finish account setup before sending a message.</T>
+                    </p>
+                  }
+                >
+                  <PrivateChat
+                    thread={activeThreadId() || MAIN_SESSION_ID}
+                    uid={authUser()?.uid ?? ""}
+                  />
+                </Show>
+              </Loading>
+            </Show>
+          }
+        >
+          <ChatFeedSurface {...props} />
+        </Show>
       </AssistantFrameContext>
     </ThinkingAgentNameContext>
   )
@@ -2981,10 +3249,23 @@ const SettingsEscapeHotkey: Component = () => {
   createHotkey(
     "Escape",
     (event: KeyboardEvent) => {
-      if (event.defaultPrevented || hasOpenModal() || hasActiveModalRoot()) {
+      // An open header drawer (notifications) owns Escape: it closes
+      // itself and Settings stays put (DITTO-4089).
+      if (
+        event.defaultPrevented ||
+        hasOpenModal() ||
+        hasActiveModalRoot() ||
+        notificationsPopoverOpen()
+      ) {
         return
       }
+      // A field with text in it takes Escape first, so a half-written
+      // workflow description or a search survives (DITTO-4195).
+      if (yieldEscapeToFilledField(event)) return
       event.preventDefault()
+      // A view opened inside the page (New workflow) backs out to the page
+      // before Escape leaves Settings (DITTO-4216).
+      if (runSettingsEscapeStep()) return
       track("settings", {
         action: "close",
         context: "surface",
@@ -3044,6 +3325,7 @@ const SettingsSurface: Component = () => {
 // ----------------------------------------------------------------------------
 
 interface MessagesListProps {
+  showScan?: boolean
   messages: Memory[]
   failedPrompts: ChatSocketEvent[]
   streamingAssistant: StreamingAssistant | null
@@ -3131,6 +3413,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
   return (
     <div
       class="messages-list"
+      data-agent-thread={props.sessionId}
       data-reserve-latest={props.reserveLatestTurn ? "true" : undefined}
     >
       <Show when={props.foldedThreadOrigin && props.onBackToMainChat}>
@@ -3207,6 +3490,17 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         onDismissFailed={props.onDismissFailed}
         onJumpToReplyTarget={props.onJumpToReplyTarget}
       />
+      <Show when={props.showScan && props.actorUID}>
+        <OptionalLazyBoundary name="ConnectorScanQuestion">
+          <Loading fallback={null}>
+            <ConnectorScanQuestion
+              uid={props.actorUID ?? ""}
+              threadId={props.sessionId ?? MAIN_SESSION_ID}
+              kgID={props.kgID ?? ""}
+            />
+          </Loading>
+        </OptionalLazyBoundary>
+      </Show>
       <Show when={props.isSummarizing}>
         <SummarizingIndicator />
       </Show>
@@ -3820,16 +4114,21 @@ const MessageRow: Component<MessageRowProps> = (props) => {
       </Show>
       <Show when={workflowQuestion()?.stepRunId} keyed>
         {(_stepRunId) => (
-          <Loading
-            fallback={
-              <p class="app-connected-marker">{systemNotification()}</p>
-            }
+          <OptionalLazyBoundary
+            name="WorkflowQuestionCard"
+            fallback={(retry) => <CardUnavailable onRetry={retry} />}
           >
-            <WorkflowQuestionCard
-              delivery={untrack(() => workflowQuestion()!)}
-              timestamp={props.message.timestamp}
-            />
-          </Loading>
+            <Loading
+              fallback={
+                <p class="app-connected-marker">{systemNotification()}</p>
+              }
+            >
+              <WorkflowQuestionCard
+                delivery={untrack(() => workflowQuestion()!)}
+                timestamp={props.message.timestamp}
+              />
+            </Loading>
+          </OptionalLazyBoundary>
         )}
       </Show>
       <Show when={!workflowQuestion() && systemNotification()}>

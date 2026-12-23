@@ -1,19 +1,10 @@
 import type { ComposioApp } from "@/api/composio"
 import { msg, type TranslateFn } from "@/i18n"
 
-/**
- * The Google apps Ditto offers as one "Google Workspace" bundle.
- *
- * Composio ships each Google service as its own toolkit with its own hosted
- * consent, so a bundle is a curated list rather than a provider concept. The
- * order is the order the connect dialog offers them in: the services people
- * actually ask Ditto about first.
- *
- * Slugs Composio has not made connectable (no Composio-managed auth) never
- * reach the catalog, so listing one here is harmless — it simply does not
- * appear until Composio ships managed auth for it.
- */
+// Google Super is a separate, opt-in alternative to per-service consent.
+export const GOOGLE_SUPER_SLUG = "googlesuper"
 export const GOOGLE_WORKSPACE_SLUGS = [
+  GOOGLE_SUPER_SLUG,
   "gmail",
   "googlecalendar",
   "googledrive",
@@ -40,7 +31,7 @@ export interface GoogleWorkspaceSummary {
   /** Catalog apps for the bundle, in bundle order. */
   apps: ComposioApp[]
   connectedSlugs: string[]
-  /** Apps the dialog should preselect: everything not already connected. */
+  /** Preselect missing services only in the individual-only catalog. */
   suggestedSlugs: string[]
   /** Distinct Google identities behind the connected apps, best-effort. */
   accounts: string[]
@@ -80,9 +71,11 @@ export function summarizeGoogleWorkspace(
   return {
     apps,
     connectedSlugs,
-    suggestedSlugs: apps
-      .filter((app) => app.connectionStatus !== "connected")
-      .map((app) => app.slug),
+    suggestedSlugs: bySlug.has(GOOGLE_SUPER_SLUG)
+      ? []
+      : apps
+          .filter((app) => app.connectionStatus !== "connected")
+          .map((app) => app.slug),
     accounts,
     needsAttention: apps.some(
       (app) => app.connectionStatus === "needs_attention"
@@ -111,12 +104,17 @@ export function describeGoogleWorkspace(
     return t(msg("Ditto couldn't check these connections. Open to retry."))
   if (summary.needsAttention)
     return t(msg("One or more Google services need their access reviewed."))
+  if (summary.connectedSlugs.includes(GOOGLE_SUPER_SLUG))
+    return t(msg("Google Super connected"))
+  const hasSuper = summary.apps.some((app) => app.slug === GOOGLE_SUPER_SLUG)
+  if (hasSuper && !summary.connectedSlugs.length)
+    return t(msg("Connect Google Super or choose individual Google services."))
   const connected = summary.connectedSlugs.length
   if (connected === 0)
     return t(msg("Gmail, Calendar, Drive, Docs, Sheets and more."))
   const connectedPart = t(msg("{{connected}} of {{total}} services"), {
     connected,
-    total: summary.apps.length,
+    total: summary.apps.length - (hasSuper ? 1 : 0),
   })
   const account = summary.accounts[0]
   return account ? `${connectedPart} · ${account}` : connectedPart

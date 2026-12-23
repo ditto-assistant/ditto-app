@@ -65,6 +65,7 @@ export interface PixelCompanionProps {
    * null with no call there. Pixel stands fully up and acts out the call.
    */
   liveState?: LiveModeState | null
+  liveCallActive?: boolean
   /** True while a desktop Computer Use tool is actively running in Live Mode. */
   liveActing?: boolean
   /**
@@ -91,7 +92,7 @@ export function PixelCompanion(props: PixelCompanionProps) {
   const t = useT()
   // While Pixel is on screen, a minimized live call's controls grow out of
   // its side instead of floating as an orb on top of it.
-  const liveHostRef = pixelLiveHostRef()
+  const liveHostRef = pixelLiveHostRef(() => props.liveCallActive ?? true)
   let clipRef: HTMLDivElement | undefined
   let fxRef: HTMLDivElement | undefined
   let hostRef: HTMLDivElement | undefined

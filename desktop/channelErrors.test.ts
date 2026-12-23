@@ -3,6 +3,17 @@ import { classifyChannelError } from "./channelErrors"
 import { GoogleMessagesSidecarError } from "./googleMessagesSidecar"
 
 describe("classifyChannelError", () => {
+  it("distinguishes Discord blocks from channel permission errors", () => {
+    const result = classifyChannelError(
+      new Error('HTTP 403 {"code":40333,"message":"PRIVATE"}')
+    )
+    expect(result.code).toBe("discord_blocked_40333")
+    expect(result.message).not.toContain("PRIVATE")
+    expect(classifyChannelError(new Error("HTTP 403 Forbidden")).code).toBe(
+      "permission_denied"
+    )
+  })
+
   it("shows safe phone recovery instructions without exposing arbitrary provider text", () => {
     const safe = "Pairing expired. Sign in again."
     expect(
@@ -69,7 +80,7 @@ describe("classifyChannelError", () => {
     ).toEqual({
       code: "rate_limited",
       message:
-        "Discord is temporarily rate-limiting this network (HTTP 429). Wait or switch this computer to a different network (for example, a mobile hotspot or VPN — and keep your phone off the same Wi-Fi) and try again.",
+        "Discord requests paused (retry after ~23h). Do not retry automatically.",
     })
     const coded = Object.assign(new Error("raw"), { code: "rate_limited" })
     expect(classifyChannelError(coded).code).toBe("rate_limited")

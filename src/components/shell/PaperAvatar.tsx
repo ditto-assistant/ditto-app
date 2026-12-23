@@ -271,20 +271,62 @@ function Hand(props: { x: number; y: number; size: number }) {
   )
 }
 
+type OnScreenListener = (isIntersecting: boolean) => void
+
+let sharedOnScreenCtor: typeof IntersectionObserver | undefined
+let sharedOnScreenObserver: IntersectionObserver | undefined
+const sharedOnScreenListeners = new Map<Element, OnScreenListener>()
+
+function getSharedOnScreenObserver(): IntersectionObserver {
+  if (sharedOnScreenObserver && sharedOnScreenCtor === IntersectionObserver) {
+    return sharedOnScreenObserver
+  }
+  sharedOnScreenObserver?.disconnect()
+  sharedOnScreenListeners.clear()
+  sharedOnScreenCtor = IntersectionObserver
+  sharedOnScreenObserver = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (!entry) continue
+        if (entry.target) {
+          sharedOnScreenListeners.get(entry.target)?.(!!entry.isIntersecting)
+        } else {
+          for (const notify of sharedOnScreenListeners.values()) {
+            notify(!!entry.isIntersecting)
+          }
+        }
+      }
+    },
+    { threshold: 0.1 }
+  )
+  return sharedOnScreenObserver
+}
+
 /**
  * Whether `element` is on screen, so looping motion can pause when it is
- * not. Stays true where IntersectionObserver is unavailable.
+ * not. Shares a single IntersectionObserver across all mounted avatars and
+ * stays true where IntersectionObserver is unavailable.
  */
 export function createOnScreen(element: () => Element | undefined) {
   const [visible, setVisible] = createSignal(true)
   createEffect(element, (target) => {
     if (!target || typeof IntersectionObserver === "undefined") return
-    const observer = new IntersectionObserver(
-      ([entry]) => setVisible(!!entry?.isIntersecting),
-      { threshold: 0.1 }
-    )
+    const observer = getSharedOnScreenObserver()
+    sharedOnScreenListeners.set(target, setVisible)
     observer.observe(target)
-    return () => observer.disconnect()
+    return () => {
+      sharedOnScreenListeners.delete(target)
+      if (typeof observer.unobserve === "function") {
+        observer.unobserve(target)
+      }
+      if (sharedOnScreenListeners.size === 0) {
+        observer.disconnect()
+        if (sharedOnScreenObserver === observer) {
+          sharedOnScreenObserver = undefined
+          sharedOnScreenCtor = undefined
+        }
+      }
+    }
   })
   return visible
 }

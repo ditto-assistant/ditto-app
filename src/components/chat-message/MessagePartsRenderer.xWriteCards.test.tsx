@@ -1,11 +1,20 @@
 /// <reference lib="dom" />
+import { preloadFeedCards } from "./feedCards"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import {
   cleanup,
   render as renderWithoutClient,
   screen,
 } from "@solidjs/testing-library"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest"
 import type { ContentV2 } from "@/api/getMemories"
 import { setTestFlags } from "@/test/featureFlags"
 
@@ -166,7 +175,7 @@ const render: typeof renderWithoutClient = (ui, options) =>
     ),
   })
 
-function xWriteParts(status: string): ContentV2[] {
+function xWriteParts(status: string, rejected = false): ContentV2[] {
   return [
     {
       type: "tool_call",
@@ -186,6 +195,9 @@ function xWriteParts(status: string): ContentV2[] {
           ok: true,
           kind: "x_write_proposal",
           status,
+          ...(rejected
+            ? { outcome: "failed", error: "X rejected the request: HTTP 404" }
+            : {}),
           executionTarget: "device_local",
           neverAutoPost: true,
           requiresExplicitApproval: true,
@@ -193,8 +205,9 @@ function xWriteParts(status: string): ContentV2[] {
           spec: {
             proposalId: "prop-render-1",
             toolCallId: "call-x-1",
-            toolName: "x_create_post",
-            action: "create_post",
+            toolName: rejected ? "x_reply_post" : "x_create_post",
+            action: rejected ? "reply_post" : "create_post",
+            ...(rejected ? { targetPostId: "2130000000000000001" } : {}),
             editable: true,
             text: "Hello X",
             maxLength: 280,
@@ -205,6 +218,11 @@ function xWriteParts(status: string): ContentV2[] {
   ]
 }
 
+// Loaded cards render synchronously, as every card after the first does.
+beforeAll(async () => {
+  await preloadFeedCards()
+}, 60_000)
+
 describe("MessagePartsRenderer X write proposal rendering", () => {
   beforeEach(() => {
     setTestFlags({ x_local_auth: true, x_write_tools: true })
@@ -213,6 +231,20 @@ describe("MessagePartsRenderer X write proposal rendering", () => {
   afterEach(() => {
     cleanup()
     vi.clearAllMocks()
+  })
+
+  it("keeps the rejected reply available for recovery without enabling another direct send", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={xWriteParts("failed", true)}
+        compactAssistant={true}
+        keyPrefix="x-failed"
+      />
+    ))
+    expect(
+      (screen.getByTestId("x-write-approve-button") as HTMLButtonElement)
+        .disabled
+    ).toBe(true)
   })
 
   it("renders XWriteApprovalCard for awaiting_confirmation proposals", () => {

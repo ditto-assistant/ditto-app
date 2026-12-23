@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { flush, Show } from "solid-js"
+import { createSignal, flush, Show } from "solid-js"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Subject } from "@/types/common"
@@ -302,4 +302,95 @@ it("clamps a long subject description behind Show more", async () => {
   client.clear()
   setActiveSubject(null)
   flush()
+})
+
+// QA-35: opening a subject from the Library tray swaps the tray for the
+// subject browser in place. Keyboard focus moves to the opened subject's row
+// in the new list (desktop) or to its heading (mobile), not to <body>.
+const nextFrame = () =>
+  new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+
+it.each([true, false])(
+  "keeps keyboard focus on the subject opened from the Library tray (desktop=%s)",
+  async (desktop) => {
+    browserHost.desktop = desktop
+    requestFiles()
+    flush()
+    setActiveSubject(null)
+    flush()
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    // Stands in for the Loading boundary / settled query that replaces the
+    // browser after it first mounted (QA-35 re-check on prod).
+    const [browserMounted, setBrowserMounted] = createSignal(true)
+    const view = render(() => (
+      <QueryClientProvider client={client}>
+        <Show
+          when={mainSurface() === "memories"}
+          fallback={<SubjectDirectory fileTray />}
+        >
+          <Show when={browserMounted()}>
+            <SubjectBrowser onBack={() => setActiveSubject(null)} />
+          </Show>
+        </Show>
+      </QueryClientProvider>
+    ))
+    const trayRow = screen.getByRole("button", {
+      name: "View memory subject: Library subject",
+    })
+    trayRow.focus()
+    await fireEvent.click(trayRow)
+    flush()
+    expect(mainSurface()).toBe("memories")
+    expect(trayRow.isConnected).toBe(false)
+    await nextFrame()
+    await nextFrame()
+    const expectSubjectFocused = () => {
+      const focused = document.activeElement as HTMLElement
+      if (desktop) {
+        expect(focused).toHaveAttribute("data-subject-id", "subject-1")
+        expect(focused).toHaveAttribute("aria-current", "page")
+        expect(focused.closest(".subject-browser")).not.toBeNull()
+      } else {
+        expect(focused).toHaveRole("heading")
+        expect(focused).toHaveTextContent("Library subject")
+      }
+    }
+    expectSubjectFocused()
+
+    // The browser is replaced once more after focus landed: focus returns to
+    // the opened subject instead of staying on <body>.
+    setBrowserMounted(false)
+    flush()
+    expect(document.activeElement).toBe(document.body)
+    setBrowserMounted(true)
+    flush()
+    await nextFrame()
+    expectSubjectFocused()
+
+    // Once the person acts, a later remount leaves focus where it falls.
+    await fireEvent.keyDown(document.activeElement!, { key: "Tab" })
+    setBrowserMounted(false)
+    flush()
+    setBrowserMounted(true)
+    flush()
+    await nextFrame()
+    await nextFrame()
+    expect(document.activeElement).toBe(document.body)
+    view.unmount()
+    client.clear()
+    setActiveSubject(null)
+    flush()
+  }
+)
+
+it("describes each subject row with its visible count and description", () => {
+  setActiveSubject(null)
+  flush()
+  render(() => <SubjectDirectory />)
+  const row = screen.getByRole("button", {
+    name: "View memory subject: Library subject",
+  })
+  expect(row).toHaveAccessibleDescription("2 memories · description-2")
 })

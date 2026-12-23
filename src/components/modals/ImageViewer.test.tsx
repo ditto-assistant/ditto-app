@@ -79,6 +79,25 @@ function Controls() {
         Open CSV
       </button>
       <button
+        onClick={() =>
+          viewer.setMediaUrl("https://api.example.test/download/3", {
+            contentType: "application/json",
+            filename: "ledger.json",
+          })
+        }
+      >
+        Open JSON
+      </button>
+      <button
+        onClick={() =>
+          viewer.setMediaUrl(
+            "https://storage.example/RECORDS.JSON?signature=test"
+          )
+        }
+      >
+        Open old JSON
+      </button>
+      <button
         onClick={() => viewer.setMediaUrl("https://storage.example/photo.png")}
       >
         Open image
@@ -521,6 +540,29 @@ describe("URL-only document preview", () => {
     await screen.findByText("Older attachment")
     expect(
       screen.getByRole("heading", { name: "NOTES.MD" })
+    ).toBeInTheDocument()
+  })
+
+  it("displays native JSON as literal text with its original name", async () => {
+    const data = '{"label":"<b>not markup</b>","n":9007199254740993}'
+    authenticatedFetch.mockResolvedValue(new Response(data))
+    setup()
+    fireEvent.click(screen.getByText("Open JSON"))
+    flush()
+    expect((await screen.findByText(data)).tagName).toBe("PRE")
+    expect(
+      screen.getByRole("heading", { name: "ledger.json" })
+    ).toBeInTheDocument()
+  })
+
+  it("opens a signed JSON URL without attachment metadata", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("[1,2]")))
+    setup()
+    fireEvent.click(screen.getByText("Open old JSON"))
+    flush()
+    expect((await screen.findByText("[1,2]")).tagName).toBe("PRE")
+    expect(
+      screen.getByRole("heading", { name: "RECORDS.JSON" })
     ).toBeInTheDocument()
   })
 

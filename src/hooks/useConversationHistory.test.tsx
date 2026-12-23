@@ -19,6 +19,7 @@ import {
 } from "./useConversationHistory"
 import { buildChatTimeline } from "@/lib/chatTimeline"
 import { messageRenderKey } from "@/lib/messageRenderKeys"
+import { publishChatSocketConnected } from "@/api/chatSocket"
 import { DittoHTTPError } from "@/types/errors"
 import { resetPendingMessageDeletesForTesting } from "@/lib/pendingMessageDeletes"
 import type { MemoryUpdatedEventDetail } from "@/lib/memoryEvents"
@@ -2527,6 +2528,204 @@ describe("cached conversation startup", () => {
     ).toBe(true)
   })
 
+  describe("catching up on newer messages", () => {
+    const key = ["conversations", "user-1", "", "main"]
+    const pair = (id: string, age = 0) => ({
+      id,
+      input: [],
+      output: [],
+      timestamp: new Date(1_800_000_000_000 - age * 1000),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+    })
+    const cachedHead = (updatedAt: number) =>
+      queryClient.setQueryData(
+        key,
+        {
+          pages: [{ items: [pair("cached")], nextCursor: "" }],
+          pageParams: [""],
+        },
+        { updatedAt }
+      )
+    // Holds every request until released, so a refresh can be observed.
+    const holdReads = () => {
+      const waiting: (() => void)[] = []
+      fetchMock.mockImplementation(async () => {
+        await new Promise<void>((resolve) => waiting.push(resolve))
+        return { items: [pair("newest"), pair("cached", 1)], nextCursor: "" }
+      })
+      return () => {
+        for (const resolve of waiting.splice(0)) resolve()
+      }
+    }
+    const openLive = async () => {
+      const release = holdReads()
+      const ctx = renderProvider()
+      await waitFor(() => expect(ctx().isFetching()).toBe(true))
+      release()
+      await waitFor(() => expect(ctx().isFetching()).toBe(false))
+      return { ctx, release }
+    }
+    const refresh = async (
+      ctx: () => ConversationContext,
+      release: () => void
+    ) => {
+      void queryClient.invalidateQueries({ queryKey: key })
+      await waitFor(() => expect(ctx().isFetching()).toBe(true))
+      const catchingUp = ctx().isCatchingUp()
+      release()
+      await waitFor(() => expect(ctx().isFetching()).toBe(false))
+      return catchingUp
+    }
+
+    afterEach(() => {
+      vi.useRealTimers()
+      publishChatSocketConnected(false)
+      flush()
+    })
+
+    it("reports a conversation opened from cache until its head arrives", async () => {
+      cachedHead(Date.now() - 60 * 60 * 1000)
+      const release = holdReads()
+      const ctx = renderProvider()
+      await waitFor(() => expect(ctx().isFetching()).toBe(true))
+      expect(ctx().isCatchingUp()).toBe(true)
+      release()
+      await waitFor(() => expect(ctx().isCatchingUp()).toBe(false))
+      expect(ctx().messages()[0]?.id).toBe("newest")
+    })
+
+    it("stays quiet when an open, current conversation refreshes", async () => {
+      const { ctx, release } = await openLive()
+      expect(await refresh(ctx, release)).toBe(false)
+      expect(await refresh(ctx, release)).toBe(false)
+    })
+
+    it("stays quiet after the reader sends, even if the opening read never finished", async () => {
+      cachedHead(Date.now() - 60 * 60 * 1000)
+      const release = holdReads()
+      const ctx = renderProvider()
+      await waitFor(() => expect(ctx().isCatchingUp()).toBe(true))
+      ctx().addOptimisticMessage([{ type: "text", content: "hi" }])
+      flush()
+      expect(ctx().isCatchingUp()).toBe(false)
+      ctx().finalizeOptimisticMessage("mine")
+      flush()
+      release()
+      await waitFor(() => expect(ctx().isFetching()).toBe(false))
+      expect(await refresh(ctx, release)).toBe(false)
+    })
+
+    it("ignores a short socket gap and reports a long one", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] })
+      publishChatSocketConnected(true)
+      const { ctx, release } = await openLive()
+      // Time spent connected is not a gap.
+      vi.setSystemTime(Date.now() + 10 * 60 * 1000)
+      publishChatSocketConnected(false)
+      flush()
+      vi.setSystemTime(Date.now() + 5 * 1000)
+      expect(await refresh(ctx, release)).toBe(false)
+      vi.setSystemTime(Date.now() + 60 * 1000)
+      expect(await refresh(ctx, release)).toBe(true)
+      expect(await refresh(ctx, release)).toBe(false)
+    })
+
+    it("reports the next conversation again after a switch", async () => {
+      const [thread, setThread] = createSignal<string | null>(null)
+      activeThreadIdAccessor = thread
+      const { ctx, release } = await openLive()
+      setThread("other")
+      flush()
+      await waitFor(() => expect(ctx().isFetching()).toBe(true))
+      expect(ctx().isCatchingUp()).toBe(true)
+      release()
+      await waitFor(() => expect(ctx().isFetching()).toBe(false))
+    })
+
+    it("stays quiet when a turn ends while the opening read is still running", async () => {
+      cachedHead(Date.now() - 60 * 60 * 1000)
+      const release = holdReads()
+      const ctx = renderProvider()
+      await waitFor(() => expect(ctx().isCatchingUp()).toBe(true))
+      const identity = { streamID: "s1", turnID: "t1" }
+      ctx().startRemoteStream("main", "hi", "", identity)
+      flush()
+      expect(ctx().isCatchingUp()).toBe(false)
+      ctx().clearRemoteStream("main", "", identity)
+      flush()
+      expect(ctx().hasActivePendingMessage()).toBe(false)
+      expect(ctx().isFetching()).toBe(true)
+      expect(ctx().isCatchingUp()).toBe(false)
+      release()
+      await waitFor(() => expect(ctx().isFetching()).toBe(false))
+    })
+
+    it("does not lend one conversation's freshness to the next", async () => {
+      const [thread, setThread] = createSignal<string | null>(null)
+      activeThreadIdAccessor = thread
+      const other = ["conversations", "user-1", "", "other"]
+      const { ctx, release } = await openLive()
+      // Two minutes old: fresh enough to open without a request offline.
+      queryClient.setQueryData(
+        other,
+        { pages: [{ items: [pair("old")], nextCursor: "" }], pageParams: [""] },
+        { updatedAt: Date.now() - 2 * 60 * 1000 }
+      )
+      setThread("other")
+      flush()
+      await waitFor(() => expect(ctx().messages()[0]?.id).toBe("old"))
+      expect(ctx().isFetching()).toBe(false)
+      void queryClient.invalidateQueries({ queryKey: other })
+      await waitFor(() => expect(ctx().isFetching()).toBe(true))
+      expect(ctx().isCatchingUp()).toBe(true)
+      release()
+      await waitFor(() => expect(ctx().isFetching()).toBe(false))
+    })
+
+    it("reads the older cached pages alongside the head", async () => {
+      const rows = (start: number) =>
+        Array.from({ length: 5 }, (_, i) => pair(`p${start + i}`, start + i))
+      queryClient.setQueryData(key, {
+        pages: [0, 5, 10].map((start) => ({
+          items: rows(start),
+          nextCursor: String(start + 5),
+        })),
+        pageParams: ["", "5", "10"],
+      })
+      const cursors: (string | null)[] = []
+      let releaseHead!: () => void
+      const head = new Promise<void>((resolve) => {
+        releaseHead = resolve
+      })
+      fetchMock.mockImplementation(async (url: () => string) => {
+        const cursor = new URL(url(), "https://example.test").searchParams.get(
+          "cursor"
+        )
+        cursors.push(cursor)
+        if (!cursor) await head
+        const start = Number(cursor ?? 0)
+        return { items: rows(start), nextCursor: String(start + 5) }
+      })
+      const ctx = renderProvider()
+      await waitFor(() =>
+        expect([...cursors].sort()).toEqual(["10", "5", null])
+      )
+      expect(ctx().isFetching()).toBe(true)
+      releaseHead()
+      await waitFor(() => expect(ctx().isFetching()).toBe(false))
+      // Each page was read once, and the pages still line up.
+      expect(cursors).toHaveLength(3)
+      const data = queryClient.getQueryData<{
+        pages: { items: { id: string }[] }[]
+      }>(key)
+      expect(data?.pages.flatMap((p) => p.items.map((m) => m.id))).toEqual(
+        Array.from({ length: 15 }, (_, i) => `p${i}`)
+      )
+    })
+  })
+
   it("cancels a range refresh before a new local stream can be replaced", async () => {
     let newest = 0
     let resolveOlder: ((page: any) => void) | undefined
@@ -2874,6 +3073,187 @@ describe("thread rehydration never shows another thread's messages", () => {
   })
   const page = (ids: string[]) => ({ items: ids.map(pair), nextCursor: "" })
   const feedKey = (session: string) => ["conversations", "user-1", "", session]
+
+  it.each([
+    { unread: 1, byteCap: 20, expected: [6] },
+    { unread: 500, byteCap: 20, expected: [20] },
+    { unread: 1, byteCap: 4, expected: [6, 5] },
+  ])(
+    "refreshes through the cached boundary without a second read for acknowledgement ($unread unread, byte cap after $byteCap pairs)",
+    async ({ unread, byteCap, expected }) => {
+      activeThreadIdAccessor = () => "new-thread"
+      const cached = ["a", "b", "c", "d", "e"]
+      queryClient.setQueryData(
+        feedKey("new-thread"),
+        {
+          pages: [page(cached)],
+          pageParams: [""],
+        },
+        { updatedAt: 1 }
+      )
+      setSelectedReadState({
+        sessionId: "new-thread",
+        readToken: "seen-before-request",
+        unread: true,
+        unreadMessages: unread,
+      })
+      flush()
+      const ids = ["arrival", ...cached]
+      const reads: number[] = []
+      fetchMock.mockImplementation(async (url: () => string) => {
+        const params = new URL(url(), "https://example.test").searchParams
+        const start = Number(params.get("cursor"))
+        const limit = Number(params.get("limit"))
+        reads.push(limit)
+        const end = start + Math.min(limit, byteCap)
+        return {
+          ...page(ids.slice(start, end)),
+          nextCursor: end < ids.length ? String(end) : "",
+        }
+      })
+      const ctx = renderProvider()
+      await waitFor(() =>
+        expect(threadMocks.acknowledgeSelectedThreadRead).toHaveBeenCalledWith(
+          "new-thread",
+          "seen-before-request"
+        )
+      )
+      expect(
+        ctx()
+          .messages()
+          .map((item) => item.id)
+      ).toEqual(ids)
+      expect(ctx().isFetching()).toBe(false)
+      expect(reads).toEqual(expected)
+    }
+  )
+
+  it("keeps the oldest rendered row stable across unannounced arrivals", async () => {
+    activeThreadIdAccessor = () => "new-thread"
+    const ids = Array.from({ length: 40 }, (_, i) => "row-" + i)
+    const reads: number[] = []
+    fetchMock.mockImplementation(async (url: () => string) => {
+      const params = new URL(url(), "https://example.test").searchParams
+      // As the server does: a cursor is the last row already read, or none.
+      const start = ids.indexOf(params.get("cursor") ?? "") + 1
+      const limit = Number(params.get("limit"))
+      reads.push(limit)
+      return {
+        ...page(ids.slice(start, start + limit)),
+        nextCursor: ids[start + limit - 1],
+      }
+    })
+    const ctx = renderProvider()
+    const rendered = () =>
+      ctx()
+        .messages()
+        .map((item) => item.id)
+    await waitFor(() => expect(rendered()).toEqual(ids.slice(0, 1)))
+    expect(await ctx().fetchNextPageIfIdle()).toBe(true)
+    await waitFor(() => expect(rendered()).toEqual(ids.slice(0, 6)))
+    for (let i = 1; i <= 6; i++) {
+      ids.unshift("new-" + i)
+      reads.length = 0
+      await ctx().refetch()
+      expect(rendered()).toEqual(ids.slice(0, 6 + i))
+      // Only the first arrival moves the boundary the older page was read
+      // ahead from, which costs one extra bounded read.
+      expect(reads).toEqual(i === 1 ? [1, 5, 5, 1] : [i + 4, 1, 1])
+    }
+    expect(await ctx().fetchNextPageIfIdle()).toBe(true)
+    await waitFor(() => expect(rendered()).toEqual(ids.slice(0, 17)))
+    ids.unshift(...Array.from({ length: 9 }, (_, i) => "burst-" + i))
+    reads.length = 0
+    await ctx().refetch()
+    expect(rendered()).toEqual(ids.slice(0, 26))
+    expect(reads).toEqual([11, 1, 5, 9])
+  })
+
+  it("preserves the compact agent head and normal older page size on refresh", async () => {
+    activeThreadIdAccessor = () => "new-thread"
+    const reads: Array<[string | null, string | null]> = []
+    fetchMock.mockImplementation(async (url: () => string) => {
+      const params = new URL(url(), "https://example.test").searchParams
+      const cursor = params.get("cursor")
+      reads.push([cursor, params.get("limit")])
+      return cursor
+        ? page(["older"])
+        : { ...page(["newest"]), nextCursor: "next" }
+    })
+    const ctx = renderProvider()
+    const ids = () =>
+      ctx()
+        .messages()
+        .map((m) => m.id)
+    await waitFor(() => expect(ids()).toEqual(["newest"]))
+    expect(reads).toEqual([[null, "1"]])
+    expect(await ctx().fetchNextPageIfIdle()).toBe(true)
+    await waitFor(() => expect(ids()).toEqual(["newest", "older"]))
+    expect(reads[1]).toEqual(["next", "5"])
+    await ctx().refetch()
+    expect(reads[2]).toEqual([null, "1"])
+    expect(reads[3]).toEqual(["next", "5"])
+  })
+
+  it.each([true, false])(
+    "restores a second page on return only for viewport fill (underfill=%s)",
+    async (underfill) => {
+      const [thread, setThread] = createSignal<string | null>("new-thread")
+      activeThreadIdAccessor = thread
+      fetchMock.mockImplementation(async (url: () => string) => {
+        const params = new URL(url(), "https://example.test").searchParams
+        if (params.get("session_id") !== "new-thread") return page(["away"])
+        return params.has("cursor")
+          ? page(["older"])
+          : { ...page(["head"]), nextCursor: "next" }
+      })
+      const ctx = renderProvider()
+      const ids = () =>
+        ctx()
+          .messages()
+          .map((m) => m.id)
+      await waitFor(() => expect(ids()).toEqual(["head"]))
+      expect(await ctx().fetchNextPageIfIdle(underfill)).toBe(true)
+      await waitFor(() => expect(ids()).toEqual(["head", "older"]))
+      setThread("other")
+      flush()
+      await waitFor(() => expect(ids()).toEqual(["away"]))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      setThread("new-thread")
+      flush()
+      await waitFor(() =>
+        expect(ids()).toEqual(underfill ? ["head", "older"] : ["head"])
+      )
+      expect(fetchMock).toHaveBeenCalledTimes(3)
+    }
+  )
+
+  it("reopens a persisted saved-note head with its reply but no third page", async () => {
+    const [thread, setThread] = createSignal<string | null>("other")
+    activeThreadIdAccessor = thread
+    fetchMock.mockResolvedValue(page(["away"]))
+    const ctx = renderProvider()
+    const ids = () =>
+      ctx()
+        .messages()
+        .map((m) => m.id)
+    await waitFor(() => expect(ids()).toEqual(["away"]))
+    queryClient.setQueryData(feedKey("new-thread"), {
+      pages: [
+        {
+          items: [{ ...pair("note"), agentSaved: true, output: [] }],
+          nextCursor: "next",
+        },
+        { ...page(["reply"]), nextCursor: "more" },
+        page(["old"]),
+      ],
+      pageParams: ["", "next", "more"],
+    })
+    setThread("new-thread")
+    flush()
+    await waitFor(() => expect(ids()).toEqual(["note", "reply"]))
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
 
   /** Serve the older thread at once; hold the new thread's first page. */
   const holdNewThread = () => {
@@ -3726,6 +4106,260 @@ describe("remote stream ingestion", () => {
         .messages()
         .some((message) => message.id === "pair-elsewhere")
     ).toBe(false)
+  })
+
+  it("keeps an older stuck command row behind a newer active turn and reconciles it without duplicating the durable pair", async () => {
+    const get = renderProvider()
+    const queryKey = ["conversations", "user-1", "", "main"]
+    const turn1Input = [{ type: "text" as const, content: "Check Dennis DM" }]
+    const turn2Input = [{ type: "text" as const, content: "Send a T3 task" }]
+
+    const nowSpy = vi.spyOn(Date, "now")
+    try {
+      nowSpy.mockReturnValue(1_700_000_001_000)
+      const turn1RowId = get().addCommandMessage(turn1Input, "main", "turn-1")
+      get().startRemoteStream("main", "Check Dennis DM", "", {
+        streamID: "stream-1",
+        turnID: "turn-1",
+      })
+      flush()
+      get().addRemoteSeedMemories(
+        "main",
+        { memories: [{ pairID: "seed-dennis", prompt: "Dennis context" }] },
+        "",
+        { streamID: "stream-1", turnID: "turn-1" }
+      )
+      flush()
+
+      // Reconnect answers resume.miss: slot clears, leaving remote-turn-1 in
+      // pendingCommandMessages with only seed_memories while REST loads pair-1.
+      get().clearRemoteStream("main", "", {
+        streamID: "stream-1",
+        turnID: "turn-1",
+      })
+      flush()
+      queryClient.setQueryData(queryKey, {
+        pages: [
+          {
+            items: [
+              {
+                id: "pair-1",
+                input: turn1Input,
+                output: [{ type: "text", content: "Checked all three." }],
+                timestamp: new Date(1_700_000_002_000),
+                score: 0,
+                vector_distance: 0,
+                depth: 0,
+              },
+            ],
+            nextCursor: "",
+          },
+        ],
+        pageParams: [""],
+      })
+      flush()
+
+      // User sends turn 2 while remote-turn-1 is still waiting for its queue receipt.
+      nowSpy.mockReturnValue(1_700_000_010_000)
+      const turn2RowId = get().addCommandMessage(turn2Input, "main", "turn-2")
+      get().startRemoteStream("main", "Send a T3 task", "", {
+        streamID: "stream-2",
+        turnID: "turn-2",
+      })
+      flush()
+
+      // Even before adoption, the older uncached remote-turn-1 must never jump
+      // ahead of the newer active remote-turn-2 (newest-first feed order).
+      const beforeIds = get()
+        .messages()
+        .map((message) => message.id)
+      expect(beforeIds.indexOf(turn2RowId)).toBeLessThan(
+        beforeIds.indexOf(turn1RowId)
+      )
+
+      // Queue snapshot delivers turn-1 -> pair-1: remote-turn-1 settles cleanly,
+      // durable pair-1 keeps its full reply, and turn-2 stays active.
+      get().adoptQueuedTurnPair("main", "", "turn-1", "pair-1")
+      flush()
+
+      await waitFor(() => {
+        const current = get().messages()
+        expect(current.map((message) => message.id)).toEqual([
+          turn2RowId,
+          "pair-1",
+        ])
+        expect(current[1]?.output).toEqual([
+          { type: "text", content: "Checked all three." },
+        ])
+      })
+      expect(get().streamingAssistant()?.pendingMessageId).toBe(turn2RowId)
+    } finally {
+      nowSpy.mockRestore()
+    }
+  })
+
+  it("preserves and refreshes a cached durable pair when adoptQueuedTurnPair settles an open partial slot", async () => {
+    const input = [{ type: "text" as const, content: "Long question" }]
+    fetchMock.mockResolvedValue({
+      items: [
+        {
+          id: "pair-durable-1",
+          input,
+          output: [{ type: "text", content: "Complete durable reply" }],
+          timestamp: new Date().toISOString(),
+          score: 0,
+          vector_distance: 0,
+          depth: 0,
+        },
+      ],
+      nextCursor: "",
+    })
+    const get = renderProvider()
+    const queryKey = ["conversations", "user-1", "", "main"]
+    get().addCommandMessage(input, "main", "turn-partial-open")
+    get().startRemoteStream("main", "Long question", "", {
+      streamID: "stream-partial-open",
+      turnID: "turn-partial-open",
+    })
+    flush()
+    get().addRemoteSeedMemories(
+      "main",
+      { memories: [{ pairID: "seed-1", prompt: "Context" }] },
+      "",
+      { streamID: "stream-partial-open", turnID: "turn-partial-open" }
+    )
+    flush()
+
+    // Cache holds a partial durable pair fetched mid-turn while the open slot
+    // only saw seed_memories before backgrounding.
+    queryClient.setQueryData(queryKey, {
+      pages: [
+        {
+          items: [
+            {
+              id: "pair-durable-1",
+              input,
+              output: [{ type: "text", content: "Partial cached reply" }],
+              timestamp: new Date(),
+              score: 0,
+              vector_distance: 0,
+              depth: 0,
+            },
+          ],
+          nextCursor: "",
+        },
+      ],
+      pageParams: [""],
+    })
+    flush()
+
+    get().adoptQueuedTurnPair("main", "", "turn-partial-open", "pair-durable-1")
+    flush()
+
+    expect(get().streamingAssistant()).toBeNull()
+    await waitFor(() => {
+      const current = get().messages()
+      expect(current).toHaveLength(1)
+      expect(current[0]?.id).toBe("pair-durable-1")
+      expect(current[0]?.output).toEqual([
+        { type: "text", content: "Complete durable reply" },
+      ])
+    })
+  })
+
+  it("does not clear or finish a different live Router stream when adopting a queued turn's pair", async () => {
+    const get = renderProvider()
+    const queuedInput = [{ type: "text" as const, content: "Queued prompt" }]
+    get().addCommandMessage(queuedInput, "main", "queue-turn-1")
+    get().markCommandMessageRunning("main", "", "queue-turn-1")
+    // Router stream adopts queue-turn-1 under its own distinct remoteTurnID.
+    get().startRemoteStream("main", "Harness prompt", "", {
+      streamID: "router-stream-2",
+      turnID: "router-turn-2",
+      sourceContext: "inference:claude-code",
+    })
+    flush()
+    get().appendRemoteStream("main", "Live router output", "", {
+      streamID: "router-stream-2",
+      turnID: "router-turn-2",
+    })
+    flush()
+
+    get().adoptQueuedTurnPair("main", "", "queue-turn-1", "pair-queued-1")
+    flush()
+
+    // Active Router stream must remain intact; only the queued command row finalizes.
+    expect(get().streamingAssistant()?.pendingMessageId).toBe(
+      "remote-router-turn-2"
+    )
+    expect(get().streamingAssistant()?.output).toEqual([
+      { type: "text", content: "Live router output" },
+    ])
+    await waitFor(() => {
+      const ids = get()
+        .messages()
+        .map((message) => message.id)
+      expect(ids).toContain("remote-router-turn-2")
+      expect(ids).toContain("pair-queued-1")
+      expect(ids).not.toContain("remote-queue-turn-1")
+    })
+  })
+
+  it("settles a retired remote stream when adoptQueuedTurnPair or resume.miss arrives", async () => {
+    const get = renderProvider()
+    // Turn 1 starts from another device (not in pendingCommandMessages).
+    get().startRemoteStream("main", "Other device turn 1", "", {
+      streamID: "stream-ret-1",
+      turnID: "turn-ret-1",
+    })
+    flush()
+    get().addRemoteSeedMemories(
+      "main",
+      { memories: [{ pairID: "seed-ret-1", prompt: "Ret context" }] },
+      "",
+      { streamID: "stream-ret-1", turnID: "turn-ret-1" }
+    )
+    flush()
+
+    // Turn 2 starts and retires Turn 1 into retiredRemoteStreams.
+    get().startRemoteStream("main", "Turn 2", "", {
+      streamID: "stream-ret-2",
+      turnID: "turn-ret-2",
+    })
+    flush()
+
+    get().adoptQueuedTurnPair("main", "", "turn-ret-1", "pair-ret-1")
+    flush()
+
+    await waitFor(() => {
+      const ids = get()
+        .messages()
+        .map((message) => message.id)
+      expect(ids).toContain("pair-ret-1")
+      expect(ids).toContain("remote-turn-ret-2")
+      expect(ids).not.toContain("remote-turn-ret-1")
+    })
+
+    // Also verify clearRemoteStream (resume.miss) clears a retired stream
+    // without touching the active successor slot.
+    get().startRemoteStream("main", "Turn 3", "", {
+      streamID: "stream-ret-3",
+      turnID: "turn-ret-3",
+    })
+    flush()
+    get().clearRemoteStream("main", "", {
+      streamID: "stream-ret-2",
+      turnID: "turn-ret-2",
+    })
+    flush()
+    expect(
+      get()
+        .messages()
+        .some((message) => message.id === "remote-turn-ret-2")
+    ).toBe(false)
+    expect(get().streamingAssistant()?.pendingMessageId).toBe(
+      "remote-turn-ret-3"
+    )
   })
 
   it("keeps another device's errored stream as its row until the failed turn takes it over", async () => {
@@ -5014,6 +5648,33 @@ describe("remote stream ingestion", () => {
     flush()
     expect(get().streamingAssistant()).toBeNull()
   })
+
+  it.each([
+    ["application/pdf", "Report", true],
+    ["", "Report.PDF", true],
+    ["image/png", "Landscape", false],
+  ] as const)(
+    "identifies a presented preview for %s %s",
+    (contentType, title, pdfPreview) => {
+      const get = renderProvider()
+      get().startRemoteStream("main", "Show my file")
+      flush()
+      get().presentRemoteArtifact("main", {
+        toolCallID: "show-file",
+        previewURL: "https://example.com/thumb.png",
+        artifact: { id: "file-id", agentId: "main", contentType, title },
+      })
+      flush()
+      const part = get()
+        .streamingAssistant()!
+        .output.find((item) => item.type === "tool_result_image")
+      expect(JSON.parse(part!.toolCallResponse!.output)).toMatchObject({
+        pdfPreview,
+        artifactId: "file-id",
+        agentId: "main",
+      })
+    }
+  )
 
   it("renders remote tool progress, results, and progressive images", () => {
     const get = renderProvider()

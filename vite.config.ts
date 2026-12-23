@@ -1,14 +1,17 @@
 /// <reference types="vitest/config" />
 import tailwindcss from "@tailwindcss/vite"
 import solidPulse from "@omniaura/solid-pulse/vite"
+import { rm } from "node:fs/promises"
 import { resolve } from "path"
 import solidGrab from "solid-grab/vite"
 import { solidTranslate } from "solid-translate/vite"
 import {
-  legacyAssetRoute,
+  lazyAssetRoute,
   navigationRoute,
   offlineShell,
+  staticImageRoute,
 } from "./scripts/build/app-navigation"
+import { bucketSelectorListsPlugin } from "./scripts/build/bucket-selector-lists"
 import { VitePWA } from "vite-plugin-pwa"
 import solidPlugin from "@solidjs/vite-plugin"
 import { loadEnv, type Plugin } from "vite"
@@ -22,42 +25,40 @@ import {
   releaseNotesPrecache,
 } from "./scripts/build/release-notes-cache"
 import {
-  type BundleChunk,
+  appShellFiles,
+  type BundleItem,
   chunksContaining,
-  isPayWithTaoEntry,
-  lazyOnlyChunks,
   POLKADOT_MODULE,
-} from "./scripts/build/lazy-only-chunks"
+  SHELL_IMAGES,
+} from "./scripts/build/app-shell-chunks"
 
 const isSimulator = process.env.VITE_SIMULATOR === "true"
 
 /**
- * Pay with TAO's chain client (@polkadot/api + util-crypto, ~1.7 MB, split
- * into several hashed chunks) loads only from its Settings card. This
- * plugin records every chunk only that lazy graph reaches, so the service
- * worker leaves them out of its precache; a chunk name glob cannot find the
- * shared ones. It also fails the build if a precached chunk still carries
- * Polkadot code, so a new import path cannot quietly undo the exclusion.
+ * Records the app shell's files from the bundle graph. The service worker
+ * precaches these and nothing else (see app-shell-chunks.ts). It also fails
+ * the build if the shell carries Pay with TAO's chain client (@polkadot,
+ * ~1.7 MB, used by one Settings card), so a static import cannot quietly push
+ * it to every user.
  */
-const payWithTaoChunks = new Set<string>()
-const payWithTaoLazyChunks = (): Plugin => ({
-  name: "ditto:pay-with-tao-lazy-chunks",
+const appShell = new Set<string>()
+const appShellPlugin = (): Plugin => ({
+  name: "ditto:app-shell",
   apply: "build",
-  generateBundle(_options, bundle) {
-    payWithTaoChunks.clear()
-    const items = bundle as unknown as Record<
-      string,
-      BundleChunk | { type: "asset"; fileName: string }
-    >
-    for (const name of lazyOnlyChunks(items, isPayWithTaoEntry)) {
-      payWithTaoChunks.add(name)
-    }
-    const leaked = chunksContaining(items, POLKADOT_MODULE, payWithTaoChunks)
-    if (leaked.length > 0) {
-      this.error(
-        `${leaked.join(", ")} would be precached but hold @polkadot modules; keep @polkadot behind import()`
-      )
-    }
+  generateBundle: {
+    // After Vite has recorded each chunk's stylesheets.
+    order: "post",
+    handler(_options, bundle) {
+      appShell.clear()
+      const items = bundle as unknown as Record<string, BundleItem>
+      for (const name of appShellFiles(items)) appShell.add(name)
+      const leaked = chunksContaining(items, POLKADOT_MODULE, appShell)
+      if (leaked.length > 0) {
+        this.error(
+          `${leaked.join(", ")} would be precached but hold @polkadot modules; keep @polkadot behind import()`
+        )
+      }
+    },
   },
 })
 // A simulator build normally drops the service worker. The PWA update harness
@@ -169,6 +170,44 @@ function darkManifestPlugin(): Plugin {
   }
 }
 
+/**
+ * Open the connection to the production API while the app's own scripts are
+ * still downloading, so the first request does not wait for DNS and TLS. The
+ * app's requests send no cookies, and a preconnect is only reused by those
+ * when it is marked crossorigin. Other builds can talk to another backend.
+ */
+const apiPreconnectPlugin = (): Plugin => ({
+  name: "ditto:api-preconnect",
+  apply: "build",
+  transformIndexHtml: () => [
+    {
+      tag: "link",
+      attrs: {
+        rel: "preconnect",
+        href: "https://api.heyditto.ai",
+        crossorigin: true,
+      },
+      injectTo: "head-prepend",
+    },
+  ],
+})
+
+// Vite copies public/ whole. Only the simulator's mock data uses these files,
+// so remove them before the service worker lists what to precache (closeBundle)
+// and before the mobile and desktop builds package the output.
+const dropSimulatorAssets = (): Plugin => ({
+  name: "ditto:drop-simulator-assets",
+  apply: "build",
+  async writeBundle({ dir }) {
+    if (dir) {
+      await rm(resolve(dir, "assets/simulator"), {
+        recursive: true,
+        force: true,
+      })
+    }
+  },
+})
+
 export default defineConfig(({ mode }) => ({
   // The simulator replaces Firebase/API modules with local aliases. Give its
   // dependency optimizer a separate cache so running it beside the normal app
@@ -187,9 +226,11 @@ export default defineConfig(({ mode }) => ({
     include: [
       "src/**/*.test.{ts,tsx}",
       "apps/auth/src/**/*.test.{ts,tsx}",
+      "apps/share/**/*.test.{ts,tsx}",
       "packages/*/src/**/*.test.ts",
       "packages/video-engine/test/cli.test.ts",
       "scripts/release/**/*.test.ts",
+      "scripts/build/**/*.test.ts",
     ],
     exclude: [
       ...configDefaults.exclude,
@@ -224,7 +265,8 @@ export default defineConfig(({ mode }) => ({
         })
       },
     },
-    payWithTaoLazyChunks(),
+    !isSimulator && dropSimulatorAssets(),
+    mode === "production" && !isSimulator && apiPreconnectPlugin(),
     tailwindcss(),
     // Dev-server-only devtools (both plugins are `apply: "serve"`): solid-pulse
     // mounts the agent bridge at /__pulse; solid-grab injects data-solid-source
@@ -248,6 +290,10 @@ export default defineConfig(({ mode }) => ({
     ...(isSimulator && !simulatorKeepsPwa
       ? []
       : [
+          // These modes build no worker, so they have no worker client either.
+          ...(mode === "capacitor" || mode === "chrome-extension"
+            ? []
+            : [appShellPlugin()]),
           VitePWA({
             disable: mode === "capacitor" || mode === "chrome-extension",
             // "prompt", NOT autoUpdate. In autoUpdate mode vite-plugin-pwa's
@@ -267,12 +313,22 @@ export default defineConfig(({ mode }) => ({
             registerType: "prompt",
             injectRegister: false,
             manifest: pwaManifest,
+            // The OS fetches install icons itself, outside the worker.
+            includeManifestIcons: false,
             devOptions: {
               enabled: true,
               type: "module",
             },
             workbox: {
-              globPatterns: ["**/*.{js,css,html,ico,png,svg,jpg,jpeg,json}"],
+              // Candidates only: manifestTransforms keeps the app shell and
+              // drops the rest, which is cached on first use instead
+              // (runtimeCaching below). A release changes hundreds of chunks,
+              // so precaching them all cost every open tab ~3 MB per deploy.
+              globPatterns: [
+                "index.html",
+                "assets/**/*.{js,css}",
+                ...SHELL_IMAGES,
+              ],
               manifestTransforms: [
                 async (entries) => {
                   // Match appVersion.ts: production injects the release tag;
@@ -290,7 +346,13 @@ export default defineConfig(({ mode }) => ({
                     : packageVersion
                   return {
                     manifest: releaseNotesPrecache(entries, currentVersion)
-                      .filter((entry) => !payWithTaoChunks.has(entry.url))
+                      .filter(
+                        ({ url }) =>
+                          url === "index.html" ||
+                          url.startsWith("assets/release-notes/") ||
+                          SHELL_IMAGES.includes(url) ||
+                          appShell.has(url)
+                      )
                       .map((entry) =>
                         entry.url === "index.html"
                           ? { ...entry, url: offlineShell }
@@ -299,32 +361,6 @@ export default defineConfig(({ mode }) => ({
                     warnings: [],
                   }
                 },
-              ],
-              // Locale dictionaries are lazy by design (one chunk per locale,
-              // fetched on demand). Precaching them would undo that: every user
-              // would download all 9 dictionaries (~1.9 MB) on SW install and
-              // again on every deploy that touches a string. They're picked up
-              // by the runtimeCaching rule below on first actual use instead.
-              globIgnores: [
-                // Android needs to fetch this document directly from its package.
-                "api/ditto-native-start.html",
-                `assets/{${[
-                  i18nConfig.sourceLocale,
-                  ...i18nConfig.targetLocales,
-                ].join(",")}}-*.js`,
-                // iOS launch images: ~3 MB across every device size and colour
-                // scheme, of which a given device fetches exactly one, and the
-                // OS fetches it outside the service worker anyway. Precaching
-                // them would push the whole set to every user on every deploy.
-                "icons/splash/*.png",
-                // KaTeX (~76 KB gzipped JS + CSS) loads only when a reply
-                // contains math (src/lib/markdownMath.ts); precaching it would
-                // download it for every user on install. Runtime-cached below.
-                "assets/katex-*.{js,css}",
-                "assets/math-*.css",
-                // Pay with TAO's chunks are dropped in manifestTransforms
-                // (payWithTaoLazyChunks): their shared chunks have no fixed
-                // names for a glob to match.
               ],
               // Keep the legacy precache available to the tabs we migrate.
               // Workbox still prunes this namespace on every activation.
@@ -385,7 +421,7 @@ export default defineConfig(({ mode }) => ({
                     expiration: { maxEntries: 40 },
                   },
                 },
-                legacyAssetRoute,
+                lazyAssetRoute,
                 {
                   urlPattern: /^https:\/\/fonts\.googleapis\.com/,
                   handler: "StaleWhileRevalidate",
@@ -408,10 +444,7 @@ export default defineConfig(({ mode }) => ({
                     },
                   },
                 },
-                // Other same-origin build assets are handled by Workbox
-                // precaching. Runtime StaleWhileRevalidate caches can serve an
-                // older module graph after Cloudflare Pages swaps deployments,
-                // which leaves Vite dynamic imports requesting stale chunks.
+                staticImageRoute,
                 {
                   // Cross-origin too: this serves useUserAvatar's offline
                   // avatars. A slow image here no longer holds an update up;
@@ -585,6 +618,7 @@ export default defineConfig(({ mode }) => ({
       : {}),
   },
   publicDir: "public",
+  css: { postcss: { plugins: [bucketSelectorListsPlugin()] } },
   server: {
     port: 3000,
   },
@@ -605,6 +639,42 @@ export default defineConfig(({ mode }) => ({
         ),
       },
       output: {
+        // The signed desktop reads hundreds of tiny modules through the main
+        // process protocol handler. Group only the static dependencies of the
+        // two shells. Keep index.jsx (boot marker and top-level await) outside
+        // these groups so dependencies cannot wait on their own entry point.
+        codeSplitting:
+          process.env.DITTO_DESKTOP_RENDERER === "1"
+            ? {
+                groups: [
+                  {
+                    name: "desktop-core",
+                    test: /[/\\]src[/\\](?:App\.tsx|lib[/\\]firebase\.ts)$/,
+                    priority: 2,
+                    includeDependenciesRecursively: true,
+                  },
+                  {
+                    name: "desktop-shell",
+                    test: /[/\\]src[/\\]FullApp\.tsx$/,
+                    priority: 1,
+                    includeDependenciesRecursively: true,
+                  },
+                ],
+              }
+            : {
+                groups: [
+                  {
+                    // Every page loads all of App's static dependencies.
+                    // Left alone they are about 100 files, most under 2 KB,
+                    // which compress badly and cost a request each. Nothing
+                    // that only some pages need may join this group.
+                    name: "boot",
+                    // global.css is here so it still precedes App's styles.
+                    test: /[/\\]src[/\\](?:App\.tsx|lib[/\\]firebase\.ts|styles[/\\]global\.css)$/,
+                    includeDependenciesRecursively: true,
+                  },
+                ],
+              },
         chunkFileNames: (chunk) =>
           releaseNotesChunkFileName(chunk.facadeModuleId),
         entryFileNames: "assets/[name]-[hash].js",

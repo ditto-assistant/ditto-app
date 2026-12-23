@@ -1,13 +1,16 @@
 import { queryData } from "@/lib/queryData"
+import { isFocusDropped } from "@/lib/restoreFocusIfDropped"
 import {
   type Component,
   createMemo,
   createSignal,
+  createUniqueId,
   For,
   Match,
   onCleanup,
   Show,
   Switch,
+  untrack,
 } from "solid-js"
 import { useQuery } from "@tanstack/solid-query"
 import { Check, FileText, Loader2, Pencil, X } from "lucide-solid"
@@ -105,6 +108,83 @@ function getMemoryHeadline(detail: {
   if (detail.preview.trim()) return truncate(detail.preview)
   if (detail.description.trim()) return truncate(detail.description)
   return "Untitled memory"
+}
+
+// Opening a subject from the Library tray swaps the tray out for the Memories
+// subject browser, which mounts a beat later behind a Loading boundary and can
+// remount again when its queries settle (the first focused row is replaced, so
+// focus falls to <body> once more). For a short window, keep handing keyboard
+// focus to the opened subject's row in the list (or, on the single-panel mobile
+// layout, to the subject heading) whenever focus has been dropped (QA-35).
+// The request ends early once the person presses a key or a pointer, opens a
+// different subject, or the window runs out.
+const SUBJECT_FOCUS_WINDOW_MS = 5000
+let pendingSubjectFocus: {
+  id: string
+  expiresAt: number
+  frame: number | undefined
+  opened: boolean
+} | null = null
+
+function subjectFocusTarget(id: string): HTMLElement | null {
+  const escaped = CSS.escape(id)
+  return (
+    document.querySelector<HTMLElement>(
+      `.subject-browser .memory-subject-row[data-subject-id="${escaped}"]`
+    ) ??
+    document.querySelector<HTMLElement>(
+      `.subject-browser.is-mobile [data-subject-heading="${escaped}"]`
+    )
+  )
+}
+
+function endSubjectFocus(): void {
+  const pending = pendingSubjectFocus
+  if (!pending) return
+  pendingSubjectFocus = null
+  if (pending.frame !== undefined) cancelAnimationFrame(pending.frame)
+  document.removeEventListener("keydown", endSubjectFocus, true)
+  document.removeEventListener("pointerdown", endSubjectFocus, true)
+}
+
+function watchSubjectFocus(): void {
+  const pending = pendingSubjectFocus
+  if (!pending) return
+  pending.frame = undefined
+  // The open can wait on a surface-leave guard, so the subject may not be
+  // active yet. Once it has been, a different active subject ends the request.
+  const activeId = untrack(activeSubjectData)?.id
+  if (activeId === pending.id) pending.opened = true
+  if (
+    Date.now() > pending.expiresAt ||
+    (pending.opened && activeId !== pending.id)
+  ) {
+    endSubjectFocus()
+    return
+  }
+  if (
+    isFocusDropped((active) =>
+      Boolean(active.closest(".memory-directory.is-file-tray"))
+    )
+  ) {
+    const target = subjectFocusTarget(pending.id)
+    if (target) target.focus()
+  }
+  pending.frame = requestAnimationFrame(watchSubjectFocus)
+}
+
+function openSubjectFromTray(subject: ActiveSubjectData): void {
+  endSubjectFocus()
+  pendingSubjectFocus = {
+    id: subject.id,
+    expiresAt: Date.now() + SUBJECT_FOCUS_WINDOW_MS,
+    frame: undefined,
+    opened: false,
+  }
+  document.addEventListener("keydown", endSubjectFocus, true)
+  document.addEventListener("pointerdown", endSubjectFocus, true)
+  requestSubjectView(subject)
+  pendingSubjectFocus.frame = requestAnimationFrame(watchSubjectFocus)
 }
 
 /**
@@ -406,6 +486,7 @@ const SubjectList: Component<{
               <For each={baseSubjects()} keyed={(subject) => subject.id}>
                 {(subject) => {
                   const isSelected = () => selected()?.id === subject().id
+                  const detailId = createUniqueId()
                   const detail = () => {
                     const count = subject().pairCount
                     const countLabel =
@@ -457,18 +538,20 @@ const SubjectList: Component<{
                           // holds for an ingesting subject too: it and its
                           // memories already exist, only its atlas edges are
                           // still being built (DITTO-3868).
-                          if (props.fileTray) requestSubjectView(target)
+                          if (props.fileTray) openSubjectFromTray(target)
                           else setActiveSubject(target)
                         }}
+                        data-subject-id={subject().id}
                         aria-current={isSelected() ? "page" : undefined}
                         aria-label={`View memory subject: ${subject().subjectText}`}
+                        aria-describedby={detailId}
                       >
                         <span class="subject-kind">
                           <BrandIcon name="subject" size={32} />
                         </span>
                         <span class="person-copy">
                           <strong>{subject().subjectText}</strong>
-                          <small>{detail()}</small>
+                          <small id={detailId}>{detail()}</small>
                         </span>
                         <BrandIcon name="forward" />
                       </button>
@@ -697,7 +780,11 @@ const SubjectDetail: Component<{
           when={editingName()}
           fallback={
             <div class="flex items-center gap-2 min-w-0">
-              <h2 class="text-xl font-semibold leading-tight text-foreground">
+              <h2
+                class="text-xl font-semibold leading-tight text-foreground focus:outline-none"
+                tabindex="-1"
+                data-subject-heading={props.subject.id}
+              >
                 {props.subject.name}
               </h2>
               <Show when={writable()}>
@@ -971,12 +1058,23 @@ const SubjectDetail: Component<{
                   <li>
                     <button
                       type="button"
-                      disabled={isMemoryLoading(memory().pairId)}
-                      onClick={() => viewMemory(memory().pairId)}
+                      // aria-disabled, not disabled: a disabled button drops
+                      // keyboard focus to <body> while the memory loads, so
+                      // the viewer has no opener to return focus to.
+                      aria-disabled={
+                        isMemoryLoading(memory().pairId) ? "true" : undefined
+                      }
+                      aria-busy={
+                        isMemoryLoading(memory().pairId) ? "true" : undefined
+                      }
+                      onClick={() => {
+                        if (isMemoryLoading(memory().pairId)) return
+                        void viewMemory(memory().pairId)
+                      }}
                       class={cn(
                         "group flex w-full flex-col gap-1 rounded-lg border border-border bg-card/30 px-4 py-3",
                         "text-left transition-all hover:border-primary/30 hover:bg-muted",
-                        "disabled:cursor-wait disabled:opacity-60",
+                        "aria-disabled:cursor-wait aria-disabled:opacity-60",
                         "memory-detail-row"
                       )}
                       aria-label={t(msg("View memory: {{headline}}"), {

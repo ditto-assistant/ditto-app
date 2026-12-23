@@ -1,3 +1,8 @@
+import { hasConversationArchive } from "@/lib/chatHistoryIntent"
+import {
+  ChatGPTScope,
+  useChatGPTScope,
+} from "@/components/chat-message/ChatGPTScope"
 import { extractPastedJSON } from "@/lib/extractPastedJSON"
 import { toUserFacingError } from "@/lib/errors"
 import { isTerminalPollError } from "@/types/errors"
@@ -154,7 +159,7 @@ export default function ImportTabContent() {
       if (result.err) {
         return {
           vendors: [],
-          error: result.err.message,
+          error: toUserFacingError(result.err, t).message,
         }
       }
       return {
@@ -184,6 +189,7 @@ export default function ImportTabContent() {
   const setSelectedVendor = (id: PassportVendorID): void =>
     setParams({ source: id === "paste" ? undefined : id }, { replace: true })
   const [selectedFile, setSelectedFile] = createSignal<File | null>(null)
+  const local = useChatGPTScope()
   const [uploading, setUploading] = createSignal(false)
   const [committing, setCommitting] = createSignal(false)
   const [job, setJob] = createSignal<PassportJob | null>(null)
@@ -360,7 +366,12 @@ export default function ImportTabContent() {
     setErrorMessage(null)
   }
 
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+  })
   const handleUpload = async () => {
+    if (uploading()) return
     const actorUID = passportUser()?.uid
     const graph = activeGraph()
     if (!graph.ready || !graph.canWrite) {
@@ -404,11 +415,6 @@ export default function ImportTabContent() {
     }
     setUploading(true)
     setErrorMessage(null)
-    track("passport", {
-      action: "import_started",
-      vendor,
-      size_bucket: analyticsSizeBucket(file.size),
-    })
     try {
       const target = {
         alias: graph.alias,
@@ -442,9 +448,36 @@ export default function ImportTabContent() {
           return
         }
       }
+      const stillCurrent = () =>
+        !disposed &&
+        passportUser()?.uid === actorUID &&
+        selectedVendor() === vendor &&
+        activeGraphTargetMatches(target, activeGraph())
+      const needsReview =
+        vendor === "chatgpt" || (await hasConversationArchive(file))
+      if (!stillCurrent()) return
+      if (needsReview) {
+        const subset = await local.choose(file, vendor).catch(() => {
+          if (!stillCurrent()) return
+          setErrorMessage(
+            t(
+              msg(
+                "Can’t preview this ZIP. Check the source and choose an export with up to 64 MiB of uncompressed conversations."
+              )
+            )
+          )
+        })
+        if (!subset || !stillCurrent()) return
+        file = subset
+      }
+      track("passport", {
+        action: "import_started",
+        vendor,
+        size_bucket: analyticsSizeBucket(file.size),
+      })
       const result = await uploadPassportImport(vendor, file, target.kgID)
       if (result.err || !result.ok) {
-        const errText = result.err?.message ?? t(msg("Unknown error"))
+        const errText = toUserFacingError(result.err, t).message
         setErrorMessage(errText)
         toast.error(t(msg("Upload failed: {{error}}"), { error: errText }))
         return
@@ -493,9 +526,9 @@ export default function ImportTabContent() {
     try {
       const result = await commitPassportImport(current.id, {}, target.kgID)
       if (result.err || !result.ok) {
-        const errText = result.err?.message ?? t(msg("Unknown error"))
+        const errText = toUserFacingError(result.err, t).message
         setErrorMessage(errText)
-        toast.error(t(msg("Commit failed: {{error}}"), { error: errText }))
+        toast.error(t(msg("Import failed: {{error}}"), { error: errText }))
         return
       }
       setJob(result.ok)
@@ -557,6 +590,7 @@ export default function ImportTabContent() {
     ])
   )
   createEffect(credentialScope, () => {
+    local.cancel()
     setPassportCredential("")
   })
   createEffect(selectedFile, () => {
@@ -684,7 +718,10 @@ export default function ImportTabContent() {
           </label>
           <div class="flex min-w-0 max-w-full flex-col gap-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">
             <p class="text-foreground">{currentVendorDetails().hint}</p>
-            <p>{currentVendorDetails().instructions}</p>
+            <p>
+              {currentVendorDetails().settingsInstructions ??
+                currentVendorDetails().instructions}
+            </p>
           </div>
         </div>
 
@@ -815,43 +852,53 @@ export default function ImportTabContent() {
               {errorMessage()}
             </p>
           </Show>
-          <div class="flex items-center justify-end gap-2">
-            <Show when={selectedFile()}>
+          <Show when={local.choice()}>
+            {(choice) => <ChatGPTScope choice={choice()} />}
+          </Show>
+          <Show when={!local.choice()}>
+            <div class="flex items-center justify-end gap-2">
+              <Show when={selectedFile()}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => handleFileSelect(null)}
+                  disabled={uploading()}
+                >
+                  <T>Clear</T>
+                </Button>
+              </Show>
               <Button
-                variant="ghost"
                 size="sm"
-                onClick={() => handleFileSelect(null)}
-                disabled={uploading()}
-              >
-                <T>Clear</T>
-              </Button>
-            </Show>
-            <Button
-              size="sm"
-              onClick={handleUpload}
-              disabled={
-                uploading() ||
-                !!importBlockedReason() ||
-                !isVendorEnabled(selectedVendor()) ||
-                (selectedVendor() === "paste"
-                  ? !pasteJSON().trim()
-                  : !selectedFile())
-              }
-            >
-              <Show
-                when={uploading()}
-                fallback={
-                  <span class="inline-flex items-center gap-2">
-                    <UploadCloud class="h-4 w-4" aria-hidden="true" />
-                    <T>Upload &amp; preview</T>
-                  </span>
+                onClick={handleUpload}
+                disabled={
+                  uploading() ||
+                  !!importBlockedReason() ||
+                  !isVendorEnabled(selectedVendor()) ||
+                  (selectedVendor() === "paste"
+                    ? !pasteJSON().trim()
+                    : !selectedFile())
                 }
               >
-                <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
-                <T>Uploading…</T>
-              </Show>
-            </Button>
-          </div>
+                <Show
+                  when={uploading()}
+                  fallback={
+                    <span class="inline-flex items-center gap-2">
+                      <UploadCloud class="h-4 w-4" aria-hidden="true" />
+                      <Show
+                        when={selectedVendor() === "chatgpt"}
+                        fallback={<T>Upload &amp; preview</T>}
+                      >
+                        <T>Choose conversations</T>
+                      </Show>
+                    </span>
+                  }
+                >
+                  <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
+                  <T>Preparing preview…</T>
+                </Show>
+              </Button>
+            </div>
+          </Show>
         </Show>
 
         <Show when={job()}>
@@ -1119,7 +1166,10 @@ function FileDropzone(props: {
             </Show>
           </p>
           <p class="text-xs text-muted-foreground">
-            <T>Files stay on Ditto's servers only during the import.</T>
+            <T>
+              Uploading for preview does not save memories. Importing is
+              permanent.
+            </T>
           </p>
         </Match>
       </Switch>
@@ -1199,6 +1249,8 @@ function JobPanel(props: {
                 The full import covers <Var>{props.job.counts.memories}</Var>{" "}
                 memories across <Var>{props.job.counts.sessions}</Var> sessions.
                 Sample shows <Var>{props.job.sample.length}</Var> for context.
+                Cancel closes this preview without importing. It does not delete
+                the upload.
               </T>
             </span>
             <div class="flex gap-2">

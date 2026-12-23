@@ -1,3 +1,4 @@
+import { workflowCompletionHref } from "@/lib/workflowCompletion"
 import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 import { useMutation, useQuery } from "@tanstack/solid-query"
 import {
@@ -254,7 +255,7 @@ function toStoreEntry(
       typeof row.metadata.recipeId === "string" &&
       row.metadata.recipeId
         ? `/ai/workflows?r=${encodeURIComponent(row.metadata.recipeId)}&run=${encodeURIComponent(row.resourceId)}`
-        : row.href || undefined,
+        : workflowCompletionHref(row) || row.href || undefined,
     taskTarget:
       userId && row.resourceType === "agent_job" && row.resourceId
         ? { jobId: row.resourceId, userId, kgID: row.kgId }

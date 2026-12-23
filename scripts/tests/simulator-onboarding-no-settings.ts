@@ -4,9 +4,8 @@
  *
  * Walks a brand-new account (`?scenario=empty`, `conversational_onboarding`
  * and the setup chat's `inbox_first_setup` on) through every onboarding
- * stage on a desktop and a phone viewport: consent, the inbox question, chat,
- * connect (messaging decided, the suggested agents still to answer). The
- * agents' answer ends inbox-first setup, so there is no later stage. At each stage
+ * stage on a desktop and a phone viewport. The Google services decision
+ * now closes setup and opens Main. At each stage
  * it opens every menu the stage reveals (the phone's app menu and chat menu,
  * the account menu, the launcher, the create sheet), presses the Settings
  * shortcut, and fails if anything on screen links to `/settings` or
@@ -161,7 +160,7 @@ async function closeMenus(page: Page) {
 /**
  * Open each menu the stage shows and audit it, then the shortcut. In
  * `control` mode (after setup) only the places that must offer Settings again
- * are asserted: the desktop pane, the account menu and the phone's app menu.
+ * are asserted: the desktop account menu and the phone's app menu.
  */
 async function walk(
   page: Page,
@@ -171,7 +170,18 @@ async function walk(
 ) {
   const control = mode === "control"
   if (!control) await check(page, `${where} (page)`)
-  else if (desktop) await check(page, `${where} (page)`, true)
+  else {
+    // Settings lives inside the account menu. Require the entry point to
+    // appear before walking it so a missing menu cannot pass the control.
+    await page
+      .locator(
+        desktop
+          ? 'button[aria-label^="Account menu for"]'
+          : '.shell-header button[aria-label="Open app menu"]'
+      )
+      .first()
+      .waitFor({ state: "visible", timeout: 10000 })
+  }
   const menus: [string, string][] = [
     ["phone app menu", '.shell-header button[aria-label="Open app menu"]'],
     ["chat menu", ".mobile-agent-menu-trigger"],
@@ -249,7 +259,7 @@ for (const [name, viewport] of [
       conversational_onboarding: true,
       // The setup chat (its inbox question and keys card) ships behind this.
       inbox_first_setup: true,
-      // With the agents offered, setup lasts until their answer.
+      // Verify the Google decision also ends setup with agent suggestions on.
       suggest_agents: true,
     })
   )
@@ -263,9 +273,7 @@ for (const [name, viewport] of [
   await page.getByTestId("consent-agree").click()
   await page.getByTestId("consent-agreed").waitFor({ timeout: 20_000 })
 
-  // Inbox-first setup (DITTO-2777): Ditto asks about the inbox, with Gmail as
-  // a card inside the setup chat, and nothing to start: Ditto carries on in
-  // Main.
+  // The optional Google services card stays inside the setup chat.
   const inboxCard =
     '[data-testid="setup-inbox"] [data-testid="chat-app-connections"]'
   await page.locator(inboxCard).waitFor({ state: "visible", timeout: 20_000 })
@@ -276,33 +284,19 @@ for (const [name, viewport] of [
     .getByRole("button", { name: /^Connect / })
     .count()
   console.log(`audit ${name} inbox step: tiles=${tiles}`)
-  if (tiles !== 2)
+  const connect = page
+    .locator(inboxCard)
+    .getByRole("button", { name: "Connect Google services", exact: true })
+  if (tiles !== 1 || !(await connect.isVisible()))
     failures.push(
-      `${name}: the email/calendar step offered ${tiles} apps, not Gmail and Google Calendar`
+      `${name}: expected a single Connect Google services button, saw ${tiles} connect actions`
     )
   await page.screenshot({ path: `${OUT}/${name}-inbox-step.png` })
   await walk(page, `${name} chat`, "onboarding", desktop)
 
-  // Answered "No, I'm good", the card folds into the person's reply. The
-  // answer is set on the record, as the later stages are: the simulator has
-  // no Main for Ditto's follow-up to land in.
-  await page.evaluate(() =>
-    (window as any).__dittoSimulator.setOnboardingSteps({ inbox: "skipped" })
-  )
-  await page.getByTestId("setup-inbox-answer").waitFor({ timeout: 10_000 })
-  inspected += 1
-  const reply = (
-    await page.getByTestId("setup-inbox-answer").textContent()
-  )?.trim()
-  const cardGone = (await page.locator(inboxCard).count()) === 0
-  console.log(
-    `audit ${name} inbox answered: reply=${reply} cardGone=${cardGone}`
-  )
-  if (reply !== "No, I'm good")
-    failures.push(`${name}: the reply read "${reply}"`)
-  if (!cardGone) failures.push(`${name}: the Gmail card stayed after the no`)
-  await page.screenshot({ path: `${OUT}/${name}-inbox-answered.png` })
-
+  await page
+    .getByRole("button", { name: "Maybe later", exact: true })
+    .waitFor({ state: "visible" })
   // Asked for the provider keys (the model picker's "Add a provider key"),
   // setup opens them as a card in the chat, never Settings › Models.
   await page.evaluate(() =>
@@ -333,17 +327,7 @@ for (const [name, viewport] of [
   await page
     .getByTestId("setup-provider-keys")
     .waitFor({ state: "detached", timeout: 10_000 })
-  await walk(page, `${name} chat answered`, "onboarding", desktop)
-
-  await page.evaluate(() =>
-    (window as any).__dittoSimulator.setOnboardingSteps({
-      messaging: "skipped",
-    })
-  )
-  await page.waitForTimeout(900)
-  await walk(page, `${name} connect`, "onboarding", desktop)
-  await page.screenshot({ path: `${OUT}/${name}-connect.png` })
-
+  await walk(page, `${name} after keys`, "onboarding", desktop)
   // Asking for Settings mid-setup only says when it opens: no action that
   // ends setup and opens Settings (DITTO-2778).
   await page.keyboard.press("Control+Comma").catch(() => undefined)
@@ -368,7 +352,12 @@ for (const [name, viewport] of [
 
   // Control: once setup is skipped, the same audit finds Settings again.
   inspected += 1
-  await open(page, '[data-testid="onboarding-skip"]', `${name} skip setup`)
+  if (desktop) {
+    await open(page, '[data-testid="onboarding-skip"]', `${name} skip setup`)
+  } else {
+    await page.getByRole("button", { name: "Maybe later", exact: true }).click()
+  }
+  await page.locator(inboxCard).waitFor({ state: "detached", timeout: 10000 })
   await page.waitForTimeout(900)
   await walk(page, `${name} after skip`, "control", desktop)
   await context.close()

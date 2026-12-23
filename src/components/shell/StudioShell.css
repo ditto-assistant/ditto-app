@@ -1,3 +1,15 @@
+/* These change on every pointer move of a sidebar drag. Each is only read by
+   the element that sets it, so they must not inherit: an inherited property
+   restyles every element below it, which here is the whole page. */
+@property --app-desktop-sidebar-width {
+  syntax: "*";
+  inherits: false;
+}
+@property --app-mobile-sidebar-drag-offset {
+  syntax: "*";
+  inherits: false;
+}
+
 /* Approved studio layout, using the application's actual navigation and data. */
 .studio-shell.product-shell {
   --app-bar-border: color-mix(in srgb, var(--app-ink) 15%, var(--app-line));
@@ -987,7 +999,7 @@
 .studio-breadcrumbs > span {
   flex: none;
 }
-.studio-breadcrumbs > h1 {
+.studio-breadcrumbs > [data-header-page-title] {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -997,8 +1009,9 @@
   font-weight: 600;
   margin: 0;
   line-height: 1.5;
+  letter-spacing: -0.025em;
 }
-.studio-breadcrumbs > h1:has(.studio-chat-logo) {
+.studio-breadcrumbs > [data-header-page-title]:has(.studio-chat-logo) {
   font-size: 14px;
 }
 .studio-chat-logo {
@@ -1014,6 +1027,19 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.studio-header-title:has(.chat-space-label) {
+  line-height: 16px;
+}
+.chat-space-label {
+  display: block;
+  overflow: hidden;
+  color: var(--app-muted);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 13px;
+  letter-spacing: normal;
+  text-overflow: ellipsis;
 }
 /* Settings / Customize: "Space › Section ⌄" in the bar's title slot, the
    same in both sidebar states. The section is the switcher. */
@@ -1160,13 +1186,13 @@ html .product-shell.studio-shell .settings-header-trigger {
   position: absolute;
   top: 4px;
   right: 4px;
-  min-width: 6px;
-  width: 6px;
-  height: 6px;
+  min-width: 7px;
+  width: 7px;
+  height: 7px;
   border: 1px solid var(--app-canvas);
   border-radius: 50%;
   padding: 0;
-  background: var(--app-studio-accent, var(--app-ink));
+  background: var(--app-attention, var(--app-studio-accent, var(--app-ink)));
   color: transparent;
   font-size: 0;
 }
@@ -1613,7 +1639,7 @@ html .product-shell.studio-shell .settings-header-trigger {
   .studio-shell .studio-header-leading {
     gap: 0;
   }
-  .studio-shell .studio-breadcrumbs > :not(h1) {
+  .studio-shell .studio-breadcrumbs > :not([data-header-page-title]) {
     display: none;
   }
   @starting-style {
@@ -1646,11 +1672,22 @@ html .product-shell.studio-shell .settings-header-trigger {
     gap: 10px;
   }
 }
+/* Keep the Space name readable beside the phone bar actions. */
+@media (max-width: 359px) {
+  .studio-shell
+    .shell-header[data-compact-agent-header="true"]
+    .header-title-pill:has(.chat-space-label) {
+    padding-inline: 5px;
+  }
+  .header-title-pill:has(.chat-space-label) .studio-chat-logo {
+    display: none;
+  }
+}
 @media (max-width: 360px) {
   .studio-shell.product-shell .shell-header[data-device] {
     padding-inline: 8px;
   }
-  .studio-breadcrumbs > h1 {
+  .studio-breadcrumbs > [data-header-page-title] {
     gap: 6px;
   }
 }
@@ -2345,44 +2382,31 @@ html[data-interface-input="keyboard"]
   outline-offset: 2px;
 }
 
-/* Glass material, shared by the desktop bar and the phone chat header. */
+/* Bar material, shared by the desktop bar and the phone chat header. It is
+   the composer's mic and plus material: a solid tonal fill with no edge,
+   sheen or drop, so the title capsule, the bell and the composer controls
+   read as one family. The details pane keeps its own floating pane fill. */
 .studio-shell.product-shell {
   --app-bar-glass-fill: color-mix(
-    in oklab,
-    var(--app-surface) 74%,
-    transparent
+    in oklch,
+    var(--app-ink) 11%,
+    var(--app-surface)
   );
   --app-bar-glass-fill-hover: color-mix(
-    in oklab,
-    var(--app-raised) 82%,
-    transparent
+    in oklch,
+    var(--app-ink) 18%,
+    var(--app-surface)
   );
-  --app-bar-glass-edge: color-mix(in oklab, var(--app-ink) 13%, transparent);
-  --app-bar-glass-sheen: linear-gradient(
-    180deg,
-    color-mix(in oklab, white 7%, transparent),
-    transparent 60%
-  );
-  --app-bar-glass-shadow:
-    inset 0 1px 0 color-mix(in oklab, white 9%, transparent),
-    0 8px 22px -12px rgb(0 0 0 / 55%), 0 1px 2px rgb(0 0 0 / 20%);
+  --app-bar-glass-edge: transparent;
+  --app-bar-glass-sheen: linear-gradient(transparent, transparent);
+  --app-bar-glass-shadow: none;
+  --app-bar-pane-edge: color-mix(in oklab, var(--app-ink) 13%, transparent);
   --app-bar-pane-fill: color-mix(in oklab, var(--app-surface) 90%, transparent);
   --app-bar-pane-shadow:
     inset 0 1px 0 color-mix(in oklab, white 7%, transparent),
     0 28px 64px -28px rgb(0 0 0 / 65%), 0 2px 10px rgb(0 0 0 / 18%);
 }
 html:not(.dark) .studio-shell.product-shell {
-  --app-bar-glass-fill: color-mix(in oklab, white 72%, transparent);
-  --app-bar-glass-fill-hover: color-mix(in oklab, white 94%, transparent);
-  --app-bar-glass-edge: color-mix(in oklab, var(--app-ink) 11%, transparent);
-  --app-bar-glass-sheen: linear-gradient(
-    180deg,
-    color-mix(in oklab, white 75%, transparent),
-    transparent 65%
-  );
-  --app-bar-glass-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 85%), 0 8px 22px -12px rgb(24 28 44 / 28%),
-    0 1px 2px rgb(24 28 44 / 10%);
   --app-bar-pane-fill: color-mix(in oklab, var(--app-surface) 94%, transparent);
   --app-bar-pane-shadow:
     inset 0 1px 0 rgb(255 255 255 / 80%), 0 28px 64px -28px rgb(24 28 44 / 32%),
@@ -2431,7 +2455,10 @@ html:not(.dark) .studio-shell.product-shell {
     max-width: calc(100% - 2 * var(--app-bar-side-reserve));
     transform: translate(-50%, -50%);
   }
-  .studio-shell .shell-header[data-device="desktop"] .studio-breadcrumbs > h1 {
+  .studio-shell
+    .shell-header[data-device="desktop"]
+    .studio-breadcrumbs
+    > [data-header-page-title] {
     max-width: 100%;
   }
 
@@ -2490,7 +2517,7 @@ html:not(.dark) .studio-shell.product-shell {
   .studio-shell
     .shell-header[data-device="desktop"]
     .studio-breadcrumbs
-    > h1
+    > [data-header-page-title]
     > .studio-header-title {
     font-size: 14px;
   }
@@ -2621,7 +2648,7 @@ html:not(.dark) .studio-shell.product-shell {
     padding: 0;
     overflow: hidden;
     isolation: isolate;
-    border: 1px solid var(--app-bar-glass-edge);
+    border: 1px solid var(--app-bar-pane-edge);
     border-radius: 22px;
     background: transparent;
     box-shadow: var(--app-bar-pane-shadow);
@@ -2685,7 +2712,7 @@ html:not(.dark) .studio-shell.product-shell {
   .studio-shell
     .header-context-drawer[data-presentation="side"]
     .context-pane__header {
-    border-bottom-color: var(--app-bar-glass-edge);
+    border-bottom-color: var(--app-bar-pane-edge);
   }
 
   /* The space heads the agents pane: its name is the pane's title and the
@@ -2748,7 +2775,7 @@ html:not(.dark) .studio-shell.product-shell {
   .studio-shell
     .shell-header[data-compact-agent-header="true"]
     .studio-breadcrumbs
-    > h1 {
+    > [data-header-page-title] {
     max-width: 100%;
   }
   .studio-shell
@@ -3145,7 +3172,11 @@ html:not(.dark) .studio-shell.product-shell {
 .studio-shell.product-shell .shell-stage[data-floating] > main#main-content {
   position: fixed;
   z-index: 121;
-  inset: auto 16px max(10px, env(safe-area-inset-bottom)) auto;
+  /* --floating-chat-x/y move the window from its default spot when the
+     person drags it by the header (useFloatingChatDrag). */
+  inset: auto calc(16px - var(--floating-chat-x, 0px))
+    calc(max(10px, env(safe-area-inset-bottom)) - var(--floating-chat-y, 0px))
+    auto;
   width: min(540px, 100% - 32px);
   height: min(42dvh - 20px, 380px);
   display: grid;
@@ -3164,6 +3195,10 @@ html:not(.dark) .studio-shell.product-shell {
   height: 46px;
 }
 .studio-shell .floating-chat-toggle {
+  /* The header doubles as the drag handle for the window. */
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
   display: flex;
   gap: 8px;
   align-items: center;
@@ -3172,6 +3207,19 @@ html:not(.dark) .studio-shell.product-shell {
   background: var(--app-surface);
   color: var(--app-ink);
   font-size: 14px;
+}
+.studio-shell main#main-content[data-dragging] .floating-chat-toggle {
+  cursor: grabbing;
+}
+/* The artifact's own chat is open in its place (FB-152). Hide the window
+   without unmounting #main-content, so the feed, scroll and draft survive. */
+.studio-shell.product-shell
+  .shell-stage[data-floating][data-chat-yielded]
+  > main#main-content {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  animation: none;
 }
 .shell-stage[data-floating="mini"] .shell-main-layer {
   /* Some composer controls set visibility locally. Hide the whole layer
@@ -3187,7 +3235,9 @@ html:not(.dark) .studio-shell.product-shell {
   .studio-shell.product-shell
     .shell-stage[data-floating="open"]
     > main#main-content {
-    inset: auto 6px max(6px, env(safe-area-inset-bottom)) 6px;
+    inset: auto calc(6px - var(--floating-chat-x, 0px))
+      calc(max(6px, env(safe-area-inset-bottom)) - var(--floating-chat-y, 0px))
+      calc(6px + var(--floating-chat-x, 0px));
     width: auto;
     height: 56dvh;
   }

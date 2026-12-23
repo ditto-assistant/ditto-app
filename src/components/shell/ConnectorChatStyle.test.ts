@@ -69,3 +69,14 @@ it("caps every connector bubble at its column so long code lines scroll instead 
     /(?:^|\n)\.connector-bubble\s*\{[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/
   )
 })
+
+it("keeps a touch hold on a message bubble from starting native selection or the iOS callout", () => {
+  // The row times press-and-hold itself (DITTO-4060); WebKit on iPhone never
+  // fires contextmenu for touch, and a native selection cancels the touch.
+  const coarse = styles.match(
+    /@media \(hover: none\) and \(pointer: coarse\) \{\s*\.connector-message \.connector-bubble \{[^}]*\}/
+  )?.[0]
+  expect(coarse).toBeDefined()
+  expect(coarse).toContain("-webkit-touch-callout: none;")
+  expect(coarse).toContain("user-select: none;")
+})

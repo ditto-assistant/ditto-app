@@ -4758,4 +4758,43 @@ describe("ThreadProvider Agents home counts snapshot", () => {
     ).toBe(false)
     expect(threads().activeThreadId()).toBeNull()
   })
+
+  it("unregisterThreadMetadata preserves a synchronously promoted real agent id in Solid 2", () => {
+    const threads = renderThreadProvider()
+    const optimisticId = "optimistic-agent:test-1"
+    const realId = "agent-real-1"
+    const optimisticSession = makeSession(optimisticId)
+    const realSession = makeSession(realId)
+    const optimisticAgent = {
+      id: optimisticId,
+      kind: "chat" as const,
+      name: "Legal Coach",
+      mainThreadId: optimisticId,
+      kgId: "",
+      status: "active" as const,
+      pinned: false,
+      threadCount: 1,
+      lastActivityAt: null,
+      metadata: {},
+      connections: [],
+      createdAt: new Date("2026-10-01T00:00:00Z"),
+      updatedAt: new Date("2026-10-01T00:00:00Z"),
+    }
+    const realAgent = { ...optimisticAgent, id: realId, mainThreadId: realId }
+
+    threads().registerThreadMetadata(optimisticSession, [optimisticAgent])
+    threads().setActiveThreadId(optimisticId)
+    flush()
+    expect(threads().activeThreadId()).toBe(optimisticId)
+
+    // Mirrors NewThreadModal completion: promote activeThreadId to the real
+    // agent id and unregister the optimistic placeholder in the same turn
+    // before Solid 2 flushes the pending signal write.
+    threads().registerThreadMetadata(realSession, [realAgent])
+    threads().setActiveThreadId(realId)
+    threads().unregisterThreadMetadata(optimisticId, optimisticId)
+    flush()
+
+    expect(threads().activeThreadId()).toBe(realId)
+  })
 })

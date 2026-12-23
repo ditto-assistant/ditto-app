@@ -131,7 +131,7 @@ vi.mock("@/components/apps/useOfficialMcpApps", () => ({
 vi.mock("@/components/apps/GoogleWorkspaceBundle", () => ({
   GoogleWorkspaceBundleDialog: () => null,
   useGoogleWorkspaceBundle: () => ({
-    summary: () => ({ connectedSlugs: [], needsAttention: false }),
+    summary: () => ({ apps: [], connectedSlugs: [], needsAttention: false }),
     isPending: () => false,
     isError: () => false,
     refetch: vi.fn(),

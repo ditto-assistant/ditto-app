@@ -2,6 +2,7 @@ import { render } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   SETTINGS_SECTION_ORDER,
+  settingsHeadingForTab,
   settingsNavItems,
   settingsNavTitleForTab,
   settingsPageIdForTab,
@@ -32,6 +33,36 @@ beforeEach(() => {
 
 afterEach(() => {
   delete window.dittoDesktop
+})
+
+describe("settingsHeadingForTab", () => {
+  it("names each tab by the page heading the nav shows (QA-34)", () => {
+    expect(settingsHeadingForTab("preferences")).toBe("General")
+    expect(settingsHeadingForTab("general")).toBe("Account")
+    expect(settingsHeadingForTab("usage")).toBe("Billing")
+    expect(settingsHeadingForTab("receipts")).toBe("Billing")
+    expect(settingsHeadingForTab("passport")).toBe("Data controls")
+    expect(settingsHeadingForTab("security")).toBe("Privacy & security")
+    expect(settingsHeadingForTab("secrets")).toBe("Privacy & security")
+    expect(settingsHeadingForTab("consoles")).toBe("Developer")
+    expect(settingsHeadingForTab("feedback")).toBe("Help & feedback")
+    expect(settingsHeadingForTab("apps")).toBe("Connectors")
+  })
+
+  it("matches the heading for quiet destinations", () => {
+    // Delete account has no strip tab, so its heading is its own name.
+    expect(settingsHeadingForTab("danger")).toBe(settingsTabLabel("danger"))
+    // Agents opens under "Use Ditto in other apps", so it keeps the page name.
+    expect(settingsHeadingForTab("agents")).toBe("Connectors")
+  })
+
+  it("titles every page by its navigation entry", () => {
+    for (const item of visibleSettingsTabItems(() => true)) {
+      for (const tab of item.tabs ?? []) {
+        expect(settingsHeadingForTab(tab)).toBe(item.label)
+      }
+    }
+  })
 })
 
 describe("settingsNavTitleForTab", () => {
@@ -142,6 +173,7 @@ describe("settingsNavItems", () => {
         "groups",
         "apps",
         "agents",
+        "email-sequences",
         "workflows",
         "ditto-code",
         "local-computer",
@@ -171,8 +203,8 @@ describe("settingsNavItems", () => {
     expect(SETTINGS_SECTION_ORDER).toEqual(["Personal", "Ditto", "More"])
     expect(actual).toEqual(expected)
     // The registry includes gated destinations and keeps their IDs unique.
-    expect(items).toHaveLength(34)
-    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 34)
+    expect(items).toHaveLength(35)
+    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 35)
   })
 
   it("exposes On this computer in Ditto Desktop or with local computers enabled", () => {
@@ -196,7 +228,7 @@ describe("settingsNavItems", () => {
       pageTitle: "On this computer",
       section: "Ditto",
     })
-    expect(items).toHaveLength(34)
+    expect(items).toHaveLength(35)
     expect(localPage(false)).toMatchObject({
       id: "local-computer",
       tabs: ["local-computer"],
@@ -609,6 +641,7 @@ describe("settingsPages (DITTO-2597)", () => {
     ["On this computer", "Ditto", ["local-computer"]],
     ["Spaces & sharing", "Ditto", ["groups"]],
     ["Workflows", "Ditto", ["workflows"]],
+    ["Email sequences", "Ditto", ["email-sequences"]],
     ["Connectors", "Ditto", ["apps", "ditto-mcp", "mcp"]],
     ["Developer", "More", ["consoles", "dev"]],
     ["Help & feedback", "More", ["feedback", "about"]],

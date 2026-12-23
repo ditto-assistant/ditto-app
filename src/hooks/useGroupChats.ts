@@ -1,3 +1,4 @@
+import { withCachedQueryData } from "@/lib/untrackedQueryData"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
 import type { Accessor } from "solid-js"
 import { FLAG_AGENT_GROUP_CHATS } from "@/api/features"
@@ -29,10 +30,11 @@ export function useGroupChatsEnabled(): Accessor<boolean> {
 export function useGroupChats(options: { enabled?: Accessor<boolean> } = {}) {
   const auth = useAuth()
   const featureEnabled = useGroupChatsEnabled()
-  return useQuery(() => {
+  const key = () => [GROUP_CHATS_QUERY_KEY, auth.user()?.uid ?? ""] as const
+  const query = useQuery(() => {
     const uid = auth.user()?.uid ?? ""
     return {
-      queryKey: [GROUP_CHATS_QUERY_KEY, uid] as const,
+      queryKey: key(),
       queryFn: () => listAllGroupChats(50, 20),
       enabled:
         featureEnabled() &&
@@ -42,6 +44,8 @@ export function useGroupChats(options: { enabled?: Accessor<boolean> } = {}) {
       retry: false,
     }
   })
+  // The sidebar stays mounted through thread switches and list refreshes.
+  return withCachedQueryData(query, key)
 }
 
 export function useGroupChat(threadId: Accessor<string | null | undefined>) {

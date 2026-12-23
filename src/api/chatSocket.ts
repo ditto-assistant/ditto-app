@@ -198,6 +198,9 @@ export const ChatSocketEventSchema = z.object({
   // Error reference (backend request id / error_events.ref) for failures.
   ref: z.string().optional(),
   retryable: z.boolean().optional(),
+  // The turn failed on the person's own API key in a way Ditto billing
+  // fallback would answer; the failure card may offer to turn it on.
+  byokFallback: z.boolean().optional(),
   createdAt: DateStringSchema,
   updatedAt: DateStringSchema,
   failedAt: z.string().optional(),
@@ -1246,6 +1249,11 @@ export function createChatSocketClient(
           )
         }),
       ])
+      // Guard stale mint settlements before touching shared session state
+      // (TLA+ counterexamples: connect -> close -> mintResolve repopulated
+      // capabilities while idle; connect -> close -> connect -> mint1Resolve/Reject
+      // cleared dialing for the active session).
+      if (!started || session !== mySession) return
       // Any successful mint proves the chat routes exist on this backend.
       setChatSocketRoutesAvailable(true)
       // Capabilities are negotiated per dial. Clear stale capabilities when
@@ -1253,8 +1261,8 @@ export function createChatSocketClient(
       // server's ready frame can still add capabilities after the socket opens.
       setCapabilities(ticket.capabilities ?? [])
     } catch (error) {
-      dialing = false
       if (!started || session !== mySession) return
+      dialing = false
       setStatus("degraded")
       if (handleChatReadError("ws-session", error) === "disabled") {
         // Backend build has no chat routes; stop hammering. connect() or an
@@ -1266,9 +1274,9 @@ export function createChatSocketClient(
     } finally {
       clearTimeout(mintTimer)
     }
-    if (!started || session !== mySession || isBackgrounded()) {
+    if (isBackgrounded()) {
       dialing = false
-      if (started && session === mySession) setStatus("degraded")
+      setStatus("degraded")
       return
     }
 
@@ -1408,10 +1416,12 @@ export function createChatSocketClient(
     if (event.type === "resume.miss" && event.streamID) {
       const state = streamSequences.get(event.streamID)
       streamSequences.delete(event.streamID)
+      const turnID = event.turnID || state?.turnID || ""
       emitEvent({
         ...event,
         graphID: event.graphID || state?.graphID || "",
         threadID: event.threadID || state?.threadID || "",
+        ...(turnID ? { turnID } : {}),
       })
       // The missed frames are gone; the completion is now the only signal.
       releaseQueueCompletions(event.streamID)

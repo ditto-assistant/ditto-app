@@ -37,6 +37,7 @@ export function ChatComposioConnectButton(props: {
    * would land in another chat and leave the person a way out of setup.
    */
   reply?: boolean
+  onStart?: () => void
   /**
    * Flag-gated recovery for Google Search Console: uses Desktop system browser
    * (so OS passkey prompts appear) and lets the user cancel/retry a pending
@@ -144,9 +145,16 @@ export function ChatComposioConnectButton(props: {
       toast.error(t(msg("Open a writable chat to connect this app.")))
       return
     }
-    const replyTarget = wantsReply
-      ? { threadId: activeThreadId() ?? "main", kgID: destination.kgID }
-      : undefined
+    // Setup completes in personal Main even when its card lives in a draft.
+    const replyTarget =
+      (props.slug === "gmail" || props.slug === "googlecalendar") && !wantsReply
+        ? { threadId: "main", kgID: "" }
+        : wantsReply
+          ? {
+              threadId: activeThreadId() ?? "main",
+              kgID: destination.kgID,
+            }
+          : undefined
     try {
       assertNoPendingComposioConnection(uid, props.slug)
     } catch {
@@ -203,6 +211,7 @@ export function ChatComposioConnectButton(props: {
       }
       // Await the mutation itself: per-call mutate callbacks disappear when
       // their observer unmounts, which could otherwise strand a blank window.
+      props.onStart?.()
       const { redirectUrl, connectedAccountId } = await connect.mutate({
         slug: props.slug,
         ...(replyTarget ? { replyTarget } : {}),
@@ -283,7 +292,7 @@ export function ChatComposioConnectButton(props: {
         aria-label={actionLabel()}
         aria-disabled={busy() ? "true" : undefined}
         aria-busy={busy() ? "true" : undefined}
-        onClick={start}
+        onClick={() => void start()}
       >
         {props.children ?? actionLabel()}
       </Button>

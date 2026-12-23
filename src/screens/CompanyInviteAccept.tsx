@@ -24,6 +24,7 @@ import {
   createSignal,
   For,
   Match,
+  onCleanup,
   Show,
   Switch,
 } from "solid-js"
@@ -37,8 +38,12 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useAuth } from "@/hooks/useAuth"
 import { useCompanies, useRedeemCompanyInviteLink } from "@/hooks/useCompanies"
 import { msg, T, useT, Var } from "@/i18n"
+import {
+  composeDocumentTitle,
+  DEFAULT_DOCUMENT_TITLE,
+} from "@/lib/documentTitle"
 import { queryData } from "@/lib/queryData"
-import { getErrorMessage } from "@/types/errors"
+import { DittoHTTPError, getErrorMessage } from "@/types/errors"
 
 function hasShowcaseContent(
   showcase?: CompanyInviteShowcase | null
@@ -100,16 +105,32 @@ export default function CompanyInviteAccept() {
   const isSignedIn = createMemo(() => Boolean(user()?.uid))
 
   // Public lookup of the company name + optional showcase copy & safe stats.
+  // A token the backend doesn't know answers 404; that resolves to `null`
+  // (the link is not valid). Any other failure throws, so the page can offer
+  // a retry instead of an invite it couldn't check.
   const info = useQuery(() => ({
     queryKey: ["company-invite-info", token()],
     queryFn: async () => {
       const r = await getCompanyInviteLinkInfo(token())
+      if (r.err) {
+        if (r.err instanceof DittoHTTPError && r.err.status === 404) {
+          return null
+        }
+        throw r.err
+      }
       return r.ok ?? null
     },
     enabled: !!token(),
     retry: false,
   }))
   const inviteInfo = () => queryData(info)
+  // The lookup answered, but there is no invite behind this token.
+  const linkNotFound = createMemo(
+    () => !token() || (info.isSuccess && inviteInfo() == null)
+  )
+  // The latest lookup failed (network, server), so validity is unknown. A
+  // failed refetch counts too: an earlier answer is no longer trusted.
+  const lookupFailed = createMemo(() => info.isError)
   const showcase = createMemo(() => {
     const sc = inviteInfo()?.showcase
     return hasShowcaseContent(sc) ? sc : null
@@ -125,13 +146,16 @@ export default function CompanyInviteAccept() {
   })
 
   // Plain (non-showcase) links keep the existing behavior: logged-out visitors
-  // go straight to /login?redirect=/companies/join/:token.
+  // go straight to /login?redirect=/companies/join/:token. A link with no
+  // invite behind it, or one that couldn't be checked, says so here instead:
+  // signing in wouldn't change the answer.
   createEffect(
     () => ({
       authLoading: authLoading(),
       signedIn: isSignedIn(),
       infoPending: info.isPending,
       hasShowcase: Boolean(showcase()),
+      unusable: linkNotFound() || lookupFailed(),
       dest: `${location.pathname}${location.search}${location.hash}`,
     }),
     (state) => {
@@ -139,7 +163,8 @@ export default function CompanyInviteAccept() {
         state.authLoading ||
         state.signedIn ||
         state.infoPending ||
-        state.hasShowcase
+        state.hasShowcase ||
+        state.unusable
       ) {
         return
       }
@@ -183,6 +208,8 @@ export default function CompanyInviteAccept() {
     if (
       !user()?.uid ||
       info.isPending ||
+      linkNotFound() ||
+      lookupFailed() ||
       companies.isPending ||
       accountChangePending()
     ) {
@@ -257,6 +284,28 @@ export default function CompanyInviteAccept() {
     return isSignedIn()
       ? `Join ${companyLabel()}`
       : `Sign In to Join ${companyLabel()}`
+  })
+
+  // This page renders outside the shell, so it names the tab itself
+  // (WCAG 2.4.2), as NotFound does.
+  const documentTitle = createMemo(() => {
+    if (linkNotFound()) {
+      return composeDocumentTitle([t(msg("Invite link not valid"))])
+    }
+    if (!inviteInfo()) {
+      return composeDocumentTitle([t(msg("Company invite"))])
+    }
+    return composeDocumentTitle([
+      isOwnerHandoff()
+        ? t(msg("Claim {{company}}"), { company: companyLabel() })
+        : t(msg("Join {{company}}"), { company: companyLabel() }),
+    ])
+  })
+  createEffect(documentTitle, (title) => {
+    if (document.title !== title) document.title = title
+  })
+  onCleanup(() => {
+    document.title = DEFAULT_DOCUMENT_TITLE
   })
 
   return (
@@ -410,6 +459,35 @@ export default function CompanyInviteAccept() {
                         </div>
                       </Match>
 
+                      <Match when={lookupFailed()}>
+                        <div
+                          class="flex flex-col items-center gap-3 py-2 text-center"
+                          role="alert"
+                        >
+                          <XCircle class="h-9 w-9 text-destructive" />
+                          <p class="text-sm text-muted-foreground">
+                            <T>
+                              Ditto couldn't check this invite link right now.
+                              Check your connection and try again.
+                            </T>
+                          </p>
+                          <div class="flex flex-wrap justify-center gap-2">
+                            <Button
+                              disabled={info.isFetching}
+                              onClick={() => void info.refetch()}
+                            >
+                              <T>Try again</T>
+                            </Button>
+                            <Button
+                              variant="outline"
+                              onClick={() => navigate("/")}
+                            >
+                              <T>Back to Ditto</T>
+                            </Button>
+                          </div>
+                        </div>
+                      </Match>
+
                       <Match when={inviteInfo()?.valid === false}>
                         <div class="flex flex-col items-center gap-3 py-2 text-center">
                           <XCircle class="h-9 w-9 text-destructive" />
@@ -517,13 +595,24 @@ export default function CompanyInviteAccept() {
             <CardHeader>
               <CardTitle class="flex items-center gap-2">
                 <Building2 class="h-5 w-5" />
-                <T>
-                  Join <Var>{companyLabel()}</Var>
-                </T>
+                <Switch
+                  fallback={
+                    <T>
+                      Join <Var>{companyLabel()}</Var>
+                    </T>
+                  }
+                >
+                  <Match when={linkNotFound()}>
+                    <T>Invite link not valid</T>
+                  </Match>
+                  <Match when={lookupFailed()}>
+                    <T>Company invite</T>
+                  </Match>
+                </Switch>
               </CardTitle>
             </CardHeader>
             <CardContent class="space-y-4">
-              <Show when={isSignedIn()}>
+              <Show when={isSignedIn() && !linkNotFound() && !lookupFailed()}>
                 <ActingAccountChooser
                   id="company-invite"
                   heading={<T>Joining as</T>}
@@ -556,6 +645,50 @@ export default function CompanyInviteAccept() {
                     <Button onClick={openCompany}>
                       <T>Go to Ditto</T>
                     </Button>
+                  </div>
+                </Match>
+
+                <Match when={linkNotFound()}>
+                  <div
+                    class="flex flex-col items-center gap-3 py-4 text-center"
+                    data-testid="company-invite-not-found"
+                  >
+                    <XCircle class="h-10 w-10 text-destructive" />
+                    <p class="text-sm text-muted-foreground">
+                      <T>
+                        This invite link isn't valid. Check that you copied the
+                        whole link, or ask a company manager for a new one.
+                      </T>
+                    </p>
+                    <Button variant="outline" onClick={() => navigate("/")}>
+                      <T>Back to Ditto</T>
+                    </Button>
+                  </div>
+                </Match>
+
+                <Match when={lookupFailed()}>
+                  <div
+                    class="flex flex-col items-center gap-3 py-4 text-center"
+                    role="alert"
+                  >
+                    <XCircle class="h-10 w-10 text-destructive" />
+                    <p class="text-sm text-muted-foreground">
+                      <T>
+                        Ditto couldn't check this invite link right now. Check
+                        your connection and try again.
+                      </T>
+                    </p>
+                    <div class="flex flex-wrap justify-center gap-2">
+                      <Button
+                        disabled={info.isFetching}
+                        onClick={() => void info.refetch()}
+                      >
+                        <T>Try again</T>
+                      </Button>
+                      <Button variant="outline" onClick={() => navigate("/")}>
+                        <T>Back to Ditto</T>
+                      </Button>
+                    </div>
                   </div>
                 </Match>
 

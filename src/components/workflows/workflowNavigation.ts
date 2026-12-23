@@ -84,12 +84,17 @@ const WORKFLOWS_PATHS = new Set([
  */
 export function workflowRunFromHref(
   target: URL
-): { recipeId: string; runId: string } | undefined {
+):
+  | (({ recipeId: string } | { automationId: string }) & { runId: string })
+  | undefined {
   if (!linksHere(target) || !WORKFLOWS_PATHS.has(target.pathname))
     return undefined
   const recipeId = target.searchParams.get("r")
   const runId = target.searchParams.get("run")
-  return recipeId && runId ? { recipeId, runId } : undefined
+  if (!runId) return
+  if (recipeId) return { recipeId, runId }
+  const automationId = target.searchParams.get("a")
+  return automationId ? { automationId, runId } : undefined
 }
 
 /**

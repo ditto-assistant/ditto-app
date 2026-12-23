@@ -173,6 +173,7 @@ import {
   SHARE_MEMORY_OWNER,
   shareMemorySharesToMe,
 } from "./scenarios/shareMemory"
+import { isNoveltySearchScenario } from "./scenarios/noveltySearch"
 import {
   WIDE_CSV_ARTIFACT_ID,
   WIDE_CSV_PATH,
@@ -677,6 +678,7 @@ const simulatorAIDataConsentVersion = "2026-05-apple-ai-data-sharing"
 
 /** Google Workspace services the empty account's onboarding bundle offers. */
 const SIMULATOR_EMPTY_GOOGLE_APPS = [
+  ["googlesuper", "Google Super", "Connect Google services."],
   ["gmail", "Gmail", "Read, draft, and send email from Ditto."],
   ["googlecalendar", "Google Calendar", "See and schedule events."],
   ["googledrive", "Google Drive", "Find and read files in Drive."],
@@ -978,13 +980,15 @@ const resolvedSimulatorFeatures = () => ({
 /**
  * `?awayDigest` (or `?awayDigest=quiet`) turns Ditto-speaks-first on in the
  * simulator (DITTO-2887): the first open answers with a message, later ones
- * replay it; `quiet` answers that nothing happened.
+ * replay it; `quiet` answers that nothing happened; `empty` speaks about one
+ * send made on your behalf with nothing waiting on you.
  */
-function simulatorAwayDigestMode(): "speak" | "quiet" | null {
+function simulatorAwayDigestMode(): "speak" | "empty" | "quiet" | null {
   if (typeof window === "undefined") return null
   const params = new URLSearchParams(window.location.search)
   if (!params.has("awayDigest")) return null
-  return params.get("awayDigest") === "quiet" ? "quiet" : "speak"
+  const value = params.get("awayDigest")
+  return value === "quiet" ? "quiet" : value === "empty" ? "empty" : "speak"
 }
 
 let simulatorAwayDigestSpoken = false
@@ -1460,6 +1464,14 @@ const simulatorKeyStorageProviders = [
     category: "llm",
     keyType: "api-key",
     docsUrl: "https://aistudio.google.com/app/apikey",
+  },
+  {
+    id: "qwencloud",
+    displayName: "QwenCloud",
+    category: "llm",
+    keyType: "bearer",
+    docsUrl: "https://home.qwencloud.com/api-keys",
+    acceptsBaseUrl: true,
   },
   {
     id: "desearch",
@@ -2030,7 +2042,7 @@ export const simulatorExternalMemories = [
 // Graphs Maya subscribes to (Settings > Knowledge graphs). routes/memory.ts
 // appends on subscribe and removes on unsubscribe.
 export const simulatorKGSubscriptions = (
-  isShareMemoryScenario()
+  isShareMemoryScenario() || isNoveltySearchScenario()
     ? []
     : [
         {
@@ -2157,25 +2169,27 @@ export const simulatorFeedbackReports: SimulatorFeedbackReport[] = [
 ]
 
 // The share-memory demo starts with only Sam's invitation from Maya (or, on
-// Maya's side, none).
-const simulatorSharesToMe = isShareMemoryScenario()
-  ? isShareMemoryFriendScenario()
-    ? shareMemorySharesToMe()
-    : []
-  : [
-      {
-        id: 91,
-        graphUserId: "sim-sharer",
-        kgId: "shared_graph",
-        graphUsername: "ariadne",
-        graphFirstName: "Ariadne",
-        graphLastName: "Tester",
-        graphTitle: "Shared research",
-        graphDescription: "Simulator invitation",
-        createdAt: simulatorTimestamp,
-        updatedAt: simulatorTimestamp,
-      },
-    ]
+// Maya's side, none). The Novelty Search demo starts with none too.
+const simulatorSharesToMe = isNoveltySearchScenario()
+  ? []
+  : isShareMemoryScenario()
+    ? isShareMemoryFriendScenario()
+      ? shareMemorySharesToMe()
+      : []
+    : [
+        {
+          id: 91,
+          graphUserId: "sim-sharer",
+          kgId: "shared_graph",
+          graphUsername: "ariadne",
+          graphFirstName: "Ariadne",
+          graphLastName: "Tester",
+          graphTitle: "Shared research",
+          graphDescription: "Simulator invitation",
+          createdAt: simulatorTimestamp,
+          updatedAt: simulatorTimestamp,
+        },
+      ]
 const simulatorDismissedSharesToMe = new Set<string>()
 
 export const simulatorInsightReport = {
@@ -7106,6 +7120,11 @@ const handleSimulatorRequest = (
     }
   }
 
+  // Metadata URL clients have no registered Ditto app profile.
+  if (method === "GET" && path.startsWith("/api/v5/consent-profile/")) {
+    return { handled: true, status: 404, body: { message: "App not found" } }
+  }
+
   if (path === "/api/v2/mcp/servers") {
     if (method === "POST") {
       const created = createSimulatorMcpServer(options.body)
@@ -8600,7 +8619,8 @@ const handleSimulatorRequest = (
   // never reach a real backend from a harness.
   if (path === "/api/v5/home/away-digest" && method === "POST") {
     const event = ((options.body ?? {}) as { event?: string }).event
-    if (event === "choice" && simulatorAwayDigestMode() === "speak") {
+    const mode = simulatorAwayDigestMode()
+    if (event === "choice" && (mode === "speak" || mode === "empty")) {
       const { choice, index } = options.body as {
         choice: string
         index?: number
@@ -8609,18 +8629,36 @@ const handleSimulatorRequest = (
       return { handled: true, status: 200, body: { state: "saved" } }
     }
     if (event === "seen") return { handled: true, status: 204 }
-    const mode = simulatorAwayDigestMode()
     if (mode === null)
       return { handled: true, status: 200, body: { state: "off" } }
     if (mode === "quiet")
       return { handled: true, status: 200, body: { state: "quiet" } }
-    const message = {
-      pairId: "sim-away-digest-1",
-      text: "Sam and Priya are waiting on you in Telegram, and one email draft needs your OK. I also finished the Q4 planning summary you asked for. Want help replying to Sam first?",
-      awaySince: new Date(Date.now() - 3 * 3600_000).toISOString(),
-      createdAt: new Date().toISOString(),
-      counts: { finishedJobs: 1, agentSends: 0, waitingChats: 2, needsYou: 1 },
-    }
+    const message =
+      mode === "empty"
+        ? {
+            pairId: "sim-away-digest-1",
+            text: "While you were away, one message was sent on your behalf through Telegram. Nothing is waiting on you.",
+            awaySince: new Date(Date.now() - 3600_000).toISOString(),
+            createdAt: new Date().toISOString(),
+            counts: {
+              finishedJobs: 0,
+              agentSends: 1,
+              waitingChats: 0,
+              needsYou: 0,
+            },
+          }
+        : {
+            pairId: "sim-away-digest-1",
+            text: "Sam and Priya are waiting on you in Telegram, and one email draft needs your OK. I also finished the Q4 planning summary you asked for. Want help replying to Sam first?",
+            awaySince: new Date(Date.now() - 3 * 3600_000).toISOString(),
+            createdAt: new Date().toISOString(),
+            counts: {
+              finishedJobs: 1,
+              agentSends: 0,
+              waitingChats: 2,
+              needsYou: 1,
+            },
+          }
     const state = simulatorAwayDigestSpoken ? "recent" : "new"
     simulatorAwayDigestSpoken = true
     return { handled: true, status: 200, body: { state, message } }
@@ -9360,6 +9398,26 @@ const handleSimulatorRequest = (
       cachedInputTokens: 0,
     }))
     const allReceipts = [
+      // A metered compute VM receipt showing machine size, duration, and hourly rate.
+      {
+        id: 9104,
+        timestamp: simulatorTimestamp,
+        leg: "ditto",
+        category: "compute",
+        serviceName: "ditto-vm-large-a1b2c3",
+        provider: "cathedral",
+        machineSize: "large",
+        vcpu: 8,
+        memoryGiB: 16,
+        durationSeconds: 3600,
+        hourlyRateMicroUsd: 96_000,
+        dittoTokens: 96_000_000,
+        estimatedTokens: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        totalTokens: 0,
+        cachedInputTokens: 0,
+      },
       // The newest call ran on the person's own OpenAI key.
       {
         id: 9103,
@@ -9423,8 +9481,8 @@ const handleSimulatorRequest = (
         summary: [
           {
             leg: "ditto",
-            calls: 1,
-            dittoTokens: 12_400_000,
+            calls: 2,
+            dittoTokens: 108_400_000,
             estimatedTokens: 12_400_000,
           },
           {

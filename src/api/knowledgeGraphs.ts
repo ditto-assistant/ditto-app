@@ -18,6 +18,7 @@ export const KnowledgeGraphSubscriptionSchema = z.object({
   id: z.number(),
   subscriberUserId: z.string(),
   graphUserId: z.string(),
+  kgId: z.string().optional(),
   graphUsername: z.string(),
   graphFirstName: z.string().optional().default(""),
   graphLastName: z.string().optional().default(""),

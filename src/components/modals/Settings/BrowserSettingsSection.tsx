@@ -81,8 +81,26 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
   const controlsDisabled = createMemo(() => busy() || !loaded())
   const [showHistory, setShowHistory] = createSignal(false)
   const [showDownloads, setShowDownloads] = createSignal(false)
+  const [showPasswords, setShowPasswords] = createSignal(false)
+  const [showExtensions, setShowExtensions] = createSignal(false)
+  const [extensionsLoading, setExtensionsLoading] = createSignal(false)
+  const [extensionsError, setExtensionsError] = createSignal<string | null>(
+    null
+  )
+  const [extensions, setExtensions] = createSignal<
+    Array<{
+      id: string
+      name: string
+      version: string
+      manifestVersion?: number
+      path?: string
+    }>
+  >([])
+  const [webStoreInput, setWebStoreInput] = createSignal("")
   const [showAddSite, setShowAddSite] = createSignal(false)
   const [confirmClearData, setConfirmClearData] = createSignal(false)
+  const [confirmPasswordClearData, setConfirmPasswordClearData] =
+    createSignal(false)
   const [newPattern, setNewPattern] = createSignal("")
   const [newRuleBrowsing, setNewRuleBrowsing] =
     createSignal<DesktopBrowserPermissionMode>("allow")
@@ -133,6 +151,134 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
       })
     }
   )
+
+  const refreshExtensions = async () => {
+    const localBrowser = api()
+    if (!localBrowser?.listExtensions) return
+    setExtensionsLoading(true)
+    setExtensionsError(null)
+    try {
+      const res = await localBrowser.listExtensions()
+      if (res.ok && Array.isArray(res.value)) {
+        setExtensions(res.value)
+      } else {
+        setExtensionsError(
+          (!res.ok && res.error) || t(msg("Could not list browser extensions."))
+        )
+      }
+    } catch (error) {
+      setExtensionsError(
+        error instanceof Error
+          ? error.message
+          : t(msg("Could not list browser extensions."))
+      )
+    } finally {
+      setExtensionsLoading(false)
+    }
+  }
+
+  const handleLoadUnpackedExtension = async () => {
+    const localBrowser = api()
+    if (!localBrowser?.loadUnpackedExtension) return
+    setBusy(true)
+    try {
+      const res = await localBrowser.loadUnpackedExtension()
+      if (res.ok && res.value) {
+        toast.success(
+          t(msg("Loaded extension")) + ` ${res.value.name || res.value.id}.`
+        )
+        await refreshExtensions()
+      } else if (!res.ok && res.code !== "cancelled") {
+        toast.error(res.error || t(msg("Could not load browser extension.")))
+      }
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : t(msg("Could not load browser extension."))
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleInstallWebStoreExtension = async () => {
+    const localBrowser = api()
+    const raw = webStoreInput().trim()
+    if (!localBrowser?.installWebStoreExtension || !raw) return
+    setBusy(true)
+    setExtensionsError(null)
+    try {
+      const res = await localBrowser.installWebStoreExtension(raw)
+      if (res.ok && res.value) {
+        setWebStoreInput("")
+        toast.success(
+          t(msg("Loaded extension")) + ` ${res.value.name || res.value.id}.`
+        )
+        await refreshExtensions()
+      } else if (!res.ok) {
+        const errText = res.error || t(msg("Could not load browser extension."))
+        setExtensionsError(errText)
+        toast.error(errText)
+      }
+    } catch (error) {
+      const errText =
+        error instanceof Error
+          ? error.message
+          : t(msg("Could not load browser extension."))
+      setExtensionsError(errText)
+      toast.error(errText)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleOpenChromeWebStore = async () => {
+    const localBrowser = api()
+    if (!localBrowser?.openChromeWebStore) return
+    setBusy(true)
+    setExtensionsError(null)
+    try {
+      const res = await localBrowser.openChromeWebStore()
+      if (!res.ok) {
+        const errText = res.error || t(msg("Could not load browser extension."))
+        setExtensionsError(errText)
+        toast.error(errText)
+      }
+    } catch (error) {
+      const errText =
+        error instanceof Error
+          ? error.message
+          : t(msg("Could not load browser extension."))
+      setExtensionsError(errText)
+      toast.error(errText)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleRemoveExtension = async (extensionId: string) => {
+    const localBrowser = api()
+    if (!localBrowser?.removeExtension) return
+    setBusy(true)
+    try {
+      const res = await localBrowser.removeExtension(extensionId)
+      if (res.ok) {
+        toast.success(t(msg("Extension removed.")))
+        await refreshExtensions()
+      } else {
+        toast.error(res.error || t(msg("Could not remove browser extension.")))
+      }
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : t(msg("Could not remove browser extension."))
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const patchSettings = async (
     patch: Partial<DesktopLocalBrowserSettings>,
@@ -280,6 +426,7 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
       if (res.ok && res.value) {
         setSettings(res.value)
         setConfirmClearData(false)
+        setConfirmPasswordClearData(false)
         toast.success(t(msg("Cleared built-in browser data.")))
       } else if (!res.ok) {
         toast.error(res.error || t(msg("Could not clear browsing data.")))
@@ -408,7 +555,7 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
           title={t(msg("Browser engine"))}
           description={t(
             msg(
-              "Choose between System Chrome or Ditto's built-in Electron browser engine. Takes effect after restarting Ditto Desktop."
+              "Choose between System Chrome or Ditto's built-in Electron browser engine. Switches immediately when changed."
             )
           )}
           action={
@@ -418,22 +565,23 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
               disabled={controlsDisabled()}
               value={settings().engine}
               data-testid="browser-settings-engine-select"
-              onChange={(e) =>
+              onChange={(e) => {
+                const nextEngine = e.currentTarget.value as
+                  | "system-chrome"
+                  | "ditto-electron"
                 void patchSettings(
-                  {
-                    engine: e.currentTarget.value as
-                      | "system-chrome"
-                      | "ditto-electron",
-                  },
-                  t(
-                    msg(
-                      "Browser engine preference saved. Restart Ditto Desktop to switch engines."
-                    )
-                  ),
+                  { engine: nextEngine },
+                  nextEngine === "ditto-electron"
+                    ? t(msg("Switched to Ditto Browser (Electron)."))
+                    : t(msg("Switched to System Chrome.")),
                   e.currentTarget,
                   settings().engine
-                )
-              }
+                ).then(() => {
+                  if (showExtensions()) {
+                    void refreshExtensions()
+                  }
+                })
+              }}
             >
               <option value="system-chrome">{t(msg("System Chrome"))}</option>
               <option value="ditto-electron">
@@ -696,12 +844,97 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
               variant="outline"
               size="sm"
               data-testid="browser-settings-passwords-btn"
-              onClick={() => props.onOpenPasswords?.()}
+              onClick={() => {
+                if (props.onOpenPasswords) {
+                  props.onOpenPasswords()
+                } else {
+                  setShowPasswords((v) => {
+                    const next = !v
+                    if (!next) setConfirmPasswordClearData(false)
+                    return next
+                  })
+                }
+              }}
             >
-              <T>Manage</T>
+              <Show
+                when={!props.onOpenPasswords && showPasswords()}
+                fallback={<T>Manage</T>}
+              >
+                <T>Hide</T>
+              </Show>
             </Button>
           }
         />
+        <Show when={!props.onOpenPasswords && showPasswords()}>
+          <div
+            class="space-y-2 rounded-lg border border-border/70 bg-muted/30 p-3 text-xs"
+            data-testid="browser-settings-passwords-panel"
+          >
+            <p class="font-medium text-foreground">
+              <T>Zero-secret credential handoff</T>
+            </p>
+            <p class="text-muted-foreground">
+              <T>
+                Saved logins stay inside Ditto Browser's isolated profile on
+                this device (encrypted with your OS keychain). When an agent
+                reaches a login form, Ditto hands off sign-in locally so raw
+                passwords and one-time codes are never sent to AI models.
+              </T>
+            </p>
+            <div class="flex flex-wrap items-center gap-2 pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-testid="browser-settings-passwords-open-ext-btn"
+                onClick={() => {
+                  setShowExtensions(true)
+                  void refreshExtensions()
+                }}
+              >
+                <T>Manage password extensions</T>
+              </Button>
+              <Show
+                when={confirmPasswordClearData()}
+                fallback={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={controlsDisabled()}
+                    data-testid="browser-settings-passwords-clear-data-btn"
+                    onClick={() => setConfirmPasswordClearData(true)}
+                  >
+                    <T>Clear saved browser data</T>
+                  </Button>
+                }
+              >
+                <div class="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="sm"
+                    disabled={controlsDisabled()}
+                    data-testid="browser-settings-passwords-clear-data-confirm"
+                    onClick={() => void handleClearBrowsingData()}
+                  >
+                    <T>Confirm clear</T>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={controlsDisabled()}
+                    data-testid="browser-settings-passwords-clear-data-cancel"
+                    onClick={() => setConfirmPasswordClearData(false)}
+                  >
+                    <T>Cancel</T>
+                  </Button>
+                </div>
+              </Show>
+            </div>
+          </div>
+        </Show>
         <SettingsRow
           title={t(msg("Contact info"))}
           description={t(
@@ -722,19 +955,194 @@ export const BrowserSettingsSection: Component<BrowserSettingsSectionProps> = (
             )
           )}
           action={
-            <Show when={props.onOpenExtensions}>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                data-testid="browser-settings-extensions-btn"
-                onClick={() => props.onOpenExtensions?.()}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid="browser-settings-extensions-btn"
+              onClick={() => {
+                if (props.onOpenExtensions) {
+                  props.onOpenExtensions()
+                } else {
+                  const next = !showExtensions()
+                  setShowExtensions(next)
+                  if (next) {
+                    void refreshExtensions()
+                  }
+                }
+              }}
+            >
+              <Show
+                when={!props.onOpenExtensions && showExtensions()}
+                fallback={<T>Manage</T>}
               >
-                <T>Manage</T>
-              </Button>
-            </Show>
+                <T>Hide</T>
+              </Show>
+            </Button>
           }
         />
+        <Show when={!props.onOpenExtensions && showExtensions()}>
+          <div
+            class="space-y-2.5 rounded-lg border border-border/70 bg-muted/30 p-3 text-xs"
+            data-testid="browser-settings-extensions-panel"
+          >
+            <Show when={settings().engine !== "ditto-electron"}>
+              <div class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/60 bg-background/60 p-2">
+                <p class="text-muted-foreground">
+                  <T>
+                    Built-in extensions load in Ditto Browser (Electron). Switch
+                    engines to load unpacked Chromium extensions directly inside
+                    Ditto.
+                  </T>
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={controlsDisabled()}
+                  data-testid="browser-settings-extensions-switch-engine-btn"
+                  onClick={() =>
+                    void patchSettings(
+                      { engine: "ditto-electron" },
+                      t(msg("Switched to Ditto Browser (Electron)."))
+                    ).then(() => refreshExtensions())
+                  }
+                >
+                  <T>Use Ditto Browser (Electron)</T>
+                </Button>
+              </div>
+            </Show>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="font-medium text-foreground">
+                {extensions().length} {t(msg("loaded extensions"))}
+              </span>
+              <div class="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={
+                    controlsDisabled() ||
+                    settings().engine !== "ditto-electron" ||
+                    !api()?.openChromeWebStore
+                  }
+                  data-testid="browser-settings-extensions-open-store-btn"
+                  onClick={() => void handleOpenChromeWebStore()}
+                >
+                  Chrome Web Store
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={
+                    controlsDisabled() ||
+                    settings().engine !== "ditto-electron" ||
+                    !api()?.loadUnpackedExtension
+                  }
+                  data-testid="browser-settings-extensions-load-btn"
+                  onClick={() => void handleLoadUnpackedExtension()}
+                >
+                  <T>Load unpacked...</T>
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={extensionsLoading() || !api()?.listExtensions}
+                  data-testid="browser-settings-extensions-refresh-btn"
+                  onClick={() => void refreshExtensions()}
+                >
+                  <T>Refresh</T>
+                </Button>
+              </div>
+            </div>
+            <Show
+              when={
+                settings().engine === "ditto-electron" &&
+                Boolean(api()?.installWebStoreExtension)
+              }
+            >
+              <form
+                class="flex flex-wrap items-center gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  void handleInstallWebStoreExtension()
+                }}
+              >
+                <input
+                  type="text"
+                  class="min-w-0 flex-1 rounded-md border border-border bg-background px-2.5 py-1 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                  placeholder="Chrome Web Store URL or extension ID"
+                  value={webStoreInput()}
+                  disabled={controlsDisabled()}
+                  data-testid="browser-settings-extensions-webstore-input"
+                  onInput={(e) => setWebStoreInput(e.currentTarget.value)}
+                />
+                <Button
+                  type="submit"
+                  variant="outline"
+                  size="sm"
+                  disabled={controlsDisabled() || !webStoreInput().trim()}
+                  data-testid="browser-settings-extensions-webstore-install-btn"
+                >
+                  <T>Install</T>
+                </Button>
+              </form>
+            </Show>
+            <Show when={extensionsError()}>
+              {(err) => <p class="text-destructive">{err()}</p>}
+            </Show>
+            <Show
+              when={extensions().length > 0}
+              fallback={
+                <p class="text-muted-foreground">
+                  <Show
+                    when={!extensionsLoading()}
+                    fallback={<T>Loading extensions...</T>}
+                  >
+                    <T>No built-in browser extensions loaded yet.</T>
+                  </Show>
+                </p>
+              }
+            >
+              <ul class="max-h-40 space-y-1.5 overflow-y-auto">
+                <For each={extensions()}>
+                  {(ext) => (
+                    <li
+                      class="flex items-center justify-between gap-2 rounded-md border border-border/50 bg-background/50 px-2.5 py-1.5"
+                      data-testid={`browser-extension-row-${ext.id}`}
+                    >
+                      <div class="min-w-0">
+                        <div class="truncate font-medium text-foreground">
+                          {ext.name || ext.id}
+                          <Show when={ext.version}>
+                            <span class="ml-1.5 font-normal text-muted-foreground">
+                              v{ext.version}
+                            </span>
+                          </Show>
+                        </div>
+                        <div class="truncate font-mono text-[11px] text-muted-foreground">
+                          {ext.id}
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={controlsDisabled() || !api()?.removeExtension}
+                        data-testid={`browser-extension-remove-${ext.id}`}
+                        onClick={() => void handleRemoveExtension(ext.id)}
+                      >
+                        <T>Remove</T>
+                      </Button>
+                    </li>
+                  )}
+                </For>
+              </ul>
+            </Show>
+          </div>
+        </Show>
       </SettingsGroup>
 
       {/* Downloads */}

@@ -140,25 +140,33 @@ vi.mock("@revenuecat/purchases-capacitor", () => ({
   Purchases: mocks.purchases,
 }))
 
-vi.mock("@tanstack/solid-query", () => ({
-  useQuery: (factory: () => { queryKey: unknown[] }) => {
-    const options = factory()
-    if (options.queryKey[0] === "revenuecat-customer-info") {
-      return mocks.customerInfoQuery
-    }
-    if (options.queryKey[0] === "creditPacks") return mocks.creditPacksQuery
-    if (options.queryKey[0] === "revenuecat-credit-products") {
-      return mocks.creditProductsQuery
-    }
-    if (options.queryKey[0] === "billingResources") {
-      return mocks.billingResourcesQuery
-    }
-    if (options.queryKey[0] === "resourceBillingPlans") {
-      return mocks.resourceBillingPlansQuery
-    }
-    return mocks.plansQuery
-  },
-}))
+vi.mock("@tanstack/solid-query", async (importOriginal) => {
+  const { QueryClient } =
+    await importOriginal<typeof import("@tanstack/solid-query")>()
+  // useResourceBilling subscribes to the cache, even when the observer
+  // provides the only result. Keep one empty cache for these observers.
+  const client = new QueryClient()
+  return {
+    useQueryClient: () => client,
+    useQuery: (factory: () => { queryKey: unknown[] }) => {
+      const options = factory()
+      if (options.queryKey[0] === "revenuecat-customer-info") {
+        return mocks.customerInfoQuery
+      }
+      if (options.queryKey[0] === "creditPacks") return mocks.creditPacksQuery
+      if (options.queryKey[0] === "revenuecat-credit-products") {
+        return mocks.creditProductsQuery
+      }
+      if (options.queryKey[0] === "billingResources") {
+        return mocks.billingResourcesQuery
+      }
+      if (options.queryKey[0] === "resourceBillingPlans") {
+        return mocks.resourceBillingPlansQuery
+      }
+      return mocks.plansQuery
+    },
+  }
+})
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => mocks.authUser }),
@@ -430,8 +438,8 @@ describe("DITTO-3133: explicit v5 RevenueCat mapping and legacy gating", () => {
     expect(screen.queryByText("Tier 1")).not.toBeInTheDocument()
     expect(screen.queryByText("Tier 2")).not.toBeInTheDocument()
     expect(screen.queryByText("5.000B credits")).not.toBeInTheDocument()
-    expect(screen.getByText("10.000B credits")).toBeInTheDocument()
-    expect(screen.getByText("60.000B credits")).toBeInTheDocument()
+    expect(screen.getByText("Monthly usage included")).toBeInTheDocument()
+    expect(screen.getByText("6× the monthly usage of Plus")).toBeInTheDocument()
   })
 
   it("does not sell legacy Spark/Strong/Hero tiers to an account with a v5 contract", () => {
@@ -722,7 +730,50 @@ describe("DITTO-3133: explicit v5 RevenueCat mapping and legacy gating", () => {
     expect(screen.getByText("Plus · Active")).toBeInTheDocument()
   })
 
-  it("converts non-credit inference allowances using creditUnitsPerQuantity", () => {
+  it.each(["ios", "android"])(
+    "discloses weekly credits separately from the monthly price on %s",
+    (platform) => {
+      mocks.platform = platform
+      const catalog = makeV5CatalogPlans()
+      mocks.resourceBillingPlansQuery.data = {
+        ...catalog,
+        plans: catalog.plans.map((plan) =>
+          plan.planKey === "solo"
+            ? { ...plan, weeklyCreditUnits: 2500000000 }
+            : plan
+        ),
+      }
+      mocks.billingResourcesQuery.data = makeV5ResourceSnapshot("free")
+      mocks.plansQuery.data = [
+        {
+          billingPeriod: "monthly",
+          catalog: "v5",
+          currencyCode: "USD",
+          description: "Plus monthly access",
+          id: "v5_default:plus:ditto_v5_plus_monthly",
+          packageIdentifier: "plus",
+          packageType: "MONTHLY",
+          periodText: "Monthly",
+          planKey: "solo",
+          price: 19.99,
+          priceText: "$19.99",
+          productId: "ditto_v5_plus_monthly",
+          tierNumber: 0,
+          title: "Ditto Plus",
+        },
+      ]
+
+      render(() => <NativeRevenueCatBillingCard embedded />)
+
+      expect(screen.getByText("Included usage")).toBeInTheDocument()
+      expect(screen.getByText("Weekly usage included")).toBeInTheDocument()
+      expect(screen.getByText(/Resets Monday at 00:00 UTC/)).toBeInTheDocument()
+      expect(screen.queryByText("10.000B credits")).not.toBeInTheDocument()
+      expect(screen.getAllByText(/19[.]99/).length).toBeGreaterThan(0)
+    }
+  )
+
+  it("keeps inference units out of subscription copy", () => {
     mocks.resourceBillingPlansQuery.data = {
       ...makeV5CatalogPlans(),
       plans: makeV5CatalogPlans().plans.map((plan) =>
@@ -764,7 +815,7 @@ describe("DITTO-3133: explicit v5 RevenueCat mapping and legacy gating", () => {
 
     render(() => <NativeRevenueCatBillingCard embedded />)
 
-    expect(screen.getByText("10.000B credits")).toBeInTheDocument()
+    expect(screen.getByText("Monthly usage included")).toBeInTheDocument()
   })
 
   it("does not confirm a TestFlight purchase from a stale testPlanKey when testActive is false", async () => {

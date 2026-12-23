@@ -31,6 +31,7 @@ export type MainSurface =
   | "archived"
   | "agent-tasks"
   | "memories"
+  | "todos"
 type SettingsReturnSurface = Exclude<MainSurface, "settings">
 type FilesReturnSurface = Exclude<MainSurface, "files">
 type AgentTasksReturnSurface = Exclude<MainSurface, "agent-tasks">
@@ -393,6 +394,15 @@ const requestFileSuggestionReview = (request: FileSuggestionReviewRequest) => {
 const clearFileSuggestionReviewRequest = () =>
   setFileSuggestionReviewRequest(null)
 const requestArchiveRaw = () => setMainSurface("archived")
+/** Shows /todos as its URL describes it (a shared or notification link). */
+const requestTodosRaw = () => setMainSurface("todos")
+// Counts asks for the active Space's own board, so a To-dos page already
+// showing one issue or another Space goes back to it.
+const [todoBoardRequests, setTodoBoardRequests] = createSignal(0)
+const requestTodoBoardRaw = () => {
+  setTodoBoardRequests((count) => count + 1)
+  return setMainSurface("todos")
+}
 export interface RequestSettingsOptions {
   /**
    * Allow opening Settings during post-consent conversational onboarding
@@ -568,6 +578,8 @@ const requestStudio = navigationCommand(requestStudioRaw)
 const requestTemporaryChats = navigationCommand(requestTemporaryChatsRaw)
 const requestFiles = navigationCommand(requestFilesRaw)
 const requestArchive = navigationCommand(requestArchiveRaw)
+const requestTodos = navigationCommand(requestTodosRaw)
+const requestTodoBoard = navigationCommand(requestTodoBoardRaw)
 const requestSettings = navigationCommand(requestSettingsRaw)
 const requestAgentTasks = navigationCommand(requestAgentTasksRaw)
 const requestCode = navigationCommand(requestCodeRaw)
@@ -599,6 +611,7 @@ export type SettingsSurfaceTab =
   | "apps"
   | "agents"
   | "workflows"
+  | "email-sequences"
   | "archived"
   | "ditto-code"
   | "local-computer"
@@ -638,6 +651,7 @@ export const normalizeSettingsSurfaceTab = (
     case "apps":
     case "agents":
     case "workflows":
+    case "email-sequences":
     case "archived":
     case "ditto-code":
     case "local-computer":
@@ -665,12 +679,19 @@ export const normalizeSettingsSurfaceTab = (
     case "recipes":
       return "workflows"
     // Chat connections folded into Apps, which now lists every integration.
-    // Old deep links and the stored last-tab value still resolve.
+    // Old deep links and the stored last-tab value still resolve. The backend
+    // sends "chats" as the reconnect link for personal chat connectors, and
+    // "app-store" was the tab Apps replaced.
     case "connections":
+    case "chats":
+    case "app-store":
       return "apps"
     // Companies, App development and Model routing (the "router"/"endpoints"
     // tab) moved to admin.heyditto.ai and developer.heyditto.ai. Old deep
     // links, CLI links and stored tab values land on the page linking there.
+    // App development was called Partner, then Admin, before Developer.
+    case "partner":
+    case "admin":
     case "companies":
     case "developer":
     case "endpoints":
@@ -884,6 +905,9 @@ export {
   requestMemories,
   requestNewChat,
   requestTemporaryChats,
+  requestTodoBoard,
+  requestTodos,
+  todoBoardRequests,
   requestSettings,
   requestSubjectView,
   requestThread,

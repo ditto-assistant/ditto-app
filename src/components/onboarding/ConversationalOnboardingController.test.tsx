@@ -1,7 +1,6 @@
 import { render } from "@solidjs/testing-library"
 import { createRoot, createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { ENCRYPTION_OFFER } from "@/api/onboardingNotifications"
 import type { OnboardingStepResolution } from "@/api/onboardingProfile"
 import {
   mainSurface,
@@ -14,7 +13,6 @@ import { notePromptSent } from "@/lib/promptSent"
 import { finishProviderKeysReveal, openProviderKeys } from "@/lib/providerKeys"
 import { setupAside } from "@/lib/setupAside"
 import { setTestFlags } from "@/test/featureFlags"
-import { DittoHTTPError } from "@/types/errors"
 import ConversationalOnboardingController from "./ConversationalOnboardingController"
 import {
   claimSetupSteps,
@@ -319,20 +317,28 @@ describe("ConversationalOnboardingController finishing setup", () => {
     view.unmount()
   })
 
-  it("stays open through messages until inbox-first setup's answers are in (DITTO-2777)", () => {
+  it("leaves inbox-first setup on the first accepted chat message", () => {
     setTestFlags({ inbox_first_setup: true })
     const view = mount()
     flush()
-    // The onboarding guide needs more than one turn.
-    notePromptSent()
-    notePromptSent()
     expect(finished()).toBe(0)
+    notePromptSent()
+    notePromptSent()
+    expect(finished()).toBe(1)
+    view.unmount()
+  })
+
+  it("finishes on decline even if the person ignores every follow-up", () => {
+    setTestFlags({ inbox_first_setup: true })
+    const view = mount()
+    flush()
     // No to Gmail/Calendar, then the chat apps, then optional encryption.
     setSteps({ terms: "completed", inbox: "skipped" })
     flush()
+    expect(finished()).toBe(1)
     setSteps({ terms: "completed", inbox: "skipped", messaging: "skipped" })
     flush()
-    expect(finished()).toBe(0)
+    expect(finished()).toBe(1)
     setSteps({
       terms: "completed",
       inbox: "skipped",
@@ -353,13 +359,13 @@ describe("ConversationalOnboardingController finishing setup", () => {
     view.unmount()
   })
 
-  it("needs no chat apps answer after a Gmail/Calendar connection and finishes on encryption", () => {
+  it("needs no chat apps answer after a Gmail/Calendar connection or encryption", () => {
     setTestFlags({ inbox_first_setup: true })
     const view = mount()
     flush()
     setSteps({ terms: "completed", inbox: "completed" })
     flush()
-    expect(finished()).toBe(0)
+    expect(finished()).toBe(1)
     setSteps({ terms: "completed", inbox: "completed", encryption: "skipped" })
     flush()
     expect(finished()).toBe(1)
@@ -394,59 +400,13 @@ describe("ConversationalOnboardingController finishing setup", () => {
     view.unmount()
   })
 
-  it("delivers encryption offer (and settles if unavailable) for legacy accounts resuming mid-setup without encryption or agents", async () => {
+  it("recovers a saved decision without racing an encryption request", () => {
     setTestFlags({ inbox_first_setup: true })
-    const posted = Promise.withResolvers<string>()
-    const completed = Promise.withResolvers<void>()
-    notifMocks.post.mockImplementationOnce(async (kind: string) => {
-      posted.resolve(kind)
-      throw new DittoHTTPError(404, "not found")
-    })
-    patch.mutate.mockImplementation(async (body) => {
-      const patchBody = body as { steps?: Steps; completed?: boolean }
-      if (patchBody.steps) {
-        setSteps((prev) => ({ ...prev, ...patchBody.steps }))
-      }
-      if (patchBody.completed) completed.resolve()
-      return {}
-    })
     setSteps({ terms: "completed", inbox: "completed" })
     const view = mount()
     flush()
-    expect(await posted.promise).toBe(ENCRYPTION_OFFER)
-    await completed.promise
     expect(finished()).toBe(1)
-    expect(patch.mutate).toHaveBeenCalledWith({
-      steps: { encryption: "skipped" },
-    })
-    view.unmount()
-  })
-
-  it("settles optional encryption as skipped on a non-404 delivery failure so setup never stalls", async () => {
-    setTestFlags({ inbox_first_setup: true })
-    const posted = Promise.withResolvers<string>()
-    const completed = Promise.withResolvers<void>()
-    notifMocks.post.mockImplementationOnce(async (kind: string) => {
-      posted.resolve(kind)
-      throw new DittoHTTPError(503, "service unavailable")
-    })
-    patch.mutate.mockImplementation(async (body) => {
-      const patchBody = body as { steps?: Steps; completed?: boolean }
-      if (patchBody.steps) {
-        setSteps((prev) => ({ ...prev, ...patchBody.steps }))
-      }
-      if (patchBody.completed) completed.resolve()
-      return {}
-    })
-    setSteps({ terms: "completed", inbox: "completed" })
-    const view = mount()
-    flush()
-    expect(await posted.promise).toBe(ENCRYPTION_OFFER)
-    await completed.promise
-    expect(finished()).toBe(1)
-    expect(patch.mutate).toHaveBeenCalledWith({
-      steps: { encryption: "skipped" },
-    })
+    expect(notifMocks.post).not.toHaveBeenCalled()
     view.unmount()
   })
 })

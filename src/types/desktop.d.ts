@@ -63,6 +63,9 @@ export type DittoDesktopGoogleMessagesSignInResult =
   | { ok: false; code: "closed" | "timeout" | "superseded" | "failed" }
 
 export interface DittoDesktopGoogleMessagesAPI {
+  supportsWebPairing?: boolean
+  setSending?(id: string, enabled: boolean): Promise<boolean>
+  openPrivateWindow?(): Promise<{ ok: boolean }>
   signIn(): Promise<DittoDesktopGoogleMessagesSignInResult>
   cancelSignIn(): Promise<{ ok: boolean }>
 }
@@ -323,6 +326,7 @@ export interface DittoDesktopAPI {
   computerRelay?: DittoDesktopComputerRelayAPI
   localBrowser?: DittoDesktopLocalBrowserAPI
   edgeNode?: DittoDesktopEdgeNodeAPI
+  macRunner?: DittoDesktopMacRunnerAPI
   egressTunnel?: DittoDesktopEgressTunnelAPI
   googleMessages?: DittoDesktopGoogleMessagesAPI
   securityKeyBridge?: DittoDesktopSecurityKeyBridgeAPI
@@ -334,6 +338,12 @@ export interface DittoDesktopAPI {
   instagramWrite?: DittoDesktopInstagramWriteAPI
   auth?: DittoDesktopAuthAPI
   clearAuthSession(): Promise<DittoDesktopAuthSessionClearResult>
+  openPasskeySettings?(): Promise<boolean>
+  /**
+   * Open one chat in a pop-out window of its own; a second call for the same
+   * chat focuses that window. Absent on desktop builds that predate it.
+   */
+  openThreadWindow?(threadId: string): Promise<boolean>
   openExternal(url: string): Promise<DittoDesktopOpenExternalResult>
   /**
    * MCP OAuth loopback relay (backend docs/mcp-oauth-loopback-relay.md).
@@ -471,6 +481,7 @@ export interface DesktopSessionStartSession {
   harness: string
   harnessName: string | null
   project: string
+  sessionMode?: "chat" | "coding"
   model: string | null
   inference: DesktopSessionStartRoute | null
   permissionMode: string
@@ -495,6 +506,8 @@ export interface DesktopSessionStartStatus {
   cliVersion: string | null
   inventoryState: "off" | "loading" | "ready" | "outdated" | "unavailable"
   inventory: DesktopSessionStartInventory | null
+  /** Additional approved project folders saved for this account. */
+  projectPaths: readonly string[]
   sessions: DesktopSessionStartSession[]
 }
 
@@ -520,6 +533,13 @@ export interface DittoDesktopSessionStartAPI {
   setPermissionMode(
     uid: string,
     mode: DesktopSessionStartPermissionMode
+  ): Promise<DesktopSessionStartReply<DesktopSessionStartStatus>>
+  addProject?(
+    uid: string
+  ): Promise<DesktopSessionStartReply<DesktopSessionStartStatus>>
+  removeProject?(
+    uid: string,
+    projectPath: string
   ): Promise<DesktopSessionStartReply<DesktopSessionStartStatus>>
   stop(
     uid: string,
@@ -983,6 +1003,157 @@ export interface DittoDesktopEdgeNodeAPI {
   onStatus(callback: (status: DesktopEdgeNodeStatus) => void): () => void
 }
 
+export type DesktopMacRunnerResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; code: string; message?: string }
+
+export type DesktopMacRunnerRiskId =
+  | "separate_sidecar_bsl"
+  | "isolated_vm_workloads"
+  | "managed_sn118_gamma_credits"
+  | "hardware_power_beta_risks"
+
+export interface DesktopMacRunnerConsentInput {
+  consentVersion: string
+  acknowledgedRiskIds: readonly string[]
+}
+
+export interface DesktopMacRunnerConsentReceipt {
+  consentVersion: "mac-compute-v1"
+  acknowledgedAt: string
+  acknowledgedRiskIds: readonly DesktopMacRunnerRiskId[]
+}
+
+export interface DesktopMacRunnerQuietHours {
+  enabled: boolean
+  startHour: number
+  endHour: number
+}
+
+export interface DesktopMacRunnerPreferences {
+  idleOnly: boolean
+  pauseOnBattery: boolean
+  maxVmSlots: 1 | 2
+  quietHours: DesktopMacRunnerQuietHours | null
+}
+
+export interface DesktopMacRunnerPreferencesPatch {
+  idleOnly?: boolean
+  pauseOnBattery?: boolean
+  maxVmSlots?: 1 | 2
+  quietHours?: DesktopMacRunnerQuietHours | null
+}
+
+export interface DesktopMacRunnerHardwareSummary {
+  chipModel: string | null
+  hardwareModel: string | null
+  unifiedMemoryBytes: number | null
+  totalPhysicalCores: number | null
+  activeVmSlots: number
+  maxVmSlots: number
+  availableVmSlots: number
+}
+
+export interface DesktopMacRunnerSecurityPosture {
+  tier2Eligible: boolean
+  highestEligibleTier: string
+  blockingReasons: readonly string[]
+  sipEnabled: boolean | null
+  ssvSealed: boolean | null
+  hardenedRuntime: boolean | null
+  secureEnclaveKeyBacked: boolean | null
+  collectedAt: string | null
+}
+
+export interface DesktopMacRunnerCreditsSummary {
+  mode: "managed_sn118_gamma_credits"
+  settlementAsset: "ditto_credits"
+  cashPayoutSupported: false
+  sn118Netuid: number
+  managedRegistrationStatus: "not_enrolled" | "pending_sync" | "active"
+  pendingCreditsUsd: string
+  lifetimeCreditsUsd: string
+  lastSyncedAt: string | null
+  platformEndpoint: string
+}
+
+export type DesktopMacRunnerState =
+  | "unsupported_platform"
+  | "not_installed"
+  | "stopped"
+  | "starting"
+  | "running"
+  | "paused"
+  | "error"
+
+/**
+ * Ditto Mac Compute sidecar status (desktop/preloadMacRunner.ts).
+ */
+export interface DesktopMacRunnerStatus {
+  supported: boolean
+  unsupportedReason: "unsupported_platform" | null
+  platform: string
+  state: DesktopMacRunnerState
+  installed: boolean
+  installedVersion: string | null
+  running: boolean
+  enabled: boolean
+  paused: boolean
+  manifestConfigured: boolean
+  usingDevOverride: boolean
+  consent: DesktopMacRunnerConsentReceipt | null
+  consentValid: boolean
+  preferences: DesktopMacRunnerPreferences
+  hardware: DesktopMacRunnerHardwareSummary | null
+  securityPosture: DesktopMacRunnerSecurityPosture | null
+  credits: DesktopMacRunnerCreditsSummary
+  lastError: { code: string; message: string } | null
+}
+
+export interface DesktopMacRunnerManifest {
+  version: string
+  license: "BSL-1.1"
+  repo: string
+  fallbackRepos: readonly string[]
+  mirrorBaseUrl: string | null
+  assetFilename: string
+  sha256Pinned: boolean
+  sha256: string | null
+  requiredConsentVersion: "mac-compute-v1"
+  requiredRiskIds: readonly DesktopMacRunnerRiskId[]
+}
+
+export interface DesktopMacRunnerAttestationReport {
+  payload: Record<string, unknown>
+  publicKeyPEM: string
+  publicKeyBase64: string
+  signatureAlgorithm: string
+  signatureBase64: string
+}
+
+export interface DittoDesktopMacRunnerAPI {
+  status(): Promise<DesktopMacRunnerResult<DesktopMacRunnerStatus>>
+  getManifest(): Promise<DesktopMacRunnerResult<DesktopMacRunnerManifest>>
+  install(
+    consent: DesktopMacRunnerConsentInput
+  ): Promise<DesktopMacRunnerResult<DesktopMacRunnerStatus>>
+  uninstall(): Promise<DesktopMacRunnerResult<DesktopMacRunnerStatus>>
+  setEnabled(
+    enabled: boolean,
+    consent?: DesktopMacRunnerConsentInput
+  ): Promise<DesktopMacRunnerResult<DesktopMacRunnerStatus>>
+  setPaused(
+    paused: boolean
+  ): Promise<DesktopMacRunnerResult<DesktopMacRunnerStatus>>
+  updatePreferences(
+    patch: DesktopMacRunnerPreferencesPatch
+  ): Promise<DesktopMacRunnerResult<DesktopMacRunnerStatus>>
+  attest(
+    challenge: string
+  ): Promise<DesktopMacRunnerResult<DesktopMacRunnerAttestationReport>>
+  onStatus(callback: (status: DesktopMacRunnerStatus) => void): () => void
+}
+
 export type DesktopEgressTunnelResult<T> =
   | { ok: true; value: T }
   | { ok: false; code: string }
@@ -1218,6 +1389,8 @@ export interface DesktopBrowserImportProfile {
   avatarDataUrl: string | null
   available: DesktopBrowserImportCategories
   requiresFullDiskAccess?: boolean
+  /** macOS 27+ is blocking reads until the browser is allowed in Files & Folders. */
+  requiresBrowserDataAccess?: boolean
 }
 
 export interface DesktopBrowserImportDiscovery {
@@ -1528,6 +1701,9 @@ export interface DittoDesktopLocalBrowserAPI {
   openFullDiskAccessSettings?(): Promise<
     DesktopLocalBrowserResult<{ opened: boolean }>
   >
+  openFilesAndFoldersSettings?(): Promise<
+    DesktopLocalBrowserResult<{ opened: boolean }>
+  >
   companionStatus?(): Promise<
     DesktopLocalBrowserResult<DesktopLocalBrowserCompanionStatus>
   >
@@ -1599,6 +1775,18 @@ export interface DittoDesktopLocalBrowserAPI {
       permissions?: string[]
     }>
   >
+  installWebStoreExtension?(extensionIdOrUrl: string): Promise<
+    DesktopLocalBrowserResult<{
+      id: string
+      name: string
+      version: string
+      manifestVersion?: number
+      path?: string
+    }>
+  >
+  openChromeWebStore?(
+    extensionId?: string
+  ): Promise<DesktopLocalBrowserResult<{ opened: boolean; url: string }>>
   removeExtension?(
     extensionId: string
   ): Promise<DesktopLocalBrowserResult<{ removed: boolean; id: string }>>
@@ -1641,6 +1829,7 @@ export type DesktopSecurityKeyResult<T> =
   | { ok: false; code: string; value?: T }
 
 export interface DesktopSecurityKeyPendingRequest {
+  vault?: import("@/lib/sovereign/websitePasskeys").WebsiteRequest["vault"]
   requestId: string
   operation: "get" | "create"
   origin: string
@@ -1669,6 +1858,11 @@ export interface DesktopSecurityKeyBridgeStatus {
 }
 
 export interface DittoDesktopSecurityKeyBridgeAPI {
+  completeVault?(
+    id: string,
+    uid: string,
+    answer: Record<string, string | undefined>
+  ): Promise<DesktopSecurityKeyResult<DesktopSecurityKeyBridgeStatus>>
   status(): Promise<DesktopSecurityKeyResult<DesktopSecurityKeyBridgeStatus>>
   setEnabled(
     enabled: boolean
@@ -1732,6 +1926,9 @@ export interface DesktopXLocalStatus {
   readonly pendingAuth: boolean
   readonly userPresenceSupported: boolean
   readonly account: DesktopXLocalAccount | null
+  readonly accounts?: readonly (DesktopXLocalAccount & {
+    readonly policy: DesktopXLocalPolicy
+  })[]
   readonly connectedAt: string | null
   readonly policy: DesktopXLocalPolicy
 }
@@ -1747,11 +1944,15 @@ export type DesktopXLocalResult<T> =
   | { ok: false; code: DesktopXLocalAuthErrorCode }
 
 export interface DittoDesktopXLocalAuthAPI {
+  selectAccount(id: string): Promise<DesktopXLocalResult<DesktopXLocalStatus>>
   status(): Promise<DesktopXLocalResult<DesktopXLocalStatus>>
   connect(): Promise<DesktopXLocalResult<DesktopXLocalStatus>>
   cancel(): Promise<DesktopXLocalResult<boolean>>
-  disconnect(): Promise<DesktopXLocalResult<DesktopXLocalDisconnect>>
+  disconnect(
+    accountId?: string
+  ): Promise<DesktopXLocalResult<DesktopXLocalDisconnect>>
   updatePolicy(patch: {
+    accountId?: string
     requireUserPresence?: boolean
     writeApprovalMode?: DesktopXWriteApprovalMode
   }): Promise<DesktopXLocalResult<DesktopXLocalStatus>>
@@ -1772,6 +1973,7 @@ export type DesktopXReplySettings =
   | "verified"
 
 export interface DesktopXWriteRequest {
+  readonly senderAccountId?: string
   readonly proposalId?: string
   readonly idempotencyKey?: string
   readonly action: DesktopXWriteAction
@@ -1812,6 +2014,7 @@ export interface DesktopXWriteProposalStatus {
 }
 
 export interface DesktopXWriteCapabilities {
+  readonly browserReplySupported?: boolean
   readonly encryptedDmSupported: boolean
 }
 
@@ -1895,6 +2098,7 @@ export interface DittoDesktopInstagramLocalAuthAPI {
     DesktopInstagramLocalResult<DesktopInstagramLocalDisconnect>
   >
   updatePolicy(patch: {
+    accountId?: string
     requireUserPresence?: boolean
     writeApprovalMode?: DesktopInstagramWriteApprovalMode
   }): Promise<DesktopInstagramLocalResult<DesktopInstagramLocalStatus>>

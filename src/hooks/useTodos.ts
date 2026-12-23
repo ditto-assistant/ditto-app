@@ -1,30 +1,35 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import {
   addTodoLink,
+  commentTodo,
   createTodo,
   deleteTodo,
   removeTodoLink,
+  TodoHistorySchema,
   TodoListSchema,
+  todoPageSize,
   type TodoPatch,
+  TodoSchema,
   updateTodo,
 } from "@/api/todos"
 import { msg, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
-// The version is part of the key because the query cache is persisted for a
-// day and rehydrated without the Zod schema (src/lib/queryClient.ts): data
-// saved under an older shape must never be read as the current one. Bump it
-// whenever TodoListSchema changes shape. (v2: keys, priority, links.)
+// To-do caches are memory-only. Every page and direct issue lookup includes its Space.
 const TODOS_KEY = ["todos", 2] as const
 
-/** Every graph's to-dos for the signed-in user. */
-export function useTodos() {
+/** One board page. Direct issue links use the independent lookup below. */
+export function useTodos(graph: string, offset: () => number, issue: string) {
   return useDittoQuery({
-    queryKey: [...TODOS_KEY],
-    url: "/api/v5/todos?graph=*",
+    queryKey: () => [...TODOS_KEY, graph, offset()],
+    enabled: !issue,
+    url: () =>
+      `/api/v5/todos?graph=${encodeURIComponent(graph)}&limit=${todoPageSize}&offset=${offset()}`,
     schema: TodoListSchema,
-    staleTime: 15 * 1000,
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: true,
   })
 }
 
@@ -46,15 +51,15 @@ function useTodoMutation<V>(
 
 export function useCreateTodo() {
   return useTodoMutation(
-    (vars: { title: string; projectKey?: string; priority?: number }) =>
-      createTodo(vars),
+    (vars: Parameters<typeof createTodo>[0]) => createTodo(vars),
     msg("Couldn't add the to-do")
   )
 }
 
 export function useUpdateTodo() {
   return useTodoMutation(
-    (vars: { id: string; patch: TodoPatch }) => updateTodo(vars.id, vars.patch),
+    (vars: { id: string; patch: TodoPatch; expectedUserID?: string }) =>
+      updateTodo(vars.id, vars.patch, vars.expectedUserID),
     msg("Couldn't update the to-do")
   )
 }
@@ -79,4 +84,35 @@ export function useRemoveTodoLink() {
       removeTodoLink(vars.id, vars.linkId),
     msg("Couldn't remove the link")
   )
+}
+
+export function useTodoHistory(id: string) {
+  return useDittoQuery({
+    queryKey: [...TODOS_KEY, "history", id],
+    url: `/api/v5/todos/${encodeURIComponent(id)}/history`,
+    schema: TodoHistorySchema,
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: true,
+    refetchInterval: 30000,
+  })
+}
+export function useCommentTodo() {
+  return useTodoMutation(
+    (vars: { id: string; body: string; expectedUserID?: string }) =>
+      commentTodo(vars.id, vars.body, vars.expectedUserID),
+    msg("Couldn't post the comment")
+  )
+}
+
+export function useTodoIssue(graph: string, issue: string) {
+  return useDittoQuery({
+    queryKey: [...TODOS_KEY, "issue", graph, issue],
+    schema: TodoSchema,
+    enabled: !!issue,
+    url: `/api/v5/todos/${encodeURIComponent(issue)}?graph=${encodeURIComponent(graph)}`,
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: true,
+  })
 }

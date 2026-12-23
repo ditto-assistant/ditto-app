@@ -157,6 +157,10 @@ vi.mock("@/components/modals/Settings/FeedbackTabContent", () => ({
   default: () => <div>Feedback settings content</div>,
 }))
 
+vi.mock("@/components/sovereign/VaultSecrets", () => ({
+  VaultSecrets: (props: { children: JSX.Element }) => <>{props.children}</>,
+}))
+
 vi.mock("@/components/modals/Settings/SecretsTabContent", () => ({
   default: () => <div>Secrets settings content</div>,
 }))
@@ -303,6 +307,11 @@ vi.mock("@/components/modals/Settings/KnowledgeGraphsTabContent", () => ({
   ),
 }))
 
+// The Sovereign Memory section has its own tests (SovereignMemoryPanel.test).
+vi.mock("@/components/modals/Settings/SovereignMemoryPanel", () => ({
+  SovereignMemorySection: () => null,
+}))
+
 vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({
     showConfirmationDialog: mocks.showConfirmationDialog,
@@ -366,7 +375,7 @@ describe("SettingsSurfaceContent", () => {
       [
         "Privacy & security",
         "security",
-        "Encryption settings content",
+        "Memory privacy",
         "Secrets",
         "secrets",
         "Secrets settings content",
@@ -393,6 +402,14 @@ describe("SettingsSurfaceContent", () => {
       await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
       expect(activeTab()).toBe(value)
       expect(await screen.findByText(content, { exact: false })).toBeVisible()
+      if (value === "security") {
+        const disclosure = screen.getByText("Existing cloud memories by Space")
+        expect(
+          screen.getByText("Encryption settings content")
+        ).not.toBeVisible()
+        await fireEvent.click(disclosure)
+        expect(screen.getByText("Encryption settings content")).toBeVisible()
+      }
       expect(selector).toHaveAccessibleDescription(page)
       const strip = screen.getByRole("tablist", { name: page })
       await press(within(strip).getByRole("tab", { name: tab }))
@@ -1110,7 +1127,7 @@ describe("Studio settings navigation", () => {
       "Model routing",
     ])
       expect(within(navigation).queryByRole("tab", { name })).toBeNull()
-    expect(within(navigation).getAllByRole("tab")).toHaveLength(14)
+    expect(within(navigation).getAllByRole("tab")).toHaveLength(15)
   })
 
   // Where your data and credentials live is Privacy & security, under

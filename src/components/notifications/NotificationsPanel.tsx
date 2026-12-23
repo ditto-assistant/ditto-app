@@ -35,6 +35,10 @@ import {
   Workflow,
   X,
 } from "lucide-solid"
+import {
+  restoreFocusIfDropped,
+  scheduleRestoreFocusIfDropped,
+} from "@/lib/restoreFocusIfDropped"
 import { toast } from "@/lib/toast"
 import {
   canDismissNotification,
@@ -68,6 +72,7 @@ import {
   updateApplying,
 } from "@/lib/updateService"
 import { getNotificationPendingLabel } from "./notificationActionLabel"
+import { NotificationPreview } from "./NotificationPreview"
 import {
   dismissInboxNotification,
   inboxStatus,
@@ -99,6 +104,7 @@ import {
 import { msg, useT } from "@/i18n"
 import { createRetainedOpen } from "@/lib/deferredOpen"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import { hasActiveModalRoot } from "@/lib/modal-accessibility"
 import { openMCPReconnect } from "@/lib/mcpReconnect"
 import { notificationGraphId } from "@/lib/notificationPresence"
 import {
@@ -113,6 +119,8 @@ import { isNativePlatform } from "@/lib/platform"
 
 export const kindIcon = (entry: Notification) => {
   if (entry.feedback?.status === "loading") return LoaderCircle
+  if (closedWorkflowRequest(entry) && entry.severity === "warning")
+    return Workflow
   // A failure reads as a failure regardless of which family it came from —
   // "your agent task failed" should not wear the same neutral robot as
   // "your agent task finished".
@@ -181,7 +189,7 @@ const WorkflowQuestionActions: Component<{
       ...current,
       actionable: false,
       done: true,
-      workflowQuestion: undefined,
+      // Keep the answered step identity to reject a late inbox response.
       thread: undefined,
       threadKey: undefined,
     })
@@ -220,6 +228,33 @@ const WorkflowQuestionActions: Component<{
         </Show>
       </div>
     </div>
+  )
+}
+
+const requestTime = new Intl.DateTimeFormat(undefined, {
+  dateStyle: "medium",
+  timeStyle: "medium",
+})
+
+function closedWorkflowRequest(entry: Notification): boolean {
+  return (
+    entry.serverKind === "workflow_needs_you" &&
+    (entry.done === true || entry.actionable === false)
+  )
+}
+
+// The inbox has no separate name field. Keep only the quoted workflow
+// name from known question/approval templates. Never replay unknown demands.
+function historicalWorkflowName({ title, body }: Notification): string {
+  // Pending decisions use the workflow name as their title. An answer
+  // accepted in this drawer still has that shape until the inbox refreshes.
+  if (
+    body === "Waiting for your answer" ||
+    body === "Waiting for your approval"
+  )
+    return title
+  return (
+    /^"(.+)" (?:has a question for you |paused at step )/u.exec(body)?.[1] ?? ""
   )
 }
 
@@ -976,13 +1011,22 @@ export const NotificationList: Component<{
                   </span>
                   <span class="notification-copy">
                     <strong>
-                      {getNotificationContent(entry().id)?.title ??
-                        entry().title}
+                      {closedWorkflowRequest(entry())
+                        ? t(msg("Workflow run"))
+                        : (getNotificationContent(entry().id)?.title ??
+                          entry().title)}
                     </strong>
                     <Show when={!expanded()}>
                       <span>
-                        {getNotificationContent(entry().id)?.description ??
-                          notificationPreviewText(entry())}
+                        <NotificationPreview
+                          text={
+                            closedWorkflowRequest(entry())
+                              ? historicalWorkflowName(entry())
+                              : (getNotificationContent(entry().id)
+                                  ?.description ??
+                                notificationPreviewText(entry()))
+                          }
+                        />
                       </span>
                     </Show>
                   </span>
@@ -1000,7 +1044,10 @@ export const NotificationList: Component<{
                       datetime={new Date(entry().timestamp).toISOString()}
                       title={new Date(entry().timestamp).toLocaleString()}
                     >
-                      {timeAgo(entry().timestamp)}
+                      {entry().serverKind === "workflow_needs_you" ||
+                      entry().serverKind === "workflow_run_finished"
+                        ? requestTime.format(entry().timestamp)
+                        : timeAgo(entry().timestamp)}
                     </time>
                     <Show when={isNotificationUnread(entry().id)}>
                       <span class="notification-unread-dot">
@@ -1126,12 +1173,6 @@ function notificationsTrigger(): HTMLElement | null {
   )
 }
 
-/** Focus fell out of the page: nothing, the body, or a now-inert drawer. */
-function focusWasDropped(): boolean {
-  const active = document.activeElement
-  return !active || active === document.body || !!active.closest("[inert]")
-}
-
 // "View all" closes the drawer (making its button inert) and opens the full
 // notifications view, which may mount a beat later behind a Loading boundary.
 // Hand keyboard focus to the view's selected tab once it exists (DITTO-4020).
@@ -1148,7 +1189,7 @@ function focusPendingSurface(): void {
   )
   if (!tab) return
   surfaceFocusPending = false
-  if (focusWasDropped()) tab.focus({ preventScroll: true })
+  restoreFocusIfDropped(tab, { preventScroll: true })
 }
 function requestSurfaceFocus(): void {
   surfaceFocusPending = true
@@ -1192,10 +1233,18 @@ export const NotificationsPopover: Component<{
       if (revision === focusRevision && active())
         panelRef?.focus({ preventScroll: true })
     })
+    // Capture phase: the open drawer is the top layer, so Escape closes it
+    // before any page-level handler sees the press. In bubble phase the
+    // Settings Escape hotkey (registered earlier on document) left Settings
+    // first, and on /chat the composer editor consumes Escape (ProseMirror
+    // prevents default), so the drawer never closed (DITTO-4089).
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.isComposing || event.defaultPrevented)
         return
+      // A modal above the drawer owns Escape (it closes first).
+      if (hasActiveModalRoot()) return
       event.preventDefault()
+      event.stopPropagation()
       closeAndRestoreFocus()
     }
     const onPointerDown = (event: PointerEvent) => {
@@ -1216,10 +1265,10 @@ export const NotificationsPopover: Component<{
         return
       toggleNotificationsPopover(false)
     }
-    document.addEventListener("keydown", onKeyDown)
+    document.addEventListener("keydown", onKeyDown, true)
     document.addEventListener("pointerdown", onPointerDown)
     return () => {
-      document.removeEventListener("keydown", onKeyDown)
+      document.removeEventListener("keydown", onKeyDown, true)
       document.removeEventListener("pointerdown", onPointerDown)
     }
   })
@@ -1309,9 +1358,8 @@ export const NotificationsSurface: Component<{ onDone?: () => void }> = (
   const done = () => {
     surfaceFocusPending = false
     props.onDone?.()
-    requestAnimationFrame(() => {
-      if (focusWasDropped())
-        notificationsTrigger()?.focus({ preventScroll: true })
+    scheduleRestoreFocusIfDropped(() => notificationsTrigger(), {
+      preventScroll: true,
     })
   }
   return (
@@ -1339,6 +1387,13 @@ export const NotificationsSurface: Component<{ onDone?: () => void }> = (
                 id={`notifications-${filter}`}
                 aria-controls="notifications-panel"
                 aria-selected={tab() === filter ? "true" : "false"}
+                aria-label={
+                  filter === "needs"
+                    ? t(msg("Needs you, {{count}} waiting"), {
+                        count: needsYouList().length,
+                      })
+                    : undefined
+                }
                 tabindex={tab() === filter ? 0 : -1}
                 onClick={() => setTab(filter)}
                 onKeyDown={(event) => {
@@ -1361,11 +1416,7 @@ export const NotificationsSurface: Component<{ onDone?: () => void }> = (
               >
                 <Show when={filter === "needs"} fallback={t(msg("All"))}>
                   {t(msg("Needs you"))}
-                  <span
-                    class="notifications-count"
-                    aria-live="polite"
-                    aria-atomic="true"
-                  >
+                  <span class="notifications-count" aria-hidden="true">
                     {needsYouList().length}
                   </span>
                 </Show>
@@ -1373,6 +1424,11 @@ export const NotificationsSurface: Component<{ onDone?: () => void }> = (
             )}
           </For>
         </div>
+        <span class="sr-only" role="status" aria-atomic="true">
+          {t(msg("{{count}} waiting for you"), {
+            count: needsYouList().length,
+          })}
+        </span>
         <button
           type="button"
           class="notifications-view-all"

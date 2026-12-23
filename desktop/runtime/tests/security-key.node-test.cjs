@@ -136,7 +136,14 @@ test("security-key host requires per-use approval, rejects concurrent prompts, a
         promptWaiters.push({ requestId, resolve })
       })
     }
+    let confirm = async () => true
+    let confirmations = 0
     const host = createSecurityKeyHost({
+      confirmVault: async (request) => {
+        confirmations++
+        assert.equal(request.origin,"https://example.test")
+        return confirm(request)
+      },
       userDataDir: tmpDir,
       platform: "darwin",
       allowLocal: true,
@@ -242,6 +249,104 @@ test("security-key host requires per-use approval, rejects concurrent prompts, a
     assert.equal(denyResp?.ok, false)
     assert.equal(denyResp?.errorName, "NotAllowedError")
 
+    // A Vault response must correspond to the exact pending ceremony.
+    const prompt4Promise = waitForPrompt("req-4")
+    serverSocket.send(JSON.stringify({
+      type: "webauthn_request",
+      requestId: "req-4",
+      operation: "get",
+      origin: "https://example.test",
+      rpId: "example.test",
+      challenge: SAMPLE_CHAL,
+      allowCredentials: [{type:"public-key", id:"AQID"}],
+    }))
+    const prompt = await prompt4Promise
+    const answer = {
+      id: "AQID",
+      authenticatorData: "AQID",
+      signature: "AQID",
+      userHandle: "AQID",
+      clientDataJSON: prompt.vault.clientDataJSON,
+      unexpected: "drop",
+    }
+    const complete = (uid, value) => host.handle("complete-vault", "req-4", uid, value)
+    assert.equal((await complete("someone-else", answer)).ok, false)
+    assert.equal((await complete("user-1", {...answer, id:"BAUG"})).ok, false)
+    assert.equal((await complete("user-1", {...answer, clientDataJSON:"AA"})).ok, false)
+    assert.equal(confirmations, 0)
+    const response = waitForMessage("req-4")
+    assert.equal((await complete("user-1", answer)).ok, true)
+    const received = await response
+    assert.equal(received.ok, true)
+    assert.equal(received.credential.signature, answer.signature)
+    assert.equal(received.credential.unexpected, undefined)
+    assert.equal((await complete("user-1", answer)).ok, false)
+    assert.equal(authCalls, 1)
+    const registration = {
+      type: "webauthn_request",
+      requestId: "req-5",
+      operation: "create",
+      origin: "https://example.test",
+      rpId: "example.test",
+      challenge: SAMPLE_CHAL,
+      user: {id:"BAUG", name:"qa@example.test"},
+      pubKeyCredParams: [{type:"public-key", alg:-7}],
+      excludeCredentials: [{type:"public-key", id:"AQID"}],
+    }
+    const registering = waitForPrompt("req-5")
+    serverSocket.send(JSON.stringify(registration))
+    const create = await registering
+    assert.equal(create.vault.userHandle, registration.user.id)
+    const saved = {
+      ...answer, clientDataJSON:create.vault.clientDataJSON,
+      publicKey:"AQID", attestationObject:"AQID",
+    }
+    const save = value => host.handle("complete-vault", "req-5", "user-1", value)
+    assert.equal((await save(saved)).ok, false)
+    const created = waitForMessage("req-5")
+    assert.equal((await save({...saved,id:"BAUG"})).ok, true)
+    const result = await created
+    assert.equal(result.credential.publicKeyAlgorithm, -7)
+    assert.equal(result.credential.signature, undefined)
+    assert.equal(result.credential.userHandle, undefined)
+    assert.equal(authCalls, 1)
+    assert.equal(confirmations, 2)
+    confirm = async () => false
+    const denied = waitForPrompt("req-6")
+    serverSocket.send(JSON.stringify({...registration,requestId:"req-6"}))
+    await denied
+    const rejected = waitForMessage("req-6")
+    const finishVault = id => host.handle("complete-vault",id,"user-1",{...saved,id:"BAUG"})
+    assert.equal((await finishVault("req-6")).ok,false)
+    assert.equal((await rejected).ok,false)
+    let resume
+    confirm = () => new Promise(resolve => {resume=resolve})
+    const cancelled = waitForPrompt("req-7")
+    serverSocket.send(JSON.stringify({...registration,requestId:"req-7"}))
+    await cancelled
+    const cancelledReply = waitForMessage("req-7")
+    const inFlight = finishVault("req-7")
+    assert.equal((await finishVault("req-7")).ok,false)
+    assert.equal((await host.handle("approve-request","req-7")).ok,false)
+    await host.handle("deny-request","req-7")
+    resume(true)
+    assert.equal((await inFlight).ok,false)
+    assert.equal((await cancelledReply).ok,false)
+    assert.equal(authCalls,1)
+    const expiring = waitForPrompt("req-8")
+    serverSocket.send(JSON.stringify({...registration,requestId:"req-8"}))
+    await expiring
+    const expiredReply = waitForMessage("req-8")
+    const expiringCall = finishVault("req-8")
+    const clock = Date.now
+    try {
+      Date.now = () => clock() + 180_000
+      resume(true)
+      assert.equal((await expiringCall).ok,false)
+    } finally {
+      Date.now = clock
+    }
+    assert.equal((await expiredReply).ok,false)
     await host.close()
     } finally {
       await new Promise((r) => wss.close(r))

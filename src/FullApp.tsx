@@ -2,6 +2,7 @@ import {
   createRouter,
   hashHistory,
   type RouteSectionProps,
+  useLocation,
 } from "@solidjs/router"
 import { Briefcase, Image, UserCheck } from "lucide-solid"
 import {
@@ -40,6 +41,7 @@ import { LiveModeProvider } from "@/contexts/LiveModeContext"
 import AuthenticatedRoute from "@/hooks/AuthenticatedRoute"
 import { useAuth } from "@/hooks/useAuth"
 import { isDesktopApp } from "@/lib/platform"
+import PlayInstallReferrerConsent from "@/components/PlayInstallReferrerConsent"
 import ConsentGate, {
   LinkedAPIConsentGate,
 } from "@/components/onboarding/ConsentGate"
@@ -57,8 +59,6 @@ import { useRegionStatus } from "@/hooks/useRegionStatus"
 import { ReadAloudProvider } from "@/hooks/useReadAloud"
 import { SettingsSidebarProvider } from "@/hooks/useSettingsSidebar"
 import { ThreadProvider, useThreads } from "@/hooks/useThreads"
-import { NewThreadModal } from "@/components/threads/NewThreadModal"
-import { NewAgentModal } from "@/components/agent-tasks/NewAgentModal"
 import { msg, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { LazyShow } from "@/lib/LazyShow"
@@ -96,6 +96,9 @@ const XLocalChatAccountsController = lazy(
 )
 const DesktopEgressController = lazy(
   () => import("@/desktop/DesktopEgressController")
+)
+const DesktopMacComputeController = lazy(
+  () => import("@/desktop/DesktopMacComputeController")
 )
 const MobileEgressController = lazy(
   () => import("@/mobile/MobileEgressController")
@@ -145,13 +148,14 @@ const PeerTalk = lazy(() => import("@/screens/PeerTalk"))
 const TermsConsentRequest = lazy(() => import("@/screens/TermsConsentRequest"))
 const AppInviteAccept = lazy(() => import("@/screens/AppInviteAccept"))
 const CampaignReward = lazy(() => import("@/screens/CampaignReward"))
+const PublicSpace = lazy(() => import("@/screens/PublicSpace"))
+const PartnerStorefront = lazy(() => import("@/screens/PartnerStorefront"))
 const CompanyInviteAccept = lazy(() => import("@/screens/CompanyInviteAccept"))
 const TryoutAccept = lazy(() => import("@/screens/TryoutAccept"))
 const GraphTransfers = lazy(() => import("@/screens/GraphTransfers"))
 const AccountExportDownload = lazy(
   () => import("@/screens/AccountExportDownload")
 )
-const Todos = lazy(() => import("@/screens/Todos"))
 const KgKeyClaim = lazy(() => import("@/screens/KgKeyClaim"))
 const AppConsent = lazy(() => import("@/screens/AppConsent"))
 const ReferralLanding = lazy(() => import("@/screens/ReferralLanding"))
@@ -220,6 +224,26 @@ const ArtifactsSkeletonModal = () => {
   )
 }
 
+/** Holds the frame of the agent, chat and task editors while they load. */
+const EditorSkeletonModal = (props: {
+  id: (typeof ModalId)["newThread" | "newAgent"]
+}) => {
+  const t = useT()
+  return (
+    <Modal
+      id={props.id}
+      title={t(msg("Loading…"))}
+      initialSize={{ width: 660, height: 720 }}
+    >
+      <div class="flex h-full flex-col gap-4 p-4" aria-hidden="true">
+        <div class="h-10 w-full animate-skeleton-pulse rounded bg-muted/60" />
+        <div class="h-24 w-full animate-skeleton-pulse rounded bg-muted/45" />
+        <div class="h-10 w-full animate-skeleton-pulse rounded bg-muted/60" />
+      </div>
+    </Modal>
+  )
+}
+
 const modalRegistry: ModalRegistry = {
   [ModalId.imageViewer]: {
     component: () => (
@@ -263,13 +287,37 @@ const modalRegistry: ModalRegistry = {
     ),
   },
   [ModalId.newThread]: {
-    component: () => <NewThreadModal />,
+    component: () => (
+      <LazyShow
+        load={() =>
+          import("@/components/threads/NewThreadModal").then((module) => ({
+            default: module.NewThreadModal,
+          }))
+        }
+        fallback={<EditorSkeletonModal id={ModalId.newThread} />}
+        cacheKey="new-thread-modal"
+      >
+        {(NewThreadModal) => <NewThreadModal />}
+      </LazyShow>
+    ),
   },
   [ModalId.keyboardShortcuts]: {
     component: () => <KeyboardShortcutsModal />,
   },
   [ModalId.newAgent]: {
-    component: () => <NewAgentModal />,
+    component: () => (
+      <LazyShow
+        load={() =>
+          import("@/components/agent-tasks/NewAgentModal").then((module) => ({
+            default: module.NewAgentModal,
+          }))
+        }
+        fallback={<EditorSkeletonModal id={ModalId.newAgent} />}
+        cacheKey="new-agent-modal"
+      >
+        {(NewAgentModal) => <NewAgentModal />}
+      </LazyShow>
+    ),
   },
 }
 
@@ -598,6 +646,17 @@ const FullAppRouter = createRouter({
         },
 
         {
+          path: "/build/:id",
+          component: () => (
+            <Loading fallback={<PageLoader />}>
+              <Layout class="device-auth-layout">
+                <PartnerStorefront />
+              </Layout>
+            </Loading>
+          ),
+        },
+
+        {
           path: "/companies/join/:token",
           component: () => (
             <Loading fallback={<PageLoader />}>
@@ -648,25 +707,6 @@ const FullAppRouter = createRouter({
                 <Layout class="device-auth-layout">
                   <GraphTransfers />
                 </Layout>
-              </AuthenticatedRoute>
-            </Loading>
-          ),
-        },
-
-        {
-          // Ditto to-dos (DITTO-2398); the "Ditto found a to-do" notification
-          // links here. A standalone page outside the app shell's onboarding
-          // gate, so it asks for the Terms itself before anything can be
-          // added (DITTO-2776).
-          path: "/todos",
-          component: () => (
-            <Loading fallback={<PageLoader />}>
-              <AuthenticatedRoute>
-                <ConsentGate>
-                  <Layout class="device-auth-layout">
-                    <Todos />
-                  </Layout>
-                </ConsentGate>
               </AuthenticatedRoute>
             </Loading>
           ),
@@ -747,7 +787,24 @@ const FullAppRouter = createRouter({
 
         {
           path: "*",
-          component: () => <MainAppEntry />,
+          component: () => {
+            const location = useLocation()
+            const target = () =>
+              location.pathname === "/"
+                ? new URLSearchParams(location.search).get("subscribe")
+                : null
+            return (
+              <Show when={target()} keyed fallback={<MainAppEntry />}>
+                {(handle) => (
+                  <Loading fallback={<PageLoader />}>
+                    <Layout class="device-auth-layout">
+                      <PublicSpace handle={handle} />
+                    </Layout>
+                  </Loading>
+                )}
+              </Show>
+            )
+          },
         },
       ],
     },
@@ -801,6 +858,7 @@ const FullApp = () => {
                               <SimulatorSnapshotController />
                               <DesktopCommandController />
                               <WakeWordController />
+                              <PlayInstallReferrerConsent />
                               <Show
                                 when={
                                   window.dittoDesktop?.capabilities
@@ -836,6 +894,11 @@ const FullApp = () => {
                               >
                                 <Loading fallback={null}>
                                   <DesktopEgressController />
+                                </Loading>
+                              </Show>
+                              <Show when={window.dittoDesktop?.macRunner}>
+                                <Loading fallback={null}>
+                                  <DesktopMacComputeController />
                                 </Loading>
                               </Show>
                               <Loading fallback={null}>

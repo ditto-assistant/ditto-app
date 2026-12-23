@@ -78,6 +78,35 @@ describe("AgentActivityNote", () => {
     )
   })
 
+  // DITTO-4220: the preview often ends in its own mark, and a share
+  // notification opens with a decorative paperclip.
+  it.each([
+    [
+      '📎 Sam Example shared "report.html" with you.',
+      'Sam Example shared "report.html" with you.',
+    ],
+    ["Did the nightly run finish?", "Did the nightly run finish?"],
+  ])(
+    "reads %s with one mark and leaves the row as written",
+    (preview, spoken) => {
+      render(() => (
+        <AgentActivityNote
+          kind="saved"
+          label="Saved to memory by notification"
+          preview={preview}
+          pairId="pair-share"
+        >
+          {() => <p>saved</p>}
+        </AgentActivityNote>
+      ))
+      const trigger = screen.getByTestId("agent-activity-note-trigger")
+      expect(trigger.getAttribute("aria-label")).toBe(
+        `Saved to memory by notification. ${spoken} Open the saved memory`
+      )
+      expect(trigger.textContent).toContain(preview)
+    }
+  )
+
   // FB-116: a reply Ditto is writing to another agent rests folded in this
   // note, so its body (and the feed's typing dots) never reach the screen.
   // The note itself has to look alive while the turn streams, and stop the

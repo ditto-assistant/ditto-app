@@ -1,3 +1,4 @@
+import { strToU8, zipSync } from "fflate"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import type { JSX } from "@solidjs/web"
 /// <reference lib="dom" />
@@ -77,6 +78,69 @@ describe("ImportTabContent layout", () => {
     passportMocks.listVendors.mockResolvedValue({
       ok: [{ id: "paste", label: "Paste into any LLM" }],
     })
+  })
+
+  it("keeps vendor diagnostics out of the retry message", async () => {
+    passportMocks.listVendors.mockResolvedValue({
+      err: new Error("INTERNAL debug vendor trace"),
+    })
+    render(() => (
+      <TestRouter
+        url="/"
+        routes={[{ path: "*", component: ImportTabContent }]}
+      />
+    ))
+    expect(
+      await screen.findByText(/Import sources could not be loaded/)
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/debug vendor trace/)).toBeNull()
+  })
+
+  it("keeps a cancelled ChatGPT selection local", async () => {
+    passportMocks.listVendors.mockResolvedValue({
+      ok: [{ id: "chatgpt", label: "ChatGPT" }],
+    })
+    const { container } = render(() => (
+      <TestRouter
+        url="/?source=chatgpt"
+        routes={[{ path: "*", component: ImportTabContent }]}
+      />
+    ))
+    await screen.findByText(/Drop your ChatGPT/)
+    const file = new File(
+      [
+        zipSync({
+          "conversations.json": strToU8('[{"title":"Garden","mapping":{}}]'),
+        }).slice(),
+      ],
+      "export.zip"
+    )
+    fireEvent.change(container.querySelector('input[type="file"][accept]')!, {
+      target: { files: [file] },
+    })
+    await screen.findByText("export.zip")
+    fireEvent.click(
+      screen.getByRole("button", { name: "Choose conversations" })
+    )
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Garden" }))
+    await screen.findByText("1 of 1 selected")
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    await screen.findByText("Choose conversations")
+    expect(passportMocks.uploadPassportImport).not.toHaveBeenCalled()
+  })
+
+  it("describes the paste field without promising a JSON file picker", async () => {
+    render(() => (
+      <TestRouter
+        url="/"
+        routes={[{ path: "*", component: ImportTabContent }]}
+      />
+    ))
+    await screen.findByLabelText("Paste JSON")
+    expect(screen.queryByText(/choose a \.json file/i)).toBeNull()
+    expect(screen.getByText(/paste the contents/i).textContent).toContain(
+      '"memories"'
+    )
   })
 
   it("offers a single Claude picker accepting JSON exports and Code transcripts", async () => {

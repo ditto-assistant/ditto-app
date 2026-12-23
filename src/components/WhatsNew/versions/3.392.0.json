@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose an X account for each reply",
+      "features": [
+        {
+          "type": "new",
+          "title": "Manage multiple X accounts in Ditto Desktop",
+          "description": "Connect multiple X accounts and choose which one sends each reply. Ditto keeps the approved write tied to the account you selected."
+        }
+      ]
+    }
+  ]
+}

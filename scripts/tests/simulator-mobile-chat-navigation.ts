@@ -5,6 +5,7 @@
  * MOBILE_CHAT_CASES=phone-320,phone-390,tablet
  */
 import { chromium, type Locator, type Page } from "playwright"
+import { openMobileMainChat } from "./simulator-app-menu"
 import { readComposerValue } from "./composerLocator"
 import { version } from "../../package.json"
 import {
@@ -265,6 +266,7 @@ export const mobileChatNavigationCases = [
 ]
 
 async function runStudioMobileChatNavigation(page: Page) {
+  await openMobileMainChat(page)
   const composer = page.getByTestId("chat-composer-textarea")
   await composer.waitFor({ state: "visible" })
   assert(
@@ -290,7 +292,7 @@ async function runStudioMobileChatNavigation(page: Page) {
           0,
       "Studio mobile drawer still renders the destination rail"
     )
-    await menu.locator(".bot-primary__card").waitFor()
+    await menu.locator('.home-pin[data-pin-index="0"]').waitFor()
     const agents = menu.getByRole("list", { name: "Agents", exact: true })
     await agents.waitFor()
     assert(
@@ -298,36 +300,40 @@ async function runStudioMobileChatNavigation(page: Page) {
       "Studio mobile drawer rendered no agents"
     )
     const launcher = menu.getByRole("button", {
-      name: /^Tools/,
+      name: "Apps and tools",
     })
     assert(
       (await launcher.count()) === 1,
       "Studio mobile drawer must expose exactly one launcher"
     )
     await launcher.click()
-    for (const name of ["Memory", "Library"])
-      await page.getByRole("menuitem", { name, exact: true }).waitFor()
+    const sheet = page.getByRole("dialog", {
+      name: "Apps and tools",
+      exact: true,
+    })
+    for (const name of ["Memories", "Library"])
+      await sheet.getByRole("button", { name, exact: true }).waitFor()
     assert(
-      (await page
-        .getByRole("menuitem", { name: "Customize", exact: true })
+      (await sheet
+        .getByRole("button", { name: "Customize", exact: true })
         .count()) === 0,
       "Customize is part of Settings and must not be a launcher place"
     )
     assert(
-      (await page
-        .getByRole("menuitem", { name: "Library", exact: true })
+      (await sheet
+        .getByRole("button", { name: "Library", exact: true })
         .count()) === 1,
       "Studio launcher duplicated a destination"
     )
     await page.keyboard.press("Escape")
-    await page
-      .getByRole("menuitem", { name: "Library", exact: true })
+    await sheet
+      .getByRole("button", { name: "Library", exact: true })
       .waitFor({ state: "detached" })
     assert(
       await menu.isVisible(),
       "Dismissing the launcher also dismissed the app menu"
     )
-    await closeMobileAppMenu(page)
+    await openMobileMainChat(page)
     assert(
       (await readComposerValue(composer)) === "Keep the unsent Main draft" &&
         (await main.evaluate((node) => node.isConnected)) &&

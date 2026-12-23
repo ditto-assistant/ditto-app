@@ -5,7 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/solid-query"
-import { type Accessor } from "solid-js"
+import { type Accessor, createMemo } from "solid-js"
 import { toast } from "@/lib/toast"
 import {
   acceptAgentTransfer,
@@ -51,6 +51,7 @@ import {
 } from "@/api/oauth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
+import { BITTENSOR_DISCORD_QUERY_KEY } from "@/hooks/useBittensorDiscord"
 import { isAgentDirectoryKey } from "@/hooks/useChatAgentDirectory"
 import {
   INFERENCE_ENDPOINTS_QUERY_KEY,
@@ -87,23 +88,40 @@ function agentsUrl(kgID: string | undefined, dittoAgentsOnly = false): string {
 }
 
 /**
- * The active graph's agents. Disabled until the graph scope resolves, so a
- * cold read never suspends the sidebar (guard `.data` behind isPending).
+ * The active (or explicitly specified) graph's agents. Disabled until the
+ * graph scope resolves, so a cold read never suspends the sidebar (guard
+ * `.data` behind isPending).
  */
 export function useChatAgents(
-  options: { enabled?: Accessor<boolean>; dittoAgentsOnly?: boolean } = {}
+  options: {
+    enabled?: Accessor<boolean>
+    dittoAgentsOnly?: boolean
+    /**
+     * Explicit Space `kgId` override (`""` or `"main"` for Personal Space).
+     * When omitted, tracks the active Space from `useActiveGraphKgID()`.
+     */
+    kg?: string | Accessor<string | undefined>
+  } = {}
 ) {
-  const activeKgID = useActiveGraphKgID()
+  const hasExplicitKg = options.kg !== undefined
+  const activeKgID = hasExplicitKg ? undefined : useActiveGraphKgID()
+  const resolvedKg = (): string | undefined => {
+    if (hasExplicitKg) {
+      const raw = typeof options.kg === "function" ? options.kg() : options.kg
+      return raw === "main" ? "" : raw
+    }
+    return activeKgID!()
+  }
   const dittoOnly = options.dittoAgentsOnly === true
   return useDittoQuery({
     queryKey: () =>
       dittoOnly
-        ? [CHAT_AGENTS_QUERY_KEY, activeKgID() ?? "", "ditto"]
-        : [CHAT_AGENTS_QUERY_KEY, activeKgID() ?? ""],
-    url: () => agentsUrl(activeKgID(), dittoOnly),
+        ? [CHAT_AGENTS_QUERY_KEY, resolvedKg() ?? "", "ditto"]
+        : [CHAT_AGENTS_QUERY_KEY, resolvedKg() ?? ""],
+    url: () => agentsUrl(resolvedKg(), dittoOnly),
     schema: ChatAgentsResponseSchema,
     enabled: () =>
-      activeKgID() !== undefined &&
+      resolvedKg() !== undefined &&
       (options.enabled ? options.enabled() : true),
     staleTime: 60 * 1000,
     retry: false,
@@ -111,6 +129,10 @@ export function useChatAgents(
 }
 
 const EMPTY_ARTIFACT_OWNER_AGENTS: ChatAgent[] = []
+
+function sameOwnerIds(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((id, index) => id === b[index])
+}
 
 /**
  * Resolve artifact owners that predate first-class chat agents.
@@ -127,11 +149,21 @@ export function useArtifactOwnerAgents(
 ) {
   const { user } = useAuth()
   const activeKgID = useActiveGraphKgID()
+  // Callers derive the ids from other queries' data, so they hand over a new
+  // array on every recompute even when the owners are the same. Rebuilding
+  // the query options for each one fed back into those queries during a
+  // Space switch: opening a shared graph from Memories spun the Files
+  // directory in one endless flush and froze the tab (DITTO-4174). Only a
+  // real change of owners may reach the options.
+  const ownerIds = createMemo(
+    () => [...new Set(agentIds().filter(Boolean))].sort().slice(0, 50),
+    { equals: sameOwnerIds }
+  )
 
   return useQuery<ChatAgent[], Error>(() => {
     const uid = user()?.uid ?? ""
     const kgID = activeKgID()
-    const ids = [...new Set(agentIds().filter(Boolean))].sort().slice(0, 50)
+    const ids = ownerIds()
     return {
       queryKey: [
         "artifact-owner-agents",
@@ -140,44 +172,46 @@ export function useArtifactOwnerAgents(
         ids.join("|"),
         !!options.rejectLookupErrors,
       ],
-      queryFn: async () => {
-        const resolved = await Promise.all(
-          ids.map(async (id): Promise<ChatAgent | null> => {
-            try {
-              const response = await fetchDittoAPIOrThrow(
-                () => chatSidebarItemUrl(uid, id, kgID ?? ""),
-                ChatSidebarSelectedItemSchema
-              )
-              const authoritative = response.agents.find(
-                (agent) => agent.id === id
-              )
-              if (authoritative) return authoritative
-              const item = response.item
-              const provider = item.metadata?.provider?.trim() ?? ""
-              return {
-                id,
-                kind:
-                  item.type === "external" && provider && provider !== "ditto"
-                    ? "connector"
-                    : "chat",
-                name: item.title.trim(),
-                mainThreadId: item.id,
-                kgId: kgID ?? "",
-                status: item.status,
-                pinned: item.pinned,
-                threadCount: 1,
-                lastActivityAt: item.updatedAt
-                  ? new Date(item.updatedAt)
-                  : null,
-                metadata: item.metadata ?? {},
-                connections: [],
-              }
-            } catch (error) {
-              if (options.rejectLookupErrors) throw error
-              return null
+      queryFn: async ({ signal }) => {
+        // Preserve roster order, but bound simultaneous single-owner reads.
+        const lookup = async (id: string): Promise<ChatAgent | null> => {
+          try {
+            const response = await fetchDittoAPIOrThrow(
+              () => chatSidebarItemUrl(uid, id, kgID ?? ""),
+              ChatSidebarSelectedItemSchema
+            )
+            const authoritative = response.agents.find(
+              (agent) => agent.id === id
+            )
+            if (authoritative) return authoritative
+            const item = response.item
+            const provider = item.metadata?.provider?.trim() ?? ""
+            return {
+              id,
+              kind:
+                item.type === "external" && provider && provider !== "ditto"
+                  ? "connector"
+                  : "chat",
+              name: item.title.trim(),
+              mainThreadId: item.id,
+              kgId: kgID ?? "",
+              status: item.status,
+              pinned: item.pinned,
+              threadCount: 1,
+              lastActivityAt: item.updatedAt ? new Date(item.updatedAt) : null,
+              metadata: item.metadata ?? {},
+              connections: [],
             }
-          })
-        )
+          } catch (error) {
+            if (options.rejectLookupErrors) throw error
+            return null
+          }
+        }
+        const resolved: (ChatAgent | null)[] = []
+        for (let i = 0; i < ids.length; i += 4) {
+          signal.throwIfAborted()
+          resolved.push(...(await Promise.all(ids.slice(i, i + 4).map(lookup))))
+        }
         return resolved.filter((agent): agent is ChatAgent => agent !== null)
       },
       enabled:
@@ -711,6 +745,7 @@ async function invalidateAfterAgentMove(
     AGENT_TRANSFERS_QUERY_KEY,
     INFERENCE_ENDPOINTS_QUERY_KEY,
     INFERENCE_KEYS_QUERY_KEY,
+    BITTENSOR_DISCORD_QUERY_KEY,
     "chat-sections",
     "agentModel",
     "agent-projects",

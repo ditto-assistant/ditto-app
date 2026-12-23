@@ -1,3 +1,4 @@
+import { ScheduledSourceNotice } from "@/components/automations/ScheduledSourceNotice"
 import { queryData } from "@/lib/queryData"
 import { showTechnicalDetails } from "@/components/workflows/technicalDetails"
 import { modelRoutingSummary } from "@/lib/autoModel"
@@ -246,6 +247,7 @@ export const RecipeRunDetail: Component<{
     )
   }
 
+  const trigger = () => props.trigger ?? run()?.trigger
   const progress = createMemo(() => runProgress(steps(), recipeData()))
   const upcoming = createMemo(() =>
     isActive() ? upcomingSteps(steps(), recipeData()) : []
@@ -803,6 +805,14 @@ export const RecipeRunDetail: Component<{
                 <h3 id="run-result-heading" class={cn(sectionHeading, "mb-3")}>
                   <T>Result</T>
                 </h3>
+                <Show
+                  when={
+                    (trigger() === "scheduled" || trigger() === "repeat") &&
+                    finalStep()
+                  }
+                >
+                  <ScheduledSourceNotice />
+                </Show>
                 <Show when={savedFiles().length > 0}>
                   <SavedFilesList files={savedFiles()} class="mb-2" />
                 </Show>

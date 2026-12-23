@@ -40,7 +40,7 @@
   width: 100%;
   min-height: 60px;
   padding: 10px 12px;
-  border: 1px solid var(--app-line);
+  border: 1px solid transparent;
   border-radius: 14px;
   background: transparent;
   color: var(--app-ink);
@@ -52,69 +52,22 @@
 }
 
 .bot-primary__card:hover {
-  border-color: color-mix(in oklch, var(--app-ink) 18%, var(--app-line));
   background: var(--app-control-hover);
 }
 
 .bot-primary__card[aria-current="page"] {
-  border-color: color-mix(
-    in oklch,
-    var(--app-studio-accent, var(--app-action)) 76%,
-    var(--app-line)
-  );
-  background: color-mix(
-    in oklch,
-    var(--app-studio-accent, var(--app-action)) 20%,
-    var(--app-studio-sidebar, var(--app-raised))
-  );
-  box-shadow:
-    inset 0 1px 0
-      color-mix(
-        in oklch,
-        var(--app-studio-accent, var(--app-action)) 28%,
-        transparent
-      ),
-    0 3px 14px
-      color-mix(
-        in oklch,
-        var(--app-studio-accent, var(--app-action)) 20%,
-        transparent
-      );
-}
-
-.bot-primary__card[aria-current="page"]::before {
-  content: "";
-  position: absolute;
-  top: 10px;
-  bottom: 10px;
-  left: -1px;
-  width: 4px;
-  border-radius: 0 4px 4px 0;
-  background: var(--app-studio-accent, var(--app-action));
-  box-shadow: 0 0 10px
-    color-mix(
-      in oklch,
-      var(--app-studio-accent, var(--app-action)) 50%,
-      transparent
-    );
-  pointer-events: none;
+  border-color: transparent;
+  background: var(--app-sidebar-select);
+  box-shadow: none;
 }
 
 .bot-primary__card[aria-current="page"]:hover {
-  border-color: color-mix(
-    in oklch,
-    var(--app-studio-accent, var(--app-action)) 88%,
-    var(--app-line)
-  );
-  background: color-mix(
-    in oklch,
-    var(--app-studio-accent, var(--app-action)) 25%,
-    var(--app-studio-sidebar, var(--app-raised))
-  );
+  border-color: transparent;
+  background: var(--app-sidebar-select-hover);
 }
 
 .bot-primary__card[aria-current="page"] .bot-primary__name {
-  font-weight: 700;
+  font-weight: 600;
   color: var(--app-ink);
 }
 
@@ -159,6 +112,12 @@
   font-weight: 500;
 }
 
+/* Only the label is the heading, so its name leaves out the row's actions. */
+.bot-heading__label {
+  display: flex;
+  align-items: center;
+}
+
 .bot-section-remove {
   opacity: 0;
 }
@@ -182,7 +141,8 @@
     min-height: 44px;
   }
 
-  .bot-heading > button {
+  .bot-heading > button,
+  .bot-heading__label > button {
     min-height: 44px;
   }
 }
@@ -196,6 +156,25 @@
   border-radius: 999px;
   color: var(--app-muted);
   font-size: 12px;
+}
+
+/* "New agent" reads as a + beside the label, like the Apps filter; its
+   words stay as the button's accessible name. */
+.bot-heading > .bot-heading__action:not(.bot-section-remove) {
+  justify-content: center;
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0;
+  border-radius: 7px;
+}
+
+.bot-heading > .bot-heading__action:not(.bot-section-remove) > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .bot-heading__action:hover {
@@ -258,101 +237,32 @@
   background: var(--app-control-hover);
 }
 
-/* The open agent must read unmistakably as selected at a single glance:
-   elevated accent-tinted fill, crisp accent border, luminous shadow, and a
-   bold left indicator pill matching Ditto's primary card and the collapsed rail. */
+/* The open agent is one quiet tonal fill and a semibold name: no border,
+   side bar, tint or glow, so selection never out-shouts unread state. */
 .bot-row__line:has(> [aria-current="page"]) {
-  border-color: color-mix(
-    in oklch,
-    var(--app-studio-accent, var(--app-action)) 76%,
-    var(--app-line)
-  );
-  background: color-mix(
-    in oklch,
-    var(--app-studio-accent, var(--app-action)) 20%,
-    var(--app-studio-sidebar, var(--app-raised))
-  );
-  box-shadow:
-    inset 0 1px 0
-      color-mix(
-        in oklch,
-        var(--app-studio-accent, var(--app-action)) 28%,
-        transparent
-      ),
-    0 3px 14px
-      color-mix(
-        in oklch,
-        var(--app-studio-accent, var(--app-action)) 20%,
-        transparent
-      );
-}
-
-.bot-row__line:has(> [aria-current="page"])::before {
-  content: "";
-  position: absolute;
-  top: 9px;
-  bottom: 9px;
-  left: -1px;
-  width: 4px;
-  border-radius: 0 4px 4px 0;
-  background: var(--app-studio-accent, var(--app-action));
-  box-shadow: 0 0 10px
-    color-mix(
-      in oklch,
-      var(--app-studio-accent, var(--app-action)) 50%,
-      transparent
-    );
-  pointer-events: none;
+  border-color: transparent;
+  background: var(--app-sidebar-select);
+  box-shadow: none;
 }
 
 .bot-row__line:has(> [aria-current="page"]):hover {
-  border-color: color-mix(
-    in oklch,
-    var(--app-studio-accent, var(--app-action)) 88%,
-    var(--app-line)
-  );
-  background: color-mix(
-    in oklch,
-    var(--app-studio-accent, var(--app-action)) 25%,
-    var(--app-studio-sidebar, var(--app-raised))
-  );
+  border-color: transparent;
+  background: var(--app-sidebar-select-hover);
 }
 
 .bot-thread:has([aria-current="page"]) {
-  border-color: color-mix(
-    in oklch,
-    var(--app-studio-accent, var(--app-action)) 58%,
-    var(--app-line)
-  );
-  background: color-mix(
-    in oklch,
-    var(--app-studio-accent, var(--app-action)) 16%,
-    var(--app-studio-sidebar, var(--app-raised))
-  );
-}
-
-.bot-thread:has([aria-current="page"])::before {
-  content: "";
-  position: absolute;
-  top: 6px;
-  bottom: 6px;
-  left: -1px;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--app-studio-accent, var(--app-action));
-  pointer-events: none;
+  border-color: transparent;
+  background: var(--app-sidebar-select);
+  box-shadow: none;
 }
 
 .bot-thread:has([aria-current="page"]):hover {
-  background: color-mix(
-    in oklch,
-    var(--app-studio-accent, var(--app-action)) 21%,
-    var(--app-studio-sidebar, var(--app-raised))
-  );
+  border-color: transparent;
+  background: var(--app-sidebar-select-hover);
 }
 
 .bot-row__open[aria-current="page"] .bot-row__name {
-  font-weight: 700;
+  font-weight: 600;
   color: var(--app-ink);
 }
 
@@ -803,25 +713,14 @@
   white-space: nowrap;
 }
 
-.bot-app-tile__badge {
+/* Unread count for assistive tech only; tiles show no visible badge. */
+.bot-app-tile__unread {
   position: absolute;
-  top: -4px;
-  right: -5px;
-  z-index: 2;
-  display: grid;
-  place-items: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 4px;
-  border-radius: 999px;
-  background: var(--app-action, #4c8dff);
-  color: var(--app-action-ink, #fff);
-  box-shadow: 0 0 0 2px var(--app-studio-sidebar, var(--app-raised));
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  font-weight: 700;
-  line-height: 18px;
-  pointer-events: none;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .bot-app-tile__edit-badge {
@@ -928,7 +827,7 @@
   width: 8px;
   height: 8px;
   border-radius: 999px;
-  background: var(--app-action, #4c8dff);
+  background: var(--app-attention);
 }
 
 .bot-row__live {
@@ -937,8 +836,7 @@
   animation: bot-live-pulse 1.5s ease-in-out infinite;
 }
 
-/* Time and badge share one trailing slot; outside mobile home the slot is
-   transparent so the row's own flex line places them. */
+/* Let the row place individual indicators unless they need a shared column. */
 .bot-row__meta {
   display: contents;
 }
@@ -946,16 +844,17 @@
 /* Unread messages across the agent's chats, from the agent directory. */
 .bot-row__count {
   flex: none;
-  min-width: 18px;
-  height: 18px;
+  min-width: 17px;
+  height: 17px;
   padding: 0 5px;
   border-radius: 999px;
-  background: var(--app-action, #4c8dff);
-  color: var(--app-action-ink, #fff);
-  font-size: 12px;
+  background: var(--app-attention);
+  color: var(--app-attention-ink);
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
-  line-height: 18px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  line-height: 17px;
   text-align: center;
 }
 

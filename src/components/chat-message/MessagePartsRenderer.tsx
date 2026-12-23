@@ -1,5 +1,24 @@
+import {
+  AgentRosterCard,
+  AgentRosterUpdateMarker,
+  ArtifactDeleteApprovalCard,
+  AskUserQuestionToolCard,
+  BrowserActionApprovalCard,
+  BrowserLoginCard,
+  ChatAccountConnectionCard,
+  ChatAppConnectionsCard,
+  FeedbackApprovalCard,
+  FeedbackFollowUpCard,
+  InstagramWriteApprovalCard,
+  PRConversationCard,
+  RecipeApprovalCard,
+  SeedMemoriesDisplay,
+  ToolApprovalCard,
+  TweetDraftCard,
+  WorkflowRunReportCard,
+  XWriteApprovalCard,
+} from "./feedCards"
 import { parsePRCard, type PRCard } from "@/api/prPanel"
-import { PRConversationCard } from "@/components/code/PRPanel"
 import type { ChatProgressState } from "@/lib/chatProgress"
 import AudioPlaybackWaveform from "@/components/AudioPlaybackWaveform"
 import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
@@ -55,13 +74,12 @@ import {
 } from "@/components/shell/AppIcons"
 import { ExternalLink } from "lucide-solid"
 import {
-  ChatAppConnectionsCard,
   type ChatAppDiscoveryApp,
   isChatAppDiscoveryTool,
   isChatConnectorPanelTool,
   parseChatAppDiscoveryApps,
   parseChatConnectorPanelApps,
-} from "./ChatAppConnectionsCard"
+} from "./chatAppConnectionsCardProtocol"
 import {
   Accessor,
   children,
@@ -135,48 +153,29 @@ import {
 } from "@/lib/browserToolResult"
 import { BrowserSessionCard } from "./BrowserSessionCard"
 import {
-  BrowserLoginCard,
   isBrowserLoginOutput,
   parseBrowserLoginResult,
-} from "./BrowserLoginCard"
-import {
-  BrowserActionApprovalCard,
-  parseBrowserActionProposal,
-} from "./BrowserActionApprovalCard"
-import {
-  FeedbackFollowUpCard,
-  parseFeedbackFollowUpProposal,
-} from "./FeedbackFollowUpCard"
-import {
-  ArtifactDeleteApprovalCard,
-  parseArtifactDeleteProposal,
-} from "./ArtifactDeleteApprovalCard"
-import { XWriteApprovalCard } from "./XWriteApprovalCard"
+} from "./browserLoginCardProtocol"
+import { parseBrowserActionProposal } from "./browserActionApprovalCardProtocol"
+import { parseFeedbackFollowUpProposal } from "./feedbackFollowUpCardProtocol"
+import { parseArtifactDeleteProposal } from "./artifactDeleteApprovalCardProtocol"
+import { isRecoverableXReplyError } from "./xWriteApprovalCardProtocol"
 import { parseXWriteProposal } from "@/lib/xWriteClient"
-import { InstagramWriteApprovalCard } from "./InstagramWriteApprovalCard"
 import { parseInstagramWriteProposal } from "@/lib/instagramWriteClient"
-import {
-  FeedbackApprovalCard,
-  parseFeedbackApprovalProposal,
-} from "./FeedbackApprovalCard"
-import {
-  parseRecipeApprovalProposal,
-  RecipeApprovalCard,
-} from "./RecipeApprovalCard"
-import {
-  parseWorkflowRunReport,
-  WorkflowRunReportCard,
-} from "./WorkflowRunReportCard"
-import { SeedMemoriesDisplay } from "./SeedMemoriesDisplay"
+import { parseFeedbackApprovalProposal } from "./feedbackApprovalCardProtocol"
+import { parseRecipeApprovalProposal } from "./recipeApprovalCardProtocol"
+import { parseWorkflowRunReport } from "./workflowRunReportCardProtocol"
 import {
   isGenerativeCardOutput,
   matchGenerativeCard,
   parseStructuredRecord,
   renderGenerativeCard,
 } from "./GenerativeCardRuntime"
-import { skillImportFallback, SkillImportSchema } from "./SkillImportCard"
-import { parseToolApprovalProposal, ToolApprovalCard } from "./ToolApprovalCard"
-import { TweetDraftCard } from "./TweetCard"
+import {
+  skillImportFallback,
+  SkillImportSchema,
+} from "./skillImportCardProtocol"
+import { parseToolApprovalProposal } from "./toolApprovalCardProtocol"
 import { FLAG_ARTIFACT_LINK_REFRESH, FLAG_TWEET_CARD } from "@/api/features"
 import {
   parseTweetDraftCardProposal,
@@ -224,22 +223,18 @@ import {
   resolveChatAppLink,
 } from "@/lib/chatAppLinks"
 import { OpenInChatAppButton } from "./OpenInChatAppButton"
+import { SendProgress } from "./SendProgress"
 import { CardOutcomeProvider } from "./cardOutcome"
-import {
-  ChatAccountConnectionCard,
-  parseConnectorAccountAction,
-} from "./ChatAccountConnectionCard"
-import { AgentRosterCard, AgentRosterUpdateMarker } from "./AgentRosterCard"
+import { parseConnectorAccountAction } from "./chatAccountConnectionCardProtocol"
 import {
   parseAgentRosterResult,
   parseAgentRosterUpdate,
 } from "@/api/agentRosters"
+import { ToolSearchResultsCard } from "./ToolSearchResultsCard"
 import {
   parseToolSearchQuery,
   parseToolSearchResults,
-  ToolSearchResultsCard,
-} from "./ToolSearchResultsCard"
-import { AskUserQuestionToolCard } from "./AskUserQuestionCard"
+} from "./toolSearchResultsCardProtocol"
 import {
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_BODY,
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_TITLE,
@@ -371,6 +366,11 @@ const TOOL_META: Record<
     icon: AtSign,
     activeLabel: msg("Drafting X DM..."),
     doneLabel: msg("Drafted X DM"),
+  },
+  present_telegram_bot_setup: {
+    icon: KeyRound,
+    activeLabel: msg("Preparing Telegram bot setup…"),
+    doneLabel: msg("Opened Telegram bot setup"),
   },
   discord_bot_setup: {
     icon: Hash,
@@ -2962,6 +2962,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         const imageArtifactId =
           metadata?.artifactId ||
           (imageArtifactLink?.kind === "artifact" ? imageArtifactLink.id : "")
+        const pdfPreview = metadata?.pdfPreview === true
+        const PreviewIcon = pdfPreview ? FileText : ImageIcon
         const imageTitle = metadata?.title || t(msg("Generated image"))
 
         return (
@@ -2972,7 +2974,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           >
             <div class="chat-generated-image-disclosure-inner space-y-2">
               <CollapsibleTrigger class="chat-generated-image-toggle">
-                <ImageIcon
+                <PreviewIcon
                   size={16}
                   class={`text-green-600 dark:text-green-400 ${!isCompleted() ? "animate-pulse" : ""}`}
                 />
@@ -2981,7 +2983,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                     {imageTitle}
                   </span>{" "}
                   <span class="chat-image-result-status">
-                    {isCompleted() ? (
+                    {pdfPreview ? (
+                      <T>PDF</T>
+                    ) : isCompleted() ? (
                       <T>Image generation completed</T>
                     ) : (
                       <T>Generating image...</T>
@@ -3169,6 +3173,37 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           t,
           resolvedErrorToolName
         )
+
+        if (
+          interactiveOutput?.kind === "x_write_proposal" &&
+          xLocalAuthEnabled() &&
+          xWriteToolsEnabled()
+        ) {
+          const proposal = parseXWriteProposal(interactiveOutput)
+          if (
+            proposal &&
+            ((proposal.status === "awaiting_confirmation" && !resultError) ||
+              (proposal.status === "failed" &&
+                interactiveOutput.outcome === "failed" &&
+                isRecoverableXReplyError(interactiveOutput.error) &&
+                proposal.spec.action === "reply_post" &&
+                !proposal.spec.mediaAttachments?.length))
+          ) {
+            return (
+              <CardOutcomeProvider
+                scope={{
+                  kind: "x_write_proposal",
+                  toolCallId: part.toolCallResponse?.id,
+                }}
+              >
+                <XWriteApprovalCard
+                  proposal={proposal}
+                  toolCallId={part.toolCallResponse?.id}
+                />
+              </CardOutcomeProvider>
+            )
+          }
+        }
 
         if (resultError) {
           const errorResultKey = `${toolResultKey}-error`
@@ -3420,29 +3455,6 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 }}
               >
                 <ArtifactDeleteApprovalCard proposal={proposal} />
-              </CardOutcomeProvider>
-            )
-          }
-        }
-
-        if (
-          interactiveOutput?.kind === "x_write_proposal" &&
-          xLocalAuthEnabled() &&
-          xWriteToolsEnabled()
-        ) {
-          const proposal = parseXWriteProposal(interactiveOutput)
-          if (proposal?.status === "awaiting_confirmation") {
-            return (
-              <CardOutcomeProvider
-                scope={{
-                  kind: "x_write_proposal",
-                  toolCallId: part.toolCallResponse?.id,
-                }}
-              >
-                <XWriteApprovalCard
-                  proposal={proposal}
-                  toolCallId={part.toolCallResponse?.id}
-                />
               </CardOutcomeProvider>
             )
           }
@@ -4305,6 +4317,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               | "fuzzy_match"
               | "entity_timeline"
               | "temporal_anchor"
+              | "taxonomic_match"
+              | "canonical_gloss"
             bridgeTerm?: string
             linkedDate?: string
             temporalState?: "current" | "historical" | "superseded" | "rival"
@@ -4400,15 +4414,19 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           </Collapsible>
         )
       case "text/markdown":
+      case "application/json":
       case "text/csv":
       case "application/pdf":
         const isMarkdownDocument = part.type === "text/markdown"
+        const isJSONDocument = part.type === "application/json"
         const isCsvDocument = part.type === "text/csv"
         const fallbackFilename = isMarkdownDocument
           ? "document.md"
           : isCsvDocument
             ? "document.csv"
-            : "document.pdf"
+            : isJSONDocument
+              ? "document.json"
+              : "document.pdf"
         // A markdown or CSV attachment is materialized as an editable artifact;
         // when artifact_link_refresh is enabled, materialized PDFs also open
         // in the artifact previewer so previews and downloads use authenticated
@@ -4442,7 +4460,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 ? t(msg("Markdown file"))
                 : isCsvDocument
                   ? t(msg("CSV file"))
-                  : t(msg("PDF")),
+                  : isJSONDocument
+                    ? t(msg("JSON file"))
+                    : t(msg("PDF")),
               name: part.originalFilename || fallbackFilename,
             })}
           >
@@ -4453,6 +4473,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   <T>Markdown File</T>
                 ) : isCsvDocument ? (
                   <T>CSV File</T>
+                ) : isJSONDocument ? (
+                  <T>JSON File</T>
                 ) : (
                   <T>PDF Document</T>
                 )}
@@ -5233,103 +5255,106 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           </Show>
 
           {/* Render non-image parts, grouping activity details into one compact row. */}
-          <For each={answerItems()} keyed={(item) => item.key}>
-            {(item) => {
-              const activity = () => {
-                const value = item()
-                return value.type === "activity" ? value : undefined
-              }
-              // Read refinements through the keyed row accessor instead of
-              // rebuilding the component each time its part is replaced.
-              const panel = () => {
-                const value = item()
-                return value.type === "panel" ? value.card : undefined
-              }
-              if (untrack(panel)) return <PRConversationCard card={panel()!} />
-              const standalonePart = () => {
-                const value = item()
-                return value.type === "part" ? (
-                  <RenderedPart
-                    part={value.part}
-                    index={value.index}
-                    inAnswer
-                  />
-                ) : null
-              }
-              // A text part is the answer: it keeps ONE MarkdownRenderer for
-              // as long as its slot holds text, reading the latest part's
-              // content. Re-creating it whenever the item object changes (a
-              // finished reply swaps the stream's parts for the saved ones)
-              // rebuilt every rendered block of the reply.
-              const textItem = createMemo(() => {
-                const value = item()
-                return (
-                  value.type === "part" &&
-                  value.part.type === "text" &&
-                  !value.part.deferred
-                )
-              })
-              const textSource = () => {
-                const value = item()
-                return value.type === "part"
-                  ? textPartSource(value.part) + feedTextTail(value.part)
-                  : ""
-              }
-              const truncatedPart = () => {
-                const value = item()
-                return props.feed &&
-                  value.type === "part" &&
-                  value.part.truncated
-                  ? value.part
-                  : undefined
-              }
-              return (
-                <Show
-                  when={activity()}
-                  fallback={
-                    <Show when={textItem()} fallback={standalonePart()}>
-                      <MarkdownRenderer
-                        math
-                        streaming={props.isMessageStreaming}
-                        linkPreviews
-                        class={
-                          item().key === answerBubbleKey()
-                            ? "chat-answer-bubble"
-                            : undefined
-                        }
-                      >
-                        {textSource()}
-                      </MarkdownRenderer>
-                      <Show when={truncatedPart()}>
-                        {(part) => (
-                          <FeedTextTail
-                            address={props.feed!.address}
-                            part={part()}
-                            side={props.feed!.side}
-                            onText={(text) => {
-                              const index = part().index
-                              if (index === undefined) return
-                              setTextTails((tails) => ({
-                                ...tails,
-                                [index]: text,
-                              }))
-                            }}
-                          />
-                        )}
-                      </Show>
-                    </Show>
-                  }
-                >
-                  {(group) => (
-                    <ActivityGroup
-                      groupKey={group().key}
-                      items={group().items}
+          <SendProgress>
+            <For each={answerItems()} keyed={(item) => item.key}>
+              {(item) => {
+                const activity = () => {
+                  const value = item()
+                  return value.type === "activity" ? value : undefined
+                }
+                // Read refinements through the keyed row accessor instead of
+                // rebuilding the component each time its part is replaced.
+                const panel = () => {
+                  const value = item()
+                  return value.type === "panel" ? value.card : undefined
+                }
+                if (untrack(panel))
+                  return <PRConversationCard card={panel()!} />
+                const standalonePart = () => {
+                  const value = item()
+                  return value.type === "part" ? (
+                    <RenderedPart
+                      part={value.part}
+                      index={value.index}
+                      inAnswer
                     />
-                  )}
-                </Show>
-              )
-            }}
-          </For>
+                  ) : null
+                }
+                // A text part is the answer: it keeps ONE MarkdownRenderer for
+                // as long as its slot holds text, reading the latest part's
+                // content. Re-creating it whenever the item object changes (a
+                // finished reply swaps the stream's parts for the saved ones)
+                // rebuilt every rendered block of the reply.
+                const textItem = createMemo(() => {
+                  const value = item()
+                  return (
+                    value.type === "part" &&
+                    value.part.type === "text" &&
+                    !value.part.deferred
+                  )
+                })
+                const textSource = () => {
+                  const value = item()
+                  return value.type === "part"
+                    ? textPartSource(value.part) + feedTextTail(value.part)
+                    : ""
+                }
+                const truncatedPart = () => {
+                  const value = item()
+                  return props.feed &&
+                    value.type === "part" &&
+                    value.part.truncated
+                    ? value.part
+                    : undefined
+                }
+                return (
+                  <Show
+                    when={activity()}
+                    fallback={
+                      <Show when={textItem()} fallback={standalonePart()}>
+                        <MarkdownRenderer
+                          math
+                          streaming={props.isMessageStreaming}
+                          linkPreviews
+                          class={
+                            item().key === answerBubbleKey()
+                              ? "chat-answer-bubble"
+                              : undefined
+                          }
+                        >
+                          {textSource()}
+                        </MarkdownRenderer>
+                        <Show when={truncatedPart()}>
+                          {(part) => (
+                            <FeedTextTail
+                              address={props.feed!.address}
+                              part={part()}
+                              side={props.feed!.side}
+                              onText={(text) => {
+                                const index = part().index
+                                if (index === undefined) return
+                                setTextTails((tails) => ({
+                                  ...tails,
+                                  [index]: text,
+                                }))
+                              }}
+                            />
+                          )}
+                        </Show>
+                      </Show>
+                    }
+                  >
+                    {(group) => (
+                      <ActivityGroup
+                        groupKey={group().key}
+                        items={group().items}
+                      />
+                    )}
+                  </Show>
+                )
+              }}
+            </For>
+          </SendProgress>
           <Show
             when={
               props.hideToolDetails &&

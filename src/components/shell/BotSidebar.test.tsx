@@ -1,3 +1,4 @@
+import MobileAppsSheet from "./MobileAppsSheet"
 import {
   cleanup,
   fireEvent,
@@ -29,7 +30,7 @@ import {
   pendingPixelStage,
   resetPixelStage,
 } from "@/lib/pixelStage"
-import { setSidebarDrill } from "./agentPane"
+import { setSidebarDrill, useAgentPaneDirectory } from "./agentPane"
 import { resetChatAppsPrefsForTests } from "./chatAppsPrefs"
 
 const agent = (id: string, extra: Partial<ChatAgent> = {}): ChatAgent => ({
@@ -911,7 +912,9 @@ describe("BotSidebar", () => {
       "agent:claude",
       "agent:codex",
     ])
-    expect(screen.getByRole("img", { name: "3 unread messages" })).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: /Telegram, 3 unread messages/ })
+    ).toBeVisible()
     fireEvent.click(screen.getByRole("button", { name: /Telegram/ }))
     flush()
     expect(
@@ -980,9 +983,7 @@ describe("BotSidebar", () => {
     first.unmount()
     mocks.surface = "chat"
     render(() => <BotSidebar mobile />)
-    expect(
-      screen.getByRole("button", { name: /Telegram/ })
-    ).not.toHaveAttribute("aria-current")
+    expect(screen.queryByRole("button", { name: /Telegram/ })).toBeNull()
   })
 
   it("opens an app's chats at the top of the pane", () => {
@@ -1010,7 +1011,19 @@ describe("BotSidebar", () => {
 
   it("opens Connect apps from the Apps editor and closes the drawer", async () => {
     const onNavigate = vi.fn()
-    render(() => <BotSidebar mobile onNavigate={onNavigate} />)
+    render(() => (
+      <MobileAppsSheet
+        pane={useAgentPaneDirectory()}
+        close={() => {}}
+        onNavigate={onNavigate}
+        onConnect={() => {
+          mocks.openSettings("apps")
+          onNavigate()
+        }}
+      >
+        {null}
+      </MobileAppsSheet>
+    ))
     await fireEvent.click(screen.getByRole("button", { name: "Edit apps" }))
     flush()
     const connect = screen.getByRole("button", { name: "Connect apps" })
@@ -1101,7 +1114,7 @@ describe("BotSidebar", () => {
     expect(
       claudeBtn.querySelector(".app-avatar[data-provider='claude']")
     ).toHaveAttribute("data-active")
-    expect(screen.getByRole("img", { name: "2 unread messages" })).toBeVisible()
+    expect(claudeBtn).toHaveAccessibleName(/2 unread messages/)
 
     // Never listed under "Your agents".
     const agentsList = screen.getByRole("list", { name: "Agents" })
@@ -1437,6 +1450,14 @@ describe("BotSidebar", () => {
     expect(mocks.openThread).toHaveBeenCalledWith("ops-main")
   })
 
+  it("starts a desktop conversation before the next animation frame", async () => {
+    render(() => <BotSidebar />)
+    const ops = screen.getByRole("button", { name: /^Ops agent Keeps/ })
+    fireEvent.click(ops)
+    await Promise.resolve()
+    expect(mocks.openThread).toHaveBeenCalledWith("ops-main")
+  })
+
   it("selects an agent row in the click's own frame, then opens its chat", async () => {
     render(() => <BotSidebar />)
     const ops = screen.getByRole("button", { name: /^Ops agent Keeps/ })
@@ -1445,7 +1466,7 @@ describe("BotSidebar", () => {
     fireEvent.click(ops)
     flush()
     // DITTO-2802: the selection commits with the click; opening the chat
-    // (composer, transcript) waits for the frame to paint.
+    // (composer, transcript) runs after the click handler.
     expect(ops).toHaveAttribute("aria-current", "page")
     expect(ditto).not.toHaveAttribute("aria-current")
     expect(mocks.openThread).not.toHaveBeenCalled()
@@ -1467,7 +1488,7 @@ describe("BotSidebar", () => {
     expect(mocks.openThread).not.toHaveBeenCalled()
   })
 
-  it("lets a recent chat clicked before the paint win over a pending agent open", async () => {
+  it("lets a recent chat clicked before navigation commits win over a pending agent open", async () => {
     mocks.sessions = [
       thread("ops-today", {
         agentId: "ops",
@@ -1478,7 +1499,7 @@ describe("BotSidebar", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Ops agent Keeps/ }))
     fireEvent.click(screen.getByRole("button", { name: /^ops-today/ }))
     expect(mocks.openThread).toHaveBeenCalledExactlyOnceWith("ops-today")
-    // The agent open that was waiting for the paint never runs: let that
+    // The agent open that was waiting to commit never runs: let that
     // frame and the task after it pass.
     await new Promise<void>((resolve) =>
       requestAnimationFrame(() => setTimeout(resolve, 0))
@@ -1486,7 +1507,7 @@ describe("BotSidebar", () => {
     expect(mocks.openThread).toHaveBeenCalledExactlyOnceWith("ops-today")
   })
 
-  it("leaves a navigation from elsewhere before the paint in place of a pending agent open", async () => {
+  it("leaves a navigation from elsewhere before navigation commits in place of a pending agent open", async () => {
     render(() => <BotSidebar />)
     fireEvent.click(screen.getByRole("button", { name: /^Ops agent Keeps/ }))
     // Another surface opens before the frame paints (a remote session, the
@@ -1517,12 +1538,12 @@ describe("BotSidebar", () => {
     }
   })
 
-  it("drops a pending agent open when New agent is chosen before the paint", async () => {
+  it("drops a pending agent open when New agent is chosen before navigation commits", async () => {
     render(() => <BotSidebar />)
     fireEvent.click(screen.getByRole("button", { name: /^Ops agent Keeps/ }))
     fireEvent.click(screen.getByRole("button", { name: "New agent" }))
     expect(mocks.openModal).toHaveBeenCalledWith(10, undefined, "agent")
-    // The agent open that was waiting for the paint never runs behind the
+    // The agent open that was waiting to commit never runs behind the
     // modal: let that frame and the task after it pass.
     await new Promise<void>((resolve) =>
       requestAnimationFrame(() => setTimeout(resolve, 0))
@@ -1719,7 +1740,7 @@ describe("BotSidebar", () => {
     expect(screen.getByRole("list", { name: "Agents" })).toBeVisible()
   })
 
-  it("lets a chat opened from an agent's history before the paint win over a pending agent open", async () => {
+  it("lets a chat opened from an agent's history before navigation commits win over a pending agent open", async () => {
     mocks.laneRows = [thread("incident-7", { title: "Incident 7" })]
     render(() => <BotSidebar />)
     fireEvent.click(screen.getByRole("button", { name: /^Ops agent Keeps/ }))
@@ -1727,7 +1748,7 @@ describe("BotSidebar", () => {
     flush()
     fireEvent.click(screen.getByRole("button", { name: /^Incident 7/ }))
     expect(mocks.openThread).toHaveBeenCalledExactlyOnceWith("incident-7")
-    // The agent open that was waiting for the paint never runs: let that
+    // The agent open that was waiting to commit never runs: let that
     // frame and the task after it pass.
     await new Promise<void>((resolve) =>
       requestAnimationFrame(() => setTimeout(resolve, 0))
@@ -2084,6 +2105,44 @@ describe("BotSidebar", () => {
     ).toBeNull()
   })
 
+  it("scopes Archive and later Undo to the agent's original space", async () => {
+    const kg = "app_work_user1"
+    mocks.graphAlias = "work"
+    mocks.graphState = {
+      alias: "work",
+      kgID: kg,
+      status: "resolved",
+      label: "work",
+      canWrite: true,
+      owned: true,
+      mode: "personal",
+      ready: true,
+    }
+    mocks.agents = () => [agent("helper", { name: "Helper", kgId: kg })]
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: "Archive Helper" }))
+    await Promise.resolve()
+    flush()
+    expect(mocks.updateAgent).toHaveBeenCalledWith({
+      agentId: "helper",
+      kg,
+      input: { status: "archived" },
+    })
+    mocks.graphAlias = ""
+    mocks.graphState = { ...mocks.graphState, alias: "", kgID: "" }
+    const undo = mocks.toastSuccess.mock.calls[0]![1] as {
+      action: { onClick: () => void }
+    }
+    undo.action.onClick()
+    await Promise.resolve()
+    flush()
+    expect(mocks.updateAgent).toHaveBeenLastCalledWith({
+      agentId: "helper",
+      kg,
+      input: { status: "active" },
+    })
+  })
+
   it("archives an agent immediately without confirmation, hides it at once, and offers undo", async () => {
     render(() => <BotSidebar />)
     fireEvent.click(screen.getByRole("button", { name: "Archive Ops agent" }))
@@ -2112,6 +2171,30 @@ describe("BotSidebar", () => {
     ).toBeVisible()
     // Ditto, the main agent, cannot be archived.
     expect(screen.queryByRole("button", { name: "Archive Ditto" })).toBeNull()
+  })
+
+  it("focuses the section name field every time it opens", async () => {
+    mocks.agentsAvailable = true
+    mocks.sections = [
+      { id: "s1", name: "Work", position: 0, agentIds: [], threadIds: [] },
+    ]
+    render(() => <BotSidebar />)
+
+    for (let time = 0; time < 2; time++) {
+      fireEvent.click(screen.getByRole("button", { name: "Rename Work" }))
+      flush()
+      const field = screen.getByRole("textbox", { name: "Section name" })
+      await waitFor(() => expect(field).toHaveFocus())
+
+      fireEvent.keyDown(field, { key: "Escape" })
+      flush()
+      expect(field).not.toBeInTheDocument()
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Rename Work" })
+        ).toHaveFocus()
+      )
+    }
   })
 
   it("uses inline two-step confirmation to delete a sidebar section without a banner", () => {
@@ -2157,6 +2240,32 @@ describe("BotSidebar", () => {
     }
   })
 
+  it("names the list headings by their label alone, without their actions", () => {
+    mocks.agentsAvailable = true
+    mocks.sections = [
+      { id: "s1", name: "Work", position: 0, agentIds: [], threadIds: [] },
+    ]
+    render(() => <BotSidebar />)
+
+    const agents = screen.getByRole("heading", {
+      level: 3,
+      name: "Your agents",
+    })
+    expect(agents).toHaveTextContent(/^Your agents$/)
+    expect(agents).not.toContainElement(
+      screen.getByRole("button", { name: "New agent" })
+    )
+
+    const work = screen.getByRole("heading", { level: 4, name: "Work" })
+    expect(work).not.toContainElement(
+      screen.getByRole("button", { name: "Delete section Work" })
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Rename Work" }))
+    flush()
+    expect(screen.getByRole("textbox", { name: "Section name" })).toBeVisible()
+    expect(work).toHaveAccessibleName("Work")
+  })
+
   it("creates an agent from the list heading", async () => {
     render(() => <BotSidebar />)
     fireEvent.click(screen.getByRole("button", { name: "New agent" }))
@@ -2182,14 +2291,15 @@ describe("BotSidebar", () => {
     expect(mocks.refetch).toHaveBeenCalled()
   })
 
-  it("renders the animated MemoryOrb in the departed selected agent slot for Main Ditto and custom agents", () => {
+  it("keeps the selected agent avatar visible for Main Ditto and custom agents", () => {
     claimPixelStage("main")
     render(() => <BotSidebar />)
     const ditto = screen.getByRole("button", { name: "Ditto" })
     const ops = screen.getByRole("button", { name: /^Ops agent Keeps/ })
     expect(ditto).toHaveAttribute("aria-current", "page")
+    expect(ditto.querySelector('[data-testid="sidebar-memory-orb"]')).toBeNull()
     expect(
-      ditto.querySelector('[data-testid="sidebar-memory-orb"]')
+      ditto.querySelector(".pixel-avatar--active .pixel-avatar__svg")
     ).not.toBeNull()
     expect(ops).not.toHaveAttribute("aria-current")
     expect(ops.querySelector('[data-testid="sidebar-memory-orb"]')).toBeNull()
@@ -2203,6 +2313,9 @@ describe("BotSidebar", () => {
     expect(activeOps).toHaveAttribute("aria-current", "page")
     expect(
       activeOps.querySelector('[data-testid="sidebar-memory-orb"]')
+    ).toBeNull()
+    expect(
+      activeOps.querySelector(".pixel-avatar--active .pixel-avatar__svg")
     ).not.toBeNull()
     expect(inactiveDitto).not.toHaveAttribute("aria-current")
     expect(
@@ -2210,7 +2323,7 @@ describe("BotSidebar", () => {
     ).toBeNull()
   })
 
-  it("begins the Pixel stage switch synchronously on click before afterNextPaint and clears it when committed", async () => {
+  it("begins the Pixel stage switch synchronously on click before navigation and clears it when committed", async () => {
     claimPixelStage("main")
     render(() => <BotSidebar />)
 
@@ -2218,23 +2331,40 @@ describe("BotSidebar", () => {
     fireEvent.click(ops)
     flush()
 
-    // On the click frame itself (before afterNextPaint fires navigation), the
-    // sidebar row is already selected/departed AND the companion stage preview
+    // On the click frame itself (before navigation fires navigation), the
+    // sidebar row is already selected AND the companion stage preview
     // + burrow timestamp are already set so the bottom-right companion starts
     // switching in the same frame.
     expect(ops).toHaveAttribute("aria-current", "page")
+    expect(ops.querySelector('[data-testid="sidebar-memory-orb"]')).toBeNull()
     expect(
-      ops.querySelector('[data-testid="sidebar-memory-orb"]')
+      ops.querySelector(".pixel-avatar--active .pixel-avatar__svg")
     ).not.toBeNull()
     expect(pendingPixelStage()?.agentKey).toBe("ops")
     expect(latestSidebarBurrow()?.agentId).toBe("ops")
 
-    // Wait for afterNextPaint to run the deferred navigation and clear the preview.
+    // Wait for the queued navigation to run and clear the preview.
     await vi.waitFor(() => {
       flush()
       expect(mocks.openThread).toHaveBeenCalledWith("ops-main")
       expect(pendingPixelStage()).toBeNull()
     })
+  })
+
+  it("puts Ditto first and shows pinned agents only once on mobile", () => {
+    mocks.agents = () => [
+      agent("ops", { name: "Ops", pinned: true }),
+      agent("free", { name: "Free" }),
+    ]
+    mocks.counts = { providers: [{ provider: "telegram", total: 2 }] }
+    render(() => <BotSidebar mobile />)
+    expect(
+      [...document.querySelectorAll(".home-pin__name")].map(
+        (el) => el.textContent
+      )
+    ).toEqual(["Ditto", "Ops"])
+    expect(document.querySelectorAll(".bot-row__open")).toHaveLength(1)
+    expect(document.querySelector(".bot-app-tile")).toBeNull()
   })
 
   it("leaves no agent selected or departed into the MemoryOrb on mobile home", async () => {
@@ -2319,7 +2449,7 @@ describe("BotSidebar", () => {
         }),
       ]
       const queryClient = new QueryClient()
-      render(() => (
+      const home = render(() => (
         <QueryClientProvider client={queryClient}>
           <ContextMenuProvider>
             <BotSidebar mobile />
@@ -2404,11 +2534,25 @@ describe("BotSidebar", () => {
         screen.queryByRole("menuitem", { name: "Mark all read" })
       ).toBeNull()
       expect(screen.queryByRole("menuitem", { name: "Open chat" })).toBeNull()
-      expect(screen.queryByRole("menuitem", { name: "Memory" })).toBeNull()
+      expect(screen.queryByRole("menuitem", { name: "Memories" })).toBeNull()
       window.dispatchEvent(makeTouchPointer("pointerup", { pointerId: 2 }))
       fireEvent.click(ditto)
       expect(mocks.openMainAgent).not.toHaveBeenCalled()
 
+      home.unmount()
+      render(() => (
+        <QueryClientProvider client={queryClient}>
+          <ContextMenuProvider>
+            <MobileAppsSheet
+              pane={useAgentPaneDirectory()}
+              close={() => {}}
+              onNavigate={() => {}}
+            >
+              {null}
+            </MobileAppsSheet>
+          </ContextMenuProvider>
+        </QueryClientProvider>
+      ))
       // Long-pressing a Chat app tile on mobile enters iOS-style edit mode without drilling in.
       const telegram = screen.getByRole("button", { name: /^Telegram/ })
       telegram.dispatchEvent(makeTouchPointer("pointerdown", { pointerId: 3 }))

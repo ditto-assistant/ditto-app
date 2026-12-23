@@ -18,6 +18,7 @@ import {
 import type { JSX } from "@solidjs/web"
 import {
   connectDiscordBYOB,
+  type DiscordAuthor,
   type DiscordBYOBGuilds,
   type DiscordInstall,
   getDiscordBYOBGuilds,
@@ -137,6 +138,7 @@ export const DiscordBYOBPanel: Component<{
   disabled?: boolean
   /** In a chat card: no focus or scroll on mount, the transcript is the page. */
   inline?: boolean
+  author?: DiscordAuthor & { name: string }
 }> = (props) => {
   const t = useT()
   const { user } = useAuth()
@@ -206,7 +208,7 @@ export const DiscordBYOBPanel: Component<{
     return /^[0-9]{17,20}$/.test(id) ? id : ""
   }
   // Only this bot's servers: an earlier bot's servers say nothing about it.
-  const ownInstalls = createMemo(() =>
+  const botInstalls = createMemo(() =>
     (queryData(status)?.installs ?? []).filter(
       (i) =>
         i.botIdentity === "byob" &&
@@ -214,6 +216,19 @@ export const DiscordBYOBPanel: Component<{
         i.botApplicationId === appId()
     )
   )
+  // A connected bot can already have a different author in this server.
+  // Viewing a card must never transfer that connection.
+  const matchesAuthor = (i: DiscordInstall) => {
+    const a = props.author
+    const saved = i.settings?.discordAuthor
+    return (
+      !a ||
+      (saved?.agentId === a.agentId &&
+        saved.agentUserId === a.agentUserId &&
+        (saved.kgId ?? "") === (a.kgId ?? ""))
+    )
+  }
+  const ownInstalls = createMemo(() => botInstalls().filter(matchesAuthor))
   const boundGuildIds = createMemo(
     () => new Set(ownInstalls().map((i) => i.teamId))
   )
@@ -223,7 +238,7 @@ export const DiscordBYOBPanel: Component<{
   // server's answer wins; otherwise what the server says the bot uses now
   // (/ditto for a bot new to Ditto, or a backend that predates the field).
   const activeCommand = () =>
-    ownInstalls()[0]?.commandName ||
+    botInstalls()[0]?.commandName ||
     queryData(guilds)?.commandName ||
     DEFAULT_DISCORD_COMMAND
   // Only a backend that reports the command can take a chosen one: an older
@@ -233,13 +248,19 @@ export const DiscordBYOBPanel: Component<{
   // name, so the backend keeps the bot's current command.
   const [commandDraft, setCommandDraft] = createSignal<string | undefined>()
   // Set when a chosen name was not what the server saved: the name it did.
+  const [authorNotSaved, setAuthorNotSaved] = createSignal(false)
   const [commandNotSaved, setCommandNotSaved] = createSignal("")
   // Who and which bot a request was made for. A result that arrives after
   // the account or bot changed belongs to neither the screen nor its draft.
   const scopeKey = () =>
-    JSON.stringify([user()?.uid ?? "", bot() ? botKey(bot()!) : ""])
+    JSON.stringify([
+      user()?.uid ?? "",
+      bot() ? botKey(bot()!) : "",
+      props.author,
+    ])
   const [connectScope, setConnectScope] = createSignal("")
   createEffect(scopeKey, () => {
+    setAuthorNotSaved(false)
     setCommandDraft(undefined)
     setCommandNotSaved("")
   })
@@ -269,8 +290,16 @@ export const DiscordBYOBPanel: Component<{
       const chosen =
         draft === undefined ? undefined : normalizeDiscordCommandName(draft)
       // Older clients' request exactly, unless a name was chosen.
-      const res =
-        chosen === undefined
+      const res = props.author
+        ? await connectDiscordBYOB(
+            owner,
+            secret.name,
+            secret.scope,
+            guildId,
+            chosen,
+            props.author
+          )
+        : chosen === undefined
           ? await connectDiscordBYOB(owner, secret.name, secret.scope, guildId)
           : await connectDiscordBYOB(
               owner,
@@ -285,6 +314,7 @@ export const DiscordBYOBPanel: Component<{
     },
     onSuccess: async ({ install, uid, scope, chosen }) => {
       if (scope === scopeKey()) {
+        setAuthorNotSaved(!matchesAuthor(install))
         setCommandDraft(undefined)
         // A server that ignored the name (an older backend, or one rolled
         // back mid-setup) answers with its own; never claim the chosen one.
@@ -468,6 +498,9 @@ export const DiscordBYOBPanel: Component<{
     </Button>
   )
   const ConnectButton = (p: { guild: { id: string; name: string } }) => {
+    const replacing = () =>
+      !!props.author &&
+      botInstalls().some((i) => i.teamId === p.guild.id && !matchesAuthor(i))
     const blocked = () =>
       connect.isPending ||
       !!props.disabled ||
@@ -478,7 +511,14 @@ export const DiscordBYOBPanel: Component<{
         size="sm"
         class={cn("min-h-11 shrink-0 gap-2", blocked() && PENDING)}
         aria-disabled={blocked() ? "true" : "false"}
-        aria-label={t(msg("Connect {{name}}"), { name: p.guild.name })}
+        aria-label={
+          replacing()
+            ? t(msg("Change author for {{name}} to {{agent}}"), {
+                name: p.guild.name,
+                agent: props.author?.name ?? "",
+              })
+            : t(msg("Connect {{name}}"), { name: p.guild.name })
+        }
         onClick={() => {
           if (blocked()) return
           setConnectScope(scopeKey())
@@ -495,7 +535,9 @@ export const DiscordBYOBPanel: Component<{
         >
           <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
         </Show>
-        <T>Connect</T>
+        <Show when={replacing()} fallback={<T>Connect</T>}>
+          <T>Change author</T>
+        </Show>
       </Button>
     )
   }
@@ -530,6 +572,29 @@ export const DiscordBYOBPanel: Component<{
           </span>
         </Show>
       </div>
+      <Show when={props.author}>
+        {(a) => (
+          <div class="space-y-1 text-sm">
+            <p class="break-words font-medium">
+              {t(msg("Author · {{name}}"), { name: a().name })}
+            </p>
+            <p class="text-muted-foreground">
+              <T>
+                This agent answers in servers you connect here. Its private
+                chats and notes stay private.
+              </T>
+            </p>
+            <Show when={authorNotSaved()}>
+              <p role="alert" class="text-destructive">
+                <T>
+                  The server connected, but the author wasn’t saved. Reload and
+                  try again.
+                </T>
+              </p>
+            </Show>
+          </div>
+        )}
+      </Show>
       {/* In chat the reply already says what this is; keep the card short. */}
       <Show when={!props.inline}>
         <p class="text-sm text-muted-foreground">

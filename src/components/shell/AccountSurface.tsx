@@ -1,3 +1,4 @@
+import { PageHeading } from "@/components/shell/PageHeading"
 import { queryData } from "@/lib/queryData"
 import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import {
@@ -228,7 +229,7 @@ function SettingsDetail(props: {
             <BrandIcon name="back" />
             <span class="header-back-label">{t(msg("Account"))}</span>
           </button>
-          <h1 class="settings-depth-title">{title()}</h1>
+          <PageHeading class="settings-depth-title">{title()}</PageHeading>
           <Show when={isDesktop()}>
             <button
               type="button"
@@ -820,7 +821,7 @@ function AccountLanding(props: {
               </Show>
             </span>
             <div class="profile-heading-row">
-              <h1 id="v2-profile-name">{name()}</h1>
+              <h2 id="v2-profile-name">{name()}</h2>
               <Show when={activeAccount()}>
                 {(account) => (
                   <button

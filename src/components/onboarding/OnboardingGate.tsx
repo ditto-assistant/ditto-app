@@ -1,7 +1,16 @@
 import { observeAdConversion } from "@/lib/adConversion"
 import { useLocation, useNavigate } from "@solidjs/router"
-import { createEffect, createSignal, lazy, Loading, Show } from "solid-js"
+import {
+  createEffect,
+  createSignal,
+  lazy,
+  Loading,
+  onCleanup,
+  Show,
+  untrack,
+} from "solid-js"
 import { FLAG_CONVERSATIONAL_ONBOARDING } from "@/api/features"
+import type { OnboardingStepResolution } from "@/api/onboardingProfile"
 import { ConversationCountResponseSchema } from "@/api/userContent"
 import { useAuth } from "@/hooks/useAuth"
 import { useFeature, useFeaturesAnswer } from "@/hooks/useFeatures"
@@ -20,10 +29,17 @@ import {
   effectiveOnboardingProfile,
   onboardingLocalRevision,
 } from "@/lib/onboardingLocalState"
+import { onboardingStage } from "@/lib/onboardingStage"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import ConversationalOnboardingController from "./ConversationalOnboardingController"
-import { noteOnboardingGateSettled } from "./conversationalOnboardingState"
+import {
+  claimOnboardingGate,
+  noteOnboardingGateSettled,
+  publishShellGateOutcome,
+  setConversationalOnboarding,
+  SHELL_ONBOARDING_GATE,
+} from "./conversationalOnboardingState"
 import {
   clearsStageHintOnRepeat,
   conversationalModeFor,
@@ -57,6 +73,11 @@ const skipTOSForLocalTesting = () =>
  * someone mid-session.
  */
 export default function OnboardingGate() {
+  // Claim gate ownership synchronously before sibling shell components read
+  // useShellOnboardingGate(), so an unconfirmed account holds on frame 0.
+  const gateOwner = claimOnboardingGate()
+  onCleanup(() => setConversationalOnboarding(null, { teardown: true }))
+
   const location = useLocation()
   const navigate = useNavigate()
   const { user } = useAuth()
@@ -115,11 +136,31 @@ export default function OnboardingGate() {
   createEffect(
     () => {
       const uid = user()?.uid ?? ""
-      if (!uid || !profile.settled()) return false
-      return !effectiveProfile().finished
+      if (!uid) return false
+      if (profile.settled()) return !effectiveProfile().finished
+      // A fresh account that has never accepted Terms needs its conversation
+      // count anyway; fetch it in parallel with the onboarding profile instead
+      // of waiting in a waterfall behind profile.settled().
+      return tos.status?.ever_accepted === false && !effectiveProfile().finished
     },
     (next) => {
       setNeedsCount(next)
+    }
+  )
+
+  // Warm the conversational consent chunk while the gate finishes deciding so
+  // the consent card paints immediately once the shell hold lifts.
+  let welcomePreloaded = false
+  createEffect(
+    () =>
+      !import.meta.env.VITEST &&
+      !termsAccepted() &&
+      tos.status !== null &&
+      tos.tos !== null,
+    (owed) => {
+      if (!owed || welcomePreloaded) return
+      welcomePreloaded = true
+      void import("./ConversationalWelcome").catch(() => undefined)
     }
   )
   // Self-scoped (personal Main) count; a Space switch cannot change it.
@@ -194,11 +235,35 @@ export default function OnboardingGate() {
         neverAcceptedTerms: !tosAccepted && tos.status?.ever_accepted === false,
         reacceptance: !tosAccepted && tos.status?.ever_accepted === true,
       })
-      return { uid, decision, finished: effective.finished }
+      return {
+        uid,
+        decision,
+        finished: effective.finished,
+        termsAccepted: tosAccepted,
+        steps: effective.steps ?? {},
+      }
     },
     (result) => {
       const decision = result?.decision
       if (!result || !decision || decision.kind === "wait") return
+      const initialConversationalState = (
+        uid: string,
+        mode: "onboarding" | "reconsent",
+        accepted: boolean,
+        finished: boolean,
+        steps: Readonly<Record<string, OnboardingStepResolution>>
+      ) => {
+        if (mode === "reconsent") {
+          return accepted ? null : { uid, reconsent: true as const }
+        }
+        const stage = onboardingStage({
+          inOnboarding: true,
+          consented: accepted,
+          steps,
+          finished,
+        })
+        return stage === "complete" ? null : { uid, stage }
+      }
       const returning = result.uid !== lastResultUid
       lastResultUid = result.uid
       const action = nextGateAction(
@@ -207,6 +272,20 @@ export default function OnboardingGate() {
         conversationalModeFor(decision.kind)
       )
       if (action.kind === "restore") {
+        // Publish the onboarding stage BEFORE mounting the controller, and let
+        // the controller release the shell hold once it has routed to Ditto's
+        // new chat so the first paint of <Shell> is already on the consent
+        // card (never sidebar, chips, other surfaces, or usage paywall).
+        const alreadyMounted = untrack(conversationalUid) === result.uid
+        setConversationalOnboarding(
+          initialConversationalState(
+            result.uid,
+            action.mode,
+            result.termsAccepted,
+            result.finished,
+            result.steps
+          )
+        )
         noteOnboardingGateSettled(result.uid, true)
         setConversationalMode(action.mode)
         setConversationalUid(result.uid)
@@ -214,6 +293,9 @@ export default function OnboardingGate() {
         // account: one the gate fell back to on unreadable flags, before a
         // later fetch answered. Both on screen would ask for consent twice.
         dropWelcome(result.uid)
+        if (alreadyMounted) {
+          publishShellGateOutcome(gateOwner, result.uid, "open")
+        }
         return
       }
       if (action.kind === "ignore") {
@@ -223,31 +305,60 @@ export default function OnboardingGate() {
         // setup must keep it.
         if (clearsStageHintOnRepeat({ returning, finished: result.finished }))
           noteOnboardingGateSettled(result.uid, false)
+        publishShellGateOutcome(
+          gateOwner,
+          result.uid,
+          untrack(welcomes)[result.uid]?.needsTerms ? "modal" : "open"
+        )
         return
       }
       decidedUids.add(result.uid)
-      noteOnboardingGateSettled(result.uid, decision.kind === "conversational")
       const mode = conversationalModeFor(decision.kind)
       if (mode) {
-        // Ditto's own chat is where setup happens: open it, so the welcome
-        // is the first thing on screen rather than Home.
+        // Ditto's own chat is where setup happens: publish its stage BEFORE
+        // mounting the controller, and let its onReady release the shell hold
+        // after openNewChat() so the consent card is the first thing on screen
+        // with no flash of the full shell or composer paywall.
+        setConversationalOnboarding(
+          initialConversationalState(
+            result.uid,
+            mode,
+            result.termsAccepted,
+            result.finished,
+            result.steps
+          )
+        )
+        noteOnboardingGateSettled(result.uid, true)
         setConversationalMode(mode)
         setConversationalUid(result.uid)
       } else if (decision.kind === "onboarding") {
+        noteOnboardingGateSettled(result.uid, false)
         const state: WelcomeState = {
           uid: result.uid,
           needsTerms: decision.needsTerms,
         }
         setWelcomes((prev) => ({ ...prev, [state.uid]: state }))
+        publishShellGateOutcome(
+          gateOwner,
+          result.uid,
+          decision.needsTerms ? "modal" : "open"
+        )
       } else if (decision.kind === "cross-tool") {
+        noteOnboardingGateSettled(result.uid, false)
+        publishShellGateOutcome(gateOwner, result.uid, "redirecting")
         navigate("/onboarding", { replace: true })
       } else if (decision.kind === "terms") {
+        noteOnboardingGateSettled(result.uid, false)
+        publishShellGateOutcome(gateOwner, result.uid, "redirecting")
         navigate(
           `/onboarding?return=${encodeURIComponent(decision.returnTo)}`,
           {
             replace: true,
           }
         )
+      } else {
+        noteOnboardingGateSettled(result.uid, false)
+        publishShellGateOutcome(gateOwner, result.uid, "open")
       }
     }
   )
@@ -268,7 +379,10 @@ export default function OnboardingGate() {
           <Loading fallback={null}>
             <WelcomeGateModal
               needsTerms={state.needsTerms}
-              onClosed={() => dropWelcome(state.uid)}
+              onClosed={() => {
+                dropWelcome(state.uid)
+                publishShellGateOutcome(gateOwner, state.uid, "open")
+              }}
             />
           </Loading>
         )}
@@ -286,6 +400,9 @@ export default function OnboardingGate() {
             mode={conversationalMode()}
             termsAccepted={termsAccepted}
             setupFinished={setupFinished}
+            onReady={(readyUid) =>
+              publishShellGateOutcome(gateOwner, readyUid, "open")
+            }
             steps={() => {
               // A step recorded only in this browser (a failed write) still
               // moves the stage.
@@ -298,3 +415,5 @@ export default function OnboardingGate() {
     </>
   )
 }
+
+Object.assign(OnboardingGate, { [SHELL_ONBOARDING_GATE]: true })

@@ -8,11 +8,10 @@
  *    and its dollar value lands as gamma in the payment key's deposit. The
  *    quote and its 95% minimum come from the backend; only when that request
  *    cannot reach the backend at all is the chain's runtime API asked.
- * 3. Once that is finalized, the payment key signs the fee-free
- *    `spend_gamma(serviceHotkey, 118, spendable)`, and once that is
- *    finalized the backend refresh credits the account. The spendable
- *    amount comes from refresh, which reads the deposit at the finalized
- *    head; the in-browser runtime call is only its fallback.
+ * 3. After successful inclusion, the payment key can sign the fee-free
+ *    spend against the deposit at that block while the mint finalizes.
+ *    Otherwise use the normal finalized read. Only after both finalize
+ *    does the backend refresh confirm credit.
  *
  * If the tab closes between 2 and 3 the deposit keeps its gamma; status
  * shows it as spendable and `finishPendingDeposit` runs step 3 alone.
@@ -60,22 +59,28 @@ export type ChainEndpoint = {
   netuid: number
 }
 
-type TxProgress = () => void
+type TxProgress = (hash?: string) => void
 
 /** What the payment steps need from the chain; faked in tests. */
 export interface ChainGammaChain {
+  mintFee(coldkey: string, mode: "tao" | "stake"): Promise<bigint>
+  /** Withdrawable RAO before the transaction fee, keyed by wallet address. */
+  balances(addresses: string[]): Promise<Map<string, bigint>>
   /**
    * Gamma units a mint of `amountRao` would credit now, from the runtime API.
    * Only a fallback for when the backend quote cannot be reached.
    */
   quote(amountRao: bigint): Promise<bigint>
-  /** The deposit at `hotkey`, or null when there is none (or unreadable). */
-  deposit(hotkey: string): Promise<DepositOnChain | null>
+  /** With a mint block, require an empty parent deposit. Null if absent or unsafe to use. */
+  deposit(hotkey: string, blockHash?: string): Promise<DepositOnChain | null>
   /** Resolves when finalized; `onSubmitted` fires once the wallet signed. */
   mint(
     input: {
       coldkey: string
       signer: WalletTransactionSigner
+      onSigned?: () => void
+      /** Successful inclusion, or null if the node retracts the block. */
+      onIncluded?: (blockHash: string | null) => void
       hotkey: string
       amountRao: bigint
       minAmountOut: bigint
@@ -97,6 +102,7 @@ export interface ChainGammaChain {
     input: {
       coldkey: string
       signer: WalletTransactionSigner
+      onSigned?: () => void
       /** The payment key whose deposit is credited (destination). */
       hotkey: string
       /** The validator hotkey the burned stake is on. */
@@ -181,6 +187,8 @@ export type FinalizedSpend = {
 }
 
 export type PaymentCallbacks = {
+  onSigned?: () => void
+  onSubmitted?: TxProgress
   onPhase?: (phase: PaymentPhase) => void
   /** Fires once a new mint finalizes on chain (clears stale spend tracking for that key). */
   onMintFinalized?: (keyAddress: string) => void
@@ -673,14 +681,11 @@ type SpendableSnapshot = {
   baselineKeyCreditedUnits: bigint
 }
 
-async function spendableNow(
-  deps: PaymentDeps,
-  chain: ChainGammaChain,
+function creditBaseline(
   status: ChainGammaStatus,
-  key: LocalPaymentKey,
-  options: { afterMint: boolean }
-): Promise<SpendableSnapshot> {
-  const fresh = await deps.refresh().catch(() => null)
+  fresh: ChainGammaStatus | null,
+  key: LocalPaymentKey
+) {
   const initialCredited = parseUnitsString(status.creditedUnits) ?? 0n
   const freshCredited = parseUnitsString(fresh?.creditedUnits) ?? 0n
   const baselineCreditedUnits = maxBigInt(initialCredited, freshCredited)
@@ -695,6 +700,22 @@ async function spendableNow(
     freshKeyCredited
   )
 
+  return { baselineCreditedUnits, baselineKeyCreditedUnits }
+}
+
+async function spendableNow(
+  deps: PaymentDeps,
+  chain: ChainGammaChain,
+  status: ChainGammaStatus,
+  key: LocalPaymentKey,
+  options: { afterMint: boolean }
+): Promise<SpendableSnapshot> {
+  const fresh = await deps.refresh().catch(() => null)
+  const { baselineCreditedUnits, baselineKeyCreditedUnits } = creditBaseline(
+    status,
+    fresh,
+    key
+  )
   const live = fresh ? linkedKeyFor(fresh, key)?.deposit : undefined
   const refreshed = live
     ? {
@@ -744,14 +765,19 @@ async function spendOnChain(
   status: ChainGammaStatus,
   key: LocalPaymentKey,
   spendable: SpendableSnapshot,
-  callbacks: PaymentCallbacks
+  callbacks: PaymentCallbacks,
+  submitted?: Promise<ChainGammaError | null>
 ): Promise<FinalizedSpend> {
-  callbacks.onPhase?.("spending")
-  await chain.spend({
-    key,
-    service: status.serviceHotkey!,
-    units: spendable.units,
-  })
+  if (!submitted) callbacks.onPhase?.("spending")
+  if (submitted) {
+    const failure = await submitted
+    if (failure) throw failure
+  } else
+    await chain.spend({
+      key,
+      service: status.serviceHotkey!,
+      units: spendable.units,
+    })
   const now = deps.now ?? Date.now
   const finalizedSpend: FinalizedSpend = {
     keyAddress: key.address,
@@ -858,6 +884,7 @@ export async function payWithTao(
     status: ChainGammaStatus
     account: WalletAccount
     amountRao: bigint
+    reviewedMinimum?: bigint
   },
   onPhaseOrCallbacks: PaymentPhaseInput,
   deps: PaymentDeps = defaultPaymentDeps
@@ -881,6 +908,12 @@ export async function payWithTao(
       { kind: "tao", amountRao: input.amountRao },
       chainFor
     )
+    if (
+      input.reviewedMinimum !== undefined &&
+      quote.minGammaUnits < input.reviewedMinimum
+    ) {
+      throw new ChainGammaError("chain_gamma_quote_failed")
+    }
     const key = await deps.loadOrCreateKey(input.uid)
     if (!linkedKeyFor(status, key)) {
       callbacks.onPhase?.("linking")
@@ -888,29 +921,118 @@ export async function payWithTao(
     }
     const signer = await deps.transactionSigner(input.account)
     const connected = await chainFor()
+    callbacks.signal?.throwIfAborted()
     callbacks.onPhase?.("wallet")
-    await connected.mint(
-      {
-        coldkey: input.account.address,
-        signer,
-        hotkey: key.address,
-        amountRao: input.amountRao,
-        minAmountOut: quote.minGammaUnits,
-      },
-      () => callbacks.onPhase?.("minting")
-    )
-    callbacks.onMintFinalized?.(key.address)
-    callbacks.onPhase?.("minted")
-    const spendable = await spendableNow(deps, connected, status, key, {
-      afterMint: true,
-    })
+    // Never retry a submitted spend automatically, even if the node loses
+    // its subscription. Finish can recover any remaining finalized deposit.
+    const early: {
+      spend?: {
+        snapshot: SpendableSnapshot
+        settled: Promise<ChainGammaError | null>
+      }
+    } = {}
+    let sawInclusion = false
+    let watching = true
+    let inclusion: string | null = null
+    const prepare = async (block: string) => {
+      const deposit = await connected.deposit(key.address, block)
+      if (
+        !deposit ||
+        deposit.balance < quote.minGammaUnits ||
+        deposit.spendable !== deposit.balance ||
+        deposit.balance <= 0n
+      )
+        return
+      if (!watching || inclusion !== block) return
+      const fresh = await deps.refresh()
+      if (!watching || inclusion !== block || early.spend) return
+      const units = deposit.balance
+      const snapshot = {
+        units,
+        balance: units,
+        ...creditBaseline(status, fresh, key),
+      }
+      early.spend = {
+        snapshot,
+        settled: connected
+          .spend({ key, service: status.serviceHotkey!, units })
+          .then(
+            () => null,
+            (error: unknown) =>
+              error instanceof ChainGammaError &&
+              error.code === "chain_gamma_key_missing"
+                ? error
+                : new ChainGammaError("chain_gamma_tx_pending")
+          ),
+      }
+    }
+    let mintFinalized = false
+    try {
+      await connected.mint(
+        {
+          coldkey: input.account.address,
+          signer,
+          onSigned: callbacks.onSigned,
+          onIncluded(block) {
+            if (!watching || early.spend || inclusion === block) return
+            inclusion = block
+            if (block) sawInclusion = true
+            if (block)
+              void prepare(block).catch(() => {
+                // Optional read failed. Fall back to the finalized path.
+              })
+          },
+          hotkey: key.address,
+          amountRao: input.amountRao,
+          minAmountOut: quote.minGammaUnits,
+        },
+        (hash) => {
+          callbacks.onSubmitted?.(hash)
+          callbacks.onPhase?.("minting")
+        }
+      )
+      mintFinalized = true
+    } catch (error) {
+      // A finalized spend is independently reconcilable even when the
+      // node loses the mint subscription. Never claim mint finality here.
+      const failure = await early.spend?.settled
+      if (failure?.code === "chain_gamma_tx_pending") throw failure
+      if (failure !== null) {
+        // No spend was signed. A lost mint subscription after inclusion
+        // still needs recovery, even when the spend key was missing.
+        if (
+          !sawInclusion ||
+          (error instanceof ChainGammaError &&
+            [
+              "chain_gamma_tx_dropped",
+              "chain_gamma_tx_failed",
+              "chain_gamma_insufficient_balance",
+              "chain_gamma_wallet_timeout",
+            ].includes(error.code))
+        )
+          throw error
+        throw new ChainGammaError("chain_gamma_tx_pending")
+      }
+    } finally {
+      watching = false
+    }
+    if (mintFinalized) {
+      callbacks.onMintFinalized?.(key.address)
+      callbacks.onPhase?.("minted")
+    }
+    const spendable =
+      early.spend?.snapshot ??
+      (await spendableNow(deps, connected, status, key, {
+        afterMint: true,
+      }))
     finalizedSpend = await spendOnChain(
       deps,
       connected,
       status,
       key,
       spendable,
-      callbacks
+      callbacks,
+      early.spend?.settled
     )
   } finally {
     await (chain as ChainGammaChain | null)?.disconnect()
@@ -944,6 +1066,7 @@ export async function payWithStake(
     account: WalletAccount
     originHotkey: string
     amountAlpha: bigint
+    reviewedMinimum?: bigint
   },
   onPhaseOrCallbacks: PaymentPhaseInput,
   deps: PaymentDeps = defaultPaymentDeps
@@ -972,6 +1095,11 @@ export async function payWithStake(
       { kind: "stake", amountAlpha: input.amountAlpha },
       chainFor
     )
+    if (
+      input.reviewedMinimum !== undefined &&
+      quote.minGammaUnits < input.reviewedMinimum
+    )
+      throw new ChainGammaError("chain_gamma_quote_failed")
     const key = await deps.loadOrCreateKey(input.uid)
     if (sameWalletKey(key.address, input.originHotkey)) {
       throw new ChainGammaError("chain_gamma_stake_origin_invalid")
@@ -993,17 +1121,22 @@ export async function payWithStake(
       await deps.linkKey(key)
     }
     const signer = await deps.transactionSigner(input.account)
+    callbacks.signal?.throwIfAborted()
     callbacks.onPhase?.("wallet")
     await connected.mintWithStake(
       {
         coldkey: input.account.address,
         signer,
+        onSigned: callbacks.onSigned,
         hotkey: key.address,
         originHotkey: position.hotkey,
         amountAlpha: input.amountAlpha,
         minAmountOut: quote.minGammaUnits,
       },
-      () => callbacks.onPhase?.("minting")
+      (hash) => {
+        callbacks.onSubmitted?.(hash)
+        callbacks.onPhase?.("minting")
+      }
     )
     callbacks.onMintFinalized?.(key.address)
     callbacks.onPhase?.("minted")
@@ -1087,7 +1220,10 @@ export function createQuoter(
   return {
     quote: (source: MintSource): Promise<ChainGammaQuote> =>
       quoteMint(deps, source, chainFor),
-    /** The coldkey's SN118 positions, over the same lazy connection. */
+    mintFee: async (coldkey: string, mode: "tao" | "stake") =>
+      (await chainFor()).mintFee(coldkey, mode),
+    balances: async (addresses: string[]) =>
+      (await chainFor()).balances(addresses),
     stakePositions: async (
       coldkey: string,
       excludeHotkeys: readonly string[]

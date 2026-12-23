@@ -50,6 +50,12 @@ export const AppResponseSchema = z.object({
   // Handle-namespaced, renameable slug (GitHub-repo style). Falls back to appID
   // server-side when unset, so it's always addressable.
   slug: z.string().optional().default(""),
+  // Canonical ?graph= alias returned by POST /api/v5/graphs (appID for personal
+  // spaces, canonical org/path for team company spaces).
+  alias: z.string().optional(),
+  kgID: z.string().optional(),
+  description: z.string().optional(),
+  mainAgentID: z.string().optional(),
   enabled: z.boolean().optional().default(false),
   archived: z.boolean().optional().default(false),
   // 'app' = a full developer app (shown in My apps); 'graph' = a lightweight
@@ -59,6 +65,8 @@ export const AppResponseSchema = z.object({
   // The app that owns this graph (empty = standalone). Lets one app own many
   // graphs; the Graphs UI groups children under their parent app.
   parentAppID: z.string().optional().default(""),
+  parentGroupId: z.string().optional(),
+  ownerCompanyID: z.string().optional(),
   createdAt: z.string().optional().default(""),
 })
 export type AppResponse = z.infer<typeof AppResponseSchema>
@@ -106,20 +114,33 @@ export function listGraphs(): Promise<
 export function createDedicatedGraph(
   name: string,
   opts?: {
+    description?: string
+    parent?: string
     parentAppID?: string
     parentGroupId?: string
     companyId?: string
+    ownersOnly?: boolean
+    metadata?: Record<string, unknown>
   }
 ): Promise<Result<AppResponse>> {
-  return fetchDittoAPI("/api/v5/graphs", AppResponseSchema, {
-    method: "POST",
-    body: {
-      name,
-      ...(opts?.parentAppID ? { parentAppID: opts.parentAppID } : {}),
-      ...(opts?.parentGroupId ? { parentGroupId: opts.parentGroupId } : {}),
-      ...(opts?.companyId ? { companyId: opts.companyId } : {}),
-    },
-  })
+  return fetchDittoAPI(
+    opts?.ownersOnly ? "/api/v5/graphs/owners-only" : "/api/v5/graphs",
+    AppResponseSchema,
+    {
+      method: "POST",
+      body: {
+        name,
+        ...(opts?.description ? { description: opts.description } : {}),
+        ...(opts?.parent ? { parent: opts.parent } : {}),
+        ...(opts?.parentAppID ? { parentAppID: opts.parentAppID } : {}),
+        ...(opts?.parentGroupId ? { parentGroupId: opts.parentGroupId } : {}),
+        ...(opts?.companyId ? { companyId: opts.companyId } : {}),
+        ...(opts?.metadata && Object.keys(opts.metadata).length > 0
+          ? { metadata: opts.metadata }
+          : {}),
+      },
+    }
+  )
 }
 
 // ===== company-owned graphs =====

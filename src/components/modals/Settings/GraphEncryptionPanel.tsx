@@ -54,7 +54,10 @@ export function memoryEncryptionStatus(
   return "done"
 }
 
-export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
+export function GraphEncryptionPanel(props: {
+  kg: Accessor<string>
+  managedBySovereign?: boolean
+}) {
   const t = useT()
   const { locale } = useAppLocale()
   const query = useGraphEncryption(props.kg)
@@ -123,21 +126,32 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
     const s = state()
     return s ? memoryEncryptionStatus(s) : "off"
   }
+  let panel: HTMLElement | undefined
+  createEffect(
+    () => query.isError || status() !== "off",
+    (active) => {
+      const disclosure = panel?.closest<HTMLDetailsElement>(
+        "details[data-space-protection]"
+      )
+      if (active && disclosure) disclosure.open = true
+    }
+  )
   const needsVault = (s: GraphEncryption) =>
     s.unifiedEncryptionAvailable === true &&
     s.enableBlockedReason === "vault_not_configured"
   const canStart = (s: GraphEncryption) =>
+    !props.managedBySovereign &&
     s.unifiedEncryptionAvailable === true &&
     (s.canEnableEncryption === true || needsVault(s))
-  const actionLabel = () => t(msg("Encrypt my memories"))
+  const actionLabel = () => t(msg("Add Space protection"))
   const statusLabel = () =>
     ({
-      off: t(msg("Not encrypted")),
-      partial: t(msg("Not fully encrypted")),
+      off: t(msg("Standard protection")),
+      partial: t(msg("Setup incomplete")),
       working: t(msg("Encrypting…")),
       attention: t(msg("Needs attention")),
       decrypting: t(msg("Decrypting…")),
-      done: t(msg("Encrypted")),
+      done: t(msg("Extra protection on")),
     })[status()]
   const submit = (pass: string, kgID: string) => {
     if (disposed || kgID !== props.kg() || !pass || enable.isPending) return
@@ -201,6 +215,9 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
 
   return (
     <section
+      ref={(element) => {
+        panel = element
+      }}
       aria-labelledby={headingID}
       class="space-y-3 rounded-xl border border-border bg-card p-4 sm:p-5"
       data-testid="memory-encryption-settings"
@@ -211,7 +228,7 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
           class="flex items-center gap-2 text-base font-semibold"
         >
           <Lock class="size-4" aria-hidden="true" />
-          <T>Protect your memories</T>
+          <T>Cloud encryption for this Space</T>
         </h3>
         <Show when={state() && !query.isError}>
           <span
@@ -238,12 +255,15 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
         <Show
           when={boundWallet() || hasWalletIdentity()}
           fallback={
-            <T>Keep your saved memories protected with a passphrase.</T>
+            <T>
+              Use a passphrase for an additional layer of protection. Ditto can
+              still use these memories for cloud answers.
+            </T>
           }
         >
           <T>
-            Keep your saved memories protected with your TAO wallet or a
-            passphrase.
+            Use your TAO wallet or a passphrase for additional protection. Ditto
+            can still use these memories for cloud answers.
           </T>
         </Show>
       </p>
@@ -385,6 +405,7 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
             </Show>
             <Show
               when={
+                !props.managedBySovereign &&
                 !draft() &&
                 status() !== "done" &&
                 status() !== "working" &&
@@ -492,7 +513,7 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
             <p id={consentID} class="text-sm text-muted-foreground">
               <T>
                 Search by meaning still works. Keyword search will be
-                unavailable. Encryption can't be turned off from the app.
+                unavailable. You can’t remove this extra protection in the app.
               </T>
             </p>
             <Show
@@ -534,7 +555,7 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
                           disabled={!passphrase() || enable.isPending}
                           aria-busy={enable.isPending ? "true" : "false"}
                         >
-                          <T>Encrypt my memories</T>
+                          <T>Add Space protection</T>
                         </Button>
                         <Show when={boundWallet()}>
                           <Button

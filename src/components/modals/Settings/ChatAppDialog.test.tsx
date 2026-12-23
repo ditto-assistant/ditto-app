@@ -425,6 +425,7 @@ describe("ChatAppDialog connection diagnostics", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Reconnect WhatsApp" }))
     flush()
+    expect(screen.getByText(/or ban your account/)).toBeVisible()
     expect(
       screen.queryByRole("button", { name: "Reconnect WhatsApp" })
     ).toBeNull()
@@ -521,7 +522,7 @@ describe("ChatAppDialog connection diagnostics", () => {
       screen.queryByText(/Using the Ditto bot in this app requires a paid plan/)
     ).toBeNull()
   })
-  it("does not upsell a paid bot for an app that has no bot", () => {
+  it("offers Telegram bot setup separately from personal account diagnostics", () => {
     render(() => (
       <ChatAppDialog
         app={makeApp(makeConnection())}
@@ -532,7 +533,7 @@ describe("ChatAppDialog connection diagnostics", () => {
       />
     ))
     expect(
-      screen.getByText(/Ditto doesn't have a bot for this app yet/)
+      screen.getByRole("button", { name: "Set up or manage bots" })
     ).toBeTruthy()
     expect(
       screen.queryByText(/Using the Ditto bot in this app requires a paid plan/)

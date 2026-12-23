@@ -1,3 +1,10 @@
+import { SendPresentationSchema } from "@/api/sendPresentation"
+import { EmailSendApproval } from "./EmailSendApproval"
+import {
+  type TelegramCardState,
+  TelegramSendApproval,
+} from "./TelegramSendApproval"
+import { SendProgress } from "./SendProgress"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import {
   cleanup,
@@ -6,17 +13,22 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import { flush, Loading } from "solid-js"
+import { createSignal, flush, Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ToolApproval } from "@/api/chatToolApprovals"
 import { clearHydratedChatCardStates } from "@/lib/chatCardState"
 import { clearAllGenUIDrafts, genUIDraftFor } from "@/lib/genUIDrafts"
+import { ToolApprovalCard } from "./ToolApprovalCard"
 import {
   parseToolApprovalProposal,
-  ToolApprovalCard,
   type ToolApprovalProposal,
-} from "./ToolApprovalCard"
+} from "./toolApprovalCardProtocol"
 
+const content = vi.hoisted(() => vi.fn())
+vi.mock("@/api/agentArtifacts", async (original) => ({
+  ...(await original<typeof import("@/api/agentArtifacts")>()),
+  fetchAgentArtifactContent: content,
+}))
 const api = vi.hoisted(() => ({
   get: vi.fn(),
   approve: vi.fn(),
@@ -290,6 +302,159 @@ describe("Bespoke chat approval cards across all 7 chat apps", () => {
     clearAllGenUIDrafts()
   })
 
+  it("reviews seven destinations without dispatching or replaying decisions", async () => {
+    const app = ALL_CHAT_APPS[0]!
+    const rows = Array.from({ length: 7 }, (_, index) =>
+      makeRow(
+        { ...app, recipient: "#room-" + index },
+        { id: "approval-chat-" + index }
+      )
+    )
+    api.get.mockImplementation(async (url: string) =>
+      rows.find((row) => url.includes(row.id))
+    )
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <Loading>
+          <SendProgress>
+            {rows.map((row) => {
+              const proposal = envelope(app.toolName, app.args)
+              return (
+                <ToolApprovalCard
+                  proposal={{
+                    ...proposal,
+                    spec: { ...proposal.spec, approvalId: row.id },
+                  }}
+                />
+              )
+            })}
+          </SendProgress>
+        </Loading>
+      </QueryClientProvider>
+    ))
+    const next = await screen.findByRole("button", { name: "Next pending" })
+    await screen.findByText("7 pending")
+    const picker = screen.getByRole("combobox", { name: "Review destination" })
+    expect(screen.getAllByRole("textbox")).toHaveLength(1)
+    expect(screen.getByRole("heading", { name: "#room-0" })).toBeVisible()
+    fireEvent.input(screen.getByRole("textbox"), {
+      target: { value: "Only room zero" },
+    })
+    fireEvent.click(next)
+    flush()
+    await waitFor(() =>
+      expect(document.activeElement).toHaveTextContent("#room-1")
+    )
+    expect(screen.getByRole("heading", { name: "#room-1" })).toBeVisible()
+    expect(screen.getByRole("textbox")).toHaveValue(app.draftText)
+    expect(api.approve).not.toHaveBeenCalled()
+    expect(api.reject).not.toHaveBeenCalled()
+    const send = screen.getByRole("button", { name: "Send" })
+    rows[1] = { ...rows[1]!, status: "applied", result: app.appliedResult }
+    api.approve.mockResolvedValue({ ok: rows[1] })
+    fireEvent.click(send, { detail: 1 })
+    fireEvent.click(send, { detail: 2 })
+    await screen.findByText("1 completed")
+    expect(screen.getByRole("heading", { name: "#room-2" })).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Send" }), { detail: 1 })
+    fireEvent.click(screen.getByRole("button", { name: "Don't send" }), {
+      detail: 1,
+    })
+    expect(api.approve).toHaveBeenCalledTimes(1)
+    expect(api.reject).not.toHaveBeenCalled()
+    fireEvent.change(picker, { target: { value: "0" } })
+    flush()
+    expect(screen.getByRole("textbox")).toHaveValue("Only room zero")
+    rows[0] = { ...rows[0]!, status: "rejected" }
+    api.reject.mockResolvedValue({ ok: rows[0] })
+    fireEvent.click(screen.getByRole("button", { name: "Don't send" }), {
+      detail: 1,
+      clientX: 100,
+    })
+    await screen.findByText("1 skipped")
+    await screen.findByText("5 pending")
+    expect(screen.getByRole("heading", { name: "#room-2" })).toBeVisible()
+    expect(api.approve).toHaveBeenCalledTimes(1)
+    expect(api.reject).toHaveBeenCalledTimes(1)
+    rows[2] = { ...rows[2]!, status: "failed" }
+    api.approve.mockResolvedValue({ ok: rows[2] })
+    fireEvent.click(screen.getByRole("button", { name: "Send" }))
+    await screen.findByText("1 failed")
+    expect(screen.getByRole("heading", { name: "#room-2" })).toBeVisible()
+    expect(screen.getByRole("combobox")).toHaveValue("2")
+  })
+
+  it("groups email and chat, keeps failures visible, and reopens a settled receipt", async () => {
+    const [chat, setChat] = createSignal<TelegramCardState>("pending")
+    const [email, setEmail] = createSignal<TelegramCardState>("pending")
+    const common = {
+      decisionError: () => "",
+      onDiscard: vi.fn(),
+      onSend: vi.fn(),
+      setDraft: vi.fn(),
+      onReload: vi.fn(),
+      setStatusRef: vi.fn(),
+    }
+    render(() => (
+      <SendProgress>
+        <TelegramSendApproval
+          {...common}
+          approvalId="chat"
+          state={chat}
+          provider="discord"
+          presentation={() => makeRow(ALL_CHAT_APPS[0]!).presentation!}
+          draft={() => undefined}
+          placeholderText={() => ""}
+          result={() => undefined}
+        />
+        <EmailSendApproval
+          {...common}
+          approvalId="email"
+          state={email}
+          presentation={() => ({
+            kind: "email_send",
+            provider: "gmail",
+            sender: "me@example.com",
+            to: ["sam@example.com"],
+            subject: "Plans",
+            body: "Hi Sam",
+            hasSubject: true,
+            editable: true,
+            editableFields: ["body"],
+          })}
+          draft={() => ({})}
+          outcome={() => "sent"}
+        />
+      </SendProgress>
+    ))
+    await screen.findByText("2 pending")
+    setChat("failed")
+    flush()
+    expect(screen.getByText("1 failed")).toBeVisible()
+    expect(screen.getByRole("heading", { name: "#releases" })).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Next pending" }))
+    flush()
+    expect(screen.getByRole("heading", { name: "Plans" })).toBeVisible()
+    setEmail("applied")
+    flush()
+    expect(screen.getByRole("heading", { name: "#releases" })).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Collapse" }))
+    flush()
+    expect(screen.queryByRole("combobox")).toBeNull()
+    setChat("rejected")
+    flush()
+    expect(screen.getByText("1 completed")).toBeVisible()
+    expect(screen.getByText("1 skipped")).toBeVisible()
+    expect(screen.queryByRole("combobox")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Review messages" }))
+    flush()
+    expect(screen.getByRole("combobox")).toBeVisible()
+    expect(common.onSend).not.toHaveBeenCalled()
+  })
+
   for (const app of ALL_CHAT_APPS) {
     describe(app.appName, () => {
       it("renders destination and editable text, edits then sends only exact edited text, and stays tap-only", async () => {
@@ -431,6 +596,56 @@ describe("Bespoke chat approval cards across all 7 chat apps", () => {
       })
     })
   }
+
+  it.each([3, 4])(
+    "checks the held revision before previewing Discord files (response %i)",
+    async (revision) => {
+      const discord = ALL_CHAT_APPS[0]
+      const row = makeRow(discord, {
+        arguments: {
+          artifacts: [{ artifact_id: "logo", agent_id: "brand", revision: 3 }],
+        },
+      })
+      row.presentation = SendPresentationSchema.parse({
+        ...row.presentation,
+        attachments: 2,
+        attachmentFiles: [
+          {
+            artifactId: "logo",
+            name: "logo.png",
+            contentType: "image/png",
+            revision: 3,
+            sizeBytes: 128,
+            resolved: true,
+          },
+          { name: "", contentType: "", sizeBytes: 0, resolved: false },
+        ],
+      })
+      api.get.mockResolvedValue(row)
+      content.mockResolvedValue(
+        new Response("bytes", {
+          headers: {
+            "X-Artifact-Revision": String(revision),
+            "Content-Type": "image/png",
+          },
+        })
+      )
+      renderCard(envelope(discord.toolName, discord.args))
+      fireEvent.click(await screen.findByRole("button", { name: /logo.png/ }))
+      flush()
+      expect(content).toHaveBeenCalledWith("brand", "logo", expect.anything())
+      if (revision === 3)
+        expect(
+          await screen.findByRole("img", { name: "logo.png" })
+        ).toBeVisible()
+      else expect(await screen.findByText(/file has changed/i)).toBeVisible()
+      fireEvent.click(screen.getByRole("button", { name: /logo.png/ }))
+      flush()
+      expect(screen.queryByRole("img", { name: "logo.png" })).toBeNull()
+      expect(api.approve).not.toHaveBeenCalled()
+      expect(api.reject).not.toHaveBeenCalled()
+    }
+  )
 
   it("distinguishes literal Discord names from real mentions", async () => {
     const discord = ALL_CHAT_APPS[0]

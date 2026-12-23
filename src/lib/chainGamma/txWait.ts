@@ -14,6 +14,7 @@ export const TX_DEADLINE_MS = 10 * 60_000
 
 /** The parts of `SubmittableResult` this reads. */
 export type TxResult = {
+  txHash?: { toHex(): string }
   status: {
     type: string
     isReady: boolean
@@ -61,8 +62,9 @@ export function sendUntilFinalized<R extends TxResult>(
     deadline: TxDeadline
   ) => Promise<() => void>,
   options: {
-    onSubmitted?: () => void
+    onSubmitted?: (hash?: string) => void
     describeFailure: (result: R) => string
+    funding?: "tao" | "stake"
     timeoutMs?: number
     /** The extrinsic is signed as soon as `send` runs (a local key). */
     signed?: boolean
@@ -110,14 +112,19 @@ export function sendUntilFinalized<R extends TxResult>(
           (status.isReady || status.isBroadcast || status.isInBlock)
         ) {
           announced = true
-          options.onSubmitted?.()
+          options.onSubmitted?.(result.txHash?.toHex())
         }
         if (result.dispatchError) {
+          const detail = options.describeFailure(result)
           finish(() =>
             reject(
               new ChainGammaError(
-                "chain_gamma_tx_failed",
-                options.describeFailure(result)
+                /^subtensorModule[.]NotEnoughBalanceToStake$/i.test(detail)
+                  ? options.funding === "stake"
+                    ? "chain_gamma_stake_too_low"
+                    : "chain_gamma_insufficient_balance"
+                  : "chain_gamma_tx_failed",
+                detail
               )
             )
           )

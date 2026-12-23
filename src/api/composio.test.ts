@@ -262,3 +262,40 @@ describe("Composio API", () => {
     )
   })
 })
+
+it.each(["yes", "skip"] as const)(
+  "carries the Gmail choice %s on completion",
+  async (gmailScan) => {
+    await completeComposioConnection("u1", "gmail", "ca-origin", {
+      threadId: "main",
+      kgID: "",
+      gmailScan,
+    })
+    expect(fetchDittoAPI).toHaveBeenCalledWith(
+      "/api/v2/users/u1/composio/apps/gmail/connections/ca-origin/complete?replyThreadId=main&replyKG=&gmailScan=" +
+        gmailScan,
+      expect.anything(),
+      { method: "POST" }
+    )
+  }
+)
+it.each([
+  ["gmail", "gmailScan"],
+  ["googlecalendar", "calendarScan"],
+])("sends %s scan consent only on Go", async (slug, key) => {
+  const target = { threadId: "main", kgID: "" }
+  const base =
+    "/api/v2/users/u1/composio/apps/" +
+    slug +
+    "/connections/ca/complete?replyThreadId=main&replyKG="
+  await completeComposioConnection("u1", slug, "ca", target)
+  expect(fetchDittoAPI).toHaveBeenLastCalledWith(base, expect.anything(), {
+    method: "POST",
+  })
+  await completeComposioConnection("u1", slug, "ca", target, "yes")
+  expect(fetchDittoAPI).toHaveBeenLastCalledWith(
+    base + "&" + key + "=yes",
+    expect.anything(),
+    { method: "POST" }
+  )
+})

@@ -17,6 +17,7 @@ import {
   localSessionID,
   type LocalStatus,
 } from "./local-chat-model"
+import { observeDiscordHealth } from "./discord-health"
 import { touchLocalChatForSync } from "./chat-sync"
 export { isLocalSessionID, localServiceName, localServices }
 export const bridge = () =>
@@ -615,6 +616,7 @@ export function initializeLocalChannels() {
   // Opening the shared app must not restore provider credentials implicitly.
   // Managing a local service is the first explicit native account access.
   unsubscribeChannelEvents = currentBridge.onChannelEvent((event) => {
+    observeDiscordHealth(event)
     const eventAccountId = event.accountId || event.data?.accountId || ""
     if (event.event === "access.changed") {
       // A grant changed or the active Ditto account switched (machine-level
@@ -830,11 +832,20 @@ export function localConnection(session: Session): Connection | null {
   const shortLabel = localAccountShortLabel(matchedAccount)
   const deviceNoun =
     selection.service === "googlemessages" ? "this computer" : "this Mac"
-  const sendHint = !canSendLocally(selection)
-    ? `This ${localServiceName(selection.service)} group is read-only on ${deviceNoun}`
-    : connected.length > 1 && shortLabel
-      ? `Sends as ${shortLabel} from ${deviceNoun}`
-      : `Sends as you from ${deviceNoun}`
+  const canSend = canSendLocally(selection, status)
+  const sendHint = !canSend
+    ? selection.service === "googlemessages"
+      ? "Read-only access to recent texts. Attachments are unavailable."
+      : `This ${localServiceName(selection.service)} group is read-only on ${deviceNoun}`
+    : selection.service === "googlemessages" &&
+        (status?.pairingMethod === "web" ||
+          selection.conversation.pairingMethod === "web")
+      ? status?.sendInDitto
+        ? "Text only. Sends from Ditto."
+        : "Text only. Confirm each send or enable sending in Account."
+      : connected.length > 1 && shortLabel
+        ? `Sends as ${shortLabel} from ${deviceNoun}`
+        : `Sends as you from ${deviceNoun}`
   return {
     id: targetAccountId
       ? `desktop-local:${selection.service}:${targetAccountId}`
@@ -851,7 +862,7 @@ export function localConnection(session: Session): Connection | null {
     isCatchingUp: false,
     lastError: "",
     capabilities: {
-      canSend: accountConnected && canSendLocally(selection),
+      canSend: accountConnected && canSend,
       canSendTyping: selection.service === "discord" && accountConnected,
       sendHint,
       sendMode: "user",

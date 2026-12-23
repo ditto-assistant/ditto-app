@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find agents while sources load",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Choose a local agent sooner",
+          "description": "In Ditto Desktop, local agents are available in the mention picker while connected sources load. The picker keeps options steady as results arrive and reserves space until the catalog is ready."
+        }
+      ]
+    }
+  ]
+}

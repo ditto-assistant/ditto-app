@@ -67,6 +67,8 @@ import {
 } from "@/lib/pendingMessageDeletes"
 import {
   COLLAPSE_AFTER_PAGES,
+  markViewportFill,
+  retainedHeadPages,
   retainHeadsOfUnwatchedFeeds,
   retainNewestPages,
   SETTLED_FEED_PAGES,
@@ -111,6 +113,14 @@ import type { JSX } from "@solidjs/web"
 const CONVERSATION_STALE_TIME_SOCKET_MS = 30 * 60 * 1000
 const CONVERSATION_STALE_TIME_POLLING_MS = 5 * 60 * 1000
 const CONVERSATION_GC_TIME_MS = 24 * 60 * 60 * 1000
+// The chat socket parks itself whenever the tab is hidden and redials on
+// return. A gap shorter than this leaves an open conversation "live": its
+// refresh runs without announcing that newer messages are loading.
+const CONVERSATION_LIVE_GAP_MS = 30 * 1000
+// Rows a history read asks for by default (see fetchConversationHistoryPage).
+const CONVERSATION_PAGE_SIZE = 5
+// Older cached pages a refresh reads alongside the head.
+const CONVERSATION_READ_AHEAD_PAGES = 3
 let anonymousRemoteStreamSequence = 0
 
 /** What an optimistic row carries beyond its content. */
@@ -488,13 +498,20 @@ interface ConversationContextType {
   isFetchingNextPage: Accessor<boolean>
   /** Any conversation request is in flight. */
   isFetching: Accessor<boolean>
+  /**
+   * The feed on screen may be missing newer messages and a request for them is
+   * in flight: it was just opened from cache, or this device was out of touch
+   * for a while. False for the routine background refreshes of a conversation
+   * the reader already has open and current.
+   */
+  isCatchingUp: Accessor<boolean>
   /** Has more pages to load (cached or from server) */
   hasNextPage: Accessor<boolean>
   /** Has cached pages not yet revealed (progressive reveal) */
   hasUnrevealedPages: Accessor<boolean>
   fetchNextPage: () => Promise<void>
   /** Automatic paging must not cancel an in-flight conversation refresh. */
-  fetchNextPageIfIdle: () => Promise<boolean>
+  fetchNextPageIfIdle: (underfill?: boolean) => Promise<boolean>
   /**
    * The reader left before the older page arrived: abort that request and
    * keep the pages already held. A head refresh is never cancelled here.
@@ -1101,7 +1118,20 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
   type BodyEvidence = { kind: "read"; sequence: number } | { kind: "manual" }
   let bodyEvidence = new WeakMap<object, WeakMap<object, BodyEvidence>>()
-  let pageReadAttempts = new WeakMap<object, Map<string, number>>()
+  type PageReadAttempt = {
+    sequences: Map<string, number>
+    headToken?: string
+    /** Older pages requested alongside the head, by cursor. */
+    ahead?: Map<
+      string,
+      {
+        size?: number
+        sequence: number
+        page: ReturnType<typeof fetchConversationHistoryPage>
+      }
+    >
+  }
+  let pageReadAttempts = new WeakMap<object, PageReadAttempt>()
   let contentObservations = new WeakMap<
     object,
     { scope: string; output: string; sequence: number }
@@ -1698,6 +1728,34 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     })
   )
 
+  const [selectedReadBodyProofKey, setSelectedReadBodyProofKey] =
+    createSignal("")
+  // Bind a read token to this exact fetch attempt. A later token, a
+  // cancelled request, or a manual cache write cannot prove a body read.
+  const selectedUnread = (key: readonly unknown[]) => {
+    const uid = user()?.uid
+    const graph = activeKgID()
+    const session = currentConversationSessionId()
+    if (
+      !uid ||
+      graph === undefined ||
+      key[1] !== uid ||
+      key[2] !== graph ||
+      key[3] !== session ||
+      key[4] !== conversationKeys.list(uid, graph, session)[4]
+    )
+      return
+    const state = selectedReadState()
+    if (
+      state?.sessionId !== session ||
+      (!state.unread && !state.unreadMessages)
+    )
+      return
+    return {
+      token: `${uid}\u0000${graph}\u0000${session}\u0000${state.readToken}`,
+      count: Math.max(1, state.unreadMessages),
+    }
+  }
   const unsubscribeRecoveryReads = queryClient
     .getQueryCache()
     .subscribe((event) => {
@@ -1713,7 +1771,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       )
         return
       if (event.action.type === "fetch") {
-        pageReadAttempts.set(event.query, new Map())
+        pageReadAttempts.set(event.query, { sequences: new Map() })
         return
       }
       if (event.action.type === "error") {
@@ -1729,7 +1787,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       if (!evidence) bodyEvidence.set(event.query, (evidence = new WeakMap()))
       for (const [index, page] of (data?.pages ?? []).entries()) {
         const sequence = !event.action.manual
-          ? attempts?.get(JSON.stringify(data?.pageParams[index] ?? ""))
+          ? attempts?.sequences.get(
+              JSON.stringify(data?.pageParams[index] ?? "")
+            )
           : undefined
         for (const row of page.items) {
           if (sequence !== undefined)
@@ -1745,6 +1805,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       // Recovery admission still requires a post-completion head commit;
       // tail page observations above do not qualify it.
       if (event.action.manual || event.query.state.fetchMeta?.fetchMore) return
+      const token = attempts?.headToken
+      if (token && token === untrack(() => selectedUnread(queryKey)?.token)) {
+        setSelectedReadBodyProofKey(token)
+      }
       const streamKey = getConversationStreamKey(
         String(queryKey[3]),
         String(queryKey[2])
@@ -1781,7 +1845,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const live =
       streamingStore.bySession[getConversationStreamKey(sessionID, graphID)]
     if (live?.pendingMessageId) observeStreamContent(live)
-    const readSequence = ++conversationReadSequence
+    let readSequence = ++conversationReadSequence
     const queryKey = conversationKeys.list(
       uid,
       graphID,
@@ -1822,6 +1886,83 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         : !cursor
           ? conversationRefreshBoundary(previous, 0)
           : undefined
+    // Keep a compact head aligned with its older pages on refresh. Expanding
+    // it to five shifts page boundaries and can move the reader mid-scroll.
+    const compactHead =
+      sessionID !== "main" &&
+      !cursor &&
+      ((!through && !previous?.pages.length) ||
+        (previous &&
+          previous.pages.length > 1 &&
+          previous.pages[0].items.length === 1))
+    const unread = !cursor ? untrack(() => selectedUnread(queryKey)) : undefined
+    const cachedSize = previous?.pages[0]?.items.length ?? 0
+    const head =
+      !cursor && through && previous && previous.pages.length > 1
+        ? previous.pages[0].items
+        : undefined
+    let refreshSize =
+      through && !cursor && cachedSize
+        ? Math.max(
+            head && sessionID !== "main" ? 1 : 5,
+            cachedSize + (unread?.count ?? 0)
+          )
+        : typeof param === "object" && param
+          ? param.refreshSize
+          : undefined
+    // An infinite query refreshes its pages one after another and commits them
+    // together, so each older cached page held the newest message back by a
+    // round trip. A page's cursor is the last row of the page before it, and a
+    // refresh keeps those boundaries, so the head's request also starts the
+    // older ones. A page whose boundary moved after all is read in order.
+    const startReadAhead = (reads: PageReadAttempt) => {
+      const ahead: NonNullable<PageReadAttempt["ahead"]> = new Map()
+      reads.ahead = ahead
+      const pages = previous?.pages ?? []
+      for (
+        let index = 1;
+        index < pages.length && index <= CONVERSATION_READ_AHEAD_PAGES;
+        index++
+      ) {
+        const before = pages[index - 1]
+        // A page over the default size can end elsewhere on a refresh.
+        if (
+          !before.items.length ||
+          !before.nextCursor ||
+          (index > 1 && before.items.length > CONVERSATION_PAGE_SIZE)
+        )
+          break
+        // The size nextConversationPageParam keeps for a short cached page.
+        const { items, nextCursor } = pages[index]
+        const size =
+          nextCursor && items.length && items.length < CONVERSATION_PAGE_SIZE
+            ? items.length
+            : undefined
+        const page = fetchConversationHistoryPage({
+          refreshSize: size,
+          uid,
+          graphID,
+          sessionID,
+          cursor: before.nextCursor,
+          excludeConnectorBatches,
+          signal,
+        })
+        // Reported where the page is used; an unused one has no reader.
+        page.catch(() => undefined)
+        ahead.set(before.nextCursor, {
+          size,
+          sequence: ++conversationReadSequence,
+          page,
+        })
+      }
+    }
+    const readAhead = cursor ? attempt?.ahead?.get(cursor) : undefined
+    const ahead = readAhead?.size === refreshSize ? readAhead : undefined
+    if (ahead) {
+      attempt?.ahead?.delete(cursor)
+      // Evidence of what this page saw dates from its request, not from now.
+      readSequence = ahead.sequence
+    }
     const result: ConversationResponse = { items: [], nextCursor: "" }
     const visited = new Set<string>()
     const seen = new Set<string>()
@@ -1831,14 +1972,21 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         throw new Error("Conversation pagination did not advance")
       visited.add(cursor)
       // The bounded v5 feed, falling back to v2 on a backend without it.
-      const page = await fetchConversationHistoryPage({
-        uid,
-        graphID,
-        sessionID,
-        cursor,
-        excludeConnectorBatches,
-        signal,
-      })
+      const request =
+        ahead && visited.size === 1
+          ? ahead.page
+          : fetchConversationHistoryPage({
+              compactHead,
+              refreshSize,
+              uid,
+              graphID,
+              sessionID,
+              cursor,
+              excludeConnectorBatches,
+              signal,
+            })
+      if (attempt && !cursor) startReadAhead(attempt)
+      const page = await request
       signal?.throwIfAborted()
       hydrateChatCardStates(queryClient, uid, page.cardStates)
       for (const item of page.items) {
@@ -1853,7 +2001,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         !page.nextCursor ||
         reachesConversationBoundary(page, through)
       ) {
-        attempt?.set(JSON.stringify(pageParam ?? ""), readSequence)
+        attempt?.sequences.set(JSON.stringify(pageParam ?? ""), readSequence)
+        if (attempt && !pageParam) attempt.headToken = unread?.token
         if (
           graphID === "" &&
           sessionID === "main" &&
@@ -1865,6 +2014,16 @@ export function ConversationProvider(props: { children: JSX.Element }) {
           writeMainFeedSnapshot(uid, result)
         }
         return result
+      }
+      // A single arrival can push just one cached turn past this read.
+      // Fetching five more shifts every subsequent page and mounts four
+      // unrelated older turns. Size the continuation to the missing suffix.
+      // Without overlap, keep full reads so a burst needs no extra trip.
+      refreshSize = undefined
+      if (head?.length) {
+        const last = page.items.at(-1)
+        const index = last ? head.findIndex((item) => item.id === last.id) : -1
+        if (index >= 0) refreshSize = head.length - index - 1
       }
       cursor = page.nextCursor
     }
@@ -2140,8 +2299,6 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   let inFlightSelectedReadBodyKey = ""
   let failedSelectedReadBodyKey = ""
   let failedSelectedReadBodyDataUpdatedAt = 0
-  const [selectedReadBodyProofKey, setSelectedReadBodyProofKey] =
-    createSignal("")
   const [selectedReadRetryVersion, setSelectedReadRetryVersion] =
     createSignal(0)
   createEffect(
@@ -2285,21 +2442,102 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       const scopeKey = `${accountScopedStateVersion()}:${uid ?? ""}`
       if (!uid || initialRefreshScopeKey === scopeKey) return
       initialRefreshScopeKey = scopeKey
-      void queryClient.invalidateQueries({
+      const queryKey = conversationKeys.list(
+        uid,
+        activeConversationGraphID(),
+        currentConversationSessionId()
+      )
+      // Join the mount read instead of cancelling it to load the same head.
+      // An older-page fetch cannot substitute for a fresh head.
+      const fetchingOlder =
+        queryClient.getQueryState(queryKey)?.fetchMeta?.fetchMore?.direction ===
+        "forward"
+      void queryClient.invalidateQueries(
+        { queryKey, exact: true },
+        { cancelRefetch: fetchingOlder }
+      )
+    }
+  )
+
+  // Which feed the reader has open and current, and when that was last known.
+  // A conversation becomes live once it settles fresh, or once the reader sends
+  // or watches a turn in it. Keep this after the once-per-open refresh above,
+  // whose invalidation must be visible to the freshness check here.
+  let liveScopeKey = ""
+  let liveAsOf = 0
+  createEffect(
+    () =>
+      [
+        currentConversationScopeKey(),
+        query.fetchStatus,
+        hasActivePendingMessage(),
+        conversationCacheVersion(),
+        chatSocketConnected(),
+      ] as const,
+    ([scopeKey, , pending, , connected]) => {
+      if (liveScopeKey !== scopeKey) {
+        liveScopeKey = ""
+        liveAsOf = 0
+      }
+      const uid = user()?.uid
+      if (!uid) return
+      const feed = queryClient.getQueryCache().find({
         queryKey: conversationKeys.list(
           uid,
           activeConversationGraphID(),
           currentConversationSessionId()
         ),
+        exact: true,
       })
+      const settled =
+        feed?.state.status === "success" &&
+        feed.state.fetchStatus === "idle" &&
+        !feed.isStaleByTime(
+          connected
+            ? CONVERSATION_STALE_TIME_SOCKET_MS
+            : CONVERSATION_STALE_TIME_POLLING_MS
+        )
+      if (!pending && !settled) return
+      liveScopeKey = scopeKey
+      liveAsOf = Math.max(liveAsOf, feed?.state.dataUpdatedAt ?? 0)
+      if (pending) liveAsOf = Date.now()
     }
   )
+  // Until it drops, the socket itself keeps an open conversation current.
+  createEffect(chatSocketConnected, (connected) => {
+    if (!connected) return
+    return () => {
+      liveAsOf = Date.now()
+    }
+  })
+  // Decided as the request starts, and again when a turn ends during it: that
+  // turn made the conversation live, so the rest of the request stays quiet.
+  const startedBehind = createMemo(() => {
+    if (!isFetchingFeed() || hasActivePendingMessage()) return false
+    const scopeKey = currentConversationScopeKey()
+    return (
+      liveScopeKey !== scopeKey ||
+      (!untrack(chatSocketConnected) &&
+        Date.now() - liveAsOf >= CONVERSATION_LIVE_GAP_MS)
+    )
+  })
+  const isCatchingUp = () => startedBehind() && !isFetchingOlderPage()
 
   // Progressive reveal: track how many pages to display (start with 1 = newest page only)
   const [visiblePageCount, setVisiblePageCount] = createSignal(1)
   // Reset page reveal when the account, graph, or thread changes.
   createEffect(currentConversationScopeKey, () => {
-    setVisiblePageCount(1)
+    // Reveal the cached fill page in the same commit as the compact head.
+    const key = untrack(() =>
+      conversationKeys.list(
+        user()?.uid ?? "",
+        activeConversationGraphID(),
+        currentConversationSessionId()
+      )
+    )
+    const data =
+      queryClient.getQueryData<InfiniteData<ConversationResponse>>(key)
+    setVisiblePageCount(retainedHeadPages(data, key[3]))
   })
 
   // Keep query resource reads out of render tracking. A persisted feed can
@@ -2420,18 +2658,44 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const retiredPendingIDs = new Set(
       retiredInScope.map((retired) => retired.pendingID)
     )
-    // Do not blindly prepend a retired command row ahead of newer cache items;
-    // when absent from `items`, the retiredSnapshots loop places it using its
-    // recorded `sourceOrder` and `newerIDs` so it stays behind newer turns.
-    const visibleItems = [
-      ...commandMessages.filter(
-        (message) =>
-          !itemIds.has(message.id) &&
-          !itemIds.has(commandMessageAliases.get(message.id) ?? "") &&
-          !retiredPendingIDs.has(message.id)
-      ),
-      ...items,
-    ]
+    // Do not blindly prepend a retired or older command row ahead of newer
+    // synthetic cache items: if an older uncached command row landed at index 0
+    // ahead of a newer `remote-*`/`sending-*` row in `items`, reversing for the
+    // timeline and clamping synthetic timestamps monotonically would pin the
+    // older row below the newer active turn. Insert each uncached command row
+    // behind any strictly newer leading synthetic rows, stopping at the first
+    // saved server pair (matching pendingInsertionIndex / slotRow).
+    const missingCommandMessages = commandMessages.filter(
+      (message) =>
+        !itemIds.has(message.id) &&
+        !itemIds.has(commandMessageAliases.get(message.id) ?? "") &&
+        !retiredPendingIDs.has(message.id)
+    )
+    const visibleItems = [...items]
+    for (let i = missingCommandMessages.length - 1; i >= 0; i -= 1) {
+      const message = missingCommandMessages[i]!
+      const msgMs = finiteTimestampMs(message.timestamp)
+      let insertAt = 0
+      if (msgMs !== undefined) {
+        while (insertAt < visibleItems.length) {
+          const item = visibleItems[insertAt]!
+          if (
+            !item.id.startsWith("sending-") &&
+            !item.id.startsWith("remote-") &&
+            !item.id.startsWith("pending-")
+          ) {
+            break
+          }
+          const itemMs = finiteTimestampMs(item.timestamp)
+          if (itemMs !== undefined && itemMs > msgMs) {
+            insertAt += 1
+            continue
+          }
+          break
+        }
+      }
+      visibleItems.splice(insertAt, 0, message)
+    }
     const visibleByID = new Map<string, Memory>()
     if (retiredInScope.length)
       for (const item of visibleItems)
@@ -2657,7 +2921,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // The older page `loadMore` is waiting on; `cancelOlderPageFetch` marks it.
   let olderPageInFlight: { cancelled: boolean } | undefined
   // Smart "load more" that reveals cached pages first, then fetches from server
-  const loadMore = async (throwOnError = false): Promise<boolean> => {
+  const loadMore = async (
+    throwOnError = false,
+    underfill = false
+  ): Promise<boolean> => {
     const scopeKey = currentConversationScopeKey()
     const queryKey = conversationKeys.list(
       user()?.uid ?? "",
@@ -2732,9 +2999,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     } finally {
       if (olderPageInFlight === attempt) olderPageInFlight = undefined
     }
-    const pagesAfter =
+    const after =
       queryClient.getQueryData<InfiniteData<ConversationResponse>>(queryKey)
-        ?.pages.length ?? 0
+    const pagesAfter = after?.pages.length ?? 0
     if (attempt.cancelled || pagesAfter <= pagesBefore) {
       // Either cancelOlderPageFetch aborted this page, or a head refetch
       // silently superseded it without appending an older page. Keep the held
@@ -2742,12 +3009,19 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       restoreVisiblePageCount()
       return false
     }
+    if (
+      underfill &&
+      pagesBefore === 1 &&
+      after?.pages[1] &&
+      after.pages[0].items.length === 1
+    )
+      markViewportFill(after.pages[1])
     return true
   }
 
-  const loadMoreIfIdle = async (): Promise<boolean> => {
+  const loadMoreIfIdle = async (underfill = false): Promise<boolean> => {
     if (isFetchingFeed()) return false
-    return loadMore(true)
+    return loadMore(true, underfill)
   }
 
   // DITTO-2802: an older page nobody will see is not worth finishing. Only a
@@ -3290,8 +3564,18 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     )
     queryClient.setQueryData<InfiniteData<ConversationResponse>>(
       key,
-      (data) =>
-        data && {
+      (data) => {
+        if (!data) return data
+        const hasDurablePair =
+          !!finalizedPairID &&
+          finalizedPairID !== pendingMessageId &&
+          data.pages.some((page) =>
+            page.items.some((message) => message.id === finalizedPairID)
+          )
+        if (hasDurablePair) {
+          return removeMemoryFromAllPages(data, pendingMessageId)
+        }
+        return {
           ...data,
           pages: data.pages.map((page) => ({
             ...page,
@@ -3306,7 +3590,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             ),
           })),
         }
+      }
     )
+    notifyConversationCacheMutation()
   }
 
   const adoptQueuedTurnPair = (
@@ -3318,28 +3604,77 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     if (!turnID || !pairID || /^(remote|sending|pending)-/.test(pairID)) return
     const pendingMessageId = `remote-${turnID}`
     const cacheSessionId = getConversationSessionId(sessionId)
-    const commandScopeKey = pendingCommandScopeKey(
-      user()?.uid ?? "",
-      graphID,
-      cacheSessionId
-    )
+    const uid = user()?.uid ?? ""
+    const commandScopeKey = pendingCommandScopeKey(uid, graphID, cacheSessionId)
     const existing = pendingCommandMessages.get(commandScopeKey)
-    if (!existing?.some((message) => message.id === pendingMessageId)) return
-    // A slot still streaming this turn finishes the way stream.done would,
-    // so its buffered output and render key go with the rename. Commit any
-    // same-task stream.start write before matching against the slot.
+    const hasCommandRow =
+      existing?.some((message) => message.id === pendingMessageId) ?? false
+    // Commit any same-task stream.start write before matching against live or
+    // retired slots.
     flush()
-    const slot = latestStoreSnapshot(
-      () =>
-        streamingStore.bySession[
-          getConversationStreamKey(cacheSessionId, graphID)
-        ]
-    )
-    if (slot?.remoteTurnID === turnID) {
+    const streamKey = getConversationStreamKey(cacheSessionId, graphID)
+    const slot = latestStoreSnapshot(() => streamingStore.bySession[streamKey])
+    const slotMatches = !!slot && slot.remoteTurnID === turnID
+    const retired = findRetiredRemoteStream({ turnID })
+    if (!hasCommandRow && !slotMatches && !retired) return
+
+    const queryKey = conversationKeys.list(uid, graphID, cacheSessionId)
+    const hasDurableInCache =
+      queryClient
+        .getQueryData<InfiniteData<ConversationResponse>>(queryKey)
+        ?.pages.some((page) =>
+          page.items.some((message) => message.id === pairID)
+        ) ?? false
+
+    if (slotMatches && slot) {
+      if (hasDurableInCache) {
+        if (slot.pendingMessageId) {
+          rememberMessageRenderKey(pairID, slot.pendingMessageId)
+        }
+        if (pendingMessageId !== slot.pendingMessageId) {
+          rememberMessageRenderKey(pairID, pendingMessageId)
+        }
+        clearRemoteStreamingArgs(streamKey)
+        clearSessionStream(streamKey)
+        if (slot.pendingMessageId) {
+          discardCommandRow(cacheSessionId, graphID, slot.pendingMessageId)
+        }
+        if (pendingMessageId !== slot.pendingMessageId) {
+          discardCommandRow(cacheSessionId, graphID, pendingMessageId)
+        }
+        // A cached row matched by ID alone may be a partial pair fetched
+        // mid-turn; refresh so the authoritative final durable output loads.
+        invalidateConversation(cacheSessionId, graphID)
+        return
+      }
       finishRemoteStream(cacheSessionId, pairID, graphID, { turnID })
+      invalidateConversation(cacheSessionId, graphID)
       return
     }
+
+    if (retired) {
+      finishRetiredRemoteStream(pairID, {
+        streamID: retired.streamID || undefined,
+        turnID: retired.turnID || turnID,
+      })
+      if (hasCommandRow) {
+        finalizeCommandMessage(
+          cacheSessionId,
+          graphID,
+          pendingMessageId,
+          pairID
+        )
+      }
+      if (!hasDurableInCache) {
+        invalidateConversation(cacheSessionId, graphID)
+      }
+      return
+    }
+
     finalizeCommandMessage(cacheSessionId, graphID, pendingMessageId, pairID)
+    if (!hasDurableInCache) {
+      invalidateConversation(cacheSessionId, graphID)
+    }
   }
 
   const restartCommandMessage = (
@@ -5278,6 +5613,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       {
         displayed: true,
         presented: record?.presented ?? true,
+        // A PDF thumbnail uses the image transport, but is not a generated image.
+        pdfPreview:
+          artifact?.contentType === "application/pdf" ||
+          artifact?.fileType === "pdf" ||
+          /\.pdf$/i.test(title),
         artifactId: artifact?.id,
         agentId: artifact?.agentId,
         fileURL: artifact?.fileURL,
@@ -5879,7 +6219,29 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     flush()
     const key = getConversationStreamKey(sessionId, graphID)
     const slot = latestStoreSnapshot(() => streamingStore.bySession[key])
-    if (!remoteStreamMatches(slot, identity)) return
+    if (!remoteStreamMatches(slot, identity)) {
+      const retired = identity ? findRetiredRemoteStream(identity) : undefined
+      if (!retired) return
+      if (retired.pairID) {
+        finishRetiredRemoteStream(retired.pairID, identity)
+        return
+      }
+      forgetRetiredRemoteStream(retired)
+      finalizeCommandMessage(
+        retired.sessionID,
+        retired.graphID,
+        retired.pendingID,
+        "",
+        retired.snapshot.output
+      )
+      queryClient.setQueryData(
+        retired.conversationKey,
+        (oldData: InfiniteData<ConversationResponse> | undefined) =>
+          removeMemoryFromAllPages(oldData, retired.pendingID)
+      )
+      notifyConversationCacheMutation()
+      return
+    }
     const pendingMessageId = slot?.pendingMessageId ?? ""
     const output = slot?.output
     clearRemoteStreamingArgs(key)
@@ -5910,6 +6272,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       ) !== undefined,
     isError: () => query.isError,
     isFetching: isFetchingFeed,
+    isCatchingUp,
     isFetchingNextPage: isFetchingOlderPage,
     hasNextPage: () => {
       // Has unrevealed cached pages OR has more on server

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use approved Vault details with personal agents",
+      "features": [
+        {
+          "type": "new",
+          "title": "Save, update, and share selected profile details in chat",
+          "description": "When Sovereign Memory is available, save or update profile details in your encrypted Vault from a personal agent's chat. Choose which fields to share with that agent, or ask it to draft details for you to review before saving."
+        }
+      ]
+    }
+  ]
+}

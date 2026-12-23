@@ -130,6 +130,7 @@ let simulatorSlackInstalls: SimulatorSlackInstall[] = isNewUserScenario()
     ]
 
 let simulatorDiscordInstalls: {
+  settings?: { discordAuthor: import("@/api/discord").DiscordAuthor }
   id: string
   provider: "discord"
   teamId: string
@@ -198,7 +199,10 @@ export const addSimulatorDiscordInstall = (
   const existing = simulatorDiscordInstalls.find(
     (candidate) => candidate.teamId === install.teamId
   )
-  if (existing) return existing
+  if (existing) {
+    if (install.settings) existing.settings = install.settings
+    return existing
+  }
   simulatorDiscordInstalls = [...simulatorDiscordInstalls, install]
   return install
 }

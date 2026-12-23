@@ -81,6 +81,7 @@ import {
   toggleNotificationsPopover,
 } from "../notifications/notificationList"
 import ProfileMenu from "./ProfileMenu"
+import { PageHeading } from "./PageHeading"
 import Shell from "./Shell"
 import { type ChatAgent, ChatAgentSchema } from "@/api/chatAgents"
 import { useShellNavigation } from "./ShellNavigationContext"
@@ -117,6 +118,7 @@ const mocks = vi.hoisted(() => ({
   isDesktop: true,
   mainSurface: "new-chat",
   settingsTab: "general",
+  filesMemoryView: "closed",
   activeThreadID: null as string | null,
   sessions: [] as Array<Record<string, unknown>>,
   agents: [] as ChatAgent[],
@@ -145,6 +147,7 @@ const mocks = vi.hoisted(() => ({
 }))
 
 const [isDesktopSignal, setIsDesktopSignal] = createSignal(true)
+const [spaceName, setSpaceName] = createSignal("")
 const [mainSurfaceTick, setMainSurfaceTick] = createSignal(0)
 const setIsDesktop = (value: boolean): void => {
   mocks.isDesktop = value
@@ -257,6 +260,7 @@ vi.mock("@/components/shell/CreateSheet", () => ({
   default: () => <button type="button">Create</button>,
 }))
 vi.mock("@/components/files/FilesSurface", () => ({
+  default: () => <div data-testid="files-surface" />,
   FilesSidebarDirectory: () => <nav aria-label="File folders" />,
 }))
 
@@ -448,10 +452,10 @@ vi.mock("@/components/shell/ChatContactsSidebar", () => ({
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => "",
   useActiveGraphState: () => () => ({
-    alias: "main",
-    kgID: "",
-    status: "main" as const,
-    label: "Personal Space",
+    alias: spaceName() || "main",
+    kgID: spaceName(),
+    status: spaceName() ? "resolved" : "main",
+    label: spaceName() || "Personal Space",
     canWrite: true,
     canAdminister: true,
     owned: true,
@@ -481,6 +485,7 @@ vi.mock("@/hooks/useFeatures", () => ({
 }))
 vi.mock("@tanstack/solid-query", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/solid-query")>()),
+  useQuery: () => ({ data: undefined, isPending: false }),
   useQueryClient: () => ({ getQueryData: () => ({ features: {} }) }),
 }))
 
@@ -507,9 +512,16 @@ vi.mock("@/hooks/useMediaQuery", () => ({
   },
 }))
 
+vi.mock("@/hooks/useResourceBilling", () => ({
+  useResourceBilling: () => ({
+    query: { data: undefined },
+    snapshot: () => undefined,
+  }),
+}))
 vi.mock("@/hooks/useHomeScreen", () => ({
+  activeSubjectData: () => null,
   agentTasksView: () => "tasks",
-  filesMemoryView: () => "closed",
+  filesMemoryView: () => mocks.filesMemoryView,
   clearFileSuggestionReviewRequest: vi.fn(),
   fileSuggestionReviewRequest: () => null,
   mainSurface: () => {
@@ -660,6 +672,7 @@ describe("Shell desktop sidebar", () => {
   }
 
   beforeEach(() => {
+    setSpaceName("")
     clearPendingAgentThread()
     flush()
     window.localStorage.removeItem("ditto.v2.desktopSidebarCollapsed")
@@ -668,6 +681,7 @@ describe("Shell desktop sidebar", () => {
     flush()
     mocks.mainSurface = "new-chat"
     mocks.settingsTab = "general"
+    mocks.filesMemoryView = "closed"
     mocks.activeThreadID = null
     mocks.agents = []
     mocks.sessions = []
@@ -1272,6 +1286,21 @@ describe("Shell desktop sidebar", () => {
       await screen.findByRole("dialog", { name: "App menu" })
     ).toBeInTheDocument()
     announceSurfaceNavigation()
+    flush()
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+    )
+  })
+
+  it("reveals the graph when the mobile home resolves to a reader Space", async () => {
+    setIsDesktop(false)
+    setMainSurface("chat")
+    const [key, setKey] = createSignal<string | null>(null)
+    render(() => (
+      <Shell landOnMobileHome readerKey={key()} chatFeed={<div>Graph</div>} />
+    ))
+    expect(screen.getByRole("dialog", { name: "App menu" })).toBeInTheDocument()
+    setKey("app_example")
     flush()
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
@@ -2201,6 +2230,23 @@ describe("Shell desktop sidebar", () => {
     }
   })
 
+  it.each(["chat", "new-chat"] as const)(
+    "keeps the active Space visible in %s until switching back",
+    (surface) => {
+      setIsDesktop(false)
+      mocks.mainSurface = surface
+      render(() => <Shell chatFeed={<textarea aria-label="Draft" />} />)
+      const header = document.querySelector<HTMLElement>(".shell-header")!
+      expect(header.querySelector(".chat-space-label")).toBeNull()
+      setSpaceName("Sandbox")
+      flush()
+      expect(within(header).getByText("Space: Sandbox")).toBeVisible()
+      setSpaceName("")
+      flush()
+      expect(header.querySelector(".chat-space-label")).toBeNull()
+    }
+  )
+
   it.each([true, false])(
     "gives only one header drawer ownership while switching chat details on desktop=%s",
     async (desktop) => {
@@ -2849,7 +2895,7 @@ describe("Shell desktop sidebar", () => {
       expect(icon).toHaveAttribute("data-v2-provided-icon", providedIcon)
       expect(icon).not.toHaveAttribute("data-hugeicon-icon")
     }
-    for (const name of ["Friends", "Temporary chat", "Memory", "Archive"])
+    for (const name of ["Friends", "Temporary chat", "Memories", "Archive"])
       expect(within(menu).getByRole("menuitem", { name })).toBeVisible()
     expect(
       within(menu).queryByRole("menuitem", { name: "Customize" })
@@ -3669,7 +3715,9 @@ describe("Shell desktop sidebar", () => {
     await firePointer(stageDismiss, "pointerdown", 380, 1)
     await firePointer(stageDismiss, "pointermove", 320, 1)
     expect(shell).toHaveClass("is-mobile-sidebar-dragging")
-    expect(shell).toHaveStyle("--app-mobile-sidebar-drag-offset: -60px")
+    expect(document.getElementById("mobile-sidebar")).toHaveStyle(
+      "--app-mobile-sidebar-drag-offset: -60px"
+    )
 
     await firePointer(stageDismiss, "pointerup", 320, 1)
     expect(shell).not.toHaveClass("is-mobile-sidebar-open")
@@ -3699,7 +3747,9 @@ describe("Shell desktop sidebar", () => {
 
     expect(shell).toHaveClass("is-mobile-sidebar-open")
     expect(shell).not.toHaveClass("is-mobile-sidebar-dragging")
-    expect(shell).toHaveStyle("--app-mobile-sidebar-drag-offset: 0px")
+    expect(document.getElementById("mobile-sidebar")).toHaveStyle(
+      "--app-mobile-sidebar-drag-offset: 0px"
+    )
     expect(
       screen.getByRole("dialog", {
         name: "App menu",
@@ -3722,10 +3772,14 @@ describe("Shell desktop sidebar", () => {
         const dismiss = screen.getByTestId("sidebar-stage-dismiss")
         await firePointer(dismiss, "pointerdown", 380, attempt + 20)
         await firePointer(dismiss, "pointermove", 260, attempt + 20)
-        expect(shell).toHaveStyle("--app-mobile-sidebar-drag-offset: -120px")
+        expect(document.getElementById("mobile-sidebar")).toHaveStyle(
+          "--app-mobile-sidebar-drag-offset: -120px"
+        )
         await firePointer(dismiss, interruption, 260, attempt + 20)
         expect(shell).not.toHaveClass("is-mobile-sidebar-dragging")
-        expect(shell).toHaveStyle("--app-mobile-sidebar-drag-offset: 0px")
+        expect(document.getElementById("mobile-sidebar")).toHaveStyle(
+          "--app-mobile-sidebar-drag-offset: 0px"
+        )
         await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
       }
     }
@@ -3745,7 +3799,9 @@ describe("Shell desktop sidebar", () => {
     await firePointer(dismiss, "lostpointercapture", 360, 42)
     expect(shell).toHaveClass("is-mobile-sidebar-open")
     expect(shell).not.toHaveClass("is-mobile-sidebar-dragging")
-    expect(shell).toHaveStyle("--app-mobile-sidebar-drag-offset: 0px")
+    expect(document.getElementById("mobile-sidebar")).toHaveStyle(
+      "--app-mobile-sidebar-drag-offset: 0px"
+    )
     await fireEvent.click(dismiss)
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     expect(screen.getByRole("main")).toBe(main)
@@ -4103,6 +4159,32 @@ describe("Shell desktop sidebar", () => {
     )
   })
 
+  it("gives up its level 1 heading while the page has its own", () => {
+    const [pageReady, setPageReady] = createSignal(false)
+    render(() => (
+      <Shell
+        chatFeed={
+          <Show when={pageReady()}>
+            <PageHeading>Own page heading</PageHeading>
+          </Show>
+        }
+      />
+    ))
+    const title = document.querySelector("[data-header-page-title]")!
+    expect(screen.getByRole("heading", { level: 1 })).toBe(title)
+
+    setPageReady(true)
+    flush()
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "Own page heading"
+    )
+    expect(title).toBeInTheDocument()
+
+    setPageReady(false)
+    flush()
+    expect(screen.getByRole("heading", { level: 1 })).toBe(title)
+  })
+
   it("owns the desktop Settings detail title and route back to Account", async () => {
     mocks.mainSurface = "settings"
     mocks.settingsTab = "preferences"
@@ -4113,7 +4195,7 @@ describe("Shell desktop sidebar", () => {
     const heading = within(header).getByRole("heading", {
       name: /General/,
     })
-    expect(heading).toHaveTextContent("Settings")
+    expect(heading).toHaveTextContent("Settings, General")
     // The section name in the bar is the section switcher, in both sidebar
     // states, so folding the panel never inserts a picker into the page.
     const trigger = within(heading).getByRole("button", {
@@ -4173,6 +4255,24 @@ describe("Shell desktop sidebar", () => {
       await fireEvent.pointerUp(item, { pointerType: "mouse", button: 0 })
       await fireEvent.click(item)
       expect(mocks.openSettings).toHaveBeenCalledWith(targetTab)
+    }
+  )
+
+  it.each(["list", "graph"])(
+    "titles the /files memory %s Memories, as its Tools entry does",
+    (view) => {
+      setIsDesktop(false)
+      mocks.mainSurface = "files"
+      mocks.filesMemoryView = view
+      flush()
+      render(() => <Shell chatFeed={<div>Memories canvas</div>} />)
+
+      expect(
+        within(screen.getByRole("banner")).getByRole("heading", {
+          name: "Memories",
+        })
+      ).toBeInTheDocument()
+      expect(document.title).toBe("Memories · Ditto")
     }
   )
 

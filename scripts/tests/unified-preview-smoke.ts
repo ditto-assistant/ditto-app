@@ -27,6 +27,7 @@ import {
   refusalAccount,
   watchLaneTraffic,
 } from "./backroomPreviewOAuth"
+import { partnerStorefrontSmoke } from "./partnerStorefrontSmoke"
 import { passOnboardingIfShown } from "./onboardingFlow"
 import {
   consoleSignInCode,
@@ -127,7 +128,7 @@ const context = await browser.newContext({
 const page = await context.newPage()
 page.setDefaultTimeout(45_000)
 let stage = "app"
-let wrongBackend = false
+let wrongBackend = ""
 const sessionHTTP: string[] = []
 context.on("response", (response) => {
   if (response.url() === api + "/api/v5/auth/session") {
@@ -142,7 +143,20 @@ await context.route("**/*", async (route) => {
     url.pathname.startsWith("/api/") &&
     url.origin !== api
   ) {
-    wrongBackend = true
+    // Log only the target hostname and known endpoint families, never
+    // query strings, identifiers, request bodies or headers.
+    const family =
+      url.pathname.match(
+        /^\/api\/(?:v[0-9]+\/)?(?:auth|users|companies|profile|public|agents|telemetry|billing|notifications|oauth|apps|events|analytics|files|share|memory|sessions|chat|info|config)\b/
+      )?.[0] ?? "/api/other"
+    wrongBackend ||=
+      url.hostname +
+      family +
+      " during " +
+      stage +
+      " (" +
+      route.request().resourceType() +
+      ")"
     return route.abort()
   }
   return route.continue()
@@ -632,6 +646,19 @@ try {
     detail: "Email/password login and first-party shared session",
   })
   await page.screenshot({ path: `${output}/app.png` })
+  if (
+    account === "builder" &&
+    accountSpec?.features?.includes("partner_program")
+  ) {
+    stage = "partner storefront"
+    await partnerStorefrontSmoke(page, pr, output)
+    checks.push({
+      service: stage,
+      status: "pass",
+      detail:
+        "Draft, agent, template, publication, anonymous and signed-in pages, withdrawal",
+    })
+  }
   for (const service of ["platform", "admin"]) {
     stage = service
     if (!services[service])
@@ -830,8 +857,18 @@ try {
         : "") +
       "Server-rendered signed-in account roster and controller-validated app backlink",
   })
+  if (process.env.PR_BODY?.includes("<!-- qa:inline-share-chat -->")) {
+    // The app session assertions are complete. Keep only the surface under
+    // test open during the two inference requests.
+    await page.close()
+    stage = "inline share chat"
+    await inlineShareChat(sharePage)
+  }
+  if (wrongBackend)
+    throw new LabelledFailure(
+      "Blocked unexpected API request to " + wrongBackend
+    )
   await sharePage.close()
-  if (wrongBackend) throw new Error("Cross-environment API request blocked")
   if (services.backroom) await backroomOAuthChecks()
 } catch (error) {
   // A LabelledFailure's detail was written by this smoke from statuses, codes
@@ -871,4 +908,165 @@ try {
   console.log(summary)
   if (process.env.GITHUB_STEP_SUMMARY)
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + "\n")
+}
+
+// Opt in only on paired Share PRs. This uses two funded turns on the
+// isolated preview and removes the synthetic publications in finally.
+async function inlineShareChat(share: Page) {
+  const base = origin("share")
+  const subject = "/api/v4/users/" + uid
+  const artifacts = "/api/v5/agents/main/artifacts"
+  async function request(path: string, method = "GET", data?: object) {
+    const response = await share.request.fetch(api + path, {
+      method,
+      data,
+      maxRedirects: 0,
+      headers: { Origin: origin("app") },
+    })
+    if (!response.ok() && !(method === "DELETE" && response.status() === 404))
+      throw new LabelledFailure(
+        "Inline Share fixture " + method + " HTTP " + response.status()
+      )
+    return response
+  }
+  const session = await (await request("/api/v5/auth/session")).json()
+  if (session.userID !== uid || !uid.startsWith("preview-pr" + pr + "-"))
+    throw new LabelledFailure("Preview identity mismatch")
+  const profile = await (await request(subject)).json()
+  const handle = profile.username || "trial" + pr + account
+  if (!profile.username)
+    await request(subject + "/username", "PUT", { username: handle })
+  const notes: string[] = []
+  try {
+    for (const [episode, subnet] of [
+      [100, 42],
+      [101, 12],
+      [102, 42],
+      [103, 42],
+    ]) {
+      const note = await (
+        await request(artifacts, "POST", {
+          path: "notes/qa-" + crypto.randomUUID() + ".md",
+          title: "Novelty Search episode " + episode,
+          content:
+            "In episode " +
+            episode +
+            ", Const discussed subnet " +
+            subnet +
+            ".",
+        })
+      ).json()
+      if (!note.id) throw new LabelledFailure("Missing preview note")
+      const path = artifacts + "/" + encodeURIComponent(note.id)
+      notes.push(path)
+      await request(path + "/share", "PUT", { visibility: "public" })
+    }
+    const url = base + "/@" + encodeURIComponent(handle)
+    // Only the profile and public graph endpoints belong on the Share origin.
+    await share.route(base + "/api/**", (route) => {
+      const path = new URL(route.request().url()).pathname
+      return [
+        "/api/profile",
+        "/api/profile/chat",
+        "/api/public/graph",
+      ].includes(path)
+        ? route.continue()
+        : route.fallback()
+    })
+    await share.goto(url)
+    const box = share.getByLabel("Message Ditto")
+    await box.waitFor()
+    await share.getByLabel("Search notes").fill("Novelty Search episode")
+    await share.locator("#space-notes li").first().waitFor()
+    if (
+      (await share.locator("#space-notes").innerText()).includes(
+        "agent_artifact"
+      ) ||
+      (await share.locator("#shared-files").isVisible())
+    )
+      throw new LabelledFailure(
+        "Internal file type or duplicate file list visible"
+      )
+    if (
+      await share.evaluate(() =>
+        performance
+          .getEntriesByType("resource")
+          .some((r) => r.name.includes("/assets/space-graph.js"))
+      )
+    )
+      throw new LabelledFailure("Map code downloaded before opening Map")
+    for (const [i, question] of [
+      "What subnet does Const talk about the most in episodes 100 through 103?",
+      "Which episode was the exception?",
+    ].entries()) {
+      await share.setViewportSize({ width: i ? 390 : 1280, height: 844 })
+      await box.fill(question)
+      if (i) {
+        await share.getByRole("button", { name: /^Notes/ }).click()
+        await share.getByLabel("Search notes").waitFor()
+        await share
+          .getByRole("button", { name: "Ask Ditto", exact: true })
+          .click()
+        if ((await box.inputValue()) !== question)
+          throw new LabelledFailure("Lost mobile draft")
+      }
+      const post = share.waitForResponse(
+        (r) =>
+          r.url().startsWith(base + "/api/profile/chat?") &&
+          r.request().method() === "POST",
+        { timeout: 100000 }
+      )
+      await box.press("Enter")
+      const response = await post
+      if (response.status() !== 200)
+        throw new LabelledFailure("Share chat HTTP " + response.status())
+      const answer = share.locator(".trial-answer").nth(i)
+      await answer.waitFor({ timeout: 100000 })
+      await share.screenshot({ path: output + "/inline-share-" + i + ".png" })
+      if (
+        share.url() !== url ||
+        !(i ? /101|12/ : /42/).test(await answer.innerText())
+      )
+        throw new LabelledFailure(
+          "Unexpected inline Share answer or navigation"
+        )
+      if (
+        await share.evaluate(
+          () => document.documentElement.scrollWidth > innerWidth + 1
+        )
+      )
+        throw new LabelledFailure("Share overflows viewport")
+    }
+    if (!(await share.locator(".trial-answer a").count()))
+      throw new LabelledFailure("Inline chat missing citations")
+    await share.getByRole("button", { name: "Clear chat" }).click()
+    await share.locator(".trial-answer").first().waitFor({ state: "detached" })
+    checks.push({
+      service: "inline share chat",
+      status: "pass",
+      detail:
+        "Desktop question and mobile follow-up answered with cited fixture notes, cleared in place",
+    })
+  } finally {
+    const cleanup = await Promise.allSettled(
+      notes.map(async (path) => {
+        try {
+          await request(path, "DELETE")
+        } catch {
+          await request(path, "DELETE")
+        }
+      })
+    )
+    const remaining = notes.filter(
+      (_, index) => cleanup[index]?.status === "rejected"
+    )
+    if (remaining.length) {
+      checks.push({
+        service: "inline share cleanup",
+        status: "fail",
+        detail: "Check synthetic preview artifacts " + remaining.join(", "),
+      })
+      process.exitCode = 1
+    }
+  }
 }

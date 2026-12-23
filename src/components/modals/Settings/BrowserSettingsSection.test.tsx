@@ -342,4 +342,183 @@ describe("BrowserSettingsSection", () => {
       "Update 2.0.0 ready: will install automatically once Ditto is idle."
     )
   })
+
+  it("opens inline Password manager and Extension manager panels and loads/removes extensions", async () => {
+    let installed = [
+      {
+        id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        name: "Test Helper",
+        version: "1.0.0",
+        manifestVersion: 3,
+      },
+    ]
+    const listExtensions = vi.fn(async () => ({ ok: true, value: installed }))
+    const loadUnpackedExtension = vi.fn(async () => {
+      const added = {
+        id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        name: "New Ext",
+        version: "2.0.0",
+        manifestVersion: 3,
+      }
+      installed = [...installed, added]
+      return { ok: true, value: added }
+    })
+    const removeExtension = vi.fn(async (id: string) => {
+      installed = installed.filter((e) => e.id !== id)
+      return { ok: true, value: { removed: true, id } }
+    })
+    const installWebStoreExtension = vi.fn(async (raw: string) => {
+      const added = {
+        id: "ddkjiahejlhfcafbddmgiahcphecmpfh",
+        name: `Store (${raw})`,
+        version: "3.0.0",
+        manifestVersion: 3,
+      }
+      installed = [...installed, added]
+      return { ok: true, value: added }
+    })
+    const openChromeWebStore = vi.fn(async () => ({
+      ok: true,
+      value: { opened: true, url: "https://chromewebstore.google.com/" },
+    }))
+    state = makeSettings({ engine: "ditto-electron" })
+    Object.defineProperty(window, "dittoDesktop", {
+      configurable: true,
+      value: {
+        localBrowser: {
+          getSettings,
+          updateSettings,
+          upsertSitePermission,
+          removeSitePermission,
+          clearBrowsingData,
+          pickDownloadDirectory,
+          listExtensions,
+          loadUnpackedExtension,
+          installWebStoreExtension,
+          openChromeWebStore,
+          removeExtension,
+          onSettings: () => () => {},
+        },
+      },
+    })
+
+    const view = render(() => (
+      <BrowserSettingsSection
+        browserControlEnabled={true}
+        onToggleBrowserControl={() => {}}
+      />
+    ))
+
+    await waitFor(() => expect(getSettings).toHaveBeenCalledTimes(1))
+
+    // Password manager button opens inline panel (no longer a dead no-op).
+    fireEvent.click(view.getByTestId("browser-settings-passwords-btn"))
+    const passwordsPanel = await waitFor(() =>
+      view.getByTestId("browser-settings-passwords-panel")
+    )
+    expect(passwordsPanel).toBeTruthy()
+
+    // Clear saved browser data renders confirmation inline inside the passwords panel.
+    fireEvent.click(
+      view.getByTestId("browser-settings-passwords-clear-data-btn")
+    )
+    const inlineConfirm = await waitFor(() =>
+      view.getByTestId("browser-settings-passwords-clear-data-confirm")
+    )
+    expect(passwordsPanel.contains(inlineConfirm)).toBe(true)
+    expect(clearBrowsingData).not.toHaveBeenCalled()
+
+    // Cancel disarms confirmation without clearing.
+    fireEvent.click(
+      view.getByTestId("browser-settings-passwords-clear-data-cancel")
+    )
+    await waitFor(() =>
+      expect(
+        view.getByTestId("browser-settings-passwords-clear-data-btn")
+      ).toBeTruthy()
+    )
+    expect(clearBrowsingData).not.toHaveBeenCalled()
+
+    // Confirming inside the passwords panel executes clearBrowsingData and disarms.
+    fireEvent.click(
+      view.getByTestId("browser-settings-passwords-clear-data-btn")
+    )
+    fireEvent.click(
+      await waitFor(() =>
+        view.getByTestId("browser-settings-passwords-clear-data-confirm")
+      )
+    )
+    await waitFor(() => expect(clearBrowsingData).toHaveBeenCalledTimes(1))
+    await waitFor(() =>
+      expect(
+        view.getByTestId("browser-settings-passwords-clear-data-btn")
+      ).toBeTruthy()
+    )
+
+    // Extension manager button is visible and loads installed extensions.
+    fireEvent.click(view.getByTestId("browser-settings-extensions-btn"))
+    await waitFor(() => expect(listExtensions).toHaveBeenCalledTimes(1))
+    await waitFor(() =>
+      expect(
+        view.getByTestId(
+          "browser-extension-row-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        )
+      ).toBeTruthy()
+    )
+
+    // Load unpacked extension and remove an extension.
+    fireEvent.click(view.getByTestId("browser-settings-extensions-load-btn"))
+    await waitFor(() => expect(loadUnpackedExtension).toHaveBeenCalledTimes(1))
+    await waitFor(() =>
+      expect(
+        view.getByTestId(
+          "browser-extension-row-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        )
+      ).toBeTruthy()
+    )
+
+    fireEvent.click(
+      view.getByTestId(
+        "browser-extension-remove-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      )
+    )
+    await waitFor(() =>
+      expect(removeExtension).toHaveBeenCalledWith(
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      )
+    )
+
+    // Open Chrome Web Store and install an extension by ID/URL.
+    const openStoreBtn = view.getByTestId(
+      "browser-settings-extensions-open-store-btn"
+    ) as HTMLButtonElement
+    await waitFor(() => expect(openStoreBtn.disabled).toBe(false))
+    fireEvent.click(openStoreBtn)
+    await waitFor(() => expect(openChromeWebStore).toHaveBeenCalledTimes(1))
+
+    const storeInput = view.getByTestId(
+      "browser-settings-extensions-webstore-input"
+    ) as HTMLInputElement
+    const installStoreBtn = view.getByTestId(
+      "browser-settings-extensions-webstore-install-btn"
+    ) as HTMLButtonElement
+    await waitFor(() => expect(storeInput.disabled).toBe(false))
+    fireEvent.input(storeInput, {
+      target: { value: "ddkjiahejlhfcafbddmgiahcphecmpfh" },
+    })
+    await waitFor(() => expect(installStoreBtn.disabled).toBe(false))
+    fireEvent.click(installStoreBtn)
+    await waitFor(() =>
+      expect(installWebStoreExtension).toHaveBeenCalledWith(
+        "ddkjiahejlhfcafbddmgiahcphecmpfh"
+      )
+    )
+    await waitFor(() =>
+      expect(
+        view.getByTestId(
+          "browser-extension-row-ddkjiahejlhfcafbddmgiahcphecmpfh"
+        )
+      ).toBeTruthy()
+    )
+  })
 })

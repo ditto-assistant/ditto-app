@@ -830,3 +830,36 @@ describe("Discord attachments, stickers, embeds, and multi-account send checks",
     ).rejects.toThrow(/25 MB/i)
   })
 })
+it("rejects a read-only Google session before invoking the bridge", async () => {
+  const channelSend = vi.fn()
+  await expect(
+    sendLocalMessage(
+      { channelSend },
+      {
+        service: "googlemessages",
+        conversation: { id: "room", title: "Chat", kind: "direct" },
+      },
+      "test",
+      { status: { connected: true, readOnly: true } }
+    )
+  ).rejects.toThrow("read-only")
+  expect(channelSend).not.toHaveBeenCalled()
+})
+it("rejects web attachments when only the status identifies the pairing method", async () => {
+  const channelSend = vi.fn()
+  await expect(
+    sendLocalMessage(
+      { channelSend },
+      {
+        service: "googlemessages",
+        conversation: { id: "room", title: "Chat", kind: "direct" },
+      },
+      "test",
+      {
+        status: { connected: true, pairingMethod: "web" },
+        files: [new File(["hello"], "test.txt")],
+      }
+    )
+  ).rejects.toThrow("text only")
+  expect(channelSend).not.toHaveBeenCalled()
+})

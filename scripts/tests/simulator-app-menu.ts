@@ -1,5 +1,12 @@
 import type { Page } from "playwright"
 
+/** Mobile Home covers the inert chat stage until a conversation is selected. */
+export async function openMobileMainChat(page: Page) {
+  const home = page.getByRole("dialog", { name: "App menu", exact: true })
+  await home.locator('.home-pin[data-pin-index="0"]').click()
+  await home.waitFor({ state: "detached" })
+}
+
 /** Every narrow surface, Home included, exposes one dedicated app-menu control. */
 export async function openMobileAppMenu(page: Page) {
   const menu = page.getByRole("dialog", { name: "App menu", exact: true })

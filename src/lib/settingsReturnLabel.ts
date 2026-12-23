@@ -18,6 +18,8 @@ export function settingsReturnLabel(surface: MainSurface) {
       return msg("Files")
     case "temporary":
       return msg("Temporary chat")
+    case "todos":
+      return msg("To-dos")
     case "agent-tasks":
       return msg("Tasks")
     default:

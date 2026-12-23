@@ -13,13 +13,16 @@ import {
 import { createHash } from "node:crypto"
 import { createRequire } from "node:module"
 import { delimiter, dirname, join, relative, resolve } from "node:path"
-import { spawnSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import {
   bundleNativeRuntime,
   verifyNativeRuntime,
 } from "./desktop-native-runtime.mjs"
 import { buildDesktopUpdateConfig } from "./desktop-update-config.mjs"
-import { stageHeydittoCli } from "./desktop-heyditto-cli.mjs"
+import {
+  resolveStagedCliVersion,
+  stageHeydittoCli,
+} from "./desktop-heyditto-cli.mjs"
 
 const root = resolve(".")
 if (!existsSync("build/index.html"))
@@ -243,11 +246,12 @@ writeFileSync(
 // Remote Control, Teleport and Ditto-started coding sessions run the pinned
 // Ditto CLI as a child process. Stage it with its dependency closure under the
 // app's node_modules (unpacked below); see desktop-heyditto-cli.mjs.
-stageHeydittoCli({
+const stagedCliPackages = stageHeydittoCli({
   root,
   app,
   licenses: join(resources, "licenses", "heyditto-cli"),
 })
+const stagedCliVersion = resolveStagedCliVersion(stagedCliPackages)
 for (const dependency of [
   "ws",
   "qrcode",
@@ -266,6 +270,11 @@ for (const dependency of [
   "lodash.isequal",
   "semver",
   "tiny-typed-emitter",
+  "electron-chrome-extensions",
+  "electron-chrome-web-store",
+  "adm-zip",
+  "debug",
+  "pbf",
 ]) {
   const directory = resolve("node_modules", dependency)
   for (const name of ["LICENSE", "LICENSE.md", "LICENSE.txt"]) {
@@ -287,13 +296,22 @@ config.npmRebuild = true
 config.beforeBuild = beforeBuild
 const afterPack = join(snapshot, "after-pack-update.cjs")
 copy("scripts/desktop/after-pack-update.cjs", afterPack)
+copy("scripts/desktop/evs-vmp-sign.cjs", join(snapshot, "evs-vmp-sign.cjs"))
+const afterSign = join(snapshot, "after-sign-evs.cjs")
+copy("scripts/desktop/after-sign-evs.cjs", afterSign)
 config.afterPack = afterPack
+config.afterSign = afterSign
 // node-pty is a native addon, and the Ditto CLI hands its own hook and server
 // scripts to coding harnesses by path, so both must be real files.
-// asarUnpack only unpacks files already selected, so select them too.
+// electron-builder's default AppFileWalker skips a root `node_modules` dir
+// (app-builder-lib `createFilter`), and `beforeBuild = () => false` disables
+// its external dependency collector so the web app's node_modules can never
+// leak in. Pointing a FileMatcher directly at `from: "node_modules"` packs
+// our curated snapshot `node_modules/`, and `asarUnpack` unpacks every file
+// into `app.asar.unpacked/node_modules/`.
 config.files = [
   ...(Array.isArray(config.files) ? config.files : []),
-  "node_modules/**",
+  { from: "node_modules", to: "node_modules", filter: ["**/*"] },
 ]
 config.asarUnpack = ["node_modules/**"]
 config.extraResources = [
@@ -313,6 +331,18 @@ if (config.dmg) {
     badgeIcon: join(app, "public/icons/desktop/icon.icns"),
   }
 }
+const touchIdProfile = env.DITTO_DESKTOP_WEBAUTHN_PROFILE
+if (isMac && (touchIdProfile || env.DITTO_DESKTOP_WEBAUTHN_KEYCHAIN_GROUP)) {
+  if (
+    !release ||
+    !signing ||
+    !touchIdProfile ||
+    !env.DITTO_DESKTOP_WEBAUTHN_KEYCHAIN_GROUP
+  )
+    throw new Error(
+      "Touch ID requires a signed Mac release, profile and keychain group"
+    )
+}
 if (release) {
   // The native helpers are built for the host architecture only, so a release
   // is Apple silicon only until they are built universal.
@@ -329,6 +359,20 @@ if (release) {
       root,
       "desktop/entitlements.mac.plist"
     )
+    // Never give Electron helpers or sidecars the app's WebAuthn group.
+    if (touchIdProfile) {
+      const profile = join(snapshot, "touch-id.provisionprofile")
+      copy(touchIdProfile, profile)
+      const plist = join(snapshot, "touch-id.plist")
+      execFileSync("/usr/bin/python3", [
+        join(root, "scripts/desktop/touch_id_signing.py"),
+        "stage",
+        profile,
+        plist,
+      ])
+      config.mac.provisioningProfile = profile
+      config.mac.entitlements = plist
+    }
     // Sign Ditto Computer Use.app and every sidecar with minimal hardened-runtime
     // entitlements (desktop/entitlements.sidecar.plist) and staple the helper
     // before sealing the outer Ditto.app (DITTO-3255).
@@ -433,6 +477,10 @@ const releasePlatformArgs = isWin
 if (isWin && !signing) {
   env.CSC_IDENTITY_AUTO_DISCOVERY = "false"
 }
+env.DITTO_DESKTOP_RELEASE = release ? "true" : "false"
+env.DITTO_DESKTOP_MAC_SIGNING = isMac && signing ? "true" : "false"
+env.DITTO_DESKTOP_WIN_SIGNING = isWin && signing ? "true" : "false"
+env.DITTO_DESKTOP_EXPECTED_CLI_VERSION = stagedCliVersion
 const result = spawnSync(
   process.execPath,
   [

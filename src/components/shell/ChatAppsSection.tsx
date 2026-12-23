@@ -105,6 +105,7 @@ export default function ChatAppsSection(props: {
   onConnect?: () => void
   mobile?: boolean
   onNavigate?: () => void
+  onDrill?: () => void
 }) {
   const t = useT()
   const contextMenus = useSidebarContextMenus()
@@ -249,6 +250,7 @@ export default function ChatAppsSection(props: {
 
   const openEntry = (entry: SidebarAppEntry, anchor: HTMLElement | null) => {
     scrollToTop(anchor)
+    props.onDrill?.()
     if (entry.kind === "messaging") {
       setSidebarDrill({ kind: "app", provider: entry.provider })
     } else {
@@ -694,7 +696,7 @@ export default function ChatAppsSection(props: {
             ref={gridRef}
             class="bot-apps-grid"
             aria-label={heading()}
-            data-labels="hidden"
+            data-labels={props.onDrill ? "shown" : "hidden"}
             data-tile-style="solid"
             data-reordering={draggingKey() ? "" : undefined}
           >
@@ -894,14 +896,20 @@ export default function ChatAppsSection(props: {
                               </span>
                             </Show>
                           </span>
-                          <span class="sr-only">{entry().label}</span>
+                          <span
+                            class={
+                              props.onDrill ? "bot-app-tile__label" : "sr-only"
+                            }
+                          >
+                            {entry().label}
+                          </span>
+                          {/* No visible count on app tiles: the chats
+                              inside carry their own unread state. Screen
+                              readers still hear it in the tile's name. */}
                           <Show when={!editing() && entry().unread > 0}>
-                            <span
-                              class="bot-app-tile__badge"
-                              role="img"
-                              aria-label={unreadAriaLabel(entry().unread)}
-                            >
-                              {entry().unread > 99 ? "99+" : entry().unread}
+                            <span class="bot-app-tile__unread">
+                              {", "}
+                              {unreadAriaLabel(entry().unread)}
                             </span>
                           </Show>
                         </TooltipTrigger>

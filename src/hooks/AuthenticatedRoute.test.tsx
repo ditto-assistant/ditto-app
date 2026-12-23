@@ -97,6 +97,20 @@ describe("AuthenticatedRoute", () => {
     }
   )
 
+  it("returns to a to-do link after sign-in", async () => {
+    mocks.location = { pathname: "/todos", search: "?issue=LIFE-2" }
+    render(() => (
+      <AuthenticatedRoute preserveRedirect={false}>
+        <div>To-dos</div>
+      </AuthenticatedRoute>
+    ))
+    await waitFor(() =>
+      expect(mocks.navigate).toHaveBeenCalledWith(
+        "/login?authReason=signed-out&redirect=%2Ftodos%3Fissue%3DLIFE-2"
+      )
+    )
+  })
+
   // The backend writes /connections/mcp; MCP is a Settings page now
   // (DITTO-2472), so its own URL and the /customize alias are kept too.
   it.each(["/connections/mcp", "/settings/mcp", "/customize/mcp"])(

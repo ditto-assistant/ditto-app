@@ -1,3 +1,8 @@
+import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
+import { useFeature } from "@/hooks/useFeatures"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
+import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
+import { dockedBrowserOpen, openDockedBrowser } from "@/lib/dockedBrowserState"
 import {
   Check,
   ExternalLink,
@@ -44,6 +49,7 @@ import {
   createApprovalCollapse,
   DecidedApprovalShell,
 } from "./CollapsibleApprovalCard"
+import { isRecoverableXReplyError } from "./xWriteApprovalCardProtocol"
 
 const ACTION_TITLES: Readonly<Record<XWriteAction, string>> = {
   create_post: msg("Post to X"),
@@ -174,6 +180,8 @@ export type XWriteCardLoadedStatus =
   | {
       status: string
       outcome?: string
+      error?: string
+      errorCode?: string
       postId?: string
       postUrl?: string
     }
@@ -225,6 +233,7 @@ export const XWriteApprovalCard: Component<{
   const [draftText, setDraftText] = createSignal(spec().text ?? "")
   const [localPin, setLocalPin] = createSignal("")
   const [pinPrompted, setPinPrompted] = createSignal(false)
+  const [browserReplySupported, setBrowserReplySupported] = createSignal(false)
   const [encryptedDmSupported, setEncryptedDmSupported] = createSignal(false)
   const [cardState, setCardState] = createSignal<CardState>(
     initialStateForProposalStatus(props.proposal.status)
@@ -234,6 +243,25 @@ export const XWriteApprovalCard: Component<{
     null
   )
   const [status, setStatus] = createSignal<XLocalStatus>(DISCONNECTED_STATUS)
+  const [chosenSender, setChosenSender] = createSignal<string>()
+  const senders = createMemo(() => {
+    const current = status()
+    return (
+      current.accounts ??
+      (current.account ? [{ ...current.account, policy: current.policy }] : [])
+    )
+  })
+  const sender = createMemo(() => {
+    const chosen = chosenSender()
+    if (chosen) return senders().find((item) => item.id === chosen)
+    const target = spec().targetAccount?.replace(/^@/, "").toLowerCase()
+    return senders().find((item) =>
+      target
+        ? item.username.replace(/^@/, "").toLowerCase() === target
+        : item.id === status().account?.id
+    )
+  })
+  const senderPolicy = () => sender()?.policy ?? status().policy
   const [statusLoaded, setStatusLoaded] = createSignal(false)
   const [settledProposalId, setSettledProposalId] = createSignal<string | null>(
     null
@@ -255,6 +283,7 @@ export const XWriteApprovalCard: Component<{
     (id) => {
       if (id !== lastProposalId) {
         lastProposalId = id
+        setChosenSender(undefined)
         applyingObservedSinceMs = null
         setPendingServerSync(null)
         setDraftText(spec().text ?? "")
@@ -294,11 +323,15 @@ export const XWriteApprovalCard: Component<{
         if (activeAdapter.getCapabilities) {
           const capRes = await activeAdapter.getCapabilities()
           if (capRes.ok && spec().proposalId === currentProposalId) {
+            setBrowserReplySupported(
+              capRes.capabilities.browserReplySupported === true
+            )
             setEncryptedDmSupported(capRes.capabilities.encryptedDmSupported)
           }
         }
       } catch {
         if (spec().proposalId === currentProposalId) {
+          setBrowserReplySupported(false)
           setEncryptedDmSupported(false)
         }
       }
@@ -390,6 +423,8 @@ export const XWriteApprovalCard: Component<{
             loaded = {
               status: res.ok.status,
               outcome: res.ok.outcome,
+              error: res.ok.error,
+              errorCode: res.ok.errorCode,
               postId: res.ok.postId,
               postUrl: res.ok.postUrl,
             }
@@ -413,6 +448,17 @@ export const XWriteApprovalCard: Component<{
             ) {
               applyingObservedSinceMs = null
               setCardState("uncertain")
+            } else if (
+              loadedObj.status === "failed" &&
+              loadedObj.outcome === "failed" &&
+              spec().action === "reply_post" &&
+              loadedObj.errorCode === "x_api_error" &&
+              isRecoverableXReplyError(loadedObj.error) &&
+              !localExecuting
+            ) {
+              applyingObservedSinceMs = null
+              setCardState("error")
+              setErrorMsg(loadedObj.error)
             } else if (loadedObj.status === "applying") {
               setCardState("submitting")
               if (!localExecuting) {
@@ -774,15 +820,15 @@ export const XWriteApprovalCard: Component<{
     () => !needsPinInput() || /^[0-9]{4,16}$/.test(localPin().trim())
   )
 
-  const canApprove = createMemo(
+  const canPrepare = createMemo(
     () =>
-      props.proposal.status === "awaiting_confirmation" &&
       settledProposalId() === spec().proposalId &&
       cardState() !== "submitting" &&
       cardState() !== "sent" &&
       cardState() !== "uncertain" &&
       cardState() !== "dismissed" &&
       isConnected() &&
+      Boolean(sender()) &&
       !hasAmbiguousDmRecipient() &&
       !hasUnuploadedMedia() &&
       !isEncryptedDmUnsupported() &&
@@ -791,6 +837,50 @@ export const XWriteApprovalCard: Component<{
       pinValid()
   )
 
+  const canApprove = createMemo(
+    () => props.proposal.status === "awaiting_confirmation" && canPrepare()
+  )
+  const replyIntent = createMemo(() => {
+    const target = spec().targetPostId
+    if (
+      cardState() !== "error" ||
+      !isRecoverableXReplyError(errorMsg()) ||
+      spec().action !== "reply_post" ||
+      !target ||
+      !/^[1-9][0-9]{0,19}$/.test(target) ||
+      spec().mediaAttachments?.length ||
+      !canPrepare()
+    )
+      return undefined
+    const url = new URL("https://x.com/intent/post")
+    url.searchParams.set("in_reply_to", target)
+    url.searchParams.set("text", draftText())
+    return url.href
+  })
+
+  const localComputers = useFeature(FLAG_LOCAL_COMPUTERS)
+  const wide = useMediaQuery(DESKTOP_MEDIA_QUERY)
+  const [browserFailed, setBrowserFailed] = createSignal(false)
+  const openComposer = async () => {
+    const url = replyIntent()
+    const browser = window.dittoDesktop?.localBrowser
+    if (!url || !browser) return
+    setBrowserFailed(false)
+    try {
+      if (dockedBrowserOpen()) {
+        if ((await browser.dockNewTab?.(url))?.ok) return
+      } else {
+        const dock = await browser.dockStatus?.()
+        if (dock?.ok && dock.value.dockEnabled && url === replyIntent()) {
+          openDockedBrowser(url)
+          return
+        }
+      }
+    } catch {
+      // The external link remains available if the local browser is unavailable.
+    }
+    setBrowserFailed(true)
+  }
   const dmRecipientDisplay = createMemo(() => {
     if (spec().recipientHandle) return spec().recipientHandle!
     if (spec().recipientUserId) return `User ID ${spec().recipientUserId}`
@@ -819,6 +909,8 @@ export const XWriteApprovalCard: Component<{
 
   const onApprove = async () => {
     if (!canApprove()) return
+    const senderAccountId = sender()?.id
+    if (!senderAccountId) return
     localExecuting = true
     setCardState("submitting")
     setErrorMsg("")
@@ -885,6 +977,7 @@ export const XWriteApprovalCard: Component<{
           props.proposal,
           {
             approvedByUserClick: true,
+            senderAccountId,
             editedText: spec().editable ? draftText() : undefined,
             localDmPin: pinSnapshot,
           },
@@ -1120,7 +1213,7 @@ export const XWriteApprovalCard: Component<{
   )
 
   const activeAccountHandle = createMemo(() => {
-    const acct = status().account
+    const acct = sender()
     if (acct?.username) return formatXAccountLabel(acct.username, t)
     return spec().targetAccount
   })
@@ -1214,11 +1307,26 @@ export const XWriteApprovalCard: Component<{
                   <Show when={activeAccountHandle()}>
                     <span>{activeAccountHandle()} · </span>
                   </Show>
-                  <T>Runs on Ditto Desktop · Session stays local</T>
+                  <Show
+                    when={
+                      browserReplySupported() &&
+                      spec().action === "reply_post" &&
+                      !spec().mediaAttachments?.length &&
+                      senderPolicy().writeApprovalMode === "always_ask"
+                    }
+                    fallback={
+                      <T>Runs on Ditto Desktop · Session stays local</T>
+                    }
+                  >
+                    <T>
+                      Ditto Browser will switch to this account if needed and
+                      send after confirmation.
+                    </T>
+                  </Show>
                 </p>
               </div>
               <div class="flex flex-wrap items-center gap-1.5">
-                <Show when={status().policy.requireUserPresence}>
+                <Show when={senderPolicy().requireUserPresence}>
                   <span class="inline-flex items-center gap-1 rounded-full border border-border bg-muted/50 px-2 py-0.5 text-[11px] text-muted-foreground">
                     <Fingerprint size={11} aria-hidden="true" />
                     <T>Touch ID</T>
@@ -1228,7 +1336,7 @@ export const XWriteApprovalCard: Component<{
                   <Lock size={11} aria-hidden="true" />
                   <Show
                     when={
-                      status().policy.writeApprovalMode === "allow_autonomous"
+                      senderPolicy().writeApprovalMode === "allow_autonomous"
                     }
                     fallback={<T>Approval required</T>}
                   >
@@ -1238,6 +1346,40 @@ export const XWriteApprovalCard: Component<{
               </div>
             </div>
 
+            <Show
+              when={
+                isConnected() &&
+                (senders().length > 1 || !sender() || chosenSender()) &&
+                !canCollapse()
+              }
+            >
+              <label class="flex items-center gap-2 text-sm">
+                <T>Send from</T>
+                <select
+                  class="min-w-0 rounded-lg border border-border bg-background px-2 py-1.5"
+                  value={sender()?.id ?? ""}
+                  disabled={cardState() === "submitting"}
+                  onChange={(event) => {
+                    setChosenSender(event.currentTarget.value)
+                    setLocalPin("")
+                    setErrorMsg("")
+                  }}
+                >
+                  <Show when={!sender()}>
+                    <option value="" disabled>
+                      <T>Choose a connected X account</T>
+                    </option>
+                  </Show>
+                  <For each={senders()}>
+                    {(account) => (
+                      <option value={account.id}>
+                        {formatXAccountLabel(account.username, t)}
+                      </option>
+                    )}
+                  </For>
+                </select>
+              </label>
+            </Show>
             {/* Target summary for reply, repost, quote, or DM */}
             <Show
               when={
@@ -1515,6 +1657,53 @@ export const XWriteApprovalCard: Component<{
               </div>
             </Show>
 
+            <Show when={replyIntent()}>
+              {(url) => (
+                <div class="space-y-2 rounded-lg border border-border p-3 text-sm">
+                  <p>
+                    <T>
+                      Check the draft, original post and account on X before
+                      sending. Your browser may be signed in to a different
+                      account.
+                    </T>
+                  </p>
+                  <p>
+                    <T>Intended sender</T> {activeAccountHandle()}
+                  </p>
+                  <Show
+                    when={
+                      localComputers() &&
+                      wide() &&
+                      window.dittoDesktop?.localBrowser?.dockOpen
+                    }
+                  >
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => void openComposer()}
+                    >
+                      <T>Open in Ditto Browser</T>
+                    </Button>
+                    <Show when={browserFailed()}>
+                      <p>
+                        <T>
+                          Ditto Browser is unavailable. Use Finish on X instead.
+                        </T>
+                      </p>
+                    </Show>
+                  </Show>
+                  <a
+                    href={url()}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="inline-flex items-center gap-1.5 font-medium text-primary hover:underline"
+                  >
+                    <T>Finish on X</T>
+                    <ExternalLink size={14} aria-hidden="true" />
+                  </a>
+                </div>
+              )}
+            </Show>
             {/* Approval-gated action buttons */}
             <div class="flex flex-wrap items-center gap-2 pt-1">
               <Button

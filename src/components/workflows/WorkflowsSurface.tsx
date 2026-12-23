@@ -1,4 +1,10 @@
+import { useCachedFeature } from "@/hooks/useFeatures"
+import { activeTodoRoute } from "@/lib/todoRoute"
 import { queryData } from "@/lib/queryData"
+import {
+  holdFocusWhileDropped,
+  scheduleRestoreFocusIfDropped,
+} from "@/lib/restoreFocusIfDropped"
 import { SkillImportPanel } from "./SkillImportPanel"
 import type { SkillImportSeed } from "./skillImport"
 import { useStartGuide } from "./startGuide"
@@ -33,6 +39,7 @@ import {
 } from "@/api/recipes"
 import { msg, Plural, T, useT, Var } from "@/i18n"
 import {
+  useAutomation,
   useAutomationsList,
   useAutomationTools,
   useDeleteAutomation,
@@ -80,6 +87,7 @@ import {
   dispatchRecipeRun,
   type WorkflowRow,
 } from "./workflowRow"
+import { starterId, WorkflowStarter } from "./WorkflowStarter"
 import { WorkflowTemplateGallery } from "./WorkflowTemplateGallery"
 import { templateEditorSeed, type WorkflowTemplate } from "./workflowTemplates"
 import { WorkflowEditor } from "./WorkflowEditor"
@@ -117,6 +125,7 @@ import { setWorkflowRecommendationStatus } from "@/api/workflowRecommendations"
 import { retainedQueryData } from "./retainedQueryData"
 import { RunUnavailable } from "./RunUnavailable"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
+import { registerSettingsEscapeStep } from "@/lib/settingsEscapeStep"
 import { scrollPageToTop } from "@/lib/scroll-reset-guard"
 import { toast } from "@/lib/toast"
 import "./workflows-surface.css"
@@ -142,6 +151,7 @@ const WorkflowsSurface: Component = () => {
   // the active workspace's list (see useMainAutomationsList).
   const mainAutomationsQ = useMainAutomationsList()
   const activeGraph = useActiveGraphState()
+  const showTodos = useCachedFeature("todo_boards")
   const [showArchived, setShowArchived] = createSignal(false)
   const recipesQ = useRecipesList()
   // Parked runs are the reason this surface exists in its current form: a
@@ -529,6 +539,10 @@ const WorkflowsSurface: Component = () => {
     schedule: EditorSchedule
     revisePrompt?: string
   } | null>(null)
+  // What was typed in "Describe it" before Escape backed out of a new
+  // workflow. New workflow puts it back; Cancel and Create let it go.
+  let typedDescription = ""
+  const [keptDescription, setKeptDescription] = createSignal("")
   const rowKey = (row: WorkflowRow) =>
     row.kind === "automation"
       ? `automation:${row.automation.id}`
@@ -540,6 +554,8 @@ const WorkflowsSurface: Component = () => {
       setEditLoad(null)
       setCreatingNew(false)
       setEditorSeed(null)
+      typedDescription = ""
+      setKeptDescription("")
     }
   )
 
@@ -889,16 +905,68 @@ const WorkflowsSurface: Component = () => {
     }
   }
 
+  // Where focus goes back to when an editor opened by "New workflow" closes.
+  // The list (and the button with it) re-renders as new nodes, so the button
+  // is reached through its ref when the one that was pressed is gone.
+  let editorTrigger: HTMLElement | null = null
+  let newWorkflowButton: HTMLButtonElement | undefined
+  const setNewWorkflowButton = (el: HTMLButtonElement) => {
+    newWorkflowButton = el
+  }
+  // Dismissing a notice, or leaving a run's page, removes the button that was
+  // pressed. Focus goes to what is on the page instead of falling to <body>.
+  let releaseFocus: (() => void) | undefined
+  onCleanup(() => releaseFocus?.())
+  const holdFocus = (target: () => HTMLElement | null | undefined) => {
+    releaseFocus?.()
+    releaseFocus = holdFocusWhileDropped(target, { preventScroll: true })
+  }
+  const dismissUnavailable = () => {
+    setParams({ a: undefined, r: undefined, run: undefined }, { replace: true })
+    holdFocus(() => newWorkflowButton)
+  }
+  // The workflow's page starts with its own Back button. When the workflow is
+  // gone too, the list opens with the notice, so focus goes to its Dismiss.
+  const leaveRun = () => {
+    openRun(null)
+    holdFocus(
+      () =>
+        scrollRoot()?.querySelector<HTMLElement>(
+          "[data-run-unavailable] button"
+        ) ?? scrollRoot()?.querySelector<HTMLElement>("button")
+    )
+  }
   const openNew = () => {
+    editorTrigger =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null
     setEditLoad(null)
     setEditorSeed(null)
     setCreatingNew(true)
   }
-  const closeEditor = () => {
+  const closeEditor = (keepDescription = false) => {
+    if (!editorSeed()?.existing)
+      setKeptDescription(keepDescription ? typedDescription : "")
+    typedDescription = ""
+    const trigger = editorTrigger
+    editorTrigger = null
     setEditLoad(null)
     setCreatingNew(false)
     setEditorSeed(null)
+    if (!trigger) return
+    scheduleRestoreFocusIfDropped(() =>
+      trigger.isConnected ? trigger : newWorkflowButton
+    )
   }
+  // Escape backs out of the editor to what was under it, as Cancel does (a
+  // draft still saving finishes first). The next Escape leaves Settings.
+  createEffect(creatingNew, (open) => {
+    if (!open) return
+    return registerSettingsEscapeStep(() =>
+      runAfterSurfaceLeave(() => closeEditor(true))
+    )
+  })
   // A template seeds the editor with its steps and, when it has one, the plan
   // they were assembled from, so it opens on its outline (templateEditorSeed).
   const [editorAnchor, setEditorAnchor] = createSignal<HTMLDivElement>()
@@ -954,11 +1022,34 @@ const WorkflowsSurface: Component = () => {
 
   // Selection derives from the retained, UID-scoped projections. They already
   // bridge same-user resets and clear immediately across account boundaries.
-  const selectedAutomation = createMemo(() => {
+  const listedAutomation = createMemo(() => {
     const id = selectedAutomationId()
     if (!id) return null
     return automationsData()?.automations.find((x) => x.id === id) ?? null
   })
+  // As unlistedRecipe below, for a scheduled workflow's link (?a=).
+  const unlistedAutomationId = () => {
+    const id = selectedAutomationId()
+    if (!id || selectedRunId()) return undefined
+    if (automationsData() === undefined && !automationsQ.isError)
+      return undefined
+    return listedAutomation() ? undefined : id
+  }
+  const unlistedAutomationQ = useAutomation(unlistedAutomationId)
+  const unlistedAutomation = () => {
+    const id = unlistedAutomationId()
+    const a = id ? queryData(unlistedAutomationQ) : undefined
+    return a && a.id === id ? a : null
+  }
+  const unlistedAutomationPending = () =>
+    !!unlistedAutomationId() && unlistedAutomationQ.isPending
+  const automationUnavailable = () =>
+    !!unlistedAutomationId() &&
+    unlistedAutomationQ.isError &&
+    !unlistedAutomation()
+  const selectedAutomation = createMemo(
+    () => listedAutomation() ?? unlistedAutomation()
+  )
   const listedRecipe = createMemo(() => {
     const id = selectedRecipeId()
     if (!id) return null
@@ -1053,13 +1144,13 @@ const WorkflowsSurface: Component = () => {
                         fallback={
                           <AutomationRunDetail
                             runId={selectedRunId() as string}
-                            onBack={() => openRun(null)}
+                            onBack={leaveRun}
                           />
                         }
                       >
                         <RecipeRunDetail
                           runId={selectedRunId() as string}
-                          onBack={() => openRun(null)}
+                          onBack={leaveRun}
                           onFix={fixWorkflow}
                           onOpenRun={openRun}
                         />
@@ -1071,6 +1162,7 @@ const WorkflowsSurface: Component = () => {
                         !selectedAutomation() &&
                         !selectedRecipe() &&
                         !unlistedRecipePending() &&
+                        !unlistedAutomationPending() &&
                         !(
                           openingCreated() &&
                           (selectedAutomationId() || selectedRecipeId())
@@ -1144,6 +1236,48 @@ const WorkflowsSurface: Component = () => {
                       }
                     >
                       <div class={viewStack}>
+                        <Show when={starterId(params.starter)} keyed>
+                          {(id) => (
+                            <WorkflowStarter
+                              id={id}
+                              personal={
+                                activeGraph().status === "main" &&
+                                activeGraph().canWrite
+                              }
+                              onOpen={(r) =>
+                                setParams(
+                                  {
+                                    starter: undefined,
+                                    r,
+                                    a: undefined,
+                                    run: undefined,
+                                  },
+                                  { replace: true }
+                                )
+                              }
+                              onDismiss={() =>
+                                setParams(
+                                  { starter: undefined },
+                                  { replace: true }
+                                )
+                              }
+                            />
+                          )}
+                        </Show>
+                        <Show when={automationUnavailable()}>
+                          <div class="rounded-lg border border-destructive/40 bg-destructive/10 p-3">
+                            <RunUnavailable
+                              error={unlistedAutomationQ.error}
+                              subject="workflow"
+                              where="Workflows › open scheduled workflow"
+                              onRetry={() => void unlistedAutomationQ.refetch()}
+                            >
+                              <SecondaryAction onClick={dismissUnavailable}>
+                                <T>Dismiss</T>
+                              </SecondaryAction>
+                            </RunUnavailable>
+                          </div>
+                        </Show>
                         <Show when={recipeUnavailable()}>
                           <div class="rounded-lg border border-destructive/40 bg-destructive/10 p-3">
                             <RunUnavailable
@@ -1152,7 +1286,7 @@ const WorkflowsSurface: Component = () => {
                               where="Workflows › open workflow"
                               onRetry={() => void unlistedRecipeQ.refetch()}
                             >
-                              <SecondaryAction onClick={() => openRecipe(null)}>
+                              <SecondaryAction onClick={dismissUnavailable}>
                                 <T>Dismiss</T>
                               </SecondaryAction>
                             </RunUnavailable>
@@ -1191,8 +1325,24 @@ const WorkflowsSurface: Component = () => {
                               />
                               <T>Show archived</T>
                             </label>
+                            <Show
+                              when={
+                                showTodos() && activeTodoRoute(activeGraph())
+                              }
+                            >
+                              <a
+                                class="text-sm underline-offset-2 hover:underline"
+                                href={activeTodoRoute(activeGraph())}
+                              >
+                                <T>Open to-dos</T>
+                              </a>
+                            </Show>
                             <Show when={!isEmpty()}>
-                              <PrimaryAction class="shrink-0" onClick={openNew}>
+                              <PrimaryAction
+                                ref={setNewWorkflowButton}
+                                class="shrink-0"
+                                onClick={openNew}
+                              >
                                 <T>New workflow</T>
                               </PrimaryAction>
                             </Show>
@@ -1344,7 +1494,10 @@ const WorkflowsSurface: Component = () => {
                                       yesterday."
                                     </T>
                                   </p>
-                                  <PrimaryAction onClick={openNew}>
+                                  <PrimaryAction
+                                    ref={setNewWorkflowButton}
+                                    onClick={openNew}
+                                  >
                                     <T>New workflow</T>
                                   </PrimaryAction>
                                 </div>
@@ -1543,7 +1696,11 @@ const WorkflowsSurface: Component = () => {
                     onCreated={() => acceptOrigin(editorSeed()?.origin)}
                     revisePrompt={editorSeed()?.revisePrompt}
                     onViewRuns={() => viewRunsFor(editorSeed()?.existing)}
-                    onDone={closeEditor}
+                    seedPrompt={editorSeed() ? undefined : keptDescription()}
+                    onDescription={(text) => {
+                      typedDescription = text
+                    }}
+                    onDone={() => closeEditor()}
                     onSaved={afterSave}
                   />
                 </Show>

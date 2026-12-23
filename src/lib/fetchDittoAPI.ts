@@ -1,6 +1,7 @@
 import { z, ZodType } from "zod"
 import type { User } from "firebase/auth"
 import type { ZodIssue } from "zod"
+import { PassphraseKdfSchema } from "./sovereign/kdfParams"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { Result } from "@/types/common"
 import {
@@ -50,6 +51,25 @@ export interface FetchDittoAPIOptions {
   keepalive?: boolean
 }
 
+const credentialField =
+  /[{,]"(?:passphrase|currentPassphrase|newPassphrase|recoveryCode)":/i
+
+function containsVaultCredential(url: unknown, body: string) {
+  if (!credentialField.test(body)) return false
+  if (url !== "/api/v6/sovereign/enroll") return true
+  // v1 keybags call the public KDF parameters "passphrase". Exclude only
+  // that exact, strictly validated object from inspection of the wire JSON.
+  const copy = JSON.parse(body)
+  const params = copy?.kdfParams
+  if (
+    params?.v !== 1 ||
+    !PassphraseKdfSchema.safeParse(params.passphrase).success
+  )
+    return true
+  delete params.passphrase
+  return credentialField.test(JSON.stringify(copy))
+}
+
 /**
  * Core fetch + validate function for Ditto API calls.
  *
@@ -91,7 +111,82 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
         : url
     const isForm =
       typeof FormData !== "undefined" && options.body instanceof FormData
+    // Capture the same principal for both calls. Never infer eligibility
+    // from the client feature flag, a missing field, or a cached keyring.
+    // Inspect exactly the bytes we'll send, including toJSON output. Refuse
+    // unknown destinations even when an account can still use legacy Secrets.
+    const body = isForm
+      ? (options.body as FormData)
+      : options.body
+        ? JSON.stringify(options.body)
+        : undefined
+    const passwordRequest =
+      typeof body === "string" && containsVaultCredential(url, body)
+    if (
+      body &&
+      typeof body !== "string" &&
+      Array.from(body.keys()).some((k) =>
+        /^(?:passphrase|currentPassphrase|newPassphrase|recoveryCode)$/i.test(k)
+      )
+    )
+      return {
+        err: new Error("Vault credentials cannot be uploaded as form data"),
+      }
+    if (
+      passwordRequest &&
+      (typeof url !== "string" ||
+        !/^\/api\/(?:v5\/(?:secrets(?:[/?]|$)|graphs\/[^/?]+\/encryption(?:[/?]|$))|v2\/users\/[^/?]+\/automations\/[^/?]+\/event-triggers$)/.test(
+          url
+        ) ||
+        /(?:[\\\t\r\n#]|%2e|%2f|%5c|\/\.\.?(?:[/?]|$))/i.test(url))
+    )
+      return {
+        err: new Error("Vault credentials cannot be sent to this destination"),
+      }
+    const principal =
+      options.expectedUserID || passwordRequest
+        ? (options.user ?? (await abortable(options.signal, waitForAuthReady)))
+        : options.user
+    if (options.expectedUserID && principal?.uid !== options.expectedUserID) {
+      const error = new Error("Account scope changed")
+      error.name = "AbortError"
+      throw error
+    }
+    if (passwordRequest) {
+      const base = getAPIBaseURL()
+      if (
+        !principal ||
+        typeof resolvedUrl !== "string" ||
+        !resolvedUrl.startsWith(base + "/api/")
+      )
+        return { err: new Error("Cannot verify vault access") }
+      const policy = await fetchWithDittoHeadersForUser(
+        principal,
+        base + "/api/v5/secrets/keyring",
+        {
+          method: "GET",
+          cache: "no-store",
+          redirect: "error",
+          signal: options.signal,
+        }
+      )
+      if (
+        !policy.ok ||
+        (await policy.json().catch(() => null))?.legacyPasswordAllowed !==
+          true ||
+        base !== getAPIBaseURL() ||
+        (await abortable(options.signal, waitForAuthReady))?.uid !==
+          principal.uid
+      ) {
+        return {
+          err: new Error(
+            "Legacy password access unavailable. Unlock your vault on this device."
+          ),
+        }
+      }
+    }
     const requestOptions: RequestInit = {
+      ...(passwordRequest ? { redirect: "error" as const } : {}),
       method: options.method ?? "GET",
       cache: options.cache,
       keepalive: options.keepalive,
@@ -103,19 +198,7 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
             "Content-Type": "application/json",
             ...options.headers,
           },
-      body: isForm
-        ? (options.body as FormData)
-        : options.body
-          ? JSON.stringify(options.body)
-          : undefined,
-    }
-    const principal = options.expectedUserID
-      ? (options.user ?? (await abortable(options.signal, waitForAuthReady)))
-      : options.user
-    if (options.expectedUserID && principal?.uid !== options.expectedUserID) {
-      const error = new Error("Account scope changed")
-      error.name = "AbortError"
-      throw error
+      body,
     }
     const response = principal
       ? await fetchWithDittoHeadersForUser(

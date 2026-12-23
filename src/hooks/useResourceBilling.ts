@@ -1,3 +1,4 @@
+import { withCachedQueryData } from "@/lib/untrackedQueryData"
 import { queryData } from "@/lib/queryData"
 import { useQuery } from "@tanstack/solid-query"
 import {
@@ -17,13 +18,18 @@ export function useResourceBilling(
   companyId: Accessor<string | undefined> = () => undefined
 ) {
   const { user } = useAuth()
-  const query = useQuery(() => ({
-    queryKey: ["billingResources", user()?.uid, companyId() || "personal"],
+  // Sidebar and composer read this during navigation. A background refresh
+  // must not hold the transcript behind the balance request.
+  const key = () =>
+    ["billingResources", user()?.uid, companyId() || "personal"] as const
+  const observer = useQuery(() => ({
+    queryKey: key(),
     queryFn: () => getBillingResources(companyId()),
     enabled: !!user()?.uid,
     retry: false,
     staleTime: 15_000,
   }))
+  const query = withCachedQueryData(observer, key)
   const [snapshot, setSnapshot] = createSignal<BillingResources>()
   let identity = ""
   // Handle identity and data in one effect. On a warm navigation the

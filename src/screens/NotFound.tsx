@@ -1,11 +1,28 @@
 import { Home } from "lucide-solid"
 import { buttonVariants } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
-import { T } from "@/i18n"
+import { createEffect, createMemo, onCleanup } from "solid-js"
+import { msg, T, useT } from "@/i18n"
+import {
+  composeDocumentTitle,
+  DEFAULT_DOCUMENT_TITLE,
+} from "@/lib/documentTitle"
 import { cn } from "@/lib/utils"
 
 /** A link to a path the app does not have, shown instead of opening home. */
 export default function NotFound() {
+  const t = useT()
+  // The page names the tab too (WCAG 2.4.2), as each shell view does: it
+  // renders in place of the shell, whose own title effect is gone here.
+  const documentTitle = createMemo(() =>
+    composeDocumentTitle([t(msg("Page not found"))])
+  )
+  createEffect(documentTitle, (title) => {
+    if (document.title !== title) document.title = title
+  })
+  onCleanup(() => {
+    document.title = DEFAULT_DOCUMENT_TITLE
+  })
   return (
     <main class="min-h-screen flex items-center justify-center p-4 bg-background">
       <Card class="w-full max-w-md p-8">

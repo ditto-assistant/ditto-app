@@ -38,6 +38,9 @@ export const FLAG_INBOX_FIRST_SETUP = "inbox_first_setup"
 // backend's code minting. A referred account's Billing note does not depend on
 // it (the backend only binds codes whose referrer has the flag).
 export const FLAG_REFERRALS = "referrals"
+// Settings → Email sequences: cold outreach from connected Google inboxes
+// (backend pkg/emailseq, DITTO-3903). The API answers 403 while it is off.
+export const FLAG_EMAIL_SEQUENCES = "email_sequences"
 // Ditto Code launches read `repoUrls` / `contextMentions` (no prompt fallback
 // needed), and this caller's code tasks run on Ditto Router as chat threads.
 export const FLAG_CODE_TASK_REPO_URLS = "code_task_repo_urls"
@@ -45,6 +48,10 @@ export const FLAG_CODE_ROUTER_TASKS = "code_router_tasks"
 // A code task's thread takes follow-ups through the chat queue (they run on
 // the task's VM); until then the app holds replies there.
 export const FLAG_CODE_TASK_FOLLOWUPS = "code_task_followups"
+// Code's launcher spawns coding tasks onto the person's own machines (Ditto
+// Desktop / heyditto host) and Ditto Cloud at once (backend
+// FlagRemoteCodingTasks; also gates the start_coding_task MCP tools).
+export const FLAG_REMOTE_CODING_TASKS = "remote_coding_tasks"
 
 // Gates chat placement: a message sent from Home goes into the existing chat it
 // most plausibly continues, or Main chat. It changes where a message lands, so
@@ -94,6 +101,11 @@ export const FLAG_SPACE_TEMPLATES = "space_templates"
 // granted per tester from Backroom. The node stays off until the person turns
 // it on, and a node that is on always shows its switch, flag or not.
 export const FLAG_DITTO_EDGE = "ditto_edge"
+// Ditto Mac Compute (mac-runner desktop sidecar): opt-in Apple Silicon idle
+// compute sharing for Ditto Credits via managed SN118 α→γ burn. Ships off
+// globally; remains visible when installed or enabled so users are never
+// stranded.
+export const FLAG_DITTO_MAC_COMPUTE = "ditto_mac_compute"
 // Multi-account local chat in Ditto Desktop (DITTO-3237): allows signing into
 // multiple Discord accounts simultaneously via QR-code login with explicit
 // per-account routing. Ships off globally (omniaura.ai override); fails closed.
@@ -139,6 +151,10 @@ export const FLAG_TELEPORT_SESSION_HANDOFF = "teleport_session_handoff"
 // chain gamma with a wallet and spends it at Ditto for usage credits. The
 // chain-gamma endpoints answer 404 while it is off for the caller.
 export const FLAG_CHAIN_GAMMA_CREDITS = "chain_gamma_credits"
+// Weekly subscription credit limits (Plus and Pro): replaces monthly credit
+// buckets with fixed weekly limits resetting Mondays at 00:00 UTC. Ships OFF
+// globally by default; fails closed while flags are unresolved.
+export const FLAG_WEEKLY_SUBSCRIPTION_LIMITS = "weekly_subscription_limits"
 // Local computers (DITTO-3253 / DITTO-3255): macOS Computer Use permission
 // onboarding in Ditto Desktop and enrolled host capability reporting. Ships off
 // globally with no overrides; fails closed while unresolved.
@@ -370,6 +386,12 @@ export const FLAG_DEFER_HIDDEN_CHAT_FEED = "defer_hidden_chat_feed"
 // unresolved.
 export const FLAG_COMPOSER_RICH_EDITOR_PROP_SYNC =
   "composer_rich_editor_prop_sync"
+
+// Sovereign Memory (DITTO-3566): client-held keys, passkey PRF + recovery PDF
+// vault setup, ciphertext-only sync relay (/api/v6/sovereign/*), signed device
+// roster and optional attested enclave quorum. Ships OFF globally; Standard
+// Protection is unchanged while it is off.
+export const FLAG_SOVEREIGN_MEMORY = "sovereign_memory"
 
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),

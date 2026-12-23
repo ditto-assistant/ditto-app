@@ -40,6 +40,8 @@ import { BrandIcon } from "@/components/shell/Brand"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { ModalId, useModal } from "@/hooks/useModal"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 import { useThreads } from "@/hooks/useThreads"
 import { requestMainAgent } from "@/hooks/useHomeScreen"
 import { useTopSubjects } from "@/hooks/useTopSubjects"
@@ -119,6 +121,7 @@ type ThoughtTrainFromAPI = {
 export function NewThreadModal() {
   const t = useT()
   const modal = useModal()
+  const { requestConfirmation } = useConfirmationDialog()
   const isAgentEditor = () =>
     modal.getModalState(ModalId.newThread)?.openingContext === "agent"
   const { focusMainInput } = useComposeContext()
@@ -460,6 +463,26 @@ export function NewThreadModal() {
     return () => clearTimeout(id)
   })
 
+  const hasUnsavedDraft = () => {
+    if (isEditing()) {
+      return hasUnsavedEdits() || (!isEditingChat() && noteText().trim() !== "")
+    }
+    return (
+      title().trim() !== "" ||
+      details().trim() !== "" ||
+      noteText().trim() !== "" ||
+      allItems().length > 0 ||
+      avatarCustomized() ||
+      toolMode() === "custom"
+    )
+  }
+
+  let disposed = false
+  let confirmingDiscard = false
+  onCleanup(() => {
+    disposed = true
+  })
+
   const handleClose = () => {
     setAvatarCustomized(false)
     setMatchedAgentId(null)
@@ -467,6 +490,47 @@ export function NewThreadModal() {
     setEditorKgID(undefined)
     modal.createCloseHandler(ModalId.newThread)()
     setEditingSession(null)
+  }
+
+  const handleRequestClose = () => {
+    if (isSaving() || confirmingDiscard) return
+    if (!hasUnsavedDraft()) {
+      handleClose()
+      return
+    }
+    const returnFocusTarget =
+      typeof document !== "undefined" &&
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null
+    confirmingDiscard = true
+    void requestConfirmation({
+      drawerPriority: true,
+      title: t(msg("Discard unsaved changes?")),
+      content: t(
+        isEditingChat()
+          ? msg("Your unsaved changes to this chat will be discarded.")
+          : isAgentEditor()
+            ? msg("Your unsaved changes to this agent will be discarded.")
+            : msg("Your unsaved changes to this Ditto will be discarded.")
+      ),
+      confirmLabel: t(msg("Discard changes")),
+      cancelLabel: t(msg("Keep editing")),
+      variant: "destructive",
+    })
+      .then((confirmed) => {
+        if (disposed) return
+        if (confirmed) {
+          handleClose()
+          return
+        }
+        if (returnFocusTarget?.isConnected) {
+          restoreFocusAfterModalClose(returnFocusTarget, { explicit: true })
+        }
+      })
+      .finally(() => {
+        confirmingDiscard = false
+      })
   }
 
   createEffect(
@@ -955,9 +1019,7 @@ export function NewThreadModal() {
       }
       initialSize={{ width: 680, height: isEditingChat() ? 260 : 780 }}
       fixedCentered={isWidescreen()}
-      onRequestClose={() => {
-        if (!isSaving()) handleClose()
-      }}
+      onRequestClose={handleRequestClose}
     >
       <form
         class="flex h-full min-h-0 min-w-0 flex-col"
@@ -1763,7 +1825,7 @@ export function NewThreadModal() {
               type="button"
               variant="outline"
               class="min-h-12 px-5"
-              onClick={handleClose}
+              onClick={handleRequestClose}
               disabled={isSaving()}
             >
               <T>Cancel</T>
@@ -1805,6 +1867,7 @@ export function NewThreadModal() {
             fallback={(_error, reset) => (
               <Dialog
                 open
+                drawerPriority
                 onOpenChange={(open) => !open && setCapabilityDialog(null)}
               >
                 <DialogContent class="max-w-sm">
@@ -1838,6 +1901,7 @@ export function NewThreadModal() {
               <Show when={`${target().kgId}:${target().agentId}`} keyed>
                 {(_scopeKey) => (
                   <LazyAgentProjectsDialog
+                    drawerPriority
                     agentId={target().agentId}
                     agentName={target().agentName}
                     onClose={() => setCapabilityDialog(null)}
@@ -1854,6 +1918,7 @@ export function NewThreadModal() {
             fallback={(_error, reset) => (
               <Dialog
                 open
+                drawerPriority
                 onOpenChange={(open) => !open && setCapabilityDialog(null)}
               >
                 <DialogContent class="max-w-sm">
@@ -1887,6 +1952,7 @@ export function NewThreadModal() {
               <Show when={`${target().kgId}:${target().agentId}`} keyed>
                 {(_scopeKey) => (
                   <LazyAgentSkillsDialog
+                    drawerPriority
                     agentId={target().agentId}
                     agentName={target().agentName}
                     onClose={() => setCapabilityDialog(null)}

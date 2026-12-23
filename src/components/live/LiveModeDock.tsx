@@ -15,6 +15,7 @@ import {
   For,
   onCleanup,
   Show,
+  untrack,
 } from "solid-js"
 import { LiveCameraPreview, LiveCameraToggle } from "@/components/VideoPreview"
 import { useShellChrome } from "@/components/onboarding/conversationalOnboardingState"
@@ -1227,35 +1228,54 @@ export function LiveModeDock(): JSX.Element {
   }
 
   let frame = 0
+  const cancelScheduledMeasure = () => {
+    if (!frame) return
+    cancelAnimationFrame(frame)
+    frame = 0
+  }
   const scheduleMeasure = () => {
-    if (frame) return
+    if (untrack(view) !== "orb" || frame) return
     frame = requestAnimationFrame(() => {
       frame = 0
+      if (untrack(view) !== "orb") return
       measure()
     })
   }
 
   createEffect(
     () => ({ els: liveDockObstacles(), view: view() }),
-    ({ els }) => {
-      if (!dockRef || typeof ResizeObserver === "undefined") return
-      const observer = new ResizeObserver(scheduleMeasure)
-      observer.observe(dockRef)
-      for (const el of els) observer.observe(el)
+    ({ els, view: currentView }) => {
+      if (currentView !== "orb") {
+        cancelScheduledMeasure()
+        setLift(0)
+        return
+      }
+      if (!dockRef) return
+      const observer =
+        typeof ResizeObserver !== "undefined"
+          ? new ResizeObserver(scheduleMeasure)
+          : null
+      if (observer) {
+        observer.observe(dockRef)
+        for (const el of els) observer.observe(el)
+      }
+      if (typeof window !== "undefined") {
+        window.addEventListener("resize", scheduleMeasure)
+        window.visualViewport?.addEventListener("resize", scheduleMeasure)
+      }
       scheduleMeasure()
-      return () => observer.disconnect()
+      return () => {
+        observer?.disconnect()
+        if (typeof window !== "undefined") {
+          window.removeEventListener("resize", scheduleMeasure)
+          window.visualViewport?.removeEventListener("resize", scheduleMeasure)
+        }
+        cancelScheduledMeasure()
+      }
     }
   )
 
-  if (typeof window !== "undefined") {
-    window.addEventListener("resize", scheduleMeasure)
-    window.visualViewport?.addEventListener("resize", scheduleMeasure)
-    onCleanup(() => {
-      window.removeEventListener("resize", scheduleMeasure)
-      window.visualViewport?.removeEventListener("resize", scheduleMeasure)
-      if (frame) cancelAnimationFrame(frame)
-    })
-  }
+  onCleanup(cancelScheduledMeasure)
 
   return (
     <div

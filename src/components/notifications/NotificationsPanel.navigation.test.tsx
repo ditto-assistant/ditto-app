@@ -159,7 +159,7 @@ describe("V2 notification navigation", () => {
     toggleNotificationsPopover(true)
     flush()
     render(() => <NotificationList compact />)
-    fireEvent.click(screen.getByRole("button", { name: /Weekly brief/ }))
+    fireEvent.click(screen.getByRole("button", { name: /Workflow run/ }))
     flush()
     expect(mocks.requestThread).toHaveBeenCalledWith(thread)
     expect(notificationsPopoverOpen()).toBe(false)

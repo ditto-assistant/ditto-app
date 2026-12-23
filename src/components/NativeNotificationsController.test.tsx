@@ -10,6 +10,7 @@ import {
   isNotificationUnread,
   notificationPeekQueue,
   resetNotificationsForTest,
+  runNotificationAction,
   setVisibleThread,
   unreadNotificationCount,
 } from "./notifications/notificationList"
@@ -162,6 +163,14 @@ describe("tapped notifications", () => {
 })
 
 describe("native foreground completion delivery", () => {
+  it("opens a linkless foreground workflow notification through the tap router", async () => {
+    await mount()
+    receive("workflow", "main", "", "workflow_run_finished")
+    flush()
+    await runNotificationAction("srv:workflow", "open")
+    expect(mocks.markRead).toHaveBeenCalledWith("workflow")
+  })
+
   it("suppresses the visible thread through the real FCM callback and deduplicates a later socket delivery", async () => {
     await mount()
     setVisibleThread("graph-a", "main")

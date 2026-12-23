@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose project folders for remote sessions",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Work across multiple project folders",
+          "description": "For accounts with remote coding sessions available, select multiple approved project folders when starting a session, so it can work across related projects."
+        }
+      ]
+    }
+  ]
+}

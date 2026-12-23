@@ -241,10 +241,12 @@ async function main() {
 
     results.push(
       await measureView(page, cdp, "Chat (from Code)", async () => {
-        const chatBtn = page
-          .locator('[aria-label="Workspace mode"] button', { hasText: "Chat" })
+        // Code has the same way back as Library (DITTO-4076).
+        const back = page
+          .getByRole("button", { name: "Back to agents", exact: true })
+          .filter({ visible: true })
           .first()
-        await chatBtn.click()
+        await back.click()
         await page
           .locator('[data-main-surface="code"]')
           .waitFor({ state: "detached", timeout: 15_000 })

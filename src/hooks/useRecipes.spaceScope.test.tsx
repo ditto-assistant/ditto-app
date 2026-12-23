@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import type { RecipeWriteSpec } from "@/api/recipes"
 
 const mocks = vi.hoisted(() => ({
+  getRecipeByKey: vi.fn(),
   listRecipes: vi.fn(),
   listPendingRecipeActions: vi.fn(),
   createRecipe: vi.fn(),
@@ -20,6 +21,7 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 }))
 vi.mock("@/api/recipes", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/recipes")>()),
+  getRecipeByKey: mocks.getRecipeByKey,
   listRecipes: mocks.listRecipes,
   listPendingRecipeActions: mocks.listPendingRecipeActions,
   createRecipe: mocks.createRecipe,
@@ -29,6 +31,7 @@ vi.mock("@/api/recipes", async (importOriginal) => ({
 import {
   useCreateRecipe,
   usePendingRecipeActions,
+  useRecipeByKey,
   useRecipesList,
   useSetRecipeArchived,
 } from "./useRecipes"
@@ -226,4 +229,21 @@ describe("recipe hooks space scoping", () => {
       archivedRecipe
     )
   })
+})
+
+it("rechecks a persisted miss when a starter is opened again", async () => {
+  const client = new QueryClient()
+  const key = "personal-starter:weekly-meal-plan"
+  client.setQueryData(["recipe-by-key", key, "recipe-user"], null)
+  mocks.getRecipeByKey.mockResolvedValue({ id: "saved" })
+  const { result } = renderHook(
+    () =>
+      useRecipeByKey(
+        () => key,
+        () => true,
+        { refreshOnOpen: true }
+      ),
+    { wrapper: wrap(client) }
+  )
+  await vi.waitFor(() => expect(result.data?.id).toBe("saved"))
 })

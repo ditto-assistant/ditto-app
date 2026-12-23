@@ -9,7 +9,11 @@ Deep reference docs (load only when working on those areas):
 
 ## CI & Validation Baseline (DITTO-843)
 
-Heavy PR CI (unit tests, simulators, native mobile, knip, faircopy) remains paused (`.yml.disabled`); `.github/workflows/ci-fast.yml` runs `oxfmt --check`, `oxlint`, and `tsgo` on PRs. Run affected unit/contract tests on an Omni Aura Boat sandbox and record scope/results in the PR.
+Heavy PR CI (unit tests, simulators, native mobile, knip, faircopy) remains paused (`.yml.disabled`); `.github/workflows/ci-fast.yml` runs `oxfmt --check`, `oxlint`, `tsgo` and the startup size limit on PRs. `bun run build && bun run check:startup-js` measures the JavaScript the app downloads before it can show itself; load anything the first screen does not need with `lazy()` or `import()`. Run affected unit/contract tests on an Omni Aura Boat sandbox and record scope/results in the PR.
+
+To measure every screen, run `bun run perf:screens` (options are at the top of `scripts/tests/screen-perf-sweep.mjs`).
+
+For navigation, feed, composer or shell work, compare `bun run perf:navigation` before and after on the same machine. Install Chromium once with `bunx playwright install chromium --only-shell`. The command builds the simulator and checks 25 switches offline with a seeded cache. To repeat against that build, run `node scripts/tests/navigation-budget.mjs`. Compare visible text presentation, DOM readiness, request counts and simulated response bytes. Investigate actions at or above 100 ms and report outliers separately. Shared CI uses wider failure ceilings. See Daily navigation performance in Actions for the scheduled run and manual dispatch. For packaged startup and @ search, run `bun run perf:desktop`. It reports shell and option DOM readiness, visible mention label presentation, script count and file searches over three fresh browser contexts. The simulator cannot verify installed Mac presentation.
 
 The core `main` validation baseline is maintained **green** (treat failures on your branch as real regressions):
 
@@ -33,7 +37,7 @@ Pre-existing violations remain in paused audits (`check:notification-surfaces`, 
 
 ## PR Previews & Releases (summary)
 
-- **Default PR preview:** uses prod API (no minted accounts). Add `[backend:main]` or `[backend:<branch>]` to the PR title for an isolated backend (`pr-N-api.heyditto.ai`) with trimmed snapshot & minted test accounts (passwords live in Backroom `get_preview_login pr<N>`, never in public logs/PRs). Use `[backend:preview/pr-N]` to share an existing PR backend. Old `qa`/`staging-N` markers are retired. See [docs/pr-previews.md](docs/pr-previews.md).
+- **Default PR preview:** uses prod API (no minted accounts). Add `[backend:main]` or `[backend:<branch>]` to the PR title for an isolated backend (`pr-N-api.heyditto.ai`) with a synthetic-only database, 72-hour expiry and minted test accounts (passwords live in Backroom `get_preview_login pr<N>`, never in public logs/PRs). Use `[backend:preview/pr-N]` to share an existing PR backend. Old `qa`/`staging-N` markers are retired. See [docs/pr-previews.md](docs/pr-previews.md).
 - **Inference host:** API-key inference targets `https://router.heyditto.ai` (from `GET /api/v5/inference/endpoints` `baseUrl`, fallback `INFERENCE_BASE_URL_FALLBACK`).
 - **Releases:** conventional PR titles (`<type>(<scope>)?: <subject> [DITTO-123]`) drive `semantic-release` on `main`. Android & iOS versions are derived automatically — never hand-edit literal `versionCode`/`versionName`. See [docs/versioning-and-releases.md](docs/versioning-and-releases.md).
 

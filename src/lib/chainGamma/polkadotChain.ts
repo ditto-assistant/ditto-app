@@ -26,7 +26,10 @@ import type { WalletTransactionSigner } from "@/lib/bittensorWallet"
 /** A runtime API result; only its codec JSON is read. */
 type RuntimeCall = (...args: unknown[]) => Promise<{ toJSON(): unknown }>
 
-function runtimeCall(api: ApiPromise, name: string): RuntimeCall | undefined {
+function runtimeCall(
+  api: Pick<ApiPromise, "call">,
+  name: string
+): RuntimeCall | undefined {
   const section = (api.call as unknown as Record<string, unknown>)[
     "gammaRuntimeApi"
   ] as Record<string, RuntimeCall | undefined> | undefined
@@ -68,8 +71,14 @@ function failureName(api: ApiPromise, result: SubmittableResult): string {
 function sendSignedByWallet(
   api: ApiPromise,
   tx: SubmittableExtrinsic<"promise">,
-  input: { coldkey: string; signer: WalletTransactionSigner },
-  onSubmitted?: () => void
+  input: {
+    coldkey: string
+    signer: WalletTransactionSigner
+    onSigned?: () => void
+    onIncluded?: (blockHash: string | null) => void
+  },
+  onSubmitted: ((hash?: string) => void) | undefined,
+  funding: "tao" | "stake" = "tao"
 ): Promise<{ blockHash: string }> {
   return sendUntilFinalized<SubmittableResult>(
     (callback, deadline) => {
@@ -86,6 +95,7 @@ function sendSignedByWallet(
           }
           // From here a timeout means "may still land", never "nothing
           // was sent" (same tick as the check above, so no gap).
+          input.onSigned?.()
           deadline.markSigned()
           return signed
         },
@@ -93,10 +103,29 @@ function sendSignedByWallet(
       return tx.signAndSend(
         input.coldkey,
         { signer: signer as unknown as Signer },
-        callback
+        (result) => {
+          callback(result)
+          if (!input.onIncluded) return
+          if (result.status.isRetracted) input.onIncluded(null)
+          if (
+            result.status.isInBlock &&
+            !result.dispatchError &&
+            result.events.some(
+              ({ event }) =>
+                event.section === "system" &&
+                event.method === "ExtrinsicSuccess"
+            )
+          ) {
+            input.onIncluded(result.status.asInBlock.toHex())
+          }
+        }
       )
     },
-    { onSubmitted, describeFailure: (result) => failureName(api, result) }
+    {
+      funding,
+      onSubmitted,
+      describeFailure: (result) => failureName(api, result),
+    }
   )
 }
 
@@ -129,7 +158,58 @@ export async function connectChainGamma(
   }
   const netuid = endpoint.netuid
 
+  async function balances(addresses: string[]) {
+    const accounts = await api.query.system.account.multi(addresses)
+    const minimum = BigInt(api.consts.balances.existentialDeposit.toString())
+    const result = new Map<string, bigint>()
+    accounts.forEach((account, index) => {
+      const { free, frozen } = (
+        account as unknown as { data: { free: bigint; frozen: bigint } }
+      ).data
+      const locked = BigInt(frozen)
+      const available = BigInt(free) - (locked > minimum ? locked : minimum)
+      result.set(addresses[index], available > 0n ? available : 0n)
+    })
+    return result
+  }
+
+  async function checkFunds(
+    tx: SubmittableExtrinsic<"promise">,
+    coldkey: string,
+    amountRao: bigint
+  ) {
+    // Recheck at signing time. The list can be stale and excludes network fees.
+    const [wallets, fee] = await Promise.all([
+      balances([coldkey]),
+      tx.paymentInfo(coldkey),
+    ]).catch(() => {
+      throw new ChainGammaError("chain_gamma_unavailable")
+    })
+    const available = wallets.get(coldkey)
+    if (available === undefined)
+      throw new ChainGammaError("chain_gamma_unavailable")
+    if (available < amountRao + fee.partialFee.toBigInt()) {
+      throw new ChainGammaError("chain_gamma_insufficient_balance")
+    }
+  }
   return {
+    // Fixed-width call fields. Use the selected signer for nonce sizing and
+    // placeholders for the fee query only, before a payment key exists.
+    async mintFee(coldkey, mode) {
+      const tx =
+        mode === "tao"
+          ? subtensorTx(api, "mintGamma")(coldkey, netuid, 1n, 1n, null)
+          : subtensorTx(api, "mintGammaWithStake")(
+              coldkey,
+              coldkey,
+              netuid,
+              1n,
+              1n,
+              null
+            )
+      return (await tx.paymentInfo(coldkey)).partialFee.toBigInt()
+    },
+    balances,
     async quote(amountRao) {
       // The backend quote comes first (payment.ts); this is its fallback.
       const call = runtimeCall(api, "simMintGamma")
@@ -139,8 +219,24 @@ export async function connectChainGamma(
       return quoteGammaFromJSON((await call(netuid, amountRao)).toJSON())
     },
 
-    async deposit(hotkey) {
-      const call = runtimeCall(api, "getGammaDeposit")
+    async deposit(hotkey, blockHash) {
+      // A spend can outlive a retracted mint. Only pipeline from an
+      // explicitly empty parent, never from an unreadable prior deposit.
+      if (blockHash) {
+        const header = await api.rpc.chain.getHeader(blockHash)
+        const before = runtimeCall(
+          await api.at(header.parentHash),
+          "getGammaDeposit"
+        )
+        if (!before) return null
+        const prior = (await before(netuid, hotkey)).toJSON()
+        if (prior !== null && depositFromJSON(prior)?.balance !== 0n)
+          return null
+      }
+      const call = runtimeCall(
+        blockHash ? await api.at(blockHash) : api,
+        "getGammaDeposit"
+      )
       if (!call) return null
       return depositFromJSON((await call(netuid, hotkey)).toJSON())
     },
@@ -157,6 +253,7 @@ export async function connectChainGamma(
           minAmountOut: input.minAmountOut,
         })
       )
+      await checkFunds(tx, input.coldkey, input.amountRao)
       return sendSignedByWallet(api, tx, input, onSubmitted)
     },
 
@@ -195,7 +292,8 @@ export async function connectChainGamma(
           minAmountOut: input.minAmountOut,
         })
       )
-      return sendSignedByWallet(api, tx, input, onSubmitted)
+      await checkFunds(tx, input.coldkey, 0n)
+      return sendSignedByWallet(api, tx, input, onSubmitted, "stake")
     },
 
     async spend(input, onSubmitted) {

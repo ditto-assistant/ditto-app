@@ -15,10 +15,8 @@ import {
   clearHydratedChatCardStates,
   hydrateChatCardStates,
 } from "@/lib/chatCardState"
-import {
-  RecipeApprovalCard,
-  RecipeApprovalProposalSchema,
-} from "./RecipeApprovalCard"
+import { RecipeApprovalCard } from "./RecipeApprovalCard"
+import { RecipeApprovalProposalSchema } from "./recipeApprovalCardProtocol"
 
 const api = vi.hoisted(() => ({ request: vi.fn(), detail: vi.fn() }))
 vi.mock("@/hooks/useAuth", () => ({

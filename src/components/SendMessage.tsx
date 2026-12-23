@@ -101,7 +101,7 @@ import {
   isComposerTextElement,
 } from "@/lib/chat/composerField"
 import { createComposerScrollFollow } from "@/lib/chat/composerScrollFollow"
-import { hasBlockMarkdownSyntax } from "@/lib/chat/tiptap/composerRichTextDoc"
+import { hasBlockMarkdownSyntax } from "@/lib/chat/tiptap/composerRichText"
 import {
   detectComposerMentionTrigger,
   mentionMatchesQuery,
@@ -125,6 +125,7 @@ import {
 import { AgentArtifactSchema } from "@/api/agentArtifacts"
 import {
   FLAG_AGENT_MENTIONS,
+  FLAG_CHAIN_GAMMA_CREDITS,
   FLAG_CHAT_PLACEMENT,
   FLAG_CODE_TASK_FOLLOWUPS,
   FLAG_COMPOSER_FINISHED_STREAM_DRAFT_GUARD,
@@ -133,6 +134,7 @@ import {
   FLAG_COMPOSER_SINGLE_SEND_GUARD,
   FLAG_DOCX_ARTIFACTS,
   FLAG_FOLD_THREADS,
+  FLAG_SOVEREIGN_MEMORY,
   FLAG_SPACE_MENTIONS,
 } from "@/api/features"
 import { type ConversationSurfaceContext } from "@/api/sessions"
@@ -174,6 +176,7 @@ import {
   type PendingDeleteScope,
   setPendingDeleteHost,
 } from "@/lib/pendingMessageDeletes"
+import { ReplyPreview } from "./chat-message/ReplyPreview"
 import { useHistoryImportChat } from "./chat-message/historyImportChat"
 import {
   detectHistoryFile,
@@ -193,13 +196,17 @@ import {
 } from "@/lib/composerAttachmentUploads"
 import { chatHeldForConsent } from "@/components/onboarding/conversationalOnboardingState"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
-import { ComposerRichEditor } from "@/components/composer/ComposerRichEditor"
+import { InlineVoiceRecorder } from "@/components/lazyVoiceRecorder"
+import { ComposerEditor } from "@/components/composer/ComposerEditor"
 import { ArtifactMentionPreview } from "@/components/ArtifactMentionPreview"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
-import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
-import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
+import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
+// Its lazy chunk would load this after the app stylesheet.
+import "@/components/model-preferences/ModelCard.css"
 import DictationRecoveryNotice from "@/components/DictationRecoveryNotice"
 import { ProviderKeyRecoveryDialog } from "@/components/ProviderKeyRecoveryDialog"
+import { lazy } from "solid-js"
+import { isCryptoPurchaseSurface } from "@/lib/platform"
 import { UsageLimitDialog } from "@/components/UsageLimitDialog"
 import { useTheme } from "@/components/theme-provider"
 import { BrandIcon } from "@/components/shell/Brand"
@@ -433,8 +440,6 @@ import {
   startCodeTaskFromComposer,
 } from "@/components/code/codeComposer"
 import { codeStartViewActive } from "@/components/code/codeModeState"
-import { CodeComposerHarness } from "@/components/code/CodeComposerHarness"
-import { CodeComposerWorkspace } from "@/components/code/CodeComposerWorkspace"
 import {
   activeCodeThreadId,
   codeThreadJobId,
@@ -490,6 +495,7 @@ import { getModelIcon } from "@/lib/vendor-utils"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import {
   type MentionPrefetchScope,
+  prefetchScopedMentionSources,
   scheduleMentionSourcesPrefetch,
 } from "@/lib/prefetchMentionSources"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
@@ -502,6 +508,7 @@ import { useAgentTools } from "@/hooks/useAgentTools"
 import { useThreadToolPolicy } from "@/hooks/useThreadToolPolicy"
 import { useArtifactOwnerAgents, useChatAgents } from "@/hooks/useChatAgents"
 import { useCachedAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
+import { useMentionFileTerm } from "@/hooks/useMentionFileTerm"
 import { useMentionableParticipants } from "@/hooks/useMentionableParticipants"
 import {
   buildSpaceMentionOptions,
@@ -628,6 +635,38 @@ interface FailedComposerSubmission {
 }
 // Keep File objects and failed attempts through a composer remount in this tab.
 // This is deliberately separate from the current editable/server draft.
+/** The recorder's code could not load: say so, and give the composer back. */
+function VoiceRecorderUnavailable(props: {
+  onRetry: () => void
+  onCancel: () => void
+}) {
+  const t = useT()
+  return (
+    <p class="flex min-h-11 items-center gap-3 px-3 text-sm" role="status">
+      {t(msg("Couldn't load this."))}
+      <button type="button" class="min-h-11" onClick={() => props.onRetry()}>
+        {t(msg("Retry"))}
+      </button>
+      <button type="button" class="min-h-11" onClick={() => props.onCancel()}>
+        {t(msg("Cancel"))}
+      </button>
+    </p>
+  )
+}
+
+const CodeComposerHarness = lazy(
+  () => import("@/components/code/CodeComposerHarness"),
+  { export: "CodeComposerHarness" }
+)
+const CodeComposerWorkspace = lazy(
+  () => import("@/components/code/CodeComposerWorkspace"),
+  { export: "CodeComposerWorkspace" }
+)
+const ModelSwitchModal = lazy(
+  () => import("@/components/modals/ModelSwitchModal"),
+  { export: "ModelSwitchModal" }
+)
+
 const [failedComposerSubmissions, setFailedComposerSubmissions] = createSignal<
   FailedComposerSubmission[]
 >([])
@@ -1018,6 +1057,7 @@ export function resetComposerAttachmentModeForTests(): void {
 
 export default function SendMessage(props: SendMessageProps) {
   const t = useT()
+  const vaultEnabled = useFeature(FLAG_SOVEREIGN_MEMORY)
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
   const chatPlacementEnabled = useFeature(FLAG_CHAT_PLACEMENT)
   const foldThreadsEnabled = useFeature(FLAG_FOLD_THREADS)
@@ -1947,8 +1987,16 @@ export default function SendMessage(props: SendMessageProps) {
   }
   const { setMediaUrl } = useMediaViewer()
   const { effectiveTheme } = useTheme()
-  const { isMobile, isTablet, isIOS, isAndroid, isMac, isPWA, safeAreaBottom } =
-    getPlatformInfo()
+  const {
+    isMobile,
+    isTablet,
+    isIOS,
+    isAndroid,
+    isMac,
+    isPWA,
+    isDesktopApp,
+    safeAreaBottom,
+  } = getPlatformInfo()
   const {
     messages: conversationMessages,
     isLoading: isConversationLoading,
@@ -2313,6 +2361,26 @@ export default function SendMessage(props: SendMessageProps) {
   const [paymentError, setPaymentError] = createSignal(false)
   const [usageLimitCardDismissed, setUsageLimitCardDismissed] =
     createSignal(false)
+  const gammaEnabled = useFeature(FLAG_CHAIN_GAMMA_CREDITS)
+  const taoEnabled = () => gammaEnabled() && isCryptoPurchaseSurface()
+  const walletFirst = () => {
+    try {
+      return (
+        taoEnabled() &&
+        !!authUser()?.uid &&
+        sessionStorage.getItem("ditto:tao-login") === authUser()?.uid
+      )
+    } catch {
+      return false
+    }
+  }
+  const ChatVault = lazy(() => import("./sovereign/ChatVault"))
+  const TaoCheckout = lazy(() => import("./TaoCheckout"))
+  const [checkoutOwner, setCheckoutOwner] = createSignal<string>()
+  const openCheckout = () => {
+    setUsageLimitDialogOpen(false)
+    setCheckoutOwner(authUser()?.uid)
+  }
   const [usageLimitDialogOpen, setUsageLimitDialogOpen] = createSignal(false)
   const [providerKeyRecoveryDialogOpen, setProviderKeyRecoveryDialogOpen] =
     createSignal(false)
@@ -2595,7 +2663,7 @@ export default function SendMessage(props: SendMessageProps) {
   )
 
   const showSalesPitch = createMemo(() => {
-    if (selectedModelBYOKEnabled()) return false
+    if (selectedModelBYOKEnabled() || walletFirst()) return false
     return paymentError() || (userBalance() ?? 1_000_000_000) <= 0
   })
   const showUsageLimitCard = createMemo(
@@ -2754,12 +2822,55 @@ export default function SendMessage(props: SendMessageProps) {
   const [mentionActive, setMentionActive] = createSignal(false)
   const [skillPickerActive, setSkillPickerActive] = createSignal(false)
   const contextPickerActive = () => mentionActive() && !skillPickerActive()
+  const [mentionQuery, setMentionQuery] = createSignal("")
+  // Give the already scoped agent list one paint before waking the
+  // connected-source observers. A typed query or slash command goes straight
+  // to the full catalog, as does a workspace without local agents.
+  const [catalogReady, setCatalogReady] = createSignal(false)
+  const mentionCodeAgentIds = createMemo(() =>
+    dittoCodeAgentIds(threadSessions())
+  )
+  const localFirst = createMemo(() =>
+    Boolean(
+      isDesktopApp &&
+      contextPickerActive() &&
+      !mentionQuery() &&
+      agentMentionsEnabled() &&
+      !codeChromeActive() &&
+      !temporaryComposerActive() &&
+      mergeMentionableDittoAgents(
+        [],
+        sidebarAgents?.() ?? [],
+        activeKgID() ?? "",
+        mentionCodeAgentIds()
+      ).length > 0
+    )
+  )
+  createEffect(contextPickerActive, (open) => {
+    if (!open) {
+      setCatalogReady(false)
+      return
+    }
+    if (!localFirst()) {
+      setCatalogReady(true)
+      return
+    }
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => setCatalogReady(true))
+    })
+    return () => cancelAnimationFrame(frame)
+  })
+  const showingLocalAgents = () => localFirst() && !catalogReady()
+  const contextSourcesActive = () =>
+    contextPickerActive() && !showingLocalAgents()
+  const pickerSourcesActive = () => mentionActive() && !showingLocalAgents()
   const hasMentionTriggerToken = (text: string) => /(?:^|[^\w.-])@/.test(text)
   const agentMentionCatalogEnabled = createMemo(
     () =>
       agentMentionsEnabled() &&
       !codeChromeActive() &&
       !temporaryComposerActive() &&
+      !showingLocalAgents() &&
       (contextPickerActive() || hasMentionTriggerToken(composerText()))
   )
   const mentionAgents = useChatAgents({
@@ -2789,7 +2900,6 @@ export default function SendMessage(props: SendMessageProps) {
     staleTime: 0,
     retry: false,
   })
-  const [mentionQuery, setMentionQuery] = createSignal("")
   const [mentionIndex, setMentionIndex] = createSignal(0)
   const [mentionStartPos, setMentionStartPos] = createSignal(0)
   const [dismissedMentionAtPos, setDismissedMentionAtPos] = createSignal<
@@ -2922,14 +3032,16 @@ export default function SendMessage(props: SendMessageProps) {
       setDismissedMentionAtPos(null)
     }
   )
-  // Proactively warm @ mention tools/sources in browser idle time when the
-  // active account/space/thread settles, so switching threads or spaces primes
-  // connected apps, MCP servers, repos, workflows, files, and the thread's
-  // tool policy without enabling reactive observers or blocking UI rendering.
-  const currentMentionPrefetchScope = (): MentionPrefetchScope | null => {
+  // An agent switch can focus the composer programmatically. Reading a
+  // thread should not fetch its 200-file catalog, tool policy and tools.
+  // Warm them on an editor press or typing. Opening the picker still reads directly.
+  const currentMentionPrefetchScope = (
+    editorPress = false
+  ): MentionPrefetchScope | null => {
     const uid = authUser()?.uid
     const graph = activeGraph()
     if (!uid || !graph.ready || accountTransitionMasked()) return null
+    if (!editorPress && activeThreadId() && !composerText()) return null
     const pendingAgent = pendingAgentThread()
     return {
       uid,
@@ -2971,28 +3083,29 @@ export default function SendMessage(props: SendMessageProps) {
 
   // The mention catalog is ONE narrow request, not the agent's whole corpus
   // paged to exhaustion. Bookmarks/memories are excluded server-side.
+  const fileTerm = useMentionFileTerm(mentionQuery, contextSourcesActive)
   const mentionFiles = useAgentMentionArtifacts(
     () => activeThreadId() ?? MAIN_SESSION_ID,
     {
-      enabled: () => contextPickerActive() && !pendingAgentThread(),
+      enabled: () => contextSourcesActive() && !pendingAgentThread(),
       // The typed term goes to the server, so a file older than the newest
       // page is still findable. The client-side fuzzy rank still runs over
       // whatever comes back, which is what keeps typing responsive.
-      query: () => mentionQuery(),
+      query: fileTerm,
     }
   )
   // No paging effect: the mention catalog is a single bounded request now,
   // so there is nothing to drain.
   const workflowPickerActive = () =>
-    mentionActive() && !codeChromeActive() && !temporaryComposerActive()
+    pickerSourcesActive() && !codeChromeActive() && !temporaryComposerActive()
   const savedWorkflows = useRecipesList({ enabled: workflowPickerActive })
-  const githubRepos = useGitHubRepos({ enabled: contextPickerActive })
-  const githubStatus = useGitHubStatus({ enabled: contextPickerActive })
-  const googleStatus = useGoogleStatus({ enabled: contextPickerActive })
-  const mcpServers = useMCPServersList(contextPickerActive)
-  const ownedApps = useNativeApps(contextPickerActive)
+  const githubRepos = useGitHubRepos({ enabled: contextSourcesActive })
+  const githubStatus = useGitHubStatus({ enabled: contextSourcesActive })
+  const googleStatus = useGoogleStatus({ enabled: contextSourcesActive })
+  const mcpServers = useMCPServersList(contextSourcesActive)
+  const ownedApps = useNativeApps(contextSourcesActive)
   const composioApps = useComposioApps(() => ({
-    enabled: contextPickerActive(),
+    enabled: contextSourcesActive(),
     status: "connected",
     limit: 100,
   }))
@@ -3021,7 +3134,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
   const threadToolPolicy = useThreadToolPolicy(
     policyThreadId,
-    () => mentionActive() && !!policyThreadId()
+    () => pickerSourcesActive() && !!policyThreadId()
   )
   const activeAllowedTools = createMemo(() => {
     const id = activeThreadId() ?? MAIN_SESSION_ID
@@ -3043,7 +3156,7 @@ export default function SendMessage(props: SendMessageProps) {
     ((!!pendingAgentThread() && pendingSkillAgent.isError) ||
       (!!policyThreadId() && threadToolPolicy().status === "failed"))
   const agentToolCatalog = useAgentTools(
-    () => mentionActive() && (activeAllowedTools()?.length ?? 0) > 0
+    () => pickerSourcesActive() && (activeAllowedTools()?.length ?? 0) > 0
   )
   const agentToolCatalogError = () =>
     !threadPolicyPending() &&
@@ -3059,9 +3172,6 @@ export default function SendMessage(props: SendMessageProps) {
             ? untrackedQueryData(agentToolCatalog)?.tools
             : undefined
         )
-  )
-  const mentionCodeAgentIds = createMemo(() =>
-    dittoCodeAgentIds(threadSessions())
   )
   const addressableMentionOptions = createMemo<MentionOption[]>(() => {
     if (
@@ -3220,14 +3330,14 @@ export default function SendMessage(props: SendMessageProps) {
   let retainedMentionScope = ""
   let retainedMentionItems: MentionOption[] = []
   const mentionItems = createMemo<MentionOption[]>(() => {
-    const scope = `${authUser()?.uid ?? ""}\0${activeGraph().kgID}\0${
+    const scope = `${accountScopedStateVersion()}\0${authUser()?.uid ?? ""}\0${activeGraph().kgID}\0${
       activeThreadId() ?? MAIN_SESSION_ID
     }`
-    // `mentionFiles`'s query key embeds the typed term; with the `.data` read
-    // untracked below, THIS read is what makes each keystroke re-rank the
-    // mention list. Tracked here in the same scope, per the helper's contract.
-    void mentionQuery()
-    if (!mentionActive()) {
+    // Rebuild the catalog on server query changes, not every keystroke.
+    // mentionFiltered reads the live query for immediate local ranking.
+    void fileTerm()
+    void mentionFiles.dataUpdatedAt
+    if (!pickerSourcesActive()) {
       if (retainedMentionScope !== scope) {
         retainedMentionScope = scope
         retainedMentionItems = []
@@ -3256,9 +3366,9 @@ export default function SendMessage(props: SendMessageProps) {
     // that `data` is present, so the reads also carry `?? []` (#2713 shape).
     //
     // Key tracking per the helper's contract: `mentionFiles`'s key embeds the
-    // typed `mentionQuery()`, `agentId`, `uid`, `kg` and thread (the last
+    // settled `fileTerm()`, `agentId`, `uid`, `kg` and thread (the last
     // four via `scope` above); `githubRepos`'s key embeds `uid` only. Both
-    // are tracked in this scope, so a keystroke or an account/thread switch
+    // are tracked in this scope, so a term or an account/thread switch
     // re-runs the memo and re-reads the (possibly new) entry.
     const connectedApps =
       composioApps.status !== "success"
@@ -3400,22 +3510,29 @@ export default function SendMessage(props: SendMessageProps) {
               },
             }
           })
-    const files: MentionOption[] =
-      mentionFiles.status !== "success" || pendingAgentThread()
-        ? []
-        : (untrackedQueryData(mentionFiles) ?? []).map((file) => {
-            const token = artifactMentionToken(file.path, file.id)
-            return {
-              key: `artifact:${file.id}`,
-              kind: "artifact",
-              label: file.title || file.path,
-              displayLabel: file.path,
-              detail: file.path,
-              token,
-              trailing: file.fileType,
-              contextMention: { type: "artifact", id: file.id, token },
-            }
-          })
+    // Keep already shown files searchable while the next server term
+    // resolves. Never borrow rows across users, spaces, or threads.
+    const files: MentionOption[] = pendingAgentThread()
+      ? []
+      : mentionFiles.status === "pending" &&
+          retainedMentionScope === scope &&
+          fileTerm()
+        ? retainedMentionItems.filter((item) => item.kind === "artifact")
+        : mentionFiles.status !== "success"
+          ? []
+          : (untrackedQueryData(mentionFiles) ?? []).map((file) => {
+              const token = artifactMentionToken(file.path, file.id)
+              return {
+                key: `artifact:${file.id}`,
+                kind: "artifact",
+                label: file.title || file.path,
+                displayLabel: file.path,
+                detail: file.path,
+                token,
+                trailing: file.fileType,
+                contextMention: { type: "artifact", id: file.id, token },
+              }
+            })
     const policy = mentionPolicy()
     retainedMentionScope = scope
     // Saved workflows that can be started by hand right now. Picking one and
@@ -3460,14 +3577,20 @@ export default function SendMessage(props: SendMessageProps) {
   })
 
   const mentionFiltered = createMemo(() => {
+    if (showingLocalAgents()) {
+      return addressableMentionOptions()
+        .filter((item) => item.kind === "agent")
+        .slice(0, 4)
+    }
     const q = mentionQuery().trim().toLowerCase()
-    const matches = (item: MentionOption) => mentionMatchesQuery(item, q)
     if (skillPickerActive()) {
       if (threadPolicyPending() || skillPolicyError()) return []
       const allowed = activeAllowedTools()
       const skillsAllowed = !allowed?.length || allowed.includes("get_skill")
       const view =
-        skillsAllowed && skillCatalog.status === "success"
+        skillsAllowed &&
+        !skillCatalog.isFetching &&
+        skillCatalog.status === "success"
           ? untrackedQueryData(skillCatalog)
           : undefined
       // Personal Main uses an empty request alias; the server returns its
@@ -3515,26 +3638,31 @@ export default function SendMessage(props: SendMessageProps) {
       "mcp_server",
       "repository",
     ]
+    // Score each candidate once. Recomputing fuzzy matches inside the
+    // sort comparator multiplies that work on every keystroke.
+    const groups = new Map<
+      MentionOption["kind"],
+      { item: MentionOption; score: number }[]
+    >()
+    for (const item of mentionItems()) {
+      let score = 0
+      if (q && item.kind === "artifact") {
+        score = fuzzyFileScore(q, `${item.label} ${item.detail}`)
+        if (!Number.isFinite(score)) continue
+      } else if (q) {
+        if (!mentionMatchesQuery(item, q)) continue
+        score = mentionMatchScore(item, q)
+      }
+      const group = groups.get(item.kind)
+      if (group) group.push({ item, score })
+      else groups.set(item.kind, [{ item, score }])
+    }
     return kinds.flatMap((kind) => {
-      const matching = mentionItems()
-        .filter(
-          (item) =>
-            item.kind === kind &&
-            (kind === "artifact"
-              ? Number.isFinite(
-                  fuzzyFileScore(q, `${item.label} ${item.detail}`)
-                )
-              : matches(item))
-        )
-        .sort((a, b) =>
-          kind === "artifact"
-            ? fuzzyFileScore(q, `${a.label} ${a.detail}`) -
-              fuzzyFileScore(q, `${b.label} ${b.detail}`)
-            : q
-              ? mentionMatchScore(a, q) - mentionMatchScore(b, q)
-              : 0
-        )
-      if (kind !== "app") return matching.slice(0, maxPerGroup)
+      const group = groups.get(kind) ?? []
+      if (q) group.sort((a, b) => a.score - b.score)
+      if (kind !== "app")
+        return group.slice(0, maxPerGroup).map((entry) => entry.item)
+      const matching = group.map((entry) => entry.item)
       const expanded = mentionAppsExpanded()
       const apps = expanded ? matching : matching.slice(0, maxPerGroup)
       // A next page may contain eligible matches even when this page has none.
@@ -3886,6 +4014,19 @@ export default function SendMessage(props: SendMessageProps) {
       activeThreadId() ?? newThreadDraftAgentID() ?? activeAgentId(),
       mainSurface(),
     ])
+  const [vaultScope, setVaultScope] = createSignal<string>()
+  const canOpenVault = () =>
+    vaultEnabled() &&
+    activeGraph().ready &&
+    activeKgID() === "" &&
+    !!authUser()?.uid &&
+    !pendingAgentThread() &&
+    !newThreadDraftAgentID()
+  const vaultCurrent = () =>
+    canOpenVault() && vaultScope() === composerScopeKey()
+  createEffect(vaultCurrent, (open) => {
+    if (!open) setVaultScope(undefined)
+  })
   /** New Thread's draft scope and the created thread's it became. */
   let createdThreadDraftMove: { from: string; to: string } | null = null
   const [replyTargetError, setReplyTargetError] = createSignal<string | null>(
@@ -4320,7 +4461,9 @@ export default function SendMessage(props: SendMessageProps) {
   // the composer into its Suspense fallback on refetch. The snapshot is
   // undefined until the entry has successful data, as the old gate was.
   const chatQueueState = useChatQueueSnapshot(() =>
-    chatQueueKey(activeGraph().kgID, activeAgentId())
+    activeGraph().ready
+      ? chatQueueKey(activeGraph().kgID, activeAgentId())
+      : ["chat-queue", "__unavailable__"]
   )
   createEffect(
     () => [chatQueueState(), activeAgentId()] as const,
@@ -5820,8 +5963,9 @@ export default function SendMessage(props: SendMessageProps) {
     const updateComposerWidth = () =>
       setComposerWidth(composerBodyRef?.getBoundingClientRect().width ?? null)
     const observer = new ResizeObserver(updateComposerWidth)
+    // The observer delivers the initial size before paint. Reading geometry
+    // here would force layout midway through mounting Temporary Chat.
     observer.observe(composerBodyRef)
-    updateComposerWidth()
     return () => observer.disconnect()
   })
   // Adaptive SMS-pill <-> expanded two-row card shape.
@@ -6013,6 +6157,9 @@ export default function SendMessage(props: SendMessageProps) {
       }
       const prev = untrack(composerExpanded)
       const isForced = forced || suggestionForced
+      // A bare trigger fits in the compact slot. Measuring it would force
+      // layout after the editor write and before the first picker paint.
+      if (isDesktopApp && draft === "@" && !prev && !isForced && !ghost) return
       const needsWidthMeasure = (value: string, force: boolean) =>
         !force && value.length > 0 && !value.includes("\n")
       const shouldMeasure =
@@ -6076,7 +6223,11 @@ export default function SendMessage(props: SendMessageProps) {
       )
         setPromptSuggestionCardLatch(true)
       if (next === prev) return
-      const snap = captureComposerMorph(composerBodyRef)
+      // Code replaces the composer controls. A FLIP snapshot of the old
+      // chat controls forces layout for elements that are leaving the page.
+      const snap = untrack(codeComposerActive)
+        ? null
+        : captureComposerMorph(composerBodyRef)
       setComposerExpanded(next)
       queueMicrotask(() => {
         playComposerMorph(snap)
@@ -6309,6 +6460,15 @@ export default function SendMessage(props: SendMessageProps) {
     if (codeReplyBlocked) {
       toast.info(codeReplyBlocked)
       return { status: "blocked", reason: codeReplyBlocked }
+    }
+    // Keep the draft and attachments mounted until the user explicitly sends again.
+    if (
+      walletFirst() &&
+      !selectedModelBYOKEnabled() &&
+      (userBalance() ?? 1) <= 0
+    ) {
+      openCheckout()
+      return { status: "blocked", reason: "Add credits to continue." }
     }
     // On Temporary Chats, submitting sends into the local temporary chat
     // rather than starting a saved turn. The surface owns the turn (see
@@ -8256,7 +8416,8 @@ export default function SendMessage(props: SendMessageProps) {
           setPaymentError(true)
           restoreInputAfterError()
           finishSubmissionWaiting()
-          setUsageLimitDialogOpen(true)
+          if (walletFirst()) openCheckout()
+          else setUsageLimitDialogOpen(true)
           if (!user.isLoading) {
             user.refetch()
           }
@@ -9260,10 +9421,27 @@ export default function SendMessage(props: SendMessageProps) {
         ordinaryFiles = files.filter((_, i) => types[i] === null && !skills[i])
         if (!ordinaryFiles.length) return
       }
+      // Only offer ordinary JSON to the document queue after the
+      // history detector has reserved exports and uncertain matches.
+      ordinaryFiles = ordinaryFiles.map((file) =>
+        /\.json$/i.test(file.name) &&
+        [
+          "",
+          "application/json",
+          "text/json",
+          "text/plain",
+          "application/octet-stream",
+        ].includes(file.type)
+          ? new File([file], file.name, {
+              type: "application/json",
+              lastModified: file.lastModified,
+            })
+          : file
+      )
     }
     const routing = routeAttachmentFiles(
       ordinaryFiles,
-      attachmentCapabilities(),
+      { ...attachmentCapabilities(), jsonInspected: Boolean(historyChat) },
       (message) => toast.error(message)
     )
     await commitAttachmentRouting(routing, source)
@@ -9511,7 +9689,11 @@ export default function SendMessage(props: SendMessageProps) {
     const val = e.currentTarget.value
     setComposerText(val)
     updatePromptSelection(e.currentTarget)
-    if (composerScrollFollowEnabled()) {
+    // The first @ in an empty editor cannot overflow the viewport.
+    if (
+      composerScrollFollowEnabled() &&
+      !(isDesktopApp && !prevVal && val === "@")
+    ) {
       composerScrollFollow.onInput(e.currentTarget)
     }
     // Keep the same list while every mention is still in the text: a new
@@ -10328,6 +10510,19 @@ export default function SendMessage(props: SendMessageProps) {
     }
     return true
   }
+  // One tap on a touch follow-up suggestion sends it (FB-146). The draft is
+  // empty here (canAcceptWholePrompt), so the suggestion is the whole message.
+  // Focus stays where it is: focusing the field would only raise the phone
+  // keyboard for a message that is already on its way.
+  const sendPromptSuggestion = () => {
+    if (!canAcceptWholePrompt()) return false
+    const accepted = promptSuggestions.accept()
+    if (accepted === null) return false
+    setComposerText(accepted)
+    flush()
+    void handleSubmit()
+    return true
+  }
   const textareaClass = createMemo(() =>
     cn(
       "resize-none w-full px-3 py-2.5 pr-12 rounded-lg transition-all", // Added pr-12 for button space
@@ -11121,6 +11316,13 @@ export default function SendMessage(props: SendMessageProps) {
     )
   }
 
+  const cancelVoiceRecording = () => {
+    cancelDictationWrapUp()
+    setDictationScope(null)
+    setRecoverRecordingId(undefined)
+    setIsVoiceRecording(false)
+  }
+
   const vibrateLight = () => triggerHaptic(HapticPattern.Light)
   const contextPointerStarts = new Map<
     number,
@@ -11176,7 +11378,36 @@ export default function SendMessage(props: SendMessageProps) {
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
+      <Show
+        when={
+          checkoutOwner() && checkoutOwner() === authUser()?.uid && taoEnabled()
+        }
+      >
+        <TaoCheckout
+          model={currentModelLabel()}
+          balance={user.isFetching ? undefined : userBalance()}
+          close={() => setCheckoutOwner(undefined)}
+          other={() => {
+            setCheckoutOwner(undefined)
+            setUsageLimitDialogOpen(true)
+          }}
+          resume={() => {
+            setCheckoutOwner(undefined)
+            void user.refetch()
+            handleDismissUsageCard()
+          }}
+        />
+      </Show>
+      <Show when={vaultCurrent()}>
+        <ChatVault
+          uid={authUser()!.uid}
+          thread={activeAgentId()}
+          current={vaultCurrent}
+          close={() => setVaultScope(undefined)}
+        />
+      </Show>
       <UsageLimitDialog
+        onTao={taoEnabled() ? openCheckout : undefined}
         open={usageLimitDialogOpen()}
         modelName={currentModelLabel()}
         showPlanOption={showUpgradeCta()}
@@ -11273,6 +11504,7 @@ export default function SendMessage(props: SendMessageProps) {
               draftText={composerText()}
               isStreaming={pixelEmoteStreaming()}
               hasMessages={pixelCompanionHasMessages()}
+              liveCallActive={liveMode.isActive()}
               liveState={liveDockView() === "pixel" ? liveMode.state() : null}
               liveActing={
                 liveDockView() === "pixel" && !!liveMode.desktopActing?.()
@@ -11440,9 +11672,20 @@ export default function SendMessage(props: SendMessageProps) {
                     </T>
                   </CardContent>
                   <CardFooter class="flex-col items-stretch gap-2 p-3 pt-0">
+                    <Show when={taoEnabled()}>
+                      <Button
+                        type="button"
+                        class="min-h-11 w-full justify-start"
+                        variant={walletFirst() ? "default" : "outline"}
+                        onClick={openCheckout}
+                      >
+                        <Coins class="mr-2 h-4 w-4" />
+                        <T>Pay with TAO</T>
+                      </Button>
+                    </Show>
                     <Button
                       type="button"
-                      variant="default"
+                      variant={walletFirst() ? "outline" : "default"}
                       size="sm"
                       class="w-full justify-start"
                       onClick={handleBuyTokens}
@@ -11608,7 +11851,9 @@ export default function SendMessage(props: SendMessageProps) {
                           class="mt-0.5 line-clamp-2 break-words text-xs text-muted-foreground"
                           data-testid="composer-reply-preview"
                         >
-                          {target().preview || t(msg("Quoted message"))}
+                          <ReplyPreview
+                            text={target().preview || t(msg("Quoted message"))}
+                          />
                         </p>
                       </Show>
                       <Show when={replyTargetError()}>
@@ -11843,6 +12088,12 @@ export default function SendMessage(props: SendMessageProps) {
                 <Loading fallback={null}>
                   <RepoMentionPopover
                     items={mentionFiltered()}
+                    agentCatalogPending={
+                      contextPickerActive() &&
+                      agentMentionCatalogEnabled() &&
+                      (mentionAgents.status === "pending" ||
+                        mentionAgents.isFetching)
+                    }
                     skillMode={skillPickerActive()}
                     filesError={
                       skillPickerActive()
@@ -11855,9 +12106,11 @@ export default function SendMessage(props: SendMessageProps) {
                       skillPickerActive()
                         ? !skillPolicyError() &&
                           (skillCatalog.isPending ||
+                            skillCatalog.isFetching ||
                             savedWorkflows.isPending ||
                             threadPolicyPending())
                         : Boolean(
+                            showingLocalAgents() ||
                             githubRepos.isPending ||
                             mcpServers.isPending ||
                             composioApps.isPending ||
@@ -11872,6 +12125,7 @@ export default function SendMessage(props: SendMessageProps) {
                                 (mentionPolicy().kind === "pending" &&
                                   !agentToolCatalogError() &&
                                   activeGraph().canWrite))) ||
+                            fileTerm() !== mentionQuery().trim() ||
                             mentionFiles.isFetching
                           )
                     }
@@ -11902,7 +12156,7 @@ export default function SendMessage(props: SendMessageProps) {
                     onClose={closeMobileMentionMenu}
                   />
                 </Loading>
-                <ComposerRichEditor
+                <ComposerEditor
                   ref={attachTextarea}
                   // Stable handle for the simulator harnesses. The placeholder
                   // is state-dependent (queue, streaming, shell variant), so it
@@ -11996,6 +12250,25 @@ export default function SendMessage(props: SendMessageProps) {
                       ? "composer-workspace-status message-edit-status"
                       : "composer-workspace-status"
                   }
+                  onMouseDown={(event) => {
+                    // Auto-focus on a thread switch is not user intent. Warm
+                    // files and any thread policy on a real editor press instead.
+                    if (
+                      event.button !== 0 ||
+                      composerText() ||
+                      mentionActive() ||
+                      temporaryComposerActive() ||
+                      codeChromeActive() ||
+                      pendingAgentThread()
+                    )
+                      return
+                    const scope = currentMentionPrefetchScope(true)
+                    if (scope)
+                      prefetchScopedMentionSources(
+                        { ...scope, includeWorkflows: false },
+                        queryClient
+                      )
+                  }}
                   onInput={handleTextareaChange}
                   onScroll={(event) => {
                     setComposerScrollTop(event.currentTarget.scrollTop)
@@ -12085,6 +12358,7 @@ export default function SendMessage(props: SendMessageProps) {
                   scrollTop={composerScrollTop()}
                   onHeight={setPromptGhostHeight}
                   onAccept={acceptPromptSuggestion}
+                  onSend={sendPromptSuggestion}
                   onDismiss={() => {
                     // Read focus first: hiding the row can drop it on <body>.
                     const fromActions = !!document.activeElement?.closest?.(
@@ -12146,11 +12420,15 @@ export default function SendMessage(props: SendMessageProps) {
                         when={!codeChromeActive()}
                         fallback={
                           <Show when={codeComposerActive()}>
-                            <CodeComposerWorkspace triggerClass="composer-context-chip code-workspace-chip" />
-                            <CodeComposerHarness
-                              triggerClass="composer-context-chip code-harness-chip"
-                              disabled={!isContextPanelVisible()}
-                            />
+                            <OptionalLazyBoundary name="CodeComposerControls">
+                              <Loading fallback={null}>
+                                <CodeComposerWorkspace triggerClass="composer-context-chip code-workspace-chip" />
+                                <CodeComposerHarness
+                                  triggerClass="composer-context-chip code-harness-chip"
+                                  disabled={!isContextPanelVisible()}
+                                />
+                              </Loading>
+                            </OptionalLazyBoundary>
                           </Show>
                         }
                       >
@@ -12445,24 +12723,26 @@ export default function SendMessage(props: SendMessageProps) {
                       onFocusIn={() => setIsContextFocused(true)}
                     >
                       <Show when={isMobileModelPickerMounted()}>
-                        <Loading
-                          fallback={
-                            <div
-                              class="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground"
-                              role="status"
-                            >
-                              <Loader2 class="size-4 animate-spin" />
-                              <T>Loading models...</T>
-                            </div>
-                          }
-                        >
-                          <ModelSwitchModal
-                            isOpen={isMobileModelPickerOpen()}
-                            presentation="drawer"
-                            onClose={closeModelSwitch}
-                            returnFocusTo={modelSwitchReturnFocusTo()}
-                          />
-                        </Loading>
+                        <OptionalLazyBoundary name="ModelSwitchModal">
+                          <Loading
+                            fallback={
+                              <div
+                                class="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground"
+                                role="status"
+                              >
+                                <Loader2 class="size-4 animate-spin" />
+                                <T>Loading models...</T>
+                              </div>
+                            }
+                          >
+                            <ModelSwitchModal
+                              isOpen={isMobileModelPickerOpen()}
+                              presentation="drawer"
+                              onClose={closeModelSwitch}
+                              returnFocusTo={modelSwitchReturnFocusTo()}
+                            />
+                          </Loading>
+                        </OptionalLazyBoundary>
                       </Show>
                     </div>
                   </div>
@@ -12478,55 +12758,76 @@ export default function SendMessage(props: SendMessageProps) {
                 <Show
                   when={!isVoiceRecording()}
                   fallback={
-                    <InlineVoiceRecorder
-                      dictation={voiceRecordingIntent() === "dictation"}
-                      recoverRecordingId={
-                        isLiveDictating() ? recoverRecordingId() : undefined
-                      }
-                      onRecoveryEnded={() => {
-                        setDictationBaseText(composerText())
-                        setRecoverRecordingId(undefined)
-                      }}
-                      initialText={
-                        isLiveComposing() ? dictationBaseText() : undefined
-                      }
-                      audioAttachmentDisabledReason={audioInputDisabledReason()}
-                      onAttachAudio={handleVoiceAttachAudio}
-                      onTranscribe={handleVoiceTranscribe}
-                      onLiveText={
-                        isLiveComposing() ? handleLiveDictationText : undefined
-                      }
-                      onDictationComplete={
-                        isLiveComposing()
-                          ? handleLiveDictationComplete
-                          : undefined
-                      }
-                      onDictationSend={
-                        isLiveComposing() ? handleLiveDictationSend : undefined
-                      }
-                      sendDisabled={
-                        isLiveDictating()
-                          ? showSalesPitch() ||
-                            isUploading() ||
-                            isAuthLoading() ||
-                            sendLatchBlocks() ||
-                            codeTaskStartPending() ||
-                            !!composerWriteBlockedReason() ||
-                            !!codeThreadReplyBlockedReason()
-                          : undefined
-                      }
-                      onRestoreText={
-                        isLiveComposing()
-                          ? handleLiveDictationRestore
-                          : undefined
-                      }
-                      onCancel={() => {
-                        cancelDictationWrapUp()
-                        setDictationScope(null)
-                        setRecoverRecordingId(undefined)
-                        setIsVoiceRecording(false)
-                      }}
-                    />
+                    <OptionalLazyBoundary
+                      name="InlineVoiceRecorder"
+                      fallback={(retry) => (
+                        <VoiceRecorderUnavailable
+                          onRetry={retry}
+                          onCancel={cancelVoiceRecording}
+                        />
+                      )}
+                    >
+                      <Loading
+                        fallback={
+                          <div
+                            class="flex min-h-11 items-center px-3"
+                            role="status"
+                          >
+                            <Loader2 class="size-4 animate-spin" />
+                            <span class="sr-only">{t(msg("Loading…"))}</span>
+                          </div>
+                        }
+                      >
+                        <InlineVoiceRecorder
+                          dictation={voiceRecordingIntent() === "dictation"}
+                          recoverRecordingId={
+                            isLiveDictating() ? recoverRecordingId() : undefined
+                          }
+                          onRecoveryEnded={() => {
+                            setDictationBaseText(composerText())
+                            setRecoverRecordingId(undefined)
+                          }}
+                          initialText={
+                            isLiveComposing() ? dictationBaseText() : undefined
+                          }
+                          audioAttachmentDisabledReason={audioInputDisabledReason()}
+                          onAttachAudio={handleVoiceAttachAudio}
+                          onTranscribe={handleVoiceTranscribe}
+                          onLiveText={
+                            isLiveComposing()
+                              ? handleLiveDictationText
+                              : undefined
+                          }
+                          onDictationComplete={
+                            isLiveComposing()
+                              ? handleLiveDictationComplete
+                              : undefined
+                          }
+                          onDictationSend={
+                            isLiveComposing()
+                              ? handleLiveDictationSend
+                              : undefined
+                          }
+                          sendDisabled={
+                            isLiveDictating()
+                              ? showSalesPitch() ||
+                                isUploading() ||
+                                isAuthLoading() ||
+                                sendLatchBlocks() ||
+                                codeTaskStartPending() ||
+                                !!composerWriteBlockedReason() ||
+                                !!codeThreadReplyBlockedReason()
+                              : undefined
+                          }
+                          onRestoreText={
+                            isLiveComposing()
+                              ? handleLiveDictationRestore
+                              : undefined
+                          }
+                          onCancel={cancelVoiceRecording}
+                        />
+                      </Loading>
+                    </OptionalLazyBoundary>
                   }
                 >
                   <div
@@ -12690,6 +12991,21 @@ export default function SendMessage(props: SendMessageProps) {
                               >
                                 <BrandIcon name="mic" />
                                 <span>Audio message</span>
+                              </DropdownMenuItem>
+                            </Show>
+                            <Show when={canOpenVault()}>
+                              <DropdownMenuItem
+                                class="composer-menu-item"
+                                onSelect={() => {
+                                  const scope = composerScopeKey()
+                                  compactAttachAction = () => {
+                                    if (scope === composerScopeKey())
+                                      setVaultScope(scope)
+                                  }
+                                }}
+                              >
+                                <KeyRound class="brand-icon" />
+                                <T>Vault</T>
                               </DropdownMenuItem>
                             </Show>
                             <DropdownMenuItem
@@ -13191,13 +13507,15 @@ export default function SendMessage(props: SendMessageProps) {
           while closed, its catalog queries can suspend during New Chat surface
           restoration and tear down the app-wide shell. */}
       <Show when={isModelSwitchOpen() && isDesktopViewport()}>
-        <Loading fallback={null}>
-          <ModelSwitchModal
-            isOpen
-            onClose={closeModelSwitch}
-            returnFocusTo={modelSwitchReturnFocusTo()}
-          />
-        </Loading>
+        <OptionalLazyBoundary name="ModelSwitchModal">
+          <Loading fallback={null}>
+            <ModelSwitchModal
+              isOpen
+              onClose={closeModelSwitch}
+              returnFocusTo={modelSwitchReturnFocusTo()}
+            />
+          </Loading>
+        </OptionalLazyBoundary>
       </Show>
     </div>
   )

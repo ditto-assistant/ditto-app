@@ -35,7 +35,8 @@ check(
   "the AGPL Google Messages bridge must not be buildable for the desktop app"
 )
 check(
-  pkg.scripts["desktop:build:renderer"] === "vite build" &&
+  pkg.scripts["desktop:build:renderer"] ===
+    "DITTO_DESKTOP_RENDERER=1 vite build" &&
     pkg.scripts["desktop:build"]?.includes("bun run desktop:build:renderer"),
   "desktop:build must build the local Vite renderer for packaged desktop apps"
 )
@@ -98,16 +99,50 @@ for (const [snippet, reason] of [
   ["ditto-google-messages-bridge", "refuse a stale AGPL bridge binary"],
   ['"--publish",\n    "never"', "never publish from electron-builder"],
   [
+    "config.afterSign = afterSign",
+    "run Windows Castlabs EVS VMP signing in afterSign after Authenticode signing",
+  ],
+  [
     "env: { ...env, PATH: builderPath }",
     "keep node_modules/.bin (the @heyditto/cli `ditto`) off the notarization PATH",
   ],
+  [
+    '{ from: "node_modules", to: "node_modules", filter: ["**/*"] }',
+    "select the staged snapshot node_modules explicitly so electron-builder does not drop @heyditto/cli and @lydell/node-pty",
+  ],
+  [
+    'config.asarUnpack = ["node_modules/**"]',
+    "unpack staged node_modules beside app.asar",
+  ],
 ])
   check(stage.includes(snippet), `stage-desktop-package.mjs must ${reason}`)
+
+const afterPack = read("scripts/desktop/after-pack-update.cjs")
+for (const [snippet, reason] of [
+  [
+    "verifyPackagedUnpackedModules(context)",
+    "fail packaging if app.asar.unpacked is missing @heyditto/cli or @lydell/node-pty",
+  ],
+  [
+    "@heyditto/cli/dist/cli.js",
+    "verify the unpacked Ditto CLI entrypoint in afterPack",
+  ],
+  [
+    "ELECTRON_RUN_AS_NODE",
+    "smoke-run the unpacked Ditto CLI via the packaged Electron binary",
+  ],
+])
+  check(afterPack.includes(snippet), `after-pack-update.cjs must ${reason}`)
 
 const builder = parse(read("electron-builder.yml"))
 check(
   Array.isArray(builder.files) && builder.files.includes("dist-renderer/**"),
   "electron-builder.yml must package dist-renderer/** inside the signed app bundle"
+)
+check(
+  builder.electronDownload?.mirror ===
+    "https://github.com/castlabs/electron-releases/releases/download/",
+  "electron-builder.yml must download Castlabs Electron for Content Security releases for Widevine CDM support"
 )
 check(
   builder.mac?.identity === null,

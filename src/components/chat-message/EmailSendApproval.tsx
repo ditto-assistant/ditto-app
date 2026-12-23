@@ -1,3 +1,5 @@
+import { SendAttachments } from "./SendAttachments"
+import { useSendProgress } from "./SendProgress"
 import {
   Check,
   CornerUpLeft,
@@ -85,6 +87,7 @@ const appName = (provider: string | undefined) =>
 export const EmailSendApproval: Component<{
   approvalId: string
   state: Accessor<SendCardState>
+  artifacts?: unknown
   presentation: Accessor<SendPresentation | undefined>
   /** Mail provider known from the tool before the server's presentation loads. */
   provider?: Accessor<string | undefined> | string
@@ -382,6 +385,14 @@ export const EmailSendApproval: Component<{
       ? t(msg("Email to {{recipient}}"), { recipient: first })
       : t(msg("Email"))
   }
+
+  const review = useSendProgress(() => ({
+    id: props.approvalId,
+    app: app(),
+    destination: to().join(", ") || heading(),
+    state: props.state(),
+    confirmed: props.state() === "applied" && props.outcome() === "sent",
+  }))
 
   const statusLine = () => {
     switch (props.state()) {
@@ -772,12 +783,17 @@ export const EmailSendApproval: Component<{
             </Show>
           </ul>
         </Show>
+        <SendAttachments
+          approvalId={props.approvalId}
+          presentation={p()}
+          artifacts={props.artifacts}
+        />
         {draftDetails()}
       </Show>
     </DecidedApprovalShell>
   )
 
-  return (
+  return review(() => (
     <Show when={!collapse.collapsible()} fallback={decidedView()}>
       <div
         class="my-2 rounded-lg border border-border bg-card p-4"
@@ -968,7 +984,7 @@ export const EmailSendApproval: Component<{
                       aria-describedby={ids.hint}
                       aria-invalid={problem() === "empty" ? "true" : undefined}
                       spellcheck
-                      class="block field-sizing-content max-h-[60vh] min-h-24 w-full resize-none overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 px-3 py-2 text-base leading-relaxed text-foreground sm:text-[15px] caret-foreground transition-colors hover:border-ring/50 focus-visible:border-ring focus-visible:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+                      class="block field-sizing-content max-h-[60vh] min-h-24 w-full resize-none overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere] rounded-md border border-border bg-muted/40 px-3 py-2 text-base leading-relaxed text-foreground sm:text-[15px] caret-foreground transition-colors hover:border-ring/50 focus-visible:border-ring focus-visible:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
                       data-email-body
                     />
                   }
@@ -1052,6 +1068,11 @@ export const EmailSendApproval: Component<{
               </Show>
             </ul>
           </Show>
+          <SendAttachments
+            approvalId={props.approvalId}
+            presentation={p()}
+            artifacts={props.artifacts}
+          />
 
           <div
             id={ids.hint}
@@ -1198,6 +1219,7 @@ export const EmailSendApproval: Component<{
               <Button
                 size="sm"
                 class="min-h-11 sm:min-h-9"
+                data-send-decision
                 onClick={send}
                 disabled={!canSend()}
                 data-email-send
@@ -1215,6 +1237,7 @@ export const EmailSendApproval: Component<{
               size="sm"
               variant="ghost"
               class="min-h-11 sm:min-h-9"
+              data-send-decision
               onClick={() => props.onDiscard()}
               disabled={props.state() !== "pending" || !!props.savingDraft?.()}
             >
@@ -1311,5 +1334,5 @@ export const EmailSendApproval: Component<{
         {props.footer}
       </div>
     </Show>
-  )
+  ))
 }

@@ -589,7 +589,9 @@ function advance(run: RecipeRun) {
         finishedAt: new Date(cursor.stepStartedMs).toISOString(),
       })
       cursor.index =
-        condition.otherwise === "stop" ? steps.length : cursor.index + 1
+        condition.otherwise === "stop" || condition.otherwise === "skip_run"
+          ? steps.length
+          : cursor.index + 1
       continue
     }
     // A question step runs nothing: it shows its form and the run waits

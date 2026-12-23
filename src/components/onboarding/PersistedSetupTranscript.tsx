@@ -182,15 +182,10 @@ export default function PersistedSetupTranscript() {
           <div class="ditto-welcome__group">
             <span class="ditto-welcome__avatar" role="img" aria-label="Ditto" />
             <div class="ditto-welcome__bubbles">
-              <p class="ditto-welcome__bubble">
-                <T>Thanks! Can I help with your email or calendar?</T>
-              </p>
               <p class="ditto-welcome__bubble is-last">
                 <T>
-                  If you connect Gmail or Google Calendar, I'll go through your
-                  recent mail or upcoming schedule and tell you what needs you.
-                  I can also search, draft, or schedule when you ask, and I
-                  check with you before I send, delete or change anything.
+                  I can help with your inbox, schedule, and files. You choose
+                  what I can access when Google asks.
                 </T>
               </p>
             </div>
@@ -202,7 +197,7 @@ export default function PersistedSetupTranscript() {
               data-testid="persisted-inbox-declined"
             >
               <p class="ditto-welcome__bubble is-user is-last">
-                <T>No, I'm good</T>
+                <T>Maybe later</T>
               </p>
             </div>
           </Show>
@@ -229,31 +224,23 @@ export default function PersistedSetupTranscript() {
                           <Show
                             when={connectedStarterCopy(steps()) === "gmail"}
                             fallback={
-                              <T>
-                                Your account is connected. Give me a moment to
-                                look through it.
-                              </T>
+                              <Show
+                                when={connectedStarterCopy(steps()) === "super"}
+                                fallback={<T>Your account is connected.</T>}
+                              >
+                                <T>Google services are connected.</T>
+                              </Show>
                             }
                           >
-                            <T>
-                              Gmail is connected. Scanning your recent inbox now
-                              — the first pass usually takes 15–30 seconds.
-                            </T>
+                            <T>Gmail is connected.</T>
                           </Show>
                         }
                       >
-                        <T>
-                          Gmail and Google Calendar are connected. Scanning your
-                          inbox and schedule now — the first pass usually takes
-                          15–30 seconds.
-                        </T>
+                        <T>Gmail and Google Calendar are connected.</T>
                       </Show>
                     }
                   >
-                    <T>
-                      Google Calendar is connected. Give me a moment to look
-                      through it.
-                    </T>
+                    <T>Google Calendar is connected.</T>
                   </Show>
                 </p>
               </div>

@@ -66,6 +66,7 @@ export interface XLocalSessionRecord {
 }
 
 interface SealedSessionPayload {
+  readonly accountId?: string
   readonly cookies: Readonly<Record<string, string>>
 }
 
@@ -74,6 +75,7 @@ interface StoredXSessionEnvelope {
   readonly account: XLocalAccountMetadata
   readonly connectedAt: string
   readonly policy: XLocalSessionPolicy
+  readonly others?: readonly StoredXSessionEnvelope[]
   /** base64 of safeStorage.encryptString(JSON.stringify(SealedSessionPayload)). */
   readonly sealed: string
 }
@@ -168,30 +170,79 @@ export class XLocalVault {
   }
 
   read(): XLocalSessionRecord | null {
+    return this.snapshot().active
+  }
+
+  // A legacy v2 file is already a one-account vault. Keep the selected
+  // envelope first and preserve all other sealed blobs on every atomic write.
+  private envelopes(): {
+    active?: StoredXSessionEnvelope
+    entries: StoredXSessionEnvelope[]
+    damaged?: unknown[]
+  } {
     let raw: string
     try {
       const info = lstatSync(this.file)
-      if (info.isSymbolicLink() || !info.isFile()) return null
+      if (info.isSymbolicLink() || !info.isFile())
+        throw new Error("Refusing symlink at X local vault path.")
       raw = readFileSync(this.file, "utf8")
-    } catch {
-      return null
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT")
+        return { entries: [] }
+      throw error
     }
-
+    // Treat malformed contents as missing sessions so a fresh sign-in can
+    // repair the vault. Filesystem failures above must still prevent writes.
     let parsed: unknown
     try {
       parsed = JSON.parse(raw)
     } catch {
-      return null
+      return { entries: [] }
     }
-    if (!isStoredXSessionEnvelope(parsed)) return null
-    if (!this.available()) return null
+    if (!parsed || typeof parsed !== "object") return { entries: [] }
+    const { others, ...active } = parsed as StoredXSessionEnvelope
+    // Preserve opaque damaged siblings across unrelated writes, but never
+    // expose them as usable sessions or promote one to the default.
+    const siblings = Array.isArray(others) ? others : []
+    const entries = siblings.filter(isStoredXSessionEnvelope)
+    const damaged = siblings.filter((item) => !isStoredXSessionEnvelope(item))
+    if (isStoredXSessionEnvelope(active))
+      return { active, entries: [active, ...entries], damaged }
+    if ("sealed" in active) damaged.push(active)
+    return { entries, damaged }
+  }
 
+  snapshot(): {
+    active: XLocalSessionRecord | null
+    records: XLocalSessionRecord[]
+  } {
+    const empty = { active: null, records: [] }
+    if (!this.available()) return empty
+    try {
+      const { active: first, entries } = this.envelopes()
+      const active = first ? this.unseal(first) : null
+      const remaining = entries.flatMap((item) =>
+        item === first ? [] : (this.unseal(item) ?? [])
+      )
+      return { active, records: active ? [active, ...remaining] : remaining }
+    } catch {
+      return empty
+    }
+  }
+
+  readAll(): XLocalSessionRecord[] {
+    return this.snapshot().records
+  }
+
+  private unseal(parsed: StoredXSessionEnvelope): XLocalSessionRecord | null {
     try {
       const decrypted = this.cipher.decryptString(
         Buffer.from(parsed.sealed, "base64")
       )
       const payload = JSON.parse(decrypted) as Partial<SealedSessionPayload>
       if (
+        (payload.accountId !== undefined &&
+          payload.accountId !== parsed.account.id) ||
         !payload.cookies ||
         typeof payload.cookies !== "object" ||
         Array.isArray(payload.cookies)
@@ -270,6 +321,7 @@ export class XLocalVault {
     }
 
     const secretPayload: SealedSessionPayload = {
+      accountId: record.account.id.trim(),
       cookies: sanitizedCookies,
     }
     const sealed = this.cipher
@@ -291,6 +343,39 @@ export class XLocalVault {
       sealed,
     }
 
+    const { entries, damaged } = this.envelopes()
+    const others = entries.filter(
+      (item) => item.account.id !== envelope.account.id
+    )
+    this.write([envelope, ...others], damaged)
+  }
+
+  select(id: string): boolean {
+    const { entries, damaged } = this.envelopes()
+    const selected = entries.find((entry) => entry.account.id === id)
+    if (!selected || !this.unseal(selected)) return false
+    this.write(
+      [selected, ...entries.filter((entry) => entry.account.id !== id)],
+      damaged
+    )
+    return true
+  }
+
+  remove(id: string): void {
+    const { entries, damaged } = this.envelopes()
+    const remaining = entries.filter((entry) => entry.account.id !== id)
+    if (remaining.length || damaged?.length) this.write(remaining, damaged)
+    else this.clear()
+  }
+
+  private write(
+    [active, ...siblings]: StoredXSessionEnvelope[],
+    damaged: unknown[] = []
+  ): void {
+    const others = [...siblings, ...damaged]
+    if ((!active && !others.length) || lstatSync(this.dir).isSymbolicLink())
+      throw new Error("Invalid X vault")
+    const envelope = others.length ? { ...active, others } : active
     const tempFile = `${this.file}.${randomUUID()}.tmp`
     try {
       writeFileSync(tempFile, JSON.stringify(envelope), {

@@ -57,6 +57,59 @@ const repo: MentionOption = {
 afterEach(() => cleanup())
 
 describe("RepoMentionPopover", () => {
+  it("reserves space when apps arrive before the agent catalog", async () => {
+    const [pending, setPending] = createSignal(true)
+    render(() => (
+      <RepoMentionPopover
+        items={[app]}
+        isLoading={false}
+        agentCatalogPending={pending()}
+        visible
+        selectedIndex={0}
+        onSelect={vi.fn()}
+      />
+    ))
+    const panel = screen.getByRole("listbox").parentElement!
+    expect(panel.style.height).toBe("320px")
+    setPending(false)
+    await waitFor(() => expect(panel.style.height).toBe(""))
+  })
+
+  it("keeps agent targets stable as the catalog replaces local results", async () => {
+    const local: MentionOption = {
+      key: "agent:search",
+      kind: "agent",
+      label: "Search",
+      detail: "Agent",
+      token: "@Search",
+    }
+    const [items, setItems] = createSignal([local])
+    const [query, setQuery] = createSignal("")
+    const onSelect = vi.fn()
+    render(() => (
+      <RepoMentionPopover
+        items={items()}
+        isLoading
+        visible
+        selectedIndex={0}
+        query={query()}
+        onSelect={onSelect}
+      />
+    ))
+    const panel = screen.getByRole("listbox").parentElement!
+    const row = screen.getByRole("option")
+    expect(panel.style.height).toBe("320px")
+    const refreshed = { ...local, label: "Search team", token: "@Search-team" }
+    setItems([refreshed, app])
+    await waitFor(() =>
+      expect(screen.getByRole("option", { name: /Search team/ })).toBe(row)
+    )
+    fireEvent.mouseDown(row)
+    expect(onSelect).toHaveBeenCalledWith(refreshed)
+    setQuery("sea")
+    await waitFor(() => expect(panel.style.height).toBe(""))
+  })
+
   it("scrolls an offscreen keyboard selection inside the picker", async () => {
     const [selected, setSelected] = createSignal(0)
     render(() => (
@@ -265,6 +318,60 @@ describe("RepoMentionPopover", () => {
     expect(document.activeElement).toBe(search)
     fireEvent.click(screen.getByRole("option", { name: /Weekly review/ }))
     expect(onSelect).toHaveBeenCalledWith(workflow)
+  })
+
+  it.each(["popover", "sheet"] as const)(
+    "tells an empty skill catalog from a search with no matches in the %s",
+    async (mode) => {
+      const [query, setQuery] = createSignal("")
+      render(() => (
+        <RepoMentionPopover
+          items={[]}
+          isLoading={false}
+          skillMode
+          visible
+          selectedIndex={0}
+          onSelect={vi.fn()}
+          mode={mode}
+          query={query()}
+        />
+      ))
+      const listbox = screen.getByRole("listbox", {
+        name: "Skills and workflows",
+      })
+      expect(listbox).toHaveTextContent("No skills or workflows ready to use")
+      expect(listbox).toHaveTextContent(
+        "Add or turn them on in Settings › Skills or Settings › Workflows."
+      )
+      expect(listbox).not.toHaveTextContent("No matching")
+
+      setQuery("zzz")
+      await waitFor(() =>
+        expect(listbox).toHaveTextContent("No matching skills or workflows")
+      )
+      expect(listbox).not.toHaveTextContent("ready to use")
+    }
+  )
+
+  it("does not call the skill catalog empty when it failed to load", () => {
+    render(() => (
+      <RepoMentionPopover
+        items={[]}
+        isLoading={false}
+        skillMode
+        filesError
+        visible
+        selectedIndex={0}
+        onSelect={vi.fn()}
+        query=""
+      />
+    ))
+    const listbox = screen.getByRole("listbox")
+    expect(listbox).toHaveTextContent(
+      "Some skills or workflows could not be loaded."
+    )
+    expect(listbox).not.toHaveTextContent("ready to use")
+    expect(listbox).not.toHaveTextContent("No matching")
   })
 
   it("keeps option rows out of the tab order", () => {
@@ -485,6 +592,51 @@ describe("RepoMentionPopover", () => {
       expect(fallbackOption.querySelector("svg.lucide-bot")).not.toBeNull()
     }
   )
+
+  it("waits for initial row layout before measuring the mention panel", async () => {
+    let notify: (() => void) | undefined
+    const observe = vi.fn()
+    const disconnect = vi.fn()
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          notify = callback
+        }
+        observe = observe
+        disconnect = disconnect
+      }
+    )
+    const row = document.createElement("div")
+    row.className = "composer-message-box-row relative"
+    document.body.append(row)
+    const measure = vi
+      .spyOn(row, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(100, 600, 500, 40))
+    try {
+      const view = render(
+        () => (
+          <RepoMentionPopover
+            items={[app]}
+            visible
+            isLoading={false}
+            selectedIndex={0}
+            onSelect={vi.fn()}
+          />
+        ),
+        { container: row }
+      )
+      await waitFor(() => expect(observe).toHaveBeenCalledWith(row))
+      expect(measure).not.toHaveBeenCalled()
+      notify?.()
+      await waitFor(() => expect(measure).toHaveBeenCalled())
+      view.unmount()
+      expect(disconnect).toHaveBeenCalled()
+    } finally {
+      row.remove()
+      vi.unstubAllGlobals()
+    }
+  })
 
   it("positions the desktop popover above the composer without overlapping input text or Tab/Esc hint chips", async () => {
     vi.stubGlobal("innerWidth", 1280)

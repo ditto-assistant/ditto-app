@@ -256,7 +256,9 @@ class SecurityKeyBridgeClient {
   _sendJSON(socket, obj) {
     if (this.socket === socket && socket.readyState === this.WebSocket.OPEN) {
       socket.send(JSON.stringify(obj))
+      return true
     }
+    return false
   }
 
   async _handleRequest(socket, rawMsg) {
@@ -315,19 +317,22 @@ class SecurityKeyBridgeClient {
       }
     }
 
-    if (this.socket !== socket) return
-    this._sendJSON(socket, {
-      type: "webauthn_response",
-      requestId: req.requestId,
-      ...(response && typeof response === "object"
-        ? response
-        : {
-            ok: false,
-            errorName: "NotAllowedError",
-            errorCode: "unknown",
-            error: "Security key request did not produce a credential.",
-          }),
-    })
+    const { onDelivery, ...result } = response && typeof response === "object"
+      ? response
+      : { ok: false, errorName: "NotAllowedError", errorCode: "unknown",
+          error: "Security key request did not produce a credential." }
+    let queued = false
+    try {
+      queued = this._sendJSON(socket, {
+        type: "webauthn_response",
+        requestId: req.requestId,
+        ...result,
+      })
+    } catch {
+      // A disconnected socket cannot accept this ceremony.
+    } finally {
+      if (typeof onDelivery === "function") onDelivery(queued && result.ok === true)
+    }
   }
 }
 

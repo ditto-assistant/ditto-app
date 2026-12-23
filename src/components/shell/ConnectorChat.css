@@ -1985,6 +1985,27 @@ button.connector-attachment-state {
   touch-action: pan-y pinch-zoom;
 }
 
+/* Press and hold opens the message menu (Reply, reactions, Copy), timed by
+   the row itself. On a touch phone the hold must not also start a native text
+   selection or raise the iOS callout: on iPhone that took the touch away
+   (pointercancel) and the menu never opened (DITTO-4060). Copy lives in the
+   menu. Links, media and fields keep their own native long press. */
+@media (hover: none) and (pointer: coarse) {
+  .connector-message .connector-bubble {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  .connector-message
+    .connector-bubble
+    :is(a[href], img, video, input, textarea, [contenteditable="true"]) {
+    -webkit-touch-callout: default;
+    -webkit-user-select: text;
+    user-select: text;
+  }
+}
+
 /* ------------------------------------------------------------ swipe to reply
    The row follows the finger left; the reply glyph stays where the row's right
    edge was (counter-translated) and fills in as the swipe nears the commit

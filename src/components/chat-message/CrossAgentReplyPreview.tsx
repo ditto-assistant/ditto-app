@@ -3,6 +3,7 @@ import type { JSX } from "@solidjs/web"
 
 import { Bot, ChevronRight } from "@/components/shell/AppIcons"
 import { msg, T, useT, Var } from "@/i18n"
+import { joinSpokenParts, spokenPreview } from "@/lib/spokenLabel"
 
 import { AgentReplyingIndicator } from "./AgentReplyingIndicator"
 
@@ -55,7 +56,6 @@ export function CrossAgentReplyPreview(props: {
       : props.detail
         ? `${props.agentName}, ${props.detail}`
         : props.agentName
-    const base = props.live ? `${who}. ${t(msg("Ditto is replying"))}` : who
     const agent = { agent: props.agentName }
     const verb = props.thread
       ? props.expanded
@@ -64,9 +64,12 @@ export function CrossAgentReplyPreview(props: {
       : props.expanded
         ? t(msg("Collapse message from {{agent}}"), agent)
         : t(msg("Expand message from {{agent}}"), agent)
-    return !props.expanded && props.preview
-      ? `${base}. ${props.preview}. ${verb}`
-      : `${base}. ${verb}`
+    return joinSpokenParts([
+      who,
+      props.live && t(msg("Ditto is replying")),
+      !props.expanded && spokenPreview(props.preview),
+      verb,
+    ])
   }
 
   return (

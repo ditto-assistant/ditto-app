@@ -36,6 +36,7 @@ import { useDittoQuery } from "@/lib/useDittoQuery"
 /** Mounted only after opening an agent's Skills menu; no per-row requests. */
 export function AgentSkillsDialog(props: {
   agentId: string
+  drawerPriority?: boolean
   agentName?: string
   onClose: () => void
 }) {
@@ -242,7 +243,11 @@ export function AgentSkillsDialog(props: {
     }
   }
   return (
-    <Dialog open onOpenChange={(open) => !open && requestClose()}>
+    <Dialog
+      open
+      drawerPriority={props.drawerPriority}
+      onOpenChange={(open) => !open && requestClose()}
+    >
       <DialogContent
         class="max-h-[90dvh] overflow-y-auto sm:max-w-3xl"
         data-testid="agent-skills-dialog"

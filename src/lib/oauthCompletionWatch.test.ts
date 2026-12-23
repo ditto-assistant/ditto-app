@@ -70,4 +70,37 @@ describe("watchOAuthCompletion", () => {
     vi.advanceTimersByTime(10_000)
     expect(stoppedRefresh).not.toHaveBeenCalled()
   })
+
+  it("completes as soon as an async refresh resolves without waiting for the next poll", async () => {
+    let connected = false
+    let finishRefresh!: () => void
+    const refresh = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finishRefresh = () => {
+            connected = true
+            resolve()
+          }
+        })
+    )
+    const onComplete = vi.fn()
+    watchOAuthCompletion({
+      refresh,
+      isComplete: () => connected,
+      onComplete,
+      intervalMs: 3000,
+    })
+
+    window.dispatchEvent(new Event("focus"))
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(onComplete).not.toHaveBeenCalled()
+
+    finishRefresh()
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(onComplete).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(10_000)
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
 })

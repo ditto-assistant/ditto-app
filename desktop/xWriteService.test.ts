@@ -113,6 +113,76 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
     })
   }
 
+  it.each(["ok", "lost", "mismatch", "denied"])(
+    "routes approved text replies through browser with account and ledger checks (%s)",
+    async (mode) => {
+      const fetchImpl = vi.fn(
+        async () =>
+          new Response(null, {
+            status: 307,
+            headers: {
+              location: mode === "mismatch" ? "/other" : "/localfounder",
+            },
+          })
+      )
+      const promptUserPresence = vi.fn(async () => {})
+      const authManager = makeSeededAuthManager({
+        fetchImpl,
+        requireUserPresence: true,
+        promptUserPresence,
+      })
+      const ledger = new FileXWriteProposalLedger(
+        join(makeTempDir(), "browser-ledger.json")
+      )
+      const send = vi.fn(
+        async (input: import("./xBrowserReply").BrowserReply) => {
+          expect(input.handle).toBe("localfounder")
+          expect(input.text).toBe("hello")
+          expect(input.targetPostId).toBe("2133977087069344236")
+          input.beforeClick()
+          if (mode === "lost") throw new Error("lost receipt")
+          return "2222"
+        }
+      )
+      const service = new XWriteService({
+        authManager,
+        ledger,
+        browserReply: { send },
+        confirmWriteAction: async () => mode !== "denied",
+      })
+      const request = {
+        proposalId: "browser-test-123",
+        action: "reply_post" as const,
+        senderAccountId: "100200300",
+        text: "hello",
+        targetPostId: "2133977087069344236",
+      }
+      if (mode === "ok") {
+        expect((await service.execute(request)).postUrl).toBe(
+          "https://x.com/localfounder/status/2222"
+        )
+        expect(ledger.get(request.proposalId)?.outcome).toBe("confirmed")
+      } else {
+        await expect(service.execute(request)).rejects.toBeDefined()
+        if (mode === "lost")
+          await expect(service.execute(request)).rejects.toMatchObject({
+            code: "outcome_uncertain",
+          })
+        else expect(ledger.get(request.proposalId)).toBeNull()
+      }
+      expect(send).toHaveBeenCalledTimes(
+        mode === "ok" || mode === "lost" ? 1 : 0
+      )
+      expect(promptUserPresence).toHaveBeenCalledTimes(send.mock.calls.length)
+      expect(fetchImpl).toHaveBeenCalledTimes(mode === "denied" ? 0 : 1)
+      if (mode !== "denied")
+        expect(fetchImpl).toHaveBeenCalledWith(
+          "https://x.com/i/user/100200300",
+          expect.objectContaining({ method: "HEAD", credentials: "omit" })
+        )
+    }
+  )
+
   afterEach(() => {
     for (const dir of tempDirs.splice(0)) {
       rmSync(dir, { recursive: true, force: true })
@@ -143,10 +213,10 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
     })
 
     expect(X_WEB_CREATE_TWEET_URL).toBe(
-      `https://x.com/i/api/graphql/${X_CREATE_TWEET_QUERY_ID}/CreateTweet`
+      `https://api.x.com/graphql/${X_CREATE_TWEET_QUERY_ID}/CreateTweet`
     )
     expect(X_WEB_CREATE_RETWEET_URL).toBe(
-      `https://x.com/i/api/graphql/${X_CREATE_RETWEET_QUERY_ID}/CreateRetweet`
+      `https://api.x.com/graphql/${X_CREATE_RETWEET_QUERY_ID}/CreateRetweet`
     )
     // The placeholder ids x.com never served must not come back.
     expect(X_WEB_CREATE_TWEET_URL).not.toContain("/CreateTweet/CreateTweet")
@@ -168,7 +238,7 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
         ...X_TWEET_MUTATION_PROVIDED_VARIABLES,
       },
     })
-    expect(Object.keys(X_TWEET_MUTATION_PROVIDED_VARIABLES)).toHaveLength(8)
+    expect(Object.keys(X_TWEET_MUTATION_PROVIDED_VARIABLES)).toHaveLength(12)
 
     // Above the standard limit, posts go through the long-post mutation and
     // its `notetweet_create` response still yields the post id.
@@ -197,7 +267,9 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
       const url = typeof input === "string" ? input : input.toString()
       urls.push(url)
       bodies.push(JSON.parse(String(init?.body)))
-      if (url.includes(`/${X_CREATE_TWEET_QUERY_ID}/`)) {
+      if (
+        url !== "https://api.x.com/graphql/NewRotatedCreateTweetId1/CreateTweet"
+      ) {
         return new Response("", { status: 404 })
       }
       return new Response(
@@ -226,15 +298,19 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
     })
     const receipt = await service.execute({
       proposalId: "prop-rotated-1",
-      action: "create_post",
+      action: "reply_post",
+      targetPostId: "2130000000000000001",
       text: "after an x.com deploy",
     })
     expect(receipt.postId).toBe("77")
     expect(resolve).toHaveBeenCalledTimes(1)
     expect(urls).toEqual([
       X_WEB_CREATE_TWEET_URL,
-      "https://x.com/i/api/graphql/NewRotatedCreateTweetId1/CreateTweet",
+      "https://api.x.com/graphql/NewRotatedCreateTweetId1/CreateTweet",
     ])
+    expect(bodies[1]!.variables).toMatchObject({
+      reply: { in_reply_to_tweet_id: "2130000000000000001" },
+    })
     expect(bodies[1]!.queryId).toBe("NewRotatedCreateTweetId1")
     expect(ledger.get("prop-rotated-1")?.outcome).toBe("confirmed")
 
@@ -283,7 +359,7 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
     expect(receipt.postId).toBe("88")
     expect(urls).toEqual([
       X_WEB_CREATE_TWEET_URL,
-      "https://x.com/i/api/graphql/RotatedByOtherWrite0001/CreateTweet",
+      "https://api.x.com/graphql/RotatedByOtherWrite0001/CreateTweet",
     ])
     expect(resolve).toHaveBeenCalledTimes(1)
   })
@@ -327,7 +403,7 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
     }
   })
 
-  it("reproduces reply_post HTTP 404 after CreateTweet rotation when x.com/i/api/graphql rejects the refreshed id and omits new providedVariables", async () => {
+  it("stops after a second reply 404 and preserves the target and Relay variables", async () => {
     const calls: Array<{ url: string; body: Record<string, unknown> }> = []
     const logs: string[] = []
     const rotatedCreateTweetId = "NwgCWZ8TWUGzqDDvW7Mutg"
@@ -369,22 +445,21 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
       })
     ).rejects.toMatchObject({
       code: "x_api_error",
-      message: "X rejected the request: HTTP 404",
+      message:
+        "X rejected the request: HTTP 404 [POST api.x.com/graphql CreateTweet, attempt 2, empty]",
       explicitRejection: true,
       httpStatus: 404,
     })
 
     // First attempt hits the stale pinned id, then refreshes and retries once
-    // on x.com/i/api/graphql (not api.x.com/graphql).
     expect(resolve).toHaveBeenCalledTimes(1)
     expect(calls.map((c) => c.url)).toEqual([
       X_WEB_CREATE_TWEET_URL,
-      `https://x.com/i/api/graphql/${rotatedCreateTweetId}/CreateTweet`,
+      `https://api.x.com/graphql/${rotatedCreateTweetId}/CreateTweet`,
     ])
 
     // Both attempts preserve the 19-digit target post ID as a string, omit
-    // conversation_control, and still send only the 8 hardcoded provided
-    // variables (missing the 9th live x-web variable composerv2).
+    // conversation_control, and include the current Relay flags.
     const retryVariables = calls[1]!.body.variables as Record<string, unknown>
     expect(calls[1]!.body.queryId).toBe(rotatedCreateTweetId)
     expect(retryVariables.reply).toEqual({
@@ -396,16 +471,20 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
       possibly_sensitive: false,
     })
     expect(retryVariables).not.toHaveProperty("conversation_control")
-    expect(retryVariables).not.toHaveProperty(
-      "__relay_internal__pv__composerv2enabledrelayprovider"
-    )
+    expect(retryVariables).toMatchObject({
+      __relay_internal__pv__composerv2enabledrelayprovider: false,
+      __relay_internal__pv__brandpartnerlabelenabledrelayprovider: false,
+      __relay_internal__pv__brandpartnerreviewenabledrelayprovider: false,
+      __relay_internal__pv__xclientsfeaturestweetcomponentsmediavideochaptersfetchenabledrelayprovider: false,
+    })
+    expect(calls[0]!.body.variables).toEqual(retryVariables)
 
     // Explicit 404 releases the proposal ledger entry so nothing is locked as sent.
     expect(ledger.get("prop-reply-404-repro")).toBeNull()
     expect(logs).toEqual([
-      "X local write returned HTTP 404",
+      "X local write returned HTTP 404 [POST api.x.com/graphql CreateTweet, attempt 1, empty]",
       "X CreateTweet id rotated; retrying with x.com's current id",
-      "X local write returned HTTP 404",
+      "X local write returned HTTP 404 [POST api.x.com/graphql CreateTweet, attempt 2, empty]",
     ])
 
     // A second approval click within the 60s reuse window reuses the cached
@@ -420,19 +499,20 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
       })
     ).rejects.toMatchObject({
       code: "x_api_error",
-      message: "X rejected the request: HTTP 404",
+      message:
+        "X rejected the request: HTTP 404 [POST api.x.com/graphql CreateTweet, attempt 1, empty]",
       explicitRejection: true,
       httpStatus: 404,
     })
     expect(resolve).toHaveBeenCalledTimes(1)
     expect(calls).toHaveLength(3)
     expect(calls[2]!.url).toBe(
-      `https://x.com/i/api/graphql/${rotatedCreateTweetId}/CreateTweet`
+      `https://api.x.com/graphql/${rotatedCreateTweetId}/CreateTweet`
     )
     expect(ledger.get("prop-reply-404-repro")).toBeNull()
   })
 
-  it("enforces main-process confirmation under always_ask and runs all 5 X writes strictly to x.com", async () => {
+  it("enforces main-process confirmation under always_ask and routes GraphQL and REST writes to their respective X hosts", async () => {
     const calls: Array<{
       url: string
       method: string
@@ -587,9 +667,11 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
     expect(dmJson).not.toContain(AUTH_TOKEN_COOKIE)
     expect(dmJson).not.toContain(CT0_COOKIE)
 
-    // Every single HTTP request went strictly to https://x.com with local cookies attached in main process
+    // Only persisted mutations use the API origin.
     for (const c of calls) {
-      expect(new URL(c.url).origin).toBe("https://x.com")
+      expect(new URL(c.url).origin).toBe(
+        c.url.includes("/graphql/") ? "https://api.x.com" : "https://x.com"
+      )
       expect(c.cookie).toContain(AUTH_TOKEN_COOKIE)
       expect(c.csrf).toBe(CT0_COOKIE)
     }
@@ -1272,5 +1354,55 @@ describe("XWriteService (Electron main process + XLocalAuthManager)", () => {
         outcome: "confirmed",
       })
     }
+  })
+
+  it("isolates concurrent replies and never falls back to a different sender", async () => {
+    const vault = new XLocalVault(makeTempDir(), makeFakeCipher(), "darwin")
+    for (const id of ["111", "222"])
+      vault.save({
+        connectedAt: new Date().toISOString(),
+        account: { id, username: "user" + id, name: "Test" },
+        cookies: { auth_token: "secret-" + id, ct0: CT0_COOKIE },
+        policy: {
+          ...DEFAULT_X_LOCAL_POLICY,
+          writeApprovalMode: id === "111" ? "always_ask" : "allow_autonomous",
+        },
+      })
+    const sent: string[] = []
+    const authManager = new XLocalAuthManager({
+      vault,
+      runSignIn: async () => ({ ok: false, code: "closed" }),
+      fetchImpl: async (_, init) => {
+        const body = JSON.parse(String(init?.body))
+        const cookie = new Headers(init?.headers).get("cookie")
+        sent.push(
+          body.variables.tweet_text +
+            "-" +
+            cookie?.includes("secret-" + body.variables.tweet_text)
+        )
+        return Response.json({
+          data: {
+            create_tweet: { tweet_results: { result: { rest_id: "777" } } },
+          },
+        })
+      },
+    })
+    const confirmWriteAction = vi.fn(async () => true)
+    const service = new XWriteService({ authManager, confirmWriteAction })
+    const reply = (id: string) =>
+      service.execute({
+        senderAccountId: id,
+        action: "reply_post",
+        targetPostId: "123456",
+        text: id,
+      })
+    await Promise.all([reply("111"), reply("222")])
+    expect(confirmWriteAction).toHaveBeenCalledTimes(1)
+    expect(confirmWriteAction).toHaveBeenCalledWith(
+      expect.objectContaining({ accountHandle: "user111" })
+    )
+    expect(authManager.status().account?.id).toBe("222")
+    await expect(reply("333")).rejects.toMatchObject({ code: "not_connected" })
+    expect(sent.sort()).toEqual(["111-true", "222-true"])
   })
 })

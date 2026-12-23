@@ -1,3 +1,4 @@
+import { preloadFeedCards } from "./feedCards"
 import { createPRHandoff } from "../code/prHandoff"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { flush, Show } from "solid-js"
@@ -10,7 +11,15 @@ import {
   within,
 } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest"
 import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
 import type { ContentV2 } from "@/api/getMemories"
 import type { ChatProgressState } from "@/lib/chatProgress"
@@ -320,6 +329,11 @@ const openActivity = () => {
   expect(activityToggle).toHaveAttribute("aria-expanded", "true")
   return activityToggle
 }
+
+// Loaded cards render synchronously, as every card after the first does.
+beforeAll(async () => {
+  await preloadFeedCards()
+}, 60_000)
 
 describe("MessagePartsRenderer activity grouping", () => {
   it.each([
@@ -3643,6 +3657,36 @@ it.each([
     expect(toggle).toHaveAccessibleName(`Status image ${status}`)
   }
 )
+
+it("labels a presented PDF thumbnail and opens the original file", () => {
+  const artifactId = "11111111-1111-4111-8111-111111111111"
+  render(() => (
+    <MessagePartsRenderer
+      keyPrefix="presented-pdf"
+      compactAssistant
+      parts={[
+        {
+          type: "tool_result_image",
+          content: "https://example.com/thumbnail.png",
+          toolCallResponse: {
+            id: "present-pdf",
+            output: JSON.stringify({
+              title: "Report",
+              pdfPreview: true,
+              artifactId,
+              agentId: "main",
+            }),
+          },
+        },
+      ]}
+    />
+  ))
+  expect(screen.getByRole("button", { name: "Report PDF" })).toBeVisible()
+  expect(screen.queryByText("Image generation completed")).toBeNull()
+  fireEvent.click(screen.getByRole("button", { name: "Report" }))
+  flush()
+  expect(mockViewArtifact).toHaveBeenCalledWith(artifactId, "main")
+})
 
 it("places generated-image artifact actions in the message utility row", () => {
   const artifactId = "11111111-1111-4111-8111-111111111111"

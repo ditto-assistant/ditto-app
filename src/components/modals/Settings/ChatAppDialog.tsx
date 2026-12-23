@@ -15,6 +15,8 @@ import {
   createMemo,
   createSignal,
   For,
+  lazy,
+  Loading,
   Match,
   onCleanup,
   Show,
@@ -175,6 +177,25 @@ function desktopGoogleMessagesBridge() {
   return window.dittoDesktop?.googleMessages
 }
 
+const TelegramPanel = lazy(() => import("./TelegramPanel"))
+function TelegramSection() {
+  const [expanded, setExpanded] = createSignal(false)
+  return (
+    <Show
+      when={expanded()}
+      fallback={
+        <Button variant="outline" onClick={() => setExpanded(true)}>
+          <T>Set up or manage bots</T>
+        </Button>
+      }
+    >
+      <Loading fallback={<T>Loading bots…</T>}>
+        <TelegramPanel />
+      </Loading>
+    </Show>
+  )
+}
+
 export const ChatAppDialog: Component<{
   app: ChatApp | null
   /** Open at one section of the app's bot panel ("own-bot" for Discord). */
@@ -312,12 +333,25 @@ export const ChatAppDialog: Component<{
 
             <Show when={app().id !== "groupme"}>
               <SettingsAppSection
-                title={<>/ditto in {app().name}</>}
+                title={
+                  app().id === "telegram" ? (
+                    <T>Your Telegram bots</T>
+                  ) : (
+                    <>/ditto in {app().name}</>
+                  )
+                }
                 description={
-                  <T>
-                    Talk to Ditto from inside the app. It answers from your
-                    memories, and only when you address it.
-                  </T>
+                  app().id === "telegram" ? (
+                    <T>
+                      Manage BotFather bots separately from your personal
+                      account.
+                    </T>
+                  ) : (
+                    <T>
+                      Talk to Ditto from inside the app. It answers from your
+                      memories, and only when you address it.
+                    </T>
+                  )
                 }
               >
                 <Show
@@ -360,6 +394,9 @@ export const ChatAppDialog: Component<{
                       </p>
                     }
                   >
+                    <Match when={app().id === "telegram"}>
+                      <TelegramSection />
+                    </Match>
                     <Match when={app().bot === "slack"}>
                       <SlackBotPanel
                         paidPlanRequired={props.paidPlanRequired}
@@ -1361,8 +1398,9 @@ export const ConnectForm: Component<{
             fallback={props.connector.setupSummary}
           >
             <T>
-              This is an unofficial WhatsApp connection. WhatsApp may disconnect
-              or restrict it. If it disconnects, reconnect it here.
+              This is an unofficial WhatsApp connection. WhatsApp may restrict
+              or ban your account. Avoid bulk or unsolicited messages. Stop if
+              you see a warning.
             </T>
           </Show>
         </p>

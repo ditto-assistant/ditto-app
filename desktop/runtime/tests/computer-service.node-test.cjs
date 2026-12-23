@@ -16,6 +16,8 @@ async function fixture(
   let server;
   const terminated = [];
   const service = new ComputerService({
+    // Fixture sessions must never launch the Mac input watcher.
+    monitor: () => () => {},
     install: async () => "/fixture/user-data/computer-use/digest/Ditto Computer Use.app",
     resolveTarget: ({ pid }) =>
       pid === 42
@@ -328,6 +330,7 @@ test("PID-, window-, and coordinate-targeted actions enforce local denied-app po
   const connections = new Set();
   let server;
   const service = new ComputerService({
+    monitor: () => () => {},
     dataDir,
     install: async () => "/fixture/user-data/computer-use/digest/Ditto Computer Use.app",
     terminate: () => {
@@ -493,6 +496,7 @@ test("revalidates PID and window IDs before every action so PID/window reuse can
   let server;
   let reusedByDeniedApp = false;
   const service = new ComputerService({
+    monitor: () => () => {},
     dataDir,
     install: async () => "/fixture/user-data/computer-use/digest/Ditto Computer Use.app",
     terminate: () => {

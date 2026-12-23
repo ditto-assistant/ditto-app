@@ -21,10 +21,8 @@ import { setConversationalOnboarding } from "@/components/onboarding/conversatio
 import { CONNECTOR_OAUTH_POPUP_DONE_KEY } from "@/lib/connectorOAuth"
 import { takeOnboardingReturn } from "@/lib/onboardingReturn"
 import { setTestFlags } from "@/test/featureFlags"
-import {
-  ChatAppConnectionsCard,
-  type ChatAppDiscoveryApp,
-} from "./ChatAppConnectionsCard"
+import { ChatAppConnectionsCard } from "./ChatAppConnectionsCard"
+import { type ChatAppDiscoveryApp } from "./chatAppConnectionsCardProtocol"
 
 // DITTO-2778: during conversational onboarding a chat app connects inside the
 // setup chat's card: no dialog over the chat, no link to Settings, and an
@@ -39,6 +37,12 @@ const composio = vi.hoisted(() => ({ mutate: vi.fn() }))
 vi.mock("@/hooks/useComposioApps", () => ({
   useComposioApps: () => ({ isPending: true }),
   useConnectComposioApp: () => composio,
+}))
+vi.mock("@/hooks/useMCPServers", () => ({
+  useMCPServersList: () => ({ isPending: true, isPlaceholderData: true }),
+}))
+vi.mock("@/api/brandedConnectors", () => ({
+  useBrandedConnectors: () => ({ isPending: true }),
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "new-account" }) }),

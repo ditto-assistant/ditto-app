@@ -7,7 +7,7 @@ import {
   onCleanup,
   Show,
 } from "solid-js"
-import { FLAG_INBOX_FIRST_SETUP } from "@/api/features"
+import { FLAG_INBOX_FIRST_SETUP, FLAG_SOVEREIGN_MEMORY } from "@/api/features"
 import type { GraphEncryption } from "@/api/memoryEncryption"
 import { memoryEncryptionErrorMessage } from "@/api/memoryEncryptionErrors"
 import type { WalletUnlockProof } from "@/api/secrets"
@@ -17,6 +17,7 @@ import WalletUnlockPrompt from "@/components/modals/Settings/secrets/WalletUnloc
 import WalletVaultSetupCard, {
   type WalletVaultCreatedInfo,
 } from "@/components/modals/Settings/secrets/WalletVaultSetupCard"
+import SovereignVaultSetupCard from "@/components/sovereign/SovereignVaultSetupCard"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useAuth } from "@/hooks/useAuth"
@@ -53,6 +54,10 @@ export default function EncryptionSetupCard() {
   const steps = useSetupSteps()
   const patch = usePatchOnboardingProfile()
   const inboxFirst = useFeature(FLAG_INBOX_FIRST_SETUP)
+  // DITTO-3566: with the flag on, the card offers Sovereign Memory (client-held
+  // keys) instead of Standard Protection setup. "Skip for now" still records a
+  // skip and leaves Standard Protection as it is.
+  const sovereignMemory = useFeature(FLAG_SOVEREIGN_MEMORY)
   const [started, setStarted] = createSignal(false)
   const [passphrase, setPassphrase] = createSignal("")
   const [enableError, setEnableError] = createSignal<string | null>(null)
@@ -194,7 +199,9 @@ export default function EncryptionSetupCard() {
       if (!s) return null
       const st = memoryEncryptionStatus(s)
       if (st === "done" || st === "working") return "completed" as const
-      if (!canStart(s)) return "skipped" as const
+      // Sovereign setup does not depend on the server vault, so an account
+      // that cannot start Standard Protection may still choose it.
+      if (!canStart(s)) return sovereignMemory() ? null : ("skipped" as const)
       return null
     },
     (resolution) => {
@@ -284,7 +291,18 @@ export default function EncryptionSetupCard() {
           </h3>
         </div>
 
-        <Show when={!started()}>
+        <Show when={sovereignMemory() && !started()}>
+          <SovereignVaultSetupCard
+            onHoldChange={setHoldRecovery}
+            onComplete={() => {
+              setHoldRecovery(false)
+              recordStep("completed", "manual")
+            }}
+            onSkip={() => recordStep("skipped", "manual")}
+          />
+        </Show>
+
+        <Show when={!sovereignMemory() && !started()}>
           <p class="text-sm text-muted-foreground">
             <Show
               when={hasWalletIdentity() || boundWallet()}

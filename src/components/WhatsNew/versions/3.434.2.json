@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Search to-dos accessibly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Hear your to-do search results",
+          "description": "Screen readers now announce the number of results as you search your to-dos, so you can tell when your search finds matches."
+        }
+      ]
+    }
+  ]
+}

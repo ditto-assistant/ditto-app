@@ -147,6 +147,7 @@ interface Registration {
   busy?: () => boolean
   getVideoService?: () => VideoServiceLike
   getVideoAgent?: () => VideoAgentLike
+  getMacRunnerStatus?: () => Promise<unknown>
   getChannelRuntime?: () => unknown
   approveChannelAction?: (
     details: {
@@ -246,6 +247,11 @@ export function registerDesktopCapabilities(options: Registration): void {
       )
         return { ok: false, code: "unauthorized" }
       try {
+        if (method === "macRunner.status") {
+          if (!options.getMacRunnerStatus)
+            return { ok: false, code: "invalid-operation" }
+          return { ok: true, value: await options.getMacRunnerStatus() }
+        }
         if (VIDEO_AGENT_METHODS.has(method)) {
           const agent = options.getVideoAgent?.()
           if (!agent) return { ok: false, code: "invalid-operation" }

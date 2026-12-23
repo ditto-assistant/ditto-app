@@ -1,6 +1,12 @@
 import { Buffer } from "node:buffer"
 import { readFileSync } from "node:fs"
-import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@solidjs/testing-library"
 import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
@@ -703,7 +709,9 @@ describe("FilesDirectory", () => {
     expect(directory.categoryError()).toBe(true)
     expect(directory.filterDraining()).toBe(false)
     expect(mocks.feed.fetches).toBe(0)
-    expect(directory.hasMoreFiles()).toBe(true)
+    expect(directory.hasMoreFiles()).toBe(false)
+    await waitFor(() => expect(directory.hasMoreFiles()).toBe(true))
+    expect(mocks.feed.fetches).toBe(0)
     mocks.refetchLibrary.mockImplementationOnce(() => {
       mocks.libraryError = false
       mocks.feed.bump()
@@ -1096,6 +1104,39 @@ describe("FilesDirectory", () => {
     ).toBe(cardButton)
   })
 
+  it("settles only the final search prefix and clears immediately", () => {
+    vi.useFakeTimers()
+    try {
+      let directory!: ReturnType<typeof useFilesDirectory>
+      const Capture = () => {
+        directory = useFilesDirectory()
+        return null
+      }
+      render(() => (
+        <FilesDirectoryProvider>
+          <Capture />
+        </FilesDirectoryProvider>
+      ))
+      const options = mocks.useArtifacts.mock.lastCall![0]
+      for (const term of ["c", "ca", "calendar"]) {
+        directory.setQuery(term)
+        flush()
+        expect(directory.query()).toBe(term)
+        expect(options.query()).toBe("")
+        expect(options.enabled()).toBe(false)
+        vi.advanceTimersByTime(100)
+      }
+      vi.advanceTimersByTime(150)
+      flush()
+      expect(options.query()).toBe("calendar")
+      directory.setQuery("")
+      flush()
+      expect(options.query()).toBe("")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("narrows the Library Folders tab by the search box and shows an empty state with no match (DITTO-3980)", () => {
     let directory!: ReturnType<typeof useFilesDirectory>
     const Capture = () => {
@@ -1135,6 +1176,30 @@ describe("FilesDirectory", () => {
     expect(
       screen.getByRole("button", { name: "Open Docs folder" })
     ).toBeInTheDocument()
+  })
+
+  it("keeps each Library folder's visible detail as its accessible description (DITTO-4080)", () => {
+    let directory!: ReturnType<typeof useFilesDirectory>
+    const Capture = () => {
+      directory = useFilesDirectory()
+      return <Library onOpenMemories={vi.fn()} />
+    }
+    render(() => (
+      <FilesDirectoryProvider>
+        <Capture />
+      </FilesDirectoryProvider>
+    ))
+    directory.selectCategory("folders")
+    flush()
+    const group = screen.getByRole("group", { name: "File folders" })
+    const buttons = within(group).getAllByRole("button")
+    expect(buttons.length).toBeGreaterThan(0)
+    for (const button of buttons) {
+      const detail = button.querySelector("small")
+      expect(detail?.textContent?.trim()).toBeTruthy()
+      expect(button).toHaveAccessibleDescription(detail!.textContent!.trim())
+    }
+    expect(group.querySelector(".sr-only")).toBeNull()
   })
 
   it("opens a task's Projects directory instead of retaining an old file preview", async () => {
@@ -2504,5 +2569,71 @@ describe("FilesDirectory", () => {
         })
       )
     )
+  })
+
+  it("persists chosen sort order across reload and falls back to date for invalid stored values (DITTO-4042)", () => {
+    const SortProbe = () => {
+      const directory = useFilesDirectory()
+      return (
+        <div>
+          <span data-testid="sort-value">{directory.sort()}</span>
+          <span data-testid="layout-value">{directory.layout()}</span>
+          <span data-testid="sorted-titles">
+            {directory
+              .artifacts()
+              .map((item) => item.title)
+              .join(",")}
+          </span>
+          <button type="button" onClick={() => directory.selectLayout("grid")}>
+            Grid
+          </button>
+          <button type="button" onClick={() => directory.selectSort("name")}>
+            Sort A-Z
+          </button>
+        </div>
+      )
+    }
+
+    const firstMount = render(() => (
+      <FilesDirectoryProvider>
+        <SortProbe />
+      </FilesDirectoryProvider>
+    ))
+    expect(screen.getByTestId("sort-value")).toHaveTextContent("date")
+    fireEvent.click(screen.getByRole("button", { name: "Grid" }))
+    fireEvent.click(screen.getByRole("button", { name: "Sort A-Z" }))
+    flush()
+    expect(screen.getByTestId("sort-value")).toHaveTextContent("name")
+    expect(screen.getByTestId("layout-value")).toHaveTextContent("grid")
+    expect(screen.getByTestId("sorted-titles")).toHaveTextContent(
+      "Meeting notes,Project brief,Shared roadmap"
+    )
+    firstMount.unmount()
+
+    // Simulate reload: fresh provider reads durable library preferences.
+    const secondMount = render(() => (
+      <FilesDirectoryProvider>
+        <SortProbe />
+      </FilesDirectoryProvider>
+    ))
+    expect(screen.getByTestId("sort-value")).toHaveTextContent("name")
+    expect(screen.getByTestId("layout-value")).toHaveTextContent("grid")
+    expect(screen.getByTestId("sorted-titles")).toHaveTextContent(
+      "Meeting notes,Project brief,Shared roadmap"
+    )
+    secondMount.unmount()
+
+    // Corrupt/invalid stored sort falls back to "date" while preserving layout.
+    window.localStorage.setItem(
+      "ditto.v2.library.v1",
+      JSON.stringify({ layout: "grid", sort: "bogus", showHidden: false })
+    )
+    render(() => (
+      <FilesDirectoryProvider>
+        <SortProbe />
+      </FilesDirectoryProvider>
+    ))
+    expect(screen.getByTestId("sort-value")).toHaveTextContent("date")
+    expect(screen.getByTestId("layout-value")).toHaveTextContent("grid")
   })
 })

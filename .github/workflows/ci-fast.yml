@@ -94,3 +94,15 @@ jobs:
       - name: Typecheck (tsgo)
         if: ${{ steps.changed.outputs.js == 'true' }}
         run: bun run typecheck
+
+      - name: Startup JavaScript size
+        if: ${{ steps.changed.outputs.js == 'true' }}
+        run: |
+          bun run build
+          bun run check:startup-js
+
+      - name: Measure offline navigation in Chromium
+        if: ${{ steps.changed.outputs.js == 'true' && steps.changed.outputs.browser == 'true' }}
+        run: |
+          bunx playwright install chromium --only-shell
+          bun run perf:navigation
