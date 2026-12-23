@@ -117,7 +117,12 @@ export async function openStudio(): Promise<boolean> {
     return false
   }
   const studio = new Studio(renderer)
-  await studio.warmUp()
+  try {
+    await studio.warmUp()
+  } catch {
+    studio.close()
+    return false
+  }
   house = studio
   return true
 }
@@ -170,6 +175,12 @@ class Studio {
   /** Where the next picture goes on the sheet, and how tall this row is. */
   private readonly free = { x: 0, y: 0, row: 0 }
   dark = isDark()
+  private readonly redrawAll = () => this.redraw()
+  private readonly theme = new MutationObserver(() => {
+    if (this.dark === isDark()) return
+    this.dark = isDark()
+    this.redraw()
+  })
 
   constructor(private readonly renderer: THREE.WebGLRenderer) {
     renderer.shadowMap.enabled = true
@@ -210,15 +221,19 @@ class Studio {
       )
     this.nowhere.position.set(0, 1e5, 0)
     this.nowhere.lookAt(0, 2e5, 1)
-    new MutationObserver(() => {
-      if (this.dark === isDark()) return
-      this.dark = isDark()
-      this.redraw()
-    }).observe(document.documentElement, { attributeFilter: ["class"] })
-    calm?.addEventListener?.("change", () => this.redraw())
+    this.theme.observe(document.documentElement, { attributeFilter: ["class"] })
+    calm?.addEventListener?.("change", this.redrawAll)
     renderer.domElement.addEventListener("webglcontextrestored", () =>
       this.redraw()
     )
+  }
+
+  /** Gives everything back, for a studio that never opened. */
+  close() {
+    this.theme.disconnect()
+    calm?.removeEventListener?.("change", this.redrawAll)
+    this.renderer.dispose()
+    this.renderer.forceContextLoss()
   }
 
   /** Prepares the shaders in the background, so the first picture is quick. */
