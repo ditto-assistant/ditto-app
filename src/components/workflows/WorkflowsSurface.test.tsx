@@ -299,12 +299,24 @@ vi.mock("@/i18n", () => ({
   useT: () => (value: string) => value,
 }))
 vi.mock("@/components/automations/AutomationDetail", () => ({
-  AutomationDetail: (props: { automation: { name: string } }) => (
-    <p data-testid="automation-page">{props.automation.name}</p>
+  AutomationDetail: (props: {
+    automation: { name: string }
+    onBack?: () => void
+  }) => (
+    <>
+      <button type="button" onClick={() => props.onBack?.()}>
+        Back to workflows
+      </button>
+      <p data-testid="automation-page">{props.automation.name}</p>
+    </>
   ),
 }))
 vi.mock("@/components/automations/AutomationRunDetail", () => ({
-  AutomationRunDetail: () => null,
+  AutomationRunDetail: (props: { onBack: () => void }) => (
+    <button type="button" onClick={() => props.onBack()}>
+      Back to workflow
+    </button>
+  ),
 }))
 vi.mock("@/components/automations/automationsShared", () => ({
   fmtCost: (value: number) => String(value),
@@ -317,8 +329,13 @@ vi.mock("@/components/automations/cronFormat", () => ({
   formatCron: () => "Every day at 9:00 AM",
 }))
 vi.mock("@/components/recipes/RecipeDetail", () => ({
-  RecipeDetail: (props: { recipe: { name: string } }) => (
-    <p data-testid="recipe-page">{props.recipe.name}</p>
+  RecipeDetail: (props: { recipe: { name: string }; onBack?: () => void }) => (
+    <>
+      <button type="button" onClick={() => props.onBack?.()}>
+        Back to workflows
+      </button>
+      <p data-testid="recipe-page">{props.recipe.name}</p>
+    </>
   ),
 }))
 vi.mock("@/components/recipes/RecipeRunDetail", () => ({
@@ -1747,6 +1764,71 @@ describe("suggested workflows switched off", () => {
 
     flush()
     expect(screen.queryByText(/not available/)).toBeNull()
+  })
+})
+
+// DITTO-4239: these buttons go away with the view they were on.
+describe("focus after the pressed button goes away", () => {
+  const press = async (name: string) => {
+    const button = await screen.findByRole("button", { name })
+    button.focus()
+    fireEvent.click(button)
+    flush()
+  }
+  const focusLandsOn = (name: string) =>
+    waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("button", { name }))
+    )
+  const nothingHeld = () => {
+    const rest = state.fetch.getMockImplementation()!
+    const gone = () =>
+      Promise.reject(new DittoHTTPError(404, "Workflow not found"))
+    state.fetch.mockImplementation((url) =>
+      url.endsWith("/automations/automation-9") ? gone() : rest(url)
+    )
+    state.recipeDetail.mockImplementation(gone)
+  }
+
+  it.each<Record<string, string>>([
+    { a: "automation-9" },
+    { r: "recipe-edit" },
+  ])("Dismiss moves it to New workflow (%o)", async (link) => {
+    nothingHeld()
+    params.reset(link)
+    renderSurface(new QueryClient())
+    flush()
+
+    await press("Dismiss")
+    await focusLandsOn("New workflow")
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it.each<Record<string, string>>([
+    { a: "automation-9", run: "run-9" },
+    { r: "recipe-edit", run: "run-9" },
+  ])(
+    "Back from a run of a missing workflow moves it to Dismiss (%o)",
+    async (link) => {
+      nothingHeld()
+      params.reset(link)
+      renderSurface(new QueryClient())
+      flush()
+
+      await press("Back to workflow")
+      await focusLandsOn("Dismiss")
+    }
+  )
+
+  it.each<Record<string, string>>([
+    { a: "automation-1", run: "run-9" },
+    { r: "recipe-edit", run: "run-9" },
+  ])("Back from a run moves it to the workflow's page (%o)", async (link) => {
+    params.reset(link)
+    renderSurface(new QueryClient())
+    flush()
+
+    await press("Back to workflow")
+    await focusLandsOn("Back to workflows")
   })
 })
 
