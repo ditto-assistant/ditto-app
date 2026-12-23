@@ -1008,11 +1008,12 @@ export class PixelModel {
       if (!opts.arms) continue
       const arm = side < 0 ? s.l : s.r
       const { v0, v1, v2, v3 } = tube.curve
-      // 1 = hand on the chin.
-      const chin = THREE.MathUtils.smoothstep(arm.f, 0.4, 0.7)
+      const bend = arm.b ?? 0
+      // 1 = hand on the chin. An arm with a set elbow only reaches forward.
+      const chin = bend ? 0 : THREE.MathUtils.smoothstep(arm.f, 0.4, 0.7)
       const R = Math.abs((side < 0 ? xl : xr) - 60)
       // Reaching forward slides the shoulder a little around the body.
-      const reach = Math.max(-40, Math.min(65, arm.f * 80))
+      const reach = Math.max(-40, Math.min(bend ? 30 : 65, arm.f * 80))
       const swing = THREE.MathUtils.lerp(reach, 32, chin) * DEG
       out.set(side * Math.cos(swing), 0, Math.sin(swing))
       shoulder.copy(out).multiplyScalar(R * 0.92)
@@ -1024,7 +1025,6 @@ export class PixelModel {
       const own = side * 2 + 2 * Math.sin(opts.time * 1.3 + side * 0.9)
       const upper = THREE.MathUtils.lerp(arm.a + own, -88, under)
       // The forearm falls a bit further down, or up, than the upper arm.
-      const bend = arm.b ?? 0
       const folded = THREE.MathUtils.smoothstep(Math.abs(bend), 15, 80)
       // A forearm held up needs a little more length to show its elbow.
       const up = THREE.MathUtils.smoothstep(upper + bend, 5, 60)
@@ -1033,7 +1033,7 @@ export class PixelModel {
       const lower = this.trailing(limb, upper + curl, opts.dt) + drag
       const a = upper * DEG
       const b = THREE.MathUtils.lerp(lower, -88, under) * DEG
-      const f = Math.min(arm.f, 0.45)
+      const f = Math.min(arm.f, bend ? 0.85 : 0.45)
       dir.set(side * Math.cos(a) * (1 - f), Math.sin(a), f).normalize()
       shoulder.y -= 7 * folded
       v0.copy(shoulder).addScaledVector(out, -ARM.root)

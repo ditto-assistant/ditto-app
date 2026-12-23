@@ -58,7 +58,7 @@ const FOV = 20
 /** How far above Pixel the camera looks down from. */
 const UP = degToRad(8)
 /** Units across the picture: tight on Pixel itself, or with room for props. */
-const CLOSE = 125
+const CLOSE = 133
 const WIDE = 146
 /** Outline width, in model units. Small Pixels need a bolder line. */
 const BOLD = 3.6

@@ -36,18 +36,16 @@ const settle = (t: number, from: number) =>
 type Beat = [number, number, number, number]
 type Arm = [upper: number, forward: number, elbow: number]
 /**
- * An arm on its way from `rest` to `to` and back. The elbow folds first and
- * opens last, and the paw swings past the front, so the arm never sticks
- * straight out sideways.
+ * An arm on its way from `rest` to `to` and back. The forearm folds up in
+ * front before the upper arm lifts, and opens again once it is down, so the
+ * arm never sticks straight out sideways.
  */
 function raise(rest: Arm, to: Arm, t: number, [a, b, c, d]: Beat): Arm {
-  const arm = hold(t, a, b, c, d)
-  const elbow = hold(t, a - 0.05, b - 0.12, c + 0.18, d + 0.12)
+  const elbow = hold(t, a, lerp(a, b, 0.6), lerp(c, d, 0.4), d)
+  const arm = hold(t, lerp(a, b, 0.45), b, c, lerp(c, d, 0.55))
   return [
     lerp(rest[0], to[0], arm),
-    lerp(rest[1], to[1], arm) +
-      0.8 * elbow * (1 - elbow) +
-      0.6 * arm * (1 - arm),
+    lerp(rest[1], to[1], arm) + 0.7 * Math.min(1, 2 * elbow) * (1 - arm),
     lerp(rest[2], to[2], elbow),
   ]
 }
@@ -57,7 +55,7 @@ const asLeft = ([la, lf, lb]: Arm) => ({ la, lf, lb })
 const asRight = ([ra, rf, rb]: Arm) => ({ ra, rf, rb })
 
 /** Arms hanging loosely at the sides. */
-const LOOSE = { la: -65, ra: -65, lf: 0.2, rf: 0.2, lb: -10, rb: -10 }
+const LOOSE = { la: -42, ra: -42, lf: 0.15, rf: 0.15, lb: -38, rb: -38 }
 
 export const STANCES: Stance[] = [
   {
@@ -65,17 +63,18 @@ export const STANCES: Stance[] = [
     label: "Standing easy",
     mood: "happy",
     pose: { ...LOOSE, turn: 5 },
-    // Moves its weight onto one foot, taps the other, and comes back.
+    // Leans onto one foot and gives a little kick with the other, twice.
     move: {
-      seconds: 3.4,
+      seconds: 3.2,
       at: (t, p) => {
-        const over = hold(t, 0, 0.6, 2.4, 3.1)
-        const tap = hold(t, 0.7, 0.9, 1, 1.2) + hold(t, 1.4, 1.6, 1.7, 1.9)
+        const over = hold(t, 0, 0.5, 2.4, 3)
+        const kick = hold(t, 0.6, 0.8, 0.85, 1.2) + hold(t, 1.5, 1.7, 1.75, 2.1)
         return {
-          shift: 5 * over,
-          lean: p.lean - 2 * over,
-          squash: 0.02 * over,
-          fl: 7 * tap,
+          shift: 6 * over,
+          lean: p.lean + 3 * over + 2 * kick,
+          fl: 15 * kick,
+          gy: 1.5 * over,
+          gx: -3.5 * over,
         }
       },
     },
@@ -85,18 +84,19 @@ export const STANCES: Stance[] = [
     label: "Weight on one foot",
     mood: "happy",
     pose: { ...LOOSE, shift: 4, lean: -3, fl: 1.5, turn: -6 },
-    // Swaps feet for a while.
+    // Steps over to the other foot, and back again.
     move: {
       seconds: 3.4,
       at: (t, p) => {
-        const other = hold(t, 0.1, 0.8, 2.3, 3)
-        const mid = hold(t, 0.1, 0.4, 0.5, 0.8) + hold(t, 2.3, 2.6, 2.7, 3)
+        const other = hold(t, 0.2, 0.7, 2.2, 2.7)
+        const lift = (from: number) =>
+          hold(t, from, from + 0.2, from + 0.25, from + 0.5)
         return {
-          shift: p.shift - 8 * other,
+          shift: p.shift - 9 * other,
           lean: p.lean + 6 * other,
-          fl: p.fl * (1 - other),
-          fr: 1.5 * other,
-          squash: 0.03 * mid,
+          fr: 10 * lift(0),
+          fl: p.fl * (1 - other) + 10 * lift(2.05),
+          jump: 2 * (lift(0.15) + lift(2.2)),
         }
       },
     },
@@ -114,7 +114,7 @@ export const HABITS: { id: string; label: string; mood: string; move: Move }[] =
         seconds: 3,
         // The elbow stays put and the forearm does the waving.
         at: (t, p) => {
-          const beat: Beat = [0.15, 0.6, 2.1, 2.6]
+          const beat: Beat = [0.1, 0.6, 2.1, 2.7]
           const up = hold(t, ...beat)
           const shake = hold(t, 0.65, 0.8, 1.9, 2.15)
           const fold = 80 + 20 * shake * Math.sin((t - 0.65) * 13)
@@ -158,16 +158,16 @@ export const HABITS: { id: string; label: string; mood: string; move: Move }[] =
         // One hand makes a point, then the other, then both.
         at: (t, p) => {
           const point = Math.sin(t * 8)
-          const hand: Arm = [-42 + 5 * point, 0.42, 115]
+          const hand: Arm = [-10 + 4 * point, 0.35, 96 + 13 * point]
           const r = hold(t, 0.1, 0.45, 1.3, 1.7)
           const l = hold(t, 1.3, 1.65, 3, 3.5)
           return {
             ...asRight(
-              t < 2 || t > 3.7
-                ? raise(right(p), hand, t, [0.1, 0.45, 1.3, 1.7])
-                : raise(right(p), hand, t, [2.1, 2.45, 3, 3.5])
+              t < 2
+                ? raise(right(p), hand, t, [0.05, 0.5, 1.3, 1.8])
+                : raise(right(p), hand, t, [2, 2.45, 3.1, 3.7])
             ),
-            ...asLeft(raise(left(p), hand, t, [1.3, 1.65, 3, 3.5])),
+            ...asLeft(raise(left(p), hand, t, [1.2, 1.65, 3.1, 3.7])),
             turn: p.turn + 7 * r - 7 * l * (1 - hold(t, 2.1, 2.5, 3.6, 3.7)),
             nod: p.nod + 1.5 * point * Math.max(r, l),
             shift: lerp(p.shift, 2 * r - 2 * l, Math.max(r, l)),
@@ -181,7 +181,7 @@ export const HABITS: { id: string; label: string; mood: string; move: Move }[] =
       mood: "happy",
       move: {
         seconds: 2.3,
-        // Crouches with its arms back, throws them up, and lands softly.
+        // Crouches with its fists up, throws them higher, and lands softly.
         at: (t, p) => {
           const air = (from: number, long: number) => {
             const k = clamp((t - from) / long, 0, 1)
@@ -189,9 +189,9 @@ export const HABITS: { id: string; label: string; mood: string; move: Move }[] =
           }
           const high = air(0.4, 0.44)
           const low = air(0.98, 0.32)
-          const beat: Beat = [0.3, 0.55, 1.2, 1.6]
+          const beat: Beat = [0.05, 0.5, 1.2, 1.7]
           const crouch = hold(t, 0, 0.3, 0.34, 0.45)
-          const cheer: Arm = [4 * high + 4 * low, 0.32, 98]
+          const cheer: Arm = [4 * high + 4 * low, 0.3, 95]
           return {
             ...asLeft(raise(left(p), cheer, t, beat)),
             ...asRight(raise(right(p), cheer, t, beat)),
@@ -242,11 +242,11 @@ export const HABITS: { id: string; label: string; mood: string; move: Move }[] =
         seconds: 4.4,
         // Steps from foot to foot with its elbows tucked in.
         at: (t, p) => {
-          const beat: Beat = [0, 0.45, 3.7, 4.1]
+          const beat: Beat = [0, 0.5, 3.8, 4.3]
           const on = hold(t, ...beat)
           const step = Math.sin((t * 2 * Math.PI) / 1.1)
           const pump = Math.sin((t * 2 * Math.PI) / 1.1 + 0.5)
-          const swing = (way: number): Arm => [-42 + 14 * way * pump, 0.35, 120]
+          const swing = (way: number): Arm => [-18 + 16 * way * pump, 0.3, 112]
           return {
             ...asLeft(raise(left(p), swing(1), t, beat)),
             ...asRight(raise(right(p), swing(-1), t, beat)),
