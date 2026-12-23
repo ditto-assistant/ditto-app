@@ -77,10 +77,14 @@ function unindexedList(selector: parser.Selector): parser.Pseudo | undefined {
   return subject.filter(isList).find((node) => node.nodes.length > 1)
 }
 
-/** A `:not()` that is always true and has exactly this specificity. */
+/**
+ * A `:not()` that is always true and has exactly this specificity. The padding
+ * names could exist on a page, so `:where(:not(*))` (specificity zero) is what
+ * keeps the argument from ever matching.
+ */
 const alwaysTrue = ([ids, classes, tags]: Specificity) =>
   // Several tags cannot share one compound, so chain them as descendants.
-  `:not(${"_ ".repeat(Math.max(0, tags - 1))}${tags ? "_" : ""}${"#_".repeat(ids)}${"._".repeat(classes)})`
+  `:not(${"_ ".repeat(Math.max(0, tags - 1))}${tags ? "_" : ""}${"#_".repeat(ids)}${"._".repeat(classes)}:where(:not(*)))`
 
 function writeOut(selector: parser.Selector): string[] {
   const list = unindexedList(selector)

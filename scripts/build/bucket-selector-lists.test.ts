@@ -25,6 +25,15 @@ describe("bucketSelectorLists", () => {
     ])
   })
 
+  it("still matches an element that carries the padding names", () => {
+    document.body.innerHTML = `<p class="shell"><b class="weak _" id="_"></b></p>`
+    const weak = document.querySelector(".weak")!
+    for (const strong of ["#foo", ".foo.bar", "nav#foo.bar", "nav a"]) {
+      const written = bucketSelectorLists(`.shell :is(${strong}, .weak, b)`)
+      expect(written.some((selector) => weak.matches(selector))).toBe(true)
+    }
+  })
+
   it("leaves selectors that already end in a key alone", () => {
     for (const selector of [
       ":is(.a, .b) .c",
