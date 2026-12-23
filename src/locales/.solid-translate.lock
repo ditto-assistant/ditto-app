@@ -82101,6 +82101,242 @@
     "Understand Discord connection issues": {
       "hash": "2887cb39a70a9680",
       "source": "Understand Discord connection issues"
+    },
+    "Access paused. Lock this device and reconnect to check permissions.": {
+      "source": "Access paused. Lock this device and reconnect to check permissions.",
+      "hash": "8add1d967020ba74"
+    },
+    "Allow a paired device to ask questions and receive answers while this chat is open and unlocked. Changes to paired devices require approval again.": {
+      "source": "Allow a paired device to ask questions and receive answers while this chat is open and unlocked. Changes to paired devices require approval again.",
+      "hash": "d2ab428edabbde25"
+    },
+    "Allow access": {
+      "source": "Allow access",
+      "hash": "e87c3e4e43160f9d"
+    },
+    "Better matches with Ditto's server": {
+      "source": "Better matches with Ditto's server",
+      "hash": "312bd5b937ceab5a"
+    },
+    "Card total before tax": {
+      "source": "Card total before tax",
+      "hash": "9abcfc1451a2c20f"
+    },
+    "Chat is paused because Ditto could not verify memory privacy.": {
+      "source": "Chat is paused because Ditto could not verify memory privacy.",
+      "hash": "b9fce8bdcc7056a7"
+    },
+    "Chat paused. Check this device’s connection and unlock status. Encrypted sync and a zero data retention model must be available.": {
+      "source": "Chat paused. Check this device’s connection and unlock status. Encrypted sync and a zero data retention model must be available.",
+      "hash": "ac00bcaea034500d"
+    },
+    "Check for changed memories": {
+      "source": "Check for changed memories",
+      "hash": "216f697db9b3f948"
+    },
+    "Checking memories": {
+      "source": "Checking memories",
+      "hash": "da49e9cd3b5d1f53"
+    },
+    "Checking memory privacy. Chat is paused until Ditto can verify your settings.": {
+      "source": "Checking memory privacy. Chat is paused until Ditto can verify your settings.",
+      "hash": "977307771704c080"
+    },
+    "Choose the desktop that allowed this device. Only messages sent here will appear on this screen.": {
+      "source": "Choose the desktop that allowed this device. Only messages sent here will appear on this screen.",
+      "hash": "398234c48f86a3d3"
+    },
+    "Cloud encryption for this Space": {
+      "source": "Cloud encryption for this Space",
+      "hash": "4611309ee78b0738"
+    },
+    "Copy your Personal Space conversations and current facts into Sovereign Memory. This device will encrypt them, sync them and check the downloaded copy. Originals stay in the cloud. Shared Spaces are unchanged. Ditto sends your message, up to six recent exchanges and up to five relevant excerpts to a zero data retention model automatically. Your first search downloads a 30 MB model. Keep your recovery method safe. Ditto cannot recover your encrypted memories.": {
+      "source": "Copy your Personal Space conversations and current facts into Sovereign Memory. This device will encrypt them, sync them and check the downloaded copy. Originals stay in the cloud. Shared Spaces are unchanged. Ditto sends your message, up to six recent exchanges and up to five relevant excerpts to a zero data retention model automatically. Your first search downloads a 30 MB model. Keep your recovery method safe. Ditto cannot recover your encrypted memories.",
+      "hash": "672f4a3529327cf9"
+    },
+    "Copy, verify and turn on automatic recall": {
+      "source": "Copy, verify and turn on automatic recall",
+      "hash": "56eb906742034aae"
+    },
+    "Couldn’t verify the wallet balance and fee. Review your wallet before paying.": {
+      "source": "Couldn’t verify the wallet balance and fee. Review your wallet before paying.",
+      "hash": "d9029d6ffeb5ef9d"
+    },
+    "Delete them from my devices too": {
+      "source": "Delete them from my devices too",
+      "hash": "79027cd407aea733"
+    },
+    "Existing cloud memories by Space": {
+      "source": "Existing cloud memories by Space",
+      "hash": "0ac05208b5ea46b6"
+    },
+    "Finish account setup before sending a message.": {
+      "source": "Finish account setup before sending a message.",
+      "hash": "e0c1cf4b099e0153"
+    },
+    "Includes a {0} Stripe fee. This one-time payment won’t enable auto-refill.": {
+      "source": "Includes a {0} Stripe fee. This one-time payment won’t enable auto-refill.",
+      "hash": "47096933ffa1be6a"
+    },
+    "Looking for an unlocked desktop…": {
+      "source": "Looking for an unlocked desktop…",
+      "hash": "6e79613a70db83b5"
+    },
+    "Memories copied to your devices": {
+      "source": "Memories copied to your devices",
+      "hash": "130c4c23a8412827"
+    },
+    "Memories you deleted from the cloud that your devices still have": {
+      "source": "Memories you deleted from the cloud that your devices still have",
+      "hash": "1e8ca8c965270e37"
+    },
+    "No matching memories": {
+      "source": "No matching memories",
+      "hash": "d80cc44dc205ff4f"
+    },
+    "Off by default. When on, this device sends your message and up to 20 excerpts it found to Ditto's server, which picks the best five. Ditto does not store them or share the rest with a model provider. This setting applies to this device only.": {
+      "source": "Off by default. When on, this device sends your message and up to 20 excerpts it found to Ditto's server, which picks the best five. Ditto does not store them or share the rest with a model provider. This setting applies to this device only.",
+      "hash": "0b0335b69bd7e96b"
+    },
+    "On your desktop, open Sovereign Memory chat, unlock it and allow this device under Paired device access.": {
+      "source": "On your desktop, open Sovereign Memory chat, unlock it and allow this device under Paired device access.",
+      "hash": "54bf6136a3b9da39"
+    },
+    "Open About you to copy and verify personal memories. Your device finds memories automatically. Ditto and the zero data retention model see your message, recent turns and relevant excerpts. If you turn on better matches, Ditto's server also sees up to 20 excerpts to choose from.": {
+      "source": "Open About you to copy and verify personal memories. Your device finds memories automatically. Ditto and the zero data retention model see your message, recent turns and relevant excerpts. If you turn on better matches, Ditto's server also sees up to 20 excerpts to choose from.",
+      "hash": "4816580bc75c1e2b"
+    },
+    "Paired device access": {
+      "source": "Paired device access",
+      "hash": "dcbe10e61536d70f"
+    },
+    "Paired devices can’t reach this desktop. Check that you are signed in and your plan is active.": {
+      "source": "Paired devices can’t reach this desktop. Check that you are signed in and your plan is active.",
+      "hash": "9d26d0283f815cbe"
+    },
+    "Pay by card": {
+      "source": "Pay by card",
+      "hash": "40c5f174c552d5c6"
+    },
+    "Pay with TAO · {0} TAO": {
+      "source": "Pay with TAO · {0} TAO",
+      "hash": "c7e232554d2fbb87"
+    },
+    "Payment details changed. Review them and try again.": {
+      "source": "Payment details changed. Review them and try again.",
+      "hash": "d8e6b4eb906ddb98"
+    },
+    "Refresh TAO quote": {
+      "source": "Refresh TAO quote",
+      "hash": "e110a7b42874ddd8"
+    },
+    "Search personal facts and memories on this device. Only completion is shared. Results disappear after one minute.": {
+      "source": "Search personal facts and memories on this device. Only completion is shared. Results disappear after one minute.",
+      "hash": "ae730980c877d3bb"
+    },
+    "Share once": {
+      "source": "Share once",
+      "hash": "5e36788f37cd723b"
+    },
+    "Share this exact query with Ditto’s web search provider? It may contain private information.": {
+      "source": "Share this exact query with Ditto’s web search provider? It may contain private information.",
+      "hash": "0ae1d4103f4574fc"
+    },
+    "Shorten this message to 1,024 characters.": {
+      "source": "Shorten this message to 1,024 characters.",
+      "hash": "2a9119ab9837882b"
+    },
+    "Sovereign Memory is on. Message Ditto as usual. Your unlocked device finds relevant memories automatically, in every conversation. New memories saved by connected apps are copied when you open a chat.": {
+      "source": "Sovereign Memory is on. Message Ditto as usual. Your unlocked device finds relevant memories automatically, in every conversation. New memories saved by connected apps are copied when you open a chat.",
+      "hash": "93493e997a593529"
+    },
+    "Stop access": {
+      "source": "Stop access",
+      "hash": "7c918105c08fdedc"
+    },
+    "Syncing messages…": {
+      "source": "Syncing messages…",
+      "hash": "19d35b68c2534163"
+    },
+    "Thinking…": {
+      "source": "Thinking…",
+      "hash": "a02f1cea3c1d6c6e"
+    },
+    "This desktop": {
+      "source": "This desktop",
+      "hash": "00ed88ba7d922127"
+    },
+    "This Space is unavailable. Select another Space in the sidebar to continue.": {
+      "source": "This Space is unavailable. Select another Space in the sidebar to continue.",
+      "hash": "940f493bb51b16a9"
+    },
+    "Unable to verify Sovereign Memory. Check your connection and unlock a trusted device.": {
+      "source": "Unable to verify Sovereign Memory. Check your connection and unlock a trusted device.",
+      "hash": "50663416017a570d"
+    },
+    "Use paired device": {
+      "source": "Use paired device",
+      "hash": "1be8f8d411e0a763"
+    },
+    "Wallet & payment details": {
+      "source": "Wallet & payment details",
+      "hash": "feea27f873e983f0"
+    },
+    "You can also unlock Sovereign Memory on this device.": {
+      "source": "You can also unlock Sovereign Memory on this device.",
+      "hash": "acda099dae74dc94"
+    },
+    "Your desktop received this message but could not answer. On the desktop, check that Sovereign Memory chat is open, unlocked and online, then send again.": {
+      "source": "Your desktop received this message but could not answer. On the desktop, check that Sovereign Memory chat is open, unlocked and online, then send again.",
+      "hash": "5ffcbe020daa423d"
+    },
+    "Your devices sync these facts in encrypted form. In private chat, this device picks the few excerpts that fit your question and shares only those with the model.": {
+      "source": "Your devices sync these facts in encrypted form. In private chat, this device picks the few excerpts that fit your question and shares only those with the model.",
+      "hash": "bc53ad58dfc65e00"
+    },
+    "Choose what private memories you share": {
+      "hash": "758269403de1e80b",
+      "source": "Choose what private memories you share"
+    },
+    "Keep settings steady while they load": {
+      "hash": "10521cb4bcd4c5bb",
+      "source": "Keep settings steady while they load"
+    },
+    "Move between screens more smoothly": {
+      "hash": "21e3361e50acfee1",
+      "source": "Move between screens more smoothly"
+    },
+    "Opening screens takes less styling work, and Profile and Billing stay in place while their information loads instead of jumping around.": {
+      "hash": "47681ac27a8bcb12",
+      "source": "Opening screens takes less styling work, and Profile and Billing stay in place while their information loads instead of jumping around."
+    },
+    "Recall memories across conversations": {
+      "hash": "ddd005191aa3e15b",
+      "source": "Recall memories across conversations"
+    },
+    "Review memory excerpts before sending": {
+      "hash": "3bec827d253c5026",
+      "source": "Review memory excerpts before sending"
+    },
+    "Top up with a TAO wallet": {
+      "hash": "6b1ca00d0e147c23",
+      "source": "Top up with a TAO wallet"
+    },
+    "Use familiar credit amounts with detected wallets": {
+      "hash": "e7b1c22616bccb79",
+      "source": "Use familiar credit amounts with detected wallets"
+    },
+    "When Pay with TAO is available, credit top-ups can now use the same preset amounts with detected TAO wallets, making it easier to choose how much to add.": {
+      "hash": "b23ab4a1b7eb012d",
+      "source": "When Pay with TAO is available, credit top-ups can now use the same preset amounts with detected TAO wallets, making it easier to choose how much to add."
+    },
+    "When Sovereign Memory is available, chats with a personal agent can find relevant memories on your device and let you review selected excerpts before sharing them. Ditto checks your sharing choice again before sending, and keeps private chat turns encrypted across devices paired for recall.": {
+      "hash": "43de44576ec13af9",
+      "source": "When Sovereign Memory is available, chats with a personal agent can find relevant memories on your device and let you review selected excerpts before sharing them. Ditto checks your sharing choice again before sending, and keeps private chat turns encrypted across devices paired for recall."
+    },
+    "When Sovereign Memory is available, Ditto can search your conversations on your unlocked device, including for scheduled runs, and keep its local index up to date with memories saved by connected apps.": {
+      "hash": "5876ad149a2e647e",
+      "source": "When Sovereign Memory is available, Ditto can search your conversations on your unlocked device, including for scheduled runs, and keep its local index up to date with memories saved by connected apps."
     }
   }
 }
