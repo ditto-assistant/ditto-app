@@ -81957,6 +81957,50 @@
     "The paperclip remains visible in share notifications, but screen readers no longer announce it as “paperclip.”": {
       "hash": "90b43ebaeb7be156",
       "source": "The paperclip remains visible in share notifications, but screen readers no longer announce it as “paperclip.”"
+    },
+    "Allow Ditto to read {{browser}}": {
+      "hash": "69953af89ef2b947",
+      "source": "Allow Ditto to read {{browser}}"
+    },
+    "Come back here to continue your import.": {
+      "hash": "a97db88853223727",
+      "source": "Come back here to continue your import."
+    },
+    "Could not open System Settings. Open Privacy & Security › Files & Folders manually.": {
+      "hash": "4768ded2389848a8",
+      "source": "Could not open System Settings. Open Privacy & Security › Files & Folders manually."
+    },
+    "Ditto still can't read {{browser}}. If the switch is already on, quit and reopen Ditto, then check again.": {
+      "hash": "a97ef78b4b60c2e5",
+      "source": "Ditto still can't read {{browser}}. If the switch is already on, quit and reopen Ditto, then check again."
+    },
+    "Find Ditto in the list and turn on {{browser}}.": {
+      "hash": "824b4c9b926d5151",
+      "source": "Find Ditto in the list and turn on {{browser}}."
+    },
+    "Get help with browser imports on macOS": {
+      "hash": "e4e4c72015bf1292",
+      "source": "Get help with browser imports on macOS"
+    },
+    "If macOS blocks Ditto Desktop from reading Chrome, Brave, or Edge data during an import, Ditto now explains how to allow access in Files & Folders settings. Open the relevant settings pane and retry the access check when you return.": {
+      "hash": "9d566caf1c46b080",
+      "source": "If macOS blocks Ditto Desktop from reading Chrome, Brave, or Edge data during an import, Ditto now explains how to allow access in Files & Folders settings. Open the relevant settings pane and retry the access check when you return."
+    },
+    "macOS protects {{browser}} data and needs your permission before Ditto can import it. Your data stays on this Mac.": {
+      "hash": "6cae36135c59ef29",
+      "source": "macOS protects {{browser}} data and needs your permission before Ditto can import it. Your data stays on this Mac."
+    },
+    "Open System Settings": {
+      "hash": "18196b39b44de54a",
+      "source": "Open System Settings"
+    },
+    "Open System Settings › Privacy & Security › Files & Folders.": {
+      "hash": "64e40a46fb0eb50a",
+      "source": "Open System Settings › Privacy & Security › Files & Folders."
+    },
+    "Resolve browser access permissions": {
+      "hash": "d8014728a3ee7e0b",
+      "source": "Resolve browser access permissions"
     }
   }
 }
