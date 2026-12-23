@@ -286,7 +286,8 @@ function splitCSVLine(line: string): string[] {
       } else {
         cell += ch
       }
-    } else if (ch === '"') {
+    } else if (ch === '"' && cell === "") {
+      // A quote opens a quoted cell only at its start; elsewhere it is text.
       quoted = true
     } else if (ch === ",") {
       out.push(cell)

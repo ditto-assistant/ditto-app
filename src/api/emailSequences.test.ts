@@ -34,6 +34,16 @@ describe("parseRecipients", () => {
     expect(parseRecipients("  \n").recipients).toEqual([])
   })
 
+  it("treats a quote inside an unquoted cell as text", () => {
+    const r = parseRecipients(
+      'email,note,next\npat@example.com,12" laptop,follow up'
+    )
+    expect(r.recipients[0].vars).toEqual({
+      note: '12" laptop',
+      next: "follow up",
+    })
+  })
+
   it("keeps escaped quotes inside a quoted cell", () => {
     const r = parseRecipients('email,note\npat@example.com,"say ""hi"""')
     expect(r.recipients[0].vars.note).toBe('say "hi"')

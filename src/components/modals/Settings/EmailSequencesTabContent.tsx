@@ -27,6 +27,7 @@ import {
 } from "@/components/shell/SettingsPrimitives"
 import { useFeature } from "@/hooks/useFeatures"
 import {
+  PENDING_PAGE,
   useCreateEmailSeqInbox,
   useDecideEmailSeqSends,
   useEditEmailSeqSend,
@@ -200,6 +201,17 @@ const ApprovalQueue: Component<{ sends: EmailSeqSend[] }> = (props) => {
             )}
           </For>
         </ul>
+        <Show when={props.sends.length >= PENDING_PAGE}>
+          <SettingsRow
+            role="status"
+            description={t(
+              msg(
+                "Showing the oldest {{n}}. More are waiting, and they appear here as you approve or reject these."
+              ),
+              { n: PENDING_PAGE }
+            )}
+          />
+        </Show>
       </Show>
     </SettingsGroup>
   )
@@ -869,7 +881,7 @@ const EnrollGroup: Component<{
             >
               {t(msg("Check the list"))}
             </Button>
-            <Show when={(check()?.enrolled.length ?? 0) > 0}>
+            <Show when={chosen() && (check()?.enrolled.length ?? 0) > 0}>
               <Button
                 type="button"
                 size="sm"

@@ -37,6 +37,7 @@ vi.mock("@/hooks/useFeatures", () => ({
 }))
 
 vi.mock("@/hooks/useEmailSequences", () => ({
+  PENDING_PAGE: 100,
   useEmailSeqInboxes: () => mocks.inboxes,
   useEmailSeqSequences: () => mocks.sequences,
   useEmailSeqPendingSends: () => mocks.pending,
@@ -180,6 +181,14 @@ describe("EmailSequencesTabContent", () => {
     expect(
       screen.getByRole("button", { name: "Add 1 recipients" })
     ).toBeTruthy()
+  })
+
+  it("says when the approval queue holds more than it shows", () => {
+    mocks.pending = ok({
+      sends: Array.from({ length: 100 }, (_, i) => ({ ...send, id: `s${i}` })),
+    })
+    render(() => <EmailSequencesTabContent />)
+    expect(screen.getByText(/Showing the oldest 100/)).toBeTruthy()
   })
 
   it("warns while sending is not switched on", () => {

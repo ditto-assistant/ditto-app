@@ -22,6 +22,9 @@ import { useDittoQuery } from "@/lib/useDittoQuery"
 
 const KEY = ["email-sequences", 1] as const
 
+/** The approval queue loads this many sends; the screen says when more wait. */
+export const PENDING_PAGE = 100
+
 export function useEmailSeqInboxes(enabled: Accessor<boolean>) {
   return useDittoQuery({
     queryKey: [...KEY, "inboxes"],
@@ -44,11 +47,11 @@ export function useEmailSeqSequences(enabled: Accessor<boolean>) {
   })
 }
 
-/** Sends waiting for the person's approval, oldest first. */
+/** Sends waiting for the person's approval, oldest first, at most PENDING_PAGE. */
 export function useEmailSeqPendingSends(enabled: Accessor<boolean>) {
   return useDittoQuery({
     queryKey: [...KEY, "sends", "pending_approval"],
-    url: `${EMAIL_SEQ_BASE}/sends?status=pending_approval&limit=100`,
+    url: `${EMAIL_SEQ_BASE}/sends?status=pending_approval&limit=${PENDING_PAGE}`,
     schema: EmailSeqSendListSchema,
     enabled,
     staleTime: 0,

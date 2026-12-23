@@ -2939,7 +2939,7 @@
       "constraints": [],
       "category": "integrations",
       "kind": "settings-tab",
-      "deepLink": "/settings/account",
+      "deepLink": "/settings/email-sequences",
       "exampleQueries": [
         "how do I send a cold email sequence",
         "set up email outreach",
