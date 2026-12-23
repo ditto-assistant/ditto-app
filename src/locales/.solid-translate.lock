@@ -81905,6 +81905,46 @@
     "Your name, company and postal address": {
       "hash": "8cdf4a1a4577e94e",
       "source": "Your name, company and postal address"
+    },
+    "Active workspace": {
+      "hash": "68971a708371db85",
+      "source": "Active workspace"
+    },
+    "Add project folder": {
+      "hash": "4fa14a13d888270e",
+      "source": "Add project folder"
+    },
+    "Approved project folders": {
+      "hash": "69ff2e4534026f50",
+      "source": "Approved project folders"
+    },
+    "Choose project folders for remote sessions": {
+      "hash": "b48f08993a780449",
+      "source": "Choose project folders for remote sessions"
+    },
+    "Couldn't add that project folder. Try again.": {
+      "hash": "4fc2bafec290c682",
+      "source": "Couldn't add that project folder. Try again."
+    },
+    "Couldn't remove that project folder. Try again.": {
+      "hash": "9bdc92c0b4ecbfb8",
+      "source": "Couldn't remove that project folder. Try again."
+    },
+    "For accounts with remote coding sessions available, select multiple approved project folders when starting a session, so it can work across related projects.": {
+      "hash": "c51b87f2ecbfd195",
+      "source": "For accounts with remote coding sessions available, select multiple approved project folders when starting a session, so it can work across related projects."
+    },
+    "None yet. Chat sessions work now; add a project folder here or choose one under Local project & coding engine for coding sessions.": {
+      "hash": "ec8d45f17712af97",
+      "source": "None yet. Chat sessions work now; add a project folder here or choose one under Local project & coding engine for coding sessions."
+    },
+    "Work across multiple project folders": {
+      "hash": "c999b9353af7fe03",
+      "source": "Work across multiple project folders"
+    },
+    "You can add up to 32 project folders.": {
+      "hash": "e8144df6084c4e3d",
+      "source": "You can add up to 32 project folders."
     }
   }
 }
