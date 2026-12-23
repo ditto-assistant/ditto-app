@@ -22,19 +22,11 @@ function failureReason(message: string) {
   return "other"
 }
 
-// Desktop broadcasts account events to every window. Only the renderer
-// that started the QR flow counts its terminal event.
-let pendingQR = false
-
 export function discordHealth(
   step: "qr" | "restore",
   verdict: "started" | "success" | "failed" | "disconnected",
   message = ""
 ) {
-  if (step === "qr") {
-    if (verdict !== "started" && !pendingQR) return
-    pendingQR = verdict === "started"
-  }
   const os = navigator.platform
   const reason = verdict === "failed" ? failureReason(message) : undefined
   track("discord_connection", {
@@ -48,8 +40,9 @@ export function discordHealth(
 
 export function observeDiscordHealth(event: ChannelEvent) {
   if (event.service !== "discord") return
-  if (event.event === "login.completed") discordHealth("qr", "success")
-  if (event.event === "login.failed")
+  if (event.reportHealth && event.event === "login.completed")
+    discordHealth("qr", "success")
+  if (event.reportHealth && event.event === "login.failed")
     discordHealth("qr", "failed", event.data?.message)
   if (event.event === "connection.restore_result") {
     const reason = event.data?.reason

@@ -1,6 +1,9 @@
 import { expect, it, vi } from "vitest"
 import { track } from "@/lib/analytics"
-import { sanitizeFirstPartyEvent } from "@/lib/analyticsPrivacy"
+import {
+  ANALYTICS_PROP_KEYS,
+  sanitizeFirstPartyEvent,
+} from "@/lib/analyticsPrivacy"
 import { discordHealth, observeDiscordHealth } from "./discord-health"
 
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
@@ -13,10 +16,14 @@ it("counts terminal QR outcomes once and keeps private details out of the payloa
   }
   observeDiscordHealth(failed)
   discordHealth("qr", "started")
-  observeDiscordHealth(failed)
+  observeDiscordHealth({ ...failed, reportHealth: true })
   observeDiscordHealth(failed)
   discordHealth("qr", "started")
-  observeDiscordHealth({ service: "discord", event: "login.completed" })
+  observeDiscordHealth({
+    service: "discord",
+    event: "login.completed",
+    reportHealth: true,
+  })
   observeDiscordHealth({
     service: "discord",
     event: "connection.restore_result",
@@ -47,4 +54,16 @@ it("counts terminal QR outcomes once and keeps private details out of the payloa
   expect(
     sanitizeFirstPartyEvent("discord_connection", "ditto-desktop://app.evil/")
   ).toBeNull()
+})
+
+it("applies the shared property limit to packaged events", () => {
+  const props = Object.fromEntries(
+    ANALYTICS_PROP_KEYS.map((key) => [key, "safe"])
+  )
+  const event = sanitizeFirstPartyEvent(
+    "discord_connection",
+    "ditto-desktop://app/",
+    props
+  )
+  expect(Object.keys(event?.props ?? {})).toHaveLength(20)
 })

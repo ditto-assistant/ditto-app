@@ -500,20 +500,14 @@ export function sanitizeFirstPartyEvent(
   if (!isSafeAnalyticsEventName(name)) return null
   // The packaged renderer uses a custom scheme. Only this event may
   // report from it, and never with the current path, query or referrer.
-  if (
-    name === "discord_connection" &&
-    rawUrl.startsWith("ditto-desktop://app/")
-  ) {
-    return {
-      name,
-      url: "ditto-desktop://app/discord",
-      props: sanitizeAnalyticsProps(props),
-    }
-  }
-  const url = redactAnalyticsUrl(rawUrl)
+  const desktopDiscord =
+    name === "discord_connection" && rawUrl.startsWith("ditto-desktop://app/")
+  const url = desktopDiscord
+    ? "ditto-desktop://app/discord"
+    : redactAnalyticsUrl(rawUrl)
   if (!url) return null
   const event: FirstPartyAnalyticsEvent = { name, url }
-  const origin = cleanReferrer(referrer)
+  const origin = desktopDiscord ? null : cleanReferrer(referrer)
   if (origin) event.referrer = origin
   const clean = sanitizeAnalyticsProps(props)
   if (clean) {

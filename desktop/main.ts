@@ -509,14 +509,21 @@ function getChannelRuntime() {
         }),
       },
       emit: (event: unknown) => {
+        // Login events are broadcast, but only one window should report
+        // each native outcome, even when a second window starts a login.
+        const channel = event as { service?: string; event?: string }
+        let report =
+          channel?.service === "discord" &&
+          (channel.event === "login.completed" ||
+            channel.event === "login.failed")
         for (const window of BrowserWindow.getAllWindows()) {
           if (!desktopAppWebContents.has(window.webContents)) continue
-          window.webContents.send("desktop:channel-event", event)
-          // A restore result is diagnostic only. Count it in one renderer.
-          if (
-            (event as { event?: string })?.event === "connection.restore_result"
+          window.webContents.send(
+            "desktop:channel-event",
+            report ? { ...channel, reportHealth: true } : event
           )
-            break
+          report = false
+          if (channel?.event === "connection.restore_result") break
         }
       },
       connectorAccess: {
