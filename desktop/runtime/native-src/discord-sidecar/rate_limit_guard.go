@@ -61,13 +61,19 @@ func (r *rateLimitTracker) now() time.Time {
 	return time.Now()
 }
 
+// Bound implausible waits from malformed or overflowing response values.
+// Expiry only permits a new request. No pending operation is replayed.
+func boundedCooldown(wait time.Duration) time.Duration {
+	return min(48*time.Hour, max(minRateLimitCooldown, wait))
+}
+
 func (r *rateLimitTracker) record(err *discordRateLimitError) {
 	if r == nil || err == nil {
 		return
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	until := r.now().Add(max(minRateLimitCooldown, err.RetryAfter))
+	until := r.now().Add(boundedCooldown(err.RetryAfter))
 	if until.After(r.until) {
 		r.until = until
 		r.cloudflare = err.Cloudflare
@@ -222,7 +228,7 @@ func (t longRateLimitGuard) RoundTrip(req *http.Request) (*http.Response, error)
 	if json.Unmarshal(snippet, &payload) == nil {
 		retryAfter = max(retryAfter, retrySeconds(payload.RetryAfter))
 	}
-	pause := &discordRateLimitError{RetryAfter: max(minRateLimitCooldown, retryAfter), Cloudflare: isCloudflare}
+	pause := &discordRateLimitError{RetryAfter: boundedCooldown(retryAfter), Cloudflare: isCloudflare}
 	t.tracker.record(pause)
 	return nil, pause
 }

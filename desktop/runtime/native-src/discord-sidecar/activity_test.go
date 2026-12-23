@@ -77,3 +77,20 @@ func TestTracked429StopsTransport(t *testing.T) {
 		}
 	}
 }
+
+func TestExcessiveProviderWaitIsBounded(t *testing.T) {
+	now := time.Unix(0, 0)
+	tracker := &rateLimitTracker{nowFn: func() time.Time { return now }}
+	client := guardLongRateLimitsWithTracker(&http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 429, Header: http.Header{"Retry-After": {"Inf"}},
+			Body: http.NoBody, Request: req}, nil
+	})}, tracker)
+	_, err := client.Get("https://discord.com/api/v10/users/@me")
+	if err == nil || !strings.Contains(err.Error(), "~48h") {
+		t.Fatalf("expected a bounded wait, got %v", err)
+	}
+	tracker.record(&discordRateLimitError{RetryAfter: 365 * 24 * time.Hour})
+	if pause := tracker.active(); pause == nil || pause.RetryAfter != 48*time.Hour {
+		t.Fatalf("unexpected stored pause: %v", pause)
+	}
+}
