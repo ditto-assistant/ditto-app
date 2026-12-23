@@ -1,7 +1,11 @@
 import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import {
+  focusManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/solid-query"
 import { For, Loading } from "solid-js"
 import type { OpenRouterModel } from "@/api/openRouterModels"
 import { fetchOpenRouterModelsPage } from "@/api/openRouterModelsSync"
@@ -156,6 +160,40 @@ describe("useModelsSync", () => {
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "GPT-4" })).toBeNull()
     )
+  })
+
+  it("refreshes a stale catalog on focus, not on a timer", async () => {
+    vi.useFakeTimers()
+    try {
+      mockFetchOpenRouterModelsPage.mockReset().mockResolvedValue({
+        models: [openRouterFixtures[0]],
+        recommendedModelIds: [],
+        filterOptions: emptyFilterOptions,
+        page: 1,
+        nextPage: 0,
+        pageSize: 100,
+      })
+      const Picker = () => {
+        useModelsSync()
+        return null
+      }
+      focusManager.setFocused(true)
+      render(() => (
+        <QueryClientProvider client={queryClient}>
+          <Picker />
+        </QueryClientProvider>
+      ))
+      await vi.advanceTimersByTimeAsync(60 * 60_000)
+      expect(mockFetchOpenRouterModelsPage).toHaveBeenCalledTimes(1)
+
+      focusManager.setFocused(false)
+      focusManager.setFocused(true)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(mockFetchOpenRouterModelsPage).toHaveBeenCalledTimes(2)
+    } finally {
+      focusManager.setFocused(undefined)
+      vi.useRealTimers()
+    }
   })
 
   it("should fetch all OpenRouter models with pagination", async () => {

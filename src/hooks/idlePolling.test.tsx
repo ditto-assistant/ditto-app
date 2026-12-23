@@ -40,6 +40,8 @@ vi.mock("@/api/recipes", async (original) => ({
   listRecipes: mocks.listRecipes,
 }))
 
+import { provideCard } from "@/a2ui/providers/live"
+import { useTaskCards } from "@/components/chat-message/useTaskCards"
 import { WorkflowActionProposalCard } from "@/components/chat-message/WorkflowActionProposalCard"
 import { WorkflowActionProposalSchema } from "@/components/chat-message/workflowActionProposalCardProtocol"
 import { WorkflowCard } from "@/components/chat-message/WorkflowCard"
@@ -111,6 +113,32 @@ describe("idle polling", () => {
     mocks.get.mockClear()
     await pass(MINUTE)
     expect(mocks.get).toHaveBeenCalledTimes(4)
+  })
+
+  it("answers a task question from known jobs when the refresh hangs", async () => {
+    client.setQueryData(["agent-jobs", "all", "", "user-1"], {
+      jobs: [
+        {
+          id: "job",
+          title: "Known task",
+          prompt: "Known task",
+          status: "running",
+          modelCalls: 0,
+          totalTokens: 0,
+        },
+      ],
+      total: 1,
+    })
+    mocks.get.mockReturnValue(new Promise(() => {}))
+    renderHook(() => useTaskCards(), { wrapper: Provider })
+    let card: unknown
+    void provideCard("show my tasks").then((answer) => {
+      card = answer?.card
+    })
+    await pass(2_900)
+    expect(card).toBeUndefined()
+    await pass(200)
+    expect(JSON.stringify(card)).toContain("Known task")
   })
 
   it("polls the tool catalog only while an access request is waiting", async () => {

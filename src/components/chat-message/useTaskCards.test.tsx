@@ -205,23 +205,4 @@ describe("useTaskCards", () => {
     expect(JSON.stringify(result?.card)).toContain("New task")
     client.clear()
   })
-
-  it("answers from the last known jobs when the refresh hangs", async () => {
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    })
-    client.setQueryData(key(), list("Known task"))
-    api.list.mockImplementation(() => new Promise(() => {}))
-    mount(client)
-    await screen.findByText("Known task")
-    vi.useFakeTimers()
-    try {
-      const answer = provideCard("show my tasks")
-      await vi.advanceTimersByTimeAsync(3_000)
-      expect(JSON.stringify((await answer)?.card)).toContain("Known task")
-    } finally {
-      vi.useRealTimers()
-    }
-    client.clear()
-  })
 })
