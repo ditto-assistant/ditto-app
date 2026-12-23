@@ -1,26 +1,36 @@
 /// <reference lib="dom" />
 import { cleanup, render, screen } from "@solidjs/testing-library"
 import { afterEach, expect, it, vi } from "vitest"
+import { DittoHTTPError } from "@/types/errors"
 import { AutomationRunDetail } from "./AutomationRunDetail"
 
 vi.mock("@/hooks/useAutomations", () => ({
   useAutomationRunDetail: (id: () => string) => ({
-    isSuccess: true,
-    data: {
-      run: {
-        id: id(),
-        trigger: id(),
-        status: "completed",
-        startedAt: "2026-12-22T08:00:00Z",
-        output: "Garden count 23 as of December 21",
-        inputTokens: 0,
-        outputTokens: 0,
-        costMillicents: 0,
-        toolCalls: 0,
-      },
-      events: [],
-      actions: [],
-    },
+    ...(id() === "missing"
+      ? {
+          isError: true,
+          error: new DittoHTTPError(404, "automation not found"),
+        }
+      : {}),
+    isSuccess: id() !== "missing",
+    data:
+      id() === "missing"
+        ? undefined
+        : {
+            run: {
+              id: id(),
+              trigger: id(),
+              status: "completed",
+              startedAt: "2026-12-22T08:00:00Z",
+              output: "Garden count 23 as of December 21",
+              inputTokens: 0,
+              outputTokens: 0,
+              costMillicents: 0,
+              toolCalls: 0,
+            },
+            events: [],
+            actions: [],
+          },
   }),
   useResolveAutomationAction: () => ({}),
 }))
@@ -39,3 +49,11 @@ it.each(["scheduled", "manual"])(
     else expect(notice).toBeNull()
   }
 )
+
+it("says a missing run is gone, without a retry that can't help", () => {
+  render(() => <AutomationRunDetail runId="missing" onBack={vi.fn()} />)
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "This run was deleted, or it isn't in this account."
+  )
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull()
+})

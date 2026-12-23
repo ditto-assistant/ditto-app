@@ -8,6 +8,7 @@ import {
   type AutomationRun,
   AutomationRunDetailSchema,
   AutomationRunsResponseSchema,
+  AutomationSchema,
   AutomationToolsResponseSchema,
   type AutomationWriteSpec,
   createAutomation,
@@ -39,6 +40,7 @@ import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import { retryUnlessGone } from "@/lib/retryUnlessGone"
 import { isTerminalPollError } from "@/types/errors"
 
 const RUNNING_RUN_STATUSES = new Set([
@@ -132,6 +134,24 @@ export function useAutomationTools(enabled: () => boolean = () => true) {
   })
 }
 
+/**
+ * One automation by id, for a link to one the active list doesn't hold. Its key
+ * sits under ["automations"], so every mutation that refreshes the lists
+ * refreshes it too.
+ */
+export function useAutomation(automationId: () => string | undefined) {
+  return useDittoQuery({
+    queryKey: () => ["automations", "one", automationId() ?? ""],
+    url: (userId) =>
+      `/api/v2/users/${userId}/automations/${encodeURIComponent(automationId() ?? "")}`,
+    schema: AutomationSchema,
+    enabled: () => !!automationId(),
+    retry: retryUnlessGone,
+    staleTime: 15_000,
+    refetchOnWindowFocus: false,
+  })
+}
+
 /** Run history for one automation, polling while a run is in flight. */
 export function useAutomationRuns(automationId: () => string | undefined) {
   return useDittoQuery({
@@ -160,6 +180,7 @@ export function useAutomationRunDetail(runId: () => string | undefined) {
     url: (userId) => `/api/v2/users/${userId}/automation-runs/${runId()}`,
     schema: AutomationRunDetailSchema,
     enabled: () => !!runId(),
+    retry: retryUnlessGone,
     refetchInterval: (q) => {
       const status = q.state.data?.run.status
       if (!status || !RUNNING_RUN_STATUSES.has(status)) return false

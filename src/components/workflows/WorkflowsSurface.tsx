@@ -36,6 +36,7 @@ import {
 } from "@/api/recipes"
 import { msg, Plural, T, useT, Var } from "@/i18n"
 import {
+  useAutomation,
   useAutomationsList,
   useAutomationTools,
   useDeleteAutomation,
@@ -995,11 +996,34 @@ const WorkflowsSurface: Component = () => {
 
   // Selection derives from the retained, UID-scoped projections. They already
   // bridge same-user resets and clear immediately across account boundaries.
-  const selectedAutomation = createMemo(() => {
+  const listedAutomation = createMemo(() => {
     const id = selectedAutomationId()
     if (!id) return null
     return automationsData()?.automations.find((x) => x.id === id) ?? null
   })
+  // As unlistedRecipe below, for a scheduled workflow's link (?a=).
+  const unlistedAutomationId = () => {
+    const id = selectedAutomationId()
+    if (!id || selectedRunId()) return undefined
+    if (automationsData() === undefined && !automationsQ.isError)
+      return undefined
+    return listedAutomation() ? undefined : id
+  }
+  const unlistedAutomationQ = useAutomation(unlistedAutomationId)
+  const unlistedAutomation = () => {
+    const id = unlistedAutomationId()
+    const a = id ? queryData(unlistedAutomationQ) : undefined
+    return a && a.id === id ? a : null
+  }
+  const unlistedAutomationPending = () =>
+    !!unlistedAutomationId() && unlistedAutomationQ.isPending
+  const automationUnavailable = () =>
+    !!unlistedAutomationId() &&
+    unlistedAutomationQ.isError &&
+    !unlistedAutomation()
+  const selectedAutomation = createMemo(
+    () => listedAutomation() ?? unlistedAutomation()
+  )
   const listedRecipe = createMemo(() => {
     const id = selectedRecipeId()
     if (!id) return null
@@ -1112,6 +1136,7 @@ const WorkflowsSurface: Component = () => {
                         !selectedAutomation() &&
                         !selectedRecipe() &&
                         !unlistedRecipePending() &&
+                        !unlistedAutomationPending() &&
                         !(
                           openingCreated() &&
                           (selectedAutomationId() || selectedRecipeId())
@@ -1212,6 +1237,22 @@ const WorkflowsSurface: Component = () => {
                               }
                             />
                           )}
+                        </Show>
+                        <Show when={automationUnavailable()}>
+                          <div class="rounded-lg border border-destructive/40 bg-destructive/10 p-3">
+                            <RunUnavailable
+                              error={unlistedAutomationQ.error}
+                              subject="workflow"
+                              where="Workflows › open scheduled workflow"
+                              onRetry={() => void unlistedAutomationQ.refetch()}
+                            >
+                              <SecondaryAction
+                                onClick={() => openAutomation(null)}
+                              >
+                                <T>Dismiss</T>
+                              </SecondaryAction>
+                            </RunUnavailable>
+                          </div>
                         </Show>
                         <Show when={recipeUnavailable()}>
                           <div class="rounded-lg border border-destructive/40 bg-destructive/10 p-3">
