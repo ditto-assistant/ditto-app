@@ -72,6 +72,18 @@ api-keys:
     port: 8318,
     apiKey: "sk-yaml-key",
   })
+
+  const inlineWithSpaces = parseYamlConfig(`
+port: 8317
+api-keys: [ "sk-abc", "sk-def" ]
+`)
+  assert.equal(inlineWithSpaces.apiKey, "sk-abc")
+
+  const apostrophePlainScalar = parseYamlConfig(`
+api-keys:
+  - don'tshare # configured key
+`)
+  assert.equal(apostrophePlainScalar.apiKey, "don'tshare")
 })
 
 test("resolveCliProxyConfig rejects non-loopback CLIPROXY_BASE_URL", () => {
@@ -143,6 +155,10 @@ test("detectCliProxy probes default port 8317, discovers providers, and redacts 
     available: false,
     modelCount: 0,
   })
+  assert.deepEqual(engineCliProxyCoverage(detection, "grok"), {
+    available: false,
+    modelCount: 0,
+  })
   assert.deepEqual(engineCliProxyCoverage(detection, "pi"), {
     available: true,
     provider: "Anthropic",
@@ -191,8 +207,11 @@ test("cliProxyEnvForProvider builds Claude and Codex overrides and skips uncover
   assert.equal(claude.env.ANTHROPIC_MODEL, "claude-sonnet-4-5")
   assert.deepEqual(claude.unset, ["ANTHROPIC_API_KEY"])
 
-  const codex = cliProxyEnvForProvider("codex", detection)
+  const codex = cliProxyEnvForProvider("codex", detection, {
+    T3CODE_CODEX_LAUNCH_ARGS: "--enable=web_search",
+  })
   assert.equal(codex.env.CLIPROXY_API_KEY, "sk-test")
+  assert.match(codex.env.T3CODE_CODEX_LAUNCH_ARGS, /^--enable=web_search /)
   assert.match(codex.env.T3CODE_CODEX_LAUNCH_ARGS, /model_provider="cliproxy"/)
   assert.match(
     codex.env.T3CODE_CODEX_LAUNCH_ARGS,
@@ -239,4 +258,57 @@ test("EngineMaintenance.status reports sanitized cliproxy summary and per-engine
   assert.equal(claude.cliProxy.modelCount, 2)
   assert.equal(codex.cliProxy.available, false)
   assert.equal(pi.cliProxy.available, true)
+})
+
+test("LocalChatController cancels cleanly if cancelled while CLIProxy detection is pending", async () => {
+  const { LocalChatController } = require("../src/local-chat.cjs")
+  let releaseProxy
+  let startedCli = false
+  const emitted = []
+  const controller = new LocalChatController({
+    emit: (event) => emitted.push(event),
+    detectProxy: () =>
+      new Promise((resolve) => {
+        releaseProxy = () => resolve({ state: "ready", available: true })
+      }),
+    startCliProvider: () => {
+      startedCli = true
+      throw new Error("should not start CLI after cancellation")
+    },
+  })
+
+  const store = {
+    db: {
+      exec: () => {},
+      prepare: () => ({
+        run: () => {},
+        all: () => [],
+        get: () => null,
+      }),
+    },
+    search: () => [],
+    getSetting: () => null,
+    setSetting: () => {},
+  }
+
+  const pending = controller.send({
+    accountKey: "acct-1",
+    store,
+    harness: null,
+    workspace: "/tmp",
+    stateDir: "/tmp",
+    sessionId: "sess-1",
+    prompt: "hello",
+    engineId: "cli:claude",
+  })
+
+  // Wait a microtask until detectProxy is awaiting.
+  await new Promise((r) => setImmediate(r))
+  controller.cancel(null, "acct-1")
+  releaseProxy()
+
+  const result = await pending
+  assert.equal(result.cancelled, true)
+  assert.equal(startedCli, false)
+  assert.ok(emitted.some((e) => e.type === "cancelled"))
 })

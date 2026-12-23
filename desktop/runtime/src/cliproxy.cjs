@@ -83,10 +83,17 @@ function stripInlineComment(line) {
   let inDouble = false
   for (let i = 0; i < line.length; i++) {
     const ch = line[i]
-    if (ch === "'" && !inDouble) inSingle = !inSingle
-    else if (ch === '"' && !inSingle && line[i - 1] !== "\\")
-      inDouble = !inDouble
-    else if (ch === "#" && !inSingle && !inDouble) return line.slice(0, i)
+    const prev = i > 0 ? line[i - 1] : ""
+    const canOpenQuote = i === 0 || /[\s=:,[-]/u.test(prev)
+    if (ch === "'" && !inDouble) {
+      if (inSingle) inSingle = false
+      else if (canOpenQuote) inSingle = true
+    } else if (ch === '"' && !inSingle && prev !== "\\") {
+      if (inDouble) inDouble = false
+      else if (canOpenQuote) inDouble = true
+    } else if (ch === "#" && !inSingle && !inDouble) {
+      return line.slice(0, i)
+    }
   }
   return line
 }
@@ -214,9 +221,10 @@ function parseYamlConfig(content) {
         result.port = port
     } else if (key === "api-keys" || key === "api_keys") {
       if (val.startsWith("[")) {
-        const match = /["']?([^"',\]]+)["']?/.exec(val.slice(1))
-        if (match && match[1].trim() && !result.apiKey) {
-          result.apiKey = match[1].trim()
+        const match = /^\s*(?:"([^"]+)"|'([^']+)'|([^,\]]+))/.exec(val.slice(1))
+        const candidate = (match?.[1] || match?.[2] || match?.[3] || "").trim()
+        if (candidate && !result.apiKey) {
+          result.apiKey = candidate
         }
       } else if (!val) {
         inApiKeys = true
@@ -479,7 +487,7 @@ function engineCliProxyCoverage(detection, engineId) {
   if (!detection || detection.state !== "ready") {
     return { available: false, modelCount: 0 }
   }
-  if (engineId === "cursor") {
+  if (engineId === "cursor" || engineId === "grok") {
     return { available: false, modelCount: 0 }
   }
   const matching = (detection.models || []).filter((m) =>
@@ -643,7 +651,7 @@ async function detectCliProxy({
  * Computes environment variable overrides to route a local CLI provider through CLIProxy.
  * Returns `{ env, unset }` or `null` when CLIProxy is not applicable for this provider.
  */
-function cliProxyEnvForProvider(provider, detection) {
+function cliProxyEnvForProvider(provider, detection, env = process.env) {
   if (!detection || detection.state !== "ready") return null
   const coverage = engineCliProxyCoverage(detection, provider)
   if (!coverage.available) return null
@@ -664,13 +672,20 @@ function cliProxyEnvForProvider(provider, detection) {
   if (provider === "codex") {
     // Codex ignores OPENAI_BASE_URL when a ChatGPT login exists; pass -c overrides
     // via T3CODE_CODEX_LAUNCH_ARGS without modifying ~/.codex/config.toml.
+    const existingLaunchArgs =
+      typeof env?.T3CODE_CODEX_LAUNCH_ARGS === "string"
+        ? env.T3CODE_CODEX_LAUNCH_ARGS.trim()
+        : ""
     const launchArgs = [
+      existingLaunchArgs,
       '-c model_provider="cliproxy"',
       '-c model_providers.cliproxy.name="CLIProxy"',
       `-c model_providers.cliproxy.base_url="${detection.baseUrl}"`,
       '-c model_providers.cliproxy.env_key="CLIPROXY_API_KEY"',
       '-c model_providers.cliproxy.wire_api="responses"',
-    ].join(" ")
+    ]
+      .filter(Boolean)
+      .join(" ")
     return {
       env: {
         CLIPROXY_API_KEY: token,

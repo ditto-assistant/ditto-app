@@ -69,11 +69,16 @@ function cliproxyCopy(
 
 function harnessState(
   harness: DesktopSessionStartHarness,
-  t: Translate
+  t: Translate,
+  cliProxyAvailable: boolean
 ): string {
   if (!harness.installed) return t(msg("Not installed"))
   if (!harness.startable) return t(msg("Ditto can't start it yet"))
-  if (harness.signedIn === false && harness.inference.includes("cliproxy"))
+  if (
+    harness.signedIn === false &&
+    cliProxyAvailable &&
+    harness.inference.includes("cliproxy")
+  )
     return t(msg("Ready via CLIProxy"))
   if (harness.signedIn === false) return t(msg("Not signed in"))
   if (harness.signedIn === true) return t(msg("Signed in · Ready"))
@@ -763,7 +768,11 @@ export default function DesktopSessionStart() {
                       </Show>
                     </div>
                     <span class="shrink-0 text-xs text-muted-foreground">
-                      {harnessState(harness(), t)}
+                      {harnessState(
+                        harness(),
+                        t,
+                        Boolean(status()?.inventory?.cliproxy?.available)
+                      )}
                     </span>
                   </li>
                 )}

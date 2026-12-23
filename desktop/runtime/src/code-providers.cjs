@@ -111,7 +111,7 @@ function startProvider(provider, prompt, workspace, onText, options = {}) {
     PATH: [...extraPathDirs, process.env.PATH || ""].filter(Boolean).join(path.delimiter),
   };
   if (options.route !== "native" && options.cliProxy) {
-    const override = cliProxyEnvForProvider(provider, options.cliProxy);
+    const override = cliProxyEnvForProvider(provider, options.cliProxy, childEnv);
     if (override) {
       for (const key of override.unset || []) delete childEnv[key];
       Object.assign(childEnv, override.env);

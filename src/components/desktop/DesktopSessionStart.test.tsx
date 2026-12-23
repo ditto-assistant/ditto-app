@@ -675,4 +675,47 @@ describe("DesktopSessionStart", () => {
       )
     )
   })
+
+  it("only shows Ready via CLIProxy when cliproxy is actually available", async () => {
+    const inv = inventory({
+      cliproxy: { state: "stopped", available: false, models: [] },
+      harnesses: [
+        {
+          id: "claude-code",
+          name: "Claude Code",
+          installed: true,
+          startable: true,
+          signedIn: false,
+          inference: ["cliproxy", "native"],
+        },
+      ],
+    })
+    const { update } = setupBridge(
+      makeStatus({
+        enabled: true,
+        inventoryState: "ready",
+        inventory: inv,
+      })
+    )
+    mount()
+
+    expect(await screen.findByText("Not signed in")).toBeInTheDocument()
+    expect(screen.queryByText("Ready via CLIProxy")).toBeNull()
+
+    update(
+      makeStatus({
+        enabled: true,
+        inventoryState: "ready",
+        inventory: {
+          ...inv,
+          cliproxy: {
+            state: "ready",
+            available: true,
+            models: ["claude-sonnet-4-5"],
+          },
+        },
+      })
+    )
+    expect(await screen.findByText("Ready via CLIProxy")).toBeInTheDocument()
+  })
 })
