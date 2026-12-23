@@ -868,6 +868,7 @@ function buildSimulatorBittensorDiscordRoutes(): SimulatorRoute[] {
     challengeRemark: string
     challengeExpiresAt: string | null
     agentId: string
+    kgId: string
     mentionRoleName: string
     mentionRoleId: string
     onlyWhenMentioned: boolean
@@ -907,6 +908,7 @@ function buildSimulatorBittensorDiscordRoutes(): SimulatorRoute[] {
       ? makeCommands(c.netuid, c.challengeRemark)
       : null,
     agentId: c.agentId,
+    kgId: c.kgId,
     mentionRoleName: c.mentionRoleName,
     mentionRoleId: c.mentionRoleId,
     onlyWhenMentioned: c.onlyWhenMentioned,
@@ -951,6 +953,7 @@ function buildSimulatorBittensorDiscordRoutes(): SimulatorRoute[] {
           challengeRemark: remark,
           challengeExpiresAt: expiresAt,
           agentId: typeof body.agentId === "string" ? body.agentId : "main",
+          kgId: typeof body.kgId === "string" ? body.kgId : "",
           mentionRoleName:
             typeof body.mentionRoleName === "string" && body.mentionRoleName
               ? body.mentionRoleName
@@ -1022,6 +1025,7 @@ function buildSimulatorBittensorDiscordRoutes(): SimulatorRoute[] {
         const conn = simConns.get(params.connectionId)
         if (!conn) return failure(404, "Connection not found")
         if (typeof body.agentId === "string") conn.agentId = body.agentId
+        if (typeof body.kgId === "string") conn.kgId = body.kgId
         if (typeof body.mentionRoleName === "string")
           conn.mentionRoleName = body.mentionRoleName
         if (typeof body.onlyWhenMentioned === "boolean")

@@ -16,6 +16,7 @@ import {
   canMoveChatAgent,
   moveDestinationGroups,
   moveTargetKg,
+  normalizeKg,
 } from "@/components/agents/agentMoveMerge"
 import {
   closeMoveAgentModal,
@@ -38,6 +39,7 @@ import { useMoveChatAgent } from "@/hooks/useChatAgents"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT, Var } from "@/i18n"
+import { latestQueryData } from "@/lib/queryData"
 import { cn } from "@/lib/utils"
 
 /**
@@ -74,14 +76,12 @@ export const MoveAgentDialog: Component<{
       t(msg("Untitled agent"))
     )
 
-  const groups = createMemo<GraphSwitcherGroup[]>(() =>
-    graphs.isSuccess
-      ? moveDestinationGroups(
-          graphs.data?.knowledgeGraphs ?? [],
-          props.currentKgID
-        )
+  const groups = createMemo<GraphSwitcherGroup[]>(() => {
+    const data = latestQueryData(graphs)
+    return data
+      ? moveDestinationGroups(data.knowledgeGraphs ?? [], props.currentKgID)
       : []
-  )
+  })
   const destinations = createMemo(() => groups().flatMap((g) => g.items))
   const target = createMemo(() =>
     destinations().find((g) => moveTargetKg(g) === targetKg())
@@ -116,7 +116,7 @@ export const MoveAgentDialog: Component<{
       .mutate({
         agentId: props.agent.id,
         input: { targetKg: moveTargetKg(destination) },
-        kg: props.currentKgID || undefined,
+        kg: normalizeKg(props.currentKgID) || undefined,
         destinationLabel: graphLabel(destination),
         onOpenDestination: () => setActiveGraphAlias(destination.alias),
       })
