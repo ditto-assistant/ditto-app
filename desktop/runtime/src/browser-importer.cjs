@@ -481,7 +481,7 @@ function copyFileWithSidecars(
     copy(srcFile, destFile);
   } catch (err) {
     if (
-      process.platform === "win32" &&
+      platform === "win32" &&
       (err?.code === "EBUSY" || err?.code === "EPERM" || err?.code === "EACCES")
     ) {
       const locked = new Error(
