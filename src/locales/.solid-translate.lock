@@ -82337,6 +82337,46 @@
     "When Sovereign Memory is available, Ditto can search your conversations on your unlocked device, including for scheduled runs, and keep its local index up to date with memories saved by connected apps.": {
       "hash": "5876ad149a2e647e",
       "source": "When Sovereign Memory is available, Ditto can search your conversations on your unlocked device, including for scheduled runs, and keep its local index up to date with memories saved by connected apps."
+    },
+    "For the latest reply, Ditto now explains when it used at least 32,000 input tokens. Long chats cost more when Ditto resends earlier messages and tool results; start a new chat to leave that history behind.": {
+      "source": "For the latest reply, Ditto now explains when it used at least 32,000 input tokens. Long chats cost more when Ditto resends earlier messages and tool results; start a new chat to leave that history behind.",
+      "hash": "857d6d5bafe526fc"
+    },
+    "See when a reply used many input tokens": {
+      "source": "See when a reply used many input tokens",
+      "hash": "b2b8ce95410701e0"
+    },
+    "This reply used {0} input tokens. Long chats can cost more because earlier messages and tool results may be sent again. Start a new chat to leave this history behind.": {
+      "source": "This reply used {0} input tokens. Long chats can cost more because earlier messages and tool results may be sent again. Start a new chat to leave this history behind.",
+      "hash": "ea6fb777bceb4e99"
+    },
+    "Understand long-chat costs": {
+      "source": "Understand long-chat costs",
+      "hash": "74bb90fe39db0e41"
+    },
+    "A smoother chat composer": {
+      "hash": "d645e75410a53fc7",
+      "source": "A smoother chat composer"
+    },
+    "Find memories more reliably": {
+      "hash": "1e18efdd870777ab",
+      "source": "Find memories more reliably"
+    },
+    "Load on-device search on the published site": {
+      "hash": "bf4d19fcec39306a",
+      "source": "Load on-device search on the published site"
+    },
+    "The on-device search model now loads correctly even when the hosting service limits the size of individual files, so memory search can work as expected.": {
+      "hash": "6f565e275b00fb8d",
+      "source": "The on-device search model now loads correctly even when the hosting service limits the size of individual files, so memory search can work as expected."
+    },
+    "Type without slowing the sidebar": {
+      "hash": "3bb1e8e488c846c4",
+      "source": "Type without slowing the sidebar"
+    },
+    "Typing in the composer no longer triggers unnecessary updates across the sidebar, keeping chat more responsive as you write.": {
+      "hash": "dc09e005a604a435",
+      "source": "Typing in the composer no longer triggers unnecessary updates across the sidebar, keeping chat more responsive as you write."
     }
   }
 }
