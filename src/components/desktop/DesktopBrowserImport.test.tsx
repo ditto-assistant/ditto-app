@@ -201,6 +201,10 @@ function installMockLocalBrowser() {
     .fn()
     .mockResolvedValue({ ok: true, value: { opened: true } })
 
+  const openFilesAndFoldersSettings = vi
+    .fn()
+    .mockResolvedValue({ ok: true, value: { opened: true } })
+
   window.dittoDesktop = {
     localBrowser: {
       status: vi
@@ -212,6 +216,7 @@ function installMockLocalBrowser() {
       clearImportedData,
       openExtensionInstallPage,
       openFullDiskAccessSettings,
+      openFilesAndFoldersSettings,
       launch,
       onStatus: vi.fn(() => () => {}),
       onImportProgress: vi.fn((cb) => {
@@ -230,6 +235,7 @@ function installMockLocalBrowser() {
     clearImportedData,
     openExtensionInstallPage,
     openFullDiskAccessSettings,
+    openFilesAndFoldersSettings,
     launch,
   }
 }
@@ -582,6 +588,71 @@ describe("DesktopBrowserImport", () => {
       )
     })
   })
+
+  it("walks through the Files & Folders switch when macOS blocks Chrome and continues on return", async () => {
+    const mockApi = installMockLocalBrowser()
+    const allowed = await mockApi.discoverImportProfiles()
+    const blocked = structuredClone(allowed)
+    Object.assign(blocked.value.profiles[0], {
+      displayName: "Google Chrome",
+      requiresBrowserDataAccess: true,
+    })
+    mockApi.discoverImportProfiles.mockClear()
+    mockApi.discoverImportProfiles.mockResolvedValue(blocked)
+
+    render(() => <DesktopBrowserImport />)
+    const guidance = await screen.findByTestId("browser-import-access-guidance")
+    expect(guidance).toHaveTextContent("Allow Ditto to read Google Chrome")
+    expect(guidance).toHaveTextContent("turn on Google Chrome")
+    expect(screen.queryByTestId("browser-import-consent-panel")).toBeNull()
+
+    // Focus alone never rescans: each refused read can raise a macOS notice.
+    window.dispatchEvent(new Event("focus"))
+    expect(mockApi.discoverImportProfiles).toHaveBeenCalledTimes(1)
+
+    await fireEvent.click(
+      screen.getByTestId("browser-import-open-files-folders")
+    )
+    await waitFor(() =>
+      expect(mockApi.openFilesAndFoldersSettings).toHaveBeenCalledTimes(1)
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("browser-import-open-files-folders")
+      ).not.toBeDisabled()
+    )
+    window.dispatchEvent(new Event("focus"))
+    await screen.findByTestId("browser-import-access-still-blocked")
+    expect(mockApi.discoverImportProfiles).toHaveBeenCalledTimes(2)
+
+    mockApi.discoverImportProfiles.mockResolvedValue(allowed)
+    await fireEvent.click(screen.getByTestId("browser-import-access-recheck"))
+    await screen.findByTestId("browser-import-consent-panel")
+    expect(screen.queryByTestId("browser-import-access-guidance")).toBeNull()
+    expect(
+      screen.getByTestId("browser-import-profile-chrome:Default")
+    ).toHaveAttribute("aria-checked", "true")
+  })
+
+  it.each(["browser_data_access_required", "EPERM"])(
+    "shows the permission steps instead of a raw error when an import returns %s",
+    async (code) => {
+      const mockApi = installMockLocalBrowser()
+      mockApi.runImport.mockResolvedValueOnce({
+        ok: false,
+        code,
+        error: "EPERM: operation not permitted, copyfile '/Users/a/Cookies'",
+      })
+      render(() => <DesktopBrowserImport />)
+      await fireEvent.click(
+        await screen.findByTestId("browser-import-consent-checkbox")
+      )
+      await fireEvent.click(screen.getByTestId("browser-import-start"))
+      await screen.findByTestId("browser-import-access-guidance")
+      expect(document.body).not.toHaveTextContent("EPERM")
+      expect(mocks.toastError).not.toHaveBeenCalled()
+    }
+  )
 
   it("surfaces Full Disk Access guidance if runImport fails with full_disk_access_required", async () => {
     const mockApi = installMockLocalBrowser()

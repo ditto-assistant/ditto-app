@@ -72,6 +72,7 @@ vi.mock("electron", () => ({
   },
 }))
 
+import { shell } from "electron"
 import {
   LOCAL_BROWSER_CHANNEL,
   registerLocalBrowser,
@@ -802,6 +803,19 @@ describe("registerLocalBrowser revocation and dock coordination", () => {
     }
     expect(before.ok).toBe(true)
     expect(before.value?.engine).toBe("system-chrome")
+
+    const platform = process.platform
+    Object.defineProperty(process, "platform", { value: "darwin" })
+    try {
+      await expect(
+        invoke({ sender: {} }, "import-open-files-and-folders")
+      ).resolves.toEqual({ ok: true, value: { opened: true } })
+    } finally {
+      Object.defineProperty(process, "platform", { value: platform })
+    }
+    expect(shell.openExternal).toHaveBeenCalledWith(
+      "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders"
+    )
 
     const updated = (await invoke({ sender: {} }, "settings-update", {
       engine: "ditto-electron",

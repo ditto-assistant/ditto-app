@@ -36,6 +36,8 @@ export const LOCAL_BROWSER_SETTINGS_EVENT_CHANNEL =
   "desktop:local-browser-settings-event"
 export const FULL_DISK_ACCESS_SETTINGS_URL =
   "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
+export const FILES_AND_FOLDERS_SETTINGS_URL =
+  "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders"
 
 export type BrowserWindowState = "normal" | "minimized" | "fullscreen"
 
@@ -1627,6 +1629,7 @@ export function registerLocalBrowser(
               if (activeImportOp === op) activeImportOp = null
             }
           }
+          case "import-open-files-and-folders":
           case "import-open-full-disk-access": {
             if (revoking) {
               return {
@@ -1648,12 +1651,16 @@ export function registerLocalBrowser(
               return {
                 ok: false,
                 code: "unsupported_platform",
-                error: "Full Disk Access settings are only available on macOS.",
+                error: "Privacy settings are only available on macOS.",
               }
             }
             const openExt =
               options.openExternal ?? ((url: string) => shell.openExternal(url))
-            await openExt(FULL_DISK_ACCESS_SETTINGS_URL)
+            await openExt(
+              operation === "import-open-files-and-folders"
+                ? FILES_AND_FOLDERS_SETTINGS_URL
+                : FULL_DISK_ACCESS_SETTINGS_URL
+            )
             return { ok: true, value: { opened: true } }
           }
           case "companion-status":

@@ -1389,6 +1389,8 @@ export interface DesktopBrowserImportProfile {
   avatarDataUrl: string | null
   available: DesktopBrowserImportCategories
   requiresFullDiskAccess?: boolean
+  /** macOS 27+ is blocking reads until the browser is allowed in Files & Folders. */
+  requiresBrowserDataAccess?: boolean
 }
 
 export interface DesktopBrowserImportDiscovery {
@@ -1697,6 +1699,9 @@ export interface DittoDesktopLocalBrowserAPI {
     }>
   >
   openFullDiskAccessSettings?(): Promise<
+    DesktopLocalBrowserResult<{ opened: boolean }>
+  >
+  openFilesAndFoldersSettings?(): Promise<
     DesktopLocalBrowserResult<{ opened: boolean }>
   >
   companionStatus?(): Promise<

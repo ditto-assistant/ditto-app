@@ -224,6 +224,32 @@ function buildSourceBrowserList(customBrowsers) {
   return SOURCE_BROWSERS;
 }
 
+function createBrowserDataAccessError(browserName) {
+  const err = new Error(
+    `macOS is blocking Ditto from reading ${browserName}. Open System Settings > Privacy & Security > Files & Folders, turn on ${browserName} under Ditto, then try again.`,
+  );
+  err.code = "browser_data_access_required";
+  return err;
+}
+
+/**
+ * macOS 27 refuses reads of other browsers' data folders without prompting:
+ * stat() succeeds while open() fails with EPERM. The refused read is also what
+ * adds the browser's switch under Ditto in System Settings > Files & Folders.
+ */
+function isBrowserDataAccessBlocked(userDataDir, platform, fsImpl = fs) {
+  if (platform !== "darwin") return false;
+  let fd;
+  try {
+    fd = fsImpl.openSync(userDataDir, "r");
+    return false;
+  } catch (err) {
+    return err?.code === "EPERM";
+  } finally {
+    if (typeof fd === "number") fsImpl.closeSync(fd);
+  }
+}
+
 function readJsonFileSafe(filePath, maxBytes = 16 * 1024 * 1024) {
   try {
     const stat = fs.lstatSync(filePath);
@@ -256,6 +282,33 @@ function discoverImportProfiles(deps = {}) {
       continue;
     }
     if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) continue;
+
+    if (isBrowserDataAccessBlocked(userDataDir, platform, deps.fsImpl)) {
+      // Profile names live in the blocked folder, so list the browser once until
+      // the user allows access.
+      profiles.push({
+        id: `${browser.id}:Default`,
+        browserId: browser.id,
+        browserName: browser.name,
+        keychainService: browser.keychainService,
+        keychainAccount: browser.keychainAccount || browser.name,
+        profileDirName: "Default",
+        displayName: browser.name,
+        email: "",
+        avatarDataUrl: null,
+        available: {
+          cookies: true,
+          bookmarks: true,
+          history: true,
+          passwords: true,
+          extensions: true,
+        },
+        requiresBrowserDataAccess: true,
+        _profileDir: path.join(userDataDir, "Default"),
+        _userDataDir: userDataDir,
+      });
+      continue;
+    }
 
     const localStatePath = resolveSafeRegularFile(userDataDir, "Local State");
     const localState = localStatePath ? readJsonFileSafe(localStatePath) : null;
@@ -370,6 +423,7 @@ function toPublicProfile(profile) {
     avatarDataUrl: profile.avatarDataUrl,
     available: { ...profile.available },
     requiresFullDiskAccess: Boolean(profile.requiresFullDiskAccess),
+    requiresBrowserDataAccess: Boolean(profile.requiresBrowserDataAccess),
   };
 }
 
@@ -381,10 +435,45 @@ function tryChmodSync(target, mode) {
   }
 }
 
-function copyFileWithSidecars(srcFile, destFile, browserName = "your browser") {
+/**
+ * Copies bytes only. copyFileSync() on macOS also copies protected extended
+ * attributes, which can fail with EPERM even when reading the file is allowed.
+ */
+function copyFileData(srcFile, destFile, fsImpl) {
+  const src = fsImpl.openSync(srcFile, "r");
   try {
-    fs.copyFileSync(srcFile, destFile);
+    const dest = fsImpl.openSync(destFile, "wx", 0o600);
+    try {
+      const buf = Buffer.allocUnsafe(1024 * 1024);
+      let read;
+      while ((read = fsImpl.readSync(src, buf, 0, buf.length, null)) > 0) {
+        let written = 0;
+        while (written < read) {
+          written += fsImpl.writeSync(dest, buf, written, read - written);
+        }
+      }
+    } finally {
+      fsImpl.closeSync(dest);
+    }
+  } finally {
+    fsImpl.closeSync(src);
+  }
+}
+
+function copyFileWithSidecars(
+  srcFile,
+  destFile,
+  browserName = "your browser",
+  { platform = process.platform, fsImpl = fs } = {},
+) {
+  const copy = (src, dest) =>
+    platform === "darwin" ? copyFileData(src, dest, fsImpl) : fsImpl.copyFileSync(src, dest);
+  try {
+    copy(srcFile, destFile);
   } catch (err) {
+    if (platform === "darwin" && err?.code === "EPERM") {
+      throw createBrowserDataAccessError(browserName);
+    }
     if (
       process.platform === "win32" &&
       (err?.code === "EBUSY" || err?.code === "EPERM" || err?.code === "EACCES")
@@ -404,10 +493,13 @@ function copyFileWithSidecars(srcFile, destFile, browserName = "your browser") {
       const st = fs.lstatSync(sidecarSrc);
       if (!st.isSymbolicLink() && st.isFile()) {
         const sidecarDest = `${destFile}${suffix}`;
-        fs.copyFileSync(sidecarSrc, sidecarDest);
+        copy(sidecarSrc, sidecarDest);
         tryChmodSync(sidecarDest, 0o600);
       }
-    } catch {
+    } catch (err) {
+      if (platform === "darwin" && err?.code === "EPERM") {
+        throw createBrowserDataAccessError(browserName);
+      }
       // Sidecar is optional.
     }
   }
@@ -1911,7 +2003,11 @@ class BrowserProfileImporter {
       err.code = "profile_not_found";
       throw err;
     }
+    if (sourceProfile.requiresBrowserDataAccess) {
+      throw createBrowserDataAccessError(sourceProfile.browserName);
+    }
     const isSafari = sourceProfile.browserId === SAFARI_BROWSER_ID;
+    const copyOptions = { platform: this.platform, fsImpl: this.fsImpl || undefined };
 
     this.inFlight = true;
     let tempDir = "";
@@ -1955,28 +2051,28 @@ class BrowserProfileImporter {
           const srcCookies = findCookiesDbPath(sourceProfile._profileDir);
           if (srcCookies) {
             copied.cookies = path.join(tempDir, "Cookies");
-            copyFileWithSidecars(srcCookies, copied.cookies, sourceProfile.browserName);
+            copyFileWithSidecars(srcCookies, copied.cookies, sourceProfile.browserName, copyOptions);
           }
         }
         if (categories.bookmarks) {
           const srcBookmarks = resolveSafeRegularFile(sourceProfile._profileDir, "Bookmarks");
           if (srcBookmarks) {
             copied.bookmarks = path.join(tempDir, "Bookmarks");
-            copyFileWithSidecars(srcBookmarks, copied.bookmarks, sourceProfile.browserName);
+            copyFileWithSidecars(srcBookmarks, copied.bookmarks, sourceProfile.browserName, copyOptions);
           }
         }
         if (categories.history) {
           const srcHistory = resolveSafeRegularFile(sourceProfile._profileDir, "History");
           if (srcHistory) {
             copied.history = path.join(tempDir, "History");
-            copyFileWithSidecars(srcHistory, copied.history, sourceProfile.browserName);
+            copyFileWithSidecars(srcHistory, copied.history, sourceProfile.browserName, copyOptions);
           }
         }
         if (categories.passwords) {
           const srcLogins = resolveSafeRegularFile(sourceProfile._profileDir, "Login Data");
           if (srcLogins) {
             copied.passwords = path.join(tempDir, "Login Data");
-            copyFileWithSidecars(srcLogins, copied.passwords, sourceProfile.browserName);
+            copyFileWithSidecars(srcLogins, copied.passwords, sourceProfile.browserName, copyOptions);
           }
         }
         if (categories.extensions) {
@@ -1985,7 +2081,7 @@ class BrowserProfileImporter {
             const srcPref = resolveSafeRegularFile(sourceProfile._profileDir, prefName);
             if (srcPref) {
               const dstPref = path.join(tempDir, prefName);
-              copyFileWithSidecars(srcPref, dstPref, sourceProfile.browserName);
+              copyFileWithSidecars(srcPref, dstPref, sourceProfile.browserName, copyOptions);
               copied.prefs.push(dstPref);
             }
           }
