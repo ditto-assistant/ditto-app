@@ -82337,6 +82337,58 @@
     "When Sovereign Memory is available, Ditto can search your conversations on your unlocked device, including for scheduled runs, and keep its local index up to date with memories saved by connected apps.": {
       "hash": "5876ad149a2e647e",
       "source": "When Sovereign Memory is available, Ditto can search your conversations on your unlocked device, including for scheduled runs, and keep its local index up to date with memories saved by connected apps."
+    },
+    "A smoother chat composer": {
+      "source": "A smoother chat composer",
+      "hash": "d645e75410a53fc7"
+    },
+    "Find memories more reliably": {
+      "source": "Find memories more reliably",
+      "hash": "1e18efdd870777ab"
+    },
+    "For the latest reply, Ditto now explains when it used at least 32,000 input tokens. Long chats cost more when Ditto resends earlier messages and tool results; start a new chat to leave that history behind.": {
+      "source": "For the latest reply, Ditto now explains when it used at least 32,000 input tokens. Long chats cost more when Ditto resends earlier messages and tool results; start a new chat to leave that history behind.",
+      "hash": "857d6d5bafe526fc"
+    },
+    "Load on-device search on the published site": {
+      "source": "Load on-device search on the published site",
+      "hash": "bf4d19fcec39306a"
+    },
+    "See when a reply used many input tokens": {
+      "source": "See when a reply used many input tokens",
+      "hash": "b2b8ce95410701e0"
+    },
+    "The on-device search model now loads correctly even when the hosting service limits the size of individual files, so memory search can work as expected.": {
+      "source": "The on-device search model now loads correctly even when the hosting service limits the size of individual files, so memory search can work as expected.",
+      "hash": "6f565e275b00fb8d"
+    },
+    "This reply used {0} input tokens. Long chats can cost more because earlier messages and tool results may be sent again. Start a new chat to leave this history behind.": {
+      "source": "This reply used {0} input tokens. Long chats can cost more because earlier messages and tool results may be sent again. Start a new chat to leave this history behind.",
+      "hash": "ea6fb777bceb4e99"
+    },
+    "Type without slowing the sidebar": {
+      "source": "Type without slowing the sidebar",
+      "hash": "3bb1e8e488c846c4"
+    },
+    "Typing in the composer no longer triggers unnecessary updates across the sidebar, keeping chat more responsive as you write.": {
+      "source": "Typing in the composer no longer triggers unnecessary updates across the sidebar, keeping chat more responsive as you write.",
+      "hash": "dc09e005a604a435"
+    },
+    "Understand long-chat costs": {
+      "source": "Understand long-chat costs",
+      "hash": "74bb90fe39db0e41"
+    },
+    "Keep long chats in view": {
+      "hash": "dbe830073a74dd38",
+      "source": "Keep long chats in view"
+    },
+    "Stay at the latest turn as chat history loads": {
+      "hash": "d006233260e33355",
+      "source": "Stay at the latest turn as chat history loads"
+    },
+    "When you open a long chat, the newest messages now stay at the bottom while earlier messages load, instead of jumping down after they appear.": {
+      "hash": "a2847f9a3e894561",
+      "source": "When you open a long chat, the newest messages now stay at the bottom while earlier messages load, instead of jumping down after they appear."
     }
   }
 }

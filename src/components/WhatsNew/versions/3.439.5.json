@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep long chats in view",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Stay at the latest turn as chat history loads",
+          "description": "When you open a long chat, the newest messages now stay at the bottom while earlier messages load, instead of jumping down after they appear."
+        }
+      ]
+    }
+  ]
+}
