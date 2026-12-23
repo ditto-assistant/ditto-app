@@ -199,6 +199,30 @@ describe("SessionStartSettings", () => {
     expect(sanitized).toHaveLength(SESSION_START_MAX_PROJECTS)
     expect(sanitized[0]).toBe(join(dir, "disk-0"))
   })
+
+  it("drops inactive project entries when all 64 active account slots are occupied", () => {
+    const activeHashes = Array.from({ length: 64 }, (_, i) =>
+      i.toString(16).padStart(32, "0")
+    )
+    const inactiveHash = "f".repeat(32)
+    const projects: Record<string, string[]> = Object.fromEntries([
+      ...activeHashes.map((hash, i) => [hash, [join(dir, `active-${i}`)]]),
+      [inactiveHash, [join(dir, "inactive-repo")]],
+    ])
+    writeFileSync(
+      join(dir, SESSION_START_SETTINGS_FILE),
+      JSON.stringify({ v: 1, accounts: activeHashes, projects })
+    )
+
+    const settings = new SessionStartSettings(dir)
+    // Trigger a write to observe the persisted pruned projects map.
+    settings.setEnabled(OWNER, false)
+    const saved = JSON.parse(
+      readFileSync(join(dir, SESSION_START_SETTINGS_FILE), "utf8")
+    ) as { projects: Record<string, string[]> }
+    expect(Object.keys(saved.projects)).toHaveLength(64)
+    expect(saved.projects[inactiveHash]).toBeUndefined()
+  })
 })
 
 describe("registerSessionStart", () => {

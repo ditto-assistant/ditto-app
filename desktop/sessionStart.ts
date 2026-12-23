@@ -126,9 +126,11 @@ function pruneProjects(
     return Object.fromEntries(entries)
   }
   const active = entries.filter(([hash]) => keptSet.has(hash))
-  const inactive = entries
-    .filter(([hash]) => !keptSet.has(hash))
-    .slice(-(MAX_OPTED_IN_ACCOUNTS - active.length))
+  const inactiveBudget = MAX_OPTED_IN_ACCOUNTS - active.length
+  const inactive =
+    inactiveBudget > 0
+      ? entries.filter(([hash]) => !keptSet.has(hash)).slice(-inactiveBudget)
+      : []
   return Object.fromEntries([...active, ...inactive])
 }
 
