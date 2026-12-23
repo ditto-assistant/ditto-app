@@ -37,6 +37,7 @@ import {
   type SubscriptionChangeQuote,
 } from "@/api/resourceSubscriptions"
 import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
 import { Input } from "@/components/ui/input"
 import { SettingsGroup } from "@/components/shell/SettingsPrimitives"
 import { useAuth } from "@/hooks/useAuth"
@@ -1061,7 +1062,28 @@ const WebResourcePlanCard: Component<{
             </>
           )}
         </Show>
-        <Show when={catalog()}>
+        <Show
+          when={catalog()}
+          fallback={
+            // Hold the cards' place, so the credits section below does not
+            // jump off the screen when they arrive.
+            <Show
+              when={
+                !props.companyId &&
+                (plansQuery.isLoading || plansQuery.isSuccess)
+              }
+            >
+              <div
+                class="grid grid-cols-1 gap-3 pt-12 sm:grid-cols-3"
+                aria-hidden="true"
+              >
+                <For each={["free", "solo", "pro"]}>
+                  {() => <Skeleton class="h-50 rounded-xl" />}
+                </For>
+              </div>
+            </Show>
+          }
+        >
           {(plans) => (
             <>
               <Show when={!plans().enabled}>

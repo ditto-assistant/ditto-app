@@ -1,4 +1,5 @@
 import { queryData } from "@/lib/queryData"
+import { untrackedSettled } from "@/lib/untrackedQueryData"
 import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { useQueryClient } from "@tanstack/solid-query"
 import {
@@ -899,8 +900,6 @@ export const AccountProfileEditor: Component<{
   const { user: authUser } = useAuth()
   const userQuery = useUser()
   const authAvatar = useUserAvatar()
-  const [editingProfile, setEditingProfile] =
-    createSignal<EditingProfile | null>(null)
   // Reset remounts the form and disables the button that had focus, which
   // would drop keyboard and screen-reader users onto the page body. The
   // remounted form takes focus on its first field instead (DITTO-3864).
@@ -909,6 +908,21 @@ export const AccountProfileEditor: Component<{
     const profile = queryData(userQuery)
     return profile === undefined ? undefined : deep(profile)
   })
+  const editSnapshot = (): EditingProfile | null => {
+    const profile = currentProfile()
+    const auth = authUser()
+    return profile && auth
+      ? {
+          user: { ...profile, uid: auth.uid },
+          authDisplayName: auth.displayName,
+        }
+      : null
+  }
+  // The profile is usually cached by now, so the form can be there on the first
+  // frame. Waiting for the effect below showed "Loading profile…" and then
+  // pushed the rest of the page off the screen.
+  const [editingProfile, setEditingProfile] =
+    createSignal<EditingProfile | null>(untrackedSettled(editSnapshot) ?? null)
   const avatarSource = createMemo(() =>
     userAvatarSrc(currentProfile()?.avatarURL, authAvatar())
   )
@@ -917,17 +931,9 @@ export const AccountProfileEditor: Component<{
   // Take one edit snapshot. Background profile refetches must not replace a
   // draft or unmount its focused input while the user is making changes.
   createEffect(
-    () => ({
-      profile: currentProfile(),
-      auth: authUser(),
-      editing: editingProfile(),
-    }),
-    ({ profile, auth, editing }) => {
-      if (editing || !profile || !auth) return
-      setEditingProfile({
-        user: { ...profile, uid: auth.uid },
-        authDisplayName: auth.displayName,
-      })
+    () => ({ next: editSnapshot(), editing: editingProfile() }),
+    ({ next, editing }) => {
+      if (!editing && next) setEditingProfile(next)
     }
   )
 
