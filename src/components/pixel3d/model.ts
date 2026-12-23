@@ -45,20 +45,31 @@ type BodyShape = { centre: number; half: number; tall: number }
 
 /** How sharply a limb may turn. At 1 its inner side folds into itself. */
 const SHARPEST = 0.72
-/** The sharpest turn along a curve, outside the part hidden in the body. */
-function sharpness({ v0, v1, v2, v3 }: THREE.CubicBezierCurve3, k: number) {
+/** Whether a curve turns too sharply, outside the part hidden in the body. */
+function isKinked(
+  { v0, v1, v2, v3 }: THREE.CubicBezierCurve3,
+  most: number,
+  k: number
+) {
   // Pulled toward the straight line by `k`.
   bend(BEND_X, v0.x, v1.x, v2.x, v3.x, k)
   bend(BEND_Y, v0.y, v1.y, v2.y, v3.y, k)
   bend(BEND_Z, v0.z, v1.z, v2.z, v3.z, k)
-  let worst = 0
   for (let t = 0.2; t <= 1.001; t += 0.05) {
-    velocity.set(speedAt(BEND_X, t), speedAt(BEND_Y, t), speedAt(BEND_Z, t))
-    turning.set(turnAt(BEND_X, t), turnAt(BEND_Y, t), turnAt(BEND_Z, t))
-    const speed = Math.max(0.5, velocity.length())
-    worst = Math.max(worst, turning.cross(velocity).length() / speed ** 3)
+    const x = speedAt(BEND_X, t)
+    const y = speedAt(BEND_Y, t)
+    const z = speedAt(BEND_Z, t)
+    const u = turnAt(BEND_X, t)
+    const v = turnAt(BEND_Y, t)
+    const w = turnAt(BEND_Z, t)
+    const a = v * z - w * y
+    const b = w * x - u * z
+    const c = u * y - v * x
+    // Squared throughout, which saves working out any roots.
+    const speed = Math.max(0.25, x * x + y * y + z * z)
+    if (a * a + b * b + c * c > most * most * speed * speed * speed) return true
   }
-  return worst
+  return false
 }
 /** How one coordinate changes along a curve from `a` to `d`. */
 type Bend = [number, number, number]
@@ -74,11 +85,11 @@ const turnAt = ([, b, c]: Bend, t: number) => b + 2 * c * t
 /** Straightens a limb just enough that it never folds over itself. */
 function unkink(curve: THREE.CubicBezierCurve3, radius: number) {
   const most = SHARPEST / radius
-  if (sharpness(curve, 0) <= most) return
+  if (!isKinked(curve, most, 0)) return
   let [low, high] = [0, 1]
   for (let i = 0; i < 7; i++) {
     const k = (low + high) / 2
-    if (sharpness(curve, k) > most) low = k
+    if (isKinked(curve, most, k)) low = k
     else high = k
   }
   const { v0, v1, v2, v3 } = curve
@@ -238,33 +249,79 @@ class LimbTube {
   /** Works out which way the surface faces at every point. */
   private face() {
     const { index } = this
+    const { rows, seg } = this.detail
     const pos = this.pos.array
     const real = this.real.array
     real.fill(0)
-    for (let i = 0; i < index.length; i += 3) {
-      const a = index[i] * 3
-      const b = index[i + 1] * 3
-      const c = index[i + 2] * 3
-      const ux = pos[c] - pos[b]
-      const uy = pos[c + 1] - pos[b + 1]
-      const uz = pos[c + 2] - pos[b + 2]
-      const vx = pos[a] - pos[b]
-      const vy = pos[a + 1] - pos[b + 1]
-      const vz = pos[a + 2] - pos[b + 2]
-      const x = uy * vz - uz * vy
-      const y = uz * vx - ux * vz
-      const z = ux * vy - uy * vx
-      real[a] += x
-      real[a + 1] += y
-      real[a + 2] += z
-      real[b] += x
-      real[b + 1] += y
-      real[b + 2] += z
-      real[c] += x
-      real[c + 1] += y
-      real[c + 2] += z
+    // The two round ends, which close the tube with a fan.
+    const wall = (rows - 1) * 6 + 6
+    for (let i = 0; i < index.length; i += wall)
+      for (let end = i; end < i + 6; end += 3)
+        this.fan(index[end] * 3, index[end + 1] * 3, index[end + 2] * 3)
+    // The wall between them, as squares of two triangles each. This is the
+    // busiest loop of all, so it shares whatever the two have in common.
+    const ring = seg * 3
+    for (let row = 0; row < rows - 1; row++) {
+      const start = row * ring
+      for (let j = 0; j < ring; j += 3) {
+        const a = start + j
+        const c = start + (j + 3 === ring ? 0 : j + 3)
+        const b = a + ring
+        const d = c + ring
+        const cx = pos[c]
+        const cy = pos[c + 1]
+        const cz = pos[c + 2]
+        // From c to b, the side that both triangles have.
+        const ux = pos[b] - cx
+        const uy = pos[b + 1] - cy
+        const uz = pos[b + 2] - cz
+        const px = pos[a] - cx
+        const py = pos[a + 1] - cy
+        const pz = pos[a + 2] - cz
+        const qx = pos[d] - cx
+        const qy = pos[d + 1] - cy
+        const qz = pos[d + 2] - cz
+        const x = uy * pz - uz * py
+        const y = uz * px - ux * pz
+        const z = ux * py - uy * px
+        const v = qy * uz - qz * uy
+        const w = qz * ux - qx * uz
+        const t = qx * uy - qy * ux
+        real[a] += x
+        real[a + 1] += y
+        real[a + 2] += z
+        real[d] += v
+        real[d + 1] += w
+        real[d + 2] += t
+        real[b] += x + v
+        real[b + 1] += y + w
+        real[b + 2] += z + t
+        real[c] += x + v
+        real[c + 1] += y + w
+        real[c + 2] += z + t
+      }
     }
     for (let i = 0; i < real.length; i += 3) unit(real, i)
+  }
+
+  /** Adds one triangle of a round end to the three points it joins. */
+  private fan(a: number, b: number, c: number) {
+    const pos = this.pos.array
+    const real = this.real.array
+    const ux = pos[c] - pos[b]
+    const uy = pos[c + 1] - pos[b + 1]
+    const uz = pos[c + 2] - pos[b + 2]
+    const vx = pos[a] - pos[b]
+    const vy = pos[a + 1] - pos[b + 1]
+    const vz = pos[a + 2] - pos[b + 2]
+    const x = uy * vz - uz * vy
+    const y = uz * vx - ux * vz
+    const z = ux * vy - uy * vx
+    for (const i of [a, b, c]) {
+      real[i] += x
+      real[i + 1] += y
+      real[i + 2] += z
+    }
   }
 
   /**
@@ -451,6 +508,22 @@ function earGeometry() {
     40
   )
   return earShape
+}
+
+/** Colours worked out from the head colour, kept for good. */
+const colours = new Map<string, Record<string, THREE.Color>>()
+function coloursFor(head: string) {
+  let set = colours.get(head)
+  if (!set) {
+    set = {
+      skin: new THREE.Color(head),
+      rim: new THREE.Color(tone(head, 0.45)),
+      ink: new THREE.Color(inkFor(head)),
+      glow: new THREE.Color(tone(head, -0.58)),
+    }
+    colours.set(head, set)
+  }
+  return set
 }
 
 // ── Materials ────────────────────────────────────────────────────────────
@@ -701,6 +774,8 @@ export class PixelModel {
   /** Turns, leans and squashes; the ground shadow stays outside it. */
   private readonly figure = new THREE.Group()
   private readonly bodyParts = new THREE.Group()
+  /** Bodies already put together, as one model can play many Pixels in turn. */
+  private readonly heads = new Map<string, THREE.Group>()
   private readonly arms: Limb[] = []
   private readonly legs: Limb[] = []
   private readonly skin: THREE.MeshToonMaterial
@@ -873,11 +948,12 @@ export class PixelModel {
   setLook(headPath: string, headColor: string) {
     if (headColor !== this.headColor) {
       this.headColor = headColor
-      this.skin.color.set(headColor)
-      this.bodySkin.color.set(headColor)
-      this.rim.value.set(tone(headColor, 0.45))
-      this.ink.set(inkFor(headColor))
-      this.glowInk.set(tone(headColor, -0.58))
+      const { skin, rim, ink, glow } = coloursFor(headColor)
+      this.skin.color.copy(skin)
+      this.bodySkin.color.copy(skin)
+      this.rim.value.copy(rim)
+      this.ink.copy(ink)
+      this.glowInk.copy(glow)
     }
     if (headPath === this.headPath) return
     this.headPath = headPath
@@ -887,8 +963,16 @@ export class PixelModel {
     this.setGaze(this.gaze.x, this.gaze.y)
     this.centre = this.ground - (this.o.y + this.o.h / 2)
     this.bodyParts.clear()
+    let head = this.heads.get(headPath)
+    if (!head) this.heads.set(headPath, (head = this.headParts(headPath)))
+    this.bodyParts.add(head)
+  }
+
+  /** The body for one head shape, with its ears if it has any. */
+  private headParts(headPath: string) {
+    const parts = new THREE.Group()
     const { body, ear } = bodyFor(headPath, this.o, this.ground)
-    this.bodyParts.add(this.part(body, this.bodySkin))
+    parts.add(this.part(body, this.bodySkin))
     if (ear) {
       for (const side of [-1, 1]) {
         const g = this.part(earGeometry(), this.skin)
@@ -900,9 +984,10 @@ export class PixelModel {
         const base = new THREE.Vector3(side * 22, tip.y - 21, 0)
         g.position.copy(base)
         g.quaternion.setFromUnitVectors(UP, tip.sub(base).normalize())
-        this.bodyParts.add(g)
+        parts.add(g)
       }
     }
+    return parts
   }
 
   /** Shows the extra line that keeps the outline readable on dark. */
@@ -1197,8 +1282,6 @@ const across = new THREE.Vector3()
 const other = new THREE.Vector3()
 const inverse = new THREE.Matrix4()
 const stance = new THREE.Matrix4()
-const velocity = new THREE.Vector3()
-const turning = new THREE.Vector3()
 const BEND_X: Bend = [0, 0, 0]
 const BEND_Y: Bend = [0, 0, 0]
 const BEND_Z: Bend = [0, 0, 0]

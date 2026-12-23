@@ -12,7 +12,9 @@ import { Stage } from "./stage"
  * Draws every 3D Pixel in the app.
  *
  * Browsers only allow a handful of 3D canvases, so there is one, off screen,
- * and each Pixel on the page is a plain canvas that gets a copy.
+ * and each Pixel on the page is a plain canvas that gets a copy. Handing a
+ * picture over from 3D costs far more than drawing it, so a round of drawing
+ * puts every Pixel on one sheet and hands that over once.
  *
  * - Every Pixel on screen is animated, at up to 30 frames a second.
  * - The ones beside older replies only breathe, through a handful of pictures
@@ -73,6 +75,8 @@ const SHARE = 5
 const SETTLES = 20
 /** Finished pictures kept for reuse. */
 const KEEP = 400
+/** The sheet everything is drawn on, in device pixels. It grows if it has to. */
+const SHEET = { width: 512, height: 512 }
 
 /** Seconds until something wants drawing again, 0 for the next frame. */
 type Next = number
@@ -128,13 +132,17 @@ class Studio {
   private last = 0
   /** Seconds a round of drawing takes, evened out. */
   private cost = 0
+  /** Pictures on the sheet that still have to go to their own canvas. */
+  private drawn: { canvas: HTMLCanvasElement; x: number; y: number }[] = []
+  /** Where the next picture goes on the sheet, and how tall this row is. */
+  private readonly free = { x: 0, y: 0, row: 0 }
   dark = isDark()
 
   constructor(private readonly renderer: THREE.WebGLRenderer) {
     renderer.shadowMap.enabled = true
     renderer.shadowMap.autoUpdate = false
     renderer.setPixelRatio(1)
-    renderer.setSize(160, 160, false)
+    renderer.setSize(SHEET.width, SHEET.height, false)
     addLights(this.scene, 1024)
     this.add(this.model)
     new MutationObserver(() => {
@@ -175,6 +183,7 @@ class Studio {
     const seat = new Seat(this, canvas, wish)
     this.seats.add(seat)
     seat.step(this.now(), 0)
+    this.handOver()
     this.wake()
     return {
       set: (next) => {
@@ -220,6 +229,7 @@ class Studio {
       if (!seat.visible) continue
       next = Math.min(next, seat.step(now, dt))
     }
+    this.handOver()
     this.cost += (this.now() - now - this.cost) * 0.2
     if (next < 0.05) this.wake()
     else if (next < Infinity)
@@ -245,29 +255,60 @@ class Studio {
     this.camera.updateProjectionMatrix()
   }
 
-  /** Draws one Pixel as the camera stands, and copies it to `canvas`. */
+  /** Finds room on the sheet for a picture. */
+  private room(w: number, h: number) {
+    const { renderer, free } = this
+    const sheet = renderer.domElement
+    if (free.x + w > sheet.width) {
+      free.x = 0
+      free.y += free.row
+      free.row = 0
+    }
+    if (free.y + h > sheet.height || w > sheet.width) {
+      this.handOver()
+      // Room for everything on the page next time, so it is one sheet again.
+      const height = Math.max(h, Math.min(2048, sheet.height * 2))
+      if (w > sheet.width || height > sheet.height)
+        renderer.setSize(
+          Math.max(sheet.width, w),
+          Math.max(sheet.height, height),
+          false
+        )
+    }
+    const at = { x: free.x, y: free.y }
+    // Shading looks at pixels two by two, so every picture starts on a pair.
+    free.x += w + (w % 2)
+    free.row = Math.max(free.row, h + (h % 2))
+    return at
+  }
+  /** Copies what is on the sheet to the page, and starts a clean one. */
+  private handOver() {
+    const sheet = this.renderer.domElement
+    for (const { canvas, x, y } of this.drawn) {
+      const { width: w, height: h } = canvas
+      const ctx = canvas.getContext("2d")
+      ctx?.clearRect(0, 0, w, h)
+      // The sheet is measured from the bottom, as 3D pictures are.
+      ctx?.drawImage(sheet, x, sheet.height - y - h, w, h, 0, 0, w, h)
+    }
+    this.drawn = []
+    Object.assign(this.free, { x: 0, y: 0, row: 0 })
+  }
+
+  /** Draws one Pixel as the camera stands. It reaches `canvas` in handOver. */
   shoot(model: PixelModel, canvas: HTMLCanvasElement) {
     const { renderer } = this
     const { width: w, height: h } = canvas
-    const source = renderer.domElement
-    if (source.width < w || source.height < h)
-      renderer.setSize(
-        Math.max(source.width, w),
-        Math.max(source.height, h),
-        false
-      )
+    const { x, y } = this.room(w, h)
     model.root.visible = true
     renderer.shadowMap.needsUpdate = true
-    renderer.setViewport(0, 0, w, h)
-    renderer.setScissor(0, 0, w, h)
+    renderer.setViewport(x, y, w, h)
+    renderer.setScissor(x, y, w, h)
     renderer.setScissorTest(true)
     renderer.clear()
     renderer.render(this.scene, this.camera)
     model.root.visible = false
-    const ctx = canvas.getContext("2d")
-    if (!ctx) return
-    ctx.clearRect(0, 0, w, h)
-    ctx.drawImage(source, 0, source.height - h, w, h, 0, 0, w, h)
+    this.drawn.push({ canvas, x, y })
   }
 
   /** Draws Pixel at ease, standing still or part-way through a movement. */
@@ -295,6 +336,7 @@ class Studio {
       picture.width = px
       picture.height = px
       this.rest(wish, ease, open, picture)
+      this.handOver()
       if (this.stills.size >= KEEP) {
         const [oldest] = this.stills.keys()
         this.stills.delete(oldest)
