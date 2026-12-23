@@ -100,64 +100,31 @@ function unkink(curve: THREE.CubicBezierCurve3, radius: number) {
 /** Pieces a curve is measured in, to space points evenly along it. */
 const PIECES = 40
 
+/** Numbers kept for each row of points: three groups of four. */
+const PER_ROW = 12
+
 /**
  * A limb that can bend: a tube whose points are laid along a curve.
  *
- * Every Pixel on screen moves its limbs many times a second, so this works on
- * plain numbers and creates nothing new.
+ * Every Pixel on screen moves its limbs many times a second, so this only works
+ * out where each ring of points goes, and creates nothing new. The graphics
+ * card places the points themselves, in `LIMB_SHAPE`.
  */
 class LimbTube {
   readonly curve = new THREE.CubicBezierCurve3()
-  private readonly pos: Float32Array
-  /** Which way the surface faces at each point. */
-  private readonly real: Float32Array
-  /** The same, eased into the body's near the joint. */
-  private readonly soft: Float32Array
-  readonly index: Uint16Array
-  private readonly past: Float32Array
   private readonly lengths = new Float32Array(PIECES + 1)
-  /** The directions around a ring. */
-  private readonly cos: Float32Array
-  private readonly sin: Float32Array
 
   constructor(
     private readonly spec: TubeSpec,
-    private readonly detail: Detail,
-    /** The `nth` place in lists that all of Pixel's limbs share. */
-    lists: { pos: Float32Array; real: Float32Array; soft: Float32Array },
-    nth: number
-  ) {
-    const { rows, seg } = detail
-    this.past = new Float32Array(rows)
-    const turn = (_: unknown, j: number) => (j / seg) * 2 * Math.PI
-    this.cos = Float32Array.from({ length: seg }, turn).map(Math.cos)
-    this.sin = Float32Array.from({ length: seg }, turn).map(Math.sin)
-    const size = pointsIn(detail) * 3
-    const own = (list: Float32Array) =>
-      list.subarray(nth * size, (nth + 1) * size)
-    this.pos = own(lists.pos)
-    this.real = own(lists.real)
-    this.soft = own(lists.soft)
-    const idx: number[] = []
-    const start = rows * seg
-    const last = (rows - 1) * seg
-    for (let j = 0; j < seg; j++) {
-      const k = (j + 1) % seg
-      idx.push(start, k, j, start + 1, last + j, last + k)
-      for (let a = 0; a < last; a += seg) {
-        const b = a + seg
-        idx.push(a + j, a + k, b + j, b + j, a + k, b + k)
-      }
-    }
-    this.index = Uint16Array.from(idx)
-  }
+    private readonly count: number,
+    /** The middle and size of each ring, then its two directions. */
+    private readonly rings: Float32Array
+  ) {}
 
   /** Call after moving the curve. */
-  update(body: BodyShape) {
-    const { curve, past, cos, sin } = this
-    const { rows, seg } = this.detail
-    const { radius, corner, flare, root } = this.spec
-    const pos = this.pos
+  update() {
+    const { curve, rings, count } = this
+    const { radius, corner, flare, root, blend } = this.spec
     unkink(curve, radius)
     const { v0, v1, v2, v3 } = curve
     bend(BEND_X, v0.x, v1.x, v2.x, v3.x)
@@ -169,10 +136,9 @@ class LimbTube {
     tangent.set(BEND_X[0], BEND_Y[0], BEND_Z[0]).normalize()
     across.set(0, 0, 1).cross(tangent)
     if (across.lengthSq() < 0.01) across.set(1, 0, 0).cross(tangent)
-    let to = 0
-    for (let i = 0; i < rows; i++) {
+    for (let i = 0; i < count; i++) {
       // Plenty of rows go to the rounded hand end.
-      const t = i / (rows - 1)
+      const t = i / (count - 1)
       const left =
         t < 0.6
           ? total - ((total - corner) * t) / 0.6
@@ -185,26 +151,21 @@ class LimbTube {
         .normalize()
       across.addScaledVector(tangent, -across.dot(tangent)).normalize()
       other.crossVectors(tangent, across)
-      past[i] = Math.max(0, along - root)
-      const joint = 1 - THREE.MathUtils.smoothstep(past[i], 0, 10)
+      const past = Math.max(0, along - root)
+      const joint = 1 - THREE.MathUtils.smoothstep(past, 0, 10)
       const inset = Math.max(0, corner - left)
-      const r =
+      const to = i * PER_ROW
+      at.toArray(rings, to)
+      rings[to + 3] =
         radius -
         corner +
         Math.sqrt(Math.max(0, corner * corner - inset * inset)) +
         flare * joint * joint
-      for (let j = 0; j < seg; j++) {
-        const c = cos[j] * r
-        const d = sin[j] * r
-        pos[to++] = at.x + across.x * c + other.x * d
-        pos[to++] = at.y + across.y * c + other.y * d
-        pos[to++] = at.z + across.z * c + other.z * d
-      }
+      across.toArray(rings, to + 4)
+      // How much of its own shading it keeps, and not the body's.
+      rings[to + 7] = THREE.MathUtils.smoothstep(past, blend * 0.2, blend)
+      other.toArray(rings, to + 8)
     }
-    v0.toArray(pos, to)
-    v3.toArray(pos, to + 3)
-    this.face()
-    this.soften(body)
   }
 
   /** Measures the curve and returns its length. */
@@ -231,167 +192,204 @@ class LimbTube {
     const part = step > 0 ? (distance - lengths[i - 1]) / step : 0
     return (i - 1 + Math.max(0, Math.min(1, part))) / PIECES
   }
+}
 
-  /** Works out which way the surface faces at every point. */
-  private face() {
-    const { index } = this
-    const { rows, seg } = this.detail
-    const pos = this.pos
-    const real = this.real
-    real.fill(0)
-    // The two round ends, which close the tube with a fan.
-    const wall = (rows - 1) * 6 + 6
-    for (let i = 0; i < index.length; i += wall)
-      for (let end = i; end < i + 6; end += 3)
-        this.fan(index[end] * 3, index[end + 1] * 3, index[end + 2] * 3)
-    // The wall between them, as squares of two triangles each. This is the
-    // busiest loop of all, so it shares whatever the two have in common.
-    const ring = seg * 3
-    for (let row = 0; row < rows - 1; row++) {
-      const start = row * ring
-      for (let j = 0; j < ring; j += 3) {
-        const a = start + j
-        const c = start + (j + 3 === ring ? 0 : j + 3)
-        const b = a + ring
-        const d = c + ring
-        const cx = pos[c]
-        const cy = pos[c + 1]
-        const cz = pos[c + 2]
-        // From c to b, the side that both triangles have.
-        const ux = pos[b] - cx
-        const uy = pos[b + 1] - cy
-        const uz = pos[b + 2] - cz
-        const px = pos[a] - cx
-        const py = pos[a + 1] - cy
-        const pz = pos[a + 2] - cz
-        const qx = pos[d] - cx
-        const qy = pos[d + 1] - cy
-        const qz = pos[d + 2] - cz
-        const x = uy * pz - uz * py
-        const y = uz * px - ux * pz
-        const z = ux * py - uy * px
-        const v = qy * uz - qz * uy
-        const w = qz * ux - qx * uz
-        const t = qx * uy - qy * ux
-        real[a] += x
-        real[a + 1] += y
-        real[a + 2] += z
-        real[d] += v
-        real[d + 1] += w
-        real[d + 2] += t
-        real[b] += x + v
-        real[b + 1] += y + w
-        real[b + 2] += z + t
-        real[c] += x + v
-        real[c + 1] += y + w
-        real[c + 2] += z + t
+/**
+ * Places a point of a limb and works out which way the surface faces there,
+ * from the triangles around it. Leaves `limbAt`, `limbReal`, and `limbSoft`,
+ * which near the joint faces the light the way the body does. The shading then
+ * runs straight from one into the other, with no line between them.
+ *
+ * `position` holds the row and the limb. `turns` holds the way round to the last
+ * point and to this one, and `normal` the way to the next, because three.js
+ * only shades shapes properly when they have a `normal`.
+ */
+const LIMB_VARIABLES = `
+  attribute vec4 turns;
+  uniform highp sampler2D rings;
+  uniform vec2 limbBody;
+  struct Ring { vec4 middle; vec4 across; vec4 other; };
+  Ring ringAt(int row, int limb) {
+    ivec2 at = ivec2(row * 3, limb);
+    return Ring(
+      texelFetch(rings, at, 0),
+      texelFetch(rings, at + ivec2(1, 0), 0),
+      texelFetch(rings, at + ivec2(2, 0), 0)
+    );
+  }
+  vec3 onRing(Ring ring, vec2 turn) {
+    vec2 to = turn * ring.middle.w;
+    return ring.middle.xyz + ring.across.xyz * to.x + ring.other.xyz * to.y;
+  }
+  vec3 facing(vec3 a, vec3 b, vec3 c) { return cross(c - b, a - b); }
+`
+/** Only the place, for the shadow. */
+const LIMB_PLACE = `
+  int row = int(position.x);
+  int limb = int(position.y);
+  int rows = textureSize(rings, 0).x / 3;
+  Ring ring = ringAt(clamp(row, 0, rows - 1), limb);
+  bool closing = row < 0 || row == rows;
+  vec3 limbAt = closing ? ring.middle.xyz : onRing(ring, turns.zw);
+`
+const LIMB_SHAPE = `
+  ${LIMB_PLACE}
+  vec3 limbReal;
+  float keep = row < 0 ? 0.0 : ring.across.w;
+  if (closing) {
+    // The points that close the two ends.
+    limbReal = cross(ring.across.xyz, ring.other.xyz) * (row < 0 ? -1.0 : 1.0);
+  } else {
+    vec3 last = onRing(ring, turns.xy);
+    vec3 next = onRing(ring, normal.xy);
+    vec3 end = ring.middle.xyz;
+    if (row < rows - 1) {
+      Ring down = ringAt(row + 1, limb);
+      vec3 below = onRing(down, turns.zw);
+      vec3 belowLast = onRing(down, turns.xy);
+      limbReal = facing(limbAt, next, below)
+        + facing(last, limbAt, belowLast)
+        + facing(belowLast, limbAt, below);
+    } else {
+      limbReal = facing(end, limbAt, next) + facing(end, last, limbAt);
+    }
+    if (row > 0) {
+      Ring up = ringAt(row - 1, limb);
+      vec3 above = onRing(up, turns.zw);
+      vec3 aboveNext = onRing(up, normal.xy);
+      limbReal += facing(above, aboveNext, limbAt)
+        + facing(limbAt, aboveNext, next)
+        + facing(last, above, limbAt);
+    } else {
+      limbReal += facing(end, next, limbAt) + facing(end, limbAt, last);
+    }
+  }
+  limbReal = normalize(limbReal);
+  vec3 like = vec3(limbAt.x, (limbAt.y - limbBody.x) * limbBody.y, limbAt.z);
+  vec3 limbSoft = normalize(mix(normalize(like), limbReal, keep));
+`
+
+/** Which row, limb and way round each point is. Every Pixel shares it. */
+const nets = new Map<string, THREE.BufferGeometry>()
+function limbNet(limbs: number, { rows, seg }: Detail) {
+  const key = `${limbs}|${rows}|${seg}`
+  let net = nets.get(key)
+  if (net) return net
+  const place: number[] = []
+  const turns: number[] = []
+  const nextTurn: number[] = []
+  const index: number[] = []
+  const turn = (j: number) => {
+    const a = (((j + seg) % seg) / seg) * 2 * Math.PI
+    return [Math.cos(a), Math.sin(a)]
+  }
+  for (let limb = 0; limb < limbs; limb++) {
+    const first = place.length / 3
+    const add = (row: number, j: number) => {
+      place.push(row, limb, 0)
+      turns.push(...turn(j - 1), ...turn(j))
+      nextTurn.push(...turn(j + 1), 0)
+    }
+    for (let row = 0; row < rows; row++)
+      for (let j = 0; j < seg; j++) add(row, j)
+    add(-1, 0)
+    add(rows, 0)
+    const start = first + rows * seg
+    const last = start - seg
+    for (let j = 0; j < seg; j++) {
+      const k = (j + 1) % seg
+      index.push(start, first + k, first + j, start + 1, last + j, last + k)
+      for (let a = first; a < last; a += seg) {
+        const b = a + seg
+        index.push(a + j, a + k, b + j, b + j, a + k, b + k)
       }
     }
-    for (let i = 0; i < real.length; i += 3) unit(real, i)
   }
-
-  /** Adds one triangle of a round end to the three points it joins. */
-  private fan(a: number, b: number, c: number) {
-    const pos = this.pos
-    const real = this.real
-    const ux = pos[c] - pos[b]
-    const uy = pos[c + 1] - pos[b + 1]
-    const uz = pos[c + 2] - pos[b + 2]
-    const vx = pos[a] - pos[b]
-    const vy = pos[a + 1] - pos[b + 1]
-    const vz = pos[a + 2] - pos[b + 2]
-    const x = uy * vz - uz * vy
-    const y = uz * vx - ux * vz
-    const z = ux * vy - uy * vx
-    for (const i of [a, b, c]) {
-      real[i] += x
-      real[i + 1] += y
-      real[i + 2] += z
-    }
-  }
-
-  /**
-   * Near the joint, faces the light the way the body does. The shading then
-   * runs straight from one into the other, with no line between them.
-   */
-  private soften(body: BodyShape) {
-    const { past } = this
-    const { rows, seg } = this.detail
-    const { blend } = this.spec
-    const pos = this.pos
-    const soft = this.soft
-    soft.set(this.real)
-    const flat = (body.half / body.tall) ** 2
-    const ease = (i: number, keep: number) => {
-      const x = pos[i]
-      const y = (pos[i + 1] - body.centre) * flat
-      const z = pos[i + 2]
-      const k = (1 - keep) / (Math.sqrt(x * x + y * y + z * z) || 1)
-      soft[i] = soft[i] * keep + x * k
-      soft[i + 1] = soft[i + 1] * keep + y * k
-      soft[i + 2] = soft[i + 2] * keep + z * k
-      unit(soft, i)
-    }
-    for (let row = 0; row < rows; row++) {
-      const keep = THREE.MathUtils.smoothstep(past[row], blend * 0.2, blend)
-      if (keep === 1) break
-      for (let j = 0; j < seg; j++) ease((row * seg + j) * 3, keep)
-    }
-    // The point that closes the end inside the body.
-    ease(rows * seg * 3, 0)
-  }
+  net = new THREE.BufferGeometry()
+  net.setAttribute("position", new THREE.Float32BufferAttribute(place, 3))
+  net.setAttribute("turns", new THREE.Float32BufferAttribute(turns, 4))
+  net.setAttribute("normal", new THREE.Float32BufferAttribute(nextTurn, 3))
+  net.setIndex(index)
+  nets.set(key, net)
+  return net
 }
-const pointsIn = ({ rows, seg }: Detail) => rows * seg + 2
+
+/** What the graphics card needs to know to shape the limbs. */
+type LimbUniforms = {
+  rings: { value: THREE.DataTexture }
+  /** Middle of the body, and how round it is, to borrow its shading. */
+  limbBody: { value: THREE.Vector2 }
+}
+
+/** Makes one of three.js's own materials draw limbs. */
+function shapeLimbs(
+  shader: THREE.WebGLProgramParametersWithUniforms,
+  limbs: LimbUniforms
+) {
+  Object.assign(shader.uniforms, limbs)
+  const lit = shader.vertexShader.includes("#include <defaultnormal_vertex>")
+  shader.vertexShader = shader.vertexShader
+    .replace("#include <common>", `#include <common>\n${LIMB_VARIABLES}`)
+    .replace(
+      lit ? "#include <beginnormal_vertex>" : "#include <begin_vertex>",
+      lit
+        ? `${LIMB_SHAPE}\nvec3 objectNormal = limbSoft;`
+        : `${LIMB_PLACE}\n#include <begin_vertex>`
+    )
+    .replace(
+      "#include <begin_vertex>",
+      "#include <begin_vertex>\ntransformed = limbAt;"
+    )
+}
+
+/** Gives the limbs their real shape in the shadows as well. */
+function limbShadow(limbs: LimbUniforms) {
+  const m = new THREE.MeshDepthMaterial()
+  m.onBeforeCompile = (shader) => shapeLimbs(shader, limbs)
+  m.customProgramCacheKey = () => "pixel-limb-shadow"
+  return m
+}
 
 /**
  * All of Pixel's limbs as one shape, because drawing four small things takes
  * the graphics card's driver four times as long as drawing one.
  */
 class Limbs {
-  readonly geometry = new THREE.BufferGeometry()
-  /** Same points, but with true surface directions, for the outline. */
-  readonly shell = new THREE.BufferGeometry()
+  readonly geometry: THREE.BufferGeometry
   readonly tubes: LimbTube[]
-  private readonly lists: THREE.BufferAttribute[]
+  readonly uniforms: LimbUniforms
 
   constructor(specs: TubeSpec[], detail: Detail) {
-    const points = pointsIn(detail)
-    const list = () =>
-      new THREE.BufferAttribute(
-        new Float32Array(specs.length * points * 3),
-        3
-      ).setUsage(THREE.DynamicDrawUsage)
-    const [pos, real, soft] = (this.lists = [list(), list(), list()])
-    const arrays = {
-      pos: pos.array as Float32Array,
-      real: real.array as Float32Array,
-      soft: soft.array as Float32Array,
-    }
-    this.tubes = specs.map((spec, i) => new LimbTube(spec, detail, arrays, i))
-    const index = new THREE.BufferAttribute(
-      Uint16Array.from(
-        this.tubes.flatMap(({ index }, i) =>
-          Array.from(index, (point) => point + i * points)
-        )
-      ),
-      1
+    const { rows } = detail
+    const size = rows * PER_ROW
+    const numbers = new Float32Array(specs.length * size)
+    this.geometry = limbNet(specs.length, detail)
+    this.tubes = specs.map(
+      (spec, i) =>
+        new LimbTube(spec, rows, numbers.subarray(i * size, (i + 1) * size))
     )
-    for (const g of [this.geometry, this.shell]) {
-      g.setAttribute("position", pos)
-      g.setIndex(index)
+    const rings = new THREE.DataTexture(
+      numbers,
+      size / 4,
+      specs.length,
+      THREE.RGBAFormat,
+      THREE.FloatType
+    )
+    this.uniforms = {
+      rings: { value: rings },
+      limbBody: { value: new THREE.Vector2() },
     }
-    this.geometry.setAttribute("normal", soft)
-    this.shell.setAttribute("normal", real)
   }
 
   /** Call once every limb has moved. */
-  moved() {
-    for (const list of this.lists) list.needsUpdate = true
+  moved(body: BodyShape) {
+    const { rings, limbBody } = this.uniforms
+    limbBody.value.set(body.centre, (body.half / body.tall) ** 2)
+    rings.value.needsUpdate = true
   }
 
   dispose() {
-    this.geometry.dispose()
-    this.shell.dispose()
+    this.uniforms.rings.value.dispose()
   }
 }
 
@@ -405,17 +403,6 @@ function pointAt(t: number, from: THREE.Vector3) {
 }
 const placeAt = ([a, b, c]: Bend, t: number) =>
   (a + (b / 2 + (c * t) / 3) * t) * t
-
-/** Makes the direction stored at `i` one unit long. */
-function unit(list: THREE.TypedArray, i: number) {
-  const x = list[i]
-  const y = list[i + 1]
-  const z = list[i + 2]
-  const k = 1 / (Math.sqrt(x * x + y * y + z * z) || 1)
-  list[i] = x * k
-  list[i + 1] = y * k
-  list[i + 2] = z * k
-}
 
 type Row = { y: number; x: number; r: number }
 
@@ -587,7 +574,8 @@ function shellMaterial(
   ink: THREE.Color,
   width: number,
   behind = 0,
-  keep: Keep = { value: new THREE.Vector4(0, 0, 0, 0) }
+  keep: Keep = { value: new THREE.Vector4(0, 0, 0, 0) },
+  limbs?: LimbUniforms
 ) {
   return new THREE.ShaderMaterial({
     side: THREE.BackSide,
@@ -596,15 +584,17 @@ function shellMaterial(
       width: { value: width },
       behind: { value: behind },
       keep,
+      ...limbs,
     },
     vertexShader: `
+      ${limbs ? LIMB_VARIABLES : ""}
       varying vec3 vIn;
       uniform float width;
       uniform float behind;
       void main() {
-        vIn = position;
-        vec4 at = modelViewMatrix
-          * vec4(position + normalize(normal) * width, 1.0);
+        ${limbs ? LIMB_SHAPE : "vec3 limbAt = position, limbReal = normalize(normal);"}
+        vIn = limbAt;
+        vec4 at = modelViewMatrix * vec4(limbAt + limbReal * width, 1.0);
         gl_Position = projectionMatrix * at;
         vec4 back = projectionMatrix * vec4(at.xy, at.z - behind, 1.0);
         gl_Position.z = back.z / back.w * gl_Position.w;
@@ -812,11 +802,13 @@ export class PixelModel {
   private readonly arms: Limb[] = []
   private readonly legs: Limb[] = []
   private readonly limbs: Limbs
+  private readonly limbSkins: THREE.Material[]
   private readonly skin: THREE.MeshToonMaterial
   private readonly bodySkin: THREE.MeshToonMaterial
   private readonly shell: THREE.ShaderMaterial
   /** A lighter line outside the outline, so it still reads on dark. */
   private readonly glow: THREE.ShaderMaterial
+  private readonly limbGlow: THREE.ShaderMaterial
   private readonly ink = new THREE.Color()
   private readonly glowInk = new THREE.Color()
   private readonly rim = { value: new THREE.Color() }
@@ -871,11 +863,28 @@ export class PixelModel {
       const list = i % 2 ? this.legs : this.arms
       list.push({ side: i < 2 ? -1 : 1, tube, trail })
     })
-    const { geometry, shell } = this.limbs
-    const group = this.part(geometry, this.skin, shell)
-    // The points move every frame, so the stored bounds would be stale.
-    for (const mesh of group.children) mesh.frustumCulled = false
-    this.figure.add(group)
+    const { geometry, uniforms } = this.limbs
+    const skin = this.toon(false, this.rim, uniforms)
+    // The same colours and line as the rest of Pixel, now and later.
+    skin.color = this.skin.color
+    const shell = shellMaterial(this.ink, OUTLINE, 0, undefined, uniforms)
+    shell.uniforms.width = this.shell.uniforms.width
+    this.limbGlow = shellMaterial(this.glowInk, 0, 120, undefined, uniforms)
+    this.limbGlow.uniforms.width = this.glow.uniforms.width
+    const mesh = new THREE.Mesh(geometry, skin)
+    mesh.castShadow = true
+    mesh.receiveShadow = true
+    mesh.customDepthMaterial = limbShadow(uniforms)
+    for (const part of [
+      mesh,
+      new THREE.Mesh(geometry, shell),
+      new THREE.Mesh(geometry, this.limbGlow),
+    ]) {
+      // Only the graphics card knows where the points are.
+      part.frustumCulled = false
+      this.figure.add(part)
+    }
+    this.limbSkins = [skin, shell, this.limbGlow, mesh.customDepthMaterial]
   }
 
   /** A surface plus its inside-out shell, which draws the outline. */
@@ -926,17 +935,18 @@ export class PixelModel {
     return this.part(geo, skin, joinedShell(geo))
   }
 
-  private toon(withFace: boolean, rim = this.rim) {
+  private toon(withFace: boolean, rim = this.rim, limbs?: LimbUniforms) {
     const m = new THREE.MeshToonMaterial({ gradientMap: this.ramp })
     m.onBeforeCompile = (shader) => {
       shader.uniforms.rimColor = rim
       shader.uniforms.faceMap = this.faceMap
       shader.uniforms.faceBox = this.faceBox
+      if (limbs) shapeLimbs(shader, limbs)
       shader.vertexShader = shader.vertexShader
         .replace("#include <common>", "#include <common>\nvarying vec3 vAt;")
         .replace(
           "#include <begin_vertex>",
-          "#include <begin_vertex>\nvAt = position;"
+          "#include <begin_vertex>\nvAt = transformed;"
         )
       shader.fragmentShader = shader.fragmentShader
         .replace(
@@ -973,7 +983,8 @@ export class PixelModel {
           }`
         )
     }
-    m.customProgramCacheKey = () => (withFace ? "pixel-face" : "pixel-plain")
+    m.customProgramCacheKey = () =>
+      withFace ? "pixel-face" : limbs ? "pixel-limbs" : "pixel-plain"
     return m
   }
 
@@ -1025,6 +1036,7 @@ export class PixelModel {
   /** Shows the extra line that keeps the outline readable on dark. */
   setDark(dark: boolean) {
     this.glow.visible = dark
+    this.limbGlow.visible = dark
   }
 
   /**
@@ -1242,7 +1254,7 @@ export class PixelModel {
         v2.lerp(other, w)
         v3.lerp(hand, w)
       }
-      tube.update(body)
+      tube.update()
     }
     // Legs: planted when standing, pushing off into a jump, dangling in the air.
     const yh = o.y + o.h - 9
@@ -1284,9 +1296,9 @@ export class PixelModel {
         5.5 + lift * 0.9 + kick * 0.4 + sit * 22
       )
       if (!down) for (const v of [v2, v3]) v.applyMatrix4(stance)
-      tube.update(body)
+      tube.update()
     }
-    this.limbs.moved()
+    this.limbs.moved(body)
     const away = Math.min(1, jump / 26)
     const r = half * 0.8 * (1 + squash * 0.7) * (1 - away * 0.45)
     this.groundShadow.scale.set(r, r * 0.8, 1)
@@ -1296,6 +1308,7 @@ export class PixelModel {
 
   dispose() {
     this.limbs.dispose()
+    for (const skin of this.limbSkins) skin.dispose()
     for (const skins of [this.propSkins, this.softSkins])
       for (const skin of skins.values()) skin.dispose()
     this.groundShadow.geometry.dispose()

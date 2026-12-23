@@ -69,8 +69,12 @@ const MIDDLE = 3
 const heightAtEase = (frame: Frame) => 55 - 5 * frame.sit
 const BLEND = 0.35
 const FRAME = 0.03
-/** On slow devices, drawing takes up at most one part in this many. */
+/** When frames come late, drawing takes up at most one part in this many. */
 const SHARE = 5
+/** A round this much later than planned means that something had to wait. */
+const LATE = 0.018
+/** Sleeps until this long before the next round, so no screen refresh is missed. */
+const EARLY = 0.01
 /** A figure with nothing going on stops moving after this many seconds. */
 const SETTLES = 20
 /** Finished pictures kept for reuse. */
@@ -132,6 +136,10 @@ class Studio {
   private last = 0
   /** Seconds a round of drawing takes, evened out. */
   private cost = 0
+  /** How many of the last rounds came late, from 0 to 1. */
+  private late = 0
+  /** When the next round should come, if one follows straight on. */
+  private due = Infinity
   /** Pictures on the sheet that still have to go to their own canvas. */
   private drawn: { canvas: HTMLCanvasElement; x: number; y: number }[] = []
   /** Where the next picture goes on the sheet, and how tall this row is. */
@@ -217,11 +225,22 @@ class Studio {
     clearTimeout(this.timer)
     if (!this.frame) this.frame = requestAnimationFrame(this.tick)
   }
+  private sleep(seconds: number) {
+    clearTimeout(this.timer)
+    this.timer = setTimeout(() => this.wake(), Math.max(0, seconds * 1000))
+  }
+  /** Shortest time between rounds. Drawing makes way when frames come late. */
+  private pause() {
+    return this.late > 0.3 ? Math.max(FRAME, this.cost * SHARE) : FRAME
+  }
   private readonly tick = () => {
     this.frame = 0
     const now = this.now()
-    const rest = Math.max(FRAME, this.cost * SHARE)
+    const rest = this.pause()
     if (now - this.last < rest) return this.wake()
+    if (this.due < Infinity)
+      this.late += ((now > this.due + LATE ? 1 : 0) - this.late) * 0.1
+    this.due = Infinity
     const dt = Math.min(0.1, now - this.last)
     this.last = now
     let next = NEVER
@@ -231,9 +250,11 @@ class Studio {
     }
     this.handOver()
     this.cost += (this.now() - now - this.cost) * 0.2
-    if (next < 0.05) this.wake()
-    else if (next < Infinity)
-      this.timer = setTimeout(() => this.wake(), next * 1000)
+    if (next < 0.05) {
+      const rest = this.pause()
+      this.due = now + rest
+      this.sleep(now + rest - EARLY - this.now())
+    } else if (next < Infinity) this.sleep(next)
   }
 
   /** Points the camera at a square picture `units` across. */
