@@ -4,6 +4,7 @@ import { faceFor } from "./faces"
 import { type Frame, hold, paw, wave } from "./frames"
 import { PixelModel } from "./model"
 import {
+  airborne,
   ball,
   between,
   box,
@@ -41,8 +42,10 @@ const STACK = { loop: 10.4, each: 1.55 }
 export const blocks: SceneMaker = (m) => {
   const group = new THREE.Group()
   const SIZE = 12
-  const from = [v3(33, 0, 53), v3(20, 0, 57), v3(7, 0, 58)]
-  const to = v3(49, 0, 40)
+  /** Room for an outline between two blocks. */
+  const GAP = 5
+  const from = [v3(44, 0, 54), v3(27, 0, 59), v3(10, 0, 61)]
+  const to = v3(55, 0, 42)
   const cubes = [TINT.coral, TINT.green, TINT.gold].map((color) => {
     const cube = m.softPart(box(SIZE, SIZE, SIZE, 3.4), color)
     group.add(cube)
@@ -68,7 +71,7 @@ export const blocks: SceneMaker = (m) => {
       const q = p / STACK.each - i
       const wobble = Math.sin(loop * 11) * hold(loop, 4.7, 4.8, 4.9, 5.7) * 0.8
       const rest = (n: number) =>
-        v3(to.x + wobble * n, base + n * (SIZE + 1), to.z)
+        v3(to.x + wobble * n, base + n * (SIZE + GAP), to.z)
       const start = (n: number) => from[n].clone().setY(base)
       cubes.forEach((cube, n) => {
         const go = n < i ? 1 : n > i ? 0 : smoothstep(q, 0.32, 0.8)
@@ -96,7 +99,7 @@ export const blocks: SceneMaker = (m) => {
       return {
         body: {
           turn: clamp(x * 0.35, -10, 18),
-          nod: 6 - 5 * relax,
+          nod: 1,
           lean: clamp(x * 0.06, -2, 3) - 4 * relax,
           squash: -0.02 * relax,
         },
@@ -117,7 +120,7 @@ export const blocks: SceneMaker = (m) => {
 
 // ── Handing over ─────────────────────────────────────────────────────────
 const GIVE = 5
-const FRIEND = 108
+const FRIEND = 118
 export const handover: SceneMaker = (m) => {
   const group = new THREE.Group()
   const friend = new PixelModel(512)
@@ -126,15 +129,15 @@ export const handover: SceneMaker = (m) => {
   put(friend.root, FRIEND, 0, 0)
   group.add(friend.root)
   const cube = m.softPart(box(15, 15, 15, 3), TINT.gold)
-  const patches = [shade(35, 49, 11, 10), shade(73, 49, 11, 10)]
+  const patches = [shade(35, 49, 11, 10), shade(FRIEND - 35, 49, 11, 10)]
   group.add(cube, ...patches)
   const mine = v3(35, 10, 49)
-  const middle = v3(54, 31, 41)
-  const theirs = v3(73, 10, 49)
+  const middle = v3(FRIEND / 2, 31, 41)
+  const theirs = v3(FRIEND - 35, 10, 49)
   return {
     group,
     others: [friend],
-    view: { turn: 0, tilt: 10, focus: [54, 46, 10], units: 214 },
+    view: { turn: 0, tilt: 10, focus: [FRIEND / 2 + 2, 46, 10], units: 238 },
     at(t, dt) {
       const p = t % GIVE
       const up = smoothstep(p, 0.7, 1.7)
@@ -182,8 +185,9 @@ export const handover: SceneMaker = (m) => {
           turn: 30,
           nod: lerp(7, 1, up),
           lean: 3 * up * give,
-          ra: lerp(-55, 45 + 14 * Math.sin(t * 11), thanks),
-          rf: 0.12,
+          // Waves with the far arm, which has nobody next to it.
+          la: lerp(-55, 45 + 14 * Math.sin(t * 11), thanks),
+          lf: 0.12,
         },
         r: touch(left, [0.3, -0.1, 0.9], {
           w: give * smoothstep(p, 0.15, 0.6),
@@ -214,18 +218,20 @@ const signHeld =
   (m) => {
     const group = new THREE.Group()
     const sign = new THREE.Group()
-    const face = put(new THREE.Group(), 0, 44, 0)
+    // High enough on its stick to stand clear of any head.
+    const face = put(new THREE.Group(), 0, 62, 0)
     face.add(...build(m))
     face.scale.setScalar(1.05)
-    sign.add(put(m.softPart(rod(3.7, 48), TINT.shell), 0, 5, 0), face)
+    sign.add(put(m.softPart(rod(3.7, 65), TINT.shell), 0, 13.5, 0), face)
     group.add(sign)
     return {
       group,
-      view: { turn: 0, tilt: 5, focus: [21, 57, 0], units: STEADY },
+      // A touch further back, so a wave never leaves the picture.
+      view: { turn: 0, tilt: 5, focus: [17, 67, 0], units: STEADY + 12 },
       at(t) {
         const { x = 0, y = 0, tilt = 0, body } = move(t)
         put(sign, 57 + x, 46 + y, 26)
-        sign.rotation.set(0.04, 0, -0.08 + tilt)
+        sign.rotation.set(0.04, 0, -0.05 + tilt)
         const jump = body.jump ?? 0
         sign.position.y += jump
         return {
@@ -319,9 +325,9 @@ export const stuckSign = signHeld(
     // A helpless shrug, then a smaller, slower one.
     const shrug = hold(t, 0.5, 1, 1.6, 2.2) + 0.75 * hold(t, 2.7, 3.3, 3.7, 4.4)
     return {
-      x: 0.5,
+      x: 1,
       y: -3 - 4 * slump,
-      tilt: -0.1 * slump + 0.04 * sway,
+      tilt: -0.04 * slump + 0.04 * sway,
       body: {
         nod: 6 * slump,
         squash: 0.06 * slump - 0.03 * shrug,
@@ -407,23 +413,21 @@ export const thought: SceneMaker = (m) => {
     cloud.add(dot)
     return dot
   })
-  const trail = [
-    [26, 78, 24, 5],
-    [16, 68, 38, 3.2],
-  ].map(([x, y, z, r]) => put(m.softPart(ball(r), TINT.paper), x, y, z))
-  // The first of these sits just clear of the head.
-  trail[1].visible = false
-  group.add(cloud, ...trail)
+  const bubble = m.softPart(ball(5), TINT.paper)
+  group.add(airborne(cloud), airborne(bubble))
   return {
     group,
-    view: { turn: 0, tilt: 5, focus: [8, 64, 0], units: STEADY },
+    view: { turn: 0, tilt: 5, focus: [25, 69, 0], units: STEADY },
     at(t) {
       dots.forEach((d, i) => {
         d.position.y = 4 * Math.max(0, wave(t, 1.5, -i * 0.2)) ** 2
       })
-      cloud.position.y = 105 + 1.2 * Math.sin(t * 1.5)
+      // Both float clear of the head, and of each other.
+      const x = Math.max(50, m.beside(1, 118, 26, 17, 7))
+      put(cloud, x, 118 + 1.2 * Math.sin(t * 1.5), 8)
       cloud.rotation.y = 0.1 * Math.sin(t * 0.8)
-      put(trail[0], 47, 80 + 1.5 * Math.sin(t * 1.5 - 0.8), 10)
+      const near = Math.max(x - 4, m.beside(1, 88, 5, 5, 10))
+      put(bubble, near, 88 + Math.sin(t * 1.5 - 0.8), 8)
       return {
         body: {
           la: -66,
@@ -455,18 +459,19 @@ export const dozing: SceneMaker = (m) => {
       [c, d],
     ])
       o.add(strut(m, from, to, 3.6, TINT.paper))
-    group.add(o)
+    group.add(airborne(o))
     return { o, size }
   })
   return {
     group,
-    view: { turn: -8, tilt: 7, focus: [16, 57, 8], units: STEADY },
+    view: { turn: -8, tilt: 7, focus: [30, 64, 8], units: STEADY },
     at(t) {
       const breath = Math.sin(t * 1.35)
       // Both letters stay up the whole time and drift with the breathing.
       letters.forEach(({ o, size }, i) => {
         const drift = Math.sin(t * 1.35 - 0.7 - i * 0.9)
-        put(o, (i ? 77 : 53) + 2 * drift, (i ? 72 : 95) + 3 * drift, 14)
+        const x = Math.max(48, m.beside(1, 104, 17, 20, 9))
+        put(o, x + i * 30 + 2 * drift, (i ? 82 : 108) + 3 * drift, 14)
         o.rotation.set(0, 0.25 * drift, -0.12)
         o.scale.setScalar(size * (1 + 0.06 * drift))
       })

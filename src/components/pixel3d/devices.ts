@@ -2,6 +2,7 @@ import * as THREE from "three"
 import { hold, wave } from "./frames"
 import type { PixelModel } from "./model"
 import {
+  airborne,
   ball,
   box,
   cutout,
@@ -350,7 +351,7 @@ const phone =
     const made = icons.map((icon) => {
       const g = new THREE.Group()
       const badge = icon(m)
-      g.add(badge.body)
+      g.add(airborne(badge.body))
       group.add(g)
       return { g, badge }
     })
@@ -360,7 +361,7 @@ const phone =
       v3(x, y, z).applyMatrix4(body.matrix)
     return {
       group,
-      view: { turn: -8, tilt: 6, focus: [-3, 55, 10], units: STEADY },
+      view: { turn: -8, tilt: 6, focus: [-5, 64, 10], units: STEADY },
       at(t) {
         const p = t % SEND.loop
         const n = Math.floor(t / SEND.loop) % made.length
@@ -372,6 +373,8 @@ const phone =
         // One tap for each letter, then a longer press to send.
         const tap = typing ? Math.sin(Math.PI * clamp(q, 0, 1)) ** 2 : press
         const side = beat % 2 ? 1 : -1
+        // Wide bodies hold it further out, clear of their side.
+        body.position.x = clamp(m.beside(1, HELD.y, 5, 16, 4), HELD.x, 58)
         // The phone rocks in the paw with every tap, one side then the other.
         body.position.y = HELD.y - 0.9 * tap
         body.rotation.z = HELD.roll + (typing ? 0.05 * side : 0.03) * tap
@@ -414,16 +417,21 @@ const phone =
         const next = flip >= 0.5
         const shown = next ? (n + 1) % made.length : n
         const done = next ? 0 : clamp(p / SEND.typing, 0, 1)
+        // Up beside the top of the head, a bit smaller where ears are in the way.
+        let x = m.beside(-1, 112, 22, 19, 8)
+        const size = x < -64 ? 0.85 : 1
+        if (size < 1) x = m.beside(-1, 112, 19, 16, 6)
         made.forEach(({ g, badge }, i) => {
           g.visible = i === shown
           badge.fill?.(done)
           hover(
             g,
             t,
-            v3(-51, 95, 32),
+            v3(Math.min(-46, x), 112, 24),
             hold(p, 3, 3.25, 3.35, 3.8),
             Math.PI * (next ? flip - 1 : flip)
           )
+          g.scale.multiplyScalar(size)
         })
         return {
           body: {
@@ -493,7 +501,7 @@ const laptop =
     )
     const badge = icon(m)
     const float = new THREE.Group()
-    float.add(badge.body)
+    float.add(airborne(badge.body))
     group.add(lid, float)
 
     const rest = deck + 1.9
@@ -627,7 +635,7 @@ const laptop =
 
     return {
       group,
-      view: { turn: -30, tilt: 9, focus: [0, 50, 20], units: STEADY },
+      view: { turn: -30, tilt: 9, focus: [-6, 52, 20], units: STEADY },
       at(t) {
         // Reading keeps the other paw still on the edge of the keys.
         const l =
@@ -654,7 +662,7 @@ const laptop =
         const p = t % 6
         // The big cursor goes where the small one on the screen goes.
         const roam = job === "browse" ? 1 : 0
-        hover(float, t, v3(-49 + 3 * x * roam, 82 - 4 * y * roam, 48))
+        hover(float, t, v3(-56 + 3 * x * roam, 86 - 4 * y * roam, 48))
         badge.tap?.(onPad ? click : Math.max(l.push, r.push))
         if (job === "search" || job === "read") badge.fill?.((t / 3) % 1)
         const glance = hold(p, 0.35, 0.8, 1.3, 1.8)

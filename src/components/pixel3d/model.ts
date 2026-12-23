@@ -1027,6 +1027,26 @@ export class PixelModel {
     this.glow.visible = dark
   }
 
+  /**
+   * How far to the side something has to float to stay clear of the head,
+   * whatever its shape. `y` is the height of its middle, `w` and `h` are half
+   * its size, and `gap` is the space to leave.
+   */
+  beside(side: -1 | 1, y: number, w: number, h: number, gap: number) {
+    const { o, ground } = this
+    let far = 0
+    for (let dy = -h - gap; dy <= h + gap; dy += 2) {
+      const row = ground - (y + dy)
+      if (row <= o.y || row >= o.y + o.h) continue
+      const [l, r] = o.edges(row)
+      const edge = side < 0 ? 60 - l : r - 60
+      // Rounded corners let it nestle a little closer.
+      const past = Math.max(0, Math.abs(dy) - h) / gap
+      far = Math.max(far, edge + w + gap * Math.sqrt(1 - past * past))
+    }
+    return side * far
+  }
+
   setGaze(x: number, y: number) {
     this.gaze.set(x, y)
     this.faceBox.value.x = FACE_AT.x - 60 + x

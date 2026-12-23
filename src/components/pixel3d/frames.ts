@@ -45,12 +45,15 @@ export const reach = (
   aim: Reach["aim"] = [0.35, 0.8, 0.3],
   w = 1
 ): Reach => ({ w, phi, y, out, aim })
-/** A paw held up close in front, its arm tucked underneath. */
+/**
+ * A paw held up close in front, its arm tucked underneath. Any closer and its
+ * outline would sink into the body and break up.
+ */
 export const paw = (phi: number, y: number, w = 1): Reach => ({
   w,
   phi,
   y,
-  out: 11,
+  out: 25,
   aim: [0.45, 1, 0.1],
   from: Math.max(9, y - 9),
   root: phi + 30,

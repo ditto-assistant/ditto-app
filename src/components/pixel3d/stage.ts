@@ -72,6 +72,12 @@ export const put = <T extends THREE.Object3D>(
   return o
 }
 
+/** Something in the air, which would only smudge the head with its shadow. */
+export function airborne<T extends THREE.Object3D>(o: T) {
+  o.traverse((part) => (part.castShadow = false))
+  return o
+}
+
 /** Narrows a shape toward its top, the way a keycap or a stand is moulded. */
 export function taper(geo: THREE.BufferGeometry, amount: number) {
   geo.computeBoundingBox()
@@ -244,6 +250,8 @@ const SHOT = { units: 146, x: 3, y: 54 }
 /** Runs one Pixel through any number of scenes, building each when needed. */
 export class Stage {
   private readonly scenes = new Map<SceneMaker, Scene>()
+  /** Where things belong while they grow in. */
+  private readonly places = new Map<THREE.Object3D, THREE.Vector3>()
 
   constructor(readonly model: PixelModel) {}
 
@@ -275,8 +283,17 @@ export class Stage {
     const { model } = this
     const scene = make && this.scene(make)
     for (const s of this.scenes.values()) s.group.visible = s === scene
+    for (const [o, at] of this.places) o.position.copy(at)
+    this.places.clear()
     const act: Act = scene?.at(t, dt) ?? {}
-    scene?.group.scale.setScalar(Math.max(0.001, k))
+    const grown = Math.max(0.001, k)
+    scene?.group.scale.setScalar(grown)
+    // Everything grows where it belongs instead of out through the body.
+    if (scene && grown < 1)
+      for (const o of scene.group.children) {
+        this.places.set(o, o.position.clone())
+        o.position.divideScalar(grown)
+      }
     let f = frame({ ...base, ...act.body })
     if (from && k < 1) f = mixFrames(from, f, k)
     const ease = (to?: Touch) => to && { ...to, w: (to.w ?? 1) * k }
