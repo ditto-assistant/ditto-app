@@ -2,6 +2,11 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { binaryFor } = require("./code-providers.cjs");
+const {
+  detectCliProxy,
+  engineCliProxyCoverage,
+  sanitizeCliProxyStatus,
+} = require("./cliproxy.cjs");
 const { spawnLocalTask, cancelLocalTask } = require("./local-task.cjs");
 
 const PACKAGES = {
@@ -223,40 +228,50 @@ class EngineMaintenance {
     resolveBinary = binaryFor,
     run = runCommand,
     onStatus = () => {},
+    detectProxy = detectCliProxy,
   } = {}) {
     this.busy = busy;
     this.resolveBinary = resolveBinary;
     this.run = run;
     this.onStatus = onStatus;
+    this.detectProxy = detectProxy;
     this.active = null;
   }
   async status() {
-    const engines = await Promise.all(
-      Object.entries(NAMES).map(async ([id, name]) => {
-        const binary = id === "pi" ? null : this.resolveBinary(id);
-        const plan = updatePlan(id, binary);
-        let version =
-          id === "pi"
-            ? require("../../../package.json").dependencies["@earendil-works/pi-coding-agent"]
-            : null;
-        if (binary) {
-          try {
-            version = (await this.run(binary, ["--version"], { timeoutMs: 8000 })).slice(0, 180);
-          } catch {
-            /* Show installation status if version inspection fails. */
+    const [proxyDetection, rawEngines] = await Promise.all([
+      this.detectProxy().catch(() => null),
+      Promise.all(
+        Object.entries(NAMES).map(async ([id, name]) => {
+          const binary = id === "pi" ? null : this.resolveBinary(id);
+          const plan = updatePlan(id, binary);
+          let version =
+            id === "pi"
+              ? require("../../../package.json").dependencies["@earendil-works/pi-coding-agent"]
+              : null;
+          if (binary) {
+            try {
+              version = (await this.run(binary, ["--version"], { timeoutMs: 8000 })).slice(0, 180);
+            } catch {
+              /* Show installation status if version inspection fails. */
+            }
           }
-        }
-        return {
-          id,
-          name,
-          installed: id === "pi" || Boolean(binary),
-          version,
-          updatable: plan.supported,
-          detail: plan.detail,
-        };
-      }),
-    );
-    return { engines, updating: this.active, busy: this.busy() };
+          return {
+            id,
+            name,
+            installed: id === "pi" || Boolean(binary),
+            version,
+            updatable: plan.supported,
+            detail: plan.detail,
+          };
+        }),
+      ),
+    ]);
+    const cliproxy = sanitizeCliProxyStatus(proxyDetection);
+    const engines = rawEngines.map((engine) => ({
+      ...engine,
+      cliProxy: engineCliProxyCoverage(proxyDetection, engine.id),
+    }));
+    return { engines, cliproxy, updating: this.active, busy: this.busy() };
   }
   async update(provider) {
     if (!Object.hasOwn(NAMES, provider)) throw new Error("Unsupported coding engine.");

@@ -428,4 +428,38 @@ describe("BYOS chat launcher helpers", () => {
       project: "__ditto_chat__",
     })
   })
+
+  it("prefers cliproxy by default when local CLIProxy is available", () => {
+    const desk = host({
+      inventory: {
+        cliproxy: { available: true, models: ["claude-sonnet-4-5"] },
+        harnesses: [
+          {
+            id: "claude-code",
+            installed: true,
+            startable: true,
+            signedIn: false,
+            inference: ["cliproxy", "native", "router"],
+          },
+          {
+            id: "gemini",
+            installed: true,
+            startable: true,
+            signedIn: true,
+            inference: ["native"],
+          },
+        ],
+        projects: [],
+        defaultInference: "native",
+      },
+    })
+    expect(byosDefaultRoute(desk, "claude-code")).toBe("cliproxy")
+    expect(byosDefaultRoute(desk, "gemini")).toBe("native")
+    expect(byosMachineDefaults(desk)).toEqual({
+      harness: "claude-code",
+      inference: "cliproxy",
+      sessionMode: "chat",
+      project: "__ditto_chat__",
+    })
+  })
 })
