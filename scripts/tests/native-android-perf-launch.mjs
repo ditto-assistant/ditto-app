@@ -68,6 +68,8 @@ async function readPage(pid) {
   })
   try {
     return await new Promise((resolve, reject) => {
+      socket.once("error", reject)
+      socket.once("close", () => reject(new Error("DevTools socket closed")))
       socket.on("message", (raw) => {
         const reply = JSON.parse(raw)
         if (reply.id !== 1) return
@@ -99,14 +101,15 @@ async function launch(label, round, sample) {
   const memory = adb("shell", "dumpsys", "meminfo", pid)
   const page = await readPage(pid)
   const origin = page.timeOrigin - startedAt
+  const paintMs = (time) => (time === null ? null : Math.round(origin + time))
   return {
     label,
     round,
     sample,
     activityMs,
     navigationMs: Math.round(origin),
-    fcpMs: Math.round(origin + page.fcp),
-    lcpMs: Math.round(origin + page.lcp),
+    fcpMs: paintMs(page.fcp),
+    lcpMs: paintMs(page.lcp),
     longTaskMs: Math.round(page.longTaskMs),
     longTaskMax: Math.round(page.longTaskMax),
     pssMb: Math.round(Number(memory.match(/TOTAL PSS:\s+(\d+)/)?.[1]) / 1024),
@@ -149,9 +152,15 @@ for (const { label } of builds) {
     "longTaskMax",
     "pssMb",
   ]) {
-    const sorted = own.map((row) => row[key]).sort((a, b) => a - b)
-    summary[key] =
-      `${quantile(sorted, 0.5)} (${quantile(sorted, 0.25)}-${quantile(sorted, 0.75)})`
+    const sorted = own
+      .map((row) => row[key])
+      .filter((value) => value !== null)
+      .sort((a, b) => a - b)
+    const missing = own.length - sorted.length
+    summary[key] = sorted.length
+      ? `${quantile(sorted, 0.5)} (${quantile(sorted, 0.25)}-${quantile(sorted, 0.75)})`
+      : "none"
+    if (missing) summary[key] += `, ${missing} missing`
   }
   console.log(label, `n=${own.length}`, JSON.stringify(summary))
 }

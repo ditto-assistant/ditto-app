@@ -47,14 +47,23 @@ async function connect() {
   })
   let id = 0
   const pending = new Map()
+  let failure
+  const fail = (error) => {
+    failure ??= error
+    for (const { reject } of pending.values()) reject(failure)
+    pending.clear()
+  }
+  socket.on("error", fail)
+  socket.on("close", () => fail(new Error("DevTools socket closed")))
   socket.on("message", (raw) => {
     const reply = JSON.parse(raw)
-    pending.get(reply.id)?.(reply)
+    pending.get(reply.id)?.resolve(reply)
     pending.delete(reply.id)
   })
   const send = (method, params = {}) =>
-    new Promise((resolve) => {
-      pending.set(++id, resolve)
+    new Promise((resolve, reject) => {
+      if (failure) return reject(failure)
+      pending.set(++id, { resolve, reject })
       socket.send(JSON.stringify({ id, method, params }))
     })
   const evaluate = async (expression) => {
