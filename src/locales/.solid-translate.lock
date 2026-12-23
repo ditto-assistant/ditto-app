@@ -81473,6 +81473,18 @@
     "Open JSON attachments from signed links": {
       "hash": "299ff43238ce8868",
       "source": "Open JSON attachments from signed links"
+    },
+    "Find unavailable workflows": {
+      "hash": "7b5b45e50482f914",
+      "source": "Find unavailable workflows"
+    },
+    "Get a clear message when a workflow link is unavailable": {
+      "hash": "6d61f85a82077bdc",
+      "source": "Get a clear message when a workflow link is unavailable"
+    },
+    "Opening a scheduled-workflow link now looks up the workflow directly. If someone deleted it or it is not available in your account, Ditto explains why instead of silently returning to the list; missing scheduled runs also show a clear notice.": {
+      "hash": "80f45cb137c6a7da",
+      "source": "Opening a scheduled-workflow link now looks up the workflow directly. If someone deleted it or it is not available in your account, Ditto explains why instead of silently returning to the list; missing scheduled runs also show a clear notice."
     }
   }
 }
