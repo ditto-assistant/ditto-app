@@ -42,6 +42,12 @@ describe("Pixel at ease", () => {
     }
   })
 
+  it("closes its eyes to change expression, also between positions", () => {
+    for (let seed = 0; seed < 20; seed++)
+      for (let i = 0; i < SPELL * 2.5 * 30; i++)
+        expect(atEase(i / 30, seed / 10, SPELL).shut).toBeTypeOf("number")
+  })
+
   it("gives a list of Pixels a good mix", () => {
     const seen = new Map<string, number>()
     for (let i = 0; i < 200; i++) {

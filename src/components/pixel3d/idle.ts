@@ -406,6 +406,7 @@ export function atEase(now: number, seed: number, spell: number): AtEase {
   return {
     frame: glancing(between, clock, mix),
     mood: k < 0.5 ? last.mood : next.mood,
+    shut: k < 0.5 ? last.shut : next.shut,
   }
 }
 
