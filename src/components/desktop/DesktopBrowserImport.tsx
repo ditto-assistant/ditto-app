@@ -408,9 +408,12 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
       if (!res.ok) {
         const rawCode = res.code ?? null
         const isFileError = rawCode === "EPERM" || rawCode === "EACCES"
-        // Desktop builds before this check report the refused read as EPERM.
+        // Desktop builds without the Settings shortcut report the refused
+        // copy as a plain EPERM. Newer builds return a dedicated code.
         const code =
           rawCode === "EPERM" &&
+          !browserApi.openFilesAndFoldersSettings &&
+          res.error?.includes("copyfile") &&
           discovery()?.platform === "darwin" &&
           profile.browserId !== "safari"
             ? "browser_data_access_required"

@@ -1483,7 +1483,16 @@ test("macOS blocking another browser's folder asks for Files & Folders access, t
   fs.rmSync(path.join(profileDir, "Bookmarks-wal"));
   assert.deepEqual(fs.readdirSync(tempBaseDir), []);
 
+  // A refused write to our own temp folder is not a browser permission.
   blocked = () => false;
+  const { openSync } = fsImpl;
+  fsImpl.openSync = (p, flags, ...rest) => {
+    if (flags === "wx") throw Object.assign(new Error("EPERM"), { code: "EPERM" });
+    return openSync(p, flags, ...rest);
+  };
+  await assert.rejects(importer.importProfile(request), { code: "EPERM" });
+  fsImpl.openSync = openSync;
+
   const [allowed] = importer.discoverProfiles().profiles;
   assert.equal(allowed.requiresBrowserDataAccess, false);
   assert.equal(allowed.displayName, "Work Profile");

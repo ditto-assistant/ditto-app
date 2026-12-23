@@ -638,6 +638,10 @@ describe("DesktopBrowserImport", () => {
     "shows the permission steps instead of a raw error when an import returns %s",
     async (code) => {
       const mockApi = installMockLocalBrowser()
+      if (code === "EPERM") {
+        // Older desktop builds have no Settings shortcut or dedicated code.
+        delete window.dittoDesktop!.localBrowser!.openFilesAndFoldersSettings
+      }
       mockApi.runImport.mockResolvedValueOnce({
         ok: false,
         code,
@@ -653,6 +657,24 @@ describe("DesktopBrowserImport", () => {
       expect(mocks.toastError).not.toHaveBeenCalled()
     }
   )
+
+  it("shows a generic error, not permission steps, for an unrelated EPERM", async () => {
+    const mockApi = installMockLocalBrowser()
+    mockApi.runImport.mockResolvedValueOnce({
+      ok: false,
+      code: "EPERM",
+      error: "EPERM: operation not permitted, open '/Users/a/manifest'",
+    })
+    render(() => <DesktopBrowserImport />)
+    await fireEvent.click(
+      await screen.findByTestId("browser-import-consent-checkbox")
+    )
+    await fireEvent.click(screen.getByTestId("browser-import-start"))
+    expect(await screen.findByTestId("browser-import-error")).toHaveTextContent(
+      "Browser import did not complete. Try again."
+    )
+    expect(screen.queryByTestId("browser-import-access-guidance")).toBeNull()
+  })
 
   it("surfaces Full Disk Access guidance if runImport fails with full_disk_access_required", async () => {
     const mockApi = installMockLocalBrowser()

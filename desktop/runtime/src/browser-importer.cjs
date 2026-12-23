@@ -439,8 +439,15 @@ function tryChmodSync(target, mode) {
  * Copies bytes only. copyFileSync() on macOS also copies protected extended
  * attributes, which can fail with EPERM even when reading the file is allowed.
  */
-function copyFileData(srcFile, destFile, fsImpl) {
-  const src = fsImpl.openSync(srcFile, "r");
+function copyFileData(srcFile, destFile, browserName, fsImpl) {
+  let src;
+  try {
+    src = fsImpl.openSync(srcFile, "r");
+  } catch (err) {
+    // Only a refused source read means the browser's folder is blocked.
+    if (err?.code === "EPERM") throw createBrowserDataAccessError(browserName);
+    throw err;
+  }
   try {
     const dest = fsImpl.openSync(destFile, "wx", 0o600);
     try {
@@ -467,13 +474,12 @@ function copyFileWithSidecars(
   { platform = process.platform, fsImpl = fs } = {},
 ) {
   const copy = (src, dest) =>
-    platform === "darwin" ? copyFileData(src, dest, fsImpl) : fsImpl.copyFileSync(src, dest);
+    platform === "darwin"
+      ? copyFileData(src, dest, browserName, fsImpl)
+      : fsImpl.copyFileSync(src, dest);
   try {
     copy(srcFile, destFile);
   } catch (err) {
-    if (platform === "darwin" && err?.code === "EPERM") {
-      throw createBrowserDataAccessError(browserName);
-    }
     if (
       process.platform === "win32" &&
       (err?.code === "EBUSY" || err?.code === "EPERM" || err?.code === "EACCES")
@@ -497,9 +503,7 @@ function copyFileWithSidecars(
         tryChmodSync(sidecarDest, 0o600);
       }
     } catch (err) {
-      if (platform === "darwin" && err?.code === "EPERM") {
-        throw createBrowserDataAccessError(browserName);
-      }
+      if (err?.code === "browser_data_access_required") throw err;
       // Sidecar is optional.
     }
   }
