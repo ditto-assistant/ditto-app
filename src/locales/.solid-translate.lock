@@ -81405,6 +81405,42 @@
     "When you resume a chat, a document you already opened stays visible instead of the conversation covering it.": {
       "hash": "e7a96661d2697b4a",
       "source": "When you resume a chat, a document you already opened stays visible instead of the conversation covering it."
+    },
+    "Project folder missing. Publishing is unavailable.": {
+      "hash": "28996bb8513a1748",
+      "source": "Project folder missing. Publishing is unavailable."
+    },
+    "Run details now distinguish the scheduled time from the latest source check, helping you tell when a workflow's source may need attention. Recipe results also show bounded repeat batches.": {
+      "hash": "f470441fb4ca499a",
+      "source": "Run details now distinguish the scheduled time from the latest source check, helping you tell when a workflow's source may need attention. Recipe results also show bounded repeat batches."
+    },
+    "See when workflow sources may be out of date": {
+      "hash": "67a15eaba59fcd12",
+      "source": "See when workflow sources may be out of date"
+    },
+    "Source freshness unverified. Check when the source was last updated before relying on this result.": {
+      "hash": "8e72a5a1df19e179",
+      "source": "Source freshness unverified. Check when the source was last updated before relying on this result."
+    },
+    "Space: {{name}}": {
+      "hash": "8bcece8d1ee95374",
+      "source": "Space: {{name}}"
+    },
+    "Understand publishing in previews": {
+      "hash": "baeab2f3e0ad30e0",
+      "source": "Understand publishing in previews"
+    },
+    "Understand publishing limits in live previews": {
+      "hash": "3694bf9e7d227dd7",
+      "source": "Understand publishing limits in live previews"
+    },
+    "Understand workflow run details": {
+      "hash": "17624cefc59784e4",
+      "source": "Understand workflow run details"
+    },
+    "When you try to publish a file from a live preview, Ditto now explains why public publishing isn't available for that file type.": {
+      "hash": "a53b62f2fbcf365e",
+      "source": "When you try to publish a file from a live preview, Ditto now explains why public publishing isn't available for that file type."
     }
   }
 }
