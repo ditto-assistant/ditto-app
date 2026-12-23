@@ -23,11 +23,20 @@ import {
   Terminal,
   Trash2,
 } from "@/components/shell/AppIcons"
+import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import type {
   BittensorDiscordConnection,
   ConfirmResult,
   SigningCommands,
 } from "@/api/bittensorDiscord"
+import type { ChatAgent } from "@/api/chatAgents"
+import { normalizeKg } from "@/components/agents/agentMoveMerge"
+import {
+  companyGraphParentPath,
+  type GraphSwitcherGroup,
+  groupGraphSwitcherGraphs,
+} from "@/components/graphSwitcherGraphs"
+import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import {
   useBittensorDiscordConnections,
   useConfirmBittensorDiscordConnection,
@@ -53,6 +62,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { msg, T, useT } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { toUserFacingError } from "@/lib/errors"
+import { latestQueryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
 
 type WizardStep = "configure" | "sign" | "verify"
@@ -94,6 +104,151 @@ function formatShortTimestamp(iso?: string | null): string {
     hour: "numeric",
     minute: "2-digit",
   })
+}
+
+function spaceGroupLabel(
+  group: GraphSwitcherGroup,
+  t: ReturnType<typeof useT>
+): string {
+  switch (group.kind) {
+    case "main":
+      return t(msg("Personal Space"))
+    case "personal":
+      return t(msg("Your Spaces"))
+    case "shared":
+      return t(msg("Shared with me"))
+    case "subscribed":
+      return t(msg("Subscribed"))
+    default:
+      return group.label
+  }
+}
+
+function spaceOptionLabel(
+  graph: AccessibleKnowledgeGraph,
+  t: ReturnType<typeof useT>
+): string {
+  if (graph.isMain) return t(msg("Personal Space"))
+  const label = graph.name?.trim() || graph.alias
+  const parent = companyGraphParentPath(graph)
+  return parent ? `${parent} / ${label}` : label
+}
+
+function spaceSummaryLabel(
+  kgId: string,
+  graphs: readonly AccessibleKnowledgeGraph[],
+  t: ReturnType<typeof useT>
+): string {
+  const normalized = normalizeKg(kgId)
+  if (!normalized) return t(msg("Personal Space"))
+  const graph = graphs.find((g) => g.kgID === normalized)
+  if (!graph) return normalized
+  if (graph.isMain) return t(msg("Personal Space"))
+  const explicitName = graph.name?.trim()
+  if (!explicitName) return graph.alias
+  if (graph.isCompanyMain) return explicitName
+  if (graph.companyID) {
+    const company = graph.companyName?.trim() || graph.companySlug?.trim() || ""
+    const parent = companyGraphParentPath(graph)
+    return [company, parent, explicitName].filter(Boolean).join(" / ")
+  }
+  return explicitName
+}
+
+function normalizeAgentIdForSpace(
+  agentId: string | undefined | null,
+  kgId: string | undefined | null
+): string {
+  const trimmed = agentId?.trim() || "main"
+  const normalizedKg = normalizeKg(kgId)
+  if (normalizedKg && trimmed === `main:${normalizedKg}`) return "main"
+  return trimmed
+}
+
+function buildAgentOptions(
+  agents: readonly ChatAgent[] | undefined,
+  mainLabel: string,
+  kgId: string
+): Array<{ id: string; name: string }> {
+  const normalizedKg = normalizeKg(kgId)
+  const spaceMainId = normalizedKg ? `main:${normalizedKg}` : ""
+  const list = agents ?? []
+  const mainAgent = list.find(
+    (a) =>
+      a.status !== "archived" &&
+      a.status !== "deleted" &&
+      (a.kind === "main" ||
+        a.id === "main" ||
+        (spaceMainId !== "" && a.id === spaceMainId))
+  )
+  const base: Array<{ id: string; name: string }> = [
+    { id: "main", name: mainAgent?.name?.trim() || mainLabel },
+  ]
+  for (const a of list) {
+    if (
+      a.id &&
+      a.id !== "main" &&
+      a.id !== spaceMainId &&
+      a.kind !== "main" &&
+      a.status !== "archived" &&
+      a.status !== "deleted"
+    ) {
+      base.push({ id: a.id, name: a.name?.trim() || a.id })
+    }
+  }
+  return base
+}
+
+const SpaceSelect: Component<{
+  value: string
+  onChange: (kgId: string) => void
+  groups: GraphSwitcherGroup[]
+  graphs: readonly AccessibleKnowledgeGraph[]
+  testId?: string
+}> = (props) => {
+  const t = useT()
+  const normalizedValue = () => normalizeKg(props.value)
+  const hasValueInOptions = createMemo(() => {
+    const current = normalizedValue()
+    if (!current) return true
+    return props.groups.some((group) =>
+      group.items.some((graph) => graph.kgID === current)
+    )
+  })
+
+  return (
+    <select
+      value={normalizedValue()}
+      data-testid={props.testId}
+      onChange={(e) => props.onChange(normalizeKg(e.currentTarget.value))}
+      class="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+    >
+      <option value="" selected={normalizedValue() === ""}>
+        {t(msg("Personal Space"))}
+      </option>
+      <For each={props.groups}>
+        {(group) => (
+          <optgroup label={spaceGroupLabel(group, t)}>
+            <For each={group.items}>
+              {(graph) => (
+                <option
+                  value={graph.kgID}
+                  selected={graph.kgID === normalizedValue()}
+                >
+                  {spaceOptionLabel(graph, t)}
+                </option>
+              )}
+            </For>
+          </optgroup>
+        )}
+      </For>
+      <Show when={!hasValueInOptions()}>
+        <option value={normalizedValue()} selected>
+          {spaceSummaryLabel(normalizedValue(), props.graphs, t)}
+        </option>
+      </Show>
+    </select>
+  )
 }
 
 const CopyCommandBlock: Component<{
@@ -150,7 +305,9 @@ const CopyCommandBlock: Component<{
 
 const ConnectedSubnetCard: Component<{
   connection: BittensorDiscordConnection
-  agentOptions: Array<{ id: string; name: string }>
+  dialogOpen: boolean
+  accessibleGraphs: readonly AccessibleKnowledgeGraph[]
+  writableSpaceGroups: GraphSwitcherGroup[]
   onResumeChallenge: (conn: BittensorDiscordConnection) => void
 }> = (props) => {
   const t = useT()
@@ -159,8 +316,25 @@ const ConnectedSubnetCard: Component<{
   const testMut = useTestBittensorDiscordWebhook()
   const disconnectMut = useDisconnectBittensorDiscordConnection()
 
+  const connectionKg = () => normalizeKg(props.connection.kgId)
+  const connectionAgentsQuery = useChatAgents({
+    enabled: () => props.dialogOpen,
+    kg: connectionKg,
+    dittoAgentsOnly: true,
+  })
+  const connectionAgentOptions = createMemo(() =>
+    buildAgentOptions(
+      latestQueryData(connectionAgentsQuery)?.agents,
+      t(msg("Main Ditto")),
+      connectionKg()
+    )
+  )
+
   const [editing, setEditing] = createSignal(false)
-  const [agentId, setAgentId] = createSignal(props.connection.agentId || "main")
+  const [selectedKg, setSelectedKg] = createSignal(connectionKg())
+  const [agentId, setAgentId] = createSignal(
+    normalizeAgentIdForSpace(props.connection.agentId, props.connection.kgId)
+  )
   const [mentionRoleName, setMentionRoleName] = createSignal(
     props.connection.mentionRoleName || `SN${props.connection.netuid} Agent`
   )
@@ -181,8 +355,43 @@ const ConnectedSubnetCard: Component<{
   )
   const [cardError, setCardError] = createSignal<string | null>(null)
 
+  const editorAgentsQuery = useChatAgents({
+    enabled: () => props.dialogOpen && editing(),
+    kg: selectedKg,
+    dittoAgentsOnly: true,
+  })
+  const editorAgentOptions = createMemo(() =>
+    buildAgentOptions(
+      latestQueryData(editorAgentsQuery)?.agents,
+      t(msg("Main Ditto")),
+      selectedKg()
+    )
+  )
+  const hasSelectedEditorAgent = createMemo(() =>
+    editorAgentOptions().some((a) => a.id === agentId())
+  )
+
+  createEffect(
+    () => ({
+      active: editing(),
+      settled: editorAgentsQuery.isSuccess,
+      erroredOtherSpace:
+        editorAgentsQuery.isError && selectedKg() !== connectionKg(),
+      options: editorAgentOptions(),
+      current: agentId(),
+    }),
+    ({ active, settled, erroredOtherSpace, options, current }) => {
+      if (!active || (!settled && !erroredOtherSpace)) return
+      if (current !== "main" && !options.some((a) => a.id === current)) {
+        setAgentId("main")
+      }
+    }
+  )
+
   const openEditor = () => {
-    setAgentId(props.connection.agentId || "main")
+    const connKg = connectionKg()
+    setSelectedKg(connKg)
+    setAgentId(normalizeAgentIdForSpace(props.connection.agentId, connKg))
     setMentionRoleName(
       props.connection.mentionRoleName || `SN${props.connection.netuid} Agent`
     )
@@ -195,9 +404,22 @@ const ConnectedSubnetCard: Component<{
   }
 
   const agentLabel = createMemo(() => {
-    const id = props.connection.agentId || "main"
-    const match = props.agentOptions.find((a) => a.id === id)
-    return match ? match.name : id === "main" ? t(msg("Main Ditto")) : id
+    const rawId = props.connection.agentId || "main"
+    const lookupId = normalizeAgentIdForSpace(rawId, connectionKg())
+    const match = connectionAgentOptions().find((a) => a.id === lookupId)
+    return match
+      ? match.name
+      : lookupId === "main"
+        ? t(msg("Main Ditto"))
+        : rawId
+  })
+
+  const spaceLabel = createMemo(() => {
+    const kg = connectionKg()
+    if (!kg) return ""
+    const graph = props.accessibleGraphs.find((g) => g.kgID === kg)
+    if (graph?.isMain) return ""
+    return spaceSummaryLabel(kg, props.accessibleGraphs, t)
   })
 
   const health = () => props.connection.webhookHealth
@@ -215,6 +437,7 @@ const ConnectedSubnetCard: Component<{
 
   const handleSave = async (e: Event) => {
     e.preventDefault()
+    if (editorAgentsQuery.isPending || !hasSelectedEditorAgent()) return
     setCardError(null)
     const parsedDebounce = Number.parseInt(debounceMs(), 10)
     if (
@@ -230,6 +453,7 @@ const ConnectedSubnetCard: Component<{
         connectionId: props.connection.id,
         input: {
           agentId: agentId(),
+          kgId: normalizeKg(selectedKg()),
           mentionRoleName: mentionRoleName().trim(),
           onlyWhenMentioned: onlyWhenMentioned(),
           includeThreads: includeThreads(),
@@ -335,6 +559,18 @@ const ConnectedSubnetCard: Component<{
               <T>Agent:</T>{" "}
               <span class="font-medium text-foreground">{agentLabel()}</span>
             </span>
+            <Show when={spaceLabel()}>
+              {(label) => (
+                <span class="inline-flex items-center gap-1">
+                  <span>
+                    <T>Space</T>:
+                  </span>{" "}
+                  <Badge variant="outline" class="text-xs font-normal">
+                    {label()}
+                  </Badge>
+                </span>
+              )}
+            </Show>
             <Show when={props.connection.mentionRoleName}>
               <span class="inline-flex items-center gap-1">
                 <AtSign class="h-3 w-3" />
@@ -472,30 +708,53 @@ const ConnectedSubnetCard: Component<{
           <div class="grid gap-3 sm:grid-cols-2">
             <label class="space-y-1 text-xs">
               <span class="font-medium text-muted-foreground">
-                <T>Target Ditto agent</T>
+                <T>Space</T>
               </span>
-              <select
-                value={agentId()}
-                onChange={(e) => setAgentId(e.currentTarget.value)}
-                class="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-              >
-                <For each={props.agentOptions}>
-                  {(agent) => <option value={agent.id}>{agent.name}</option>}
-                </For>
-              </select>
+              <SpaceSelect
+                value={selectedKg()}
+                onChange={setSelectedKg}
+                groups={props.writableSpaceGroups}
+                graphs={props.accessibleGraphs}
+                testId={`bittensor-card-space-${props.connection.id}`}
+              />
             </label>
 
             <label class="space-y-1 text-xs">
               <span class="font-medium text-muted-foreground">
-                <T>Discord @mention role name</T>
+                <T>Target Ditto agent</T>
               </span>
-              <Input
-                value={mentionRoleName()}
-                onInput={(e) => setMentionRoleName(e.currentTarget.value)}
-                placeholder={`SN${props.connection.netuid} Agent`}
-              />
+              <select
+                value={agentId()}
+                data-testid={`bittensor-card-agent-${props.connection.id}`}
+                onChange={(e) => setAgentId(e.currentTarget.value)}
+                class="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              >
+                <For each={editorAgentOptions()}>
+                  {(agent) => (
+                    <option value={agent.id} selected={agent.id === agentId()}>
+                      {agent.name}
+                    </option>
+                  )}
+                </For>
+                <Show when={!hasSelectedEditorAgent()}>
+                  <option value={agentId()} selected>
+                    {agentId()}
+                  </option>
+                </Show>
+              </select>
             </label>
           </div>
+
+          <label class="block space-y-1 text-xs">
+            <span class="font-medium text-muted-foreground">
+              <T>Discord @mention role name</T>
+            </span>
+            <Input
+              value={mentionRoleName()}
+              onInput={(e) => setMentionRoleName(e.currentTarget.value)}
+              placeholder={`SN${props.connection.netuid} Agent`}
+            />
+          </label>
 
           <div class="grid gap-3 sm:grid-cols-3">
             <div class="flex items-center justify-between rounded-lg border border-border px-3 py-2">
@@ -555,7 +814,15 @@ const ConnectedSubnetCard: Component<{
             >
               <T>Cancel</T>
             </Button>
-            <Button type="submit" size="sm" disabled={updateMut.isPending}>
+            <Button
+              type="submit"
+              size="sm"
+              disabled={
+                updateMut.isPending ||
+                editorAgentsQuery.isPending ||
+                !hasSelectedEditorAgent()
+              }
+            >
               <Show when={updateMut.isPending}>
                 <Loader2 class="mr-1.5 h-3.5 w-3.5 animate-spin" />
               </Show>
@@ -579,23 +846,21 @@ export const BittensorDiscordDialog: Component<BittensorDiscordDialogProps> = (
   const connectionsData = useRetainedQueryData(connectionsQuery)
   const connections = createMemo(() => connectionsData()?.connections ?? [])
 
-  const chatAgentsQuery = useChatAgents({
-    enabled: () => props.open,
-    dittoAgentsOnly: true,
-  })
-  const chatAgentsData = useRetainedQueryData(chatAgentsQuery)
-  const agentOptions = createMemo(() => {
-    const base: Array<{ id: string; name: string }> = [
-      { id: "main", name: t(msg("Main Ditto")) },
-    ]
-    const list = chatAgentsData()?.agents ?? []
-    for (const a of list) {
-      if (a.id && a.id !== "main" && a.status !== "archived") {
-        base.push({ id: a.id, name: a.name || a.id })
-      }
-    }
-    return base
-  })
+  const accessibleGraphsQuery = useAccessibleKnowledgeGraphs()
+  const accessibleGraphsData = useRetainedQueryData(accessibleGraphsQuery)
+  const accessibleGraphs = createMemo(
+    () =>
+      accessibleGraphsData()?.knowledgeGraphs ??
+      latestQueryData(accessibleGraphsQuery)?.knowledgeGraphs ??
+      []
+  )
+  const writableSpaceGroups = createMemo(() =>
+    groupGraphSwitcherGraphs(
+      accessibleGraphs().filter(
+        (g) => g.canWrite && !g.isMain && normalizeKg(g.kgID) !== ""
+      )
+    )
+  )
 
   const startMut = useStartBittensorDiscordChallenge()
   const confirmMut = useConfirmBittensorDiscordConnection()
@@ -604,12 +869,44 @@ export const BittensorDiscordDialog: Component<BittensorDiscordDialogProps> = (
   const [showWizard, setShowWizard] = createSignal(false)
   const [step, setStep] = createSignal<WizardStep>("configure")
   const [netuidInput, setNetuidInput] = createSignal("118")
+  const [wizardKgId, setWizardKgId] = createSignal("")
   const [agentId, setAgentId] = createSignal("main")
   const [mentionRoleName, setMentionRoleName] = createSignal("")
   const [onlyWhenMentioned, setOnlyWhenMentioned] = createSignal(false)
   const [includeThreads, setIncludeThreads] = createSignal(true)
   const [debounceMs, setDebounceMs] = createSignal("1500")
   const [instructions, setInstructions] = createSignal("")
+
+  const wizardAgentsQuery = useChatAgents({
+    enabled: () => props.open,
+    kg: wizardKgId,
+    dittoAgentsOnly: true,
+  })
+  const wizardAgentOptions = createMemo(() =>
+    buildAgentOptions(
+      latestQueryData(wizardAgentsQuery)?.agents,
+      t(msg("Main Ditto")),
+      wizardKgId()
+    )
+  )
+  const hasSelectedWizardAgent = createMemo(() =>
+    wizardAgentOptions().some((a) => a.id === agentId())
+  )
+
+  createEffect(
+    () => ({
+      open: props.open,
+      settled: wizardAgentsQuery.isSuccess || wizardAgentsQuery.isError,
+      options: wizardAgentOptions(),
+      current: agentId(),
+    }),
+    ({ open, settled, options, current }) => {
+      if (!open || !settled) return
+      if (current !== "main" && !options.some((a) => a.id === current)) {
+        setAgentId("main")
+      }
+    }
+  )
 
   // Active challenge state
   const [activeConnectionId, setActiveConnectionId] = createSignal("")
@@ -732,6 +1029,7 @@ export const BittensorDiscordDialog: Component<BittensorDiscordDialogProps> = (
 
   const handleStartChallenge = async (e: Event) => {
     e.preventDefault()
+    if (wizardAgentsQuery.isPending || !hasSelectedWizardAgent()) return
     setWizardError(null)
     const parsedNetuid = Number.parseInt(netuidInput().trim(), 10)
     if (
@@ -752,9 +1050,11 @@ export const BittensorDiscordDialog: Component<BittensorDiscordDialogProps> = (
       return
     }
     try {
+      const selectedKg = normalizeKg(wizardKgId())
       const res = await startMut.mutate({
         netuid: parsedNetuid,
         agentId: agentId(),
+        ...(selectedKg ? { kgId: selectedKg } : {}),
         mentionRoleName: mentionRoleName().trim() || `SN${parsedNetuid} Agent`,
         onlyWhenMentioned: onlyWhenMentioned(),
         includeThreads: includeThreads(),
@@ -778,6 +1078,9 @@ export const BittensorDiscordDialog: Component<BittensorDiscordDialogProps> = (
     setActiveConnectionId(conn.id)
     setActiveNetuid(conn.netuid)
     setNetuidInput(String(conn.netuid))
+    const connKg = normalizeKg(conn.kgId)
+    setWizardKgId(connKg)
+    setAgentId(normalizeAgentIdForSpace(conn.agentId, connKg))
     setActiveRemark(conn.challengeRemark)
     setActiveExpiresAt(conn.challengeExpiresAt ?? "")
     setActiveCommands(conn.signingCommands ?? null)
@@ -808,6 +1111,8 @@ export const BittensorDiscordDialog: Component<BittensorDiscordDialogProps> = (
     setWizardError(null)
     setConfirmResult(null)
     setPolling(false)
+    setWizardKgId("")
+    setAgentId("main")
     setStep("configure")
     setShowWizard(true)
   }
@@ -874,7 +1179,9 @@ export const BittensorDiscordDialog: Component<BittensorDiscordDialogProps> = (
               {(conn) => (
                 <ConnectedSubnetCard
                   connection={conn}
-                  agentOptions={agentOptions()}
+                  dialogOpen={props.open}
+                  accessibleGraphs={accessibleGraphs()}
+                  writableSpaceGroups={writableSpaceGroups()}
                   onResumeChallenge={resumeChallenge}
                 />
               )}
@@ -960,25 +1267,6 @@ export const BittensorDiscordDialog: Component<BittensorDiscordDialogProps> = (
 
                 <label class="space-y-1 text-xs">
                   <span class="font-medium text-muted-foreground">
-                    <T>Ditto Agent to drive this channel</T>
-                  </span>
-                  <select
-                    value={agentId()}
-                    onChange={(e) => setAgentId(e.currentTarget.value)}
-                    class="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                  >
-                    <For each={agentOptions()}>
-                      {(agent) => (
-                        <option value={agent.id}>{agent.name}</option>
-                      )}
-                    </For>
-                  </select>
-                </label>
-              </div>
-
-              <div class="grid gap-3 sm:grid-cols-2">
-                <label class="space-y-1 text-xs">
-                  <span class="font-medium text-muted-foreground">
                     <T>Discord @mention role name</T>
                   </span>
                   <Input
@@ -987,20 +1275,63 @@ export const BittensorDiscordDialog: Component<BittensorDiscordDialogProps> = (
                     placeholder={defaultRolePlaceholder()}
                   />
                 </label>
+              </div>
+
+              <div class="grid gap-3 sm:grid-cols-2">
+                <label class="space-y-1 text-xs">
+                  <span class="font-medium text-muted-foreground">
+                    <T>Space</T>
+                  </span>
+                  <SpaceSelect
+                    value={wizardKgId()}
+                    onChange={setWizardKgId}
+                    groups={writableSpaceGroups()}
+                    graphs={accessibleGraphs()}
+                    testId="bittensor-wizard-space"
+                  />
+                </label>
 
                 <label class="space-y-1 text-xs">
                   <span class="font-medium text-muted-foreground">
-                    <T>Message batch debounce (ms)</T>
+                    <T>Ditto Agent to drive this channel</T>
                   </span>
-                  <Input
-                    type="number"
-                    min={0}
-                    max={10000}
-                    value={debounceMs()}
-                    onInput={(e) => setDebounceMs(e.currentTarget.value)}
-                  />
+                  <select
+                    value={agentId()}
+                    data-testid="bittensor-wizard-agent"
+                    onChange={(e) => setAgentId(e.currentTarget.value)}
+                    class="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  >
+                    <For each={wizardAgentOptions()}>
+                      {(agent) => (
+                        <option
+                          value={agent.id}
+                          selected={agent.id === agentId()}
+                        >
+                          {agent.name}
+                        </option>
+                      )}
+                    </For>
+                    <Show when={!hasSelectedWizardAgent()}>
+                      <option value={agentId()} selected>
+                        {agentId()}
+                      </option>
+                    </Show>
+                  </select>
                 </label>
               </div>
+
+              <label class="block space-y-1 text-xs sm:max-w-[calc(50%-0.375rem)]">
+                <span class="font-medium text-muted-foreground">
+                  <T>Message batch debounce (ms)</T>
+                </span>
+                <Input
+                  type="number"
+                  min={0}
+                  max={10000}
+                  value={debounceMs()}
+                  onInput={(e) => setDebounceMs(e.currentTarget.value)}
+                />
+              </label>
 
               <div class="grid gap-3 sm:grid-cols-2">
                 <div class="flex items-center justify-between rounded-lg border border-border px-3 py-2.5">
@@ -1053,7 +1384,11 @@ export const BittensorDiscordDialog: Component<BittensorDiscordDialogProps> = (
               <div class="flex justify-end">
                 <Button
                   type="submit"
-                  disabled={startMut.isPending}
+                  disabled={
+                    startMut.isPending ||
+                    wizardAgentsQuery.isPending ||
+                    !hasSelectedWizardAgent()
+                  }
                   class="gap-2"
                 >
                   <Show

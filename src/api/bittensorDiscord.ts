@@ -57,7 +57,11 @@ export const BittensorDiscordConnectionSchema = z.looseObject({
   webhookSignatureHeader: z.string().optional().default(""),
   webhookSignatureFormat: z.string().optional().default(""),
   agentId: z.string().optional().default("main"),
-  kgId: z.string().optional().default(""),
+  kgId: z
+    .string()
+    .nullable()
+    .optional()
+    .transform((v) => v ?? ""),
   mentionRoleName: z.string().optional().default(""),
   mentionRoleId: z.string().optional().default(""),
   mentionRoleColor: z.number().int().nullable().optional(),

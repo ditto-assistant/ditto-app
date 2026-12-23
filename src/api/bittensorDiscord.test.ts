@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest"
 import {
+  BittensorDiscordConnectionSchema,
   BittensorDiscordConnectionsListSchema,
   ConfirmResultSchema,
+  type StartBittensorDiscordChallengeInput,
   StartChallengeResultSchema,
+  type UpdateBittensorDiscordInput,
 } from "./bittensorDiscord"
 
 describe("bittensorDiscord API schemas", () => {
@@ -72,5 +75,37 @@ describe("bittensorDiscord API schemas", () => {
       connections: null,
     })
     expect(parsed.connections).toEqual([])
+  })
+
+  it("parses and preserves company Space kgId on connections and normalizes null/missing kgId to empty string", () => {
+    const companyConn = BittensorDiscordConnectionSchema.parse({
+      id: "conn-118",
+      netuid: 118,
+      status: "active",
+      agentId: "agent-sn118-org",
+      kgId: "app_subnet-f9fe90_u1",
+    })
+    expect(companyConn.kgId).toBe("app_subnet-f9fe90_u1")
+
+    const nullKgConn = BittensorDiscordConnectionSchema.parse({
+      id: "conn-119",
+      netuid: 119,
+      status: "active",
+      agentId: "main",
+      kgId: null,
+    })
+    expect(nullKgConn.kgId).toBe("")
+
+    const startInput: StartBittensorDiscordChallengeInput = {
+      netuid: 118,
+      agentId: "agent-sn118-org",
+      kgId: "app_subnet-f9fe90_u1",
+    }
+    const updateInput: UpdateBittensorDiscordInput = {
+      agentId: "agent-sn118-org",
+      kgId: "app_subnet-f9fe90_u1",
+    }
+    expect(startInput.kgId).toBe("app_subnet-f9fe90_u1")
+    expect(updateInput.kgId).toBe("app_subnet-f9fe90_u1")
   })
 })
