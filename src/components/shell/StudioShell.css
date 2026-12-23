@@ -1,3 +1,15 @@
+/* These change on every pointer move of a sidebar drag. Each is only read by
+   the element that sets it, so they must not inherit: an inherited property
+   restyles every element below it, which here is the whole page. */
+@property --app-desktop-sidebar-width {
+  syntax: "*";
+  inherits: false;
+}
+@property --app-mobile-sidebar-drag-offset {
+  syntax: "*";
+  inherits: false;
+}
+
 /* Approved studio layout, using the application's actual navigation and data. */
 .studio-shell.product-shell {
   --app-bar-border: color-mix(in srgb, var(--app-ink) 15%, var(--app-line));

@@ -3715,7 +3715,9 @@ describe("Shell desktop sidebar", () => {
     await firePointer(stageDismiss, "pointerdown", 380, 1)
     await firePointer(stageDismiss, "pointermove", 320, 1)
     expect(shell).toHaveClass("is-mobile-sidebar-dragging")
-    expect(shell).toHaveStyle("--app-mobile-sidebar-drag-offset: -60px")
+    expect(document.getElementById("mobile-sidebar")).toHaveStyle(
+      "--app-mobile-sidebar-drag-offset: -60px"
+    )
 
     await firePointer(stageDismiss, "pointerup", 320, 1)
     expect(shell).not.toHaveClass("is-mobile-sidebar-open")
@@ -3745,7 +3747,9 @@ describe("Shell desktop sidebar", () => {
 
     expect(shell).toHaveClass("is-mobile-sidebar-open")
     expect(shell).not.toHaveClass("is-mobile-sidebar-dragging")
-    expect(shell).toHaveStyle("--app-mobile-sidebar-drag-offset: 0px")
+    expect(document.getElementById("mobile-sidebar")).toHaveStyle(
+      "--app-mobile-sidebar-drag-offset: 0px"
+    )
     expect(
       screen.getByRole("dialog", {
         name: "App menu",
@@ -3768,10 +3772,14 @@ describe("Shell desktop sidebar", () => {
         const dismiss = screen.getByTestId("sidebar-stage-dismiss")
         await firePointer(dismiss, "pointerdown", 380, attempt + 20)
         await firePointer(dismiss, "pointermove", 260, attempt + 20)
-        expect(shell).toHaveStyle("--app-mobile-sidebar-drag-offset: -120px")
+        expect(document.getElementById("mobile-sidebar")).toHaveStyle(
+          "--app-mobile-sidebar-drag-offset: -120px"
+        )
         await firePointer(dismiss, interruption, 260, attempt + 20)
         expect(shell).not.toHaveClass("is-mobile-sidebar-dragging")
-        expect(shell).toHaveStyle("--app-mobile-sidebar-drag-offset: 0px")
+        expect(document.getElementById("mobile-sidebar")).toHaveStyle(
+          "--app-mobile-sidebar-drag-offset: 0px"
+        )
         await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
       }
     }
@@ -3791,7 +3799,9 @@ describe("Shell desktop sidebar", () => {
     await firePointer(dismiss, "lostpointercapture", 360, 42)
     expect(shell).toHaveClass("is-mobile-sidebar-open")
     expect(shell).not.toHaveClass("is-mobile-sidebar-dragging")
-    expect(shell).toHaveStyle("--app-mobile-sidebar-drag-offset: 0px")
+    expect(document.getElementById("mobile-sidebar")).toHaveStyle(
+      "--app-mobile-sidebar-drag-offset: 0px"
+    )
     await fireEvent.click(dismiss)
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     expect(screen.getByRole("main")).toBe(main)
