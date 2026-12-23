@@ -12,6 +12,7 @@ import {
   staticImageRoute,
 } from "./scripts/build/app-navigation"
 import { bucketSelectorListsPlugin } from "./scripts/build/bucket-selector-lists"
+import { splitLargeAssetPlugin } from "./scripts/build/split-large-asset"
 import { VitePWA } from "vite-plugin-pwa"
 import solidPlugin from "@solidjs/vite-plugin"
 import { loadEnv, type Plugin } from "vite"
@@ -267,6 +268,7 @@ export default defineConfig(({ mode }) => ({
     },
     !isSimulator && dropSimulatorAssets(),
     mode === "production" && !isSimulator && apiPreconnectPlugin(),
+    splitLargeAssetPlugin(),
     tailwindcss(),
     // Dev-server-only devtools (both plugins are `apply: "serve"`): solid-pulse
     // mounts the agent bridge at /__pulse; solid-grab injects data-solid-source
