@@ -81453,6 +81453,26 @@
     "View the active Space in chat": {
       "hash": "044f3e2395b42d79",
       "source": "View the active Space in chat"
+    },
+    "JSON attachments now keep their file type when sent, and Ditto can open signed JSON links even when file metadata is missing.": {
+      "hash": "82c5996cb7f38cb5",
+      "source": "JSON attachments now keep their file type when sent, and Ditto can open signed JSON links even when file metadata is missing."
+    },
+    "JSON file": {
+      "hash": "125829d7b5018f2f",
+      "source": "JSON file"
+    },
+    "JSON File": {
+      "hash": "e3dfb4e0daff18f4",
+      "source": "JSON File"
+    },
+    "Keep JSON files intact in chat": {
+      "hash": "bae5853c2eac5ae4",
+      "source": "Keep JSON files intact in chat"
+    },
+    "Open JSON attachments from signed links": {
+      "hash": "299ff43238ce8868",
+      "source": "Open JSON attachments from signed links"
     }
   }
 }
