@@ -66,7 +66,7 @@ describe("harness catalog", () => {
 
 describe("billingModeLabel", () => {
   it("humanizes known raw billing modes", () => {
-    expect(billingModeLabel("ditto_tokens")).toBe("Ditto tokens")
+    expect(billingModeLabel("ditto_tokens")).toBe("Ditto credits")
     expect(billingModeLabel("byok_openrouter")).toBe("Your OpenRouter key")
   })
 
@@ -96,16 +96,16 @@ describe("billingLabelForHarness", () => {
 
   it("humanizes the billingMode for Ditto Code / unknown / absent harness", () => {
     expect(billingLabelForHarness(HARNESS_DITTO_CODE, "ditto_tokens")).toBe(
-      "Ditto tokens"
+      "Ditto credits"
     )
     expect(billingLabelForHarness(HARNESS_DITTO_CODE, "byok_openrouter")).toBe(
       "Your OpenRouter key"
     )
     expect(billingLabelForHarness(undefined, "ditto_tokens")).toBe(
-      "Ditto tokens"
+      "Ditto credits"
     )
     expect(billingLabelForHarness("nonsense", "ditto_tokens")).toBe(
-      "Ditto tokens"
+      "Ditto credits"
     )
     expect(billingLabelForHarness(HARNESS_DITTO_CODE, undefined)).toBe("")
   })

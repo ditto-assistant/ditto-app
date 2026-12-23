@@ -2,6 +2,8 @@ import { z } from "zod"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import type { Result } from "@/types/common"
+import { type SendEdits, SendPresentationSchema } from "./sendPresentation"
+import { StandingApprovalStatusSchema } from "./standingApprovals"
 
 const resolveComposioAssetURL = (url: string): string =>
   url.startsWith("/") ? `${getAPIBaseURL()}${url}` : url
@@ -41,10 +43,13 @@ export const ComposioCatalogSortSchema = z.enum([
 export type ComposioCatalogSort = z.infer<typeof ComposioCatalogSortSchema>
 
 export const ComposioConnectionSchema = z.object({
+  needsReconnect: z.boolean().optional(),
   id: z.string(),
   status: ComposioConnectedAccountStatusSchema,
   alias: z.string(),
   label: z.string().optional(),
+  // The account app actions use when they do not name one.
+  isDefault: z.boolean().optional(),
   identity: z
     .object({
       email: z.string().default(""),
@@ -56,6 +61,11 @@ export const ComposioConnectionSchema = z.object({
 export type ComposioConnection = z.infer<typeof ComposioConnectionSchema>
 
 export const ComposioAppSchema = z.object({
+  setupInstructions: z.string().optional(),
+  recommendationReason: z
+    .enum(["mentioned", "workflow"])
+    .optional()
+    .catch(undefined),
   slug: z.string(),
   name: z.string(),
   description: z.string(),
@@ -135,6 +145,10 @@ export const ComposioActionProposalResponseSchema = z.object({
   expiresAt: z.string(),
   executedAt: z.string().optional(),
   createdAt: z.string(),
+  /** A held Gmail, Outlook or Slack send, described in words (DITTO-2469). */
+  presentation: SendPresentationSchema.nullish().catch(undefined),
+  /** Narrow standing approval eligibility or active grant metadata. */
+  standingApproval: StandingApprovalStatusSchema.nullish().catch(undefined),
 })
 
 export type ComposioActionProposalResponse = z.infer<
@@ -143,6 +157,8 @@ export type ComposioActionProposalResponse = z.infer<
 
 export interface ComposioAppsParams {
   query?: string
+  /** Restrict the page to an explicit set of app slugs (curated bundles). */
+  slugs?: string[]
   status?: ComposioAppConnectionStatus
   category?: string
   featured?: boolean
@@ -173,6 +189,8 @@ export function listComposioApps(
   const category = params.category?.trim()
 
   if (query) queryParams.set("query", query)
+  const slugs = params.slugs?.map((slug) => slug.trim()).filter(Boolean)
+  if (slugs?.length) queryParams.set("slugs", slugs.join(","))
   if (params.status) queryParams.set("status", params.status)
   if (category) queryParams.set("category", category)
   if (params.featured) queryParams.set("featured", "true")
@@ -197,6 +215,30 @@ export function connectComposioApp(
       method: "POST",
       body: request.alias ? { alias: request.alias } : {},
     }
+  )
+}
+
+export function reconnectComposioConnection(
+  userId: string,
+  slug: string,
+  connectionId: string
+): Promise<Result<ComposioConnectResponse>> {
+  return fetchDittoAPI(
+    `${appBase(userId, slug)}/connections/${encodeURIComponent(connectionId)}/reconnect`,
+    ComposioConnectResponseSchema,
+    { method: "POST" }
+  )
+}
+
+export function checkComposioConnection(
+  userId: string,
+  slug: string,
+  connectionId: string
+) {
+  return fetchDittoAPI(
+    `${appBase(userId, slug)}/connections/${encodeURIComponent(connectionId)}/check`,
+    z.object({ status: z.enum(["valid", "reconnect_required"]) }),
+    { method: "POST" }
   )
 }
 
@@ -225,6 +267,18 @@ export function updateComposioConnectionAlias(
   )
 }
 
+export function setComposioDefaultConnection(
+  userId: string,
+  slug: string,
+  connectionId: string
+): Promise<Result<ComposioUpdateConnectionResponse>> {
+  return fetchDittoAPI(
+    `${appBase(userId, slug)}/connections/${encodeURIComponent(connectionId)}/default`,
+    ComposioUpdateConnectionResponseSchema,
+    { method: "PUT", body: {} }
+  )
+}
+
 export function getComposioActionProposal(
   userId: string,
   proposalId: string
@@ -235,14 +289,46 @@ export function getComposioActionProposal(
   )
 }
 
+/**
+ * Runs the held action. `edits` (a send's presentation lists what may
+ * change) replaces only those fields; the server validates them against the
+ * stored call before anything runs and runs the result once.
+ */
 export function approveComposioActionProposal(
   userId: string,
-  proposalId: string
+  proposalId: string,
+  edits?: SendEdits,
+  draftVersion?: string
 ): Promise<Result<ComposioActionProposalResponse>> {
+  const body: { edits?: SendEdits; draftVersion?: string } = {}
+  if (edits && Object.keys(edits).length > 0) body.edits = edits
+  // A Gmail send-draft card names the draft version it showed, so the server
+  // sends only that reviewed content.
+  if (draftVersion) body.draftVersion = draftVersion
   return fetchDittoAPI(
     `${actionBase(userId, proposalId)}/approve`,
     ComposioActionProposalResponseSchema,
-    { method: "POST", body: {} }
+    { method: "POST", body }
+  )
+}
+
+/**
+ * Updates a held GMAIL_SEND_DRAFT proposal's underlying Gmail draft in place
+ * without sending it. The proposal remains pending and still requires a
+ * separate approve call to send.
+ */
+export function editComposioActionDraft(
+  userId: string,
+  proposalId: string,
+  edits: SendEdits
+): Promise<Result<ComposioActionProposalResponse>> {
+  return fetchDittoAPI(
+    `${actionBase(userId, proposalId)}/edit-draft`,
+    ComposioActionProposalResponseSchema,
+    {
+      method: "POST",
+      body: { edits },
+    }
   )
 }
 
@@ -263,14 +349,51 @@ export const ComposioConnectionCompletionSchema = z.object({
   reused: z.boolean(),
 })
 
-export function completeComposioConnection(
+export const ComposioConnectionCancelSchema = z.object({
+  connectedAccountId: z.string(),
+  status: z.enum(["cancelled", "active", "finished"]),
+})
+
+export function cancelPendingComposioConnection(
   userId: string,
   slug: string,
   connectionId: string
 ) {
   return fetchDittoAPI(
-    `${appBase(userId, slug)}/connections/${encodeURIComponent(connectionId)}/complete`,
+    `${appBase(userId, slug)}/connections/${encodeURIComponent(connectionId)}/cancel`,
+    ComposioConnectionCancelSchema,
+    { method: "POST" }
+  )
+}
+
+export function completeComposioConnection(
+  userId: string,
+  slug: string,
+  connectionId: string,
+  replyTarget?: ComposioReplyTarget,
+  scan?: "yes"
+) {
+  const query = replyTarget
+    ? "?" +
+      new URLSearchParams({
+        replyThreadId: replyTarget.threadId,
+        replyKG: replyTarget.kgID,
+        ...(slug === "googlecalendar" && scan ? { calendarScan: scan } : {}),
+        ...(slug === "gmail" && (scan || replyTarget.gmailScan)
+          ? { gmailScan: scan ?? replyTarget.gmailScan }
+          : {}),
+      }).toString()
+    : ""
+  return fetchDittoAPI(
+    `${appBase(userId, slug)}/connections/${encodeURIComponent(connectionId)}/complete${query}`,
     ComposioConnectionCompletionSchema,
     { method: "POST" }
   )
+}
+
+/** Immutable chat destination captured before starting hosted authorization. */
+export interface ComposioReplyTarget {
+  gmailScan?: "yes" | "skip"
+  threadId: string
+  kgID: string
 }

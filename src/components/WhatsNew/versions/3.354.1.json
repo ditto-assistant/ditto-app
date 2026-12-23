@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Return to your code review smoothly",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep your place in pull request reviews",
+          "description": "Pull request evidence now preserves focus more reliably, and returning to your inbox no longer disrupts the review."
+        }
+      ]
+    }
+  ]
+}

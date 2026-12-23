@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep composer controls clear",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See reply previews at a glance",
+          "description": "Reply previews now use the full composer width, and audio controls no longer overlap the message bar."
+        }
+      ]
+    }
+  ]
+}

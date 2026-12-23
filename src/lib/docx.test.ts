@@ -160,6 +160,55 @@ describe("parseDocx", () => {
     ).toThrow(/Macro-enabled/)
   })
 
+  it.each(["1", "true", "on"])(
+    "respects enforced document protection (%s) with alternate XML prefixes",
+    (enforcement) => {
+      const bytes = fixture({
+        "word/settings.xml": strToU8(
+          `<x:settings xmlns:x="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><x:documentProtection x:edit="readOnly" x:enforcement="${enforcement}"/></x:settings>`
+        ),
+      })
+      expect(parseDocx(bytes).editable).toBe(false)
+      expect(() => editDocxParagraphs(bytes, [])).toThrow(/protection/)
+    }
+  )
+  it.each(["0", "false", "off"])(
+    "allows editing when document protection is disabled (%s)",
+    (enforcement) => {
+      const bytes = fixture({
+        "word/settings.xml": strToU8(
+          `<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:documentProtection w:edit="readOnly" w:enforcement="${enforcement}"/></w:settings>`
+        ),
+      })
+      expect(parseDocx(bytes).editable).toBe(true)
+    }
+  )
+
+  it.each([
+    '<x:writeProtection x:hash="9oN7nWkCAyEZib1RomSJTjmPpCY="/>',
+    '<x:writeProtection x:hashValue="9oN7nWkCAyEZib1RomSJTjmPpCY="/>',
+    "<x:writeProtection/>",
+  ])("keeps write-protected documents view-only (%s)", (protection) => {
+    const bytes = fixture({
+      "word/settings.xml": strToU8(
+        `<x:settings xmlns:x="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${protection}</x:settings>`
+      ),
+    })
+    const model = parseDocx(bytes)
+    expect(model.editable).toBe(false)
+    expect(model.editLimitation).toMatch(/write protection/)
+    expect(() => editDocxParagraphs(bytes, [])).toThrow(/protection/)
+  })
+
+  it("allows a recommendation-only writeProtection setting", () => {
+    const bytes = fixture({
+      "word/settings.xml": strToU8(
+        '<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:writeProtection w:recommended="true"/></w:settings>'
+      ),
+    })
+    expect(parseDocx(bytes).editable).toBe(true)
+  })
+
   it("makes unsupported complex content explicitly view-only", () => {
     const tracked = documentXml
       .replace("<w:body>", "<w:body><w:ins>")
@@ -223,5 +272,262 @@ describe("validateDocxFilename", () => {
       /Macro-enabled/
     )
     expect(validateDocxFilename({ name: "safe.docx", type: "" })).toBe("")
+  })
+})
+
+it("opens malformed optional Word settings conservatively as view-only", () => {
+  const result = parseDocx(
+    fixture({ "word/settings.xml": strToU8("<w:settings><broken>") })
+  )
+  expect(result.plainText).toContain("Quarterly Report")
+  expect(result.editable).toBe(false)
+  expect(result.editLimitation).toContain("unreadable editing protection")
+  expect(result.warnings.join(" ")).toContain("settings could not be read")
+})
+
+it.each([
+  ["external", "https://example.com/guide"],
+  ["unsafe", undefined],
+  ["internal", undefined],
+])("preserves nested wrapper hyperlink metadata safely: %s", (kind, href) => {
+  const rels =
+    kind === "unsafe"
+      ? relationships.replace(
+          "https://example.com/guide",
+          "javascript:alert(1)"
+        )
+      : kind === "internal"
+        ? relationships.replace('TargetMode="External"', "")
+        : relationships
+  const xml = documentXml.replace(
+    /<w:body>[\s\S]*<\/w:body>/,
+    `<w:body><w:p><w:r><w:t>Before </w:t></w:r><w:sdt><w:sdtContent><w:hyperlink r:id="rLink"><w:r><w:t>guide</w:t></w:r></w:hyperlink></w:sdtContent></w:sdt><w:r><w:t> after</w:t></w:r></w:p></w:body>`
+  )
+  const model = parseDocx(
+    fixture({ "word/_rels/document.xml.rels": strToU8(rels) }, xml)
+  )
+  const block = model.blocks[0]
+  if (block.type !== "paragraph") throw new Error("Expected paragraph")
+  expect(block.paragraph.text).toBe("Before guide after")
+  expect(block.paragraph.runs).toHaveLength(3)
+  expect(block.paragraph.runs[1]).toEqual({
+    text: "guide",
+    bold: false,
+    italic: false,
+    underline: false,
+    ...(href ? { href } : {}),
+  })
+  expect(model.editable).toBe(false)
+})
+
+it("renders only the supported fallback of alternate inline content", () => {
+  const xml = documentXml
+    .replace(
+      /<w:body>[\s\S]*<\/w:body>/,
+      `<w:body><w:p><w:r><w:t>Before </w:t></w:r><mc:AlternateContent><mc:Choice Requires="w14"><w:r><w:t>new</w:t></w:r></mc:Choice><mc:Fallback><w:r><w:t>old</w:t></w:r></mc:Fallback></mc:AlternateContent><w:r><w:t> after</w:t></w:r></w:p></w:body>`
+    )
+    .replace(
+      "<w:document ",
+      '<w:document xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" '
+    )
+  const model = parseDocx(fixture({}, xml))
+  const block = model.blocks[0]
+  if (block.type !== "paragraph") throw new Error("Expected paragraph")
+  expect(block.paragraph.text).toBe("Before old after")
+  expect(block.paragraph.editable).toBe(false)
+})
+
+it("imports an AlternateContent image from its VML fallback", () => {
+  const xml = documentXml
+    .replace(
+      /<w:body>[\s\S]*<\/w:body>/,
+      `<w:body><w:p><mc:AlternateContent><mc:Choice Requires="w14"><w:r><w:drawing><wp:docPr descr="Logo"/><a:blip r:embed="rImage"/></w:drawing></w:r></mc:Choice><mc:Fallback><w:r><w:pict><v:shape alt="Logo"><v:imagedata r:id="rImage"/></v:shape></w:pict></w:r></mc:Fallback></mc:AlternateContent></w:p></w:body>`
+    )
+    .replace(
+      "<w:document ",
+      '<w:document xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:v="urn:schemas-microsoft-com:vml" '
+    )
+  const model = parseDocx(fixture({}, xml))
+  const block = model.blocks[0]
+  if (block.type !== "paragraph") throw new Error("Expected paragraph")
+  expect(block.paragraph.image?.dataUrl).toMatch(/^data:image\/png;base64,/)
+  expect(block.paragraph.image?.alt).toBe("Logo")
+  expect(block.paragraph.editable).toBe(false)
+})
+
+it("does not import an unsupported AlternateContent choice without an image fallback", () => {
+  const xml = documentXml
+    .replace(
+      /<w:body>[\s\S]*<\/w:body>/,
+      `<w:body><w:p><mc:AlternateContent><mc:Choice Requires="w14"><w:r><w:drawing><a:blip r:embed="rImage"/></w:drawing></w:r></mc:Choice><mc:Fallback><w:r><w:t>No image fallback</w:t></w:r></mc:Fallback></mc:AlternateContent></w:p></w:body>`
+    )
+    .replace(
+      "<w:document ",
+      '<w:document xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" '
+    )
+  const model = parseDocx(fixture({}, xml))
+  const block = model.blocks[0]
+  if (block.type !== "paragraph") throw new Error("Expected paragraph")
+  expect(block.paragraph.text).toBe("No image fallback")
+  expect(block.paragraph.image).toBeUndefined()
+})
+
+it("iteratively traverses nested inline wrappers", () => {
+  const depth = 256
+  const xml = documentXml.replace(
+    /<w:body>[\s\S]*<\/w:body>/,
+    `<w:body><w:p>${"<w:smartTag>".repeat(depth)}<w:r><w:t>Deep text</w:t></w:r>${"</w:smartTag>".repeat(depth)}</w:p></w:body>`
+  )
+  const model = parseDocx(zipSync(unzipSync(fixture({}, xml)), { level: 0 }))
+  const block = model.blocks[0]
+  expect(block.type === "paragraph" && block.paragraph.text).toBe("Deep text")
+})
+
+it("rejects XML nesting beyond the safe parser depth with a domain error", () => {
+  const depth = 2_000
+  const xml = documentXml.replace(
+    /<w:body>[\s\S]*<\/w:body>/,
+    `<w:body><w:p>${"<w:smartTag>".repeat(depth)}<w:r><w:t>Deep text</w:t></w:r>${"</w:smartTag>".repeat(depth)}</w:p></w:body>`
+  )
+  const bytes = zipSync(unzipSync(fixture({}, xml)), { level: 0 })
+  expect(() => parseDocx(bytes)).toThrow(DocxValidationError)
+  expect(() => parseDocx(bytes)).toThrow(/nested XML/)
+})
+
+describe("real-world OOXML compatibility and hardening", () => {
+  it("accepts ZIP directory entries while rejecting traversal directory entries", () => {
+    const withDir = fixture({ "word/": new Uint8Array(0) })
+    expect(parseDocx(withDir).plainText).toContain("Quarterly Report")
+
+    const badDir = fixture({ "../word/": new Uint8Array(0) })
+    expect(() => parseDocx(badDir)).toThrow(/Unsafe DOCX package path/)
+  })
+
+  it("allows clean chart workbooks under word/embeddings/ but rejects macro workbooks and OLE binaries", () => {
+    const cleanWorkbook = zipSync({
+      "[Content_Types].xml": strToU8(
+        '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/></Types>'
+      ),
+      "xl/workbook.xml": strToU8("<workbook/>"),
+    })
+    const withChartWorkbook = fixture({
+      "word/embeddings/Microsoft_Excel_Worksheet1.xlsx": cleanWorkbook,
+    })
+    expect(parseDocx(withChartWorkbook).plainText).toContain("Quarterly Report")
+
+    const macroWorkbook = zipSync({
+      "[Content_Types].xml": strToU8(
+        '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/xl/workbook.xml" ContentType="application/vnd.ms-excel.sheet.macroEnabled.main+xml"/></Types>'
+      ),
+      "xl/vbaProject.bin": new Uint8Array([1, 2, 3]),
+    })
+    expect(() =>
+      parseDocx(
+        fixture({
+          "word/embeddings/Microsoft_Excel_Worksheet1.xlsx": macroWorkbook,
+        })
+      )
+    ).toThrow(/Macro-enabled/)
+
+    const withOleBin = fixture({
+      "word/embeddings/oleObject1.bin": new Uint8Array([1, 2, 3, 4]),
+    })
+    expect(() => parseDocx(withOleBin)).toThrow(/Macro-enabled and embedded/)
+
+    const withLegacyXls = fixture({
+      "word/embeddings/legacy.xls": new Uint8Array([0xd0, 0xcf, 0x11, 0xe0]),
+    })
+    expect(() => parseDocx(withLegacyXls)).toThrow(/Macro-enabled and embedded/)
+
+    const withZipDisguisedAsCsv = fixture({
+      "word/embeddings/fake.csv": macroWorkbook,
+    })
+    expect(() => parseDocx(withZipDisguisedAsCsv)).toThrow(
+      /Macro-enabled and embedded/
+    )
+  })
+
+  it("skips embedded SVG images safely instead of rejecting the entire document", () => {
+    const svgRels = relationships.replace("media/image1.png", "media/icon.svg")
+    const withSvg = fixture({
+      "word/_rels/document.xml.rels": strToU8(svgRels),
+      "word/media/icon.svg": strToU8(
+        '<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"/></svg>'
+      ),
+    })
+    const model = parseDocx(withSvg)
+    expect(model.plainText).toContain("Quarterly Report")
+    const imageBlock = model.blocks.at(-1)
+    expect(
+      imageBlock?.type === "paragraph" ? imageBlock.paragraph.image : undefined
+    ).toBeUndefined()
+  })
+
+  it("resolves valid relative relationship targets and rejects root escape", () => {
+    const rels = relationships.replace(
+      "media/image1.png",
+      "../word/media/image1.png"
+    )
+    const model = parseDocx(
+      fixture({ "word/_rels/document.xml.rels": strToU8(rels) })
+    )
+    const imageBlock = model.blocks.at(-1)
+    expect(
+      imageBlock?.type === "paragraph" && imageBlock.paragraph.image?.dataUrl
+    ).toMatch(/^data:image\/png;base64,/)
+
+    const wordRootedRels = relationships.replace(
+      "media/image1.png",
+      "word/media/image1.png"
+    )
+    const wordRootedModel = parseDocx(
+      fixture({ "word/_rels/document.xml.rels": strToU8(wordRootedRels) })
+    )
+    const wordRootedImage = wordRootedModel.blocks.at(-1)
+    expect(
+      wordRootedImage?.type === "paragraph" &&
+        wordRootedImage.paragraph.image?.dataUrl
+    ).toMatch(/^data:image\/png;base64,/)
+
+    const legacyRootedRels = relationships.replace(
+      "media/image1.png",
+      "/media/image1.png"
+    )
+    const legacyRootedModel = parseDocx(
+      fixture({ "word/_rels/document.xml.rels": strToU8(legacyRootedRels) })
+    )
+    const legacyRootedImage = legacyRootedModel.blocks.at(-1)
+    expect(
+      legacyRootedImage?.type === "paragraph" &&
+        legacyRootedImage.paragraph.image?.dataUrl
+    ).toMatch(/^data:image\/png;base64,/)
+
+    const badRootedRels = relationships.replace(
+      "media/image1.png",
+      "/../etc/passwd"
+    )
+    expect(() =>
+      parseDocx(
+        fixture({ "word/_rels/document.xml.rels": strToU8(badRootedRels) })
+      )
+    ).toThrow(/Unsafe DOCX package path/)
+
+    const badRels = relationships.replace(
+      "media/image1.png",
+      "../../../etc/passwd"
+    )
+    expect(() =>
+      parseDocx(fixture({ "word/_rels/document.xml.rels": strToU8(badRels) }))
+    ).toThrow(/Unsafe DOCX package path/)
+  })
+
+  it("validates DOCX MIME files even when the filename lacks a .docx suffix", async () => {
+    await expect(
+      validateDocxFileAsync(
+        new File([new Uint8Array([1, 2, 3])], "renamed-upload", {
+          type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        })
+      )
+    ).rejects.toThrow(/OOXML ZIP package/)
   })
 })

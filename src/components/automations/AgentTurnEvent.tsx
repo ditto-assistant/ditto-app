@@ -74,7 +74,7 @@ export const AgentTurnEvent: Component<{
       <Show when={input().length > 0}>
         <button
           type="button"
-          class="mt-1 text-[11px] font-medium text-primary hover:underline"
+          class="mt-1 text-[11px] font-medium text-primary underline hover:decoration-2"
           onClick={() => setShowInput((v) => !v)}
         >
           {showInput() ? (

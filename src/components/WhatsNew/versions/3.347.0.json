@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect your own Telegram bot",
+      "features": [
+        {
+          "type": "new",
+          "title": "Set up a Telegram bot in Secrets",
+          "description": "Secrets now guides you through adding your Telegram bot and privately pairing it with Ditto. Setup errors explain what went wrong without exposing sensitive service responses."
+        }
+      ]
+    }
+  ]
+}

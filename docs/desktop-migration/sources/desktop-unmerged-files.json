@@ -1,0 +1,67 @@
+{
+  "repository": "ditto-assistant/ditto-desktop",
+  "capturedAt": "2026-10-28T20:51:58.379686+00:00",
+  "failures": [],
+  "pulls": [
+    {
+      "number": 35,
+      "sourceHead": "7dc5c038a0dcefa24db573fd9977079d4bcbf2d4",
+      "observedHead": "7dc5c038a0dcefa24db573fd9977079d4bcbf2d4",
+      "headDrift": false,
+      "expectedFiles": 1,
+      "pages": 1,
+      "complete": true,
+      "uniqueFiles": 1,
+      "fileRecords": 1,
+      "disposition": "Unreconciled source inventory; not a port-completion claim"
+    },
+    {
+      "number": 32,
+      "sourceHead": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+      "observedHead": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+      "headDrift": false,
+      "expectedFiles": 102,
+      "pages": 2,
+      "complete": true,
+      "uniqueFiles": 102,
+      "fileRecords": 102,
+      "disposition": "Unreconciled source inventory; not a port-completion claim"
+    },
+    {
+      "number": 31,
+      "sourceHead": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+      "observedHead": "ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703",
+      "headDrift": false,
+      "expectedFiles": 23,
+      "pages": 1,
+      "complete": true,
+      "uniqueFiles": 23,
+      "fileRecords": 23,
+      "disposition": "Unreconciled source inventory; not a port-completion claim"
+    },
+    {
+      "number": 29,
+      "sourceHead": "d734e95d6bb84dfb928d1efaaec0c87b2c9d7bab",
+      "observedHead": "d734e95d6bb84dfb928d1efaaec0c87b2c9d7bab",
+      "headDrift": false,
+      "expectedFiles": 17,
+      "pages": 1,
+      "complete": true,
+      "uniqueFiles": 17,
+      "fileRecords": 17,
+      "disposition": "Unreconciled source inventory; not a port-completion claim"
+    },
+    {
+      "number": 16,
+      "sourceHead": "04c20839c104247d069b3d7cd7228f7d1a5a369f",
+      "observedHead": "04c20839c104247d069b3d7cd7228f7d1a5a369f",
+      "headDrift": false,
+      "expectedFiles": 15,
+      "pages": 1,
+      "complete": true,
+      "uniqueFiles": 15,
+      "fileRecords": 15,
+      "disposition": "Unreconciled source inventory; not a port-completion claim"
+    }
+  ]
+}

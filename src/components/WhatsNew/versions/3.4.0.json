@@ -1,0 +1,34 @@
+{
+  "sections": [
+    {
+      "title": "Ditto for Mac",
+      "features": [
+        {
+          "type": "new",
+          "title": "Use Ditto in a dedicated desktop app",
+          "description": "Ditto Desktop brings chats, local tools, and desktop capabilities together in a Mac app, with a native sidebar and settings."
+        },
+        {
+          "type": "new",
+          "title": "Bring your Ditto Desktop data with you",
+          "description": "Review and approve an import of your memories, chat history, and other supported data stored by Ditto Desktop. The app checks the import before applying it and keeps credentials out of the transfer."
+        }
+      ]
+    },
+    {
+      "title": "Local chats and tools",
+      "features": [
+        {
+          "type": "new",
+          "title": "Open chats connected on this Mac",
+          "description": "Find your local Telegram, Discord, and iMessage chats from the launcher and continue them in the desktop app."
+        },
+        {
+          "type": "new",
+          "title": "Work with local tools from Ditto",
+          "description": "Desktop users can access local memory, coding tasks, a browser, and a terminal from Ditto. Availability for capabilities such as Live and Computer Use depends on your account and setup."
+        }
+      ]
+    }
+  ]
+}

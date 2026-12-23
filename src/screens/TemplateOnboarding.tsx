@@ -20,16 +20,19 @@ import {
   createSignal,
   For,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
   untrack,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { Dynamic } from "@solidjs/web"
+import { toast } from "@/lib/toast"
+import { FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH } from "@/api/features"
 import { OnboardingTemplateSchema } from "@/api/onboarding"
 import { Button } from "@/components/ui/button"
 import { useConnectComposioApp } from "@/hooks/useComposioApps"
 import { useChatAgents } from "@/hooks/useChatAgents"
 import { useAuth } from "@/hooks/useAuth"
+import { useCachedFeature } from "@/hooks/useFeatures"
 import {
   useOnboardingJourney,
   useOnboardingMutations,
@@ -40,11 +43,77 @@ import {
   stableOnboardingCreateKey,
 } from "@/lib/onboardingIntent"
 import { getErrorMessage } from "@/types/errors"
+import { openComposioConnectPopup } from "@/lib/composioConnectFlow"
+import { bindDesktopComposioConnection } from "@/lib/desktopComposioConnect"
 import { queueComposerPrefill } from "@/lib/pendingComposerPrefill"
 
 const templatePath = "/api/v5/templates/google-docs-notion"
 
-export default function TemplateOnboarding() {
+export type TemplateOnboardingProps = {
+  /**
+   * Rendered inside the unified onboarding shell rather than as its own page:
+   * no full-height page chrome, and leaving is the shell's decision.
+   */
+  embedded?: boolean
+  /** Called after the backend confirms activation, instead of opening chat. */
+  onActivated?: (agentId?: string) => void
+  /** Called once "finish later" is saved, instead of navigating home. */
+  onFinishLater?: () => void
+}
+
+/**
+ * Open a template agent's real main thread with its first prompt queued in the
+ * composer. Never substitutes the agent id for a missing thread: if the chat is
+ * not known yet the agent list is refetched, and a still-missing thread is an
+ * error rather than a guess.
+ */
+export function useTemplateAgentOpener(options: {
+  agentId: () => string
+  firstPrompt: () => string
+  /** Identity the navigation belongs to; a change mid-flight cancels it. */
+  scope: () => string
+}) {
+  const navigate = useNavigate()
+  const { user } = useAuth()
+  const [opening, setOpening] = createSignal(false)
+  const agents = useChatAgents({ enabled: () => !!options.agentId() })
+  const cachedThreadId = (agentId: string) => {
+    const rows = agents.isSuccess ? (agents.data?.agents ?? []) : []
+    return rows.find((agent) => agent.id === agentId)?.mainThreadId || ""
+  }
+  const open = async (agentId = options.agentId()) => {
+    if (!agentId || opening()) return
+    const uid = user()?.uid
+    const scope = options.scope()
+    setOpening(true)
+    try {
+      let threadId = cachedThreadId(agentId)
+      if (!threadId) {
+        const fresh = await agents.refetch()
+        if (fresh.error) throw fresh.error
+        threadId =
+          fresh.data?.agents.find((agent) => agent.id === agentId)
+            ?.mainThreadId ?? ""
+      }
+      if (!threadId)
+        throw new Error(
+          "Your agent is saved, but its chat could not be opened. Please try again."
+        )
+      if (user()?.uid !== uid || options.scope() !== scope) return
+      queueComposerPrefill(uid ?? "", threadId, options.firstPrompt())
+      navigate(`/chat/${encodeURIComponent(threadId)}`)
+    } catch (error) {
+      toast.error(getErrorMessage(error))
+    } finally {
+      setOpening(false)
+    }
+  }
+  return { open, opening }
+}
+
+export default function TemplateOnboarding(
+  props: TemplateOnboardingProps = {}
+) {
   const [params, setParams] = useSearchParams<{
     journey?: string
     template?: string
@@ -63,31 +132,32 @@ export default function TemplateOnboarding() {
   const journey = useOnboardingJourney(journeyId)
   const mutations = useOnboardingMutations()
   const connect = useConnectComposioApp()
+  const desktopSystemBrowserOAuth = useCachedFeature(
+    FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH
+  )
   const oauthTimers = new Set<number>()
 
-  // Track stable query metadata while reading resource-backed data untracked.
-  // Direct `.data` reads below Suspense can detach this entire setup surface on
-  // observer emissions, dropping focus and account selection.
+  // Guard empty queries while tracking the reconciled data fields directly.
   const templateData = () => {
-    const updatedAt = template.dataUpdatedAt
-    void updatedAt
-    return template.isSuccess ? untrack(() => template.data) : undefined
+    return template.isSuccess ? template.data : undefined
   }
   const serverJourney = () => {
-    const updatedAt = journey.dataUpdatedAt
-    void updatedAt
-    return journeyId() && journey.isSuccess
-      ? untrack(() => journey.data)
-      : undefined
+    return journeyId() && journey.isSuccess ? journey.data : undefined
   }
   const editor = useOnboardingEditor(serverJourney)
   const currentJourney = editor.view
-  const [opening, setOpening] = createSignal(false)
-  const agents = useChatAgents({ enabled: () => !!currentJourney()?.agentId })
+  const opener = useTemplateAgentOpener({
+    agentId: () => currentJourney()?.agentId ?? "",
+    firstPrompt: () => templateData()?.firstPrompt ?? "",
+    scope: journeyId,
+  })
+  const opening = opener.opening
   const refreshJourney = () => {
     if (journeyId()) void journey.refetch()
   }
-  onMount(() => window.addEventListener("focus", refreshJourney))
+  onSettled(() => {
+    window.addEventListener("focus", refreshJourney)
+  })
   onCleanup(() => {
     window.removeEventListener("focus", refreshJourney)
     for (const timer of oauthTimers) window.clearInterval(timer)
@@ -100,15 +170,6 @@ export default function TemplateOnboarding() {
       requirements().length > 0 &&
       requirements().every((requirement) => requirement.status === "connected")
   )
-  const agentThreadId = () => {
-    const updatedAt = agents.dataUpdatedAt
-    void updatedAt
-    const rows = agents.isSuccess
-      ? (untrack(() => agents.data)?.agents ?? [])
-      : []
-    const agentId = currentJourney()?.agentId ?? ""
-    return rows.find((agent) => agent.id === agentId)?.mainThreadId || ""
-  }
   const busy = () =>
     mutations.create.isPending || !!editor.terminal() || opening()
 
@@ -117,27 +178,26 @@ export default function TemplateOnboarding() {
     const acquisition = parseOnboardingAcquisition(
       new URLSearchParams(window.location.search)
     )
-    mutations.create.mutate(
-      {
+    void mutations.create
+      .mutate({
         acquisition,
         idempotencyKey: stableOnboardingCreateKey(
           user()?.uid ?? "signed-out",
           "google-docs-notion",
           acquisition
         ),
-      },
-      {
-        onSuccess: (created) =>
-          setParams({ journey: created.id }, { replace: true }),
-        onError: (error) => toast.error(getErrorMessage(error)),
-      }
-    )
+      })
+      .then((created) => {
+        setParams({ journey: created.id }, { replace: true })
+      })
+      .catch((error) => toast.error(getErrorMessage(error)))
   }
 
   const finishLater = () => {
     const current = currentJourney()
     if (!current) {
-      navigate("/")
+      if (props.onFinishLater) props.onFinishLater()
+      else navigate("/")
       return
     }
     const uid = user()?.uid
@@ -148,7 +208,8 @@ export default function TemplateOnboarding() {
           toast.success(
             "Setup saved. Find your unfinished agent under Finish setting up."
           )
-          navigate("/")
+          if (props.onFinishLater) props.onFinishLater()
+          else navigate("/")
         }
       })
       .catch(() => {})
@@ -159,35 +220,36 @@ export default function TemplateOnboarding() {
   }
 
   const startConnection = (slug: string, label: string) => {
-    const popup = window.open(
-      "",
-      `ditto-onboarding-${slug}`,
-      "popup,width=560,height=760"
-    )
+    const popup = openComposioConnectPopup(slug, {
+      useDesktopSystemBrowser: desktopSystemBrowserOAuth(),
+      onDesktopOpenFailed: () => {
+        toast.error(
+          `Couldn't open your browser to connect ${label}. Try again.`
+        )
+      },
+    })
     if (!popup) {
       toast.error(`Allow pop-ups to connect ${label}.`)
       return
     }
-    connect.mutate(
-      { slug },
-      {
-        onSuccess: ({ redirectUrl, connectedAccountId }) => {
-          popup.location.href = redirectUrl
-          const timer = window.setInterval(() => {
-            if (!popup.closed) return
-            window.clearInterval(timer)
-            oauthTimers.delete(timer)
-            releaseComposioAuthorization(user()?.uid ?? "", connectedAccountId)
-            void journey.refetch()
-          }, 300)
-          oauthTimers.add(timer)
-        },
-        onError: (error) => {
-          popup.close()
-          toast.error(getErrorMessage(error))
-        },
-      }
-    )
+    void connect
+      .mutate({ slug })
+      .then(({ redirectUrl, connectedAccountId }) => {
+        bindDesktopComposioConnection(popup, connectedAccountId)
+        popup.location.href = redirectUrl
+        const timer = window.setInterval(() => {
+          if (!popup.closed) return
+          window.clearInterval(timer)
+          oauthTimers.delete(timer)
+          releaseComposioAuthorization(user()?.uid ?? "", connectedAccountId)
+          void journey.refetch()
+        }, 300)
+        oauthTimers.add(timer)
+      })
+      .catch((error) => {
+        popup.close()
+        toast.error(getErrorMessage(error))
+      })
   }
 
   const bindAccount = (slot: string, connectionId: string) => {
@@ -203,47 +265,26 @@ export default function TemplateOnboarding() {
     void editor
       .enqueue({ kind: "activate" })
       .then((saved) => {
-        if (user()?.uid === uid && journeyId() === current.id)
-          return openAgent(saved.agentId)
+        if (user()?.uid !== uid || journeyId() !== current.id) return
+        if (props.onActivated) props.onActivated(saved.agentId)
+        else return openAgent(saved.agentId)
       })
       .catch(() => {})
   }
 
-  const openAgent = async (agentId = currentJourney()?.agentId) => {
-    if (!agentId || opening()) return
-    const uid = user()?.uid
-    const id = journeyId()
-    setOpening(true)
-    try {
-      let threadId = agentThreadId()
-      if (!threadId) {
-        const fresh = await agents.refetch()
-        if (fresh.error) throw fresh.error
-        threadId =
-          fresh.data?.agents.find((agent) => agent.id === agentId)
-            ?.mainThreadId ?? ""
-      }
-      if (!threadId)
-        throw new Error(
-          "Your agent is saved, but its chat could not be opened. Please try again."
-        )
-      if (user()?.uid !== uid || journeyId() !== id) return
-      queueComposerPrefill(
-        uid ?? "",
-        threadId,
-        templateData()?.firstPrompt ?? ""
-      )
-      navigate(`/chat/${encodeURIComponent(threadId)}`)
-    } catch (error) {
-      toast.error(getErrorMessage(error))
-    } finally {
-      setOpening(false)
-    }
-  }
+  const openAgent = (agentId = currentJourney()?.agentId) =>
+    opener.open(agentId ?? "")
 
   return (
-    <main class="min-h-dvh bg-background px-4 py-6 text-foreground sm:px-6 sm:py-10">
-      <div class="mx-auto max-w-3xl">
+    <Dynamic
+      component={props.embedded ? "div" : "main"}
+      class={
+        props.embedded
+          ? "text-foreground"
+          : "min-h-dvh bg-background px-4 py-6 text-foreground sm:px-6 sm:py-10"
+      }
+    >
+      <div class={props.embedded ? "w-full" : "mx-auto max-w-3xl"}>
         <Show
           when={params.view === "saved"}
           fallback={
@@ -340,7 +381,7 @@ export default function TemplateOnboarding() {
                             </h2>
                             <p class="mt-1 text-sm text-muted-foreground">
                               A real personal agent, held in Needs setup until
-                              both accounts are verified.
+                              all required accounts are verified.
                             </p>
                           </div>
                           <span class="rounded-full bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">
@@ -367,7 +408,7 @@ export default function TemplateOnboarding() {
                         </h2>
                         <p class="mt-1 text-sm text-muted-foreground">
                           Choose each account explicitly. Creating the agent
-                          does not write to either service.
+                          does not write to any connected app.
                         </p>
                         <div class="mt-5 divide-y divide-border border-y border-border">
                           <For each={requirements()}>
@@ -565,22 +606,29 @@ export default function TemplateOnboarding() {
                   <ul class="mt-4 space-y-3 text-sm leading-6 text-muted-foreground">
                     <li class="flex gap-3">
                       <Check class="mt-1 size-4 shrink-0 text-status-positive" />
-                      One preconfigured personal agent with a restricted Docs
-                      and Notion tool scope.
+                      One preconfigured personal agent with tools limited to its
+                      connected apps.
                     </li>
                     <li class="flex gap-3">
                       <Check class="mt-1 size-4 shrink-0 text-status-positive" />
-                      Explicit account selection before the agent can use either
+                      Explicit account selection before the agent can use an
                       app.
                     </li>
                     <li class="flex gap-3">
                       <Check class="mt-1 size-4 shrink-0 text-status-positive" />
-                      A first prompt that asks you to choose the source and
-                      destination in chat.
+                      A starting prompt to help you plan the work before
+                      anything is written.
                     </li>
                   </ul>
                   <div class="mt-7 flex flex-col-reverse gap-3 sm:flex-row sm:justify-between">
-                    <Button variant="ghost" onClick={() => navigate("/")}>
+                    <Button
+                      variant="ghost"
+                      onClick={() =>
+                        props.onFinishLater
+                          ? props.onFinishLater()
+                          : navigate("/")
+                      }
+                    >
                       Not now
                     </Button>
                     <Button
@@ -611,6 +659,6 @@ export default function TemplateOnboarding() {
           </Button>
         </Show>
       </div>
-    </main>
+    </Dynamic>
   )
 }

@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Chat and agents",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Smoother loading in long chat histories",
+          "description": "Long conversations now load with less unnecessary work, making it easier to browse chat history."
+        },
+        {
+          "type": "improved",
+          "title": "Keep coding clients out of your agent list",
+          "description": "Automatically created entries for coding clients and other apps no longer appear as agents. Find recognized coding clients in Launcher > Code, while agents you created yourself remain in your list."
+        }
+      ]
+    }
+  ]
+}

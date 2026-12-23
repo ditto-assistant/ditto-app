@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Trigger workflows from events",
+      "features": [
+        {
+          "type": "new",
+          "title": "Set up event and webhook triggers",
+          "description": "Create automation triggers for events and incoming webhooks from the workflow interface, and manage them alongside your other automation settings."
+        }
+      ]
+    }
+  ]
+}

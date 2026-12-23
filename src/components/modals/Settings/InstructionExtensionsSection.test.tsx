@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -7,17 +8,39 @@ import {
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal } from "solid-js"
-import { createStore } from "solid-js/store"
+import { createStore } from "solid-js"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import { openInstructionScope } from "@/lib/settingsDeepLinks"
 import InstructionExtensionsSection from "./InstructionExtensionsSection"
 
 const mocks = vi.hoisted(() => ({
+  queryOptions: null as any,
   save: vi.fn(),
   data: null as any,
   scopeData: null as null | ((agentId: string) => any),
   uid: (): string => "u",
   version: (): number => 1,
   stamp: (): number => 1,
+  openMemories: vi.fn(),
+  dittoCodeInstructions: "",
+  saveDittoCode: vi.fn(async () => undefined),
+  requestSettings: vi.fn(),
+}))
+vi.mock("@/hooks/useDittoCodeSettings", () => ({
+  useDittoCodeSettings: () => ({
+    get customInstructions() {
+      return mocks.dittoCodeInstructions
+    },
+    isPending: false,
+    save: mocks.saveDittoCode,
+  }),
+}))
+vi.mock("@/hooks/useHomeScreen", async (original) => ({
+  ...(await original<object>()),
+  requestSettings: mocks.requestSettings,
+}))
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({ openMemories: mocks.openMemories }),
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
@@ -29,20 +52,23 @@ vi.mock("@/hooks/useChatAgents", () => ({
   useChatAgents: () => ({ isPending: false, data: { agents: [] } }),
 }))
 vi.mock("@/lib/useDittoQuery", () => ({
-  useDittoQuery: (options: any) => ({
-    get data() {
-      return mocks.scopeData
-        ? mocks.scopeData(options.queryKey()[1])
-        : mocks.data
-    },
-    isPending: false,
-    isError: false,
-    get dataUpdatedAt() {
-      return mocks.stamp()
-    },
-    status: "success",
-    refetch: vi.fn(),
-  }),
+  useDittoQuery: (options: any) => {
+    mocks.queryOptions = options
+    return {
+      get data() {
+        return mocks.scopeData
+          ? mocks.scopeData(options.queryKey()[1])
+          : mocks.data
+      },
+      isPending: false,
+      isError: false,
+      get dataUpdatedAt() {
+        return mocks.stamp()
+      },
+      status: "success",
+      refetch: vi.fn(),
+    }
+  },
 }))
 vi.mock("@/api/instructionExtensions", async (original) => ({
   ...(await original<object>()),
@@ -79,9 +105,19 @@ const mount = () =>
       <InstructionExtensionsSection />
     </QueryClientProvider>
   ))
+const press = (element: HTMLElement) => {
+  fireEvent.pointerDown(element, { button: 0, pointerType: "mouse" })
+  flush()
+  fireEvent.pointerUp(element, { button: 0, pointerType: "mouse" })
+  flush()
+  fireEvent.click(element)
+  flush()
+}
 beforeEach(() => {
   localStorage.clear()
   mocks.save.mockReset()
+  mocks.saveDittoCode.mockClear()
+  mocks.dittoCodeInstructions = ""
   mocks.scopeData = null
   mocks.uid = () => "u"
   mocks.version = () => 1
@@ -95,6 +131,7 @@ it("hydrates proxied query data and restores unsaved edits after remount", async
   const input = await screen.findByRole("textbox", { name: "Style" })
   expect(input).toHaveValue("Keep it clear")
   fireEvent.input(input, { target: { value: "Keep this unsaved draft" } })
+  flush()
   expect(
     JSON.parse(localStorage.getItem("ditto:instruction-draft:u:")!).settings
       .extensions[0].text
@@ -116,10 +153,13 @@ it("keeps edits made while save is in flight and advances their revision", async
   mount()
   const input = await screen.findByRole("textbox", { name: "Style" })
   fireEvent.input(input, { target: { value: "First edit" } })
+  flush()
   fireEvent.click(screen.getByRole("button", { name: "Save instructions" }))
+  flush()
   await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce())
   expect(mocks.save.mock.calls[0][3].uid).toBe("u")
   fireEvent.input(input, { target: { value: "Newer edit" } })
+  flush()
   const saved = initial()
   saved.revision = 2
   saved.settings.extensions[0].text = "First edit"
@@ -141,9 +181,12 @@ it("hydrates delayed data and hides the previous account while the next loads", 
   expect(screen.queryByRole("textbox", { name: "Style" })).toBeNull()
   mocks.data = initial()
   setStamp(1)
+  flush()
   const input = await screen.findByRole("textbox", { name: "Style" })
   fireEvent.input(input, { target: { value: "Private account draft" } })
+  flush()
   setUid("other")
+  flush()
   await waitFor(() =>
     expect(screen.queryByRole("textbox", { name: "Style" })).toBeNull()
   )
@@ -153,6 +196,7 @@ it("hydrates delayed data and hides the previous account while the next loads", 
   other.settings.extensions[0].text = "Other account"
   mocks.data = other
   setStamp(2)
+  flush()
   expect(await screen.findByRole("textbox", { name: "Style" })).toHaveValue(
     "Other account"
   )
@@ -164,6 +208,7 @@ it("rehydrates after account state reset without waiting for a new query timesta
   mount()
   await screen.findByRole("textbox", { name: "Style" })
   setVersion(2)
+  flush()
   expect(await screen.findByRole("textbox", { name: "Style" })).toHaveValue(
     "Keep it clear"
   )
@@ -179,6 +224,7 @@ it("preserves a saved draft while Firebase restores the principal after reload",
   expect(localStorage.getItem("ditto:instruction-draft:u:")).not.toBeNull()
   expect(screen.queryByRole("textbox", { name: "Style" })).toBeNull()
   setUid("u")
+  flush()
   expect(await screen.findByRole("textbox", { name: "Style" })).toHaveValue(
     "Unsaved before reload"
   )
@@ -193,29 +239,49 @@ it("restores an agent draft when selecting an already cached scope", async () =>
   mocks.scopeData = (scope) => (scope === "main" ? agent : account)
   mount()
   await screen.findByRole("textbox", { name: "Style" })
-  fireEvent.change(screen.getByLabelText("Apply to"), {
-    target: { value: "main" },
+  const scopeTrigger = screen.getByRole("button", {
+    name: "Apply to",
   })
-  expect(await screen.findByRole("textbox", { name: "Style" })).toHaveValue(
-    "Cached agent draft"
+  expect(scopeTrigger.getAttribute("aria-labelledby")).toBe(
+    screen.getByText("Apply to", { selector: "label" }).id
+  )
+  press(scopeTrigger)
+  const mainAgent = await screen.findByRole("menuitemradio", {
+    name: "Main Agent",
+  })
+  press(mainAgent)
+  await waitFor(() =>
+    expect(screen.getByRole("textbox", { name: "Style" })).toHaveValue(
+      "Cached agent draft"
+    )
   )
 })
 
 it("saves a named user-defined preference topic without rewriting its instruction", async () => {
   mount()
+  fireEvent.click(screen.getByText("Topic maintenance and sources"))
+  flush()
   fireEvent.input(screen.getByLabelText("Extension name"), {
     target: { value: "Recipe style" },
   })
+  flush()
   fireEvent.input(screen.getByLabelText("Keep a topic in sync (optional)"), {
     target: { value: "Recipe measurements and formatting" },
   })
-  fireEvent.change(screen.getByLabelText("Maintain as"), {
-    target: { value: "preference" },
+  flush()
+  const maintainTrigger = await screen.findByRole("button", {
+    name: "Maintain as (Recipe style)",
   })
+  press(maintainTrigger)
+  const preferenceOption = await screen.findByRole("menuitemradio", {
+    name: "Response preferences",
+  })
+  press(preferenceOption)
   mocks.save.mockImplementation(async (_url, settings) => ({
     ok: { ...initial(), revision: 2, settings },
   }))
   fireEvent.click(screen.getByRole("button", { name: "Save instructions" }))
+  flush()
   await waitFor(() => expect(mocks.save).toHaveBeenCalled())
   expect(mocks.save.mock.calls[0][1].extensions[0]).toMatchObject({
     title: "Recipe style",
@@ -223,4 +289,666 @@ it("saves a named user-defined preference topic without rewriting its instructio
     syncKind: "preference",
     syncQuery: "Recipe measurements and formatting",
   })
+})
+
+it("gives instructions with the same title unique control names", async () => {
+  const data = initial()
+  data.settings.extensions = [
+    { title: "", key: "custom.untitled" },
+    { title: "Custom instruction", key: "custom.added" },
+  ].map((entry) => ({
+    ...data.settings.extensions[0],
+    ...entry,
+    syncQuery: "Family projects",
+  }))
+  mocks.data = data
+  mount()
+  for (const n of [1, 2]) {
+    expect(
+      await screen.findByRole("switch", {
+        name: `Enable Custom instruction ${n}`,
+      })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("textbox", { name: `Custom instruction ${n}` })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", {
+        name: `Maintain as (Custom instruction ${n})`,
+      })
+    ).toBeInTheDocument()
+  }
+})
+
+it("numbers instructions added with the default title", async () => {
+  mount()
+  await screen.findByRole("textbox", { name: "Style" })
+  const add = screen.getByRole("button", { name: "Add instruction" })
+  fireEvent.click(add)
+  flush()
+  fireEvent.click(add)
+  flush()
+  const added = await screen.findAllByRole("switch", {
+    name: /^Enable Custom instruction/,
+  })
+  expect(added.map((element) => element.getAttribute("aria-label"))).toEqual([
+    "Enable Custom instruction 2",
+    "Enable Custom instruction 3",
+  ])
+  expect(screen.getByRole("textbox", { name: "Style" })).toBeInTheDocument()
+})
+
+// DITTO-2123: response style sits beside custom instructions, per scope.
+it("saves response style choices as explicit preferences for this scope", async () => {
+  mount()
+  expect(screen.getByRole("group", { name: "Response style" })).toBeVisible()
+  press(await screen.findByRole("button", { name: "Response length" }))
+  press(await screen.findByRole("menuitemradio", { name: "Concise" }))
+  press(await screen.findByRole("button", { name: "Emoji" }))
+  press(await screen.findByRole("menuitemradio", { name: "No emoji" }))
+  // Style entries are controls, not free-form instructions.
+  expect(
+    screen.queryByLabelText("Response length", { selector: "textarea" })
+  ).toBeNull()
+  expect(screen.getAllByLabelText("Extension name")).toHaveLength(1)
+  mocks.save.mockImplementation(async (_url, settings) => ({
+    ok: { ...initial(), revision: 2, settings },
+  }))
+  fireEvent.click(screen.getByRole("button", { name: "Save instructions" }))
+  flush()
+  await waitFor(() => expect(mocks.save).toHaveBeenCalled())
+  const [url, settings] = mocks.save.mock.calls[0]
+  expect(url).toBe("/api/v5/instruction-extensions")
+  expect(settings.extensions).toEqual([
+    expect.objectContaining({ key: "custom.test", text: "Keep it clear" }),
+    expect.objectContaining({
+      key: "writing.length",
+      title: "Response length",
+      text: "Prefer concise answers.",
+      enabled: true,
+      origin: "user",
+    }),
+    expect.objectContaining({
+      key: "writing.emoji",
+      text: "Do not use emoji.",
+      enabled: true,
+    }),
+  ])
+})
+
+it("resets a style choice to Default by removing it from the scope", async () => {
+  const withTone = initial()
+  withTone.settings.extensions.push({
+    key: "writing.tone",
+    title: "Tone",
+    text: "Prefer a formal tone.",
+    enabled: true,
+    origin: "user",
+    updatedAt: new Date().toISOString(),
+    evidence: [],
+  })
+  const [data] = createStore(withTone)
+  mocks.data = data
+  mount()
+  const tone = await screen.findByRole("button", { name: "Tone" })
+  expect(tone).toHaveTextContent("Formal")
+  press(tone)
+  press(await screen.findByRole("menuitemradio", { name: "Default" }))
+  mocks.save.mockImplementation(async (_url, settings) => ({
+    ok: { ...initial(), revision: 2, settings },
+  }))
+  fireEvent.click(screen.getByRole("button", { name: "Save instructions" }))
+  flush()
+  await waitFor(() => expect(mocks.save).toHaveBeenCalled())
+  expect(
+    mocks.save.mock.calls[0][1].extensions.map((e: { key: string }) => e.key)
+  ).toEqual(["custom.test"])
+})
+
+it("links to what Ditto knows about you instead of duplicating it", () => {
+  mount()
+  fireEvent.click(
+    screen.getByRole("button", { name: "What Ditto knows about you" })
+  )
+  expect(mocks.openMemories).toHaveBeenCalledWith("facts")
+})
+
+it("lets one agent override a style choice and saves it to that agent", async () => {
+  const account = initial()
+  const agent = { ...initial(), scope: { userId: "u", agentId: "main" } }
+  mocks.scopeData = (scope) => (scope === "main" ? agent : account)
+  mount()
+  press(await screen.findByRole("button", { name: "Apply to" }))
+  press(await screen.findByRole("menuitemradio", { name: "Main Agent" }))
+  const tone = await screen.findByRole("button", { name: "Tone" })
+  await waitFor(() => expect(tone).toHaveTextContent("Default (account)"))
+  expect(
+    screen.getByText(/Default uses your account's choice/)
+  ).toBeInTheDocument()
+  press(tone)
+  press(await screen.findByRole("menuitemradio", { name: "Warm" }))
+  mocks.save.mockImplementation(async (_url, settings) => ({
+    ok: { ...agent, revision: 2, settings },
+  }))
+  fireEvent.click(screen.getByRole("button", { name: "Save instructions" }))
+  flush()
+  await waitFor(() => expect(mocks.save).toHaveBeenCalled())
+  const [url, settings] = mocks.save.mock.calls[0]
+  expect(url).toContain("/api/v5/chat-agents/main/instruction-extensions")
+  expect(settings.extensions).toContainEqual(
+    expect.objectContaining({
+      key: "writing.tone",
+      text: "Prefer a warm, friendly tone.",
+    })
+  )
+})
+
+it("numbers same-titled instructions by visible rows, not style entries", async () => {
+  const withStyle = initial()
+  withStyle.settings.extensions.unshift({
+    key: "writing.length",
+    title: "Response length",
+    text: "Prefer concise answers.",
+    enabled: true,
+    origin: "user",
+    updatedAt: new Date().toISOString(),
+    evidence: [],
+  })
+  const [data] = createStore(withStyle)
+  mocks.data = data
+  mount()
+  await screen.findByRole("textbox", { name: "Style" })
+  const add = screen.getByRole("button", { name: "Add instruction" })
+  fireEvent.click(add)
+  flush()
+  fireEvent.click(add)
+  flush()
+  const added = await screen.findAllByRole("switch", {
+    name: /^Enable Custom instruction/,
+  })
+  expect(added.map((element) => element.getAttribute("aria-label"))).toEqual([
+    "Enable Custom instruction 2",
+    "Enable Custom instruction 3",
+  ])
+})
+
+it("shows custom text under a style key as an editable instruction", async () => {
+  const withCustom = initial()
+  withCustom.settings.extensions.push({
+    key: "writing.tone",
+    title: "Tone",
+    text: "Talk like a pirate.",
+    enabled: true,
+    origin: "user",
+    updatedAt: new Date().toISOString(),
+    evidence: [],
+  })
+  const [data] = createStore(withCustom)
+  mocks.data = data
+  mount()
+  expect(await screen.findByRole("button", { name: "Tone" })).toHaveTextContent(
+    "Custom text"
+  )
+  expect(screen.getByDisplayValue("Talk like a pirate.")).toBeInTheDocument()
+})
+
+it("lets a style already at the 16-entry cap change", async () => {
+  const full = initial()
+  for (let i = 1; i < 15; i += 1)
+    full.settings.extensions.push({
+      ...full.settings.extensions[0],
+      key: `custom.${i}`,
+    })
+  full.settings.extensions.push({
+    key: "writing.emoji",
+    title: "Emoji",
+    text: "Do not use emoji.",
+    enabled: true,
+    origin: "user",
+    updatedAt: new Date().toISOString(),
+    evidence: [],
+  })
+  expect(full.settings.extensions).toHaveLength(16)
+  const [data] = createStore(full)
+  mocks.data = data
+  mount()
+  expect(await screen.findByRole("button", { name: "Emoji" })).toBeEnabled()
+  expect(screen.getByRole("button", { name: "Tone" })).toBeDisabled()
+})
+// DITTO-2124: Ditto Code's instructions are a scope here, editing the same
+// saved preference the Ditto Code page used, so existing values still apply.
+it("edits Ditto Code's saved instructions as a scope", async () => {
+  mocks.dittoCodeInstructions = "Prefer pnpm."
+  mount()
+  press(await screen.findByRole("button", { name: "Apply to" }))
+  press(await screen.findByRole("menuitemradio", { name: "Ditto Code" }))
+  const editor = await screen.findByRole("textbox", {
+    name: "Ditto Code instructions",
+  })
+  expect(editor).toHaveValue("Prefer pnpm.")
+  // It is not an instruction-extension scope.
+  expect(screen.queryByRole("group", { name: "Response style" })).toBeNull()
+  fireEvent.input(editor, { target: { value: "Prefer pnpm. Always test." } })
+  flush()
+  fireEvent.click(screen.getByRole("button", { name: "Save instructions" }))
+  flush()
+  await waitFor(() =>
+    expect(mocks.saveDittoCode).toHaveBeenCalledWith({
+      customInstructions: "Prefer pnpm. Always test.",
+    })
+  )
+  expect(mocks.save).not.toHaveBeenCalled()
+})
+
+it("opens on the scope another page asked for", async () => {
+  mocks.dittoCodeInstructions = "Prefer pnpm."
+  const { openInstructionScope } = await import("@/lib/settingsDeepLinks")
+  openInstructionScope("scope:ditto-code")
+  mount()
+  expect(
+    await screen.findByRole("textbox", { name: "Ditto Code instructions" })
+  ).toHaveValue("Prefer pnpm.")
+  // The request is used once.
+  cleanup()
+  mount()
+  expect(
+    screen.queryByRole("textbox", { name: "Ditto Code instructions" })
+  ).toBeNull()
+})
+
+it("holds the scope while Ditto Code's instructions have unsaved changes", async () => {
+  mocks.dittoCodeInstructions = "Prefer pnpm."
+  mount()
+  press(await screen.findByRole("button", { name: "Apply to" }))
+  press(await screen.findByRole("menuitemradio", { name: "Ditto Code" }))
+  const editor = await screen.findByRole("textbox", {
+    name: "Ditto Code instructions",
+  })
+  fireEvent.input(editor, { target: { value: "Prefer bun." } })
+  flush()
+  expect(screen.getByRole("button", { name: "Apply to" })).toBeDisabled()
+  // Typing during the save is kept, and the scope stays held for it.
+  let finish!: () => void
+  mocks.saveDittoCode.mockImplementationOnce(
+    () => new Promise<undefined>((done) => (finish = () => done(undefined)))
+  )
+  fireEvent.click(screen.getByRole("button", { name: "Save instructions" }))
+  fireEvent.input(editor, { target: { value: "Prefer bun. Test first." } })
+  flush()
+  finish()
+  await waitFor(() => expect(mocks.saveDittoCode).toHaveBeenCalled())
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  flush()
+  expect(editor).toHaveValue("Prefer bun. Test first.")
+  expect(screen.getByRole("button", { name: "Apply to" })).toBeDisabled()
+})
+
+it("drops a Ditto Code draft when the signed-in account changes", async () => {
+  const [uid, setUid] = createSignal("u")
+  mocks.uid = uid
+  mocks.dittoCodeInstructions = "Prefer pnpm."
+  mount()
+  press(await screen.findByRole("button", { name: "Apply to" }))
+  press(await screen.findByRole("menuitemradio", { name: "Ditto Code" }))
+  const editor = await screen.findByRole("textbox", {
+    name: "Ditto Code instructions",
+  })
+  fireEvent.input(editor, { target: { value: "Account A's draft" } })
+  flush()
+  mocks.dittoCodeInstructions = "Account B's saved text"
+  setUid("b")
+  flush()
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("textbox", { name: "Ditto Code instructions" })
+    ).not.toHaveValue("Account A's draft")
+  )
+})
+
+it("shows the last check's reason and next check from the learning workflow", async () => {
+  const at = "2026-11-28T09:00:00Z"
+  mocks.data = {
+    ...initial(),
+    status: "abstained",
+    learning: {
+      state: "scheduled",
+      nextCheckAt: "2026-11-29T09:00:00Z",
+      lastRun: { at, outcome: "abstained", reason: "no_evidence" },
+      sources: 0,
+    },
+  }
+  mount()
+  const status = await screen.findByTestId("instruction-learning-status")
+  expect(status).toHaveAttribute("role", "status")
+  expect(status).toHaveTextContent(
+    `Last check (${new Date(at).toLocaleString()}): nothing saved. Ditto found no direct preference in your recent memories.`
+  )
+  expect(status).toHaveTextContent(
+    `Next check: ${new Date("2026-11-29T09:00:00Z").toLocaleString()}.`
+  )
+  expect(status).not.toHaveTextContent("Abstained")
+  // The switch is described by the status it controls.
+  expect(
+    screen.getByRole("switch", { name: "Learn preferences from memories" })
+  ).toHaveAttribute("aria-describedby", "instruction-learning-status")
+})
+
+it("shows a paused workflow, carried over from an archived keeper, with no next date", async () => {
+  const paused = initial()
+  paused.settings.syncEnabled = false
+  mocks.data = {
+    ...paused,
+    status: "disabled",
+    learning: {
+      state: "paused",
+      pausedBy: "learning_off",
+      nextCheckAt: null,
+      lastRun: null,
+      sources: 0,
+    },
+  }
+  mount()
+  const status = await screen.findByTestId("instruction-learning-status")
+  expect(status).toHaveTextContent("No check has run yet.")
+  expect(status).toHaveTextContent(
+    "Paused. Turn on Learn preferences from memories and save to resume."
+  )
+  expect(status).not.toHaveTextContent("Next check:")
+  expect(
+    screen.getByRole("switch", { name: "Learn preferences from memories" })
+  ).not.toBeChecked()
+})
+
+it("names learned sources after a completed check", async () => {
+  mocks.data = {
+    ...initial(),
+    learning: {
+      state: "scheduled",
+      nextCheckAt: "2026-12-05T09:00:00Z",
+      lastRun: { at: "2026-11-28T09:00:00Z", outcome: "completed" },
+      sources: 1,
+    },
+  }
+  mount()
+  expect(
+    await screen.findByTestId("instruction-learning-status")
+  ).toHaveTextContent("Learned preferences in use come from 1 memory.")
+})
+
+it("keeps the older status line when the backend sends no learning field", async () => {
+  mount()
+  await screen.findByRole("textbox", { name: "Style" })
+  expect(screen.queryByTestId("instruction-learning-status")).toBeNull()
+  const line = screen.getByText(/Sync: pending\. Next check:/)
+  // Announced like the newer status region.
+  expect(line).toHaveAttribute("role", "status")
+  expect(line).toHaveAttribute("id", "instruction-learning-status")
+})
+
+it("says Main Ditto owns the account workflow across personal agents", async () => {
+  mount()
+  await screen.findByRole("textbox", { name: "Style" })
+  expect(
+    screen.getByText(/Main Ditto checks your memories on a schedule/)
+  ).toHaveTextContent("This applies across your personal agents")
+})
+
+it("tells an agent scope its account pauses it when its own switch is on", async () => {
+  mocks.scopeData = (agentId: string) => ({
+    ...initial(),
+    scope: { userId: "u", agentId },
+    status: "pending",
+    learning: {
+      state: "paused",
+      pausedBy: "account_learning_off",
+      nextCheckAt: null,
+      lastRun: null,
+      sources: 0,
+    },
+  })
+  openInstructionScope("main")
+  mount()
+  const status = await screen.findByTestId("instruction-learning-status")
+  expect(status).toHaveTextContent("Paused by Your account")
+  expect(status).not.toHaveTextContent(
+    "Turn on Learn preferences from memories"
+  )
+  // The agent's own switch is on; the copy points at Your account instead.
+  expect(
+    screen.getByRole("switch", { name: "Learn preferences from memories" })
+  ).toBeChecked()
+  expect(
+    screen.getByText(/Main Ditto learns this agent's preferences/)
+  ).toHaveTextContent("Pausing learning on Your account pauses it here too")
+})
+
+it("revalidates the saved status on every open instead of trusting the persisted cache", () => {
+  mount()
+  // The global default (minutes) would keep a reload on the cached,
+  // pre-worker view; this query alone opts out, without focus refetching.
+  expect(mocks.queryOptions.staleTime).toBe(0)
+  expect(mocks.queryOptions.refetchOnWindowFocus).toBe(false)
+  expect(mocks.queryOptions.retry).toBe(false)
+})
+
+it("shows the worker's new result when revalidation lands on a clean form", async () => {
+  const [stamp, setStamp] = createSignal(1)
+  mocks.stamp = stamp
+  // Cached before the worker ran.
+  mocks.data = {
+    ...initial(),
+    learning: {
+      state: "scheduled",
+      nextCheckAt: "2026-11-29T21:00:00Z",
+      lastRun: null,
+      sources: 0,
+    },
+  }
+  mount()
+  const status = await screen.findByTestId("instruction-learning-status")
+  expect(status).toHaveTextContent("No check has run yet.")
+  // The refetch on open returns the run the worker just saved.
+  mocks.data = {
+    ...initial(),
+    revision: 2,
+    learning: {
+      state: "scheduled",
+      nextCheckAt: "2026-11-30T21:46:54Z",
+      lastRun: {
+        at: "2026-11-29T21:46:54Z",
+        outcome: "abstained",
+        reason: "no_evidence",
+      },
+      sources: 0,
+    },
+  }
+  setStamp(2)
+  flush()
+  await waitFor(() =>
+    expect(screen.getByTestId("instruction-learning-status")).toHaveTextContent(
+      "Ditto found no direct preference in your recent memories."
+    )
+  )
+  expect(
+    screen.getByTestId("instruction-learning-status")
+  ).not.toHaveTextContent("No check has run yet.")
+})
+
+it("keeps a restored unsaved draft when revalidation lands", async () => {
+  const [stamp, setStamp] = createSignal(1)
+  mocks.stamp = stamp
+  const draft = initial()
+  draft.settings.extensions[0].text = "My unsaved draft"
+  localStorage.setItem("ditto:instruction-draft:u:", JSON.stringify(draft))
+  mount()
+  const input = await screen.findByRole("textbox", { name: "Style" })
+  expect(input).toHaveValue("My unsaved draft")
+  const fresh = initial()
+  fresh.revision = 2
+  fresh.settings.extensions[0].text = "Server text after the worker ran"
+  mocks.data = fresh
+  setStamp(2)
+  flush()
+  await Promise.resolve()
+  expect(screen.getByRole("textbox", { name: "Style" })).toHaveValue(
+    "My unsaved draft"
+  )
+  expect(
+    JSON.parse(localStorage.getItem("ditto:instruction-draft:u:")!).settings
+      .extensions[0].text
+  ).toBe("My unsaved draft")
+})
+
+it("ignores a revalidation that started before a save and lands after it", async () => {
+  const [stamp, setStamp] = createSignal(1)
+  mocks.stamp = stamp
+  mount()
+  const input = await screen.findByRole("textbox", { name: "Style" })
+  fireEvent.input(input, { target: { value: "Saved edit" } })
+  flush()
+  const saved = initial()
+  saved.revision = 2
+  saved.settings.extensions[0].text = "Saved edit"
+  mocks.save.mockResolvedValue({ ok: saved })
+  fireEvent.click(screen.getByRole("button", { name: "Save instructions" }))
+  flush()
+  await screen.findByText("Saved. Your next message uses these instructions.")
+  // The fetch begun before the save returns now: revision 1, old text.
+  const late = initial()
+  late.settings.extensions[0].text = "Keep it clear"
+  mocks.data = late
+  setStamp(2)
+  flush()
+  await Promise.resolve()
+  expect(screen.getByRole("textbox", { name: "Style" })).toHaveValue(
+    "Saved edit"
+  )
+  // A genuinely newer view, such as the worker's next run, still lands.
+  const worker = initial()
+  worker.revision = 3
+  worker.settings.extensions[0].text = "Saved edit"
+  mocks.data = {
+    ...worker,
+    learning: {
+      state: "scheduled",
+      nextCheckAt: "2026-11-30T21:46:54Z",
+      lastRun: {
+        at: "2026-11-29T21:46:54Z",
+        outcome: "abstained",
+        reason: "no_evidence",
+      },
+      sources: 0,
+    },
+  }
+  setStamp(3)
+  flush()
+  await waitFor(() =>
+    expect(screen.getByTestId("instruction-learning-status")).toHaveTextContent(
+      "Ditto found no direct preference"
+    )
+  )
+  // The next save sends the newest revision, so it does not conflict.
+  fireEvent.input(screen.getByRole("textbox", { name: "Style" }), {
+    target: { value: "Another edit" },
+  })
+  flush()
+  fireEvent.click(screen.getByRole("button", { name: "Save instructions" }))
+  flush()
+  await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(2))
+  expect(mocks.save.mock.calls[1][2]).toBe(3)
+})
+
+it("loads another scope even when its revision is lower than the current one", async () => {
+  const account = initial()
+  account.revision = 9
+  const agent = { ...initial(), scope: { userId: "u", agentId: "main" } }
+  agent.settings.extensions[0].text = "Agent instruction"
+  mocks.scopeData = (scope) => (scope === "main" ? agent : account)
+  mount()
+  await screen.findByRole("textbox", { name: "Style" })
+  press(await screen.findByRole("button", { name: "Apply to" }))
+  press(await screen.findByRole("menuitemradio", { name: "Main Agent" }))
+  await waitFor(() =>
+    expect(screen.getByRole("textbox", { name: "Style" })).toHaveValue(
+      "Agent instruction"
+    )
+  )
+})
+
+it("summarizes a profile and preserves the exact instruction when disabled", async () => {
+  const text =
+    '{"big-five":{"dimensionScores":{"o":{"name":"Openness","level":"High","score":3.75}}},"mbti":{"personalityType":"ISTJ"},"disc":"Steady"}'
+  const data = initial()
+  Object.assign(data.settings.extensions[0], {
+    key: "personality",
+    origin: "personality",
+    title: "Profile",
+    text,
+  })
+  mocks.data = data
+  mocks.save.mockImplementation(() => new Promise(() => {}))
+  mount()
+  expect(await screen.findByText("High · 3.75")).toBeVisible()
+  expect(screen.getByText("ISTJ")).toBeVisible()
+  expect(screen.getByText("Steady")).toBeVisible()
+  const editor = screen.getByLabelText("Profile", { selector: "textarea" })
+  expect(editor).not.toBeVisible()
+  press(screen.getByRole("switch", { name: "Enable Profile" }))
+  fireEvent.click(screen.getByRole("button", { name: "Save instructions" }))
+  flush()
+  await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce())
+  expect(mocks.save.mock.calls[0][1].extensions[0]).toMatchObject({
+    enabled: false,
+    text,
+  })
+})
+
+it("keeps a disabled user-owned profile readable and editable", async () => {
+  const data = initial()
+  Object.assign(data.settings.extensions[0], {
+    key: "personality",
+    enabled: false,
+    title: "Profile",
+    text: JSON.stringify({
+      disc: {
+        primaryStyle: { name: "Dominance" },
+        secondaryStyle: { name: "Influence" },
+      },
+    }),
+  })
+  mocks.data = data
+  mocks.save.mockImplementation(() => new Promise(() => {}))
+  mount()
+  expect(await screen.findByText("Dominance")).toBeVisible()
+  expect(screen.getByText("Influence")).toBeVisible()
+  press(screen.getByRole("switch", { name: "Enable Profile" }))
+  fireEvent.click(screen.getByText("Edit profile instruction"))
+  const editor = screen.getByRole("textbox", { name: "Profile" })
+  fireEvent.input(editor, { target: { value: "Keep answers short" } })
+  flush()
+  expect(editor).toBeVisible()
+  fireEvent.click(screen.getByRole("button", { name: "Save instructions" }))
+  flush()
+  await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce())
+  expect(mocks.save.mock.calls[0][1].extensions[0]).toMatchObject({
+    enabled: true,
+    text: "Keep answers short",
+  })
+})
+
+it("does not imply scores when the server only sends a Big Five heading", async () => {
+  const data = initial()
+  Object.assign(data.settings.extensions[0], {
+    key: "personality",
+    text: JSON.stringify({
+      "big-five": "Your Big Five personality profile:",
+      mbti: "ISTJ",
+    }),
+  })
+  mocks.data = data
+  mount()
+  expect(
+    await screen.findByText("Scores weren’t included in this instruction.")
+  ).toBeVisible()
+  expect(screen.getByText("ISTJ")).toBeVisible()
 })

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Steer a reply while Ditto is busy",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Send follow-ups directly in chat",
+          "description": "Chat no longer has a separate queue panel. When Ditto is replying, follow-up messages now steer the current conversation instead of waiting in a queue for a later turn."
+        }
+      ]
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal } from "solid-js"
@@ -106,7 +107,9 @@ it("renders immediate choices over late GETs and caches only acknowledged owner-
   const b = h
     .editor()
     .enqueue({ kind: "select", slot: "notion", connectionId: "notion-work" })
+  flush()
   expect(h.view.container.textContent).toContain("notion-work")
+  flush()
   expect(mocks.resolve).toHaveBeenCalledTimes(1)
   const saved = fixture(4)
   saved.requirements[0] = {
@@ -117,7 +120,9 @@ it("renders immediate choices over late GETs and caches only acknowledged owner-
   first.resolve(saved)
   await a
   h.setSource(fixture(3))
+  flush()
   expect(h.editor().view()?.requirements[1].connectionId).toBe("notion-work")
+  flush()
   expect(mocks.resolve.mock.calls[1][0].revision).toBe(4)
   const both = {
     ...saved,
@@ -130,12 +135,15 @@ it("renders immediate choices over late GETs and caches only acknowledged owner-
   }
   second.resolve(both)
   await b
+  flush()
   expect(
     client.getQueryData(["onboarding-journey", "journey-1", "user-a"])
   ).toEqual(both)
+  flush()
   expect(
     client.getQueryData(["onboarding-journey", "journey-1"])
   ).toBeUndefined()
+  flush()
   expect(sessionStorage.getItem(key)).toBeNull()
 })
 it("restores unfinished selections after reload against the fresh server revision", async () => {
@@ -154,7 +162,9 @@ it("restores unfinished selections after reload against the fresh server revisio
       revision: 11,
     })
   )
+  flush()
   expect(h.editor().pending("google-docs")).toBe(true)
+  flush()
   expect(h.editor().view()?.requirements[0].connectionId).toBe("docs-work")
   pending.resolve(fixture(12))
 })
@@ -175,10 +185,14 @@ it("does not send queued actions or apply late results after an account switch",
   setUser({ uid: "user-b" })
   pending.resolve(fixture(4))
   await Promise.all([a, activate])
+  flush()
   expect(mocks.activate).not.toHaveBeenCalled()
+  flush()
   expect(
     client.getQueryData(["onboarding-journey", "journey-1", "user-b"])
   ).toBeUndefined()
+  flush()
   expect(h.editor().view()?.requirements[0].connectionId).toBeUndefined()
+  flush()
   expect(sessionStorage.getItem(key)).toContain("docs-work")
 })

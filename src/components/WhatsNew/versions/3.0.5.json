@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your main conversation together",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Ditto opens your main conversation",
+          "description": "Selecting Ditto in the agents pane opens your Main conversation. Sending a message continues that conversation; choose New Thread when you want to start a separate one."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep personal GitHub pull requests in Code",
+      "features": [
+        {
+          "type": "new",
+          "title": "Review your personal pull request inbox",
+          "description": "When the personal pull request inbox is available for your account, see your GitHub pull requests in Ditto Code and review their approval requests in chat."
+        }
+      ]
+    }
+  ]
+}

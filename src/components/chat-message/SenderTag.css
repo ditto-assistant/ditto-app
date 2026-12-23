@@ -6,7 +6,11 @@
   display: inline-flex;
   align-items: center;
   max-width: 9rem;
-  flex-shrink: 0;
+  /* The chip's label already ellipsizes, so let it give way when the meta row
+     runs short — on a narrow phone the full action rail sits in the same row
+     and must never be pushed off the edge. */
+  min-width: 0;
+  flex-shrink: 1;
   padding: 2px 8px;
   border-radius: 9999px;
   border: 1px solid hsl(var(--sender-hue) 60% 45% / 0.35);

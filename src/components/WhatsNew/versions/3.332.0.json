@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Better campaign measurement",
+      "features": [
+        {
+          "type": "new",
+          "title": "Measure signups and purchases with your consent",
+          "description": "When you opt in to ad measurement, Ditto attributes a signup or purchase to its campaign. Ditto pauses conversion measurement when you turn off analytics."
+        }
+      ]
+    }
+  ]
+}

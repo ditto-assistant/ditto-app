@@ -1,0 +1,29 @@
+{
+  "sections": [
+    {
+      "title": "Use Ditto in other apps",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find setup instructions for Ditto",
+          "description": "Connections now puts Use Ditto in other apps ahead of third-party MCP servers, with clearer guidance about which servers belong in each place. A shortcut in a new chat also helps you find setup instructions when you haven't connected an app yet."
+        },
+        {
+          "type": "new",
+          "title": "Connect Ditto to ChatGPT",
+          "description": "Follow the ChatGPT web setup steps to add Ditto as a custom MCP server and sign in with OAuth. Copy Ditto's server URL from the instructions, and check the plan and workspace notes to see what access ChatGPT supports for you."
+        }
+      ]
+    },
+    {
+      "title": "Set up your Docs-to-Notion agent",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See every account the setup needs",
+          "description": "The Docs-to-Notion setup now recognizes the latest template and lists all required accounts, so you can connect or choose each one before activating your agent."
+        }
+      ]
+    }
+  ]
+}

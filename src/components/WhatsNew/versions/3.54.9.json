@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More complete photo searches",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Show photos embedded in memory text",
+          "description": "Home photo searches now recognize photos embedded in older memory text, so those pictures can appear alongside other matching photos."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,146 @@
+diff --git a/dist/frame-processor.d.ts b/dist/frame-processor.d.ts
+index 47ab9c3e80b5044d950d93dfeb1082aafaeead6f..e2df9fe4de981f17a5e037e86635294ac63f3ba0 100644
+--- a/dist/frame-processor.d.ts
++++ b/dist/frame-processor.d.ts
+@@ -1,6 +1,8 @@
+ import { Message } from "./messages";
+ import { SpeechProbabilities } from "./models";
+ export interface FrameProcessorOptions {
++    /** Optional maximum pause without confident speech, in ms. Zero/omitted disables it. */
++    maxSpeechPauseMs?: number;
+     /** Threshold over which values returned by the Silero VAD model will be considered as positively indicating speech.
+      * The Silero VAD model is run on each frame. This number should be between 0 and 1.
+      */
+diff --git a/dist/frame-processor.js b/dist/frame-processor.js
+index d58f3b32709990a8fdd102593a17991dfe5214ab..46f417ad07e95c362fa9d916fa4d1c1db889fed0 100644
+--- a/dist/frame-processor.js
++++ b/dist/frame-processor.js
+@@ -60,6 +60,8 @@ class FrameProcessor {
+         this.options = options;
+         this.msPerFrame = msPerFrame;
+         this.speaking = false;
++        this.resetGeneration = 0;
++        this.speechPauseCounter = 0;
+         this.redemptionCounter = 0;
+         this.speechFrameCount = 0;
+         this.active = false;
+@@ -72,6 +74,8 @@ class FrameProcessor {
+             this.minSpeechFrames = minSpeechFrames;
+         };
+         this.reset = () => {
++            this.resetGeneration++;
++            this.speechPauseCounter = 0;
+             this.speaking = false;
+             this.speechRealStartFired = false;
+             this.audioBuffer = [];
+@@ -114,7 +118,10 @@ class FrameProcessor {
+             if (!this.active) {
+                 return;
+             }
++            const generation = this.resetGeneration;
+             const probs = await this.modelProcessFunc(frame);
++            // A mute/reset while inference was pending retires that frame.
++            if (!this.active || generation !== this.resetGeneration) return;
+             const isSpeech = probs.isSpeech >= this.options.positiveSpeechThreshold;
+             handleEvent({ probs, msg: messages_1.Message.FrameProcessed, frame });
+             this.audioBuffer.push({
+@@ -124,6 +131,9 @@ class FrameProcessor {
+             if (isSpeech) {
+                 this.speechFrameCount++;
+                 this.redemptionCounter = 0;
++                this.speechPauseCounter = 0;
++            } else if (this.speaking) {
++                this.speechPauseCounter++;
+             }
+             if (isSpeech && !this.speaking) {
+                 this.speaking = true;
+@@ -135,9 +145,15 @@ class FrameProcessor {
+                 this.speechRealStartFired = true;
+                 handleEvent({ msg: messages_1.Message.SpeechRealStart });
+             }
+-            if (probs.isSpeech < this.options.negativeSpeechThreshold &&
+-                this.speaking &&
+-                ++this.redemptionCounter >= this.redemptionFrames) {
++            // Hysteresis must not hold an activity open indefinitely when background
++            // sound stays between the negative and positive thresholds. Confident
++            // speech resets this optional pause cap; continuous speech is not cut.
++            const maxPause = this.options.maxSpeechPauseMs;
++            const pauseExpired = Number.isFinite(maxPause) && maxPause > 0 &&
++                this.speechPauseCounter >= Math.ceil(maxPause / this.msPerFrame);
++            if (this.speaking && ((probs.isSpeech < this.options.negativeSpeechThreshold &&
++                ++this.redemptionCounter >= this.redemptionFrames) || pauseExpired)) {
++                this.speechPauseCounter = 0;
+                 this.redemptionCounter = 0;
+                 this.speechFrameCount = 0;
+                 this.speaking = false;
+diff --git a/dist/real-time-vad.d.ts b/dist/real-time-vad.d.ts
+index a971871e3e7355c7e7be12c2ba418087be03965d..b5aad7d767bd5cccf2a24d135001ee03e2381e7d 100644
+--- a/dist/real-time-vad.d.ts
++++ b/dist/real-time-vad.d.ts
+@@ -59,6 +59,8 @@ export declare class MicVAD {
+     start: () => Promise<void>;
+     pause: () => Promise<void>;
+     destroy: () => Promise<void>;
++    /** Clear segmentation on mute without pausing/reacquiring microphone capture. */
++    resetSpeech: () => void;
+     setOptions: (update: Partial<FrameProcessorOptions>) => void;
+     processFrame: (frame: Float32Array) => Promise<void>;
+     handleFrameProcessorEvent: (ev: FrameProcessorEvent) => void;
+diff --git a/dist/real-time-vad.js b/dist/real-time-vad.js
+index a985fcdf48f73a9100fa92560dc527a6efdc931d..b2f8a8679ffed3e1d978413b328130050e86df2b 100644
+--- a/dist/real-time-vad.js
++++ b/dist/real-time-vad.js
+@@ -299,20 +299,35 @@ class MicVAD {
+             this.frameProcessor.pause(this.handleFrameProcessorEvent);
+         };
+         this.destroy = async () => {
++            if (this.initializationState === "destroyed") return;
+             logging_1.log.debug("destroy called");
+             this.initializationState = "destroyed";
+-            const { vadNode } = this.getAudioInstances();
+-            if (vadNode instanceof AudioWorkletNode) {
+-                vadNode.port.postMessage(messages_1.Message.SpeechStop);
+-            }
+-            if (this.listening) {
+-                await this.pause();
+-            }
+-            await this.model.release();
+-            if (this.ownsAudioContext) {
+-                await this._audioContext?.close();
++            this.listening = false;
++            // A model can exist before microphone permission or audio-node setup
++            // completes. Teardown must not require fully initialized instances.
++            try {
++                if (typeof AudioWorkletNode !== "undefined" && this._vadNode instanceof AudioWorkletNode) {
++                    this._vadNode.port.postMessage(messages_1.Message.SpeechStop);
++                }
++                if (this._stream) await this.options.pauseStream(this._stream);
++            } finally {
++                try {
++                    this._mediaStreamAudioSourceNode?.disconnect();
++                    this._vadNode?.disconnect();
++                    this.frameProcessor.pause(this.handleFrameProcessorEvent);
++                } finally {
++                    try {
++                        await this.model.release();
++                    } finally {
++                        if (this.ownsAudioContext) await this._audioContext?.close();
++                    }
++                }
+             }
+         };
++        // Reset segmentation without stopping the owned stream or audio nodes.
++        this.resetSpeech = () => {
++            this.frameProcessor.reset();
++        };
+         this.setOptions = (update) => {
+             this.frameProcessor.setOptions(update);
+         };
+@@ -369,6 +384,7 @@ class MicVAD {
+             preSpeechPadMs: fullOptions.preSpeechPadMs,
+             minSpeechMs: fullOptions.minSpeechMs,
+             submitUserSpeechOnPause: fullOptions.submitUserSpeechOnPause,
++            maxSpeechPauseMs: fullOptions.maxSpeechPauseMs,
+         }, msPerFrame);
+         const micVad = new MicVAD(fullOptions, frameProcessor, model, frameSamples);
+         // things would be simpler if we didn't have to startOnLoad by default, but we are locked in

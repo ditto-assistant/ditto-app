@@ -34,6 +34,7 @@ Use this skill to prepare HeyDitto app release notes from the current branch.
 - Lead with what users can now do or what feels better.
 - Avoid technical details, internal component names, and API jargon.
 - Keep each description to one or two concise sentences.
+- Do not add decorative emoji to headings, feature labels, or descriptions. Use the shared V2 release note renderer; it supplies plain category labels for every version.
 - Never include dev-facing changes, internal tooling, staging behavior, API plumbing, test infrastructure, build fixes, developer UX improvements, or maintainer-only changes in user release notes.
 - Bug fixes must describe problems users could already experience in shipped functionality. Do not list fixes for bugs introduced and fixed within the same unreleased feature branch; treat those as launch polish or omit them.
 - If a change only helps test, ship, stage, debug, integrate, or maintain the app, omit it from user-facing release notes.

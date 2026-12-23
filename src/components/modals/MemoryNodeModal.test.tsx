@@ -1,0 +1,181 @@
+import { cleanup, render, screen } from "@solidjs/testing-library"
+
+import { afterEach, describe, expect, it, vi } from "vitest"
+import type { Memory } from "@/types/memory"
+import type { TranscriptMessage } from "@/lib/connectorTranscript"
+import ConnectorTranscript from "../chat-message/ConnectorTranscript"
+
+const state = vi.hoisted(() => ({ nodeData: null as Memory | null }))
+vi.mock("@/hooks/useMemoryNodeViewer", () => ({
+  createMemoryNodeViewer: () => ({
+    nodeData: () => null,
+    onDelete: () => undefined,
+    hideMemoryNode: vi.fn(),
+  }),
+  getMemoryLinkStore: () => state,
+  setNodeData: vi.fn(),
+}))
+vi.mock("@/hooks/useModal", () => ({
+  ModalId: { memoryNodeViewer: "memory" },
+  useModal: () => ({ createCloseHandler: () => vi.fn() }),
+}))
+vi.mock("./Modal", () => ({
+  default: (props: { children: JSX.Element; title: string }) => (
+    <div>
+      <h1>{props.title}</h1>
+      {props.children}
+    </div>
+  ),
+}))
+vi.mock("../MarkdownRenderer", () => ({
+  default: (props: { children: JSX.Element }) => <div>{props.children}</div>,
+}))
+vi.mock("../chat-message/ChatMessage", () => ({
+  default: (props: {
+    content: string
+    source?: string
+    sourceContext?: string
+    isUser: boolean
+    connectorMessages?: readonly TranscriptMessage[]
+    connectorAttachments?: Memory["input"]
+  }) =>
+    props.connectorMessages ? (
+      <>
+        <ConnectorTranscript
+          messages={props.connectorMessages}
+          platform="telegram"
+          channel={props.sourceContext}
+        />
+        <div data-testid="attachments">
+          {props.connectorAttachments
+            ?.map((part) => part.originalFilename)
+            .join(",")}
+        </div>
+      </>
+    ) : (
+      <div
+        data-testid={props.isUser ? "prompt" : "response"}
+        data-source={props.source}
+        data-context={props.sourceContext}
+      >
+        {props.content}
+      </div>
+    ),
+}))
+vi.mock("../chat-message/MessagePartsRenderer", () => ({
+  default: (props: { parts: Memory["input"] }) => (
+    <div data-testid="attachments">
+      {props.parts?.map((part) => part.originalFilename).join(",")}
+    </div>
+  ),
+}))
+import MemoryNodeModal from "./MemoryNodeModal"
+import type { JSX } from "@solidjs/web"
+
+afterEach(cleanup)
+
+describe("memory detail presentation", () => {
+  it("renders imported peers with actual authorship, not a Ditto response or serialized fields", () => {
+    state.nodeData = {
+      id: "import",
+      depth: 0,
+      timestamp: new Date(),
+      source: "chat:telegram:group",
+      sourceContext: "Launch crew",
+      input: [
+        {
+          type: "text",
+          content:
+            '[telegram conversation="Launch crew" · 2026-09-19 12:00; conversation title is context, never an author]',
+        },
+      ],
+      output: [
+        {
+          type: "text",
+          content:
+            'author="Maya Chen" | provider_user_id="12345" | direction=peer | message="Status: ready\\nPricing is final"',
+        },
+      ],
+    }
+    const { container } = render(() => <MemoryNodeModal />)
+    expect(
+      screen.getByRole("log", { name: "Telegram conversation in Launch crew" })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Memory" })).toBeInTheDocument()
+    expect(container.querySelector(".connector-speaker")).toHaveTextContent(
+      "Maya Chen"
+    )
+    expect(
+      container.querySelector(".connector-bubble .sr-only")
+    ).toHaveTextContent("Maya Chen:")
+    expect(screen.getByText(/Status: ready/)).toHaveTextContent(
+      "Pricing is final"
+    )
+    expect(container.querySelectorAll(".connector-bubble")).toHaveLength(1)
+    expect(screen.queryByTestId("response")).not.toBeInTheDocument()
+    expect(container.textContent).not.toContain("provider_user_id")
+    expect(container.textContent).not.toContain("never an author")
+  })
+
+  it("retains attachment-only imported memories", () => {
+    state.nodeData = {
+      id: "image",
+      timestamp: new Date(),
+      source: "chat:slack:channel",
+      input: [
+        { type: "text", content: "[slack · #pricing · 2026-09-19 12:00]" },
+      ],
+      output: [
+        {
+          type: "image",
+          content: "/image.png",
+          originalFilename: "pricing-chart.png",
+        },
+      ],
+    }
+    render(() => <MemoryNodeModal />)
+    expect(screen.getByTestId("attachments")).toHaveTextContent(
+      "pricing-chart.png"
+    )
+  })
+
+  it("preserves normal Ditto content and forwards provenance to the fallback renderer", () => {
+    state.nodeData = {
+      id: "plain",
+      timestamp: new Date(),
+      source: "mcp",
+      sourceContext: "Research",
+      input: [{ type: "text", content: "My question" }],
+      output: [{ type: "text", content: "My answer" }],
+    }
+    render(() => <MemoryNodeModal />)
+    expect(screen.getByTestId("prompt")).toHaveTextContent("My question")
+    expect(screen.getByTestId("response")).toHaveTextContent("My answer")
+    expect(screen.getByTestId("response")).toHaveAttribute("data-source", "mcp")
+    expect(screen.getByTestId("response")).toHaveAttribute(
+      "data-context",
+      "Research"
+    )
+  })
+
+  it("does not discard a malformed imported envelope", () => {
+    state.nodeData = {
+      id: "bad",
+      timestamp: new Date(),
+      source: "chat:telegram:group",
+      input: [{ type: "text", content: '[telegram conversation="Unclosed' }],
+      output: [{ type: "text", content: "Useful original text" }],
+    }
+    render(() => <MemoryNodeModal />)
+    expect(screen.getByTestId("prompt")).toHaveTextContent(
+      'conversation="Unclosed'
+    )
+    expect(screen.getByTestId("response")).toHaveTextContent(
+      "Useful original text"
+    )
+    expect(screen.getByTestId("response")).toHaveAttribute(
+      "data-source",
+      "chat:telegram:group"
+    )
+  })
+})

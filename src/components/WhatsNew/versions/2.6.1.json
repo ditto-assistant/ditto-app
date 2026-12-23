@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A Lighter App Download",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Use less data for release history you haven't opened",
+          "description": "The app no longer downloads every historical What's New entry in advance. Older release notes load when you open them, reducing unnecessary download and cache use while keeping the full history available."
+        }
+      ]
+    }
+  ]
+}

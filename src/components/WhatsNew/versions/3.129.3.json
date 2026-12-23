@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Switch spaces without waiting",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See your selected space sooner",
+          "description": "The header and sidebar now update promptly when you switch spaces, even while background data refreshes. You can continue in the selected space without waiting for those refreshes to finish."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Navigate agent actions more clearly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Clearer screen reader labels",
+          "description": "Agent menus now have names that make it easier to identify which agent’s actions are available when using a screen reader."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "App connections",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Continue app setup in the right chat",
+          "description": "When you connect or reconnect an app from a conversation, Ditto now returns the setup response to the chat where you started."
+        }
+      ]
+    }
+  ]
+}

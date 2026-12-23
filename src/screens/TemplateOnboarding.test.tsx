@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -10,6 +11,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import TemplateOnboarding from "./TemplateOnboarding"
 import type { ComposioConnection } from "@/api/composio"
+import templateV2 from "@/api/__fixtures__/onboarding-template-v2.json"
 
 const mocks = vi.hoisted(() => ({
   params: { journey: "journey-1", template: undefined as string | undefined },
@@ -175,6 +177,33 @@ describe("TemplateOnboarding", () => {
   })
   afterEach(() => cleanup())
 
+  it.each(["unresolved", "connected"])(
+    "requires the third v2 account when Drive is %s",
+    (driveStatus) => {
+      const current = journey()
+      mocks.journey = {
+        ...current,
+        data: {
+          ...current.data,
+          templateVersion: 2,
+          requirements: templateV2.requirements.map((slot) => ({
+            ...slot,
+            status: slot.id === "google-drive" ? driveStatus : "connected",
+            accounts: [],
+            connectionId: slot.id + "-bound",
+          })),
+        },
+      }
+      render(() => <TemplateOnboarding />)
+      expect(
+        screen.getByRole("heading", { name: "Google Drive (find documents)" })
+      ).toBeInTheDocument()
+      const activate = screen.getByRole("button", { name: "Activate agent" })
+      if (driveStatus === "connected") expect(activate).toBeEnabled()
+      else expect(activate).toBeDisabled()
+    }
+  )
+
   it.each(["pending", "error"])(
     "does not offer duplicate creation while an existing journey is %s",
     (state) => {
@@ -202,6 +231,7 @@ describe("TemplateOnboarding", () => {
     mocks.agents = [{ id: "agent-1", mainThreadId: "thread-9" }]
     render(() => <TemplateOnboarding />)
     fireEvent.click(screen.getByRole("button", { name: /Open agent/ }))
+    flush()
     expect(mocks.queuePrefill).toHaveBeenCalledWith(
       "user-a",
       "thread-9",
@@ -221,6 +251,7 @@ describe("TemplateOnboarding", () => {
     const button = screen.getByRole("button", { name: "Verifying account…" })
     expect(button).toBeDisabled()
     fireEvent.click(button)
+    flush()
     expect(mocks.resolve).not.toHaveBeenCalled()
   })
 
@@ -229,6 +260,7 @@ describe("TemplateOnboarding", () => {
     fireEvent.click(
       screen.getAllByRole("button", { name: "Use this account" })[0]
     )
+    flush()
     expect(mocks.resolve).toHaveBeenCalledWith(
       {
         journeyId: "journey-1",
@@ -277,10 +309,12 @@ describe("TemplateOnboarding", () => {
     fireEvent.click(
       accounts.getAllByRole("button", { name: "Reveal account email" })[0]
     )
+    flush()
     expect(accounts.getByText("taylor@example.com")).toBeInTheDocument()
     fireEvent.click(
       accounts.getByRole("button", { name: "Hide account email" })
     )
+    flush()
     expect(accounts.queryByText("taylor@example.com")).not.toBeInTheDocument()
     expect(
       accounts.getAllByRole("button", { name: "Use this account" })[2]
@@ -288,6 +322,7 @@ describe("TemplateOnboarding", () => {
     fireEvent.click(
       accounts.getAllByRole("button", { name: "Use this account" })[1]
     )
+    flush()
     expect(mocks.resolve).toHaveBeenCalledWith(
       {
         journeyId: "journey-1",
@@ -344,6 +379,7 @@ describe("TemplateOnboarding", () => {
     mocks.journey = ready
     render(() => <TemplateOnboarding />)
     fireEvent.click(screen.getByRole("button", { name: "Activate agent" }))
+    flush()
     expect(mocks.navigate).not.toHaveBeenCalled()
     const callbacks = mocks.activate.mock.calls[0][1]
     callbacks.onSuccess({ ...ready.data, stage: "ready", revision: 4 })
@@ -365,6 +401,7 @@ describe("TemplateOnboarding", () => {
     // Activation is exercised separately; this is the saved-ready retry path.
     render(() => <TemplateOnboarding />)
     fireEvent.click(screen.getByRole("button", { name: "Open agent" }))
+    flush()
     await waitFor(() =>
       expect(mocks.navigate).toHaveBeenCalledWith("/chat/fresh-thread")
     )
@@ -375,6 +412,7 @@ describe("TemplateOnboarding", () => {
     mocks.refetchAgents.mockResolvedValue({ data: { agents: [] } })
     render(() => <TemplateOnboarding />)
     fireEvent.click(screen.getByRole("button", { name: "Open agent" }))
+    flush()
     await waitFor(() => expect(mocks.refetchAgents).toHaveBeenCalled())
     await Promise.resolve()
     expect(mocks.navigate).not.toHaveBeenCalled()
@@ -383,6 +421,7 @@ describe("TemplateOnboarding", () => {
   it("leaves setup only after finish-later is acknowledged", async () => {
     render(() => <TemplateOnboarding />)
     fireEvent.click(screen.getByRole("button", { name: "I'll finish later" }))
+    flush()
     expect(mocks.navigate).not.toHaveBeenCalled()
     expect(mocks.patch.mock.calls[0][0]).toEqual({
       id: "journey-1",
@@ -400,8 +439,43 @@ describe("TemplateOnboarding", () => {
   it("stays in setup when saving finish-later fails", async () => {
     render(() => <TemplateOnboarding />)
     fireEvent.click(screen.getByRole("button", { name: "I'll finish later" }))
+    flush()
     mocks.patch.mock.calls[0][1].onError(new Error("offline"))
     await Promise.resolve()
+    expect(mocks.navigate).not.toHaveBeenCalled()
+  })
+
+  it("hands activation back to the onboarding flow when embedded", async () => {
+    const onActivated = vi.fn()
+    const ready = journey()
+    ready.data.requirements.forEach((r) => {
+      r.status = "connected"
+    })
+    mocks.journey = ready
+    render(() => <TemplateOnboarding embedded onActivated={onActivated} />)
+    fireEvent.click(screen.getByRole("button", { name: "Activate agent" }))
+    flush()
+    mocks.activate.mock.calls[0][1].onSuccess({
+      ...ready.data,
+      stage: "ready",
+      revision: 4,
+    })
+    await waitFor(() => expect(onActivated).toHaveBeenCalledOnce())
+    expect(mocks.navigate).not.toHaveBeenCalled()
+    expect(screen.queryByRole("main")).not.toBeInTheDocument()
+  })
+
+  it("lets the onboarding flow decide where finish-later goes", async () => {
+    const onFinishLater = vi.fn()
+    render(() => <TemplateOnboarding embedded onFinishLater={onFinishLater} />)
+    fireEvent.click(screen.getByRole("button", { name: "I'll finish later" }))
+    flush()
+    mocks.patch.mock.calls[0][1].onSuccess({
+      ...journey().data,
+      dismissed: true,
+      revision: 4,
+    })
+    await waitFor(() => expect(onFinishLater).toHaveBeenCalledOnce())
     expect(mocks.navigate).not.toHaveBeenCalled()
   })
 })

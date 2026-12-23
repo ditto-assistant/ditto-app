@@ -6,7 +6,7 @@
 
 import { Capacitor } from "@capacitor/core"
 
-export type DittoPlatform = "android" | "ios" | "pwa" | "web"
+export type DittoPlatform = "android" | "ios" | "desktop" | "pwa" | "web"
 
 /**
  * Returns true when running as a native iOS or Android app (from App Store / Play Store).
@@ -20,6 +20,19 @@ export function isNativeIOSPlatform(): boolean {
   return isNativePlatform() && Capacitor.getPlatform() === "ios"
 }
 
+export function isNativeAndroidPlatform(): boolean {
+  return isNativePlatform() && Capacitor.getPlatform() === "android"
+}
+
+/**
+ * Whether this build may sell credits for crypto (Pay with TAO): the web
+ * app, the PWA and the Electron desktop app. Never the native iOS or
+ * Android store builds, whose purchases stay with the store's billing.
+ */
+export function isCryptoPurchaseSurface(): boolean {
+  return !isNativePlatform()
+}
+
 interface PlatformInfo {
   isMobile: boolean
   isTablet: boolean
@@ -28,6 +41,7 @@ interface PlatformInfo {
   isMac: boolean
   isSafari: boolean
   isPWA: boolean
+  isDesktopApp: boolean
   safeAreaBottom: number
   /** Modifier key label for display: "⌘" on Mac/iOS, "Ctrl+" elsewhere */
   modKey: string
@@ -35,7 +49,15 @@ interface PlatformInfo {
 
 let cachedPlatformInfo: PlatformInfo | null = null
 
+export function isDesktopApp(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    window.dittoDesktop?.platform === "electron"
+  )
+}
+
 function isPWAMode(): boolean {
+  if (isDesktopApp()) return false
   return (
     (window.matchMedia("(display-mode: standalone)").matches ||
       window.matchMedia("(display-mode: fullscreen)").matches ||
@@ -111,6 +133,7 @@ function calculatePlatformInfo(): PlatformInfo {
     isMac,
     isSafari,
     isPWA,
+    isDesktopApp: isDesktopApp(),
     safeAreaBottom,
     modKey: isMac ? "⌘" : "Ctrl+",
   }
@@ -124,6 +147,7 @@ export function getPlatformInfo(): PlatformInfo {
 }
 
 export function getPlatformString(): DittoPlatform {
+  if (isDesktopApp()) return "desktop"
   if (isNativePlatform()) {
     const nativePlatform = Capacitor.getPlatform()
     if (nativePlatform === "android" || nativePlatform === "ios") {
@@ -150,8 +174,11 @@ export function applyPlatformClasses(): void {
     "platform-android",
     "platform-native",
     "platform-pwa",
-    "platform-mobile"
+    "platform-mobile",
+    "platform-desktop-app"
   )
+
+  if (isDesktopApp()) body.classList.add("platform-desktop-app")
 
   if (isNative) {
     body.classList.add("platform-native")

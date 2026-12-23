@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect your apps more easily",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See the full connection greeting",
+          "description": "The app connection greeting now scrolls when it doesn't fit on screen, so you can reach all of its content. Slack's official logo also appears on its connection tile."
+        }
+      ]
+    }
+  ]
+}

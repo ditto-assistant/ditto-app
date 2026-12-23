@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import {
   Ban,
   Database,
@@ -11,15 +12,16 @@ import {
   Music,
   Package,
 } from "lucide-solid"
-import { createMemo, createSignal, For, type JSX, Show } from "solid-js"
+import { createMemo, createSignal, For, Show } from "solid-js"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import type { AgentJobArtifactManifestEntry } from "@/api/agentJobs"
 import { VirtualizedList } from "@/components/ui/VirtualizedList"
 import { useAgentJobArtifactsInfinite } from "@/hooks/useAgentJobs"
-import { setRightPaneTab, useArtifactViewer } from "@/hooks/useArtifactViewer"
+import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { CollapsibleSection } from "./CollapsibleSection"
+import type { JSX } from "@solidjs/web"
 
 interface AgentJobArtifactsProps {
   jobId: string
@@ -381,28 +383,15 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
   const t = useT()
   const query = useAgentJobArtifactsInfinite(() => props.jobId, props.enabled)
   const pages = createMemo(() =>
-    query.isPending ? [] : (query.data?.pages ?? [])
+    query.isPending ? [] : (queryData(query)?.pages ?? [])
   )
   const { viewArtifact } = useArtifactViewer()
 
-  // This panel lives in the agent-tasks pane, so requesting the artifact isn't
-  // enough — viewArtifact opens the sidebar but doesn't switch the active tab,
-  // and the Files surface (ArtifactsWorkspace) only renders on the "files" tab.
-  // Bring it forward the same way AgentJobDetail's "View project in Files" does.
+  // viewArtifact does the whole job now: it opens the Files surface and the V2
+  // previewer on this artifact. The tab-switching that used to follow spoke to
+  // a right-hand pane that no longer exists.
   const openInFiles = (artifactId: string, agentId?: string | null) => {
     viewArtifact(artifactId, agentId ?? null)
-    if (typeof document !== "undefined") {
-      const filesInCenter = document.querySelector(
-        '[data-main-surface="files"]'
-      )
-      if (filesInCenter) {
-        window.dispatchEvent(
-          new CustomEvent("ditto:set-files-tab", { detail: { tab: "files" } })
-        )
-        return
-      }
-    }
-    setRightPaneTab("files")
   }
 
   const allArtifacts = createMemo<AgentArtifact[]>(() =>

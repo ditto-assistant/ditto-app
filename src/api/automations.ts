@@ -1,9 +1,18 @@
 import { z } from "zod"
+import { brandedConnectorForKey } from "@/lib/brandedConnectors"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import type { Result } from "@/types/common"
 import { getErrorStatus } from "@/types/errors"
 
 // Schemas mirror pkg/services/automations/types.go (camelCase JSON tags).
+
+export const RunBudgetSchema = z.object({
+  maxRuns: z.number().default(0),
+  expiresAt: z.string().nullable().optional(),
+  runsCompleted: z.number().default(0),
+  runsRemaining: z.number().nullable().optional(),
+})
+export type RunBudget = z.infer<typeof RunBudgetSchema>
 
 export const AutomationSchema = z.object({
   id: z.string(),
@@ -15,15 +24,24 @@ export const AutomationSchema = z.object({
   name: z.string(),
   description: z.string().default(""),
   enabled: z.boolean(),
-  // 'active' for a live automation, 'draft' for autosaved in-progress work.
-  status: z.enum(["draft", "active"]).default("active"),
-  triggerType: z.enum(["cron", "once"]),
+  // 'active' for a live automation, 'draft' for autosaved work, or
+  // 'completed_by_limit' once a bounded schedule reaches its run cap or end time.
+  status: z.enum(["draft", "active", "completed_by_limit"]).default("active"),
+  triggerType: z.enum(["cron", "once", "event"]),
   cronExpr: z.string().default(""),
-  timezone: z.string(),
+  timezone: z.string().default(""),
   runAt: z.string().nullable().optional(),
   nextRunAt: z.string().nullable().optional(),
   lastRunAt: z.string().nullable().optional(),
   lastRunStatus: z.string().default(""),
+  // Health (backend automations.attention). `attention` says why the workflow
+  // needs its owner: the system paused it ("paused_failures", "paused_budget")
+  // or it is still scheduled but every fire is refused ("insufficient_balance").
+  // A plain string, not an enum: an older client must not reject a reason a
+  // newer backend adds.
+  attention: z.string().default(""),
+  attentionDetail: z.string().default(""),
+  failingSince: z.string().nullable().optional(),
   executionMode: z.enum(["agentic", "script", "recipe"]),
   goal: z.string().default(""),
   script: z.string().default(""),
@@ -47,6 +65,14 @@ export const AutomationSchema = z.object({
   spentMillicents: z.number().default(0),
   maxRuns: z.number().default(0),
   runCount: z.number().default(0),
+  runsCompleted: z.number().optional(),
+  runsReserved: z.number().optional(),
+  runsRemaining: z.number().nullable().optional(),
+  runBudget: RunBudgetSchema.nullable().optional(),
+  completionReason: z.string().optional(),
+  completedAt: z.string().nullable().optional(),
+  finalRunId: z.string().optional(),
+  finalRecipeRunId: z.string().optional(),
   consecutiveFailures: z.number().default(0),
   disableOnFailureCount: z.number().default(0),
   // Validity window + overlap policy.
@@ -77,7 +103,7 @@ export const AutomationRunSchema = z.object({
     "awaiting_approval",
     "cancelled",
   ]),
-  trigger: z.enum(["scheduled", "manual"]),
+  trigger: z.enum(["scheduled", "manual", "event"]),
   startedAt: z.string().nullable().optional(),
   finishedAt: z.string().nullable().optional(),
   output: z.string().default(""),
@@ -120,7 +146,17 @@ export const ProposedActionSchema = z.object({
   toolName: z.string(),
   args: z.unknown().optional(),
   summary: z.string().default(""),
-  status: z.enum(["pending", "applied", "rejected", "expired"]),
+  // Mirrors automation_proposed_actions.status. 'applying' is an Apply in
+  // flight; 'failed' is an approved (or auto-applied) call the tool refused.
+  // Omitting them failed validation for a whole run that contained one.
+  status: z.enum([
+    "pending",
+    "applying",
+    "applied",
+    "rejected",
+    "expired",
+    "failed",
+  ]),
   result: z.unknown().optional(),
   createdAt: z.string(),
   resolvedAt: z.string().nullable().optional(),
@@ -178,8 +214,38 @@ export const AutomationToolSchema = z.object({
   // approval when run unattended. Read/additive tools run without asking, so
   // the UI only offers "auto-run" pre-authorization for the ones that need it.
   requiresApproval: z.boolean().optional(),
+  // The connected app's name, for app tools (Composio's, Slack, a branded
+  // connector's).
+  toolkit: z.string().optional(),
+  // The branded connector (lib/brandedConnectors.ts) an "mcp" tool's server
+  // belongs to: list it as that app, not under MCP servers.
+  connector: z.string().optional(),
 })
 export type AutomationTool = z.infer<typeof AutomationToolSchema>
+
+/**
+ * The section a tool is listed under: a branded connector's tools under its
+ * own app, everything else under its group.
+ */
+export function automationToolSection(tool: AutomationTool): {
+  key: string
+  /** The app's own name, when the section is one app. */
+  appName?: string
+  /** The group the section ranks with. */
+  rankAs: string
+} {
+  if (tool.group === "mcp" && tool.connector)
+    return {
+      key: `connector:${tool.connector}`,
+      appName:
+        brandedConnectorForKey(tool.connector)?.name ||
+        tool.toolkit ||
+        tool.connector,
+      rankAs: "app",
+    }
+  const group = tool.group || "other"
+  return { key: group, rankAs: group }
+}
 
 // AutomationLimits are the backend guardrails surfaced so the UI can show the
 // constraints (min cron interval, per-user cap, per-run ceilings) up front
@@ -187,7 +253,7 @@ export type AutomationTool = z.infer<typeof AutomationToolSchema>
 // backend (automations.SystemLimits); these defaults only apply pre-fetch.
 export const AutomationLimitsSchema = z.object({
   minCronIntervalSeconds: z.number().default(600),
-  maxAutomationsPerUser: z.number().default(100),
+  maxAutomationsPerUser: z.number().default(10000),
   maxTimeoutSeconds: z.number().default(1800),
   maxToolCalls: z.number().default(200),
   maxTurns: z.number().default(30),
@@ -199,8 +265,9 @@ export const AutomationToolsResponseSchema = z.object({
     .array(AutomationToolSchema)
     .nullable()
     .transform((v) => v ?? []),
-  // The model an agentic run uses when the automation pins none (shown in the
-  // UI with its price for cost transparency).
+  // The executor's fallback model. An agentic run with no model chosen runs on
+  // Auto ("ditto/auto"), not on this; this is only what a run falls back to
+  // when Auto cannot serve any of its models. The UI does not show it.
   defaultModel: z.string().default(""),
   limits: AutomationLimitsSchema.default(() =>
     AutomationLimitsSchema.parse({})
@@ -220,7 +287,7 @@ export interface AutomationWriteSpec {
   // 'draft' autosaves partial work with relaxed validation; omit (or 'active')
   // to create/submit a live automation.
   status?: "draft" | "active"
-  triggerType: "cron" | "once"
+  triggerType: "cron" | "once" | "event"
   cronExpr?: string
   timezone?: string
   runAt?: string | null
@@ -240,6 +307,16 @@ export interface AutomationWriteSpec {
   budgetMillicents?: number
   maxRuns?: number
   disableOnFailureCount?: number
+  // Optional structured or plain-language run budget. Pass null or clear: true
+  // on update to return the workflow to unlimited.
+  runBudget?: {
+    maxRuns?: number
+    expiresAt?: string | null
+    clear?: boolean
+  } | null
+  clearRunBudget?: boolean
+  scheduleText?: string
+  limitText?: string
   // Validity window + overlap policy.
   startAt?: string | null
   expiresAt?: string | null
@@ -378,12 +455,18 @@ export function getAutomationRun(
 
 export function applyAutomationAction(
   userId: string,
-  actionId: string
+  actionId: string,
+  opts?: { passkeyProof?: string }
 ): Promise<Result<ProposedAction>> {
   return fetchDittoAPI(
     `${userBase(userId)}/automation-actions/${encodeURIComponent(actionId)}/apply`,
     ProposedActionSchema,
-    { method: "POST" }
+    {
+      method: "POST",
+      ...(opts?.passkeyProof
+        ? { body: { passkeyProof: opts.passkeyProof } }
+        : {}),
+    }
   )
 }
 
@@ -472,7 +555,7 @@ export function synthesizeCodeModeScript(
 export const AutomationDraftSchema = z.object({
   name: z.string().default(""),
   description: z.string().default(""),
-  triggerType: z.enum(["cron", "once"]).default("cron"),
+  triggerType: z.enum(["cron", "once", "event"]).default("cron"),
   cronExpr: z.string().default(""),
   timezone: z.string().default("UTC"),
   runAt: z.string().default(""),
@@ -529,5 +612,152 @@ export function completeCodeModeScript(
     `${userBase(userId)}/code-mode/complete`,
     CodeModeCompletionSchema,
     { method: "POST", body, signal }
+  )
+}
+
+// --- Workflow Event / Webhook Triggers (DITTO-714) ---
+
+export const EventTriggerContractSchema = z.object({
+  method: z.string(),
+  url: z.string(),
+  contentType: z.string(),
+  algorithm: z.string(),
+  signatureFormat: z.string(),
+  signedPayload: z.string(),
+  headers: z.record(z.string(), z.string()),
+  events: z
+    .array(z.string())
+    .nullish()
+    .transform((v) => v ?? []),
+})
+export type EventTriggerContract = z.infer<typeof EventTriggerContractSchema>
+
+export const AutomationEventTriggerSchema = z.object({
+  id: z.string(),
+  kind: z.enum(["webhook", "github"]),
+  secretName: z.string(),
+  repository: z.string().optional().default(""),
+  authorId: z.number().optional().default(0),
+  actions: z
+    .array(z.string())
+    .nullish()
+    .transform((v) => v ?? []),
+  path: z.string(),
+  url: z.string(),
+  createdAt: z.string().optional().default(""),
+  contract: EventTriggerContractSchema,
+  // Returned ONCE only on create when generateSecret: true. Never persisted or returned by list.
+  signingSecret: z.string().optional(),
+})
+export type AutomationEventTrigger = z.infer<
+  typeof AutomationEventTriggerSchema
+>
+
+export const AutomationEventTriggersResponseSchema = z.object({
+  triggers: z
+    .array(AutomationEventTriggerSchema)
+    .nullable()
+    .transform((v) => v ?? []),
+})
+
+export const EventTriggerDeliverySchema = z.object({
+  deliveryDigest: z.string(),
+  outcome: z.enum(["admitted", "skipped_overlap", "unknown"]).or(z.string()),
+  runId: z.string().optional().default(""),
+  runStatus: z.string().optional().default(""),
+  recipeRunId: z.string().optional().default(""),
+  errorCode: z.string().optional().default(""),
+  receivedAt: z.string(),
+})
+export type EventTriggerDelivery = z.infer<typeof EventTriggerDeliverySchema>
+
+export const EventTriggerDeliveriesResponseSchema = z.object({
+  triggerId: z.string(),
+  deliveries: z
+    .array(EventTriggerDeliverySchema)
+    .nullable()
+    .transform((v) => v ?? []),
+})
+
+export const TestEventTriggerResponseSchema = z.object({
+  accepted: z.boolean(),
+  triggerId: z.string(),
+  deliveryId: z.string(),
+  outcome: z.string(),
+  runId: z.string().optional().default(""),
+})
+export type TestEventTriggerResponse = z.infer<
+  typeof TestEventTriggerResponseSchema
+>
+
+export interface CreateAutomationEventTriggerRequest {
+  kind: "webhook" | "github"
+  secretName?: string
+  generateSecret?: boolean
+  passphrase?: string
+  repository?: string
+  authorId?: number
+  actions?: string[]
+}
+
+export function listAutomationEventTriggers(
+  userId: string,
+  automationId: string
+): Promise<Result<z.infer<typeof AutomationEventTriggersResponseSchema>>> {
+  return fetchDittoAPI(
+    `${base(userId)}/${encodeURIComponent(automationId)}/event-triggers`,
+    AutomationEventTriggersResponseSchema
+  )
+}
+
+export function createAutomationEventTrigger(
+  userId: string,
+  automationId: string,
+  body: CreateAutomationEventTriggerRequest
+): Promise<Result<AutomationEventTrigger>> {
+  return fetchDittoAPI(
+    `${base(userId)}/${encodeURIComponent(automationId)}/event-triggers`,
+    AutomationEventTriggerSchema,
+    { method: "POST", body }
+  )
+}
+
+export function deleteAutomationEventTrigger(
+  userId: string,
+  automationId: string,
+  triggerId: string
+): Promise<Result<unknown>> {
+  return fetchDittoAPI(
+    `${base(userId)}/${encodeURIComponent(automationId)}/event-triggers/${encodeURIComponent(triggerId)}`,
+    z.unknown(),
+    { method: "DELETE" }
+  )
+}
+
+export function listAutomationEventDeliveries(
+  userId: string,
+  automationId: string,
+  triggerId: string,
+  limit = 20
+): Promise<Result<z.infer<typeof EventTriggerDeliveriesResponseSchema>>> {
+  return fetchDittoAPI(
+    `${base(userId)}/${encodeURIComponent(automationId)}/event-triggers/${encodeURIComponent(triggerId)}/deliveries?limit=${limit}`,
+    EventTriggerDeliveriesResponseSchema
+  )
+}
+
+export function testAutomationEventTrigger(
+  userId: string,
+  automationId: string,
+  triggerId: string,
+  payload?: Record<string, unknown>
+): Promise<Result<TestEventTriggerResponse>> {
+  return fetchDittoAPI(
+    `${base(userId)}/${encodeURIComponent(automationId)}/event-triggers/${encodeURIComponent(triggerId)}/test`,
+    TestEventTriggerResponseSchema,
+    {
+      method: "POST",
+      body: payload ? { payload } : {},
+    }
   )
 }

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place in Account settings",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Return to the profile form after resetting changes",
+          "description": "After you reset profile changes, keyboard focus now moves to the first name field in the refreshed form so you can continue editing."
+        }
+      ]
+    }
+  ]
+}

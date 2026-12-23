@@ -1,8 +1,114 @@
 /// <reference lib="dom" />
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { Memory } from "@/types/memory"
 
+const fileMocks = vi.hoisted(() => ({
+  files: [] as Array<{
+    id: string
+    agentId: string
+    title: string
+    path: string
+    fileType: string
+  }>,
+  pending: false,
+  reads: 0,
+  enabled: undefined as (() => boolean) | undefined,
+  viewArtifact: vi.fn(),
+}))
+// Without a provider, Plural leaves "{n}" in the text; fill it in so tests can
+// read the announced count.
+vi.mock("@/i18n", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/i18n")>()),
+  Plural: (props: { n: number; one: string; other: string }) => (
+    <>
+      {(props.n === 1 ? props.one : props.other).replace(
+        "{n}",
+        String(props.n)
+      )}
+    </>
+  ),
+}))
+const workflowMocks = await vi.hoisted(async () => {
+  const { createSignal } = await import("solid-js")
+  type ListStatus = "pending" | "error" | "success"
+  // Status is a signal so a test can move a list from pending to loaded
+  // under the open search (DITTO-2199).
+  const [automationsStatus, setAutomationsStatus] =
+    createSignal<ListStatus>("success")
+  const [recipesStatus, setRecipesStatus] = createSignal<ListStatus>("success")
+  // Getters, not a spread: the component must read status reactively.
+  const list = <T,>(
+    status: () => ListStatus,
+    data: () => T,
+    refetch: () => unknown
+  ) => ({
+    get isPending() {
+      return status() === "pending"
+    },
+    get isSuccess() {
+      return status() === "success"
+    },
+    get isError() {
+      return status() === "error"
+    },
+    isRefetchError: false,
+    get data() {
+      if (status() !== "success") throw new Error("Unloaded workflow list read")
+      return data()
+    },
+    refetch,
+  })
+  return {
+    automations: [] as Array<Record<string, unknown>>,
+    recipes: [] as Array<Record<string, unknown>>,
+    automationsEnabled: undefined as (() => boolean) | undefined,
+    recipesEnabled: undefined as (() => boolean) | undefined,
+    openWorkflowTarget: vi.fn(),
+    automationsStatus,
+    setAutomationsStatus,
+    recipesStatus,
+    setRecipesStatus,
+    refetchAutomations: vi.fn(),
+    refetchRecipes: vi.fn(),
+    list,
+  }
+})
+vi.mock("@/hooks/useAutomations", () => ({
+  useAutomationsList: (opts: { enabled?: () => boolean } = {}) => {
+    workflowMocks.automationsEnabled = opts.enabled
+    return workflowMocks.list(
+      workflowMocks.automationsStatus,
+      () => ({ automations: workflowMocks.automations }),
+      workflowMocks.refetchAutomations
+    )
+  },
+}))
+vi.mock("@/hooks/useRecipes", () => ({
+  useRecipesList: (opts: { enabled?: () => boolean } = {}) => {
+    workflowMocks.recipesEnabled = opts.enabled
+    return workflowMocks.list(
+      workflowMocks.recipesStatus,
+      () => ({ recipes: workflowMocks.recipes }),
+      workflowMocks.refetchRecipes
+    )
+  },
+}))
+vi.mock("@/components/workflows/workflowNavigation", () => ({
+  openWorkflowTarget: (...args: unknown[]) =>
+    workflowMocks.openWorkflowTarget(...args),
+}))
+const motionPolicy = vi.hoisted(() => ({ spatial: true }))
+vi.mock("@/lib/interfaceMotion", () => ({
+  interfaceSpatialMotionAllowed: () => motionPolicy.spatial,
+}))
 const mockOnClose = vi.fn()
 const mockSetActiveThreadId = vi.fn()
 const mockRegisterThreadMetadata = vi.fn()
@@ -15,7 +121,7 @@ const mockSetSettingsSurfaceTab = vi.hoisted(() => vi.fn())
 
 const mockUnifiedSearchState = {
   subjects: [],
-  memories: [],
+  memories: [] as Memory[],
   externalMemories: [],
   pairDetails: {},
   isSearching: false,
@@ -40,6 +146,32 @@ const mockSessions = [
   },
 ]
 
+// Extra loaded sidebar rows and their agents (the picker's empty-query source).
+const mockLoadedThreads = {
+  sessions: [] as Array<Record<string, unknown>>,
+  agents: [] as Array<Record<string, unknown>>,
+}
+
+const threadSearchSignals = await vi.hoisted(async () => {
+  const { createSignal } = await import("solid-js")
+  const [version, setVersion] = createSignal(0)
+  const [activeThreadId, setActiveThreadId] = createSignal<string | null>(null)
+  return {
+    version,
+    bump: () => setVersion((v) => v + 1),
+    activeThreadId,
+    setActiveThreadId,
+  }
+})
+
+const mockExtraSettingsItems: Array<{
+  id: string
+  label: string
+  pageTitle?: string
+  icon: null
+  aliases?: string[]
+}> = []
+
 const mockThreadSearchState = {
   queryAccessor: undefined as undefined | (() => string),
   sessions: [] as typeof mockSessions,
@@ -58,6 +190,9 @@ const mockThreadSearchState = {
     metadata?: Record<string, unknown>
     connections?: unknown[]
   }>,
+  settledQuery: undefined as undefined | string,
+  isEnabled: true,
+  isPending: false,
   hasNextPage: false,
   isFetching: false,
   fetchNextPage: vi.fn(),
@@ -79,19 +214,23 @@ vi.mock("lucide-solid", () => {
   )
 
   return {
+    FileText: Icon,
     Bot: Icon,
     Hash: Icon,
     Loader2: Icon,
+    MessageCircle: Icon,
     MessageSquare: Icon,
     Network: Icon,
     Pin: Icon,
     Search: Icon,
     Sparkles: Icon,
+    Workflow: Icon,
     X: Icon,
+    XIcon: Icon,
   }
 })
 
-vi.mock("@tanstack/solid-hotkeys", () => ({
+vi.mock("@/lib/hotkeys", () => ({
   createHotkeys: (
     hotkeys: TestHotkeyDefinition[] | (() => TestHotkeyDefinition[]),
     options: TestHotkeyOptions | (() => TestHotkeyOptions)
@@ -143,6 +282,30 @@ vi.mock("@/contexts/ComposeContext", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useAgentArtifacts", () => ({
+  useRecentArtifactsInfinite: (options: { enabled: () => boolean }) => {
+    fileMocks.enabled = options.enabled
+    return {
+      get isPending() {
+        return fileMocks.pending
+      },
+      get isSuccess() {
+        return !fileMocks.pending
+      },
+      isRefetchError: false,
+      isError: false,
+      get data() {
+        fileMocks.reads++
+        if (fileMocks.pending) throw new Error("Pending files read")
+        return { pages: [{ items: fileMocks.files }] }
+      },
+      refetch: vi.fn(),
+    }
+  },
+}))
+vi.mock("@/hooks/useArtifactViewer", () => ({
+  useArtifactViewer: () => ({ viewArtifact: fileMocks.viewArtifact }),
+}))
 vi.mock("@/hooks/useUnifiedMemorySearch", () => ({
   useUnifiedMemorySearch: () => mockUnifiedSearchState,
 }))
@@ -163,31 +326,68 @@ vi.mock("@/components/modals/Settings/settingsNav", () => ({
   settingsNavItems: () => [
     { id: "preferences", label: "Preferences", icon: null },
     { id: "models", label: "Models", icon: null },
+    { id: "friends", label: "Friends", icon: null, aliases: ["contacts"] },
+    ...mockExtraSettingsItems,
   ],
 }))
 
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
-    activeThreadId: () => null,
+    activeThreadId: threadSearchSignals.activeThreadId,
     setActiveThreadId: mockSetActiveThreadId,
-    sessions: () => mockSessions,
+    sessions: () => [...mockSessions, ...mockLoadedThreads.sessions],
+    sidebarAgents: () => mockLoadedThreads.agents,
     registerThreadMetadata: mockRegisterThreadMetadata,
   }),
   useThreadSearch: (query: () => string) => {
     mockThreadSearchState.queryAccessor = query
     return {
       sessions: () => {
+        threadSearchSignals.version()
         const term = query().trim().toLowerCase()
         if (term === "ditto") return mockSessions
         return mockThreadSearchState.sessions
       },
-      agents: () => mockThreadSearchState.agents,
-      isPending: () => false,
-      isFetching: () => mockThreadSearchState.isFetching,
-      hasNextPage: () => mockThreadSearchState.hasNextPage,
+      agents: () => {
+        threadSearchSignals.version()
+        return mockThreadSearchState.agents
+      },
+      settledQuery: () => {
+        threadSearchSignals.version()
+        return mockThreadSearchState.settledQuery
+      },
+      isEnabled: () => {
+        threadSearchSignals.version()
+        return mockThreadSearchState.isEnabled
+      },
+      isPending: () => {
+        threadSearchSignals.version()
+        return mockThreadSearchState.isPending
+      },
+      isFetching: () => {
+        threadSearchSignals.version()
+        return mockThreadSearchState.isFetching
+      },
+      hasNextPage: () => {
+        threadSearchSignals.version()
+        return mockThreadSearchState.hasNextPage
+      },
       fetchNextPage: mockThreadSearchState.fetchNextPage,
     }
   },
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "quick-search-user" }) }),
+}))
+
+const avatarMocks = vi.hoisted(() => ({
+  fetch: vi.fn(),
+  missing: new Error("No avatar"),
+}))
+vi.mock("@/api/connectors", () => ({
+  fetchConnectorAvatar: avatarMocks.fetch,
+  ErrorConnectorAvatarMissing: avatarMocks.missing,
 }))
 
 vi.mock("@/hooks/useUser", () => ({
@@ -199,12 +399,90 @@ vi.mock("@/lib/analytics", () => ({
 }))
 
 import QuickSearch from "@/components/QuickSearch"
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
+import type { JSX } from "@solidjs/web"
 
-const searchInput = () =>
-  screen.getByLabelText("Search agents, settings, and features")
+const searchInput = () => screen.getByRole("combobox", { name: "Search Ditto" })
 
 describe("QuickSearch keyboard navigation", () => {
+  it("queues the dialog picker in the shared drawer and focuses it only when active", async () => {
+    const [prompt, setPrompt] = createSignal(true)
+    render(() => (
+      <>
+        <Dialog open={prompt()} onOpenChange={setPrompt}>
+          <DialogContent>
+            <DialogTitle>Earlier prompt</DialogTitle>
+            <button onClick={() => setPrompt(false)}>Finish earlier</button>
+          </DialogContent>
+        </Dialog>
+        <QuickSearch isOpen onClose={mockOnClose} showAgentsWhenEmpty />
+      </>
+    ))
+    expect(screen.queryByRole("dialog", { name: "Quick search" })).toBeNull()
+    expect(screen.queryByRole("textbox", { name: "Search Ditto" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Finish earlier" }))
+    flush()
+    const picker = await screen.findByRole("dialog", { name: "Quick search" })
+    expect(picker.closest("#v2-top-drawer-root")).not.toBeNull()
+    expect(picker).toHaveClass("top-drawer-dialog")
+    expect(screen.getAllByRole("dialog")).toHaveLength(1)
+    await waitFor(() => expect(searchInput()).toHaveFocus())
+    fireEvent.click(screen.getByRole("option", { name: /Ditto Features/ }))
+    flush()
+    expect(mockOnClose).toHaveBeenCalledOnce()
+    expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-1")
+  })
+
+  it("opens a real file result with its owning agent", async () => {
+    fileMocks.files = [
+      {
+        id: "brief-7",
+        agentId: "research",
+        title: "Research brief",
+        path: "research/brief.md",
+        fileType: "markdown",
+      },
+    ]
+    render(() => (
+      <QuickSearch
+        isOpen
+        onClose={mockOnClose}
+        sections={["files"]}
+        initialQuery="research"
+      />
+    ))
+    fireEvent.click(
+      screen.getByRole("option", { name: "Research brief research/brief.md" })
+    )
+    flush()
+    expect(fileMocks.viewArtifact).toHaveBeenCalledWith("brief-7", "research")
+    expect(mockOnClose).toHaveBeenCalledOnce()
+  })
+  it("keeps pending file queries inside the search surface", () => {
+    fileMocks.pending = true
+    render(() => (
+      <QuickSearch
+        isOpen
+        onClose={mockOnClose}
+        sections={["files"]}
+        initialQuery="research"
+      />
+    ))
+    expect(screen.getByText("Searching files…")).toBeVisible()
+    expect(fileMocks.reads).toBe(0)
+  })
   beforeEach(() => {
+    motionPolicy.spatial = true
+    fileMocks.enabled = undefined
+    fileMocks.files = []
+    fileMocks.pending = false
+    fileMocks.reads = 0
+    fileMocks.viewArtifact.mockReset()
+    workflowMocks.openWorkflowTarget.mockReset()
+    workflowMocks.setAutomationsStatus("success")
+    workflowMocks.setRecipesStatus("success")
+    workflowMocks.refetchAutomations.mockReset()
+    workflowMocks.refetchRecipes.mockReset()
     mockOnClose.mockReset()
     mockSetActiveThreadId.mockReset()
     mockRegisterThreadMetadata.mockReset()
@@ -216,19 +494,33 @@ describe("QuickSearch keyboard navigation", () => {
     mockSetSettingsSurfaceTab.mockReset()
     mockThreadSearchState.sessions = []
     mockThreadSearchState.agents = []
+    mockThreadSearchState.settledQuery = undefined
+    mockThreadSearchState.isEnabled = true
+    mockThreadSearchState.isPending = false
+    mockExtraSettingsItems.length = 0
+    threadSearchSignals.setActiveThreadId(null)
+    mockLoadedThreads.sessions = []
+    mockLoadedThreads.agents = []
     mockThreadSearchState.hasNextPage = false
     mockThreadSearchState.isFetching = false
     mockThreadSearchState.queryAccessor = undefined
     mockThreadSearchState.fetchNextPage.mockReset()
     mockUnifiedSearchState.search.mockClear()
     mockUnifiedSearchState.clear.mockClear()
+    mockUnifiedSearchState.memories = []
+    mockUnifiedSearchState.searchTerm = null
+    mockUnifiedSearchState.isSearching = false
 
     HTMLElement.prototype.scrollIntoView = vi.fn()
   })
 
   afterEach(() => {
     cleanup()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
     vi.useRealTimers()
+    delete document.documentElement.dataset.interfaceMotion
+    delete document.documentElement.dataset.interfaceInput
   })
 
   it("opens the top agent result when Enter is pressed", async () => {
@@ -237,13 +529,17 @@ describe("QuickSearch keyboard navigation", () => {
 
     const input = searchInput()
     fireEvent.input(input, { target: { value: "ditto" } })
+    flush()
     fireEvent.keyDown(input, { key: "Enter" })
+    flush()
 
     expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-1")
     expect(mockRegisterThreadMetadata).toHaveBeenCalledWith(mockSessions[0], [])
     expect(mockRequestThreadView).toHaveBeenCalledOnce()
     expect(mockOnClose).toHaveBeenCalledOnce()
-    expect(mockFocusMainInput).toHaveBeenCalledOnce()
+    expect(mockFocusMainInput).toHaveBeenCalledWith({
+      allowStealFromEditable: true,
+    })
   })
 
   it("moves through agent results with ArrowDown before Enter", async () => {
@@ -252,12 +548,17 @@ describe("QuickSearch keyboard navigation", () => {
 
     const input = searchInput()
     fireEvent.input(input, { target: { value: "ditto" } })
+    flush()
     fireEvent.keyDown(input, { key: "ArrowDown" })
+    flush()
     fireEvent.keyDown(input, { key: "Enter" })
+    flush()
 
     expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-2")
     expect(mockRequestThreadView).toHaveBeenCalledOnce()
-    expect(mockFocusMainInput).toHaveBeenCalledOnce()
+    expect(mockFocusMainInput).toHaveBeenCalledWith({
+      allowStealFromEditable: true,
+    })
   })
 
   it("moves backward through results with ArrowUp", async () => {
@@ -266,10 +567,274 @@ describe("QuickSearch keyboard navigation", () => {
 
     const input = searchInput()
     fireEvent.input(input, { target: { value: "ditto" } })
+    flush()
     fireEvent.keyDown(input, { key: "ArrowUp" })
+    flush()
     fireEvent.keyDown(input, { key: "Enter" })
+    flush()
 
     expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-2")
+  })
+
+  it("does not duplicate Search-card sessions in global agent results", async () => {
+    const searchCard = {
+      id: "search-session-1",
+      title: "Hidden Search Card",
+      type: "chat",
+      updatedAt: "2026-08-21T12:00:00.000Z",
+      metadata: { searchCard: { version: 1, state: "active" } },
+    } as (typeof mockSessions)[number]
+    mockThreadSearchState.sessions = [searchCard]
+    mockSessions.push(searchCard)
+    try {
+      render(() => (
+        <QuickSearch
+          isOpen={true}
+          onClose={mockOnClose}
+          showAgentsWhenEmpty={true}
+        />
+      ))
+      await Promise.resolve()
+
+      // Empty picker lists loaded sidebar sessions.
+      expect(screen.getByText("Ditto Features")).toBeInTheDocument()
+      expect(screen.queryByText("Hidden Search Card")).toBeNull()
+
+      // Server metadata search results.
+      fireEvent.input(searchInput(), {
+        target: { value: "Hidden Search Card" },
+      })
+      flush()
+      expect(screen.queryByText("Hidden Search Card")).toBeNull()
+    } finally {
+      mockSessions.pop()
+    }
+  })
+
+  it("exposes results as listbox options and announces the count", async () => {
+    workflowMocks.automations = [
+      {
+        id: "auto-1",
+        name: "Models digest",
+        status: "active",
+        executionMode: "agentic",
+        recipeId: "",
+        updatedAt: "2026-10-01T00:00:00Z",
+      },
+    ]
+    try {
+      render(() => <QuickSearch isOpen onClose={mockOnClose} />)
+      await Promise.resolve()
+      const count = screen.getByTestId("quick-search-result-count")
+      expect(searchInput()).toHaveAttribute("aria-expanded", "false")
+      expect(searchInput()).not.toHaveAttribute("aria-controls")
+      expect(count).toBeEmptyDOMElement()
+
+      fireEvent.input(searchInput(), { target: { value: "models" } })
+      flush()
+      const options = screen.getAllByRole("option")
+      expect(options.length).toBeGreaterThan(1)
+      expect(searchInput()).toHaveAttribute("aria-expanded", "true")
+      expect(count).toHaveAttribute("role", "status")
+      await vi.waitFor(() =>
+        expect(count).toHaveTextContent(`${options.length} results`)
+      )
+
+      // The input controls exactly the listboxes on screen, in order.
+      const listboxes = screen.getAllByRole("listbox")
+      expect(searchInput().getAttribute("aria-controls")?.split(" ")).toEqual(
+        listboxes.map((listbox) => listbox.id)
+      )
+      expect(
+        screen.getByRole("listbox", { name: "Workflows (1)" })
+      ).toContainElement(screen.getByRole("option", { name: /Models digest/ }))
+      for (const listbox of listboxes)
+        expect(listbox.querySelector("button:not([role='option'])")).toBeNull()
+
+      const selected = () =>
+        screen.getAllByRole("option", { selected: true }).map((row) => row.id)
+      expect(selected()).toEqual([options[0].id])
+      fireEvent.keyDown(searchInput(), { key: "ArrowDown" })
+      flush()
+      expect(selected()).toEqual([options[1].id])
+      expect(searchInput()).toHaveAttribute(
+        "aria-activedescendant",
+        options[1].id
+      )
+    } finally {
+      workflowMocks.automations = []
+    }
+  })
+
+  it("holds the result count until every section has settled", async () => {
+    vi.useFakeTimers()
+    workflowMocks.setRecipesStatus("pending")
+    render(() => <QuickSearch isOpen onClose={mockOnClose} />)
+    fireEvent.input(searchInput(), { target: { value: "models" } })
+    await vi.advanceTimersByTimeAsync(1000)
+    flush()
+    const count = screen.getByTestId("quick-search-result-count")
+    expect(screen.getAllByRole("option").length).toBeGreaterThan(0)
+    expect(count).toBeEmptyDOMElement()
+
+    workflowMocks.setRecipesStatus("success")
+    flush()
+    expect(count).toHaveTextContent(/^\d+ results?$/)
+  })
+
+  it("finds workflows by name and opens the selected one", async () => {
+    workflowMocks.automations = [
+      {
+        id: "auto-1",
+        name: "Weekly invoice digest",
+        status: "active",
+        executionMode: "agentic",
+        recipeId: "",
+        updatedAt: "2026-10-01T00:00:00Z",
+      },
+    ]
+    workflowMocks.recipes = [
+      {
+        id: "recipe-1",
+        name: "Invoice triage",
+        status: "active",
+        updatedAt: "2026-09-01T00:00:00Z",
+      },
+      {
+        id: "recipe-2",
+        name: "Lead sync",
+        status: "active",
+        updatedAt: "2026-11-01T00:00:00Z",
+      },
+    ]
+    try {
+      render(() => <QuickSearch isOpen onClose={mockOnClose} />)
+      await Promise.resolve()
+      // Nothing is fetched until a term is typed.
+      expect(workflowMocks.automationsEnabled?.()).toBe(false)
+      expect(workflowMocks.recipesEnabled?.()).toBe(false)
+
+      fireEvent.input(searchInput(), { target: { value: "invoice" } })
+      flush()
+      expect(workflowMocks.automationsEnabled?.()).toBe(true)
+      expect(workflowMocks.recipesEnabled?.()).toBe(true)
+      const section = screen.getByRole("region", { name: "Workflows" })
+      expect(section).toHaveTextContent("Workflows (2)")
+      expect(section).toHaveTextContent("Invoice triage")
+      expect(section).toHaveTextContent("Weekly invoice digest")
+      expect(section).not.toHaveTextContent("Lead sync")
+
+      // Enter opens the top result: the name that starts with the term.
+      fireEvent.keyDown(searchInput(), { key: "Enter" })
+      flush()
+      expect(workflowMocks.openWorkflowTarget).toHaveBeenCalledWith({
+        recipeId: "recipe-1",
+      })
+      expect(mockOnClose).toHaveBeenCalledOnce()
+      expect(mockTrack).toHaveBeenCalledWith("quick_search", {
+        action: "workflow_click",
+      })
+
+      fireEvent.click(
+        screen.getByRole("option", { name: /Weekly invoice digest/ })
+      )
+      flush()
+      expect(workflowMocks.openWorkflowTarget).toHaveBeenLastCalledWith({
+        automationId: "auto-1",
+      })
+    } finally {
+      workflowMocks.automations = []
+      workflowMocks.recipes = []
+    }
+  })
+
+  it("says workflows are still loading instead of no results (DITTO-2199)", async () => {
+    workflowMocks.setAutomationsStatus("pending")
+    workflowMocks.setRecipesStatus("pending")
+    workflowMocks.recipes = [
+      {
+        id: "recipe-1",
+        name: "Invoice triage",
+        status: "active",
+        updatedAt: "2026-09-01T00:00:00Z",
+      },
+    ]
+    vi.useFakeTimers()
+    try {
+      render(() => <QuickSearch isOpen onClose={mockOnClose} />)
+      await Promise.resolve()
+      fireEvent.input(searchInput(), { target: { value: "invoice" } })
+      flush()
+      // Past the file-search debounce, so only the workflow lists can hold
+      // back the empty state.
+      vi.advanceTimersByTime(350)
+      flush()
+      expect(screen.getByText("Searching workflows…")).toBeVisible()
+      expect(screen.queryByTestId("quick-search-empty")).toBeNull()
+
+      // One list answering is not enough: the match may be in the other.
+      workflowMocks.setAutomationsStatus("success")
+      flush()
+      expect(screen.getByText("Searching workflows…")).toBeVisible()
+      expect(screen.queryByTestId("quick-search-empty")).toBeNull()
+
+      workflowMocks.setRecipesStatus("success")
+      flush()
+      expect(screen.queryByText("Searching workflows…")).toBeNull()
+      expect(
+        screen.getByRole("region", { name: "Workflows" })
+      ).toHaveTextContent("Invoice triage")
+
+      // With both lists loaded, a term nothing matches is an honest "none".
+      fireEvent.input(searchInput(), { target: { value: "zzqx" } })
+      flush()
+      vi.advanceTimersByTime(350)
+      flush()
+      expect(screen.queryByText("Searching workflows…")).toBeNull()
+      expect(screen.getByTestId("quick-search-empty")).toBeVisible()
+    } finally {
+      workflowMocks.recipes = []
+    }
+  })
+
+  it("offers a retry when a workflow list fails to load (DITTO-2199)", async () => {
+    vi.useFakeTimers()
+    workflowMocks.setRecipesStatus("error")
+    render(() => <QuickSearch isOpen onClose={mockOnClose} />)
+    await Promise.resolve()
+    fireEvent.input(searchInput(), { target: { value: "invoice" } })
+    flush()
+    vi.advanceTimersByTime(350)
+    flush()
+    expect(screen.getByText("Couldn't search workflows.")).toBeVisible()
+    expect(screen.queryByTestId("quick-search-empty")).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry workflows" }))
+    expect(workflowMocks.refetchRecipes).toHaveBeenCalledOnce()
+    expect(workflowMocks.refetchAutomations).not.toHaveBeenCalled()
+  })
+
+  it("leaves workflows out of chat-scoped search", async () => {
+    workflowMocks.recipes = [
+      {
+        id: "recipe-1",
+        name: "Ditto digest",
+        status: "active",
+        updatedAt: "2026-09-01T00:00:00Z",
+      },
+    ]
+    try {
+      render(() => (
+        <QuickSearch isOpen onClose={mockOnClose} sections={["agents"]} />
+      ))
+      await Promise.resolve()
+      fireEvent.input(searchInput(), { target: { value: "ditto" } })
+      flush()
+      expect(workflowMocks.recipesEnabled?.()).toBe(false)
+      expect(screen.queryByRole("region", { name: "Workflows" })).toBeNull()
+    } finally {
+      workflowMocks.recipes = []
+    }
   })
 
   it("navigates to a settings tab when a settings result is selected", async () => {
@@ -278,11 +843,91 @@ describe("QuickSearch keyboard navigation", () => {
 
     const input = searchInput()
     fireEvent.input(input, { target: { value: "preferences" } })
+    flush()
     fireEvent.keyDown(input, { key: "Enter" })
+    flush()
 
-    expect(mockSetSettingsSurfaceTab).toHaveBeenCalledWith("preferences")
-    expect(mockRequestSettings).toHaveBeenCalledOnce()
+    expect(mockRequestSettings).toHaveBeenCalledExactlyOnceWith("preferences")
+    expect(mockSetSettingsSurfaceTab).not.toHaveBeenCalled()
     expect(mockOnClose).toHaveBeenCalledOnce()
+  })
+
+  // Friends is a page of its own. Setting the tab and then calling
+  // requestSettings() opened Friends and immediately reopened Settings when
+  // QuickSearch was used from Settings (review on #3934); one call with the
+  // tab lets requestSettings route it.
+  it("opens Friends with one navigation, never a tab write and a reopen", async () => {
+    render(() => (
+      <QuickSearch
+        isOpen={true}
+        onClose={mockOnClose}
+        sections={["settings"]}
+      />
+    ))
+    await Promise.resolve()
+
+    const input = searchInput()
+    fireEvent.input(input, { target: { value: "contacts" } })
+    flush()
+    fireEvent.keyDown(input, { key: "Enter" })
+    flush()
+
+    expect(mockRequestSettings).toHaveBeenCalledExactlyOnceWith("friends")
+    expect(mockSetSettingsSurfaceTab).not.toHaveBeenCalled()
+  })
+
+  it("keeps chat search scoped while global search still offers features", async () => {
+    const [chatsOnly, setChatsOnly] = createSignal(true)
+    render(() => (
+      <QuickSearch
+        isOpen
+        presentation="header"
+        onClose={mockOnClose}
+        sections={chatsOnly() ? ["agents"] : undefined}
+      />
+    ))
+    await Promise.resolve()
+
+    fireEvent.input(searchInput(), { target: { value: "image" } })
+    flush()
+    expect(screen.queryByText("Features")).not.toBeInTheDocument()
+    fireEvent.keyDown(searchInput(), { key: "Enter" })
+    flush()
+    expect(mockOnClose).not.toHaveBeenCalled()
+    expect(mockFocusMainInput).not.toHaveBeenCalled()
+
+    setChatsOnly(false)
+    flush()
+    // The capability manifest loads when global search opens (DITTO-2802).
+    expect(await screen.findByText("Features")).toBeVisible()
+  })
+
+  it("removes previous memory rows as soon as the query changes", () => {
+    mockUnifiedSearchState.searchTerm = "pricing"
+    mockUnifiedSearchState.memories = [
+      {
+        id: "pricing-memory",
+        timestamp: new Date("2026-09-19T12:00:00Z"),
+        input: [{ type: "text", content: "Pricing starts at $20" }],
+        output: [],
+      },
+    ]
+    render(() => (
+      <QuickSearch
+        isOpen
+        presentation="header"
+        onClose={mockOnClose}
+        sections={["memories"]}
+        initialQuery="pricing"
+      />
+    ))
+    expect(screen.getByText("Pricing starts at $20")).toBeVisible()
+
+    fireEvent.input(searchInput(), { target: { value: "shipping" } })
+    flush()
+    expect(screen.queryByText("Pricing starts at $20")).not.toBeInTheDocument()
+    expect(searchInput()).not.toHaveAttribute("aria-activedescendant")
+    expect(mockSetPendingMemory).not.toHaveBeenCalled()
   })
 
   it("keeps server contact-handle matches even when the title does not match", async () => {
@@ -299,6 +944,7 @@ describe("QuickSearch keyboard navigation", () => {
 
     const input = searchInput()
     fireEvent.input(input, { target: { value: "@peyton" } })
+    flush()
 
     expect(screen.getByText("Family Chat")).toBeInTheDocument()
   })
@@ -310,6 +956,7 @@ describe("QuickSearch keyboard navigation", () => {
 
     const input = searchInput()
     fireEvent.input(input, { target: { value: "aaliyah_legacy_handle" } })
+    flush()
     vi.advanceTimersByTime(350)
 
     expect(mockUnifiedSearchState.search).not.toHaveBeenCalled()
@@ -322,14 +969,70 @@ describe("QuickSearch keyboard navigation", () => {
     fireEvent.input(searchInput(), {
       target: { value: "aaliyah_legacy_handle" },
     })
+    flush()
 
     expect(mockUnifiedSearchState.search).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByRole("button", { name: "Search memories" }))
+    flush()
 
     expect(mockUnifiedSearchState.search).toHaveBeenCalledWith(
       "aaliyah_legacy_handle"
     )
+  })
+
+  // DITTO-1772: the palette said "No results found" for a word the user had
+  // just sent, because memory content had not been searched at all.
+  it("does not claim no results before memory content was searched", async () => {
+    vi.useFakeTimers()
+    render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
+    await Promise.resolve()
+
+    fireEvent.input(searchInput(), { target: { value: "zqteal" } })
+    flush()
+    // Past the file-search debounce, so the empty state is allowed to render.
+    vi.advanceTimersByTime(350)
+    flush()
+
+    expect(mockUnifiedSearchState.search).not.toHaveBeenCalled()
+    expect(screen.queryByText("No results found")).not.toBeInTheDocument()
+    expect(screen.getByTestId("quick-search-empty")).toHaveTextContent(
+      "Press Enter or choose Search memories"
+    )
+  })
+
+  it("searches memory content when Enter has nothing else to open", async () => {
+    vi.useFakeTimers()
+    render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
+    await Promise.resolve()
+
+    fireEvent.input(searchInput(), { target: { value: "zqteal" } })
+    flush()
+    // Past the file-search debounce, so the empty state is allowed to render.
+    vi.advanceTimersByTime(350)
+    flush()
+    fireEvent.keyDown(searchInput(), { key: "Enter" })
+    flush()
+
+    expect(mockUnifiedSearchState.search).toHaveBeenCalledWith("zqteal")
+    expect(mockOnClose).not.toHaveBeenCalled()
+  })
+
+  it("reports no results once memory content was searched", async () => {
+    vi.useFakeTimers()
+    render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
+    await Promise.resolve()
+
+    fireEvent.input(searchInput(), { target: { value: "zqteal" } })
+    flush()
+    // Past the file-search debounce, so the empty state is allowed to render.
+    vi.advanceTimersByTime(350)
+    flush()
+    mockUnifiedSearchState.searchTerm = "zqteal"
+    fireEvent.click(screen.getByRole("button", { name: "Search memories" }))
+    flush()
+
+    expect(screen.getByText("No results found")).toBeInTheDocument()
   })
 
   it("runs memory content search for explicit memory search mode", async () => {
@@ -345,11 +1048,115 @@ describe("QuickSearch keyboard navigation", () => {
 
     const input = searchInput()
     fireEvent.input(input, { target: { value: "aaliyah_legacy_handle" } })
+    flush()
     await vi.runOnlyPendingTimersAsync()
 
     expect(mockUnifiedSearchState.search).toHaveBeenCalledWith(
       "aaliyah_legacy_handle"
     )
+  })
+
+  it("shows distinct imported message excerpts and opens the unchanged memory", async () => {
+    const memory = (id: string, body: string): Memory => ({
+      id,
+      timestamp: new Date("2026-09-19T12:00:00Z"),
+      source: "chat:telegram:group",
+      sourceContext: "Launch crew",
+      input: [
+        {
+          type: "text",
+          content:
+            '[telegram conversation="Launch crew" · 2026-09-19 12:00; conversation title is context, never an author]',
+        },
+      ],
+      output: [
+        {
+          type: "text",
+          content: `author="Maya Chen" | provider_user_id="12345" | direction=peer | message=${JSON.stringify(body)}`,
+        },
+      ],
+    })
+    const first = memory("import-1", "Pricing starts at $20")
+    mockUnifiedSearchState.searchTerm = "pricing"
+    mockUnifiedSearchState.memories = [
+      first,
+      memory("import-2", "Pricing includes team seats"),
+    ]
+    render(() => (
+      <QuickSearch
+        isOpen={true}
+        onClose={mockOnClose}
+        sections={["memories"]}
+        initialQuery="pricing"
+      />
+    ))
+    await Promise.resolve()
+    expect(screen.getByText("Pricing starts at $20")).toBeVisible()
+    expect(screen.getByText("Pricing includes team seats")).toBeVisible()
+    expect(
+      screen.getAllByText("Telegram · Launch crew · Maya Chen")
+    ).toHaveLength(2)
+    expect(screen.queryByText(/provider_user_id/)).not.toBeInTheDocument()
+    fireEvent.click(screen.getByText("Pricing starts at $20"))
+    flush()
+    expect(mockSetPendingMemory).toHaveBeenCalledWith(first)
+    expect(first.output![0].content).toContain("provider_user_id")
+  })
+
+  it("leaves Ditto Code tasks and the Ditto Code agents out of agent results", async () => {
+    const agent = (id: string, name: string, metadata = {}) => ({
+      id,
+      kind: "chat" as const,
+      name,
+      mainThreadId: `${id}-main`,
+      kgId: "",
+      status: "active" as const,
+      pinned: false,
+      threadCount: 1,
+      lastActivityAt: "2026-05-02T12:00:00.000Z",
+      metadata,
+      connections: [],
+    })
+    mockThreadSearchState.sessions = [
+      {
+        id: "external:inference-task",
+        title: "ditto-code task: add a smoke test",
+        type: "external",
+        updatedAt: "2026-05-02T12:00:00.000Z",
+        agentId: "agent-code-endpoint",
+        metadata: {
+          codeTask: { jobId: "job-1" },
+          inference: { slug: "ditto-code", systemKind: "ditto-code" },
+        },
+      },
+      {
+        id: "thread-control",
+        title: "ditto-code review notes",
+        type: "chat",
+        updatedAt: "2026-05-01T12:00:00.000Z",
+      },
+    ] as (typeof mockSessions)[number][]
+    mockThreadSearchState.agents = [
+      agent("agent-code-endpoint", "Code endpoint"),
+      agent("agent-code-inference", "inference:ditto-code", {
+        inference: { systemKind: "ditto-code" },
+      }),
+      agent("agent-source-collision", "ditto-code", { source: "ditto-code" }),
+      agent("agent-control", "ditto-code fans"),
+    ]
+    render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
+    await Promise.resolve()
+
+    fireEvent.input(searchInput(), { target: { value: "ditto-code" } })
+    flush()
+
+    expect(screen.getByText("ditto-code review notes")).toBeInTheDocument()
+    expect(screen.getByText("ditto-code fans")).toBeInTheDocument()
+    expect(screen.queryByText("ditto-code task: add a smoke test")).toBeNull()
+    expect(screen.queryByText("Code endpoint")).toBeNull()
+    expect(screen.queryByText("inference:ditto-code")).toBeNull()
+    // A reserved source/name alone is not a Code identity.
+    expect(screen.getByText("ditto-code")).toBeInTheDocument()
   })
 
   it("renders and opens standalone agent search matches", async () => {
@@ -373,7 +1180,9 @@ describe("QuickSearch keyboard navigation", () => {
 
     const input = searchInput()
     fireEvent.input(input, { target: { value: "research" } })
+    flush()
     fireEvent.keyDown(input, { key: "Enter" })
+    flush()
 
     expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-standalone")
     expect(mockRegisterThreadMetadata).toHaveBeenCalledWith(
@@ -418,15 +1227,139 @@ describe("QuickSearch keyboard navigation", () => {
 
     const input = searchInput()
     fireEvent.input(input, { target: { value: "aaliyah_legacy_handle" } })
+    flush()
     fireEvent.click(
-      screen.getByRole("button", { name: /Aaliyah Ledger Old Telegram/ })
+      screen.getByRole("option", { name: /Aaliyah Ledger Old Telegram/ })
     )
+    flush()
 
     expect(closeAndClear).toHaveBeenCalledOnce()
     expect(mockRegisterThreadMetadata).toHaveBeenCalledWith(oldSession, [
       oldAgent,
     ])
     expect(mockSetActiveThreadId).toHaveBeenCalledWith("old-contact")
+  })
+
+  it("shows each external chat's photo or app icon instead of a bot (DITTO-2380)", async () => {
+    avatarMocks.fetch.mockImplementation(async (url: unknown) => {
+      const path =
+        typeof url === "function" ? (url as (uid: string) => string)("u") : url
+      return String(path).includes("user:1")
+        ? { ok: new Blob(["photo"]) }
+        : { err: avatarMocks.missing }
+    })
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:pranav")
+    const session = (
+      id: string,
+      title: string,
+      metadata: Record<string, string> | null,
+      agentId?: string
+    ) => ({
+      id,
+      title,
+      type: "external",
+      updatedAt: "2026-11-05T12:00:00.000Z",
+      metadata,
+      agentId,
+    })
+    mockThreadSearchState.sessions = [
+      session("tg-dm", "Pranav | Leadpoet", {
+        provider: "telegram",
+        threadId: "user:1",
+      }),
+      session("tg-group", "BF x Leadpoet x Ditto", {
+        provider: "telegram",
+        threadId: "chat:2",
+      }),
+      session("dc", "Leadpoet Discord", { provider: "discord" }),
+      session("gm", "Leadpoet GroupMe", null, "agent-gm"),
+      session("mcp", "Leadpoet MCP", null),
+      session("mcp-ditto", "Leadpoet claude.ai", null, "agent-mcp"),
+    ] as unknown as typeof mockSessions
+    mockThreadSearchState.agents = [
+      {
+        id: "agent-gm",
+        kind: "connector",
+        name: "Leadpoet GroupMe",
+        mainThreadId: "gm",
+        kgId: "",
+        status: "active",
+        metadata: { provider: "groupme" },
+      } as (typeof mockThreadSearchState.agents)[number],
+      {
+        id: "agent-mcp",
+        kind: "external",
+        name: "claude.ai",
+        mainThreadId: "mcp-ditto",
+        kgId: "",
+        status: "active",
+        metadata: { provider: "ditto" },
+      } as (typeof mockThreadSearchState.agents)[number],
+    ]
+    render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
+    await Promise.resolve()
+    fireEvent.input(searchInput(), { target: { value: "leadp" } })
+    flush()
+
+    const avatarOf = (name: RegExp) =>
+      screen
+        .getByRole("option", { name })
+        .querySelector<HTMLElement>('[data-testid="external-chat-avatar"]')
+    await vi.waitFor(() =>
+      expect(avatarOf(/Pranav/)?.dataset.avatar).toBe("photo")
+    )
+    expect(
+      avatarOf(/Pranav/)?.querySelector('img[src="blob:pranav"]')
+    ).not.toBeNull()
+    expect(avatarOf(/Pranav/)?.dataset.provider).toBe("telegram")
+    expect(avatarOf(/BF x Leadpoet/)?.dataset.avatar).toBe("app")
+    expect(avatarOf(/BF x Leadpoet/)?.dataset.provider).toBe("telegram")
+    expect(avatarOf(/Leadpoet Discord/)?.dataset.provider).toBe("discord")
+    expect(avatarOf(/Leadpoet GroupMe/)?.dataset.provider).toBe("groupme")
+    // No known app: keep the existing bot chip rather than a blank tile.
+    expect(avatarOf(/Leadpoet MCP/)).toBeNull()
+    expect(avatarOf(/Leadpoet claude\.ai/)).toBeNull()
+  })
+
+  it("uses loaded agent metadata for external avatars in the empty-query picker", async () => {
+    avatarMocks.fetch.mockResolvedValue({ err: avatarMocks.missing })
+    mockLoadedThreads.sessions = [
+      {
+        id: "picker-tg",
+        title: "Picker Telegram Chat",
+        type: "external",
+        status: "active",
+        updatedAt: "2026-11-05T12:00:00.000Z",
+        metadata: null,
+        agentId: "agent-picker-tg",
+      },
+    ]
+    mockLoadedThreads.agents = [
+      {
+        id: "agent-picker-tg",
+        kind: "connector",
+        name: "Picker Telegram Chat",
+        mainThreadId: "picker-tg",
+        kgId: "",
+        status: "active",
+        metadata: { provider: "telegram" },
+      },
+    ]
+    render(() => (
+      <QuickSearch
+        isOpen={true}
+        onClose={mockOnClose}
+        sections={["agents"]}
+        showAgentsWhenEmpty
+      />
+    ))
+    await Promise.resolve()
+    flush()
+
+    const avatar = screen
+      .getByRole("option", { name: /Picker Telegram Chat/ })
+      .querySelector<HTMLElement>('[data-testid="external-chat-avatar"]')
+    expect(avatar?.dataset.provider).toBe("telegram")
   })
 
   it("shows search overflow and fetches the next server page", async () => {
@@ -444,7 +1377,9 @@ describe("QuickSearch keyboard navigation", () => {
 
     const input = searchInput()
     fireEvent.input(input, { target: { value: "@peyton" } })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Load more agents" }))
+    flush()
 
     expect(mockThreadSearchState.fetchNextPage).toHaveBeenCalledOnce()
   })
@@ -460,9 +1395,665 @@ describe("QuickSearch keyboard navigation", () => {
     await Promise.resolve()
 
     fireEvent.input(searchInput(), { target: { value: "models" } })
+    flush()
 
     expect(mockThreadSearchState.queryAccessor?.()).toBe("")
     expect(mockThreadSearchState.sessions).toEqual([])
     expect(screen.getByText("Models")).toBeInTheDocument()
+  })
+
+  it("embeds header search without modal isolation or a backdrop", async () => {
+    render(() => (
+      <>
+        <button type="button">Page action</button>
+        <QuickSearch isOpen presentation="header" onClose={mockOnClose} />
+      </>
+    ))
+    await Promise.resolve()
+
+    const search = screen.getByRole("search", { name: "Search Ditto" })
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(search).not.toHaveAttribute("aria-modal")
+    expect(search).not.toHaveAttribute("data-modal-root")
+    expect(search.querySelector(".quick-search-backdrop")).toBeNull()
+    expect(
+      screen
+        .getByRole("button", { name: "Page action" })
+        .closest("[inert], [aria-hidden='true']")
+    ).toBeNull()
+  })
+
+  it("uses explicit dismissal for header Escape and close", async () => {
+    const dismiss = vi.fn()
+    render(() => (
+      <QuickSearch
+        isOpen
+        presentation="header"
+        onClose={mockOnClose}
+        onDismiss={dismiss}
+      />
+    ))
+    await Promise.resolve()
+
+    fireEvent.keyDown(searchInput(), { key: "Escape", isComposing: true })
+    flush()
+    expect(dismiss).not.toHaveBeenCalled()
+    fireEvent.keyDown(searchInput(), { key: "Escape" })
+    flush()
+    expect(dismiss).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole("button", { name: "Close search" }))
+    flush()
+    expect(dismiss).toHaveBeenCalledTimes(2)
+    expect(mockOnClose).not.toHaveBeenCalled()
+  })
+
+  it("resizes header results above the mobile keyboard without replacing the field or query", () => {
+    const viewport = Object.assign(new EventTarget(), {
+      height: 844,
+      offsetTop: 0,
+    })
+    vi.stubGlobal("visualViewport", viewport)
+    const removeViewportListener = vi.spyOn(viewport, "removeEventListener")
+    const disconnect = vi.fn()
+    let notifyResize = () => {}
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: ResizeObserverCallback) {
+          notifyResize = () => callback([], this as unknown as ResizeObserver)
+        }
+        observe = vi.fn()
+        unobserve = vi.fn()
+        disconnect = disconnect
+      }
+    )
+    let headerBottom = 64
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      () => new DOMRect(0, 0, 390, headerBottom)
+    )
+    const [open, setOpen] = createSignal(true)
+    render(() => (
+      <QuickSearch
+        isOpen={open()}
+        presentation="header"
+        onClose={() => setOpen(false)}
+      />
+    ))
+    const search = screen.getByRole("search", { name: "Search Ditto" })
+    const input = searchInput()
+    const results = search.querySelector(".quick-search-results")
+    const availableHeight = () =>
+      search.style.getPropertyValue("--app-search-available-height")
+    fireEvent.input(input, { target: { value: "ditto" } })
+    flush()
+    expect(availableHeight()).toBe("768px")
+
+    viewport.height = 420
+    viewport.dispatchEvent(new Event("resize"))
+    expect(availableHeight()).toBe("344px")
+
+    viewport.offsetTop = 30
+    viewport.dispatchEvent(new Event("scroll"))
+    expect(availableHeight()).toBe("374px")
+
+    headerBottom = 80
+    notifyResize()
+    expect(availableHeight()).toBe("358px")
+    expect(searchInput()).toBe(input)
+    expect(input).toHaveValue("ditto")
+    expect(search.querySelector(".quick-search-results")).toBe(results)
+    expect(screen.getByText("Ditto Features")).toBeInTheDocument()
+
+    viewport.height = 20
+    viewport.offsetTop = 0
+    viewport.dispatchEvent(new Event("resize"))
+    expect(availableHeight()).toBe("0px")
+
+    setOpen(false)
+    flush()
+    expect(screen.queryByRole("search")).toBeNull()
+    expect(removeViewportListener).toHaveBeenCalledWith(
+      "resize",
+      expect.any(Function)
+    )
+    expect(removeViewportListener).toHaveBeenCalledWith(
+      "scroll",
+      expect.any(Function)
+    )
+    expect(disconnect).toHaveBeenCalledOnce()
+  })
+
+  it("updates available header search height on window resize without VisualViewport", () => {
+    vi.stubGlobal("visualViewport", undefined)
+    vi.stubGlobal("innerHeight", 800)
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 390, 64)
+    )
+    render(() => (
+      <QuickSearch isOpen presentation="header" onClose={mockOnClose} />
+    ))
+    const search = screen.getByRole("search", { name: "Search Ditto" })
+    expect(search.style.getPropertyValue("--app-search-available-height")).toBe(
+      "724px"
+    )
+
+    vi.stubGlobal("innerHeight", 500)
+    window.dispatchEvent(new Event("resize"))
+    expect(search.style.getPropertyValue("--app-search-available-height")).toBe(
+      "424px"
+    )
+  })
+
+  it("lets a header result own destination focus instead of restoring the trigger", async () => {
+    const dismiss = vi.fn()
+    render(() => (
+      <QuickSearch
+        isOpen
+        presentation="header"
+        onClose={mockOnClose}
+        onDismiss={dismiss}
+      />
+    ))
+    await Promise.resolve()
+
+    fireEvent.input(searchInput(), { target: { value: "ditto" } })
+    flush()
+    fireEvent.keyDown(searchInput(), { key: "Enter" })
+    flush()
+    expect(mockOnClose).toHaveBeenCalledOnce()
+    expect(dismiss).not.toHaveBeenCalled()
+    expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-1")
+    expect(mockFocusMainInput).toHaveBeenCalledWith({
+      allowStealFromEditable: true,
+    })
+  })
+
+  it("closes header search on an outside interaction without blocking the page action", async () => {
+    const dismiss = vi.fn()
+    const pageAction = vi.fn()
+    render(() => (
+      <>
+        <button type="button" onClick={pageAction}>
+          Page action
+        </button>
+        <QuickSearch
+          isOpen
+          presentation="header"
+          onClose={mockOnClose}
+          onDismiss={dismiss}
+        />
+      </>
+    ))
+    await Promise.resolve()
+
+    const button = screen.getByRole("button", { name: "Page action" })
+    fireEvent.pointerDown(button)
+    flush()
+    fireEvent.click(button)
+    flush()
+    expect(mockOnClose).toHaveBeenCalledOnce()
+    expect(dismiss).not.toHaveBeenCalled()
+    expect(pageAction).toHaveBeenCalledOnce()
+  })
+
+  it("retains header result nodes through pointer exit while queries and keyboard interaction stop", async () => {
+    vi.useFakeTimers()
+    fileMocks.files = [
+      {
+        id: "brief-7",
+        agentId: "research",
+        title: "Research brief",
+        path: "research/brief.md",
+        fileType: "markdown",
+      },
+    ]
+    const [open, setOpen] = createSignal(true)
+    const view = render(() => (
+      <header class="shell-header" style={{ "--app-motion-state": "190ms" }}>
+        <QuickSearch
+          isOpen={open()}
+          presentation="header"
+          initialQuery="research"
+          sections={["files"]}
+          onClose={() => setOpen(false)}
+        />
+      </header>
+    ))
+    await Promise.resolve()
+    const search = screen.getByRole("search")
+    const input = searchInput()
+    const row = screen.getByRole("option", {
+      name: "Research brief research/brief.md",
+    })
+    expect(fileMocks.enabled?.()).toBe(true)
+    setOpen(false)
+    flush()
+    expect(view.container.querySelector(".quick-search")).toBe(search)
+    expect(row.isConnected).toBe(true)
+    expect(input).toHaveValue("research")
+    expect(search).toHaveAttribute("data-closing", "true")
+    expect(search).toHaveAttribute("inert")
+    expect(search).toHaveAttribute("aria-hidden", "true")
+    expect(fileMocks.enabled?.()).toBe(false)
+    expect(mockUnifiedSearchState.clear).not.toHaveBeenCalled()
+    fireEvent.keyDown(input, { key: "Enter" })
+    flush()
+    expect(fileMocks.viewArtifact).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(189)
+    expect(row.isConnected).toBe(true)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(search.isConnected).toBe(false)
+    expect(mockUnifiedSearchState.clear).toHaveBeenCalledOnce()
+  })
+
+  it("reopens the retained header field without losing its query or DOM identity", async () => {
+    vi.useFakeTimers()
+    const [open, setOpen] = createSignal(true)
+    render(() => (
+      <QuickSearch
+        isOpen={open()}
+        presentation="header"
+        initialQuery="ditto"
+        onClose={() => setOpen(false)}
+      />
+    ))
+    await vi.advanceTimersByTimeAsync(20)
+    const search = screen.getByRole("search")
+    const input = searchInput()
+    const row = screen.getByText("Ditto Features")
+    setOpen(false)
+    flush()
+    await vi.advanceTimersByTimeAsync(80)
+    setOpen(true)
+    flush()
+    await vi.advanceTimersByTimeAsync(20)
+    expect(screen.getByRole("search")).toBe(search)
+    expect(searchInput()).toBe(input)
+    expect(input).toHaveValue("ditto")
+    expect(document.activeElement).toBe(input)
+    expect(screen.getByText("Ditto Features")).toBe(row)
+    expect(search).not.toHaveAttribute("data-closing")
+    expect(search).not.toHaveAttribute("inert")
+    expect(search).not.toHaveAttribute("aria-hidden")
+    await vi.advanceTimersByTimeAsync(200)
+    expect(input.isConnected).toBe(true)
+    expect(mockUnifiedSearchState.clear).not.toHaveBeenCalled()
+  })
+
+  it.each(["keyboard", "reduced"])(
+    "closes header search immediately for %s motion policy",
+    (reason) => {
+      motionPolicy.spatial = false
+      if (reason === "keyboard")
+        document.documentElement.dataset.interfaceInput = reason
+      else document.documentElement.dataset.interfaceMotion = reason
+      const [open, setOpen] = createSignal(true)
+      const view = render(() => (
+        <QuickSearch
+          isOpen={open()}
+          presentation="header"
+          initialQuery="ditto"
+          onClose={() => setOpen(false)}
+        />
+      ))
+      setOpen(false)
+      flush()
+      expect(view.container.querySelector(".quick-search")).toBeNull()
+      expect(mockUnifiedSearchState.clear).toHaveBeenCalledOnce()
+    }
+  )
+
+  it.each(["dialog", "surface"] as const)(
+    "does not retain the %s presentation on close",
+    (presentation) => {
+      const [open, setOpen] = createSignal(true)
+      const view = render(() => (
+        <QuickSearch
+          isOpen={open()}
+          presentation={presentation}
+          initialQuery="ditto"
+          onClose={() => setOpen(false)}
+        />
+      ))
+      setOpen(false)
+      flush()
+      expect(view.container.querySelector(".quick-search")).toBeNull()
+      expect(mockUnifiedSearchState.clear).toHaveBeenCalledOnce()
+    }
+  )
+
+  it("finishes a retained exit immediately if motion becomes reduced", async () => {
+    const [open, setOpen] = createSignal(true)
+    const view = render(() => (
+      <QuickSearch
+        isOpen={open()}
+        presentation="header"
+        initialQuery="ditto"
+        onClose={() => setOpen(false)}
+      />
+    ))
+    setOpen(false)
+    flush()
+    expect(view.container.querySelector("[data-closing='true']")).not.toBeNull()
+    motionPolicy.spatial = false
+    document.documentElement.dataset.interfaceMotion = "reduced"
+    await Promise.resolve()
+    expect(view.container.querySelector(".quick-search")).toBeNull()
+    expect(mockUnifiedSearchState.clear).toHaveBeenCalledOnce()
+  })
+
+  it("cancels deferred header cleanup when the whole search unmounts", async () => {
+    vi.useFakeTimers()
+    const [open, setOpen] = createSignal(true)
+    const view = render(() => (
+      <QuickSearch
+        isOpen={open()}
+        presentation="header"
+        initialQuery="ditto"
+        onClose={() => setOpen(false)}
+      />
+    ))
+    setOpen(false)
+    flush()
+    view.unmount()
+    await vi.advanceTimersByTimeAsync(250)
+    expect(mockUnifiedSearchState.clear).not.toHaveBeenCalled()
+  })
+
+  it.each(["Escape", "outside pointer", "outside focus"] as const)(
+    "attaches %s dismissal when header search first mounts after opening",
+    async (interaction) => {
+      const [open, setOpen] = createSignal(false)
+      const dismiss = vi.fn(() => setOpen(false))
+      const close = vi.fn(() => setOpen(false))
+      const pageAction = vi.fn()
+      render(() => (
+        <>
+          <button type="button" onClick={pageAction}>
+            Page action
+          </button>
+          <QuickSearch
+            isOpen={open()}
+            presentation="header"
+            onClose={close}
+            onDismiss={dismiss}
+          />
+        </>
+      ))
+      expect(screen.queryByRole("search")).toBeNull()
+      setOpen(true)
+      flush()
+      await Promise.resolve()
+      const input = searchInput()
+      fireEvent.input(input, { target: { value: "ditto" } })
+      flush()
+      expect(screen.getByText("Ditto Features")).toBeInTheDocument()
+      if (interaction === "Escape") {
+        motionPolicy.spatial = false
+        fireEvent.keyDown(input, { key: "Escape" })
+        flush()
+        expect(dismiss).toHaveBeenCalledOnce()
+        expect(close).not.toHaveBeenCalled()
+      } else {
+        const outside = screen.getByRole("button", { name: "Page action" })
+        if (interaction === "outside pointer") {
+          fireEvent.pointerDown(outside)
+          flush()
+          fireEvent.click(outside)
+          flush()
+          expect(pageAction).toHaveBeenCalledOnce()
+        } else {
+          outside.focus()
+          flush()
+        }
+        expect(close).toHaveBeenCalledOnce()
+        expect(dismiss).not.toHaveBeenCalled()
+      }
+      expect(open()).toBe(false)
+      expect(screen.queryByRole("search")).toBeNull()
+    }
+  )
+
+  it("keeps Settings > Connectors first and selected when async agent results arrive", async () => {
+    mockExtraSettingsItems.push(
+      {
+        id: "apps",
+        label: "Connectors",
+        icon: null,
+        aliases: ["Apps & services", "connectors"],
+      },
+      {
+        id: "ditto-mcp",
+        label: "Use Ditto in other apps",
+        icon: null,
+      },
+      {
+        id: "consoles",
+        label: "Admin consoles",
+        pageTitle: "Admin & developer consoles",
+        icon: null,
+        aliases: ["apps"],
+      }
+    )
+    mockThreadSearchState.settledQuery = ""
+    mockThreadSearchState.isPending = true
+    threadSearchSignals.setActiveThreadId("external:inference-1")
+
+    render(() => <QuickSearch isOpen onClose={mockOnClose} />)
+    await Promise.resolve()
+
+    const search = screen.getByRole("search", { name: "Search Ditto" })
+    const input = searchInput()
+    fireEvent.input(input, { target: { value: "apps" } })
+    flush()
+
+    const resultIds = () =>
+      Array.from(
+        search.querySelectorAll<HTMLElement>(
+          "[data-quick-search-result='true']"
+        )
+      ).map((el) => el.id)
+
+    expect(resultIds().slice(0, 3)).toEqual([
+      "quick-search-settings-apps",
+      "quick-search-settings-ditto-mcp",
+      "quick-search-settings-consoles",
+    ])
+    expect(search.querySelector("#quick-search-settings-apps")).toHaveAttribute(
+      "data-selected",
+      "true"
+    )
+
+    // Async server thread search finishes with external sessions matching "apps".
+    mockThreadSearchState.sessions = [
+      {
+        id: "external:inference-1",
+        title: '{"diff":"apps/platform/dashboard/src/pages/ReviewsPage.tsx"}',
+        type: "external",
+        updatedAt: "2026-11-01T12:00:00.000Z",
+      },
+      {
+        id: "external:inference-2",
+        title: "Ditto feedback, OAuth apps and subnet integration",
+        type: "external",
+        updatedAt: "2026-10-29T12:00:00.000Z",
+      },
+    ]
+    mockThreadSearchState.settledQuery = "apps"
+    mockThreadSearchState.isPending = false
+    threadSearchSignals.bump()
+    flush()
+
+    // Settings stays ahead of async Agents — zero reflow above Connectors.
+    expect(resultIds().slice(0, 5)).toEqual([
+      "quick-search-settings-apps",
+      "quick-search-settings-ditto-mcp",
+      "quick-search-settings-consoles",
+      "quick-search-thread-external:inference-1",
+      "quick-search-thread-external:inference-2",
+    ])
+    // Only the active keyboard selection is highlighted while searching (no dual highlight).
+    expect(search.querySelectorAll(".is-highlighted")).toHaveLength(1)
+    expect(search.querySelector("#quick-search-settings-apps")).toHaveAttribute(
+      "data-selected",
+      "true"
+    )
+    expect(
+      search.querySelector("#quick-search-thread-external\\:inference-1")
+    ).toHaveAttribute("aria-current", "true")
+
+    fireEvent.keyDown(input, { key: "Enter" })
+    flush()
+    expect(mockRequestSettings).toHaveBeenCalledExactlyOnceWith("apps")
+    expect(mockSetActiveThreadId).not.toHaveBeenCalled()
+  })
+
+  it("ranks direct Settings label matches ahead of alias matches", async () => {
+    mockExtraSettingsItems.push(
+      {
+        id: "apps",
+        label: "Connectors",
+        icon: null,
+        aliases: ["Apps & services", "connectors"],
+      },
+      {
+        id: "consoles",
+        label: "Admin consoles",
+        pageTitle: "Admin & developer consoles",
+        icon: null,
+        aliases: ["console", "apps"],
+      }
+    )
+
+    render(() => (
+      <QuickSearch isOpen onClose={mockOnClose} sections={["settings"]} />
+    ))
+    await Promise.resolve()
+
+    const search = screen.getByRole("search", { name: "Search Ditto" })
+    fireEvent.input(searchInput(), { target: { value: "con" } })
+    flush()
+
+    const ids = Array.from(
+      search.querySelectorAll<HTMLElement>("[data-quick-search-result='true']")
+    ).map((el) => el.id)
+    // "Connectors" (label prefix) beats "Admin & developer consoles" (word prefix)
+    // which beats "Friends" (alias "contacts" prefix), even though Friends is earlier in settingsNavItems.
+    expect(ids).toEqual([
+      "quick-search-settings-apps",
+      "quick-search-settings-consoles",
+      "quick-search-settings-friends",
+    ])
+  })
+
+  it("keeps the active selection pinned by key when async Agents arrive above Workflows", async () => {
+    workflowMocks.recipes = [
+      {
+        id: "recipe-1",
+        name: "Invoice triage",
+        status: "active",
+        updatedAt: "2026-09-01T00:00:00Z",
+      },
+    ]
+    mockThreadSearchState.settledQuery = ""
+    mockThreadSearchState.isPending = true
+
+    try {
+      render(() => <QuickSearch isOpen onClose={mockOnClose} />)
+      await Promise.resolve()
+
+      const search = screen.getByRole("search", { name: "Search Ditto" })
+      const input = searchInput()
+      fireEvent.input(input, { target: { value: "invoice" } })
+      flush()
+
+      expect(
+        search.querySelector("#quick-search-workflow-r-recipe-1")
+      ).toHaveAttribute("data-selected", "true")
+
+      // Late server thread results insert above Workflows.
+      mockThreadSearchState.sessions = [
+        {
+          id: "thread-invoice-old",
+          title: "Old invoice chat",
+          type: "chat",
+          updatedAt: "2026-05-01T12:00:00.000Z",
+        },
+      ]
+      mockThreadSearchState.settledQuery = "invoice"
+      mockThreadSearchState.isPending = false
+      threadSearchSignals.bump()
+      flush()
+
+      // Selection stays on Invoice triage rather than jumping to index 0.
+      expect(
+        search.querySelector("#quick-search-workflow-r-recipe-1")
+      ).toHaveAttribute("data-selected", "true")
+      expect(
+        search.querySelector("#quick-search-thread-thread-invoice-old")
+      ).not.toHaveAttribute("data-selected")
+
+      fireEvent.keyDown(input, { key: "Enter" })
+      flush()
+      expect(workflowMocks.openWorkflowTarget).toHaveBeenCalledWith({
+        recipeId: "recipe-1",
+      })
+      expect(mockSetActiveThreadId).not.toHaveBeenCalled()
+    } finally {
+      workflowMocks.recipes = []
+    }
+  })
+
+  it("clears stale server agent results on query change and waits before showing empty state", async () => {
+    mockThreadSearchState.sessions = [
+      {
+        id: "thread-app-stale",
+        title: "Old app thread",
+        type: "chat",
+        updatedAt: "2026-05-01T12:00:00.000Z",
+      },
+    ]
+    mockThreadSearchState.settledQuery = "app"
+    mockThreadSearchState.isPending = false
+
+    render(() => (
+      <QuickSearch isOpen onClose={mockOnClose} sections={["agents"]} />
+    ))
+    await Promise.resolve()
+
+    const input = searchInput()
+    fireEvent.input(input, { target: { value: "app" } })
+    flush()
+    expect(screen.getByText("Old app thread")).toBeInTheDocument()
+
+    // User types "s" -> settledQuery is still "app" during the 250ms debounce.
+    fireEvent.input(input, { target: { value: "apps" } })
+    flush()
+    expect(screen.queryByText("Old app thread")).toBeNull()
+    expect(screen.queryByTestId("quick-search-empty")).toBeNull()
+
+    // Debounce fires, server returns empty for "apps".
+    mockThreadSearchState.sessions = []
+    mockThreadSearchState.settledQuery = "apps"
+    mockThreadSearchState.isPending = false
+    threadSearchSignals.bump()
+    flush()
+    expect(screen.getByTestId("quick-search-empty")).toBeVisible()
+  })
+
+  it("does not keep thread loading stuck when server thread search is disabled", async () => {
+    mockThreadSearchState.settledQuery = ""
+    mockThreadSearchState.isEnabled = false
+    mockThreadSearchState.isPending = true
+
+    render(() => (
+      <QuickSearch isOpen onClose={mockOnClose} sections={["agents"]} />
+    ))
+    await Promise.resolve()
+
+    fireEvent.input(searchInput(), { target: { value: "unresolved-scope" } })
+    flush()
+
+    expect(screen.getByTestId("quick-search-empty")).toBeVisible()
   })
 })

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Improve request privacy",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep your email out of app requests",
+          "description": "Ditto no longer sends your email address alongside authenticated requests. Ditto identifies your account through your sign-in credentials instead."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Set up your Discord bot",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Follow guided steps to connect your bot",
+          "description": "The setup for your own Discord bot now walks you through creating the bot, inviting it to a server, connecting the server, and enabling Ditto. You can open the setup directly from a chat request, and the instructions adapt to the bot you select."
+        }
+      ]
+    }
+  ]
+}

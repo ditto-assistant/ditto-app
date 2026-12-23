@@ -1,5 +1,45 @@
 import { describe, expect, it } from "vitest"
-import { inferenceSessionDisplayTitle, SessionListSchema } from "./sessions"
+import {
+  inferenceSessionDisplayTitle,
+  isSearchCardSession,
+  type Session,
+  SessionListSchema,
+  TEMPORARY_CHAT_SURFACE_CONTEXT,
+} from "./sessions"
+
+const session = (): Session => ({
+  id: "session-4",
+  type: "chat",
+  title: "Search",
+  status: "active",
+  pinned: false,
+  metadata: null,
+  createdAt: "2026-08-21T00:00:00Z",
+  updatedAt: "2026-08-21T00:00:00Z",
+})
+
+describe("conversation surface context", () => {
+  it("pins the temporary-chat surface context the backend understands", () => {
+    expect(TEMPORARY_CHAT_SURFACE_CONTEXT).toEqual({
+      kind: "temporary_chat",
+      version: 1,
+    })
+  })
+})
+
+describe("legacy search-card sessions", () => {
+  // The retired Search pane once created real sessions tagged in metadata.
+  // They still exist in the backend; the thread lists keep filtering them out.
+  it("recognises the metadata marker", () => {
+    expect(isSearchCardSession(session())).toBe(false)
+    expect(
+      isSearchCardSession({
+        ...session(),
+        metadata: { searchCard: { version: 1, state: "active" } },
+      })
+    ).toBe(true)
+  })
+})
 
 const base = {
   id: "external:inference-abc",
@@ -86,5 +126,32 @@ describe("inferenceSessionDisplayTitle", () => {
       "codex 5282a1f0",
       "Weekend · trip",
     ])
+  })
+
+  it("accepts numeric Discord position fields and normalizes them to strings", () => {
+    const parsed = SessionListSchema.parse({
+      items: [
+        {
+          ...base,
+          id: "external:discord-chan-1",
+          title: "general · Ditto HQ",
+          metadata: {
+            provider: "discord",
+            source: "desktop-local",
+            guildId: "guild-1",
+            guildName: "Ditto HQ",
+            guildPosition: 0,
+            categoryId: "cat-1",
+            categoryName: "Product",
+            categoryPosition: 2,
+            position: 5,
+          },
+        },
+      ],
+    })
+    expect(parsed.items).toHaveLength(1)
+    expect(parsed.items[0].metadata?.guildPosition).toBe("0")
+    expect(parsed.items[0].metadata?.categoryPosition).toBe("2")
+    expect(parsed.items[0].metadata?.position).toBe("5")
   })
 })

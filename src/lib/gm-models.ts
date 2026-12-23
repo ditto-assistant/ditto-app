@@ -1,6 +1,7 @@
 import type { OpenRouterModel } from "@/api/openRouterModels"
 import type { LLMModel } from "@/api/services"
 import { stripProviderNamePrefix } from "@/lib/model-display-names"
+import { isTEEModelId } from "@/lib/tee"
 
 export function isGMModelId(modelId: string) {
   return modelId.trim().startsWith("gm/")
@@ -41,6 +42,7 @@ export function gmModelToLLMModel(model: OpenRouterModel): LLMModel {
     ),
     isDateTagged: false,
     isDisabled: false,
+    inputModalities: model.inputModalities,
     attachableImageCount: model.inputModalities?.includes("image") ? 5 : 0,
     attachableFileCount: model.inputModalities?.includes("file") ? 5 : 0,
     attachableAudioFiles: model.inputModalities?.includes("audio") ? 5 : 0,
@@ -49,6 +51,7 @@ export function gmModelToLLMModel(model: OpenRouterModel): LLMModel {
     hasCatalogPricing: hasGMPricing(model.pricing),
     maxReasoningLevel: 0,
     zeroDataRetentionSupported: model.zeroDataRetentionSupported,
+    tee: typeof model.tee === "boolean" ? model.tee : isTEEModelId(model.id),
     recommended: model.recommended,
     releaseTimestamp: model.created,
     contextLength: model.contextLength,

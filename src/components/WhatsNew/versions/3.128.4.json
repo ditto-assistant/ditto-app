@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Spaces & sharing",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Open sharing settings in a company Space",
+          "description": "Spaces & sharing now stays available when friend-sharing settings aren't supported for the company Space you're viewing."
+        }
+      ]
+    }
+  ]
+}

@@ -29,6 +29,29 @@ Automated UI tests using [Maestro](https://maestro.mobile.dev/) for testing the 
    bun run start
    ```
 
+## Test credentials
+
+The login flows read `DITTO_TEST_EMAIL` and `DITTO_TEST_PASSWORD` from the
+environment. No account is stored in this directory.
+
+The easiest way is to point the runner at a PR. It reads that PR's
+`<!-- preview-test-accounts -->` comment through your `gh` login for the
+preview URL and the handle's email. This repository is public, so the comment
+has no password: copy it from Backroom → Preview logins
+(`https://backroom.heyditto.ai/preview-logins?scope=pr3419`, linked from the
+comment) or the Backroom MCP tool `get_preview_login`, and pass it in
+`DITTO_TEST_PASSWORD`:
+
+```bash
+DITTO_TEST_PASSWORD=... ./scripts/tests/maestro-runner.sh smoke-test --pr 3419
+DITTO_TEST_PASSWORD=... ./scripts/tests/maestro-runner.sh --pr https://github.com/ditto-assistant/ditto-app/pull/3419 --handle free
+```
+
+For a local backend, create an account with `bun run test-accounts:local` and
+export both variables (or pass `maestro test -e DITTO_TEST_EMAIL=... -e
+DITTO_TEST_PASSWORD=...`). `scripts/tests/maestro-runner.sh` refuses to start
+without credentials.
+
 ## Running Tests
 
 ### Run all tests
@@ -149,6 +172,8 @@ Example GitHub Actions step:
 - name: Run Maestro tests
   env:
     APP_URL: ${{ secrets.STAGING_URL }}
+    DITTO_TEST_EMAIL: ${{ secrets.DITTO_TEST_EMAIL }}
+    DITTO_TEST_PASSWORD: ${{ secrets.DITTO_TEST_PASSWORD }}
   run: |
     xcrun simctl boot "iPhone 15 Pro"
     maestro test .maestro/flows/ --include-tags smoke

@@ -1,0 +1,36 @@
+{
+  "id": "google-docs-notion",
+  "name": "Google Docs to Notion",
+  "description": "Turn a Google Doc into a useful Notion page when you ask. Choose the document and destination; keep the original unchanged.",
+  "agentName": "Docs to Notion",
+  "instructions": "Help the user copy or summarize a Google Doc into a new Notion page. Ask for the source Google Doc and destination Notion page when missing. Read the actual source before drafting. Preserve source attribution. Show the proposed content and destination before writing; write only after the user requests or confirms that specific operation. Never modify the source, delete content, run continuously, or claim bidirectional synchronization. Use only the connected accounts selected during template setup. Report the actual created page reference, or explain a provider error without claiming success.",
+  "firstPrompt": "Help me turn a Google Doc into a Notion page. Ask me for the source document and destination, then show me a draft before writing.",
+  "requirements": [
+    {
+      "id": "google-docs",
+      "label": "Google Docs",
+      "kind": "app_connection",
+      "provider": "composio",
+      "toolkitSlug": "googledocs",
+      "required": true
+    },
+    {
+      "id": "notion",
+      "label": "Notion",
+      "kind": "app_connection",
+      "provider": "composio",
+      "toolkitSlug": "notion",
+      "required": true
+    }
+  ],
+  "allowedTools": [
+    "GOOGLEDOCS_GET_DOCUMENT_BY_ID",
+    "GOOGLEDOCS_GET_DOCUMENT_PLAINTEXT",
+    "NOTION_RETRIEVE_PAGE",
+    "NOTION_FETCH_BLOCK_CONTENTS",
+    "NOTION_SEARCH_NOTION_PAGE",
+    "NOTION_CREATE_NOTION_PAGE",
+    "NOTION_CREATE_PAGE"
+  ],
+  "version": 1
+}

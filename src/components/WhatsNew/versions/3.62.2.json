@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More reliable context from Home",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Ground recent-memory answers in dates",
+          "description": "When you ask about recent activity but matching memories are older, Home now bases its date range and freshness note on the timestamps of those memories. This helps distinguish older results from your latest activity."
+        }
+      ]
+    }
+  ]
+}

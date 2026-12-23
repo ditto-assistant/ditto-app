@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More reliable photo searches",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See photos from matching memories",
+          "description": "Photo searches now load the original attachments from matching memories, including older memories. Regular questions about your memories still search for relevant details rather than restricting results to photos."
+        }
+      ]
+    }
+  ]
+}

@@ -1,12 +1,13 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import type { Accessor } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   createInferenceAPIKey,
   createInferenceEndpoint,
   deleteInferenceEndpoint,
   type InferenceAPIKeyInput,
   InferenceAPIKeysResponseSchema,
+  InferenceEndpointHealthSchema,
   type InferenceEndpointInput,
   InferenceEndpointsResponseSchema,
   InferenceModelsSeenResponseSchema,
@@ -14,6 +15,7 @@ import {
   InferenceSessionsResponseSchema,
   InferenceToolsResponseSchema,
   InferenceTracesResponseSchema,
+  InferenceWebhookListSchema,
   revokeInferenceAPIKey,
   updateInferenceEndpoint,
 } from "@/api/inferenceEndpoints"
@@ -23,12 +25,16 @@ import { useDittoQuery } from "@/lib/useDittoQuery"
 
 export const INFERENCE_ENDPOINTS_QUERY_KEY = "inferenceEndpoints"
 export const INFERENCE_KEYS_QUERY_KEY = "inferenceEndpointKeys"
+export const INFERENCE_WEBHOOKS_QUERY_KEY = "inferenceEndpointWebhooks"
 
 /**
  * The caller's endpoints. With a `kg` accessor the list is instead every
  * endpoint recording into that graph (any owner), for that Ditto's members.
  */
-export function useInferenceEndpoints(kg?: Accessor<string | undefined>) {
+export function useInferenceEndpoints(
+  kg?: Accessor<string | undefined>,
+  enabled?: Accessor<boolean>
+) {
   const scope = () => kg?.() || ""
   return useDittoQuery({
     // The caller-scoped list keeps its original key so persisted caches stay
@@ -42,6 +48,7 @@ export function useInferenceEndpoints(kg?: Accessor<string | undefined>) {
         ? `/api/v5/inference/endpoints?kg=${encodeURIComponent(scope())}`
         : "/api/v5/inference/endpoints",
     schema: InferenceEndpointsResponseSchema,
+    enabled,
     staleTime: 60 * 1000,
   })
 }
@@ -92,6 +99,41 @@ export function useInferenceSessions(endpointId: Accessor<string>) {
       `/api/v5/inference/endpoints/${encodeURIComponent(endpointId())}/sessions`,
     schema: InferenceSessionsResponseSchema,
     staleTime: 15 * 1000,
+  })
+}
+
+/**
+ * The health of everything an endpoint routes to. Polled while the panel is
+ * open: this is what someone looks at when a session hangs, so a verdict
+ * that is a minute stale defeats the point.
+ */
+export function useInferenceEndpointHealth(
+  endpointId: Accessor<string>,
+  enabled: Accessor<boolean> = () => true
+) {
+  return useDittoQuery({
+    enabled: () => !!endpointId() && enabled(),
+    queryKey: () => ["inferenceEndpointHealth", endpointId()],
+    url: () =>
+      `/api/v5/inference/endpoints/${encodeURIComponent(endpointId())}/status`,
+    schema: InferenceEndpointHealthSchema,
+    staleTime: 15 * 1000,
+    refetchInterval: 30 * 1000,
+  })
+}
+
+/** An endpoint's status-webhook subscriptions. */
+export function useInferenceWebhooks(
+  endpointId: Accessor<string>,
+  enabled: Accessor<boolean> = () => true
+) {
+  return useDittoQuery({
+    enabled: () => !!endpointId() && enabled(),
+    queryKey: () => [INFERENCE_WEBHOOKS_QUERY_KEY, endpointId()],
+    url: () =>
+      `/api/v5/inference/endpoints/${encodeURIComponent(endpointId())}/webhooks`,
+    schema: InferenceWebhookListSchema,
+    staleTime: 60 * 1000,
   })
 }
 

@@ -1,7 +1,15 @@
+import { isKnownPersonalPRThread } from "@/lib/codeThreads"
 import { z } from "zod"
+import type { User } from "firebase/auth"
+import type { A2UIClientAction } from "@/components/chat-message/genUIProtocol"
 import { getToken } from "@/api/auth"
-import { routes } from "@/firebaseConfig"
-import { artifactEditPromptMarker } from "@/lib/artifactStructuredEdit"
+import type { ConversationSurfaceContext } from "@/api/sessions"
+import { getAPIBaseURL, routes } from "@/firebaseConfig"
+import { desktopMusicLease } from "@/desktop/desktopMusicTools"
+import { desktopObsidianLease } from "@/desktop/desktopObsidianTools"
+import { xLocalChatAccounts } from "@/desktop/xLocalChatAccounts"
+import type { ConversationStart } from "@/lib/conversationStart"
+import type { MessageReplyRef } from "@/lib/messageReply"
 import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
 import { fetchEventSource } from "@/lib/fetch-event-source"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
@@ -9,7 +17,10 @@ import { getNativeEventSourceFetch } from "@/lib/nativeStreamingFetch"
 import { getPlatformString } from "@/lib/platform"
 import { getUserTimezoneOffset } from "@/lib/time"
 import { devLog } from "@/lib/utils"
-import { addSimulatorConversation } from "@/simulator/mockChatState"
+import {
+  readTrajectoryControl,
+  type TrajectoryControl,
+} from "@/lib/trajectoryControl"
 import type { PromptContentType } from "@/types/content"
 import {
   DittoBackendError,
@@ -22,7 +33,7 @@ import {
   ModerationBlockedError,
   ProblemDetailError,
 } from "@/types/errors"
-import type { ContentSafety } from "@/types/memory"
+import type { ContentSafety, ToolCallResponse } from "@/types/memory"
 
 type TextCallback = (text: string) => void
 
@@ -74,8 +85,43 @@ export interface PromptV2Content {
   safety?: ContentSafety
 }
 
+export interface MessageMention {
+  type: "agent" | "user"
+  id: string
+  name?: string
+  token?: string
+}
+
+export interface RespondingAgent {
+  id: string
+  name: string
+}
+
+export interface MentionChain {
+  originAgentID?: string
+  originPairID?: string
+  triggeredByAgentID?: string
+  triggeredByAgentName?: string
+  path?: string[]
+  blockedAgentIDs?: string[]
+  hop: number
+  maxHops: number
+  stoppedByHopCap?: boolean
+}
+
 export interface PromptContextMention {
-  type: "app" | "mcp_server" | "github_repo" | "artifact"
+  // "workflow" is one of the user's saved workflows, picked to run now: the
+  // pick is the go-ahead, so the turn starts it (backend chatv2-workflow-run).
+  type:
+    | "app"
+    | "mcp_server"
+    | "github_repo"
+    | "artifact"
+    | "memory"
+    | "workflow"
+    | "agent"
+    | "user"
+    | "space"
   id: string
   token: string
 }
@@ -106,7 +152,15 @@ export interface TokenUsage {
   costAvailable: boolean
   coveredByDitto?: boolean
   byok?: boolean
+  /** The user stopped this turn; its saved output is the partial answer. */
+  stopped?: boolean
   execution?: ExecutionProvenance
+  timings?: TurnTimings
+  routedToolGroups?: RoutedToolGroup[]
+  revokedTools?: string[]
+  excludedToolGroups?: string[]
+  blockedSideEffects?: BlockedSideEffect[]
+  memoryComputation?: MemoryComputationSummary
   estimatedInputBreakdown?: {
     systemPromptTokens: number
     toolSchemaTokens: number
@@ -114,7 +168,87 @@ export interface TokenUsage {
   }
 }
 
+export interface RoutedToolGroup {
+  server: string
+  active: number
+  total: number
+  expanded?: boolean
+  reason?: string
+}
+
+export interface BlockedSideEffect {
+  toolName: string
+  reason: string
+}
+
+export interface MemoryComputationSummary {
+  memoriesAnalyzed: number
+  summary: string
+  operation?: string
+  details?: string[]
+  durationMs: number
+  verified: boolean
+}
+
+export interface TurnStageTiming {
+  name: string
+  ms: number
+  calls?: number
+}
+
+export interface TurnTimings {
+  wallMs: number
+  queueWaitMs?: number
+  preModelMs?: number
+  firstTokenMs?: number
+  firstVisibleTextMs?: number
+  firstProgressMs?: number
+  firstRoundTtftMs?: number
+  ttftTotalMs?: number
+  modelMs?: number
+  reasoningMs?: number
+  decodeMs?: number
+  toolMs?: number
+  postStreamMs?: number
+  tokensPerSec?: number
+  stages?: TurnStageTiming[]
+}
+
+/**
+ * How a turn's model was chosen when the user is on Auto. `level` is their
+ * setting, `tier` the rung the turn got, `reason` why. Absent when the user
+ * picked the model.
+ */
+export interface ModelRouting {
+  /** The model Auto sent the turn to. On the notice and in saved provenance. */
+  model?: string
+  /** The reasoning effort Auto asked for. On the notice and in saved provenance. */
+  effort?: string
+  /** Every model the user's level could have given the turn, fastest first. Only on the notice. */
+  candidates?: string[]
+  mode: string
+  level: string
+  tier: string
+  reason: string
+  decisionMs: number
+}
+
 export interface ExecutionProvenance {
+  orchestration?: {
+    mode: string
+    mainModel: string
+    costNanoUsd: number
+    limitNanoUsd: number
+    steps: Array<{
+      role: string
+      model: string
+      costNanoUsd: number
+      elapsedMs: number
+      usagePending?: boolean
+    }>
+  }
+  /** Set when the model was chosen for the user (Auto). */
+  routing?: ModelRouting
   requestID?: string
   requestedModel: string
   finalModel?: string
@@ -362,41 +496,33 @@ const parsePromptErrorResponse = async (response: Response): Promise<Error> => {
   })
 }
 
-const simulatorArtifactEditPlan = (inputText: string) => {
-  if (!inputText.includes(artifactEditPromptMarker)) return null
-  const artifactId = firstString(
-    /"artifactId"\s*:\s*"([^"]+)"/.exec(inputText)?.[1]
-  )
-  const agentId = firstString(/"agentId"\s*:\s*"([^"]+)"/.exec(inputText)?.[1])
-  const baseRevision = Number(
-    /"baseRevision"\s*:\s*(\d+)/.exec(inputText)?.[1] ?? 1
-  )
-  if (!artifactId || !Number.isFinite(baseRevision)) return null
-
-  const request =
-    /User request:\s*([\s\S]+)$/i.exec(inputText)?.[1]?.trim() ||
-    "Polish this file."
-
-  return {
-    type: "artifact.edit_plan",
-    artifactId,
-    agentId: agentId || "main",
-    baseRevision,
-    operations: [
-      {
-        type: "append",
-        markdown: `## Ditto Draft Note\n\n${request}`,
-      },
-    ],
-    summary: "Added a structured draft note to the file.",
-  }
+/**
+ * The (graph, thread) a stream runs in. Thread ids repeat across graphs
+ * ("main" exists in every Ditto), so the backend keys streams by both;
+ * `kgID` "" is the user's main memory.
+ */
+export interface PromptStreamScope {
+  sessionId: string
+  kgID: string
 }
 
-// Cancel an active prompt streaming request
-export async function cancelPrompt() {
+function promptStreamScopeQuery(scope?: PromptStreamScope): string {
+  if (!scope) return ""
+  const params = new URLSearchParams({ session_id: scope.sessionId })
+  if (scope.kgID) params.set("kg", scope.kgID)
+  return `?${params}`
+}
+
+/**
+ * Stop the active prompt stream. Without a scope the backend stops EVERY
+ * stream the user has in any graph (legacy semantics), so a Stop pressed in
+ * one Ditto must pass its own scope (ditto-app#2243).
+ */
+export async function cancelPrompt(scope?: PromptStreamScope) {
   try {
     await fetchDittoAPIOrThrow(
-      (userId) => `/api/v2/users/${userId}/prompt/stop`,
+      (userId) =>
+        `/api/v2/users/${userId}/prompt/stop${promptStreamScopeQuery(scope)}`,
       z.void(),
       { method: "POST" }
     )
@@ -410,28 +536,43 @@ export async function cancelPrompt() {
 // Get stream status for cross-device sync
 const StreamStatusSchema = z.object({ isStreaming: z.boolean() })
 
-export async function getStreamStatus(userID: string) {
+/** Without a scope the backend answers for ANY of the user's streams. */
+export async function getStreamStatus(
+  userID: string,
+  scope?: PromptStreamScope
+) {
   return fetchDittoAPIOrThrow(
-    `/api/v2/users/${userID}/prompt/status`,
+    `/api/v2/users/${userID}/prompt/status${promptStreamScopeQuery(scope)}`,
     StreamStatusSchema
   )
 }
 
 // New simplified V2 caller that builds and sends `input` array (types.Content shape)
 export async function prompt(opts: {
+  /** Immutable principal for an account-scoped async prompt. */
+  user?: User
   input: PromptV2Content[]
   textCallback?: TextCallback | null
   pendingTextCallback?: TextCallback | null
   approvedTextCallback?: TextCallback | null
   revealTextCallback?: TextCallback | null
   inputModerationCallback?: (payload: Record<string, unknown>) => void
+  /**
+   * The raw `model.routing` notice: sent before the reply starts on every
+   * Auto turn (older backends: only when Auto chose the strongest model).
+   */
+  onModelRouting?: (routing: unknown) => void
+  /** Realtime Pixel emote classified by Jev (`chat.emote`). */
+  onChatEmote?: (emote: unknown) => void
+  /** Realtime single-line rolling agent progress update (`chat.progress`). */
+  onChatProgress?: (progress: unknown) => void
   onPairID?: (pairID: string) => void
   onImagePartial?: (toolCallId: string, index: number, b64: string) => void
   onImageCompleted?: (toolCallId: string, url: string, title: string) => void
   onToolCalls?: (toolCalls: ToolCallInfo[]) => void
   onToolCallProgress?: (toolCallData: any) => void
   onToolCallCompleted?: (id: string, name: string) => void
-  onToolResult?: (toolResult: { id: string; output: string }) => void
+  onToolResult?: (toolResult: ToolCallResponse) => void
   onArtifactPresented?: (data: ArtifactPresentedEventData) => void
   onReasoningContent?: (content: string) => void
   onReasoningComplete?: () => void
@@ -485,157 +626,54 @@ export async function prompt(opts: {
   // kgID is the active knowledge graph this turn saves into. Empty/omitted = the
   // user's main KG. A company graph requires write access (enforced server-side).
   kgID?: string
+  /** Queue replay pins the captured contract; null explicitly preserves opt-out. */
+  orchestration?: TrajectoryControl | null
   // Source tags the memory pair origin (e.g. "artifact_edit").
   source?: string
   // When true the backend skips automatic long-term memory retrieval for this
   // message. Explicit memory tools remain available to the model.
   skipMemories?: boolean
+  // When true the backend skips legacy streaming tool-call/code-mode argument
+  // deltas on the wire in favor of concise `chat.progress` summary frames.
+  omitLegacyToolStream?: boolean
+  // Connected chat apps whose user-owned memory graphs may supplement the
+  // active workspace. "*" means every active app; omitted/empty means none.
+  memorySourceProviders?: string[]
   // Connected integrations explicitly selected from the composer's @ picker.
   // The backend resolves these IDs against live, policy-filtered connections
   // before adding per-turn routing context.
   contextMentions?: PromptContextMention[]
+  // Structured @agent / @user mentions validated server-side.
+  mentions?: MessageMention[]
   // When provided, the backend persists this instead of the raw input.
   inputSummary?: PromptV2Content[]
   // When provided, the backend persists this instead of the raw LLM output.
   outputSummary?: PromptV2Content[]
+  // Exact A2UI v0.9 event emitted by a fixed Ditto catalog component. The
+  // backend validates it and supplies it to the agent as structured context.
+  a2uiAction?: A2UIClientAction
+  // Declares that this turn belongs to an adaptive Search card. The backend
+  // must use this typed context to expose Gen UI tools/instructions; it is not
+  // a hidden user prompt and must not be inferred from the session title.
+  surfaceContext?: ConversationSurfaceContext
+  // Where the user began this turn when that was not inside its thread (a
+  // message typed on Home). The backend records it on the saved pair.
+  conversationStart?: ConversationStart
+  // Live Mode's Voice Agent sent this turn (@/lib/voiceAgentMessage). The
+  // backend records it on the saved pair for the feed's label.
+  voiceAgent?: boolean
+  // Specific earlier message in this conversation that the user is explicitly
+  // replying to (DITTO-3400). Resolved server-side within authorized scope.
+  replyTo?: MessageReplyRef
 }): Promise<string> {
   if (import.meta.env.VITE_SIMULATOR) {
-    opts.onOpen?.()
-    const inputText = opts.input
-      .map((part) => (typeof part.content === "string" ? part.content : ""))
-      .join("\n")
-    const editPlan = simulatorArtifactEditPlan(inputText)
-    if (editPlan) {
-      opts.onToolResult?.({
-        id: "sim-artifact-edit-plan",
-        output: JSON.stringify(editPlan),
-      })
-      const text = "I prepared a structured edit plan for this file."
-      opts.textCallback?.(text)
-      return text
-    }
-
-    if (inputText.toLowerCase().includes("usage footer race")) {
-      const pairId = `sim-usage-footer-${Date.now()}`
-      const text =
-        "Hey Nick — good to hear from you again. Want another story tonight?"
-      const usage: TokenUsage = {
-        pairID: pairId,
-        model: "simulator/usage-footer-race",
-        agentTurns: 1,
-        inputTokens: 17,
-        outputTokens: 14,
-        costCredits: 23,
-        billed: true,
-        costAvailable: true,
-      }
-
-      // End the first chunk at "goo", emit terminal usage, then complete the
-      // word with the late "d..." delta. This deterministically exercises the
-      // same ordering race as Android's delayed moderation-safe reveal queue.
-      opts.textCallback?.(text.slice(0, 14))
-      opts.onUsage?.(usage)
-      await new Promise((resolve) => setTimeout(resolve, 90))
-      opts.textCallback?.(text.slice(14))
-
-      const memory = addSimulatorConversation(
-        opts.sessionId,
-        opts.input,
-        text,
-        pairId
-      )
-      memory.output = [
-        { type: "text", content: text },
-        { type: "token_usage", content: JSON.stringify(usage) },
-      ]
-      opts.onPairID?.(memory.id)
-      return text
-    }
-
-    if (inputText.toLowerCase().includes("tool argument streaming")) {
-      const pairId = `sim-tool-argument-stream-${Date.now()}`
-      const toolCallId = "sim-tool-argument-stream"
-      const toolName = "search_web"
-      const argumentDeltas = ['{"query":"', "t", "o", "o", "l", '"}']
-      let argumentsText = ""
-
-      for (const argumentDelta of argumentDeltas) {
-        await new Promise((resolve) => setTimeout(resolve, 180))
-        argumentsText += argumentDelta
-        opts.onToolCallProgress?.({
-          id: toolCallId,
-          name: toolName,
-          arguments: argumentDelta,
-        })
-      }
-      await new Promise((resolve) => setTimeout(resolve, 180))
-
-      opts.onToolCallCompleted?.(toolCallId, toolName)
-      opts.onToolResult?.({
-        id: toolCallId,
-        output: JSON.stringify({ result: "stream verified" }),
-      })
-      const text = "Simulator verified tool argument streaming."
-      opts.textCallback?.(text)
-
-      const memory = addSimulatorConversation(
-        opts.sessionId,
-        opts.input,
-        text,
-        pairId
-      )
-      memory.output = [
-        {
-          type: "tool_call",
-          content: "",
-          toolCall: {
-            id: toolCallId,
-            name: toolName,
-            args: argumentsText,
-          },
-        },
-        {
-          type: "tool_result",
-          content: "",
-          toolCallResponse: {
-            id: toolCallId,
-            output: JSON.stringify({ result: "stream verified" }),
-          },
-        },
-        { type: "text", content: text },
-      ]
-      opts.onPairID?.(memory.id)
-      return text
-    }
-
-    const simulatorStreamConfig =
-      typeof window === "undefined"
-        ? undefined
-        : window.__dittoSimulatorStreamConfig
-    // Longer, slower chunks so QA can toggle the Files sidebar mid-stream and
-    // watch scroll via `window.__dittoReadChatScroll` / `__dittoSampleScroll`.
-    const SIMULATOR_STREAM_PARAGRAPHS = simulatorStreamConfig?.paragraphs ?? 14
-    const SIMULATOR_STREAM_CHUNK_MS = simulatorStreamConfig?.chunkMs ?? 90
-    const text = Array.from(
-      { length: SIMULATOR_STREAM_PARAGRAPHS },
-      (_, index) =>
-        `Simulator streamed response paragraph ${index + 1}: this text is intentionally long so the assistant message grows over several seconds. Use DevTools — __dittoSampleScroll(200) — while opening and closing the right Files sidebar to confirm scroll position is not reset to the top. Reflow from sidebar width changes should preserve relative position when you are not pinned to the bottom.`
-    ).join("\n\n")
-    const chunks = text.match(/.{1,32}(?:\s|$)/g) ?? [text]
-    for (const chunk of chunks) {
-      await new Promise((resolve) =>
-        setTimeout(resolve, SIMULATOR_STREAM_CHUNK_MS)
-      )
-      opts.textCallback?.(chunk)
-    }
-    const memory = addSimulatorConversation(opts.sessionId, opts.input, text)
-    opts.onPairID?.(memory.id)
-    return text
+    const { simulatePrompt } =
+      await import("@/simulator/streams/simulatePrompt")
+    return simulatePrompt(opts)
   }
-
   // Use array for efficient string building instead of concatenation
   const responseChunks: string[] = []
-  const tok = await getToken()
+  const tok = await getToken(opts.user)
   if (tok.err) throw tok.err
   if (!tok.ok) throw new Error("Unable to get token")
 
@@ -667,6 +705,17 @@ export async function prompt(opts: {
     if (opts.sessionId) {
       body.sessionID = opts.sessionId
     }
+    const localMusicLease = desktopMusicLease(getAPIBaseURL(), tok.ok.userID)
+    if (localMusicLease) body.desktopToolsLease = localMusicLease
+    const localObsidianLease = desktopObsidianLease(
+      getAPIBaseURL(),
+      tok.ok.userID
+    )
+    if (localObsidianLease) body.desktopObsidianLease = localObsidianLease
+    // Public metadata of X accounts connected in this Ditto Desktop, so
+    // list_connected_accounts can list them (x_local_connected_accounts).
+    const localXAccounts = xLocalChatAccounts(tok.ok.userID)
+    if (localXAccounts.length) body.localConnectedAccounts = [...localXAccounts]
     if (opts.clientMessageID) {
       body.clientMessageID = opts.clientMessageID
     }
@@ -676,17 +725,59 @@ export async function prompt(opts: {
     if (opts.source) {
       body.source = opts.source
     }
-    if (opts.skipMemories) {
+    // Skip seed retrieval from the start for known PRs. The backend also
+    // enforces this from the server-side thread mapping for older clients.
+    const isPR = isKnownPersonalPRThread(tok.ok.userID, opts.sessionId)
+    if (opts.skipMemories || isPR) {
       body.skipMemories = true
+    }
+    if (opts.omitLegacyToolStream) {
+      body.omitLegacyToolStream = true
+    }
+    if (!isPR && opts.memorySourceProviders?.length) {
+      body.memorySourceProviders = opts.memorySourceProviders
     }
     if (opts.contextMentions?.length) {
       body.contextMentions = opts.contextMentions
+    }
+    if (opts.mentions?.length) {
+      body.mentions = opts.mentions
     }
     if (opts.inputSummary) {
       body.inputSummary = opts.inputSummary
     }
     if (opts.outputSummary) {
       body.outputSummary = opts.outputSummary
+    }
+    if (opts.a2uiAction) {
+      body.a2uiAction = opts.a2uiAction
+    }
+    if (opts.replyTo) {
+      body.replyTo = opts.replyTo
+    }
+    if (opts.surfaceContext) {
+      body.surfaceContext = opts.surfaceContext
+    }
+    if (opts.conversationStart) {
+      body.conversationStart = opts.conversationStart
+    }
+    if (opts.voiceAgent) {
+      body.voiceAgent = true
+    }
+
+    // This explicit account/workspace opt-in applies to ordinary typed chat.
+    // Document agents and other specialized surfaces keep their own contracts.
+    if (
+      !opts.source &&
+      !opts.surfaceContext &&
+      !opts.a2uiAction &&
+      opts.input.every((part) => part.type === "text")
+    ) {
+      const orchestration =
+        opts.orchestration === undefined
+          ? readTrajectoryControl(tok.ok.userID, opts.kgID)
+          : opts.orchestration
+      if (orchestration) body.orchestration = orchestration
     }
 
     const headers: Record<string, string> = {
@@ -695,7 +786,6 @@ export async function prompt(opts: {
       "X-Device-ID": requestContext.deviceID,
       "X-App-Version": requestContext.appVersion,
       "X-Platform": platform,
-      "X-Email": tok.ok.email ?? "",
     }
     if (useAndroidObfuscatedStreaming) {
       headers["X-Ditto-Android-Streaming-Moderation"] =
@@ -709,6 +799,16 @@ export async function prompt(opts: {
       body: JSON.stringify(body),
       onopen: async (response) => {
         if (response.status === 402) throw ErrorPaymentRequired
+        // The backend refuses a concurrent prompt with 208 Already Reported —
+        // a SUCCESS-class status, so `response.ok` is true and the refusal
+        // used to read as an opened stream with zero events: the send
+        // resolved as an empty answer (Search rendered "Ditto did not return
+        // an answer" while the FIRST request streamed the real one).
+        if (response.status === 208) {
+          throw new Error(
+            "Ditto is already answering. Stop the current response or wait for it to finish."
+          )
+        }
         if (!response.ok) throw await parsePromptErrorResponse(response)
         opts.onOpen?.()
       },
@@ -763,6 +863,24 @@ export async function prompt(opts: {
               break
             }
 
+            case "model.routing": {
+              // Backend sends: EventContent{Data: ModelRouting} -> {"data": {...}}
+              opts.onModelRouting?.(eventData?.data)
+              break
+            }
+
+            case "chat.emote": {
+              // Backend sends: EventContent{Data: ChatEmote} -> {"data": {...}}
+              opts.onChatEmote?.(eventData?.data)
+              break
+            }
+
+            case "chat.progress": {
+              // Backend sends: EventContent{Data: ChatProgress} -> {"data": {...}}
+              opts.onChatProgress?.(eventData?.data)
+              break
+            }
+
             case "reasoning.content": {
               // Backend sends: EventContent{Data: reasoningContent} -> {"data": "reasoning text"}
               const reasoningContent = String(eventData?.data || "")
@@ -812,7 +930,15 @@ export async function prompt(opts: {
                 // the tool call spinning forever in the UI.
                 if (id) {
                   devLog("✅ [LLM] Tool result received", { id })
-                  opts.onToolResult({ id, output })
+                  const originToolName = firstString(
+                    toolResultData.originToolName,
+                    toolResultData.OriginToolName
+                  )
+                  opts.onToolResult({
+                    id,
+                    output,
+                    ...(originToolName ? { originToolName } : {}),
+                  })
                 }
               }
               break
@@ -898,11 +1024,17 @@ export async function prompt(opts: {
               break
             }
 
+            case "chat.compaction":
+              break
+
             case "chat.done":
               break
 
             case "error": {
-              // Backend sends: EventContent{Message: msg} -> {"message": "error message"}
+              // Backend sends EventContent{Message, Code, Ref, Action, Retryable}.
+              // A classified failure (code present) carries its code and ref on
+              // the error so toUserFacingError can pick copy and actions without
+              // reading the message.
               const moderationPayload = moderationBlockedPayloadFrom(eventData)
               if (moderationPayload) {
                 approvedTextDisplay.cancel()
@@ -910,6 +1042,20 @@ export async function prompt(opts: {
               }
               const msg: string = String(eventData?.message || message.data)
               approvedTextDisplay.cancel()
+              if (typeof eventData?.code === "string" && eventData.code) {
+                throw new DittoHTTPError(0, msg, {
+                  payload: {
+                    code: eventData.code,
+                    ref: eventData.ref,
+                    action: eventData.action,
+                    retryable: eventData.retryable,
+                  },
+                  referenceId:
+                    typeof eventData.ref === "string"
+                      ? eventData.ref
+                      : undefined,
+                })
+              }
               throw new Error(msg)
             }
 

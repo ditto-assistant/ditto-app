@@ -3,10 +3,10 @@ import {
   createEffect,
   createMemo,
   createSignal,
-  onCleanup,
+  onSettled,
   Show,
 } from "solid-js"
-import { Portal } from "solid-js/web"
+import { Portal } from "@solidjs/web"
 import { msg, T, useT } from "@/i18n"
 import { useCameraAvailability } from "@/hooks/useCameraAvailability"
 import { type CameraErrorInfo, classifyCameraError } from "@/lib/cameraErrors"
@@ -101,7 +101,7 @@ export default function CameraModal(props: CameraModalProps) {
     initialPinchDistance = 0
   }
 
-  const startCamera = async () => {
+  const startCamera = async (direction = facingMode()) => {
     // Stop existing stream first
     if (streamRef) {
       streamRef.getTracks().forEach((track) => track.stop())
@@ -115,7 +115,7 @@ export default function CameraModal(props: CameraModalProps) {
 
     const constraints: MediaStreamConstraints = {
       video: {
-        facingMode: facingMode(),
+        facingMode: direction,
         width: { ideal: 1920 },
         height: { ideal: 1080 },
       },
@@ -153,41 +153,47 @@ export default function CameraModal(props: CameraModalProps) {
   }
 
   // Track component mount status
-  createEffect(() => {
+  onSettled(() => {
     isMountedRef = true
-    onCleanup(() => {
+    return () => {
       isMountedRef = false
-      if (zoomIndicatorTimeout) clearTimeout(zoomIndicatorTimeout)
-    })
-  })
-
-  // Handle camera lifecycle based on modal open state
-  createEffect(() => {
-    if (props.isOpen) {
-      startCamera()
-      document.body.style.overflow = "hidden"
-    } else {
       stopCameraFeed()
       document.body.style.overflow = ""
-      setError(null)
-      setZoomLevel(1) // Reset zoom when closing
+      if (zoomIndicatorTimeout) clearTimeout(zoomIndicatorTimeout)
     }
   })
 
-  createEffect(() => {
-    if (!props.isOpen || !modalRef) return
+  // Handle camera lifecycle based on modal open state
+  createEffect(
+    () => props.isOpen,
+    (open) => {
+      if (open) {
+        startCamera()
+        document.body.style.overflow = "hidden"
+      } else {
+        stopCameraFeed()
+        document.body.style.overflow = ""
+        setError(null)
+        setZoomLevel(1) // Reset zoom when closing
+      }
+    }
+  )
 
-    const activeModalRef = modalRef
-    const releaseFocusTrap = activateModalFocusTrap({
-      initialFocusTarget: closeButtonRef ?? null,
-      modalElement: activeModalRef,
-      onClose: props.onClose,
-    })
+  createEffect(
+    () => props.isOpen,
+    (open) => {
+      if (!open || !modalRef) return
 
-    onCleanup(() => {
-      releaseFocusTrap()
-    })
-  })
+      const activeModalRef = modalRef
+      const releaseFocusTrap = activateModalFocusTrap({
+        initialFocusTarget: closeButtonRef ?? null,
+        modalElement: activeModalRef,
+        onClose: props.onClose,
+      })
+
+      return releaseFocusTrap
+    }
+  )
 
   const handleSnap = () => {
     triggerHaptic(VibrationPatterns.Success)
@@ -242,7 +248,7 @@ export default function CameraModal(props: CameraModalProps) {
     setFacingMode(newFacing)
     setStoredFacing(newFacing)
     setZoomLevel(1) // Reset zoom when switching cameras
-    startCamera()
+    void startCamera(newFacing)
   }
 
   // Determine if current camera is front-facing (for mirroring preview)
@@ -272,7 +278,7 @@ export default function CameraModal(props: CameraModalProps) {
           aria-modal="true"
           aria-labelledby="camera-modal-title"
           aria-describedby="camera-modal-description"
-          tabIndex={-1}
+          tabindex={-1}
         >
           <h2 id="camera-modal-title" class="sr-only">
             <T>Camera capture</T>

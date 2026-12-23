@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, describe, expect, it } from "vitest"
 import type { ComposioConnection } from "@/api/composio"
 import ConnectionAccountIdentity from "./ConnectionAccountIdentity"
@@ -7,6 +7,37 @@ import ConnectionAccountIdentity from "./ConnectionAccountIdentity"
 afterEach(cleanup)
 
 describe("shared connection identity", () => {
+  it("does not trust ACTIVE after credentials have been rejected", () => {
+    render(() => (
+      <ConnectionAccountIdentity
+        connection={{
+          id: "ca_a",
+          alias: "Work",
+          status: "ACTIVE",
+          needsReconnect: true,
+        }}
+        fallbackLabel="Account"
+      />
+    ))
+    expect(screen.getByText("Reconnect required")).toBeInTheDocument()
+    expect(screen.queryByText("Ready to use")).not.toBeInTheDocument()
+  })
+  it.each([
+    ["EXPIRED", "Access expired"],
+    ["REVOKED", "Access revoked"],
+    ["FAILED", "Connection failed"],
+    ["INACTIVE", "Account unavailable"],
+    ["INITIATED", "Waiting for authorization"],
+  ] as const)("explains %s status in plain language", (status, label) => {
+    render(() => (
+      <ConnectionAccountIdentity
+        connection={{ id: "ca_a", alias: "Work", status }}
+        fallbackLabel="Account"
+      />
+    ))
+    expect(screen.getByText(label)).toBeInTheDocument()
+    expect(screen.queryByText(status)).not.toBeInTheDocument()
+  })
   it("never presents a provider ID and keeps alias emails private", () => {
     render(() => (
       <ConnectionAccountIdentity
@@ -52,6 +83,7 @@ describe("shared connection identity", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Reveal account email" })
     )
+    flush()
     expect(screen.getByText("first@example.com")).toBeInTheDocument()
     setAccount({
       id: "ca_b",
@@ -59,6 +91,7 @@ describe("shared connection identity", () => {
       status: "ACTIVE",
       identity: { email: "second@example.com", name: "Second" },
     })
+    flush()
     expect(screen.queryByText("first@example.com")).not.toBeInTheDocument()
     expect(screen.queryByText("second@example.com")).not.toBeInTheDocument()
     expect(

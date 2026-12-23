@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Bring skills into Main",
+      "features": [
+        {
+          "type": "new",
+          "title": "Review skill imports in chat",
+          "description": "When a skill is imported, Main shows a receipt in the conversation so you can review the result and undo the import when available."
+        }
+      ]
+    }
+  ]
+}

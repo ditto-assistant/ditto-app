@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A more readable sidebar",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Read sidebar details more easily",
+          "description": "Sidebar labels, counts, and notes that were smaller than 12px are now at least 12px, making them easier to read."
+        }
+      ]
+    }
+  ]
+}

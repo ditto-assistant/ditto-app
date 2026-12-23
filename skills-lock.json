@@ -137,7 +137,7 @@
       "source": "pbakaus/impeccable",
       "sourceType": "github",
       "skillPath": ".agents/skills/impeccable/SKILL.md",
-      "computedHash": "aac6a8636095cc169ec2841b5b72704bc9414e4b44374dce6e860979ee883800"
+      "computedHash": "2b16bd26632e294094da7e6d2352dce4c1efec66d3b90c88f0e059b28e2d6e04"
     },
     "improve-codebase-architecture": {
       "source": "mattpocock/skills",
@@ -198,6 +198,12 @@
       "sourceType": "github",
       "skillPath": "skills/ionic-vue/SKILL.md",
       "computedHash": "99e57e6a2662e229681808b50975b39beceb561d4a5758e0d8cb46db503550a6"
+    },
+    "jira": {
+      "source": "ditto-assistant/ditto-internal-skills",
+      "sourceType": "github",
+      "skillPath": "skills/jira/SKILL.md",
+      "computedHash": "50c50b628f196fffc3474dae1cbae2e37ee9ad64302675bfc49d9c7a0baf1a7f"
     },
     "skill-creator": {
       "source": "capawesome-team/skills",

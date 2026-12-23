@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Stay with the latest chat reply",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep the newest messages comfortably in view",
+          "description": "Chat spacing and scrolling now work together more consistently around the latest turn, helping new replies stay visible without crowding the composer."
+        }
+      ]
+    }
+  ]
+}

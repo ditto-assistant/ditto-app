@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Manage your desktop browser",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Use the browser toolbar and settings",
+          "description": "Ditto Desktop now includes a browser toolbar for its built-in browser engine. Browser settings also let you manage the available browser options and related data."
+        }
+      ]
+    }
+  ]
+}

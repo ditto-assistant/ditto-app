@@ -1,0 +1,387 @@
+{
+  "baselineHead": "9f5f056d52ba8dc0fb3b33b84fe8c1c82ff96b82",
+  "negative": {
+    "failures": [
+      "Discord:status-not-rendered",
+      "GitHub:status-not-rendered",
+      "Gmail:status-not-rendered",
+      "Google Workspace:status-not-rendered",
+      "Google Workspace (legacy):status-not-rendered",
+      "HubSpot:status-not-rendered",
+      "Slack:status-not-rendered",
+      "TeamSnap Classic:status-not-rendered",
+      "Telegram:status-not-rendered"
+    ],
+    "rows": [
+      {
+        "name": "Discord",
+        "visible": false
+      },
+      {
+        "name": "GitHub",
+        "visible": false
+      },
+      {
+        "name": "Gmail",
+        "visible": false
+      },
+      {
+        "name": "Google Workspace",
+        "visible": false
+      },
+      {
+        "name": "Google Workspace (legacy)",
+        "visible": false
+      },
+      {
+        "name": "HubSpot",
+        "visible": false
+      },
+      {
+        "name": "Slack",
+        "visible": false
+      },
+      {
+        "name": "TeamSnap Classic",
+        "visible": false
+      },
+      {
+        "name": "Telegram",
+        "visible": false
+      }
+    ],
+    "width": 1280
+  },
+  "positive": {
+    "failures": [],
+    "rows": [
+      {
+        "name": "Discord",
+        "visible": true
+      },
+      {
+        "name": "GitHub",
+        "visible": true
+      },
+      {
+        "name": "Gmail",
+        "visible": true
+      },
+      {
+        "name": "Google Workspace",
+        "visible": true
+      },
+      {
+        "name": "Google Workspace (legacy)",
+        "visible": true
+      },
+      {
+        "name": "HubSpot",
+        "visible": true
+      },
+      {
+        "name": "Slack",
+        "visible": true
+      },
+      {
+        "name": "TeamSnap Classic",
+        "visible": true
+      },
+      {
+        "name": "Telegram",
+        "visible": true
+      }
+    ],
+    "width": 1280
+  },
+  "widths": [
+    {
+      "activeStatuses": 9,
+      "failures": [],
+      "rows": [
+        {
+          "height": 72,
+          "name": "Discord",
+          "status": "Connected"
+        },
+        {
+          "height": 72,
+          "name": "GitHub",
+          "status": "Needs attention"
+        },
+        {
+          "height": 72,
+          "name": "Gmail",
+          "status": "Connected"
+        },
+        {
+          "height": 72,
+          "name": "Google Messages"
+        },
+        {
+          "height": 72,
+          "name": "Google Workspace",
+          "status": "Connected"
+        },
+        {
+          "height": 72,
+          "name": "Google Workspace (legacy)",
+          "status": "Connected"
+        },
+        {
+          "height": 72,
+          "name": "HubSpot",
+          "status": "Needs attention"
+        },
+        {
+          "height": 72,
+          "name": "Linear"
+        },
+        {
+          "height": 72,
+          "name": "Notion"
+        },
+        {
+          "height": 72,
+          "name": "Slack",
+          "status": "Needs attention"
+        },
+        {
+          "height": 72,
+          "name": "TeamSnap Classic",
+          "status": "Connected"
+        },
+        {
+          "height": 72,
+          "name": "TeamSnap ONE"
+        },
+        {
+          "height": 72,
+          "name": "Telegram",
+          "status": "Needs attention"
+        },
+        {
+          "height": 72,
+          "name": "WhatsApp"
+        }
+      ],
+      "width": 320
+    },
+    {
+      "activeStatuses": 9,
+      "failures": [],
+      "rows": [
+        {
+          "height": 72,
+          "name": "Discord",
+          "status": "Connected"
+        },
+        {
+          "height": 72,
+          "name": "GitHub",
+          "status": "Needs attention"
+        },
+        {
+          "height": 72,
+          "name": "Gmail",
+          "status": "Connected"
+        },
+        {
+          "height": 72,
+          "name": "Google Messages"
+        },
+        {
+          "height": 72,
+          "name": "Google Workspace",
+          "status": "Connected"
+        },
+        {
+          "height": 72,
+          "name": "Google Workspace (legacy)",
+          "status": "Connected"
+        },
+        {
+          "height": 72,
+          "name": "HubSpot",
+          "status": "Needs attention"
+        },
+        {
+          "height": 72,
+          "name": "Linear"
+        },
+        {
+          "height": 72,
+          "name": "Notion"
+        },
+        {
+          "height": 72,
+          "name": "Slack",
+          "status": "Needs attention"
+        },
+        {
+          "height": 72,
+          "name": "TeamSnap Classic",
+          "status": "Connected"
+        },
+        {
+          "height": 72,
+          "name": "TeamSnap ONE"
+        },
+        {
+          "height": 72,
+          "name": "Telegram",
+          "status": "Needs attention"
+        },
+        {
+          "height": 72,
+          "name": "WhatsApp"
+        }
+      ],
+      "width": 390
+    },
+    {
+      "activeStatuses": 9,
+      "failures": [],
+      "rows": [
+        {
+          "height": 72,
+          "name": "Discord",
+          "status": "Connected"
+        },
+        {
+          "height": 72,
+          "name": "GitHub",
+          "status": "Needs attention"
+        },
+        {
+          "height": 72,
+          "name": "Gmail",
+          "status": "Connected"
+        },
+        {
+          "height": 72,
+          "name": "Google Messages"
+        },
+        {
+          "height": 72,
+          "name": "Google Workspace",
+          "status": "Connected"
+        },
+        {
+          "height": 72,
+          "name": "Google Workspace (legacy)",
+          "status": "Connected"
+        },
+        {
+          "height": 72,
+          "name": "HubSpot",
+          "status": "Needs attention"
+        },
+        {
+          "height": 72,
+          "name": "Linear"
+        },
+        {
+          "height": 72,
+          "name": "Notion"
+        },
+        {
+          "height": 72,
+          "name": "Slack",
+          "status": "Needs attention"
+        },
+        {
+          "height": 72,
+          "name": "TeamSnap Classic",
+          "status": "Connected"
+        },
+        {
+          "height": 72,
+          "name": "TeamSnap ONE"
+        },
+        {
+          "height": 72,
+          "name": "Telegram",
+          "status": "Needs attention"
+        },
+        {
+          "height": 72,
+          "name": "WhatsApp"
+        }
+      ],
+      "width": 768
+    },
+    {
+      "activeStatuses": 9,
+      "failures": [],
+      "rows": [
+        {
+          "height": 72,
+          "name": "Discord",
+          "status": "Connected"
+        },
+        {
+          "height": 72,
+          "name": "GitHub",
+          "status": "Needs attention"
+        },
+        {
+          "height": 72,
+          "name": "Gmail",
+          "status": "Connected"
+        },
+        {
+          "height": 72,
+          "name": "Google Messages"
+        },
+        {
+          "height": 72,
+          "name": "Google Workspace",
+          "status": "Connected"
+        },
+        {
+          "height": 72,
+          "name": "Google Workspace (legacy)",
+          "status": "Connected"
+        },
+        {
+          "height": 72,
+          "name": "HubSpot",
+          "status": "Needs attention"
+        },
+        {
+          "height": 72,
+          "name": "Linear"
+        },
+        {
+          "height": 72,
+          "name": "Notion"
+        },
+        {
+          "height": 72,
+          "name": "Slack",
+          "status": "Needs attention"
+        },
+        {
+          "height": 72,
+          "name": "TeamSnap Classic",
+          "status": "Connected"
+        },
+        {
+          "height": 72,
+          "name": "TeamSnap ONE"
+        },
+        {
+          "height": 72,
+          "name": "Telegram",
+          "status": "Needs attention"
+        },
+        {
+          "height": 72,
+          "name": "WhatsApp"
+        }
+      ],
+      "width": 1280
+    }
+  ]
+}

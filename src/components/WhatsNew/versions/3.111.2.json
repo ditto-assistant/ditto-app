@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Explore conversation details as needed",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open activity and earlier messages on demand",
+          "description": "Conversation history now loads extra details when you open them or scroll to them. Expand activity, recalled memories, reasoning, or earlier items to see more, while the rest of the conversation stays ready to read."
+        },
+        {
+          "type": "improved",
+          "title": "Use full messages with confidence",
+          "description": "When you copy or edit a long message, Ditto loads its full text first instead of using an incomplete preview."
+        }
+      ]
+    }
+  ]
+}

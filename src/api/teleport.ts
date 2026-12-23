@@ -17,7 +17,7 @@ export const TeleportCapsuleStatusSchema = z
 export const TeleportMirrorStateSchema = z
   .enum(["pending", "copying", "complete", "failed", "stale"])
   .or(z.string())
-export const TeleportHarnessSchema = z.enum(["claude-code", "codex"])
+export const TeleportHarnessSchema = z.enum(["claude-code", "codex", "pi"])
 
 export const TeleportMachineSchema = z
   .object({
@@ -116,11 +116,85 @@ export const TeleportCloudSessionResponseSchema = z.object({
   sessionId: z.string().default(""),
   agentId: z.string().default(""),
   threadId: z.string().default(""),
+  threadUrl: z.string().default(""),
+  // The ?graph= alias of the graph holding threadId; the thread is only
+  // readable with that graph selected. Older backends send only threadUrl.
+  graphAlias: z.string().default(""),
   endpointId: z.string().default(""),
   harness: z.string().default(""),
   harnessSessionId: z.string().default(""),
   generation: z.number().int().default(0),
+  workspaceId: z.string().optional(),
 })
+
+/** The graph alias a launched cloud session's thread lives in ("" = unknown). */
+export function teleportSessionGraphAlias(session: {
+  graphAlias: string
+  threadUrl: string
+}): string {
+  if (session.graphAlias) return session.graphAlias
+  try {
+    return new URL(session.threadUrl).searchParams.get("graph") ?? ""
+  } catch {
+    return ""
+  }
+}
+
+export const TeleportHandoffTargetSchema = z.enum([
+  "host",
+  "cloud",
+  "cloud_local",
+])
+export type TeleportHandoffTarget = z.infer<typeof TeleportHandoffTargetSchema>
+
+export const TeleportHandoffSchema = z.object({
+  id: z.string(),
+  status: z.string().default("pending"),
+  sourceKind: z.string().default(""),
+  sourceId: z.string().default(""),
+  targetKind: z.string().default(""),
+  targetHostId: z.string().optional().default(""),
+  capsuleId: z.string().optional().default(""),
+  generation: z.number().int().optional().default(0),
+  workspaceId: z.string().optional().default(""),
+  projectFolder: z.string().optional().default(""),
+  harnessKind: z.string().optional().default(""),
+  harnessSessionId: z.string().optional().default(""),
+  targetJobId: z.string().optional().default(""),
+  targetSessionId: z.string().optional().default(""),
+  threadId: z.string().optional().default(""),
+  errorCode: z.string().optional().default(""),
+  errorMessage: z.string().optional().default(""),
+  sourceDeactivated: z.boolean().optional().default(false),
+  deduplicated: z.boolean().optional().default(false),
+  createdAt: z.string().optional(),
+  updatedAt: z.string().optional(),
+  completedAt: z.string().nullable().optional(),
+})
+export type TeleportHandoff = z.infer<typeof TeleportHandoffSchema>
+
+export const TeleportHandoffsResponseSchema = z.object({
+  handoffs: z
+    .array(TeleportHandoffSchema)
+    .nullable()
+    .optional()
+    .transform((v) => v ?? []),
+})
+export type TeleportHandoffsResponse = z.infer<
+  typeof TeleportHandoffsResponseSchema
+>
+
+export interface CreateTeleportHandoffInput {
+  sourceKind: "host_session" | "agent_job"
+  sourceId: string
+  targetKind: TeleportHandoffTarget
+  targetHostId?: string
+  endpointId?: string
+  harness?: TeleportHarness
+  prompt?: string
+  reason?: string
+  idempotencyKey?: string
+}
 
 export type TeleportCapsule = z.infer<typeof TeleportCapsuleSchema>
 export type TeleportMirror = z.infer<typeof TeleportMirrorSchema>
@@ -214,6 +288,60 @@ export function launchTeleportCloudSession(
     `${teleportCapsuleUrl(id)}/cloud-session`,
     TeleportCloudSessionResponseSchema,
     { method: "POST", body }
+  )
+}
+
+export const teleportHandoffsUrl = "/api/v5/teleport/handoffs"
+
+const TeleportHandoffEnvelopeSchema = z
+  .union([TeleportHandoffSchema, z.object({ handoff: TeleportHandoffSchema })])
+  .transform((v) => ("handoff" in v ? v.handoff : v))
+
+export function createTeleportHandoff(
+  input: CreateTeleportHandoffInput
+): Promise<Result<TeleportHandoff>> {
+  return fetchDittoAPI(teleportHandoffsUrl, TeleportHandoffEnvelopeSchema, {
+    method: "POST",
+    body: input,
+  })
+}
+
+export function listTeleportHandoffs(
+  limit = 20
+): Promise<Result<TeleportHandoffsResponse>> {
+  return fetchDittoAPI(
+    `${teleportHandoffsUrl}?limit=${encodeURIComponent(String(limit))}`,
+    TeleportHandoffsResponseSchema
+  )
+}
+
+export function getTeleportHandoff(
+  handoffId: string
+): Promise<Result<TeleportHandoff>> {
+  return fetchDittoAPI(
+    `${teleportHandoffsUrl}/${encodeURIComponent(handoffId)}`,
+    TeleportHandoffEnvelopeSchema
+  )
+}
+
+export function reconcileTeleportHandoff(
+  handoffId: string
+): Promise<Result<TeleportHandoff>> {
+  return fetchDittoAPI(
+    `${teleportHandoffsUrl}/${encodeURIComponent(handoffId)}/reconcile`,
+    TeleportHandoffEnvelopeSchema,
+    { method: "POST", body: {} }
+  )
+}
+
+export function teleportRemoteSession(
+  threadId: string,
+  input: Omit<CreateTeleportHandoffInput, "sourceKind" | "sourceId">
+): Promise<Result<TeleportHandoff>> {
+  return fetchDittoAPI(
+    `/api/v5/sessions/${encodeURIComponent(threadId)}/teleport`,
+    TeleportHandoffEnvelopeSchema,
+    { method: "POST", body: input }
   )
 }
 

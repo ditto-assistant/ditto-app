@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Handle temporary memory delays more smoothly",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Wait for feature checks to retry before showing an error",
+          "description": "If a feature check needs to retry, chat now waits for the shared check to finish before showing a memory error, reducing misleading errors during temporary delays."
+        }
+      ]
+    }
+  ]
+}

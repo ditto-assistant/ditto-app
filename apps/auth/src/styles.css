@@ -1,0 +1,312 @@
+@import "tailwindcss";
+@source "./";
+@source "../../../src/components/ui";
+@source "../../../src/components/brand/DittoLogo.tsx";
+@source "../../../src/lib/brand-icons.tsx";
+@source "../../../src/components/agents/AgentConnectionForm.tsx";
+/* The app's Terms + AI processing step, shared with the welcome modal. */
+@source "../../../src/components/AIDataConsentDetails.tsx";
+@source "../../../src/components/onboarding/ConsentDisclosure.tsx";
+@source "../../../src/components/onboarding/consentStepCopy.tsx";
+@source "../../../src/components/onboarding/SignupEmailChoices.tsx";
+@import "../../../src/styles/variables.css";
+@import "../../../src/styles/brand-kit-themes.css";
+@import "../../../src/styles/brand-kit-fonts.css";
+/* The same shell the app.heyditto.ai sign-in screen uses (portal-scope roles,
+   16px card, 10px controls, Ditto Brand Local). Auth only adds layout below. */
+@import "../../../src/components/shell/auth.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+* {
+  box-sizing: border-box;
+}
+/* Auth renders dark only (Document.tsx), so native controls, scrollbars and
+   autofill follow suit. */
+html {
+  color-scheme: dark;
+}
+html,
+body {
+  margin: 0;
+  min-width: 280px;
+  background: var(--ditto-surface, var(--background));
+}
+body {
+  color: var(--foreground);
+  font-family: var(--font-brand);
+  font-synthesis: none;
+}
+/* Button renders as <a> for links; give both the same label size. */
+button,
+input,
+select,
+a[data-slot="button"] {
+  font: inherit;
+}
+button,
+input[type="submit"],
+select,
+summary {
+  cursor: pointer;
+}
+button,
+input:not([type="checkbox"]),
+select,
+summary {
+  min-height: 44px;
+}
+input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+}
+:focus-visible {
+  outline: 3px solid var(--foreground);
+  outline-offset: 2px;
+}
+a {
+  text-underline-offset: 3px;
+}
+
+/* Layout: one centred column, one card, like the app sign-in screen. */
+.auth-shell {
+  display: flex;
+  min-height: 100dvh;
+  width: 100%;
+  justify-content: center;
+  padding-inline: 0.75rem;
+}
+.auth-column {
+  display: flex;
+  width: 100%;
+  max-width: 28rem;
+  flex-direction: column;
+  margin-block: auto;
+}
+.auth-column[data-width="wide"] {
+  max-width: 32rem;
+}
+/* One horizontal inset for everything inside the card: the app sign-in's
+   px-5 / sm:px-8, on the same spacing scale. Panels, the account tile and
+   the shared consent Card all align to it. */
+.auth-shell .auth-card {
+  --auth-inset: calc(var(--spacing) * 5);
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+.auth-brand {
+  display: flex;
+  justify-content: center;
+  padding: clamp(1rem, 3dvh, 1.75rem) var(--auth-inset) 0;
+  color: var(--foreground);
+  text-decoration: none;
+}
+.auth-brand .wordmark {
+  height: 32px;
+  width: auto;
+}
+
+/* Every panel inside the card shares the app's header/body rhythm. */
+.auth-panel {
+  padding: 1.25rem var(--auth-inset) clamp(1rem, 2.6dvh, 2rem);
+}
+.auth-intro {
+  margin: 0 calc(-1 * var(--auth-inset)) 1.25rem;
+  padding: 0 var(--auth-inset) clamp(1rem, 3dvh, 1.75rem);
+  border-bottom: 1px solid var(--border);
+  text-align: center;
+}
+.auth-title {
+  margin: 0;
+  color: var(--foreground);
+  font-size: 1.25rem;
+  /* Matches the app sign-in heading (font-semibold tracking-tight). */
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+.auth-intro .auth-muted {
+  text-wrap: pretty;
+  max-width: 20rem;
+  margin-inline: auto;
+}
+
+/* The app's Card is already the surface; nested in the shell card it would
+   paint a second box. Keep one surface level. */
+.auth-card [data-testid="auth-oauth-consent"],
+.auth-card [data-testid="auth-app-consent"],
+.auth-card [data-testid="auth-cli-device"] {
+  max-width: none;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.auth-card
+  :is(
+    [data-testid="auth-oauth-consent"],
+    [data-testid="auth-app-consent"],
+    [data-testid="auth-cli-device"]
+  )
+  > [data-slot] {
+  padding-inline: var(--auth-inset);
+}
+
+/* Grouped CLI permission scopes on /device (DITTO-4008). */
+.auth-perm-group {
+  border: 1px solid var(--border);
+  border-radius: var(--app-radius-control);
+  background: color-mix(in oklch, var(--muted) 22%, transparent);
+  overflow: hidden;
+}
+.auth-perm-group-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+  padding: 0.625rem 0.875rem;
+  border-bottom: 1px solid color-mix(in oklch, var(--border) 75%, transparent);
+  background: color-mix(in oklch, var(--muted) 40%, transparent);
+}
+.auth-perm-row {
+  display: flex;
+  min-height: 44px;
+  cursor: pointer;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.75rem 0.875rem;
+  transition: background-color 140ms ease-out;
+}
+.auth-perm-row + .auth-perm-row {
+  border-top: 1px solid color-mix(in oklch, var(--border) 55%, transparent);
+}
+.auth-perm-row:hover {
+  background: color-mix(in oklch, var(--muted) 35%, transparent);
+}
+.auth-perm-row:has(:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.auth-perm-row[data-risk="sensitive"] {
+  background: color-mix(in oklch, oklch(0.75 0.16 70) 8%, transparent);
+}
+.auth-perm-row[data-risk="sensitive"]:hover {
+  background: color-mix(in oklch, oklch(0.75 0.16 70) 13%, transparent);
+}
+.auth-perm-row[data-risk="high"] {
+  background: color-mix(in oklch, var(--destructive) 10%, transparent);
+}
+.auth-perm-row[data-risk="high"]:hover {
+  background: color-mix(in oklch, var(--destructive) 16%, transparent);
+}
+.auth-perm-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  border-radius: 9999px;
+  padding: 0.125rem 0.5rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+.auth-perm-badge[data-risk="sensitive"] {
+  border: 1px solid color-mix(in oklch, oklch(0.78 0.16 70) 45%, transparent);
+  background: color-mix(in oklch, oklch(0.78 0.16 70) 16%, transparent);
+  color: oklch(0.88 0.12 75);
+}
+.auth-perm-badge[data-risk="high"] {
+  border: 1px solid color-mix(in oklch, var(--destructive) 55%, transparent);
+  background: color-mix(in oklch, var(--destructive) 18%, transparent);
+  color: oklch(0.84 0.14 22);
+}
+
+.auth-card :is(h1, h2) {
+  text-wrap: balance;
+}
+.auth-card p {
+  text-wrap: pretty;
+}
+
+.auth-field {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 1rem;
+  color: var(--foreground);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+/* Inputs take the shell's control style (shell/auth.css); only the label's
+   weight would otherwise leak into the typed value. */
+.auth-field input {
+  font-weight: 400;
+}
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 1.25rem;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+.auth-divider::before,
+.auth-divider::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid color-mix(in oklch, var(--border) 50%, transparent);
+}
+
+.auth-muted {
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+.auth-error {
+  border: 1px solid color-mix(in oklch, var(--destructive) 45%, var(--border));
+  border-radius: var(--app-radius-control);
+  padding: 0.75rem;
+  background: color-mix(in oklch, var(--destructive) 8%, transparent);
+  color: var(--foreground);
+  font-size: 0.875rem;
+}
+.auth-tile {
+  margin-inline: var(--auth-inset);
+  border: 1px solid var(--border);
+  border-radius: var(--app-radius-control);
+  background: color-mix(in oklch, var(--muted) 35%, transparent);
+}
+.auth-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 1rem;
+  margin-top: 1.25rem;
+}
+.auth-footer a {
+  color: var(--muted-foreground);
+}
+
+@media (min-width: 640px) {
+  .auth-shell {
+    padding-inline: 1.5rem;
+  }
+  .auth-shell .auth-card {
+    --auth-inset: calc(var(--spacing) * 8);
+  }
+  .auth-brand {
+    padding-top: 1.75rem;
+  }
+  .auth-panel {
+    padding-block: 1.25rem 2rem;
+  }
+  .auth-intro {
+    margin-bottom: 1.5rem;
+    padding-bottom: 1.75rem;
+  }
+  .auth-title {
+    font-size: 1.5rem;
+  }
+}

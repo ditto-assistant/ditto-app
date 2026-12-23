@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More reliable @mentions",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Show which agent replied",
+          "description": "Replies to messages with @mentions now identify the responding agent based on the server’s response. If a message can’t be prepared to send, you can try again instead of getting stuck with a disabled send button."
+        }
+      ]
+    }
+  ]
+}

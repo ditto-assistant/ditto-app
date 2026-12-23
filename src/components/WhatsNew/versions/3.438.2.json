@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep Discord messaging at a steady pace",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Pause when Discord asks you to slow down",
+          "description": "Ditto now pauses excessive Discord messaging and shows a notice during setup when a cooldown is in effect. This helps prevent repeated sends while Discord is limiting activity."
+        }
+      ]
+    }
+  ]
+}

@@ -1,8 +1,10 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
-import { createSignal, type JSX } from "solid-js"
+import { createSignal, createStore } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import ArchivedTabContent from "./ArchivedTabContent"
+import type { JSX } from "@solidjs/web"
 
 const mocks = vi.hoisted(() => ({
   track: vi.fn(),
@@ -36,6 +38,8 @@ const mocks = vi.hoisted(() => ({
         | undefined,
       isSuccess: true,
       isPending: false,
+
+      isRefetchError: false,
       isLoading: false,
       isFetching: false,
       isError: false,
@@ -51,6 +55,12 @@ const mocks = vi.hoisted(() => ({
       createdAt: string
       updatedAt: string
     }>,
+    isFetching: false,
+    isLoading: false,
+    isPending: false,
+    isSuccess: true,
+    isRefetchError: false,
+    isError: false,
   },
 }))
 
@@ -129,13 +139,14 @@ vi.mock("@/lib/useDittoQuery", () => ({
       return mocks.state.query.isError
     },
     get error() {
+      mocks.state.revision()
       return mocks.state.query.error
     },
     refetch: vi.fn(),
   }),
 }))
 
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: {
     success: vi.fn(),
     error: vi.fn(),
@@ -163,11 +174,41 @@ describe("ArchivedTabContent", () => {
       data: { items: mocks.state.archivedItems, nextCursor: "" },
       isSuccess: true,
       isPending: false,
+
+      isRefetchError: false,
       isLoading: false,
       isFetching: false,
       isError: false,
       error: undefined,
     })
+  })
+
+  it("never offers the legacy Instruction keeper for unarchiving, but keeps other archived agents", async () => {
+    const row = (id: string, title: string) => ({
+      id,
+      title,
+      type: "chat" as const,
+      status: "archived",
+      pinned: false,
+      metadata: null,
+      createdAt: "2026-05-12T12:00:00.000Z",
+      updatedAt: "2026-05-12T12:00:00.000Z",
+    })
+    // An older backend still returns the keeper's archived thread.
+    mocks.state.archivedItems = [
+      row("ditto-instruction-sync", "Instruction keeper"),
+      row("agent-1", "Archive Audit"),
+      // A person's own agent with a similar name is untouched.
+      row("my-keeper", "Instruction keeper notes"),
+    ]
+    mocks.state.query.data = {
+      items: mocks.state.archivedItems,
+      nextCursor: "",
+    }
+    render(() => <ArchivedTabContent />)
+    expect(await screen.findByText("Archive Audit")).toBeInTheDocument()
+    expect(screen.getByText("Instruction keeper notes")).toBeInTheDocument()
+    expect(screen.queryByText("Instruction keeper")).not.toBeInTheDocument()
   })
 
   it("retains keyed rows during same-scope pending and clears authoritative access loss", async () => {
@@ -207,6 +248,8 @@ describe("ArchivedTabContent", () => {
     Object.assign(mocks.state.query, {
       isSuccess: true,
       isPending: false,
+
+      isRefetchError: false,
       isLoading: false,
       isFetching: false,
       data: { items: mocks.state.archivedItems, nextCursor: "" },
@@ -241,11 +284,76 @@ describe("ArchivedTabContent", () => {
     )
   })
 
-  it("renders empty state when no archived agents exist", () => {
+  it("adopts in-place query store updates without replacing keyed rows", async () => {
+    const [data, setData] = createStore({
+      items: [
+        {
+          id: "stored-archive",
+          title: "Stored Archive",
+          type: "chat" as const,
+          status: "archived",
+          pinned: false,
+          metadata: null,
+          createdAt: "2026-06-01T10:00:00Z",
+          updatedAt: "2026-06-01T10:00:00Z",
+        },
+      ],
+      nextCursor: "",
+    })
+    mocks.state.query.data = data
+    mocks.state.archivedItems = data.items
+    render(() => <ArchivedTabContent />)
+    const original = await screen.findByText("Stored Archive")
+
+    setData((draft) => {
+      draft.items[0]!.title = "Updated Archive"
+    })
+    flush()
+    await waitFor(() =>
+      expect(screen.getByText("Updated Archive")).toBe(original)
+    )
+
+    setData((draft) => {
+      draft.items.length = 0
+    })
+    flush()
+    await waitFor(() =>
+      expect(screen.queryByText("Updated Archive")).not.toBeInTheDocument()
+    )
+  })
+
+  it("keeps search available alongside the instructional empty state", () => {
     render(() => <ArchivedTabContent />)
 
     expect(screen.getByText("Archived agents")).toBeInTheDocument()
     expect(screen.getByText("No archived agents")).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        "Agents you archive will appear here. You can restore or permanently delete them."
+      )
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText("Search archived agents")).toBeInTheDocument()
+    expect(
+      screen
+        .getByLabelText("Search archived agents")
+        .parentElement?.querySelector("svg")
+    ).toHaveClass("left-6")
+  })
+
+  it("does not announce an empty archive while archived agents are loading", () => {
+    Object.assign(mocks.state.query, {
+      isSuccess: false,
+      isPending: true,
+      isLoading: true,
+      isFetching: true,
+      data: undefined,
+    })
+
+    render(() => <ArchivedTabContent />)
+
+    expect(screen.getByText("Loading archived agents")).toBeInTheDocument()
+    expect(screen.queryByText("No archived agents")).not.toBeInTheDocument()
+    expect(screen.getByLabelText("Search archived agents")).toBeInTheDocument()
   })
 
   it("searches archived agents and restores a selected agent", async () => {
@@ -277,11 +385,15 @@ describe("ArchivedTabContent", () => {
     fireEvent.input(screen.getByLabelText("Search archived agents"), {
       target: { value: "work" },
     })
+    flush()
+    flush()
 
     expect(screen.getByText("Work")).toBeInTheDocument()
     expect(screen.queryByText("Personal")).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByLabelText("Unarchive Work"))
+    flush()
+    flush()
 
     await waitFor(() =>
       expect(mocks.updateThread).toHaveBeenCalledWith("agent-1", {
@@ -290,7 +402,26 @@ describe("ArchivedTabContent", () => {
     )
   })
 
-  it("shows a confirmation dialog before deleting an agent forever", () => {
+  async function openDeleteAction(keyboard = false) {
+    expect(screen.queryByLabelText("Delete Work forever")).toBeNull()
+    const trigger = screen.getByRole("button", {
+      name: "More actions for Work",
+    })
+    await fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" })
+    await fireEvent.click(trigger)
+    const item = await screen.findByRole("menuitem", {
+      name: "Delete Work forever",
+    })
+    if (keyboard) {
+      item.focus()
+      await fireEvent.keyDown(item, { key: "Enter" })
+      return
+    }
+    await fireEvent.pointerDown(item, { button: 0, pointerType: "mouse" })
+    await fireEvent.pointerUp(item, { button: 0, pointerType: "mouse" })
+  }
+
+  it("shows a confirmation dialog before deleting an agent forever", async () => {
     mocks.state.archivedItems = [
       {
         id: "agent-1",
@@ -306,11 +437,13 @@ describe("ArchivedTabContent", () => {
 
     render(() => <ArchivedTabContent />)
 
-    fireEvent.click(screen.getByLabelText("Delete Work forever"))
+    await openDeleteAction(true)
+    flush()
+    flush()
 
     expect(mocks.showConfirmationDialog).toHaveBeenCalledWith(
       expect.objectContaining({
-        title: "Delete forever?",
+        title: "Delete “Work” forever?",
         content: expect.stringContaining("This can't be undone"),
         confirmLabel: "Delete forever",
         cancelLabel: "Cancel",
@@ -339,7 +472,9 @@ describe("ArchivedTabContent", () => {
 
     render(() => <ArchivedTabContent />)
 
-    fireEvent.click(screen.getByLabelText("Delete Work forever"))
+    await openDeleteAction()
+    flush()
+    flush()
 
     await waitFor(() =>
       expect(mocks.deleteThread).toHaveBeenCalledWith("agent-1")

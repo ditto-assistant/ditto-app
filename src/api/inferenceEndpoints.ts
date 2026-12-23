@@ -47,6 +47,115 @@ export type InferenceEndpointActivation = z.infer<
   typeof InferenceEndpointActivationSchema
 >
 
+/** One rung of a model's failover ladder. */
+export const InferenceFailoverStepSchema = z.object({
+  /** The model to continue on. */
+  model: z.string(),
+  /** Pin the upstream ("gm", "openrouter", a registry slug). */
+  provider: z.string().optional(),
+  /** Pin one stored BYOK key. */
+  keyId: z.string().optional(),
+  /** Pin the leg: your own keys, or Ditto credits. */
+  billing: z.enum(["byok", "ditto"]).optional(),
+})
+export type InferenceFailoverStep = z.infer<typeof InferenceFailoverStepSchema>
+
+/**
+ * When a session that failed over returns to its primary. Switching empties
+ * the prompt cache, so the default is to stay put.
+ *
+ * - session: stay for the rest of the session
+ * - cache-window: go back only while the abandoned cache is still inside its
+ *   provider's TTL, the one moment when returning is free
+ * - boundary: go back at the next cold point (a new session, or after a
+ *   compaction) when both sides are cold anyway
+ * - always: re-evaluate every turn (each switch is a cache miss)
+ */
+export const InferenceFailoverReturnSchema = z.enum([
+  "session",
+  "cache-window",
+  "boundary",
+  "always",
+])
+export type InferenceFailoverReturn = z.infer<
+  typeof InferenceFailoverReturnSchema
+>
+
+/** The health monitor's standing verdict on one provider/model. */
+export const InferenceProviderStatusSchema = z.object({
+  provider: z.string(),
+  model: z.string(),
+  state: z.enum(["healthy", "degraded", "down"]),
+  reason: z.string().default(""),
+  since: z.string().default(""),
+  windowCalls: z.number().int().default(0),
+  windowErrors: z.number().int().default(0),
+  windowTimeouts: z.number().int().default(0),
+  p95TtftMs: z.number().int().default(0),
+  baselineP95TtftMs: z.number().int().default(0),
+})
+export type InferenceProviderStatus = z.infer<
+  typeof InferenceProviderStatusSchema
+>
+
+/** One active check of an upstream. */
+export const InferenceProbeStatusSchema = z.object({
+  provider: z.string(),
+  model: z.string().default(""),
+  ok: z.boolean(),
+  httpStatus: z.number().int().default(0),
+  latencyMs: z.number().int().default(0),
+  error: z.string().default(""),
+  probedAt: z.string().default(""),
+})
+export type InferenceProbeStatus = z.infer<typeof InferenceProbeStatusSchema>
+
+/**
+ * GET /inference/endpoints/{id}/status — the health of what the endpoint
+ * routes to. Named "health" rather than "status" because status already
+ * means the endpoint's own liveness (active | pending_plan).
+ */
+export const InferenceEndpointHealthSchema = z.object({
+  checkedAt: z.string().default(""),
+  model: z.string().default(""),
+  failoverReturn: z.string().default("session"),
+  degraded: z.boolean().default(false),
+  providers: z.array(InferenceProviderStatusSchema).default([]),
+  probes: z.array(InferenceProbeStatusSchema).default([]),
+})
+export type InferenceEndpointHealth = z.infer<
+  typeof InferenceEndpointHealthSchema
+>
+
+/** A status-webhook subscription. The secret is returned once, on create. */
+export const InferenceWebhookSchema = z.object({
+  id: z.string(),
+  url: z.string(),
+  events: z.array(z.string()).default([]),
+  enabled: z.boolean().default(true),
+  description: z.string().default(""),
+  lastError: z.string().default(""),
+  consecutiveFailures: z.number().int().default(0),
+  lastDeliveredAt: z.string().optional(),
+  lastFailedAt: z.string().optional(),
+  createdAt: z.string().default(""),
+  secret: z.string().optional(),
+})
+export type InferenceWebhook = z.infer<typeof InferenceWebhookSchema>
+
+export const InferenceWebhookListSchema = z.object({
+  webhooks: z.array(InferenceWebhookSchema).default([]),
+})
+
+/** Every event an endpoint can subscribe to. */
+export const INFERENCE_WEBHOOK_EVENTS = [
+  "endpoint.degraded",
+  "endpoint.failover",
+  "endpoint.recovered",
+  "key.invalid",
+  "probe.failed",
+] as const
+
 export const InferenceEndpointSchema = z.object({
   id: z.string(),
   slug: z.string(),
@@ -71,6 +180,17 @@ export const InferenceEndpointSchema = z.object({
   createdByUid: z.string().default(""),
   accessPolicy: InferenceAccessPolicySchema.optional().nullable(),
   kindRoutes: z.record(z.string(), z.string()).default({}),
+  /**
+   * Cross-model failover ladder, keyed by the model the harness asks for.
+   * A step may name a DIFFERENT model on purpose: resuming an abandoned
+   * session on the same expensive model elsewhere starts from a cold prompt
+   * cache and costs a fortune.
+   */
+  failoverPolicy: z
+    .record(z.string(), z.array(InferenceFailoverStepSchema))
+    .default({}),
+  /** When a session that moved goes back to its primary model. */
+  failoverReturn: InferenceFailoverReturnSchema.default("session"),
   contextCompaction: z
     .enum(["off", "light", "balanced", "aggressive"])
     .default("balanced"),
@@ -309,6 +429,8 @@ export interface InferenceEndpointInput {
   companyId?: string | null
   /** request archetype (chat, tool_round, aside, structured_output, probe) → provider model slug */
   kindRoutes?: Record<string, string>
+  failoverPolicy?: Record<string, InferenceFailoverStep[]>
+  failoverReturn?: InferenceFailoverReturn
   /** how eagerly old tool results are digested once their turn is over */
   contextCompaction?: "off" | "light" | "balanced" | "aggressive"
   providerOptions?: Record<string, unknown>
@@ -426,6 +548,50 @@ export function revokeInferenceAPIKey(
 ): Promise<Result<unknown>> {
   return fetchDittoAPI(
     `/api/v5/inference/endpoints/${encodeURIComponent(endpointId)}/keys/${encodeURIComponent(keyId)}`,
+    z.unknown(),
+    { method: "DELETE" }
+  )
+}
+
+/** The health of everything this endpoint routes to, ladder rungs included. */
+export function getInferenceEndpointHealth(
+  endpointID: string
+): Promise<Result<InferenceEndpointHealth>> {
+  return fetchDittoAPI(
+    `/api/v5/inference/endpoints/${encodeURIComponent(endpointID)}/status`,
+    InferenceEndpointHealthSchema
+  )
+}
+
+export function listInferenceWebhooks(
+  endpointID: string
+): Promise<Result<z.infer<typeof InferenceWebhookListSchema>>> {
+  return fetchDittoAPI(
+    `/api/v5/inference/endpoints/${encodeURIComponent(endpointID)}/webhooks`,
+    InferenceWebhookListSchema
+  )
+}
+
+/** Subscribes a URL. The signing secret is in this response and nowhere else. */
+export function createInferenceWebhook(
+  endpointID: string,
+  body: { url: string; events?: string[]; description?: string }
+): Promise<Result<InferenceWebhook>> {
+  return fetchDittoAPI(
+    `/api/v5/inference/endpoints/${encodeURIComponent(endpointID)}/webhooks`,
+    InferenceWebhookSchema,
+    { method: "POST", body }
+  )
+}
+
+export function deleteInferenceWebhook(
+  endpointID: string,
+  webhookID: string
+): Promise<Result<unknown>> {
+  return fetchDittoAPI(
+    `/api/v5/inference/endpoints/${encodeURIComponent(
+      endpointID
+    )}/webhooks/${encodeURIComponent(webhookID)}`,
     z.unknown(),
     { method: "DELETE" }
   )

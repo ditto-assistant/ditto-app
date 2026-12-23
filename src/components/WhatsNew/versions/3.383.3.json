@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Browse long conversations more smoothly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Reveal older messages as you need them",
+          "description": "In long conversations, Ditto loads older messages in batches as you browse. Jumps to a reply bring its context into view while keeping the conversation history responsive."
+        }
+      ]
+    }
+  ]
+}

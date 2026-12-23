@@ -1,4 +1,5 @@
-import { For, Match, Switch } from "solid-js"
+import { createMemo, For } from "solid-js"
+import { msg, useT } from "@/i18n"
 
 // Feature types
 type FeatureType = "new" | "improved" | "fixed"
@@ -16,92 +17,77 @@ export interface Section {
   features: Feature[]
 }
 
-// Icons for each feature type
-const FeatureIcon = (props: { type: FeatureType }) => {
+// Preserve every entry while presenting its category once per related group.
+const FeatureItem = (props: Feature) => {
+  const t = useT()
   return (
-    <Switch fallback={null}>
-      <Match when={props.type === "new"}>
-        <span>✨</span>
-      </Match>
-      <Match when={props.type === "improved"}>
-        <span>⚡️</span>
-      </Match>
-      <Match when={props.type === "fixed"}>
-        <span>🐛</span>
-      </Match>
-    </Switch>
+    <li class={`whats-new-feature-item feature-${props.type}`}>
+      <div class="whats-new-feature-text">
+        <h5>{t(props.title)}</h5>
+        <p>{t(props.description)}</p>
+      </div>
+    </li>
   )
 }
 
-// Feature item component
-const FeatureItem = (props: Feature) => (
-  <li class={`whats-new-feature-item feature-${props.type}`}>
-    <div class="whats-new-feature-icon">
-      <FeatureIcon type={props.type} />
-    </div>
-    <div class="whats-new-feature-text">
-      <h4>{props.title}</h4>
-      <p>{props.description}</p>
-    </div>
-  </li>
-)
+export const VersionSection = (props: Section) => {
+  const t = useT()
+  const groups = createMemo(() => {
+    const result: { type: FeatureType; features: Feature[] }[] = []
+    for (const feature of props.features) {
+      const group = result.find((candidate) => candidate.type === feature.type)
+      if (group) group.features.push(feature)
+      else result.push({ type: feature.type, features: [feature] })
+    }
+    return result
+  })
+  const label = (type: FeatureType): string => {
+    switch (type) {
+      case "new":
+        return t(msg("New"))
+      case "improved":
+        return t(msg("Improved"))
+      case "fixed":
+        return t(msg("Fixed"))
+    }
+  }
 
-// Section component
-export const VersionSection = (props: Section) => (
-  <div class="whats-new-section">
-    <h3>{props.title}</h3>
-    <ul class="whats-new-feature-list">
-      <For each={props.features}>
-        {(feature) => (
-          <FeatureItem
-            type={feature.type}
-            title={feature.title}
-            description={feature.description}
-          />
+  return (
+    <section class="whats-new-section">
+      <h3>{t(props.title)}</h3>
+      <For each={groups()}>
+        {(group) => (
+          <div class="whats-new-feature-group">
+            <h4 class="whats-new-feature-type">{label(group.type)}</h4>
+            <ul class="whats-new-feature-list">
+              <For each={group.features}>
+                {(feature) => (
+                  <FeatureItem
+                    type={feature.type}
+                    title={feature.title}
+                    description={feature.description}
+                  />
+                )}
+              </For>
+            </ul>
+          </div>
         )}
       </For>
-    </ul>
-  </div>
-)
+    </section>
+  )
+}
 
 /**
- * Instructions for creating a new version component:
+ * Adding release notes for a new version:
  *
- * 1. Create a new file named V{version}.tsx
- *    (e.g., V0_11_55.tsx for version 0.11.55)
+ * 1. semantic-release bumps package.json on each releasable merge to main; do
+ *    not change the version in a release-notes PR.
+ * 2. Run `bun run generate:whats-new` — it scaffolds
+ *    src/components/WhatsNew/versions/<version>.json for package.json's version.
+ * 3. Fill the JSON with user-facing notes (shape in schema.ts). `type` is
+ *    "new" | "improved" | "fixed". Keep headings and descriptions plain text;
+ *    do not add decorative emoji.
  *
- * 2. Import the necessary components:
- *    import { For } from "solid-js"
- *    import { Section, VersionSection } from './VersionTemplate';
- *
- * 3. Define your sections and features:
- *    const sections = [
- *      {
- *        title: "Section Title",
- *        features: [
- *          {
- *            type: "new",
- *            title: "Feature Title",
- *            description: "Feature description"
- *          }
- *        ]
- *      }
- *    ];
- *
- * 4. Create and export your component:
- *    const V0_11_55 = () => (
- *      <div>
- *        <For each={sections}>
- *          {(section) => <VersionSection {...section} />}
- *        </For>
- *      </div>
- *    );
- *    export default V0_11_55;
- *
- * 5. Add the component to the imports and versionComponents map in WhatsNew.tsx:
- *    import V0_11_55 from './versions/V0_11_55';
- *    const versionComponents = {
- *      '0.11.55': V0_11_55,
- *      // Other versions...
- *    };
+ * versionsList.ts discovers JSON files automatically via Vite glob imports and
+ * renders them with VersionNotesView + this file.
  */

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep Telegram agent labels in sync",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See agent labels across your devices",
+          "description": "Labels identifying AI agents in your Telegram contacts now sync across devices, and browser labels remain visible when profile details are temporarily unavailable."
+        }
+      ]
+    }
+  ]
+}

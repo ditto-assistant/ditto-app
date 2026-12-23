@@ -1,0 +1,34 @@
+{
+  "sections": [
+    {
+      "title": "Keep chats close at hand",
+      "features": [
+        {
+          "type": "new",
+          "title": "Open a chat in its own window",
+          "description": "In Ditto Desktop, open a chat in a separate window from its menu or Chat details; choosing it again focuses the existing window. Chat details also shows the subagent jobs started from that conversation, with options to open, pop out, or stop them."
+        }
+      ]
+    },
+    {
+      "title": "Send follow-ups with one tap",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Send a suggested reply on mobile",
+          "description": "On touch devices, tap Send on a complete follow-up suggestion to send it as your message. Tap the suggestion text to insert it into your draft when you want to edit it first."
+        }
+      ]
+    },
+    {
+      "title": "Keep setup in sync with your chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep scan choices in the conversation",
+          "description": "Your scan choice stays in the chat transcript, and closing setup stops its outstanding requests. Late connection steps remain available so setup can reflect connections that finish afterward."
+        }
+      ]
+    }
+  ]
+}

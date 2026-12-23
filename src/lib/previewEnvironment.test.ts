@@ -1,11 +1,43 @@
 import { describe, expect, it } from "vitest"
 import {
+  canonicalPreviewAppURL,
   previewEnvironmentID,
   previewServiceURL,
   serviceURL,
 } from "./previewEnvironment"
 
 describe("unified preview services", () => {
+  it("routes the matching raw Firebase PR channel to its trusted app origin", () => {
+    const raw = new URL(
+      "https://ditto-app-dev--pr2968-codex-telegram-emoji-00a9wo20.web.app/login?next=%2Fchats#messages"
+    )
+    expect(canonicalPreviewAppURL(raw, "https://pr-2968-api.heyditto.ai")).toBe(
+      "https://pr-2968-app.heyditto.ai/login?next=%2Fchats#messages"
+    )
+    expect(
+      canonicalPreviewAppURL(
+        new URL(
+          "https://ditto-v2--pr2968-codex-telegram-emoji-og3jbw6c.web.app/login"
+        ),
+        "https://pr-2968-api.heyditto.ai"
+      )
+    ).toBe("https://pr-2968-app.heyditto.ai/login")
+  })
+  it("does not redirect another PR or an unpinned Firebase channel", () => {
+    const raw = new URL(
+      "https://ditto-app-dev--pr2968-codex-telegram-emoji-00a9wo20.web.app/"
+    )
+    expect(
+      canonicalPreviewAppURL(raw, "https://pr-2969-api.heyditto.ai")
+    ).toBeNull()
+    expect(canonicalPreviewAppURL(raw, null)).toBeNull()
+    expect(
+      canonicalPreviewAppURL(
+        new URL("https://ditto-app-dev--pr2968.evil.test/"),
+        "https://pr-2968-api.heyditto.ai"
+      )
+    ).toBeNull()
+  })
   it.each(["app", "platform", "admin", "landing", "backroom", "api", "share"])(
     "keeps %s within the exact PR environment",
     (service) => {

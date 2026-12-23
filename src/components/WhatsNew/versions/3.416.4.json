@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place while working",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Return to the control you were using",
+          "description": "When an update briefly removes the control you’re focused on, Ditto now restores keyboard focus when it returns. Your browser’s scroll position stays put."
+        }
+      ]
+    }
+  ]
+}

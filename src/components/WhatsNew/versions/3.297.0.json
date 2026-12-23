@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Post and schedule Instagram from chat",
+      "features": [
+        {
+          "type": "new",
+          "title": "Review Instagram posts before publishing",
+          "description": "If Instagram writing tools are available in Ditto Desktop, connect a local Chrome session to draft and schedule posts. Review each proposed post in chat before publishing, and check its status if the outcome is uncertain."
+        }
+      ]
+    }
+  ]
+}

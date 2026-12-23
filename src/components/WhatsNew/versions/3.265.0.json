@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Build and edit Video Studio projects",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Record scenes with more form controls",
+          "description": "Video Studio scenes can now choose options from native menus and replace existing text in a field. New recordings and audio renders also trigger a fresh cut build, so previews reflect your latest project changes."
+        },
+        {
+          "type": "fixed",
+          "title": "Get clearer video build errors",
+          "description": "When a video stage fails, its error now includes the last lines of the stage's output, helping explain what needs attention."
+        }
+      ]
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/solid-query"
 import { useMutation } from "@tanstack/solid-query"
-import { batch, createSignal } from "solid-js"
-import { toast } from "sonner-solid"
+import { createSignal, flush } from "solid-js"
+import { toast } from "@/lib/toast"
 import {
   deletePairFeedback,
   FeedbackType,
@@ -130,22 +130,19 @@ export function usePairFeedback(
     if (kgID === null) return false
 
     // Set optimistic state
-    batch(() => {
-      setOptimisticType(type)
-      setIsPending(true)
-    })
+    setOptimisticType(type)
+    setIsPending(true)
 
+    flush()
     try {
-      const response = await submitMutation.mutateAsync({
+      const response = await submitMutation.mutate({
         type,
         comment,
         kgId: kgID,
       })
       // On success, confirm the state
-      batch(() => {
-        setConfirmedType(type)
-        setIsPending(false)
-      })
+      setConfirmedType(type)
+      setIsPending(false)
       invalidateConversations()
       track("feedback", {
         action: "create",
@@ -158,10 +155,8 @@ export function usePairFeedback(
       return true
     } catch (error) {
       // On error, rollback
-      batch(() => {
-        setOptimisticType(confirmedType())
-        setIsPending(false)
-      })
+      setOptimisticType(confirmedType())
+      setIsPending(false)
       console.error("Failed to submit feedback:", error)
       toast.error(t(msg("Failed to submit feedback")))
       return false
@@ -175,7 +170,7 @@ export function usePairFeedback(
     if (kgID === null) return false
 
     try {
-      await submitMutation.mutateAsync({
+      await submitMutation.mutate({
         type: currentType,
         comment,
         kgId: kgID,
@@ -207,29 +202,24 @@ export function usePairFeedback(
       `[FLAG] Reason: ${reason}` +
       (normalizedDetails ? `\nDetails: ${normalizedDetails}` : "")
 
-    batch(() => {
-      setOptimisticType("dislike")
-      setIsPending(true)
-    })
+    setOptimisticType("dislike")
+    setIsPending(true)
 
+    flush()
     try {
-      await submitMutation.mutateAsync({
+      await submitMutation.mutate({
         type: "dislike",
         comment: reportComment,
         kgId: kgID,
       })
-      batch(() => {
-        setConfirmedType("dislike")
-        setIsPending(false)
-      })
+      setConfirmedType("dislike")
+      setIsPending(false)
       invalidateConversations()
       track("feedback", { action: "flag", context: reason })
       return true
     } catch (error) {
-      batch(() => {
-        setOptimisticType(previousType)
-        setIsPending(false)
-      })
+      setOptimisticType(previousType)
+      setIsPending(false)
       console.error("Failed to submit report:", error)
       toast.error(t(msg("Failed to submit report")))
       return false
@@ -244,26 +234,21 @@ export function usePairFeedback(
     const previousType = confirmedType()
 
     // Set optimistic state
-    batch(() => {
-      setOptimisticType(null)
-      setIsPending(true)
-    })
+    setOptimisticType(null)
+    setIsPending(true)
 
+    flush()
     try {
-      await deleteMutation.mutateAsync(kgID)
+      await deleteMutation.mutate(kgID)
       // On success, confirm the state
-      batch(() => {
-        setConfirmedType(null)
-        setIsPending(false)
-      })
+      setConfirmedType(null)
+      setIsPending(false)
       invalidateConversations()
       track("feedback", { action: "delete" })
     } catch (error) {
       // On error, rollback
-      batch(() => {
-        setOptimisticType(previousType)
-        setIsPending(false)
-      })
+      setOptimisticType(previousType)
+      setIsPending(false)
       console.error("Failed to remove feedback:", error)
       toast.error(t(msg("Failed to remove feedback")))
     }

@@ -28,6 +28,15 @@ Use this repo-owned skill for Ditto frontend tasks where simulator mode can repl
    - Use Browser for localhost-focused checks when the in-app browser is already open.
    - Use the repo `agent-browser` skill at `.agents/skills/agent-browser/SKILL.md` when its CLI workflow is faster or more reliable.
 
+## Demo Videos
+
+For a narrated product video recorded from the simulator, use [`demo-video`](../demo-video/SKILL.md). Load the app with `?demo` to drop the synthetic "Archive assistant" agents from the sidebar.
+
+## Dictation and Desktop
+
+- Composer dictation is gated in the simulator until a script is set with `__dittoSimulator.setDictationScript({ text, words?, audioURL? })` (`src/simulator/simulatorDictation.ts`). The realtime token then points at a scripted ElevenLabs socket, and `audioURL` becomes the microphone.
+- Ditto Desktop runs on the simulator: `DITTO_DESKTOP_ENABLE_SMOKE_HOOKS=true DITTO_DESKTOP_URL=http://127.0.0.1:<port>/?demo <electron> dist-electron/main/main.js` after `bunx electron-vite build --config electron.vite.config.ts`, or `launchDesktop` in `packages/video-engine/src/desktop.ts`.
+
 ## Extending Mock Coverage
 
 When a simulator page fails with `Failed to fetch`, inspect the requested path before assuming the UI is broken.
@@ -39,6 +48,14 @@ When a simulator page fails with `Failed to fetch`, inspect the requested path b
 - Keep fixtures small but realistic enough to exercise the visual state under review.
 - If the simulator falls through to `fetchWithDittoHeaders`, it will call the configured simulator backend and may fail with `ERR_CONNECTION_REFUSED`; handle frontend-only endpoints in `mockFetchDittoAPI.ts` instead.
 - Do not paper over a schema mismatch by loosening frontend validation. Fix the mock shape to match the API contract unless the contract itself changed.
+
+## Failure Injection (error states)
+
+Every mocked endpoint can be forced to fail on demand via endpoint overrides (`src/simulator/simulatorOverrides.ts`); overrides are matched before any route handling, so error and loading states are integration-testable. Do not add bespoke failure flags to individual route handlers.
+
+- Runtime (after boot): `window.__dittoSimulator.setEndpointOverride(matcher, { status, body, method, times, delayMs })`, plus `clearEndpointOverride`/`clearEndpointOverrides`/`listEndpointOverrides`. `times: N` auto-expires after N matches; omit for sticky.
+- Cold load (before boot): write the persisted key so the very first request already fails — `localStorage.setItem("ditto-simulator-endpoint-overrides", JSON.stringify([{ matcher, override }]))` from a Playwright `addInitScript`. Overrides hydrate inside the mock fetch layer before the first request resolves. Remember the query client uses `retry: 1`, so a sticky override is needed for a query to settle into its error state.
+- Example: the `cold-load-error-retry-recovers` scenario in `scripts/tests/simulator-scroll-harness.ts` fails the conversation feed's cold load, asserts the retryable error state, heals the endpoint, and verifies retry renders messages without remounting `#main-content`.
 
 ## Browser Checks
 

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More Reliable Space Chats",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Messages from Home reach the right chat",
+          "description": "When you send a message from Home in a Space, Ditto now resolves that Space’s Main chat before sending. Your message is less likely to end up in the wrong conversation, and drafts are not duplicated during recovery."
+        }
+      ]
+    }
+  ]
+}

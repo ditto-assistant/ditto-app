@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Work with files together in Spaces",
+      "features": [
+        {
+          "type": "new",
+          "title": "Discuss files with your team and Ditto",
+          "description": "Open a file discussion in a Space to talk about its contents with teammates and Ditto. Compare selected files, restore earlier versions, and manage deleted files from Space Trash."
+        },
+        {
+          "type": "improved",
+          "title": "Recover and share Space files with confidence",
+          "description": "Review recovery prompts against the latest file version, and keep private notes protected from accidental publication."
+        }
+      ]
+    }
+  ]
+}

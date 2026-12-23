@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "A clearer Settings experience",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Settings organized into focused pages",
+          "description": "Related Settings are now grouped into pages with tab navigation, making it easier to find what you need. Existing settings links and access controls continue to work."
+        },
+        {
+          "type": "improved",
+          "title": "Privacy and security in one place",
+          "description": "Encryption, Secrets, and Private storage now live together on a dedicated Privacy & security page, making your data protections easier to find."
+        }
+      ]
+    }
+  ]
+}

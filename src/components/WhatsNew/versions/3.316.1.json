@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use your local X account in chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Mention an X account connected on this computer",
+          "description": "When local X accounts are available, chat can show the X account you connected in Ditto Desktop alongside accounts connected online. Your local sign-in stays on the computer, and posts, replies, and direct messages still require your approval."
+        }
+      ]
+    }
+  ]
+}

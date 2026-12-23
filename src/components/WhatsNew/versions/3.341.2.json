@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Connect apps with fewer interruptions",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Browse large app catalogs more easily",
+          "description": "App catalog results now load and filter more reliably, and pagination continues through large filtered lists."
+        },
+        {
+          "type": "fixed",
+          "title": "Recover from interrupted app connections",
+          "description": "You can leave or replace an OAuth sign-in attempt without background polling continuing, and reconnect reminders remain visible until you finish reconnecting."
+        },
+        {
+          "type": "improved",
+          "title": "Review available tools more clearly",
+          "description": "The Slack tool access matrix is easier to review, so you can understand and manage which tools an automation can use."
+        }
+      ]
+    }
+  ]
+}

@@ -35,8 +35,8 @@ changed:
 now-inert `workflow` / `onPromoteToGraph` / `onEditSteps` prop path in
 `AutomationForm.tsx`. No caller passes them, so the branches never render; the
 form is still used by the in-chat approval card + `AutomationDetail`, which I
-can't E2E, so I left it untouched rather than risk that UX. `useDraftFormRoute`
-is now unused by app code but kept (tested, generic reusable hook).
+can't E2E, so I left it untouched rather than risk that UX. The unused
+`useDraftFormRoute` hook has since been deleted.
 
 **Still needs the user:** the authenticated E2E pass on
 `?apiBase=staging-api-6` (create a 1-step scheduled workflow → add a 2nd step →
@@ -221,4 +221,4 @@ user must do the login; drive the rest via the browser (see WSL2 note).
   libasound workaround).
 - **`diagnose`** — if the authenticated save/edit path throws (the recipe+
   automation reconciliation is the likely suspect).
-- **`graphite`** / **`github`** — only if/when the user asks to push or open a PR.
+- **`github`** — only if/when the user asks to push or open a PR.

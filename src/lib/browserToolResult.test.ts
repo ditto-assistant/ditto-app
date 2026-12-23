@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest"
 import {
   findBrowserSessionInToolResult,
+  isAboutBlankBrowserSession,
   isBrowserToolName,
+  isSuppressedBlankBrowserResult,
   parseBrowserToolResult,
 } from "./browserToolResult"
 
@@ -128,5 +130,70 @@ describe("findBrowserSessionInToolResult", () => {
     expect(
       findBrowserSessionInToolResult({ a: { b: { c: { d: { e: session } } } } })
     ).toBeNull()
+  })
+})
+
+describe("about:blank and unrendered browser session detection (FB-112)", () => {
+  const blankSession = {
+    id: "ditto-c-blank",
+    viewUrl: "/api/v5/browser/sessions/ditto-c-blank/view/?ticket=t",
+    mode: "desktop" as const,
+    page: { title: "", url: "about:blank" },
+  }
+
+  it("identifies cold-start about:blank pages without flagging empty desktop takeovers", () => {
+    expect(isAboutBlankBrowserSession(blankSession)).toBe(true)
+    expect(
+      isAboutBlankBrowserSession({
+        page: { title: "about:blank", url: " ABOUT:BLANK " },
+      })
+    ).toBe(true)
+    expect(isAboutBlankBrowserSession(session)).toBe(false)
+    expect(isAboutBlankBrowserSession({ page: { title: "", url: "" } })).toBe(
+      false
+    )
+    expect(
+      isAboutBlankBrowserSession({
+        page: { title: "Real Page", url: "about:blank" },
+      })
+    ).toBe(false)
+  })
+
+  it("suppresses about:blank results when the tool reported rendered: false", () => {
+    expect(
+      isSuppressedBlankBrowserResult(
+        JSON.stringify({
+          return: { rendered: false, steps: [{ action: "open" }] },
+          browser: blankSession,
+        }),
+        blankSession
+      )
+    ).toBe(true)
+    expect(
+      isSuppressedBlankBrowserResult(
+        { rendered: false, ...blankSession },
+        blankSession
+      )
+    ).toBe(true)
+    expect(
+      isSuppressedBlankBrowserResult(
+        { return: { rendered: true }, browser: blankSession },
+        blankSession
+      )
+    ).toBe(false)
+    expect(
+      isSuppressedBlankBrowserResult(
+        { return: { rendered: false }, browser: session },
+        session
+      )
+    ).toBe(false)
+  })
+
+  it("caps recursion depth across multiply JSON-encoded strings", () => {
+    let encoded: string = JSON.stringify({ rendered: false })
+    for (let i = 0; i < 6; i++) {
+      encoded = JSON.stringify(encoded)
+    }
+    expect(isSuppressedBlankBrowserResult(encoded, blankSession)).toBe(false)
   })
 })

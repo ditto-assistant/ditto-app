@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Safer File Previews",
+      "features": [
+        {
+          "type": "improved",
+          "title": "HTML previews stay separated from Ditto",
+          "description": "HTML files and app previews open with tighter browser isolation, helping keep preview content separate from your Ditto account. Supported live apps continue to work in their own origin."
+        },
+        {
+          "type": "fixed",
+          "title": "Edit and export older HTML files more reliably",
+          "description": "Generic HTML previews remain editable, and legacy HTML exports can still be downloaded from the file preview."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "sections": [
+    {
+      "title": "Follow workflow requests in chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See when Ditto is preparing a workflow",
+          "description": "When Ditto creates or updates a workflow from your request, a chat card shows whether it’s in progress, finished, or needs attention. You’ll also get a follow-up in the chat when there’s a result to review."
+        }
+      ]
+    },
+    {
+      "title": "Keep drafts with your account",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Protect drafts when switching accounts",
+          "description": "Your composer drafts stay with the account they belong to as you switch accounts, helping prevent unfinished messages and actions from appearing in another account. Ditto also warns you before a session-only draft disappears."
+        }
+      ]
+    },
+    {
+      "title": "Reconnect retired partner access",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Review retired partner requests with a fresh connection",
+          "description": "If a partner connection uses retired access, you’ll need to reconnect before approving its request. This gives you a chance to review the current access instead of extending an old authorization."
+        }
+      ]
+    }
+  ]
+}

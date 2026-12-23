@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Improve local computer sessions",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Handle browser and live-screen interruptions more reliably",
+          "description": "Ditto Desktop is more resilient when importing browser data, controlling a local browser, or handing control of a live screen between sessions."
+        }
+      ]
+    }
+  ]
+}

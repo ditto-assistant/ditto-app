@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose what an app can share",
+      "features": [
+        {
+          "type": "new",
+          "title": "Select accounts for reports that only view data",
+          "description": "When an app asks to use accounts for a report that only views data, choose which eligible accounts to share. Review the request and its charges before consenting, and manage or revoke account access from your connections."
+        }
+      ]
+    }
+  ]
+}

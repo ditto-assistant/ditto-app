@@ -1,9 +1,11 @@
+import { createSignal, flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import type { JSX } from "solid-js"
+
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import TeleportTabContent from "./TeleportTabContent"
+import type { JSX } from "@solidjs/web"
 
 const mocks = vi.hoisted(() => ({
   capsules: [] as unknown[],
@@ -11,12 +13,25 @@ const mocks = vi.hoisted(() => ({
   offloadReady: false,
   capsuleLimit: -1,
   targetsError: false,
+  targetsPending: false,
+  endpointsError: false,
+  ready: (): boolean => true,
   planTier: 3,
+  endpoints: [
+    { id: "ep-1", slug: "work", model: "openai/gpt-5.6-luna" },
+    { id: "ep-2", slug: "play", model: "z-ai/glm-5.3-flash" },
+  ] as Array<{ id: string; slug: string; model: string }>,
+  statusEnabledCalls: [] as boolean[],
   launch: vi.fn(),
   verify: vi.fn(),
   del: vi.fn(),
   showConfirmationDialog: vi.fn(),
   setActiveThreadId: vi.fn(),
+  navigate: vi.fn(),
+}))
+
+vi.mock("@solidjs/router", () => ({
+  useNavigate: () => mocks.navigate,
 }))
 
 vi.mock("lucide-solid", () => {
@@ -60,16 +75,26 @@ vi.mock("@/hooks/usePlanTierName", () => ({
 }))
 
 vi.mock("@/hooks/useInferenceEndpoints", () => ({
-  useInferenceEndpoints: () => ({
-    isSuccess: true,
-    isPending: false,
-    data: {
-      endpoints: [
-        { id: "ep-1", slug: "work", model: "openai/gpt-5.6-luna" },
-        { id: "ep-2", slug: "play", model: "z-ai/glm-5.3-flash" },
-      ],
-    },
-  }),
+  useInferenceEndpoints: () =>
+    mocks.endpointsError
+      ? {
+          isSuccess: false,
+          isPending: false,
+          isError: true,
+          data: undefined,
+        }
+      : {
+          get isSuccess() {
+            return mocks.ready()
+          },
+          get isPending() {
+            return !mocks.ready()
+          },
+          isError: false,
+          data: {
+            endpoints: mocks.endpoints,
+          },
+        },
 }))
 
 vi.mock("@/hooks/useConfirmationDialog", () => ({
@@ -97,7 +122,7 @@ vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({ setActiveThreadId: mocks.setActiveThreadId }),
 }))
 
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 
@@ -106,7 +131,11 @@ vi.mock("@/lib/clipboard", () => ({
 }))
 
 vi.mock("@/lib/useDittoQuery", () => ({
-  useDittoQuery: (options: { queryKey: unknown; url: unknown }) => {
+  useDittoQuery: (options: {
+    queryKey: unknown
+    url: unknown
+    enabled?: () => boolean
+  }) => {
     const key =
       typeof options.queryKey === "function"
         ? (options.queryKey as () => unknown)()
@@ -121,6 +150,16 @@ vi.mock("@/lib/useDittoQuery", () => ({
       }
     }
     if (name === "teleportCapsuleStatus") {
+      const enabled = options.enabled ? options.enabled() : true
+      if (options.enabled) mocks.statusEnabledCalls.push(enabled)
+      if (!enabled) {
+        return {
+          isSuccess: false,
+          isPending: false,
+          isError: false,
+          data: undefined,
+        }
+      }
       return {
         isSuccess: true,
         isPending: false,
@@ -135,6 +174,14 @@ vi.mock("@/lib/useDittoQuery", () => ({
       }
     }
     if (name === "teleportTargets") {
+      if (mocks.targetsPending) {
+        return {
+          isSuccess: false,
+          isPending: true,
+          isError: false,
+          data: undefined,
+        }
+      }
       if (mocks.targetsError) {
         return {
           isSuccess: false,
@@ -259,12 +306,34 @@ describe("TeleportTabContent", () => {
     mocks.offloadReady = false
     mocks.capsuleLimit = -1
     mocks.targetsError = false
+    mocks.targetsPending = false
+    mocks.endpointsError = false
+    mocks.ready = () => true
     mocks.planTier = 3
+    mocks.endpoints = [
+      { id: "ep-1", slug: "work", model: "openai/gpt-5.6-luna" },
+      { id: "ep-2", slug: "play", model: "z-ai/glm-5.3-flash" },
+    ]
+    mocks.statusEnabledCalls = []
     mocks.launch.mockReset()
     mocks.verify.mockReset()
     mocks.del.mockReset()
     mocks.showConfirmationDialog.mockReset()
     mocks.setActiveThreadId.mockReset()
+    mocks.navigate.mockReset()
+  })
+
+  it("mounts only the first eight capsule cards until expanded", () => {
+    mocks.capsules = Array.from({ length: 10 }, (_, i) => ({
+      ...capsule,
+      id: `c-${i}`,
+    }))
+    renderTab()
+    expect(screen.getByTestId("teleport-capsule-c-7")).toBeInTheDocument()
+    expect(screen.queryByTestId("teleport-capsule-c-8")).toBeNull()
+    fireEvent.click(screen.getByText("Show more capsules"))
+    flush()
+    expect(screen.getByTestId("teleport-capsule-c-9")).toBeInTheDocument()
   })
 
   it("shows the CLI empty state when there are no capsules", () => {
@@ -318,9 +387,10 @@ describe("TeleportTabContent", () => {
     expect(screen.getByLabelText("Verify heyditto-stack")).toBeDisabled()
   })
 
-  it("locks actions below the required tier and shows the upgrade notice", () => {
+  it("locks actions below the required tier while targets are pending or capsuleLimit is 0", () => {
     mocks.capsules = [capsule]
     mocks.planTier = 1
+    mocks.capsuleLimit = 0
     renderTab()
     expect(screen.getByTestId("teleport-locked-notice")).toBeInTheDocument()
     expect(
@@ -328,6 +398,102 @@ describe("TeleportTabContent", () => {
     ).toBeDisabled()
     expect(screen.getByLabelText("Verify heyditto-stack")).toBeDisabled()
     expect(screen.getByLabelText("Delete heyditto-stack")).toBeDisabled()
+    expect(mocks.statusEnabledCalls).toContain(false)
+    expect(
+      screen.getByText("Mirror status unavailable while locked.")
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Checking mirrors…")).toBeNull()
+  })
+
+  it("unlocks actions for Plus/Pro users when the server grants capsule slots", () => {
+    mocks.capsules = [capsule]
+    mocks.planTier = 1
+    mocks.capsuleLimit = 5
+    renderTab()
+    expect(screen.queryByTestId("teleport-locked-notice")).toBeNull()
+    expect(
+      screen.getByLabelText("Open heyditto-stack in Ditto Code")
+    ).not.toBeDisabled()
+    expect(screen.getByLabelText("Verify heyditto-stack")).not.toBeDisabled()
+  })
+
+  it("disables Open in Ditto Code on a capsule with no pushed generations", () => {
+    mocks.capsules = [{ ...capsule, headGeneration: 0 }]
+    renderTab()
+    expect(
+      screen.getByLabelText("Open heyditto-stack in Ditto Code")
+    ).toBeDisabled()
+    expect(
+      screen.getByText("Push a generation before launching a cloud session")
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText("Verify heyditto-stack")).not.toBeDisabled()
+  })
+
+  it("disables Launch and explains endpoint requirement when user has no inference endpoints", async () => {
+    mocks.capsules = [capsule]
+    mocks.endpoints = []
+    renderTab()
+    fireEvent.click(screen.getByLabelText("Open heyditto-stack in Ditto Code"))
+    flush()
+    await screen.findByText(
+      /Create an inference endpoint before launching a cloud session/
+    )
+    expect(screen.getByLabelText("Launch cloud session")).toBeDisabled()
+  })
+
+  it("keeps Launch disabled when the endpoints query fails", async () => {
+    mocks.capsules = [capsule]
+    mocks.endpointsError = true
+    renderTab()
+    fireEvent.click(screen.getByLabelText("Open heyditto-stack in Ditto Code"))
+    flush()
+    await screen.findByText("Could not load inference endpoints.")
+    expect(screen.getByLabelText("Launch cloud session")).toBeDisabled()
+  })
+
+  it("asks for a new selection when the displayed endpoint disappears", async () => {
+    const [ready, setReady] = createSignal(true)
+    mocks.ready = ready
+    mocks.capsules = [capsule]
+    renderTab()
+    fireEvent.click(screen.getByLabelText("Open heyditto-stack in Ditto Code"))
+    flush()
+    expect(await screen.findByLabelText("Launch cloud session")).toBeEnabled()
+    setReady(false)
+    flush()
+    mocks.endpoints.splice(0, 1)
+    setReady(true)
+    flush()
+    expect(
+      await screen.findByText(/selected endpoint is no longer available/)
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText("Inference endpoint")).toHaveTextContent(
+      "Choose another inference endpoint"
+    )
+    expect(screen.getByLabelText("Launch cloud session")).toBeDisabled()
+    expect(mocks.launch).not.toHaveBeenCalled()
+  })
+
+  it("uses the first endpoint when it arrives after the dialog opens", async () => {
+    const [ready, setReady] = createSignal(false)
+    mocks.ready = ready
+    mocks.capsules = [capsule]
+    mocks.launch.mockResolvedValue({
+      ok: { jobId: "job-1", threadId: "thread-9", agentId: "agent-1" },
+    })
+    renderTab()
+    fireEvent.click(screen.getByLabelText("Open heyditto-stack in Ditto Code"))
+    flush()
+    expect(await screen.findByLabelText("Launch cloud session")).toBeDisabled()
+    setReady(true)
+    flush()
+    fireEvent.click(screen.getByLabelText("Launch cloud session"))
+    await waitFor(() =>
+      expect(mocks.launch).toHaveBeenCalledWith(
+        "cap-1",
+        expect.objectContaining({ endpointId: "ep-1" })
+      )
+    )
   })
 
   it("launches a cloud session with the chosen harness, endpoint and prompt, then opens the thread", async () => {
@@ -337,12 +503,16 @@ describe("TeleportTabContent", () => {
     })
     renderTab()
     fireEvent.click(screen.getByLabelText("Open heyditto-stack in Ditto Code"))
+    flush()
     await screen.findByText("Launch")
     fireEvent.click(screen.getByRole("radio", { name: "Codex" }))
+    flush()
     fireEvent.input(screen.getByLabelText("First message (optional)"), {
       target: { value: "run the tests" },
     })
+    flush()
     fireEvent.click(screen.getByLabelText("Launch cloud session"))
+    flush()
     await waitFor(() => expect(mocks.launch).toHaveBeenCalledTimes(1))
     expect(mocks.launch).toHaveBeenCalledWith("cap-1", {
       harness: "codex",
@@ -352,12 +522,42 @@ describe("TeleportTabContent", () => {
     await waitFor(() =>
       expect(mocks.setActiveThreadId).toHaveBeenCalledWith("thread-9")
     )
+    expect(mocks.navigate).not.toHaveBeenCalled()
+  })
+
+  it("opens a launched thread in the graph that holds it, not the selected one", async () => {
+    // Live QA 2026-09-27: with a team graph selected, a session recorded in
+    // another graph opened under the selected graph and failed with "You
+    // don't have access to that conversation".
+    mocks.capsules = [capsule]
+    mocks.launch.mockResolvedValue({
+      ok: {
+        jobId: "job-1",
+        threadId: "external:inference-42cc",
+        agentId: "agent-1",
+        graphAlias: "omniaura/ditto",
+        threadUrl: "",
+      },
+    })
+    renderTab()
+    fireEvent.click(screen.getByLabelText("Open heyditto-stack in Ditto Code"))
+    flush()
+    await screen.findByText("Launch")
+    fireEvent.click(screen.getByLabelText("Launch cloud session"))
+    flush()
+    await waitFor(() =>
+      expect(mocks.navigate).toHaveBeenCalledWith(
+        "/chat/external%3Ainference-42cc?graph=omniaura%2Fditto"
+      )
+    )
+    expect(mocks.setActiveThreadId).not.toHaveBeenCalled()
   })
 
   it("asks for confirmation before deleting a capsule", () => {
     mocks.capsules = [capsule]
     renderTab()
     fireEvent.click(screen.getByLabelText("Delete heyditto-stack"))
+    flush()
     expect(mocks.showConfirmationDialog).toHaveBeenCalledTimes(1)
     expect(mocks.del).not.toHaveBeenCalled()
   })

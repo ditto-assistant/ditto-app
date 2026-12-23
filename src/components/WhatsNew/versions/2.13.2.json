@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Consent and terms",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Avoid repeated consent prompts",
+          "description": "The app checks your consent status before showing a prompt and recognizes your previous acceptance, so it won't ask you again. Background refreshes and versioned Terms of Service continue to work while that check completes."
+        }
+      ]
+    }
+  ]
+}

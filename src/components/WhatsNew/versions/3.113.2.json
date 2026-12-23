@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Review account merges with confidence",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See what Combine does and keep track of finished merges",
+          "description": "The merge wizard explains that Combine brings the other account’s chats into their own agent, and clearly identifies which account keeps its data and which Ditto will delete. Completed merges now remain available in Merge history. If Ditto is still saving recent memories, wait and try again."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "sections": [
+    {
+      "title": "Understand plans and credits",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See clearer plan and refill details",
+          "description": "Plans & usage now uses the same Free, Flex, Plus, and Pro names and pricing language as the pricing page. It explains how Flex deposits become usage credits, when paid chat connections unlock, and how automatic refills work, including the monthly limit and tax. Credit purchases and balances are also described more clearly."
+        }
+      ]
+    },
+    {
+      "title": "Import skills from plugin stores",
+      "features": [
+        {
+          "type": "new",
+          "title": "Review and install skills from GitHub",
+          "description": "In Settings → Skills, browse supported marketplaces and repositories, review a plugin’s skills and details, then install the version you reviewed for your account or an organization you manage. Check for updates, review changes before applying them, or remove an installed plugin."
+        }
+      ]
+    },
+    {
+      "title": "Keep workflow decisions on track",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Recover workflow card decisions",
+          "description": "If a response stops before Ditto confirms that you applied or dismissed a workflow card, Ditto can recover the decision and show the run’s status, helping you avoid repeating an action or losing track of what happened."
+        }
+      ]
+    }
+  ]
+}

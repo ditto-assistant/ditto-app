@@ -1,6 +1,7 @@
 import { z, ZodType } from "zod"
 import type { User } from "firebase/auth"
 import type { ZodIssue } from "zod"
+import { PassphraseKdfSchema } from "./sovereign/kdfParams"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { Result } from "@/types/common"
 import {
@@ -13,12 +14,22 @@ import {
   ProblemDetailError,
   ResponseValidationError,
 } from "@/types/errors"
-import { fetchWithDittoHeaders, fetchWithDittoHeadersForUser } from "./fetch"
+import {
+  fetchWithDittoHeaders,
+  fetchWithDittoHeadersForUser,
+  waitForAuthReady,
+} from "./fetch"
+import { abortable } from "./abortable"
 
 export interface FetchDittoAPIOptions {
   /** HTTP method (default: "GET") */
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
-  /** Request body for non-GET requests */
+  /**
+   * Request body for non-GET requests. Anything but a FormData is sent as
+   * JSON; a FormData is passed through untouched so the browser can set the
+   * multipart boundary itself (a hand-set Content-Type makes the server unable
+   * to parse the parts).
+   */
   body?: unknown
   /** Additional headers */
   headers?: Record<string, string>
@@ -30,6 +41,33 @@ export interface FetchDittoAPIOptions {
   credentials?: RequestCredentials
   /** Immutable Firebase principal for account-scoped async workflows. */
   user?: User
+  /** Drop a request if the active account no longer matches its captured URL scope. */
+  expectedUserID?: string
+  /**
+   * Let the browser finish this request after the document is discarded.
+   * Used by the composer-draft unload flush, where a cancelled request means
+   * the server copy of someone's unsent text stays stale.
+   */
+  keepalive?: boolean
+}
+
+const credentialField =
+  /[{,]"(?:passphrase|currentPassphrase|newPassphrase|recoveryCode)":/i
+
+function containsVaultCredential(url: unknown, body: string) {
+  if (!credentialField.test(body)) return false
+  if (url !== "/api/v6/sovereign/enroll") return true
+  // v1 keybags call the public KDF parameters "passphrase". Exclude only
+  // that exact, strictly validated object from inspection of the wire JSON.
+  const copy = JSON.parse(body)
+  const params = copy?.kdfParams
+  if (
+    params?.v !== 1 ||
+    !PassphraseKdfSchema.safeParse(params.passphrase).success
+  )
+    return true
+  delete params.passphrase
+  return credentialField.test(JSON.stringify(copy))
 }
 
 /**
@@ -71,20 +109,100 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
           ? url
           : `${getAPIBaseURL()}${url}`
         : url
+    const isForm =
+      typeof FormData !== "undefined" && options.body instanceof FormData
+    // Capture the same principal for both calls. Never infer eligibility
+    // from the client feature flag, a missing field, or a cached keyring.
+    // Inspect exactly the bytes we'll send, including toJSON output. Refuse
+    // unknown destinations even when an account can still use legacy Secrets.
+    const body = isForm
+      ? (options.body as FormData)
+      : options.body
+        ? JSON.stringify(options.body)
+        : undefined
+    const passwordRequest =
+      typeof body === "string" && containsVaultCredential(url, body)
+    if (
+      body &&
+      typeof body !== "string" &&
+      Array.from(body.keys()).some((k) =>
+        /^(?:passphrase|currentPassphrase|newPassphrase|recoveryCode)$/i.test(k)
+      )
+    )
+      return {
+        err: new Error("Vault credentials cannot be uploaded as form data"),
+      }
+    if (
+      passwordRequest &&
+      (typeof url !== "string" ||
+        !/^\/api\/(?:v5\/(?:secrets(?:[/?]|$)|graphs\/[^/?]+\/encryption(?:[/?]|$))|v2\/users\/[^/?]+\/automations\/[^/?]+\/event-triggers$)/.test(
+          url
+        ) ||
+        /(?:[\\\t\r\n#]|%2e|%2f|%5c|\/\.\.?(?:[/?]|$))/i.test(url))
+    )
+      return {
+        err: new Error("Vault credentials cannot be sent to this destination"),
+      }
+    const principal =
+      options.expectedUserID || passwordRequest
+        ? (options.user ?? (await abortable(options.signal, waitForAuthReady)))
+        : options.user
+    if (options.expectedUserID && principal?.uid !== options.expectedUserID) {
+      const error = new Error("Account scope changed")
+      error.name = "AbortError"
+      throw error
+    }
+    if (passwordRequest) {
+      const base = getAPIBaseURL()
+      if (
+        !principal ||
+        typeof resolvedUrl !== "string" ||
+        !resolvedUrl.startsWith(base + "/api/")
+      )
+        return { err: new Error("Cannot verify vault access") }
+      const policy = await fetchWithDittoHeadersForUser(
+        principal,
+        base + "/api/v5/secrets/keyring",
+        {
+          method: "GET",
+          cache: "no-store",
+          redirect: "error",
+          signal: options.signal,
+        }
+      )
+      if (
+        !policy.ok ||
+        (await policy.json().catch(() => null))?.legacyPasswordAllowed !==
+          true ||
+        base !== getAPIBaseURL() ||
+        (await abortable(options.signal, waitForAuthReady))?.uid !==
+          principal.uid
+      ) {
+        return {
+          err: new Error(
+            "Legacy password access unavailable. Unlock your vault on this device."
+          ),
+        }
+      }
+    }
     const requestOptions: RequestInit = {
+      ...(passwordRequest ? { redirect: "error" as const } : {}),
       method: options.method ?? "GET",
       cache: options.cache,
+      keepalive: options.keepalive,
       signal: options.signal,
       credentials: options.credentials,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-      body: options.body ? JSON.stringify(options.body) : undefined,
+      headers: isForm
+        ? { ...options.headers }
+        : {
+            "Content-Type": "application/json",
+            ...options.headers,
+          },
+      body,
     }
-    const response = options.user
+    const response = principal
       ? await fetchWithDittoHeadersForUser(
-          options.user,
+          principal,
           resolvedUrl,
           requestOptions
         )
@@ -115,27 +233,45 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
       }
     }
 
-    if (response.status === 204 || contentLength === "0" || !text) {
+    if (
+      response.status === 204 ||
+      response.status === 205 ||
+      contentLength === "0" ||
+      !text.trim()
+    ) {
       return { ok: undefined as z.infer<TSchema> }
     }
 
-    const rawData: unknown = JSON.parse(text)
+    let rawData: unknown
+    try {
+      rawData = JSON.parse(text)
+    } catch (cause) {
+      return {
+        err: new ResponseValidationError(
+          "Ditto returned an unexpected response. This action may not be available on the current server yet. Please try again after the service has updated.",
+          { cause }
+        ),
+      }
+    }
     const parseResult = schema.safeParse(rawData)
     if (!parseResult.success) {
       console.error("[fetchDittoAPI] Response validation failed", {
         path: resolvedUrl,
         issues: summarizeZodIssues(parseResult.error.issues),
       })
+      // The zod issue list stays on `cause` (and in the console line above);
+      // the message is what a surface would show if it rendered it raw.
       return {
         err: new ResponseValidationError(
-          `Invalid response: ${parseResult.error.message}`,
+          "Ditto returned a response this version of the app doesn't understand.",
           { cause: parseResult.error }
         ),
       }
     }
     return { ok: parseResult.data }
   } catch (error) {
-    console.error("[fetchDittoAPI] Error:", error)
+    if (!(error instanceof Error && error.name === "AbortError"))
+      console.error("[fetchDittoAPI] Error:", error)
     return {
       err: error instanceof Error ? error : new Error("Unknown error occurred"),
     }
@@ -185,18 +321,28 @@ export function parseDittoErrorResponse(
 ): Error {
   const contentType = response.headers.get("content-type") ?? ""
   const trimmedText = text.trim()
+  // Every backend response carries its request id; the error body repeats it
+  // as `ref`. Either finds the log line and the error_events row.
+  const referenceId = response.headers.get("request-id") ?? undefined
 
   if (contentType.includes("application/problem+json")) {
     const parsed = tryParseJSON(trimmedText)
     if (isProblemDetail(parsed)) {
-      return new ProblemDetailError(parsed)
+      return new ProblemDetailError(parsed, referenceId)
     }
   }
 
   const parsed = tryParseJSON(trimmedText)
   if (isBackendErrorPayload(parsed)) {
-    if (parsed.status === 402) return ErrorPaymentRequired
-    return new DittoBackendError(parsed, { bodyText: trimmedText })
+    if (parsed.status === 402 && !parsed.action && !parsed.ref) {
+      return ErrorPaymentRequired
+    }
+    return new DittoBackendError(parsed, {
+      bodyText: trimmedText,
+      referenceId: parsed.ref ?? referenceId,
+      userMessage:
+        parsed.status === 402 ? ErrorPaymentRequired.message : undefined,
+    })
   }
 
   if (response.status === 402) {
@@ -212,7 +358,7 @@ export function parseDittoErrorResponse(
     return new DittoHTTPError(
       response.status,
       `HTTP ${response.status}: ${(parsed as { message: string }).message}`,
-      { payload: parsed, bodyText: trimmedText }
+      { payload: parsed, bodyText: trimmedText, referenceId }
     )
   }
 
@@ -225,14 +371,18 @@ export function parseDittoErrorResponse(
     return new DittoHTTPError(
       response.status,
       `HTTP ${response.status}: ${(parsed as { error: string }).error}`,
-      { payload: parsed, bodyText: trimmedText }
+      { payload: parsed, bodyText: trimmedText, referenceId }
     )
   }
 
   return new DittoHTTPError(
     response.status,
-    `HTTP ${response.status}: ${trimmedText || "Unknown error"}`,
-    { bodyText: trimmedText || "Unknown error" }
+    `HTTP ${response.status}: ${/^\s*</.test(text) || contentType.includes("text/html") ? "The service is temporarily unavailable. Please try again shortly." : trimmedText || "Unknown error"}`,
+    {
+      payload: parsed && typeof parsed === "object" ? parsed : undefined,
+      bodyText: trimmedText || "Unknown error",
+      referenceId,
+    }
   )
 }
 

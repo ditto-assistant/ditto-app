@@ -1,0 +1,39 @@
+{
+  "sections": [
+    {
+      "title": "Live Mode, Wherever You Work",
+      "features": [
+        {
+          "type": "new",
+          "title": "Talk to Ditto while you work",
+          "description": "Start Live Mode from the chat composer or header, then keep it in a compact floating orb or expand it to follow the conversation. Mute, minimize, and end the session without leaving your current screen."
+        },
+        {
+          "type": "new",
+          "title": "Navigate and prompt by voice",
+          "description": "Live Mode can move between chats and agents, open a new chat, and send a prompt to an agent for you. Your session stays connected as you navigate within the app."
+        }
+      ]
+    },
+    {
+      "title": "Smoother Chat and Voice Controls",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Voice prompts work around your draft",
+          "description": "Spoken prompts wait until the composer is ready, while preserving text and attachments you add in the meantime. Ending Live Mode cancels prompts that have not been sent."
+        },
+        {
+          "type": "fixed",
+          "title": "More reliable conversation history",
+          "description": "Refreshing or loading older messages now better preserves the pages you already have open, so your place in a conversation is less likely to shift unexpectedly."
+        },
+        {
+          "type": "improved",
+          "title": "More room for GroupMe messages",
+          "description": "GroupMe chats now support messages up to 4,000 characters, and you can browse the full connected-app catalog from the mention picker."
+        }
+      ]
+    }
+  ]
+}

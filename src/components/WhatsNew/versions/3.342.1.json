@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Navigate dialogs and files with your keyboard",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep focus where you expect it",
+          "description": "Closing dialogs, popovers, and file previews now returns keyboard focus to the right place. Escape handling and skip links also work more consistently across the app."
+        },
+        {
+          "type": "improved",
+          "title": "Preview files without losing your place",
+          "description": "Keyboard navigation in the Library is more predictable when opening a file preview and returning to the file list."
+        }
+      ]
+    }
+  ]
+}

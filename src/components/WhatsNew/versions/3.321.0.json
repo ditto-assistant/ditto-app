@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose whether Pixel appears in chat",
+      "features": [
+        {
+          "type": "new",
+          "title": "Hide Pixel with one click",
+          "description": "Select the X on Pixel to hide it on this device, and use Undo to bring it back. You can also show or hide Pixel in Settings under General → Appearance."
+        }
+      ]
+    }
+  ]
+}

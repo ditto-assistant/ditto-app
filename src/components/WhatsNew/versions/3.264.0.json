@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect Ditto to your Chrome browser",
+      "features": [
+        {
+          "type": "new",
+          "title": "Use the Ditto Companion extension",
+          "description": "When local browser features are available, install the Ditto Companion Chrome extension and connect it to Ditto Desktop. You can pause or stop browser control from your Mac when you want to take over."
+        }
+      ]
+    }
+  ]
+}

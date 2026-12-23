@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A simpler mobile composer",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Give the prompt pill more room",
+          "description": "On smaller screens, the composer prompt pill now sits without an extra rounded panel behind it, keeping the chat area cleaner and less crowded."
+        }
+      ]
+    }
+  ]
+}

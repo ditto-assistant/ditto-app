@@ -33,7 +33,7 @@
   padding: 3px 8px;
   border-radius: 10px;
   border: none;
-  box-shadow: var(--shadow-paper);
+  box-shadow: var(--shadow-surface);
   ring: 1px solid rgba(0, 0, 0, 0.05);
   transition: all 0.2s ease;
   font-weight: 700;
@@ -208,7 +208,7 @@
   padding: 3px 8px;
   border-radius: 10px;
   border: none;
-  box-shadow: var(--shadow-paper);
+  box-shadow: var(--shadow-surface);
   ring: 1px solid rgba(0, 0, 0, 0.05);
   transition: all 0.2s ease;
   font-weight: 700;
@@ -341,6 +341,20 @@
   white-space: nowrap;
 }
 
+:is(.markdown-content, .artifact-markdown-preview) a.memory-mention {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:is(.markdown-content, .artifact-markdown-preview)
+  a.memory-mention[data-memory-unavailable] {
+  color: var(--muted-foreground);
+  background-color: var(--muted);
+  text-decoration: line-through;
+}
+
+:is(.markdown-content, .artifact-markdown-preview) a.memory-mention:hover,
 :is(.markdown-content, .artifact-markdown-preview) a.repo-mention:hover {
   background-color: color-mix(in srgb, var(--primary) 22%, transparent);
   text-decoration: none;
@@ -362,9 +376,48 @@
   position: relative;
 }
 
-:is(.markdown-content, .artifact-markdown-preview) .context-mention-icon > svg {
+:is(.markdown-content, .artifact-markdown-preview) .context-mention-icon > svg,
+:is(.markdown-content, .artifact-markdown-preview) .context-mention-icon > img {
   width: 100%;
   height: 100%;
+  object-fit: contain;
+}
+
+/* Connected integration mention badge — routing context, not a navigation link. */
+:is(.markdown-content, .artifact-markdown-preview) .integration-mention {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--foreground);
+  background-color: var(--muted);
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  font-weight: 600;
+  font-size: 0.85em;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+:is(.markdown-content, .artifact-markdown-preview)
+  .integration-mention::before {
+  content: "";
+  width: 0.45em;
+  height: 0.45em;
+  flex-shrink: 0;
+  border: 1.5px solid currentColor;
+  opacity: 0.6;
+}
+
+:is(.markdown-content, .artifact-markdown-preview)
+  .integration-mention-app::before {
+  transform: rotate(45deg);
+  border-radius: 1px;
+}
+
+:is(.markdown-content, .artifact-markdown-preview)
+  .integration-mention-mcp::before {
+  border-radius: 999px;
 }
 
 /* Basic text styles with improved readability */
@@ -408,7 +461,7 @@
   display: inline-flex;
   align-items: stretch;
   max-width: 100%;
-  background-color: var(--construction-gold-light);
+  background-color: var(--construction-highlight-light);
   border: none;
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.05);
   border-radius: 4px;
@@ -477,6 +530,30 @@
   height: 10px;
 }
 
+/* On a mouse/trackpad, an accent copy button beside every inline code span
+   (identifiers, scopes, URLs in backticks) is visual noise. Hide it until the
+   span is hovered or holds keyboard focus. Only opacity changes, so the button
+   keeps its width (no reflow) and stays in the tab order (so :focus-within
+   can reveal it; visibility:hidden would make it unfocusable). The button sits
+   inside the container, so moving the pointer from the code onto the button
+   never leaves :hover and cannot flicker. Touch screens have no hover, so they
+   keep the always-visible button. */
+@media (hover: hover) and (pointer: fine) {
+  .inline-code-container > .inline-copy-button {
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+
+  .inline-code-container:hover > .inline-copy-button,
+  .inline-code-container:focus-within > .inline-copy-button {
+    opacity: 1;
+  }
+
+  .inline-code-container > .inline-copy-button:hover {
+    opacity: 0.9;
+  }
+}
+
 /* List styling with improved spacing */
 .markdown-content ul,
 .markdown-content ol {
@@ -504,6 +581,19 @@
   margin: 0;
   padding: 0;
   display: inline;
+}
+
+/* GFM task lists ("- [ ] item"): the checkbox is the marker, not a bullet */
+.markdown-content li:has(> input[type="checkbox"]),
+.markdown-content li:has(> p > input[type="checkbox"]) {
+  list-style-type: none;
+}
+
+.markdown-content li > input[type="checkbox"],
+.markdown-content li > p > input[type="checkbox"] {
+  margin: 0 0.5em 0 -1.4em;
+  vertical-align: -0.1em;
+  accent-color: var(--primary);
 }
 
 /* Ensure that ordered and unordered lists have correct spacing */
@@ -1070,6 +1160,21 @@
     color 0.15s ease;
 }
 
+/* The chip stays 28px so it does not crowd the quote, but a finger needs 44px.
+   On touch pointers an invisible centred pseudo-element supplies that target
+   without changing what the eye sees; mouse pointers keep the exact hit area. */
+@media (pointer: coarse) {
+  .quote-copy-button::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 44px;
+    height: 44px;
+    transform: translate(-50%, -50%);
+  }
+}
+
 .blockquote-wrapper:hover .quote-copy-button,
 .blockquote-wrapper:focus-within .quote-copy-button,
 .quote-copy-button.copied {
@@ -1370,7 +1475,7 @@
   border-spacing: 0;
   border-radius: 8px;
   background: var(--card);
-  box-shadow: var(--shadow-paper);
+  box-shadow: var(--shadow-surface);
 }
 
 .markdown-content table:not(.markdown-table) thead {

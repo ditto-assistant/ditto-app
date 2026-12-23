@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Confirmations",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Confirmation dialogs open reliably",
+          "description": "Confirmation prompts across chat, code, settings, and agent tasks now open as expected, so you can complete or cancel actions without the dialog failing to appear."
+        }
+      ]
+    }
+  ]
+}

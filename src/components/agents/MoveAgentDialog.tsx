@@ -1,19 +1,27 @@
 import { ArrowRightLeft, Check } from "lucide-solid"
 import {
   type Component,
+  createEffect,
   createMemo,
   createSignal,
   For,
   Match,
   Show,
   Switch,
+  untrack,
 } from "solid-js"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import { type ChatAgent, chatAgentDisplayName } from "@/api/chatAgents"
 import {
+  canMoveChatAgent,
   moveDestinationGroups,
   moveTargetKg,
+  normalizeKg,
 } from "@/components/agents/agentMoveMerge"
+import {
+  closeMoveAgentModal,
+  moveAgentTarget,
+} from "@/components/agents/moveAgentModalState"
 import type { GraphSwitcherGroup } from "@/components/graphSwitcherGraphs"
 import { companyGraphParentPath } from "@/components/graphSwitcherGraphs"
 import { Button } from "@/components/ui/button"
@@ -25,13 +33,17 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useMoveChatAgent } from "@/hooks/useChatAgents"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT, Var } from "@/i18n"
+import { latestQueryData } from "@/lib/queryData"
 import { cn } from "@/lib/utils"
 
 /**
- * "Move to another Ditto…": re-homes an agent (and everything attached to it)
+ * "Move to another Space…": re-homes an agent (and everything attached to it)
  * into another graph the caller can write to. The destination list mirrors the
  * graph switcher's grouping; the agent's current graph is excluded.
  */
@@ -41,11 +53,21 @@ export const MoveAgentDialog: Component<{
   currentKgID: string
   open: boolean
   onOpenChange: (open: boolean) => void
+  onMoved?: (destination: AccessibleKnowledgeGraph) => void
 }> = (props) => {
   const t = useT()
   const graphs = useAccessibleKnowledgeGraphs()
   const move = useMoveChatAgent()
   const [targetKg, setTargetKg] = createSignal("")
+
+  createEffect(
+    () => `${props.open}:${props.agent.id}:${props.currentKgID}`,
+    () => {
+      setTargetKg("")
+    }
+  )
+
+  const movable = () => canMoveChatAgent(props.agent)
 
   const agentName = () =>
     chatAgentDisplayName(
@@ -54,14 +76,12 @@ export const MoveAgentDialog: Component<{
       t(msg("Untitled agent"))
     )
 
-  const groups = createMemo<GraphSwitcherGroup[]>(() =>
-    graphs.isSuccess
-      ? moveDestinationGroups(
-          graphs.data?.knowledgeGraphs ?? [],
-          props.currentKgID
-        )
+  const groups = createMemo<GraphSwitcherGroup[]>(() => {
+    const data = latestQueryData(graphs)
+    return data
+      ? moveDestinationGroups(data.knowledgeGraphs ?? [], props.currentKgID)
       : []
-  )
+  })
   const destinations = createMemo(() => groups().flatMap((g) => g.items))
   const target = createMemo(() =>
     destinations().find((g) => moveTargetKg(g) === targetKg())
@@ -70,9 +90,9 @@ export const MoveAgentDialog: Component<{
   const groupLabel = (group: GraphSwitcherGroup): string => {
     switch (group.kind) {
       case "main":
-        return t(msg("Main memory"))
+        return t(msg("Personal Space"))
       case "personal":
-        return t(msg("Your Dittos"))
+        return t(msg("Your Spaces"))
       case "shared":
         return t(msg("Shared with me"))
       case "subscribed":
@@ -82,40 +102,50 @@ export const MoveAgentDialog: Component<{
     }
   }
   const graphLabel = (g: AccessibleKnowledgeGraph): string =>
-    g.isMain ? t(msg("Main memory")) : g.name?.trim() || g.alias
+    g.isMain ? t(msg("Personal Space")) : g.name?.trim() || g.alias
   const graphSubtitle = (g: AccessibleKnowledgeGraph): string => {
-    if (g.isMain) return t(msg("Your primary memory"))
+    if (g.isMain) return t(msg("Your own agents, chats, and memories"))
     const parent = companyGraphParentPath(g)
     return parent ? t(msg("Inside {{path}}"), { path: parent }) : ""
   }
 
   const confirm = () => {
     const destination = target()
-    if (!destination || move.isPending) return
-    move.mutate(
-      {
+    if (!destination || !movable() || move.isPending) return
+    move
+      .mutate({
         agentId: props.agent.id,
         input: { targetKg: moveTargetKg(destination) },
-        kg: props.currentKgID || undefined,
-      },
-      { onSuccess: () => props.onOpenChange(false) }
-    )
+        kg: normalizeKg(props.currentKgID) || undefined,
+        destinationLabel: graphLabel(destination),
+        onOpenDestination: () => setActiveGraphAlias(destination.alias),
+      })
+      .then(() => {
+        try {
+          props.onMoved?.(destination)
+        } catch (error) {
+          console.error("onMoved handler failed", error)
+        } finally {
+          props.onOpenChange(false)
+        }
+      })
+      .catch(() => {})
   }
 
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
-      <DialogContent class="max-w-md">
+      <DialogContent class="max-w-md" data-testid="move-agent-dialog">
         <DialogHeader>
           <DialogTitle>
             <T>
-              Move <Var>{agentName()}</Var> to another Ditto
+              Move <Var>{agentName()}</Var> to another Space
             </T>
           </DialogTitle>
           <DialogDescription>
             <T>
               Its threads, memories, sessions and connections move with it.
               Endpoint and MCP keys keep working and become managed from the
-              destination Ditto; the agent loses access to this Ditto.
+              destination Space; the agent loses access to this Space.
             </T>
           </DialogDescription>
         </DialogHeader>
@@ -127,13 +157,13 @@ export const MoveAgentDialog: Component<{
           <Switch>
             <Match when={graphs.isPending}>
               <p class="text-xs text-muted-foreground">
-                <T>Loading your Dittos…</T>
+                <T>Loading your Spaces…</T>
               </p>
             </Match>
             <Match when={destinations().length === 0}>
               <p class="text-xs text-muted-foreground">
                 <T>
-                  There is no other Ditto you can write to. Create one or ask
+                  There is no other Space you can write to. Create one or ask
                   for Editor access first.
                 </T>
               </p>
@@ -160,7 +190,8 @@ export const MoveAgentDialog: Component<{
                             <button
                               type="button"
                               role="radio"
-                              aria-checked={selected()}
+                              aria-checked={selected() ? "true" : "false"}
+                              data-testid={`move-agent-destination-${graph.alias}`}
                               onClick={() => setTargetKg(moveTargetKg(graph))}
                               class={cn(
                                 "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors",
@@ -197,7 +228,11 @@ export const MoveAgentDialog: Component<{
           <Button variant="outline" onClick={() => props.onOpenChange(false)}>
             <T>Cancel</T>
           </Button>
-          <Button disabled={!target() || move.isPending} onClick={confirm}>
+          <Button
+            data-testid="move-agent-confirm"
+            disabled={!target() || !movable() || move.isPending}
+            onClick={confirm}
+          >
             <ArrowRightLeft class="h-4 w-4" />
             <Show when={move.isPending} fallback={<T>Move agent</T>}>
               <T>Moving…</T>
@@ -206,6 +241,78 @@ export const MoveAgentDialog: Component<{
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/**
+ * Shell-level host for MoveAgentDialog, opened from AgentRowMenu or sidebar
+ * right-click context menus. Mounts only while a move is open so hundreds of
+ * sidebar rows pay zero idle overhead, and navigates back to Main Agent if
+ * the moved agent was the active conversation.
+ */
+export function MoveAgentModalHost() {
+  const threads = useThreads()
+  const surfaces = useSurfaceCoordinator()
+
+  return (
+    <Show when={moveAgentTarget()}>
+      {(current) => {
+        let lastActiveId = untrack(() => threads.activeThreadId())
+        let lastActiveAgentId = lastActiveId
+          ? untrack(
+              () =>
+                threads.sessions().find((s) => s.id === lastActiveId)?.agentId
+            )
+          : undefined
+        createEffect(
+          () => {
+            const id = threads.activeThreadId()
+            const agentId = id
+              ? threads.sessions().find((s) => s.id === id)?.agentId
+              : undefined
+            return { id, agentId }
+          },
+          ({ id, agentId }) => {
+            if (id !== lastActiveId) {
+              lastActiveId = id
+              lastActiveAgentId = agentId
+            } else if (agentId !== undefined) {
+              lastActiveAgentId = agentId
+            }
+          }
+        )
+        return (
+          <MoveAgentDialog
+            agent={current().agent}
+            currentKgID={current().currentKgID}
+            open
+            onOpenChange={(open) => {
+              if (!open) closeMoveAgentModal()
+            }}
+            onMoved={(destination) => {
+              const entry = current()
+              const moved = entry.agent
+              const activeId = threads.activeThreadId()
+              const activeSession = activeId
+                ? threads.sessions().find((s) => s.id === activeId)
+                : undefined
+              const activeAgentId =
+                activeSession?.agentId ??
+                (activeId === lastActiveId ? lastActiveAgentId : undefined)
+              if (
+                activeId &&
+                (activeId === moved.id ||
+                  activeId === moved.mainThreadId ||
+                  activeAgentId === moved.id)
+              ) {
+                surfaces.openMainAgent()
+              }
+              entry.onMoved?.(destination)
+            }}
+          />
+        )
+      }}
+    </Show>
   )
 }
 

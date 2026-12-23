@@ -10,6 +10,7 @@ export const DOCX_MAX_ENTRY_BYTES = 20 * 1024 * 1024
 export const DOCX_MAX_XML_ENTRY_BYTES = 5 * 1024 * 1024
 export const DOCX_MAX_ENTRIES = 2_048
 export const DOCX_MAX_PARAGRAPHS = 10_000
+export const DOCX_MAX_XML_NESTING = 512
 export const DOCX_WORKER_TIMEOUT_MS = 10_000
 
 export type DocxRun = {
@@ -82,6 +83,23 @@ const elements = (root: ParentNode, name: string) =>
 const children = (root: ParentNode, name: string) =>
   Array.from(root.children).filter((node) => localName(node) === name)
 const child = (root: ParentNode, name: string) => children(root, name)[0]
+const selectedInlineChildren = (node: Element): Element[] => {
+  if (localName(node) !== "AlternateContent") return Array.from(node.children)
+  // Ditto does not interpret extension namespaces in mc:Choice. Only the
+  // compatibility fallback can be rendered without misrepresenting the file.
+  const fallback = child(node, "Fallback")
+  return fallback ? Array.from(fallback.children) : []
+}
+const selectedInlineElements = (root: Element, name: string) => {
+  const found: Element[] = []
+  const pending = selectedInlineChildren(root).reverse()
+  while (pending.length) {
+    const node = pending.pop()!
+    if (localName(node) === name) found.push(node)
+    pending.push(...selectedInlineChildren(node).reverse())
+  }
+  return found
+}
 const attr = (node: Element | undefined, name: string) =>
   node
     ? Array.from(node.attributes).find(
@@ -109,11 +127,104 @@ const decodeXmlText = (bytes: Uint8Array, path: string) => {
 
 const decodeXml = (bytes: Uint8Array, path: string) => {
   const value = decodeXmlText(bytes, path)
-  const parsed = new DOMParser().parseFromString(value, XML_MIME)
+  let parsed: XMLDocument
+  try {
+    parsed = new DOMParser().parseFromString(value, XML_MIME)
+  } catch {
+    throw new DocxValidationError(
+      `${path} contains XML that could not be parsed safely.`
+    )
+  }
+  const pending: Array<{ element: Element; depth: number }> = [
+    { element: parsed.documentElement, depth: 1 },
+  ]
+  while (pending.length) {
+    const { element, depth } = pending.pop()!
+    if (depth > DOCX_MAX_XML_NESTING)
+      throw new DocxValidationError(
+        `${path} has excessively nested XML elements.`
+      )
+    for (const nested of Array.from(element.children))
+      pending.push({ element: nested, depth: depth + 1 })
+  }
   if (parsed.querySelector("parsererror")) {
     throw new DocxValidationError(`${path} contains malformed XML.`)
   }
   return parsed
+}
+
+const isDirectoryEntry = (rawPath: string, size: number) =>
+  size === 0 && /[\\/]$/.test(rawPath)
+
+const normalizeDirectoryPath = (rawPath: string) =>
+  normalizeEntryPath(rawPath.replace(/[\\/]+$/, ""))
+
+const DOCX_MAX_ZIP_RATIO = 100
+
+const isAllowedEmbeddingPath = (path: string) =>
+  /^word\/embeddings\/[^/]+\.(?:xlsx|csv)$/i.test(path)
+
+const hasZipMagic = (bytes: Uint8Array) =>
+  bytes.length >= 4 &&
+  bytes[0] === 0x50 &&
+  bytes[1] === 0x4b &&
+  ((bytes[2] === 0x03 && bytes[3] === 0x04) ||
+    (bytes[2] === 0x05 && bytes[3] === 0x06))
+
+const validateEmbeddedWorkbook = (path: string, bytes: Uint8Array) => {
+  if (bytes.length < 22 || !hasZipMagic(bytes)) {
+    throw new DocxValidationError(
+      `Embedded workbook ${path} is not a valid OOXML ZIP package.`
+    )
+  }
+  const preflight = preflightDocxZip(bytes)
+  for (const nestedPath of preflight.paths) {
+    if (/vbaproject|activex|embeddings/i.test(nestedPath)) {
+      throw new DocxValidationError(
+        "Macro-enabled and embedded executable Word content is not supported. Save a clean .docx file and try again."
+      )
+    }
+  }
+  let manifestEntries: Record<string, Uint8Array>
+  try {
+    manifestEntries = unzipSync(bytes, {
+      filter: (file) => {
+        const lower = file.name
+          .replace(/\\/g, "/")
+          .replace(/^\/+/, "")
+          .toLowerCase()
+        return lower === "[content_types].xml" || lower.endsWith(".rels")
+      },
+    })
+  } catch {
+    throw new DocxValidationError(
+      `Embedded workbook ${path} could not be unpacked safely.`
+    )
+  }
+  for (const [rawNestedPath, nestedBytes] of Object.entries(manifestEntries)) {
+    if (isDirectoryEntry(rawNestedPath, nestedBytes.length)) {
+      normalizeDirectoryPath(rawNestedPath)
+      continue
+    }
+    const nestedPath = normalizeEntryPath(rawNestedPath)
+    const xmlText = decodeXmlText(nestedBytes, `${path}!${nestedPath}`)
+    if (
+      nestedPath.toLowerCase() === "[content_types].xml" &&
+      /macroEnabled|vbaProject/i.test(xmlText)
+    ) {
+      throw new DocxValidationError(
+        "Macro-enabled embedded workbooks are not supported. Save a clean .docx file and try again."
+      )
+    }
+    if (
+      nestedPath.toLowerCase().endsWith(".rels") &&
+      /Type="[^"]*(?:vbaProject|activeX|macroEnabled)[^"]*"/i.test(xmlText)
+    ) {
+      throw new DocxValidationError(
+        "Macro-enabled embedded workbooks are not supported. Save a clean .docx file and try again."
+      )
+    }
+  }
 }
 
 const normalizeEntryPath = (path: string) => {
@@ -185,9 +296,15 @@ export const preflightDocxZip = (bytes: Uint8Array) => {
         "This Word file uses an unsafe or unsupported ZIP entry."
       )
     }
-    const path = normalizeEntryPath(
-      decoder.decode(bytes.subarray(offset + 46, offset + 46 + nameLength))
+    const rawName = decoder.decode(
+      bytes.subarray(offset + 46, offset + 46 + nameLength)
     )
+    if (isDirectoryEntry(rawName, expanded)) {
+      normalizeDirectoryPath(rawName)
+      offset = nextOffset
+      continue
+    }
+    const path = normalizeEntryPath(rawName)
     if (seen.has(path))
       throw new DocxValidationError(`Duplicate package part: ${path}`)
     seen.add(path)
@@ -205,7 +322,8 @@ export const preflightDocxZip = (bytes: Uint8Array) => {
     compressedBytes += compressed
     if (
       expandedBytes > DOCX_MAX_EXPANDED_BYTES ||
-      (compressedBytes > 0 && expandedBytes / compressedBytes > 50)
+      (compressedBytes > 0 &&
+        expandedBytes / compressedBytes > DOCX_MAX_ZIP_RATIO)
     ) {
       throw new DocxValidationError(
         "This Word file expands beyond the safe ZIP limit."
@@ -213,7 +331,7 @@ export const preflightDocxZip = (bytes: Uint8Array) => {
     }
     offset = nextOffset
   }
-  return { totalEntries, compressedBytes, expandedBytes }
+  return { totalEntries, compressedBytes, expandedBytes, paths: [...seen] }
 }
 
 const safeHref = (value: string) => {
@@ -236,7 +354,6 @@ const mimeForImagePath = (path: string) => {
       jpeg: "image/jpeg",
       gif: "image/gif",
       webp: "image/webp",
-      svg: "image/svg+xml",
     }[extension ?? ""] ?? "application/octet-stream"
   )
 }
@@ -250,11 +367,32 @@ const bytesToDataUrl = (bytes: Uint8Array, mime: string) => {
 }
 
 const relationshipTargetPath = (target: string) => {
-  const normalized = target.replace(/\\/g, "/").replace(/^\/+/, "")
-  const candidate = normalized.startsWith("word/")
-    ? normalized
-    : `word/${normalized}`
-  return normalizeEntryPath(candidate)
+  const cleaned = target.replace(/\\/g, "/").trim()
+  if (!cleaned || cleaned.includes("\0") || /^[A-Za-z]:\//.test(cleaned)) {
+    throw new DocxValidationError(`Unsafe DOCX package path: ${target}`)
+  }
+  const rooted = cleaned.startsWith("/")
+  const rawSegments = cleaned.replace(/^\/+/, "").split("/")
+  const hasParentSegment = rawSegments.includes("..")
+  const baseSegments =
+    (rooted && hasParentSegment) ||
+    cleaned.startsWith("word/") ||
+    cleaned.startsWith("/word/")
+      ? []
+      : ["word"]
+  const resolved: string[] = [...baseSegments]
+  for (const segment of rawSegments) {
+    if (!segment || segment === ".") continue
+    if (segment === "..") {
+      if (resolved.length === 0) {
+        throw new DocxValidationError(`Unsafe DOCX package path: ${target}`)
+      }
+      resolved.pop()
+      continue
+    }
+    resolved.push(segment)
+  }
+  return normalizeEntryPath(resolved.join("/"))
 }
 
 const parseRelationships = (entries: Record<string, Uint8Array>) => {
@@ -304,7 +442,7 @@ const parseNumbering = (entries: Record<string, Uint8Array>) => {
 }
 
 const paragraphText = (paragraph: Element) =>
-  elements(paragraph, "t")
+  selectedInlineElements(paragraph, "t")
     .map((node) => node.textContent ?? "")
     .join("")
 
@@ -331,46 +469,68 @@ const parseParagraph = (
     : undefined
   const runs: DocxRun[] = []
   const appendRuns = (root: Element, href?: string) => {
-    const candidates = localName(root) === "r" ? [root] : elements(root, "r")
-    for (const run of candidates) {
-      const runProperties = child(run, "rPr")
-      const text = elements(run, "t")
-        .map((node) => node.textContent ?? "")
-        .join("")
-      if (!text) continue
-      runs.push({
-        text,
-        bold: !!(runProperties && child(runProperties, "b")),
-        italic: !!(runProperties && child(runProperties, "i")),
-        underline: !!(runProperties && child(runProperties, "u")),
-        ...(href ? { href } : {}),
-      })
-    }
+    const runProperties = child(root, "rPr")
+    const text = selectedInlineElements(root, "t")
+      .map((node) => node.textContent ?? "")
+      .join("")
+    if (!text) return
+    runs.push({
+      text,
+      bold: !!(runProperties && child(runProperties, "b")),
+      italic: !!(runProperties && child(runProperties, "i")),
+      underline: !!(runProperties && child(runProperties, "u")),
+      ...(href ? { href } : {}),
+    })
   }
-  for (const element of Array.from(paragraph.children)) {
-    if (localName(element) === "hyperlink") {
+  const pending = Array.from(paragraph.children)
+    .reverse()
+    .map((element) => ({ element, href: undefined as string | undefined }))
+  while (pending.length) {
+    const { element, href } = pending.pop()!
+    const tag = localName(element)
+    if (tag === "pPr") continue
+    if (tag === "r") {
+      appendRuns(element, href)
+      continue
+    }
+    let nestedHref = href
+    if (tag === "hyperlink") {
       const rel = relationships.get(attr(element, "id") ?? "")
-      appendRuns(element, rel?.external ? safeHref(rel.target) : undefined)
-    } else if (localName(element) === "r") {
-      appendRuns(element)
+      nestedHref = rel?.external ? safeHref(rel.target) : undefined
+    }
+    for (const nested of selectedInlineChildren(element).reverse()) {
+      pending.push({ element: nested, href: nestedHref })
     }
   }
 
   let image: DocxParagraph["image"]
-  const blip = elements(paragraph, "blip")[0]
-  const relationship = blip
-    ? relationships.get(attr(blip, "embed") ?? attr(blip, "link") ?? "")
-    : undefined
+  const blip = selectedInlineElements(paragraph, "blip")[0]
+  const vmlImage = blip
+    ? undefined
+    : selectedInlineElements(paragraph, "imagedata")[0]
+  const relationshipId = blip
+    ? (attr(blip, "embed") ?? attr(blip, "link"))
+    : attr(vmlImage, "id")
+  const relationship = relationships.get(relationshipId ?? "")
   if (relationship && !relationship.external) {
     const imagePath = relationshipTargetPath(relationship.target)
     const imageBytes = entries[imagePath]
-    if (imageBytes && imageBytes.length <= DOCX_MAX_ENTRY_BYTES) {
-      const description = elements(paragraph, "docPr")[0]
+    const imageMime = mimeForImagePath(imagePath)
+    if (
+      imageBytes &&
+      imageBytes.length <= DOCX_MAX_ENTRY_BYTES &&
+      imageMime !== "application/octet-stream"
+    ) {
+      const description = blip
+        ? selectedInlineElements(paragraph, "docPr")[0]
+        : undefined
       image = {
-        dataUrl: bytesToDataUrl(imageBytes, mimeForImagePath(imagePath)),
+        dataUrl: bytesToDataUrl(imageBytes, imageMime),
         alt:
           attr(description, "descr") ||
           attr(description, "title") ||
+          attr(vmlImage?.parentElement ?? undefined, "alt") ||
+          attr(vmlImage, "title") ||
           "Document image",
       }
     }
@@ -384,10 +544,12 @@ const parseParagraph = (
       !image &&
       runs.length <= 1 &&
       runs.every((run) => !run.href) &&
-      !elements(paragraph, "br").length &&
-      !elements(paragraph, "tab").length &&
-      !elements(paragraph, "fldSimple").length &&
-      !elements(paragraph, "instrText").length,
+      !elements(paragraph, "AlternateContent").length &&
+      !selectedInlineElements(paragraph, "br").length &&
+      !selectedInlineElements(paragraph, "tab").length &&
+      !selectedInlineElements(paragraph, "sdt").length &&
+      !selectedInlineElements(paragraph, "fldSimple").length &&
+      !selectedInlineElements(paragraph, "instrText").length,
     ...(headingMatch ? { headingLevel: Number(headingMatch[1]) } : {}),
     ...(numberingProperties
       ? {
@@ -396,7 +558,7 @@ const parseParagraph = (
             numberingFormats.get(`${numId}:${listLevelValue ?? 0}`) ?? true,
         }
       : {}),
-    ...(elements(paragraph, "br").some(
+    ...(selectedInlineElements(paragraph, "br").some(
       (breakNode) => attr(breakNode, "type") === "page"
     )
       ? { pageBreakBefore: true }
@@ -493,6 +655,34 @@ const parseModel = (
     )
   }
 
+  const settings = entries["word/settings.xml"]
+  let invalidSettings = false
+  let writeProtected = false
+  const protectedDocument = settings
+    ? (() => {
+        try {
+          const settingsXml = decodeXml(settings, "word/settings.xml")
+          const writeProtection = elements(settingsXml, "writeProtection")[0]
+          if (writeProtection) {
+            // A recommendation alone permits editing; every other form requires
+            // a password to leave write-protected mode, which we cannot prompt for.
+            const attributes = Array.from(writeProtection.attributes)
+            writeProtected =
+              attributes.length !== 1 ||
+              localName(attributes[0]) !== "recommended"
+          }
+          return (
+            elements(settingsXml, "documentProtection").some((protection) =>
+              /^(1|true|on)$/i.test(attr(protection, "enforcement") ?? "")
+            ) || writeProtected
+          )
+        } catch {
+          // Unreadable protection metadata must never grant edit permission.
+          invalidSettings = true
+          return true
+        }
+      })()
+    : false
   const documentXml = new XMLSerializer().serializeToString(document)
   const unsupported = [
     [/<w:(?:ins|del)\b/i, "tracked changes"],
@@ -501,6 +691,10 @@ const parseModel = (
     [/<w:sdt\b/i, "content controls"],
   ].find(([pattern]) => (pattern as RegExp).test(documentXml))
   const warnings: string[] = []
+  if (invalidSettings)
+    warnings.push(
+      "The Word settings could not be read. This document remains view-only."
+    )
   const externalNonHyperlink = [...relationships.values()].some(
     (relationship) =>
       relationship.external &&
@@ -541,12 +735,20 @@ const parseModel = (
     blocks,
     headers,
     footers,
-    editable: !unsupported,
-    ...(unsupported
+    editable: !unsupported && !protectedDocument,
+    ...(protectedDocument
       ? {
-          editLimitation: `This file contains ${unsupported[1]}. Ditto keeps it view-only so the original package is not damaged. You can still download it or ask Ditto for a document-aware edit.`,
+          editLimitation: invalidSettings
+            ? "This Word document has unreadable editing protection settings. It remains view-only; download the original file to inspect it."
+            : writeProtected
+              ? "This Word document has write protection. Ditto keeps it view-only and preserves its protection settings. You can still download the original file."
+              : "This Word document enforces editing protection. Ditto keeps it view-only and preserves its protection settings. You can still download the original file.",
         }
-      : {}),
+      : unsupported
+        ? {
+            editLimitation: `This file contains ${unsupported[1]}. Ditto keeps it view-only so the original package is not damaged. You can still download it or ask Ditto for a document-aware edit.`,
+          }
+        : {}),
     warnings,
     plainText,
     expandedBytes: 0,
@@ -578,17 +780,16 @@ export const validateDocxArchive = (
   const entries: Record<string, Uint8Array> = {}
   let expandedBytes = 0
   for (const [rawPath, value] of entryPairs) {
+    if (isDirectoryEntry(rawPath, value.length)) {
+      normalizeDirectoryPath(rawPath)
+      continue
+    }
     const path = normalizeEntryPath(rawPath)
     if (entries[path])
       throw new DocxValidationError(`Duplicate package part: ${path}`)
     if (value.length > DOCX_MAX_ENTRY_BYTES) {
       throw new DocxValidationError(
         `${path} is larger than the per-part limit.`
-      )
-    }
-    if (/^word\/media\/.*\.svg$/i.test(path)) {
-      throw new DocxValidationError(
-        "SVG images inside Word files are not supported because they may contain active external content."
       )
     }
     if (
@@ -602,7 +803,7 @@ export const validateDocxArchive = (
     expandedBytes += value.length
     if (
       expandedBytes > DOCX_MAX_EXPANDED_BYTES ||
-      (bytes.length > 0 && expandedBytes / bytes.length > 50)
+      (bytes.length > 0 && expandedBytes / bytes.length > DOCX_MAX_ZIP_RATIO)
     ) {
       throw new DocxValidationError(
         "This Word file expands beyond the safe ZIP limit."
@@ -613,11 +814,27 @@ export const validateDocxArchive = (
   }
   if (
     entries["word/vbaProject.bin"] ||
-    Object.keys(entries).some((path) => /activex|embeddings/i.test(path))
+    Object.keys(entries).some(
+      (path) =>
+        /activex/i.test(path) ||
+        (/embeddings/i.test(path) && !isAllowedEmbeddingPath(path))
+    )
   ) {
     throw new DocxValidationError(
       "Macro-enabled and embedded executable Word content is not supported. Save a clean .docx file and try again."
     )
+  }
+  for (const [path, value] of Object.entries(entries)) {
+    if (/^word\/embeddings\/[^/]+\.xlsx$/i.test(path)) {
+      validateEmbeddedWorkbook(path, value)
+    } else if (
+      /^word\/embeddings\/[^/]+\.csv$/i.test(path) &&
+      hasZipMagic(value)
+    ) {
+      throw new DocxValidationError(
+        "Macro-enabled and embedded executable Word content is not supported. Save a clean .docx file and try again."
+      )
+    }
   }
   const contentTypes = entries["[Content_Types].xml"]
   const documentBytes = entries["word/document.xml"]
@@ -646,7 +863,10 @@ const parseUnzippedDocx = (
 ): DocxPackage => {
   const { entries, expandedBytes } = validateDocxArchive(bytes, rawEntries)
   for (const [path, value] of Object.entries(entries)) {
-    if (/\.xml$|\.rels$/i.test(path)) decodeXml(value, path)
+    // Optional settings are parsed conservatively by parseModel: malformed
+    // protection metadata permits viewing, never editing. Other parts stay strict.
+    if (path !== "word/settings.xml" && /\.xml$|\.rels$/i.test(path))
+      decodeXml(value, path)
   }
   const documentBytes = entries["word/document.xml"]
   const document = decodeXml(documentBytes, "word/document.xml")
@@ -736,7 +956,13 @@ export async function validateDocxFileAsync(
 ): Promise<void> {
   const filenameError = validateDocxFilename(file)
   if (filenameError) throw new DocxValidationError(filenameError)
-  if (!file.name.toLowerCase().endsWith(".docx")) return
+  const mime = (file.type || "").trim().toLowerCase().split(";")[0]?.trim()
+  if (
+    !file.name.toLowerCase().endsWith(".docx") &&
+    mime !== DOCX_CONTENT_TYPE
+  ) {
+    return
+  }
   await parseDocxAsync(new Uint8Array(await file.arrayBuffer()), signal)
 }
 

@@ -3,7 +3,23 @@
  * Aliased via Vite resolve in simulator mode.
  */
 
-export const initializeApp = () => ({})
+const apps: Array<{ name: string }> = []
+
+export const initializeApp = (_options?: unknown, name = "[DEFAULT]") => {
+  const app = { name }
+  apps.push(app)
+  return app
+}
+
+export const getApps = () => apps
+export const getApp = (name = "[DEFAULT]") =>
+  apps.find((app) => app.name === name) ??
+  apps[0] ??
+  initializeApp(undefined, name)
+export const deleteApp = async (app: { name: string }) => {
+  const index = apps.indexOf(app)
+  if (index >= 0) apps.splice(index, 1)
+}
 export class FirebaseError extends Error {
   code: string
   constructor(code: string, message: string) {

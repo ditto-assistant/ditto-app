@@ -1,0 +1,84 @@
+{
+  "schema": 1,
+  "startedAt": "2026-10-14T03:16:23.318Z",
+  "status": "passed",
+  "planned": 2872,
+  "selection": "full-matrix",
+  "sourceManifest": {
+    "generatedAt": "2026-10-14T03:15:44.635Z",
+    "inventoryGeneratedAt": "2026-10-14T03:15:40.157Z",
+    "baseCommit": "d030ec3eac095d3d6dfeed7150cd70307d6d7532",
+    "sourceCalls": 1016,
+    "emittedEntries": 1265,
+    "dynamicEntries": 543,
+    "scope": "Static source replay, not live backend results. Each audited production toast, notify helper, notifyError call, direct notification producer, and confirmation has its own source identity; dismiss calls are blank steps. Known conditional copy branches expand into separate entries. Unknown runtime values use sample copy; dynamic labels identify these outside the app. notifyError rows preserve the operation title when known and sample runtime error classification; source-dependent recovery actions are not guessed. Direct producers sample backend-derived fields. Confirmation JSX is flattened to text. Actions are labels only and never execute production callbacks. The separately named presentation scenarios exercise actual components and selected lifecycle states, not every possible remote payload."
+  },
+  "configurations": [
+    {
+      "id": "390-light",
+      "width": 390,
+      "height": 844,
+      "theme": "light",
+      "samples": 1322
+    },
+    {
+      "id": "390-dark",
+      "width": 390,
+      "height": 844,
+      "theme": "dark",
+      "samples": 1322
+    },
+    {
+      "id": "415-light",
+      "width": 415,
+      "height": 844,
+      "theme": "light",
+      "samples": 57
+    },
+    {
+      "id": "415-dark",
+      "width": 415,
+      "height": 844,
+      "theme": "dark",
+      "samples": 57
+    },
+    {
+      "id": "1440-light",
+      "width": 1440,
+      "height": 900,
+      "theme": "light",
+      "samples": 57
+    },
+    {
+      "id": "1440-dark",
+      "width": 1440,
+      "height": 900,
+      "theme": "dark",
+      "samples": 57
+    }
+  ],
+  "settle": {
+    "minimumMs": 180,
+    "animationFrames": 2,
+    "namedStatePreparation": true,
+    "sourcePreparation": true,
+    "visibleSourceTitleVerification": true
+  },
+  "limitations": [
+    "Source replay uses inert sample copy and action labels; source callbacks and backend delivery are not exercised.",
+    "Dynamic runtime values and flattened confirmation JSX remain samples, identified per entry.",
+    "Paint checks inspect computed colors and native canvas color resolution; external images, canvas/WebGL and cross-origin embedded content are not analyzed.",
+    "This run checks the current locally served simulator. It is not proof of a deployed production build or native OS notification styling."
+  ],
+  "summary": {
+    "planned": 2872,
+    "completed": 2872,
+    "passed": 2872,
+    "failed": 0,
+    "unexecuted": 0
+  },
+  "finishedAt": "2026-10-14T03:33:27.666Z",
+  "recordsFile": "audit-results.json.gz",
+  "uncompressedSha256": "da3682d7139f83555c5ee882377372e3008b5eda695d6b1b9cef1426b0e8b040",
+  "provenance": "Full matrix after audit repairs and before the required-update copy-only change to Drafts are saved. The later copy change is checked separately in audit-followup.md."
+}

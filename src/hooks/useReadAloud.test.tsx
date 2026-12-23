@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ReadAloudProvider, useReadAloud } from "./useReadAloud"
@@ -118,12 +119,15 @@ describe("useReadAloud", () => {
     const { readAloud, audio } = renderReadAloud()
 
     await waitFor(() => {
+      flush()
       expect(readAloud().audioRef()).toBe(audio)
     })
 
     audio.duration = 12.4
     audio.dispatch("durationchange")
+    flush()
 
+    flush()
     expect(readAloud().duration()).toBe(12.4)
   })
 
@@ -131,13 +135,16 @@ describe("useReadAloud", () => {
     const { readAloud, audio } = renderReadAloud()
 
     await waitFor(() => {
+      flush()
       expect(readAloud().audioRef()).toBe(audio)
     })
 
     audio.duration = Number.NaN
     audio.setBufferedEnd(9.5)
     audio.dispatch("progress")
+    flush()
 
+    flush()
     expect(readAloud().duration()).toBe(9.5)
   })
 
@@ -145,17 +152,22 @@ describe("useReadAloud", () => {
     const { readAloud, audio } = renderReadAloud()
 
     await waitFor(() => {
+      flush()
       expect(readAloud().audioRef()).toBe(audio)
     })
 
     audio.duration = 8.75
     audio.setBufferedEnd(8.75)
     audio.dispatch("progress")
+    flush()
+    flush()
     expect(readAloud().duration()).toBe(8.75)
 
     audio.duration = 3
     audio.dispatch("progress")
+    flush()
 
+    flush()
     expect(readAloud().duration()).toBe(8.75)
   })
 
@@ -163,12 +175,15 @@ describe("useReadAloud", () => {
     const { readAloud, audio } = renderReadAloud()
 
     await waitFor(() => {
+      flush()
       expect(readAloud().audioRef()).toBe(audio)
     })
 
     audio.currentTime = 3.2
     audio.dispatch("timeupdate")
+    flush()
 
+    flush()
     expect(readAloud().currentTime()).toBe(3.2)
   })
 
@@ -176,16 +191,20 @@ describe("useReadAloud", () => {
     const { readAloud, audio } = renderReadAloud()
 
     await waitFor(() => {
+      flush()
       expect(readAloud().audioRef()).toBe(audio)
     })
 
     vi.useFakeTimers()
     audio.currentTime = 0
     audio.dispatch("playing")
+    flush()
     audio.currentTime = 2.5
 
     vi.advanceTimersByTime(250)
+    flush()
 
+    flush()
     expect(readAloud().currentTime()).toBe(2.5)
   })
 
@@ -205,10 +224,12 @@ describe("useReadAloud", () => {
     )
 
     await waitFor(() => {
+      flush()
       expect(readAloud().audioRef()).toBe(audio)
     })
     await readAloud().play("pair-1", "response")
 
+    flush()
     expect(readAloud().duration()).toBe(8.75)
   })
 
@@ -217,12 +238,16 @@ describe("useReadAloud", () => {
     mocks.ensureAIDataConsent.mockResolvedValue(false)
 
     await waitFor(() => {
+      flush()
       expect(readAloud().audioRef()).toBe(audio)
     })
     await readAloud().play("pair-1", "response")
 
+    flush()
     expect(mocks.requestReadAloud).not.toHaveBeenCalled()
+    flush()
     expect(mocks.requestReadAloudStreaming).not.toHaveBeenCalled()
+    flush()
     expect(readAloud().error()).toBe(
       "AI processing permission is required before read aloud."
     )
@@ -232,19 +257,27 @@ describe("useReadAloud", () => {
     const { readAloud, audio } = renderReadAloud()
 
     await waitFor(() => {
+      flush()
       expect(readAloud().audioRef()).toBe(audio)
     })
 
     audio.duration = 20
     audio.currentTime = 4
     audio.dispatch("timeupdate")
+    flush()
 
     readAloud().stop()
+    flush()
 
+    flush()
     expect(readAloud().currentTime()).toBe(0)
+    flush()
     expect(readAloud().duration()).toBe(0)
+    flush()
     expect(audio.currentTime).toBe(0)
+    flush()
     expect(audio.src).toBe("")
+    flush()
     expect(audio.load).toHaveBeenCalled()
   })
 })

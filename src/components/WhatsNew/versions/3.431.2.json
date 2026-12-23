@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand workflow run details",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See when workflow sources may be out of date",
+          "description": "Run details now distinguish the scheduled time from the latest source check, helping you tell when a workflow's source may need attention. Recipe results also show bounded repeat batches."
+        }
+      ]
+    }
+  ]
+}

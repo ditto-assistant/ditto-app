@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See replies sooner",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep chat replies visible during consecutive saves",
+          "description": "When Ditto saves several memories in a row, its reply can appear without waiting for the sequence to finish. Chat also skips layout work the composer and drawer don’t need, keeping interactions more responsive."
+        }
+      ]
+    }
+  ]
+}

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { z } from "zod"
 import {
   friendDisplayName,
+  FriendProfileSchema,
   friendshipCounterpart,
   FriendshipSchema,
   FriendshipsSchema,
@@ -93,6 +94,25 @@ describe("FriendUserSchema", () => {
 
   it("rejects missing uid", () => {
     expect(FriendUserSchema.safeParse({ username: "x" }).success).toBe(false)
+  })
+})
+
+describe("FriendProfileSchema", () => {
+  it("normalizes the public profile avatar field", () => {
+    expect(
+      FriendProfileSchema.parse({
+        avatar_url: "https://cdn.example.com/friends/maya.png",
+      })
+    ).toEqual({
+      avatarURL: "https://cdn.example.com/friends/maya.png",
+    })
+  })
+
+  it("uses an empty avatar when the profile has no picture", () => {
+    expect(FriendProfileSchema.parse({})).toEqual({ avatarURL: "" })
+    expect(FriendProfileSchema.parse({ avatar_url: null })).toEqual({
+      avatarURL: "",
+    })
   })
 })
 

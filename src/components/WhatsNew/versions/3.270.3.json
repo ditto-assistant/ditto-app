@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Manage custom app domains",
+      "features": [
+        {
+          "type": "improved",
+          "title": "A clearer custom-domain publishing flow",
+          "description": "For accounts in the custom-domain pilot, manage an app's domain from its project and follow publishing progress in the editor."
+        }
+      ]
+    }
+  ]
+}

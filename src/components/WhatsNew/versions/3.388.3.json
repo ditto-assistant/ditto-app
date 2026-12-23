@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Close notifications with Escape",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Escape closes the notifications drawer",
+          "description": "Pressing Escape now closes the notifications drawer, including when you opened it from Settings or a chat."
+        }
+      ]
+    }
+  ]
+}

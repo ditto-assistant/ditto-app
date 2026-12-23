@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   canAccessAuthenticatedRoutes,
   hasNonPasswordProvider,
+  isWalletOnlyAccount,
   requiresEmailVerificationForAccess,
 } from "./authAccess"
 
@@ -61,5 +62,26 @@ describe("authAccess", () => {
 
   it("blocks missing users", () => {
     expect(canAccessAuthenticatedRoutes(null)).toBe(false)
+  })
+
+  // Sign in with Bittensor (DITTO-2803): the backend creates a Firebase user
+  // with no email and no provider and signs it in with a custom token.
+  it("admits a wallet-only account, which has no email to verify", () => {
+    const wallet = { ...user(false, [])!, isAnonymous: false }
+    expect(isWalletOnlyAccount(wallet)).toBe(true)
+    expect(requiresEmailVerificationForAccess(wallet)).toBe(false)
+    expect(canAccessAuthenticatedRoutes(wallet)).toBe(true)
+  })
+
+  it("does not admit an anonymous session as a wallet account", () => {
+    const anonymous = { ...user(false, [])!, isAnonymous: true }
+    expect(isWalletOnlyAccount(anonymous)).toBe(false)
+    expect(canAccessAuthenticatedRoutes(anonymous)).toBe(false)
+  })
+
+  it("still gates an unverified password account", () => {
+    const password = { ...user(false, ["password"])!, isAnonymous: false }
+    expect(isWalletOnlyAccount(password)).toBe(false)
+    expect(canAccessAuthenticatedRoutes(password)).toBe(false)
   })
 })

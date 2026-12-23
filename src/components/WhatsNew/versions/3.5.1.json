@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Chat",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See the full reply after reconnecting",
+          "description": "If your connection drops while Ditto is replying, the complete answer now appears when you reconnect instead of showing only part of the response."
+        }
+      ]
+    }
+  ]
+}

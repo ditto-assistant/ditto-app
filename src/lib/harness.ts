@@ -101,9 +101,9 @@ export function harnessNeedsKey(id: string | undefined | null): boolean {
 
 // Human-friendly labels for the raw agent-job billingMode values the backend
 // emits. Keep in sync with the backend agentjobs billing modes + the picker in
-// NewAgentModal ("Ditto tokens" / "BYOK OpenRouter").
+// NewAgentModal ("Ditto credits" / "BYOK OpenRouter").
 const BILLING_MODE_LABELS: Record<string, string> = {
-  ditto_tokens: "Ditto tokens",
+  ditto_tokens: "Ditto credits",
   byok_openrouter: "Your OpenRouter key",
 }
 

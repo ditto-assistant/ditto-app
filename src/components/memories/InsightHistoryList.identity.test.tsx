@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -21,6 +22,7 @@ vi.mock("@/hooks/useInsightHistory", () => ({
 afterEach(() => {
   cleanup()
   setReports([])
+  flush()
 })
 
 const report = (title: string, memories: number, id = "report-1") =>
@@ -43,6 +45,7 @@ describe("InsightHistoryList identity", () => {
       report("Second report", 1, "report-2"),
       report("Third report", 1, "report-3"),
     ])
+    flush()
     const onSelect = vi.fn()
     render(() => <InsightHistoryList onSelect={onSelect} />)
 
@@ -53,6 +56,7 @@ describe("InsightHistoryList identity", () => {
       report("Second report", 1, "report-2"),
       report("Third report", 1, "report-3"),
     ])
+    flush()
 
     const updated = screen.getByRole("button", { name: /Updated report/ })
     expect(updated).toBe(row)
@@ -65,6 +69,7 @@ describe("InsightHistoryList identity", () => {
       report("Second report", 1, "report-2"),
       report("Third report", 1, "report-3"),
     ])
+    flush()
     expect(screen.queryByRole("button", { name: /Updated report/ })).toBeNull()
     expect(screen.getByRole("button", { name: /Second report/ })).toBe(survivor)
   })

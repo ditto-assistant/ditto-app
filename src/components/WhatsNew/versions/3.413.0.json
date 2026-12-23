@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Choose who can open an organization Space",
+      "features": [
+        {
+          "type": "new",
+          "title": "Create owner-only Spaces",
+          "description": "Organization owners can create a Space that only organization owners can open. Admins and other members won’t have access, and the Space can’t be shared or used to create subspaces."
+        }
+      ]
+    },
+    {
+      "title": "Work through to-dos more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find to-do actions in clearer controls",
+          "description": "To-do cards have a simpler layout, with actions grouped into accessible controls. Attachment download buttons also show a clean file name, making it easier to identify what you’re saving."
+        }
+      ]
+    }
+  ]
+}

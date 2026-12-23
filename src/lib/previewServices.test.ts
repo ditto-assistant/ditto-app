@@ -124,7 +124,62 @@ describe("unified link acknowledgement", () => {
     },
   })
   it("accepts exact canonical services and revisions", () => {
-    expect(() => verifyUnifiedLink(2607, artifacts, manifest())).not.toThrow()
+    expect(verifyUnifiedLink(2607, artifacts, manifest())).toBe(
+      "https://pr-2607-app.heyditto.ai"
+    )
+  })
+  it("accepts a primary rebuild with its validated companion origin", () => {
+    const secondary = {
+      pr: 2782,
+      url: "https://ditto-app-dev--companion.web.app",
+      sha,
+    }
+    const paired = {
+      ...manifest(),
+      app_url: secondary.url,
+      secondary_app: secondary,
+    }
+    expect(verifyUnifiedLink(2607, artifacts, paired)).toBe(secondary.url)
+    paired.service_urls.app = secondary.url
+    expect(() => verifyUnifiedLink(2607, artifacts, paired)).toThrow(
+      /revision and URL/
+    )
+  })
+  it.each([
+    { pr: 2607 },
+    { pr: 0 },
+    { pr: 1.5 },
+    { pr: 100000000 },
+    { sha: "short" },
+    { url: "https://untrusted.example" },
+    { url: "https://ditto-app-dev--companion.web.app.evil.example" },
+    { url: "https://ditto-app-dev--companion.web.app/?redirect=evil" },
+  ])("rejects invalid companion metadata %j", (override) => {
+    const secondary = {
+      pr: 2782,
+      url: "https://ditto-app-dev--companion.web.app",
+      sha,
+      ...override,
+    }
+    expect(() =>
+      verifyUnifiedLink(2607, artifacts, {
+        ...manifest(),
+        app_url: secondary.url,
+        secondary_app: secondary,
+      })
+    ).toThrow(/controller/)
+  })
+  it("rejects an app origin that does not match the companion", () => {
+    expect(() =>
+      verifyUnifiedLink(2607, artifacts, {
+        ...manifest(),
+        secondary_app: {
+          pr: 2782,
+          url: "https://ditto-app-dev--companion.web.app",
+          sha,
+        },
+      })
+    ).toThrow(/controller/)
   })
   it("rejects the old controller success response", () => {
     expect(() =>

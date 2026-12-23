@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep Google sign-in easy to reach",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep sign-in as the primary pairing option",
+          "description": "When Google Messages pairing runs into an error, Google sign-in remains the main option so you can keep trying to connect your account."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Open links to the right page",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Show the linked page while your account loads",
+          "description": "When you open a direct link to a page such as Settings, Files, or Memories, Ditto now shows that page while restoring your sign-in instead of briefly displaying the main chat."
+        }
+      ]
+    }
+  ]
+}

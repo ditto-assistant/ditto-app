@@ -6,10 +6,11 @@ import {
   Plug2,
   Server,
   SquarePen,
-} from "lucide-solid"
-import { type JSX, Show } from "solid-js"
+} from "@/components/shell/AppIcons"
+import { Show } from "solid-js"
 import type { Session } from "@/api/sessions"
 import { inferenceHarnessLabel } from "@/api/sessions"
+import { isPlaceholderThreadTitle } from "@/lib/threadTitleDisplay"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { msg, T, useT } from "@/i18n"
 import { Button } from "@/components/ui/button"
@@ -19,18 +20,23 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
+import type { JSX } from "@solidjs/web"
 
 interface ThreadItemProps {
   session: Session
   isActive: boolean
   /** Visual variant; "external" swaps the default Bot icon for a Plug2 glyph. Defaults to "chat". */
   variant?: "chat" | "external"
+  /**
+   * Rendered instead of `session.title` when supplied. Connector folders use
+   * it to tell apart threads that share a name (see connectorThreadTitles.ts);
+   * the session itself is never mutated.
+   */
+  displayTitle?: string
   compact?: boolean
   disabled?: boolean
   /** True while this agent's session has a live (local or background) stream. */
   streaming?: boolean
-  /** Number of follow-ups queued behind the running stream for this agent. */
-  queuedCount?: number
   /** When true (read-only graph: Viewer role, subscribed KG), the pin and archive
    *  actions are hidden. The row itself remains fully interactive (click-to-open,
    *  keyboard navigation). */
@@ -49,28 +55,21 @@ interface ThreadItemProps {
 }
 
 /**
- * Sidebar subtitle for an agent's background-stream state: "Streaming",
- * "N queued", "Streaming, N queued", or null when the agent is idle (callers
- * fall back to their default subtitle — a timestamp / "All conversations").
+ * Sidebar subtitle for an agent's background-stream state: "Streaming", or
+ * null when the agent is idle (callers fall back to their default subtitle —
+ * a timestamp / "All conversations").
  */
-export function agentStreamSubtitle(
-  streaming: boolean,
-  queuedCount: number
-): string | null {
-  const parts: string[] = []
-  if (streaming) parts.push("Streaming")
-  if (queuedCount > 0) parts.push(`${queuedCount} queued`)
-  return parts.length ? parts.join(", ") : null
+export function agentStreamSubtitle(streaming: boolean): string | null {
+  return streaming ? "Streaming" : null
 }
 
 /**
- * Wraps an agent's icon with a spinning badge (while streaming) and a small
- * queued-count pill. Shared by ThreadItem and the Main Agent row so both render
- * background-stream state identically.
+ * Wraps an agent's icon with a spinning badge while streaming. Shared by
+ * ThreadItem and the Main Agent row so both render background-stream state
+ * identically.
  */
 export function AgentIconBadge(props: {
   streaming?: boolean
-  queuedCount?: number
   compact?: boolean
   children: JSX.Element
 }) {
@@ -83,14 +82,6 @@ export function AgentIconBadge(props: {
           aria-hidden="true"
         />
       </Show>
-      <Show when={props.compact && (props.queuedCount ?? 0) > 0}>
-        <span
-          class="absolute -top-1.5 -right-1.5 min-w-3.5 rounded-full bg-primary px-1 text-center text-[9px] font-semibold leading-[14px] text-primary-foreground"
-          aria-hidden="true"
-        >
-          {props.queuedCount}
-        </span>
-      </Show>
     </div>
   )
 }
@@ -101,6 +92,12 @@ export function ThreadItem(props: ThreadItemProps) {
   /** Brand key for a connector-backed external thread, else undefined. */
   const brandKey = (): string | undefined =>
     props.session.metadata?.logoKey || props.session.metadata?.provider
+
+  const isRouterSession = () =>
+    props.session.threadKind === "router_session" ||
+    (props.session.threadKind !== "main" &&
+      !!props.session.metadata?.inference?.session)
+  const isMCPSession = () => props.session.threadKind === "mcp_session"
 
   const formatDate = (dateStr: string) => {
     const date = new Date(dateStr)
@@ -117,8 +114,22 @@ export function ThreadItem(props: ThreadItemProps) {
     return date.toLocaleDateString()
   }
 
-  const streamSubtitle = () =>
-    agentStreamSubtitle(!!props.streaming, props.queuedCount ?? 0)
+  /**
+   * Disambiguated label when the caller supplied one, else the thread's title.
+   *
+   * A writer default ("New Thread") is never shown: it is not a name the user
+   * or a model chose, and it reads as one. These V1 rows have no shimmer, so a
+   * thread still waiting on its title falls through to the "Untitled Agent"
+   * label the three call sites below already supply for an empty label.
+   */
+  const label = () => {
+    if (props.displayTitle) return props.displayTitle
+    return isPlaceholderThreadTitle(props.session.title)
+      ? ""
+      : props.session.title
+  }
+
+  const streamSubtitle = () => agentStreamSubtitle(!!props.streaming)
 
   // Inference-endpoint threads: the endpoint's main thread says so, and a
   // coding-agent session names the harness that drove it (Claude Code, Codex).
@@ -158,22 +169,20 @@ export function ThreadItem(props: ThreadItemProps) {
         props.onSwitch()
       }}
       role="button"
-      tabIndex={props.disabled ? -1 : 0}
+      tabindex={props.disabled ? -1 : 0}
       onKeyDown={(e) => {
         if (props.disabled) return
         if (e.key === "Enter") props.onSwitch()
       }}
       aria-current={props.isActive ? "true" : undefined}
       aria-disabled={props.disabled ? "true" : undefined}
-      aria-label={props.session.title || t(msg("Untitled Agent"))}
+      aria-label={label() || t(msg("Untitled Agent"))}
     >
-      <AgentIconBadge
-        streaming={props.streaming}
-        queuedCount={props.queuedCount}
-        compact={props.compact}
-      >
+      <AgentIconBadge streaming={props.streaming} compact={props.compact}>
         <Show
-          when={props.variant === "external"}
+          when={
+            isRouterSession() || isMCPSession() || props.variant === "external"
+          }
           fallback={
             <Bot
               class={cn(
@@ -187,12 +196,13 @@ export function ThreadItem(props: ThreadItemProps) {
           {/* Connector-backed threads (Telegram, Slack, …) show their brand mark;
               other external threads keep the generic plug. */}
           <Show
-            when={brandKey()}
+            when={!isRouterSession() && !isMCPSession() && brandKey()}
             fallback={
               <Show
-                when={props.session.metadata?.inference}
+                when={isRouterSession()}
                 fallback={
                   <Plug2
+                    aria-label={isMCPSession() ? "MCP session" : undefined}
                     class={cn(
                       props.compact ? "h-[18px] w-[18px]" : "h-3.5 w-3.5",
                       "text-primary/80",
@@ -204,6 +214,7 @@ export function ThreadItem(props: ThreadItemProps) {
                 {/* Inference-endpoint threads: identified by metadata.inference,
                     never by their (renameable) title. */}
                 <Server
+                  aria-label="Router session"
                   class={cn(
                     props.compact ? "h-[18px] w-[18px]" : "h-3.5 w-3.5",
                     "text-primary/80",
@@ -235,13 +246,8 @@ export function ThreadItem(props: ThreadItemProps) {
                 props.isActive && "font-medium text-foreground"
               )}
             >
-              {props.session.title || <T>Untitled Agent</T>}
+              {label() || <T>Untitled Agent</T>}
             </span>
-            <Show when={(props.queuedCount ?? 0) > 0}>
-              <span class="shrink-0 rounded-full bg-primary/15 px-1.5 text-[10px] font-semibold leading-4 text-primary">
-                {props.queuedCount}
-              </span>
-            </Show>
           </div>
           <div
             class={cn(
@@ -331,7 +337,7 @@ export function ThreadItem(props: ThreadItemProps) {
       <Tooltip placement="right">
         <TooltipTrigger asChild>{renderItem()}</TooltipTrigger>
         <TooltipContent side="right" gapSize={8}>
-          {props.session.title || <T>Untitled Agent</T>}
+          {label() || <T>Untitled Agent</T>}
         </TooltipContent>
       </Tooltip>
     </Show>

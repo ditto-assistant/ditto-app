@@ -1,6 +1,8 @@
 import { createEffect, createSignal } from "solid-js"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
+import { toUserFacingError } from "@/lib/errors"
+import { notify } from "@/lib/notify"
 import {
   DAILY_ON_DEMAND_INSIGHT_LIMIT,
   generateInsight,
@@ -12,7 +14,7 @@ import {
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { msg, useT } from "@/i18n"
-import { hasErrorStatus } from "@/types/errors"
+import { hasErrorStatus, isTerminalPollError } from "@/types/errors"
 
 // While polling for a freshly-imported report (generated asynchronously by the
 // import worker), check this often and give up after this long.
@@ -27,25 +29,32 @@ const GEN_POLL_TIMEOUT_MS = 5.5 * 60 * 1000
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
+type InsightPollOutcome =
+  | { kind: "settled"; report: InsightReport }
+  | { kind: "error"; error: Error }
+  | { kind: "timeout" }
+
 /**
- * Poll a pending report by id until its build settles (ready/failed) or the
- * timeout passes. Transient fetch errors are retried; a 404 (report gone) ends
- * the poll. Returns the settled report, or null on timeout/disappearance.
+ * Poll a pending report by id until its build settles (ready/failed), a
+ * terminal HTTP error ends the poll, or the timeout passes. Transient fetch
+ * errors are retried so a network blip does not lose a running build.
  */
-async function pollUntilSettled(
-  reportId: string
-): Promise<InsightReport | null> {
+async function pollUntilSettled(reportId: string): Promise<InsightPollOutcome> {
   const deadline = Date.now() + GEN_POLL_TIMEOUT_MS
   while (Date.now() < deadline) {
     await sleep(GEN_POLL_INTERVAL_MS)
     const res = await getInsight(reportId)
     if (res.err) {
-      if (hasErrorStatus(res.err, 404)) return null
+      if (isTerminalPollError(res.err)) {
+        return { kind: "error", error: res.err }
+      }
       continue // transient — keep polling
     }
-    if (res.ok && res.ok.status !== "pending") return res.ok
+    if (res.ok && res.ok.status !== "pending") {
+      return { kind: "settled", report: res.ok }
+    }
   }
-  return null
+  return { kind: "timeout" }
 }
 
 function insightQueryKey(uid: string | undefined, kg: string | undefined) {
@@ -87,8 +96,9 @@ export function useInsightReport(options: { poll?: boolean } = {}) {
     staleTime: 60_000,
     refetchOnWindowFocus: false,
     refetchInterval: options.poll
-      ? (q: { state: { data?: InsightReport | null } }) => {
+      ? (q: { state: { data?: InsightReport | null; error?: unknown } }) => {
           if (q.state.data) return false // got it
+          if (isTerminalPollError(q.state.error)) return false
           if (Date.now() - startedAt > POLL_TIMEOUT_MS) return false
           return POLL_INTERVAL_MS
         }
@@ -153,6 +163,9 @@ export function useInsightReport(options: { poll?: boolean } = {}) {
 
       const pending = res.ok ?? null
       if (!pending) return null
+      const previous = queryClient.getQueryData<InsightReport | null>(
+        insightQueryKey(uid, kg)
+      )
       // Show the pending report right away (building state) and account for the
       // slot it just consumed.
       queryClient.setQueryData(insightQueryKey(uid, kg), pending)
@@ -160,25 +173,62 @@ export function useInsightReport(options: { poll?: boolean } = {}) {
         queryKey: ["insight-rate-limit", uid],
       })
 
-      const final = await pollUntilSettled(pending.id)
-      if (!final) {
-        toast.error(
-          t(
-            msg(
-              "Insights are taking longer than expected — check back shortly."
-            )
-          )
+      const outcome = await pollUntilSettled(pending.id)
+      // Generation runs for minutes. By the time it settles the user has
+      // usually moved on, so these outcomes go to the inbox as well as the
+      // toast — "both", not "toast": if they ARE still watching, the toast is
+      // still the fastest way to tell them.
+      if (outcome.kind === "error") {
+        // Restore the prior report (or null) if nothing newer superseded this
+        // pending stub, so the UI does not stay stuck in a "building" state.
+        const current = queryClient.getQueryData<InsightReport | null>(
+          insightQueryKey(uid, kg)
         )
+        if (current?.id === pending.id) {
+          queryClient.setQueryData(
+            insightQueryKey(uid, kg),
+            previous?.status === "pending" ? null : (previous ?? null)
+          )
+        }
+        notify({
+          id: `insight:${pending.id}:failed`,
+          kind: "memory",
+          surface: "both",
+          severity: "critical",
+          title: t(msg("Couldn't generate insights")),
+          body: toUserFacingError(outcome.error, t).message,
+        })
+        return null
+      }
+      if (outcome.kind === "timeout") {
+        notify({
+          id: `insight:${pending.id}:slow`,
+          kind: "memory",
+          surface: "both",
+          severity: "warning",
+          title: t(msg("Insights are taking longer than expected")),
+          body: t(msg("Check back shortly.")),
+        })
         return pending
       }
+      const final = outcome.report
       if (final.status === "failed") {
-        toast.error(
-          final.error
-            ? t(msg("Couldn't generate insights: {{error}}."), {
-                error: final.error,
-              })
-            : t(msg("Couldn't generate insights. Try again."))
-        )
+        notify({
+          id: `insight:${final.id}:failed`,
+          kind: "memory",
+          surface: "both",
+          severity: "critical",
+          title: t(msg("Couldn't generate insights")),
+          body: final.error ?? t(msg("Try again.")),
+        })
+      } else {
+        notify({
+          id: `insight:${final.id}:ready`,
+          kind: "memory",
+          surface: "both",
+          title: t(msg("Your insight report is ready")),
+          body: t(msg("Open Memories to read it.")),
+        })
       }
       queryClient.setQueryData(insightQueryKey(uid, kg), final)
       queryClient.invalidateQueries({
@@ -198,42 +248,55 @@ export function useInsightReport(options: { poll?: boolean } = {}) {
   const [report, setReport] = createSignal<InsightReport | null>(null)
   const [reportResolved, setReportResolved] = createSignal(false)
   let reportScope = ""
-  createEffect(() => {
-    const uid = user()?.uid
-    const kg = activeKgID()
-    const scope = JSON.stringify([uid, kg])
-    void query.dataUpdatedAt
-    if (
-      scope !== reportScope ||
-      !uid ||
-      kg === undefined ||
-      hasErrorStatus(query.error, 401) ||
-      hasErrorStatus(query.error, 403)
-    ) {
-      reportScope = scope
-      setReport(null)
-      setReportResolved(false)
+  createEffect(
+    () => {
+      const uid = user()?.uid
+      const kg = activeKgID()
+      const scope = JSON.stringify([uid, kg])
+      void query.dataUpdatedAt
+      return {
+        uid,
+        kg,
+        scope,
+        error: query.error,
+        next:
+          uid && kg !== undefined
+            ? queryClient.getQueryData<InsightReport | null>(
+                insightQueryKey(uid, kg)
+              )
+            : undefined,
+      }
+    },
+    ({ uid, kg, scope, error, next }) => {
       if (
+        scope !== reportScope ||
         !uid ||
         kg === undefined ||
-        hasErrorStatus(query.error, 401) ||
-        hasErrorStatus(query.error, 403)
-      )
-        return
+        hasErrorStatus(error, 401) ||
+        hasErrorStatus(error, 403)
+      ) {
+        reportScope = scope
+        setReport(null)
+        setReportResolved(false)
+        if (
+          !uid ||
+          kg === undefined ||
+          hasErrorStatus(error, 401) ||
+          hasErrorStatus(error, 403)
+        )
+          return
+      }
+      if (next !== undefined) {
+        setReport(next)
+        setReportResolved(true)
+      }
     }
-    const next = queryClient.getQueryData<InsightReport | null>(
-      insightQueryKey(uid, kg)
-    )
-    if (next !== undefined) {
-      setReport(next)
-      setReportResolved(true)
-    }
-  })
+  )
 
   return {
     report,
-    isLoading: () => !reportResolved() && (query.isLoading || query.isPending),
-    isFetching: () => query.isFetching,
+    isLoading: () => !reportResolved() && query.isPending,
+    isFetching: () => !query.isPending && query.isFetching,
     error: () => query.error,
     generating,
     generate,

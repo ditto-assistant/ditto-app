@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand how memories connect",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See links and timelines in recalled memories",
+          "description": "Memory results can now show when another entity connects a result to your search, how it relates to other matches, and whether it is the latest, earlier, or updated version. Direct matches stay uncluttered."
+        }
+      ]
+    }
+  ]
+}

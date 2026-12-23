@@ -7,8 +7,13 @@ import {
   ShieldCheck,
   Wrench,
 } from "lucide-solid"
-import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import type { AgentTool, AgentToolsResponse } from "@/api/agentTools"
+import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import {
+  type BrandedConnector,
+  brandedConnectorLogoURL,
+} from "@/lib/brandedConnectors"
 import { Switch } from "@/components/ui/switch"
 import { msg, T, useT, Var } from "@/i18n"
 
@@ -18,7 +23,27 @@ type ToolGroup = {
   id: string
   label: string
   source: AgentTool["group"]
+  /** The branded connector the group's connection belongs to, if any. */
+  connector?: BrandedConnector
   tools: AgentTool[]
+}
+
+/** A group or connection's mark: the partner's logo, else a generic tool. */
+function SourceIcon(props: { connector?: BrandedConnector }) {
+  return (
+    <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+      <Show when={props.connector} fallback={<Wrench class="h-3.5 w-3.5" />}>
+        {(connector) => (
+          <ConnectorLogo
+            logoKey={connector().id}
+            logoUrl={brandedConnectorLogoURL(connector())}
+            size={18}
+            decorative
+          />
+        )}
+      </Show>
+    </span>
+  )
 }
 
 type ToolCategory = { id: string; label: string; tools: AgentTool[] }
@@ -72,6 +97,7 @@ const groupToolsByAccess = (tools: AgentTool[]) =>
 const DITTO_CATEGORIES = [
   { id: "browser", label: "Browser" },
   { id: "memory", label: "Memory" },
+  { id: "spaces", label: "Spaces" },
   { id: "research", label: "Research" },
   { id: "images", label: "Images" },
   { id: "documents", label: "Documents" },
@@ -83,6 +109,9 @@ const dittoCategoryId = (toolName: string) => {
   if (toolName.startsWith("browser_")) return "browser"
   if (toolName.includes("memor") || toolName.includes("subject")) {
     return "memory"
+  }
+  if (toolName.includes("space")) {
+    return "spaces"
   }
   if (
     toolName === "read_links" ||
@@ -114,14 +143,39 @@ const groupLabel = (tool: AgentTool) => {
   if (tool.group === "google") return "Google Workspace"
   if (tool.group === "github") return "GitHub"
   if (tool.group === "composio" || tool.group === "app") return "Connected apps"
-  if (tool.group === "mcp") return tool.connectionName || "MCP connections"
+  if (tool.group === "mcp")
+    return tool.connector?.name || tool.connectionName || "MCP connections"
   return tool.connectionName || tool.group || "Other tools"
 }
 
 const isConnectedAppSource = (source: AgentTool["group"]) =>
   source === "composio" || source === "app"
 
+// Native partner tool names are reserved by the backend. Saved allowlists
+// contain names only, so only these exact identifiers can be redacted here.
+const partnerToolNames = new Set([
+  "get_partner_guide",
+  "get_partner_pipeline",
+  "get_partner_flow",
+  "get_partner_template",
+  "get_partner_brand_assets",
+  "register_partner_lead",
+  "get_partner_deal",
+  "list_partner_deals",
+  "update_partner_deal",
+  "add_partner_deal_update",
+  "get_partner_deal_activity",
+  "get_partner_crm_dashboard",
+  "create_partner_deal_blocker",
+  "update_partner_deal_blocker",
+  "resolve_partner_deal_blocker",
+  "set_partner_deal_commercials",
+  "record_partner_deal_payment",
+  "set_partner_crm_manager",
+])
+
 export function AgentToolPicker(props: {
+  showHeading?: boolean
   catalog?: AgentToolsResponse
   loading: boolean
   error: boolean
@@ -146,20 +200,27 @@ export function AgentToolPicker(props: {
   const listedTools = createMemo<AgentTool[]>(() => {
     const catalog = props.catalog?.tools ?? []
     const known = new Set(catalog.map((tool) => tool.name))
-    const unavailable = props.selected
-      .filter((name) => !known.has(name))
-      .map((name) => ({
-        name,
-        label: name.replaceAll("_", " "),
-        description: "This tool is not currently connected.",
-        group: "mcp",
-        connectionId: "unavailable",
-        connectionName: "Unavailable",
-        personalConnection: true,
-        // Keep saved-but-uncatalogued tools removable from the allowlist.
-        available: true,
-        blockedReason: "",
-      }))
+    const unavailableNames = props.selected.filter((name) => !known.has(name))
+    const redactedCount = unavailableNames.filter((name) =>
+      partnerToolNames.has(name)
+    ).length
+    let redactedIndex = 0
+    const unavailable = unavailableNames.map((name) => ({
+      name,
+      // Saved selections may outlive partner admission or belong to a
+      // shared agent. Keep them removable without disclosing partner tools.
+      label: partnerToolNames.has(name)
+        ? `${t(msg("Unavailable"))}${redactedCount > 1 ? ` (${++redactedIndex})` : ""}`
+        : name.replaceAll("_", " "),
+      description: "This tool is not currently connected.",
+      group: "mcp",
+      connectionId: "unavailable",
+      connectionName: "Unavailable",
+      personalConnection: true,
+      // Keep saved-but-uncatalogued tools removable from the allowlist.
+      available: true,
+      blockedReason: "",
+    }))
     return [...catalog, ...unavailable]
   })
 
@@ -175,6 +236,7 @@ export function AgentToolPicker(props: {
         id,
         label,
         source: tool.group,
+        connector: connectedApp ? undefined : tool.connector,
         tools: [],
       }
       group.tools.push(tool)
@@ -226,17 +288,19 @@ export function AgentToolPicker(props: {
 
   // A user can choose Limited access before the catalog resolves. Seed it once
   // the tools arrive so the initial state still means "everything is on".
+  let catalogEffectInitialized = false
   createEffect(
-    on(
-      () => props.catalog,
-      (catalog, prev) => {
-        if (!catalog || prev) return
-        if (props.mode === "custom" && props.selected.length === 0) {
-          props.onSelectedChange(available().map((tool) => tool.name))
-        }
-      },
-      { defer: true }
-    )
+    () => props.catalog,
+    (catalog, prev) => {
+      if (!catalogEffectInitialized) {
+        catalogEffectInitialized = true
+        return
+      }
+      if (!catalog || prev) return
+      if (props.mode === "custom" && props.selected.length === 0) {
+        props.onSelectedChange(available().map((tool) => tool.name))
+      }
+    }
   )
 
   const toggle = (name: string) => {
@@ -331,37 +395,45 @@ export function AgentToolPicker(props: {
   }
 
   return (
-    <section class="space-y-2.5" aria-labelledby="agent-tools-heading">
-      <div>
-        <h3 id="agent-tools-heading" class="text-sm font-medium">
-          <T>Tools</T>
-        </h3>
-        <p class="text-xs text-muted-foreground">
-          <T>Control what this agent can access.</T>
-        </p>
-      </div>
+    <section
+      class="space-y-4"
+      aria-labelledby={
+        props.showHeading === false ? undefined : "agent-tools-heading"
+      }
+      aria-label={props.showHeading === false ? t(msg("Tools")) : undefined}
+    >
+      <Show when={props.showHeading !== false}>
+        <div>
+          <h3 id="agent-tools-heading" class="text-base font-semibold">
+            <T>Tools</T>
+          </h3>
+          <p class="mt-1 text-sm text-muted-foreground">
+            <T>Control what this agent can access.</T>
+          </p>
+        </div>
+      </Show>
 
       <div
-        class="grid grid-cols-2 gap-1 rounded-lg bg-muted/60 p-1"
+        class="grid grid-cols-2 gap-1 rounded-2xl border border-border bg-muted/30 p-1"
         role="radiogroup"
         aria-label={t(msg("Tool access"))}
       >
         <button
           type="button"
           role="radio"
-          aria-checked={props.mode === "all"}
+          aria-checked={props.mode === "all" ? "true" : "false"}
           onClick={() => setMode("all")}
-          class={`flex min-h-12 items-center justify-between gap-2 rounded-md px-3 py-2 text-left transition-colors ${
+          class={`flex min-h-16 items-center justify-between gap-2 rounded-xl px-3 py-3 text-left transition-colors ${
             props.mode === "all"
-              ? "bg-background text-foreground shadow-sm"
+              ? "bg-accent text-accent-foreground"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
           <span>
-            <span class="block text-xs font-semibold">
+            <span class="block text-sm font-semibold">
               <T>All tools</T>
             </span>
-            <span class="block text-[11px]">
+            <span class="mt-1 block text-xs leading-5">
               <T>Current and future connections</T>
             </span>
           </span>
@@ -372,19 +444,19 @@ export function AgentToolPicker(props: {
         <button
           type="button"
           role="radio"
-          aria-checked={props.mode === "custom"}
+          aria-checked={props.mode === "custom" ? "true" : "false"}
           onClick={() => setMode("custom")}
-          class={`flex min-h-12 items-center justify-between gap-2 rounded-md px-3 py-2 text-left transition-colors ${
+          class={`flex min-h-16 items-center justify-between gap-2 rounded-xl px-3 py-3 text-left transition-colors ${
             props.mode === "custom"
-              ? "bg-background text-foreground shadow-sm"
+              ? "bg-accent text-accent-foreground"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
           <span>
-            <span class="block text-xs font-semibold">
+            <span class="block text-sm font-semibold">
               <T>Limited access</T>
             </span>
-            <span class="block text-[11px]">
+            <span class="mt-1 block text-xs leading-5">
               <T>Choose by source</T>
             </span>
           </span>
@@ -449,12 +521,10 @@ export function AgentToolPicker(props: {
           >
             {(connection) => (
               <div class="flex min-h-14 items-center gap-3 border-b border-border px-3 py-2.5 last:border-b-0">
-                <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-                  <Wrench class="h-3.5 w-3.5" />
-                </span>
+                <SourceIcon connector={connection.connector} />
                 <span class="min-w-0 flex-1">
                   <span class="block truncate text-xs font-medium text-foreground">
-                    {connection.name}
+                    {connection.connector?.name ?? connection.name}
                   </span>
                   <span class="block truncate text-[11px] text-muted-foreground">
                     <Show
@@ -482,7 +552,7 @@ export function AgentToolPicker(props: {
                 >
                   <button
                     type="button"
-                    aria-label={`${connection.accessStatus === "denied" ? "Request access again" : "Request access"} for ${connection.name}`}
+                    aria-label={`${connection.accessStatus === "denied" ? "Request access again" : "Request access"} for ${connection.connector?.name ?? connection.name}`}
                     disabled={Boolean(props.requestingConnectionId)}
                     onClick={() => props.onRequestConnection?.(connection.id)}
                     class="shrink-0 rounded-md border border-border px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
@@ -575,13 +645,13 @@ export function AgentToolPicker(props: {
                           <div class="flex min-h-14 items-center gap-2 px-3">
                             <button
                               type="button"
-                              aria-expanded={expandedGroup() === group.id}
+                              aria-expanded={
+                                expandedGroup() === group.id ? "true" : "false"
+                              }
                               onClick={() => openGroup(group.id)}
                               class="flex min-w-0 flex-1 items-center gap-2.5 py-2.5 text-left"
                             >
-                              <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-                                <Wrench class="h-3.5 w-3.5" />
-                              </span>
+                              <SourceIcon connector={group.connector} />
                               <span class="min-w-0 flex-1">
                                 <span class="block truncate text-xs font-medium text-foreground">
                                   {group.label}
@@ -637,7 +707,7 @@ export function AgentToolPicker(props: {
                                   onClick={() =>
                                     setGroupEnabled(group.tools, !allSelected())
                                   }
-                                  class="text-[11px] font-medium text-primary hover:underline disabled:cursor-not-allowed disabled:text-muted-foreground disabled:no-underline"
+                                  class="text-[11px] font-medium text-primary underline hover:decoration-2 disabled:cursor-not-allowed disabled:text-muted-foreground disabled:no-underline"
                                 >
                                   <Show
                                     when={allSelected()}
@@ -727,6 +797,8 @@ export function AgentToolPicker(props: {
                                               aria-expanded={
                                                 expandedCategory() ===
                                                 category.id
+                                                  ? "true"
+                                                  : "false"
                                               }
                                               onClick={() =>
                                                 openCategory(category.id)
@@ -840,7 +912,7 @@ function ToolChips(props: {
           return (
             <button
               type="button"
-              aria-pressed={selected()}
+              aria-pressed={selected() ? "true" : "false"}
               aria-label={`${selected() ? "Disable" : "Enable"} ${tool.label}`}
               disabled={!interactive()}
               onClick={() => props.onToggle(tool.name)}
@@ -893,7 +965,7 @@ function ConnectedAppRows(props: {
               <div class="flex min-h-12 items-center gap-2 px-2.5">
                 <button
                   type="button"
-                  aria-expanded={props.expanded === app.id}
+                  aria-expanded={props.expanded === app.id ? "true" : "false"}
                   onClick={() => props.onExpand(app.id)}
                   class="flex min-w-0 flex-1 items-center gap-2 py-2 text-left"
                 >
@@ -974,7 +1046,7 @@ function ConnectedAppRows(props: {
                               return (
                                 <button
                                   type="button"
-                                  aria-pressed={selected()}
+                                  aria-pressed={selected() ? "true" : "false"}
                                   aria-label={`${selected() ? "Disable" : "Enable"} ${tool.label}`}
                                   disabled={!interactive()}
                                   onClick={() => props.onToggle(tool.name)}

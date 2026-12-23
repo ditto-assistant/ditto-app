@@ -1,3 +1,4 @@
+import { render } from "@solidjs/testing-library"
 import { describe, expect, it } from "vitest"
 import { Vendor } from "@/types/llm"
 import { getModelIcon, VENDOR_COLORS } from "./vendor-utils"
@@ -17,6 +18,7 @@ describe("VENDOR_COLORS", () => {
     "xai",
     "moonshotai",
     "qwen",
+    "qwencloud",
     "deepseek",
     "nvidia",
     "bytedance",
@@ -76,6 +78,10 @@ describe("VENDOR_COLORS", () => {
 
   it("maps qwen to #6F3AFA", () => {
     expect(VENDOR_COLORS.qwen).toBe("#6F3AFA")
+  })
+
+  it("maps qwencloud to #4F21FF", () => {
+    expect(VENDOR_COLORS.qwencloud).toBe("#4F21FF")
   })
 
   it("maps deepseek to #4D6BFE", () => {
@@ -167,6 +173,7 @@ describe("getModelIcon", () => {
       "cerebras",
       "moonshotai",
       "qwen",
+      "qwencloud",
       "deepseek",
       "nvidia",
       "bytedance",
@@ -323,5 +330,80 @@ describe("getModelIcon", () => {
       // "google/" → name="" → no match, no vendor → null
       expect(getModelIcon("google/")).toBeNull()
     })
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Auto (DITTO-2770)
+// ---------------------------------------------------------------------------
+
+describe("getModelIcon for Auto", () => {
+  // Auto's details are its base model's (an OpenAI model) under Auto's name,
+  // so the provider handed in alongside it is that base model's. Auto must
+  // still show Ditto's own mark, never a provider's logo.
+  const autoIds = [
+    "ditto/auto",
+    "ditto/auto-balanced",
+    "ditto/auto-thorough",
+    " Ditto/Auto ",
+  ]
+  const vendors = [undefined, ...Object.keys(VENDOR_COLORS)]
+
+  const iconLabel = (icon: ReturnType<typeof getModelIcon>) => {
+    const { container } = render(() => icon)
+    return container.querySelector("[role=img]")?.getAttribute("aria-label")
+  }
+
+  it.each(autoIds)("%s is the Ditto Router mark for every vendor", (id) => {
+    for (const vendor of vendors) {
+      expect(iconLabel(getModelIcon(id, vendor)), String(vendor)).toBe(
+        "Ditto Router logo"
+      )
+    }
+  })
+
+  it.each(autoIds)(
+    "%s as modelId wins over a display name and vendor",
+    (id) => {
+      for (const vendor of vendors) {
+        expect(
+          iconLabel(getModelIcon("Auto", vendor, "size-4", id)),
+          String(vendor)
+        ).toBe("Ditto Router logo")
+      }
+    }
+  )
+
+  it("draws the mark in the text colour on a square canvas", () => {
+    const { container } = render(() => getModelIcon("ditto/auto", "openai"))
+    const svg = container.querySelector("svg")
+    expect(svg?.getAttribute("viewBox")).toBe("0 0 24 24")
+    expect(svg?.getAttribute("fill")).toBe("currentColor")
+    const paths = container.querySelectorAll("svg path")
+    expect(paths).toHaveLength(1)
+    // The Switchstream trace, not a provider's 24-unit mark.
+    expect(paths[0].getAttribute("d")).toMatch(/^M1 4\.34C/)
+  })
+
+  it("leaves picked models on their provider logo", () => {
+    expect(
+      iconLabel(
+        getModelIcon("GPT-6 Luna", "openai", "size-4", "openai/gpt-6-luna")
+      )
+    ).toBe("OpenAI logo")
+    expect(iconLabel(getModelIcon("Claude Opus", "anthropic"))).toBe(
+      "Anthropic logo"
+    )
+    expect(iconLabel(getModelIcon("qwencloud", "qwencloud"))).toBe(
+      "QwenCloud logo"
+    )
+    expect(iconLabel(getModelIcon("qwencloud/qwen4-max"))).toBe(
+      "QwenCloud logo"
+    )
+    expect(iconLabel(getModelIcon("qwencloud/qwen3-max"))).toBe(
+      "QwenCloud logo"
+    )
+    expect(iconLabel(getModelIcon("qwen/qwen4-max"))).toBe("Qwen logo")
+    expect(getModelIcon("qwencloud/")).toBeNull()
   })
 })

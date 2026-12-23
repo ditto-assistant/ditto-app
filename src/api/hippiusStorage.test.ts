@@ -12,14 +12,14 @@ import {
   getHippiusStorage,
   HIPPIUS_STORAGE_DEFAULT_ENDPOINT,
   HIPPIUS_STORAGE_DEFAULT_REGION,
+  hippiusStorageObjectAdoptUrl,
   HippiusStorageObjectListSchema,
+  hippiusStorageObjectPresignUrl,
   HippiusStorageObjectReadSchema,
+  hippiusStorageObjectsUrl,
   HippiusStorageObjectURLSchema,
   HippiusStorageStatusSchema,
   HippiusStorageTestResponseSchema,
-  hippiusStorageObjectAdoptUrl,
-  hippiusStorageObjectPresignUrl,
-  hippiusStorageObjectsUrl,
   hippiusStorageTestUrl,
   hippiusStorageUrl,
   listAllHippiusStorageObjects,
@@ -73,6 +73,28 @@ describe("HippiusStorageStatusSchema", () => {
 
     expect(result.bucket).toBeUndefined()
     expect(result.updatedAt).toBeUndefined()
+  })
+
+  it("parses credentials that must be reconnected in this environment", () => {
+    const result = HippiusStorageStatusSchema.parse({
+      configured: true,
+      enabled: true,
+      credentialState: "reconnect_required",
+      buckets: [
+        {
+          id: "bucket-1",
+          enabled: true,
+          default: true,
+          bucket: "production-bucket",
+          endpoint: "https://s3.hippius.com",
+          region: "decentralized",
+          credentialState: "reconnect_required",
+        },
+      ],
+    })
+
+    expect(result.credentialState).toBe("reconnect_required")
+    expect(result.buckets[0].credentialState).toBe("reconnect_required")
   })
 })
 

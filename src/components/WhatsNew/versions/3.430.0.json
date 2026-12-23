@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect Bittensor subnet Discord channels",
+      "features": [
+        {
+          "type": "new",
+          "title": "Set up a subnet gateway in Settings",
+          "description": "Connect a Ditto agent to an official Bittensor subnet Discord channel through the OpenTensor gateway. Guided setup verifies subnet ownership, configures the connection, and tests it; you can also review and manage connected subnets in Settings."
+        }
+      ]
+    }
+  ]
+}

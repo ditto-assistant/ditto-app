@@ -1,5 +1,7 @@
 import { z } from "zod"
+import { HttpsUrlSchema } from "@/api/httpsUrl"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { shareableAppOrigin } from "@/lib/spaceLink"
 
 const SubscriptionPriceSchema = z.object({
   lookupKey: z.string(),
@@ -20,6 +22,7 @@ const SubscriptionTierSchema = z.object({
 const SubscriptionStatusSchema = z.enum([
   "free",
   "active",
+  "trialing",
   "incomplete",
   "incomplete_expired",
   "past_due",
@@ -40,12 +43,18 @@ export const RevenueCatRefreshResponseSchema = z
     billingProvider: BillingProviderSchema.optional(),
     cancelAtPeriodEnd: z.boolean().optional(),
     currentPeriodEnd: z.coerce.date().optional(),
+    planKey: z.string().optional(),
     planTier: z.number().optional(),
+    planVersion: z.string().optional(),
+    productId: z.string().optional(),
     subscriptionStatus: SubscriptionStatusSchema.optional(),
     testActive: z.boolean().optional(),
     testBalance: z.number().optional(),
     testCurrentPeriodEnd: z.coerce.date().optional(),
+    testPlanKey: z.string().optional(),
     testPlanTier: z.number().optional(),
+    testPlanVersion: z.string().optional(),
+    testProductId: z.string().optional(),
     testSubscriptionStatus: z.string().optional(),
     trialEnd: z.coerce.date().optional(),
   })
@@ -57,14 +66,16 @@ export type RevenueCatRefreshResponse = z.infer<
 >
 
 const SessionURLResponseSchema = z.object({
-  url: z.string().url(),
+  url: HttpsUrlSchema,
 })
 
 // Stripe returns the user here after checkout/portal. The backend appends its
 // own status params (success/portalReturn) and the path-based router restores
-// the Usage settings surface from this path.
+// the Usage settings surface from this path. Non-http(s) shells (such as the
+// bundled desktop origin `ditto-desktop://app`) fall back to the public web
+// app origin because Stripe requires an HTTP(S) return URL.
 function billingReturnURL() {
-  return `${window.location.origin}/settings/usage`
+  return `${shareableAppOrigin()}/settings/usage`
 }
 
 export interface CreateSubscriptionCheckoutSessionParams {

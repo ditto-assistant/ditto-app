@@ -1,0 +1,1297 @@
+import {
+  CodeHandoff,
+  ImportedEvent,
+  SourceBadge,
+  SourceBody,
+} from "./TodoSource"
+import {
+  parseScreenshot,
+  ScreenshotPreview,
+  ScreenshotUpload,
+} from "./TodoScreenshot"
+import { TodoAudit } from "./TodoAudit"
+import { githubPullURL, todoRoute, todoSpaceSupported } from "@/lib/todoRoute"
+import { useSearchParams } from "@solidjs/router"
+import { TodoAction, TodoGlyph } from "./TodoGlyph"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Show,
+  untrack,
+} from "solid-js"
+import {
+  linkLabel,
+  originalIssue,
+  safeLinkHref,
+  type Todo,
+  todoColumn,
+  type TodoLink,
+  todoPageSize,
+  type TodoStatus,
+} from "@/api/todos"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
+import {
+  useAddTodoLink,
+  useCommentTodo,
+  useCreateTodo,
+  useDeleteTodo,
+  useRemoveTodoLink,
+  useTodoHistory,
+  useTodoIssue,
+  useTodos,
+  useUpdateTodo,
+} from "@/hooks/useTodos"
+import { msg, Plural, T, useT } from "@/i18n"
+import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { todoBoardRequests } from "@/hooks/useHomeScreen"
+import { PageHeading } from "@/components/shell/PageHeading"
+import { useAuth } from "@/hooks/useAuth"
+import { useMemoryViewer } from "@/hooks/useMemoryViewer"
+import { queryData } from "@/lib/queryData"
+import { hasErrorStatus } from "@/types/errors"
+
+// Todos is the Ditto to-do tracker (DITTO-2398), modeled on Jira: every to-do
+// has a key ("LIFE-12"), a priority, links to issues elsewhere, and sits in one
+// of three columns. Ditto adds the to-dos it finds in saved memories; the
+// "Ditto found N to-dos" notification links here (/todos). It renders inside
+// the shell (TodosSurface), and its Space, issue and pull request live in the
+// URL.
+
+const SECTIONS: { status: TodoStatus; label: string }[] = [
+  { status: "open", label: msg("To Do") },
+  { status: "doing", label: msg("In Progress") },
+  { status: "done", label: msg("Done") },
+]
+
+const PRIORITY_LABELS: Record<number, string> = {
+  1: msg("Highest"),
+  2: msg("High"),
+  3: msg("Medium"),
+  4: msg("Low"),
+  5: msg("Lowest"),
+}
+
+/** Files each to-do under its column, highest priority first, newest next. */
+export function groupTodos(items: readonly Todo[]): Record<TodoStatus, Todo[]> {
+  const out: Record<TodoStatus, Todo[]> = {
+    open: [],
+    doing: [],
+    done: [],
+    dropped: [],
+  }
+  for (const item of items) out[todoColumn(item.status)].push(item)
+  for (const column of Object.values(out)) {
+    column.sort(
+      (a, b) =>
+        (a.priority ?? 3) - (b.priority ?? 3) ||
+        (a.position ?? 0) - (b.position ?? 0)
+    )
+  }
+  return out
+}
+
+function dueLabel(dueAt: string | undefined): string {
+  if (!dueAt) return ""
+  const d = new Date(dueAt)
+  if (Number.isNaN(d.getTime())) return ""
+  // The backend resolves a due date to midnight in the user's own timezone
+  // ("by Friday" -> Friday 00:00 local), so it is shown in the viewer's zone.
+  // Formatting it in UTC put it on the previous day east of Greenwich.
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" })
+}
+
+const isIssueKey = (key: string) =>
+  /^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$/.test(key)
+
+export default function Todos() {
+  const [params, setParams] = useSearchParams()
+  const activeGraph = useActiveGraphState()
+  // A link names its Space, and an issue or pull request without one is
+  // personal. Otherwise the board is the active Space's.
+  const graph = () => {
+    if (params.space) return String(params.space)
+    if (params.issue || params.pull || activeGraph().status === "main")
+      return "main"
+    return activeGraph().kgID
+  }
+  const showBoard = () =>
+    setParams({
+      // Stay on the personal board while another Space is active.
+      space:
+        graph() === "main" && activeGraph().status !== "main"
+          ? "main"
+          : params.space || undefined,
+      issue: undefined,
+      pull: undefined,
+    })
+  // To-dos pressed again while this page shows one issue or another Space.
+  createEffect(
+    todoBoardRequests,
+    () => {
+      if (untrack(() => params.space || params.issue || params.pull))
+        setParams({ space: undefined, issue: undefined, pull: undefined })
+    },
+    { defer: true }
+  )
+  const issue = () => String(params.issue || "").toUpperCase()
+  const route = createMemo(() => ({
+    id: graph(),
+    issue: issue(),
+    pull:
+      graph() === "main" ? githubPullURL(String(params.pull || "")) : undefined,
+  }))
+  const picker = useAccessibleKnowledgeGraphs()
+  const spaces = createMemo(
+    () =>
+      queryData(picker)?.knowledgeGraphs.filter(
+        (g) => !g.isMain && todoSpaceSupported(g)
+      ) ?? []
+  )
+  const selected = () => spaces().find((g) => g.kgID === graph())
+  return (
+    <div class="mx-auto max-w-6xl px-3 py-5">
+      <label class="mb-2 flex items-center gap-3 px-1 text-sm font-medium">
+        <T>Space</T>
+        <select
+          class={selector}
+          value={graph()}
+          onChange={(e) =>
+            setParams({
+              space: e.currentTarget.value,
+              issue: undefined,
+              pull: undefined,
+            })
+          }
+        >
+          <option value="main">
+            <T>Personal</T>
+          </option>
+          <For each={spaces()} keyed={(g) => g.kgID}>
+            {(g) => (
+              <option value={g().kgID}>
+                {g().companyName ? g().companyName + " / " : ""}
+                {g().name || g().alias}
+              </option>
+            )}
+          </For>
+          <Show when={graph() !== "main" && !selected()}>
+            <option value={graph()} disabled>
+              <T>Unavailable Space</T>
+            </option>
+          </Show>
+        </select>
+      </label>
+      <Show
+        keyed
+        when={graph() === "main" || selected() ? route() : undefined}
+        fallback={
+          <p role="status">
+            <Show
+              when={
+                picker.isPending ||
+                (!graph() && activeGraph().status === "loading")
+              }
+              fallback={
+                <T>
+                  This Space is unavailable. Choose another Space or check your
+                  access.
+                </T>
+              }
+            >
+              <T>Loading…</T>
+            </Show>
+          </p>
+        }
+      >
+        {(target) => (
+          <Board
+            graph={target.id}
+            alias={selected()?.alias ?? ""}
+            issue={target.issue}
+            pull={target.pull}
+            onBack={showBoard}
+            writable={target.id === "main" || !!selected()?.canWrite}
+          />
+        )}
+      </Show>
+    </div>
+  )
+}
+const selector =
+  "h-11 min-w-0 max-w-full rounded-md border bg-background px-3 text-sm"
+function Board(props: {
+  alias: string
+  graph: string
+  writable: boolean
+  issue: string
+  pull?: string
+  onBack: () => void
+}) {
+  const t = useT()
+  const [offset, setOffset] = createSignal(0)
+  const board = useTodos(props.graph, offset, props.issue)
+  // A link whose key can't be a to-do's is missing without asking the server.
+  const malformed = !!props.issue && !isIssueKey(props.issue)
+  const single = useTodoIssue(props.graph, malformed ? "" : props.issue)
+  const todos = props.issue ? single : board
+  const [pull, setPull] = createSignal(props.pull)
+  const [project, setProject] = createSignal("")
+  const [newKey, setNewKey] = createSignal("")
+  const [settings, setSettings] = createSignal(false)
+  const [filter, setFilter] = createSignal("")
+  const [parent, setParent] = createSignal("")
+  const items = createMemo(() => {
+    if (todos.isError) return []
+    if (!props.issue) return queryData(board)?.items ?? []
+    const item = queryData(single)
+    if (!item || item.key !== props.issue) return []
+    if (
+      props.graph === "main"
+        ? item.kgId.startsWith("app_")
+        : item.kgId !== props.graph
+    )
+      return []
+    return [item]
+  })
+  const keys = createMemo(() =>
+    Array.from(new Set(items().map((i) => i.projectKey || "LIFE"))).sort()
+  )
+  const key = () =>
+    project() === "+" ? newKey().trim().toUpperCase() : project()
+  const valid = () => project() !== "+" || /^[A-Z][A-Z0-9]{1,9}$/.test(key())
+  const children = createMemo(() => {
+    const counts = new Map<string, number>()
+    for (const i of items())
+      if (i.parentId) counts.set(i.parentId, (counts.get(i.parentId) ?? 0) + 1)
+    return counts
+  })
+  const parents = createMemo(() =>
+    items().filter(
+      (i) =>
+        !i.parentId &&
+        i.status !== "dropped" &&
+        (!key() || (i.projectKey || "LIFE") === key())
+    )
+  )
+  const visible = createMemo(() =>
+    items().filter(
+      (i) =>
+        (!project() ||
+          project() === "+" ||
+          (i.projectKey || "LIFE") === project()) &&
+        [
+          i.key,
+          i.title,
+          i.notes,
+          i.source?.provider,
+          i.source?.author,
+          i.source && originalIssue(i.source)?.ref,
+        ]
+          .join(" ")
+          .toLowerCase()
+          .includes(filter().trim().toLowerCase())
+    )
+  )
+  const missing = () =>
+    !!props.issue &&
+    (malformed ||
+      (todos.isError
+        ? hasErrorStatus(todos.error, 404) || hasErrorStatus(todos.error, 403)
+        : todos.isSuccess && total() === 0))
+  const editable = () => props.writable && todos.isSuccess && !todos.isError
+  const parentItem = () => parents().find((i) => i.id === parent())
+  const create = useCreateTodo()
+  const update = useUpdateTodo()
+  const remove = useDeleteTodo()
+  // The same memory sheet About you opens from "See the memory".
+  const memoryViewer = useMemoryViewer()
+  const [draft, setDraft] = createSignal(
+    props.pull
+      ? t(msg("Follow up on {{pr}}"), {
+          pr: props.pull.replace("https://github.com/", ""),
+        })
+      : ""
+  )
+
+  const grouped = createMemo(() => groupTodos(visible()))
+  const total = createMemo(
+    () => grouped().open.length + grouped().doing.length + grouped().done.length
+  )
+
+  // "+" is the new project form, which doesn't filter the board.
+  const filtering = () =>
+    !!filter().trim() || (!!project() && project() !== "+")
+
+  const changePage = (delta: number) => {
+    setProject("")
+    setParent("")
+    setNewKey("")
+    setOffset(offset() + delta)
+  }
+  const add = async (event: SubmitEvent) => {
+    event.preventDefault()
+    const title = draft()
+    if (
+      !title.trim() ||
+      !editable() ||
+      !valid() ||
+      create.isPending ||
+      (parent() && !parentItem())
+    )
+      return
+    try {
+      const projectKey = key() || parentItem()?.projectKey
+      await create.mutate({
+        title,
+        ...(pull() ? { notes: pull() } : {}),
+        ...(projectKey ? { projectKey } : {}),
+        ...(props.graph === "main" ? {} : { graph: props.graph }),
+        ...(parent() ? { parentId: parent() } : {}),
+      })
+      if (project() === "+" && projectKey) setProject(projectKey)
+      if (offset() > 0) {
+        setParent("")
+        if (project() !== "+" && projectKey) setProject(projectKey)
+      }
+      setOffset(0)
+      setPull(undefined)
+      setFilter("")
+      setDraft("")
+    } catch {
+      // notifyError in the hook shows the reason; the draft is kept.
+    }
+  }
+
+  const setStatus = (item: Todo, status: TodoStatus) => {
+    void update.mutate({ id: item.id, patch: { status } }).catch(() => {})
+  }
+
+  return (
+    <div class="flex justify-center">
+      <Card class="w-full max-w-6xl">
+        <CardHeader>
+          <CardTitle class="flex items-center gap-2">
+            <Show
+              when={props.issue}
+              fallback={<TodoGlyph name="board" class="size-6 text-primary" />}
+            >
+              <TodoAction
+                icon="back"
+                label={t(msg("Back to board"))}
+                onClick={() => props.onBack()}
+              />
+            </Show>
+            <PageHeading class="text-lg font-semibold">
+              <T>To-dos</T>
+            </PageHeading>
+            <Show when={todos.isSuccess && !props.issue}>
+              <div class="ml-auto">
+                <TodoAction
+                  icon="settings"
+                  label={t(msg("Board settings"))}
+                  expanded={settings()}
+                  onClick={() => setSettings(!settings())}
+                />
+              </div>
+            </Show>
+          </CardTitle>
+          <Show
+            when={props.graph === "main" && queryData(board)?.extractionEnabled}
+          >
+            <p class="flex items-center gap-1 text-sm text-muted-foreground">
+              <TodoGlyph name="spark" class="size-4" />
+              <T>
+                Ditto adds to-dos it finds in what you write and save. Each one
+                shows the words it came from.
+              </T>
+            </p>
+          </Show>
+        </CardHeader>
+        <CardContent class="space-y-6">
+          <Show when={settings() && todos.isSuccess && !props.issue}>
+            <section
+              aria-label={t(msg("Board settings"))}
+              class="flex flex-wrap items-center gap-3 rounded-xl bg-muted/60 p-4"
+            >
+              <div>
+                <h2 class="text-sm font-medium">
+                  <T>Board settings</T>
+                </h2>
+                <p class="text-xs text-muted-foreground">
+                  <T>Download this board’s activity and comments as JSON.</T>
+                </p>
+              </div>
+              <TodoAudit graph={props.graph} />
+            </section>
+          </Show>
+          <Show when={!props.issue}>
+            <div class="flex flex-wrap items-center gap-2">
+              <select
+                aria-label={t(msg("Project"))}
+                class={selector}
+                value={project()}
+                onChange={(e) => {
+                  setProject(e.currentTarget.value)
+                  setParent("")
+                }}
+                disabled={create.isPending}
+              >
+                <option value="">
+                  <T>All projects</T>
+                </option>
+                <For each={keys()}>{(k) => <option value={k}>{k}</option>}</For>
+                <Show
+                  when={
+                    project() &&
+                    project() !== "+" &&
+                    !keys().includes(project())
+                  }
+                >
+                  <option value={project()}>{project()}</option>
+                </Show>
+                <Show when={editable()}>
+                  <option value="+">
+                    <T>New project…</T>
+                  </option>
+                </Show>
+              </select>
+              <Show when={project() === "+"}>
+                <Input
+                  class="w-36 uppercase"
+                  aria-label={t(msg("Project key"))}
+                  placeholder={t(msg("e.g. ENG"))}
+                  value={newKey()}
+                  onInput={(e) => setNewKey(e.currentTarget.value)}
+                  maxlength={10}
+                  disabled={create.isPending}
+                />
+                <p class="text-xs text-muted-foreground">
+                  <T>
+                    Use 2–10 letters or digits, starting with a letter. Add the
+                    first issue to create the project.
+                  </T>
+                </p>
+              </Show>
+              <Input
+                class="min-w-36 flex-1"
+                type="search"
+                aria-label={t(msg("Search to-dos"))}
+                placeholder={t(msg("Search issues, people or sources"))}
+                value={filter()}
+                onInput={(e) => setFilter(e.currentTarget.value)}
+              />
+            </div>
+            {/* Stays mounted so a changed count is announced. */}
+            <p class="sr-only" role="status" data-testid="todos-result-count">
+              <Show when={filtering() && todos.isSuccess && !todos.isError}>
+                <Plural n={total()} one="1 result" other="{n} results" />
+              </Show>
+            </p>
+            <Show when={!props.writable}>
+              <Badge variant="outline">
+                <T>Read only</T>
+              </Badge>
+            </Show>
+            <Show when={editable()}>
+              <Show when={pull()}>
+                <div class="flex items-center gap-2 text-sm">
+                  <a
+                    class="truncate rounded-md bg-muted px-3 py-2 hover:bg-accent"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    href={pull()}
+                  >
+                    {pull()}
+                  </a>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setPull(undefined)}
+                  >
+                    <T>Remove</T>
+                  </Button>
+                </div>
+              </Show>
+              <form class="flex flex-wrap items-center gap-2" onSubmit={add}>
+                <select
+                  class={selector + " max-w-56"}
+                  value={parent()}
+                  aria-label={t(msg("Parent epic"))}
+                  onChange={(e) => setParent(e.currentTarget.value)}
+                  disabled={create.isPending}
+                >
+                  <option value="">
+                    <T>No parent epic</T>
+                  </option>
+                  <For each={parents()} keyed={(i) => i.id}>
+                    {(i) => (
+                      <option value={i().id}>
+                        {i().key || "—"} · {i().title}
+                      </option>
+                    )}
+                  </For>
+                </select>
+                <label class="sr-only" for="todo-new">
+                  <T>New to-do</T>
+                </label>
+                <Input
+                  id="todo-new"
+                  class="min-w-36 flex-1"
+                  disabled={create.isPending}
+                  placeholder={t(msg("Add a to-do"))}
+                  value={draft()}
+                  onInput={(e) => {
+                    setDraft(e.currentTarget.value)
+                  }}
+                />
+                <Button
+                  type="submit"
+                  disabled={
+                    !draft().trim() ||
+                    create.isPending ||
+                    !valid() ||
+                    (!!parent() && !parentItem())
+                  }
+                >
+                  <T>Add</T>
+                </Button>
+              </form>
+            </Show>
+            <Show when={offset() > 0 || items().length >= todoPageSize}>
+              <div class="flex flex-wrap items-center gap-2 text-sm">
+                <Button
+                  variant="outline"
+                  disabled={!offset() || todos.isPending || create.isPending}
+                  onClick={() => changePage(-todoPageSize)}
+                >
+                  <T>Previous</T>
+                </Button>
+                <span>
+                  {t(msg("Page {{page}}"), {
+                    page: offset() / todoPageSize + 1,
+                  })}
+                </span>
+                <Button
+                  variant="outline"
+                  disabled={
+                    items().length < todoPageSize ||
+                    todos.isPending ||
+                    create.isPending
+                  }
+                  onClick={() => changePage(todoPageSize)}
+                >
+                  <T>Next</T>
+                </Button>
+                <span class="text-muted-foreground">
+                  <T>Search and projects apply to this page.</T>
+                </span>
+              </div>
+            </Show>
+          </Show>
+          <Show when={missing()}>
+            <p
+              class="text-sm text-muted-foreground"
+              role="status"
+              data-testid="todo-missing"
+            >
+              <T>
+                Couldn't open that to-do. It may have been moved or deleted.
+              </T>
+            </p>
+          </Show>
+
+          <Show when={todos.isError && !missing()}>
+            <div class="space-y-2" role="alert">
+              <p class="text-sm">
+                <T>Couldn't load your to-dos.</T>
+              </p>
+              <Button variant="outline" onClick={() => void todos.refetch()}>
+                <T>Try again</T>
+              </Button>
+            </div>
+          </Show>
+
+          <Show when={todos.isPending && !missing()}>
+            <p class="text-sm text-muted-foreground" aria-live="polite">
+              <T>Loading…</T>
+            </p>
+          </Show>
+
+          <Show when={todos.isSuccess && !props.issue && total() === 0}>
+            <p class="text-sm text-muted-foreground" data-testid="todos-empty">
+              <Show
+                when={filter() || project()}
+                fallback={<T>Nothing to do yet.</T>}
+              >
+                <T>No matches. Clear the search or choose another project.</T>
+              </Show>
+            </p>
+          </Show>
+
+          <Show when={total() > 0}>
+            <div
+              class={
+                props.issue
+                  ? "mx-auto max-w-2xl"
+                  : "grid w-full gap-4 md:grid-cols-3"
+              }
+            >
+              <For
+                each={
+                  props.issue
+                    ? SECTIONS.filter(
+                        (section) => grouped()[section.status].length
+                      )
+                    : SECTIONS
+                }
+              >
+                {(section) => (
+                  <section
+                    aria-labelledby={`todos-${section.status}`}
+                    data-testid={`todos-section-${section.status}`}
+                    class="min-w-0 rounded-2xl bg-muted/50 p-3"
+                  >
+                    <h2
+                      id={`todos-${section.status}`}
+                      class="mb-3 flex items-center gap-2 px-1 text-sm font-semibold"
+                    >
+                      <span
+                        aria-hidden="true"
+                        class={[
+                          "size-2 rounded-full",
+                          section.status === "done"
+                            ? "bg-emerald-500"
+                            : section.status === "doing"
+                              ? "bg-blue-500"
+                              : "bg-muted-foreground",
+                        ]}
+                      />
+                      {t(section.label)} ({grouped()[section.status].length})
+                    </h2>
+                    <ul class="space-y-2">
+                      <For
+                        each={grouped()[section.status]}
+                        keyed={(item) => item.id}
+                      >
+                        {(item) => (
+                          <TodoCard
+                            graph={props.graph}
+                            alias={props.alias}
+                            detail={!!props.issue}
+                            item={item()}
+                            writable={editable()}
+                            childrenCount={children().get(item().id) ?? 0}
+                            parentKey={
+                              item().parentId
+                                ? items().find((p) => p.id === item().parentId)
+                                    ?.key
+                                : undefined
+                            }
+                            openingSource={
+                              !!item().sourcePairId &&
+                              memoryViewer.isSourcePairLoading(
+                                item().sourcePairId ?? ""
+                              )
+                            }
+                            onViewSource={() => {
+                              const id = item().sourcePairId
+                              if (id)
+                                void memoryViewer.viewMemoryBySourcePairID(id)
+                            }}
+                            onStatus={(s) => setStatus(item(), s)}
+                            onDelete={() =>
+                              void remove
+                                .mutate({ id: item().id })
+                                .catch(() => {})
+                            }
+                          />
+                        )}
+                      </For>
+                    </ul>
+                  </section>
+                )}
+              </For>
+            </div>
+          </Show>
+        </CardContent>
+      </Card>
+    </div>
+  )
+}
+
+function LinkChip(props: {
+  link: TodoLink
+  writable: boolean
+  onRemove: () => void
+}) {
+  const t = useT()
+  return (
+    <span class="inline-flex max-w-full items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs">
+      <TodoGlyph name="link" class="size-4 shrink-0" />
+      <a
+        href={safeLinkHref(props.link.url)}
+        target="_blank"
+        rel="noopener noreferrer"
+        class="truncate rounded-md px-1 py-2 hover:bg-muted focus-visible:ring-2"
+        data-testid="todo-link"
+        data-provider={props.link.provider}
+      >
+        {linkLabel(props.link)}
+      </a>
+      <Show when={props.writable}>
+        <TodoAction
+          icon="remove"
+          label={t(msg("Remove link {{label}}"), {
+            label: linkLabel(props.link),
+          })}
+          onClick={props.onRemove}
+        />
+      </Show>
+    </span>
+  )
+}
+
+function TodoCard(props: {
+  alias: string
+  item: Todo
+  graph: string
+  detail: boolean
+  writable: boolean
+  childrenCount: number
+  parentKey?: string
+  openingSource: boolean
+  onStatus: (status: TodoStatus) => void
+  onDelete: () => void
+  onViewSource: () => void
+}) {
+  const t = useT()
+  const activeGraph = useActiveGraphState()
+  const addLink = useAddTodoLink()
+  const removeLink = useRemoveTodoLink()
+  const [expanded, setExpanded] = createSignal(props.detail)
+  const [linking, setLinking] = createSignal(false)
+  const [url, setUrl] = createSignal("")
+  const done = () => todoColumn(props.item.status) === "done"
+  const doing = () => todoColumn(props.item.status) === "doing"
+  const submitLink = async (event: SubmitEvent) => {
+    event.preventDefault()
+    const value = url().trim()
+    if (!value) return
+    try {
+      await addLink.mutate({ id: props.item.id, url: value })
+      setUrl("")
+      setLinking(false)
+    } catch {
+      // notifyError in the hook shows the reason; the URL is kept.
+    }
+  }
+  return (
+    <li
+      class="rounded-xl bg-background p-3 ring-1 ring-border/50 transition-shadow hover:shadow-sm"
+      data-testid="todo-row"
+    >
+      <div class="flex items-start gap-2">
+        <button
+          type="button"
+          role="checkbox"
+          disabled={!props.writable}
+          aria-checked={done() ? "true" : "false"}
+          aria-label={
+            done()
+              ? t(msg("Mark {{title}} as not done"), {
+                  title: props.item.title,
+                })
+              : t(msg("Mark {{title}} as done"), { title: props.item.title })
+          }
+          class="mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-ring sm:h-6 sm:w-6"
+          onClick={() => props.onStatus(done() ? "open" : "done")}
+        >
+          <TodoGlyph
+            name={done() ? "done" : doing() ? "doing" : "open"}
+            class={
+              done()
+                ? "size-5 text-emerald-600"
+                : doing()
+                  ? "size-5 text-blue-500"
+                  : "size-5 text-muted-foreground"
+            }
+          />
+        </button>
+        <div class="min-w-0 flex-1">
+          <div class="flex min-w-0 items-start gap-1">
+            <p
+              class={[
+                "flex-1 min-w-0 pt-0.5 text-sm font-medium wrap-anywhere",
+                { "text-muted-foreground line-through": done() },
+              ]}
+            >
+              {props.item.title}
+            </p>
+            <Show when={!props.detail}>
+              <div class="-mt-1.5 -mr-1.5">
+                <TodoAction
+                  icon={expanded() ? "collapse" : "expand"}
+                  expanded={expanded()}
+                  label={t(msg("Details for {{title}}"), {
+                    title: props.item.title,
+                  })}
+                  hint={
+                    expanded()
+                      ? t(msg("Collapse details"))
+                      : t(msg("Details and activity"))
+                  }
+                  onClick={() => setExpanded(!expanded())}
+                />
+              </div>
+            </Show>
+          </div>
+          <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <Show when={props.childrenCount}>
+              <Badge variant="secondary">
+                {t(msg("Epic · {{count}}"), { count: props.childrenCount })}
+              </Badge>
+            </Show>
+            <Show when={props.parentKey}>
+              <Badge variant="outline">
+                {t(msg("Part of {{key}}"), { key: props.parentKey ?? "" })}
+              </Badge>
+            </Show>
+            <Show when={props.item.key}>
+              <a
+                class="inline-flex items-center gap-1 rounded-md bg-muted/70 px-2 py-1 font-mono hover:bg-accent hover:text-foreground focus-visible:ring-2"
+                href={todoRoute(
+                  props.graph,
+                  props.item.key,
+                  activeGraph().alias
+                )}
+                data-testid="todo-key"
+              >
+                {props.item.key}
+                <TodoGlyph name="external" class="size-3" />
+              </a>
+            </Show>
+            <Show when={(props.item.priority ?? 3) !== 3}>
+              <span
+                class="inline-flex items-center gap-0.5"
+                data-testid="todo-priority"
+              >
+                <TodoGlyph
+                  class={
+                    props.item.priority < 3
+                      ? "size-4 text-destructive"
+                      : "size-4"
+                  }
+                  name={
+                    props.item.priority === 1
+                      ? "highest"
+                      : props.item.priority === 2
+                        ? "high"
+                        : props.item.priority === 4
+                          ? "low"
+                          : "lowest"
+                  }
+                />
+                {t(PRIORITY_LABELS[props.item.priority] ?? msg("Medium"))}
+              </span>
+            </Show>
+            <Show when={dueLabel(props.item.dueAt)}>
+              <Badge variant="outline">
+                {t(msg("Due {{date}}"), { date: dueLabel(props.item.dueAt) })}
+              </Badge>
+            </Show>
+            <Show when={expanded() && props.item.origin === "extracted"}>
+              <Badge variant="secondary">
+                <T>Found by Ditto</T>
+              </Badge>
+            </Show>
+          </div>
+          <Show when={expanded()}>
+            <Show when={props.item.source}>
+              {(source) => (
+                <SourceBadge source={source()} detail={props.detail} />
+              )}
+            </Show>
+            <Show when={(props.item.links ?? []).length > 0}>
+              <div class="mt-1 flex flex-wrap gap-1">
+                <For each={props.item.links ?? []} keyed={(link) => link.id}>
+                  {(link) => (
+                    <LinkChip
+                      link={link()}
+                      writable={props.writable}
+                      onRemove={() =>
+                        void removeLink
+                          .mutate({ id: props.item.id, linkId: link().id })
+                          .catch(() => {})
+                      }
+                    />
+                  )}
+                </For>
+              </div>
+            </Show>
+            <Show
+              when={props.item.origin === "extracted" && props.item.sourceText}
+            >
+              {/* Provenance the way About you shows it: what you said, then a
+                way to open the memory it came from. */}
+              <p class="mt-1 text-xs text-muted-foreground">
+                <q class="italic" data-testid="todo-source">
+                  {props.item.sourceText}
+                </q>
+                <Show when={props.item.sourcePairId}>
+                  <TodoAction
+                    icon="spark"
+                    label={t(msg("See the memory"))}
+                    disabled={props.openingSource}
+                    onClick={props.onViewSource}
+                  />
+                </Show>
+              </p>
+            </Show>
+            <Show when={props.item.notes}>
+              <div class="mt-1 whitespace-pre-wrap wrap-anywhere text-xs text-muted-foreground">
+                <Show
+                  when={/^https:\/\/github\.com\/[a-zA-Z0-9-]+\/[a-zA-Z0-9_.-]+\/pull\/[1-9]\d*$/.test(
+                    props.item.notes
+                  )}
+                  fallback={
+                    <SourceBody
+                      text={props.item.notes}
+                      source={props.item.source}
+                    />
+                  }
+                >
+                  <a
+                    class="inline-flex max-w-full rounded-lg bg-muted px-2 py-1 hover:bg-accent"
+                    href={props.item.notes}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {props.item.notes}
+                  </a>
+                </Show>
+              </div>
+            </Show>
+            <Show when={props.writable && linking()}>
+              <form class="mt-2 flex gap-1" onSubmit={submitLink}>
+                <label class="sr-only" for={`todo-link-${props.item.id}`}>
+                  <T>Link URL</T>
+                </label>
+                <Input
+                  id={`todo-link-${props.item.id}`}
+                  class="h-8 w-full text-xs"
+                  type="url"
+                  placeholder={t(msg("Paste an issue, PR or screenshot URL"))}
+                  value={url()}
+                  onInput={(e) => {
+                    setUrl(e.currentTarget.value)
+                  }}
+                />
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={!url().trim() || addLink.isPending}
+                >
+                  <T>Link</T>
+                </Button>
+              </form>
+            </Show>
+          </Show>
+        </div>
+      </div>
+      <Show when={expanded()}>
+        <Show when={props.writable}>
+          <div class="mt-3 flex flex-wrap items-center gap-1 border-t pt-2">
+            <IssueEditor item={props.item} />
+            <TodoAction
+              icon="link"
+              label={t(msg("Link {{title}} to an issue"), {
+                title: props.item.title,
+              })}
+              hint={t(msg("Add link"))}
+              expanded={linking()}
+              onClick={() => setLinking(!linking())}
+            />
+            <Show when={!done()}>
+              <TodoAction
+                icon={doing() ? "back" : "start"}
+                label={
+                  doing()
+                    ? t(msg("Move {{title}} back to To Do"), {
+                        title: props.item.title,
+                      })
+                    : t(msg("Start {{title}}"), { title: props.item.title })
+                }
+                hint={
+                  doing() ? t(msg("Move back to To Do")) : t(msg("Start work"))
+                }
+                onClick={() => props.onStatus(doing() ? "open" : "doing")}
+              />
+              <TodoAction
+                icon="remove"
+                label={t(msg("Mark {{title}} won't do"), {
+                  title: props.item.title,
+                })}
+                hint={t(msg("Won’t do"))}
+                onClick={() => props.onStatus("dropped")}
+              />
+            </Show>
+            <div class="ml-auto">
+              <TodoAction
+                icon="trash"
+                label={t(msg("Delete {{title}}"), { title: props.item.title })}
+                hint={t(msg("Delete issue"))}
+                onClick={props.onDelete}
+              />
+            </div>
+          </div>
+        </Show>
+        <Show when={props.writable && props.item.key}>
+          <CodeHandoff
+            graph={props.graph}
+            alias={props.alias}
+            issue={props.item.key}
+          />
+        </Show>
+        <Activity
+          graph={props.graph}
+          id={props.item.id}
+          writable={props.writable}
+        />
+      </Show>
+    </li>
+  )
+}
+
+function Activity(props: { graph: string; id: string; writable: boolean }) {
+  const history = useTodoHistory(props.id)
+  const { user } = useAuth()
+  const expectedUserID = user()?.uid
+  const comment = useCommentTodo()
+  const [draft, setDraft] = createSignal("")
+  const t = useT()
+  const post = async (e: SubmitEvent) => {
+    e.preventDefault()
+    if (
+      !expectedUserID ||
+      user()?.uid !== expectedUserID ||
+      !props.writable ||
+      !draft().trim() ||
+      comment.isPending
+    )
+      return
+    try {
+      await comment.mutate({ id: props.id, body: draft(), expectedUserID })
+      setDraft("")
+    } catch {
+      // The mutation reports the error and preserves the draft.
+    }
+  }
+  return (
+    <div class="mt-2 space-y-2 border-t pt-2 text-xs">
+      <Show when={history.isError}>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => void history.refetch()}
+        >
+          <T>Retry activity</T>
+        </Button>
+      </Show>
+      <Show when={history.isPending}>
+        <T>Loading…</T>
+      </Show>
+      <Show when={history.isSuccess}>
+        <ol class="max-h-96 space-y-3 overflow-y-auto">
+          <For each={[...(queryData(history)?.events ?? [])].reverse()}>
+            {(event) => (
+              <li class="wrap-anywhere">
+                <Show
+                  when={event.source}
+                  fallback={
+                    <>
+                      <div class="text-muted-foreground">
+                        <time datetime={event.at}>
+                          {new Date(event.at).toLocaleString()}
+                        </time>{" "}
+                        {event.actorUid}
+                      </div>
+                      <Show
+                        keyed
+                        when={
+                          event.field === "comment" &&
+                          props.graph.startsWith("app_") &&
+                          parseScreenshot(event.to)
+                        }
+                        fallback={
+                          <p class="whitespace-pre-wrap">
+                            {event.field === "comment"
+                              ? event.to
+                              : [event.field, event.from, event.to]
+                                  .filter(Boolean)
+                                  .join(" → ")}
+                          </p>
+                        }
+                      >
+                        {(artifactId) => (
+                          <ScreenshotPreview
+                            graph={props.graph}
+                            artifactId={artifactId}
+                          />
+                        )}
+                      </Show>
+                    </>
+                  }
+                >
+                  {(source) => (
+                    <ImportedEvent
+                      graph={props.graph}
+                      source={source()}
+                      body={event.to ?? ""}
+                      at={event.at}
+                    />
+                  )}
+                </Show>
+              </li>
+            )}
+          </For>
+        </ol>
+        <Show when={props.writable}>
+          <Show when={props.graph.startsWith("app_")}>
+            <ScreenshotUpload graph={props.graph} todoId={props.id} />
+          </Show>
+          <form class="space-y-1" onSubmit={post}>
+            <textarea
+              class="w-full rounded-md border p-2 text-sm"
+              placeholder={t(msg("Write a comment"))}
+              aria-label={t(msg("Comment"))}
+              value={draft()}
+              onInput={(e) => setDraft(e.currentTarget.value)}
+              disabled={comment.isPending}
+            />
+            <Button
+              size="sm"
+              type="submit"
+              disabled={comment.isPending || !draft().trim()}
+            >
+              <T>Comment</T>
+            </Button>
+          </form>
+        </Show>
+      </Show>
+    </div>
+  )
+}
+
+function IssueEditor(props: { item: Todo }) {
+  const t = useT()
+  const { user } = useAuth()
+  const expectedUserID = user()?.uid
+  const update = useUpdateTodo()
+  const [editing, setEditing] = createSignal(false)
+  const [title, setTitle] = createSignal("")
+  const [notes, setNotes] = createSignal("")
+  const [base, setBase] = createSignal({ id: "", title: "", notes: "" })
+  const begin = () => {
+    const { id, title, notes } = props.item
+    setBase({ id, title, notes })
+    setTitle(title)
+    setNotes(notes)
+    setEditing(true)
+  }
+  const conflict = () =>
+    base().id !== props.item.id ||
+    base().title !== props.item.title ||
+    base().notes !== props.item.notes
+  const changed = () => title() !== base().title || notes() !== base().notes
+  const save = async (event: SubmitEvent) => {
+    event.preventDefault()
+    if (
+      !expectedUserID ||
+      user()?.uid !== expectedUserID ||
+      conflict() ||
+      !changed() ||
+      !title().trim() ||
+      update.isPending
+    )
+      return
+    try {
+      await update.mutate({
+        id: base().id,
+        expectedUserID,
+        patch: {
+          ...(title() !== base().title ? { title: title() } : {}),
+          ...(notes() !== base().notes ? { notes: notes() } : {}),
+        },
+      })
+      setEditing(false)
+    } catch {
+      // The mutation reports the error. Keep both fields for retry.
+    }
+  }
+  return (
+    <Show
+      when={editing()}
+      fallback={
+        <TodoAction
+          icon="pencil"
+          label={t(msg("Edit details"))}
+          onClick={begin}
+        />
+      }
+    >
+      <form class="order-last mt-2 w-full space-y-2 text-sm" onSubmit={save}>
+        <label class="block">
+          <T>Issue title</T>
+          <textarea
+            class="block w-full rounded-md border p-2"
+            rows={2}
+            value={title()}
+            disabled={update.isPending}
+            onInput={(e) => setTitle(e.currentTarget.value)}
+          />
+        </label>
+        <label class="block">
+          <T>Description</T>
+          <textarea
+            class="block w-full rounded-md border p-2"
+            rows={6}
+            value={notes()}
+            disabled={update.isPending}
+            onInput={(e) => setNotes(e.currentTarget.value)}
+          />
+        </label>
+        <Show when={conflict()}>
+          <p role="alert">
+            <T>This issue changed. Copy your edits before reopening it.</T>
+          </p>
+        </Show>
+        <div class="flex gap-2">
+          <Button
+            size="sm"
+            type="submit"
+            disabled={
+              conflict() || !changed() || !title().trim() || update.isPending
+            }
+          >
+            <T>Save changes</T>
+          </Button>
+          <Button
+            size="sm"
+            type="button"
+            variant="secondary"
+            disabled={update.isPending}
+            onClick={() => setEditing(false)}
+          >
+            <T>Cancel</T>
+          </Button>
+        </div>
+      </form>
+    </Show>
+  )
+}

@@ -31,7 +31,7 @@ const BigFiveResults = (props: BigFiveResultsProps) => {
       case "low":
         return "bg-[var(--construction-red-light)] text-[var(--construction-red-text)] border-[var(--construction-red)]/20 shadow-sm"
       case "moderate":
-        return "bg-[var(--construction-gold-light)] text-[var(--construction-gold-text)] border-[var(--construction-gold)]/20 shadow-sm"
+        return "bg-[var(--construction-highlight-light)] text-[var(--construction-highlight-text)] border-[var(--construction-highlight)]/20 shadow-sm"
       case "high":
         return "bg-[var(--construction-green-light)] text-[var(--construction-green-text)] border-[var(--construction-green)]/20 shadow-sm"
       default:
@@ -44,7 +44,7 @@ const BigFiveResults = (props: BigFiveResultsProps) => {
       case "low":
         return "bg-[var(--construction-red)]"
       case "moderate":
-        return "bg-[var(--construction-gold)]"
+        return "bg-[var(--construction-highlight)]"
       case "high":
         return "bg-[var(--construction-green)]"
       default:

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep Discord sign-in moving on desktop",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Recover from Discord sign-in interruptions",
+          "description": "Ditto Desktop keeps your Discord session current when Discord updates your sign-in token. If a CAPTCHA or rate limit interrupts QR sign-in, clearer messages explain how to continue and when to retry."
+        }
+      ]
+    }
+  ]
+}

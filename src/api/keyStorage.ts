@@ -33,7 +33,22 @@ export const KeyStorageProvidersResponseSchema = z.object({
 
 export const KeyStorageStatusSchema = z.object({
   configured: z.boolean(),
+  /** Stable per-key id; absent on older backends. */
+  id: z.string().default(""),
   provider: z.string(),
+  /**
+   * Names the key within its provider. "" is the original key, so a caller
+   * who never labelled anything sees exactly what they saw before.
+   */
+  label: z.string().default(""),
+  /**
+   * Glob patterns over the model id deciding what this key may run. Empty
+   * allow means "anything this provider serves"; deny always wins. This is
+   * how a key borrowed for one model stays limited to it while your own key
+   * for the same provider refuses it.
+   */
+  modelAllow: z.array(z.string()).default([]),
+  modelDeny: z.array(z.string()).default([]),
   enabled: z.boolean(),
   keyHint: z.string().optional(),
   keyType: z.string().optional(),
@@ -49,7 +64,11 @@ export const KeyStorageListResponseSchema = z.object({
 
 export const UpsertUserKeySchema = z.object({
   provider: z.string(),
+  /** Omit for the provider's original key; set to add another alongside it. */
+  label: z.string().optional(),
   key: z.string(),
+  modelAllow: z.array(z.string()).optional(),
+  modelDeny: z.array(z.string()).optional(),
   enabled: z.boolean().optional(),
   keyType: z.string().optional(),
   metadata: z.unknown().optional(),
@@ -59,10 +78,25 @@ export const UpsertUserKeySchema = z.object({
 
 export const UpdateUserKeySchema = z.object({
   provider: z.string(),
+  label: z.string().optional(),
   enabled: z.boolean().optional(),
   keyType: z.string().optional(),
   metadata: z.unknown().optional(),
+  modelAllow: z.array(z.string()).optional(),
+  modelDeny: z.array(z.string()).optional(),
+  /**
+   * Replaces the allow/deny lists. Without it the stored rules are left
+   * alone, so a plain enable/disable cannot wipe them.
+   */
+  modelRules: z.boolean().optional(),
 })
+
+/** Addresses one stored key: its provider and label. */
+export const UserKeyRefSchema = z.object({
+  provider: z.string(),
+  label: z.string().optional(),
+})
+export type UserKeyRef = z.infer<typeof UserKeyRefSchema>
 
 export type KeyStorageProvider = z.infer<typeof KeyStorageProviderSchema>
 export type KeyStorageStatus = z.infer<typeof KeyStorageStatusSchema>
@@ -116,5 +150,18 @@ export function deleteUserKeys(
   return fetchDittoAPI("/api/v5/key-storage", KeyStorageListResponseSchema, {
     method: "DELETE",
     body: { providers },
+  })
+}
+
+/**
+ * Deletes specific labelled keys. `deleteUserKeys` stays the shorthand for a
+ * provider's original (unlabelled) key.
+ */
+export function deleteUserKeyRefs(
+  keys: UserKeyRef[]
+): Promise<Result<KeyStorageListResponse>> {
+  return fetchDittoAPI("/api/v5/key-storage", KeyStorageListResponseSchema, {
+    method: "DELETE",
+    body: { keys },
   })
 }

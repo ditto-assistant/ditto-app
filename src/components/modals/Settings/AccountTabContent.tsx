@@ -1,3 +1,6 @@
+import { queryData } from "@/lib/queryData"
+import { untrackedSettled } from "@/lib/untrackedQueryData"
+import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { useQueryClient } from "@tanstack/solid-query"
 import {
   Camera,
@@ -5,48 +8,83 @@ import {
   Edit3,
   ExternalLink,
   Link as LinkIcon,
+  Loader2,
   LogOut,
   Plus,
   Save,
   ShieldCheck,
   Trash2,
-  UserCircle,
   UserPlus,
   X,
-} from "lucide-solid"
-import { Component, createMemo, createSignal, For, Show } from "solid-js"
-import { createStore } from "solid-js/store"
-import { toast } from "sonner-solid"
+} from "@/components/shell/AppIcons"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  createUniqueId,
+  deep,
+  For,
+  onSettled,
+  Show,
+  snapshot,
+} from "solid-js"
+import { createStore } from "solid-js"
+import { toast } from "@/lib/toast"
+import { cn } from "@/lib/utils"
 import {
   AI_DATA_CONSENT_PRIVACY_POLICY_URL,
   AI_DATA_CONSENT_VERSION,
 } from "@/api/aiDataConsent"
 import { normalizeUserHandle, type ProfileLink, User } from "@/api/getUser"
-import { setDittoHandle, validateDittoHandle } from "@/api/handle"
+import {
+  HANDLE_MAX_LENGTH,
+  handleFromInput,
+  setDittoHandle,
+  validateDittoHandle,
+} from "@/api/handle"
 import {
   deleteProfileAvatar,
   updateProfileDetails,
   uploadProfileAvatar,
 } from "@/api/profile"
 import { updateUserName } from "@/api/updateUserName"
+import {
+  firstNameFromDisplayName,
+  lastNameFromDisplayName,
+} from "@/lib/displayName"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
+import {
+  SettingsGroup,
+  SettingsPage,
+  SettingsRow,
+} from "@/components/shell/SettingsPrimitives"
 import { SignInSecuritySection } from "@/components/modals/Settings/SignInSecuritySection"
+import { WalletKeysSection } from "@/components/modals/Settings/WalletKeysSection"
+import { ManagedWalletsSection } from "@/components/modals/Settings/ManagedWalletsSection"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { msg, T, useT, Var } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { usePersistentAvatarSrc } from "@/hooks/usePersistentAvatarSrc"
 import { userQueryKey, useUser } from "@/hooks/useUser"
 import { useUserAvatar } from "@/hooks/useUserAvatar"
+import { userAvatarSrc } from "@/lib/userAvatar"
 import { isNativeIOSPlatform } from "@/lib/platform"
+import { handleRefusalMessage, notifyError } from "@/lib/errors"
 import { getErrorMessage } from "@/types/errors"
 
 const MAX_PROFILE_DESCRIPTION_LENGTH = 280
+// Backend limit per name part (pkg/services/userapi/name.go,
+// maxUserNamePartRunes). maxlength counts UTF-16 units, which never lets more
+// than this many code points through.
+const MAX_NAME_PART_LENGTH = 255
+const namePartTooLong = (value: string) =>
+  [...value.trim()].length > MAX_NAME_PART_LENGTH
 const MAX_PROFILE_LINKS = 8
 const MAX_PROFILE_AVATAR_BYTES = 5 * 1024 * 1024
 const TERMS_OF_SERVICE_URL = "https://heyditto.ai/terms/"
@@ -77,12 +115,46 @@ const profileLinksEqual = (left: ProfileLink[], right: ProfileLink[]) =>
   JSON.stringify(cleanProfileLinks(right))
 
 const displayFirstName = (user: User, displayName: string | null | undefined) =>
-  user.firstName || displayName?.split(" ")[0] || ""
+  user.firstName || firstNameFromDisplayName(displayName)
 
 const displayLastName = (user: User, displayName: string | null | undefined) =>
-  user.lastName || displayName?.split(" ").slice(1).join(" ") || ""
+  user.lastName || lastNameFromDisplayName(displayName)
 
 const userHandle = (user: User) => user.handle || user.username || ""
+
+const SettingsAccountAvatar: Component<{
+  src?: string | null
+  label: string
+  class: string
+}> = (props) => {
+  const [failed, setFailed] = createSignal(false)
+  createEffect(
+    () => props.src,
+    () => {
+      setFailed(false)
+    }
+  )
+  return (
+    <Show
+      when={props.src && !failed()}
+      fallback={
+        <span
+          aria-hidden="true"
+          class={`${props.class} inline-flex items-center justify-center font-semibold text-muted-foreground`}
+        >
+          {props.label.trim().charAt(0).toUpperCase() || "D"}
+        </span>
+      }
+    >
+      <img
+        src={props.src || undefined}
+        alt=""
+        class={props.class}
+        onError={() => setFailed(true)}
+      />
+    </Show>
+  )
+}
 
 interface ProfileReadOnlyProps {
   user: User
@@ -96,69 +168,116 @@ const ProfileReadOnly: Component<ProfileReadOnlyProps> = (props) => {
   const hasProfileLinks = () => safeProfileLinks().length > 0
 
   return (
-    <div class="grid gap-4">
-      <div class="space-y-1">
-        <Label>
-          <T>Description</T>
-        </Label>
-        <p
-          class="whitespace-pre-wrap break-words text-sm leading-5 text-muted-foreground"
-          classList={{
-            italic: !props.user.profileDescription,
-          }}
-        >
-          {props.user.profileDescription || t(msg("No description"))}
-        </p>
-      </div>
-
-      <div class="space-y-1">
-        <Label class="flex items-center gap-2">
-          <LinkIcon class="h-4 w-4 text-muted-foreground" />
-          <T>Links</T>
-        </Label>
-        <Show
-          when={hasProfileLinks()}
-          fallback={
-            <p class="text-sm text-muted-foreground">
-              <T>No links</T>
-            </p>
-          }
-        >
-          <div class="flex flex-wrap gap-x-4 gap-y-2">
-            <For each={safeProfileLinks()}>
-              {(link) => (
-                <a
-                  href={link.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="inline-flex items-center gap-1 text-sm font-medium text-link hover:text-link/90"
-                >
-                  <span>{link.title}</span>
-                  <ExternalLink class="h-3 w-3" />
-                </a>
-              )}
-            </For>
-          </div>
-        </Show>
-      </div>
-    </div>
+    <>
+      <SettingsRow
+        title={<T>Description</T>}
+        description={
+          <span
+            data-profile-description
+            class={[
+              "whitespace-pre-wrap break-words",
+              {
+                italic: !props.user.profileDescription,
+              },
+            ]}
+          >
+            {props.user.profileDescription || t(msg("No description"))}
+          </span>
+        }
+      />
+      <SettingsRow
+        title={
+          <span class="flex items-center gap-2">
+            <LinkIcon class="h-4 w-4 text-muted-foreground" />
+            <T>Links</T>
+          </span>
+        }
+        description={
+          <Show when={hasProfileLinks()} fallback={<T>No links</T>}>
+            <span class="flex flex-wrap gap-x-4 gap-y-2">
+              <For each={safeProfileLinks()}>
+                {(link) => (
+                  <a
+                    href={link.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="inline-flex items-center gap-1 font-medium text-link hover:text-link/90"
+                  >
+                    <span>{link.title}</span>
+                    <ExternalLink class="h-3 w-3" />
+                  </a>
+                )}
+              </For>
+            </span>
+          </Show>
+        }
+      />
+    </>
   )
 }
 
 interface AccountEditFormProps {
+  autoFocus?: boolean
+  embedded?: boolean
   user: User & { uid: string }
   avatar: () => string | null
   currentAvatarURL: () => string | undefined
   authDisplayName: string | null
   onCancel: () => void
-  onLogout: () => void
   onSuccess: () => void
+  /** Called once the form has focused its first field on mount. */
+  onAutoFocused?: () => void
+}
+
+// Shown once a name part reaches the limit (typing stops there), or exceeds it
+// when an older saved name is longer than the backend now accepts.
+const nameLimitShown = (value: string) =>
+  [...value.trim()].length >= MAX_NAME_PART_LENGTH
+
+const NameLimitHint: Component<{ id: string; value: string }> = (props) => {
+  const t = useT()
+  return (
+    <Show when={nameLimitShown(props.value)}>
+      <p
+        id={props.id}
+        class={cn(
+          "text-xs",
+          namePartTooLong(props.value)
+            ? "text-destructive"
+            : "text-muted-foreground"
+        )}
+        data-testid="settings-name-limit"
+      >
+        {t(msg("Use {{max}} characters or fewer."), {
+          max: MAX_NAME_PART_LENGTH,
+        })}
+      </p>
+    </Show>
+  )
 }
 
 const AccountEditForm: Component<AccountEditFormProps> = (props) => {
   const t = useT()
   const queryClient = useQueryClient()
+  const firstNameId = createUniqueId()
+  const lastNameId = createUniqueId()
+  const firstNameHintId = createUniqueId()
+  const lastNameHintId = createUniqueId()
+  let firstNameInput: HTMLInputElement | undefined
+  let lastNameInput: HTMLInputElement | undefined
+  onSettled(() => {
+    if (props.autoFocus === false) return
+    firstNameInput?.focus({ preventScroll: true })
+    props.onAutoFocused?.()
+  })
   const [pending, setPending] = createSignal(false)
+  // Why the backend refused the last handle, shown under the field.
+  const [handleError, setHandleError] = createSignal("")
+  const handleErrorId = createUniqueId()
+  const descriptionCountId = createUniqueId()
+  // A successful field write advances the baseline without replacing the
+  // mounted form or overwriting other unsaved fields.
+  const [baseline, setBaseline] = createSignal(snapshot(props.user))
   const [profileForm, setProfileForm] = createStore<{
     firstName: string
     lastName: string
@@ -177,7 +296,52 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
   const descriptionLength = createMemo(
     () => [...profileForm.profileDescription].length
   )
-  const currentHandle = () => userHandle(props.user)
+  const descriptionTooLong = () =>
+    descriptionLength() > MAX_PROFILE_DESCRIPTION_LENGTH
+  const currentHandle = () => userHandle(baseline())
+  // Checked as the person types, against the same rule the backend applies.
+  // The saved handle is not re-judged, and an empty field is only a problem
+  // when it would clear a handle already claimed.
+  const handleValidation = createMemo(() => {
+    const handle = profileForm.handle.trim()
+    if (handle === currentHandle()) return ""
+    return handle || currentHandle() ? validateDittoHandle(handle, t) : ""
+  })
+  const handleMessage = () => handleError() || handleValidation()
+  // What a save would write, judged against the saved profile with the same
+  // rules saveProfile applies. An auth display name that prefills an empty
+  // backend name counts, because saving persists it.
+  const pendingChanges = createMemo(() => {
+    const saved = baseline()
+    return {
+      name:
+        profileForm.firstName.trim() !== (saved.firstName ?? "").trim() ||
+        profileForm.lastName.trim() !== (saved.lastName ?? "").trim(),
+      handle: profileForm.handle.trim() !== currentHandle(),
+      details:
+        profileForm.profileDescription !== saved.profileDescription ||
+        !profileLinksEqual(profileForm.profileLinks, saved.profileLinks),
+    }
+  })
+  const canSave = () => {
+    const changes = pendingChanges()
+    return changes.name || changes.handle || changes.details
+  }
+  // Whether the fields differ from what a reset would put back: the saved
+  // profile as the form first showed it.
+  const canReset = createMemo(() => {
+    const saved = baseline()
+    return (
+      profileForm.firstName.trim() !==
+        displayFirstName(saved, props.authDisplayName).trim() ||
+      profileForm.lastName.trim() !==
+        displayLastName(saved, props.authDisplayName).trim() ||
+      profileForm.handle.trim() !== currentHandle() ||
+      profileForm.profileDescription !== saved.profileDescription ||
+      !profileLinksEqual(profileForm.profileLinks, saved.profileLinks)
+    )
+  })
+  let handleInput: HTMLInputElement | undefined
   const canAddLink = () => profileForm.profileLinks.length < MAX_PROFILE_LINKS
 
   const updateCachedUser = (patch: Partial<User>) => {
@@ -187,26 +351,42 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
         ...patch,
       })
     )
+    setBaseline((current) => ({
+      ...normalizeUserHandle({ ...current, ...patch }),
+      uid: current.uid,
+    }))
   }
 
   const saveProfile = async (event: Event) => {
     event.preventDefault()
+    // Each save is a new attempt: an earlier refusal no longer describes it,
+    // whether this one fails for another reason or succeeds.
+    setHandleError("")
     const firstName = profileForm.firstName.trim()
     const lastName = profileForm.lastName.trim()
     const handle = profileForm.handle.trim()
     const profileLinks = cleanProfileLinks(profileForm.profileLinks)
+    const profileDescription = profileForm.profileDescription
 
-    if (!firstName || !lastName) {
-      toast.error(t(msg("Both first and last name are required")))
+    if (!firstName) {
+      toast.error(t(msg("First name is required")))
       return
     }
-    const handleValidationMessage =
-      handle || currentHandle() ? validateDittoHandle(handle) : ""
-    if (handleValidationMessage) {
-      toast.error(handleValidationMessage)
+    // The limit is already showing under the field; send the person there.
+    if (namePartTooLong(firstName)) {
+      firstNameInput?.focus()
       return
     }
-    if (descriptionLength() > MAX_PROFILE_DESCRIPTION_LENGTH) {
+    if (namePartTooLong(lastName)) {
+      lastNameInput?.focus()
+      return
+    }
+    // The reason is already showing under the field; send the person there.
+    if (handleValidation()) {
+      handleInput?.focus()
+      return
+    }
+    if (descriptionTooLong()) {
       toast.error(t(msg("Profile description is too long")))
       return
     }
@@ -221,13 +401,11 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
       return
     }
 
-    const nameChanged =
-      firstName !== displayFirstName(props.user, props.authDisplayName) ||
-      lastName !== displayLastName(props.user, props.authDisplayName)
-    const handleChanged = handle !== currentHandle()
-    const profileDetailsChanged =
-      profileForm.profileDescription !== props.user.profileDescription ||
-      !profileLinksEqual(profileLinks, props.user.profileLinks)
+    const {
+      name: nameChanged,
+      handle: handleChanged,
+      details: profileDetailsChanged,
+    } = pendingChanges()
 
     setPending(true)
     try {
@@ -239,32 +417,42 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
       if (nameChanged) {
         const result = await updateUserName({ firstName, lastName })
         if (result.err) {
-          toast.error(
-            t(msg("Failed to update name: {{error}}"), {
-              error: getErrorMessage(result.err),
-            })
-          )
+          notifyError(result.err, t, {
+            operation: t(msg("Couldn't update your name")),
+            where: "Settings › Profile",
+          })
           return
         }
+        updateCachedUser({ firstName, lastName })
       }
 
       if (handleChanged) {
         try {
           const response = await setDittoHandle(handle)
           savedHandle = response.handle
-        } catch (error) {
-          toast.error(
-            t(msg("Failed to update handle: {{error}}"), {
-              error: getErrorMessage(error),
+          updateCachedUser({ username: savedHandle, handle: savedHandle })
+          // Preserve any text entered while the request was pending.
+          if (profileForm.handle.trim() === handle)
+            setProfileForm((form) => {
+              form.handle = savedHandle
             })
-          )
+        } catch (error) {
+          // A refused handle is the person's to fix, so say why next to the
+          // field. Anything else is a fault: toast it with a reference.
+          const refusal = handleRefusalMessage(error, t)
+          if (refusal) setHandleError(refusal)
+          else
+            notifyError(error, t, {
+              operation: t(msg("Couldn't update your handle")),
+              where: "Settings › Profile",
+            })
           return
         }
       }
 
       if (profileDetailsChanged) {
         const result = await updateProfileDetails({
-          profileDescription: profileForm.profileDescription,
+          profileDescription,
           profileLinks,
         })
         if (result.err) {
@@ -275,76 +463,107 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
           )
           return
         }
+        updateCachedUser({ profileDescription, profileLinks })
       }
-
-      updateCachedUser({
-        firstName,
-        lastName,
-        username: savedHandle,
-        handle: savedHandle,
-        profileDescription: profileForm.profileDescription,
-        profileLinks,
-      })
       toast.success(
         nameChanged || handleChanged || profileDetailsChanged
           ? t(msg("Profile updated"))
           : t(msg("No profile changes to save"))
       )
       props.onSuccess()
+    } catch (error) {
+      toast.error(
+        t(msg("Unable to save remaining changes: {{error}}"), {
+          error: getErrorMessage(error),
+        })
+      )
     } finally {
       setPending(false)
     }
   }
 
   return (
-    <form onSubmit={saveProfile} class="space-y-5">
-      <div class="flex flex-wrap items-start justify-between gap-4">
-        <div class="flex min-w-0 flex-1 items-start gap-3">
-          <img
-            src={props.avatar() || undefined}
-            alt={t(msg("User avatar"))}
-            class="h-12 w-12 shrink-0 rounded-full bg-muted object-cover"
+    <form
+      onSubmit={saveProfile}
+      class={["space-y-5", { "studio-profile-form": !!props.embedded }]}
+    >
+      <div class="flex min-w-0 flex-wrap items-center gap-3">
+        <span class="shrink-0" hidden={props.embedded}>
+          <SettingsAccountAvatar
+            src={props.avatar()}
+            label={profileForm.firstName}
+            class="h-12 w-12 rounded-full bg-muted object-cover"
           />
-          <div class="min-w-0 space-y-3">
-            <div class="grid gap-3 sm:grid-cols-2">
-              <Input
-                name="firstName"
-                placeholder={t(msg("First name"))}
-                aria-label={t(msg("First name"))}
-                value={profileForm.firstName}
-                required
-                class="h-9"
-                onInput={(event) =>
-                  setProfileForm("firstName", event.currentTarget.value)
-                }
-              />
-              <Input
-                name="lastName"
-                placeholder={t(msg("Last name"))}
-                aria-label={t(msg("Last name"))}
-                value={profileForm.lastName}
-                required
-                class="h-9"
-                onInput={(event) =>
-                  setProfileForm("lastName", event.currentTarget.value)
-                }
-              />
-            </div>
-            <AvatarControls
-              user={props.user}
-              currentAvatarURL={props.currentAvatarURL}
-            />
-          </div>
+        </span>
+        <AvatarControls
+          user={props.user}
+          currentAvatarURL={props.currentAvatarURL}
+        />
+      </div>
+      <div class="grid min-w-0 gap-3 sm:grid-cols-2">
+        <div class="space-y-2">
+          <Label for={firstNameId}>
+            <T>First name</T>
+          </Label>
+          <Input
+            ref={(element) => {
+              firstNameInput = element
+            }}
+            id={firstNameId}
+            name="firstName"
+            autocomplete="given-name"
+            placeholder={t(msg("First name"))}
+            value={profileForm.firstName}
+            required
+            maxlength={MAX_NAME_PART_LENGTH}
+            aria-invalid={
+              namePartTooLong(profileForm.firstName) ? "true" : undefined
+            }
+            aria-describedby={
+              nameLimitShown(profileForm.firstName)
+                ? firstNameHintId
+                : undefined
+            }
+            class="h-9"
+            onInput={(event) => {
+              const value = event.currentTarget.value
+              setProfileForm((form) => {
+                form.firstName = value
+              })
+            }}
+          />
+          <NameLimitHint id={firstNameHintId} value={profileForm.firstName} />
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={props.onLogout}
-        >
-          <LogOut class="h-4 w-4" />
-          <T>Log Out</T>
-        </Button>
+        <div class="space-y-2">
+          <Label for={lastNameId}>
+            <T>Last name</T>
+          </Label>
+          <Input
+            ref={(element) => {
+              lastNameInput = element
+            }}
+            id={lastNameId}
+            name="lastName"
+            autocomplete="family-name"
+            placeholder={t(msg("Last name"))}
+            value={profileForm.lastName}
+            maxlength={MAX_NAME_PART_LENGTH}
+            aria-invalid={
+              namePartTooLong(profileForm.lastName) ? "true" : undefined
+            }
+            aria-describedby={
+              nameLimitShown(profileForm.lastName) ? lastNameHintId : undefined
+            }
+            class="h-9"
+            onInput={(event) => {
+              const value = event.currentTarget.value
+              setProfileForm((form) => {
+                form.lastName = value
+              })
+            }}
+          />
+          <NameLimitHint id={lastNameHintId} value={profileForm.lastName} />
+        </div>
       </div>
 
       <div class="border-t pt-4">
@@ -364,21 +583,51 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
               @
             </span>
             <Input
+              ref={(element) => {
+                handleInput = element
+              }}
               value={profileForm.handle}
-              onInput={(event) =>
-                setProfileForm("handle", event.currentTarget.value)
-              }
+              onInput={(event) => {
+                // Drop a typed "@" here so it never counts against the cap.
+                const value = handleFromInput(event.currentTarget.value)
+                if (value !== event.currentTarget.value)
+                  event.currentTarget.value = value
+                setProfileForm((form) => {
+                  form.handle = value
+                })
+                setHandleError("")
+              }}
               class="h-10 pl-7 font-mono"
+              maxlength={HANDLE_MAX_LENGTH}
+              aria-invalid={handleMessage() ? "true" : undefined}
+              aria-describedby={handleMessage() ? handleErrorId : undefined}
               autocapitalize="none"
               autocomplete="off"
               spellcheck={false}
+              name="handle"
               aria-label={t(msg("Ditto handle"))}
               placeholder={t(msg("yourname"))}
             />
           </div>
-          <p class="text-xs text-muted-foreground">
-            <T>Use 3-20 letters, numbers, or underscores.</T>
-          </p>
+          <Show
+            when={handleMessage()}
+            fallback={
+              <p class="text-xs text-muted-foreground">
+                <T>Use 3-20 letters, numbers, or underscores.</T>
+              </p>
+            }
+          >
+            {(message) => (
+              <p
+                id={handleErrorId}
+                role="alert"
+                class="text-xs text-destructive"
+                data-testid="settings-handle-error"
+              >
+                {message()}
+              </p>
+            )}
+          </Show>
         </div>
       </div>
 
@@ -389,11 +638,14 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
               <T>Description</T>
             </Label>
             <span
-              class="text-xs text-muted-foreground"
-              classList={{
-                "text-destructive":
-                  descriptionLength() > MAX_PROFILE_DESCRIPTION_LENGTH,
-              }}
+              id={descriptionCountId}
+              class={cn(
+                "text-xs",
+                descriptionTooLong()
+                  ? "text-destructive"
+                  : "text-muted-foreground"
+              )}
+              data-testid="settings-description-count"
             >
               {descriptionLength()}/{MAX_PROFILE_DESCRIPTION_LENGTH}
             </span>
@@ -401,11 +653,16 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
           <Textarea
             id="profile-description"
             value={profileForm.profileDescription}
-            maxLength={MAX_PROFILE_DESCRIPTION_LENGTH + 20}
+            maxlength={MAX_PROFILE_DESCRIPTION_LENGTH + 20}
             rows={3}
-            onInput={(event) =>
-              setProfileForm("profileDescription", event.currentTarget.value)
-            }
+            aria-invalid={descriptionTooLong() ? "true" : undefined}
+            aria-describedby={descriptionCountId}
+            onInput={(event) => {
+              const value = event.currentTarget.value
+              setProfileForm((form) => {
+                form.profileDescription = value
+              })
+            }}
           />
         </div>
 
@@ -421,10 +678,9 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
               size="sm"
               disabled={!canAddLink()}
               onClick={() =>
-                setProfileForm("profileLinks", [
-                  ...profileForm.profileLinks,
-                  emptyProfileLink(),
-                ])
+                setProfileForm((form) => {
+                  form.profileLinks.push(emptyProfileLink())
+                })
               }
             >
               <Plus class="h-4 w-4" />
@@ -439,29 +695,27 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
                     value={link.title}
                     placeholder={t(msg("Title"))}
                     aria-label={t(msg("Link {{n}} title"), { n: index() + 1 })}
-                    maxLength={80}
-                    onInput={(event) =>
-                      setProfileForm(
-                        "profileLinks",
-                        index(),
-                        "title",
-                        event.currentTarget.value
-                      )
-                    }
+                    maxlength={80}
+                    onInput={(event) => {
+                      const value = event.currentTarget.value
+                      const i = index()
+                      setProfileForm((form) => {
+                        form.profileLinks[i].title = value
+                      })
+                    }}
                   />
                   <Input
                     value={link.url}
                     placeholder="https://example.com"
                     aria-label={t(msg("Link {{n}} URL"), { n: index() + 1 })}
-                    inputMode="url"
-                    onInput={(event) =>
-                      setProfileForm(
-                        "profileLinks",
-                        index(),
-                        "url",
-                        event.currentTarget.value
-                      )
-                    }
+                    inputmode="url"
+                    onInput={(event) => {
+                      const value = event.currentTarget.value
+                      const i = index()
+                      setProfileForm((form) => {
+                        form.profileLinks[i].url = value
+                      })
+                    }}
                   />
                   <Button
                     type="button"
@@ -472,9 +726,9 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
                       n: index() + 1,
                     })}
                     onClick={() =>
-                      setProfileForm("profileLinks", (links) =>
-                        links.filter((_, linkIndex) => linkIndex !== index())
-                      )
+                      setProfileForm((form) => {
+                        form.profileLinks.splice(index(), 1)
+                      })
                     }
                   >
                     <X class="h-4 w-4" />
@@ -492,7 +746,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
       </div>
 
       <div class="flex flex-wrap gap-2">
-        <Button type="submit" size="sm" disabled={pending()}>
+        <Button type="submit" size="sm" disabled={pending() || !canSave()}>
           <Show
             when={pending()}
             fallback={
@@ -510,11 +764,13 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
           type="button"
           variant="outline"
           size="sm"
-          disabled={pending()}
+          disabled={pending() || (!!props.embedded && !canReset())}
           onClick={props.onCancel}
         >
           <X class="h-4 w-4" />
-          <T>Cancel</T>
+          <Show when={props.embedded} fallback={<T>Cancel</T>}>
+            <T>Reset changes</T>
+          </Show>
         </Button>
       </div>
     </form>
@@ -626,6 +882,7 @@ const AvatarControls: Component<AvatarControlsProps> = (props) => {
 }
 
 interface AccountTabContentProps {
+  accountOnly?: boolean
   onLogout: () => void
   onAddAccount?: () => void
 }
@@ -633,6 +890,129 @@ interface AccountTabContentProps {
 interface EditingProfile {
   user: User & { uid: string }
   authDisplayName: string | null
+}
+
+/** The Account overview's Edit profile action opens the form, not the hub. */
+export const AccountProfileEditor: Component<{
+  onClose?: () => void
+  embedded?: boolean
+}> = (props) => {
+  const { user: authUser } = useAuth()
+  const userQuery = useUser()
+  const authAvatar = useUserAvatar()
+  // Reset remounts the form and disables the button that had focus, which
+  // would drop keyboard and screen-reader users onto the page body. The
+  // remounted form takes focus on its first field instead (DITTO-3864).
+  const [focusAfterReset, setFocusAfterReset] = createSignal(false)
+  const currentProfile = createMemo(() => {
+    const profile = queryData(userQuery)
+    return profile === undefined ? undefined : deep(profile)
+  })
+  const editSnapshot = (): EditingProfile | null => {
+    const profile = currentProfile()
+    const auth = authUser()
+    return profile && auth
+      ? {
+          user: { ...profile, uid: auth.uid },
+          authDisplayName: auth.displayName,
+        }
+      : null
+  }
+  // The profile is usually cached by now, so the form can be there on the first
+  // frame. Waiting for the effect below showed "Loading profile…" and then
+  // pushed the rest of the page off the screen.
+  const [editingProfile, setEditingProfile] =
+    createSignal<EditingProfile | null>(untrackedSettled(editSnapshot) ?? null)
+  const avatarSource = createMemo(() =>
+    userAvatarSrc(currentProfile()?.avatarURL, authAvatar())
+  )
+  const avatar = usePersistentAvatarSrc(avatarSource)
+
+  // Take one edit snapshot. Background profile refetches must not replace a
+  // draft or unmount its focused input while the user is making changes.
+  createEffect(
+    () => ({ next: editSnapshot(), editing: editingProfile() }),
+    ({ next, editing }) => {
+      if (!editing && next) setEditingProfile(next)
+    }
+  )
+
+  return (
+    <div
+      class={[
+        "settings-panel-system",
+        {
+          "h-full min-h-0": !props.embedded,
+          "studio-profile-editor": !!props.embedded,
+        },
+      ]}
+    >
+      <div
+        class={
+          props.embedded
+            ? undefined
+            : "settings-surface-scroll native-bottom-reachability-scroll h-full min-h-0 overflow-auto"
+        }
+        data-settings-tab="general"
+      >
+        <SettingsPage>
+          <SettingsGroup title={<T>Public profile</T>}>
+            <div class="p-4">
+              <Show
+                when={editingProfile()}
+                keyed
+                fallback={
+                  <Show
+                    when={userQuery.isError}
+                    fallback={
+                      <p role="status">
+                        <T>Loading profile…</T>
+                      </p>
+                    }
+                  >
+                    <div class="space-y-3" role="alert">
+                      <p>
+                        <T>Profile could not be loaded.</T>
+                      </p>
+                      <Button
+                        variant="outline"
+                        onClick={() => void userQuery.refetch()}
+                      >
+                        <T>Try again</T>
+                      </Button>
+                    </div>
+                  </Show>
+                }
+              >
+                {(editing) => (
+                  <AccountEditForm
+                    user={editing.user}
+                    embedded={props.embedded}
+                    autoFocus={!props.embedded || focusAfterReset()}
+                    onAutoFocused={() => setFocusAfterReset(false)}
+                    avatar={avatar}
+                    currentAvatarURL={() =>
+                      userAvatarSrc(currentProfile()?.avatarURL)
+                    }
+                    authDisplayName={editing.authDisplayName}
+                    onCancel={() => {
+                      if (props.embedded) {
+                        setFocusAfterReset(true)
+                        setEditingProfile(null)
+                      } else props.onClose?.()
+                    }}
+                    onSuccess={() => {
+                      if (!props.embedded) props.onClose?.()
+                    }}
+                  />
+                )}
+              </Show>
+            </div>
+          </SettingsGroup>
+        </SettingsPage>
+      </div>
+    </div>
+  )
 }
 
 const AccountTabContent: Component<AccountTabContentProps> = (props) => {
@@ -650,8 +1030,17 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
   const authAvatar = useUserAvatar()
   const [editingProfile, setEditingProfile] =
     createSignal<EditingProfile | null>(null)
-  const user = () => (userQuery.isPending ? undefined : userQuery.data)
-  const userAvatarSource = createMemo(() => user()?.avatarURL || authAvatar())
+  const [accountAction, setAccountAction] = createSignal<{
+    accountID: string
+    kind: "switch" | "remove"
+  } | null>(null)
+  const [accountActionError, setAccountActionError] = createSignal<
+    string | null
+  >(null)
+  const user = () => queryData(userQuery)
+  const userAvatarSource = createMemo(() =>
+    userAvatarSrc(user()?.avatarURL, authAvatar())
+  )
   const userAvatar = usePersistentAvatarSrc(userAvatarSource)
   const username = () => user()?.handle || user()?.username || ""
   const showNativeIOSLegalLinks = isNativeIOSPlatform()
@@ -692,7 +1081,7 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
 
     setEditingProfile({
       user: {
-        ...profile,
+        ...snapshot(profile),
         uid: auth.uid,
       },
       authDisplayName: auth.displayName,
@@ -716,165 +1105,206 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
   }
 
   const handleSwitchAccount = async (accountID: string) => {
-    await switchAccount(accountID)
-    toast.success(t(msg("Switched account")))
+    if (
+      deferSurfaceLeave(() => {
+        void handleSwitchAccount(accountID)
+      })
+    )
+      return
+    setAccountAction({ accountID, kind: "switch" })
+    setAccountActionError(null)
+    try {
+      await switchAccount(accountID)
+      toast.success(t(msg("Switched account")))
+    } catch (error) {
+      const message = getErrorMessage(error)
+      setAccountActionError(message)
+      toast.error(t(msg("Unable to switch accounts: {{message}}"), { message }))
+    } finally {
+      setAccountAction(null)
+    }
   }
 
   const handleRemoveAccount = async (accountID: string) => {
-    await removeAccount(accountID)
-    toast.success(t(msg("Account removed")))
+    setAccountAction({ accountID, kind: "remove" })
+    setAccountActionError(null)
+    try {
+      await removeAccount(accountID)
+      toast.success(t(msg("Account removed")))
+    } catch (error) {
+      const message = getErrorMessage(error)
+      setAccountActionError(message)
+      toast.error(t(msg("Unable to remove account: {{message}}"), { message }))
+    } finally {
+      setAccountAction(null)
+    }
   }
 
   return (
-    <div class="mx-auto flex w-full max-w-5xl flex-col gap-4 p-4 md:p-6">
-      <Card class="gap-4 rounded-lg border bg-card/80 shadow-sm">
-        <CardHeader class="pb-0">
-          <CardTitle class="flex items-center gap-2 text-base">
-            <UserCircle class="h-4 w-4 text-muted-foreground" />
-            <T>Account</T>
-          </CardTitle>
-        </CardHeader>
-        <CardContent class="space-y-5">
+    <SettingsPage>
+      <SettingsGroup title={<T>Identity and sign-in</T>}>
+        <SettingsRow
+          class="settings-row-compact-action"
+          iconStyle="bare"
+          icon={
+            <SettingsAccountAvatar
+              src={userAvatar()}
+              label={displayName()}
+              class="h-10 w-10 rounded-full bg-muted object-cover"
+            />
+          }
+          title={displayName()}
+          description={authUser()?.email || user()?.email}
+          action={
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={props.onLogout}
+            >
+              <LogOut class="h-4 w-4" />
+              <T>Log Out</T>
+            </Button>
+          }
+        />
+      </SettingsGroup>
+
+      <SignInSecuritySection fallbackEmail={() => user()?.email} />
+      <WalletKeysSection />
+      <ManagedWalletsSection />
+
+      <SettingsGroup
+        title={<T>Signed-in accounts</T>}
+        description={
+          <T>Switch between saved Ditto accounts without signing out.</T>
+        }
+        action={
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void handleAddAccount()}
+          >
+            <UserPlus class="h-4 w-4" />
+            <T>Add account</T>
+          </Button>
+        }
+      >
+        <Show when={accountActionError()}>
+          {(error) => (
+            <SettingsRow
+              tone="warning"
+              role="alert"
+              title={<T>Account action failed</T>}
+              description={error()}
+            />
+          )}
+        </Show>
+        <For each={accountSessions()}>
+          {(account) => {
+            const isActive = () => account.id === activeAccountID()
+            return (
+              <SettingsRow
+                class={isActive() ? "bg-muted/30" : undefined}
+                iconStyle="bare"
+                icon={
+                  <SettingsAccountAvatar
+                    src={userAvatarSrc(account.photoURL)}
+                    label={accountInitial(account)}
+                    class="h-9 w-9 shrink-0 rounded-full bg-muted object-cover"
+                  />
+                }
+                title={accountLabel(account)}
+                description={account.email || account.uid}
+                action={
+                  <span class="flex items-center gap-1.5">
+                    <Show
+                      when={!isActive()}
+                      fallback={
+                        <Badge variant="outline" class="gap-1">
+                          <Check class="h-3 w-3" />
+                          <T>Current</T>
+                        </Badge>
+                      }
+                    >
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={accountAction() !== null}
+                        onClick={() => void handleSwitchAccount(account.id)}
+                        aria-label={t(msg("Switch to {{name}}"), {
+                          name: accountLabel(account),
+                        })}
+                      >
+                        <Show
+                          when={
+                            accountAction()?.accountID === account.id &&
+                            accountAction()?.kind === "switch"
+                          }
+                          fallback={<T>Switch</T>}
+                        >
+                          <Loader2 class="h-4 w-4 animate-spin" />
+                          <T>Switching</T>
+                        </Show>
+                      </Button>
+                    </Show>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      class="h-11 w-11 p-0"
+                      disabled={accountAction() !== null}
+                      onClick={() => void handleRemoveAccount(account.id)}
+                      aria-label={t(msg("Remove {{name}}"), {
+                        name: accountLabel(account),
+                      })}
+                    >
+                      <Show
+                        when={
+                          accountAction()?.accountID === account.id &&
+                          accountAction()?.kind === "remove"
+                        }
+                        fallback={<X class="h-4 w-4" />}
+                      >
+                        <Loader2 class="h-4 w-4 animate-spin" />
+                      </Show>
+                    </Button>
+                  </span>
+                }
+              />
+            )
+          }}
+        </For>
+      </SettingsGroup>
+
+      <Show when={!props.accountOnly}>
+        <SettingsGroup title={<T>Public profile</T>}>
           <Show
             when={editingProfile()}
             fallback={
-              <>
-                <div class="flex flex-wrap items-start justify-between gap-4">
-                  <div class="flex min-w-0 flex-1 items-start gap-3">
-                    <img
-                      src={userAvatar() || undefined}
-                      alt={t(msg("User avatar"))}
-                      class="h-12 w-12 shrink-0 rounded-full bg-muted object-cover"
+              <Show when={user()}>
+                {(profile) => (
+                  <>
+                    <SettingsRow
+                      title={<T>Ditto handle</T>}
+                      description={
+                        username()
+                          ? `@${username()}`
+                          : t(msg("Claim a public handle for shared files."))
+                      }
                     />
-                    <div class="min-w-0">
-                      <div class="flex items-center gap-2">
-                        <span class="truncate text-sm font-medium">
-                          {displayName()}
-                        </span>
-                      </div>
-                      <p class="truncate text-sm text-muted-foreground">
-                        {authUser()?.email || user()?.email}
-                      </p>
-                    </div>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={props.onLogout}
-                  >
-                    <LogOut class="h-4 w-4" />
-                    <T>Log Out</T>
-                  </Button>
-                </div>
-
-                <div class="border-t pt-4">
-                  <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-                    <p class="text-sm font-medium">
-                      <T>Signed in accounts</T>
-                    </p>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => void handleAddAccount()}
-                    >
-                      <UserPlus class="h-4 w-4" />
-                      <T>Add account</T>
-                    </Button>
-                  </div>
-                  <div class="space-y-2">
-                    <For each={accountSessions()}>
-                      {(account) => {
-                        const isActive = () => account.id === activeAccountID()
-                        return (
-                          <div
-                            class="flex items-center gap-2 rounded-md border border-border bg-background p-2"
-                            classList={{
-                              "border-primary/40 bg-primary/5": isActive(),
-                            }}
-                          >
-                            <button
-                              type="button"
-                              class="flex min-w-0 flex-1 items-center gap-3 rounded-md p-1 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                              onClick={() =>
-                                void handleSwitchAccount(account.id)
-                              }
-                              aria-current={isActive() ? "true" : undefined}
-                            >
-                              <Show
-                                when={account.photoURL}
-                                fallback={
-                                  <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold text-muted-foreground">
-                                    {accountInitial(account)}
-                                  </div>
-                                }
-                              >
-                                {(photoURL) => (
-                                  <img
-                                    src={photoURL()}
-                                    alt=""
-                                    class="h-9 w-9 shrink-0 rounded-full object-cover"
-                                  />
-                                )}
-                              </Show>
-                              <span class="min-w-0">
-                                <span class="block truncate text-sm font-medium text-foreground">
-                                  {accountLabel(account)}
-                                </span>
-                                <span class="block truncate text-xs text-muted-foreground">
-                                  {account.email || account.uid}
-                                </span>
-                              </span>
-                            </button>
-                            <Show when={isActive()}>
-                              <Badge
-                                variant="outline"
-                                class="hidden gap-1 sm:inline-flex"
-                              >
-                                <Check class="h-3 w-3" />
-                                <T>Current</T>
-                              </Badge>
-                            </Show>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              class="h-8 w-8 p-0"
-                              onClick={() =>
-                                void handleRemoveAccount(account.id)
-                              }
-                              aria-label={t(msg("Remove {{name}}"), {
-                                name: accountLabel(account),
-                              })}
-                            >
-                              <X class="h-4 w-4" />
-                            </Button>
-                          </div>
-                        )
-                      }}
-                    </For>
-                  </div>
-                </div>
-
-                <Show when={user()}>
-                  <div class="border-t pt-4">
-                    <p class="text-sm font-medium">
-                      <T>Ditto handle</T>
-                    </p>
-                    <p class="mt-1 text-base text-muted-foreground">
-                      {username()
-                        ? `@${username()}`
-                        : t(msg("Claim a public handle for shared files."))}
-                    </p>
-                  </div>
-                </Show>
-
-                <Show when={user()}>
-                  {(profile) => (
-                    <>
-                      <ProfileReadOnly user={profile()} />
-                      <div class="pt-1">
+                    <ProfileReadOnly user={profile()} />
+                    <SettingsRow
+                      class="settings-row-compact-action"
+                      title={<T>Edit your public profile</T>}
+                      description={
+                        <T>
+                          Change your name, avatar, handle, description, or
+                          links.
+                        </T>
+                      }
+                      action={
                         <Button
                           variant="default"
                           size="sm"
@@ -887,112 +1317,120 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
                           <Edit3 class="h-3.5 w-3.5" />
                           <T>Edit profile</T>
                         </Button>
-                      </div>
-                    </>
-                  )}
-                </Show>
-              </>
+                      }
+                    />
+                  </>
+                )}
+              </Show>
             }
           >
             {(editing) => (
-              <AccountEditForm
-                user={editing().user}
-                avatar={userAvatar}
-                currentAvatarURL={() => user()?.avatarURL}
-                authDisplayName={editing().authDisplayName}
-                onCancel={stopEditingProfile}
-                onLogout={props.onLogout}
-                onSuccess={stopEditingProfile}
-              />
+              <div class="p-4">
+                <AccountEditForm
+                  user={editing().user}
+                  avatar={userAvatar}
+                  currentAvatarURL={() => userAvatarSrc(user()?.avatarURL)}
+                  authDisplayName={editing().authDisplayName}
+                  onCancel={stopEditingProfile}
+                  onSuccess={stopEditingProfile}
+                />
+              </div>
             )}
           </Show>
+        </SettingsGroup>
+      </Show>
 
-          <div class="border-t pt-4">
-            <div class="mb-3 flex items-start justify-between gap-3">
-              <div>
-                <p class="flex items-center gap-2 text-sm font-medium">
-                  <ShieldCheck class="h-4 w-4 text-muted-foreground" />
-                  <T>AI data sharing</T>
-                </p>
-                <p class="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">
-                  <T>
-                    Required before Ditto sends messages, attachments, audio, or
-                    memory context to selected AI providers.
-                  </T>
-                </p>
-              </div>
-              <Show
-                when={!aiDataConsent.isLoading()}
-                fallback={<Skeleton class="h-6 w-20 rounded-md" />}
-              >
-                <Badge
-                  variant={aiDataConsent.hasAccepted() ? "success" : "outline"}
-                >
-                  {aiDataConsent.hasAccepted() ? (
-                    <T>Allowed</T>
-                  ) : (
-                    <T>Not allowed</T>
-                  )}
-                </Badge>
+      <SettingsGroup
+        title={
+          <span class="flex items-center gap-2">
+            <ShieldCheck class="h-4 w-4 text-muted-foreground" />
+            <T>AI data sharing</T>
+          </span>
+        }
+        description={
+          <T>
+            Required before Ditto sends messages, attachments, audio, or memory
+            context to selected AI providers.
+          </T>
+        }
+      >
+        <SettingsRow
+          title={<T>Provider consent</T>}
+          description={
+            <span class="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <span>
+                <T>
+                  Version <Var>{AI_DATA_CONSENT_VERSION}</Var>
+                </T>
+              </span>
+              <Show when={aiConsentAcceptedAt()}>
+                {(acceptedAt) => (
+                  <span>
+                    <T>
+                      Accepted <Var>{acceptedAt()}</Var>
+                    </T>
+                  </span>
+                )}
               </Show>
-            </div>
-            <div class="space-y-2 text-xs text-muted-foreground">
-              <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-                <span>
-                  <T>
-                    Version <Var>{AI_DATA_CONSENT_VERSION}</Var>
-                  </T>
-                </span>
-                <Show when={aiConsentAcceptedAt()}>
-                  {(acceptedAt) => (
-                    <span>
-                      <T>
-                        Accepted <Var>{acceptedAt()}</Var>
-                      </T>
-                    </span>
-                  )}
-                </Show>
-              </div>
-              <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-                <Show when={showNativeIOSLegalLinks}>
-                  <>
-                    <a
-                      href={TERMS_OF_SERVICE_URL}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="inline-flex items-center gap-1 font-medium text-link hover:text-link/90"
-                    >
-                      <T>Terms of Service</T>
-                      <ExternalLink class="h-3 w-3" />
-                    </a>
-                    <a
-                      href={APPLE_STANDARD_EULA_URL}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="inline-flex items-center gap-1 font-medium text-link hover:text-link/90"
-                    >
-                      <T>EULA</T>
-                      <ExternalLink class="h-3 w-3" />
-                    </a>
-                  </>
-                </Show>
-                <a
-                  href={AI_DATA_CONSENT_PRIVACY_POLICY_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="inline-flex items-center gap-1 font-medium text-link hover:text-link/90"
-                >
-                  <T>Privacy Policy</T>
-                  <ExternalLink class="h-3 w-3" />
-                </a>
-              </div>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      <SignInSecuritySection fallbackEmail={() => user()?.email} />
-    </div>
+            </span>
+          }
+          action={
+            <Show
+              when={!aiDataConsent.isLoading()}
+              fallback={<Skeleton class="h-6 w-20 rounded-md" />}
+            >
+              <Badge
+                variant={aiDataConsent.hasAccepted() ? "success" : "outline"}
+              >
+                {aiDataConsent.hasAccepted() ? (
+                  <T>Allowed</T>
+                ) : (
+                  <T>Not allowed</T>
+                )}
+              </Badge>
+            </Show>
+          }
+        />
+        <SettingsRow
+          title={<T>Legal and privacy</T>}
+          description={
+            <span class="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <Show when={showNativeIOSLegalLinks}>
+                <>
+                  <a
+                    href={TERMS_OF_SERVICE_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="inline-flex items-center gap-1 font-medium text-link hover:text-link/90"
+                  >
+                    <T>Terms of Service</T>
+                    <ExternalLink class="h-3 w-3" />
+                  </a>
+                  <a
+                    href={APPLE_STANDARD_EULA_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="inline-flex items-center gap-1 font-medium text-link hover:text-link/90"
+                  >
+                    <T>EULA</T>
+                    <ExternalLink class="h-3 w-3" />
+                  </a>
+                </>
+              </Show>
+              <a
+                href={AI_DATA_CONSENT_PRIVACY_POLICY_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex items-center gap-1 font-medium text-link hover:text-link/90"
+              >
+                <T>Privacy Policy</T>
+                <ExternalLink class="h-3 w-3" />
+              </a>
+            </span>
+          }
+        />
+      </SettingsGroup>
+    </SettingsPage>
   )
 }
 

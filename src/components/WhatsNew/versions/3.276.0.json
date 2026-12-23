@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Prepare Video Studio scenes before recording",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open a scene at its app route",
+          "description": "Set a route for a Video Studio scene and it opens before recording begins, keeping page loading out of the finished video."
+        }
+      ]
+    }
+  ]
+}

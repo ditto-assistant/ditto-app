@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Quicker agent selection",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See your agent selection right away",
+          "description": "Selecting an agent now highlights its row immediately, before its chat opens. If you choose another chat or navigate elsewhere in the meantime, Ditto opens the destination you chose instead."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Sign in",
+      "features": [
+        {
+          "type": "new",
+          "title": "Sign in with Microsoft",
+          "description": "When enabled for your Ditto app, you can use your Microsoft account to sign in on web, desktop, and mobile."
+        }
+      ]
+    }
+  ]
+}

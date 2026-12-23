@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Open conversations in Discord",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Continue a conversation in Discord",
+          "description": "From a local Discord chat in Ditto Desktop, choose Open in Discord to jump to the same conversation in the Discord app or web version."
+        }
+      ]
+    }
+  ]
+}

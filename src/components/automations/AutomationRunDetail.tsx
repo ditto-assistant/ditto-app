@@ -1,3 +1,9 @@
+import { ScheduledSourceNotice } from "@/components/automations/ScheduledSourceNotice"
+import { ScheduledRecall } from "./ScheduledRecall"
+import { DeviceRecall } from "./DeviceRecall"
+import MarkdownRenderer from "@/components/MarkdownRenderer"
+import { queryData } from "@/lib/queryData"
+import { modelRoutingSummary } from "@/lib/autoModel"
 import { ArrowLeft, Check, X } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import type { ProposedAction } from "@/api/automations"
@@ -5,6 +11,7 @@ import { AgentTurnEvent } from "./AgentTurnEvent"
 import { resolveDispatchedRunId } from "./dispatchedRunId"
 import { Button } from "@/components/ui/button"
 import { RecipeRunDetail } from "@/components/recipes/RecipeRunDetail"
+import { RunUnavailable } from "@/components/workflows/RunUnavailable"
 import Spinner from "@/components/ui/Spinner"
 import {
   useAutomationRunDetail,
@@ -12,6 +19,7 @@ import {
 } from "@/hooks/useAutomations"
 import { msg, T, useT, Var } from "@/i18n"
 import { fmtCost, fmtDateTime, StatusBadge } from "./automationsShared"
+import { triggerLabel } from "@/components/recipes/recipeLabels"
 
 /**
  * AutomationRunDetail makes a single run fully observable: terminal status,
@@ -29,9 +37,11 @@ export const AutomationRunDetail: Component<{
   // The action currently being resolved, so only its buttons disable (not all).
   const [resolvingId, setResolvingId] = createSignal<string | null>(null)
 
-  const run = () => (detail.isPending ? undefined : detail.data?.run)
-  const events = () => (detail.isPending ? [] : (detail.data?.events ?? []))
-  const actions = () => (detail.isPending ? [] : (detail.data?.actions ?? []))
+  const run = () => (detail.isPending ? undefined : queryData(detail)?.run)
+  const events = () =>
+    detail.isPending ? [] : (queryData(detail)?.events ?? [])
+  const actions = () =>
+    detail.isPending ? [] : (queryData(detail)?.actions ?? [])
   // A scheduled multi-step workflow's trigger run does no work itself: it
   // dispatches a workflow run and records "Dispatched recipe run <id>". Showing
   // that string was a dead end — the steps, output and cost all live on the
@@ -41,7 +51,7 @@ export const AutomationRunDetail: Component<{
   // before that column existed.
   const dispatchedRunId = createMemo<string | null>(() =>
     resolveDispatchedRunId(
-      detail.isPending ? undefined : detail.data?.run.recipeRunId,
+      detail.isPending ? undefined : queryData(detail)?.run.recipeRunId,
       events()
     )
   )
@@ -55,9 +65,9 @@ export const AutomationRunDetail: Component<{
 
   const act = (a: ProposedAction, apply: boolean) => {
     setResolvingId(a.id)
-    resolve.mutate(
-      { actionId: a.id, apply, runId: props.runId },
-      { onSettled: () => setResolvingId(null) }
+    void resolve.mutate({ actionId: a.id, apply, runId: props.runId }).then(
+      () => setResolvingId(null),
+      () => setResolvingId(null)
     )
   }
 
@@ -84,53 +94,37 @@ export const AutomationRunDetail: Component<{
               </Show>
             }
           >
-            <div class="flex flex-col items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-              <span>
-                <T>Couldn't load this run.</T>
-              </span>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => detail.refetch()}
-              >
-                <T>Retry</T>
-              </Button>
+            <div class="rounded-lg border border-destructive/40 bg-destructive/10 p-3">
+              <RunUnavailable
+                error={detail.error}
+                subject="run"
+                where="Workflows › scheduled run"
+                onRetry={() => void detail.refetch()}
+              />
             </div>
           </Show>
         }
       >
-        {/* Header: status + when */}
-        <div class="flex flex-wrap items-center gap-2">
-          <StatusBadge status={run()!.status} />
-          <span class="text-xs text-muted-foreground">
-            <T>
-              <Var>{run()!.trigger}</Var> · started{" "}
-              <Var>{fmtDateTime(run()!.startedAt)}</Var>
-            </T>
-            <Show when={run()!.finishedAt}>
-              {" · "}
+        {/* Header: status + when. A multi-step workflow's trigger run defers
+            to the dispatched run below, which carries its own status, timing
+            and cost — two headers for one run disagreed with each other. */}
+        <Show when={!dispatchedRunId()}>
+          <div class="flex flex-wrap items-center gap-2">
+            <StatusBadge status={run()!.status} />
+            <span class="text-xs text-muted-foreground">
+              {t(triggerLabel(run()!.trigger))} ·{" "}
               <T>
-                finished <Var>{fmtDateTime(run()!.finishedAt)}</Var>
+                started <Var>{fmtDateTime(run()!.startedAt)}</Var>
               </T>
-            </Show>
-          </span>
-        </div>
-
-        {/* Usage metrics */}
-        <div class="grid grid-cols-3 gap-2 text-sm">
-          <Metric
-            label={t(msg("Cost"))}
-            value={fmtCost(run()!.costMillicents)}
-          />
-          <Metric
-            label={t(msg("Input tokens"))}
-            value={run()!.inputTokens.toLocaleString()}
-          />
-          <Metric
-            label={t(msg("Output tokens"))}
-            value={run()!.outputTokens.toLocaleString()}
-          />
-        </div>
+              <Show when={run()!.finishedAt}>
+                {" · "}
+                <T>
+                  finished <Var>{fmtDateTime(run()!.finishedAt)}</Var>
+                </T>
+              </Show>
+            </span>
+          </div>
+        </Show>
 
         <Show when={run()!.errorMessage}>
           <div class="rounded-md border border-destructive/40 bg-destructive/10 p-2.5 text-sm text-destructive">
@@ -158,13 +152,38 @@ export const AutomationRunDetail: Component<{
                       </p>
                     </Show>
                     <div class="mt-2 flex gap-2">
-                      <Button
-                        size="sm"
-                        onClick={() => act(a, true)}
-                        disabled={resolvingId() === a.id}
+                      <Show
+                        when={
+                          a.summary ===
+                          "Waiting for a trusted device · " + a.toolName
+                        }
+                        fallback={
+                          <Button
+                            size="sm"
+                            onClick={() => act(a, true)}
+                            disabled={resolvingId() === a.id}
+                          >
+                            <Check size={14} /> <T>Apply</T>
+                          </Button>
+                        }
                       >
-                        <Check size={14} /> <T>Apply</T>
-                      </Button>
+                        <Show
+                          when={a.toolName === "search_memories"}
+                          fallback={
+                            <p>
+                              <T>
+                                This action needs a supported device. Cloud
+                                approval is unavailable.
+                              </T>
+                            </p>
+                          }
+                        >
+                          <DeviceRecall
+                            action={a}
+                            done={() => void detail.refetch()}
+                          />
+                        </Show>
+                      </Show>{" "}
                       <Button
                         size="sm"
                         variant="outline"
@@ -194,19 +213,40 @@ export const AutomationRunDetail: Component<{
                 <h4 class="mb-1 text-sm font-medium">
                   <T>Output</T>
                 </h4>
-                <pre class="max-h-64 overflow-auto whitespace-pre-wrap rounded-md border border-border bg-muted/40 p-3 text-sm">
-                  {run()!.output}
-                </pre>
+                <Show when={run()!.trigger === "scheduled"}>
+                  <ScheduledSourceNotice />
+                </Show>
+                <div class="text-base leading-relaxed wrap-anywhere">
+                  <MarkdownRenderer>{run()!.output}</MarkdownRenderer>
+                </div>
               </section>
             </Show>
           }
         >
-          <section>
-            <h4 class="mb-1 text-sm font-medium">
-              <T>Workflow run</T>
-            </h4>
-            <RecipeRunDetail runId={dispatchedRunId()!} />
-          </section>
+          {/* The dispatched run was recorded as "scheduled" because this run
+              fired it; say who actually started it. */}
+          <RecipeRunDetail
+            runId={dispatchedRunId()!}
+            trigger={run()!.trigger}
+          />
+        </Show>
+
+        <Show when={!dispatchedRunId()}>
+          {/* Usage metrics */}
+          <div class="grid grid-cols-3 gap-2 text-sm">
+            <Metric
+              label={t(msg("Cost"))}
+              value={fmtCost(run()!.costMillicents)}
+            />
+            <Metric
+              label={t(msg("Input tokens"))}
+              value={run()!.inputTokens.toLocaleString()}
+            />
+            <Metric
+              label={t(msg("Output tokens"))}
+              value={run()!.outputTokens.toLocaleString()}
+            />
+          </div>
         </Show>
 
         {/* Resolved actions (audit) */}
@@ -218,9 +258,20 @@ export const AutomationRunDetail: Component<{
             <div class="flex flex-col gap-1">
               <For each={resolved()}>
                 {(a) => (
-                  <div class="flex items-center justify-between gap-2 rounded border border-border px-2 py-1 text-xs">
-                    <span class="font-mono">{a.toolName}</span>
-                    <StatusBadge status={a.status} />
+                  <div class="rounded border border-border px-2 py-1 text-xs">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="font-mono">{a.toolName}</span>
+                      <StatusBadge status={a.status} />
+                    </div>
+                    <Show
+                      when={
+                        a.toolName === "search_memories" &&
+                        a.status === "applied" &&
+                        a.runId === props.runId
+                      }
+                    >
+                      <ScheduledRecall action={a} />
+                    </Show>
                   </div>
                 )}
               </For>
@@ -228,11 +279,11 @@ export const AutomationRunDetail: Component<{
           </section>
         </Show>
 
-        {/* Event timeline */}
-        <section>
-          <h4 class="mb-1 text-sm font-medium">
-            <T>Timeline</T>
-          </h4>
+        {/* Event timeline: raw events are for debugging, so collapsed. */}
+        <details>
+          <summary class="mb-1 cursor-pointer text-sm font-medium">
+            <T>Activity</T>
+          </summary>
           <Show
             when={events().length > 0}
             fallback={
@@ -254,7 +305,9 @@ export const AutomationRunDetail: Component<{
                         <span class="font-medium">{e.eventType}</span>
                         <Show when={e.payload}>
                           <span class="truncate text-muted-foreground">
-                            {JSON.stringify(e.payload)}
+                            {(e.eventType === "model_routing" &&
+                              modelRoutingSummary(e.payload, t)) ||
+                              JSON.stringify(e.payload)}
                           </span>
                         </Show>
                       </li>
@@ -269,7 +322,7 @@ export const AutomationRunDetail: Component<{
               </For>
             </ul>
           </Show>
-        </section>
+        </details>
       </Show>
     </div>
   )

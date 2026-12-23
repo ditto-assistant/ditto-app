@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -5,6 +6,7 @@ import NativeRevenueCatBillingCard from "./NativeRevenueCatBillingCard"
 
 type MockPurchasePlan = {
   billingPeriod: "monthly" | "yearly" | "other"
+  catalog?: "v5" | "legacy"
   currencyCode?: string
   description: string
   id: string
@@ -12,6 +14,7 @@ type MockPurchasePlan = {
   packageIdentifier: string
   packageType: string
   periodText: string
+  planKey?: "solo" | "pro"
   price: number
   pricePerMonthText?: string
   priceText: string
@@ -79,6 +82,7 @@ const mocks = vi.hoisted(() => ({
     isError: false,
     isLoading: false,
     isPending: false,
+    isSuccess: true,
   },
   customerInfoQuery: {
     data: {
@@ -95,6 +99,7 @@ const mocks = vi.hoisted(() => ({
     isError: false,
     isLoading: false,
     isPending: false,
+    isSuccess: true,
     refetch: vi.fn(),
   },
   creditPacksQuery: {
@@ -112,6 +117,7 @@ const mocks = vi.hoisted(() => ({
     isError: false,
     isLoading: false,
     isPending: false,
+    isSuccess: true,
   },
   creditProductsQuery: {
     data: [
@@ -127,6 +133,7 @@ const mocks = vi.hoisted(() => ({
     isError: false,
     isLoading: false,
     isPending: false,
+    isSuccess: true,
   },
   userQuery: {
     data: {
@@ -147,7 +154,54 @@ const mocks = vi.hoisted(() => ({
     },
     isLoading: false,
     isPending: false,
+    isSuccess: true,
     refetch: vi.fn(),
+  },
+  billingResourcesQuery: {
+    data: {
+      enabled: false,
+      status: "unavailable",
+      planVersion: "",
+      planKey: "",
+      planName: "",
+      paidSeats: 0,
+      periodStart: "",
+      periodEnd: "",
+      payerScope: "personal",
+      payerId: "user-1",
+      creditUnitsPerUSD: 1_000_000_000,
+      resources: [],
+      capacities: [],
+      wallet: {
+        balance: 0,
+        reserved: 0,
+        available: 0,
+        debt: 0,
+        overageEnabled: false,
+        spendingBudgetCreditUnits: 0,
+      },
+      features: {
+        review: false,
+        customDomains: false,
+        remoteControl: false,
+      },
+    },
+    isError: false,
+    isLoading: false,
+    isPending: false,
+    isSuccess: true,
+    refetch: vi.fn(() => Promise.resolve({ data: undefined })),
+  },
+  resourceBillingPlansQuery: {
+    data: {
+      enabled: false,
+      creditUnitsPerUSD: 1_000_000_000,
+      plans: [],
+    },
+    isError: false,
+    isLoading: false,
+    isPending: false,
+    isSuccess: true,
   },
   toast: {
     error: vi.fn(),
@@ -156,21 +210,35 @@ const mocks = vi.hoisted(() => ({
   },
 }))
 
-vi.mock("@tanstack/solid-query", () => ({
-  useQuery: (factory: () => { queryKey: unknown[] }) => {
-    const options = factory()
-    if (options.queryKey[0] === "revenuecat-customer-info") {
-      return mocks.customerInfoQuery
-    }
-    if (options.queryKey[0] === "creditPacks") return mocks.creditPacksQuery
-    if (options.queryKey[0] === "revenuecat-credit-products") {
-      return mocks.creditProductsQuery
-    }
-    return mocks.plansQuery
-  },
-}))
+vi.mock("@tanstack/solid-query", async (importOriginal) => {
+  const { QueryClient } =
+    await importOriginal<typeof import("@tanstack/solid-query")>()
+  // useResourceBilling subscribes to the cache, even when the observer
+  // provides the only result. Keep one empty cache for these observers.
+  const client = new QueryClient()
+  return {
+    useQueryClient: () => client,
+    useQuery: (factory: () => { queryKey: unknown[] }) => {
+      const options = factory()
+      if (options.queryKey[0] === "revenuecat-customer-info") {
+        return mocks.customerInfoQuery
+      }
+      if (options.queryKey[0] === "creditPacks") return mocks.creditPacksQuery
+      if (options.queryKey[0] === "revenuecat-credit-products") {
+        return mocks.creditProductsQuery
+      }
+      if (options.queryKey[0] === "billingResources") {
+        return mocks.billingResourcesQuery
+      }
+      if (options.queryKey[0] === "resourceBillingPlans") {
+        return mocks.resourceBillingPlansQuery
+      }
+      return mocks.plansQuery
+    },
+  }
+})
 
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: mocks.toast,
 }))
 
@@ -209,6 +277,9 @@ vi.mock("@/lib/nativeSubscriptionManagement", () => ({
 
 vi.mock("@/lib/revenueCatPurchases", () => ({
   getRevenueCatEntitlementId: () => "pro",
+  getRevenueCatOwnershipConflictMessage: () =>
+    "This Apple purchase is linked to another Ditto account. Sign in to the original Ditto account or contact support.",
+  getRevenueCatStoreName: () => "Apple",
   hasRevenueCatCancelledRenewal: mocks.hasRevenueCatCancelledRenewal,
   isRevenueCatOwnershipConflict: (error: unknown) => {
     const candidate = error as {
@@ -230,9 +301,24 @@ vi.mock("@/lib/revenueCatPurchases", () => ({
     mocks.preflightRevenueCatSubscriptionPurchase,
   purchaseRevenueCatCreditProduct: mocks.purchaseRevenueCatCreditProduct,
   purchaseRevenueCatPlan: mocks.purchaseRevenueCatPlan,
+  resolveActiveNativeV5Plan: () => null,
+  resolveNativeV5PlanKeyForProduct: () => undefined,
   REVENUECAT_OWNERSHIP_CONFLICT_MESSAGE:
     "This Apple purchase is linked to another Ditto account. Sign in to the original Ditto account or contact support.",
   restoreRevenueCatPurchases: mocks.restoreRevenueCatPurchases,
+  revenueCatProductIdsMatch: (left?: string | null, right?: string | null) => {
+    const a = left?.trim()
+    const b = right?.trim()
+    if (!a || !b) return false
+    if (a === b) return true
+    const aColon = a.indexOf(":")
+    const bColon = b.indexOf(":")
+    const aBase = aColon > 0 ? a.slice(0, aColon).trim() || null : null
+    const bBase = bColon > 0 ? b.slice(0, bColon).trim() || null : null
+    if (aBase && !bBase) return aBase === b
+    if (bBase && !aBase) return bBase === a
+    return false
+  },
   syncRevenueCatCustomerInfo: mocks.syncRevenueCatCustomerInfo,
 }))
 
@@ -359,17 +445,28 @@ describe("NativeRevenueCatBillingCard", () => {
       subscriptionStatus: "free",
     }
 
-    render(() => <NativeRevenueCatBillingCard embedded />)
+    const { container } = render(() => <NativeRevenueCatBillingCard embedded />)
 
+    expect(
+      screen.getByRole("region", { name: "Ditto billing" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("region", { name: "Subscription" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("region", { name: "Top up credits" })
+    ).toBeInTheDocument()
+    expect(container.querySelector('[data-slot="card"]')).toBeNull()
+    expect(screen.getByText("Status").closest(".settings-row")).not.toBeNull()
     expect(screen.getByText("Status")).toBeInTheDocument()
     expect(screen.getByText("Free")).toBeInTheDocument()
-    expect(screen.getAllByText("Tokens").length).toBeGreaterThan(0)
-    expect(screen.getByText("2.500B tokens")).toBeInTheDocument()
+    expect(screen.getAllByText("Credits").length).toBeGreaterThan(0)
+    expect(screen.getByText("2.500B credits")).toBeInTheDocument()
     expect(screen.getByText("Subscription")).toBeInTheDocument()
     expect(screen.getByText("Ditto Plus")).toBeInTheDocument()
     expect(screen.getByText("$9.99")).toBeInTheDocument()
-    expect(screen.getByText("Tokens/month")).toBeInTheDocument()
-    expect(screen.getByText("5.000B tokens")).toBeInTheDocument()
+    expect(screen.getByText("Credits/month")).toBeInTheDocument()
+    expect(screen.getByText("5.000B credits")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Monthly" })).toHaveAttribute(
       "aria-pressed",
       "true"
@@ -381,7 +478,7 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(screen.getByText("Top up credits")).toBeInTheDocument()
     expect(screen.getByText("Credit pack")).toBeInTheDocument()
     expect(screen.getByText("$4.99")).toBeInTheDocument()
-    expect(screen.getByText("10.000B tokens")).toBeInTheDocument()
+    expect(screen.getByText("10.000B credits")).toBeInTheDocument()
     expect(screen.queryByText("$10 credit pack")).not.toBeInTheDocument()
   })
 
@@ -396,6 +493,7 @@ describe("NativeRevenueCatBillingCard", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Subscribe with Apple/i })
     )
+    flush()
 
     await waitFor(() =>
       expect(mocks.toast.error).toHaveBeenCalledWith(
@@ -420,6 +518,7 @@ describe("NativeRevenueCatBillingCard", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Subscribe with Apple/i })
     )
+    flush()
 
     await waitFor(() =>
       expect(mocks.toast.error).toHaveBeenCalledWith(
@@ -445,6 +544,7 @@ describe("NativeRevenueCatBillingCard", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Subscribe with Apple/i })
     )
+    flush()
 
     await waitFor(() =>
       expect(mocks.toast.error).toHaveBeenCalledWith(
@@ -479,6 +579,7 @@ describe("NativeRevenueCatBillingCard", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Subscribe with Apple/i })
     )
+    flush()
 
     await waitFor(() =>
       expect(
@@ -491,7 +592,7 @@ describe("NativeRevenueCatBillingCard", () => {
     resolvePreflight?.()
 
     await waitFor(() =>
-      expect(mocks.refreshRevenueCatSubscription).toHaveBeenCalledOnce()
+      expect(mocks.refreshRevenueCatSubscription).toHaveBeenCalledTimes(2)
     )
     await waitFor(() =>
       expect(mocks.purchaseRevenueCatPlan).toHaveBeenCalledOnce()
@@ -518,6 +619,7 @@ describe("NativeRevenueCatBillingCard", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Subscribe with Apple/i })
     )
+    flush()
 
     await waitFor(() =>
       expect(mocks.toast.success).toHaveBeenCalledWith(
@@ -551,6 +653,7 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(screen.getAllByText("Current plan").length).toBeGreaterThan(0)
 
     fireEvent.click(screen.getByRole("button", { name: "Restore" }))
+    flush()
 
     await waitFor(() =>
       expect(mocks.toast.error).toHaveBeenCalledWith(
@@ -573,6 +676,7 @@ describe("NativeRevenueCatBillingCard", () => {
     render(() => <NativeRevenueCatBillingCard embedded />)
 
     fireEvent.click(screen.getByRole("button", { name: "Restore" }))
+    flush()
 
     await waitFor(() =>
       expect(mocks.toast.error).toHaveBeenCalledWith(
@@ -652,6 +756,7 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(screen.getByText("$12.99 CAD")).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "Yearly" }))
+    flush()
 
     expect(screen.getByText("$129.99 CAD")).toBeInTheDocument()
     expect(screen.getByText("$10.83 CAD / month")).toBeInTheDocument()
@@ -678,10 +783,10 @@ describe("NativeRevenueCatBillingCard", () => {
 
     expect(screen.getByText("Free")).toBeInTheDocument()
     expect(screen.getByText("Status - TestFlight")).toBeInTheDocument()
-    expect(screen.getByText("Spark Ditto - TestFlight")).toBeInTheDocument()
-    expect(screen.getAllByText("Tokens").length).toBeGreaterThan(0)
-    expect(screen.getByText("Test Tokens")).toBeInTheDocument()
-    expect(screen.getAllByText("5.000B tokens").length).toBeGreaterThan(0)
+    expect(screen.getByText("Ditto Plus - TestFlight")).toBeInTheDocument()
+    expect(screen.getAllByText("Credits").length).toBeGreaterThan(0)
+    expect(screen.getByText("Test Credits")).toBeInTheDocument()
+    expect(screen.getAllByText("5.000B credits").length).toBeGreaterThan(0)
     expect(screen.getByText("TestFlight purchase active")).toBeInTheDocument()
     expect(screen.getByText("Ditto Plus - Monthly")).toBeInTheDocument()
     expect(
@@ -696,11 +801,13 @@ describe("NativeRevenueCatBillingCard", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Cancel subscription/i })
     )
+    flush()
 
     expect(mocks.showNativeSubscriptionManagement).not.toHaveBeenCalled()
     expect(screen.getByText("Cancel subscription?")).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: /Continue to Apple/i }))
+    flush()
 
     await waitFor(() =>
       expect(mocks.showNativeSubscriptionManagement).toHaveBeenCalledOnce()
@@ -725,8 +832,8 @@ describe("NativeRevenueCatBillingCard", () => {
 
     expect(screen.getByText("Free")).toBeInTheDocument()
     expect(screen.queryByText("Status - TestFlight")).toBeNull()
-    expect(screen.queryByText("Spark Ditto - TestFlight")).toBeNull()
-    expect(screen.queryByText("Test Tokens")).toBeNull()
+    expect(screen.queryByText("Flex - TestFlight")).toBeNull()
+    expect(screen.queryByText("Test Credits")).toBeNull()
     expect(screen.queryByText("TestFlight purchase active")).toBeNull()
     expect(
       screen.getByRole("button", { name: /Subscribe with Apple/i })
@@ -754,10 +861,10 @@ describe("NativeRevenueCatBillingCard", () => {
 
     expect(screen.getByText("Status - TestFlight")).toBeInTheDocument()
     expect(screen.getByText("TestFlight")).toBeInTheDocument()
-    expect(screen.queryByText("Spark Ditto - TestFlight")).toBeNull()
+    expect(screen.queryByText("Flex - TestFlight")).toBeNull()
   })
 
-  it("shows top-up-only test tokens without locking subscription tiers", () => {
+  it("shows top-up-only test credits without locking subscription tiers", () => {
     mocks.userQuery.data = {
       balance: 0,
       cancelAtPeriodEnd: false,
@@ -778,8 +885,8 @@ describe("NativeRevenueCatBillingCard", () => {
 
     expect(screen.queryByText("Status - TestFlight")).toBeNull()
     expect(screen.queryByText("TestFlight purchase active")).toBeNull()
-    expect(screen.getByText("Test Tokens")).toBeInTheDocument()
-    expect(screen.getAllByText("10.000B tokens").length).toBeGreaterThan(0)
+    expect(screen.getByText("Test Credits")).toBeInTheDocument()
+    expect(screen.getAllByText("10.000B credits").length).toBeGreaterThan(0)
     expect(
       screen.getByRole("button", { name: /Subscribe with Apple/i })
     ).not.toBeDisabled()
@@ -814,12 +921,14 @@ describe("NativeRevenueCatBillingCard", () => {
     render(() => <NativeRevenueCatBillingCard embedded />)
 
     fireEvent.click(screen.getByRole("button", { name: "Yearly" }))
+    flush()
 
     const primaryAction = screen.getByRole("button", {
       name: /Schedule change/i,
     })
     expect(primaryAction).not.toBeDisabled()
     fireEvent.click(primaryAction)
+    flush()
 
     await waitFor(() =>
       expect(mocks.purchaseRevenueCatPlan).toHaveBeenCalledWith(
@@ -840,12 +949,13 @@ describe("NativeRevenueCatBillingCard", () => {
     render(() => <NativeRevenueCatBillingCard embedded />)
 
     fireEvent.click(screen.getByRole("button", { name: "Yearly" }))
+    flush()
 
     expect(screen.getByText("Ditto Plus Annual")).toBeInTheDocument()
     expect(screen.getByText("$99.99")).toBeInTheDocument()
     expect(screen.getByText("$8.33 / month")).toBeInTheDocument()
-    expect(screen.getByText("Tokens/year")).toBeInTheDocument()
-    expect(screen.getByText("50.000B tokens")).toBeInTheDocument()
+    expect(screen.getByText("Credits/year")).toBeInTheDocument()
+    expect(screen.getByText("50.000B credits")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Yearly" })).toHaveAttribute(
       "aria-pressed",
       "true"
@@ -889,12 +999,14 @@ describe("NativeRevenueCatBillingCard", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Cancel subscription/i })
     )
+    flush()
 
     expect(mocks.showNativeSubscriptionManagement).not.toHaveBeenCalled()
     expect(screen.getByText("Cancel subscription?")).toBeInTheDocument()
     expect(screen.getByText("Keep subscription")).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: /Continue to Apple/i }))
+    flush()
 
     await waitFor(() =>
       expect(mocks.showNativeSubscriptionManagement).toHaveBeenCalledOnce()
@@ -954,7 +1066,9 @@ describe("NativeRevenueCatBillingCard", () => {
     render(() => <NativeRevenueCatBillingCard embedded />)
 
     fireEvent.click(screen.getByRole("button", { name: "Yearly" }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: /Schedule change/i }))
+    flush()
 
     await waitFor(
       () =>
@@ -1014,7 +1128,9 @@ describe("NativeRevenueCatBillingCard", () => {
     render(() => <NativeRevenueCatBillingCard embedded />)
 
     fireEvent.click(screen.getByRole("button", { name: "Yearly" }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: /Schedule change/i }))
+    flush()
 
     await waitFor(
       () =>
@@ -1038,6 +1154,7 @@ describe("NativeRevenueCatBillingCard", () => {
     ).toBe(true)
 
     fireEvent.click(screen.getByRole("button", { name: "Monthly" }))
+    flush()
 
     expect(screen.getByText("Ending")).toBeInTheDocument()
     expect(screen.queryByText("Current")).toBeNull()
@@ -1089,7 +1206,9 @@ describe("NativeRevenueCatBillingCard", () => {
     render(() => <NativeRevenueCatBillingCard embedded />)
 
     fireEvent.click(screen.getByRole("button", { name: "Yearly" }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: /Schedule change/i }))
+    flush()
 
     await waitFor(
       () =>
@@ -1208,16 +1327,19 @@ describe("NativeRevenueCatBillingCard", () => {
     render(() => <NativeRevenueCatBillingCard embedded />)
 
     fireEvent.click(screen.getByRole("button", { name: "Yearly" }))
+    flush()
     fireEvent.click(
       screen.getByRole("button", {
-        name: /Tier 1 Spark Ditto Annual/i,
+        name: /Legacy tier 1 Spark Ditto/i,
       })
     )
+    flush()
     const primaryAction = screen.getByRole("button", {
       name: /Schedule downgrade/i,
     })
     expect(primaryAction).not.toBeDisabled()
     fireEvent.click(primaryAction)
+    flush()
 
     await waitFor(
       () =>
@@ -1245,7 +1367,7 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(screen.getAllByText("Subscription ending").length).toBeGreaterThan(0)
   })
 
-  it("retries purchase confirmation until TestFlight tokens appear from refresh", async () => {
+  it("retries purchase confirmation until TestFlight credits appear from refresh", async () => {
     mocks.userQuery.data = {
       balance: 0,
       cancelAtPeriodEnd: false,
@@ -1276,6 +1398,7 @@ describe("NativeRevenueCatBillingCard", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Subscribe with Apple/i })
     )
+    flush()
 
     await waitFor(
       () =>
@@ -1284,8 +1407,8 @@ describe("NativeRevenueCatBillingCard", () => {
         ),
       { timeout: 7000 }
     )
-    expect(screen.getByText("Test Tokens")).toBeInTheDocument()
-    expect(screen.getAllByText("5.000B tokens").length).toBeGreaterThan(0)
+    expect(screen.getByText("Test Credits")).toBeInTheDocument()
+    expect(screen.getAllByText("5.000B credits").length).toBeGreaterThan(0)
     expect(mocks.purchaseRevenueCatPlan).toHaveBeenCalledOnce()
     expect(mocks.syncRevenueCatCustomerInfo).toHaveBeenCalledWith(
       "user-1",
@@ -1295,7 +1418,7 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(mocks.refreshRevenueCatSubscription).toHaveBeenCalledTimes(3)
   })
 
-  it("updates displayed TestFlight tokens after a top-up when subscription patch is stale", async () => {
+  it("updates displayed TestFlight credits after a top-up when subscription patch is stale", async () => {
     mocks.userQuery.data = {
       balance: 0,
       cancelAtPeriodEnd: false,
@@ -1340,24 +1463,26 @@ describe("NativeRevenueCatBillingCard", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Subscribe with Apple/i })
     )
+    flush()
 
     await waitFor(() =>
       expect(mocks.toast.success).toHaveBeenCalledWith(
         "TestFlight purchase verified"
       )
     )
-    expect(screen.getByText("Test Tokens")).toBeInTheDocument()
-    expect(screen.getAllByText("5.000B tokens").length).toBeGreaterThan(0)
+    expect(screen.getByText("Test Credits")).toBeInTheDocument()
+    expect(screen.getAllByText("5.000B credits").length).toBeGreaterThan(0)
     mocks.preflightRevenueCatSubscriptionPurchase.mockClear()
 
     fireEvent.click(
       screen.getByRole("button", { name: /Purchase with Apple/i })
     )
+    flush()
 
     await waitFor(() =>
       expect(mocks.toast.success).toHaveBeenCalledWith("Credits added")
     )
-    expect(screen.getAllByText("15.000B tokens").length).toBeGreaterThan(0)
+    expect(screen.getAllByText("15.000B credits").length).toBeGreaterThan(0)
     expect(mocks.preflightRevenueCatSubscriptionPurchase).not.toHaveBeenCalled()
   })
 
@@ -1395,6 +1520,7 @@ describe("NativeRevenueCatBillingCard", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Subscribe with Apple/i })
     )
+    flush()
 
     await waitFor(() =>
       expect(mocks.toast.success).toHaveBeenCalledWith(
@@ -1449,7 +1575,9 @@ describe("NativeRevenueCatBillingCard", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Cancel subscription/i })
     )
+    flush()
     fireEvent.click(screen.getByRole("button", { name: /Continue to Apple/i }))
+    flush()
 
     await waitFor(() =>
       expect(mocks.syncRevenueCatCustomerInfo).toHaveBeenCalledWith(
@@ -1533,6 +1661,7 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(primaryAction).not.toBeDisabled()
 
     fireEvent.click(primaryAction)
+    flush()
 
     await waitFor(() =>
       expect(mocks.purchaseRevenueCatPlan).toHaveBeenCalledWith(

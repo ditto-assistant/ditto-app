@@ -9,6 +9,7 @@ import { registerSubscriptionRoutes } from "./routes/subscriptions"
 import { registerPromptRoutes } from "./routes/prompt"
 import { registerMiscRoutes } from "./routes/misc"
 import { registerArtifactRoutes } from "./routes/artifacts"
+import { registerSearchHistoryRoutes } from "./routes/searchHistory"
 import type { Scenario } from "./scenarios/_schema"
 
 // Register all routes
@@ -22,6 +23,7 @@ registerSubscriptionRoutes()
 registerPromptRoutes()
 registerMiscRoutes()
 registerArtifactRoutes()
+registerSearchHistoryRoutes()
 
 // Load scenario
 const scenarioName = process.env.SCENARIO ?? "college-student"

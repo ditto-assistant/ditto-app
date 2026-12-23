@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Follow agent handoffs in chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See the conversation after you approve a handoff",
+          "description": "When agent-to-agent messaging is available, approving a request opens a thread beneath the asking turn. Expand it to read the request and reply, check the reply status, or open the conversation that received the message."
+        }
+      ]
+    }
+  ]
+}

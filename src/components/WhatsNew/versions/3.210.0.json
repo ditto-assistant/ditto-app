@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Finish Discord sign-in on desktop",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Complete CAPTCHA checks during QR sign-in",
+          "description": "If Discord asks for a CAPTCHA while you connect an account with a QR code, complete the check in Ditto Desktop to continue signing in."
+        }
+      ]
+    }
+  ]
+}

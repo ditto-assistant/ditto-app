@@ -5,7 +5,6 @@ import {
   createMemo,
   createSignal,
   For,
-  onCleanup,
   Show,
 } from "solid-js"
 import {
@@ -32,6 +31,7 @@ import {
   useCreateAgentTransfer,
 } from "@/hooks/useChatAgents"
 import { msg, T, useT, Var } from "@/i18n"
+import { queryData } from "@/lib/queryData"
 import { cn } from "@/lib/utils"
 
 /** A chosen recipient: a handle from search, or one of the user's own accounts. */
@@ -47,7 +47,7 @@ const SEARCH_DEBOUNCE_MS = 250
 /**
  * "Transfer to another account…": offers an agent to another user, picked by
  * handle search or from the accounts signed in to this app's account
- * switcher. Nothing changes until they accept in their own Ditto; while the
+ * switcher. Nothing changes until they accept in their Ditto account; while the
  * offer is pending the dialog shows it with a Cancel button.
  */
 export const TransferAgentDialog: Component<{
@@ -70,31 +70,37 @@ export const TransferAgentDialog: Component<{
 
   // Handle search, debounced; an "@" prefix is stripped so users can paste a
   // handle as written. Emails are deliberately not searched.
-  createEffect(() => {
-    const term = query().trim().replace(/^@/, "")
-    if (recipient() && `@${recipient()!.label}` === query().trim()) return
-    if (term.length < SEARCH_MIN_CHARS || term.includes("@")) {
-      setResults([])
-      setSearching(false)
-      return
-    }
-    setSearching(true)
-    let cancelled = false
-    const timer = setTimeout(async () => {
-      try {
-        const users = await searchUsers(term)
-        if (!cancelled) setResults(users.filter((u) => u.username))
-      } catch {
-        if (!cancelled) setResults([])
-      } finally {
-        if (!cancelled) setSearching(false)
+  createEffect(
+    () => ({ text: query().trim(), chosen: recipient() }),
+    ({ text, chosen }) => {
+      const term = text.replace(/^@/, "")
+      if (chosen && (chosen.label === text || `@${chosen.label}` === text)) {
+        setSearching(false)
+        return
       }
-    }, SEARCH_DEBOUNCE_MS)
-    onCleanup(() => {
-      cancelled = true
-      clearTimeout(timer)
-    })
-  })
+      if (term.length < SEARCH_MIN_CHARS || term.includes("@")) {
+        setResults([])
+        setSearching(false)
+        return
+      }
+      setSearching(true)
+      let cancelled = false
+      const timer = setTimeout(async () => {
+        try {
+          const users = await searchUsers(term)
+          if (!cancelled) setResults(users.filter((u) => u.username))
+        } catch {
+          if (!cancelled) setResults([])
+        } finally {
+          if (!cancelled) setSearching(false)
+        }
+      }, SEARCH_DEBOUNCE_MS)
+      return () => {
+        cancelled = true
+        clearTimeout(timer)
+      }
+    }
+  )
 
   const pickHandle = (user: FriendUser) => {
     const handle = user.username ?? ""
@@ -130,22 +136,20 @@ export const TransferAgentDialog: Component<{
       t(msg("Main Agent")),
       t(msg("Untitled agent"))
     )
-  const pending = createMemo<AgentTransfer | null>(() =>
-    pendingQuery.isPending ? null : (pendingQuery.data ?? null)
+  const pending = createMemo<AgentTransfer | null>(
+    () => queryData(pendingQuery) ?? null
   )
 
   const send = () => {
     const value = effectiveTarget()
     if (!value || create.isPending) return
-    create.mutate(
-      { agentId: props.agent.id, input: { target: value }, kg: kg() },
-      {
-        onSuccess: () => {
-          setQuery("")
-          setRecipient(null)
-        },
-      }
-    )
+    create
+      .mutate({ agentId: props.agent.id, input: { target: value }, kg: kg() })
+      .then(() => {
+        setQuery("")
+        setRecipient(null)
+      })
+      .catch(() => {})
   }
   const cancelPending = () => {
     if (cancel.isPending) return
@@ -163,10 +167,10 @@ export const TransferAgentDialog: Component<{
           </DialogTitle>
           <DialogDescription>
             <T>
-              The recipient approves the transfer in their own Ditto; nothing
-              changes until they do. On approval the agent, its threads,
-              memories, sessions and connections move into their Main memory and
-              you lose access to it.
+              The recipient approves the transfer in their Ditto account;
+              nothing changes until they do. On approval the agent, its threads,
+              memories, sessions and connections move into their personal Space
+              and you lose access to it.
             </T>
           </DialogDescription>
         </DialogHeader>
@@ -200,7 +204,7 @@ export const TransferAgentDialog: Component<{
                       }
                     }}
                     aria-autocomplete="list"
-                    aria-expanded={results().length > 0}
+                    aria-expanded={results().length > 0 ? "true" : "false"}
                     aria-controls={`transfer-agent-results-${props.agent.id}`}
                   />
                   <Show when={searching()}>
@@ -265,7 +269,7 @@ export const TransferAgentDialog: Component<{
                                 ? "border-primary bg-primary/10 text-foreground"
                                 : "border-border text-muted-foreground"
                             )}
-                            aria-pressed={active()}
+                            aria-pressed={active() ? "true" : "false"}
                             title={account.email ?? account.uid}
                             onClick={() => pickAccount(account.uid, label)}
                           >
@@ -282,7 +286,7 @@ export const TransferAgentDialog: Component<{
           }
         >
           {(transfer) => (
-            <div class="space-y-1 rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
+            <div role="status" class="feedback-callout space-y-1">
               <p class="font-medium">
                 <T>
                   Waiting for @
@@ -324,7 +328,6 @@ export const TransferAgentDialog: Component<{
           >
             <Button
               variant="outline"
-              class="border-destructive/50 text-destructive hover:bg-destructive/10 hover:text-destructive"
               disabled={cancel.isPending}
               onClick={cancelPending}
             >

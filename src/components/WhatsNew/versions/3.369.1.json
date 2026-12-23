@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Navigate Notifications with your keyboard",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep focus in the full Notifications view",
+          "description": "When you open the full Notifications view, keyboard focus now moves to its selected tab. Choosing Done returns focus to the notifications button when needed, making it easier to continue navigating."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Create and review videos in Video Studio",
+      "features": [
+        {
+          "type": "new",
+          "title": "Follow a video from brief to finished cut",
+          "description": "When Video Studio is available, start a video from a project and hand its brief to a chat for storyboard approval. Track local jobs, preview the finished video with captions, review quality checks, and deliver it to your Library."
+        },
+        {
+          "type": "new",
+          "title": "Prepare portrait and square video versions",
+          "description": "Video Studio's video tools can reframe a finished cut for portrait or square formats, adapt captions to the frame, and create cover images for sharing."
+        }
+      ]
+    }
+  ]
+}

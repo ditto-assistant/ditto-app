@@ -1,4 +1,5 @@
 import {
+  type Query,
   type QueryOptions,
   useQuery,
   UseQueryResult,
@@ -6,6 +7,7 @@ import {
 import { Accessor } from "solid-js"
 import { z, ZodType } from "zod"
 import { useAuth } from "@/hooks/useAuth"
+import { isTerminalPollError } from "@/types/errors"
 import { fetchDittoAPIOrThrow } from "./fetchDittoAPI"
 
 /**
@@ -15,14 +17,24 @@ import { fetchDittoAPIOrThrow } from "./fetchDittoAPI"
 interface QueryOptionsPassthrough<TData> {
   staleTime?: number
   gcTime?: number
+  initialData?: TData
+  initialDataUpdatedAt?: number
   placeholderData?: QueryOptions<
     TData,
     Error,
     TData,
     readonly unknown[]
   >["placeholderData"]
-  refetchOnWindowFocus?: boolean
-  refetchOnMount?: boolean | "always"
+  /** As TanStack: a function decides per focus from the cached query. */
+  refetchOnWindowFocus?:
+    | boolean
+    | "always"
+    | ((query: Query<any, any, any, any>) => boolean | "always")
+  /** As TanStack: a function decides per mount from the cached query. */
+  refetchOnMount?:
+    | boolean
+    | "always"
+    | ((query: Query<any, any, any, any>) => boolean | "always")
   // Supports the TanStack function form so a query can gate its own polling on
   // its latest data (e.g. stop polling once a workflow reaches a terminal state).
   refetchInterval?: QueryOptions<
@@ -31,7 +43,7 @@ interface QueryOptionsPassthrough<TData> {
     TData,
     readonly unknown[]
   >["refetchInterval"]
-  retry?: boolean | number
+  retry?: boolean | number | ((failureCount: number, error: Error) => boolean)
   retryDelay?: number | ((attemptIndex: number) => number)
 }
 
@@ -157,8 +169,12 @@ export function useDittoQuery<
 
   // Default requiresAuth to true
   const requiresAuth = options.requiresAuth !== false
+  // When `fallback` swallows a terminal 4xx inside `queryFn`, TanStack records
+  // a successful fetch (`error === null`). Remember the failing key so
+  // `refetchInterval` still halts until a non-terminal fetch succeeds.
+  let terminalFallbackKey: string | null = null
 
-  return useQuery<TData, Error>(() => {
+  return useQuery<TData, Error, TData, readonly unknown[]>(() => {
     const queryUser = authUser()
     const userId = queryUser?.uid
 
@@ -194,6 +210,8 @@ export function useDittoQuery<
         ? options.url(requiresAuth ? (userId ?? "") : "")
         : options.url
 
+    const serializedKey = JSON.stringify(queryKey)
+
     return {
       queryKey,
       queryFn: async ({ signal }): Promise<TData> => {
@@ -208,6 +226,9 @@ export function useDittoQuery<
                 ? options.body()
                 : options.body,
           })
+          if (terminalFallbackKey === serializedKey) {
+            terminalFallbackKey = null
+          }
 
           // TanStack Query disallows undefined — use fallback when API returns 204 No Content
           if (data === undefined && options.fallback !== undefined) {
@@ -219,6 +240,9 @@ export function useDittoQuery<
         } catch (error) {
           // Return fallback if provided
           if (options.fallback !== undefined) {
+            terminalFallbackKey = isTerminalPollError(error)
+              ? serializedKey
+              : null
             return options.fallback
           }
           throw error
@@ -227,11 +251,42 @@ export function useDittoQuery<
       enabled,
       staleTime: options.staleTime,
       gcTime: options.gcTime,
+      // TanStack accepts `undefined` here as the ordinary no-initial-data case,
+      // but its overload cannot express that optional pass-through cleanly.
+      initialData: options.initialData as TData,
+      initialDataUpdatedAt: options.initialDataUpdatedAt,
       placeholderData: options.placeholderData,
       refetchOnWindowFocus: options.refetchOnWindowFocus,
       refetchOnMount: options.refetchOnMount,
-      refetchInterval: options.refetchInterval,
-      retry: options.retry,
+      refetchInterval:
+        options.refetchInterval !== undefined &&
+        options.refetchInterval !== false
+          ? (query) => {
+              if (
+                isTerminalPollError(query.state.error) ||
+                (terminalFallbackKey !== null &&
+                  terminalFallbackKey === JSON.stringify(query.queryKey))
+              ) {
+                return false
+              }
+              return typeof options.refetchInterval === "function"
+                ? options.refetchInterval(query)
+                : options.refetchInterval
+            }
+          : options.refetchInterval,
+      ...(options.retry !== undefined
+        ? {
+            retry:
+              typeof options.retry === "number"
+                ? (failureCount: number, error: Error) =>
+                    !isTerminalPollError(error) &&
+                    failureCount < (options.retry as number)
+                : options.retry === true
+                  ? (_failureCount: number, error: Error) =>
+                      !isTerminalPollError(error)
+                  : options.retry,
+          }
+        : {}),
       retryDelay: options.retryDelay,
     }
   })

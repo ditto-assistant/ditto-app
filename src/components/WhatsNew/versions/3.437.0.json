@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use your local coding setup",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Route coding tasks through CLIProxy",
+          "description": "When a supported CLIProxy is ready on your computer, Ditto can detect it and use it to run coding tasks. Your task can use the coding tools and models configured in your local CLIProxy."
+        }
+      ]
+    }
+  ]
+}

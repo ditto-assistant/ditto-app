@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connected apps",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See linked Google services in your account",
+          "description": "Your account now lists the Google services connected to Ditto, matching the services shown in connection management."
+        }
+      ]
+    }
+  ]
+}

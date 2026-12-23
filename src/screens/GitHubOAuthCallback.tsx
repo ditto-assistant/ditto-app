@@ -1,5 +1,6 @@
-import { createSignal, onCleanup, onMount } from "solid-js"
+import { createSignal, onSettled, Show } from "solid-js"
 import { msg, useT } from "@/i18n"
+import { resolveOAuthReturnUrl } from "@/lib/desktopOAuthReturn"
 import {
   createGitHubCallbackMessage,
   createGitHubCallbackReadyMessage,
@@ -17,8 +18,9 @@ import {
 export default function GitHubOAuthCallback() {
   const t = useT()
   const [message, setMessage] = createSignal(t(msg("Connecting GitHub...")))
+  const [returnURL, setReturnURL] = createSignal("")
 
-  onMount(() => {
+  onSettled(() => {
     const callback = createGitHubCallbackMessage(window.location.search)
 
     if (typeof BroadcastChannel !== "undefined") {
@@ -48,28 +50,45 @@ export default function GitHubOAuthCallback() {
       }
 
       window.addEventListener("message", handleTargetMessage)
-      onCleanup(() => {
-        window.removeEventListener("message", handleTargetMessage)
-      })
       // Preserve the existing same-origin return path for already-open clients.
       // Cross-origin openers cannot receive this message and use the handshake.
       opener.postMessage(callback, window.location.origin)
       opener.postMessage(createGitHubCallbackReadyMessage(), "*")
       setMessage(t(msg("Returning to Ditto...")))
-      return
+      return () => {
+        window.removeEventListener("message", handleTargetMessage)
+      }
     }
 
     setMessage(t(msg("Returning to Ditto...")))
-    window.location.href = createGitHubNativeCallbackURL(window.location.search)
+    const targetURL = resolveOAuthReturnUrl({
+      hostedCallbackUrl: window.location.href,
+      nativeMobileUrl: createGitHubNativeCallbackURL(window.location.search),
+    })
+    setReturnURL(targetURL)
+    window.location.href = targetURL
 
-    window.setTimeout(() => {
+    const timer = window.setTimeout(() => {
       setMessage(t(msg("Return to Ditto to finish connecting GitHub.")))
     }, 1000)
+    return () => window.clearTimeout(timer)
   })
 
   return (
-    <div class="flex items-center justify-center h-screen">
-      <p class="text-muted-foreground">{message()}</p>
+    <div class="flex h-screen items-center justify-center p-6">
+      <div class="flex flex-col items-center gap-4 text-center">
+        <p class="text-muted-foreground">{message()}</p>
+        <Show when={returnURL()}>
+          {(url) => (
+            <a
+              class="inline-flex min-h-11 items-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
+              href={url()}
+            >
+              {t(msg("Open Ditto"))}
+            </a>
+          )}
+        </Show>
+      </div>
     </div>
   )
 }

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More reliable subscription access",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep trial subscriptions recognized",
+          "description": "Accounts on a store-provided trial now see subscription management instead of an upgrade prompt. Previously discovered plan options also remain available if a later refresh omits product details."
+        }
+      ]
+    }
+  ]
+}

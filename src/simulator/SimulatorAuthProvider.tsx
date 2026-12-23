@@ -4,7 +4,13 @@
  * Provides the exact same AuthContextType interface with a fake user.
  */
 
-import { Accessor, createContext, JSX, useContext } from "solid-js"
+import {
+  Accessor,
+  createContext,
+  createSignal,
+  onCleanup,
+  useContext,
+} from "solid-js"
 import type { DittoAccountSession } from "@/lib/firebase"
 import {
   SIMULATOR_DISPLAY_NAME,
@@ -12,11 +18,32 @@ import {
   SIMULATOR_TOKEN,
   SIMULATOR_USER_ID,
 } from "./simulatorConfig"
+import {
+  onSimulatorAuthChange,
+  simulatorSignedIn,
+  simulatorSignOut,
+} from "./simulatorAuthSession"
+import { simulatorSecondaryAccounts } from "./simulatorAccounts"
+import type { JSX } from "@solidjs/web"
 
 const simulatorEmail = () => {
   if (typeof window === "undefined") return SIMULATOR_EMAIL
   return localStorage.getItem("ditto-simulator-email") || SIMULATOR_EMAIL
 }
+
+// `?signedOut=1` drives the simulator as an anonymous visitor, so the login
+// and signup screens can be exercised in the harness.
+//
+// Captured ONCE at module load: the router rewrites the URL during startup, so
+// a lazy read of the query string finds it already gone.
+const SIMULATOR_SIGNED_OUT = (() => {
+  if (typeof window === "undefined") return false
+  try {
+    return new URLSearchParams(window.location.search).get("signedOut") === "1"
+  } catch {
+    return false
+  }
+})()
 
 // Minimal fake user object matching Firebase User interface
 const fakeUser = {
@@ -54,11 +81,13 @@ type AuthContextType = {
   accountSessions: Accessor<DittoAccountSession[]>
   activeAccountID: Accessor<string>
   accountScopedStateVersion: Accessor<number>
+  isCurrentPrincipal: () => boolean
   addAccount: () => Promise<void>
   switchAccount: (accountID: string) => Promise<void>
   removeAccount: (accountID: string) => Promise<void>
   signOut: () => Promise<void>
   getToken: () => Promise<string | undefined>
+  refreshUser: () => void
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
@@ -76,7 +105,13 @@ interface AuthProviderProps {
 }
 
 export const AuthProvider = (props: AuthProviderProps) => {
-  const accountSessions: DittoAccountSession[] = [
+  // `?simAccounts=1` signs two more accounts in on this "device"
+  // (simulatorAccounts.ts) for flows that act as two accounts at once.
+  // Removing one takes it off the switcher; the simulator account itself
+  // stays, because the simulator has only one user it can be.
+  const [accountSessions, setAccountSessions] = createSignal<
+    DittoAccountSession[]
+  >([
     {
       id: "default",
       uid: SIMULATOR_USER_ID,
@@ -85,23 +120,43 @@ export const AuthProvider = (props: AuthProviderProps) => {
       photoURL: null,
       lastActiveAt: 0,
     },
-  ]
+    ...simulatorSecondaryAccounts().map((account, index) => ({
+      id: account.id,
+      uid: account.uid,
+      email: account.email,
+      displayName: account.displayName,
+      photoURL: null,
+      lastActiveAt: index + 1,
+    })),
+  ])
+
+  // `?simSignedOut=1` starts signed out and signs in from the Login screen
+  // (simulatorAuthSession.ts), so the sign-in → first load path runs.
+  const [signedIn, setSignedIn] = createSignal(simulatorSignedIn())
+  onCleanup(onSimulatorAuthChange(setSignedIn))
 
   const value: AuthContextType = {
-    user: () => fakeUser,
+    user: () => (SIMULATOR_SIGNED_OUT || !signedIn() ? null : fakeUser),
     isLoading: () => false,
     error: () => null,
-    accountSessions: () => accountSessions,
+    accountSessions,
     activeAccountID: () => "default",
     accountScopedStateVersion: () => 0,
+    isCurrentPrincipal: () => true,
     addAccount: async () => {},
     switchAccount: async () => {},
-    removeAccount: async () => {},
-    signOut: async () => {},
-    getToken: async () => SIMULATOR_TOKEN,
+    removeAccount: async (accountID: string) => {
+      if (accountID === "default") return
+      setAccountSessions((sessions) =>
+        sessions.filter((session) => session.id !== accountID)
+      )
+    },
+    signOut: async () => simulatorSignOut(),
+    // No token while signed out, as with a real signed-out session.
+    getToken: async () =>
+      SIMULATOR_SIGNED_OUT || !signedIn() ? undefined : SIMULATOR_TOKEN,
+    refreshUser: () => {},
   }
 
-  return (
-    <AuthContext.Provider value={value}>{props.children}</AuthContext.Provider>
-  )
+  return <AuthContext value={value}>{props.children}</AuthContext>
 }

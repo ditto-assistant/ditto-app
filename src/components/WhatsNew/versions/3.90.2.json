@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Preview Telegram PDFs",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open PDF attachments in chat",
+          "description": "You can now preview PDF attachments shared in Telegram chats without leaving the conversation. Previews stay in sync when an attachment is replaced and avoid opening stale files."
+        }
+      ]
+    }
+  ]
+}

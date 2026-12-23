@@ -1,0 +1,111 @@
+{
+  "slug": "onboarding-first-session",
+  "output": "Ditto-Your-First-Session.mp4",
+  "intro": "assets/intro.mp4",
+  "outro": "assets/outro.mp4",
+  "voice": "af_heart",
+  "bpm": 84,
+  "musicGain": 1.4,
+  "tts": {
+    "provider": "elevenlabs",
+    "voiceId": "WQP7cQUF5aAS6Axh5yaa",
+    "model": "eleven_multilingual_v2",
+    "stability": 0.5,
+    "similarity": 0.75,
+    "style": 0.0,
+    "speed": 1.0
+  },
+  "vo": {
+    "s1_hello": "Your first session with Ditto is a conversation. It says hello, and asks for one quick yes.",
+    "s2_inbox": "Next, it offers to help with your email or calendar. Connect Gmail right here in the chat. Or say no, and it offers your chat apps instead.",
+    "s3_encrypt": "While it reads your inbox, you can lock your memories with a passphrase, or skip that for now and turn it on later.",
+    "s4_findings": "Then it tells you what needs you this week. A proposal due Thursday. A meeting to move. A renewal to confirm.",
+    "s5_next": "And it ends on one next step. Pick a time, and Ditto drafts the reply for you to approve.",
+    "s6_outro": "Set up in one conversation. Just ask Ditto."
+  },
+  "outroVo": "s6_outro",
+  "outroVoOffset": 1.6,
+  "chrome": {
+    "chat": {
+      "tabs": [
+        {
+          "icon": "ditto",
+          "title": "Ditto"
+        }
+      ],
+      "active": 0,
+      "url": "app.heyditto.ai"
+    }
+  },
+  "scenes": [
+    {
+      "name": "s1_hello",
+      "vo": "s1_hello",
+      "voOffset": 0.4,
+      "chrome": "chat"
+    },
+    {
+      "name": "s2_inbox",
+      "vo": "s2_inbox",
+      "voOffset": 0.2,
+      "chrome": "chat"
+    },
+    {
+      "name": "s3_encrypt",
+      "vo": "s3_encrypt",
+      "voOffset": 0.3,
+      "chrome": "chat"
+    },
+    {
+      "name": "s4_findings",
+      "vo": "s4_findings",
+      "voOffset": 0.4,
+      "chrome": "chat"
+    },
+    {
+      "name": "s5_next",
+      "vo": "s5_next",
+      "voOffset": 0.2,
+      "chrome": "chat"
+    }
+  ],
+  "music": {
+    "file": "music/track.wav",
+    "gainDb": -14,
+    "duckDb": -10,
+    "voiceEq": true,
+    "fadeIn": 1.0,
+    "fadeOut": 3,
+    "offset": 0,
+    "cues": [
+      {
+        "at": "s4_findings",
+        "gainDb": 2,
+        "ramp": 1.2
+      },
+      {
+        "at": "s5_next",
+        "gainDb": 0,
+        "ramp": 1.5
+      }
+    ]
+  },
+  "sfx": {
+    "palette": "wood",
+    "gainDb": -6,
+    "intro": {
+      "notes": [
+        "F5",
+        "C6"
+      ]
+    },
+    "types": {
+      "key": {
+        "enabled": false
+      }
+    }
+  },
+  "mix": {
+    "limiter": true
+  }
+}

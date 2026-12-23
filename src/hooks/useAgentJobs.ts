@@ -1,5 +1,6 @@
+import { queryData } from "@/lib/queryData"
 import { useInfiniteQuery } from "@tanstack/solid-query"
-import { createEffect, createMemo, on } from "solid-js"
+import { createEffect, createMemo } from "solid-js"
 import {
   type AgentJobArtifactsResponse,
   AgentJobArtifactsResponseSchema,
@@ -21,11 +22,18 @@ import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { queryClient } from "@/lib/queryClient"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import { isTerminalPollError } from "@/types/errors"
 
-/** List agent jobs for the authenticated user, with optional status filter. */
+/**
+ * List agent jobs for the authenticated user, with optional status filter.
+ *
+ * `enabled` holds the request back while nothing shows the result. `poll: false`
+ * is for a caller that shows nothing until it is asked: it loads once, shares
+ * the cache with the visible lists, and refetches when it needs a fresh answer.
+ */
 export function useAgentJobsList(
   status?: () => AgentJobStatus | undefined,
-  pollWhile: () => boolean = () => true
+  options: { enabled?: () => boolean; poll?: boolean } = {}
 ) {
   // The active graph ("" = main). Scopes the list to the active workspace and,
   // for a subscribed/shared graph, surfaces the OWNER's runs (read-only).
@@ -50,35 +58,32 @@ export function useAgentJobsList(
       return `/api/v2/users/${userId}/agent/jobs${qs ? `?${qs}` : ""}`
     },
     schema: AgentJobListResponseSchema,
-    enabled: () => activeKgID() !== undefined,
-    // Poll only while the consuming Tasks surface is visible. The shell badge
-    // keeps its cached count while chat/files/settings are open; the Tasks
-    // view revalidates stale data when it becomes visible again.
-    get refetchInterval() {
-      // Read pollWhile in useDittoQuery's reactive options scope so changing
-      // surfaces starts/stops the timer immediately, without another fetch.
-      return pollWhile()
-        ? () => (chatSocketConnected() ? 30_000 : 15_000)
-        : false
-    },
-    get refetchOnWindowFocus() {
-      return pollWhile()
-    },
-    get refetchOnMount() {
-      return pollWhile()
-    },
+    enabled: () => (options.enabled?.() ?? true) && activeKgID() !== undefined,
+    // Poll as a FALLBACK. The realtime chat socket keeps the app live while it's
+    // healthy, so back the cadence WAY off when connected (30s safety net) and
+    // keep the tighter 15s poll only when the socket is degraded/unavailable.
+    // `chatSocketConnected` defaults to false, so a disconnected session (or an
+    // isolated test render) keeps the original 15s cadence — no regression.
+    refetchInterval:
+      options.poll === false
+        ? false
+        : () => (chatSocketConnected() ? 30_000 : 15_000),
     // Was 0: every mount refetched. The app shell can remount several consumers
     // of this list (sidebar badge in ChatFeed / DesktopLayout / MenuPanel) in a
     // burst, and staleTime:0 made each remount fire its own network refetch —
     // the amplified agent/jobs flood. A short staleTime lets those remounts
-    // serve cache instead, while visible Tasks polling keeps the list fresh.
+    // serve cache instead, while the poll above still keeps the list fresh.
     staleTime: 10_000,
   })
   return query
 }
 
-/** Get a single agent job by ID, polling until it reaches a terminal state. */
-export function useAgentJobDetail(jobId: () => string | undefined) {
+/** Get a single agent job by ID, polling until terminal unless disabled. */
+export function useAgentJobDetail(
+  jobId: () => string | undefined,
+  options: { poll?: boolean } = {}
+) {
+  const poll = options.poll ?? true
   const activeKgID = useActiveGraphKgID()
   return useDittoQuery({
     // Reactive key: jobId() flips from "" to the real id when an approval card
@@ -90,15 +95,27 @@ export function useAgentJobDetail(jobId: () => string | undefined) {
     schema: AgentJobSchema,
     enabled: () => !!jobId() && activeKgID() !== undefined,
     // Poll while the job can still change, then stop — a
-    // completed/failed/cancelled job is immutable, so polling it forever (e.g.
-    // one poller per stale approval card in an open chat) is wasted refetches.
-    refetchInterval: (q) => {
-      const status = q.state.data?.status
-      const terminal =
-        status === "completed" || status === "failed" || status === "cancelled"
-      return terminal ? false : 5_000
-    },
+    // completed/failed/cancelled job is immutable. Chat approval cards pass
+    // `poll: false` and receive live updates over WebSocket.
+    refetchInterval: poll
+      ? (q) => {
+          if (isTerminalPollError(q.state.error)) return false
+          const status = q.state.data?.status
+          const terminal =
+            status === "completed" ||
+            status === "failed" ||
+            status === "cancelled"
+          return terminal ? false : 5_000
+        }
+      : false,
     staleTime: 0,
+    refetchOnWindowFocus: (q) => {
+      if (isTerminalPollError(q.state.error)) return false
+      const status = q.state.data?.status
+      return (
+        status !== "completed" && status !== "failed" && status !== "cancelled"
+      )
+    },
   })
 }
 
@@ -120,16 +137,18 @@ export function useAgentJobScope(jobId: () => string | undefined) {
  */
 export function useAgentJobArtifacts(
   jobId: () => string | undefined,
-  enabled?: () => boolean
+  enabled?: () => boolean,
+  kgIDOverride?: () => string | undefined
 ) {
   const activeKgID = useActiveGraphKgID()
+  const resolvedKgID = () => kgIDOverride?.() ?? activeKgID()
   return useDittoQuery({
-    queryKey: () => ["agent-job-artifacts", jobId() ?? "", activeKgID()],
+    queryKey: () => ["agent-job-artifacts", jobId() ?? "", resolvedKgID()],
     url: (userId) =>
-      `/api/v2/users/${userId}/agent/jobs/${jobId()}/artifacts${activeKgID() ? `?kg=${encodeURIComponent(activeKgID()!)}` : ""}`,
+      `/api/v2/users/${userId}/agent/jobs/${jobId()}/artifacts${resolvedKgID() ? `?kg=${encodeURIComponent(resolvedKgID()!)}` : ""}`,
     schema: AgentJobArtifactsResponseSchema,
     enabled: () =>
-      activeKgID() !== undefined && !!jobId() && (enabled ? enabled() : true),
+      resolvedKgID() !== undefined && !!jobId() && (enabled ? enabled() : true),
     staleTime: 30_000,
   })
 }
@@ -208,13 +227,21 @@ export function useAgentJobArtifactsInfinite(
   })
 }
 
-/** Lightweight hook returning the count of running agent jobs (for sidebar badge). */
-export function useRunningJobCount(pollWhile: () => boolean = () => false) {
+/**
+ * Lightweight hook returning the count of running agent jobs (for a badge).
+ * `enabled` is whether that badge can be on screen at all: the header mounts it
+ * everywhere, but only some devices draw the count.
+ */
+export function useRunningJobCount(enabled: () => boolean = () => true) {
   // Count running AND pending jobs: with background dispatch a freshly
   // approved/created job sits briefly in `pending` before flipping to
   // `running`, and the sidebar badge should reflect it immediately.
-  const running = useAgentJobsList(() => "running" as AgentJobStatus, pollWhile)
-  const pending = useAgentJobsList(() => "pending" as AgentJobStatus, pollWhile)
+  const running = useAgentJobsList(() => "running" as AgentJobStatus, {
+    enabled,
+  })
+  const pending = useAgentJobsList(() => "pending" as AgentJobStatus, {
+    enabled,
+  })
   const { user } = useAuth()
   const activeKgID = useActiveGraphKgID()
   const cachedTotal = (status: AgentJobStatus, query: typeof running) => {
@@ -231,8 +258,8 @@ export function useRunningJobCount(pollWhile: () => boolean = () => false) {
       user()?.uid,
     ])?.total
   }
-  const countSnapshot = createMemo(
-    (previous: { scope: string; count: number }) => {
+  const countSnapshot = createMemo<{ scope: string; count: number }>(
+    (previous = { scope: "", count: 0 }) => {
       const scope = `${user()?.uid ?? ""}\0${activeKgID() ?? ""}`
       const r = cachedTotal("running", running)
       const p = cachedTotal("pending", pending)
@@ -240,8 +267,7 @@ export function useRunningJobCount(pollWhile: () => boolean = () => false) {
         return previous.scope === scope ? previous : { scope, count: 0 }
       }
       return { scope, count: (r ?? 0) + (p ?? 0) }
-    },
-    { scope: "", count: 0 }
+    }
   )
   const count = () => countSnapshot().count
   const hasAnyJobs = createMemo(() => count() > 0)
@@ -299,7 +325,8 @@ export function useAgentJobEvents(
         return next > lastPageParam ? next : undefined
       },
       enabled: !!userID && !!id && kgID !== undefined,
-      refetchInterval: isRunning() ? 3_000 : false,
+      refetchInterval: (q) =>
+        isRunning() && !isTerminalPollError(q.state.error) ? 3_000 : false,
       // A completed history is cheap and authoritative. Always reconcile it on
       // remount after persisted-cache restoration instead of trusting a partial
       // page set left by an interrupted live poll.
@@ -311,16 +338,23 @@ export function useAgentJobEvents(
   // Drain every full 100-row page, including for already-completed jobs. The
   // final short page remains part of the same persisted InfiniteData value and
   // grows on polling while the job is live.
-  createEffect(() => {
-    if (query.hasNextPage && !query.isFetchingNextPage) {
-      void query.fetchNextPage()
+  createEffect(
+    () =>
+      !!query.hasNextPage &&
+      !query.isFetchingNextPage &&
+      !query.isFetchNextPageError &&
+      !isTerminalPollError(query.error),
+    (hasNext) => {
+      if (hasNext) {
+        void query.fetchNextPage()
+      }
     }
-  })
+  )
 
   const events = createMemo(() => {
     if (query.isPending) return []
     const byID = new Map<number, AgentJobEvent>()
-    for (const page of query.data?.pages ?? []) {
+    for (const page of queryData(query)?.pages ?? []) {
       for (const event of page.events) byID.set(event.id, event)
     }
     return Array.from(byID.values()).sort((a, b) => a.id - b.id)
@@ -328,13 +362,11 @@ export function useAgentJobEvents(
 
   // When the job stops running, fetch once more: polling is gated on isRunning,
   // so it would otherwise stop one tick short of the terminal completion event.
-  createEffect(
-    on(isRunning, (running, prev) => {
-      if (prev && !running && jobId()) {
-        void query.refetch()
-      }
-    })
-  )
+  createEffect(isRunning, (running, prev) => {
+    if (prev && !running && jobId()) {
+      void query.refetch()
+    }
+  })
 
   return {
     events,

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Track attachment uploads in the composer",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See upload status on each attachment",
+          "description": "Each attachment thumbnail now shows whether it is uploading, ready, or needs a retry. Pasted images use the same status indicators, and upload updates remain available to screen readers."
+        }
+      ]
+    }
+  ]
+}

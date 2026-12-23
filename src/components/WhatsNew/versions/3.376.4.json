@@ -1,0 +1,29 @@
+{
+  "sections": [
+    {
+      "title": "Workflow editor",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep keyboard focus in the workflow editor",
+          "description": "Opening the editor moves focus to its title, and Cancel returns focus to the New workflow button. Connection labels on template cards also stay compact and aligned with the other chips."
+        }
+      ]
+    },
+    {
+      "title": "Files and spaces",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Identify PDF previews correctly",
+          "description": "PDF previews now show the correct file type when Ditto opens a saved file."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep archive actions in the original space",
+          "description": "Archiving an agent or undoing that action now stays scoped to the space where the action started."
+        }
+      ]
+    }
+  ]
+}

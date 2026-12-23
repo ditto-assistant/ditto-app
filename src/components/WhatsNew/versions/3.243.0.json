@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A clearer dictation recording experience",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Watch the waveform and choose when to send",
+          "description": "A scrolling waveform shows audio as you dictate, with controls to stop recording or send your message right away. When you stop, Ditto finishes preparing the transcript before sending."
+        }
+      ]
+    }
+  ]
+}

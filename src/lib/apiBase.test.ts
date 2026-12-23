@@ -10,11 +10,13 @@ import {
   isBuildAPIBasePinned,
   isDevAPIBaseSelectionEnabled,
   isDevSettingsTabVisible,
+  mayCarryDittoCredentials,
   normalizeDevAPIBaseURL,
   readDevAPIBaseURLFromSearch,
   resolveShareURL,
   STAGING_API_BASE_OPTIONS,
   STAGING_LANE_COUNT,
+  trustedLinkAPIBaseURL,
 } from "./apiBase"
 
 describe("apiBase", () => {
@@ -383,5 +385,75 @@ describe("backroom-only preview hosts (br-N)", () => {
       queryValue: url,
     })
     expect(getShareBaseURL(url)).toBe("https://br-146-share.heyditto.ai")
+  })
+})
+
+describe("link-supplied API bases", () => {
+  it("accepts only the production API host in production builds", () => {
+    expect(
+      trustedLinkAPIBaseURL("https://api.heyditto.ai/", "production")
+    ).toBe("https://api.heyditto.ai")
+    for (const value of [
+      "https://staging-api.heyditto.ai/",
+      "https://be-9-api.heyditto.ai",
+      "https://pr-4106-api.heyditto.ai",
+      "https://attacker.example",
+      "https://heyditto.ai.attacker.example",
+      "http://localhost:3400",
+      "http://staging-api.heyditto.ai",
+      "https://pr-1-api.heyditto.ai:444",
+      "",
+      undefined,
+    ]) {
+      expect(trustedLinkAPIBaseURL(value, "production")).toBeNull()
+    }
+  })
+
+  it("accepts staging/preview lanes and loopback backends outside production", () => {
+    expect(
+      trustedLinkAPIBaseURL("https://staging-api.heyditto.ai/", "staging")
+    ).toBe("https://staging-api.heyditto.ai")
+    expect(
+      trustedLinkAPIBaseURL("https://be-9-api.heyditto.ai", "development")
+    ).toBe("https://be-9-api.heyditto.ai")
+    expect(trustedLinkAPIBaseURL("http://localhost:3400/", "development")).toBe(
+      "http://localhost:3400"
+    )
+    expect(trustedLinkAPIBaseURL("http://127.0.0.1:3400", "staging")).toBe(
+      "http://127.0.0.1:3400"
+    )
+    expect(
+      trustedLinkAPIBaseURL("http://user:pw@localhost:3400", "development")
+    ).toBeNull()
+    expect(
+      trustedLinkAPIBaseURL("https://attacker.example", "development")
+    ).toBeNull()
+  })
+
+  it("lets credentials reach this origin and production API host only in production", () => {
+    expect(mayCarryDittoCredentials("/api/v2/users/me", "production")).toBe(
+      true
+    )
+    expect(
+      mayCarryDittoCredentials(`${window.location.origin}/x`, "production")
+    ).toBe(true)
+    expect(
+      mayCarryDittoCredentials("https://api.heyditto.ai/x", "production")
+    ).toBe(true)
+    expect(
+      mayCarryDittoCredentials("https://pr-5-api.heyditto.ai/x", "production")
+    ).toBe(false)
+    expect(
+      mayCarryDittoCredentials("https://pr-5-api.heyditto.ai/x", "staging")
+    ).toBe(true)
+    expect(
+      mayCarryDittoCredentials("https://attacker.example/x", "production")
+    ).toBe(false)
+    expect(mayCarryDittoCredentials("http://localhost:9/x", "production")).toBe(
+      window.location.origin === "http://localhost:9"
+    )
+    expect(
+      mayCarryDittoCredentials("http://localhost:9/x", "development")
+    ).toBe(true)
   })
 })

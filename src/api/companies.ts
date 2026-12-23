@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import { shareableAppOrigin } from "@/lib/spaceLink"
 
 // Ditto Companies — group multiple users with roles, share with "your company".
 // Mirrors the backend /api/v5/companies surface.
@@ -100,14 +101,29 @@ export const CompanyMCPConnectionRequestsListSchema = z.object({
 })
 
 export const SubscriberSeriesPointSchema = z.object({
-  date: z.string().default(""),
-  new: z.number().default(0),
-  cumulative: z.number().default(0),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  new: z.number().int().nonnegative(),
+  agents: z.number().int().nonnegative().optional(),
+  cumulative: z.number().int().nonnegative(),
 })
+const activityCount = z.number().int().nonnegative()
 export const CompanySubscriberMetricsSchema = z.object({
-  kgID: z.string().default(""),
-  currentSubscribers: z.number().default(0),
-  series: z.array(SubscriberSeriesPointSchema).default([]),
+  activity: z
+    .array(
+      z.object({
+        date: z.string(),
+        joined: activityCount,
+        departed: activityCount,
+        reached: activityCount,
+        agents: activityCount,
+        searches: activityCount,
+        fetches: activityCount,
+      })
+    )
+    .optional(),
+  kgID: z.string(),
+  currentSubscribers: z.number().int().nonnegative(),
+  series: z.array(SubscriberSeriesPointSchema),
 })
 export type CompanySubscriberMetrics = z.infer<
   typeof CompanySubscriberMetricsSchema
@@ -129,6 +145,37 @@ export const CompanyInvitationsListSchema = z.object({
   invitations: z.array(CompanyInvitationSchema).default([]),
 })
 
+export const CompanyInviteShowcaseHighlightSchema = z.object({
+  icon: z.string().optional().default(""),
+  title: z.string(),
+  description: z.string().optional().default(""),
+})
+export type CompanyInviteShowcaseHighlight = z.infer<
+  typeof CompanyInviteShowcaseHighlightSchema
+>
+
+export const CompanyInviteShowcaseSchema = z.object({
+  headline: z.string().optional().default(""),
+  subtitle: z.string().optional().default(""),
+  summary: z.string().optional().default(""),
+  builtByName: z.string().optional().default(""),
+  ctaLabel: z.string().optional().default(""),
+  highlights: z
+    .array(CompanyInviteShowcaseHighlightSchema)
+    .optional()
+    .default([]),
+  showOrgStats: z.boolean().optional().default(false),
+})
+export type CompanyInviteShowcase = z.infer<typeof CompanyInviteShowcaseSchema>
+
+export const CompanyShowcaseStatsSchema = z.object({
+  spaceCount: z.number().default(0),
+  audioLessonCount: z.number().default(0),
+  documentCount: z.number().default(0),
+  agentCount: z.number().default(0),
+})
+export type CompanyShowcaseStats = z.infer<typeof CompanyShowcaseStatsSchema>
+
 // CompanyInviteLink is a shareable, multi-use, revocable join link. `url` is the
 // full /companies/join/{token} link a manager copies and shares; `audience`
 // scopes who may redeem ("domains" | "emails" | "anyone").
@@ -143,6 +190,8 @@ export const CompanyInviteLinkSchema = z.object({
   allowedEmails: z.array(z.string()).default([]),
   role: z.string(),
   useCount: z.number().default(0),
+  maxUses: z.number().optional(),
+  showcase: CompanyInviteShowcaseSchema.optional(),
   createdAt: z.string().default(""),
   expiresAt: z.string().optional().default(""),
   revokedAt: z.string().optional().default(""),
@@ -167,20 +216,23 @@ export function joinLinkFor(link: { token?: string; url?: string }): string {
     ""
   if (typeof window === "undefined") return `/companies/join/${token}`
   const apiBase = new URLSearchParams(window.location.search).get("apiBase")
-  const base = `${window.location.origin}/companies/join/${encodeURIComponent(token)}`
+  const base = `${shareableAppOrigin()}/companies/join/${encodeURIComponent(token)}`
   return apiBase ? `${base}?apiBase=${encodeURIComponent(apiBase)}` : base
 }
 export const CompanyInviteLinksListSchema = z.object({
   links: z.array(CompanyInviteLinkSchema).default([]),
 })
 
-// CompanyInviteLinkInfo is the PUBLIC lookup of a join link — only the company
-// name (for the sign-in "join {company}" headline) and whether it's still valid.
+// CompanyInviteLinkInfo is the PUBLIC lookup of a join link — company identity,
+// validity, optional partner showcase copy, and safe aggregate stats.
 export const CompanyInviteLinkInfoSchema = z.object({
   companyName: z.string().default(""),
   companySlug: z.string().default(""),
   audience: z.string().default(""),
   valid: z.boolean().default(false),
+  isOwnerHandoff: z.boolean().optional().default(false),
+  showcase: CompanyInviteShowcaseSchema.optional(),
+  stats: CompanyShowcaseStatsSchema.optional(),
 })
 export type CompanyInviteLinkInfo = z.infer<typeof CompanyInviteLinkInfoSchema>
 
@@ -280,7 +332,12 @@ export const UpgradeHandleResultSchema = z.object({
 export type UpgradeHandleResult = z.infer<typeof UpgradeHandleResultSchema>
 
 export function upgradeHandleToCompany(input: {
-  newHandle: string
+  // Rename mode: the personal handle becomes the company handle and the user is
+  // re-handled. Omit/empty only when companyHandle is set.
+  newHandle?: string
+  // Keep mode: the user keeps their personal handle; the company is minted under
+  // this handle (slugified server-side).
+  companyHandle?: string
   kgOption: "adopt" | "empty"
 }) {
   return fetchDittoAPI(
@@ -396,6 +453,20 @@ export function reviewCompanyMCPConnectionRequest(
 
 // ===== shareable invite links =====
 
+export interface CompanyInviteShowcaseInput {
+  headline?: string
+  subtitle?: string
+  summary?: string
+  builtByName?: string
+  ctaLabel?: string
+  highlights?: Array<{
+    icon?: string
+    title: string
+    description?: string
+  }>
+  showOrgStats?: boolean
+}
+
 export function createCompanyInviteLink(
   companyId: string,
   input: {
@@ -404,6 +475,8 @@ export function createCompanyInviteLink(
     allowedEmails?: string[]
     role: string
     expiresInDays?: number
+    maxUses?: number
+    showcase?: CompanyInviteShowcaseInput
   }
 ) {
   return fetchDittoAPI(
@@ -416,8 +489,23 @@ export function createCompanyInviteLink(
       body: {
         ...input,
         baseURL:
-          typeof window !== "undefined" ? window.location.origin : undefined,
+          typeof window !== "undefined" ? shareableAppOrigin() : undefined,
       },
+    }
+  )
+}
+
+export function updateCompanyInviteLink(
+  companyId: string,
+  linkId: string,
+  input: { showcase: CompanyInviteShowcaseInput | null }
+) {
+  return fetchDittoAPI(
+    `/api/v5/companies/${enc(companyId)}/invite-links/${enc(linkId)}`,
+    CompanyInviteLinkSchema,
+    {
+      method: "PATCH",
+      body: input,
     }
   )
 }

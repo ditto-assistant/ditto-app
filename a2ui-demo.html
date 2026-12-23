@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ditto × A2UI</title>
+    <style>
+      /* global.css locks the app shell to overflow:hidden; this review page
+         is a long document, so it opts back into normal page scrolling. */
+      html,
+      body,
+      #root {
+        margin: 0;
+        height: auto !important;
+        min-height: 100%;
+        overflow-x: clip !important;
+        overflow-y: visible !important;
+        background: transparent;
+      }
+      .solid-grab-overlay,
+      .solid-grab-tooltip,
+      .solid-grab-toast,
+      .solid-grab-badge {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/a2ui-demo-entry.tsx"></script>
+  </body>
+</html>

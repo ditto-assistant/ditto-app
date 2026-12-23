@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { createEffect, createMemo, createSignal } from "solid-js"
 import { EnterKeyBehavior } from "@/api/getUser"
 import { useUser, useUserPreferences } from "@/hooks/useUser"
@@ -30,21 +31,24 @@ export function useEnterKeyBehavior() {
   const [localEnterKeyBehavior, setLocalEnterKeyBehavior] =
     createSignal<EnterKeyBehavior>(readStoredEnterKeyBehavior())
 
-  createEffect(() => {
-    if (user.isPending) return
-    const serverPreference = user.data?.preferences?.enterKeyBehavior
-    if (!serverPreference) return
+  createEffect(
+    () => queryData(user)?.preferences?.enterKeyBehavior,
+    (serverPreference) => {
+      if (!serverPreference) return
 
-    setLocalEnterKeyBehavior(serverPreference)
-    persistEnterKeyBehavior(serverPreference)
-  })
+      setLocalEnterKeyBehavior(serverPreference)
+      persistEnterKeyBehavior(serverPreference)
+    }
+  )
 
   const enterKeyBehavior = createMemo((): EnterKeyBehavior => {
-    if (user.isLoading || user.isPending) {
+    if (user.isPending) {
       return localEnterKeyBehavior()
     }
 
-    return user.data?.preferences?.enterKeyBehavior || localEnterKeyBehavior()
+    return (
+      queryData(user)?.preferences?.enterKeyBehavior || localEnterKeyBehavior()
+    )
   })
 
   const setEnterKeyBehavior = (value: EnterKeyBehavior) => {

@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { App } from "@capacitor/app"
 import { Capacitor, type PluginListenerHandle } from "@capacitor/core"
 import {
@@ -5,48 +6,63 @@ import {
   InAppBrowser,
   iOSViewStyle,
 } from "@capacitor/inappbrowser"
-import { createQuery, useQueryClient } from "@tanstack/solid-query"
+import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { type Accessor, createSignal, onCleanup } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   disconnectGitHub,
   exchangeGitHubCode,
+  getDittoCodeInstallation,
   getGitHubAuthURL,
   getGitHubStatus,
   GitHubReauthorizationRequiredError,
   type GitHubStatus,
   listGitHubRepos,
 } from "@/api/github"
+import { FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH } from "@/api/features"
 import { useAuth } from "@/hooks/useAuth"
+import { useCachedFeature } from "@/hooks/useFeatures"
 import { msg, useT } from "@/i18n"
 import {
   createGitHubCallbackTargetMessage,
   getGitHubRedirectUri,
   GITHUB_CALLBACK_CHANNEL_NAME,
+  GITHUB_NATIVE_HTTPS_CALLBACK_URL,
   type GitHubCallbackMessage,
   isGitHubCallbackReadyMessage,
   parseGitHubCallbackMessage,
   parseGitHubOAuthCallbackURL,
 } from "@/lib/githubOAuth"
+import { isBundledDesktopOrigin } from "@/lib/connectorOAuth"
+import {
+  untrackedQueryData,
+  withCachedQueryData,
+} from "@/lib/untrackedQueryData"
 
 type UseGitHubStatusOptions = {
   enabled?: boolean | Accessor<boolean>
 }
 
+const EMPTY_GITHUB_STATUS: GitHubStatus = {
+  connected: false,
+  reauthorizationRequired: false,
+  connection: null,
+  dittoAccounts: [],
+}
+
 export function useGitHubStatus(options: UseGitHubStatusOptions = {}) {
   const { user } = useAuth()
-  return createQuery(() => ({
-    queryKey: ["github-status", user()?.uid],
+  const queryKey = () => ["github-status", user()?.uid] as const
+  const query = useQuery(() => ({
+    queryKey: queryKey(),
     queryFn: () => getGitHubStatus(user()!.uid),
     enabled: resolveEnabled(options.enabled) && !!user()?.uid,
-    placeholderData: {
-      connected: false,
-      reauthorizationRequired: false,
-      connection: null,
-      dittoAccounts: [],
-    } satisfies GitHubStatus,
+    placeholderData: EMPTY_GITHUB_STATUS,
     staleTime: 30_000,
   }))
+  return withCachedQueryData(query, queryKey, {
+    placeholderData: () => EMPTY_GITHUB_STATUS,
+  })
 }
 
 type UseGitHubReposOptions = {
@@ -61,7 +77,7 @@ export function useGitHubRepos(options: UseGitHubReposOptions = {}) {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const status = useGitHubStatus({ enabled: options.enabled })
-  return createQuery(() => ({
+  return useQuery(() => ({
     queryKey: ["github-repos", user()?.uid],
     // Keep lazy mention discovery from suspending the app-wide boundary both
     // before and during its disabled-to-fetching transition.
@@ -90,13 +106,44 @@ export function useGitHubRepos(options: UseGitHubReposOptions = {}) {
     enabled:
       resolveEnabled(options.enabled) &&
       !!user()?.uid &&
-      !status.isLoading &&
       !status.isPending &&
       status.status === "success" &&
-      !!status.data?.connected,
+      // This options computation is owned by whichever Suspense boundary
+      // mounted the hook. A tracked `.data` read here registered the whole
+      // composer with the GitHub-status resource; reset-then-enable during an
+      // @ mention could therefore replace SendMessage and drop the focused
+      // textarea. Track the result metadata, but read the payload without
+      // subscribing that ancestor boundary.
+      !!untrackedQueryData(status)?.connected,
+    // The composer mounts this query with enabled=false until an @ mention is
+    // active. Keep the idle-pending key data-safe without treating the seed as
+    // fresh when mention search later enables the real request.
+    initialData: [],
+    initialDataUpdatedAt: 0,
     staleTime: 60_000,
     retry: (failureCount, err) =>
       !(err instanceof GitHubReauthorizationRequiredError) && failureCount < 3,
+  }))
+}
+
+/**
+ * Whether the Ditto Code GitHub App is installed. Seeded with `null`
+ * ("unknown") so no consumer can suspend on it; `null` also stands for a
+ * backend that cannot answer, which Code mode treats as "unverified" rather
+ * than "not installed".
+ */
+export function useDittoCodeInstallation(
+  options: { enabled?: boolean | Accessor<boolean> } = {}
+) {
+  const { user } = useAuth()
+  return useQuery(() => ({
+    queryKey: ["github-installation", user()?.uid],
+    queryFn: () => getDittoCodeInstallation(user()!.uid),
+    enabled: resolveEnabled(options.enabled) && !!user()?.uid,
+    initialData: null,
+    initialDataUpdatedAt: 0,
+    staleTime: 60_000,
+    retry: 1,
   }))
 }
 
@@ -104,6 +151,9 @@ export function useGitHubOAuth() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const t = useT()
+  const desktopSystemBrowserOAuth = useCachedFeature(
+    FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH
+  )
   const [isConnecting, setIsConnecting] = createSignal(false)
   const [isDisconnecting, setIsDisconnecting] = createSignal(false)
   const [isInstalling, setIsInstalling] = createSignal(false)
@@ -125,6 +175,9 @@ export function useGitHubOAuth() {
     })
     queryClient.invalidateQueries({
       queryKey: ["github-repos", uid],
+    })
+    queryClient.invalidateQueries({
+      queryKey: ["github-installation", uid],
     })
   }
 
@@ -419,9 +472,22 @@ export function useGitHubOAuth() {
       isChecking = true
 
       try {
+        // The installation check also records the installation server-side,
+        // so ask it first; an older backend answers null and the stored
+        // installation id on the status stays the only signal.
+        let installation: Awaited<ReturnType<typeof getDittoCodeInstallation>> =
+          null
+        try {
+          installation = await getDittoCodeInstallation(uid)
+        } catch {
+          installation = null
+        }
+        if (installation) {
+          queryClient.setQueryData(["github-installation", uid], installation)
+        }
         const status = await getGitHubStatus(uid)
         queryClient.setQueryData(["github-status", uid], status)
-        if (status.connection?.installationId) {
+        if (status.connection?.installationId || installation?.installed) {
           confirmInstallation()
         } else {
           isSettled = true
@@ -475,7 +541,90 @@ export function useGitHubOAuth() {
     cleanupAppInstallFlow = cleanup
   }
 
-  const connect = async () => {
+  const connectDesktop = async (
+    uid: string,
+    { forcePopup = false }: { forcePopup?: boolean } = {}
+  ) => {
+    const oauthBridge = window.dittoDesktop?.oauth
+    if (!oauthBridge?.authorize) {
+      throw new Error("Desktop OAuth bridge is unavailable.")
+    }
+    const redirectUri = GITHUB_NATIVE_HTTPS_CALLBACK_URL
+    const { url, state } = await getGitHubAuthURL(uid, redirectUri)
+    const useSystemBrowser = !forcePopup && desktopSystemBrowserOAuth()
+
+    const result = await oauthBridge.authorize({
+      authorizationUrl: url,
+      redirectUri,
+      ...(useSystemBrowser
+        ? { mode: "system-browser" as const, fallbackToPopup: true }
+        : {}),
+    })
+    if (!result.ok) {
+      if (result.code === "cancelled") {
+        toast.error(t(msg("GitHub sign-in was canceled.")))
+      } else if (result.code === "state_mismatch") {
+        toast.error(t(msg("GitHub sign-in failed: invalid OAuth state")))
+      } else if (result.code === "invalid") {
+        toast.error(t(msg("Failed to start GitHub sign-in")))
+      } else if (useSystemBrowser) {
+        toast.error(
+          t(
+            msg(
+              "Browser sign-in didn't return to Ditto. You can retry in an in-app window."
+            )
+          ),
+          {
+            action: {
+              label: t(msg("Use in-app window")),
+              onClick: () => void runConnect({ forcePopup: true }),
+            },
+          }
+        )
+      } else {
+        toast.error(t(msg("Failed to start GitHub sign-in")))
+      }
+      setIsConnecting(false)
+      return
+    }
+
+    const callback = parseGitHubOAuthCallbackURL(result.callbackUrl)
+    if (!callback) {
+      toast.error(t(msg("GitHub sign-in failed: invalid callback")))
+      setIsConnecting(false)
+      return
+    }
+    if (callback.error) {
+      toast.error(
+        t(msg("GitHub sign-in failed: {{error}}"), { error: callback.error })
+      )
+      setIsConnecting(false)
+      return
+    }
+    if (callback.state !== state) {
+      toast.error(t(msg("GitHub sign-in failed: invalid OAuth state")))
+      setIsConnecting(false)
+      return
+    }
+    if (!callback.code) {
+      toast.error(t(msg("GitHub sign-in failed: missing authorization code")))
+      setIsConnecting(false)
+      return
+    }
+
+    try {
+      await exchangeGitHubCode(uid, callback.code, state, redirectUri)
+      invalidateGitHubQueries(uid)
+      toast.success(t(msg("GitHub connected!")))
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : t(msg("Failed to connect GitHub"))
+      )
+    }
+    setIsConnecting(false)
+  }
+
+  const runConnect = async (options?: { forcePopup?: boolean }) => {
     if (isConnecting()) return
 
     const uid = user()?.uid
@@ -488,6 +637,8 @@ export function useGitHubOAuth() {
     try {
       if (Capacitor.isNativePlatform()) {
         await connectNative(uid)
+      } else if (isBundledDesktopOrigin()) {
+        await connectDesktop(uid, options)
       } else {
         await connectWeb(uid)
       }
@@ -505,11 +656,14 @@ export function useGitHubOAuth() {
     }
   }
 
+  const connect = () => runConnect()
+
   const disconnect = async () => {
     if (isDisconnecting()) return
     const uid = user()?.uid
     if (!uid) return
     setIsDisconnecting(true)
+    flush()
     try {
       await disconnectGitHub(uid)
       invalidateGitHubQueries(uid)

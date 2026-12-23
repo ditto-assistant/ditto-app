@@ -1,5 +1,6 @@
+import { flush } from "solid-js"
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("lucide-solid", () => {
@@ -15,6 +16,7 @@ vi.mock("lucide-solid", () => {
 })
 
 import { AskUserQuestionToolCard } from "./AskUserQuestionCard"
+import type { JSX } from "@solidjs/web"
 
 afterEach(cleanup)
 
@@ -61,6 +63,7 @@ describe("AskUserQuestionCard", () => {
     // The options the person did not pick stay out of the way until asked for.
     expect(screen.queryByTestId("ask-user-options")).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: /options offered/i }))
+    flush()
     const options = screen.getByTestId("ask-user-options")
     expect(options.textContent).toContain("Production, with guardrails")
     expect(options.textContent).toContain(

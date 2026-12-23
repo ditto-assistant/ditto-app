@@ -57,6 +57,14 @@ export type CapabilityCategory = z.infer<typeof CapabilityCategory>
 export const Platform = z.enum(["web", "ios", "android"])
 export type Platform = z.infer<typeof Platform>
 
+export const CapabilityAvailability = z.enum([
+  "shipped",
+  "conditional",
+  "internal",
+  "planned",
+])
+export type CapabilityAvailability = z.infer<typeof CapabilityAvailability>
+
 export const CapabilitySchema = z.object({
   /** Stable, dotted, kebab-case id, e.g. "memory.passport-export". */
   id: z.string().min(1),
@@ -64,6 +72,10 @@ export const CapabilitySchema = z.object({
   title: z.string().min(1),
   /** One-line, user-facing description of what the feature does. */
   summary: z.string().min(1),
+  /** Documented release state, not verification of access for this account. */
+  availability: CapabilityAvailability,
+  /** Qualifications beyond the machine-readable requirements below. */
+  constraints: z.array(z.string()).default([]),
   category: CapabilityCategory,
   kind: CapabilityKind,
   /**
@@ -80,6 +92,8 @@ export const CapabilitySchema = z.object({
   keywords: z.array(z.string()).default([]),
   /** Gating, e.g. ["authenticated"], ["plan:pro"], ["github-connected"]. */
   requires: z.array(z.string()).default([]),
+  /** At least one of these gates must be enabled (Settings uses OR semantics). */
+  requiresAny: z.array(z.string()).default([]),
   /** Platforms where the capability is available. */
   platforms: z.array(Platform).default(["web", "ios", "android"]),
   /** Provenance for the drift check: "settingsNav" | "curated". */
@@ -96,4 +110,4 @@ export const CapabilityManifestSchema = z.object({
 })
 export type CapabilityManifest = z.infer<typeof CapabilityManifestSchema>
 
-export const MANIFEST_VERSION = "1"
+export const MANIFEST_VERSION = "2"

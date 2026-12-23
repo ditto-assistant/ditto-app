@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "More Control Over Memory Privacy",
+      "features": [
+        {
+          "type": "new",
+          "title": "Protect a personal graph with encryption",
+          "description": "Set up a vault and recovery kit, then encrypt an eligible personal graph from its privacy settings. The app explains the effects of each available protection option before you confirm it; some options may be offered only to selected accounts."
+        },
+        {
+          "type": "improved",
+          "title": "Follow encryption progress and manage recovery",
+          "description": "See when memories are still being encrypted and what has completed. Download or share a recovery kit where supported, or scan one when restoring access to a vault."
+        },
+        {
+          "type": "fixed",
+          "title": "Encrypted bookmarks still show their content",
+          "description": "Bookmarks in encrypted graphs can now load their saved conversation text instead of showing an empty preview."
+        }
+      ]
+    }
+  ]
+}

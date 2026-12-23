@@ -1,5 +1,5 @@
-import { createEffect, on } from "solid-js"
-import { createStore } from "solid-js/store"
+import { createEffect, onCleanup } from "solid-js"
+import { createStore } from "solid-js"
 import {
   ComprehensivePairDetails,
   getComprehensivePairDetails,
@@ -71,35 +71,39 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
   // transferred graphs (v4 search endpoints are owner/ACL-aware). "" = main.
   const activeKgID = useActiveGraphKgID()
   let searchSeq = 0
+  onCleanup(() => {
+    searchSeq++
+  })
 
   const search = async (term: string) => {
     if (!user()?.uid || !term.trim()) return
 
     // Capture the active graph alias ONCE so every downstream call in this
     // search scopes to the same KG, even if the user switches mid-flight.
+    const seq = ++searchSeq
     const kg = activeKgID()
     if (kg === undefined) {
-      setState({
-        isSearching: false,
-        searchTerm: term,
-        subjects: [],
-        memories: [],
-        externalMemories: [],
-        pairDetails: {},
-        error: "Workspace is unavailable",
-      })
+      setState((state) =>
+        Object.assign(state, {
+          isSearching: false,
+          searchTerm: term,
+          subjects: [],
+          memories: [],
+          externalMemories: [],
+          pairDetails: {},
+          error: "Workspace is unavailable",
+        })
+      )
       return
     }
 
-    // Claim a sequence number for this invocation; every setState below bails
-    // if a newer search has since started.
-    const seq = ++searchSeq
-
-    setState({
-      isSearching: true,
-      searchTerm: term,
-      error: null,
-    })
+    setState((state) =>
+      Object.assign(state, {
+        isSearching: true,
+        searchTerm: term,
+        error: null,
+      })
+    )
 
     try {
       // Phase 1: Search subjects and memories in parallel
@@ -113,6 +117,7 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
         searchMemoriesWithDetails([term.trim()], { kg }),
       ])
 
+      if (seq !== searchSeq) return
       const subjects: Subject[] =
         subjectsResult.status === "fulfilled" && subjectsResult.value.ok
           ? subjectsResult.value.ok.results
@@ -145,6 +150,7 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
           topMatchedSubjects.map((s) => getPairIdsBySubjectId(s.id, kg))
         )
 
+        if (seq !== searchSeq) return
         // Collect all unique pair IDs, excluding ones we already have
         const existingPairIds = new Set(directMemories.map((m) => m.id))
         const newPairIds = new Set<string>()
@@ -167,6 +173,7 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
             pairIDs: pairIdsToFetch,
             kg,
           })
+          if (seq !== searchSeq) return
           if (detailsResult.ok) {
             pairDetails = { ...pairDetails, ...detailsResult.ok }
           }
@@ -175,6 +182,7 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
           const memoryResults = await Promise.allSettled(
             pairIdsToFetch.map((id) => getMemoryById(id, { kg }))
           )
+          if (seq !== searchSeq) return
           memoryResults.forEach((result) => {
             if (result.status === "fulfilled" && result.value?.length > 0) {
               subjectLinkedMemories.push(result.value[0])
@@ -204,54 +212,60 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
       // discard these results so the latest invocation's state wins.
       if (seq !== searchSeq) return
 
-      setState({
-        isSearching: false,
-        searchTerm: term,
-        subjects,
-        memories: mergedMemories,
-        externalMemories,
-        pairDetails,
-        error: hasError ? "Search failed. Please try again." : null,
-      })
+      setState((state) =>
+        Object.assign(state, {
+          isSearching: false,
+          searchTerm: term,
+          subjects,
+          memories: mergedMemories,
+          externalMemories,
+          pairDetails,
+          error: hasError ? "Search failed. Please try again." : null,
+        })
+      )
     } catch (error) {
       console.error("Unified search error:", error)
       // Don't clobber the latest invocation's state with a stale error.
       if (seq !== searchSeq) return
-      setState({
-        isSearching: false,
-        error:
-          error instanceof Error
-            ? error.message
-            : "Search failed. Please try again.",
-      })
+      setState((state) =>
+        Object.assign(state, {
+          isSearching: false,
+          error:
+            error instanceof Error
+              ? error.message
+              : "Search failed. Please try again.",
+        })
+      )
     }
   }
 
   const clear = () => {
-    setState({
-      isSearching: false,
-      searchTerm: null,
-      subjects: [],
-      memories: [],
-      externalMemories: [],
-      pairDetails: {},
-      error: null,
-    })
+    // Closing or clearing search also retires requests still in flight.
+    searchSeq++
+    setState((state) =>
+      Object.assign(state, {
+        isSearching: false,
+        searchTerm: null,
+        subjects: [],
+        memories: [],
+        externalMemories: [],
+        pairDetails: {},
+        error: null,
+      })
+    )
   }
 
   // Re-run the in-flight search when the active graph changes so results always
   // reflect the currently-selected KG. Deferred so it doesn't fire on mount.
   createEffect(
-    on(
-      activeKgID,
-      () => {
-        const term = state.searchTerm
-        if (term?.trim()) {
-          void search(term)
-        }
-      },
-      { defer: true }
-    )
+    activeKgID,
+    () => {
+      const term = state.searchTerm
+      if (term?.trim()) {
+        void search(term)
+      }
+    },
+    { defer: true }
   )
 
   return {

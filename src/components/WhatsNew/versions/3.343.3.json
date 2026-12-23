@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Manage app connections and chat approvals",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Recover app connections more reliably",
+          "description": "You can leave or replace a sign-in attempt without background polling continuing, and reconnect reminders remain visible until you finish reconnecting."
+        },
+        {
+          "type": "improved",
+          "title": "Review the scope of standing chat approvals",
+          "description": "Before always approving a chat tool, you can review what the approval covers. Tap-only send actions also respect existing standing approval settings."
+        }
+      ]
+    }
+  ]
+}

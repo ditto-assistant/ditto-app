@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Agent chats",
+      "features": [
+        {
+          "type": "new",
+          "title": "Find an agent’s other chats from Main",
+          "description": "With folded-chat view on, Ditto places an agent’s other chats as dated pills in its Main conversation. Select a pill to open that chat and return to Main when you’re done."
+        }
+      ]
+    }
+  ]
+}

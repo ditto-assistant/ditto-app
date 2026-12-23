@@ -1,3 +1,4 @@
+import { APPEARANCE_THEME_VALUES } from "@/lib/appearance"
 import { z } from "zod"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { Result } from "@/types/common"
@@ -32,6 +33,10 @@ const ToolPreferencesSchema = z.object({
 })
 
 const EnterKeyBehaviorSchema = z.enum(["send", "newline"])
+// Unknown future values read as the normal send, never as Send now.
+const RemoteControlDeliveryModeSchema = z
+  .enum(["queue", "steer"])
+  .catch("queue")
 
 const VoicePreferencesSchema = z.object({
   readAloudVoice: z.string().optional(),
@@ -59,17 +64,7 @@ const ChatFontSchema = z.object({
 // axis (light/dark/system + named presets); `accent` is a separate hue axis.
 // All fields optional so partial backend payloads validate cleanly.
 const AppearanceSchema = z.object({
-  theme: z
-    .enum([
-      "system",
-      "light",
-      "dark",
-      "sepia",
-      "high-contrast",
-      "midnight",
-      "custom",
-    ])
-    .optional(),
+  theme: z.enum(APPEARANCE_THEME_VALUES).catch("system").optional(),
   accent: z.object({ hue: z.number() }).nullable().optional(),
   fontFamily: z.enum(["system", "serif", "mono"]).optional(),
   fontSize: z.enum(["small", "medium", "large"]).optional(),
@@ -97,6 +92,42 @@ export const ProfileLinkSchema = z.object({
   url: z.string().url(),
 })
 
+// Chats-sidebar layout: how the rail groups rows and how it sorts them.
+// Everything optional with `.catch()` so an older backend that omits the field
+// parses fine, and a value from a newer build degrades to "no opinion" instead
+// of failing the whole UserSchema (which would blank the account surface).
+const SidebarPreferencesSchema = z.object({
+  organize: z.enum(["by-agent", "one-list"]).catch("one-list").optional(),
+  sort: z.enum(["priority", "updated", "manual"]).catch("updated").optional(),
+})
+
+export type SidebarPreferences = z.infer<typeof SidebarPreferencesSchema>
+
+// Sidebar Apps tile grid layout: manual tile order and hidden app keys.
+// Optional with `.catch([])` so older backends or malformed fields never
+// prevent the user profile from parsing.
+const ChatAppsPreferencesSchema = z.object({
+  order: z.array(z.string()).catch([]).optional(),
+  hiddenApps: z.array(z.string()).catch([]).optional(),
+})
+
+export type ChatAppsPreferences = z.infer<typeof ChatAppsPreferencesSchema>
+
+// Opt-in Ditto-billed fallback for turns on the person's own API keys
+// (backend pkg/services/byokfallback). Amounts are US cents; spentCents is
+// this UTC month's fallback spend and is read-only.
+export const BYOKFallbackPreferencesSchema = z.object({
+  enabled: z.boolean().optional().default(false),
+  targetKind: z.enum(["all", "provider", "model"]).optional().catch("all"),
+  targetValue: z.string().optional(),
+  monthlyLimitCents: z.number().int().optional(),
+  spentCents: z.number().int().optional(),
+})
+
+export type BYOKFallbackPreferences = z.infer<
+  typeof BYOKFallbackPreferencesSchema
+>
+
 // Define the preferences schema
 const UserPreferencesSchema = z.object({
   preferredModels: PreferredModelsSchema,
@@ -106,12 +137,28 @@ const UserPreferencesSchema = z.object({
   appearanceUpdatedAt: z.coerce.date().optional(),
   tools: ToolPreferencesSchema,
   enterKeyBehavior: EnterKeyBehaviorSchema.optional(),
+  remoteControlDeliveryMode: RemoteControlDeliveryModeSchema.optional(),
+  // Absence means enabled after this account's profile has loaded. Keep the
+  // wire shape intact so an unresolved profile never becomes an opt-in.
+  promptAutocomplete: z.boolean().optional(),
+  // Restricts model selection and Auto routing strictly to confidential TEE
+  // endpoints. Absence means off.
+  teeOnly: z.boolean().optional(),
+  // Opt-in Ditto-billed fallback when the person's own API key fails.
+  // Absence (an older backend) means off.
+  byokFallback: BYOKFallbackPreferencesSchema.optional().catch(undefined),
   voice: VoicePreferencesSchema.optional(),
   dittoCode: DittoCodePreferencesSchema.optional(),
+  sidebar: SidebarPreferencesSchema.optional(),
+  chatApps: ChatAppsPreferencesSchema.optional(),
+  telegramAgentLabels: z
+    .array(z.string().regex(/^[a-f0-9]{64}$/))
+    .nullish()
+    .catch(null),
   reasoningEffort: z
     .enum(["", "minimal", "low", "medium", "high", "xhigh"])
     .optional()
-    .default("medium"),
+    .default(""),
   // Optional IANA timezone override (e.g., "America/New_York") used for
   // time-of-day greetings. Falls back to the browser timezone when absent.
   timezone: z.string().optional(),
@@ -131,6 +178,7 @@ export const UserSchema = z.object({
   subscriptionStatus: z.enum([
     "free",
     "active",
+    "trialing",
     "incomplete",
     "incomplete_expired",
     "past_due",
@@ -153,6 +201,7 @@ export const UserSchema = z.object({
   claudeKey: BYOKKeyStatusSchema.optional(),
   chutesKey: BYOKKeyStatusSchema.optional(),
   engyKey: BYOKKeyStatusSchema.optional(),
+  instantKey: BYOKKeyStatusSchema.optional(),
   googleAIKey: BYOKKeyStatusSchema.optional(),
   braveSearchKey: BYOKKeyStatusSchema.optional(),
   desearchKey: BYOKKeyStatusSchema.optional(),
@@ -169,6 +218,9 @@ export const UserSchema = z.object({
 export type PreferredModels = z.infer<typeof PreferredModelsSchema>
 export type ToolPreferences = z.infer<typeof ToolPreferencesSchema>
 export type EnterKeyBehavior = z.infer<typeof EnterKeyBehaviorSchema>
+export type RemoteControlDeliveryMode = z.infer<
+  typeof RemoteControlDeliveryModeSchema
+>
 export type VoicePreferences = z.infer<typeof VoicePreferencesSchema>
 export type DittoCodePreferences = z.infer<typeof DittoCodePreferencesSchema>
 export type ProfileLink = z.infer<typeof ProfileLinkSchema>

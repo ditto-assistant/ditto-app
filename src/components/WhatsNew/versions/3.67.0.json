@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "A more comfortable sign-in and consent experience",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Sign-in and consent pages use dark mode",
+          "description": "Sign-in, sign-up, consent, and error pages now match Ditto’s dark appearance, including before the page finishes loading."
+        },
+        {
+          "type": "improved",
+          "title": "Choose agent connections that last until revoked",
+          "description": "Agent and partner connections no longer ask you to choose an access duration. Consent explains whether the connection lasts until you disconnect it or for up to 30 days, depending on what’s available for your account."
+        }
+      ]
+    }
+  ]
+}

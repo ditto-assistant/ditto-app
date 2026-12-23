@@ -5,20 +5,17 @@ import {
   addCompanyDomain,
   addCompanyMember,
   CompaniesListSchema,
-  type CompanyDomain,
   CompanyDomainsListSchema,
-  type CompanyInvitation,
   CompanyInvitationsListSchema,
-  type CompanyInvite,
   CompanyInviteLinksListSchema,
+  type CompanyInviteShowcaseInput,
   CompanyInvitesListSchema,
-  type CompanyJoinOption,
   CompanyJoinOptionsListSchema,
   type CompanyLifecycleSummary,
   CompanyLifecycleSummarySchema,
   CompanyMCPConnectionRequestsListSchema,
+  type CompanyMember,
   CompanyMembersListSchema,
-  type CompanySubscriberMetrics,
   CompanySubscriberMetricsSchema,
   createCompany,
   createCompanyInviteLink,
@@ -34,6 +31,7 @@ import {
   revokeCompanyInvite,
   revokeCompanyInviteLink,
   updateCompany,
+  updateCompanyInviteLink,
   updateCompanyMember,
   updateCompanySlug,
   upgradeHandleToCompany,
@@ -75,7 +73,6 @@ export function useMyCompanyInvitations() {
     queryKey: "companyInvitations",
     url: "/api/v5/company-invitations",
     schema: CompanyInvitationsListSchema,
-    fallback: { invitations: [] as CompanyInvitation[] },
     staleTime: 30 * 1000,
   })
 }
@@ -107,6 +104,13 @@ export function useCompanyMembers(companyId: Accessor<string>) {
     url: () => `/api/v5/companies/${encodeURIComponent(companyId())}/members`,
     schema: CompanyMembersListSchema,
     enabled: () => companyId().length > 0,
+    // This always-mounted query is disabled while no company graph is active.
+    // Seed the disabled key so even an accidental render-time `.data` read
+    // cannot suspend the app-wide shell; updatedAt=0 still forces a real fetch
+    // as soon as a concrete company id enables the query.
+    initialData: { members: [] as CompanyMember[] },
+    initialDataUpdatedAt: 0,
+    placeholderData: { members: [] as CompanyMember[] },
     staleTime: 60 * 1000,
   })
 }
@@ -117,7 +121,6 @@ export function useCompanyDomains(companyId: Accessor<string>) {
     url: () => `/api/v5/companies/${encodeURIComponent(companyId())}/domains`,
     schema: CompanyDomainsListSchema,
     enabled: () => companyId().length > 0,
-    fallback: { domains: [] as CompanyDomain[] },
   })
 }
 
@@ -168,23 +171,15 @@ export function useCompanyInvites(companyId: Accessor<string>) {
     url: () => `/api/v5/companies/${encodeURIComponent(companyId())}/invites`,
     schema: CompanyInvitesListSchema,
     enabled: () => companyId().length > 0,
-    fallback: { invites: [] as CompanyInvite[] },
   })
 }
 
-export function useCompanyMetrics(companyId: Accessor<string>) {
+export function useSpaceMetrics(url: string) {
   return useDittoQuery({
-    queryKey: () => ["companyMetrics", companyId()],
-    url: () =>
-      `/api/v5/companies/${encodeURIComponent(companyId())}/metrics/subscribers`,
+    queryKey: ["spaceSubscriberMetrics", url],
+    url: () => url,
     schema: CompanySubscriberMetricsSchema,
-    enabled: () => companyId().length > 0,
-    fallback: {
-      kgID: "",
-      currentSubscribers: 0,
-      series: [],
-    } as CompanySubscriberMetrics,
-    staleTime: 60 * 1000,
+    staleTime: 0,
   })
 }
 
@@ -287,7 +282,8 @@ export function useUpgradeHandleToCompany() {
   const queryClient = useQueryClient()
   return useMutation(() => ({
     mutationFn: async (input: {
-      newHandle: string
+      newHandle?: string
+      companyHandle?: string
       kgOption: "adopt" | "empty"
     }) => {
       const r = await upgradeHandleToCompany(input)
@@ -446,8 +442,30 @@ export function useCreateCompanyInviteLink(companyId: Accessor<string>) {
       allowedEmails?: string[]
       role: string
       expiresInDays?: number
+      maxUses?: number
+      showcase?: CompanyInviteShowcaseInput
     }) => {
       const r = await createCompanyInviteLink(companyId(), input)
+      if (r.err) throw r.err
+      return r.ok
+    },
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: ["companyInviteLinks", companyId()],
+      }),
+  }))
+}
+
+export function useUpdateCompanyInviteLink(companyId: Accessor<string>) {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (input: {
+      linkId: string
+      showcase: CompanyInviteShowcaseInput | null
+    }) => {
+      const r = await updateCompanyInviteLink(companyId(), input.linkId, {
+        showcase: input.showcase,
+      })
       if (r.err) throw r.err
       return r.ok
     },
@@ -501,7 +519,6 @@ export function useCompanyJoinOptions() {
     queryKey: "companyJoinOptions",
     url: "/api/v5/company-join-options",
     schema: CompanyJoinOptionsListSchema,
-    fallback: { companies: [] as CompanyJoinOption[] },
     staleTime: 30 * 1000,
   })
 }

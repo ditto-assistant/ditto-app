@@ -1,0 +1,261 @@
+diff --git a/node_modules/@tanstack/solid-query/.bun-tag-2fa69c0601a54f39 b/.bun-tag-2fa69c0601a54f39
+new file mode 100644
+index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
+diff --git a/node_modules/@tanstack/solid-query/.bun-tag-6b6977055a3762de b/.bun-tag-6b6977055a3762de
+new file mode 100644
+index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
+diff --git a/node_modules/@tanstack/solid-query/.bun-tag-815c5d090499a653 b/.bun-tag-815c5d090499a653
+new file mode 100644
+index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
+diff --git a/build/dev.cjs b/build/dev.cjs
+index 8184d4c1111f627232f808b26fc10d1172671ce2..45083bfa43dfdcb206b027ec0d88d542678e36be 100644
+--- a/build/dev.cjs
++++ b/build/dev.cjs
+@@ -146,8 +146,16 @@ function useBaseQueryLayer(options, Observer, queryClient) {
+   const [primed, setPrimed] = solidJs.createSignal(!hydratedMount, {
+     ownedWrite: true
+   });
++  const committedHash = (untrack2) => {
++    try {
++      return untrack2(defaultedOptions).queryHash;
++    } catch (error) {
++      if (error instanceof solidJs.NotReadyError) return void 0;
++      throw error;
++    }
++  };
+   const onCacheEvent = (event) => {
+-    if (event.query.queryHash === solidJs.untrack(defaultedOptions).queryHash || event.query.queryHash === latestHash) {
++    if (event.query.queryHash === latestHash || event.query.queryHash === committedHash(solidJs.untrack)) {
+       setVersion((v) => v + 1);
+     }
+   };
+@@ -317,8 +325,7 @@ function useBaseQueryLayer(options, Observer, queryClient) {
+       if (!isServer2) observer.setOptions(opts);
+       return chainOnce(q.fetch(opts), select, wrap);
+     }
+-    if (isServer2) return { value: void 0 };
+-    return NEVER;
++    return { value: void 0 };
+   };
+   const dataStore = solidJs.createProjection(
+     (draft) => computeData(draft.value),
+@@ -359,7 +366,7 @@ function useBaseQueryLayer(options, Observer, queryClient) {
+   const hasPlaceholder = () => meta.status === "pending" && solidJs.untrack(() => resolvePlaceholder(defaultedOptions())) !== void 0;
+   const status = () => hasPlaceholder() ? "success" : meta.status;
+   const isPending = () => status() === "pending";
+-  const isFetching = () => meta.fetchStatus === "fetching" || solidJs.isPending(() => data());
++  const isFetching = () => meta.fetchStatus === "fetching" || meta.status === "success" && solidJs.isPending(() => data());
+   const isError = () => status() === "error";
+   const isStale = () => {
+     const opts = defaultedOptions();
+diff --git a/build/dev.js b/build/dev.js
+index 2ce38f1c5174c81466be1d2bd820e216cab55696..fe2f174b9fc3eb4aa66f8c810dac5a5c3e0f44cd 100644
+--- a/build/dev.js
++++ b/build/dev.js
+@@ -1,6 +1,6 @@
+ import { noop, QueryClient as QueryClient$1, hydrate, dehydrate, shouldThrowError, InfiniteQueryObserver, QueryObserver, replaceEqualDeep } from '@tanstack/query-core';
+ export * from '@tanstack/query-core';
+-import { createContext, useContext, onCleanup, createMemo, createOptimistic, createSignal, action, createRenderEffect, untrack, repeat, $TRACK, isHydratable, isHydrating, createEffect, createProjection, runWithOwner, isPending, resolve } from 'solid-js';
++import { createContext, useContext, onCleanup, createMemo, createOptimistic, createSignal, action, createRenderEffect, untrack, repeat, $TRACK, isHydratable, isHydrating, createEffect, createProjection, runWithOwner, isPending, resolve , NotReadyError } from 'solid-js';
+ import { createComponent, getHydrationWriter, REVALIDATE_HEADER, takeHydrationValue } from '@solidjs/web';
+ import { subscribeFlightData } from '@solidjs/web/server-functions';
+ 
+@@ -145,8 +145,16 @@ function useBaseQueryLayer(options, Observer, queryClient) {
+   const [primed, setPrimed] = createSignal(!hydratedMount, {
+     ownedWrite: true
+   });
++  const committedHash = (untrack2) => {
++    try {
++      return untrack2(defaultedOptions).queryHash;
++    } catch (error) {
++      if (error instanceof NotReadyError) return void 0;
++      throw error;
++    }
++  };
+   const onCacheEvent = (event) => {
+-    if (event.query.queryHash === untrack(defaultedOptions).queryHash || event.query.queryHash === latestHash) {
++    if (event.query.queryHash === latestHash || event.query.queryHash === committedHash(untrack)) {
+       setVersion((v) => v + 1);
+     }
+   };
+@@ -316,8 +324,7 @@ function useBaseQueryLayer(options, Observer, queryClient) {
+       if (!isServer2) observer.setOptions(opts);
+       return chainOnce(q.fetch(opts), select, wrap);
+     }
+-    if (isServer2) return { value: void 0 };
+-    return NEVER;
++    return { value: void 0 };
+   };
+   const dataStore = createProjection(
+     (draft) => computeData(draft.value),
+@@ -358,7 +365,7 @@ function useBaseQueryLayer(options, Observer, queryClient) {
+   const hasPlaceholder = () => meta.status === "pending" && untrack(() => resolvePlaceholder(defaultedOptions())) !== void 0;
+   const status = () => hasPlaceholder() ? "success" : meta.status;
+   const isPending$1 = () => status() === "pending";
+-  const isFetching = () => meta.fetchStatus === "fetching" || isPending(() => data());
++  const isFetching = () => meta.fetchStatus === "fetching" || meta.status === "success" && isPending(() => data());
+   const isError = () => status() === "error";
+   const isStale = () => {
+     const opts = defaultedOptions();
+diff --git a/build/index.cjs b/build/index.cjs
+index 8184d4c1111f627232f808b26fc10d1172671ce2..45083bfa43dfdcb206b027ec0d88d542678e36be 100644
+--- a/build/index.cjs
++++ b/build/index.cjs
+@@ -146,8 +146,16 @@ function useBaseQueryLayer(options, Observer, queryClient) {
+   const [primed, setPrimed] = solidJs.createSignal(!hydratedMount, {
+     ownedWrite: true
+   });
++  const committedHash = (untrack2) => {
++    try {
++      return untrack2(defaultedOptions).queryHash;
++    } catch (error) {
++      if (error instanceof solidJs.NotReadyError) return void 0;
++      throw error;
++    }
++  };
+   const onCacheEvent = (event) => {
+-    if (event.query.queryHash === solidJs.untrack(defaultedOptions).queryHash || event.query.queryHash === latestHash) {
++    if (event.query.queryHash === latestHash || event.query.queryHash === committedHash(solidJs.untrack)) {
+       setVersion((v) => v + 1);
+     }
+   };
+@@ -317,8 +325,7 @@ function useBaseQueryLayer(options, Observer, queryClient) {
+       if (!isServer2) observer.setOptions(opts);
+       return chainOnce(q.fetch(opts), select, wrap);
+     }
+-    if (isServer2) return { value: void 0 };
+-    return NEVER;
++    return { value: void 0 };
+   };
+   const dataStore = solidJs.createProjection(
+     (draft) => computeData(draft.value),
+@@ -359,7 +366,7 @@ function useBaseQueryLayer(options, Observer, queryClient) {
+   const hasPlaceholder = () => meta.status === "pending" && solidJs.untrack(() => resolvePlaceholder(defaultedOptions())) !== void 0;
+   const status = () => hasPlaceholder() ? "success" : meta.status;
+   const isPending = () => status() === "pending";
+-  const isFetching = () => meta.fetchStatus === "fetching" || solidJs.isPending(() => data());
++  const isFetching = () => meta.fetchStatus === "fetching" || meta.status === "success" && solidJs.isPending(() => data());
+   const isError = () => status() === "error";
+   const isStale = () => {
+     const opts = defaultedOptions();
+diff --git a/build/index.js b/build/index.js
+index 2ce38f1c5174c81466be1d2bd820e216cab55696..fe2f174b9fc3eb4aa66f8c810dac5a5c3e0f44cd 100644
+--- a/build/index.js
++++ b/build/index.js
+@@ -1,6 +1,6 @@
+ import { noop, QueryClient as QueryClient$1, hydrate, dehydrate, shouldThrowError, InfiniteQueryObserver, QueryObserver, replaceEqualDeep } from '@tanstack/query-core';
+ export * from '@tanstack/query-core';
+-import { createContext, useContext, onCleanup, createMemo, createOptimistic, createSignal, action, createRenderEffect, untrack, repeat, $TRACK, isHydratable, isHydrating, createEffect, createProjection, runWithOwner, isPending, resolve } from 'solid-js';
++import { createContext, useContext, onCleanup, createMemo, createOptimistic, createSignal, action, createRenderEffect, untrack, repeat, $TRACK, isHydratable, isHydrating, createEffect, createProjection, runWithOwner, isPending, resolve , NotReadyError } from 'solid-js';
+ import { createComponent, getHydrationWriter, REVALIDATE_HEADER, takeHydrationValue } from '@solidjs/web';
+ import { subscribeFlightData } from '@solidjs/web/server-functions';
+ 
+@@ -145,8 +145,16 @@ function useBaseQueryLayer(options, Observer, queryClient) {
+   const [primed, setPrimed] = createSignal(!hydratedMount, {
+     ownedWrite: true
+   });
++  const committedHash = (untrack2) => {
++    try {
++      return untrack2(defaultedOptions).queryHash;
++    } catch (error) {
++      if (error instanceof NotReadyError) return void 0;
++      throw error;
++    }
++  };
+   const onCacheEvent = (event) => {
+-    if (event.query.queryHash === untrack(defaultedOptions).queryHash || event.query.queryHash === latestHash) {
++    if (event.query.queryHash === latestHash || event.query.queryHash === committedHash(untrack)) {
+       setVersion((v) => v + 1);
+     }
+   };
+@@ -316,8 +324,7 @@ function useBaseQueryLayer(options, Observer, queryClient) {
+       if (!isServer2) observer.setOptions(opts);
+       return chainOnce(q.fetch(opts), select, wrap);
+     }
+-    if (isServer2) return { value: void 0 };
+-    return NEVER;
++    return { value: void 0 };
+   };
+   const dataStore = createProjection(
+     (draft) => computeData(draft.value),
+@@ -358,7 +365,7 @@ function useBaseQueryLayer(options, Observer, queryClient) {
+   const hasPlaceholder = () => meta.status === "pending" && untrack(() => resolvePlaceholder(defaultedOptions())) !== void 0;
+   const status = () => hasPlaceholder() ? "success" : meta.status;
+   const isPending$1 = () => status() === "pending";
+-  const isFetching = () => meta.fetchStatus === "fetching" || isPending(() => data());
++  const isFetching = () => meta.fetchStatus === "fetching" || meta.status === "success" && isPending(() => data());
+   const isError = () => status() === "error";
+   const isStale = () => {
+     const opts = defaultedOptions();
+diff --git a/src/useBaseQuery.ts b/src/useBaseQuery.ts
+index c6b213a11a6a2268a8a94b62c30868af2d9d7f55..27f117ad634819370594a8bc08df5340106a42ea 100644
+--- a/src/useBaseQuery.ts
++++ b/src/useBaseQuery.ts
+@@ -9,8 +9,7 @@ import {
+   onCleanup,
+   resolve,
+   runWithOwner,
+-  untrack,
+-} from 'solid-js'
++  untrack, NotReadyError } from 'solid-js'
+ import { takeHydrationValue } from '@solidjs/web'
+ import { HYDRATION_KEY_PREFIX, useQueryClient } from './QueryClientProvider'
+ import { useIsRestoring } from './isRestoring'
+@@ -197,12 +196,26 @@ export function useBaseQueryLayer<
+   const [primed, setPrimed] = createSignal(!hydratedMount, {
+     ownedWrite: true,
+   })
++  // Cache events fire synchronously inside query-core's notify. When this
++  // hook's options memo is pending (its key or `enabled` derives from an
++  // async value that is refetching), an untracked read throws NotReadyError;
++  // escaping notify, it failed the in-flight fetch that emitted the event.
++  const committedHash = () => {
++    try {
++      return untrack(defaultedOptions).queryHash
++    } catch (error) {
++      // Only the pending read is expected here. Anything else is a real
++      // options error and must surface, not drop the event (DITTO-1788).
++      if (error instanceof NotReadyError) return undefined
++      throw error
++    }
++  }
+   const onCacheEvent = (event: { query: { queryHash: string } }) => {
+     // Match the committed options hash OR the latest computed one (they
+     // diverge during a hold — see `latestHash`).
+     if (
+-      event.query.queryHash === untrack(defaultedOptions).queryHash ||
+-      event.query.queryHash === latestHash
++      event.query.queryHash === latestHash ||
++      event.query.queryHash === committedHash()
+     ) {
+       setVersion((v) => v + 1)
+     }
+@@ -575,9 +588,14 @@ export function useBaseQueryLayer<
+      * tying its read to this node while disabled, and it is the state the
+      * client hydrates to. Committed rather than passed through `wrap`:
+      * `select` must not be invoked on absent data.
++     *
++     * Ditto patch: the client commits the same idle value. Parked on
++     * NEVER, this node held the nearest <Loading> on its fallback while
++     * the persisted cache restored, although nothing read it (DITTO-1789).
++     * Status reads still say pending, and enabling the query re-runs this
++     * compute, so a load still happens.
+      */
+-    if (isServer) return { value: undefined as TData }
+-    return NEVER
++    return { value: undefined as TData }
+   }
+ 
+   /**
+@@ -693,7 +711,10 @@ export function useBaseQueryLayer<
+    * would see an uninitialized node) and untracked/imperative reads.
+    */
+   const isFetching = () =>
+-    meta.fetchStatus === 'fetching' || isValuePending(() => data())
++    meta.fetchStatus === 'fetching' ||
++    // An idle query that never resolved (disabled, or not yet started) is not
++    // fetching; probing its uninitialized data node would suspend forever.
++    (meta.status === 'success' && isValuePending(() => data()))
+   const isError = () => status() === 'error'
+   const isStale = () => {
+     const opts = defaultedOptions()

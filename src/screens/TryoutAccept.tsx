@@ -1,6 +1,7 @@
 import { useNavigate, useParams } from "@solidjs/router"
 import { CheckCircle, Loader2, Store, XCircle } from "lucide-solid"
 import { createSignal, Match, Show, Switch } from "solid-js"
+import { ActingAccountChooser } from "@/components/ActingAccountChooser"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useAuth } from "@/hooks/useAuth"
@@ -38,7 +39,7 @@ export default function TryoutAccept() {
     }
     setState("accepting")
     try {
-      await acceptTryout.mutateAsync({
+      await acceptTryout.mutate({
         token: token(),
         // Safe default: provision the app KG only. No pre-checked scopes; the
         // app must ask separately for anything beyond its own isolated memory.
@@ -65,6 +66,17 @@ export default function TryoutAccept() {
           </CardTitle>
         </CardHeader>
         <CardContent class="space-y-4">
+          <Show when={state() !== "success"}>
+            <ActingAccountChooser
+              id="app-tryout"
+              heading={<T>Accepting as</T>}
+              disabled={state() === "accepting"}
+              onBeforeSwitch={() => {
+                setErrMsg("")
+                setState("idle")
+              }}
+            />
+          </Show>
           <Switch>
             <Match when={state() === "success"}>
               <div class="flex flex-col items-center gap-3 py-4 text-center">
@@ -72,7 +84,8 @@ export default function TryoutAccept() {
                 <p class="text-sm">
                   <T>
                     Connected. The app now has its own isolated memory for you.
-                    It will ask separately before it can read your main memory.
+                    It will ask separately before it can read your personal
+                    Space.
                   </T>
                 </p>
                 <Button onClick={() => navigate("/")}>
@@ -95,8 +108,8 @@ export default function TryoutAccept() {
               <p class="text-sm text-muted-foreground">
                 <T>
                   You've been invited to try an app on Ditto. Accepting creates
-                  an isolated memory the app can use for you. Your main memory
-                  stays private until you separately approve it.
+                  an isolated memory the app can use for you. Your personal
+                  Space stays private until you separately approve it.
                 </T>
               </p>
               <Button

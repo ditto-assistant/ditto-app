@@ -1,15 +1,16 @@
+import { queryData } from "@/lib/queryData"
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import {
   Accessor,
-  batch,
   createContext,
   createSignal,
-  JSX,
+  deep,
   useContext,
 } from "solid-js"
 import {
   acceptAIDataConsent,
   AI_DATA_CONSENT_VERSION,
+  aiDataConsentMetadata,
   AIDataConsentStatus,
   aiDataConsentStatusFromAcknowledgements,
   AIDataConsentSurface,
@@ -18,7 +19,9 @@ import {
 import { UserAcknowledgementsResponseSchema } from "@/api/modelCuration"
 import AIDataConsentDialog from "@/components/AIDataConsentDialog"
 import { useAuth } from "@/hooks/useAuth"
+import { createQueryProjection } from "@/lib/createQueryProjection"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import type { JSX } from "@solidjs/web"
 
 export const AI_DATA_CONSENT_QUERY_KEY = "aiDataConsent"
 
@@ -49,9 +52,9 @@ interface AIDataConsentContextValue {
   ) => Promise<boolean>
 }
 
-const AIDataConsentContext = createContext<
-  AIDataConsentContextValue | undefined
->(undefined)
+const AIDataConsentContext = createContext<AIDataConsentContextValue | null>(
+  null
+)
 
 export function AIDataConsentProvider(props: { children: JSX.Element }) {
   const { user } = useAuth()
@@ -62,7 +65,6 @@ export function AIDataConsentProvider(props: { children: JSX.Element }) {
     schema: UserAcknowledgementsResponseSchema,
     transform: (response) =>
       aiDataConsentStatusFromAcknowledgements(response.acknowledgements),
-    fallback: EMPTY_AI_DATA_CONSENT_STATUS,
     staleTime: 30 * 1000,
     refetchOnWindowFocus: false,
     retry: 1,
@@ -70,16 +72,20 @@ export function AIDataConsentProvider(props: { children: JSX.Element }) {
 
   const [request, setRequest] = createSignal<ConsentRequest | null>(null)
   const [error, setError] = createSignal<string | null>(null)
-  const [passivePromptShown, setPassivePromptShown] = createSignal(false)
+  let passiveCheckUid: string | undefined
   let activePromise: Promise<boolean> | null = null
   let resolveActive: ((accepted: boolean) => void) | null = null
 
-  const status = () =>
-    statusQuery.isLoading || statusQuery.isPending
+  // Consent is read by the always-mounted shell's dialog gates. A cached
+  // resource read there registers the shell's Suspense boundary, so a startup
+  // refresh can detach the focused composer when the response arrives.
+  const status = createQueryProjection(() =>
+    statusQuery.isPending
       ? EMPTY_AI_DATA_CONSENT_STATUS
-      : (statusQuery.data ?? EMPTY_AI_DATA_CONSENT_STATUS)
+      : deep(queryData(statusQuery) ?? EMPTY_AI_DATA_CONSENT_STATUS)
+  )
   const hasAccepted = () => hasAcceptedCurrentAIDataConsent(status())
-  const isLoading = () => statusQuery.isLoading || statusQuery.isPending
+  const isLoading = () => statusQuery.isPending
   const isAccepting = () => acceptMutation.isPending
   const isPromptOpen = () => request() !== null
 
@@ -91,17 +97,12 @@ export function AIDataConsentProvider(props: { children: JSX.Element }) {
     mutationFn: (currentRequest) =>
       acceptAIDataConsent({
         version: AI_DATA_CONSENT_VERSION,
-        metadata: {
-          surface: currentRequest.surface,
-          passive: currentRequest.passive,
-          copyVersion: AI_DATA_CONSENT_VERSION,
-          // This marketplace consent exists to satisfy app-store privacy
-          // review requirements (Apple App Review and comparable Google Play
-          // disclosure expectations). It is separate from per-model data
-          // retention acknowledgements, which warn about provider storage or
-          // training policy after the user has already allowed AI processing.
-          requirement: "app_store_ai_data_sharing_consent",
-        },
+        // The app-store consent record (see aiDataConsentMetadata); the auth
+        // site writes the same one.
+        metadata: aiDataConsentMetadata(
+          currentRequest.surface,
+          currentRequest.passive
+        ),
       }),
     onSuccess: (data) => {
       const userId = user()?.uid
@@ -119,17 +120,17 @@ export function AIDataConsentProvider(props: { children: JSX.Element }) {
   const acceptAIDataConsentForSurface: AIDataConsentContextValue["acceptAIDataConsent"] =
     (surface, options = {}) => {
       setError(null)
-      return acceptMutation.mutateAsync({
+      return acceptMutation.mutate({
         surface,
         passive: options.passive === true,
       })
     }
 
   const closeRequest = (accepted: boolean) => {
-    batch(() => {
+    {
       setRequest(null)
       setError(null)
-    })
+    }
     resolveActive?.(accepted)
     activePromise = null
     resolveActive = null
@@ -138,13 +139,19 @@ export function AIDataConsentProvider(props: { children: JSX.Element }) {
   const ensureAIDataConsent: AIDataConsentContextValue["ensureAIDataConsent"] =
     async (surface, options = {}) => {
       if (hasAccepted()) return true
+      const requestUid = user()?.uid
+      if (!requestUid) return false
+      const passive = options.passive === true
+      // HomeScreen reacts to loading transitions. Spend the passive attempt
+      // before refetching so a failed lookup cannot start a refresh loop.
+      if (passive && passiveCheckUid === requestUid) return false
+      if (passive) passiveCheckUid = requestUid
 
       const refreshed = await statusQuery.refetch().catch(() => null)
-      if (hasAcceptedCurrentAIDataConsent(refreshed?.data)) return true
-
-      const passive = options.passive === true
-      if (passive && passivePromptShown()) return false
-      if (passive) setPassivePromptShown(true)
+      // A failed lookup means unknown, not declined. Keep feature dispatch
+      // blocked and retry on the next attempt without asking for consent again.
+      if (user()?.uid !== requestUid || !refreshed?.isSuccess) return false
+      if (hasAcceptedCurrentAIDataConsent(refreshed.data)) return true
 
       if (activePromise) return activePromise
 
@@ -185,7 +192,7 @@ export function AIDataConsentProvider(props: { children: JSX.Element }) {
   }
 
   return (
-    <AIDataConsentContext.Provider value={value}>
+    <AIDataConsentContext value={value}>
       {props.children}
       <AIDataConsentDialog
         open={request() !== null}
@@ -198,7 +205,7 @@ export function AIDataConsentProvider(props: { children: JSX.Element }) {
         onAccept={handleAccept}
         onCancel={() => closeRequest(false)}
       />
-    </AIDataConsentContext.Provider>
+    </AIDataConsentContext>
   )
 }
 

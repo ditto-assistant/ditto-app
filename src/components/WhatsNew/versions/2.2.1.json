@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A Tidier Connected Chat Composer",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Connected chat controls stay together",
+          "description": "The composer shelves in connected chats now stay joined, making the input area feel more consistent as you focus and use its controls."
+        }
+      ]
+    }
+  ]
+}

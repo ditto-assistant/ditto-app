@@ -74,7 +74,7 @@ const MBTIResults = (props: MBTIResultsProps) => {
     if (sentinels.includes(typePattern))
       return "bg-[var(--construction-blue-light)] text-[var(--construction-blue-text)] border-[var(--construction-blue)]/20 shadow-sm"
     if (explorers.includes(typePattern))
-      return "bg-[var(--construction-gold-light)] text-[var(--construction-gold)] border-[var(--construction-gold)]/20 shadow-sm"
+      return "bg-[var(--construction-highlight-light)] text-[var(--construction-highlight)] border-[var(--construction-highlight)]/20 shadow-sm"
 
     return "bg-muted text-muted-foreground border-border"
   }

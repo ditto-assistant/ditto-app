@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See which connection saved a memory",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Identify the connection behind a saved memory",
+          "description": "Memories saved through a named OAuth connection now show that connection’s name, such as Claude (personal), so it’s easier to tell which connected app saved them."
+        }
+      ]
+    }
+  ]
+}

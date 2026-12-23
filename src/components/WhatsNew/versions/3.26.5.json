@@ -1,0 +1,34 @@
+{
+  "sections": [
+    {
+      "title": "Your profile",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Get handle guidance as you type",
+          "description": "Handle fields now show which requirement needs attention before you save, and use the same 20-character limit during onboarding and in settings."
+        }
+      ]
+    },
+    {
+      "title": "Search",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Know when workflow search is still loading",
+          "description": "Quick search now shows when workflow results are still loading instead of briefly reporting no matches. If a workflow list can’t be loaded, you can retry that search."
+        }
+      ]
+    },
+    {
+      "title": "Plans & usage",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See credit amounts in dollars during onboarding",
+          "description": "Onboarding now displays credit balances and rewards in dollars, matching the format in Plans & usage."
+        }
+      ]
+    }
+  ]
+}

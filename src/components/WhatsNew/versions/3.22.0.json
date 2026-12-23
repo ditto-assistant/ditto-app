@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "A steadier chat while you write and read",
+          "description": "The conversation stays in place as replies stream and the keyboard or composer changes size. Your sent message remains easy to follow as its reply grows, and opening the model picker or summary no longer squeezes the conversation out of view."
+        },
+        {
+          "type": "improved",
+          "title": "More dependable message composition",
+          "description": "Sending now works more smoothly with text composition keyboards, including when you’re still composing a word. Chat replies also keep their place as they finish loading, and Ditto explains when a reply contains content it can’t display instead of showing it as missing."
+        }
+      ]
+    }
+  ]
+}

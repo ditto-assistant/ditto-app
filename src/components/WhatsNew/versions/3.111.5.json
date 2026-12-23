@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Load chat history when you need it",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Pause older-message loading when you leave",
+          "description": "Ditto now loads older conversation pages only while the transcript is visible, avoiding unnecessary work after you leave a chat. If you leave while a page is loading, Ditto resumes the request when you return so you can keep browsing earlier messages."
+        }
+      ]
+    }
+  ]
+}

@@ -1,8 +1,11 @@
 import { z } from "zod"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
 
 const GoogleAccountSchema = z.object({
+  youtubeAnalytics: z.boolean().optional(),
+  youtubePublishing: z.boolean().optional(),
   id: z.string(),
   email: z.string(),
   givenName: z.string().optional().default(""),
@@ -13,6 +16,7 @@ const GoogleAccountSchema = z.object({
 })
 
 export const GoogleStatusSchema = z.object({
+  youtubeAvailable: z.boolean().optional(),
   isConnected: z.boolean(),
   gmailEnabled: z.boolean(),
   calendarEnabled: z.boolean(),
@@ -62,10 +66,11 @@ export async function updateGoogleSettings(
 
 export async function getGoogleAuthURL(
   userId: string,
-  redirectUri: string
+  redirectUri: string,
+  service?: "youtube" | "youtube-publish"
 ): Promise<string> {
   const res = await fetchWithDittoHeaders(
-    `${getAPIBaseURL()}/api/v4/users/${userId}/google/auth-url?redirect_uri=${encodeURIComponent(redirectUri)}`
+    `${getAPIBaseURL()}/api/v4/users/${userId}/google/auth-url?redirect_uri=${encodeURIComponent(redirectUri)}${service ? "&service=" + encodeURIComponent(service) : ""}`
   )
   if (!res.ok) {
     const text = await res.text()
@@ -105,8 +110,8 @@ export async function disconnectGoogleAccount(
     { method: "DELETE" }
   )
   if (!res.ok) {
-    const text = await res.text()
-    throw new Error(text || `Failed to disconnect account: ${res.status}`)
+    // A typed error keeps the backend's code and reference for notifyError.
+    throw parseDittoErrorResponse(res, await res.text())
   }
 }
 

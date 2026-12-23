@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See Apps for Your Requests",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See which suggested apps are already connected",
+          "description": "When app discovery is available, chat can show connected apps alongside apps you can connect for a request. Connection tiles make it easier to see which services are ready to use and which still need setup."
+        }
+      ]
+    }
+  ]
+}

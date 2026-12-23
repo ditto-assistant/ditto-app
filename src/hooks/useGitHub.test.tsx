@@ -1,7 +1,8 @@
+import { flush } from "solid-js"
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   GITHUB_CALLBACK_READY_MESSAGE_TYPE,
   GITHUB_CALLBACK_TARGET_MESSAGE_TYPE,
@@ -177,6 +178,7 @@ vi.mock("@/api/github", () => ({
   exchangeGitHubCode: mocks.exchangeGitHubCode,
   disconnectGitHub: mocks.disconnectGitHub,
   getGitHubStatus: mocks.getGitHubStatus,
+  getDittoCodeInstallation: async () => null,
   GitHubReauthorizationRequiredError: mocks.GitHubReauthorizationRequiredError,
   listGitHubRepos: mocks.listGitHubRepos,
 }))
@@ -585,6 +587,7 @@ describe("useGitHubOAuth", () => {
     const oauth = renderOAuth()
 
     const firstDisconnect = oauth().disconnect()
+    flush()
     expect(oauth().isDisconnecting()).toBe(true)
     await oauth().disconnect()
     expect(mocks.disconnectGitHub).toHaveBeenCalledTimes(1)

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See when background work is active",
+      "features": [
+        {
+          "type": "new",
+          "title": "Notice background tasks in chat",
+          "description": "A subtle indicator now appears when a background task is still in progress, so you can tell that work is continuing even when its response is not currently streaming."
+        }
+      ]
+    }
+  ]
+}

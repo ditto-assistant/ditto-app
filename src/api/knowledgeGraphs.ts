@@ -18,12 +18,16 @@ export const KnowledgeGraphSubscriptionSchema = z.object({
   id: z.number(),
   subscriberUserId: z.string(),
   graphUserId: z.string(),
+  kgId: z.string().optional(),
   graphUsername: z.string(),
   graphFirstName: z.string().optional().default(""),
   graphLastName: z.string().optional().default(""),
   graphTitle: z.string().optional().default(""),
   graphDescription: z.string().optional().default(""),
   graphEnabled: z.boolean(),
+  // The owner archived the Space: it is out of memory search (graphEnabled is
+  // false) until they restore it. Omitted when false.
+  graphArchived: z.boolean().optional(),
   createdAt: z.string().optional().default(""),
   updatedAt: z.string().optional().default(""),
 })
@@ -80,7 +84,7 @@ export async function updateKnowledgeGraphSharingSettings(
 }
 
 export async function subscribeKnowledgeGraph(handle: string, kgId?: string) {
-  // Accept @owner (their main memory) or @owner/graph-slug (a dedicated graph).
+  // Accept @owner (their personal Space) or @owner/graph-slug (a dedicated graph).
   const normalized = handle.trim().replace(/^@/, "")
   const slashAt = normalized.indexOf("/")
   const username = slashAt >= 0 ? normalized.slice(0, slashAt) : normalized

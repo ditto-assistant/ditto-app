@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See which connected chat is open",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Chat apps now match the sidebar's active state",
+          "description": "Connected chat apps in the sidebar now show clear hover and selected states, with a subtle icon animation that matches the agent list. It is easier to spot the app you are viewing, including from the collapsed sidebar."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More from your browser extensions",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Install extensions from the Chrome Web Store",
+          "description": "Ditto Browser now supports Chrome Web Store extensions and their toolbar popups. Add extensions from the store and use their popup tools while browsing."
+        }
+      ]
+    }
+  ]
+}

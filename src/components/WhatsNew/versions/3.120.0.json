@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Manage suggested agent teams",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See team changes in one live card",
+          "description": "When agent team suggestions are available for your account, the suggested team card updates as you rename, swap, add, or remove agents, so you can review the latest team in one place."
+        }
+      ]
+    }
+  ]
+}

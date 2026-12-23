@@ -1,5 +1,5 @@
 import { createSignal } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { FeedbackType, submitPairFeedback } from "@/api/pairFeedback"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
