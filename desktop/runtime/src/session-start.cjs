@@ -61,6 +61,7 @@ const FRAME_FIELDS = [
   "worktree",
   "permissionMode",
   "title",
+  "attachToken",
 ];
 const MAX_STDOUT = 4 * 1024 * 1024;
 // Least to most permissive. Absent means "default": prompts surface to Ditto.
@@ -417,9 +418,14 @@ class SessionStartHost {
     });
   }
 
-  redact(text, key) {
-    const value = String(text || "");
-    return key ? value.split(key).join("[redacted]") : value;
+  redact(text, ...secrets) {
+    let value = String(text || "");
+    for (const secret of secrets) {
+      if (typeof secret === "string" && secret) {
+        value = value.split(secret).join("[redacted]");
+      }
+    }
+    return value;
   }
 
   attachmentKey() {
@@ -657,6 +663,8 @@ class SessionStartHost {
     // overrun the cap before either one is recorded.
     this.launching++;
     try {
+      const attachToken =
+        typeof frame.attachToken === "string" && frame.attachToken ? frame.attachToken : null;
       const outcome = await this.runCli(["host", "start", ...projectArgs, ...(fleet ? this.fleetArgs() : [])], {
         key,
         hostId,
@@ -666,7 +674,10 @@ class SessionStartHost {
       if (!line || line.type !== RESULT || line.requestId !== requestId || typeof line.ok !== "boolean") {
         this.log(
           "Ditto CLI returned no session start result",
-          new Error(this.redact(outcome.stderr.trim().slice(-500), key) || `exit ${outcome.code}`),
+          new Error(
+            this.redact(outcome.stderr.trim().slice(-500), key, attachToken) ||
+              `exit ${outcome.code}`,
+          ),
         );
         return failure(
           requestId,
@@ -680,7 +691,7 @@ class SessionStartHost {
         const code = ERROR_CODES.has(line.error?.code) ? line.error.code : "launch_failed";
         const message =
           typeof line.error?.message === "string" && line.error.message
-            ? this.redact(line.error.message, key).slice(0, 500)
+            ? this.redact(line.error.message, key, attachToken).slice(0, 500)
             : "The session could not start.";
         return failure(requestId, code, message);
       }
