@@ -94,3 +94,12 @@ func TestExcessiveProviderWaitIsBounded(t *testing.T) {
 		t.Fatalf("unexpected stored pause: %v", pause)
 	}
 }
+
+func TestProviderWarningSupersedesLocalPauseAtSameDeadline(t *testing.T) {
+	now := time.Unix(0, 0)
+	tracker := &rateLimitTracker{nowFn: func() time.Time { return now }, local: true, until: now.Add(time.Minute)}
+	tracker.record(&discordRateLimitError{RetryAfter: time.Second, Cloudflare: true})
+	if pause := tracker.active(); pause == nil || pause.Local || !pause.Cloudflare || pause.RetryAfter != time.Minute {
+		t.Fatalf("expected provider reason with original deadline, got %v", pause)
+	}
+}

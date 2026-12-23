@@ -1,3 +1,4 @@
+import { T } from "@/i18n"
 import { discordPause } from "../../desktop/discordPause"
 import { discordBlocked, discordHealth } from "./discord-health"
 import {
@@ -4628,9 +4629,11 @@ function LocalChatSurfaceInner(props: {
               }
             >
               <p role="note" class="ditto-local-add-account-hint">
-                Discord prohibits personal account automation and may ban your
-                account. Use a bot for automation. Avoid repeated searches and
-                bulk sends. Stop if you see a warning.
+                <T>
+                  Discord prohibits personal account automation and may ban your
+                  account. Use a bot for automation. Avoid repeated searches and
+                  bulk sends. Stop if you see a warning.
+                </T>
               </p>
             </Show>
             <Show

@@ -74,10 +74,14 @@ func (r *rateLimitTracker) record(err *discordRateLimitError) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	until := r.now().Add(boundedCooldown(err.RetryAfter))
-	if until.After(r.until) {
-		r.until = until
+	// A provider warning takes precedence even if a local pause expires
+	// at the same instant. Never shorten an existing pause.
+	if r.local || until.After(r.until) {
 		r.cloudflare = err.Cloudflare
 		r.local = false
+	}
+	if until.After(r.until) {
+		r.until = until
 	}
 }
 
