@@ -20,6 +20,7 @@ export const AgentArtifactSchema = z.object({
   downloadURL: z.string().optional().default(""),
   fileURL: z.string().optional().default(""),
   previewURL: z.string().optional().default(""),
+  contentURL: z.string().optional(),
   storageKey: z.string().optional().default(""),
   fileID: z.string().optional().default(""),
   originalFilename: z.string().optional().default(""),
@@ -110,6 +111,7 @@ export interface CreateAgentArtifactInput {
 }
 
 export interface UpdateAgentArtifactContentInput {
+  requireUnpublished?: boolean
   agentId: string
   artifactId: string
   content: string
@@ -308,6 +310,46 @@ export const agentArtifactContentPath = (
   return `${artifactPath(agentId, artifactId)}/content${query ? `?${query}` : ""}`
 }
 
+export const ArtifactStreamTokenResponseSchema = z.object({
+  streamURL: z.string(),
+  expiresAt: z.string(),
+  ttlSeconds: z.number(),
+  canDownload: z.boolean().optional().default(false),
+  contentType: z.string().optional().default(""),
+  sizeBytes: z.number().optional().default(0),
+})
+
+export type ArtifactStreamTokenResponse = z.infer<
+  typeof ArtifactStreamTokenResponseSchema
+>
+
+export const agentArtifactStreamTokenPath = (
+  agentId: string,
+  artifactId: string,
+  kg?: string
+) => `${artifactPath(agentId, artifactId)}/stream-token${kgQuery(kg)}`
+
+/**
+ * Mints a short-lived signed stream URL for inline audio playback through the
+ * backend HTTP 206 range proxy. Membership and ACLs are still verified on every
+ * range request server-side; viewers never receive a raw or presigned storage URL.
+ */
+export function mintAgentArtifactStreamToken(
+  agentId: string,
+  artifactId: string,
+  options: { kg?: string; signal?: AbortSignal } = {}
+) {
+  return fetchDittoAPIOrThrow(
+    () => agentArtifactStreamTokenPath(agentId, artifactId, options.kg),
+    ArtifactStreamTokenResponseSchema,
+    {
+      method: "POST",
+      body: {},
+      signal: options.signal,
+    }
+  )
+}
+
 /**
  * Authenticated body of any artifact (image, PDF, audio, DOCX, or the full
  * markdown/HTML/CSV text) used by native artifact viewers and downloads. It
@@ -414,6 +456,7 @@ export function updateAgentArtifactContent(
       user: options.user,
       body: {
         content: input.content,
+        ...(input.requireUnpublished ? { requireUnpublished: true } : {}),
         ...(input.path ? { path: input.path } : {}),
         title: input.title ?? "",
         ...(input.baseRevision !== undefined
@@ -447,12 +490,42 @@ export function updateAgentArtifactBinary(
   )
 }
 
-export function renameAgentArtifact(input: RenameAgentArtifactInput) {
+export async function copySpaceFile(
+  input: {
+    agentId: string
+    artifactId: string
+    source: string
+    destination: string
+    revision: number
+    path: string
+  },
+  expectedUserID: string
+) {
+  if (!Number.isSafeInteger(input.revision) || input.revision < 1)
+    throw new Error("Invalid source revision")
+  const { agentId, artifactId, ...body } = input
+  return fetchDittoAPIOrThrow(
+    () => `${artifactPath(agentId, artifactId)}/copy`,
+    z.object({
+      id: z.string(),
+      agentId: z.string(),
+      revision: z.number(),
+      path: z.string(),
+    }),
+    { method: "POST", expectedUserID, body }
+  )
+}
+
+export function renameAgentArtifact(
+  input: RenameAgentArtifactInput,
+  expectedUserID?: string
+) {
   return fetchDittoAPIOrThrow(
     () =>
       `${artifactPath(input.agentId, input.artifactId)}${kgQuery(input.kg)}`,
     AgentArtifactSchema,
     {
+      ...(expectedUserID ? { expectedUserID } : {}),
       method: "PATCH",
       body: {
         path: input.path,

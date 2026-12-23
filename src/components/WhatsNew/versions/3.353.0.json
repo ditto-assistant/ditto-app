@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Organize your workflows",
+      "features": [
+        {
+          "type": "new",
+          "title": "Archive workflows and restore them later",
+          "description": "Archive workflows you no longer need in your active list, then use Show archived to find them and restore them whenever you’re ready. Archived workflows are clearly marked, including scheduled workflows."
+        }
+      ]
+    },
+    {
+      "title": "Respect your privacy choices",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Honor analytics opt-outs during sign-up",
+          "description": "When you opt out of analytics, sign-up now respects that choice for campaign updates and cross-tool notes."
+        }
+      ]
+    }
+  ]
+}

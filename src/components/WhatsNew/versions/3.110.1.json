@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Continue campaign setup",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Finish setup without reopening the ad link",
+          "description": "If you return to a tool setup started from an ad and accept Terms without the original link, Ditto can use the saved campaign details to continue setting up your tools."
+        }
+      ]
+    }
+  ]
+}

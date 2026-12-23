@@ -3,19 +3,19 @@ import { PersistQueryClientProvider } from "@tanstack/solid-query-persist-client
 import { Component, lazy, Loading, onSettled } from "solid-js"
 import { Portal } from "@solidjs/web"
 import { AppToaster } from "@/components/ui/AppToaster"
+import { ContextMenuProvider } from "@/components/ui/context-menu"
 import { ThemeProvider } from "@/components/theme-provider"
 import UpdateNotification from "@/components/UpdateNotification"
 import ConnectionWindowNotice from "@/components/ConnectionWindowNotice"
 import PageLoader from "@/components/ui/loading/PageLoader"
+import { FeatureSessionProvider } from "@/hooks/FeatureSessionProvider"
 import { AuthProvider } from "@/hooks/useAuth"
 import { AppTranslationProvider } from "@/i18n"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 import PinchTextScale from "@/components/PinchTextScale"
 import { FontSizeProvider } from "@/hooks/useFontSize"
 import useLazyLoadErrorHandler from "@/hooks/useLazyLoadErrorHandler"
-import "@/lib/analytics" // Initialize Plausible analytics (auto-injects script)
-// Capture explicit preview entry before auth routing drops the landing query.
-import "@/lib/homeChatPreview"
+import "@/lib/analytics" // Initialize first-party analytics
 import {
   applyPlatformClasses,
   getPlatformInfo,
@@ -26,8 +26,11 @@ import { getToasterLayout } from "@/lib/toasterLayout"
 import { bootstrapUpdateService } from "@/lib/updateBootstrap"
 import { finishComposioCallbackEarly } from "@/lib/composioConnectFlow"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
+import { isAndroidRenderingStabilityEnabled } from "@/lib/androidRenderingStability"
+import { createAndroidViewportKeyboardTracker } from "@/lib/androidViewportKeyboard"
 import { installIOSViewportModel } from "@/lib/viewport/iosViewportModel"
 import { DEFAULT_APPEARANCE, writeStoredAppearance } from "@/lib/appearance"
+import { clearLegacyHomeSessions } from "@/lib/mainFeedSnapshot"
 import { persistOptions, queryClient } from "./lib/queryClient"
 import type { JSX } from "@solidjs/web"
 
@@ -76,21 +79,22 @@ const UpdateNotificationWrapper = () => {
 // Captured at module load: the tree is fixed for the session. Internal
 // navigation from the onboarding shell to the main app uses a hard reload
 // via OnboardingApp's `*` route fallback, so the right tree always mounts.
+const isOnboardingEntry =
+  typeof window !== "undefined" &&
+  (window.location.pathname.startsWith("/mcp") ||
+    window.location.pathname.startsWith("/connect/") ||
+    window.location.pathname === "/oauth/desktop-sign-in" ||
+    window.location.pathname === "/oauth/bittensor")
+const isStudioPrototypeEntry =
+  import.meta.env.VITE_SIMULATOR &&
+  typeof window !== "undefined" &&
+  window.location.pathname === "/studio-prototype"
+
 const FullApp = lazy(() => import("./FullApp"))
 const OnboardingApp = lazy(() => import("./OnboardingApp"))
 const StudioPrototype = import.meta.env.VITE_SIMULATOR
   ? lazy(() => import("./simulator/studio/StudioPrototype"))
   : null
-
-const isOnboardingEntry =
-  typeof window !== "undefined" &&
-  (window.location.pathname.startsWith("/mcp") ||
-    window.location.pathname.startsWith("/connect/") ||
-    window.location.pathname === "/oauth/desktop-sign-in")
-const isStudioPrototypeEntry =
-  import.meta.env.VITE_SIMULATOR &&
-  typeof window !== "undefined" &&
-  window.location.pathname === "/studio-prototype"
 
 function applySnapshotThemeOverride() {
   if (!import.meta.env.VITE_SIMULATOR || typeof window === "undefined") return
@@ -104,6 +108,7 @@ function App() {
   applySnapshotThemeOverride()
 
   onSettled(() => {
+    clearLegacyHomeSessions()
     const { isIOS, isAndroid } = getPlatformInfo()
     applyPlatformClasses()
 
@@ -127,7 +132,11 @@ function App() {
     // a visualViewport height delta so the home hero collapses up here too.
     let androidInitialHeight =
       window.visualViewport?.height ?? window.innerHeight
-    const handleAndroidKeyboard = () => {
+    const androidKeyboardTracker = createAndroidViewportKeyboardTracker(
+      window.visualViewport?.width ?? window.innerWidth,
+      androidInitialHeight
+    )
+    const updateAndroidKeyboard = (orientationChanged: boolean) => {
       if (
         isNativePlatform() &&
         document.body.classList.contains("native-keyboard-motion")
@@ -135,16 +144,48 @@ function App() {
         return
       const vv = window.visualViewport
       if (!vv) return
+      if (isAndroidRenderingStabilityEnabled()) {
+        const next = androidKeyboardTracker.update({
+          width: vv.width,
+          height: vv.height,
+          orientationChanged,
+        })
+        androidInitialHeight = next.baselineHeight
+        document.body.classList.toggle("kb-open", next.keyboardOpen)
+        return
+      }
       // Track the tallest stable viewport as the no-keyboard baseline (covers
       // URL-bar show/hide and rotation without tripping the keyboard threshold).
       if (vv.height > androidInitialHeight) androidInitialHeight = vv.height
+      androidKeyboardTracker.update({
+        width: vv.width,
+        height: vv.height,
+        orientationChanged,
+      })
       const keyboardHeight = androidInitialHeight - vv.height
       const isKeyboardOpen = keyboardHeight > 150
       document.body.classList.toggle("kb-open", isKeyboardOpen)
     }
+    let orientationPending = false
+    let orientationPendingTimer: number | undefined
+    const handleAndroidKeyboard = () => {
+      const orientationChanged = orientationPending
+      orientationPending = false
+      window.clearTimeout(orientationPendingTimer)
+      orientationPendingTimer = undefined
+      updateAndroidKeyboard(orientationChanged)
+    }
+    const handleAndroidOrientation = () => {
+      orientationPending = true
+      window.clearTimeout(orientationPendingTimer)
+      orientationPendingTimer = window.setTimeout(() => {
+        orientationPending = false
+        orientationPendingTimer = undefined
+      }, 1000)
+    }
     if (isAndroid) {
       window.visualViewport?.addEventListener("resize", handleAndroidKeyboard)
-      window.addEventListener("orientationchange", handleAndroidKeyboard)
+      window.addEventListener("orientationchange", handleAndroidOrientation)
     }
 
     // iOS: one ViewportModel owns the keyboard variables and the pan guard.
@@ -157,11 +198,16 @@ function App() {
 
     return () => {
       if (isAndroid) {
+        window.clearTimeout(orientationPendingTimer)
+        orientationPendingTimer = undefined
         window.visualViewport?.removeEventListener(
           "resize",
           handleAndroidKeyboard
         )
-        window.removeEventListener("orientationchange", handleAndroidKeyboard)
+        window.removeEventListener(
+          "orientationchange",
+          handleAndroidOrientation
+        )
         document.body.classList.remove("kb-open")
       }
 
@@ -176,27 +222,31 @@ function App() {
     >
       <AppTranslationProvider>
         <AuthProvider>
-          <ThemeProvider>
-            <FontSizeProvider>
-              <ConfirmationDialogProvider>
-                <AppErrorBoundary>
-                  <Loading fallback={<PageLoader />}>
-                    {isStudioPrototypeEntry && StudioPrototype ? (
-                      <StudioPrototype />
-                    ) : isOnboardingEntry ? (
-                      <OnboardingApp />
-                    ) : (
-                      <FullApp />
-                    )}
-                  </Loading>
-                </AppErrorBoundary>
-                <PinchTextScale />
-                <UpdateNotificationWrapper />
-                <ToasterWrapper />
-                <ConnectionWindowNotice />
-              </ConfirmationDialogProvider>
-            </FontSizeProvider>
-          </ThemeProvider>
+          <FeatureSessionProvider>
+            <ThemeProvider>
+              <FontSizeProvider>
+                <ConfirmationDialogProvider>
+                  <ContextMenuProvider>
+                    <AppErrorBoundary>
+                      <Loading fallback={<PageLoader boot />}>
+                        {isStudioPrototypeEntry && StudioPrototype ? (
+                          <StudioPrototype />
+                        ) : isOnboardingEntry ? (
+                          <OnboardingApp />
+                        ) : (
+                          <FullApp />
+                        )}
+                      </Loading>
+                    </AppErrorBoundary>
+                    <PinchTextScale />
+                    <UpdateNotificationWrapper />
+                    <ToasterWrapper />
+                    <ConnectionWindowNotice />
+                  </ContextMenuProvider>
+                </ConfirmationDialogProvider>
+              </FontSizeProvider>
+            </ThemeProvider>
+          </FeatureSessionProvider>
         </AuthProvider>
       </AppTranslationProvider>
       <ShowDevtools />

@@ -1,7 +1,14 @@
 /** Visual fixtures only: every sample uses production drawer components and
  * service APIs, while its actions stay inside this simulator session. */
-import { createComponent, createSignal, getOwner, runWithOwner } from "solid-js"
-import { render } from "@solidjs/web"
+import {
+  createComponent,
+  createRoot,
+  createSignal,
+  flush,
+  getOwner,
+  runWithOwner,
+} from "solid-js"
+import { insert } from "@solidjs/web"
 import {
   prepareWhatsAppApprovalReview,
   WhatsAppApprovalReview,
@@ -10,6 +17,15 @@ import {
   GroupMeApprovalReview,
   prepareGroupMeApprovalReview,
 } from "./GroupMeApprovalReview"
+import {
+  prepareTelegramApprovalReview,
+  TelegramApprovalReview,
+} from "./TelegramApprovalReview"
+import {
+  ConnectedSendReview,
+  prepareConnectedSendReview,
+} from "./ConnectedSendReview"
+import type { ConnectedSendVariant } from "./connectedSendReviewRequests"
 import AIDataConsentDialog from "@/components/AIDataConsentDialog"
 import PersonalityInfoDialog from "@/components/PersonalityInfoDialog"
 import FeedbackFlagDialog from "@/components/chat-message/FeedbackFlagDialog"
@@ -44,6 +60,10 @@ import {
   dismissNotificationPeek,
   getNotification,
   getNotificationIds,
+  type Notification,
+  notificationList,
+  notificationPeek,
+  notificationPeekQueue,
   removeNotification,
   runNotificationAction,
   runNotificationTask,
@@ -51,16 +71,11 @@ import {
   setNotificationRuntime,
   toggleNotificationsPopover,
   upsertNotification,
-  notificationPeek,
-  notificationPeekQueue,
-  notificationList,
-  type Notification,
 } from "@/components/notifications/notificationList"
 import { toast, type ToastId, toastNotificationId } from "@/lib/toast"
 import {
   getUpdateState,
   setUpdateActivationReviewState,
-  UPDATE_COMPLETED,
   UPDATE_ERROR,
   UPDATE_READY,
 } from "@/lib/updateService"
@@ -127,8 +142,20 @@ export function installSimulatorFeedbackReview(
   const mountView = (view: () => JSX.Element): void => {
     const mount = document.createElement("div")
     mount.dataset.feedbackReviewMount = "true"
-    document.body.append(mount)
-    const dispose = runWithOwner(owner, () => render(view, mount))
+    // Inside the app's render root, whose delegated event listeners are what
+    // make the view's buttons and fields work; the review sections are fixed.
+    ;(document.getElementById("root") ?? document.body).append(mount)
+    // Mount under the app's owner for its providers, but flush outside it:
+    // a flush inside an owned scope makes every effect it runs an owned
+    // write, which Solid 2 refuses. (render() would do both, and registers
+    // its own container for event delegation; the app root already is one.)
+    const dispose = runWithOwner(owner, () =>
+      createRoot((release) => {
+        insert(mount, view)
+        return release
+      })
+    )
+    flush()
     disposeView = () => {
       dispose()
       mount.remove()
@@ -147,14 +174,14 @@ export function installSimulatorFeedbackReview(
     clearFeedbackReviewRequests()
     clearSimulatorOverride(approvalPath)
     clearSimulatorOverride(/^\/api\/v5\/notifications(?:\?|$)/)
+    clearSimulatorOverride(/^\/api\/v5\/notifications\/preferences(?:\?|$)/)
     clearSimulatorOverride(/^\/api\/v5\/notifications\/errors(?:\?|$)/)
     clearSimulatorOverride(/^\/api\/v5\/tool-approvals(?:\?|$)/)
     setUpdateActivationReviewState(undefined)
     // Reset the production controller's previous fixture before changing its
-    // activation signals again; otherwise a completed row can reappear in the
-    // next scenario simply because applying/error changed.
+    // activation signals again.
     window.dispatchEvent(
-      new CustomEvent(UPDATE_COMPLETED, {
+      new CustomEvent(UPDATE_READY, {
         detail: {
           ...getUpdateState(),
           status: "idle",
@@ -305,6 +332,53 @@ export function installSimulatorFeedbackReview(
       case "whatsapp-uncertain": {
         const id = prepareWhatsAppApprovalReview(name === "whatsapp-uncertain")
         mountView(() => createComponent(WhatsAppApprovalReview, { id }))
+        break
+      }
+      case "telegram-approval":
+      case "telegram-contact":
+      case "telegram-reply":
+      case "telegram-unknown":
+      case "telegram-long-name":
+      case "telegram-review-changed":
+      case "telegram-uncertain": {
+        const variants = {
+          "telegram-approval": "self",
+          "telegram-contact": "contact",
+          "telegram-reply": "reply",
+          "telegram-unknown": "unknown",
+          "telegram-long-name": "long-name",
+          "telegram-review-changed": "review-changed",
+          "telegram-uncertain": "uncertain",
+        } as const
+        const id = prepareTelegramApprovalReview(variants[name])
+        mountView(() => createComponent(TelegramApprovalReview, { id }))
+        break
+      }
+      case "send-whatsapp":
+      case "send-slack-self":
+      case "send-gmail":
+      case "send-gmail-html":
+      case "send-gmail-html-images":
+      case "send-gmail-sender-unknown":
+      case "send-gmail-contacts-off":
+      case "send-gmail-contacts-failing":
+      case "send-gmail-uncertain":
+      case "send-gmail-sender-changed":
+      case "send-outlook":
+      case "send-outlook-reply":
+      case "send-outlook-draft":
+      case "send-gmail-reply":
+      case "send-slack-channel":
+      case "send-slack-blocks":
+      case "send-gmail-compose":
+      case "send-gmail-alias":
+      case "send-gmail-cc-only":
+      case "send-gmail-head-style":
+      case "send-gmail-remote-style":
+      case "send-outlook-reply-unknown": {
+        const variant = name.slice("send-".length) as ConnectedSendVariant
+        const id = prepareConnectedSendReview(variant)
+        mountView(() => createComponent(ConnectedSendReview, { id, variant }))
         break
       }
       case "groupme-delivered":
@@ -485,7 +559,39 @@ export function installSimulatorFeedbackReview(
           action: { label: "Reconnect", onClick: () => record("reconnect") },
         })
         break
-      case "update-ready":
+      case "update-ready": {
+        const readyRevision = catalogRevision
+        setUpdateActivationReviewState("ready")
+        window.dispatchEvent(
+          new CustomEvent(UPDATE_READY, {
+            detail: {
+              ...getUpdateState(),
+              status: "update-ready",
+              needsRefresh: true,
+              justUpdated: false,
+            },
+          })
+        )
+        queueMicrotask(() => {
+          if (readyRevision !== catalogRevision) return
+          upsertNotification({
+            id: "app-update:pending",
+            kind: "system",
+            title: "Update available",
+            body: "New version ready. Drafts are kept.",
+            timestamp: Date.now(),
+            action: "apply_update",
+            severity: "info",
+            feedback: {
+              status: "info",
+              retention: "history",
+              duration,
+              dismissible: true,
+            },
+          })
+        })
+        break
+      }
       case "update-applying":
       case "update-error":
       case "history-update-applying":
@@ -493,9 +599,7 @@ export function installSimulatorFeedbackReview(
         setUpdateActivationReviewState(
           name === "update-applying" || name === "history-update-applying"
             ? "applying"
-            : name === "update-error" || name === "history-update-error"
-              ? "error"
-              : "ready"
+            : "error"
         )
         window.dispatchEvent(
           new CustomEvent(UPDATE_READY, {
@@ -520,46 +624,6 @@ export function installSimulatorFeedbackReview(
         )
         window.dispatchEvent(
           new CustomEvent(UPDATE_ERROR, { detail: { outdated: true } })
-        )
-        break
-      case "history-updates":
-        setUpdateActivationReviewState("ready")
-        window.dispatchEvent(
-          new CustomEvent(UPDATE_COMPLETED, {
-            detail: {
-              ...getUpdateState(),
-              status: "idle",
-              needsRefresh: false,
-              justUpdated: true,
-            },
-          })
-        )
-        // Give the production controller a turn to retain the completed row
-        // before delivering the separate available-update event.
-        preparation = Promise.resolve().then(() => {
-          window.dispatchEvent(
-            new CustomEvent(UPDATE_READY, {
-              detail: {
-                ...getUpdateState(),
-                status: "update-ready",
-                needsRefresh: true,
-                justUpdated: false,
-              },
-            })
-          )
-          toggleNotificationsPopover(true)
-        })
-        break
-      case "update-completed":
-        window.dispatchEvent(
-          new CustomEvent(UPDATE_COMPLETED, {
-            detail: {
-              ...getUpdateState(),
-              status: "idle",
-              needsRefresh: false,
-              justUpdated: true,
-            },
-          })
         )
         break
       case "approval":
@@ -728,6 +792,14 @@ export function installSimulatorFeedbackReview(
           id: `review:workflow:${catalogRevision}`,
           kind: "workflow",
           serverKind: "workflow_needs_you",
+          actionable: true,
+          workflowQuestion: {
+            recipeId: "review-workflow",
+            runId,
+            // Review runs are served by feedbackReviewRequests.questionRun
+            // before the simulator's general recipe routes.
+            stepRunId: `${runId}-ask`,
+          },
           title: "Project summary needs your answer",
           body: "Choose how to prepare the summary.",
           href: `/ai/workflows?r=review-workflow&run=${runId}`,

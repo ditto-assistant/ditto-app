@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Set limits for scheduled workflows",
+      "features": [
+        {
+          "type": "new",
+          "title": "Choose when a scheduled workflow stops",
+          "description": "Set a maximum number of scheduled runs or an end time for a recurring workflow. See how many runs remain, and when the workflow reaches its limit, its completed state makes clear that its schedule has turned off."
+        }
+      ]
+    }
+  ]
+}

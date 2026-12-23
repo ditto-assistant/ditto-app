@@ -1,23 +1,25 @@
 const { randomUUID } = require("node:crypto");
 
 const AURA_SIZE = 180;
+const AURA_WINDOW_WIDTH = 264;
+const AURA_WINDOW_HEIGHT = 276;
 const AURA_MARGIN = 24;
 
-function defaultAuraPosition(workArea, size = AURA_SIZE) {
+function defaultAuraPosition(workArea, width = AURA_SIZE, height = width) {
   return {
-    x: Math.round(workArea.x + workArea.width - size - AURA_MARGIN),
-    y: Math.round(workArea.y + workArea.height - size - AURA_MARGIN),
+    x: Math.round(workArea.x + workArea.width - width - AURA_MARGIN),
+    y: Math.round(workArea.y + workArea.height - height - AURA_MARGIN),
   };
 }
 
 // Keeps a remembered position on the display it was saved on. A display that
-// has since been unplugged sends the aura to the primary display's corner.
-function clampAuraPosition(saved, workAreas, size = AURA_SIZE) {
+// has since been unplugged sends the floating Pixel to the primary display's corner.
+function clampAuraPosition(saved, workAreas, width = AURA_SIZE, height = width) {
   const primary = workAreas[0];
   if (!saved || !Number.isFinite(saved.x) || !Number.isFinite(saved.y))
-    return defaultAuraPosition(primary, size);
-  const centerX = saved.x + size / 2;
-  const centerY = saved.y + size / 2;
+    return defaultAuraPosition(primary, width, height);
+  const centerX = saved.x + width / 2;
+  const centerY = saved.y + height / 2;
   const area = workAreas.find(
     (item) =>
       centerX >= item.x &&
@@ -25,12 +27,12 @@ function clampAuraPosition(saved, workAreas, size = AURA_SIZE) {
       centerY >= item.y &&
       centerY < item.y + item.height,
   );
-  if (!area) return defaultAuraPosition(primary, size);
-  const clamp = (value, start, length) =>
-    Math.round(Math.min(Math.max(value, start), start + Math.max(length - size, 0)));
+  if (!area) return defaultAuraPosition(primary, width, height);
+  const clamp = (value, start, length, span) =>
+    Math.round(Math.min(Math.max(value, start), start + Math.max(length - span, 0)));
   return {
-    x: clamp(saved.x, area.x, area.width),
-    y: clamp(saved.y, area.y, area.height),
+    x: clamp(saved.x, area.x, area.width, width),
+    y: clamp(saved.y, area.y, area.height, height),
   };
 }
 
@@ -167,6 +169,8 @@ function liveStopNotice(reason) {
 
 module.exports = {
   AURA_SIZE,
+  AURA_WINDOW_WIDTH,
+  AURA_WINDOW_HEIGHT,
   clampAuraPosition,
   createLiveController,
   createTokenRequester,

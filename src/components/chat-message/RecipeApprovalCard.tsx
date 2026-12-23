@@ -12,32 +12,45 @@ import {
   createMemo,
   createSignal,
   createUniqueId,
+  Errored,
   flush,
   For,
+  lazy,
+  Loading,
   onSettled,
   Show,
 } from "solid-js"
-import { z } from "zod"
+
+// DITTO-2802: the editor (CodeMirror included) loads only when the reader
+// chooses to edit the proposal; every chat message renders this card's module.
+const RecipeForm = lazy(() =>
+  import("@/components/recipes/RecipeForm").then((module) => ({
+    default: module.RecipeForm,
+  }))
+)
 import { getErrorCode, getErrorStatus } from "@/types/errors"
 import {
-  OutlineBlockSchema,
   PERSONAL_MAIN_RECIPE_KG_ID,
   type RecipeWriteSpec,
   type WorkflowAuthoringDecision,
   type WorkflowAuthoringDecisionRequest,
+  type WorkflowOutputRouting,
+  type WorkflowOwner,
   type WorkflowPlan,
-  WorkflowPlanSchema,
+  writeSpecOwner,
+  writeSpecOwnerAgentId,
 } from "@/api/recipes"
-import { RecipeWriteSpecSchema } from "@/api/recipeSpecSchema"
-import {
-  TemplateEnhancementSchema,
-  TemplateRequirementSchema,
-} from "@/api/workflowTemplates"
+
 import type { InputParam } from "@/api/recipes"
 import { inputLabel } from "@/components/workflows/workflowInputs"
 import { ConnectAppButton } from "@/components/workflows/ConnectAppButton"
 import { InlineRunStatus } from "@/components/workflows/InlineRunStatus"
 import { WorkflowOutline } from "@/components/workflows/WorkflowOutline"
+import {
+  isWorkflowRoutingValid,
+  normalizeWorkflowRouting,
+  WorkflowOwnershipFields,
+} from "@/components/workflows/WorkflowOwnershipFields"
 import {
   ActionRow,
   cardBox,
@@ -51,7 +64,8 @@ import {
   sectionHeading,
   TextAction,
 } from "@/components/workflows/WorkflowActions"
-import { WorkflowCard, type WorkflowCardData } from "./WorkflowCard"
+import { WorkflowCard } from "./WorkflowCard"
+import { type WorkflowCardData } from "./workflowCardProtocol"
 import { inputToText, parseInput } from "./workflowInputs"
 import { GenUIField } from "./GenUIFields"
 import {
@@ -74,7 +88,6 @@ import {
 } from "@/components/recipes/stepDescription"
 import { stepKindLabel } from "@/components/recipes/recipeLabels"
 import { showTechnicalDetails } from "@/components/workflows/technicalDetails"
-import { RecipeForm } from "@/components/recipes/RecipeForm"
 import {
   isGraphSpec,
   nodeSummary,
@@ -107,133 +120,9 @@ import { cn } from "@/lib/utils"
 import { useCardOutcome } from "./cardOutcome"
 import { useChatCardDecision } from "@/hooks/useChatCardDecision"
 import { notifyError, toUserFacingError } from "@/lib/errors"
+import { type RecipeApprovalProposal } from "./recipeApprovalCardProtocol"
 
 export { RecipeWriteSpecSchema } from "@/api/recipeSpecSchema"
-
-/**
- * A workflow runs manually or on a schedule, and the model proposes both halves
- * on one card. When this is present, Apply creates the workflow AND the schedule
- * row that triggers it — the same reconciliation the Workflows editor performs,
- * so an in-chat scheduled workflow is indistinguishable from a hand-built one.
- */
-const OutlineSchema = z.array(OutlineBlockSchema)
-
-const ProposalScheduleSchema = z.object({
-  runMode: z.enum(["cron", "once"]),
-  cronExpr: z.string().optional(),
-  runAt: z.string().optional(),
-  timezone: z.string().optional(),
-  summary: z.string().optional(),
-  // True for a cron schedule. The card leads with "Repeats" or "One time" so
-  // the difference never hides inside the summary sentence.
-  recurring: z.boolean().optional(),
-})
-
-export const RecipeApprovalProposalSchema = z.object({
-  // "recipe_update_proposal" is the same card editing a workflow that already
-  // exists: identical spec, but Apply PATCHes the recipeId instead of creating.
-  kind: z.enum(["recipe_proposal", "recipe_update_proposal"]),
-  status: z.string(),
-  // Server-issued operation id makes a resumed result stable across retries.
-  authoringOperationId: z.string().uuid().optional(),
-  kgId: z.string().optional(),
-  spec: RecipeWriteSpecSchema,
-  schedule: ProposalScheduleSchema.nullable().optional(),
-  // Present only on an update proposal: the saved workflow being replaced.
-  recipeId: z.string().nullable().optional(),
-  // Captured by the server with this proposal, never refreshed at Apply time.
-  recipeUpdatedAt: z.string().nullable().optional(),
-  // What the edit does to the workflow's schedule: "" leaves it exactly as it
-  // is, "set" applies `schedule`, "clear" makes it run on demand. Only an update
-  // carries this — on create, `schedule` alone says whether it is scheduled.
-  scheduleAction: z.enum(["", "set", "clear"]).nullish(),
-  // The row currently backing the schedule, so Apply knows whether to create,
-  // update, or delete it rather than guessing.
-  automationId: z.string().nullable().optional(),
-  automationUpdatedAt: z.string().nullable().optional(),
-  // The tool-call id of an earlier proposal this one revises. Set when the user
-  // asked for a change before applying, so the thread keeps ONE live Apply
-  // button instead of stacking cards that each create a separate workflow.
-  supersedes: z.string().nullable().optional(),
-  stepSummary: z.array(z.string()).nullable().optional(),
-  // Older cards (and automation cards) carry plain-language warnings here; a
-  // workflow proposal now names its auto-run tools in `autoApprove` instead,
-  // so this renders only when a card actually sends it.
-  implications: z.array(z.string()).nullable().optional(),
-  // Each tool the workflow would run without asking, once, in the app's own
-  // words ("reads web pages") with what kind of thing it does.
-  autoApprove: z
-    .array(
-      z.object({
-        tool: z.string(),
-        label: z.string().default(""),
-        effect: z.string().default(""),
-      })
-    )
-    .nullish()
-    .catch(undefined),
-  // The tools the steps may call that a run parks for approval, classified by
-  // the backend. Absent on proposals from an older backend.
-  approvalTools: z.array(z.string()).nullable().optional(),
-  // Stamped into the stored card when it is applied, so chat history (and the
-  // assistant) know which workflow and schedule it created.
-  appliedRecipeId: z.string().nullable().optional(),
-  appliedAutomationId: z.string().nullable().optional(),
-  // The run the applied card's Run now started last, written into the stored
-  // card, so a reloaded card still follows and opens it.
-  lastRunId: z.string().nullable().optional(),
-  // Set when the card came from a template (use_workflow_template): the card
-  // re-resolves it once the person connects an app it needs.
-  templateId: z.string().nullable().optional(),
-  // Connections the template needs that the person lacks; Create waits for
-  // them, and each has a Connect button right on the card.
-  missing: z.array(TemplateRequirementSchema).nullish(),
-  // Optional connections the template uses when present (Slack delivery…).
-  enhancements: z.array(TemplateEnhancementSchema).nullish(),
-  // The built workflow as the sentences a person reads, the same ones the
-  // Workflows page shows. Shown in place of the step list when present.
-  outline: OutlineSchema.nullish().catch(undefined),
-  // The plan the steps were assembled from, sent back with the save so the
-  // workflow opens on its outline afterwards.
-  plan: WorkflowPlanSchema.nullish().catch(undefined),
-  // One sentence on what an edit changed.
-  changeSummary: z.string().nullish(),
-  // An edit asked for in chat is saved by the backend before the card is
-  // drawn. `previous` is the workflow as it was, for Undo, and `appliedAt` the
-  // workflow's updatedAt right after the edit: Undo is offered only while the
-  // workflow still carries it, so it never rolls back a later change.
-  previous: z
-    .object({
-      spec: RecipeWriteSpecSchema.nullish(),
-      plan: WorkflowPlanSchema.nullish().catch(undefined),
-      schedule: ProposalScheduleSchema.nullish(),
-      scheduleChanged: z.boolean().optional(),
-    })
-    .nullish()
-    .catch(undefined),
-  appliedAt: z.string().nullish(),
-})
-
-export type RecipeApprovalProposal = z.infer<
-  typeof RecipeApprovalProposalSchema
->
-
-// Separate kind keeps older clients from treating an async result as a legacy
-// recipe card whose Apply makes independent workflow and schedule requests.
-export const WorkflowAuthoringProposalSchema = z.object({
-  kind: z.literal("workflow_authoring_proposal"),
-  proposal: RecipeApprovalProposalSchema.extend({
-    authoringOperationId: z.string().uuid(),
-    kgId: z.string(),
-  }),
-})
-
-export function parseRecipeApprovalProposal(
-  value: unknown
-): RecipeApprovalProposal | null {
-  const result = RecipeApprovalProposalSchema.safeParse(value)
-  return result.success ? result.data : null
-}
 
 // Superseded proposals: when the user asks for a change before applying, the
 // model re-proposes and names the earlier card via `supersedes`. That card must
@@ -957,17 +846,34 @@ export const RecipeApprovalCard: Component<{
   }
   // Quiet: the run's progress appears on this card.
   const runNow = useRunRecipeNow({ quiet: true })
-  // Follow the stored card as it refreshes. A local start fills the gap until
-  // the backend's stamp reaches this copy of the proposal.
-  const storedRunId = () => props.proposal.lastRunId ?? ""
+  // Only ordinary cards carry run stamps in history. For an asynchronous
+  // save the account-scoped ledger owns the receipt, never a replayed pair.
+  const runReceipt = () => {
+    if (!props.proposal.authoringOperationId) return props.proposal
+    if (!user()?.uid || props.recordToChat === false) return
+    const saved = persistedDecision()
+    if (
+      saved?.status === "applied" &&
+      saved.recipeId &&
+      saved.recipeId === savedWorkflow()?.recipeId
+    )
+      return saved
+  }
+  const storedRunId = () => runReceipt()?.lastRunId ?? ""
   const [localRun, setLocalRun] = createSignal<{
     id: string
     previous: string
+    scope: string | undefined
+    recipeId: string
   }>()
   const startedRunId = () => {
     const stored = storedRunId()
     const local = localRun()
-    return local?.previous === stored ? local.id : stored
+    return local?.previous === stored &&
+      local.scope === progressKey() &&
+      local.recipeId === savedWorkflow()?.recipeId
+      ? local.id
+      : stored
   }
   const openSaved = () => {
     const saved = savedWorkflow()
@@ -978,15 +884,17 @@ export const RecipeApprovalCard: Component<{
   // above, so there is nothing to fill in elsewhere first.
   const runSaved = (recipeId = savedWorkflow()?.recipeId) => {
     if (!recipeId) return
+    const scope = progressKey()
+    const previous = storedRunId()
     runNow
       .mutate({
         id: recipeId,
         kgId: workflowKgId(),
         ...(inputs().length > 0 ? { inputs: inputValues() } : {}),
-        savedCardToolCallId: props.idempotencyKey,
+        savedCardToolCallId: decisionKey(),
       })
       .then((run) => {
-        setLocalRun({ id: run.id, previous: storedRunId() })
+        setLocalRun({ id: run.id, previous, scope, recipeId })
       })
       .catch(() => {})
   }
@@ -1016,6 +924,15 @@ export const RecipeApprovalCard: Component<{
     )
     return {
       ...live.spec,
+      ...(props.proposal.spec.ownerAgentId
+        ? { ownerAgentId: props.proposal.spec.ownerAgentId }
+        : {}),
+      ...(props.proposal.spec.owner
+        ? { owner: props.proposal.spec.owner }
+        : {}),
+      ...(props.proposal.spec.outputRouting
+        ? { outputRouting: props.proposal.spec.outputRouting }
+        : {}),
       inputSchema: (live.spec.inputSchema ?? []).map((p) =>
         given.get(p.name) !== undefined
           ? { ...p, default: given.get(p.name) }
@@ -1079,8 +996,14 @@ export const RecipeApprovalCard: Component<{
     (baseSpec().inputSchema ?? []).filter(
       (p) => p.required && inputValues()[p.name] === undefined
     )
+  const routingInvalid = () =>
+    !spec().runsInChat &&
+    !isWorkflowRoutingValid(routingOverride() ?? spec().outputRouting)
   const blocked = () =>
-    missing().length > 0 || missingInputs().length > 0 || invalidInputs()
+    missing().length > 0 ||
+    missingInputs().length > 0 ||
+    invalidInputs() ||
+    routingInvalid()
 
   // Why Save is unavailable, said beside it (DITTO-1470): a greyed button
   // alone left people asking the assistant what was wrong. Each thing still
@@ -1178,6 +1101,18 @@ export const RecipeApprovalCard: Component<{
     return [...names].sort()
   })
   const [preauthorize, setPreauthorize] = createSignal(true)
+  const [ownerOverride, setOwnerOverride] = createSignal<
+    WorkflowOwner | undefined
+  >(undefined)
+  const [routingOverride, setRoutingOverride] = createSignal<
+    WorkflowOutputRouting | undefined
+  >(undefined)
+  const displayedOwner = (): WorkflowOwner | undefined =>
+    ownerOverride() ?? writeSpecOwner(spec())
+  const displayedRouting = (): WorkflowOutputRouting | undefined => {
+    const raw = routingOverride() ?? spec().outputRouting
+    return raw ? normalizeWorkflowRouting(raw) : undefined
+  }
   // The line under the checkbox: the backend's own words for each tool when it
   // sends them, the app's otherwise. Reads and saves are routine; only a tool
   // that reaches outward (sends, changes, deletes, configures) gets the
@@ -1258,7 +1193,37 @@ export const RecipeApprovalCard: Component<{
     // backend keeps it only while it still assembles into these steps.
     const plan = props.proposal.plan as WorkflowPlan | null | undefined
     const drafted = edited ?? (spec() as RecipeWriteSpec)
-    const base = plan ? { ...drafted, plan } : drafted
+    const allowCardOverrides = !drafted.runsInChat
+    const explicitOwner = allowCardOverrides
+      ? (writeSpecOwner(edited) ?? displayedOwner())
+      : undefined
+    // On create proposals, always send the exact owner and output destination
+    // displayed on the card so the saved workflow matches what the user sees.
+    // On legacy update proposals lacking an owner/routing in the spec and with
+    // no override, omit them so an unrelated edit preserves existing settings.
+    const chosenOwner = allowCardOverrides
+      ? (explicitOwner ??
+        (isUpdate() ? undefined : { agentId: "main", agentUserId: "" }))
+      : undefined
+    const chosenOwnerAgentId = allowCardOverrides
+      ? chosenOwner?.agentId?.trim() || ""
+      : writeSpecOwnerAgentId(drafted)
+    const chosenRouting = allowCardOverrides
+      ? (edited?.outputRouting ??
+        displayedRouting() ??
+        (isUpdate() ? undefined : normalizeWorkflowRouting(undefined)))
+      : undefined
+    const {
+      owner: _legacyOwner,
+      ownerAgentId: _draftOwnerAgentId,
+      ...restDrafted
+    } = drafted
+    const withRouting: RecipeWriteSpec = {
+      ...restDrafted,
+      ...(chosenOwnerAgentId ? { ownerAgentId: chosenOwnerAgentId } : {}),
+      ...(chosenRouting ? { outputRouting: chosenRouting } : {}),
+    }
+    const base = plan ? { ...withRouting, plan } : withRouting
     if (preauthorize() || proposedAutoApprove().length === 0) return base
     return {
       ...base,
@@ -1284,6 +1249,14 @@ export const RecipeApprovalCard: Component<{
     cronExpr: s.runMode === "cron" ? (s.cronExpr ?? "") : "",
     runAt: s.runMode === "once" && s.runAt ? s.runAt : null,
     timezone: s.timezone || "UTC",
+    ...(s.clearLimit
+      ? { maxRuns: 0, expiresAt: null, clearRunBudget: true as const }
+      : {
+          ...(typeof s.maxRuns === "number" && Number.isFinite(s.maxRuns)
+            ? { maxRuns: Math.max(0, Math.floor(s.maxRuns)) }
+            : {}),
+          ...(s.expiresAt != null ? { expiresAt: s.expiresAt } : {}),
+        }),
   })
 
   // The server decision outbox durably resumes the original chat. Authoring
@@ -1531,7 +1504,12 @@ export const RecipeApprovalCard: Component<{
       return t(msg("Will run only when you start it"))
     }
     if (!s) return t(msg("Runs when you start it"))
-    const summary = cronSummary(s) ?? s.summary ?? t(msg("Runs on a schedule"))
+    const summary =
+      cronSummary(s) ??
+      s.summary ??
+      (s.runMode === "event"
+        ? t(msg("Runs when an event arrives"))
+        : t(msg("Runs on a schedule")))
     return isUpdate() && (props.proposal.scheduleAction ?? "") === ""
       ? t(msg("{{summary}} (unchanged)"), { summary })
       : summary
@@ -1544,7 +1522,9 @@ export const RecipeApprovalCard: Component<{
     if (!s) return null
     if (isUpdate() && (props.proposal.scheduleAction ?? "") === "clear")
       return null
-    return (s.recurring ?? s.runMode === "cron") ? "recurring" : "once"
+    return (s.recurring ?? (s.runMode === "cron" || s.runMode === "event"))
+      ? "recurring"
+      : "once"
   }
 
   // reconcileSchedule brings the workflow's trigger row in line with what the
@@ -1676,11 +1656,16 @@ export const RecipeApprovalCard: Component<{
     return {
       kind: "workflow_card",
       recipeId: saved.recipeId,
+      overlappingRunIds: runReceipt()?.overlappingRunIds,
       automationId: saved.automationId,
       name: spec().name,
       kgId: workflowKgId(),
       description: spec().description || undefined,
-      schedule: s?.summary,
+      schedule: s
+        ? (cronSummary(s) ??
+          s.summary ??
+          (s.runMode === "event" ? t(msg("When an event arrives")) : undefined))
+        : undefined,
       state: saved.automationId || s ? "active" : "manual",
     }
   })
@@ -1690,25 +1675,41 @@ export const RecipeApprovalCard: Component<{
       when={!editing()}
       fallback={
         <div class={cn("my-2", cardBox)}>
-          <RecipeForm
-            initialSpec={spec() as RecipeWriteSpec}
-            autosave={false}
-            onSubmit={async (edited) => {
-              if (!(await onApply(edited))) {
-                throw new Error(
-                  state() === "cancelled"
-                    ? t(
-                        msg(
-                          "This workflow was dismissed. Close the editor to see its status."
-                        )
-                      )
-                    : errorMsg() ||
-                        t(msg("Could not save your choice. Try again."))
-                )
+          <Errored
+            fallback={
+              <p role="alert" class="text-sm text-muted-foreground">
+                <T>Couldn't load the editor. Reload to try again.</T>
+              </p>
+            }
+          >
+            <Loading
+              fallback={
+                <p role="status" class="text-sm text-muted-foreground">
+                  <T>Opening the editor…</T>
+                </p>
               }
-            }}
-            onDone={() => setEditing(false)}
-          />
+            >
+              <RecipeForm
+                initialSpec={spec() as RecipeWriteSpec}
+                autosave={false}
+                onSubmit={async (edited) => {
+                  if (!(await onApply(edited))) {
+                    throw new Error(
+                      state() === "cancelled"
+                        ? t(
+                            msg(
+                              "This workflow was dismissed. Close the editor to see its status."
+                            )
+                          )
+                        : errorMsg() ||
+                            t(msg("Could not save your choice. Try again."))
+                    )
+                  }
+                }}
+                onDone={() => setEditing(false)}
+              />
+            </Loading>
+          </Errored>
         </div>
       }
     >
@@ -2069,6 +2070,28 @@ export const RecipeApprovalCard: Component<{
             </Show>
 
             <Show
+              when={
+                state() !== "applied" &&
+                state() !== "cancelled" &&
+                state() !== "superseded" &&
+                !spec().runsInChat
+              }
+            >
+              <WorkflowOwnershipFields
+                compact
+                owner={displayedOwner()}
+                outputRouting={displayedRouting()}
+                onChangeOwner={setOwnerOverride}
+                onChangeRouting={setRoutingOverride}
+                disabled={
+                  authoringRequestPending() ||
+                  decisionPending() ||
+                  statusBlocked()
+                }
+              />
+            </Show>
+
+            <Show
               when={state() === "error" || (canResumeAuthoring() && errorMsg())}
             >
               <p class="mt-2 text-xs text-destructive" role="alert">
@@ -2284,7 +2307,14 @@ export const RecipeApprovalCard: Component<{
   )
 
   return (
-    <div data-recipe-proposal-card>
+    <div
+      data-recipe-proposal-card
+      data-workflow-authoring-key={
+        props.proposal.authoringOperationId && props.recordToChat !== false
+          ? decisionKey()
+          : undefined
+      }
+    >
       <Show when={appliedCard()} fallback={proposalView}>
         {(card) => (
           <WorkflowCard
@@ -2298,8 +2328,8 @@ export const RecipeApprovalCard: Component<{
             }
             appliedAt={props.proposal.appliedAt ?? undefined}
             onUndo={canUndoEdit() ? onUndo : undefined}
-            toolCallId={props.idempotencyKey}
-            lastRunId={props.proposal.lastRunId ?? undefined}
+            toolCallId={decisionKey()}
+            lastRunId={runReceipt()?.lastRunId ?? undefined}
           />
         )}
       </Show>

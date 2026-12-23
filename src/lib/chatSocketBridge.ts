@@ -17,7 +17,16 @@ import type { MessageContext } from "@/types/messageContext"
  */
 
 import type { QueryClient, QueryKey } from "@tanstack/solid-query"
-import type { PromptV2Content, TokenUsage } from "@/api/LLM"
+import {
+  getSharedAgentForThread,
+  isSharedAgentsLoading,
+} from "@/api/agentShares"
+import type {
+  MentionChain,
+  PromptV2Content,
+  RespondingAgent,
+  TokenUsage,
+} from "@/api/LLM"
 import {
   type ConnectorMessage,
   ConnectorMessageSchema,
@@ -85,8 +94,12 @@ export function activeThreadChatTopic(
   activeThreadId: string | null,
   threadOwnerUID = ""
 ): string {
+  const sharedOwner =
+    !kgID && activeThreadId
+      ? (getSharedAgentForThread(activeThreadId)?.ownerUid ?? "")
+      : ""
   const ownerUid = activeThreadId
-    ? threadOwnerUID || kgOwnerUid(kgID, selfUid)
+    ? sharedOwner || threadOwnerUID || kgOwnerUid(kgID, selfUid)
     : selfUid
   return threadTopic(ownerUid, activeThreadId ?? MAIN_SESSION_ID)
 }
@@ -97,13 +110,23 @@ export interface ActiveThreadTopicGraph {
   ready: boolean
 }
 
-/** Null while a non-main graph alias is still resolving. */
+/** Null while a non-main graph alias or shared-agent registry is still resolving. */
 export function activeThreadChatTopicForGraph(
   graph: ActiveThreadTopicGraph,
   selfUid: string,
   activeThreadId: string | null
 ): string | null {
   if (!graph.ready) return null
+  if (
+    !graph.kgID &&
+    !graph.threadOwnerUID &&
+    activeThreadId &&
+    activeThreadId !== MAIN_SESSION_ID &&
+    !getSharedAgentForThread(activeThreadId) &&
+    isSharedAgentsLoading()
+  ) {
+    return null
+  }
   return activeThreadChatTopic(
     graph.kgID,
     selfUid,
@@ -551,7 +574,7 @@ export function finalizedEventScope(
   return { graphID, sessionId }
 }
 
-function eventGraphID(event: ChatSocketEvent): string {
+export function eventGraphID(event: ChatSocketEvent): string {
   if (event.graphID) return event.graphID
   for (const container of [event.data, event.metadata]) {
     if (!container || typeof container !== "object" || Array.isArray(container))
@@ -591,7 +614,14 @@ export function chatEventInvalidations(
     // the owner's MAIN graph, which is also where connector threads live today.
     // Do NOT fall back to the active graph — a user viewing an app graph would
     // refetch that graph's list while the stale main-graph rows stayed cached.
-    return [["sessions", event.graphID]]
+    const provider =
+      typeof (event.data as { provider?: unknown } | undefined)?.provider ===
+      "string"
+        ? (event.data as { provider: string }).provider.toLowerCase()
+        : ""
+    return provider === "discord"
+      ? [["sessions", event.graphID], ["connector-connections"]]
+      : [["sessions", event.graphID]]
   }
 
   if (!eventTargetsScope(event, scope)) return []
@@ -690,8 +720,9 @@ export function promptStatusThreadWaiting(event: ChatSocketEvent): {
 const STREAM_EVENT_TYPES: ReadonlySet<string> = new Set([
   "stream.start",
   "chat.content",
+  "chat.emote",
+  "chat.progress",
   "chat.usage",
-  "chat.compaction",
   "seed.memories",
   "reasoning.content",
   "reasoning.complete",
@@ -730,10 +761,17 @@ const STREAM_EVENT_TYPES: ReadonlySet<string> = new Set([
  */
 export interface StreamEventIdentity {
   messageContext?: MessageContext
-  messageOrigin?: "mcp" | "approval_outcome" | "workflow_authoring"
+  messageOrigin?:
+    | "mcp"
+    | "approval_outcome"
+    | "workflow_authoring"
+    | "system_notification"
+    | "background_task"
   streamID?: string
   turnID?: string
   sourceContext?: string
+  respondingAgent?: RespondingAgent
+  mentionChain?: MentionChain
 }
 
 type StreamIdentityPlan = { identity?: StreamEventIdentity }
@@ -775,7 +813,8 @@ export type StreamEventPlan =
         | "artifact-present"
         | "prompt-moderation"
         | "model-routing"
-        | "compaction"
+        | "chat-emote"
+        | "chat-progress"
       data: unknown
     } & StreamIdentityPlan)
   | ({
@@ -839,7 +878,7 @@ function sessionIDFromPayload(event: ChatSocketEvent): string {
   return ""
 }
 
-function streamSessionIDForEvent(event: ChatSocketEvent): string {
+export function streamSessionIDForEvent(event: ChatSocketEvent): string {
   const parsed = event.topic ? parseThreadTopic(event.topic) : null
   if (parsed) return parsed.threadID || MAIN_SESSION_ID
   return event.threadID || sessionIDFromPayload(event) || event.agentID || ""
@@ -894,7 +933,9 @@ function streamIdentityPlan(event: ChatSocketEvent): StreamIdentityPlan {
     turnID ||
     sourceContext ||
     event.messageOrigin ||
-    event.messageContext
+    event.messageContext ||
+    event.respondingAgent ||
+    event.mentionChain
     ? {
         identity: {
           streamID,
@@ -905,6 +946,10 @@ function streamIdentityPlan(event: ChatSocketEvent): StreamIdentityPlan {
           ...(event.messageOrigin
             ? { messageOrigin: event.messageOrigin }
             : {}),
+          ...(event.respondingAgent
+            ? { respondingAgent: event.respondingAgent }
+            : {}),
+          ...(event.mentionChain ? { mentionChain: event.mentionChain } : {}),
           ...(sourceContext ? { sourceContext } : {}),
         },
       }
@@ -945,13 +990,30 @@ export function withStoppedNotice<T extends { type: string; content: string }>(
 
 const CANCELED_STATUSES = new Set(["canceled", "cancelled", "stopped"])
 
+function streamDoneFlag(
+  event: Partial<ChatSocketEvent>,
+  flag: "canceled" | "requeued"
+): boolean {
+  if (event.type !== "stream.done") return false
+  if (
+    !event.data ||
+    typeof event.data !== "object" ||
+    Array.isArray(event.data)
+  ) {
+    return false
+  }
+  return (event.data as Record<string, unknown>)[flag] === true
+}
+
 /**
  * A terminal frame for a turn that ended because someone stopped it rather
  * than because the provider or connection failed. A backend that saves the
- * partial answer ends a stopped turn with `stream.done`; an older one ends it
- * with a generic `stream.error`. The per-turn SSE fallback reports a canceled
- * queue row by status; a running turn stopped from this device only shows up
- * in `wasStopRequested`.
+ * partial answer ends a stopped turn with `stream.done`; under
+ * `chat_failure_classification_v2` a stop before pair creation closes with
+ * neutral `stream.done` carrying `data: { canceled: true }`. An older backend
+ * ends it with a generic `stream.error`. The per-turn SSE fallback reports a
+ * canceled queue row by status; a running turn stopped from this device only
+ * shows up in `wasStopRequested`.
  */
 export function isStoppedStreamTerminal(
   event: ChatSocketEvent,
@@ -959,11 +1021,51 @@ export function isStoppedStreamTerminal(
 ): boolean {
   if (event.type !== "stream.error" && event.type !== "stream.done")
     return false
+  if (streamDoneFlag(event, "canceled")) return true
   if (CANCELED_STATUSES.has(event.status.toLowerCase())) return true
   return !!wasStopRequested?.(event.turnID || event.messageID || undefined)
 }
 
 export function streamErrorDisplayMessage(event: ChatSocketEvent): string {
+  switch (event.code) {
+    case "turn_interrupted":
+      return "**Ditto was interrupted before finishing.** Your message is saved. Try again to finish the response."
+    case "moderation_unavailable":
+      return "**Safety checks are temporarily unavailable.** Your message is saved. Try again in a moment."
+    case "turn_setup_failed":
+      return "**Ditto couldn't start this response.** Your message is saved. Try again in a moment."
+    case "provider_stream_incomplete":
+      return "**The response was cut off before it finished.** Your message is saved. Try again to get a complete reply."
+    case "worker_timeout":
+      return "**Ditto stopped before finishing this response.** Your message is saved. Try again to get a reply."
+    case "resource_access_denied":
+      return "**An organization license is required.** Ask an organization admin to assign you a license in Settings → Usage."
+    case "resource_subscription_required":
+      return "**Organization funding requires an active Pro plan.** Ask the organization owner to activate a Pro plan in Settings → Usage."
+    case "resource_subscription_expired":
+      return "**Your subscription has expired.** Renew it in Settings → Usage to continue."
+    case "resource_payment_hold":
+      return "**Your billing needs attention.** Resolve the payment hold in Settings → Usage to continue."
+    case "course_coach_limit_reached":
+      return "**You've reached this course's monthly coach limit.** Ask your instructor for more."
+    case "course_coach_credits_required":
+      return "**This course's coach uses your Ditto credits.** Add credits in Settings → Usage to keep using the coach."
+    case "course_coach_billing_refused":
+      return "**This course's coach billing changed.** Send your message again."
+    case "resource_spend_limit_reached":
+      return "**Monthly spending limit reached.** An owner or admin can raise it in Settings → Usage."
+    case "wallet_funds_exhausted":
+    case "payment_required":
+    case "resource_funds_exhausted":
+      return "**Ditto couldn't get a reply because this account is out of usage.** Your message was sent and is still in this chat. Open Settings → Usage to review your options."
+    case "provider_unavailable":
+    case "inference_provider_unavailable":
+      return "**The AI provider is temporarily unavailable.** Your message is saved. Try again in a moment."
+    case "provider_timeout":
+      return "**The AI provider took too long to respond.** Your message is saved. Try again in a moment."
+    default:
+      break
+  }
   const fromData =
     event.data && typeof event.data === "object" && !Array.isArray(event.data)
       ? (event.data as Record<string, unknown>).message
@@ -975,13 +1077,32 @@ export function streamErrorDisplayMessage(event: ChatSocketEvent): string {
   // it identifies the same errors, and a hostname substring test trips
   // CodeQL's js/incomplete-url-substring-sanitization rule.
   if (
+    event.code === "provider_authentication_failed" ||
     /\b401\b|invalid[_ ]api[_ ]key|invalid_api_key|unauthorized/.test(
       normalizedError
     )
   ) {
     const provider = normalizedError.includes("openrouter")
       ? "OpenRouter"
-      : "The selected AI provider"
+      : /\bgm\b|saygm/.test(normalizedError)
+        ? "GM"
+        : normalizedError.includes("chutes")
+          ? "Chutes"
+          : normalizedError.includes("google ai") ||
+              normalizedError.includes("google-ai") ||
+              normalizedError.includes("generativelanguage") ||
+              normalizedError.includes("gemini")
+            ? "Google AI"
+            : normalizedError.includes("openai")
+              ? "OpenAI"
+              : normalizedError.includes("claude") ||
+                  normalizedError.includes("anthropic")
+                ? "Claude"
+                : normalizedError.includes("engy")
+                  ? "Engy"
+                  : /\binstant\b/.test(normalizedError)
+                    ? "Instant"
+                    : "The selected AI provider"
     return `**${provider} rejected the API key.** Your message is saved. Review the provider key in Settings → Models or choose another model before retrying.`
   }
   const isGoogleAIError =
@@ -1022,6 +1143,20 @@ export function streamErrorDisplayMessage(event: ChatSocketEvent): string {
  * shared thread; one naming a different author is dropped here, and the chip
  * itself only renders on turns the viewer wrote.
  */
+export function queueRowsMatch(
+  a: ChatSocketEvent,
+  b: ChatSocketEvent
+): boolean {
+  const aIDs = [a.id, a.messageID, a.clientMessageID].filter(
+    (id): id is string => typeof id === "string" && id.length > 0
+  )
+  if (aIDs.length === 0) return false
+  const bIDs = [b.id, b.messageID, b.clientMessageID].filter(
+    (id): id is string => typeof id === "string" && id.length > 0
+  )
+  return aIDs.some((id) => bIDs.includes(id))
+}
+
 export function workflowSuggestionFromChatEvent(
   event: ChatSocketEvent,
   selfUid: string
@@ -1087,27 +1222,29 @@ export function planStreamEvent(
       : { kind: "ignore" }
   }
   const dataPhase =
-    event.type === "chat.compaction"
-      ? "compaction"
-      : event.type === "seed.memories"
-        ? "seed-memories"
-        : event.type === "tool.call.progress"
-          ? "tool-call-progress"
-          : event.type === "tool.call.completed"
-            ? "tool-call-completed"
-            : event.type === "tool.result"
-              ? "tool-result"
-              : event.type === "image.partial"
-                ? "image-partial"
-                : event.type === "image.completed"
-                  ? "image-completed"
-                  : event.type === "artifact.present"
-                    ? "artifact-present"
-                    : event.type === "prompt.moderation"
-                      ? "prompt-moderation"
-                      : event.type === "model.routing"
-                        ? "model-routing"
-                        : null
+    event.type === "seed.memories"
+      ? "seed-memories"
+      : event.type === "tool.call.progress"
+        ? "tool-call-progress"
+        : event.type === "tool.call.completed"
+          ? "tool-call-completed"
+          : event.type === "tool.result"
+            ? "tool-result"
+            : event.type === "image.partial"
+              ? "image-partial"
+              : event.type === "image.completed"
+                ? "image-completed"
+                : event.type === "artifact.present"
+                  ? "artifact-present"
+                  : event.type === "prompt.moderation"
+                    ? "prompt-moderation"
+                    : event.type === "model.routing"
+                      ? "model-routing"
+                      : event.type === "chat.emote"
+                        ? "chat-emote"
+                        : event.type === "chat.progress"
+                          ? "chat-progress"
+                          : null
   if (dataPhase) {
     return {
       kind: "stream",
@@ -1278,7 +1415,11 @@ function queueLifecycleStatus(event: ChatSocketEvent): string {
     return event.status
   }
   if (event.type === "stream.start") return "running"
-  if (event.type === "stream.done") return "completed"
+  if (event.type === "stream.done") {
+    if (streamDoneFlag(event, "requeued")) return "queued"
+    if (streamDoneFlag(event, "canceled")) return "canceled"
+    return "completed"
+  }
   if (event.type === "stream.error") return "failed"
   if (event.type === "prompt.status") {
     const isStreaming = promptStatusIsStreaming(event)
@@ -1496,6 +1637,50 @@ export interface QueueSnapshotPatch {
  * when the frame is not a queue snapshot. A messages snapshot yields one patch
  * (the frame's agent); a summary snapshot yields one patch per agent in its list.
  */
+export interface QueueCompletedPairLink {
+  graphID: string
+  agentID: string
+  turnID: string
+  pairID: string
+}
+
+/**
+ * Extract durable `turnID -> resultPairID` links carried by a
+ * `queue.messages.snapshot` frame so active and background threads can
+ * reconcile sent rows whose `pair.created`/`stream.done` frames were missed
+ * (for example, Android PWA backgrounding followed by `resume.miss`).
+ */
+export function queueSnapshotCompletedPairs(
+  event: ChatSocketEvent
+): QueueCompletedPairLink[] {
+  if (event.type !== "queue.messages.snapshot") return []
+  const agentID = agentIDForEvent(event)
+  if (!agentID) return []
+  const links: QueueCompletedPairLink[] = []
+  for (const raw of readSnapshotItems(event.data)) {
+    const parsed = ChatSocketEventSchema.safeParse(raw)
+    if (!parsed.success) continue
+    const row = parsed.data
+    const turnID = row.turnID || row.messageID || row.id
+    const pairID = (row.metadata as { resultPairID?: unknown } | null)
+      ?.resultPairID
+    if (
+      turnID &&
+      row.status === "completed" &&
+      typeof pairID === "string" &&
+      pairID
+    ) {
+      links.push({
+        graphID: row.graphID || event.graphID,
+        agentID: row.agentID || agentID,
+        turnID,
+        pairID,
+      })
+    }
+  }
+  return links
+}
+
 export function planQueueSnapshot(
   event: ChatSocketEvent
 ): QueueSnapshotPatch[] | null {

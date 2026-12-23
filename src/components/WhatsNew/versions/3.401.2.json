@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Live computer use",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Stop Live without pending computer observations",
+          "description": "When you stop a Live conversation, Ditto discards pending observations from your Mac rather than carrying them into activity after the session ends."
+        }
+      ]
+    }
+  ]
+}

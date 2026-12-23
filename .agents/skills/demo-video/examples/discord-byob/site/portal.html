@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Discord Developer Portal — My Applications</title>
+<link rel="stylesheet" href="common.css">
+<script src="clyde.js"></script>
+<style>
+  body { background: #1e1f22; }
+  .shell { display: grid; grid-template-columns: 248px 1fr; height: 100vh; }
+  .nav { background: #1e1f22; border-right: 1px solid #2b2d31; display: flex; flex-direction: column; }
+  .brand { height: 64px; display: flex; align-items: center; gap: 10px; padding: 0 20px; color: #fff; font-weight: 800; letter-spacing: .02em; }
+  .brand .word { font-size: 15px; line-height: 1; }
+  .brand .word small { display:block; font-size: 10px; font-weight: 700; color: var(--muted); letter-spacing: .14em; margin-top: 3px; }
+  .navsec { padding: 8px 12px; }
+  .navitem { display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 12px; border-radius: 8px; color: #b5bac1; font-size: 15px; font-weight: 500; }
+  .navitem.active { background: #35373c; color: #fff; }
+  .navitem svg { width: 20px; height: 20px; opacity: .9 }
+  .navlabel { font-size: 11px; font-weight: 700; letter-spacing: .06em; color: var(--muted); padding: 16px 12px 6px; text-transform: uppercase; }
+  .appback { display:flex; align-items:center; gap:8px; color:#b5bac1; font-size:14px; padding: 6px 12px 10px; }
+  .appchip { display:flex; align-items:center; gap:10px; padding: 4px 12px 12px; color:#fff; font-weight:600; font-size:15px; }
+  .main { overflow: hidden; background: #313338; position: relative; }
+  .topbar { height: 64px; display: flex; align-items: center; justify-content: flex-end; padding: 0 32px; gap: 18px; color: var(--muted); font-size: 14px; border-bottom: 1px solid #2b2d31; background:#313338 }
+  .content { padding: 36px 56px 120px; max-width: 1060px; }
+  h1 { color: #fff; font-size: 28px; font-weight: 700; margin: 0 0 8px; }
+  .lede { color: #b5bac1; font-size: 15px; line-height: 1.5; margin: 0 0 28px; max-width: 720px; }
+  .lede a { color: var(--link); text-decoration: none; }
+  .row { display:flex; align-items:center; justify-content: space-between; margin-bottom: 24px; }
+  .grid { display: grid; grid-template-columns: repeat(4, 176px); gap: 22px; }
+  .tile { border-radius: 10px; overflow: hidden; background: #2b2d31; }
+  .tile .art { height: 176px; display: grid; place-items: center; }
+  .tile .name { padding: 12px 14px 14px; color: #fff; font-size: 14px; font-weight: 600; }
+  .empty { border: 2px dashed #4e5058; border-radius: 12px; padding: 56px; text-align: center; color: var(--muted); width: 560px;}
+  label.f { display:block; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #b5bac1; margin: 0 0 8px; }
+  .input { width: 100%; height: 42px; background: #1e1f22; border: 1px solid #1e1f22; border-radius: 8px; color: var(--text); padding: 0 12px; font-size: 15px; outline: none; }
+  .input:focus { border-color: var(--link); }
+  .modal { width: 480px; background: #313338; border-radius: 12px; overflow: hidden; box-shadow: 0 12px 48px rgba(0,0,0,.5); }
+  .modal .mb { padding: 24px; }
+  .modal h2 { color:#fff; font-size: 20px; margin: 0 0 18px; font-weight: 700; }
+  .modal p { color: #b5bac1; font-size: 14px; line-height: 1.5; margin: 0 0 16px; }
+  .modal .mf { background: #2b2d31; padding: 16px 24px; display:flex; justify-content:flex-end; gap: 10px; }
+  .check { display:flex; gap: 10px; align-items:flex-start; color:#b5bac1; font-size: 13px; line-height: 1.45; }
+  .box { width: 22px; height: 22px; border-radius: 6px; border: 1px solid #80848e; flex-shrink:0; display:grid; place-items:center; }
+  .box.on { background: var(--blurple); border-color: var(--blurple); }
+  .check a { color: var(--link); text-decoration:none }
+  .sec { display:grid; grid-template-columns: 1fr 1fr; gap: 28px 40px; margin-top: 10px; }
+  .field .hint { color: var(--muted); font-size: 13px; margin: 0 0 10px; line-height: 1.45; }
+  .mono { font-family: "Source Code Pro", ui-monospace, Menlo, monospace; font-size: 14px; color: #dbdee1; }
+  .copyrow { display:flex; align-items:center; gap: 12px; }
+  .iconbox { width: 112px; height: 112px; border-radius: 18px; overflow: hidden; }
+  .savebar { position: absolute; left: 50%; bottom: 28px; transform: translate(-50%, 140%); width: 760px; background: #111214; border-radius: 10px; padding: 12px 14px 12px 18px; display:flex; align-items:center; justify-content: space-between; color:#fff; font-size: 15px; font-weight: 500; transition: transform .28s cubic-bezier(.2,.9,.3,1.2); box-shadow: 0 8px 24px rgba(0,0,0,.4); }
+  .savebar.show { transform: translate(-50%, 0); }
+  .banner { display:flex; align-items:center; gap: 10px; background: rgba(35,165,90,.16); border: 1px solid rgba(35,165,90,.5); color: #d4f5e0; padding: 12px 16px; border-radius: 8px; font-size: 14px; margin-bottom: 22px; }
+  .tokenbox { background: #2b2d31; border-radius: 8px; padding: 16px; display:flex; align-items:center; justify-content: space-between; gap: 14px; }
+  .warn { color: #f0b232; font-size: 13px; margin-top: 10px; }
+  .toggle { width: 40px; height: 24px; border-radius: 12px; background: var(--green-b); position: relative; flex-shrink: 0; }
+  .toggle::after { content:""; position:absolute; right: 3px; top: 3px; width: 18px; height: 18px; background: #fff; border-radius: 50%; }
+  .toggle.off { background: #80848e; } .toggle.off::after { right: auto; left: 3px; }
+  .optrow { display:flex; justify-content: space-between; gap: 30px; padding: 18px 0; border-top: 1px solid #3f4147; }
+  .optrow h4 { margin: 0 0 6px; color:#fff; font-size: 16px; font-weight: 600 } .optrow p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.45 }
+  h3.sub { color:#fff; font-size: 20px; margin: 34px 0 6px; }
+  .tag { display:inline-flex; height: 26px; align-items:center; padding: 0 10px; border-radius: 6px; background: #2b2d31; color: #b5bac1; font-size: 12px; margin-right: 6px }
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="nav">
+    <div class="brand">
+      <span id="logo"></span>
+      <span class="word">DISCORD<small>DEVELOPER PORTAL</small></span>
+    </div>
+    <div id="navApps">
+      <div class="navsec">
+        <div class="navitem active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>Applications</div>
+        <div class="navitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><circle cx="17" cy="8.5" r="2.8"/><path d="M17 13.5c2.6 0 4.2 1.7 4.8 4.5"/></svg>Teams</div>
+        <div class="navitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 9l-2.5 3L8 15M16 9l2.5 3L16 15"/></svg>Embed Debugger</div>
+        <div class="navitem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 4h10l4 4v12H5z"/><path d="M9 12h6M9 16h6"/></svg>Documentation</div>
+      </div>
+    </div>
+    <div id="navApp" class="hidden">
+      <div class="navsec">
+        <div class="appback">‹ <span>Back to Applications</span></div>
+        <div class="appchip"><img src="bot.svg" width="28" height="28" style="border-radius:8px" id="chipIcon"><span id="chipName">Northstar Helper</span></div>
+        <div class="navlabel">Settings</div>
+        <div class="navitem" data-page="info" id="nav-info">General Information</div>
+        <div class="navitem">Installation</div>
+        <div class="navitem">OAuth2</div>
+        <div class="navitem" data-page="bot" id="nav-bot">Bot</div>
+        <div class="navitem">Emojis</div>
+        <div class="navitem">Webhooks</div>
+        <div class="navitem">Rich Presence</div>
+        <div class="navitem">App Testers</div>
+        <div class="navitem">App Verification</div>
+        <div class="navlabel">Activities</div>
+        <div class="navitem">Settings</div>
+        <div class="navitem">URL Mappings</div>
+      </div>
+    </div>
+    <div style="margin-top:auto;padding:16px 20px;display:flex;align-items:center;gap:10px;border-top:1px solid #2b2d31">
+      <span id="meAv"></span><div style="font-size:14px;color:#fff;font-weight:600">maya.rivera<div style="color:var(--muted);font-weight:400;font-size:12px">Online</div></div>
+    </div>
+  </aside>
+  <main class="main">
+    <div class="topbar"><span>Docs</span><span>Changelog</span><span>Developer Server</span></div>
+
+    <!-- Applications list -->
+    <section class="content" id="pg-apps">
+      <div class="row">
+        <div>
+          <h1>Applications</h1>
+          <p class="lede" style="margin:0">Develop <a>apps</a> to customize and extend Discord for millions of users.</p>
+        </div>
+        <button class="btn" id="newApp">New Application</button>
+      </div>
+      <div class="grid" id="tiles">
+        <div class="tile"><div class="art" style="background:#4e5058">%CLYDE_LG%</div><div class="name">Standup Timer</div></div>
+      </div>
+    </section>
+
+    <!-- General information -->
+    <section class="content hidden" id="pg-info">
+      <div id="savedBanner" class="banner hidden"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#23a55a" stroke-width="3"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>All your edits have been carefully recorded.</div>
+      <h1>General Information</h1>
+      <p class="lede">What should we call your creation? What amazing things does it do? What icon should represent it across Discord? Tell us here!</p>
+      <div class="sec">
+        <div class="field">
+          <label class="f">App Icon</label>
+          <div class="iconbox"><img src="bot.svg" width="112" height="112"></div>
+        </div>
+        <div>
+          <div class="field" style="margin-bottom:22px">
+            <label class="f">Name</label>
+            <input class="input" value="Northstar Helper">
+          </div>
+          <div class="field">
+            <label class="f">Description (maximum 400 characters)</label>
+            <div class="hint">Your description will appear in the About Me section of your bot's profile.</div>
+            <input class="input" value="Answers questions for the Northstar Builders crew." >
+          </div>
+        </div>
+        <div class="field">
+          <label class="f">Application ID</label>
+          <div class="copyrow"><span class="mono">1314587260913746021</span><button class="btn" style="height:32px">Copy</button></div>
+        </div>
+        <div class="field">
+          <label class="f">Public Key</label>
+          <div class="copyrow"><span class="mono">8c2f0d9a4b71e65f…3a9d</span><button class="btn" style="height:32px">Copy</button></div>
+        </div>
+        <div class="field" style="grid-column: 1 / -1">
+          <label class="f">Interactions Endpoint URL</label>
+          <div class="hint">You can optionally configure an interactions endpoint to receive interactions via HTTP POSTs rather than over Gateway with a bot user.</div>
+          <input class="input mono" id="endpoint" placeholder="https://nice-example.local/api/interactions" autocomplete="off">
+        </div>
+        <div class="field" style="grid-column: 1 / -1">
+          <label class="f">Linked Roles Verification URL</label>
+          <div class="hint">You can configure a verification URL to enable your application as a requirement in a server role's Links settings</div>
+          <input class="input mono" placeholder="https://nice-example.local/verify-user">
+        </div>
+      </div>
+    </section>
+
+    <!-- Bot -->
+    <section class="content hidden" id="pg-bot">
+      <h1>Bot</h1>
+      <p class="lede">Bring your app to life on Discord with a Bot user. Be a part of chat in your users' servers and interact with them directly.</p>
+      <div class="sec" style="grid-template-columns: 140px 1fr">
+        <div class="field"><label class="f">Icon</label><div class="iconbox"><img src="bot.svg" width="112" height="112"></div></div>
+        <div>
+          <div class="field" style="margin-bottom:22px"><label class="f">Username</label><input class="input" value="Northstar Helper"></div>
+          <div class="field">
+            <label class="f">Token</label>
+            <div id="tokenHidden">
+              <div class="hint">For security purposes, tokens can only be viewed once, when created. If you forgot or lost access to your token, please regenerate a new one.</div>
+              <button class="btn" id="resetToken">Reset Token</button>
+            </div>
+            <div id="tokenShown" class="hidden fade-in">
+              <div class="tokenbox"><span class="mono" id="tokenText"></span><button class="btn" id="copyToken" style="height:34px;min-width:72px">Copy</button></div>
+              <div class="warn">⚠ Copy your token now. You won't be able to see it again.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <h3 class="sub">Authorization Flow</h3>
+      <div class="optrow"><div><h4>Public Bot</h4><p>Public bots can be added by anyone. When unchecked, only you can join this bot to servers.</p></div><div class="toggle"></div></div>
+      <div class="optrow"><div><h4>Requires OAuth2 Code Grant</h4><p>If your application requires multiple scopes then you may need the full OAuth2 flow to ensure a bot doesn't join before your application is granted a token.</p></div><div class="toggle off"></div></div>
+    </section>
+
+    <div class="savebar" id="savebar"><span>Careful — you have unsaved changes!</span><span style="display:flex;gap:8px"><button class="btn link">Reset</button><button class="btn green" id="saveChanges">Save Changes</button></span></div>
+  </main>
+</div>
+
+<div class="backdrop hidden" id="newModal">
+  <div class="modal fade-in">
+    <div class="mb">
+      <h2>Create an application</h2>
+      <label class="f">Name</label>
+      <input class="input" id="appName" autocomplete="off" style="margin-bottom:18px">
+      <div class="check"><div class="box" id="tos"></div><div>By clicking Create, you agree to the Discord <a>Developer Terms of Service</a> and <a>Developer Policy</a>.</div></div>
+    </div>
+    <div class="mf"><button class="btn link">Cancel</button><button class="btn" id="create">Create</button></div>
+  </div>
+</div>
+
+<div class="backdrop hidden" id="resetModal">
+  <div class="modal fade-in">
+    <div class="mb">
+      <h2>Reset Bot's Token?</h2>
+      <p>Your bot will stop working until you update the token in your bot's code.</p>
+    </div>
+    <div class="mf"><button class="btn link">Nevermind</button><button class="btn" id="doReset">Yes, do it!</button></div>
+  </div>
+</div>
+
+<script>
+  const q = (s) => document.querySelector(s)
+  // Made-up token, joined at runtime (see record.ts).
+  q("#tokenText").textContent = ["MTMxNDU4NzI2MDkxMzc0NjAyMQ", "GkX9pQ", "v8n3Rk2bWq7LmT0yZc4HfJd1sAeXo9PuNiGtMw"].join(".")
+  q("#tiles").innerHTML = q("#tiles").innerHTML.replace("%CLYDE_LG%", clydeSvg("#fff", 88))
+  q("#logo").innerHTML = clydeSvg("#fff", 30)
+  q("#meAv").innerHTML = defaultAvatar("#e8a23a", 32)
+  const show = (page) => {
+    for (const p of ["apps", "info", "bot"]) q("#pg-" + p).classList.toggle("hidden", p !== page)
+    q("#navApps").classList.toggle("hidden", page === "apps")
+    q("#navApp").classList.toggle("hidden", page === "apps")
+    document.querySelectorAll("[data-page]").forEach((n) => n.classList.toggle("active", n.dataset.page === page))
+    document.title = page === "apps" ? "Discord Developer Portal — My Applications" : "Discord Developer Portal — Northstar Helper"
+  }
+  window.portal = { show }
+  q("#newApp").onclick = () => { q("#newModal").classList.remove("hidden"); setTimeout(() => q("#appName").focus(), 50) }
+  q("#tos").onclick = () => {
+    const on = q("#tos").classList.toggle("on")
+    q("#tos").innerHTML = on ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.5"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : ""
+  }
+  q("#create").onclick = () => { q("#newModal").classList.add("hidden"); show("info") }
+  q("#nav-bot").onclick = () => show("bot")
+  q("#nav-info").onclick = () => show("info")
+  q("#resetToken").onclick = () => q("#resetModal").classList.remove("hidden")
+  q("#doReset").onclick = () => { q("#resetModal").classList.add("hidden"); q("#tokenHidden").classList.add("hidden"); q("#tokenShown").classList.remove("hidden") }
+  q("#copyToken").onclick = () => { q("#copyToken").textContent = "Copied!"; q("#copyToken").style.background = "#248046" }
+  q("#endpoint").oninput = () => q("#savebar").classList.add("show")
+  q("#saveChanges").onclick = () => { q("#savebar").classList.remove("show"); q("#savedBanner").classList.remove("hidden"); q("#endpoint").blur() }
+  const p = new URLSearchParams(location.search).get("page")
+  if (p) show(p)
+</script>
+</body>
+</html>

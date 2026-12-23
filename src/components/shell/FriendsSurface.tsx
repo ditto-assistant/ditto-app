@@ -1,3 +1,4 @@
+import { PageHeading } from "@/components/shell/PageHeading"
 import { queryData } from "@/lib/queryData"
 import "./StudioDirectories.css"
 import "./StudioConnections.css"
@@ -157,6 +158,7 @@ export default function FriendsSurface() {
         >
           {(_friendshipId) => (
             <FriendDetail
+              besideDirectory
               friendship={selectedFriendship()}
               pending={friendsQuery.isPending || friendsQuery.isLoading}
               onBack={surfaces.clearFriendSelection}
@@ -176,7 +178,7 @@ function FriendSelectionState() {
       aria-label={t(msg("Friend details"))}
       data-main-surface="friends"
     >
-      <h1 class="sr-only">{t(msg("Friend details"))}</h1>
+      <h2 class="sr-only">{t(msg("Friend details"))}</h2>
       <div class="depth-scroll friend-selection-scroll">
         <div class="friend-selection-copy">
           <span class="friend-selection-mark" aria-hidden="true">
@@ -281,7 +283,7 @@ function FriendsDirectory(props: { sidebar?: boolean }) {
       <Show when={!props.sidebar}>
         <header class="depth-header friends-header">
           <div class="friends-header-title">
-            <h1>{t(msg("Friends"))}</h1>
+            <PageHeading>{t(msg("Friends"))}</PageHeading>
           </div>
           <button
             type="button"
@@ -828,6 +830,8 @@ function FriendSearch(props: {
 function FriendDetail(props: {
   friendship: Friendship | undefined
   pending: boolean
+  /** Shown next to the Friends list, whose heading names the page. */
+  besideDirectory?: boolean
   onBack: () => void
 }) {
   const t = useT()
@@ -906,7 +910,12 @@ function FriendDetail(props: {
                 user={person()}
                 fallback={initialsFor(person())}
               />
-              <h1>{name()}</h1>
+              <Show
+                when={props.besideDirectory}
+                fallback={<PageHeading>{name()}</PageHeading>}
+              >
+                <h2>{name()}</h2>
+              </Show>
               <Show when={person()?.username}>
                 <p>@{person()?.username}</p>
               </Show>

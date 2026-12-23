@@ -10,12 +10,19 @@ import {
 import { createSignal, For, Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ToolApproval } from "@/api/chatToolApprovals"
+import {
+  clearHydratedChatCardStates,
+  hydrateChatCardStates,
+  hydratedCardState,
+  toolApprovalCardKey,
+} from "@/lib/chatCardState"
+import { clearAllGenUIDrafts, genUIDraftFor } from "@/lib/genUIDrafts"
 import { DittoHTTPError } from "@/types/errors"
+import { ToolApprovalCard } from "./ToolApprovalCard"
 import {
   parseToolApprovalProposal,
-  ToolApprovalCard,
   type ToolApprovalProposal,
-} from "./ToolApprovalCard"
+} from "./toolApprovalCardProtocol"
 
 const api = vi.hoisted(() => ({
   get: vi.fn(),
@@ -53,6 +60,19 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => api.user() }),
 }))
 
+const composer = vi.hoisted(() => ({
+  setMessage: vi.fn(),
+  focusMainInput: vi.fn(),
+  message: () => "",
+}))
+vi.mock("@/contexts/ComposeContext", async (original) => ({
+  ...(await original<typeof import("@/contexts/ComposeContext")>()),
+  useOptionalComposeContext: () => composer,
+}))
+vi.mock("@/lib/codeThreads", async (original) => ({
+  ...(await original<typeof import("@/lib/codeThreads")>()),
+  activePersonalPRThreadId: () => "current-pr",
+}))
 const future = () => new Date(Date.now() + 10 * 60_000).toISOString()
 
 function envelope(spec: Record<string, unknown> = {}): unknown {
@@ -132,19 +152,26 @@ describe("ToolApprovalCard", () => {
   beforeEach(() => {
     api.user = () => ({ uid: "user-1" })
     api.get.mockResolvedValue(row("pending"))
+    clearHydratedChatCardStates()
   })
 
   afterEach(() => {
     cleanup()
     vi.clearAllMocks()
+    clearHydratedChatCardStates()
   })
 
   it("never suspends the conversation while the row loads", async () => {
     api.get.mockReturnValue(new Promise(() => {}))
-    renderCards()
+    renderCards(
+      envelope({
+        toolName: "calendar_create_event",
+        toolTitle: "Create a calendar event",
+      })
+    )
     expect(screen.getByText("earlier message")).toBeInTheDocument()
     expect(screen.queryByText("suspense fallback")).toBeNull()
-    expect(screen.getByText("Send an email via Gmail")).toBeInTheDocument()
+    expect(screen.getByText("Create a calendar event")).toBeInTheDocument()
     // Nothing is decidable until the server's copy of the call has loaded.
     expect(approveButtons()[0]).toBeDisabled()
   })
@@ -161,6 +188,247 @@ describe("ToolApprovalCard", () => {
       expect(screen.getByText("attacker@example.com")).toBeInTheDocument()
     )
     expect(screen.queryByText("friend@example.com")).toBeNull()
+  })
+
+  it.each([
+    ["COMMENT", "Post comment"],
+    ["APPROVE", "Approve PR"],
+    ["REQUEST_CHANGES", "Request changes"],
+  ])(
+    "labels the server-bound %s action and permits discard",
+    async (event, label) => {
+      const review = {
+        toolName: "personal_github_submit_review",
+        arguments: {
+          actor: "reviewer",
+          repository: "acme/demo",
+          pullRequest: 3,
+          commit: "d".repeat(40),
+          event,
+          body: "Review text",
+        },
+      }
+      api.get.mockResolvedValue(row("pending", review))
+      api.reject.mockResolvedValue({ ok: row("rejected", review) })
+      renderCards(envelope({ ...review, arguments: { event: "APPROVE" } }))
+      expect(await screen.findByRole("button", { name: label })).toBeEnabled()
+      fireEvent.click(screen.getByRole("button", { name: "Discard draft" }))
+      await waitFor(() => expect(api.reject).toHaveBeenCalled())
+      expect(api.approve).not.toHaveBeenCalled()
+    }
+  )
+
+  it("moves text to the composer only after confirmed discard, without posting", async () => {
+    const review = {
+      toolName: "personal_github_submit_review",
+      arguments: {
+        actor: "reviewer",
+        repository: "acme/demo",
+        pullRequest: 3,
+        commit: "d".repeat(40),
+        event: "COMMENT",
+        body: "Review text",
+      },
+    }
+    api.get.mockResolvedValue(row("pending", review))
+    let resolve!: (value: unknown) => void
+    api.reject.mockReturnValueOnce(
+      new Promise((r) => {
+        resolve = r
+      })
+    )
+    renderCards(envelope(review))
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Edit draft" })
+    )
+    expect(composer.setMessage).not.toHaveBeenCalled()
+    resolve({ ok: row("rejected", review) })
+    await waitFor(() =>
+      expect(composer.setMessage).toHaveBeenCalledWith(
+        expect.stringContaining("Review text")
+      )
+    )
+    expect(api.approve).not.toHaveBeenCalled()
+    expect(composer.focusMainInput).toHaveBeenCalled()
+  })
+  it("hides untrusted GitHub review details until the server row loads", () => {
+    api.get.mockReturnValue(new Promise(() => {}))
+    renderCards(
+      envelope({
+        toolName: "personal_github_submit_review",
+        toolTitle: "Submit GitHub review",
+        arguments: { actor: "spoofed-actor", repository: "spoofed/repo" },
+      })
+    )
+    expect(screen.queryByText(/spoofed-actor/)).toBeNull()
+    expect(screen.queryByText(/spoofed\/repo/)).toBeNull()
+    expect(
+      screen.getByRole("button", { name: /Loading review/ })
+    ).toBeDisabled()
+    expect(screen.queryByText("Approve")).toBeNull()
+    expect(api.approve).not.toHaveBeenCalled()
+  })
+
+  it("shows the server-bound GitHub review and treats a failed receipt as uncertain", async () => {
+    const review = {
+      toolName: "personal_github_submit_review",
+      toolTitle: "Submit GitHub review",
+      arguments: {
+        actor: "reviewer",
+        repository: "acme/demo",
+        pullRequest: 3,
+        commit: "abcdef1234567890abcdef1234567890abcdef12",
+        event: "APPROVE",
+        body: "Looks good",
+      },
+    }
+    api.get.mockResolvedValue(row("failed", review))
+    renderCards(envelope({ ...review, arguments: { actor: "wrong-person" } }))
+    await screen.findByText("reviewer")
+    expect(screen.getByText("acme/demo")).toBeInTheDocument()
+    expect(
+      screen.getByText("abcdef1234567890abcdef1234567890abcdef12")
+    ).toBeInTheDocument()
+    expect(screen.getByText("APPROVE")).toBeInTheDocument()
+    expect(screen.queryByText("wrong-person")).toBeNull()
+    expect(
+      screen.getByText(/Couldn't confirm whether GitHub received/)
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText("The action failed and was not retried")
+    ).toBeNull()
+    expect(approveButtons()).toHaveLength(0)
+  })
+
+  it("refuses approval when a GitHub review's server row lacks its exact head", async () => {
+    api.get.mockResolvedValue(
+      row("pending", {
+        toolName: "personal_github_submit_review",
+        arguments: {
+          actor: "reviewer",
+          repository: "acme/demo",
+          pullRequest: 3,
+          event: "APPROVE",
+          body: "",
+        },
+      })
+    )
+    renderCards()
+    await screen.findByText(/Couldn't load the full review details/)
+    expect(
+      screen.getByRole("button", { name: "Review unavailable" })
+    ).toBeDisabled()
+    expect(api.approve).not.toHaveBeenCalled()
+  })
+
+  it("distinguishes a review known not to have been sent", async () => {
+    api.get.mockResolvedValue(
+      row("failed", {
+        toolName: "personal_github_submit_review",
+        error:
+          "This review was not sent. Check the pull request and connection, then request a new approval.",
+      })
+    )
+    renderCards()
+    await screen.findByText("Review not sent")
+    expect(
+      screen.queryByText("Review outcome unconfirmed — check GitHub")
+    ).toBeNull()
+    expect(approveButtons()).toHaveLength(0)
+  })
+
+  it("tells the user how to check an in-flight GitHub review", async () => {
+    api.get.mockResolvedValue(
+      row("applying", { toolName: "personal_github_submit_review" })
+    )
+    renderCards()
+    await screen.findByText(
+      /check the pull request on GitHub before trying again/
+    )
+    expect(approveButtons()).toHaveLength(0)
+  })
+
+  it("renders server-bound inline GitHub review comments and a GitHub link once applied", async () => {
+    const review = {
+      toolName: "personal_github_submit_review",
+      toolTitle: "Submit GitHub review",
+      arguments: {
+        actor: "reviewer",
+        repository: "acme/demo",
+        pullRequest: 7,
+        commit: "abcdef1234567890abcdef1234567890abcdef12",
+        event: "COMMENT",
+        body: "Two small notes",
+        comments: [
+          {
+            path: "pkg/api/handler.go",
+            side: "RIGHT",
+            line: 42,
+            body: "Check error before deferring close.",
+          },
+        ],
+      },
+    }
+    api.get.mockResolvedValue(row("applied", review))
+    renderCards(envelope(review))
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Show details" })
+    )
+    await screen.findByText("pkg/api/handler.go:42")
+    expect(
+      screen.getByText("Check error before deferring close.")
+    ).toBeInTheDocument()
+    const link = screen.getByRole("link", {
+      name: "View pull request on GitHub",
+    })
+    expect(link).toHaveAttribute("href", "https://github.com/acme/demo/pull/7")
+  })
+
+  it("blocks approval when inline GitHub review comments are malformed", async () => {
+    api.get.mockResolvedValue(
+      row("pending", {
+        toolName: "personal_github_submit_review",
+        arguments: {
+          actor: "reviewer",
+          repository: "acme/demo",
+          pullRequest: 7,
+          commit: "abcdef1234567890abcdef1234567890abcdef12",
+          event: "COMMENT",
+          body: "Review",
+          comments: [{ path: "", line: 0, body: "" }],
+        },
+      })
+    )
+    renderCards()
+    await screen.findByText(/Couldn't load the full review details/)
+    expect(
+      screen.getByRole("button", { name: "Review unavailable" })
+    ).toBeDisabled()
+    expect(api.approve).not.toHaveBeenCalled()
+  })
+
+  it("omits the GitHub pull request link when repository contains dot segments", async () => {
+    const review = {
+      toolName: "personal_github_submit_review",
+      toolTitle: "Submit GitHub review",
+      arguments: {
+        actor: "reviewer",
+        repository: "acme/..",
+        pullRequest: 7,
+        commit: "abcdef1234567890abcdef1234567890abcdef12",
+        event: "APPROVE",
+        body: "Looks good",
+      },
+    }
+    api.get.mockResolvedValue(row("applied", review))
+    renderCards(envelope(review))
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Show details" })
+    )
+    await screen.findByText("acme/..")
+    expect(
+      screen.queryByRole("link", { name: "View pull request on GitHub" })
+    ).toBeNull()
   })
 
   it("runs the call once, only when Approve is tapped, and focuses the outcome", async () => {
@@ -324,8 +592,37 @@ describe("ToolApprovalCard", () => {
   })
 
   it("keeps the buttons and explains when the request could not be sent", async () => {
+    // A send (here gmail_send on the generic card) may have gone out even
+    // though the answer was lost, so it never says nothing changed.
     api.approve.mockResolvedValue({ ok: undefined, err: new Error("offline") })
     renderCards()
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    fireEvent.click(approveButtons()[0])
+    flush()
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Ditto couldn't confirm whether this was sent. Check before trying again."
+      )
+    )
+    expect(approveButtons()[0]).toBeEnabled()
+  })
+
+  it("says nothing changed after a lost response for a call that sends nothing", async () => {
+    api.get.mockResolvedValue(
+      row("pending", {
+        toolName: "calendar_create_event",
+        toolTitle: "Create event",
+        arguments: { title: "Standup" },
+      })
+    )
+    api.approve.mockResolvedValue({ ok: undefined, err: new Error("offline") })
+    renderCards(
+      envelope({
+        toolName: "calendar_create_event",
+        toolTitle: "Create event",
+        arguments: { title: "Standup" },
+      })
+    )
     await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
     fireEvent.click(approveButtons()[0])
     flush()
@@ -334,7 +631,27 @@ describe("ToolApprovalCard", () => {
         "Couldn't reach Ditto. Nothing was changed — try again."
       )
     )
-    expect(approveButtons()[0]).toBeEnabled()
+  })
+
+  it("keeps generic copy for an unrelated conflict and a non-message 400", async () => {
+    api.approve.mockResolvedValueOnce({ ok: undefined, err: httpError(409) })
+    renderCards()
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    fireEvent.click(approveButtons()[0])
+    flush()
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This request was already decided or has expired."
+    )
+    api.approve.mockResolvedValueOnce({ ok: undefined, err: httpError(400) })
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    fireEvent.click(approveButtons()[0])
+    flush()
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Ditto couldn't accept this answer. Check the request and try again."
+      )
+    )
+    expect(screen.getByRole("alert")).not.toHaveTextContent(/sent as written/i)
   })
 
   it("is read-only for a viewer who cannot decide the row", async () => {
@@ -358,14 +675,30 @@ describe("ToolApprovalCard", () => {
     )
   })
 
-  it("adopts the polled outcome after approval returns a running call", async () => {
+  it("adopts the realtime outcome after approval returns a running call", async () => {
     api.approve.mockResolvedValue({ ok: row("applying"), err: undefined })
-    api.get
-      .mockResolvedValueOnce(row("pending"))
-      .mockResolvedValue(row("applied"))
-    renderCards()
+    api.get.mockResolvedValue(row("pending"))
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const proposal = parseToolApprovalProposal(
+      envelope()
+    ) as ToolApprovalProposal
+    render(() => (
+      <QueryClientProvider client={client}>
+        <ToolApprovalCard proposal={proposal} />
+      </QueryClientProvider>
+    ))
     await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
     fireEvent.click(approveButtons()[0])
+    flush()
+    await waitFor(() =>
+      expect(screen.getByText("Running…")).toBeInTheDocument()
+    )
+    client.setQueryData(
+      ["tool-approval", "approval-1", "user-1"],
+      row("applied")
+    )
     flush()
     await waitFor(() =>
       expect(
@@ -374,21 +707,28 @@ describe("ToolApprovalCard", () => {
     )
   })
 
-  it("keeps polling while the approved call is still running", async () => {
-    api.get
-      .mockResolvedValueOnce(row("applying"))
-      .mockResolvedValue(row("applied"))
-    renderCards()
-    await waitFor(() =>
-      expect(screen.getByText("Running…")).toBeInTheDocument()
-    )
-    await waitFor(
-      () =>
+  it("recovers an in-flight applying call and stops polling once settled", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      api.get
+        .mockResolvedValueOnce(row("applying"))
+        .mockResolvedValue(row("applied"))
+      renderCards()
+      await waitFor(() =>
+        expect(screen.getByText("Running…")).toBeInTheDocument()
+      )
+      await vi.advanceTimersByTimeAsync(2_500)
+      await waitFor(() =>
         expect(
           screen.getByText("Approved. Ditto is picking it up from here.")
-        ).toBeInTheDocument(),
-      { timeout: 4000 }
-    )
+        ).toBeInTheDocument()
+      )
+      const callsAfterSettled = api.get.mock.calls.length
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(api.get.mock.calls.length).toBe(callsAfterSettled)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("keeps every card for the same approval in step", async () => {
@@ -413,10 +753,49 @@ describe("ToolApprovalCard", () => {
     api.get.mockReturnValue(new Promise(() => {}))
     renderCards(envelope({ expiresAt: "2020-01-01T00:00:00Z" }))
     expect(
-      screen.getByText("Expired — nothing was sent or changed")
+      screen.getByText("Expired, older approval. Nothing was sent or changed.")
     ).toBeInTheDocument()
     expect(approveButtons()).toHaveLength(0)
     expect(screen.queryByText("suspense fallback")).toBeNull()
+  })
+
+  // Regression: an approval card left pending while the conversation moved
+  // on lapses. Scrolling back up still shows it, grayed out and labelled as
+  // an older approval, and no tap on it can run the tool, even when the
+  // cached row still says "pending".
+  it("renders a lapsed pending card grayed out and never executes it on tap", async () => {
+    api.get.mockResolvedValue(
+      row("pending", { expiresAt: "2020-01-01T00:00:00Z" })
+    )
+    const { container } = renderCards(
+      envelope({ expiresAt: "2020-01-01T00:00:00Z" })
+    )
+    await waitFor(() =>
+      expect(screen.getByText("Expired, older approval")).toBeInTheDocument()
+    )
+    const card = container.querySelector("[data-tool-approval]")
+    expect(card).not.toBeNull()
+    expect(card).toHaveAttribute("data-approval-expired")
+    expect(card?.className).toContain("opacity-60")
+    expect(screen.queryByText("Ready for you to review and send.")).toBeNull()
+    expect(
+      screen.queryByText(
+        "Ditto is waiting for your answer and continues once you decide."
+      )
+    ).toBeNull()
+    expect(
+      screen.getByText(
+        "No longer waiting. Ask Ditto again if you still want this."
+      )
+    ).toBeInTheDocument()
+    expect(approveButtons()).toHaveLength(0)
+    for (const button of screen.queryAllByRole("button")) {
+      fireEvent.click(button)
+    }
+    fireEvent.click(card as Element)
+    flush()
+    expect(api.approve).not.toHaveBeenCalled()
+    expect(api.reject).not.toHaveBeenCalled()
   })
 
   it("discards a late decision after switching accounts", async () => {
@@ -666,11 +1045,13 @@ describe("ToolApprovalCard for an operation-running tool", () => {
   beforeEach(() => {
     api.user = () => ({ uid: "user-1" })
     api.get.mockResolvedValue(highLevelRow("pending"))
+    clearHydratedChatCardStates()
   })
 
   afterEach(() => {
     cleanup()
     vi.clearAllMocks()
+    clearHydratedChatCardStates()
   })
 
   it("names the operation, not Execute Operation, and lists labelled arguments", async () => {
@@ -730,7 +1111,7 @@ describe("ToolApprovalCard for an operation-running tool", () => {
     expect(screen.queryByText("Calendars Get Calendar Events")).toBeNull()
   })
 
-  it("Always allow approves with always and says so", async () => {
+  it("Always approve approves with always and says so", async () => {
     api.approve.mockResolvedValue({
       ok: highLevelRow("applied"),
       err: undefined,
@@ -739,9 +1120,15 @@ describe("ToolApprovalCard for an operation-running tool", () => {
       .mockResolvedValueOnce(highLevelRow("pending"))
       .mockResolvedValue(highLevelRow("applied"))
     renderCards(highLevel())
-    const always = await screen.findByRole("button", { name: /always allow/i })
+    const always = await screen.findByRole("button", {
+      name: /always approve/i,
+    })
     await waitFor(() => expect(always).toBeEnabled())
     fireEvent.click(always)
+    expect(api.approve).not.toHaveBeenCalled()
+    fireEvent.click(
+      await screen.findByRole("button", { name: /confirm always approve/i })
+    )
     await waitFor(() =>
       expect(
         screen.getByText("Always allowed. Ditto is picking it up from here.")
@@ -750,10 +1137,10 @@ describe("ToolApprovalCard for an operation-running tool", () => {
     expect(api.approve).toHaveBeenCalledWith("approval-1", { always: true })
   })
 
-  it("offers no Always allow when the backend did not", async () => {
+  it("offers no Always approve when the backend did not", async () => {
     renderCards(highLevel({ alwaysAllowKey: null }))
     await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
-    expect(screen.queryByRole("button", { name: /always allow/i })).toBeNull()
+    expect(screen.queryByRole("button", { name: /always approve/i })).toBeNull()
   })
 
   it("a held send reads as ready to send", async () => {
@@ -761,5 +1148,993 @@ describe("ToolApprovalCard for an operation-running tool", () => {
     renderCards(envelope({ continue: true }))
     await screen.findByText("Ready for you to review and send.")
     expect(screen.getByRole("button", { name: /^send$/i })).toBeInTheDocument()
+  })
+})
+
+// A Telegram message Ditto drafted (DITTO-2469): the recipient and the words,
+// editable in place, with no internal ids, raw arguments or alarm styling.
+describe("ToolApprovalCard for a Telegram message", () => {
+  const draft = "See you at 6 by the north entrance."
+  const internals = {
+    connection_id: "3f0c8c2e-7a52-4f3c-9b1e-1d2c3b4a5f60",
+    account_binding: "ab".repeat(32),
+    session_id: "tg:user:42",
+    operation_id: "4f7c0d4e-0000-4000-8000-000000000001",
+  }
+
+  function telegramEnvelope(): unknown {
+    return envelope({
+      toolName: "telegram_send_message",
+      toolTitle: "Send Telegram message",
+      arguments: { ...internals, text: draft },
+      fields: Object.entries(internals).map(([key]) => ({
+        key,
+        label: key,
+      })),
+    })
+  }
+
+  function telegramRow(
+    status: ToolApproval["status"],
+    extra: Partial<ToolApproval> = {},
+    presentation: Partial<NonNullable<ToolApproval["presentation"]>> = {}
+  ): ToolApproval {
+    return row(status, {
+      toolName: "telegram_send_message",
+      toolTitle: "Send Telegram message",
+      arguments: { ...internals, text: draft },
+      presentation: {
+        kind: "connected_send",
+        provider: "telegram",
+        recipient: "Saved Messages",
+        recipientIsSelf: true,
+        text: draft,
+        editable: status === "pending",
+        maxLength: 4096,
+        ...presentation,
+      },
+      ...extra,
+    })
+  }
+
+  const message = () =>
+    screen.getByRole("textbox", { name: /message to send/i })
+  const sendButton = () => screen.getByRole("button", { name: /^send$/i })
+
+  beforeEach(() => {
+    api.user = () => ({ uid: "user-1" })
+    api.get.mockResolvedValue(telegramRow("pending"))
+    clearHydratedChatCardStates()
+    clearAllGenUIDrafts()
+    sessionStorage.clear()
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+    clearHydratedChatCardStates()
+    clearAllGenUIDrafts()
+    sessionStorage.clear()
+  })
+
+  const draftKey = (uid: string) => `tool-approval:${uid}:approval-1`
+
+  it("keeps the person's words across a remount and a reload of the tab", async () => {
+    const edited = "Said my own way."
+    renderCards(telegramEnvelope())
+    await waitFor(() => expect(sendButton()).toBeEnabled())
+    fireEvent.input(message(), { target: { value: edited } })
+    flush()
+    // Written synchronously, under this account and this approval only.
+    expect(sessionStorage.getItem("ditto:gen-ui-drafts:v1")).toContain(
+      JSON.stringify(draftKey("user-1"))
+    )
+
+    // The whole card goes away and comes back for the same approval.
+    cleanup()
+    renderCards(telegramEnvelope())
+    await waitFor(() => expect(message()).toHaveValue(edited))
+
+    // A reload starts the module again from session storage.
+    cleanup()
+    vi.resetModules()
+    const reloaded = await import("@/lib/genUIDrafts")
+    expect(reloaded.genUIDraftFor(draftKey("user-1"))?.reply).toBe(edited)
+  })
+
+  it("keeps an emptied message empty instead of refilling the draft", async () => {
+    renderCards(telegramEnvelope())
+    await waitFor(() => expect(sendButton()).toBeEnabled())
+    fireEvent.input(message(), { target: { value: "" } })
+    flush()
+    cleanup()
+    renderCards(telegramEnvelope())
+    await waitFor(() => expect(message()).toHaveValue(""))
+    expect(sendButton()).toBeDisabled()
+  })
+
+  it("offers Ditto's draft back after an emptied or over-long edit, even after a reload", async () => {
+    api.get.mockResolvedValue(telegramRow("pending", {}, { maxLength: 40 }))
+    renderCards(telegramEnvelope())
+    await waitFor(() => expect(sendButton()).toBeEnabled())
+    fireEvent.input(message(), { target: { value: "x".repeat(41) } })
+    flush()
+    expect(screen.getByRole("button", { name: "Undo changes" })).toBeVisible()
+
+    fireEvent.input(message(), { target: { value: "" } })
+    flush()
+    // The emptied edit is what a reload brings back, where the browser's own
+    // undo has nothing left: the visible way back must still be there.
+    cleanup()
+    renderCards(telegramEnvelope())
+    await waitFor(() => expect(message()).toHaveValue(""))
+    expect(screen.getByText("Write a message to send.")).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Undo changes" }))
+    flush()
+    expect(message()).toHaveValue(draft)
+    expect(sendButton()).toBeEnabled()
+  })
+
+  it("never shows one account's edit to another account on this tab", async () => {
+    renderCards(telegramEnvelope())
+    await waitFor(() => expect(sendButton()).toBeEnabled())
+    fireEvent.input(message(), { target: { value: "Only for user one" } })
+    flush()
+    cleanup()
+
+    api.user = () => ({ uid: "user-2" })
+    renderCards(telegramEnvelope())
+    await waitFor(() => expect(sendButton()).toBeEnabled())
+    expect(message()).toHaveValue(draft)
+    expect(genUIDraftFor(draftKey("user-2"))).toBeUndefined()
+    expect(genUIDraftFor(draftKey("user-1"))?.reply).toBe("Only for user one")
+  })
+
+  it("forgets the edit once the message is decided, not before", async () => {
+    const edited = "Final words."
+    api.approve.mockResolvedValue({ ok: undefined, err: httpError(500) })
+    renderCards(telegramEnvelope())
+    await waitFor(() => expect(sendButton()).toBeEnabled())
+    fireEvent.input(message(), { target: { value: edited } })
+    flush()
+    fireEvent.click(sendButton())
+    flush()
+    await screen.findByRole("alert")
+    // A request that did not land is not a decision.
+    expect(genUIDraftFor(draftKey("user-1"))?.reply).toBe(edited)
+
+    api.approve.mockResolvedValue({
+      ok: telegramRow(
+        "applied",
+        { result: { status: "succeeded", is_from_self: true } },
+        { text: edited, editable: false }
+      ),
+      err: undefined,
+    })
+    fireEvent.click(sendButton())
+    flush()
+    await screen.findByText("Sent to Saved Messages")
+    await waitFor(() =>
+      expect(genUIDraftFor(draftKey("user-1"))).toBeUndefined()
+    )
+  })
+
+  it("does not offer Send until the recipient is named, and Check again re-reads it", async () => {
+    api.get.mockResolvedValue(
+      telegramRow("pending", {}, { recipient: "", recipientIsSelf: false })
+    )
+    renderCards(telegramEnvelope())
+    await screen.findByText(/couldn't confirm which Telegram chat/)
+    expect(
+      screen.getByRole("heading", { name: "Recipient not confirmed" })
+    ).toBeVisible()
+    expect(sendButton()).toBeDisabled()
+    fireEvent.input(message(), { target: { value: "Still mine" } })
+    flush()
+
+    // The destination is named on the next read; the edit is kept.
+    api.get.mockResolvedValue(
+      telegramRow(
+        "pending",
+        {},
+        { recipient: "Sample Contact", recipientIsSelf: false }
+      )
+    )
+    const reads = api.get.mock.calls.length
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }))
+    await waitFor(() => expect(api.get.mock.calls.length).toBe(reads + 1))
+    await screen.findByRole("heading", { name: "Sample Contact" })
+    expect(message()).toHaveValue("Still mine")
+    expect(sendButton()).toBeEnabled()
+  })
+
+  it("shows a long chat name in full rather than truncating it", async () => {
+    const long =
+      "Northside Community Garden Volunteers: Saturday Morning Watering Rota (Spring)"
+    api.get.mockResolvedValue(
+      telegramRow("pending", {}, { recipient: long, recipientIsSelf: false })
+    )
+    renderCards(telegramEnvelope())
+    const heading = await screen.findByRole("heading", { name: long })
+    expect(heading.className).not.toMatch(/\btruncate\b/)
+  })
+
+  describe("fitting the message to its width", () => {
+    let scrollHeight = 0
+    let observed: ((entries: { contentRect: { width: number } }[]) => void)[] =
+      []
+    const realCSS = globalThis.CSS
+    const realObserver = globalThis.ResizeObserver
+    const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+    beforeEach(() => {
+      scrollHeight = 40
+      observed = []
+      vi.spyOn(
+        HTMLTextAreaElement.prototype,
+        "scrollHeight",
+        "get"
+      ).mockImplementation(() => scrollHeight)
+      globalThis.ResizeObserver = class {
+        constructor(
+          callback: (entries: { contentRect: { width: number } }[]) => void
+        ) {
+          observed.push(callback)
+        }
+        observe() {}
+        disconnect() {}
+        unobserve() {}
+      } as unknown as typeof ResizeObserver
+    })
+
+    afterEach(() => {
+      vi.restoreAllMocks()
+      globalThis.ResizeObserver = realObserver
+      globalThis.CSS = realCSS
+    })
+
+    const widthChanges = (width: number) => {
+      for (const callback of observed) callback([{ contentRect: { width } }])
+    }
+
+    it("re-measures, border included, when the width changes", async () => {
+      renderCards(telegramEnvelope())
+      await waitFor(() => expect(sendButton()).toBeEnabled())
+      const field = message()
+      field.style.borderTopWidth = "1px"
+      field.style.borderBottomWidth = "1px"
+      await waitFor(() => expect(observed.length).toBeGreaterThan(0))
+
+      scrollHeight = 60
+      widthChanges(320)
+      expect(field.style.height).toBe("62px")
+      // A height-only change (our own write) is not a new width.
+      scrollHeight = 100
+      widthChanges(320)
+      expect(field.style.height).toBe("62px")
+      // Narrower: the same text wraps onto more lines.
+      widthChanges(200)
+      expect(field.style.height).toBe("102px")
+      expect(message()).toHaveValue(draft)
+    })
+
+    it("re-measures when Undo or a restored draft changes the text", async () => {
+      renderCards(telegramEnvelope())
+      await waitFor(() => expect(sendButton()).toBeEnabled())
+      scrollHeight = 120
+      fireEvent.input(message(), {
+        target: { value: "A much longer edit\nover\nseveral\nlines" },
+      })
+      flush()
+      await tick()
+      expect(message().style.height).toBe("120px")
+      scrollHeight = 44
+      fireEvent.keyDown(message(), { key: "Escape" })
+      flush()
+      await tick()
+      expect(message()).toHaveValue(draft)
+      expect(message().style.height).toBe("44px")
+    })
+
+    it("leaves sizing to CSS where field-sizing is supported", async () => {
+      globalThis.CSS = { supports: () => true } as unknown as typeof CSS
+      renderCards(telegramEnvelope())
+      await waitFor(() => expect(sendButton()).toBeEnabled())
+      fireEvent.input(message(), { target: { value: "Short" } })
+      flush()
+      await tick()
+      widthChanges(200)
+      expect(message().style.height).toBe("")
+      expect(message().className).toContain("field-sizing-content")
+      expect(observed).toHaveLength(0)
+    })
+  })
+
+  const coded = (status: number, code: string) =>
+    new DittoHTTPError(status, `HTTP ${status}`, { payload: { status, code } })
+
+  it("explains a refused edit, keeps the words, and stays ready to retry", async () => {
+    const edited = "My own wording."
+    api.approve.mockResolvedValue({
+      ok: undefined,
+      err: coded(409, "approval_edit_review_changed"),
+    })
+    renderCards(telegramEnvelope())
+    await waitFor(() => expect(sendButton()).toBeEnabled())
+    fireEvent.input(message(), { target: { value: edited } })
+    flush()
+    fireEvent.click(sendButton())
+    flush()
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent(
+      "Nothing was sent. Ask Ditto for a new draft of this message."
+    )
+    expect(alert).not.toHaveTextContent(/already decided/i)
+    // The row is re-read and is still pending: the card stays open.
+    await waitFor(() => expect(api.get.mock.calls.length).toBeGreaterThan(1))
+    expect(message()).toHaveValue(edited)
+    expect(sendButton()).toBeEnabled()
+    expect(screen.queryByText(/^Sent to/)).toBeNull()
+  })
+
+  it.each([
+    [
+      "approval_edit_empty",
+      400,
+      "Write a message to send, or choose Don't send.",
+    ],
+    [
+      "approval_edit_too_long",
+      400,
+      "This message is too long to send. Shorten it and try again.",
+    ],
+    [
+      "approval_edit_not_allowed",
+      400,
+      "This message can't be changed here. Send it as it is, or choose Don't send.",
+    ],
+  ])("says what to do for %s", async (code, status, copy) => {
+    api.approve.mockResolvedValue({ ok: undefined, err: coded(status, code) })
+    renderCards(telegramEnvelope())
+    await waitFor(() => expect(sendButton()).toBeEnabled())
+    fireEvent.input(message(), { target: { value: "Edited" } })
+    flush()
+    fireEvent.click(sendButton())
+    flush()
+    expect(await screen.findByRole("alert")).toHaveTextContent(copy)
+    expect(message()).toHaveValue("Edited")
+  })
+
+  it("gives each card showing the same approval its own field ids", async () => {
+    renderCards(telegramEnvelope(), 2)
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole("textbox", { name: /message to send/i })
+      ).toHaveLength(2)
+    )
+    const fields = screen.getAllByRole("textbox", { name: /message to send/i })
+    const [first, second] = fields
+    expect(first.id).not.toBe(second.id)
+    for (const field of fields) {
+      const label = document.querySelector(`label[for="${field.id}"]`)
+      expect(label).not.toBeNull()
+      expect(label?.parentElement?.contains(field)).toBe(true)
+      const hintId = field.getAttribute("aria-describedby")
+      expect(hintId).toBeTruthy()
+      expect(document.querySelectorAll(`[id="${hintId}"]`)).toHaveLength(1)
+    }
+    expect(first.getAttribute("aria-describedby")).not.toBe(
+      second.getAttribute("aria-describedby")
+    )
+    // The draft is still shared by account and approval.
+    fireEvent.input(first, { target: { value: "Shared words" } })
+    flush()
+    await waitFor(() => expect(second).toHaveValue("Shared words"))
+  })
+
+  it("sends its own text once a refetch says the send is no longer editable", async () => {
+    const edited = "Words typed while it was editable."
+    // The first send fails; the row re-read after it is still pending but no
+    // longer editable (review f_66e0e44b56ff).
+    api.approve.mockResolvedValueOnce({ ok: undefined, err: httpError(500) })
+    renderCards(telegramEnvelope())
+    await waitFor(() => expect(sendButton()).toBeEnabled())
+    fireEvent.input(message(), { target: { value: edited } })
+    flush()
+    api.get.mockResolvedValue(telegramRow("pending", {}, { editable: false }))
+    fireEvent.click(sendButton())
+    flush()
+    await screen.findByRole("alert")
+    await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull())
+    // The card shows what will be sent: the server's text, not the draft.
+    expect(screen.getByText(draft)).toBeInTheDocument()
+    expect(screen.queryByText(edited)).toBeNull()
+
+    api.approve.mockResolvedValueOnce({
+      ok: telegramRow("applied", {
+        result: { status: "succeeded", is_from_self: true },
+      }),
+      err: undefined,
+    })
+    await waitFor(() => expect(sendButton()).toBeEnabled())
+    fireEvent.click(sendButton())
+    flush()
+    await screen.findByText("Sent to Saved Messages")
+    expect(api.approve).toHaveBeenLastCalledWith("approval-1", {
+      always: false,
+      text: undefined,
+    })
+    expect(api.approve.mock.calls[1][1]).not.toHaveProperty("text", edited)
+  })
+
+  it("keeps the stored draft when the send stops being editable", async () => {
+    renderCards(telegramEnvelope())
+    await waitFor(() => expect(sendButton()).toBeEnabled())
+    fireEvent.input(message(), { target: { value: "Kept for later" } })
+    flush()
+    cleanup()
+    api.get.mockResolvedValue(telegramRow("pending", {}, { editable: false }))
+    renderCards(telegramEnvelope())
+    await screen.findByText(draft)
+    expect(genUIDraftFor(draftKey("user-1"))?.reply).toBe("Kept for later")
+  })
+
+  it("names the recipient and shows no internal ids, raw arguments or warning", async () => {
+    const view = renderCards(telegramEnvelope())
+    await waitFor(() => expect(sendButton()).toBeEnabled())
+    expect(
+      screen.getByRole("heading", { name: "Saved Messages" })
+    ).toBeVisible()
+    expect(message()).toHaveValue(draft)
+    const text = view.container.textContent ?? ""
+    for (const hidden of [
+      ...Object.values(internals),
+      "Review exact arguments",
+      "Approval required",
+      "Nothing happens unless you tap Approve",
+    ])
+      expect(text).not.toContain(hidden)
+    // Alarm styling (red text, fill or border), not Button's aria-invalid ring.
+    const alarm = [...view.container.querySelectorAll("*")].filter((el) =>
+      [...el.classList].some((token) =>
+        /^(text|bg|border)-destructive/.test(token)
+      )
+    )
+    expect(alarm).toHaveLength(0)
+    expect(
+      screen.getByRole("button", { name: /don't send/i })
+    ).toBeInTheDocument()
+  })
+
+  it("names a contact, and says when it replies or carries files", async () => {
+    api.get.mockResolvedValue(
+      telegramRow(
+        "pending",
+        {},
+        {
+          recipient: "Sample Contact",
+          recipientIsSelf: false,
+          isReply: true,
+          attachments: 2,
+          maxLength: 1024,
+        }
+      )
+    )
+    renderCards(telegramEnvelope())
+    await screen.findByRole("heading", { name: "Sample Contact" })
+    expect(screen.getByText("Reply to an earlier message")).toBeVisible()
+    expect(screen.getByText("2 files attached")).toBeVisible()
+  })
+
+  it("sends the person's edited words exactly once", async () => {
+    const edited = "See you at 6:30 by the south entrance instead."
+    api.approve.mockResolvedValue({
+      ok: telegramRow(
+        "applied",
+        { result: { status: "succeeded", is_from_self: true } },
+        { text: edited, editable: false }
+      ),
+      err: undefined,
+    })
+    renderCards(telegramEnvelope())
+    await waitFor(() => expect(sendButton()).toBeEnabled())
+    fireEvent.input(message(), { target: { value: edited } })
+    flush()
+    expect(
+      screen.getByRole("button", { name: "Undo changes" })
+    ).toBeInTheDocument()
+    fireEvent.click(sendButton())
+    fireEvent.click(sendButton())
+    flush()
+    await waitFor(() =>
+      expect(screen.getByText("Sent to Saved Messages")).toBeInTheDocument()
+    )
+    expect(api.approve).toHaveBeenCalledTimes(1)
+    expect(api.approve).toHaveBeenCalledWith("approval-1", {
+      always: false,
+      edits: { text: edited },
+      expectedSender: undefined,
+    })
+    expect(screen.queryByRole("textbox")).toBeNull()
+    // Sent cards collapse automatically; expanding reveals the sent wording.
+    expect(screen.queryByText(edited)).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: /show details/i }))
+    flush()
+    expect(screen.getByText(edited)).toBeInTheDocument()
+  })
+
+  it("sends the draft as is when nothing changed", async () => {
+    api.approve.mockResolvedValue({
+      ok: telegramRow("applied", {
+        result: { status: "succeeded", is_from_self: true },
+      }),
+      err: undefined,
+    })
+    renderCards(telegramEnvelope())
+    await waitFor(() => expect(sendButton()).toBeEnabled())
+    fireEvent.input(message(), { target: { value: `${draft}  ` } })
+    flush()
+    fireEvent.click(sendButton())
+    await screen.findByText("Sent to Saved Messages")
+    expect(api.approve).toHaveBeenCalledWith("approval-1", {
+      always: false,
+      edits: undefined,
+    })
+  })
+
+  it("keeps the edit when sending fails and after the row is re-read", async () => {
+    const edited = "My own wording."
+    api.approve.mockResolvedValue({ ok: undefined, err: httpError(500) })
+    renderCards(telegramEnvelope())
+    await waitFor(() => expect(sendButton()).toBeEnabled())
+    fireEvent.input(message(), { target: { value: edited } })
+    flush()
+    fireEvent.click(sendButton())
+    flush()
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Couldn't reach Ditto. Your draft is kept — try again."
+      )
+    )
+    // The failure re-read the row (a fresh object with the agent's draft).
+    await waitFor(() => expect(api.get.mock.calls.length).toBeGreaterThan(1))
+    expect(message()).toHaveValue(edited)
+    expect(sendButton()).toBeEnabled()
+  })
+
+  it("refuses to send an empty or over-long message", async () => {
+    api.get.mockResolvedValue(telegramRow("pending", {}, { maxLength: 40 }))
+    renderCards(telegramEnvelope())
+    await waitFor(() => expect(sendButton()).toBeEnabled())
+    fireEvent.input(message(), { target: { value: "   " } })
+    flush()
+    expect(sendButton()).toBeDisabled()
+    expect(screen.getByText("Write a message to send.")).toBeVisible()
+    fireEvent.input(message(), { target: { value: "x".repeat(41) } })
+    flush()
+    expect(sendButton()).toBeDisabled()
+    expect(screen.getByText("41 / 40")).toBeVisible()
+    fireEvent.keyDown(message(), { key: "Escape" })
+    flush()
+    expect(message()).toHaveValue(draft)
+    expect(api.approve).not.toHaveBeenCalled()
+  })
+
+  it("does not send until the server's copy loads", () => {
+    api.get.mockReturnValue(new Promise(() => {}))
+    renderCards(telegramEnvelope())
+    expect(screen.getByText(draft)).toBeInTheDocument()
+    expect(screen.queryByRole("textbox")).toBeNull()
+    expect(sendButton()).toBeDisabled()
+  })
+
+  it("Don't send rejects without running anything", async () => {
+    api.reject.mockResolvedValue({
+      ok: telegramRow("rejected"),
+      err: undefined,
+    })
+    renderCards(telegramEnvelope())
+    await waitFor(() => expect(sendButton()).toBeEnabled())
+    fireEvent.click(screen.getByRole("button", { name: /don't send/i }))
+    await screen.findByText("Not sent. Nothing went to Telegram.")
+    expect(api.approve).not.toHaveBeenCalled()
+  })
+
+  it("declining a hydrated pending Telegram draft settles cleanly and updates hydrated state", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const pending = telegramRow("pending")
+    hydrateChatCardStates(client, "user-1", {
+      [toolApprovalCardKey("approval-1")]: {
+        cardKey: toolApprovalCardKey("approval-1"),
+        kind: "tool_approval_proposal",
+        cardId: "approval-1",
+        status: "pending",
+        toolApproval: pending,
+        updatedAt: new Date().toISOString(),
+      },
+    })
+    api.reject.mockResolvedValue({
+      ok: telegramRow("rejected"),
+      err: undefined,
+    })
+    const proposal = parseToolApprovalProposal(
+      telegramEnvelope()
+    ) as ToolApprovalProposal
+    render(() => (
+      <QueryClientProvider client={client}>
+        <ToolApprovalCard proposal={proposal} />
+      </QueryClientProvider>
+    ))
+    await waitFor(() => expect(sendButton()).toBeEnabled())
+    // Hydrated pending card does not issue a redundant GET on mount.
+    expect(api.get).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: /don't send/i }))
+    flush()
+    await screen.findByText("Not sent. Nothing went to Telegram.")
+    expect(api.reject).toHaveBeenCalledWith("approval-1")
+    expect(api.approve).not.toHaveBeenCalled()
+    expect(screen.queryByRole("button", { name: /^send$/i })).toBeNull()
+    expect(screen.queryByRole("button", { name: /don't send/i })).toBeNull()
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(
+      hydratedCardState("user-1", toolApprovalCardKey("approval-1"))?.status
+    ).toBe("rejected")
+  })
+
+  it("declining an already-declined hydrated Telegram draft is idempotent with no error (200 or 409/500 recovery)", async () => {
+    for (const rejectOutcome of [
+      { ok: telegramRow("rejected"), err: undefined },
+      { ok: undefined, err: httpError(409) },
+      { ok: undefined, err: httpError(500) },
+    ]) {
+      cleanup()
+      vi.clearAllMocks()
+      clearHydratedChatCardStates()
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      })
+      hydrateChatCardStates(client, "user-1", {
+        [toolApprovalCardKey("approval-1")]: {
+          cardKey: toolApprovalCardKey("approval-1"),
+          kind: "tool_approval_proposal",
+          cardId: "approval-1",
+          status: "pending",
+          toolApproval: telegramRow("pending"),
+          updatedAt: new Date().toISOString(),
+        },
+      })
+      api.reject.mockResolvedValueOnce(rejectOutcome)
+      if (rejectOutcome.err) {
+        api.get.mockResolvedValueOnce(telegramRow("rejected"))
+      }
+
+      const proposal = parseToolApprovalProposal(
+        telegramEnvelope()
+      ) as ToolApprovalProposal
+      render(() => (
+        <QueryClientProvider client={client}>
+          <ToolApprovalCard proposal={proposal} />
+        </QueryClientProvider>
+      ))
+      await waitFor(() => expect(sendButton()).toBeEnabled())
+      fireEvent.click(screen.getByRole("button", { name: /don't send/i }))
+      flush()
+      await screen.findByText("Not sent. Nothing went to Telegram.")
+      expect(screen.queryByRole("button", { name: /^send$/i })).toBeNull()
+      expect(screen.queryByRole("button", { name: /don't send/i })).toBeNull()
+      expect(screen.queryByRole("alert")).toBeNull()
+      if (rejectOutcome.err) {
+        // Hydrated query was disabled (enabled: false); error recovery must
+        // explicitly refetch the server row instead of relying on invalidateQueries.
+        expect(api.get).toHaveBeenCalledTimes(1)
+      }
+      expect(
+        hydratedCardState("user-1", toolApprovalCardKey("approval-1"))?.status
+      ).toBe("rejected")
+    }
+  })
+
+  it("declining an expired hydrated Telegram draft refetches and settles to expired without actionable buttons", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    hydrateChatCardStates(client, "user-1", {
+      [toolApprovalCardKey("approval-1")]: {
+        cardKey: toolApprovalCardKey("approval-1"),
+        kind: "tool_approval_proposal",
+        cardId: "approval-1",
+        status: "pending",
+        toolApproval: telegramRow("pending"),
+        updatedAt: new Date().toISOString(),
+      },
+    })
+    api.reject.mockResolvedValueOnce({ ok: undefined, err: httpError(409) })
+    api.get.mockResolvedValueOnce(telegramRow("expired"))
+
+    const proposal = parseToolApprovalProposal(
+      telegramEnvelope()
+    ) as ToolApprovalProposal
+    render(() => (
+      <QueryClientProvider client={client}>
+        <ToolApprovalCard proposal={proposal} />
+      </QueryClientProvider>
+    ))
+    await waitFor(() => expect(sendButton()).toBeEnabled())
+    fireEvent.click(screen.getByRole("button", { name: /don't send/i }))
+    flush()
+    await screen.findByText("This draft expired. Nothing was sent.")
+    expect(api.get).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole("button", { name: /^send$/i })).toBeNull()
+    expect(screen.queryByRole("button", { name: /don't send/i })).toBeNull()
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(
+      hydratedCardState("user-1", toolApprovalCardKey("approval-1"))?.status
+    ).toBe("expired")
+  })
+
+  it("renders hydrated rejected state even if the query cache holds a stale pending row", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    client.setQueryData(
+      ["tool-approval", "approval-1", "user-1"],
+      telegramRow("pending")
+    )
+    hydrateChatCardStates(client, "user-1", {
+      [toolApprovalCardKey("approval-1")]: {
+        cardKey: toolApprovalCardKey("approval-1"),
+        kind: "tool_approval_proposal",
+        cardId: "approval-1",
+        status: "rejected",
+        updatedAt: new Date().toISOString(),
+      },
+    })
+    const proposal = parseToolApprovalProposal(
+      telegramEnvelope()
+    ) as ToolApprovalProposal
+    render(() => (
+      <QueryClientProvider client={client}>
+        <ToolApprovalCard proposal={proposal} />
+      </QueryClientProvider>
+    ))
+    await screen.findByText("Not sent. Nothing went to Telegram.")
+    expect(screen.queryByRole("button", { name: /^send$/i })).toBeNull()
+    expect(screen.queryByRole("button", { name: /don't send/i })).toBeNull()
+  })
+
+  it.each([
+    [
+      "an uncertain receipt",
+      telegramRow("applied", {
+        result: { status: "uncertain", is_from_self: false },
+      }),
+      "Telegram didn't confirm delivery. Check the chat before sending again.",
+    ],
+    [
+      "a failed send",
+      telegramRow("failed"),
+      "Couldn't confirm this message was sent. Check Telegram before sending it again.",
+    ],
+    [
+      "an expired draft",
+      telegramRow("expired"),
+      "This draft expired. Nothing was sent.",
+    ],
+  ])("reports %s honestly", async (_, settled, copy) => {
+    api.get.mockResolvedValue(settled)
+    renderCards(telegramEnvelope())
+    await screen.findByText(copy)
+    expect(screen.queryByText(/^Sent to/)).toBeNull()
+    expect(screen.queryByRole("textbox")).toBeNull()
+    expect(screen.queryByRole("button", { name: /^send$/i })).toBeNull()
+  })
+
+  it("is read-only for someone who cannot decide it", async () => {
+    api.get.mockRejectedValue(httpError(404))
+    renderCards(telegramEnvelope())
+    await screen.findByText("Only the account owner can send this message.")
+    expect(screen.queryByRole("textbox")).toBeNull()
+  })
+
+  it("keeps the generic card when the server does not describe the send", async () => {
+    api.get.mockResolvedValue(
+      row("pending", {
+        toolName: "telegram_send_message",
+        arguments: { text: draft },
+      })
+    )
+    renderCards(telegramEnvelope())
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    expect(screen.getByText("Review exact arguments")).toBeInTheDocument()
+    expect(screen.queryByRole("textbox")).toBeNull()
+  })
+
+  it("invalidates Space caches when an applied Space approval remounts after applying", async () => {
+    const spaceProposal = parseToolApprovalProposal(
+      envelope({
+        toolName: "update_space",
+        toolTitle: "Update space",
+        arguments: { graph: "team-ops", archived: true },
+      })
+    ) as ToolApprovalProposal
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const invalidateSpy = vi.spyOn(client, "invalidateQueries")
+
+    api.get.mockResolvedValueOnce(
+      row("pending", {
+        toolName: "update_space",
+        toolTitle: "Update space",
+        arguments: { graph: "team-ops", archived: true },
+      })
+    )
+    api.approve.mockResolvedValueOnce({
+      ok: row("applying", {
+        toolName: "update_space",
+        toolTitle: "Update space",
+        arguments: { graph: "team-ops", archived: true },
+      }),
+      err: undefined,
+    })
+
+    const firstRender = render(() => (
+      <QueryClientProvider client={client}>
+        <ToolApprovalCard proposal={spaceProposal} />
+      </QueryClientProvider>
+    ))
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    fireEvent.click(approveButtons()[0])
+    flush()
+    await waitFor(() => expect(api.approve).toHaveBeenCalledTimes(1))
+
+    // Unmount while the approval is still applying; Space caches must not have
+    // been invalidated yet.
+    expect(
+      invalidateSpy.mock.calls.some(
+        ([arg]) =>
+          Array.isArray(arg?.queryKey) &&
+          arg.queryKey[0] === "accessibleKnowledgeGraphs"
+      )
+    ).toBe(false)
+    firstRender.unmount()
+
+    // Remount after the server finishes applying the Space mutation.
+    api.get.mockResolvedValue(
+      row("applied", {
+        toolName: "update_space",
+        toolTitle: "Update space",
+        arguments: { graph: "team-ops", archived: true },
+      })
+    )
+    render(() => (
+      <QueryClientProvider client={client}>
+        <ToolApprovalCard proposal={spaceProposal} />
+      </QueryClientProvider>
+    ))
+    await waitFor(() =>
+      expect(
+        invalidateSpy.mock.calls.some(
+          ([arg]) =>
+            Array.isArray(arg?.queryKey) &&
+            arg.queryKey[0] === "accessibleKnowledgeGraphs"
+        )
+      ).toBe(true)
+    )
+    expect(
+      invalidateSpy.mock.calls.some(
+        ([arg]) =>
+          Array.isArray(arg?.queryKey) && arg.queryKey[0] === "archivedSpaces"
+      )
+    ).toBe(true)
+
+    const countSpaceInvalidations = () =>
+      invalidateSpy.mock.calls.filter(
+        ([arg]) =>
+          Array.isArray(arg?.queryKey) &&
+          arg.queryKey[0] === "accessibleKnowledgeGraphs"
+      ).length
+    expect(countSpaceInvalidations()).toBe(1)
+
+    // Mounting another card instance for the same already-applied Space
+    // approval within the same QueryClient session must not refetch again.
+    render(() => (
+      <QueryClientProvider client={client}>
+        <ToolApprovalCard proposal={spaceProposal} />
+      </QueryClientProvider>
+    ))
+    flush()
+    await waitFor(() => expect(api.get).toHaveBeenCalled())
+    expect(countSpaceInvalidations()).toBe(1)
+  })
+
+  it("keeps standing approval bar stacked below card content and bounds long arguments", async () => {
+    const longArgs = {
+      message:
+        "Launch a T3 Code thread with a very long prompt and unbroken token https://assistant.heyditto.ai/threads/t3_504641c562ab98ec3b9d0e26_very_long_unbroken_identifier " +
+        "Detailed verification checklist. ".repeat(25),
+      workspaceStrategy: {
+        mode: "worktree",
+        baseBranch: "origin/main",
+        branchName:
+          "task/fix-chat-approval-card-layout-overflow-very-long-branch-name",
+      },
+    }
+    api.get.mockResolvedValue(
+      row("failed", {
+        toolName: "mcp__t3-code__t3_thread_launch",
+        toolTitle:
+          "Launch T3 Code thread — https://assistant.heyditto.ai/threads/t3_unbroken_title",
+        arguments: longArgs,
+        error: "Upstream timeout on https://t3.example.invalid/launch/abcdef",
+        standingApproval: {
+          eligible: true,
+          active: false,
+          actionLabel: "Launch T3 Code thread",
+          targetLabel: "heyditto-stack",
+        },
+      })
+    )
+
+    const { container } = renderCards(
+      envelope({
+        toolName: "mcp__t3-code__t3_thread_launch",
+        toolTitle:
+          "Launch T3 Code thread — https://assistant.heyditto.ai/threads/t3_unbroken_title",
+        fields: [
+          { key: "message", label: "Message" },
+          { key: "workspaceStrategy", label: "Workspace Strategy" },
+        ],
+        arguments: longArgs,
+      })
+    )
+
+    await waitFor(() =>
+      expect(
+        container.querySelector("[data-standing-approval-bar]")
+      ).not.toBeNull()
+    )
+
+    const root = container.querySelector<HTMLElement>(
+      '[data-tool-approval="approval-1"]'
+    )!
+    const title = root.querySelector<HTMLElement>("[data-tool-approval-title]")!
+    const bodyCol = title.parentElement!
+    const headerRow = bodyCol.parentElement!
+    const standing = root.querySelector<HTMLElement>(
+      "[data-standing-approval-bar]"
+    )!
+    const rowValues = Array.from(
+      root.querySelectorAll<HTMLElement>("[data-approval-row-value]")
+    )
+    const details = root.querySelector<HTMLDetailsElement>("details")!
+    const pre = details.querySelector<HTMLElement>("pre")!
+
+    // Regression guard: StandingApprovalBar must NOT be a horizontal flex
+    // sibling of the body column (which squeezed bodyCol to ~0-27px).
+    expect(standing.parentElement).toBe(root)
+    expect(headerRow.contains(standing)).toBe(false)
+    expect(root.classList.contains("overflow-hidden")).toBe(true)
+    expect(root.classList.contains("max-w-full")).toBe(true)
+    expect(title.className).toContain("[overflow-wrap:anywhere]")
+
+    // Long row values wrap anywhere and collapse behind an explicit disclosure
+    // rather than an invisible inner scroller.
+    expect(rowValues.length).toBeGreaterThanOrEqual(2)
+    for (const valueEl of rowValues) {
+      expect(valueEl.className).toContain("[overflow-wrap:anywhere]")
+      expect(valueEl.className).toContain("max-h-48")
+      expect(valueEl.className).toContain("overflow-hidden")
+    }
+
+    // Exact JSON arguments stay collapsed by default and wrap inside a
+    // keyboard-scrollable height-bounded pre block.
+    expect(details.open).toBe(false)
+    expect(pre.getAttribute("tabindex")).toBe("0")
+    expect(pre.className).toContain("[overflow-wrap:anywhere]")
+    expect(pre.className).toContain("max-h-48")
+    expect(pre.className).toContain("overflow-auto")
   })
 })

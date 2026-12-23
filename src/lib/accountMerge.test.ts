@@ -9,12 +9,15 @@ import { EMPTY_SPACE_MERGE_SUMMARY } from "@/api/spaceMerge"
 import {
   buildMergePlan,
   canContinue,
+  confirmTargetForMergeAccount,
   defaultSpaceChoices,
   emailsMatch,
+  mergeHistory,
   mergeLocks,
   mergeRunMode,
   personalSpaceDefaultName,
   planIssues,
+  reviewBlockReason,
   runAccountMerge,
   spaceNameMatches,
   visibleMergeRequests,
@@ -217,6 +220,34 @@ describe("wizard step gating", () => {
   })
 })
 
+describe("review block reason", () => {
+  const ready: WizardGate = {
+    hasOtherAccount: true,
+    previewReady: true,
+    blocked: false,
+    planValid: true,
+    confirmed: true,
+    running: false,
+  }
+
+  it("names why the last step can't run, and agrees with canContinue", () => {
+    expect(reviewBlockReason(ready)).toBeUndefined()
+    const cases: [Partial<WizardGate>, string][] = [
+      [{ running: true }, "running"],
+      [{ hasOtherAccount: false }, "other_account"],
+      [{ previewReady: false }, "preview"],
+      [{ blocked: true }, "blocked"],
+      [{ planValid: false }, "plan"],
+      [{ confirmed: false }, "confirm"],
+    ]
+    for (const [change, reason] of cases) {
+      const gate = { ...ready, ...change }
+      expect(reviewBlockReason(gate)).toBe(reason)
+      expect(canContinue("review", gate)).toBe(false)
+    }
+  })
+})
+
 describe("runAccountMerge", () => {
   it("creates as the source then approves as the target when both are here", async () => {
     const create = vi.fn(async () => ({ ok: request() }))
@@ -294,7 +325,7 @@ describe("runAccountMerge", () => {
 
 describe("visibleMergeRequests", () => {
   const now = Date.parse("2026-11-10T12:00:00Z")
-  it("shows live requests and ones finished this week only", () => {
+  it("shows live requests and recent failures; finished merges are history", () => {
     const shown = visibleMergeRequests(
       [
         request({ id: "live", expiresAt: "2026-11-11T00:00:00Z" }),
@@ -314,7 +345,23 @@ describe("visibleMergeRequests", () => {
       ],
       now
     )
-    expect(shown.map((r) => r.id)).toEqual(["live", "running", "done"])
+    expect(shown.map((r) => r.id)).toEqual(["live", "running"])
+  })
+  it("keeps every finished merge in the history, newest first", () => {
+    const history = mergeHistory([
+      request({
+        id: "old",
+        status: "completed",
+        completedAt: "2026-10-01T00:00:00Z",
+      }),
+      request({ id: "live", expiresAt: "2026-11-11T00:00:00Z" }),
+      request({
+        id: "done",
+        status: "completed",
+        completedAt: "2026-11-08T00:00:00Z",
+      }),
+    ])
+    expect(history.map((r) => r.id)).toEqual(["done", "old"])
   })
 })
 
@@ -404,5 +451,29 @@ describe("mergeLocks", () => {
         accountMergeOpen: false,
         accountMergeRunning: false,
       })
+  })
+})
+
+describe("confirmTargetForMergeAccount", () => {
+  it("uses email when present, displayName for wallet-only accounts, and DELETE when both are blank", () => {
+    expect(
+      confirmTargetForMergeAccount({
+        email: "user@example.com",
+        displayName: "Peyton",
+      })
+    ).toBe("user@example.com")
+    expect(
+      confirmTargetForMergeAccount({
+        email: "",
+        displayName: "Peyton",
+      })
+    ).toBe("Peyton")
+    expect(
+      confirmTargetForMergeAccount({
+        email: null,
+        displayName: "  ",
+      })
+    ).toBe("DELETE")
+    expect(emailsMatch("delete", confirmTargetForMergeAccount({}))).toBe(true)
   })
 })

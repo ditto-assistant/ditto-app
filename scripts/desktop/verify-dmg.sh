@@ -12,6 +12,8 @@
 # Usage: verify-dmg.sh <Ditto-X.Y.Z-mac-arm64.dmg> <X.Y.Z> <team-id>
 set -euo pipefail
 
+online="$(dirname "$0")/apple-online-check.sh"
+
 fail() {
   echo "::error::$*" >&2
   exit 1
@@ -40,7 +42,7 @@ require_notarized() {
   local label="$1"
   shift
   local verdict
-  if ! verdict="$(spctl --assess --verbose=2 "$@" 2>&1)"; then
+  if ! verdict="$(bash "$online" spctl --assess --verbose=2 "$@" 2>&1)"; then
     echo "$verdict" >&2
     fail "Gatekeeper rejects $label"
   fi
@@ -52,7 +54,7 @@ echo "Verifying disk image $dmg"
 hdiutil verify -quiet "$dmg"
 codesign --verify --strict --verbose=2 "$dmg"
 require_signature "DMG" "$(codesign -dv --verbose=4 "$dmg" 2>&1)"
-xcrun stapler validate "$dmg"
+bash "$online" xcrun stapler validate "$dmg"
 # A disk image is assessed as an opened document with its own signature.
 require_notarized "the DMG" --type open --context context:primary-signature "$dmg"
 
@@ -69,9 +71,6 @@ plist="$app/Contents/Info.plist"
 [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")" = ai.omniaura.ditto.desktop ] || fail "Unexpected bundle identifier in the DMG"
 [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" = "$version" ] || fail "DMG app version does not match $version"
 
-echo "Verifying Ditto.app inside the disk image"
-codesign --verify --deep --strict --verbose=2 "$app"
-require_signature "Ditto.app in the DMG" "$(codesign -dv --verbose=4 "$app" 2>&1)"
-xcrun stapler validate "$app"
-require_notarized "Ditto.app in the DMG" --type execute "$app"
+echo "Verifying Ditto.app, Ditto Computer Use.app and sidecars inside the disk image"
+bash "$(dirname "$0")/verify-signatures.sh" "$app" "$team"
 echo "DMG $(basename "$dmg") is signed by $team, notarized and stapled."

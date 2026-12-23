@@ -4,8 +4,8 @@ name: Desktop Release
 # package snapshot the local smokes use, signs, notarizes and staples both the
 # app and the DMG that wraps it (the downloaded file), and uploads it
 # as a DRAFT release to the public ditto-assistant/ditto-desktop-releases repo
-# (ditto-app is private, so its own release assets are not anonymously
-# downloadable). Stable builds may dispatch the independent verifier and
+# (the permanent download and update feed for installed clients).
+# Stable builds may dispatch the independent verifier and
 # publisher when desktop release automation is enabled on main.
 #
 # Required secrets (owner setup, see docs/desktop-release.md):
@@ -15,6 +15,9 @@ name: Desktop Release
 #     API key used by notarytool.
 #   - DESKTOP_RELEASES_TOKEN: fine-grained token with Contents read/write on
 #     ditto-assistant/ditto-desktop-releases only.
+#   - CASTLABS_EVS_ACCOUNT_NAME / CASTLABS_EVS_PASSWORD (optional until
+#     CASTLABS_EVS_REQUIRED=true): Castlabs EVS credentials for production
+#     Widevine VMP signing (`castlabs_evs.vmp sign-pkg`).
 # With `signed: false` the build is unsigned and the draft is marked as such;
 # that path exists for internal testing and must not be linked publicly.
 
@@ -36,10 +39,22 @@ on:
       release_version:
         description: "Published semantic version (required for a stable release)"
         required: false
+      verify_only:
+        description: "Build and verify artifacts without creating, modifying or publishing releases"
+        type: boolean
+        default: false
       signed_update_qa:
         description: "Run isolated signed upgrade QA instead of creating a release"
         type: boolean
         default: false
+      platform:
+        description: "Target desktop platform to build"
+        type: choice
+        default: macos
+        options:
+          - macos
+          - windows
+          - all
 
 permissions:
   contents: read
@@ -49,12 +64,15 @@ env:
   DESKTOP_TEAM_ID: HS4W876DT9
 
 concurrency:
-  group: desktop-release
+  # Stable and prerelease builds can address the same draft tag. Queue them in
+  # one group, separate from signed updater QA, which creates no drafts.
+  group: ${{ inputs.signed_update_qa && 'desktop-signed-update-qa' || inputs.verify_only && 'desktop-verify' || 'desktop-release' }}
+  queue: max
   cancel-in-progress: false
 
 jobs:
   build:
-    if: ${{ !inputs.signed_update_qa }}
+    if: ${{ !inputs.signed_update_qa && (inputs.platform == 'macos' || inputs.platform == 'all') }}
     runs-on: macos-15
     timeout-minutes: 75
     outputs:
@@ -171,15 +189,57 @@ jobs:
           chmod 600 "$key"
           echo "APPLE_API_KEY=$key" >> "$GITHUB_ENV"
 
+      - name: Prepare Castlabs EVS VMP signer
+        if: ${{ inputs.signed }}
+        env:
+          CASTLABS_EVS_ACCOUNT_NAME: ${{ secrets.CASTLABS_EVS_ACCOUNT_NAME }}
+          CASTLABS_EVS_PASSWORD: ${{ secrets.CASTLABS_EVS_PASSWORD }}
+          CASTLABS_EVS_REQUIRED: ${{ vars.CASTLABS_EVS_REQUIRED }}
+        run: |
+          set -euo pipefail
+          if [ -z "$CASTLABS_EVS_ACCOUNT_NAME" ] || [ -z "$CASTLABS_EVS_PASSWORD" ]; then
+            if [ "$CASTLABS_EVS_REQUIRED" = "true" ]; then
+              echo "::error::CASTLABS_EVS_ACCOUNT_NAME and CASTLABS_EVS_PASSWORD are required when CASTLABS_EVS_REQUIRED=true"
+              exit 1
+            fi
+            echo "Castlabs EVS credentials not configured; skipping VMP signer setup."
+            exit 0
+          fi
+          evs_venv="$RUNNER_TEMP/evs-venv"
+          python3 -m venv "$evs_venv"
+          "$evs_venv/bin/python" -m pip install --disable-pip-version-check --quiet "castlabs-evs==1.3.4"
+          echo "CASTLABS_EVS_PYTHON=$evs_venv/bin/python" >> "$GITHUB_ENV"
+
       - name: Build, sign and notarize
         env:
           DITTO_DESKTOP_REQUIRE_SIGNING: ${{ inputs.signed && 'true' || 'false' }}
+          DITTO_DESKTOP_REQUIRE_VMP_SIGNING: ${{ inputs.signed && vars.CASTLABS_EVS_REQUIRED == 'true' && 'true' || 'false' }}
+          CASTLABS_EVS_ACCOUNT_NAME: ${{ inputs.signed && secrets.CASTLABS_EVS_ACCOUNT_NAME || '' }}
+          CASTLABS_EVS_PASSWORD: ${{ inputs.signed && secrets.CASTLABS_EVS_PASSWORD || '' }}
           CSC_LINK: ${{ inputs.signed && secrets.MAC_CSC_LINK || '' }}
           CSC_KEY_PASSWORD: ${{ inputs.signed && secrets.MAC_CSC_KEY_PASSWORD || '' }}
           CSC_IDENTITY_AUTO_DISCOVERY: ${{ inputs.signed && 'true' || 'false' }}
           APPLE_API_KEY_ID: ${{ inputs.signed && secrets.APPLE_API_KEY_ID || '' }}
           APPLE_API_ISSUER: ${{ inputs.signed && secrets.APPLE_API_ISSUER || '' }}
-        run: bun run desktop:dist
+          VITE_APP_VERSION: ${{ steps.version.outputs.version }}
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+          VITE_FIREBASE_MEASUREMENT_ID: ${{ secrets.VITE_FIREBASE_MEASUREMENT_ID }}
+          VITE_GOOGLE_REDIRECT_HOSTS: ${{ vars.GOOGLE_REDIRECT_HOSTS }}
+          VITE_WEBSOCKET_URL: ${{ secrets.VITE_WEBSOCKET_URL }}
+        run: |
+          set -euo pipefail
+          for name in VITE_FIREBASE_API_KEY VITE_FIREBASE_AUTH_DOMAIN VITE_FIREBASE_PROJECT_ID VITE_FIREBASE_APP_ID; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Missing required secret $name for bundled Desktop renderer build."
+              exit 1
+            fi
+          done
+          bun run desktop:dist
 
       - name: Verify artifacts
         env:
@@ -204,9 +264,7 @@ jobs:
             # judges first on a quarantined download (DITTO-2435): require it
             # signed by our team, notarized and stapled, with a notarized app inside.
             bash "$GITHUB_WORKSPACE/scripts/desktop/verify-dmg.sh" "$PWD/$dmg" "$VERSION" "$DESKTOP_TEAM_ID"
-            codesign --verify --deep --strict --verbose=2 "$app"
-            spctl --assess --type execute --verbose=2 "$app"
-            xcrun stapler validate "$app"
+            bash "$GITHUB_WORKSPACE/scripts/desktop/verify-signatures.sh" "$app" "$DESKTOP_TEAM_ID"
             # Verify the exact archive shipped to Squirrel, not only the
             # neighboring unpacked app that electron-builder produced.
             zip="Ditto-$VERSION-mac-arm64.zip"
@@ -217,9 +275,7 @@ jobs:
             [ -d "$zipped_app" ]
             bundled_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$zipped_app/Contents/Info.plist")"
             [ "$bundled_version" = "$VERSION" ] || { echo "::error::ZIP bundle version does not match the release version"; exit 1; }
-            codesign --verify --deep --strict --verbose=2 "$zipped_app"
-            spctl --assess --type execute --verbose=2 "$zipped_app"
-            xcrun stapler validate "$zipped_app"
+            bash "$GITHUB_WORKSPACE/scripts/desktop/verify-signatures.sh" "$zipped_app" "$DESKTOP_TEAM_ID"
           fi
           shasum -a 256 Ditto-*-mac-arm64.dmg Ditto-*-mac-arm64.zip > SHA256SUMS.txt
           cat SHA256SUMS.txt
@@ -238,6 +294,7 @@ jobs:
         run: echo "zip_sha256=$(shasum -a 256 "release/desktop/Ditto-$VERSION-mac-arm64.zip" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
 
       - name: Packaged default-deny smoke
+        timeout-minutes: 3
         run: |
           DITTO_DESKTOP_EXECUTABLE="$PWD/release/desktop/mac-arm64/Ditto.app/Contents/MacOS/Ditto" \
             node scripts/tests/desktop-computer-live-smoke.mjs
@@ -251,9 +308,11 @@ jobs:
             release/desktop/Ditto-*-mac-arm64.zip
             release/desktop/SHA256SUMS.txt
             release/desktop/latest-mac.yml
+          compression-level: 0 # DMG, ZIP and NSIS are already compressed
           retention-days: 14
 
       - name: Create draft release on the download host
+        if: ${{ !inputs.verify_only }}
         env:
           GH_TOKEN: ${{ secrets.DESKTOP_RELEASES_TOKEN }}
           TAG: ${{ steps.version.outputs.tag }}
@@ -285,13 +344,23 @@ jobs:
           if [ "$SIGNED" = "true" ] && [ "$PRERELEASE" = "false" ]; then
             assets+=(release/desktop/latest-mac.yml)
           fi
-          gh release create "$TAG" -R ditto-assistant/ditto-desktop-releases "${flags[@]}" \
-            "${assets[@]}"
-          echo "Draft release $TAG created on ditto-assistant/ditto-desktop-releases" >> "$GITHUB_STEP_SUMMARY"
+          if release_json="$(gh release view "$TAG" -R ditto-assistant/ditto-desktop-releases --json isPrerelease 2>/dev/null)"; then
+            if ! jq -e --argjson expected "$PRERELEASE" '.isPrerelease == $expected' <<< "$release_json" > /dev/null; then
+              echo "::error::Release $TAG does not match the requested prerelease channel; refusing to overwrite its assets." >&2
+              exit 1
+            fi
+            gh release upload "$TAG" -R ditto-assistant/ditto-desktop-releases \
+              "${assets[@]}" --clobber
+            echo "Uploaded macOS assets to canonical release $TAG on ditto-assistant/ditto-desktop-releases" >> "$GITHUB_STEP_SUMMARY"
+          else
+            gh release create "$TAG" -R ditto-assistant/ditto-desktop-releases "${flags[@]}" \
+              "${assets[@]}"
+            echo "Draft release $TAG created on ditto-assistant/ditto-desktop-releases" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   dispatch_publisher:
-    needs: build
-    if: ${{ github.ref == 'refs/heads/main' && vars.DESKTOP_RELEASE_AUTOMATION_ENABLED == 'true' && inputs.signed && !inputs.prerelease && !inputs.signed_update_qa }}
+    needs: [build, attach-windows-release]
+    if: ${{ !cancelled() && !inputs.verify_only && github.ref == 'refs/heads/main' && vars.DESKTOP_RELEASE_AUTOMATION_ENABLED == 'true' && inputs.signed && !inputs.prerelease && !inputs.signed_update_qa && (inputs.platform == 'macos' || inputs.platform == 'all') && needs.build.result == 'success' && (inputs.platform == 'macos' || needs.attach-windows-release.result == 'success') }}
     runs-on: ubuntu-24.04
     permissions:
       actions: write
@@ -339,12 +408,334 @@ jobs:
           printf '%s' "$APPLE_API_KEY_P8" > "$key"
           chmod 600 "$key"
           echo "APPLE_API_KEY=$key" >> "$GITHUB_ENV"
+      - name: Prepare Castlabs EVS VMP signer
+        env:
+          CASTLABS_EVS_ACCOUNT_NAME: ${{ secrets.CASTLABS_EVS_ACCOUNT_NAME }}
+          CASTLABS_EVS_PASSWORD: ${{ secrets.CASTLABS_EVS_PASSWORD }}
+          CASTLABS_EVS_REQUIRED: ${{ vars.CASTLABS_EVS_REQUIRED }}
+        run: |
+          set -euo pipefail
+          if [ -z "$CASTLABS_EVS_ACCOUNT_NAME" ] || [ -z "$CASTLABS_EVS_PASSWORD" ]; then
+            if [ "$CASTLABS_EVS_REQUIRED" = "true" ]; then
+              echo "::error::CASTLABS_EVS_ACCOUNT_NAME and CASTLABS_EVS_PASSWORD are required when CASTLABS_EVS_REQUIRED=true"
+              exit 1
+            fi
+            echo "Castlabs EVS credentials not configured; skipping VMP signer setup."
+            exit 0
+          fi
+          evs_venv="$RUNNER_TEMP/evs-venv"
+          python3 -m venv "$evs_venv"
+          "$evs_venv/bin/python" -m pip install --disable-pip-version-check --quiet "castlabs-evs==1.3.4"
+          echo "CASTLABS_EVS_PYTHON=$evs_venv/bin/python" >> "$GITHUB_ENV"
+
       - name: Build signed isolated versions and test upgrade
         env:
           DITTO_DESKTOP_REQUIRE_SIGNING: "true"
+          DITTO_DESKTOP_REQUIRE_VMP_SIGNING: ${{ vars.CASTLABS_EVS_REQUIRED == 'true' && 'true' || 'false' }}
+          CASTLABS_EVS_ACCOUNT_NAME: ${{ secrets.CASTLABS_EVS_ACCOUNT_NAME }}
+          CASTLABS_EVS_PASSWORD: ${{ secrets.CASTLABS_EVS_PASSWORD }}
           CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
           CSC_IDENTITY_AUTO_DISCOVERY: "true"
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+          VITE_FIREBASE_MEASUREMENT_ID: ${{ secrets.VITE_FIREBASE_MEASUREMENT_ID }}
+          VITE_GOOGLE_REDIRECT_HOSTS: ${{ vars.GOOGLE_REDIRECT_HOSTS }}
+          VITE_WEBSOCKET_URL: ${{ secrets.VITE_WEBSOCKET_URL }}
         run: bash scripts/tests/desktop-signed-update-qa.sh
+
+  build-windows:
+    if: ${{ !inputs.signed_update_qa && (inputs.platform == 'windows' || inputs.platform == 'all') }}
+    runs-on: windows-2025
+    permissions:
+      contents: read
+      id-token: write
+    # Only the protected environment subject is trusted by Azure.
+    environment: ${{ inputs.signed && vars.WIN_AZURE_SIGNING_ACCOUNT != '' && 'windows-signing' || 'windows-build' }}
+    timeout-minutes: 75
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+      source: ${{ steps.version.outputs.source }}
+      artifact_name: ${{ steps.version.outputs.artifact_name }}
+    steps:
+      - name: Require the dispatch commit for Azure signing
+        if: ${{ inputs.signed && vars.WIN_AZURE_SIGNING_ACCOUNT != '' }}
+        shell: pwsh
+        env:
+          REQUESTED_REF: ${{ inputs.ref }}
+        run: |
+          if ($env:GITHUB_REF -cne 'refs/heads/main' -or $env:REQUESTED_REF -cnotin @('main', 'refs/heads/main', $env:GITHUB_SHA)) {
+            throw 'Azure signing requires a main dispatch and its exact source commit.'
+          }
+
+      - name: Checkout repository
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          ref: ${{ inputs.signed && vars.WIN_AZURE_SIGNING_ACCOUNT != '' && github.sha || inputs.ref }}
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.3.14
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.23.4
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version: "1.26.x"
+          cache: false
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Resolve version
+        id: version
+        shell: pwsh
+        env:
+          VERSION_INPUT: ${{ inputs.release_version }}
+          PRERELEASE: ${{ inputs.prerelease }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          $version = if ($env:VERSION_INPUT) { $env:VERSION_INPUT } else { node -p 'require("./package.json").version' }
+          if ($version -notmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
+            Write-Host "::error::Expected a stable X.Y.Z version."
+            exit 1
+          }
+          if ($env:PRERELEASE -eq "false") {
+            if (-not $env:VERSION_INPUT) {
+              Write-Host "::error::Stable releases require the published semantic version."
+              exit 1
+            }
+            $releaseJson = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/v$version" | ConvertFrom-Json
+            if ($releaseJson.draft -or $releaseJson.prerelease) {
+              Write-Host "::error::The matching semantic release must be public and stable."
+              exit 1
+            }
+            $tagSha = (gh api "repos/$env:GITHUB_REPOSITORY/commits/v$version" --jq .sha).Trim()
+            $headSha = (git rev-parse HEAD).Trim()
+            if ($tagSha -ne $headSha) {
+              Write-Host "::error::The semantic tag does not identify the checked-out source."
+              exit 1
+            }
+          }
+          $env:VERSION = $version
+          node -e 'const fs=require("fs");const p=JSON.parse(fs.readFileSync("package.json","utf8"));p.version=process.env.VERSION;fs.writeFileSync("package.json",JSON.stringify(p,null,2)+"\n")'
+          $sha = (git rev-parse --short=9 HEAD).Trim()
+          $source = (git rev-parse HEAD).Trim()
+          @(
+            "version=$version"
+            "source=$source"
+            "tag=desktop-v$version-$sha"
+            "artifact_name=desktop-v$version-$sha-win-x64"
+          ) | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Refuse unsigned stable releases
+        if: ${{ !inputs.signed && !inputs.prerelease }}
+        shell: pwsh
+        run: |
+          Write-Host "::error::Unsigned builds must remain prereleases and must never be distributed as updates."
+          exit 1
+
+      - name: Authenticate to Azure with GitHub OIDC
+        id: azure
+        if: ${{ inputs.signed && vars.WIN_AZURE_SIGNING_ACCOUNT != '' }}
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
+        with:
+          client-id: ${{ vars.WIN_AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.WIN_AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.WIN_AZURE_SUBSCRIPTION_ID }}
+
+      - name: Prepare Castlabs EVS VMP signer
+        if: ${{ inputs.signed }}
+        shell: pwsh
+        env:
+          CASTLABS_EVS_ACCOUNT_NAME: ${{ secrets.CASTLABS_EVS_ACCOUNT_NAME }}
+          CASTLABS_EVS_PASSWORD: ${{ secrets.CASTLABS_EVS_PASSWORD }}
+          CASTLABS_EVS_REQUIRED: ${{ vars.CASTLABS_EVS_REQUIRED }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ([string]::IsNullOrWhiteSpace($env:CASTLABS_EVS_ACCOUNT_NAME) -or [string]::IsNullOrWhiteSpace($env:CASTLABS_EVS_PASSWORD)) {
+            if ($env:CASTLABS_EVS_REQUIRED -eq "true") {
+              Write-Host "::error::CASTLABS_EVS_ACCOUNT_NAME and CASTLABS_EVS_PASSWORD are required when CASTLABS_EVS_REQUIRED=true"
+              exit 1
+            }
+            Write-Host "Castlabs EVS credentials not configured; skipping VMP signer setup."
+            exit 0
+          }
+          $evsVenv = Join-Path $env:RUNNER_TEMP "evs-venv"
+          python -m venv $evsVenv
+          $evsPython = Join-Path $evsVenv "Scripts\python.exe"
+          & $evsPython -m pip install --disable-pip-version-check --quiet "castlabs-evs==1.3.4"
+          "CASTLABS_EVS_PYTHON=$evsPython" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Build and sign Windows installer
+        shell: pwsh
+        env:
+          DITTO_DESKTOP_REQUIRE_SIGNING: ${{ inputs.signed && 'true' || 'false' }}
+          DITTO_DESKTOP_REQUIRE_VMP_SIGNING: ${{ inputs.signed && vars.CASTLABS_EVS_REQUIRED == 'true' && 'true' || 'false' }}
+          CASTLABS_EVS_ACCOUNT_NAME: ${{ inputs.signed && secrets.CASTLABS_EVS_ACCOUNT_NAME || '' }}
+          CASTLABS_EVS_PASSWORD: ${{ inputs.signed && secrets.CASTLABS_EVS_PASSWORD || '' }}
+          WIN_CSC_LINK: ${{ inputs.signed && secrets.WIN_CSC_LINK || '' }}
+          WIN_CSC_KEY_PASSWORD: ${{ inputs.signed && secrets.WIN_CSC_KEY_PASSWORD || '' }}
+          WIN_PUBLISHER_NAME: ${{ inputs.signed && vars.WIN_PUBLISHER_NAME || '' }}
+          WIN_CERTIFICATE_SUBJECT_NAME: ${{ inputs.signed && vars.WIN_CERTIFICATE_SUBJECT_NAME || '' }}
+          WIN_TIMESTAMP_URL: ${{ inputs.signed && vars.WIN_TIMESTAMP_URL || '' }}
+          WIN_AZURE_SIGNING_ENDPOINT: ${{ inputs.signed && vars.WIN_AZURE_SIGNING_ENDPOINT || '' }}
+          WIN_AZURE_SIGNING_ACCOUNT: ${{ inputs.signed && vars.WIN_AZURE_SIGNING_ACCOUNT || '' }}
+          WIN_AZURE_SIGNING_CERT_PROFILE: ${{ inputs.signed && vars.WIN_AZURE_SIGNING_CERT_PROFILE || '' }}
+          WIN_AZURE_USE_CLI: ${{ inputs.signed && vars.WIN_AZURE_SIGNING_ACCOUNT != '' && 'true' || 'false' }}
+          VITE_APP_VERSION: ${{ steps.version.outputs.version }}
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+          VITE_FIREBASE_MEASUREMENT_ID: ${{ secrets.VITE_FIREBASE_MEASUREMENT_ID }}
+          VITE_GOOGLE_REDIRECT_HOSTS: ${{ vars.GOOGLE_REDIRECT_HOSTS }}
+          VITE_WEBSOCKET_URL: ${{ secrets.VITE_WEBSOCKET_URL }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          foreach ($name in @("VITE_FIREBASE_API_KEY", "VITE_FIREBASE_AUTH_DOMAIN", "VITE_FIREBASE_PROJECT_ID", "VITE_FIREBASE_APP_ID")) {
+            if ([string]::IsNullOrEmpty([Environment]::GetEnvironmentVariable($name))) {
+              Write-Host "::error::Missing required secret $name for bundled Desktop renderer build."
+              exit 1
+            }
+          }
+          if ($env:WIN_AZURE_USE_CLI -eq 'true' -and (!$env:WIN_AZURE_SIGNING_ENDPOINT -or !$env:WIN_AZURE_SIGNING_CERT_PROFILE -or !$env:WIN_PUBLISHER_NAME)) {
+            throw 'Incomplete Azure signing configuration.'
+          }
+          bun run desktop:dist
+
+      - name: Verify Windows artifacts and signatures
+        shell: pwsh
+        env:
+          SIGNED: ${{ inputs.signed }}
+          EXPECTED_PUBLISHER: ${{ inputs.signed && vars.WIN_PUBLISHER_NAME || '' }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          $installer = "release/desktop/Ditto-$env:VERSION-win-x64.exe"
+          $exe = "release/desktop/win-unpacked/Ditto.exe"
+          if (-not (Test-Path $installer)) { throw "Missing $installer" }
+          if (-not (Test-Path $exe)) { throw "Missing $exe" }
+          if ($env:SIGNED -eq "true") {
+            if ([string]::IsNullOrWhiteSpace($env:EXPECTED_PUBLISHER)) { throw "Missing Windows publisher" }
+            foreach ($target in @($installer, $exe)) {
+              $sig = Get-AuthenticodeSignature -FilePath $target
+              if (!$sig.SignerCertificate -or $sig.Status -ne "Valid") {
+                throw "Authenticode signature invalid for ${target}: $($sig.Status) ($($sig.StatusMessage))"
+              }
+              $publisher = $sig.SignerCertificate.GetNameInfo('SimpleName', $false)
+              if ($publisher -cne $env:EXPECTED_PUBLISHER -or !$sig.TimeStamperCertificate) {
+                throw "Unexpected signing identity or missing timestamp for $target"
+              }
+            }
+          }
+          $hash = (Get-FileHash -Algorithm SHA256 -Path $installer).Hash.ToLowerInvariant()
+          "$hash  Ditto-$env:VERSION-win-x64.exe" | Set-Content -Encoding utf8 -Path release/desktop/SHA256SUMS-win.txt
+          Get-Content release/desktop/SHA256SUMS-win.txt
+
+      - name: Generate Windows update metadata
+        if: ${{ inputs.signed && !inputs.prerelease }}
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          node scripts/desktop-update-metadata.mjs $env:VERSION "release/desktop/Ditto-$env:VERSION-win-x64.exe" release/desktop/latest.yml
+
+      - name: Run Windows packaged and install smokes
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          bun run test:desktop-windows-smoke
+          bun run test:desktop-install-smoke
+
+      - name: Keep Windows build artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ steps.version.outputs.artifact_name }}
+          path: |
+            release/desktop/Ditto-*-win-x64.exe
+            release/desktop/SHA256SUMS-win.txt
+            release/desktop/latest.yml
+          compression-level: 0 # DMG, ZIP and NSIS are already compressed
+          retention-days: 14
+
+  attach-windows-release:
+    needs: [build, build-windows]
+    if: ${{ !cancelled() && !inputs.verify_only && !inputs.signed_update_qa && needs.build-windows.result == 'success' && (inputs.platform == 'windows' || (inputs.platform == 'all' && needs.build.result == 'success')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Download Windows build artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ${{ needs.build-windows.outputs.artifact_name }}
+          path: windows-release
+
+      - name: Attach Windows assets to canonical release
+        env:
+          GH_TOKEN: ${{ secrets.DESKTOP_RELEASES_TOKEN }}
+          TAG: ${{ needs.build-windows.outputs.tag }}
+          VERSION: ${{ needs.build-windows.outputs.version }}
+          SOURCE_SHA: ${{ needs.build-windows.outputs.source }}
+          PLATFORM: ${{ inputs.platform }}
+          SIGNED: ${{ inputs.signed }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          set -euo pipefail
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::DESKTOP_RELEASES_TOKEN is not configured; no Windows release assets were uploaded."
+            exit 1
+          fi
+          assets=(
+            "windows-release/Ditto-$VERSION-win-x64.exe"
+            "windows-release/SHA256SUMS-win.txt"
+          )
+          if [ "$SIGNED" = "true" ] && [ "$PRERELEASE" = "false" ]; then
+            assets+=("windows-release/latest.yml")
+          fi
+          if release_json="$(gh release view "$TAG" -R ditto-assistant/ditto-desktop-releases --json isPrerelease 2>/dev/null)"; then
+            if ! jq -e --argjson expected "$PRERELEASE" '.isPrerelease == $expected' <<< "$release_json" > /dev/null; then
+              echo "::error::Release $TAG does not match the requested prerelease channel; refusing to overwrite its assets." >&2
+              exit 1
+            fi
+            gh release upload "$TAG" -R ditto-assistant/ditto-desktop-releases "${assets[@]}" --clobber
+            echo "Uploaded Windows assets to canonical release $TAG on ditto-assistant/ditto-desktop-releases" >> "$GITHUB_STEP_SUMMARY"
+          else
+            if [ "$SIGNED" = "true" ] && [ "$PRERELEASE" = "false" ] && [ "$PLATFORM" = "windows" ]; then
+              echo "::error::Stable Windows-only runs require an existing canonical release $TAG (with macOS assets) so publishing cannot orphan macOS updaters. Run platform=macos or platform=all first." >&2
+              exit 1
+            fi
+            notes="$RUNNER_TEMP/win-notes.md"
+            {
+              echo "Ditto for Windows (x64) $VERSION."
+              echo
+              echo "Built from ditto-app $SOURCE_SHA."
+              if [ "$SIGNED" != "true" ]; then
+                echo
+                echo "**Unsigned internal build. Do not link publicly.**"
+              fi
+            } > "$notes"
+            flags=(--draft --target main --title "Ditto $VERSION" --notes-file "$notes")
+            [ "$PRERELEASE" = "true" ] && flags+=(--prerelease)
+            gh release create "$TAG" -R ditto-assistant/ditto-desktop-releases "${flags[@]}" "${assets[@]}"
+            echo "Draft release $TAG created with Windows assets on ditto-assistant/ditto-desktop-releases" >> "$GITHUB_STEP_SUMMARY"
+          fi

@@ -223,18 +223,21 @@ function isLoopbackHostname(hostname: string) {
 
 /**
  * The API base a link may name for one page (the OAuth consent page's
- * `_api_base`): a Ditto-operated API host (the lanes and previews
- * normalizeDevAPIBaseURL accepts) or, outside production builds, a loopback
- * backend. Anything else is null, so the caller keeps the app's own API and
- * never sends credentials to a host chosen by the link.
+ * `_api_base`): in production builds only the production API origin
+ * (`https://api.heyditto.ai`) is trusted so production Firebase ID tokens are
+ * never sent to staging or ephemeral preview backends (P3-5 / DITTO-3914).
+ * Outside production, Ditto-operated staging/preview lanes and loopback
+ * backends remain accepted.
  */
 export function trustedLinkAPIBaseURL(
   value: string | null | undefined,
   mode = MODE
 ): string | null {
   const normalized = normalizeDevAPIBaseURL(value)
+  if (mode === "production") {
+    return normalized === "https://api.heyditto.ai" ? normalized : null
+  }
   if (normalized) return normalized
-  if (mode === "production") return null
   try {
     const candidate = new URL(value?.trim() ?? "")
     if (

@@ -1,13 +1,105 @@
 /* These controls also appear outside the Studio shell. Size them to their
    available settings column rather than the window or their longest label. */
-.usage-balance {
-  color: var(--app-ink);
-  font-size: 1.5rem;
+.usage-settings-page {
+  padding-top: 8px;
+}
+
+.billing-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--app-line, var(--border));
+  border-radius: 12px;
+  background: var(--app-line, var(--border));
+  margin-bottom: 8px;
+}
+.billing-summary-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 12px 14px;
+  background: var(--app-surface, var(--card));
+}
+.billing-summary-label {
+  color: var(--app-muted, var(--muted-foreground));
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+.billing-summary-value {
+  color: var(--app-ink, var(--foreground));
+  font-size: 1.0625rem;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.025em;
-  line-height: 1.2;
-  white-space: nowrap;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.billing-summary-sub {
+  color: var(--app-muted, var(--muted-foreground));
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+
+.billing-segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--app-line, var(--border));
+  border-radius: 10px;
+  background: var(--app-canvas, var(--muted));
+}
+.billing-segmented-btn {
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--app-muted, var(--muted-foreground));
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.billing-segmented-btn[aria-pressed="true"] {
+  border-color: var(--app-line-strong, var(--border));
+  background: var(--app-surface, var(--card));
+  color: var(--app-ink, var(--foreground));
+}
+.billing-segmented-btn:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+@media (pointer: coarse) {
+  .billing-segmented-btn {
+    min-height: 44px;
+  }
+}
+
+.billing-progress {
+  appearance: none;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--app-line, var(--border));
+}
+.billing-progress::-webkit-progress-bar {
+  border-radius: 999px;
+  background: var(--app-line, var(--border));
+}
+.billing-progress::-webkit-progress-value {
+  border-radius: 999px;
+  background: var(--app-ink, var(--foreground));
+}
+.billing-progress::-moz-progress-bar {
+  border-radius: 999px;
+  background: var(--app-ink, var(--foreground));
+}
+
+.usage-provider-pointer button {
+  min-height: auto !important;
+  vertical-align: baseline;
 }
 
 .api-keys-settings {
@@ -102,6 +194,9 @@
   }
 }
 @media (max-width: 600px) {
+  .billing-summary-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .usage-provider-layout {
     padding-inline: 0;
   }

@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { acquisitionForSetup } from "@/lib/acquisitionPrivacy"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
 /**
@@ -63,6 +64,9 @@ export const OnboardingProfileSchema = z.object({
   role: z.string().default(""),
   roleDetail: z.string().default(""),
   acquisition: z.record(z.string(), z.string()).default({}),
+  /** The latest landing context a visit reported; `acquisition` is the first. */
+  lastTouch: z.record(z.string(), z.string()).default({}),
+  lastTouchAt: z.string().nullable().optional(),
   steps: z
     .record(z.string(), z.string())
     .default({})
@@ -97,10 +101,20 @@ export const getOnboardingProfile = () =>
     cache: "no-store",
   })
 
-export const patchOnboardingProfile = (patch: OnboardingProfilePatch) =>
+export const patchOnboardingProfile = (
+  patch: OnboardingProfilePatch,
+  /** Refuse to write for any other account (an in-app switch). */
+  expectedUserID?: string
+) =>
   fetchDittoAPIOrThrow(ONBOARDING_PROFILE_PATH, OnboardingProfileSchema, {
     method: "PATCH",
-    body: patch,
+    body: patch.acquisition
+      ? { ...patch, acquisition: acquisitionForSetup(patch.acquisition) }
+      : patch,
+    // Reloading after consent can cancel this small first-touch write before
+    // setup resumes. Leave unrelated patches out of the keepalive quota.
+    ...(patch.acquisition && expectedUserID ? { keepalive: true } : {}),
+    ...(expectedUserID ? { expectedUserID } : {}),
   })
 
 /** An account that has never started setup, as the server reports it. */
@@ -109,6 +123,7 @@ export const EMPTY_ONBOARDING_PROFILE: OnboardingProfile = {
   role: "",
   roleDetail: "",
   acquisition: {},
+  lastTouch: {},
   steps: {},
   startedAt: null,
   completedAt: null,

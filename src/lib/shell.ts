@@ -1,4 +1,8 @@
-import { activeCodeThreadId } from "@/lib/codeThreads"
+import {
+  activeCodeRouterThreadId,
+  activeCodeThreadId,
+  activePersonalPRThreadId,
+} from "@/lib/codeThreads"
 import { agentTasksView, type MainSurface } from "@/hooks/useHomeScreen"
 import { msg } from "@/i18n"
 import type { PrimarySurfaceDestination } from "@/hooks/useSurfaceCoordinator"
@@ -91,9 +95,14 @@ export function destinationForSurface(
 ): PrimaryDestination | null {
   switch (surface) {
     case "chat":
-      // A Ditto Code task is a chat thread; while one is open the rail is on
-      // Code, with the task list beside it.
-      return activeCodeThreadId() ? "code" : "chats"
+      // A Ditto Code task, Ditto Router thread, or personal PR conversation is
+      // a chat thread; while one is open the rail stays on Code, with the Code
+      // panel beside it.
+      return activeCodeThreadId() ||
+        activeCodeRouterThreadId() ||
+        activePersonalPRThreadId()
+        ? "code"
+        : "chats"
     case "new-chat":
     case "archived":
       return "chats"
@@ -160,8 +169,8 @@ export function shouldShowDock(_surface: MainSurface): boolean {
 export function shouldShowComposer(
   surface: MainSurface,
   _filesView: "list" | "create" | "editor" = "list",
-  isDesktop = true,
-  hasPendingChat = false,
+  _isDesktop = true,
+  _hasPendingChat = false,
   // Code mode's start view (no task open) writes new tasks with the chat
   // composer; every other agent-tasks view keeps it hidden.
   codeStartView = false
@@ -169,7 +178,6 @@ export function shouldShowComposer(
   if (surface === "agent-tasks" && codeStartView) return true
   switch (surface) {
     case "new-chat":
-      return isDesktop || hasPendingChat
     case "chat":
     case "temporary":
       return true
@@ -179,6 +187,7 @@ export function shouldShowComposer(
     case "archived":
     case "friends":
     case "memories":
+    case "todos":
     case "agent-tasks":
     // The remote browser is a portal overlay; it never becomes the main
     // surface, but MainSurface carries it for the /browser deep link.

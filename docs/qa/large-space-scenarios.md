@@ -49,7 +49,7 @@ Two outcomes are **inconclusive, never a pass**:
   **2** when nothing failed. Its long tasks are still measured and gated.
 
 Surfaces without a composer (a Router session, the scrolled history) are not
-left unmeasured: the probe presses Shift there, a real key event that types
+left unmeasured: the probe presses Pause there, a real key event that types
 nothing and triggers no app shortcut, so Event Timing still gives each key's
 wait. "Keys kept" reads `n/a (no composer)` for those phases.
 
@@ -98,3 +98,12 @@ that phase's self time in Solid's `NotReadyError` constructor, called from
 `settlePendingSource → setPendingError` once per dependent per wave. A
 turn of 40,319 tool parts (21 MB) opened on its own costs a 631 ms task on
 the patched build; the trace stays collapsed at about 2,600 DOM nodes.
+
+## Exact 20k/50k synthetic corpora (DITTO-2802)
+
+`large-space-20k` and `large-space-50k` extend the Ditto scenario with seed 2802,
+a fixed corpus clock, exact pair totals and matching subject/memory detail
+fixtures. See [the budgets and baseline command](ditto-2802-budgets.md).
+The source-55 calibration records show measured failures; see the linked budget
+document for raw records, instrumentation caveats and the corrected protocol.
+No product performance fix or production result is claimed.

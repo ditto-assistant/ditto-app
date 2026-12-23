@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   promptAutocompleteReady: true,
   promptAutocompletePending: false,
   setPromptAutocomplete: vi.fn(),
+  setInline: vi.fn(),
   remoteControlMode: "queue" as "queue" | "steer",
   remoteControlReady: true,
   setRemoteControlMode: vi.fn(),
@@ -115,6 +116,10 @@ vi.mock("@/hooks/useFeatures", () => ({
 }))
 
 vi.mock("@/hooks/usePromptAutocompletePreference", () => ({
+  useInlineCompletion: () => ({
+    enabled: () => true,
+    setEnabled: mocks.setInline,
+  }),
   usePromptAutocompletePreference: () => ({
     enabled: () => mocks.promptAutocompleteEnabled,
     ready: () => mocks.promptAutocompleteReady,
@@ -186,7 +191,7 @@ describe("PreferencesTabContent", () => {
   it("hides prompt autocomplete before rollout access is granted", () => {
     render(() => <PreferencesTabContent onTabChange={mocks.onTabChange} />)
     expect(
-      screen.queryByRole("switch", { name: "Prompt autocomplete" })
+      screen.queryByRole("switch", { name: "Suggest my next message" })
     ).toBeNull()
   })
 
@@ -194,9 +199,22 @@ describe("PreferencesTabContent", () => {
     mocks.promptAutocompleteAvailable = true
     render(() => <PreferencesTabContent onTabChange={mocks.onTabChange} />)
 
-    const toggle = screen.getByRole("switch", { name: "Prompt autocomplete" })
+    const toggle = screen.getByRole("switch", {
+      name: "Suggest my next message",
+    })
     expect(toggle).toHaveAttribute("aria-checked", "true")
-    expect(screen.getByText(/Suggestions use credits/)).toBeInTheDocument()
+    expect(
+      screen.getByText(/Suggestions use credits. Saved to your account/)
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/Suggestions use credits. Saved on this device/)
+    ).toBeInTheDocument()
+    const inline = screen.getByRole("switch", {
+      name: "Finish my sentence",
+    })
+    expect(inline).toHaveAttribute("aria-checked", "true")
+    fireEvent.click(inline)
+    expect(mocks.setInline).toHaveBeenCalledWith(false)
     fireEvent.click(toggle)
     await waitFor(() =>
       expect(mocks.setPromptAutocomplete).toHaveBeenCalledExactlyOnceWith(false)
@@ -208,7 +226,7 @@ describe("PreferencesTabContent", () => {
     mocks.promptAutocompleteReady = false
     render(() => <PreferencesTabContent onTabChange={mocks.onTabChange} />)
     expect(
-      screen.getByRole("switch", { name: "Prompt autocomplete" })
+      screen.getByRole("switch", { name: "Suggest my next message" })
     ).toBeDisabled()
   })
 

@@ -6,17 +6,14 @@ import {
   Show,
 } from "solid-js"
 import { Bell } from "lucide-solid"
-import { FLAG_GEN_UI, FLAG_NOTIFICATIONS } from "@/api/features"
 import { BrandIcon } from "@/components/shell/Brand"
 import {
-  notificationList,
   notificationPeek,
   notificationsPopoverOpen,
   toggleNotificationsPopover,
   unreadNotificationCount,
 } from "@/components/notifications/notificationList"
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
-import { useFeature } from "@/hooks/useFeatures"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import {
   activityIslandPresentationMode,
@@ -37,19 +34,10 @@ export default function ActivityIsland() {
   const [expanded, setExpanded] = createSignal(false)
   const [freshNotification, setFreshNotification] = createSignal(false)
   const { count: runningJobCount } = useRunningJobCount()
-  const genUIEnabled = useFeature(FLAG_GEN_UI)
-  const notificationsEnabled = useFeature(FLAG_NOTIFICATIONS)
   const surfaces = useSurfaceCoordinator()
   const deviceContext = getActivityIslandDeviceContext()
   const presentationMode = activityIslandPresentationMode
-  const hasPendingAppUpdate = () =>
-    notificationList().some((entry) => entry.action === "apply_update")
-  const visible = () =>
-    genUIEnabled() ||
-    notificationsEnabled() ||
-    hasPendingAppUpdate() ||
-    notificationList().length > 0
-  const unread = () => (visible() ? unreadNotificationCount() : 0)
+  const unread = () => unreadNotificationCount()
   const hasPhysicalActivity = () =>
     presentationMode() === "physical" && runningJobCount() > 0
   let rootRef: HTMLDivElement | undefined
@@ -141,8 +129,8 @@ export default function ActivityIsland() {
           "is-physical": presentationMode() === "physical",
           "is-software": presentationMode() === "software",
           "is-resolving": presentationMode() === "resolving",
-          "has-notification-control": visible(),
-          "has-notification-drawer": visible() && notificationsPopoverOpen(),
+          "has-notification-control": true,
+          "has-notification-drawer": notificationsPopoverOpen(),
           "has-foreground-activity": hasPhysicalActivity(),
           "has-fresh-notification": freshNotification(),
         },
@@ -152,32 +140,30 @@ export default function ActivityIsland() {
       data-safe-area-aware={deviceContext.safeAreaAware ? "true" : "false"}
       data-island-presentation={presentationMode()}
     >
-      <Show when={visible()}>
-        <button
-          type="button"
-          class={[
-            "card-indicator-toggle",
-            {
-              "has-count": unread() > 0,
-              "is-active": notificationsPopoverOpen(),
-            },
-          ]}
-          aria-expanded={notificationsPopoverOpen() ? "true" : "false"}
-          aria-haspopup="dialog"
-          aria-controls="header-notifications-drawer"
-          aria-label={
-            unread() > 0 ? `Notifications, ${unread()} unread` : "Notifications"
-          }
-          onClick={() => toggleNotificationsPopover()}
-        >
-          <Bell size={24} strokeWidth={1.5} aria-hidden="true" />
-          <Show when={unread() > 0}>
-            <span class="card-indicator-count" aria-hidden="true">
-              {unread()}
-            </span>
-          </Show>
-        </button>
-      </Show>
+      <button
+        type="button"
+        class={[
+          "card-indicator-toggle",
+          {
+            "has-count": unread() > 0,
+            "is-active": notificationsPopoverOpen(),
+          },
+        ]}
+        aria-expanded={notificationsPopoverOpen() ? "true" : "false"}
+        aria-haspopup="dialog"
+        aria-controls="header-notifications-drawer"
+        aria-label={
+          unread() > 0 ? `Notifications, ${unread()} unread` : "Notifications"
+        }
+        onClick={() => toggleNotificationsPopover()}
+      >
+        <Bell size={24} strokeWidth={1.5} aria-hidden="true" />
+        <Show when={unread() > 0}>
+          <span class="card-indicator-count" aria-hidden="true">
+            {unread()}
+          </span>
+        </Show>
+      </button>
 
       <Show when={hasPhysicalActivity()}>
         <section

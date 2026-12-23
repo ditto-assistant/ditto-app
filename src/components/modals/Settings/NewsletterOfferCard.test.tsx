@@ -28,6 +28,7 @@ vi.mock("@/hooks/useAuth", () => ({
       mocks.signedIn
         ? {
             uid: mocks.uid,
+            email: "reader@example.com",
             emailVerified: mocks.verified,
             providerData: [{ providerId: mocks.provider }],
           }

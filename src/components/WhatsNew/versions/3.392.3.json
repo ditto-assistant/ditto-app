@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep chat history in order",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Prevent duplicate messages after reconnecting",
+          "description": "Chat history now avoids showing duplicate or out-of-order rows when your connection resumes in the background."
+        }
+      ]
+    }
+  ]
+}

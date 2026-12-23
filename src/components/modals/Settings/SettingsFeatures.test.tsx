@@ -176,12 +176,11 @@ vi.mock("@/components/model-preferences/ModelPreferencesModal", () => ({
   default: () => null,
 }))
 
+// local_computers still gates a Settings page on the web ("On this
+// computer"); the retired flags (apps, notifications, ...) gate nothing.
 const enabledFeatures = {
   features: {
-    notifications: true,
-    dedicated_graphs: true,
-    apps: true,
-    chat_connectors: true,
+    local_computers: true,
   },
 }
 
@@ -241,16 +240,17 @@ describe("Settings feature projection", () => {
       </QueryClientProvider>
     ))
 
-    // Settings lists pages, and every page keeps an ungated tab, so the flag
-    // projection shows in which tab a page opens: Connectors opens on the
-    // apps-gated Apps tab only while the flags are on, else on Use Ditto in other apps.
+    // The flag projection shows through the one web page still behind a
+    // flag, On this computer (local_computers). Connectors is ungated and
+    // opens on Apps whatever the flags say.
     const expectFlaggedConnectors = (on: boolean) => {
-      const connectors = screen.getByRole("tab", { name: "Connectors" })
-      expect(connectors).toHaveAttribute(
+      expect(screen.getByRole("tab", { name: "Connectors" })).toHaveAttribute(
         "id",
-        on ? "settings-tab-apps" : "settings-tab-ditto-mcp"
+        "settings-tab-apps"
       )
-      expect(document.getElementById("settings-tab-apps") !== null).toBe(on)
+      expect(
+        document.getElementById("settings-tab-local-computer") !== null
+      ).toBe(on)
     }
     await waitFor(() => expectFlaggedConnectors(true))
     const draft = screen.getByRole("textbox", { name: "Settings draft" })

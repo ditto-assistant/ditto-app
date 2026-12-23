@@ -20,12 +20,17 @@
  */
 
 import { closeConnectionWindow } from "@/lib/connectionWindow"
+import { isBundledDesktopOrigin } from "@/lib/connectorOAuth"
+import {
+  openDesktopBundledComposioConnectWindow,
+  openDesktopExternalComposioConnectWindow,
+} from "@/lib/desktopComposioConnect"
 import {
   type ComposioConnectWindow,
   type NativeComposioConnectOptions,
   openNativeComposioConnectWindow,
 } from "@/lib/nativeComposioConnect"
-import { isNativePlatform } from "@/lib/platform"
+import { isDesktopApp, isNativePlatform } from "@/lib/platform"
 
 export type { ComposioConnectWindow } from "@/lib/nativeComposioConnect"
 
@@ -228,12 +233,53 @@ export function onComposioConnectionComplete(
  * browser instead (see nativeComposioConnect). Returns null only when a web
  * browser blocked the popup.
  */
+export interface ComposioConnectPopupOptions extends NativeComposioConnectOptions {
+  /**
+   * On Ditto Desktop (Electron), open the authorization URL in the user's
+   * default system browser instead of an embedded BrowserWindow so OS passkey
+   * / Touch ID prompts work natively. Opt-in per connector behind feature flag.
+   */
+  useDesktopSystemBrowser?: boolean
+  onDesktopOpenFailed?: () => void
+}
+
 export function openComposioConnectPopup(
   scope: string,
-  nativeOptions?: NativeComposioConnectOptions
+  options?: ComposioConnectPopupOptions
 ): ComposioConnectWindow | null {
-  if (isNativePlatform())
-    return openNativeComposioConnectWindow(scope, nativeOptions)
+  if (isNativePlatform()) return openNativeComposioConnectWindow(scope, options)
+  if (options?.useDesktopSystemBrowser && isDesktopApp()) {
+    const useBundledFallback =
+      isBundledDesktopOrigin() && Boolean(window.dittoDesktop?.oauth?.authorize)
+    return openDesktopExternalComposioConnectWindow({
+      onReturn: options.onReturn,
+      onOpenFailed: options.onDesktopOpenFailed,
+      fallbackToBundledPopup: useBundledFallback,
+      ...(!useBundledFallback && !isBundledDesktopOrigin()
+        ? {
+            fallbackToWebPopup: (url: string) => {
+              const popup = window.open(
+                url,
+                `ditto-composio-connect-${window.location.host}-${scope}`,
+                "popup,width=560,height=760"
+              )
+              if (!popup) return null
+              try {
+                popup.opener = null
+              } catch {
+                // Some embedded browsers expose opener as read-only.
+              }
+              return popup
+            },
+          }
+        : {}),
+    })
+  }
+  if (isBundledDesktopOrigin()) {
+    return openDesktopBundledComposioConnectWindow({
+      onReturn: options?.onReturn,
+    })
+  }
   const popup = window.open(
     "",
     `ditto-composio-connect-${window.location.host}-${scope}`,
@@ -277,8 +323,12 @@ export function composioBundleStepStates(
 }
 
 export interface ComposioLinkNavigator {
-  /** Mints the hosted link for one toolkit and returns its redirect URL. */
-  mintLink: (slug: string) => Promise<string>
+  /**
+   * Mints the hosted link for one toolkit and returns its redirect URL. `run`
+   * is the run the link belongs to, so the attempt it starts can be tagged
+   * with it (see releaseComposioAppAuthorizations).
+   */
+  mintLink: (slug: string, run: ComposioBundleRun) => Promise<string>
   navigate: (url: string) => void
   close: () => void
 }
@@ -300,7 +350,7 @@ async function authorizeFromIndex(
     if (current.status !== "running") break
     const slug = current.slugs[current.index]
     try {
-      const url = await navigator.mintLink(slug)
+      const url = await navigator.mintLink(slug, current)
       navigator.navigate(url)
       return current
     } catch {

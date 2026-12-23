@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find your AI apps in the sidebar",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open connected AI apps alongside chats",
+          "description": "Supported AI apps and named MCP connections can now appear alongside your messaging apps in the sidebar. Choose an app to go directly to its conversations."
+        }
+      ]
+    }
+  ]
+}

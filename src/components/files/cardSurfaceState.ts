@@ -1,5 +1,6 @@
-import { createSignal, flush } from "solid-js"
+import { createEffect, createSignal, flush, untrack } from "solid-js"
 import { toast } from "@/lib/toast"
+import { surfaceNavigationRequests } from "@/lib/surfaceNavigation"
 import { onNotificationScopeReset } from "../notifications/notificationList"
 
 export type CardSurfaceView = "chat" | "cards"
@@ -11,6 +12,7 @@ export type CardReturnSurface =
   | "settings"
   | "agent-tasks"
   | "memories"
+  | "todos"
 export type CardReturnTarget = {
   threadId: string | null
   surface: CardReturnSurface
@@ -41,6 +43,15 @@ let cardReceiptScope = ""
 const storageKey = (scope: string): string =>
   `ditto:v2-card-surface:${encodeURIComponent(scope)}`
 
+// The inbox has no URL of its own. Remember which page it covered so a reload
+// of that page reopens it, while opening any other URL shows that page.
+const currentPagePath = (): string => {
+  if (typeof window === "undefined") return ""
+  const path = window.location.pathname.replace(/\/+$/, "") || "/"
+  // The app root launches Main's chat, which is written back as /chat.
+  return path === "/" ? "/chat" : path
+}
+
 const persistCardSurface = (): void => {
   const scope = cardSurfaceScope
   if (!scope || typeof sessionStorage === "undefined") return
@@ -52,6 +63,7 @@ const persistCardSurface = (): void => {
         storageKey(scope),
         JSON.stringify({
           view: cardSurfaceViewSignal(),
+          path: currentPagePath(),
           selectedCardID: selectedCardIDSignal(),
           returnTarget: cardReturnTargetSignal(),
         })
@@ -69,13 +81,15 @@ const hydrateCardSurface = (scope: string): void => {
     if (!raw) return
     const value = JSON.parse(raw) as {
       view?: unknown
+      path?: unknown
       selectedCardID?: unknown
       returnTarget?: {
         threadId?: unknown
         surface?: unknown
       } | null
     }
-    if (value.view === "cards") setCardSurfaceView("cards")
+    if (value.view === "cards" && value.path === currentPagePath())
+      setCardSurfaceView("cards")
     if (typeof value.selectedCardID === "string") {
       setSelectedCardIDSignal(value.selectedCardID)
     }
@@ -89,7 +103,8 @@ const hydrateCardSurface = (scope: string): void => {
         target.surface === "files" ||
         target.surface === "settings" ||
         target.surface === "agent-tasks" ||
-        target.surface === "memories")
+        target.surface === "memories" ||
+        target.surface === "todos")
     ) {
       setCardReturnTargetSignal({
         threadId: target.threadId,
@@ -123,6 +138,20 @@ export function showChat(): CardReturnTarget | null {
   setCardSurfaceView("chat")
   persistCardSurface()
   return cardReturnTargetSignal()
+}
+
+/**
+ * The inbox covers whatever page is underneath, so any explicit navigation
+ * (a sidebar or context-panel link, quick search, a notification) closes it
+ * and shows the destination. Commands through the surface coordinator already
+ * leave it; this also covers links that issue `request*` commands directly.
+ * Call once from the component that renders the inbox.
+ */
+export function useCloseCardsOnNavigation(): void {
+  createEffect(surfaceNavigationRequests, (count, previous) => {
+    if (previous === undefined || count === previous) return
+    if (untrack(cardSurfaceViewSignal) === "cards") showChat()
+  })
 }
 
 export function toggleCardSurface(): void {

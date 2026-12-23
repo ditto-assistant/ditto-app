@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand model privacy",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See how your model handles prompts",
+          "description": "Model details explain how Ditto protects prompts. Ditto's OpenRouter requests prohibit training on prompts, though providers may retain them for a limited time. For models with a Zero Data Retention badge, Ditto chooses providers that keep no prompt copies and don't train on them. When a model ID starts with a provider prefix, that provider's terms apply; when you use your or your organization's key, that account's privacy settings apply."
+        }
+      ]
+    }
+  ]
+}

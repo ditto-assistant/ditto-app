@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs"
 import { render } from "@solidjs/testing-library"
+import { flush } from "solid-js"
 import { describe, expect, it } from "vitest"
 import PaperAvatar, {
   centeredMarkSize,
@@ -140,5 +141,58 @@ describe("PaperAvatar sharpness", () => {
     ].flatMap(([, selector]) => selector.split(",").map((part) => part.trim()))
     expect(animated.length).toBeGreaterThan(0)
     for (const selector of animated) expect(stopped).toContain(selector)
+  })
+
+  it("shares one IntersectionObserver across mounted working avatars and disconnects when all unmount", () => {
+    let constructed = 0
+    let disconnects = 0
+    const observed = new Set<Element>()
+    let report: (
+      entries: Array<{ target?: Element; isIntersecting: boolean }>
+    ) => void = () => {}
+
+    class TrackingObserver {
+      constructor(cb: typeof report) {
+        constructed += 1
+        report = cb
+      }
+      observe(el: Element) {
+        observed.add(el)
+      }
+      unobserve(el: Element) {
+        observed.delete(el)
+      }
+      disconnect() {
+        disconnects += 1
+        observed.clear()
+      }
+    }
+
+    const prev = globalThis.IntersectionObserver
+    globalThis.IntersectionObserver =
+      TrackingObserver as unknown as typeof IntersectionObserver
+    try {
+      const a = render(() => <PaperAvatar id="shared-a" working size={32} />)
+      const b = render(() => <PaperAvatar id="shared-b" working size={32} />)
+      expect(constructed).toBe(1)
+      expect(observed.size).toBe(2)
+
+      const elA = a.container.querySelector(".paper-avatar--working")!
+      const elB = b.container.querySelector(".paper-avatar--working")!
+      report([{ target: elA, isIntersecting: false }])
+      flush()
+      expect(elA.getAttribute("data-motion")).toBe("paused")
+      expect(elB.getAttribute("data-motion")).toBe("running")
+
+      a.unmount()
+      expect(disconnects).toBe(0)
+      expect(observed.size).toBe(1)
+
+      b.unmount()
+      expect(disconnects).toBe(1)
+      expect(observed.size).toBe(0)
+    } finally {
+      globalThis.IntersectionObserver = prev
+    }
   })
 })

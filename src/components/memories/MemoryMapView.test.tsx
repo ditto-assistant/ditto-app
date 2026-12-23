@@ -11,12 +11,14 @@ import { TranslationProvider } from "solid-translate"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { KGGraph } from "@/api/kg"
 import { requestSubjectView } from "@/hooks/useHomeScreen"
+import SpaceGraph from "../space-graph/SpaceGraph"
 import MemoryMapView from "./MemoryMapView"
 
 type Handler = (payload: { node: string }) => void
 
 const mocks = vi.hoisted(() => ({
   graph: vi.fn(),
+  searchSubjects: vi.fn(),
   handlers: new Map<string, (payload: { node: string }) => void>(),
 }))
 
@@ -53,6 +55,7 @@ vi.mock("@sigma/edge-curve", () => ({
 vi.mock("@/api/kg", () => ({
   getKGGraph: mocks.graph,
   getKGGraphCluster: mocks.graph,
+  searchSubjects: mocks.searchSubjects,
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => "",
@@ -108,6 +111,10 @@ const findCount = async (text: string) =>
 
 beforeEach(() => {
   mocks.graph.mockReset()
+  mocks.searchSubjects.mockReset()
+  mocks.searchSubjects.mockResolvedValue({
+    ok: { results: [], metadata: { query: "", topK: 6, minSimilarity: 0.3 } },
+  })
   mocks.handlers.clear()
   vi.mocked(requestSubjectView).mockClear()
   // jsdom has no canvas; the territory overlay skips drawing without a context.
@@ -195,4 +202,81 @@ it("keeps the subject search mounted across an empty-map background refresh", as
   await findCount("2 subjects · 0 links")
   expect(screen.getByRole("searchbox")).toBe(search)
   expect(search).toHaveValue("travel")
+})
+
+// DITTO-2918: the map draws a bounded set of subjects, so a subject the
+// graph has but the map does not draw (here "Biscuit", brought in by an
+// account merge with one memory) must still be findable from the search box.
+it("offers subjects the map does not draw when the search matches them", async () => {
+  mocks.searchSubjects.mockResolvedValue({
+    ok: {
+      results: [
+        {
+          id: "biscuit",
+          subjectText: "Biscuit",
+          description: "Pet",
+          pairCount: 1,
+        },
+        // Already on the map: not offered twice.
+        { id: "travel", subjectText: "Travel", pairCount: 3 },
+      ],
+      metadata: { query: "Biscuit", topK: 6, minSimilarity: 0.3 },
+    },
+  })
+  const search = await openMap()
+  fireEvent.input(search, { target: { value: "Biscuit" } })
+  flush()
+  const strip = await screen.findByTestId("memory-map-off-map-matches")
+  expect(mocks.searchSubjects).toHaveBeenCalledWith(
+    expect.objectContaining({ query: "Biscuit", kg: "" })
+  )
+  const offered = within(strip).getAllByRole("button")
+  expect(offered.map((button) => button.textContent)).toEqual(["Biscuit"])
+  fireEvent.click(offered[0]!)
+  const panel = await screen.findByRole("complementary", {
+    name: "Subject details",
+  })
+  expect(panel).toHaveTextContent("Biscuit")
+})
+
+it("offers nothing when the whole-graph subject search fails", async () => {
+  mocks.searchSubjects.mockRejectedValue(new Error("network"))
+  const search = await openMap()
+  fireEvent.input(search, { target: { value: "Biscuit" } })
+  flush()
+  await waitFor(() => expect(mocks.searchSubjects).toHaveBeenCalled())
+  await Promise.resolve()
+  await Promise.resolve()
+  flush()
+  expect(screen.queryByTestId("memory-map-off-map-matches")).toBeNull()
+})
+
+it("uses the same Sigma selection in a read-only host without personal search or edit actions", async () => {
+  const onSelect = vi.fn()
+  render(() => (
+    <TranslationProvider translations={{}}>
+      <SpaceGraph
+        data={{
+          nodes: [
+            {
+              id: "n0",
+              title: "Novelty Search",
+              url: "https://example.org/paper",
+            },
+          ],
+          edges: [],
+        }}
+        onSelect={onSelect}
+      />
+    </TranslationProvider>
+  ))
+  await waitFor(() => expect(mocks.handlers.has("clickNode")).toBe(true))
+  mocks.handlers.get("clickNode")!({ node: "n0" })
+  expect(
+    await screen.findByRole("link", { name: "Open source" })
+  ).toHaveAttribute("href", "https://example.org/paper")
+  expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ id: "n0" }))
+  expect(screen.queryByText("View full subject")).toBeNull()
+  expect(mocks.graph).not.toHaveBeenCalled()
+  expect(mocks.searchSubjects).not.toHaveBeenCalled()
 })

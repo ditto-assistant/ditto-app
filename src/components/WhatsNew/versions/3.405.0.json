@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More ways to keep chatting",
+      "features": [
+        {
+          "type": "new",
+          "title": "Use Ditto fallback when your API key fails",
+          "description": "Enable Ditto fallback from the failure card when a message fails while using your own API key. Ditto answers using Ditto credits, up to your monthly limit, then retries your message."
+        }
+      ]
+    }
+  ]
+}

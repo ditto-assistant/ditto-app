@@ -12,6 +12,15 @@ describe("formatCron", () => {
     expect(formatCron("0 17 * * 1-3,5")).toMatch(/^Weekly on /)
   })
 
+  it("describes regularly spaced intervals without rounding custom schedules", () => {
+    expect(formatCron("*/30 * * * *")).toBe("Every 30 minutes")
+    expect(formatCron("0 */6 * * *", "UTC")).toBe(
+      "Every 6 hours from midnight (UTC)"
+    )
+    expect(formatCron("*/40 * * * *")).toBe("*/40 * * * *")
+    expect(formatCron("0 */5 * * *")).toBe("0 */5 * * *")
+  })
+
   it("keeps an expression it cannot read as written", () => {
     expect(formatCron("0 8 * * 5-1")).toBe("0 8 * * 5-1")
     expect(formatCron("0 8 * * 1-9")).toBe("0 8 * * 1-9")

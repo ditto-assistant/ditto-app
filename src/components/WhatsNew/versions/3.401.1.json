@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Create Spaces with more context",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Add a location and description to a Space",
+          "description": "Include a location and description when creating a Space, so its purpose and place are clear to the people who use it. Space and agent creation also return more reliably to your previous view on mobile."
+        },
+        {
+          "type": "fixed",
+          "title": "Smoother agent creation",
+          "description": "Opening agent creation now works as expected, and the creation flow keeps its navigation state in sync when you move between Spaces."
+        }
+      ]
+    }
+  ]
+}

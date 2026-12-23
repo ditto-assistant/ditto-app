@@ -1,3 +1,4 @@
+import { changeRetainedFile } from "@/api/spaceRetention"
 import { optimisticMutate } from "@/lib/optimisticMutate"
 import {
   type InfiniteData,
@@ -8,6 +9,7 @@ import {
   useQueryClient,
 } from "@tanstack/solid-query"
 import type { Accessor } from "solid-js"
+import { notifyError } from "@/lib/errors"
 import { toast } from "@/lib/toast"
 import {
   type AgentProject,
@@ -25,6 +27,10 @@ import {
   updateAgentArtifactContent,
   type UpdateAgentArtifactContentInput,
 } from "@/api/agentArtifacts"
+import {
+  parseSpaceAppIdFromKg,
+  uploadSpaceAudioArtifact,
+} from "@/api/spaceMediaIngest"
 import {
   type AgentArtifactShareInput,
   type AgentArtifactShareState,
@@ -1102,6 +1108,96 @@ export function useCreateAgentArtifact() {
   }))
 }
 
+export function useUploadSpaceAudioArtifact() {
+  const t = useT()
+  const queryClient = useQueryClient()
+  const { user: authUser } = useAuth()
+  const activeKgID = useActiveGraphKgID()
+  const principals = new WeakMap<
+    object,
+    {
+      user: NonNullable<ReturnType<typeof authUser>>
+      kg: string
+    }
+  >()
+
+  return useMutation(() => ({
+    mutationFn: (input: {
+      agentId?: string
+      kg?: string
+      file: File
+      title?: string
+      path?: string
+      ingestToGraph?: boolean
+      signal?: AbortSignal
+      suppressErrorToast?: boolean
+    }) => {
+      const principal = principals.get(input)
+      if (!principal || authUser()?.uid !== principal.user.uid)
+        throw new Error(
+          "The account changed before the audio file could be uploaded"
+        )
+      return uploadSpaceAudioArtifact(
+        {
+          agentId: input.agentId,
+          kg: principal.kg,
+          file: input.file,
+          title: input.title,
+          path: input.path,
+          ingestToGraph: input.ingestToGraph,
+        },
+        { user: principal.user, signal: input.signal }
+      )
+    },
+    onMutate: (input) => {
+      const user = authUser()
+      if (!user) throw new Error("Sign in to upload an audio file")
+      const context = {
+        user,
+        kg: resolvedArtifactMutationKG(input.kg, activeKgID()),
+      }
+      principals.set(input, context)
+      return context
+    },
+    onSuccess: (result, input) => {
+      const context = principals.get(input)
+      if (!context || authUser()?.uid !== context.user.uid) return
+      const kg = context.kg
+      const artifact = result.artifact
+      queryClient.setQueryData(
+        agentArtifactDetailQueryKey(
+          artifact.agentId,
+          artifact.id,
+          context.user.uid,
+          kg
+        ),
+        readResultFromArtifact(artifact)
+      )
+      queryClient.invalidateQueries({
+        queryKey: ["agent-artifacts"],
+        predicate: (query) =>
+          artifactListMatchesScope(query.queryKey, {
+            uid: context.user.uid,
+            kg,
+          }),
+      })
+      const appId = parseSpaceAppIdFromKg(kg)
+      if (appId) {
+        queryClient.invalidateQueries({
+          queryKey: ["space-media-ingest-jobs", appId],
+        })
+      }
+    },
+    onError: (error, input: { suppressErrorToast?: boolean }) => {
+      const context = principals.get(input)
+      console.error("Failed to upload audio artifact:", error)
+      if (context && authUser()?.uid !== context.user.uid) return
+      if (!input.suppressErrorToast)
+        toast.error(t(msg("Failed to upload audio file")))
+    },
+  }))
+}
+
 export function useUpdateAgentArtifactContent() {
   const t = useT()
   const queryClient = useQueryClient()
@@ -1311,13 +1407,32 @@ export function useDeleteAgentArtifact() {
   const queryClient = useQueryClient()
   const activeKgID = useActiveGraphKgID()
 
+  type Removal = {
+    agentId: string
+    artifactId: string
+    kg?: string
+    retention?: { uid: string; revision: number }
+  }
   const mutation = useMutation(() => ({
-    mutationFn: (input: { agentId: string; artifactId: string; kg?: string }) =>
-      deleteAgentArtifact(
+    mutationFn: async (input: Removal) => {
+      if (input.retention) {
+        await changeRetainedFile(
+          { kg: input.kg ?? "", uid: input.retention.uid },
+          {
+            agentId: input.agentId,
+            id: input.artifactId,
+            revision: input.retention.revision,
+          },
+          "trash"
+        )
+        return
+      }
+      await deleteAgentArtifact(
         input.agentId,
         input.artifactId,
         resolvedArtifactMutationKG(input.kg, activeKgID())
-      ),
+      )
+    },
     onSuccess: (_, input) => {
       const agentId = normalizedAgentId(input.agentId)
       removeArtifactFromListCaches(queryClient, agentId, input.artifactId)
@@ -1327,21 +1442,27 @@ export function useDeleteAgentArtifact() {
       queryClient.invalidateQueries({
         queryKey: agentArtifactKeys.detail(agentId, input.artifactId),
       })
-      toast.success(t(msg("Artifact deleted")))
+      toast.success(
+        input.retention
+          ? t(msg("Moved to Space Trash"))
+          : t(msg("Artifact deleted"))
+      )
     },
-    onError: (error) => {
+    onError: (error, input) => {
       console.error("Failed to delete artifact:", error)
-      toast.error(t(msg("Failed to delete artifact")))
+      toast.error(
+        hasErrorStatus(error, 409)
+          ? input.retention
+            ? t(msg("The file changed. Reopen it before moving it to Trash."))
+            : t(msg("The file changed. Reopen it before deleting it."))
+          : t(msg("Failed to delete artifact"))
+      )
     },
   }))
   return new Proxy(mutation, {
     get(target, property, receiver) {
       if (property !== "mutate") return Reflect.get(target, property, receiver)
-      return async (input: {
-        agentId: string
-        artifactId: string
-        kg?: string
-      }) => {
+      return async (input: Removal) => {
         const scopedInput = {
           ...input,
           kg: resolvedArtifactMutationKG(input.kg, activeKgID()),
@@ -1531,20 +1652,28 @@ export function useGrantShareAccess() {
     mutationFn: (input: {
       shareId: string
       username?: string
+      userId?: string
       groupId?: string
     }) =>
       grantShareAccess(input.shareId, {
         username: input.username,
+        userId: input.userId,
         groupId: input.groupId,
       }),
-    onSuccess: (_, input) => {
-      queryClient.invalidateQueries({
-        queryKey: agentArtifactKeys.shareAccess(input.shareId, authUser()?.uid),
-      })
+    onSuccess: (grant, input) => {
+      const key = agentArtifactKeys.shareAccess(input.shareId, authUser()?.uid)
+      // Show the grant right away; the refetch below confirms it.
+      queryClient.setQueryData<ShareAccessGrant[]>(key, (current) => [
+        ...(current ?? []).filter((entry) => entry.id !== grant.id),
+        grant,
+      ])
+      queryClient.invalidateQueries({ queryKey: key })
     },
     onError: (error) => {
-      console.error("Failed to grant share access:", error)
-      toast.error(t(msg("Failed to update access")))
+      notifyError(error, t, {
+        operation: t(msg("Couldn't share with them")),
+        where: "share-access-grant",
+      })
     },
   }))
 }
@@ -1558,13 +1687,17 @@ export function useRevokeShareAccess() {
     mutationFn: (input: { shareId: string; accessId: string }) =>
       revokeShareAccess(input.shareId, input.accessId),
     onSuccess: (_, input) => {
-      queryClient.invalidateQueries({
-        queryKey: agentArtifactKeys.shareAccess(input.shareId, authUser()?.uid),
-      })
+      const key = agentArtifactKeys.shareAccess(input.shareId, authUser()?.uid)
+      queryClient.setQueryData<ShareAccessGrant[]>(key, (current) =>
+        (current ?? []).filter((entry) => entry.id !== input.accessId)
+      )
+      queryClient.invalidateQueries({ queryKey: key })
     },
     onError: (error) => {
-      console.error("Failed to revoke share access:", error)
-      toast.error(t(msg("Failed to remove friend access")))
+      notifyError(error, t, {
+        operation: t(msg("Couldn't remove their access")),
+        where: "share-access-revoke",
+      })
     },
   }))
 }

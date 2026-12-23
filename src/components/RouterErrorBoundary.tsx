@@ -6,9 +6,9 @@ import { Card } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
 import { msg, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
+import { analyticsErrorType } from "@/lib/analyticsLabels"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import {
-  applyUpdate,
   handleLazyLoadError,
   isOutdatedChunkError,
   recoverFromBrokenBuild,
@@ -44,7 +44,7 @@ function RenderedSignal(props: {
 const CHUNK_RELOAD_GUARD_KEY = "ditto:chunkAutoReloadAt"
 const CHUNK_RELOAD_WINDOW_MS = 15_000
 
-function recentlyAutoReloaded(): boolean {
+export function recentlyAutoReloaded(): boolean {
   try {
     const last = Number(sessionStorage.getItem(CHUNK_RELOAD_GUARD_KEY) || "0")
     return Number.isFinite(last) && Date.now() - last < CHUNK_RELOAD_WINDOW_MS
@@ -59,7 +59,7 @@ function recentlyAutoReloaded(): boolean {
 const UPDATING_STUCK_AFTER_MS = 12_000
 
 /** The strongest repair a person can ask for from a broken page. */
-function reloadLatestBuild() {
+export function reloadLatestBuild() {
   // index.html's guard drops the cached build first, so a reload cannot be
   // answered with the same stale shell again. Drafts are not in Cache Storage.
   if (typeof window.__dittoResetCachedBuild === "function") {
@@ -73,12 +73,20 @@ function reloadLatestBuild() {
 // place (activates the new service worker, or reloads onto the current deploy,
 // keeping the SAME URL so an in-progress OAuth / cursor-mcp flow survives)
 // instead of stranding the user on a dead-end "Something Went Wrong" page.
-export function AppUpdatingScreen(props: { component?: string }) {
+export function AppUpdatingScreen(props: {
+  component?: string
+  class?: string
+  onStuck?: () => void
+}) {
   const t = useT()
   // Which boundary recovered, so router and app-root recoveries are counted
   // apart (the app root catches a missing app-shell chunk).
   const component = props.component ?? "Router"
   const [stuck, setStuck] = createSignal(false)
+  const markStuck = () => {
+    setStuck(true)
+    props.onStuck?.()
+  }
   onSettled(() => {
     // A stale-chunk auto-update is a RECOVERY, not a crash, and it is invisible
     // to the user (a flash, then the app works). Counting it separately is what
@@ -97,15 +105,18 @@ export function AppUpdatingScreen(props: { component?: string }) {
     if (!recoverFromBrokenBuild("stale chunk import failed")) {
       // Out of automatic attempts: say so and offer the button, instead of a
       // spinner that waits for a reload that is never coming.
-      setStuck(true)
+      markStuck()
       return
     }
-    const timer = setTimeout(() => setStuck(true), UPDATING_STUCK_AFTER_MS)
+    const timer = setTimeout(markStuck, UPDATING_STUCK_AFTER_MS)
     return () => clearTimeout(timer)
   })
   return (
     <div
-      class="min-h-screen flex flex-col items-center justify-center gap-4 p-4 bg-background text-center"
+      class={cn(
+        "min-h-screen flex flex-col items-center justify-center gap-4 p-4 bg-background text-center",
+        props.class
+      )}
       data-testid="app-updating-screen"
     >
       <Show
@@ -223,13 +234,9 @@ function AppCrashScreen(props: {
 
   const handleReload = () => {
     track("error", { component, action: "retry" })
-    // A soft reset() just re-runs the same failed import. For a stale-chunk
-    // error pull the new version; otherwise hard-reload the SAME URL (which
-    // preserves query params like an in-progress OAuth flow).
-    if (outdated) {
-      applyUpdate()
-      return
-    }
+    // A repeated chunk failure already exhausted the ordinary update path.
+    // Repair the cached shell on explicit retry, preserving the signup URL.
+    if (outdated) return reloadLatestBuild()
     window.location.reload()
   }
 
@@ -262,17 +269,15 @@ function AppCrashScreen(props: {
   // shape of hole (#2343) and it hid a bug from every dashboard for a month
   // until a user reported it by hand.
   //
-  // `errorId` is the code printed at the bottom of this screen, so a user's
-  // screenshot ties straight back to the event. `outdated` separates a stale
+  // Only the error's class goes to analytics (DITTO-2772): the message and
+  // stack can quote user content, URLs and ids, and the on-screen `errorId`
+  // would tie a user's screenshot to their event. `outdated` separates a stale
   // deploy chunk that got past the auto-update guard from a real fault.
   if (props.reportCrash) {
     track("error", {
       component,
-      error: getErrorMessage(),
-      stack:
-        error instanceof Error ? (error.stack ?? "").substring(0, 500) : "",
+      error_type: analyticsErrorType(error),
       outdated,
-      errorId: errorId(),
     })
   }
 
@@ -291,12 +296,22 @@ function AppCrashScreen(props: {
           {/* Error Title */}
           <div class="space-y-2">
             <h1 class="text-3xl font-bold text-foreground">
-              <T>Something Went Wrong</T>
+              <Show when={outdated} fallback={<T>Something Went Wrong</T>}>
+                <T>Ditto couldn’t finish updating</T>
+              </Show>
             </h1>
             <p class="text-lg text-muted-foreground max-w-md">
-              <T>
-                We encountered a navigation error. Let's get you back on track.
-              </T>
+              <Show
+                when={outdated}
+                fallback={
+                  <T>
+                    We encountered a navigation error. Let's get you back on
+                    track.
+                  </T>
+                }
+              >
+                <T>Reload to get the latest version. Ditto kept your drafts.</T>
+              </Show>
             </p>
           </div>
 
@@ -333,8 +348,11 @@ function AppCrashScreen(props: {
           <div class="flex flex-col sm:flex-row gap-3 w-full max-w-md">
             <Button
               onClick={handleGoHome}
+              variant={outdated ? "outline" : "default"}
               class={cn(
-                "flex-1 gap-2 bg-primary/90 hover:bg-primary text-primary-foreground",
+                "flex-1 gap-2",
+                !outdated &&
+                  "bg-primary/90 hover:bg-primary text-primary-foreground",
                 "transition-all duration-200 hover:shadow-[0_0_15px_rgba(29,78,216,0.3)]",
                 "active:scale-[0.98] cursor-pointer"
               )}
@@ -345,14 +363,17 @@ function AppCrashScreen(props: {
 
             <Button
               onClick={handleReload}
-              variant="outline"
+              variant={outdated ? "default" : "outline"}
               class={cn(
-                "flex-1 gap-2 border-border/60 hover:bg-muted/60",
+                "flex-1 gap-2",
+                outdated ? "order-first" : "border-border/60 hover:bg-muted/60",
                 "transition-all duration-200 active:scale-[0.98] cursor-pointer"
               )}
             >
               <AlertTriangle class="h-4 w-4" />
-              <T>Retry</T>
+              <Show when={outdated} fallback={<T>Retry</T>}>
+                <T>Reload Ditto</T>
+              </Show>
             </Button>
           </div>
 

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Refine the memory indicator animation",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep the memory indicator moving smoothly",
+          "description": "We refined the memory indicator’s animation to preserve its motion while reducing unnecessary work when it’s idle."
+        }
+      ]
+    }
+  ]
+}

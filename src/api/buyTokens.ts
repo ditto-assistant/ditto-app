@@ -1,12 +1,15 @@
 import { isNativePlatform } from "@/lib/platform"
+import { shareableAppOrigin } from "@/lib/spaceLink"
 import { z } from "zod"
 import { HttpsUrlSchema } from "@/api/httpsUrl"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
 /**
- * Minimum one-time token (credit) top-up amount in whole USD.
+ * Minimum and maximum one-time token (credit) top-up amounts in whole USD,
+ * matching backend minimumTokenCheckoutUSD and maximumCreditTopUpUSD.
  */
-export const MIN_TOKEN_TOPUP_USD = 25
+export const MIN_TOKEN_TOPUP_USD = 5
+export const MAX_TOKEN_TOPUP_USD = 999_999
 export const DEFAULT_TOKEN_TOPUP_USD = MIN_TOKEN_TOPUP_USD
 
 export function normalizeTokenTopUpUsd(usd: number): number {
@@ -20,11 +23,36 @@ export function normalizeTokenTopUpUsd(usd: number): number {
       `Enter a whole-dollar amount of at least $${MIN_TOKEN_TOPUP_USD}.`
     )
   }
+  if (usd > MAX_TOKEN_TOPUP_USD) {
+    throw new Error(
+      `Enter a whole-dollar amount of at most $${MAX_TOKEN_TOPUP_USD.toLocaleString("en-US")}.`
+    )
+  }
   return usd
 }
 
 export function estimateTokenTopUpTokens(usd: number): number {
   return normalizeTokenTopUpUsd(usd) * 1_000_000_000
+}
+
+/**
+ * Stripe payment processing fee charged on one-time web credit checkouts
+ * (2.9% + $0.30 card fee plus $0.50 Stripe Automatic Tax fee, grossed up so
+ * face-value credit purchases match backend CreditCheckoutProcessingFeeCents).
+ */
+export function estimateCreditProcessingFeeCents(usd: number): number {
+  const normalizedUsd = normalizeTokenTopUpUsd(usd)
+  const creditCents = normalizedUsd * 100
+  const numerator = creditCents + 80
+  const totalCents =
+    Math.floor(numerator / 971) * 1000 +
+    Math.floor(((numerator % 971) * 1000 + 970) / 971)
+  return totalCents - creditCents
+}
+
+export function estimateCreditCheckoutTotalCents(usd: number): number {
+  const normalizedUsd = normalizeTokenTopUpUsd(usd)
+  return normalizedUsd * 100 + estimateCreditProcessingFeeCents(normalizedUsd)
 }
 
 /** Web funding is quoted by the backend; native products retain RevenueCat. */
@@ -50,7 +78,7 @@ export async function startTokenCheckout(
       method: "POST",
       body: {
         amountCents: normalizedUsd * 100,
-        returnUrl: `${window.location.origin}/settings/usage?tokenSuccess=true`,
+        returnUrl: `${shareableAppOrigin()}/settings/usage?tokenSuccess=true`,
       },
     }
   )
@@ -71,7 +99,7 @@ export function setupCreditFunding(companyId?: string) {
         `/api/v5/users/${encodeURIComponent(userId)}/billing/funding/setup`
   return fetchDittoAPIOrThrow(url, z.object({ url: HttpsUrlSchema }), {
     method: "POST",
-    body: { returnUrl: `${window.location.origin}/settings/usage` },
+    body: { returnUrl: `${shareableAppOrigin()}/settings/usage` },
   }).then((result) => {
     if (new URL(result.url).protocol !== "https:")
       throw new Error("The funding setup URL is unavailable")

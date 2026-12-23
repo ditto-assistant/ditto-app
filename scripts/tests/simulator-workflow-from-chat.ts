@@ -2150,8 +2150,8 @@ async function failedRun(
 
 /**
  * Suggested workflows: opening a draft doesn't use the suggestion up (it is
- * accepted when the workflow is created), a deleted source chat says so, the
- * starter prompt can be closed for good, and the flag hides all of it.
+ * accepted when the workflow is created), a deleted source chat says so, and
+ * the flag hides all of it.
  */
 async function recommendations(
   viewport: { width: number; height: number },
@@ -2179,46 +2179,6 @@ async function recommendations(
   await page.waitForFunction(() => !!window.__dittoSimulator, undefined, {
     timeout: 30_000,
   })
-
-  // The empty chat's starter, with a small × that closes it for good.
-  const starter = page.locator("[data-workflow-starter]")
-  // Boot settles on a thread; ask for a new chat once it has.
-  const newChat = async () => {
-    await page.waitForTimeout(1_500)
-    await page.evaluate(() =>
-      (
-        window.__dittoSimulator as unknown as { openNewChat: () => void }
-      ).openNewChat()
-    )
-    await page.waitForTimeout(500)
-    if (
-      viewport.width >= 768 &&
-      !(await page.locator(".chat-starters").count())
-    )
-      await page.keyboard.press("Alt+n")
-    await page.locator(".chat-starters").waitFor({ timeout: 20_000 })
-  }
-  await newChat()
-  await starter.waitFor({ timeout: 20_000 })
-  const dismiss = page.locator("[data-workflow-starter-dismiss]")
-  const box = await dismiss.boundingBox()
-  assert(
-    box && box.width >= 40 && box.height >= 40,
-    `${label}: the × is a full-size target (${JSON.stringify(box)})`
-  )
-  await starter.scrollIntoViewIfNeeded()
-  await shot(page, `${label}-01-starter`)
-  await dismiss.click()
-  await starter.waitFor({ state: "detached", timeout: 5_000 })
-  // Three everyday starters again, and it stays closed after a reload.
-  assert.equal(await page.locator(".chat-starters > button").count(), 3)
-  await page.reload({ waitUntil: "domcontentloaded" })
-  await page.waitForFunction(() => !!window.__dittoSimulator, undefined, {
-    timeout: 30_000,
-  })
-  await newChat()
-  await page.waitForTimeout(1_500)
-  assert.equal(await starter.count(), 0, `${label}: the starter stays closed`)
 
   // Workflows: Create opens the review; cancelling leaves the suggestion.
   await simCall(page, "openSettingsTab", "workflows")

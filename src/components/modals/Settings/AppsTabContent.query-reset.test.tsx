@@ -7,7 +7,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { For, Loading } from "solid-js"
+import { createSignal, flush, For, Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 type Deferred<T> = { promise: Promise<T>; resolve: (value: T) => void }
@@ -19,7 +19,6 @@ function deferred<T>(): Deferred<T> {
 
 const state = vi.hoisted(() => ({
   pending: undefined as Deferred<unknown> | undefined,
-  chatEnabled: false,
   retryChatLists: vi.fn(),
   githubNeedsAuth: false,
   googleStatusError: false,
@@ -27,6 +26,12 @@ const state = vi.hoisted(() => ({
   reconnectGitHub: vi.fn(),
   officialMcpError: false,
   retryOfficialMcp: vi.fn(),
+  officialMcpServers: [] as unknown[],
+  // Reactive overrides, for tests where the list or its state changes.
+  officialMcpServersNow: undefined as (() => unknown[]) | undefined,
+  officialMcpErrorNow: undefined as (() => boolean) | undefined,
+  officialMcpRefreshing: undefined as (() => boolean) | undefined,
+  connectOfficialMcp: vi.fn(),
   fetch: vi.fn<(url: string) => Promise<unknown>>(),
 }))
 
@@ -69,35 +74,44 @@ vi.mock("@/components/apps/AppCatalog", () => ({
     </>
   ),
 }))
-vi.mock("@/components/apps/useOfficialMcpApps", () => ({
-  useOfficialMcpApps: () => ({
-    apps: () => [
-      {
-        slug: "mcp-granola",
-        name: "Granola",
-        description: "",
-        categories: ["Productivity"],
-        connected: false,
-        status: "available",
-        onManage: vi.fn(),
-      },
-    ],
-    isError: () => state.officialMcpError,
-    isPending: () => false,
-    retry: state.retryOfficialMcp,
-    skillsReview: () => undefined,
-    closeSkillsReview: () => {},
-  }),
-}))
-vi.mock("@/components/modals/Settings/AppSpendingGrants", () => ({
-  default: () => null,
-}))
-vi.mock("@/components/modals/Settings/AppDataSharing", () => ({
-  default: () => null,
-}))
-vi.mock("@/components/modals/Settings/CrossAppInterop", () => ({
-  default: () => null,
-}))
+vi.mock("@/components/apps/useOfficialMcpApps", async () => {
+  const { FIXTURE_CONNECTORS } =
+    await import("@/components/connectors/brandedConnectorsFixture")
+  const granola = FIXTURE_CONNECTORS.find((each) => each.id === "granola")!
+  return {
+    useOfficialMcpApps: (options: { onManage: (app: unknown) => void }) => ({
+      apps: () => [
+        {
+          slug: "mcp-granola",
+          name: "Granola",
+          description: "",
+          categories: ["Productivity"],
+          connected: false,
+          status: "available",
+          onManage: () => options.onManage(granola),
+        },
+      ],
+      catalog: () => [granola],
+      serversFor: () =>
+        state.officialMcpServersNow?.() ?? state.officialMcpServers,
+      refreshing: () => state.officialMcpRefreshing?.() ?? false,
+      status: () => "attention",
+      connecting: () => false,
+      busy: () => false,
+      connect: state.connectOfficialMcp,
+      setEnabled: vi.fn(),
+      disconnect: vi.fn(),
+      isError: () => state.officialMcpErrorNow?.() ?? state.officialMcpError,
+      isPending: () => false,
+      retry: state.retryOfficialMcp,
+      keyEntry: () => undefined,
+      closeKeyEntry: vi.fn(),
+      submitKey: vi.fn(),
+      skillsReview: () => undefined,
+      closeSkillsReview: () => {},
+    }),
+  }
+})
 vi.mock("@/components/modals/Settings/GitHubLinkedAccounts", () => ({
   GitHubLinkedAccounts: () => null,
 }))
@@ -175,6 +189,16 @@ vi.mock("@/hooks/useDiscord", () => ({
     error: null,
   }),
 }))
+vi.mock("@/hooks/useBittensorDiscord", () => ({
+  useBittensorDiscordConnections: () => ({
+    isSuccess: true,
+    isError: false,
+    isPending: false,
+    data: { connections: [] },
+    error: null,
+    refetch: vi.fn(),
+  }),
+}))
 vi.mock("@/hooks/useFeatures", () => ({
   useFeatures: () => ({
     isSuccess: true,
@@ -182,8 +206,7 @@ vi.mock("@/hooks/useFeatures", () => ({
     error: null,
     refetch: vi.fn(),
   }),
-  useFeature: (key: string) => () =>
-    key === "chat_connectors" && state.chatEnabled,
+  useFeature: () => () => false,
 }))
 vi.mock("@/hooks/useAppStore", () => ({
   useMyAppInvites: () => ({
@@ -193,13 +216,6 @@ vi.mock("@/hooks/useAppStore", () => ({
   }),
   useAcceptAppInvite: () => ({ isPending: false, mutate: vi.fn() }),
   useStoreApps: () => ({ isSuccess: true, data: { apps: [] }, error: null }),
-}))
-vi.mock("@/hooks/useCodeModePreference", () => ({
-  useCodeModePreference: () => ({
-    codeMode: () => false,
-    setCodeMode: vi.fn(),
-    isPending: () => false,
-  }),
 }))
 // V2-only surfaces the Apps tab mounts unconditionally.
 vi.mock("./useChatApps", () => ({
@@ -238,6 +254,7 @@ vi.mock("@/hooks/useGitHubToolPreferences", () => ({
 }))
 
 import AppsTabContent from "./AppsTabContent"
+import { requestConnectorManager } from "@/components/apps/connectorManagerRequest"
 
 const google = {
   isConnected: true,
@@ -260,7 +277,6 @@ const google = {
 beforeEach(() => {
   state.officialMcpError = false
   state.retryOfficialMcp.mockClear()
-  state.chatEnabled = false
   state.retryChatLists.mockClear()
   state.pending = undefined
   state.githubNeedsAuth = false
@@ -274,27 +290,30 @@ beforeEach(() => {
       : Promise.reject(new Error(`Unexpected request ${url}`))
   )
 })
-afterEach(() => cleanup())
+afterEach(() => {
+  cleanup()
+  state.officialMcpServers = []
+  state.officialMcpServersNow = undefined
+  state.officialMcpErrorNow = undefined
+  state.officialMcpRefreshing = undefined
+  state.connectOfficialMcp.mockReset()
+})
 
 describe("Linked connector retries", () => {
-  it.each([false, true])(
-    "respects chat connector access when enabled=%s",
-    async (enabled) => {
-      state.chatEnabled = enabled
-      const client = new QueryClient({
-        defaultOptions: { queries: { retry: false } },
-      })
-      render(() => (
-        <QueryClientProvider client={client}>
-          <AppsTabContent />
-        </QueryClientProvider>
-      ))
-      await fireEvent.click(
-        screen.getByRole("button", { name: "Retry linked connector" })
-      )
-      expect(state.retryChatLists).toHaveBeenCalledTimes(enabled ? 1 : 0)
-    }
-  )
+  it("retries the chat-app lists with no feature flags", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <AppsTabContent />
+      </QueryClientProvider>
+    ))
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Retry linked connector" })
+    )
+    expect(state.retryChatLists).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe("Official MCP apps", () => {
@@ -311,6 +330,132 @@ describe("Official MCP apps", () => {
     expect(granola.dataset.status).toBe("available")
   })
 
+  it("opens a branded app's own manager on Connectors", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <AppsTabContent />
+      </QueryClientProvider>
+    ))
+    await fireEvent.click(screen.getByRole("button", { name: "Open Granola" }))
+    const dialog = await screen.findByRole("dialog")
+    expect(dialog).toHaveTextContent("Granola")
+    expect(
+      screen.getByRole("button", { name: "Connect Granola" })
+    ).toBeInTheDocument()
+  })
+
+  it("takes another page's request for a connector's manager, with the sign-in it started", async () => {
+    const server = {
+      id: "srv-granola",
+      name: "Granola",
+      config: { url: "https://mcp.granola.ai/mcp", auth_type: "oauth" },
+      enabled: true,
+      oauth_status: "expired",
+    }
+    state.officialMcpServers = [server]
+    const popup = { close: vi.fn() } as unknown as Window
+    requestConnectorManager({
+      connectorId: "granola",
+      serverId: "srv-granola",
+      popup,
+    })
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <AppsTabContent />
+      </QueryClientProvider>
+    ))
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Granola")
+    expect(state.connectOfficialMcp).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "granola" }),
+      { server, popup }
+    )
+  })
+
+  const granolaServer = {
+    id: "srv-granola",
+    name: "Granola",
+    config: { url: "https://mcp.granola.ai/mcp", auth_type: "oauth" },
+    enabled: true,
+    oauth_status: "expired",
+  }
+  const renderApps = () =>
+    render(() => (
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <AppsTabContent />
+      </QueryClientProvider>
+    ))
+
+  it("keeps a connector request through a failed load and takes it after the retry", async () => {
+    const [failed, setFailed] = createSignal(true)
+    state.officialMcpErrorNow = failed
+    state.officialMcpServers = [granolaServer]
+    const popup = { close: vi.fn() } as unknown as Window
+    requestConnectorManager({
+      connectorId: "granola",
+      serverId: "srv-granola",
+      popup,
+    })
+    renderApps()
+    flush()
+    expect(state.connectOfficialMcp).not.toHaveBeenCalled()
+    expect(popup.close).not.toHaveBeenCalled()
+    setFailed(false)
+    await waitFor(() =>
+      expect(state.connectOfficialMcp).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "granola" }),
+        { server: granolaServer, popup }
+      )
+    )
+  })
+
+  it("waits for a refreshing list to show the requested server before signing in", async () => {
+    const [servers, setServers] = createSignal<unknown[]>([])
+    const [refreshing, setRefreshing] = createSignal(true)
+    state.officialMcpServersNow = servers
+    state.officialMcpRefreshing = refreshing
+    const popup = { close: vi.fn() } as unknown as Window
+    requestConnectorManager({
+      connectorId: "granola",
+      serverId: "srv-granola",
+      popup,
+    })
+    renderApps()
+    flush()
+    expect(popup.close).not.toHaveBeenCalled()
+    setServers([granolaServer])
+    setRefreshing(false)
+    await waitFor(() =>
+      expect(state.connectOfficialMcp).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "granola" }),
+        { server: granolaServer, popup }
+      )
+    )
+    expect(popup.close).not.toHaveBeenCalled()
+  })
+
+  it("closes the window when a settled list does not have the requested server", () => {
+    const popup = { close: vi.fn() } as unknown as Window
+    requestConnectorManager({
+      connectorId: "granola",
+      serverId: "gone",
+      popup,
+    })
+    renderApps()
+    flush()
+    expect(popup.close).toHaveBeenCalled()
+    expect(state.connectOfficialMcp).not.toHaveBeenCalled()
+  })
+
   it("says when the MCP server list could not load and retries it", async () => {
     state.officialMcpError = true
     const client = new QueryClient({
@@ -325,6 +470,7 @@ describe("Official MCP apps", () => {
     expect(banner.textContent).toContain("couldn't be refreshed")
     await fireEvent.click(screen.getByRole("button", { name: "Try again" }))
     expect(state.retryOfficialMcp).toHaveBeenCalledOnce()
+    expect(state.retryChatLists).not.toHaveBeenCalled()
     await fireEvent.click(
       screen.getByRole("button", { name: "Retry linked connector" })
     )
@@ -358,6 +504,30 @@ describe("GitHub access recovery", () => {
 })
 
 describe("Apps native Google manager query reset", () => {
+  it("shows granted YouTube Analytics independently from Google Workspace", async () => {
+    state.fetch.mockResolvedValue({
+      ...google,
+      youtubeAvailable: true,
+      accounts: google.accounts.map((a) => ({ ...a, youtubeAnalytics: true })),
+    })
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <AppsTabContent />
+      </QueryClientProvider>
+    ))
+    const row = await screen.findByRole("button", {
+      name: "Open YouTube Analytics",
+    })
+    expect(row).toHaveAttribute("data-connected", "true")
+    await fireEvent.click(row)
+    expect(await screen.findByText("work@example.com")).toBeInTheDocument()
+    expect(
+      await screen.findByRole("button", { name: "Manage Google accounts" })
+    ).toBeInTheDocument()
+  })
   it("excludes only the catalog services actually covered by native accounts", async () => {
     state.workspaceConnected = ["googledocs", "googlesheets"]
     const client = new QueryClient({

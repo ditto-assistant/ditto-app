@@ -1,5 +1,5 @@
 import { render, screen } from "@solidjs/testing-library"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import PageLoader from "./PageLoader"
 
 describe("PageLoader", () => {
@@ -18,4 +18,20 @@ describe("PageLoader", () => {
       screen.getByRole("status", { name: "Loading your workspace…" })
     ).toBeInTheDocument()
   })
+})
+
+it("offers an explicit reload only for a slow initial boot", async () => {
+  vi.useFakeTimers()
+  try {
+    const { unmount } = render(() => <PageLoader boot />)
+    expect(screen.queryByRole("button", { name: "Reload app" })).toBeNull()
+    await vi.advanceTimersByTimeAsync(12001)
+    expect(screen.getByRole("button", { name: "Reload app" })).toBeVisible()
+    unmount()
+    render(() => <PageLoader />)
+    await vi.advanceTimersByTimeAsync(12001)
+    expect(screen.queryByRole("button", { name: "Reload app" })).toBeNull()
+  } finally {
+    vi.useRealTimers()
+  }
 })

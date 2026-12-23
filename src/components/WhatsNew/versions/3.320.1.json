@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep signup details through consent",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Preserve campaign attribution when storage is unavailable",
+          "description": "Signup now retains the first campaign details through the consent step, even when your browser blocks storage or the device clock shifts slightly."
+        }
+      ]
+    }
+  ]
+}

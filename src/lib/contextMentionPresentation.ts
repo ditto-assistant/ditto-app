@@ -6,7 +6,12 @@ import discordIcon from "@/components/connectors/brand-icons/discord.svg?raw"
 import slackIcon from "@/components/connectors/brand-icons/slack.svg?raw"
 import telegramIcon from "@/components/connectors/brand-icons/telegram.svg?raw"
 import whatsappIcon from "@/components/connectors/brand-icons/whatsapp.svg?raw"
+import xIcon from "@/components/connectors/brand-icons/x.svg?raw"
 import { resolveShareURL } from "@/lib/apiBase"
+import {
+  brandedConnectorForMcpMention,
+  brandedConnectorLogoURL,
+} from "@/lib/brandedConnectors"
 import {
   memoryMentionPattern,
   memoryMentionTokenSource,
@@ -24,6 +29,9 @@ export type ContextMentionKind =
   | "artifact"
   | "memory"
   | "workflow"
+  | "agent"
+  | "user"
+  | "space"
 
 export interface ContextMentionDisplay {
   kind: ContextMentionKind
@@ -40,6 +48,12 @@ const memoryIcon = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stro
 const genericAppIcon = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg>`
 const workflowIcon = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="8" x="3" y="3" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect width="8" height="8" x="13" y="13" rx="2"/></svg>`
 const serverIcon = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/><path d="M6 6h.01M6 18h.01"/></svg>`
+const agentIcon = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2M20 14h2M15 13v2M9 13v2"/></svg>`
+const userIcon = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`
+const spaceIcon = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg>`
+
+const logoMarkup = (url: string) =>
+  `<img src="${url.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;")}" alt="" aria-hidden="true" />`
 
 const appLabels: Record<string, string> = {
   composio: "Composio",
@@ -65,6 +79,8 @@ const appLabels: Record<string, string> = {
   supabase: "Supabase",
   telegram: "Telegram",
   whatsapp: "WhatsApp",
+  // X connected in Ditto Desktop (LOCAL_X_MENTION_ID).
+  "x-local": "X",
 }
 
 const appIcons: Record<string, string> = {
@@ -86,6 +102,7 @@ const appIcons: Record<string, string> = {
   slack: slackIcon,
   telegram: telegramIcon,
   whatsapp: whatsappIcon,
+  "x-local": xIcon,
 }
 
 export const humanizeContextMention = (value: string) =>
@@ -116,6 +133,44 @@ export const resolveContextMentionDisplay = (
   id: string,
   label?: string
 ): ContextMentionDisplay => {
+  if (kind === "agent") {
+    const slugPart = id.includes("--") ? id.slice(0, id.indexOf("--")) : id
+    const cleanName = (
+      label ||
+      humanizeContextMention(slugPart) ||
+      "Agent"
+    ).replace(/^@/, "")
+    return {
+      kind,
+      id,
+      label: `@${cleanName}`,
+      accessibleLabel: `Agent: ${cleanName}`,
+      iconMarkup: agentIcon,
+    }
+  }
+  if (kind === "user") {
+    const slugPart = id.includes("--") ? id.slice(0, id.indexOf("--")) : id
+    const cleanHandle = (label || slugPart || "User").replace(/^@/, "")
+    const displayLabel = `@${cleanHandle}`
+    return {
+      kind,
+      id,
+      label: displayLabel,
+      accessibleLabel: `Person: ${displayLabel}`,
+      iconMarkup: userIcon,
+    }
+  }
+  if (kind === "space") {
+    const cleanAlias = (label || id || "Space").replace(/^@/, "")
+    const displayLabel = `@${cleanAlias}`
+    return {
+      kind,
+      id,
+      label: displayLabel,
+      accessibleLabel: `Space: ${displayLabel}`,
+      iconMarkup: spaceIcon,
+    }
+  }
   if (kind === "artifact") {
     const displayLabel =
       label || id.replace(/--[0-9a-f-]{36}$/i, "").replaceAll("-", " ")
@@ -161,6 +216,19 @@ export const resolveContextMentionDisplay = (
     }
   }
   if (kind === "mcp_server") {
+    // A branded connector's server reads as its app, not as an MCP server.
+    const connector = brandedConnectorForMcpMention(id)
+    if (connector) {
+      const displayLabel = label || connector.name
+      const logo = brandedConnectorLogoURL(connector)
+      return {
+        kind,
+        id,
+        label: displayLabel,
+        accessibleLabel: `App: ${displayLabel}`,
+        iconMarkup: logo ? logoMarkup(logo) : genericAppIcon,
+      }
+    }
     const displayLabel = label || humanizeContextMention(id)
     return {
       kind,
@@ -182,8 +250,16 @@ export const resolveContextMentionDisplay = (
   }
 }
 
+// Agent/user IDs may contain internal dots, colons, slashes, or `+`
+// (e.g. `main:app_123`, `team+ops`), so allow those only within or between
+// word/hyphen segments — never trailing punctuation like `@user:alice--u-42.`
+// or `@agent:main--main: quick question` — and keep legacy kinds (`app`,
+// `mcp`, `file`, `workflow`) strictly colon/slash-free.
+const entityMentionSegmentPattern = "[\\w+-]+(?:\\.[\\w+-]+)*"
+const entityMentionSlugPattern = `${entityMentionSegmentPattern}(?:[:/]${entityMentionSegmentPattern})*`
+
 export const serializedContextMentionPattern = new RegExp(
-  `@repo:([\\w.-]+\\/[\\w.-]+)|@(app|mcp|file|workflow):([\\w.-]+)|${memoryMentionPattern.source}`,
+  `@repo:([\\w.-]+\\/[\\w.-]+)|@(app|mcp|file|workflow):([\\w.-]+)|@(agent|user|space):(${entityMentionSlugPattern})|${memoryMentionPattern.source}`,
   "g"
 )
 
@@ -195,15 +271,17 @@ const markdownCodePattern =
 export const decorateContextMentionsForMarkdown = (markdown: string) =>
   markdown.replace(
     new RegExp(
-      `(${markdownCodePattern})|(?:^|\\s)(?:@(?:repo:)?([\\w.-]+\\/[\\w.-]+)|@(app|mcp|file|workflow):([\\w.-]+)|${memoryMentionTokenSource})`,
+      `(${markdownCodePattern})|(?:^|\\s)(?:@(?:repo:)?([\\w.-]+\\/[\\w.-]+)|@(app|mcp|file|workflow):([\\w.-]+)|@(agent|user|space):(${entityMentionSlugPattern})|${memoryMentionTokenSource})`,
       "g"
     ),
     (
       match,
       code: string | undefined,
       repo: string | undefined,
-      integrationKind: string,
-      slug: string,
+      integrationKind: string | undefined,
+      integrationSlug: string | undefined,
+      entityKind: string | undefined,
+      entitySlug: string | undefined,
       memoryShareId: string | undefined
     ) => {
       if (code) return code
@@ -211,6 +289,10 @@ export const decorateContextMentionsForMarkdown = (markdown: string) =>
       if (repo) return `${prefix}[${repo}](ditto-context://github_repo/${repo})`
       if (memoryShareId)
         return `${prefix}[Memory](ditto-context://memory/${memoryShareId})`
+      if (entityKind && entitySlug) {
+        return `${prefix}[${entitySlug}](ditto-context://${entityKind}/${entitySlug})`
+      }
+      const slug = integrationSlug ?? ""
       const kind =
         integrationKind === "file"
           ? "artifact"

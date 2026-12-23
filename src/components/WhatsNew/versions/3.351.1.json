@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Follow chat activity more clearly",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep activity indicators with their messages",
+          "description": "Activity groups now stay aligned with the corresponding chat timeline rows, making conversation updates easier to follow."
+        }
+      ]
+    }
+  ]
+}

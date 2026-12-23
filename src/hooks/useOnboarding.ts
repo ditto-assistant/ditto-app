@@ -1,3 +1,5 @@
+import { useAuth } from "@/hooks/useAuth"
+import { withCachedQueryData } from "@/lib/untrackedQueryData"
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import type { Accessor } from "solid-js"
 import {
@@ -15,7 +17,8 @@ export const onboardingJourneyKey = (id: string) => ["onboarding-journey", id]
 export const onboardingJourneysKey = ["onboarding-journeys"]
 
 export function useOnboardingJourneys() {
-  return useDittoQuery({
+  const { user } = useAuth()
+  const query = useDittoQuery({
     queryKey: onboardingJourneysKey,
     url: "/api/v5/onboarding/journeys",
     schema: OnboardingJourneysSchema,
@@ -23,6 +26,11 @@ export function useOnboardingJourneys() {
     refetchOnWindowFocus: true,
     retry: false,
   })
+  // The pending setup list stays in the sidebar while a chat opens.
+  return withCachedQueryData(query, () => [
+    ...onboardingJourneysKey,
+    user()?.uid,
+  ])
 }
 
 export function useOnboardingJourney(id: Accessor<string>) {

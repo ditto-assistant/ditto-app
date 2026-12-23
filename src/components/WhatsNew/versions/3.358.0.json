@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose when desktop updates install",
+      "features": [
+        {
+          "type": "new",
+          "title": "Install updates when you’re idle",
+          "description": "Opt in to updates from Browser settings and Ditto will install them when you’re idle. Ditto shows what’s currently blocking an update so you can tell when it’s ready to install."
+        }
+      ]
+    }
+  ]
+}

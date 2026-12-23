@@ -1,4 +1,5 @@
 import { isDesktopApp } from "@/lib/platform"
+import { installImageRetry } from "@/lib/retryBrokenImages"
 import { initUpdateService } from "@/lib/updateService"
 
 interface UpdateBootstrapOptions {
@@ -30,6 +31,10 @@ export function bootstrapUpdateService({
     })
     return
   }
+
+  // Not deferred: another window's update can drop this window's images before
+  // the idle callback below runs (src/lib/retryBrokenImages.ts).
+  installImageRetry()
 
   // Use requestIdleCallback to defer until browser is idle.
   // Falls back to setTimeout for browsers without requestIdleCallback.

@@ -7,6 +7,7 @@
  * into. Put "sk-" in a template's name or description to see the secret
  * refusal.
  */
+import { isShareMemoryScenario } from "../scenarios/shareMemory"
 import { failure, reply, route, type SimulatorRoute } from "./router"
 import { newApp } from "./workspaceGraphRoutes"
 import {
@@ -346,7 +347,10 @@ function summary(template: SimTemplate) {
     description: template.description,
     visibility: template.visibility,
     companyId: template.companyId,
-    companyName: company?.name ?? "",
+    // The share-memory demo video shows this list; keep it to fictional names.
+    companyName: isShareMemoryScenario()
+      ? "Northstar Labs"
+      : (company?.name ?? ""),
     latestVersion: template.latestVersion,
     canManage,
     ...(canManage && source

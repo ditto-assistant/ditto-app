@@ -42,3 +42,7 @@ the white "HighLevel" lettering, which is drawn for a dark header. Only the
 `viewBox` is new: it squares and centres the mark for a catalog tile. The
 result matches the arrows in HighLevel's own favicon. No provider endorsement
 is implied.
+
+Branded connectors' logos (Leadpoet and every partner after it) are served by
+the backend from `pkg/mcp/connectors/logos`, with their sources recorded
+there. They are not bundled here.

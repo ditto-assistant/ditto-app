@@ -1,5 +1,6 @@
 /**
- * Injectable endpoint overrides for the simulator.
+ * Injectable endpoint overrides for the simulator, backed by the shared
+ * `@heyditto/sim-runtime` registry.
  *
  * The simulator is a scenario runner: by default every handled endpoint returns
  * its success-scenario payload. Overrides let a test force any endpoint to
@@ -12,66 +13,26 @@
  * otherwise fall through to the network.
  */
 
-import { FaultLayer, type Override, Rng } from "@omniaura/scenario-sim"
+import {
+  createOverrideRegistry,
+  type SimOverride,
+  type SimOverrideMatcher,
+} from "@heyditto/sim-runtime/overrides"
 
-export interface SimulatorOverride {
-  /**
-   * HTTP status to return. `>= 400` surfaces to the app as a `DittoHTTPError`
-   * (so `query.isError` fires); `204` resolves with no body.
-   */
-  status: number
-  /**
-   * Response body. For `>= 400` it becomes the error payload; for `2xx` it must
-   * satisfy the endpoint's Zod schema. Omit for `204`.
-   */
-  body?: unknown
-  /** Restrict to a single HTTP method (e.g. `"GET"`). Omit to match any method. */
-  method?: string
-  /**
-   * Auto-expire the override after N matches — e.g. `times: 1` fails the next
-   * request once, then the endpoint recovers to its normal behavior. Useful for
-   * exercising transient-failure / retry paths. Omit for a sticky override.
-   */
-  times?: number
-  /**
-   * Hold the simulated response pending before resolving it. Useful for making
-   * Solid Query pending/layout states deterministic in stability tests.
-   */
-  delayMs?: number
-}
+/**
+ * `status >= 400` surfaces to the app as a `DittoHTTPError` (so
+ * `query.isError` fires); `204` resolves with no body. A `2xx` body must
+ * satisfy the endpoint's Zod schema.
+ */
+export type SimulatorOverride = SimOverride
 
 /** A path matcher: a substring (matched with `path.includes`) or a `RegExp`. */
-export type SimulatorOverrideMatcher = string | RegExp
+export type SimulatorOverrideMatcher = SimOverrideMatcher
 
-const PERSISTED_OVERRIDES_KEY = "ditto-simulator-endpoint-overrides"
-
-// Most-recently-set entries are unshifted to the front, so a later override
-// wins over an earlier overlapping one.
-const faults = new FaultLayer(new Rng("ditto-endpoint-overrides"))
-let hydratedPersistedOverrides = false
-
-const matcherKey = (matcher: SimulatorOverrideMatcher): string =>
-  matcher instanceof RegExp
-    ? `re:${matcher.source}:${matcher.flags}`
-    : `str:${matcher}`
-
-const legacyOverride = (entry: Override): SimulatorOverride => ({
-  status: entry.status ?? 500,
-  ...(entry.body === undefined ? {} : { body: entry.body }),
-  ...(entry.method === undefined ? {} : { method: entry.method }),
-  ...(entry.times === undefined ? {} : { times: entry.times }),
-  ...(entry.delayMs === undefined ? {} : { delayMs: entry.delayMs }),
+/** The registry `window.__dittoSim.override()` and every mock share. */
+export const simulatorOverrides = createOverrideRegistry({
+  persistKey: "ditto-simulator-endpoint-overrides",
 })
-
-const sharedMatcher = (matcher: SimulatorOverrideMatcher) =>
-  matcher instanceof RegExp
-    ? { regex: matcher.source, flags: matcher.flags }
-    : matcher
-
-const sharedMatcherKey = (matcher: Override["matcher"]) =>
-  typeof matcher === "string"
-    ? matcherKey(matcher)
-    : matcherKey(new RegExp(matcher.regex, matcher.flags))
 
 /**
  * Register (or replace) an override. An existing override with the same matcher
@@ -81,22 +42,19 @@ export function setSimulatorOverride(
   matcher: SimulatorOverrideMatcher,
   override: SimulatorOverride
 ): void {
-  clearSimulatorOverride(matcher)
-  faults.setOverride({ matcher: sharedMatcher(matcher), ...override })
+  simulatorOverrides.set(matcher, override)
 }
 
 /** Remove a specific override (matched by its matcher's identity). */
 export function clearSimulatorOverride(
   matcher: SimulatorOverrideMatcher
 ): void {
-  const key = matcherKey(matcher)
-  for (const entry of faults.listOverrides())
-    if (sharedMatcherKey(entry.matcher) === key) faults.clearOverride(entry.id)
+  simulatorOverrides.clear(matcher)
 }
 
 /** Remove every active override (reset to the pure success scenario). */
 export function clearSimulatorOverrides(): void {
-  faults.clearOverrides()
+  simulatorOverrides.clearAll()
 }
 
 /** Snapshot of active overrides — handy for asserting state from a test. */
@@ -105,39 +63,7 @@ export function listSimulatorOverrides(): Array<{
   override: SimulatorOverride
   remaining: number
 }> {
-  return faults.listOverrides().map((e) => ({
-    matcher: sharedMatcherKey(e.matcher),
-    override: legacyOverride(e),
-    remaining: e.remaining,
-  }))
-}
-
-function hydratePersistedOverrides(): void {
-  if (hydratedPersistedOverrides) return
-  hydratedPersistedOverrides = true
-
-  if (typeof window === "undefined") return
-
-  try {
-    const raw = window.localStorage.getItem(PERSISTED_OVERRIDES_KEY)
-    if (!raw) return
-
-    const persisted = JSON.parse(raw) as Array<{
-      matcher?: string
-      override?: SimulatorOverride
-    }>
-    if (!Array.isArray(persisted)) return
-
-    for (const entry of persisted.reverse()) {
-      if (!entry?.matcher || !entry.override) continue
-      setSimulatorOverride(entry.matcher, entry.override)
-    }
-  } catch (error) {
-    console.warn(
-      "[simulator] Ignoring invalid persisted endpoint overrides",
-      error
-    )
-  }
+  return simulatorOverrides.list()
 }
 
 /**
@@ -149,8 +75,5 @@ export function matchSimulatorOverride(
   path: string,
   method: string
 ): SimulatorOverride | null {
-  hydratePersistedOverrides()
-
-  const entry = faults.matchOverride(path, method)
-  return entry ? legacyOverride(entry) : null
+  return simulatorOverrides.match(path, method)
 }

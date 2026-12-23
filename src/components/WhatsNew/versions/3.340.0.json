@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose how sites work in Ditto Desktop",
+      "features": [
+        {
+          "type": "new",
+          "title": "Manage browser settings and site permissions",
+          "description": "Desktop settings now include browser controls and a per-site permission list. Choose how supported sites handle permissions, and manage saved site access from one place."
+        }
+      ]
+    }
+  ]
+}

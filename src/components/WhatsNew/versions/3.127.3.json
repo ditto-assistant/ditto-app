@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep chat navigation in sync",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Stay in the chat you opened",
+          "description": "When you open chats in quick succession, Ditto now keeps the address bar in sync with the chat you opened most recently instead of unexpectedly returning to an earlier chat."
+        }
+      ]
+    }
+  ]
+}

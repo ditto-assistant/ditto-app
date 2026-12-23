@@ -60,7 +60,9 @@ vi.mock("@/hooks/useActiveGraph", () => ({
     graph.companyID === target.companyID,
 }))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: authState.uid }) }),
+  useAuth: () => ({
+    user: () => ({ uid: authState.uid, email: "passport@example.com" }),
+  }),
 }))
 
 vi.mock("@/api/passport", async (importOriginal) => {
@@ -79,6 +81,19 @@ vi.mock("@/api/passport", async (importOriginal) => {
   }
 })
 
+// The full-export card (DITTO-2790) has its own tests; here it only has to
+// render beside the Passport card without reaching the network.
+vi.mock("@/hooks/useAccountExports", () => ({
+  useAccountExports: () => ({
+    isPending: false,
+    isSuccess: true,
+    isError: false,
+    isRefetchError: false,
+    error: null,
+    data: { exports: [], available: true },
+  }),
+  useRequestAccountExport: () => ({ isPending: false, mutate: vi.fn() }),
+}))
 vi.mock("@/components/GraphSwitcher", () => ({
   default: () => <button type="button">Choose workspace</button>,
 }))
@@ -135,15 +150,63 @@ beforeEach(() => {
   })
 })
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+})
 
 describe("passport workspace safety", () => {
+  it.each([false, true])(
+    "reports broken ZIPs only in the original workspace (changed=%s)",
+    async (changed) => {
+      passportMocks.listVendors.mockResolvedValue({
+        ok: [{ id: "chatgpt", label: "ChatGPT" }],
+      })
+      const { container } = render(() => (
+        <TestRouter
+          url="/settings?source=chatgpt"
+          routes={[{ path: "*", component: ImportTabContent }]}
+        />
+      ))
+      await screen.findByText(/Drop your ChatGPT/)
+      const file = new File(["bad"], "export.zip")
+      const read = deferred<ArrayBuffer>()
+      const open = vi.spyOn(file, "arrayBuffer").mockReturnValue(read.promise)
+      fireEvent.change(container.querySelector('input[type="file"]')!, {
+        target: { files: [file] },
+      })
+      await screen.findByText("export.zip")
+      const choose = screen.getByRole("button", {
+        name: "Choose conversations",
+      })
+      fireEvent.click(choose)
+      await waitFor(() => expect(open).toHaveBeenCalled())
+      if (changed) {
+        setActiveGraph({
+          ...activeGraph(),
+          alias: "other",
+          kgID: "other",
+          status: "resolved",
+        })
+        flush()
+      }
+      read.resolve(new ArrayBuffer(3))
+      await screen.findByText("Choose conversations")
+      expect(!!screen.queryByText(/Can’t preview this ZIP/)).toBe(!changed)
+      expect(passportMocks.upload).not.toHaveBeenCalled()
+    }
+  )
+
   it("keeps export estimates beside the download and discloses technical details", async () => {
     const { container } = render(() => <PassportTabContent />)
 
     await screen.findByText("100 B")
 
-    expect(container.querySelectorAll(".settings-group")).toHaveLength(2)
+    // The Passport download, the emailed full export, and the details.
+    expect(container.querySelectorAll(".settings-group")).toHaveLength(3)
+    expect(
+      screen.getByRole("button", { name: "Email me a full export" })
+    ).toBeEnabled()
     expect(container.querySelector('[data-slot="card"]')).toBeNull()
     expect(container.querySelector(".grid.grid-cols-2")).not.toBeNull()
 
@@ -313,6 +376,46 @@ describe("passport workspace safety", () => {
     ).toBeDisabled()
   })
 
+  it("shows a loading estimate, not an error, while the signed-in user is restored", async () => {
+    authState.uid = ""
+    render(() => <ExportPassportCard />)
+    flush()
+
+    expect(screen.queryByText("Estimate unavailable")).toBeNull()
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(
+      screen.getByText("Memories").parentElement?.textContent
+    ).not.toContain("—")
+    expect(
+      screen.getByRole("button", { name: "Download your data" })
+    ).toBeDisabled()
+    expect(passportMocks.estimate).not.toHaveBeenCalled()
+
+    authState.uid = "passport-user"
+    setActiveGraph({ ...activeGraph() })
+    flush()
+
+    const download = screen.getByRole("button", { name: "Download your data" })
+    await waitFor(() => expect(download).toBeEnabled())
+    expect(screen.queryByText("Estimate unavailable")).toBeNull()
+  })
+
+  it("shows a loading estimate, not an error, while the workspace resolves", () => {
+    setActiveGraph({
+      alias: "team",
+      kgID: "",
+      status: "loading",
+      label: "Loading Space…",
+      canWrite: false,
+      ready: false,
+    })
+    render(() => <ExportPassportCard />)
+    flush()
+
+    expect(screen.queryByText("Estimate unavailable")).toBeNull()
+    expect(passportMocks.estimate).not.toHaveBeenCalled()
+  })
+
   it("keeps a resolved export estimate through equivalent graph metadata refreshes", async () => {
     passportMocks.estimate.mockResolvedValue({
       ok: { memories: 2, subjects: 1, subject_links: 1, approx_bytes: 100 },
@@ -416,6 +519,7 @@ describe("passport workspace safety", () => {
   })
 
   it("keeps the sample row and focused Cancel button through a preview poll", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
     const poll = deferred<{ ok: PassportJob }>()
     const initial: PassportJob = {
       id: "import-focus",
@@ -458,7 +562,7 @@ describe("passport workspace safety", () => {
     const row = document.querySelector('[data-session-id="session-focus"]')
     const cancel = screen.getByRole("button", { name: "Cancel" })
     cancel.focus()
-    await new Promise((resolve) => setTimeout(resolve, 1250))
+    await vi.advanceTimersByTimeAsync(1250)
     poll.resolve({
       ok: {
         ...initial,
@@ -481,6 +585,7 @@ describe("passport workspace safety", () => {
   })
 
   it("does not resurrect a cancelled preview from a late in-flight poll", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
     const latePoll = deferred<{ ok: PassportJob }>()
     passportMocks.upload.mockResolvedValueOnce({
       ok: {
@@ -504,7 +609,7 @@ describe("passport workspace safety", () => {
     fireEvent.click(screen.getByRole("button", { name: "Upload & preview" }))
     flush()
     await screen.findByText("Preview")
-    await new Promise((resolve) => setTimeout(resolve, 1250))
+    await vi.advanceTimersByTimeAsync(1250)
     await waitFor(() => expect(passportMocks.getJob).toHaveBeenCalledOnce())
 
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
@@ -571,6 +676,7 @@ describe("passport workspace safety", () => {
   })
 
   it("polls a new job while the cancelled job's request is still unresolved", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
     const oldPoll = deferred<{ ok: PassportJob }>()
     const newPoll = deferred<{ ok: PassportJob }>()
     const job = (id: string, title: string): PassportJob => ({
@@ -609,7 +715,7 @@ describe("passport workspace safety", () => {
     fireEvent.click(screen.getByRole("button", { name: "Upload & preview" }))
     flush()
     await screen.findByText("Old")
-    await new Promise((resolve) => setTimeout(resolve, 1250))
+    await vi.advanceTimersByTimeAsync(1250)
     await waitFor(() =>
       expect(passportMocks.getJob).toHaveBeenCalledWith("job-a")
     )
@@ -622,7 +728,7 @@ describe("passport workspace safety", () => {
     flush()
     fireEvent.click(screen.getByRole("button", { name: "Upload & preview" }))
     flush()
-    await new Promise((resolve) => setTimeout(resolve, 1250))
+    await vi.advanceTimersByTimeAsync(1250)
     await waitFor(() =>
       expect(passportMocks.getJob).toHaveBeenCalledWith("job-b")
     )

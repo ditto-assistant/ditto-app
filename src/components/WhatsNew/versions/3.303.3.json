@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find messages in chat",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Jump to search results reliably",
+          "description": "Choosing a result in chat search now reveals the matching message through the chat's normal scrolling behavior, so the conversation lands at the right place."
+        }
+      ]
+    }
+  ]
+}

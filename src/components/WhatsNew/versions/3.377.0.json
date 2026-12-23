@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Protect and recover Sovereign Memory",
+      "features": [
+        {
+          "type": "new",
+          "title": "Set up a private memory vault",
+          "description": "For accounts with Sovereign Memory enabled, set up a vault protected by your passkey or a recovery PDF. Restore it on a new device, review enrolled devices, and revoke a device from Settings."
+        }
+      ]
+    }
+  ]
+}

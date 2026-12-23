@@ -5,10 +5,13 @@ vi.mock("@/lib/platform", () => ({ isNativePlatform: () => platform.native }))
 vi.mock("@/lib/fetchDittoAPI", () => ({ fetchDittoAPIOrThrow: fetch }))
 import {
   DEFAULT_TOKEN_TOPUP_USD,
+  estimateCreditCheckoutTotalCents,
+  estimateCreditProcessingFeeCents,
   estimateTokenTopUpTokens,
+  MAX_TOKEN_TOPUP_USD,
   MIN_TOKEN_TOPUP_USD,
-  startTokenCheckout,
   setupCreditFunding,
+  startTokenCheckout,
 } from "./buyTokens"
 describe("face-value web credit funding", () => {
   const assign = vi.fn()
@@ -25,7 +28,7 @@ describe("face-value web credit funding", () => {
   })
   afterEach(() => vi.unstubAllEnvs())
   it("requests an authoritative checkout and leaves only for the returned URL", async () => {
-    expect(DEFAULT_TOKEN_TOPUP_USD).toBe(25)
+    expect(DEFAULT_TOKEN_TOPUP_USD).toBe(5)
     await expect(startTokenCheckout()).resolves.toBe(true)
     expect(fetch.mock.calls[0]?.[0]("user/1")).toBe(
       "/api/v5/users/user%2F1/billing/credit-checkout"
@@ -33,16 +36,29 @@ describe("face-value web credit funding", () => {
     expect(fetch.mock.calls[0]?.[2]).toEqual({
       method: "POST",
       body: {
-        amountCents: 2500,
+        amountCents: 500,
         returnUrl: "https://app.example.com/settings/usage?tokenSuccess=true",
       },
     })
     expect(assign).toHaveBeenCalledWith("https://checkout.stripe.com/test")
   })
-  it.each([24, 10.5])(
+  it.each([0, 4, 10.5])(
     "rejects invalid amount %s before authentication or checkout",
     async (amount) => {
-      await expect(startTokenCheckout(amount)).rejects.toThrow("at least $25")
+      await expect(startTokenCheckout(amount)).rejects.toThrow("at least $5")
+      expect(fetch).not.toHaveBeenCalled()
+      expect(assign).not.toHaveBeenCalled()
+    }
+  )
+  it.each([MAX_TOKEN_TOPUP_USD + 1, Number.MAX_SAFE_INTEGER])(
+    "rejects amount %s above the maximum before cent conversion or checkout",
+    async (amount) => {
+      await expect(startTokenCheckout(amount)).rejects.toThrow(
+        "at most $999,999"
+      )
+      expect(() => estimateCreditProcessingFeeCents(amount)).toThrow(
+        "at most $999,999"
+      )
       expect(fetch).not.toHaveBeenCalled()
       expect(assign).not.toHaveBeenCalled()
     }
@@ -79,11 +95,22 @@ describe("face-value web credit funding", () => {
     expect(fetch).not.toHaveBeenCalled()
     expect(assign).not.toHaveBeenCalled()
   })
-  it("uses face value without a bonus", () => {
-    expect(MIN_TOKEN_TOPUP_USD).toBe(25)
-    expect(() => estimateTokenTopUpTokens(10)).toThrow()
-    for (const usd of [25, 37, 50, 100])
+  it("uses face value without a bonus and matches backend Stripe processing fees", () => {
+    expect(MIN_TOKEN_TOPUP_USD).toBe(5)
+    expect(() => estimateTokenTopUpTokens(4)).toThrow()
+    expect(() => estimateCreditProcessingFeeCents(4)).toThrow()
+    for (const [usd, feeCents] of [
+      [5, 98],
+      [10, 113],
+      [25, 158],
+      [50, 232],
+      [100, 382],
+      [999_999, 2_986_692],
+    ] as const) {
       expect(estimateTokenTopUpTokens(usd)).toBe(usd * 1000000000)
+      expect(estimateCreditProcessingFeeCents(usd)).toBe(feeCents)
+      expect(estimateCreditCheckoutTotalCents(usd)).toBe(usd * 100 + feeCents)
+    }
   })
   it.each([10, 25])(
     "opens the demo handoff for $%s without payment or network mutation",

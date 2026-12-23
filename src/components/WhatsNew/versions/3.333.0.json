@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep chat close while you browse",
+      "features": [
+        {
+          "type": "new",
+          "title": "Float chat over Chrome on macOS",
+          "description": "In Ditto Desktop, keep a live chat in front of Chrome while you browse. The chat stays ready for input without obscuring the browser controls."
+        }
+      ]
+    }
+  ]
+}

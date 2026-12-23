@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep chat links in sync",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Open the chat you selected from its URL",
+          "description": "The address bar now updates as soon as you switch chats, even while the new chat is still loading. Copying or reloading the link opens the selected chat, and Back and Forward continue to work as expected."
+        }
+      ]
+    }
+  ]
+}

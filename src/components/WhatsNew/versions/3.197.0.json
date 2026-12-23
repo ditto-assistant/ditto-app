@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Start Live mode hands-free",
+      "features": [
+        {
+          "type": "new",
+          "title": "Say “Hey Ditto” to begin",
+          "description": "Turn on the optional wake word in Settings under Voice & audio to start Live mode by saying “Hey Ditto.” You can adjust its sensitivity or leave the feature off; browsers pause listening while hidden, while Ditto Desktop can listen in the background."
+        }
+      ]
+    }
+  ]
+}

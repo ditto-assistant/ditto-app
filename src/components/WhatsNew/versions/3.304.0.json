@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Review email drafts before sending",
+      "features": [
+        {
+          "type": "new",
+          "title": "Edit Gmail drafts in approval cards",
+          "description": "When Ditto asks to send a Gmail draft, you can review the draft and edit the fields available in the card before approving. If the draft changes before approval, the card refreshes it so you can review the latest version first."
+        }
+      ]
+    }
+  ]
+}

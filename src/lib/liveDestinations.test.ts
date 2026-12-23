@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest"
-import { SETTINGS_TAB_LAYOUTS } from "@/lib/navigationSpaces"
+import {
+  navigationPathForTab,
+  SETTINGS_TAB_LAYOUTS,
+} from "@/lib/navigationSpaces"
+import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import {
   currentLiveSurfaceKey,
   findLiveDestination,
@@ -52,11 +56,11 @@ describe("live destination registry", () => {
 
   // Keys keep the group a page was in (a wire contract), but every page is
   // a Settings page now (DITTO-2472).
-  it("covers every Settings page except the staff Dev tab, under /settings", () => {
+  it("covers every Settings page except staff/desktop-only tabs, under /settings", () => {
     for (const [group, tabs] of Object.entries(SETTINGS_TAB_LAYOUTS)) {
-      for (const tab of tabs as readonly string[]) {
+      for (const tab of tabs as readonly SettingsSurfaceTab[]) {
         const entry = findLiveDestination(`${group}.${tab}`)
-        if (tab === "dev") {
+        if (tab === "dev" || tab === "local-computer") {
           expect(entry).toBeNull()
           continue
         }
@@ -64,7 +68,7 @@ describe("live destination registry", () => {
         expect(entry!.key).toBe(`${group}.${tab}`)
         expect(entry!.target).toEqual({
           kind: "view",
-          path: `/settings/${tab}`,
+          path: navigationPathForTab(tab),
         })
       }
     }
@@ -145,9 +149,11 @@ describe("live destination registry", () => {
     expect(findLiveDestination("connections.storage")?.key).toBe(
       "settings.storage"
     )
-    // Teleport is a section of Ditto Code (DITTO-2124).
-    expect(findLiveDestination("connections.teleport")?.key).toBe(
-      "ai.ditto-code"
+    // Teleport moved to its own tab under Data controls and preserves repo aliases.
+    const teleport = findLiveDestination("connections.teleport")
+    expect(teleport?.key).toBe("settings.teleport")
+    expect(teleport?.aliases).toEqual(
+      expect.arrayContaining(["github", "repositories"])
     )
     expect(findLiveDestination("connections.nope")).toBeNull()
     expect(findLiveDestination("nope")).toBeNull()

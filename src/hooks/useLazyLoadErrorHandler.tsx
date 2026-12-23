@@ -11,6 +11,7 @@ import PageLoader from "@/components/ui/loading/PageLoader"
 import { handleLazyLoadError } from "@/lib/updateService"
 import { attemptPersistedCacheRecovery } from "@/lib/queryClient"
 import { track } from "@/lib/analytics"
+import { analyticsErrorType } from "@/lib/analyticsLabels"
 import type { JSX } from "@solidjs/web"
 
 // Error boundary context
@@ -59,8 +60,7 @@ function LazyLoadErrorBoundary(props: {
       // callback (#2343). `outdated` separates a stale deploy chunk from a fault.
       track("error", {
         component: "AppRoot",
-        error: error.message,
-        stack: error.stack ? error.stack.substring(0, 500) : "",
+        error_type: analyticsErrorType(error),
         outdated,
       })
 

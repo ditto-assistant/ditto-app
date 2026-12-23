@@ -12,8 +12,11 @@ import {
   MIN_CHAT_SEARCH_LENGTH,
   searchChatMessages,
 } from "@/lib/chatSearch"
+import {
+  CHAT_SCROLL_SELECTOR,
+  revealElement,
+} from "@/lib/chat/scrollController"
 import { queryData } from "@/lib/queryData"
-import { scrollGuardedTo } from "@/lib/scroll-reset-guard"
 import { formatChatTimestamp } from "@/lib/time"
 import {
   type ChatSearchMediaTab,
@@ -38,7 +41,7 @@ export function revealChatMessage(
   messageId: string,
   role: ChatSearchHit["role"] = "assistant"
 ): boolean {
-  const scroller = document.querySelector<HTMLElement>(".messages-scroll-view")
+  const scroller = document.querySelector<HTMLElement>(CHAT_SCROLL_SELECTOR)
   const pair = scroller?.querySelector<HTMLElement>(
     `[data-message-id="${CSS.escape(messageId)}"]`
   )
@@ -49,11 +52,7 @@ export function revealChatMessage(
         ? ".chat-message-row.is-user"
         : ".chat-message-row:not(.is-user)"
     ) ?? pair
-  // The feed's reset guard would put a reveal of the first message (scrolled
-  // to the top) back where the reader was, so it is told this is on purpose.
-  const offset =
-    row.getBoundingClientRect().top - scroller.getBoundingClientRect().top
-  scrollGuardedTo(scroller, scroller.scrollTop + offset - REVEAL_MARGIN_PX)
+  revealElement(row, { block: "start", insetPx: REVEAL_MARGIN_PX })
   row.classList.add("is-search-target")
   // A second reveal of the same row restarts its highlight.
   clearTimeout(highlightTimers.get(row))

@@ -30,13 +30,45 @@ export const isDittoAPIURL = (url: string): boolean => {
   }
 }
 
-export const fetchPdfPreviewBlob = async (url: string) => {
+/**
+ * Where an authenticated Ditto API request must actually go. Shared-Space
+ * members receive app-relative `/api/...` content URLs (DITTO-4048); once a
+ * caller resolves one against the page (`https://app.heyditto.ai/api/...` or
+ * `capacitor://localhost/api/...`) it points at the app host, which answers
+ * with the SPA shell instead of the file. Re-root those on the API base.
+ */
+export const dittoAPIRequestURL = (url: string): string => {
+  if (!isDittoAPIURL(url)) return url
+  try {
+    const pageURL = new URL(window.location.href)
+    const targetURL = new URL(url.replace(/[\t\n\r]/g, ""), pageURL)
+    const apiURL = new URL(getAPIBaseURL(), pageURL)
+    if (targetURL.origin === apiURL.origin) return targetURL.href
+    const onAppHost =
+      targetURL.protocol === pageURL.protocol && targetURL.host === pageURL.host
+    if (!onAppHost || !targetURL.pathname.startsWith("/api/")) return url
+    return `${apiURL.origin}${targetURL.pathname}${targetURL.search}`
+  } catch {
+    return url
+  }
+}
+
+export const fetchPdfPreviewBlob = async (
+  url: string,
+  signal?: AbortSignal
+) => {
+  const init = signal ? { signal } : undefined
   const response = isDittoAPIURL(url)
-    ? await fetchWithDittoHeaders(url)
-    : await fetch(url)
+    ? await fetchWithDittoHeaders(dittoAPIRequestURL(url), init)
+    : await fetch(url, init)
 
   if (!response.ok) {
     throw new Error(`PDF request failed with ${response.status}`)
+  }
+  // An SPA shell or error page relabeled as a PDF only surfaces later as an
+  // opaque pdf.js parse error; fail here so callers can use their fallback.
+  if (/^text\/html\b/i.test(response.headers.get("Content-Type") ?? "")) {
+    throw new Error("PDF request returned an HTML page")
   }
 
   const blob = await response.blob()

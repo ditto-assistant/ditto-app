@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Manage Computer Use permissions more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Use the permission panel tile or close button",
+          "description": "The Computer Use permission panel now groups its actions on the permission tile and close button, making it clearer where to go to manage access or dismiss the panel."
+        }
+      ]
+    }
+  ]
+}

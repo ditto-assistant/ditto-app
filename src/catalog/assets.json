@@ -1030,14 +1030,6 @@
     "type": "icon"
   },
   {
-    "id": "icon-6bfe4981281418",
-    "label": "LiveModeFace",
-    "group": "Brand and custom artwork",
-    "source": "src/components/LiveModeFace.tsx#LiveModeFace",
-    "url": "http://localhost:3000/src/components/LiveModeFace.tsx#LiveModeFace",
-    "type": "icon"
-  },
-  {
     "id": "icon-c1ceb72bbbcd9f",
     "label": "AppMark",
     "group": "Brand and custom artwork",

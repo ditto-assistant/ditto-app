@@ -1,4 +1,5 @@
 import type { LibraryItem, LibrarySource } from "@/api/library"
+import { isPublishALinkScenario } from "./simulatorScenario"
 
 /**
  * In-memory `/api/v5/library` for the simulator, mirroring the backend
@@ -173,7 +174,9 @@ export function resetMockLibrary(): void {
 const itemsFor = (kg: string): LibraryItem[] => {
   let items = graphs.get(kg)
   if (!items) {
-    items = kg === "" || kg === "main" ? seed() : []
+    // publish-a-link films a Library of Ditto's own documents only.
+    items =
+      (kg === "" || kg === "main") && !isPublishALinkScenario() ? seed() : []
     graphs.set(kg, items)
   }
   return items

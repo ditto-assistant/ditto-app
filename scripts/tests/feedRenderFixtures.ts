@@ -834,6 +834,39 @@ export const FEED_FIXTURES: FeedFixture[] = [
     expect: { rows: 1, asUI: ["Log today's session"] },
   },
   {
+    id: "skill-import-card",
+    covers: ["card:skill_imported", "tool:import_skill"],
+    note: "A saved skill remains usable in chat after reloading its tool result.",
+    items: [
+      pair(
+        "qa-skill-import",
+        "Import this skill",
+        tool(
+          "qa-import",
+          "import_skill",
+          {},
+          {
+            kind: "skill_imported",
+            status: "created",
+            type: "skill",
+            name: "weekly-report",
+            source: "SKILL.md",
+            invocation: "/weekly-report",
+            agentId: "main",
+            kgId: "user_memories_sim-user-001",
+            revision: 1,
+          }
+        )
+      ),
+    ],
+    expect: {
+      rows: 1,
+      asUI: ["Skill saved", "SKILL.md", "Copy command"],
+      text: ["From SKILL.md", "/weekly-report"],
+      selector: ['[data-generative-card-kind="skill_imported"]'],
+    },
+  },
+  {
     id: "billing-control-card",
     covers: ["card:billing_control"],
     note: "The manage_billing gen-UI card (billing_control), only shown for that tool.",
@@ -863,13 +896,6 @@ export const FEED_FIXTURES: FeedFixture[] = [
       ),
     ],
     expect: { rows: 1, asUI: ["QA billing card"] },
-  },
-  {
-    id: "thread-compaction-marker",
-    covers: ["timeline:compaction"],
-    note: "The thread compaction marker and drawer, seeded from compaction history.",
-    coveredBy: "v2-mobile-compaction-uses-bottom-drawer",
-    expect: {},
   },
   {
     id: "folded-thread-marker",
@@ -1308,10 +1334,59 @@ export const FEED_FIXTURES: FeedFixture[] = [
     expect: { rows: 1, asUI: ["QA browser page"] },
   },
   {
+    id: "remote-computer-repeat",
+    covers: ["tool:browser_*", "result:browser-session"],
+    note: "FB-112: two replies open the same computer (takeover, then a refresh); only the newest card shows.",
+    items: [
+      // Newest first: the refresh reply (13:05), then the first takeover (13:00).
+      pair(
+        "qa-rc-2",
+        "I can't see the desktop",
+        tool(
+          "qa-rc-2",
+          "computer_browser",
+          { action: "takeover" },
+          {
+            id: "ditto-c-qa-repeat",
+            viewUrl:
+              "/api/v5/browser/sessions/ditto-c-qa-repeat/view/?ticket=2",
+            mode: "desktop",
+            page: {
+              title: "QA refreshed takeover",
+              url: "https://x.com/login",
+            },
+          }
+        ),
+        { timestamp: "2026-10-30T13:05:00.000Z" }
+      ),
+      pair(
+        "qa-rc-1",
+        "Open the computer and log me in",
+        tool(
+          "qa-rc-1",
+          "computer_browser",
+          { action: "takeover" },
+          {
+            id: "ditto-c-qa-repeat",
+            viewUrl:
+              "/api/v5/browser/sessions/ditto-c-qa-repeat/view/?ticket=1",
+            mode: "desktop",
+            page: { title: "QA first takeover", url: "https://x.com/login" },
+          }
+        ),
+        { timestamp: "2026-10-30T13:00:00.000Z" }
+      ),
+    ],
+    expect: {
+      rows: 2,
+      text: ["QA refreshed takeover"],
+      absentText: ["QA first takeover"],
+    },
+  },
+  {
     id: "chat-app-discovery",
     covers: ["tool:discover_apps", "result:chat-discovery"],
-    note: "App discovery offer (flag chat_app_discovery).",
-    flags: ["chat_app_discovery"],
+    note: "App discovery offer.",
     items: [
       pair(
         "qa-disc-1",
@@ -1382,7 +1457,7 @@ export const FEED_FIXTURES: FeedFixture[] = [
   {
     id: "turn-compaction-part",
     covers: ["part:compaction"],
-    note: "A saved in-turn compaction marker.",
+    note: "A saved in-turn compaction part stays hidden while surrounding text renders.",
     items: [
       pair("qa-compact-1", "Long task", [
         {
@@ -1401,7 +1476,10 @@ export const FEED_FIXTURES: FeedFixture[] = [
         text("Continuing."),
       ]),
     ],
-    expect: { selector: ['[data-testid="turn-compaction-part"]'] },
+    expect: {
+      text: ["Continuing."],
+      absentText: ["Working context compacted", "QA compaction summary"],
+    },
   },
   {
     id: "malformed-structured-parts",

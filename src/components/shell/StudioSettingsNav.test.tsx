@@ -93,11 +93,17 @@ describe("shared Settings navigation", () => {
     for (const heading of ["Personal", "Assistant", "More"])
       expect(screen.getByText(heading)).toBeInTheDocument()
     expect(screen.queryByText("Connections")).toBeNull()
-    for (const name of ["Models", "Automation", "Connectors", "General"])
+    for (const name of [
+      "Models",
+      "On this computer",
+      "Workflows",
+      "Connectors",
+      "General",
+    ])
       expect(screen.getByRole("tab", { name })).toBeInTheDocument()
     // One entry per page, not per tab.
-    expect(screen.getAllByRole("tab")).toHaveLength(13)
-    expect(screen.queryByRole("tab", { name: "Workflows" })).toBeNull()
+    expect(screen.getAllByRole("tab")).toHaveLength(14)
+    expect(screen.queryByRole("tab", { name: "Ditto Code" })).toBeNull()
     expect(screen.queryByRole("tab", { name: "Agents" })).toBeNull()
     expect(screen.queryByRole("tab", { name: "Appearance" })).toBeNull()
     expect(screen.getByRole("tab", { name: "Models" })).toHaveAttribute(
@@ -139,5 +145,38 @@ describe("shared Settings navigation", () => {
       "aria-selected",
       "true"
     )
+  })
+
+  it("names each folded section with a tooltip to its right", async () => {
+    render(() => (
+      <StudioSettingsNav
+        activeTab="general"
+        items={visibleSettingsTabItems(() => true)}
+        onSelect={() => {}}
+        collapsed
+      />
+    ))
+    const general = screen.getByRole("tab", { name: "General" })
+    // The tooltip names it; no second, native tooltip on top.
+    expect(general).not.toHaveAttribute("title")
+    expect(screen.queryByRole("tooltip")).toBeNull()
+    await fireEvent.pointerEnter(general, { pointerType: "mouse" })
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("General")
+    await fireEvent.pointerLeave(general, { pointerType: "mouse" })
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull())
+  })
+
+  it("keeps the expanded list free of tooltips", async () => {
+    render(() => (
+      <StudioSettingsNav
+        activeTab="general"
+        items={visibleSettingsTabItems(() => true)}
+        onSelect={() => {}}
+      />
+    ))
+    const general = screen.getByRole("tab", { name: "General" })
+    await fireEvent.pointerEnter(general, { pointerType: "mouse" })
+    flush()
+    expect(screen.queryByRole("tooltip")).toBeNull()
   })
 })

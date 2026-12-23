@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/api/composio", () => ({
   getComposioActionProposal: mocks.get,
   approveComposioActionProposal: mocks.approve,
+  editComposioActionDraft: vi.fn(),
   denyComposioActionProposal: mocks.deny,
 }))
 vi.mock("@/hooks/useAuth", () => ({
@@ -23,10 +24,8 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 vi.mock("./cardOutcome", () => ({ useCardOutcome: () => mocks.report }))
 
-import {
-  ComposioActionApprovalCard,
-  type ComposioActionProposal,
-} from "./ComposioActionApprovalCard"
+import { ComposioActionApprovalCard } from "./ComposioActionApprovalCard"
+import { type ComposioActionProposal } from "./composioActionApprovalCardProtocol"
 
 const proposal: ComposioActionProposal = {
   kind: "composio_action_proposal",
@@ -166,22 +165,27 @@ describe("ComposioActionApprovalCard outcome", () => {
       .mockResolvedValueOnce({ ok: row("executing") })
       .mockResolvedValue({ err: new Error("session expired") })
     mocks.approve.mockResolvedValue({ err: new Error("connection reset") })
-    renderCard()
-    await settled()
-    fireEvent.click(await screen.findByRole("button", { name: /approve/i }))
-    await waitFor(
-      () => {
-        flush()
-        expect(
-          screen.getByText(/couldn't check whether it finished/i)
-        ).toBeTruthy()
-      },
-      { timeout: 4000 }
-    )
-    const callsAtError = mocks.get.mock.calls.length
-    await new Promise((resolve) => setTimeout(resolve, 3500))
-    expect(mocks.get.mock.calls.length).toBe(callsAtError)
-    expect(screen.getByRole("button", { name: /check again/i })).toBeTruthy()
-    expect(mocks.report).not.toHaveBeenCalled()
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      renderCard()
+      await settled()
+      fireEvent.click(await screen.findByRole("button", { name: /approve/i }))
+      await waitFor(
+        () => {
+          flush()
+          expect(
+            screen.getByText(/couldn't check whether it finished/i)
+          ).toBeTruthy()
+        },
+        { timeout: 4000 }
+      )
+      const callsAtError = mocks.get.mock.calls.length
+      await vi.advanceTimersByTimeAsync(3500)
+      expect(mocks.get.mock.calls.length).toBe(callsAtError)
+      expect(screen.getByRole("button", { name: /check again/i })).toBeTruthy()
+      expect(mocks.report).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
   }, 15_000)
 })

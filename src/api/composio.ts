@@ -2,6 +2,8 @@ import { z } from "zod"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import type { Result } from "@/types/common"
+import { type SendEdits, SendPresentationSchema } from "./sendPresentation"
+import { StandingApprovalStatusSchema } from "./standingApprovals"
 
 const resolveComposioAssetURL = (url: string): string =>
   url.startsWith("/") ? `${getAPIBaseURL()}${url}` : url
@@ -143,6 +145,10 @@ export const ComposioActionProposalResponseSchema = z.object({
   expiresAt: z.string(),
   executedAt: z.string().optional(),
   createdAt: z.string(),
+  /** A held Gmail, Outlook or Slack send, described in words (DITTO-2469). */
+  presentation: SendPresentationSchema.nullish().catch(undefined),
+  /** Narrow standing approval eligibility or active grant metadata. */
+  standingApproval: StandingApprovalStatusSchema.nullish().catch(undefined),
 })
 
 export type ComposioActionProposalResponse = z.infer<
@@ -283,14 +289,46 @@ export function getComposioActionProposal(
   )
 }
 
+/**
+ * Runs the held action. `edits` (a send's presentation lists what may
+ * change) replaces only those fields; the server validates them against the
+ * stored call before anything runs and runs the result once.
+ */
 export function approveComposioActionProposal(
   userId: string,
-  proposalId: string
+  proposalId: string,
+  edits?: SendEdits,
+  draftVersion?: string
 ): Promise<Result<ComposioActionProposalResponse>> {
+  const body: { edits?: SendEdits; draftVersion?: string } = {}
+  if (edits && Object.keys(edits).length > 0) body.edits = edits
+  // A Gmail send-draft card names the draft version it showed, so the server
+  // sends only that reviewed content.
+  if (draftVersion) body.draftVersion = draftVersion
   return fetchDittoAPI(
     `${actionBase(userId, proposalId)}/approve`,
     ComposioActionProposalResponseSchema,
-    { method: "POST", body: {} }
+    { method: "POST", body }
+  )
+}
+
+/**
+ * Updates a held GMAIL_SEND_DRAFT proposal's underlying Gmail draft in place
+ * without sending it. The proposal remains pending and still requires a
+ * separate approve call to send.
+ */
+export function editComposioActionDraft(
+  userId: string,
+  proposalId: string,
+  edits: SendEdits
+): Promise<Result<ComposioActionProposalResponse>> {
+  return fetchDittoAPI(
+    `${actionBase(userId, proposalId)}/edit-draft`,
+    ComposioActionProposalResponseSchema,
+    {
+      method: "POST",
+      body: { edits },
+    }
   )
 }
 
@@ -311,17 +349,39 @@ export const ComposioConnectionCompletionSchema = z.object({
   reused: z.boolean(),
 })
 
+export const ComposioConnectionCancelSchema = z.object({
+  connectedAccountId: z.string(),
+  status: z.enum(["cancelled", "active", "finished"]),
+})
+
+export function cancelPendingComposioConnection(
+  userId: string,
+  slug: string,
+  connectionId: string
+) {
+  return fetchDittoAPI(
+    `${appBase(userId, slug)}/connections/${encodeURIComponent(connectionId)}/cancel`,
+    ComposioConnectionCancelSchema,
+    { method: "POST" }
+  )
+}
+
 export function completeComposioConnection(
   userId: string,
   slug: string,
   connectionId: string,
-  replyTarget?: ComposioReplyTarget
+  replyTarget?: ComposioReplyTarget,
+  scan?: "yes"
 ) {
   const query = replyTarget
     ? "?" +
       new URLSearchParams({
         replyThreadId: replyTarget.threadId,
         replyKG: replyTarget.kgID,
+        ...(slug === "googlecalendar" && scan ? { calendarScan: scan } : {}),
+        ...(slug === "gmail" && (scan || replyTarget.gmailScan)
+          ? { gmailScan: scan ?? replyTarget.gmailScan }
+          : {}),
       }).toString()
     : ""
   return fetchDittoAPI(
@@ -333,6 +393,7 @@ export function completeComposioConnection(
 
 /** Immutable chat destination captured before starting hosted authorization. */
 export interface ComposioReplyTarget {
+  gmailScan?: "yes" | "skip"
   threadId: string
   kgID: string
 }

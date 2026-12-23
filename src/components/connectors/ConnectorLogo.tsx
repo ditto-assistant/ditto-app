@@ -1,22 +1,28 @@
 import { MessageCircle } from "lucide-solid"
-import { Component, Show } from "solid-js"
+import { Component, createEffect, createSignal, Show } from "solid-js"
 import grokSvg from "@lobehub/icons-static-svg/icons/grok.svg?raw"
-import codexSvg from "@lobehub/icons-static-svg/icons/codex.svg?raw"
-import claudeSvg from "@lobehub/icons-static-svg/icons/claude.svg?raw"
+import claudeColorSvg from "@lobehub/icons-static-svg/icons/claude-color.svg?raw"
 import cursorSvg from "@lobehub/icons-static-svg/icons/cursor.svg?raw"
-import geminiSvg from "@lobehub/icons-static-svg/icons/gemini.svg?raw"
+import geminiColorSvg from "@lobehub/icons-static-svg/icons/gemini-color.svg?raw"
 import opencodeSvg from "@lobehub/icons-static-svg/icons/opencode.svg?raw"
 import antigravitySvg from "@lobehub/icons-static-svg/icons/antigravity.svg?raw"
 import openaiSvg from "@lobehub/icons-static-svg/icons/openai.svg?raw"
 import googleSvg from "@lobehub/icons-static-svg/icons/google.svg?raw"
 import discordSvg from "./brand-icons/discord.svg?raw"
+import dittoSvg from "./brand-icons/ditto.svg?raw"
 import githubSvg from "./brand-icons/github.svg?raw"
 import googleMessagesSvg from "./brand-icons/googlemessages.svg?raw"
+import grokbotSvg from "./brand-icons/grokbot.svg?raw"
 import messengerSvg from "./brand-icons/messenger.svg?raw"
 import signalSvg from "./brand-icons/signal.svg?raw"
 import slackSvg from "./brand-icons/slack.svg?raw"
 import telegramSvg from "./brand-icons/telegram.svg?raw"
 import whatsappSvg from "./brand-icons/whatsapp.svg?raw"
+import xSvg from "./brand-icons/x.svg?raw"
+import {
+  brandedConnectorForKey,
+  brandedConnectorLogoURL,
+} from "@/lib/brandedConnectors"
 import { cn } from "@/lib/utils"
 import type { JSX } from "@solidjs/web"
 
@@ -37,25 +43,38 @@ const BRAND_SVGS: Record<string, string> = {
   signal: signalSvg,
   messenger: messengerSvg,
   google: googleSvg,
+  // Monochrome by design (uses currentColor to adapt to light/dark themes).
+  x: xSvg,
+  twitter: xSvg,
 }
 
 const MCP_BRAND_SVGS: Record<string, string> = {
   grok: grokSvg,
-  codex: codexSvg,
-  claude: claudeSvg,
+  grokbot: grokbotSvg,
+  // OpenAI/Codex uses the recognizable ChatGPT/OpenAI blossom mark.
+  codex: openaiSvg,
+  chatgpt: openaiSvg,
+  claude: claudeColorSvg,
+  "claude-code": claudeColorSvg,
   cursor: cursorSvg,
-  gemini: geminiSvg,
+  gemini: geminiColorSvg,
   opencode: opencodeSvg,
   antigravity: antigravitySvg,
   openai: openaiSvg,
+  // The heyditto CLI (DITTO-3930). Monochrome: the sculpted D symbol from
+  // the brand kit, drawn in currentColor so it reads on both themes.
+  ditto: dittoSvg,
 }
 
 const BRAND_IMAGES: Record<string, string> = {
   groupme: "/assets/integrations/groupme.png",
+  teamsnap: "/assets/integrations/teamsnap-icon.png",
   // HighLevel's official mark (see public/assets/integrations/README.md).
   // `mcp-highlevel` is its Connectors entry and chat discovery slug.
   highlevel: "/assets/integrations/highlevel-mark.svg",
   "mcp-highlevel": "/assets/integrations/highlevel-mark.svg",
+  // Other branded connectors' logos come from the API (`logoUrl`), never
+  // from here: see lib/brandedConnectors.ts.
 }
 
 /**
@@ -67,9 +86,14 @@ export function hasConnectorBrand(key: string | undefined): boolean {
   return Boolean(
     normalized &&
     (Object.hasOwn(BRAND_SVGS, normalized) ||
-      Object.hasOwn(BRAND_IMAGES, normalized))
+      Object.hasOwn(BRAND_IMAGES, normalized) ||
+      brandedLogo(normalized))
   )
 }
+
+/** A branded connector's API-served logo, when the key names one. */
+const brandedLogo = (key: string | undefined) =>
+  brandedConnectorLogoURL(brandedConnectorForKey(key))
 
 function resolveBrandSvg(
   key: string | undefined,
@@ -93,7 +117,11 @@ function resolveBrandSvg(
 export function hasBundledBrandLogo(key: string | undefined): boolean {
   if (resolveBrandSvg(key)) return true
   const normalized = key?.trim().toLowerCase()
-  return !!normalized && Object.hasOwn(BRAND_IMAGES, normalized)
+  // A branded connector's logo counts: it is the partner's own mark too.
+  return (
+    !!normalized &&
+    (Object.hasOwn(BRAND_IMAGES, normalized) || !!brandedLogo(normalized))
+  )
 }
 
 /**
@@ -141,6 +169,11 @@ interface ConnectorLogoProps {
   swayable?: boolean
   /** Brand key: a connector's logoKey, falling back to its provider/id. */
   logoKey?: string
+  /**
+   * A logo the API serves (a branded connector's, lib/brandedConnectors.ts).
+   * Drawn in preference to any bundled mark.
+   */
+  logoUrl?: string
   provider?: string
   /** Pixel size of the inner glyph (default 24). */
   size?: number
@@ -160,13 +193,25 @@ interface ConnectorLogoProps {
  * connected chat-app agent shows its brand logo instead of the robot face.
  */
 const ConnectorLogo: Component<ConnectorLogoProps> = (props) => {
+  // The API-served logo: given, or a branded connector the key names. If it
+  // fails to load, the bundled mark or the neutral glyph takes its place.
+  const served = (): string | undefined =>
+    props.logoUrl ?? brandedLogo(props.logoKey) ?? brandedLogo(props.provider)
+  const [servedFailed, setServedFailed] = createSignal(false)
+  createEffect(served, () => {
+    setServedFailed(false)
+  })
+  const usingServed = () => !!served() && !servedFailed()
   const svg = (): string | undefined =>
-    resolveBrandSvg(props.logoKey, props.mcpClient) ??
-    resolveBrandSvg(props.provider, props.mcpClient)
+    usingServed()
+      ? undefined
+      : (resolveBrandSvg(props.logoKey, props.mcpClient) ??
+        resolveBrandSvg(props.provider, props.mcpClient))
   const label = (): string =>
     props["aria-label"] ?? `${props.provider ?? props.logoKey ?? "app"} logo`
   const glyphSize = (): number => props.size ?? 24
   const image = (): string | undefined => {
+    if (usingServed()) return served()
     for (const value of [props.logoKey, props.provider]) {
       const key = value?.trim().toLowerCase()
       if (key && Object.hasOwn(BRAND_IMAGES, key)) return BRAND_IMAGES[key]
@@ -197,6 +242,9 @@ const ConnectorLogo: Component<ConnectorLogoProps> = (props) => {
             height={glyphSize()}
             alt={named ? label() : ""}
             aria-hidden={named ? undefined : "true"}
+            onError={() => {
+              if (usingServed()) setServedFailed(true)
+            }}
           />
         </Show>
       }

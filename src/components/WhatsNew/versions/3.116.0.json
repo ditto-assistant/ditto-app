@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See setup progress as you get started",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Reveal navigation as onboarding progresses",
+          "description": "When your account has access to conversational onboarding, Ditto reveals app navigation as you complete setup steps. Ditto remembers your progress if you reload or switch accounts, so the interface reflects the setup still needed for the account you return to."
+        }
+      ]
+    }
+  ]
+}

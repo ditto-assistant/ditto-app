@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More dependable workflow approvals",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep Run cards up to date",
+          "description": "Workflow Run cards now keep their status and dismissal state consistent as live updates arrive. Repeated clicks and delayed updates are less likely to undo a completed action or show an outdated result."
+        }
+      ]
+    }
+  ]
+}

@@ -3,7 +3,11 @@ import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { useConnectNativeApp } from "./useNativeApps"
+import {
+  completeNativeAppCallback,
+  NATIVE_APP_CALLBACK_CHANNEL,
+  useConnectNativeApp,
+} from "./useNativeApps"
 import { AuthRequiredError, DittoHTTPError } from "@/types/errors"
 const mocks = vi.hoisted(() => ({
   connect: vi.fn(),
@@ -750,17 +754,20 @@ describe("native app OAuth completion", () => {
     flush()
     expect(window.open).toHaveBeenNthCalledWith(
       1,
-      "",
+      "about:blank",
       "_blank",
       "popup,width=560,height=760"
     )
     flush()
     expect(window.open).toHaveBeenNthCalledWith(
       2,
-      "",
+      "about:blank",
       "_blank",
       "popup,width=560,height=760"
     )
+    // The provider's sign-in page cannot redirect Ditto (DITTO-3203).
+    expect((popup as { opener?: unknown }).opener).toBeNull()
+    expect((other as { opener?: unknown }).opener).toBeNull()
     firstConnected = true
     await vi.advanceTimersByTimeAsync(2500)
     flush()
@@ -841,5 +848,94 @@ describe("native app OAuth completion", () => {
     await flushCatalogRefresh()
     flush()
     expect(invalidate).toHaveBeenCalledTimes(4)
+  })
+
+  describe("without an opener (DITTO-3203)", () => {
+    // Synchronous same-origin stand-in, so delivery is deterministic.
+    class FakeChannel {
+      static open = new Set<FakeChannel>()
+      onmessage: ((event: MessageEvent) => void) | null = null
+      constructor(readonly name: string) {
+        FakeChannel.open.add(this)
+      }
+      postMessage(data: unknown) {
+        for (const other of FakeChannel.open)
+          if (other !== this && other.name === this.name)
+            other.onmessage?.({ data } as MessageEvent)
+      }
+      close() {
+        FakeChannel.open.delete(this)
+      }
+    }
+    beforeEach(() => vi.stubGlobal("BroadcastChannel", FakeChannel))
+    afterEach(() => {
+      FakeChannel.open.clear()
+      vi.unstubAllGlobals()
+    })
+    const announce = (appId: string, type = "ditto-connected-app-oauth") => {
+      const channel = new FakeChannel(NATIVE_APP_CALLBACK_CHANNEL)
+      channel.postMessage({ type, appId })
+      channel.close()
+    }
+
+    it("wakes a receipt-less refresh from the callback window that cannot close", async () => {
+      mocks.connect.mockResolvedValue({
+        authorizationUrl: "https://provider.example/authorize",
+      })
+      const hook = mount(),
+        invalidate = vi.spyOn(client, "invalidateQueries")
+      await hook.connect("legacy", "native-legacy")
+      flush()
+      expect(hook.busyApp()).toBe("legacy")
+      announce("other-app")
+      announce("legacy", "something-else")
+      flush()
+      expect(invalidate).not.toHaveBeenCalled()
+      expect(hook.busyApp()).toBe("legacy")
+      // The popup stays open: only the channel can wake this attempt.
+      expect(popup.closed).toBe(false)
+      announce("legacy")
+      flush()
+      expect(hook.busyApp()).toBe("")
+      expect(mocks.status).not.toHaveBeenCalled()
+      await flushCatalogRefresh()
+      flush()
+      expect(invalidate).toHaveBeenCalled()
+    })
+
+    it("wakes only a receipt check, never a completion, when the attempt has a receipt", async () => {
+      mocks.connect.mockResolvedValue({
+        authorizationUrl: "https://provider.example/authorize",
+        attemptId: "attempt-1",
+      })
+      mocks.status.mockResolvedValue({ status: "pending" })
+      const hook = mount()
+      await hook.connect("teamsnap", "teamsnap-native")
+      flush()
+      const checks = mocks.status.mock.calls.length
+      announce("teamsnap")
+      flush()
+      expect(mocks.status.mock.calls.length).toBe(checks + 1)
+      expect(hook.busyApp()).toBe("teamsnap")
+    })
+
+    it("announces the finished callback on the same-origin channel", () => {
+      const heard: unknown[] = []
+      const listener = new FakeChannel(NATIVE_APP_CALLBACK_CHANNEL)
+      listener.onmessage = (event) => heard.push(event.data)
+      const close = vi.spyOn(window, "close").mockImplementation(() => {})
+      window.history.replaceState(
+        null,
+        "",
+        "/settings/apps?native_connection=complete&native_app=legacy"
+      )
+      completeNativeAppCallback()
+      expect(heard).toEqual([
+        { type: "ditto-connected-app-oauth", appId: "legacy" },
+      ])
+      expect(window.location.search).toBe("")
+      expect(close).toHaveBeenCalled()
+      window.history.replaceState(null, "", "/")
+    })
   })
 })

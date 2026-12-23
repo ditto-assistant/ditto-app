@@ -35,12 +35,16 @@ The login flows read `DITTO_TEST_EMAIL` and `DITTO_TEST_PASSWORD` from the
 environment. No account is stored in this directory.
 
 The easiest way is to point the runner at a PR. It reads that PR's
-`<!-- preview-test-accounts -->` comment through your `gh` login and runs
-against the PR's preview with one of its minted accounts:
+`<!-- preview-test-accounts -->` comment through your `gh` login for the
+preview URL and the handle's email. This repository is public, so the comment
+has no password: copy it from Backroom → Preview logins
+(`https://backroom.heyditto.ai/preview-logins?scope=pr3419`, linked from the
+comment) or the Backroom MCP tool `get_preview_login`, and pass it in
+`DITTO_TEST_PASSWORD`:
 
 ```bash
-./scripts/tests/maestro-runner.sh smoke-test --pr 3419
-./scripts/tests/maestro-runner.sh --pr https://github.com/ditto-assistant/ditto-app/pull/3419 --handle free
+DITTO_TEST_PASSWORD=... ./scripts/tests/maestro-runner.sh smoke-test --pr 3419
+DITTO_TEST_PASSWORD=... ./scripts/tests/maestro-runner.sh --pr https://github.com/ditto-assistant/ditto-app/pull/3419 --handle free
 ```
 
 For a local backend, create an account with `bun run test-accounts:local` and

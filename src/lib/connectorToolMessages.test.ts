@@ -40,6 +40,22 @@ describe("parseConnectorToolMessages", () => {
         messages: [{ text: "ok" }],
       })?.messages
     ).toEqual([{ speaker: "", text: "ok", continuation: false }])
+    expect(
+      parseConnectorToolMessages("google_messages_read_messages", {
+        messages: [{ text: "on my way", sender_name: "Mom" }],
+      })
+    ).toEqual({
+      platform: "googlemessages",
+      messages: [{ speaker: "Mom", text: "on my way", continuation: false }],
+    })
+    expect(
+      parseConnectorToolMessages("google_messages_search_chats", {
+        matches: [{ text: "dinner at 7", sender_name: "Mom" }],
+      })
+    ).toEqual({
+      platform: "googlemessages",
+      messages: [{ speaker: "Mom", text: "dinner at 7", continuation: false }],
+    })
   })
 
   it("trims sender names so padded duplicates still group", () => {

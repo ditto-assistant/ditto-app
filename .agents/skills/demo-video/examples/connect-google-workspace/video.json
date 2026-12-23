@@ -1,0 +1,217 @@
+{
+  "slug": "connect-google-workspace",
+  "output": "Ditto-Connect-Google-Workspace.mp4",
+  "intro": "assets/intro.mp4",
+  "outro": "assets/outro.mp4",
+  "tts": {
+    "provider": "elevenlabs",
+    "voiceId": "AaOhDHYJ1XLZk74lXhdE",
+    "model": "eleven_multilingual_v2",
+    "stability": 0.5,
+    "similarity": 0.75,
+    "style": 0.0,
+    "speed": 1.0
+  },
+  "vo": {
+    "s1_open": "Skipped Gmail when you set up Ditto? Connecting Google takes about a minute.",
+    "s2_connectors": "Open Settings, then Connectors, and pick Google Workspace. It covers Gmail, Calendar, Drive, Docs and more.",
+    "s3_pick": "Every service starts ticked. Untick any you don't want Ditto to use, then connect the rest.",
+    "s4_google": "Sign in with Google. It asks once for each service, and each one stays its own connection in Ditto.",
+    "s5_connected": "Back in Ditto, they're connected. You can disconnect any one of them later.",
+    "s6_ask": "Now ask something that needs them.",
+    "s7_answer": "Ditto reads your calendar and your inbox, and tells you what to prepare. It checks with you before it sends, deletes or changes anything.",
+    "s8_outro": "Connect Google once, and ask Ditto anything about your week."
+  },
+  "outroVo": "s8_outro",
+  "outroVoOffset": 1.4,
+  "chrome": {
+    "chat": {
+      "tabs": [
+        {
+          "icon": "ditto",
+          "title": "Ditto"
+        }
+      ],
+      "active": 0,
+      "url": "app.heyditto.ai"
+    },
+    "settings": {
+      "tabs": [
+        {
+          "icon": "ditto",
+          "title": "Ditto"
+        }
+      ],
+      "active": 0,
+      "url": "app.heyditto.ai/settings/account"
+    },
+    "connectors": {
+      "tabs": [
+        {
+          "icon": "ditto",
+          "title": "Ditto"
+        }
+      ],
+      "active": 0,
+      "url": "app.heyditto.ai/settings/apps"
+    },
+    "chat-after": {
+      "tabs": [
+        {
+          "icon": "ditto",
+          "title": "Ditto"
+        }
+      ],
+      "active": 0,
+      "url": "app.heyditto.ai"
+    },
+    "google-choose": {
+      "tabs": [
+        {
+          "icon": "ditto",
+          "title": "Ditto"
+        },
+        {
+          "icon": "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect width='24' height='24' rx='5' fill='%23ffffff'/><text x='12' y='17' font-family='Arial' font-weight='700' font-size='15' text-anchor='middle' fill='%234285f4'>G</text></svg>",
+          "title": "Sign in - Google Accounts"
+        }
+      ],
+      "active": 1,
+      "url": "accounts.google.com/v3/signin/accountchooser"
+    },
+    "google-consent": {
+      "tabs": [
+        {
+          "icon": "ditto",
+          "title": "Ditto"
+        },
+        {
+          "icon": "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect width='24' height='24' rx='5' fill='%23ffffff'/><text x='12' y='17' font-family='Arial' font-weight='700' font-size='15' text-anchor='middle' fill='%234285f4'>G</text></svg>",
+          "title": "Sign in - Google Accounts"
+        }
+      ],
+      "active": 1,
+      "url": "accounts.google.com/signin/oauth/consent"
+    }
+  },
+  "scenes": [
+    {
+      "name": "s1_open",
+      "vo": "s1_open",
+      "voOffset": 0.3,
+      "chrome": [
+        {
+          "match": "/settings",
+          "variant": "settings"
+        },
+        {
+          "match": "app.heyditto.ai",
+          "variant": "chat"
+        }
+      ]
+    },
+    {
+      "name": "s2_connectors",
+      "vo": "s2_connectors",
+      "voOffset": 0.2,
+      "chrome": [
+        {
+          "match": "/settings/apps",
+          "variant": "connectors"
+        },
+        {
+          "match": "/settings",
+          "variant": "settings"
+        }
+      ]
+    },
+    {
+      "name": "s3_pick",
+      "vo": "s3_pick",
+      "voOffset": 0.3,
+      "chrome": "connectors"
+    },
+    {
+      "name": "s4_google",
+      "vo": "s4_google",
+      "voOffset": 0.4,
+      "chrome": [
+        {
+          "match": "/consent",
+          "variant": "google-consent"
+        },
+        {
+          "match": "accounts.google.com",
+          "variant": "google-choose"
+        }
+      ]
+    },
+    {
+      "name": "s5_connected",
+      "vo": "s5_connected",
+      "voOffset": 0.6,
+      "chrome": "connectors"
+    },
+    {
+      "name": "s6_ask",
+      "vo": "s6_ask",
+      "voOffset": 1.6,
+      "chrome": [
+        {
+          "match": "/settings/apps",
+          "variant": "connectors"
+        },
+        {
+          "match": "app.heyditto.ai",
+          "variant": "chat-after"
+        }
+      ]
+    },
+    {
+      "name": "s7_answer",
+      "vo": "s7_answer",
+      "voOffset": 0.8,
+      "chrome": "chat-after"
+    }
+  ],
+  "music": {
+    "file": "music/track.wav",
+    "gainDb": -14.5,
+    "duckDb": -10,
+    "voiceEq": true,
+    "fadeIn": 1.5,
+    "fadeOut": 3,
+    "alignBar": {
+      "bpm": 108,
+      "beatsPerBar": 4,
+      "bar": 21,
+      "at": "s5_connected"
+    },
+    "cues": [
+      {
+        "at": "end",
+        "gainDb": -4,
+        "ramp": 3
+      }
+    ]
+  },
+  "sfx": {
+    "palette": "glass",
+    "gainDb": -5,
+    "intro": {
+      "notes": [
+        "A5",
+        "E6"
+      ]
+    },
+    "types": {
+      "key": {
+        "every": 2,
+        "maxRate": 10
+      }
+    }
+  },
+  "mix": {
+    "limiter": true
+  }
+}

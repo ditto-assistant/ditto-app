@@ -1,6 +1,14 @@
 import { queryData } from "@/lib/queryData"
 import { Inbox, MessageSquareReply, Paperclip } from "lucide-solid"
-import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import { useSearchParams } from "@solidjs/router"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Show,
+} from "solid-js"
 import {
   FEEDBACK_CATEGORY_LABELS,
   type FeedbackReport,
@@ -74,6 +82,20 @@ const FeedbackTabContent: Component = () => {
   const summary = useFeedbackSummary()
   const selected = useFeedbackReport(selectedId)
 
+  // A feedback status notification links here as ?report=<id> (DITTO-3786).
+  // Open that report, then consume the parameter so Back or a reload does not
+  // reopen it after the person closed it.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const requestedReport = () => {
+    const value = searchParams.report
+    return typeof value === "string" ? value.trim() : ""
+  }
+  createEffect(requestedReport, (requested) => {
+    if (!requested) return
+    setSelectedId(requested)
+    setSearchParams({ report: undefined }, { replace: true, scroll: false })
+  })
+
   // The list, summary and detail poll while visible. A failed background
   // refetch keeps the last settled data on screen (queryData returns it on
   // isRefetchError) instead of swapping the list for an error state.
@@ -88,20 +110,19 @@ const FeedbackTabContent: Component = () => {
       .filter(([status]) => isFeedbackOpen(status))
       .reduce((sum, [, n]) => sum + n, 0)
   const closedCount = () => (counts().resolved ?? 0) + (counts().closed ?? 0)
-  const selectedReport = () => queryData(selected)
+  const selectedReport = () => queryData(selected) ?? undefined
   const startReportInChat = useStartFeedbackReport()
 
   return (
     <SettingsPage>
       <SettingsIntro
         title={<T>Feedback</T>}
-        description={
-          <T>
-            Track your reports and replies from the Ditto team. Ask Ditto in
-            chat to report a problem or suggest an improvement.
-          </T>
-        }
+        description={<T>Track your reports and replies from the Ditto team.</T>}
       />
+      <Button class="min-h-11" onClick={startReportInChat}>
+        <MessageSquareReply class="mr-2 size-4" />
+        <T>Start a report in chat</T>
+      </Button>
       <Show when={hasData(summary)}>
         <p class="mt-2 text-xs text-muted-foreground">
           <T>
@@ -166,10 +187,6 @@ const FeedbackTabContent: Component = () => {
                   sent until you choose to send it.
                 </T>
               </p>
-              <Button class="mt-2 min-h-11" onClick={startReportInChat}>
-                <MessageSquareReply class="mr-2 size-4" />
-                <T>Start a report in chat</T>
-              </Button>
             </div>
           </Show>
         </div>

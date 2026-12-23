@@ -4,9 +4,8 @@ import type { Memory } from "@/types/memory"
 /**
  * Agent traffic resting in a human transcript, grouped (DITTO-2489). A run of
  * consecutive agent/MCP notes (saved memories, MCP exchanges, peer messages)
- * and "Earlier conversation compacted" markers, with no real message between
- * them, collapses into one row: "Claude, Gmail Desk +3 · 12 messages ·
- * 3 compactions". Expanding it shows every member, in order.
+ * with no real message between them collapses into one row: "Claude, Gmail Desk
+ * +3 · 12 messages". Expanding it shows every member, in order.
  *
  * This is a pure overlay on the timeline: members keep their own keys and
  * rows, so grouping never renames or remounts a turn. Two rows never join a
@@ -24,8 +23,6 @@ export interface AgentActivityGroup {
   senders: readonly string[]
   /** Agent/MCP notes in the group. */
   messages: number
-  /** Compaction markers in the group. */
-  compactions: number
 }
 
 export interface AgentActivityGroupPosition {
@@ -66,7 +63,6 @@ export function agentActivityGroups(
         memberKeys: run.map((entry) => entry.key),
         senders,
         messages: messages.length,
-        compactions: run.length - messages.length,
       }
       run.forEach((entry, index) => positions.set(entry.key, { group, index }))
     }
@@ -75,10 +71,9 @@ export function agentActivityGroups(
 
   for (const entry of timeline) {
     const groupable =
-      entry.kind === "compaction" ||
-      (entry.kind === "memory" &&
-        !options.isPinned(entry.message) &&
-        options.isNote(entry.message))
+      entry.kind === "memory" &&
+      !options.isPinned(entry.message) &&
+      options.isNote(entry.message)
     if (groupable) run.push(entry)
     else close()
   }

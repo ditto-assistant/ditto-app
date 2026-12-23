@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find agents in Personal Space",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep your agents visible in the list",
+          "description": "Synced messaging connections no longer crowd out agents in Personal Space. The list can continue loading agents while keeping the first-party AI apps available."
+        }
+      ]
+    }
+  ]
+}

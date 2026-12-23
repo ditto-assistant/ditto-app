@@ -8,6 +8,7 @@ import {
 import { Filesystem } from "@capacitor/filesystem"
 import { CameraCaptureError, classifyCameraError } from "@/lib/cameraErrors"
 import { isNativePlatform } from "@/lib/platform"
+import { guardStrayInput } from "@/lib/strayInputGuard"
 
 export const CAMERA_FACING_KEY = "ditto_camera_facing"
 
@@ -101,5 +102,9 @@ export async function captureNativeCameraPhoto(): Promise<string | null> {
     const info = classifyCameraError(error, { isNative: true })
     if (info.reason === "cancelled") return null
     throw new CameraCaptureError(info, error)
+  } finally {
+    // The camera activity (or the permission dialog) just handed the screen
+    // back; the tap that dismissed it must not reach the page.
+    guardStrayInput()
   }
 }

@@ -2,6 +2,7 @@ import type { OpenRouterModel } from "@/api/openRouterModels"
 import type { LLMModel } from "@/api/services"
 import { stripProviderNamePrefix } from "@/lib/model-display-names"
 import { normalizeCatalogReasoningEfforts } from "@/lib/model-reasoning"
+import { isTEEModelId } from "@/lib/tee"
 
 export function providerModelToLLMModel(
   model: OpenRouterModel,
@@ -64,6 +65,10 @@ export function providerModelToLLMModel(
       provider === "chutes" || provider === "engy"
         ? true
         : model.zeroDataRetentionSupported,
+    tee:
+      typeof model.tee === "boolean"
+        ? model.tee
+        : provider === "chutes" && isTEEModelId(model.id),
     recommended: model.recommended,
     releaseTimestamp: model.created,
     contextLength: model.contextLength,

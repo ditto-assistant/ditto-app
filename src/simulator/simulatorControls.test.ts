@@ -22,6 +22,40 @@ vi.mock("./scenarioSim", () => ({
   getDittoScenarioSim: () => scenarioMocks.installed,
 }))
 
+describe("query-state diagnostic item counts", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    delete window.__dittoSimulator
+  })
+  it.each([
+    [{ pages: [{ items: [] }] }, 0],
+    [{ pages: [{ items: [1, 2] }, { items: [3] }] }, 3],
+    [{ pages: [{ agents: [1] }] }, undefined],
+    [{ pages: [{ items: [1] }, { agents: [2] }] }, undefined],
+    [{ pages: [] }, undefined],
+    [{ unrelated: [] }, undefined],
+  ])("reports only complete recognized item counts (%#)", (data, expected) => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const client = new QueryClient()
+    client.setQueryData<unknown>(["diagnostic-item-count"], data)
+    try {
+      installSimulatorControls(
+        { setActiveThreadId: vi.fn() } as unknown as Parameters<
+          typeof installSimulatorControls
+        >[0],
+        client
+      )
+      const state = window
+        .__dittoSimulator!.queryStates()
+        .find((query) => query.queryKey[0] === "diagnostic-item-count")
+      expect(state?.hasData).toBe(true)
+      expect(state?.itemCount).toBe(expected)
+    } finally {
+      client.clear()
+    }
+  })
+})
+
 describe("first-use scenario actions", () => {
   it("waits for a newly created run's ready promise before invoking its action", async () => {
     vi.stubEnv("VITE_SIMULATOR", "true")

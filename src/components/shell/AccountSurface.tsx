@@ -1,3 +1,4 @@
+import { PageHeading } from "@/components/shell/PageHeading"
 import { queryData } from "@/lib/queryData"
 import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import {
@@ -64,6 +65,10 @@ import { settingsReturnLabel } from "@/lib/settingsReturnLabel"
 import { userAvatarSrc } from "@/lib/userAvatar"
 import { showDemoHandoff } from "@/simulator/demoHandoff"
 import type { JSX } from "@solidjs/web"
+
+// A store trial is a paid plan in its free period: show plan management, not the upsell.
+const isPaidSubscriptionStatus = (status: string | null | undefined) =>
+  status === "active" || status === "trialing"
 
 interface AccountSurfaceProps {
   settingsSurface: JSX.Element
@@ -224,7 +229,7 @@ function SettingsDetail(props: {
             <BrandIcon name="back" />
             <span class="header-back-label">{t(msg("Account"))}</span>
           </button>
-          <h1 class="settings-depth-title">{title()}</h1>
+          <PageHeading class="settings-depth-title">{title()}</PageHeading>
           <Show when={isDesktop()}>
             <button
               type="button"
@@ -497,7 +502,7 @@ function AccountLanding(props: {
         ? t(msg("Loading plan…"))
         : t(msg("Plan unavailable"))
     const planTier = data.planTier ?? 0
-    return data.subscriptionStatus === "active" || planTier > 0
+    return isPaidSubscriptionStatus(data.subscriptionStatus) || planTier > 0
       ? t(msg("{{tier}} · Active"), {
           tier: planTierDisplayName(planTier || 1),
         })
@@ -529,7 +534,7 @@ function AccountLanding(props: {
     const versioned = versionedPlan()
     if (versioned) return versioned.planKey !== "free"
     return (
-      profileData()?.subscriptionStatus === "active" ||
+      isPaidSubscriptionStatus(profileData()?.subscriptionStatus) ||
       (profileData()?.planTier ?? 0) > 0
     )
   })
@@ -816,7 +821,7 @@ function AccountLanding(props: {
               </Show>
             </span>
             <div class="profile-heading-row">
-              <h1 id="v2-profile-name">{name()}</h1>
+              <h2 id="v2-profile-name">{name()}</h2>
               <Show when={activeAccount()}>
                 {(account) => (
                   <button
@@ -1124,13 +1129,11 @@ function AccountLanding(props: {
                 ? t(msg("Plan"))
                 : hasPaidPlan()
                   ? t(msg("Manage plan"))
-                  : t(msg("Ditto Pro"))}
+                  : t(msg("Plans and billing"))}
             </strong>
             <Show when={!profile.isError && profileData()}>
               <small>
-                {hasPaidPlan()
-                  ? plan()
-                  : t(msg("More storage and managed inference"))}
+                {hasPaidPlan() ? plan() : t(msg("Compare Free, Plus and Pro"))}
               </small>
             </Show>
           </span>

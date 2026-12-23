@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Review CLI permissions by group",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Approve related access together",
+          "description": "The CLI sign-in review groups related permissions and lets you approve all permissions in a group at once, while keeping each group’s choices clear."
+        }
+      ]
+    }
+  ]
+}

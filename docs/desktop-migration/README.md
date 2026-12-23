@@ -388,8 +388,10 @@ the main process.
   the account changes, signs out or cancels, its key is discarded.
 - **Devices, Remote Control and Teleport.** These use the extracted
   `devices.cjs` and `remote.cjs` with per-account keys and CLI state. Packaging
-  bundles `ws` into `devices.cjs` and stages a self-contained `@heyditto/cli`
-  at `desktop/runtime/cli`.
+  bundles `ws` into `devices.cjs` and stages the pinned `@heyditto/cli` with its
+  dependency closure under the app's unpacked `node_modules`. The same host
+  connection can let Ditto start coding sessions on this computer; see
+  [desktop-session-start.md](../desktop-session-start.md).
 - **Tailnet (t3connect).** Enrolling requires explicit consent. It publishes a
   loopback endpoint with `tailscale serve` on port 47443, not 443. A ten-minute,
   single-use pairing code in the URL fragment is exchanged for a per-peer token.

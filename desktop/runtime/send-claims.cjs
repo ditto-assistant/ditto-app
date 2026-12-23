@@ -11,11 +11,23 @@ class SendClaims {
         content_hash TEXT,state TEXT,receipt TEXT,PRIMARY KEY(service,action));`)
   }
   async run(
-    { service, actionId, accountId, conversationId, text },
+    {
+      service,
+      actionId,
+      accountId,
+      conversationId,
+      text,
+      replyToId = "",
+      attachmentHashes = [],
+    },
     send,
     lookup
   ) {
-    const hash = createHash("sha256").update(text).digest("hex")
+    const material =
+      replyToId || attachmentHashes.length > 0
+        ? JSON.stringify([text, replyToId, attachmentHashes])
+        : text
+    const hash = createHash("sha256").update(material).digest("hex")
     const existing = this.db
       .prepare("SELECT * FROM claims WHERE service=? AND action=?")
       .get(service, actionId)

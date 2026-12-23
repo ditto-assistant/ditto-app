@@ -81,3 +81,56 @@ test("locale-directory migrations fail closed until publisher and merge scopes a
     /update the publisher and merge scope/
   )
 })
+
+test("changed entries reject script contamination and placeholder mismatches while ignoring unchanged legacy entries", () => {
+  const zhConfig = { sourceLocale: "en", targetLocales: ["zh-CN"] }
+  const zhFiles = [{ filename: "src/locales/zh-CN.json", status: "modified" }]
+  const make = (zhValue) => ({
+    "src/locales/en.json": { Note: "Routing request for {model}" },
+    "src/locales/zh-CN.json": { Note: zhValue },
+    "src/locales/.solid-translate.lock": {
+      version: 1,
+      sourceLocale: "en",
+      keys: {
+        Note: {
+          source: "Routing request for {model}",
+          hash: createHash("sha256")
+            .update("Routing request for {model}")
+            .digest("hex")
+            .slice(0, 16),
+        },
+      },
+    },
+  })
+  const base = { "src/locales/zh-CN.json": {} }
+  assert.match(
+    translationProblem(
+      zhFiles,
+      make("路由 {model} 时учиты功能"),
+      zhConfig,
+      base
+    ) ?? "",
+    /Cyrillic/
+  )
+  assert.match(
+    translationProblem(zhFiles, make("路由请求时考虑功能"), zhConfig, base) ??
+      "",
+    /missing placeholder \{model\}/
+  )
+  assert.equal(
+    translationProblem(
+      zhFiles,
+      make("路由 {model} 时考虑到功能"),
+      zhConfig,
+      base
+    ),
+    null
+  )
+  // Unchanged legacy entry is not blamed on an unrelated PR
+  assert.equal(
+    translationProblem(zhFiles, make("路由 {model} 时учиты功能"), zhConfig, {
+      "src/locales/zh-CN.json": { Note: "路由 {model} 时учиты功能" },
+    }),
+    null
+  )
+})

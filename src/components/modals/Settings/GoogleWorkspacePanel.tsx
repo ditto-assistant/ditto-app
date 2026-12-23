@@ -236,7 +236,7 @@ export const GoogleWorkspacePanel: Component = () => {
       confirmLabel: t(msg("Disconnect")),
       cancelLabel: t(msg("Cancel")),
       onConfirm: () => {
-        track("apps", { action: "disconnect", email: account.email })
+        track("apps", { action: "disconnect" })
         disconnectAccount.mutate(account.id)
       },
       variant: "destructive",
@@ -244,12 +244,12 @@ export const GoogleWorkspacePanel: Component = () => {
   }
 
   const handleMakeActive = (account: GoogleAccount) => {
-    track("apps", { action: "select_google_account", email: account.email })
+    track("apps", { action: "select_google_account" })
     updateSettings.mutate({ googleTokenId: account.id })
   }
 
   const handleSaveNickname = (account: GoogleAccount, nickname: string) => {
-    track("apps", { action: "nickname_google_account", email: account.email })
+    track("apps", { action: "nickname_google_account" })
     updateAccount.mutate({
       accountId: account.id,
       update: { nickname: nickname || null },

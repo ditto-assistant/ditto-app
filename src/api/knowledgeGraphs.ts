@@ -18,12 +18,16 @@ export const KnowledgeGraphSubscriptionSchema = z.object({
   id: z.number(),
   subscriberUserId: z.string(),
   graphUserId: z.string(),
+  kgId: z.string().optional(),
   graphUsername: z.string(),
   graphFirstName: z.string().optional().default(""),
   graphLastName: z.string().optional().default(""),
   graphTitle: z.string().optional().default(""),
   graphDescription: z.string().optional().default(""),
   graphEnabled: z.boolean(),
+  // The owner archived the Space: it is out of memory search (graphEnabled is
+  // false) until they restore it. Omitted when false.
+  graphArchived: z.boolean().optional(),
   createdAt: z.string().optional().default(""),
   updatedAt: z.string().optional().default(""),
 })

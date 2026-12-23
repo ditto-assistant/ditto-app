@@ -21,7 +21,6 @@ describe("MobileAgentMenu", () => {
         onSearch={vi.fn()}
         onNotifications={vi.fn()}
         onDetails={vi.fn()}
-        onHome={vi.fn()}
         onTemporaryChat={vi.fn()}
       />
     ))
@@ -62,5 +61,55 @@ describe("MobileAgentMenu", () => {
     await waitFor(() => expect(trigger).toHaveFocus())
     expect(onHistory).not.toHaveBeenCalled()
     expect(onMemory).not.toHaveBeenCalled()
+  })
+
+  it("offers only the actions it is handed (onboarding stages, DITTO-2775)", async () => {
+    render(() => (
+      <MobileAgentMenu
+        triggerRef={() => {}}
+        onSearch={vi.fn()}
+        onNotifications={vi.fn()}
+        onDetails={vi.fn()}
+      />
+    ))
+    const trigger = screen.getByRole("button", {
+      name: "Chat actions, 3 unread notifications",
+    })
+    trigger.focus()
+    await fireEvent.keyDown(trigger, { key: "ArrowDown" })
+    flush()
+    await screen.findByRole("menu")
+    const names = screen
+      .getAllByRole("menuitem")
+      .map((item) => item.textContent?.trim())
+    expect(names).toEqual([
+      "Search this chat",
+      "Chat details",
+      expect.stringMatching(/^Notifications/),
+    ])
+  })
+
+  it("does not point at unread notifications it does not offer", () => {
+    render(() => <MobileAgentMenu triggerRef={() => {}} onSearch={vi.fn()} />)
+    expect(
+      screen.getByRole("button", { name: "Chat actions" })
+    ).toBeInTheDocument()
+  })
+
+  it("opens on the first touch tap with expanded state and floating-menu classes", async () => {
+    const { trigger, onOpen } = setup()
+    await fireEvent.pointerDown(trigger, { button: 0, pointerType: "touch" })
+    await fireEvent.pointerUp(trigger, { button: 0, pointerType: "touch" })
+    await fireEvent.click(trigger)
+    flush()
+    const menu = await screen.findByRole("menu")
+    expect(onOpen).toHaveBeenCalledOnce()
+    expect(trigger).toHaveAttribute("aria-expanded", "true")
+    expect(trigger).toHaveAttribute("data-expanded")
+    expect(menu).toHaveClass(
+      "floating-menu",
+      "portal-scope",
+      "mobile-agent-menu-content"
+    )
   })
 })

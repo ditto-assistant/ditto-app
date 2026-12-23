@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Easier mobile message actions",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Open More actions without menu overlap",
+          "description": "The More actions menu now opens above the mobile message sheet and stays tappable. Mobile menus also better account for the keyboard and screen edges."
+        }
+      ]
+    }
+  ]
+}

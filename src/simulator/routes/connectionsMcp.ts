@@ -8,6 +8,9 @@
  * MCP tab from that state (server form, cold query reset), and a seeded list
  * would shift the panel it measures.
  */
+import { normalizeMcpServerURL } from "@/components/apps/officialMcpApps"
+import { FIXTURE_CONNECTORS } from "@/components/connectors/brandedConnectorsFixture"
+import type { BrandedConnector } from "@/lib/brandedConnectorSchema"
 import { SIMULATOR_USER_ID } from "../simulatorConfig"
 import { failure, route, type SimulatorRoute } from "./router"
 
@@ -28,9 +31,45 @@ export type SimulatorMcpServer = {
   created_at: string
   updated_at: string
   last_used_at?: string | null
+  tool_count?: number
+  tools_refreshed_at?: string | null
   metadata?: Record<string, unknown>
   oauth_status?: "not_connected" | "connected" | "expired"
+  connector?: BrandedConnector
 }
+
+/**
+ * The backend's branded connector catalog, without logos: the simulator has
+ * no API host to serve them from, so tiles fall back to the partner's
+ * initial rather than a broken image.
+ */
+export const simulatorBrandedConnectors = (): BrandedConnector[] =>
+  FIXTURE_CONNECTORS.map(({ logo_url: _logo, ...connector }) => connector)
+
+// As the backend does: a server on a branded connector's URL carries it.
+const withConnector = (server: SimulatorMcpServer): SimulatorMcpServer => {
+  const url = server.config.url
+  const connector = url
+    ? simulatorBrandedConnectors().find(
+        (c) => normalizeMcpServerURL(c.url) === normalizeMcpServerURL(url)
+      )
+    : undefined
+  return connector ? { ...server, connector } : server
+}
+
+// Every server the routes hand out carries its branded connector, as the
+// backend's do.
+const cloneServer = (server: SimulatorMcpServer): SimulatorMcpServer =>
+  withConnector({
+    ...server,
+    config: {
+      ...server.config,
+      ...(server.config.headers
+        ? { headers: { ...server.config.headers } }
+        : {}),
+    },
+    ...(server.metadata ? { metadata: { ...server.metadata } } : {}),
+  })
 
 type McpTool = {
   name: string
@@ -43,19 +82,11 @@ const MCP_BASE_TIME = Date.parse("2026-09-24T15:00:00.000Z")
 let mcpServers: SimulatorMcpServer[] = []
 let mcpServerCounter = 0
 let mcpClockTicks = 0
+let mcpKnownToolNames = new Map<string, string[]>()
 
 /** Advances a fixed demo clock so created/updated stamps stay deterministic. */
 const nextMcpTimestamp = () =>
   new Date(MCP_BASE_TIME + ++mcpClockTicks * 60_000).toISOString()
-
-const cloneServer = (server: SimulatorMcpServer): SimulatorMcpServer => ({
-  ...server,
-  config: {
-    ...server.config,
-    ...(server.config.headers ? { headers: { ...server.config.headers } } : {}),
-  },
-  ...(server.metadata ? { metadata: { ...server.metadata } } : {}),
-})
 
 const asRecord = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" ? (value as Record<string, unknown>) : {}
@@ -122,6 +153,7 @@ export function resetSimulatorMcpServers(): void {
   mcpServers = []
   mcpServerCounter = 0
   mcpClockTicks = 0
+  mcpKnownToolNames = new Map()
 }
 
 const findServer = (id: string) => mcpServers.find((server) => server.id === id)
@@ -281,6 +313,9 @@ const toolsFor = (server: SimulatorMcpServer): McpTool[] => {
 }
 
 export const mcpServerRoutes: SimulatorRoute[] = [
+  route("GET", "/api/v5/branded-connectors", () => ({
+    connectors: simulatorBrandedConnectors(),
+  })),
   // The default demo has no external saved history to reorganize. Answer the
   // gated review surface locally so it never contacts a real workspace.
   route("GET", "/api/v5/mcp/cleanup", () => ({ proposals: [] })),
@@ -300,7 +335,53 @@ export const mcpServerRoutes: SimulatorRoute[] = [
     ) {
       return failure(409, "Sign in to this server to load its tools.")
     }
-    return { tools: toolsFor(server) }
+    const tools = toolsFor(server)
+    mcpKnownToolNames.set(
+      server.id,
+      tools.map((tool) => tool.name)
+    )
+    return { tools }
+  }),
+
+  route("POST", "/api/v2/mcp/servers/:id/refresh", ({ params }) => {
+    const server = findServer(params.id)
+    if (!server) return notFound()
+    if (!server.enabled) {
+      return failure(400, "MCP server is disabled")
+    }
+    if (
+      server.config.auth_type === "oauth" &&
+      server.oauth_status !== "connected"
+    ) {
+      return failure(
+        409,
+        "This MCP server needs to be reconnected before its tools can be refreshed."
+      )
+    }
+    const tools = toolsFor(server)
+    const nextNames = tools.map((tool) => tool.name)
+    const prevSet = new Set(mcpKnownToolNames.get(server.id) ?? [])
+    const nextSet = new Set(nextNames)
+    const added = nextNames.filter((name) => !prevSet.has(name)).sort()
+    const removed = [...prevSet].filter((name) => !nextSet.has(name)).sort()
+    mcpKnownToolNames.set(server.id, nextNames)
+
+    const now = nextMcpTimestamp()
+    replaceServer({
+      ...server,
+      tool_count: tools.length,
+      tools_refreshed_at: now,
+    })
+    return {
+      server_id: server.id,
+      server_name: server.name,
+      added,
+      updated: [],
+      removed,
+      total: tools.length,
+      refreshedAt: now,
+      tools,
+    }
   }),
 
   // Real MCP OAuth hands the popup to the provider's consent page, which the
@@ -352,12 +433,23 @@ export const mcpServerRoutes: SimulatorRoute[] = [
     if (body.metadata && typeof body.metadata === "object") {
       next.metadata = { ...(body.metadata as Record<string, unknown>) }
     }
+    const prevTools = toolsFor(server)
+      .map((t) => t.name)
+      .join(",")
+    const nextTools = toolsFor(next)
+      .map((t) => t.name)
+      .join(",")
+    if (prevTools !== nextTools || server.config.url !== next.config.url) {
+      delete next.tool_count
+      delete next.tools_refreshed_at
+    }
     return replaceServer(withOAuthStatus(next))
   }),
 
   route("DELETE", "/api/v2/mcp/servers/:id", ({ params }) => {
     if (!findServer(params.id)) return notFound()
     mcpServers = mcpServers.filter((server) => server.id !== params.id)
+    mcpKnownToolNames.delete(params.id)
     return { success: true, message: "MCP server deleted" }
   }),
 ]

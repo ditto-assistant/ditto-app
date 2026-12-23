@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { BrandedConnectorSchema } from "@/lib/brandedConnectorSchema"
 
 export const AgentToolSchema = z.object({
   name: z.string(),
@@ -9,6 +10,9 @@ export const AgentToolSchema = z.object({
   group: z.string(),
   connectionId: z.string().optional().default(""),
   connectionName: z.string().optional().default(""),
+  // The branded connector an MCP tool's connection belongs to: draw the
+  // partner's app (lib/brandedConnectors.ts).
+  connector: BrandedConnectorSchema.optional(),
   personalConnection: z.boolean().optional().default(false),
   access: z.enum(["read_only", "write", "destructive"]).optional(),
   available: z.boolean(),
@@ -22,6 +26,7 @@ export const AgentConnectionSchema = z.object({
   name: z.string(),
   description: z.string().optional().default(""),
   group: z.literal("mcp"),
+  connector: BrandedConnectorSchema.optional(),
   accessStatus: z.enum([
     "available",
     "requestable",

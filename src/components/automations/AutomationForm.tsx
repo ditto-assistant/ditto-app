@@ -57,6 +57,8 @@ import {
 } from "@/components/model-preferences/ModelPicker"
 import { AutoModelControl } from "@/components/model-preferences/AutoModelControl"
 import { autoModelId, autoModelLabel, stepAutoLevelOf } from "@/lib/autoModel"
+import { isTEEModel, isTEEModelId } from "@/lib/tee"
+import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useModelsSync } from "@/hooks/useModelsSync"
 import {
   isSimpleTemplate,
@@ -95,7 +97,7 @@ const csv = (s: string) =>
 interface FormState {
   name: string
   description: string
-  triggerType: "cron" | "once"
+  triggerType: "cron" | "once" | "event"
   cronExpr: string
   timezone: string
   runAt: string
@@ -336,7 +338,9 @@ export const AutomationForm: Component<{
   // autosave stays on and submit promotes it. A blank/proposal form is a new
   // draft. isEdit (= editingActive) gates create-time helpers + the no-autosave rule.
   const editingActive = () =>
-    !!props.automation && props.automation.status === "active"
+    !!props.automation &&
+    (props.automation.status === "active" ||
+      props.automation.status === "completed_by_limit")
   const resuming = () =>
     !!props.automation && props.automation.status === "draft"
   const isEdit = editingActive
@@ -410,6 +414,15 @@ export const AutomationForm: Component<{
   const modelCompanyID = () => modelScope().companyID
   const modelScopeReady = () => modelScope().ready
   const modelBilling = useResourceBilling(modelCompanyID)
+  const modelPrefs = useModelPreferences()
+  const teeOnly = () => modelPrefs.preferences?.teeOnly === true
+  const models = useModelsSync()
+  const isModelAllowedInTee = (name: string) => {
+    const trimmed = name.trim()
+    if (!trimmed) return true
+    const matched = models.allModels().find((m) => m.name === trimmed)
+    return matched ? isTEEModel(matched) : isTEEModelId(trimmed)
+  }
   const autoOnly = () =>
     !modelScopeReady() ||
     flexiblePlanRestricts(modelBilling.snapshot(), "manualModels")
@@ -420,8 +433,12 @@ export const AutomationForm: Component<{
     automationModelForSpec(
       f.model,
       modelScopeReady() && !!modelBilling.snapshot(),
-      autoOnly()
+      autoOnly(),
+      teeOnly(),
+      isModelAllowedInTee(f.model)
     )
+  const removedByTeeOnly = () =>
+    teeOnly() && !!f.model.trim() && selectedModelName() !== f.model
   const removesSavedModel = () =>
     !!f.model.trim() && selectedModelName() !== f.model
   const currentSpec = () => ({
@@ -636,7 +653,6 @@ export const AutomationForm: Component<{
   const schedulePreview = createMemo(() =>
     f.cronExpr.trim() ? formatCron(f.cronExpr, f.timezone) : ""
   )
-  const models = useModelsSync()
   // A run is on Auto unless a model is picked: with no model chosen, Ditto
   // picks one each run at the default Auto level.
   const autoLevel = createMemo(() => stepAutoLevelOf(selectedModelName()))
@@ -907,7 +923,7 @@ export const AutomationForm: Component<{
                 onChange={(e) =>
                   setField(
                     "triggerType",
-                    e.currentTarget.value as "cron" | "once"
+                    e.currentTarget.value as "cron" | "once" | "event"
                   )
                 }
               >
@@ -916,6 +932,9 @@ export const AutomationForm: Component<{
                 </option>
                 <option class={optionClass} value="once">
                   <T>Once</T>
+                </option>
+                <option class={optionClass} value="event">
+                  <T>Event / webhook</T>
                 </option>
               </select>
             )}
@@ -1239,7 +1258,15 @@ export const AutomationForm: Component<{
                   </div>
                   <Show when={removesSavedModel()}>
                     <p role="status" class="text-xs text-muted-foreground">
-                      <T>Manual model will be removed on save</T>
+                      <Show
+                        when={removedByTeeOnly()}
+                        fallback={<T>Manual model will be removed on save</T>}
+                      >
+                        <T>
+                          Non-TEE model will switch to Auto on save because
+                          TEE-only mode is enabled.
+                        </T>
+                      </Show>
                     </p>
                   </Show>
                   <Show when={autoLevel()}>
@@ -1274,6 +1301,7 @@ export const AutomationForm: Component<{
                   // No model chosen is Auto too, so the switch has no "off"
                   // to write: a run leaves Auto when a model is picked below.
                   offByPickingModel
+                  teeOnly={teeOnly()}
                   lockedToAuto={
                     modelScopeReady() && !!modelBilling.snapshot() && autoOnly()
                   }
@@ -1336,7 +1364,16 @@ export const AutomationForm: Component<{
                 >
                   <ModelPicker
                     value={autoLevel() ? "" : selectedModelName()}
+                    teeOnly={teeOnly()}
                     onSelect={(m) => {
+                      if (
+                        teeOnly() &&
+                        m &&
+                        !stepAutoLevelOf(m) &&
+                        !isModelAllowedInTee(m)
+                      ) {
+                        return
+                      }
                       setField("model", m)
                       setShowModelPicker(false)
                     }}
@@ -1499,7 +1536,11 @@ export const AutomationForm: Component<{
             label={t(msg("Max runs"))}
             value={f.maxRuns}
             onInput={(v) => setField("maxRuns", v)}
-            hint={t(msg("0 = unlimited"))}
+            hint={t(
+              msg(
+                "0 = unlimited. Failed scheduled runs count toward the limit; manual runs do not."
+              )
+            )}
           />
           <NumberField
             label={t(msg("Auto-pause after N failures"))}

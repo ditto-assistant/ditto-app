@@ -34,6 +34,7 @@ import {
   connectorReplyParent,
   connectorSendStatus,
   connectorSurfaceDecision,
+  connectorTimeLabel,
   connectorVisibleReactions,
   filterConnectorParticipants,
   flattenConnectorPages,
@@ -314,31 +315,8 @@ describe("connectorComposerState gating matrix", () => {
     },
   }
 
-  it("flag off wins over everything", () => {
-    const state = connectorComposerState({
-      connectorsEnabled: false,
-      sendEnabled: true,
-      connection: sendable,
-    })
-    expect(state.enabled).toBe(false)
-    expect(state.reason).toBe("flag-off")
-  })
-
-  it("send flag off shows the sending-not-enabled state", () => {
-    const state = connectorComposerState({
-      connectorsEnabled: true,
-      sendEnabled: false,
-      connection: sendable,
-    })
-    expect(state.enabled).toBe(false)
-    expect(state.reason).toBe("send-flag-off")
-    expect(state.hint).toBe("Sending not enabled")
-  })
-
   it("canSend=false disables with the connection's sendHint", () => {
     const state = connectorComposerState({
-      connectorsEnabled: true,
-      sendEnabled: true,
       connection: readOnly,
     })
     expect(state.enabled).toBe(false)
@@ -348,8 +326,6 @@ describe("connectorComposerState gating matrix", () => {
 
   it("missing capabilities reads as read-only with a default hint", () => {
     const state = connectorComposerState({
-      connectorsEnabled: true,
-      sendEnabled: true,
       connection: { capabilities: undefined },
     })
     expect(state.enabled).toBe(false)
@@ -359,8 +335,6 @@ describe("connectorComposerState gating matrix", () => {
 
   it("no matching connection disables", () => {
     const state = connectorComposerState({
-      connectorsEnabled: true,
-      sendEnabled: true,
       connection: null,
     })
     expect(state.enabled).toBe(false)
@@ -369,8 +343,6 @@ describe("connectorComposerState gating matrix", () => {
 
   it("everything on enables", () => {
     const state = connectorComposerState({
-      connectorsEnabled: true,
-      sendEnabled: true,
       connection: sendable,
     })
     expect(state).toEqual({ enabled: true, reason: "ready", hint: "" })
@@ -499,6 +471,15 @@ describe("misc helpers", () => {
     expect(connectorPlatformForProvider("Slack")).toBe("slack")
     expect(connectorPlatformForProvider("discord")).toBe("discord")
     expect(connectorPlatformForProvider("whatsapp")).toBe("whatsapp")
+    expect(connectorPlatformForProvider("googlemessages")).toBe(
+      "googlemessages"
+    )
+    expect(connectorPlatformForProvider("google-messages")).toBe(
+      "googlemessages"
+    )
+    expect(connectorPlatformForProvider("Google_Messages")).toBe(
+      "googlemessages"
+    )
     expect(connectorPlatformForProvider(undefined)).toBe("unknown")
   })
 
@@ -1328,11 +1309,9 @@ describe("@mentions", () => {
   })
 })
 
-it("allows GroupMe DM sending through the same connection and rollout gates", () => {
+it("allows GroupMe DM sending through the same connection gate", () => {
   expect(
     connectorComposerState({
-      connectorsEnabled: true,
-      sendEnabled: true,
       provider: "groupme",
       threadKind: "dm",
       connection: {
@@ -1385,4 +1364,69 @@ it("limits GroupMe edits to owned text within fifteen minutes", () => {
       "group"
     ).canEdit
   ).toBe(true)
+})
+
+it("enables full reply, reaction, edit, and delete actions for local Discord messages only", () => {
+  const selfDiscord = message({
+    messageId: "desktop-local:discord:12345:message:999",
+    isFromSelf: true,
+    text: "hello",
+  })
+  const peerDiscord = message({
+    messageId: "desktop-local:discord:12345:message:998",
+    isFromSelf: false,
+    text: "hi there",
+  })
+  const localTelegram = message({
+    messageId: "desktop-local:telegram:12345:message:997",
+    isFromSelf: true,
+    text: "telegram local",
+  })
+
+  expect(connectorMessageActions(selfDiscord, "discord")).toEqual({
+    canReply: true,
+    canReact: true,
+    canEdit: true,
+    canDelete: false,
+    canDeleteForEveryone: true,
+  })
+  // Local Discord messages remain editable well past 15 minutes.
+  expect(
+    connectorMessageActions(
+      { ...selfDiscord, sentAt: "2026-08-29T10:00:00Z" },
+      "discord",
+      Date.parse("2026-08-29T18:00:00Z")
+    ).canEdit
+  ).toBe(true)
+  expect(connectorMessageActions(peerDiscord, "discord")).toEqual({
+    canReply: true,
+    canReact: true,
+    canEdit: false,
+    canDelete: false,
+    canDeleteForEveryone: false,
+  })
+  expect(connectorMessageActions(localTelegram, "telegram")).toEqual({
+    canReply: false,
+    canReact: false,
+    canEdit: false,
+    canDelete: false,
+    canDeleteForEveryone: false,
+  })
+})
+
+it("does not display or group missing times as the epoch", () => {
+  const items = buildConnectorChatItems([
+    message({ id: "a", sentAt: "" }),
+    message({ id: "b", sentAt: "" }),
+  ])
+  expect(
+    items.map((item) => [
+      connectorTimeLabel(item.sentAt),
+      item.daySeparator,
+      item.continuation,
+    ])
+  ).toEqual([
+    ["", null, false],
+    ["", null, false],
+  ])
 })

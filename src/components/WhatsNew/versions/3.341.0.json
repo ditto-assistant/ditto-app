@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Back up local agent activity",
+      "features": [
+        {
+          "type": "new",
+          "title": "Find and protect supported agent traces",
+          "description": "Ditto Desktop can discover local agent traces from supported sources and create an encrypted backup. Ditto removes sensitive credentials from the trace index and deletes backups when you sign out."
+        }
+      ]
+    }
+  ]
+}

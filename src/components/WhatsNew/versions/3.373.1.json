@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Watch videos on desktop",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Use full screen video playback",
+          "description": "The full-screen control now works for videos played in Ditto Desktop."
+        }
+      ]
+    }
+  ]
+}

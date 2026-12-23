@@ -14,6 +14,10 @@ import DeviceAuth, { formatUserCode } from "./DeviceAuth"
 import type { JSX } from "@solidjs/web"
 
 const mocks = vi.hoisted(() => ({
+  chatChoices: {
+    data: { enabled: false, connections: [] as unknown[] } as unknown,
+    isSuccess: true,
+  },
   navigate: vi.fn(),
   searchParams: {} as Record<string, string>,
   location: {
@@ -103,6 +107,7 @@ vi.mock("@/hooks/useAuth", () => ({
 vi.mock("@/hooks/useMCPKeys", () => ({
   useDeviceCodeContext: () => mocks.context,
   useVerifyDeviceCode: () => ({ mutate: mocks.verify }),
+  useChatAppChoices: () => mocks.chatChoices,
 }))
 
 vi.mock("@/hooks/useInferenceEndpoints", () => ({
@@ -438,7 +443,22 @@ describe("DeviceAuth", () => {
     expect(
       screen.getByText(/other than the one the connection/)
     ).toBeInTheDocument()
+    // Chats are not part of a link until picked; disclosed only to accounts
+    // that may use them.
+    expect(screen.queryByTestId("device-link-chat-disclosure")).toBeNull()
+    expect(
+      screen.getByTestId("device-account-link-warning")
+    ).toBeInTheDocument()
 
+    // P2-7: intent=mcp_link must NEVER prefill the device code from ?code=...
+    const codeInput = screen.getByLabelText(
+      "Device verification code"
+    ) as HTMLInputElement
+    expect(codeInput.value).toBe("")
+    expect(screen.getByRole("button", { name: "Link account" })).toBeDisabled()
+
+    fireEvent.input(codeInput, { target: { value: "ABCD-1234" } })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Link account" }))
     flush()
     await waitFor(() => expect(mocks.verify).toHaveBeenCalledTimes(1))
@@ -446,6 +466,27 @@ describe("DeviceAuth", () => {
     await screen.findByRole("heading", { name: "Account linked" })
     expect(screen.getByText(/next Ditto tool call/)).toBeInTheDocument()
     expect(screen.queryByText(/terminal/)).not.toBeInTheDocument()
+  })
+
+  it("shows a prominent phishing warning when client is unverified or from another network", () => {
+    mocks.searchParams = { code: "ABCD-1234", intent: "login" }
+    mocks.context.data = {
+      user_code: "ABCD-1234",
+      status: "pending",
+      intent: "login",
+      client: "Ditto CLI",
+      client_version: "",
+      hostname: "suspicious-host",
+      expires_in: 540,
+      wants_endpoint: false,
+      client_unverified: true,
+      network_mismatch: true,
+    }
+    mocks.context.isSuccess = true
+    renderPage()
+    expect(
+      screen.getByTestId("device-unverified-client-warning")
+    ).toHaveTextContent(/different network/)
   })
 
   it("points an expired account link back at the agent", () => {
@@ -583,5 +624,26 @@ describe("DeviceAuth", () => {
     expect(mocks.navigate.mock.calls[0][0]).toBe(
       `/login?redirect=${encodeURIComponent("/device?code=ABCD-1234&intent=claude")}`
     )
+  })
+})
+
+describe("account link chat disclosure (DITTO-2804)", () => {
+  it("says chats are not included when the account may use them", () => {
+    mocks.searchParams = { code: "ABCD-1234", intent: "mcp_link" }
+    mocks.chatChoices = {
+      data: { enabled: true, connections: [] },
+      isSuccess: true,
+    }
+    try {
+      renderPage()
+      expect(
+        screen.getByTestId("device-link-chat-disclosure")
+      ).toHaveTextContent(/not included/)
+    } finally {
+      mocks.chatChoices = {
+        data: { enabled: false, connections: [] },
+        isSuccess: true,
+      }
+    }
   })
 })

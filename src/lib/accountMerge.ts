@@ -122,9 +122,27 @@ export function buildMergePlan(
   }
 }
 
-/** The typed confirmation: the source account's email, any letter case. */
-export function emailsMatch(typed: string, email: string): boolean {
-  const want = email.trim().toLowerCase()
+/**
+ * The typed confirmation string required before merging/deleting an account:
+ * the account's email when present, otherwise its display name, otherwise
+ * "DELETE" (matches backend `accountMergeConfirmTarget`).
+ */
+export function confirmTargetForMergeAccount(
+  account:
+    | { email?: string | null; displayName?: string | null }
+    | null
+    | undefined
+): string {
+  const email = account?.email?.trim()
+  if (email) return email
+  const displayName = account?.displayName?.trim()
+  if (displayName) return displayName
+  return "DELETE"
+}
+
+/** The typed confirmation: the source account's confirmation target, any letter case. */
+export function emailsMatch(typed: string, target: string): boolean {
+  const want = target.trim().toLowerCase()
   return want !== "" && typed.trim().toLowerCase() === want
 }
 
@@ -175,6 +193,31 @@ export function canContinue(step: WizardStep, gate: WizardGate): boolean {
         !gate.running
       )
   }
+}
+
+/**
+ * Why the last step can't run yet, or undefined when it can. The wizard says
+ * this rather than ignoring a submit: a disabled-looking button that does
+ * nothing on click (or Enter) left people with no reason (DITTO-2957).
+ */
+export type ReviewBlockReason =
+  | "other_account"
+  | "preview"
+  | "blocked"
+  | "plan"
+  | "confirm"
+  | "running"
+
+export function reviewBlockReason(
+  gate: WizardGate
+): ReviewBlockReason | undefined {
+  if (gate.running) return "running"
+  if (!gate.hasOtherAccount) return "other_account"
+  if (!gate.previewReady) return "preview"
+  if (gate.blocked) return "blocked"
+  if (!gate.planValid) return "plan"
+  if (!gate.confirmed) return "confirm"
+  return undefined
 }
 
 /**
@@ -247,12 +290,25 @@ export function visibleMergeRequests(
   return requests.filter((request) => {
     if (request.status === "pending") return Date.parse(request.expiresAt) > now
     if (request.status === "running") return true
-    if (request.status === "completed" || request.status === "failed") {
+    if (request.status === "failed") {
       const done = Date.parse(request.completedAt ?? "")
       return Number.isNaN(done) || now - done < week
     }
     return false
   })
+}
+
+/** Finished merges, newest first: the account's record of what came into it. */
+export function mergeHistory(
+  requests: readonly AccountMergeRequest[]
+): AccountMergeRequest[] {
+  return requests
+    .filter((request) => request.status === "completed")
+    .sort(
+      (a, b) =>
+        (Date.parse(b.completedAt ?? "") || 0) -
+        (Date.parse(a.completedAt ?? "") || 0)
+    )
 }
 
 /**

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Watch streaming video on desktop",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Play video that uses Widevine DRM",
+          "description": "Ditto Desktop's built-in browser now supports Widevine DRM, so supported streaming services can play protected videos."
+        }
+      ]
+    }
+  ]
+}

@@ -14,7 +14,8 @@ import {
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import type { BeforeLeaveEventArgs } from "@solidjs/router"
 import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
-import ViewUrlSync from "./ViewUrlSync"
+import { surfaceNavigationRequests } from "@/lib/surfaceNavigation"
+import ViewUrlSync, { preAuthPageView } from "./ViewUrlSync"
 import {
   cardSurfaceView,
   showCards,
@@ -62,7 +63,7 @@ vi.mock("@/hooks/useAuth", () => ({
         ? {
             uid: "user-1",
             emailVerified: emailVerified(),
-            providerData: [],
+            providerData: [{ providerId: "password" }],
             tokenRevision: tokenRevision(),
           }
         : null,
@@ -131,9 +132,11 @@ describe("ViewUrlSync", () => {
     setTokenRevision(1)
     flush()
     expect(pendingAgentThread()).toBe(initial)
+    setMainSurface("new-chat")
     startNewAgentThread({ agentId: "research", agentName: "Research" })
     flush()
     const chosen = pendingAgentThread()
+    navigate.mockClear()
     setTokenRevision(2)
     flush()
     setAuthPending(true)
@@ -148,22 +151,24 @@ describe("ViewUrlSync", () => {
   })
 
   it.each(["/"])(
-    "opens %s as Home without creating a draft on launch",
+    "opens %s directly in Main chat without creating a draft or announcing navigation on launch",
     (path) => {
+      const beforeNav = surfaceNavigationRequests()
       setPathname(path)
       flush()
       setSearch("")
       flush()
       render(() => <ViewUrlSync />)
-      // Home has no pending agent target and does not create a server thread.
+      // Main launch has no pending agent target and does not create a server thread.
       flush()
       expect(pendingAgentThread()).toBeNull()
       flush()
       expect(threadId()).toBeNull()
       flush()
-      expect(mainSurface()).toBe("new-chat")
+      expect(mainSurface()).toBe("chat")
       flush()
-      expect(pathname()).toBe("/")
+      expect(pathname()).toBe("/chat")
+      expect(surfaceNavigationRequests()).toBe(beforeNav)
     }
   )
 
@@ -210,8 +215,75 @@ describe("ViewUrlSync", () => {
     setEmailVerified(true)
     flush()
     expect(pendingAgentThread()).toBeNull()
-    expect(mainSurface()).toBe("new-chat")
+    expect(mainSurface()).toBe("chat")
     expect(window.__dittoInitialViewHydrated).toBe(true)
+  })
+
+  // DITTO-3825: the shell paints before the saved sign-in is restored. A page
+  // link must not show Main Ditto in that window.
+  it.each([
+    ["/settings/workflows", "settings"],
+    ["/files", "files"],
+    ["/files/memories", "files"],
+  ] as const)(
+    "shows %s before sign-in is restored instead of the chat",
+    (path, surface) => {
+      const original = window.location.pathname + window.location.search
+      window.history.replaceState(null, "", path)
+      try {
+        setPathname(path)
+        flush()
+        setSearch("")
+        flush()
+        setMainSurface("chat")
+        flush()
+        setAuthPending(true)
+        flush()
+        render(() => <ViewUrlSync />)
+        flush()
+        expect(mainSurface()).toBe(surface)
+        if (path === "/settings/workflows")
+          expect(settingsSurfaceTab()).toBe("workflows")
+        expect(navigate).not.toHaveBeenCalled()
+        expect(window.__dittoInitialViewHydrated).not.toBe(true)
+        setAuthPending(false)
+        flush()
+        expect(mainSurface()).toBe(surface)
+        expect(window.__dittoInitialViewHydrated).toBe(true)
+      } finally {
+        window.history.replaceState(null, "", original)
+      }
+    }
+  )
+
+  it("leaves chat links on the chat while sign-in is restored", () => {
+    const original = window.location.pathname + window.location.search
+    window.history.replaceState(null, "", "/chat/research-main")
+    try {
+      setMainSurface("chat")
+      flush()
+      setAuthPending(true)
+      flush()
+      render(() => <ViewUrlSync />)
+      flush()
+      expect(mainSurface()).toBe("chat")
+      expect(threadId()).toBeNull()
+    } finally {
+      window.history.replaceState(null, "", original)
+    }
+  })
+
+  it("only seeds plain page links before sign-in", () => {
+    expect(preAuthPageView("/settings/workflows", "")?.surface).toBe("settings")
+    expect(preAuthPageView("/files/memories", "")).not.toBeNull()
+    expect(preAuthPageView("/", "")).toBeNull()
+    expect(preAuthPageView("/chat", "")).toBeNull()
+    expect(preAuthPageView("/chat/abc", "")).toBeNull()
+    expect(preAuthPageView("/settings/apps/slack", "")).toBeNull()
+    expect(preAuthPageView("/messages/telegram", "")).toBeNull()
+    expect(preAuthPageView("/files", "?sidebar=open")).toBeNull()
+    expect(preAuthPageView("/files/memories/topic", "")).toBeNull()
+    expect(preAuthPageView("/not-a-page", "")).toBeNull()
   })
 
   it("does not turn later directory navigation into another launch, including remounts", () => {
@@ -241,21 +313,24 @@ describe("ViewUrlSync", () => {
     expect(mainSurface()).toBe("new-chat")
   })
 
-  it("preserves an already chosen draft target and open notifications", () => {
-    setSearch("")
-    flush()
-    setPathname("/")
-    flush()
-    startNewAgentThread({ agentId: "research", agentName: "Research" })
-    flush()
-    showCards()
-    flush()
-    render(() => <ViewUrlSync />)
-    flush()
-    expect(pendingAgentThread()?.agentId).toBe("research")
-    flush()
-    expect(cardSurfaceView()).toBe("cards")
-  })
+  it.each(["/", "/chat"])(
+    "preserves an already chosen draft target and open notifications on %s",
+    (path) => {
+      setSearch("")
+      flush()
+      setPathname(path)
+      flush()
+      startNewAgentThread({ agentId: "research", agentName: "Research" })
+      flush()
+      showCards()
+      flush()
+      render(() => <ViewUrlSync />)
+      flush()
+      expect(pendingAgentThread()?.agentId).toBe("research")
+      flush()
+      expect(cardSurfaceView()).toBe("cards")
+    }
+  )
 
   it.each(["/"])("uses the same launch default for simulator %s", (path) => {
     vi.stubEnv("VITE_SIMULATOR", "true")
@@ -266,7 +341,7 @@ describe("ViewUrlSync", () => {
     render(() => <ViewUrlSync />)
     flush()
     expect(pendingAgentThread()).toBeNull()
-    expect(mainSurface()).toBe("new-chat")
+    expect(mainSurface()).toBe("chat")
     flush()
     expect(navigate).not.toHaveBeenCalled()
     setMainSurface("files")
@@ -345,8 +420,8 @@ describe("ViewUrlSync", () => {
       "ditto-code",
       "/settings/ditto-code",
     ],
-    ["/connections/teleport", "settings", "ditto-code", "/settings/ditto-code"],
-    ["/ai/teleport", "settings", "ditto-code", "/settings/ditto-code"],
+    ["/connections/teleport", "settings", "teleport", "/settings/teleport"],
+    ["/ai/teleport", "settings", "teleport", "/settings/teleport"],
     // MCP split in two (DITTO-2524); /settings/mcp stays MCP servers.
     ["/settings/mcp-keys", "settings", "ditto-mcp", "/settings/ditto-mcp"],
     ["/settings/use-ditto", "settings", "ditto-mcp", "/settings/ditto-mcp"],
@@ -381,8 +456,13 @@ describe("ViewUrlSync", () => {
       agentName: "Research",
     })
     flush()
+    // A new entry, written to the address bar at once; the router follows
+    // by replacing that same entry (DITTO-2997).
+    expect(window.location.pathname + window.location.search).toBe(
+      "/?graph=team-space"
+    )
     expect(navigate).toHaveBeenLastCalledWith("/?graph=team-space", {
-      replace: false,
+      replace: true,
     })
     flush()
     expect(mainSurface()).toBe("new-chat")
@@ -410,7 +490,7 @@ describe("ViewUrlSync", () => {
     expect(pendingAgentThread()).toBeNull()
   })
 
-  it("lets an empty-Main user return to the agent directory without a draft taking over", async () => {
+  it("lets an empty-Main user return to Main without a draft taking over", async () => {
     setPathname("/chat")
     flush()
     let surfaces!: ReturnType<typeof useSurfaceCoordinator>
@@ -424,16 +504,43 @@ describe("ViewUrlSync", () => {
     flush()
     expect(mainSurface()).toBe("chat")
     surfaces.openChatDirectory()
-    await waitFor(() => expect(pathname()).toBe("/"))
     flush()
     expect(mainSurface()).toBe("new-chat")
     flush()
     expect(pendingAgentThread()).toBeNull()
     surfaces.openPrimary("chats")
     flush()
-    expect(mainSurface()).toBe("new-chat")
+    expect(mainSurface()).toBe("chat")
     flush()
     expect(pendingAgentThread()).toBeNull()
+  })
+})
+
+describe("To-dos", () => {
+  const open = (search: string) => {
+    let surfaces!: ReturnType<typeof useSurfaceCoordinator>
+    setPathname("/todos")
+    setSearch(search)
+    flush()
+    render(() => {
+      surfaces = useSurfaceCoordinator()
+      return <ViewUrlSync />
+    })
+    flush()
+    return surfaces
+  }
+
+  it("opens a to-do link in the shell with its query intact", () => {
+    open("?space=app_a_b&issue=ENG-2")
+    expect(mainSurface()).toBe("todos")
+    expect(navigate).not.toHaveBeenCalled()
+  })
+
+  it("drops the to-do query but keeps the Space when leaving", () => {
+    const surfaces = open("?space=app_a_b&issue=ENG-2&graph=team")
+    surfaces.openFriends()
+    flush()
+    expect(navigate.mock.lastCall?.[0]).toBe("/friends?graph=team")
   })
 })
 

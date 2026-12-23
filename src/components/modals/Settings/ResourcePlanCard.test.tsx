@@ -16,6 +16,7 @@ import {
 } from "./resourceBilling.test.fixtures"
 
 const mocks = vi.hoisted(() => ({
+  location: vi.fn(() => window.location),
   plans: vi.fn(),
   handoff: vi.fn(),
   resources: vi.fn(),
@@ -33,6 +34,7 @@ const mocks = vi.hoisted(() => ({
   native: false,
   members: [] as Array<{ userUid: string; name: string; status: string }>,
 }))
+vi.mock("@solidjs/router", () => ({ useLocation: mocks.location }))
 vi.mock("@/simulator/demoHandoff", () => ({ showDemoHandoff: mocks.handoff }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "me" }) }),
@@ -86,16 +88,18 @@ function renderCard(
   ))
   return { ...view, client }
 }
-// Free and Flex are one choice: the card says Free, its review says Flex.
-const FREE_TIER = "Free"
-const FLEX_REVIEW = "Flex pay as you go"
+// Free and Flex are unified into one Pay as you go choice.
+const FREE_TIER = "Pay as you go"
+const FLEX_REVIEW = "Pay as you go"
 async function choosePlan(name: "Flex" | "Plus" | "Pro") {
   const label = name === "Flex" ? FREE_TIER : name
   const choices = await screen.findByRole("radiogroup", {
     name: "Choose a Ditto plan",
   })
   fireEvent.click(
-    within(choices).getByRole("radio", { name: `Choose ${label}` })
+    within(choices).getByRole("radio", {
+      name: new RegExp(`^(?:Choose|Manage) ${label}$`),
+    })
   )
   flush()
   await screen.findByRole("heading", {
@@ -196,7 +200,7 @@ describe("resource plans and voluntary migrations", () => {
     renderCard()
     await choosePlan("Flex")
     const preview = await screen.findByRole("button", {
-      name: "Preview Flex deposit",
+      name: "Preview starter pack",
     })
     await waitFor(() => expect(mocks.payg).toHaveBeenCalled())
     expect(preview).toBeDisabled()
@@ -263,6 +267,14 @@ describe("resource plans and voluntary migrations", () => {
           : `$${(plan.monthlyAmountCents / 100).toFixed(2)}`
       )
       expect(screen.queryByText("Current legacy subscription")).toBeNull()
+      const choices = screen.getByRole("radiogroup", {
+        name: "Choose a Ditto plan",
+      })
+      const currentLabel =
+        key === "free" ? FREE_TIER : key === "solo" ? "Plus" : "Pro"
+      expect(
+        within(choices).getByRole("radio", { name: `Manage ${currentLabel}` })
+      ).toHaveTextContent("Manage")
     }
   )
   it("keeps retired legacy checkout unavailable on catalog failure and offers an explicit retry", async () => {
@@ -377,10 +389,17 @@ describe("resource plans and voluntary migrations", () => {
       screen.getByRole("button", { name: "Preview plan change" })
     ).toBeDisabled()
   })
-  it("offers Flex, Plus and Pro cards and selects Pro's four included seats", async () => {
+  it("offers Pay as you go, Plus and Pro cards with credit-first copy and selects Pro's four included seats", async () => {
     mocks.plans.mockResolvedValue(plansFixture())
     mocks.subscription.mockResolvedValue(
       subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
+    )
+    mocks.resources.mockResolvedValue(
+      resourcesFixture({
+        planKey: "free",
+        purchaseType: "free",
+        status: "active",
+      })
     )
     renderCard()
     const choices = await screen.findByRole("radiogroup", {
@@ -389,19 +408,20 @@ describe("resource plans and voluntary migrations", () => {
     expect(within(choices).getAllByRole("radio")).toHaveLength(3)
     expect(within(choices).getByText(FREE_TIER)).toBeTruthy()
     expect(within(choices).getByText("Plus")).toBeTruthy()
-    // The cards use heyditto.ai/pricing's names, prices and deposit wording.
-    const [free, plus, pro] = within(choices).getAllByRole("radio")
-    expect(free).toHaveAccessibleName("Choose Free")
-    expect(free).toHaveTextContent(
-      "$0to startOptional Flex: pay as you go after a $5 deposit"
+    const [payg, plus, pro] = within(choices).getAllByRole("radio")
+    expect(payg).toHaveAccessibleName("Manage Pay as you go")
+    expect(plus).toHaveAccessibleName("Choose Plus")
+    expect(pro).toHaveAccessibleName("Choose Pro")
+    expect(payg).toHaveTextContent("$0/ month")
+    expect(payg).toHaveTextContent("Start free · Optional 5B starter pack ($5)")
+    expect(payg).toHaveTextContent(
+      "Slack, Telegram and one review at a time are included for free"
     )
-    expect(plus).toHaveTextContent("$19/ monthIncludes $10 of usage each month")
-    expect(pro).toHaveTextContent("$97/ monthIncludes $60 of usage each month")
-    expect(pro).toHaveTextContent("4 seats included, extra seats $25 / month")
-    expect(choices).not.toHaveTextContent(/top-up|Pay as you go|\.00/)
-    expect(screen.getByText(/1B credits = \$1 of usage/)).toHaveTextContent(
-      "amounts here are shown in dollars"
-    )
+    expect(plus).toHaveTextContent("$19/ monthMonthly usage included")
+    expect(pro).toHaveTextContent("$97/ month6× the monthly usage of Plus")
+    expect(pro).toHaveTextContent("4 seats included (extra seats $25/mo each)")
+    expect(choices).not.toHaveTextContent(/top-up|deposit|\.00/)
+    expect(screen.queryByText(/1B credits = \$1/)).toBeNull()
     fireEvent.click(within(choices).getByRole("radio", { name: /Pro/ }))
     flush()
     expect(screen.getByLabelText("Total licensed seats")).toHaveValue(4)
@@ -424,7 +444,9 @@ describe("resource plans and voluntary migrations", () => {
       name: "Choose a Ditto plan",
     })
     fireEvent.click(
-      within(choices).getByRole("radio", { name: `Choose ${FREE_TIER}` })
+      within(choices).getByRole("radio", {
+        name: new RegExp(`^(?:Choose|Manage) ${FREE_TIER}$`),
+      })
     )
     flush()
     expect(screen.queryByLabelText("New plan")).not.toBeInTheDocument()
@@ -432,7 +454,7 @@ describe("resource plans and voluntary migrations", () => {
       screen.queryByRole("button", { name: "Confirm and continue" })
     ).not.toBeInTheDocument()
     const previewDeposit = screen.getByRole("button", {
-      name: "Preview Flex deposit",
+      name: "Preview starter pack",
     })
     await waitFor(() => expect(previewDeposit).toBeEnabled())
     fireEvent.click(previewDeposit)
@@ -464,7 +486,7 @@ describe("resource plans and voluntary migrations", () => {
       [FREE_TIER, FLEX_REVIEW],
     ]) {
       const button = within(choices).getByRole("radio", {
-        name: `Choose ${name}`,
+        name: new RegExp(`^(?:Choose|Manage) ${name}$`),
       })
       button.focus()
       fireEvent.click(button)
@@ -593,7 +615,7 @@ describe("resource plans and voluntary migrations", () => {
           await screen.findByRole("heading", { name: `Review ${FLEX_REVIEW}` })
         ).toBeTruthy()
         expect(
-          await screen.findByRole("button", { name: "Preview Flex deposit" })
+          await screen.findByRole("button", { name: "Preview starter pack" })
         ).toBeTruthy()
       } else {
         expect(
@@ -634,7 +656,7 @@ describe("resource plans and voluntary migrations", () => {
         await screen.findByRole("heading", { name: `Review ${FLEX_REVIEW}` })
       ).toBeVisible()
       const preview = screen.getByRole("button", {
-        name: "Preview Flex deposit",
+        name: "Preview starter pack",
       })
       expect(preview).toBeDisabled()
       fireEvent.click(preview)
@@ -763,6 +785,18 @@ describe("resource plans and voluntary migrations", () => {
     renderCard()
     expect(await screen.findByLabelText("Total licensed seats")).toHaveValue(4)
   })
+  it("does not invent 4 included seats on Pro when the catalogue omits includedSeats", async () => {
+    const plans = plansFixture()
+    delete plans.plans.find((plan) => plan.planKey === "pro")!.includedSeats
+    mocks.plans.mockResolvedValue(plans)
+    renderCard()
+    const choices = await screen.findByRole("radiogroup", {
+      name: "Choose a Ditto plan",
+    })
+    const pro = within(choices).getByRole("radio", { name: /Pro/ })
+    expect(pro).not.toHaveTextContent(/4 seats included/)
+    expect(pro).toHaveTextContent("Custom domains, manual models")
+  })
   it("does not invent a deposit price when the catalogue omits it", async () => {
     const plans = plansFixture()
     delete plans.plans.find((plan) => plan.purchaseType === "deposit")!
@@ -773,27 +807,85 @@ describe("resource plans and voluntary migrations", () => {
       name: "Choose a Ditto plan",
     })
     const flex = within(choices).getByRole("radio", {
-      name: `Choose ${FREE_TIER}`,
+      name: new RegExp(`^(?:Choose|Manage) ${FREE_TIER}$`),
     })
-    expect(flex).toHaveTextContent("Optional Flex: pay as you go")
+    expect(flex).toHaveTextContent("Start free · add credits anytime")
     expect(flex).not.toHaveTextContent(/top-up|deposit/)
     expect(flex).not.toHaveTextContent(/\$5/)
   })
-  it("does not convert non-credit inference quantities into dollars", async () => {
+  it.each(["deposit", "old-version", "different-window"])(
+    "avoids a misleading comparison with a %s baseline",
+    async (variant) => {
+      const plans = plansFixture()
+      const plus = plans.plans.find((plan) => plan.planKey === "solo")!
+      if (variant === "deposit") plus.purchaseType = "deposit"
+      if (variant === "old-version") plus.planVersion = "legacy"
+      if (variant === "different-window") plus.weeklyCreditUnits = 10000000000
+      mocks.plans.mockResolvedValue(plans)
+      renderCard()
+      const choices = await screen.findByRole("radiogroup", {
+        name: "Choose a Ditto plan",
+      })
+      expect(
+        within(choices).getByRole("radio", { name: /Pro/ })
+      ).not.toHaveTextContent("6×")
+    }
+  )
+  it("does not convert non-credit inference quantities into credits", async () => {
     const plans = plansFixture()
     const allowance = plans.plans
       .find((plan) => plan.planKey === "solo")!
       .resources.find((resource) => resource.resource === "inference")!
     allowance.quantityUnit = "standard_unit"
-    allowance.included = 1_000_000_000
+    allowance.included = 10_000_000_000
     mocks.plans.mockResolvedValue(plans)
     renderCard()
     const choices = await screen.findByRole("radiogroup", {
       name: "Choose a Ditto plan",
     })
     const plus = within(choices).getByRole("radio", { name: /Plus/ })
-    expect(plus).toHaveTextContent("Includes $0 of usage each month")
-    expect(plus).not.toHaveTextContent("Includes $1 of usage")
+    expect(plus).toHaveTextContent("Monthly usage included")
+    expect(plus).not.toHaveTextContent("10B credits / month")
+    expect(
+      within(choices).getByRole("radio", { name: /Pro/ })
+    ).toHaveTextContent("Shared monthly usage")
+  })
+  it.each([
+    ["plus", "Plus"],
+    ["pro", "Pro"],
+  ])("opens %s pricing review without starting payment", async (slug, name) => {
+    const previous = window.location.href
+    try {
+      // The destination route is available before history finishes updating.
+      window.history.replaceState({}, "", "/onboarding")
+      mocks.location.mockReturnValueOnce({
+        ...window.location,
+        pathname: "/settings/usage",
+        search: `?plan=${slug}`,
+      })
+      mocks.plans.mockResolvedValue({
+        ...plansFixture(),
+        hostedSubscriptions: true,
+      })
+      mocks.subscription.mockResolvedValue(
+        subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
+      )
+      mocks.resources.mockResolvedValue(
+        resourcesFixture({
+          planKey: "free",
+          purchaseType: "free",
+          status: "active",
+        })
+      )
+      renderCard()
+      await screen.findByRole("heading", { name: `Review ${name}` })
+      expect(
+        screen.getByRole("radio", { name: `Choose ${name}` })
+      ).toHaveAttribute("aria-checked", "true")
+      expect(mocks.hostedCheckout).not.toHaveBeenCalled()
+    } finally {
+      window.history.replaceState({}, "", previous)
+    }
   })
   it.each(["legacy", "new"])(
     "opens hosted %s Pro confirmation on the first press without setup or an app quote",
@@ -965,7 +1057,7 @@ describe("resource plans and voluntary migrations", () => {
     fireEvent.click(button)
     flush()
     await waitFor(() => expect(mocks.hostedCheckout).toHaveBeenCalledOnce())
-    client.setQueryData(["resourceBillingPlans"], {
+    client.setQueryData(["resourceBillingPlans", "me"], {
       ...plansFixture(),
       hostedSubscriptions: false,
     })
@@ -989,7 +1081,7 @@ describe("resource plans and voluntary migrations", () => {
     fireEvent.click(button)
     flush()
     await screen.findByText(/Quoted amount due:/)
-    client.setQueryData(["resourceBillingPlans"], {
+    client.setQueryData(["resourceBillingPlans", "me"], {
       ...plansFixture(),
       hostedSubscriptions: true,
     })
@@ -1055,7 +1147,7 @@ describe("resource plans and voluntary migrations", () => {
     renderCard()
     await choosePlan("Flex")
     const button = await screen.findByRole("button", {
-      name: "Preview Flex deposit",
+      name: "Preview starter pack",
     })
     await waitFor(() => expect(button).toBeEnabled())
     fireEvent.click(button)
@@ -1125,17 +1217,19 @@ describe("resource plans and voluntary migrations", () => {
       name: "Pro pricing summary",
     })
     expect(within(summary).getByText(/\$97.00/)).toBeTruthy()
-    expect(within(summary).getByText(/\$60.00 of credits/)).toBeTruthy()
+    expect(
+      within(summary).getByText(/6× the monthly usage of Plus/)
+    ).toBeTruthy()
     fireEvent.input(screen.getByLabelText("Total licensed seats"), {
       target: { value: "6" },
     })
     flush()
     expect(within(summary).getByText(/\$147.00/)).toBeTruthy()
-    expect(within(summary).getByText(/\$80.00 of credits/)).toBeTruthy()
-    expect(summary).not.toHaveTextContent(/GB/)
     expect(
-      within(summary).getByText(/comes from your credit balance/)
+      within(summary).getByText(/6× the monthly usage of Plus/)
     ).toBeTruthy()
+    expect(summary).not.toHaveTextContent(/GB/)
+    expect(within(summary).getByText(/uses your credit balance/)).toBeTruthy()
     expect(mocks.checkout).not.toHaveBeenCalled()
   })
 
@@ -1191,17 +1285,20 @@ describe("resource plans and voluntary migrations", () => {
       renderCard()
       await choosePlan("Flex")
       const previewButton = await screen.findByRole("button", {
-        name: "Preview Flex deposit",
+        name: "Preview starter pack",
       })
       expect(
-        screen.queryByRole("button", { name: "Continue to Flex Checkout" })
+        screen.queryByRole("button", { name: "Continue to Checkout" })
       ).toBeNull()
       expect(screen.getByText(/No recurring subscription/)).toBeTruthy()
       expect(
         screen.getByRole("region", { name: "Flex pricing summary" })
-      ).toHaveTextContent("$5.00 one-time deposit")
+      ).toHaveTextContent("$5.00 starter pack")
       expect(screen.queryByText(/GB of included storage/)).toBeNull()
       expect(screen.queryByRole("table")).toBeNull()
+      expect(
+        screen.getAllByRole("link", { name: /Compare all plans/ })
+      ).toHaveLength(1)
       expect(
         screen.getByRole("link", { name: /Compare all plans/ })
       ).toHaveAttribute("href", "https://heyditto.ai/pricing")
@@ -1212,20 +1309,19 @@ describe("resource plans and voluntary migrations", () => {
       fireEvent.click(previewButton)
       flush()
       const button = await screen.findByRole("button", {
-        name: "Continue to Flex Checkout",
+        name: "Continue to Checkout",
       })
       expect(button).toBeDisabled()
-      const deposit = screen.getByText(/Deposit:/)
-      expect(deposit).toHaveTextContent("Deposit: $5.00.")
-      expect(deposit).toHaveTextContent("You get $5.00 of usage credits.")
+      const deposit = screen.getByText(/Starter pack:/)
+      expect(deposit).toHaveTextContent("Starter pack: $5.00.")
+      expect(deposit).toHaveTextContent("You get 5B credits.")
       expect(deposit).not.toHaveTextContent(/fee held back|top-up/)
-      fireEvent.input(
-        screen.getByLabelText("Monthly limit for automatic refills (USD)"),
-        { target: { value: "100" } }
-      )
+      fireEvent.input(screen.getByLabelText("Monthly refill cap (USD)"), {
+        target: { value: "100" },
+      })
       fireEvent.click(
         screen.getByLabelText(
-          /I authorize the \$5 deposit and let Ditto save my card/
+          /I authorize the \$5 starter pack and let Ditto save my card/
         )
       )
       flush()
@@ -1268,38 +1364,41 @@ describe("resource plans and voluntary migrations", () => {
     renderCard()
     await choosePlan("Flex")
     const preview = screen.getByRole("button", {
-      name: "Preview Flex deposit",
+      name: "Preview starter pack",
     })
     await waitFor(() => expect(preview).toBeEnabled())
     fireEvent.click(preview)
     flush()
-    await screen.findByText(/You get \$7.00 of usage credits/)
+    await screen.findByText(/You get 7B credits/)
     expect(
-      screen.getByText(/deposit, Ditto refills your credits/)
+      screen.getByText(/Trigger: refills automatically/)
     ).toHaveTextContent(
-      "After the $7 deposit, Ditto refills your credits automatically: when your balance drops below $2, it charges your card $25 plus any tax and adds $25 of credits."
+      "Trigger: refills automatically when your balance drops below 2B credits."
+    )
+    expect(screen.getByText(/Refill size:/)).toHaveTextContent(
+      "Refill size: 25B credits ($25 plus tax)."
+    )
+    expect(screen.getByText(/Monthly cap:/)).toHaveTextContent(
+      "Monthly cap: includes tax and resets on the 1st of each month (UTC)."
     )
     const consent = screen.getByRole("checkbox", {
-      name: "I authorize the $7 deposit and let Ditto save my card for $25 automatic refills when my balance drops below $2, up to my monthly limit including tax.",
+      name: "I authorize the $7 starter pack and let Ditto save my card for $25 auto-refills when my balance drops below 2B credits, up to my monthly refill cap including tax.",
     })
-    expect(
-      screen.getByText(/deposit, Ditto refills your credits/)
-    ).not.toHaveTextContent("$5")
-    // Tax counts toward the limit: the backend checks each refill's full
-    // charge against what is left of the UTC calendar month's limit.
-    expect(
-      screen.getByText(/deposit, Ditto refills your credits/)
-    ).toHaveTextContent(
-      "Tax never adds credits but counts toward your monthly limit: a refill runs only if its full charge fits in what is left of the limit for this calendar month (UTC)."
+    // Invalid cap surfaces an explicit inline error rather than silently disabling.
+    const capInput = screen.getByLabelText("Monthly refill cap (USD)")
+    fireEvent.input(capInput, { target: { value: "10" } })
+    flush()
+    expect(capInput).toHaveAttribute("aria-invalid", "true")
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /Monthly refill cap must be at least/
     )
-    fireEvent.input(
-      screen.getByLabelText("Monthly limit for automatic refills (USD)"),
-      { target: { value: "100" } }
-    )
+    fireEvent.input(capInput, { target: { value: "100" } })
+    flush()
+    expect(capInput).toHaveAttribute("aria-invalid", "false")
     fireEvent.click(consent)
     flush()
     const checkout = screen.getByRole("button", {
-      name: "Continue to Flex Checkout",
+      name: "Continue to Checkout",
     })
     await waitFor(() => expect(checkout).toBeEnabled())
     fireEvent.click(checkout)
@@ -1316,15 +1415,21 @@ describe("resource plans and voluntary migrations", () => {
       )
     )
   })
-  it("states the catalog's credit rate under the plan cards", async () => {
-    mocks.plans.mockResolvedValue({
-      ...plansFixture(),
-      creditUnitsPerUSD: 2_000_000_000,
-    })
+  it("dismisses the plan review panel with Close and restores keyboard focusability", async () => {
+    mocks.plans.mockResolvedValue(plansFixture())
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
+    )
     renderCard()
-    expect(
-      await screen.findByText(/Usage is paid with credits:/)
-    ).toHaveTextContent("2B credits = $1 of usage")
+    await choosePlan("Pro")
+    expect(screen.getByRole("heading", { name: "Review Pro" })).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Close" }))
+    flush()
+    expect(screen.queryByRole("heading", { name: "Review Pro" })).toBeNull()
+    const radios = within(
+      screen.getByRole("radiogroup", { name: "Choose a Ditto plan" })
+    ).getAllByRole("radio")
+    expect(radios.map((radio) => radio.tabIndex)).toEqual([0, -1, -1])
   })
   it("clears a Flex quote and consent when leaving review and choosing another plan", async () => {
     mocks.plans.mockResolvedValue(plansFixture())
@@ -1334,18 +1439,17 @@ describe("resource plans and voluntary migrations", () => {
     renderCard()
     await choosePlan("Flex")
     const preview = screen.getByRole("button", {
-      name: "Preview Flex deposit",
+      name: "Preview starter pack",
     })
     await waitFor(() => expect(preview).toBeEnabled())
     fireEvent.click(preview)
-    await screen.findByText(/You get \$5.00 of usage credits/)
-    fireEvent.input(
-      screen.getByLabelText("Monthly limit for automatic refills (USD)"),
-      { target: { value: "100" } }
-    )
+    await screen.findByText(/You get 5B credits/)
+    fireEvent.input(screen.getByLabelText("Monthly refill cap (USD)"), {
+      target: { value: "100" },
+    })
     fireEvent.click(
       screen.getByLabelText(
-        /I authorize the \$5 deposit and let Ditto save my card/
+        /I authorize the \$5 starter pack and let Ditto save my card/
       )
     )
     flush()
@@ -1354,7 +1458,7 @@ describe("resource plans and voluntary migrations", () => {
     expect(screen.getByRole("checkbox")).not.toBeChecked()
     await choosePlan("Flex")
     expect(
-      screen.queryByRole("button", { name: "Continue to Flex Checkout" })
+      screen.queryByRole("button", { name: "Continue to Checkout" })
     ).toBeNull()
     expect(screen.queryByText(/Payment fee held back:/)).toBeNull()
     expect(mocks.paygCheckout).not.toHaveBeenCalled()
@@ -1372,9 +1476,11 @@ describe("resource plans and voluntary migrations", () => {
     await choosePlan("Flex")
     await waitFor(() => expect(mocks.payg).toHaveBeenCalled())
     expect(
-      screen.queryByRole("button", { name: "Continue to Flex Checkout" })
+      screen.queryByRole("button", { name: "Continue to Checkout" })
     ).toBeNull()
-    expect(screen.queryByText(/Flex is active on your account/)).toBeNull()
+    expect(
+      screen.queryByText(/Pay as you go is active on your account/)
+    ).toBeNull()
     expect(mocks.paygCheckout).not.toHaveBeenCalled()
   })
   it("keeps unavailable Flex Checkout disabled even when a Free user authorizes the deposit", async () => {
@@ -1392,15 +1498,17 @@ describe("resource plans and voluntary migrations", () => {
     renderCard()
     await choosePlan("Flex")
     expect(
-      await screen.findByText("Flex payments are being prepared.")
+      await screen.findByText("Pay-as-you-go payments are being prepared.")
     ).toBeTruthy()
     expect(
-      screen.getByRole("button", { name: "Preview Flex deposit" })
+      screen.getByRole("button", { name: "Preview starter pack" })
     ).toBeDisabled()
     expect(
-      screen.queryByRole("button", { name: "Continue to Flex Checkout" })
+      screen.queryByRole("button", { name: "Continue to Checkout" })
     ).toBeNull()
-    expect(screen.queryByText(/Flex is active on your account/)).toBeNull()
+    expect(
+      screen.queryByText(/Pay as you go is active on your account/)
+    ).toBeNull()
     expect(mocks.paygCheckout).not.toHaveBeenCalled()
   })
   it("keeps settled Flex separate from recurring subscriptions and disables repeat activation", async () => {
@@ -1426,11 +1534,11 @@ describe("resource plans and voluntary migrations", () => {
     renderCard()
     await choosePlan("Flex")
     expect(
-      await screen.findByText(/Flex is active on your account/)
+      await screen.findByText(/Pay as you go is active on your account/)
     ).toBeTruthy()
     expect(screen.getByText(/No recurring subscription/)).toBeTruthy()
     expect(
-      screen.queryByRole("button", { name: "Continue to Flex Checkout" })
+      screen.queryByRole("button", { name: "Continue to Checkout" })
     ).toBeNull()
     expect(mocks.paygCheckout).not.toHaveBeenCalled()
   })
@@ -1451,30 +1559,31 @@ describe("resource plans and voluntary migrations", () => {
     renderCard()
     await choosePlan("Flex")
     const preview = await screen.findByRole("button", {
-      name: "Preview Flex deposit",
+      name: "Preview starter pack",
     })
     await waitFor(() => expect(preview).toBeEnabled())
     fireEvent.click(preview)
     flush()
-    const quote = await screen.findByText(/You get \$3.86 of usage credits/)
+    const quote = await screen.findByText(/You get 3.86B credits/)
     expect(quote).toHaveTextContent("Payment fee held back: $1.14.")
-    fireEvent.input(
-      screen.getByLabelText("Monthly limit for automatic refills (USD)"),
-      { target: { value: "100" } }
-    )
+    fireEvent.input(screen.getByLabelText("Monthly refill cap (USD)"), {
+      target: { value: "100" },
+    })
     fireEvent.click(
       screen.getByLabelText(
-        /I authorize the \$5 deposit and let Ditto save my card/
+        /I authorize the \$5 starter pack and let Ditto save my card/
       )
     )
     flush()
     fireEvent.click(
-      screen.getByRole("button", { name: "Continue to Flex Checkout" })
+      screen.getByRole("button", { name: "Continue to Checkout" })
     )
     flush()
-    expect(await screen.findByText(/The deposit preview expired/)).toBeTruthy()
     expect(
-      screen.queryByRole("button", { name: "Continue to Flex Checkout" })
+      await screen.findByText(/The starter pack preview expired/)
+    ).toBeTruthy()
+    expect(
+      screen.queryByRole("button", { name: "Continue to Checkout" })
     ).toBeNull()
     expect(mocks.paygCheckout).not.toHaveBeenCalled()
   })
@@ -1545,7 +1654,7 @@ describe("resource plans and voluntary migrations", () => {
     renderCard()
     await choosePlan("Flex")
     const preview = await screen.findByRole("button", {
-      name: "Preview Flex deposit",
+      name: "Preview starter pack",
     })
     await waitFor(() => expect(preview).toBeEnabled())
     fireEvent.click(preview)
@@ -1554,16 +1663,15 @@ describe("resource plans and voluntary migrations", () => {
     expect(mocks.checkout).not.toHaveBeenCalled()
     expect(mocks.preview).not.toHaveBeenCalled()
     const checkout = await screen.findByRole("button", {
-      name: "Continue to Flex Checkout",
+      name: "Continue to Checkout",
     })
     expect(checkout).toBeDisabled()
-    fireEvent.input(
-      screen.getByLabelText("Monthly limit for automatic refills (USD)"),
-      { target: { value: "100" } }
-    )
+    fireEvent.input(screen.getByLabelText("Monthly refill cap (USD)"), {
+      target: { value: "100" },
+    })
     fireEvent.click(
       screen.getByRole("checkbox", {
-        name: /I authorize the \$5 deposit and let Ditto save my card/,
+        name: /I authorize the \$5 starter pack and let Ditto save my card/,
       })
     )
     flush()
@@ -2246,7 +2354,7 @@ describe("resource plans and voluntary migrations", () => {
       renderCard()
       await choosePlan("Flex")
       const depositButton = await screen.findByRole("button", {
-        name: "Preview Flex deposit",
+        name: "Preview starter pack",
       })
       await waitFor(() => expect(depositButton).toBeEnabled())
       fireEvent.click(depositButton)
@@ -2326,4 +2434,145 @@ describe("resource plans and voluntary migrations", () => {
       else expect(retry).toBeInTheDocument()
     }
   )
+
+  it("shows native Apple-managed v5 subscriptions without Stripe purchase actions", async () => {
+    mocks.plans.mockResolvedValue({
+      ...plansFixture(),
+      hostedSubscriptions: true,
+    })
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({
+        billingModel: "flexible_credits",
+        includedSeats: 1,
+        legacy: false,
+        nativeStore: "apple",
+        paidSeats: 1,
+        planKey: "solo",
+        planVersion: "2026_10_actual_usage_v5",
+        price: { amountCents: 0, available: false, currency: "", interval: "" },
+        status: "native",
+      })
+    )
+    renderCard()
+    await screen.findByText(/Managed through Apple/)
+    expect(
+      screen.getByText(
+        /You chose to manage billing through Apple\. Open Ditto on iOS or Apple Subscriptions to make changes to this plan\./
+      )
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Price unavailable/)).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Continue to Stripe" })
+    ).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Preview plan change" })
+    ).toBeNull()
+  })
+
+  it("allows Apple-managed Pro org owners to assign member seats while hiding Stripe purchase controls", async () => {
+    mocks.plans.mockResolvedValue({
+      ...plansFixture(),
+      hostedSubscriptions: true,
+    })
+    mocks.resources.mockResolvedValue(
+      resourcesFixture({
+        fundingOwnerUID: "me",
+        ownerFunded: true,
+        planKey: "pro",
+        planName: "Pro",
+      })
+    )
+    mocks.members = [
+      { name: "Owner", status: "active", userUid: "me" },
+      { name: "Teammate", status: "active", userUid: "teammate-1" },
+    ]
+    mocks.assign.mockResolvedValue({})
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({
+        assignedMemberUIDs: ["me"],
+        assignedSeats: 1,
+        billingModel: "flexible_credits",
+        fundingOwnerUID: "me",
+        includedSeats: 4,
+        legacy: false,
+        nativeStore: "apple",
+        paidSeats: 4,
+        planKey: "pro",
+        planVersion: "2026_10_actual_usage_v5",
+        price: { amountCents: 0, available: false, currency: "", interval: "" },
+        status: "native",
+      })
+    )
+    renderCard("co-1")
+    await screen.findByText(/Managed through Apple/)
+    expect(
+      screen.queryByRole("button", { name: "Continue to Stripe" })
+    ).toBeNull()
+    const teammateCheckbox = await screen.findByLabelText("Teammate")
+    expect(teammateCheckbox).toBeEnabled()
+    fireEvent.click(teammateCheckbox)
+    flush()
+    await waitFor(() =>
+      expect(mocks.assign).toHaveBeenCalledWith("co-1", "teammate-1", true)
+    )
+  })
+
+  it("shows Managed through Google Play for native Google Play v5 subscriptions without Stripe purchase actions", async () => {
+    mocks.plans.mockResolvedValue({
+      ...plansFixture(),
+      hostedSubscriptions: true,
+    })
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({
+        billingModel: "flexible_credits",
+        includedSeats: 1,
+        legacy: false,
+        nativeStore: "google_play",
+        paidSeats: 1,
+        planKey: "solo",
+        planVersion: "2026_10_actual_usage_v5",
+        price: { amountCents: 0, available: false, currency: "", interval: "" },
+        status: "native",
+      })
+    )
+    renderCard()
+    await screen.findByText(/Managed through Google Play/)
+    expect(
+      screen.getByText(
+        /You chose to manage billing through Google Play\. Open Ditto on Android or Google Play Subscriptions to make changes to this plan\./
+      )
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Managed through Apple/)).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Continue to Stripe" })
+    ).toBeNull()
+  })
+
+  it("shows neutral mobile app store copy when nativeStore is omitted", async () => {
+    mocks.plans.mockResolvedValue({
+      ...plansFixture(),
+      hostedSubscriptions: true,
+    })
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({
+        billingModel: "flexible_credits",
+        includedSeats: 1,
+        legacy: false,
+        paidSeats: 1,
+        planKey: "solo",
+        planVersion: "2026_10_actual_usage_v5",
+        price: { amountCents: 0, available: false, currency: "", interval: "" },
+        status: "native",
+      })
+    )
+    renderCard()
+    await screen.findByText(/Managed through mobile app store/)
+    expect(
+      screen.getByText(
+        /You chose to manage billing through your mobile app store\./
+      )
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Managed through Apple/)).toBeNull()
+    expect(screen.queryByText(/Managed through Google Play/)).toBeNull()
+  })
 })

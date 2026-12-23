@@ -11,9 +11,11 @@
 //                                                              checksum-verified
 //                                                              cmux-cua engine app
 //
-// Output is UNSIGNED (the engine app gets only an ad-hoc signature so macOS can
-// track its TCC identity). Developer ID signing, notarization and hardened
-// runtime/TCC entitlements are owner-gated release steps and are not done here.
+// Local build output is ad-hoc signed so macOS can track its TCC identity during
+// development. Release builds (`scripts/stage-desktop-package.mjs --release`)
+// re-sign Ditto Computer Use.app and every sidecar with the Developer ID
+// Application identity, hardened runtime, minimal sidecar entitlements
+// (desktop/entitlements.sidecar.plist), notarization, and stapling (DITTO-3255).
 import { execFileSync } from "node:child_process"
 import crypto from "node:crypto"
 import fs from "node:fs"

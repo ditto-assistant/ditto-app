@@ -1,0 +1,12 @@
+{
+  "slug": "simulator-canary",
+  "output": "Ditto-Simulator-Canary.mp4",
+  "voice": "af_heart",
+  "simRoute": "/?demo",
+  "vo": {
+    "s1_compose": "Maya opens Ditto and starts a note in the chat composer."
+  },
+  "scenes": [
+    { "name": "s1_compose", "vo": "s1_compose", "voOffset": 0.3 }
+  ]
+}

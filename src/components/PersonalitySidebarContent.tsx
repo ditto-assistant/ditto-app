@@ -20,6 +20,7 @@ import {
   For,
   Match,
   Show,
+  snapshot,
   Switch,
 } from "solid-js"
 import { toast } from "@/lib/toast"
@@ -277,7 +278,8 @@ export default function PersonalitySidebarContent() {
     try {
       await triggerPersonalityAssessment()
       toast.success(t(msg("Starting personality analysis...")))
-      jobStatusQuery.refetch()
+      void jobStatusQuery.refetch()
+      void lastSyncQuery.refetch()
     } catch {
       toast.error(t(msg("Failed to start personality analysis")))
     }
@@ -471,7 +473,9 @@ export default function PersonalitySidebarContent() {
                             "border-0 shadow-surface pt-0 min-w-0 overflow-hidden ring-1 ring-border transition-all duration-200 cursor-pointer hover:-translate-y-0.5 hover:shadow-lg",
                             config?.bgColor
                           )}
-                          onClick={() => setSelectedAssessment(assessment)}
+                          onClick={() =>
+                            setSelectedAssessment(snapshot(assessment))
+                          }
                         >
                           {/* Gradient accent bar */}
                           <div

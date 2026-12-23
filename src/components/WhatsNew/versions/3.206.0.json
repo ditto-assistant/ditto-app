@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep Desktop connections resilient",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Recover residential connections more smoothly",
+          "description": "Ditto Desktop now handles connection interruptions more reliably, with automatic retries and recovery when your computer wakes or reconnects to the internet."
+        }
+      ]
+    }
+  ]
+}

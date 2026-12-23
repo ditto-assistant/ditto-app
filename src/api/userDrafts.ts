@@ -1,4 +1,9 @@
 import { z } from "zod"
+import {
+  getSharedAgentForThread,
+  isSharedAgentsLoading,
+  waitForSharedAgentsRegistry,
+} from "@/api/agentShares"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 
 /**
@@ -25,8 +30,11 @@ const DraftMetadataSchema = z.object({
   replyTo: z
     .object({
       messageId: z.string(),
+      role: z.enum(["user", "assistant"]).optional(),
+      available: z.boolean().optional(),
       preview: z.string().optional().default(""),
       author: z.string().optional(),
+      authorUID: z.string().optional(),
     })
     .optional(),
   editingMessageId: z.string().optional(),
@@ -101,19 +109,34 @@ export type AgentDraftMetadata = z.infer<typeof DraftMetadataSchema>
  * connection's graph rather than whatever graph the app has active, so they
  * must omit it.
  */
-export const agentDraftPath = (agentID: string, kgID: string | null) =>
-  kgID === null
-    ? `/api/v5/agents/${encodeURIComponent(agentID)}/draft`
-    : `/api/v5/agents/${encodeURIComponent(agentID)}/draft?kg=${encodeURIComponent(kgID)}`
+export const agentDraftPath = (agentID: string, kgID: string | null) => {
+  const base = `/api/v5/agents/${encodeURIComponent(agentID)}/draft`
+  if (kgID === null) return base
+  if (!kgID) {
+    const sharedOwner = getSharedAgentForThread(agentID)?.ownerUid
+    if (sharedOwner) {
+      return `${base}?agentOwner=${encodeURIComponent(sharedOwner)}`
+    }
+  }
+  return `${base}?kg=${encodeURIComponent(kgID)}`
+}
 
 /** Persist a composer's draft (PATCH). */
-export function saveAgentDraft(
+export async function saveAgentDraft(
   agentID: string,
   kgID: string | null,
   prompt: string,
   metadata: AgentDraftMetadata | undefined,
   expectedUserID: string
 ) {
+  if (
+    kgID === "" &&
+    agentID !== "main" &&
+    !getSharedAgentForThread(agentID) &&
+    isSharedAgentsLoading()
+  ) {
+    await waitForSharedAgentsRegistry()
+  }
   return fetchDittoAPI(agentDraftPath(agentID, kgID), AgentDraftSchema, {
     method: "PATCH",
     body: metadata ? { prompt, metadata } : { prompt },
@@ -125,14 +148,52 @@ export function saveAgentDraft(
 }
 
 /** Clear a composer's draft (DELETE) — used when the composer is emptied/sent. */
-export function deleteAgentDraft(
+export async function deleteAgentDraft(
   agentID: string,
   kgID: string | null,
   expectedUserID: string
 ) {
+  if (
+    kgID === "" &&
+    agentID !== "main" &&
+    !getSharedAgentForThread(agentID) &&
+    isSharedAgentsLoading()
+  ) {
+    await waitForSharedAgentsRegistry()
+  }
   return fetchDittoAPI(agentDraftPath(agentID, kgID), z.void(), {
     method: "DELETE",
     expectedUserID,
     keepalive: true,
+  })
+}
+
+export const AgentDraftEmoteSchema = z.object({
+  mood: z.string().optional().default(""),
+  phase: z.string().optional().default("draft"),
+  motion: z.string().optional().default(""),
+  confidence: z.number().optional(),
+  decided: z.boolean().optional().default(false),
+})
+export type AgentDraftEmote = z.infer<typeof AgentDraftEmoteSchema>
+
+export const agentDraftEmotePath = (agentID: string) =>
+  `/api/v5/agents/${encodeURIComponent(agentID || "main")}/draft/emote`
+
+/**
+ * REST fallback for live draft sentiment classification when the agent-chat
+ * WebSocket is not open. Never persists or modifies the stored draft.
+ */
+export function classifyAgentDraftEmote(
+  agentID: string,
+  prompt: string,
+  expectedUserID: string,
+  signal?: AbortSignal
+) {
+  return fetchDittoAPI(agentDraftEmotePath(agentID), AgentDraftEmoteSchema, {
+    method: "POST",
+    body: { prompt },
+    expectedUserID,
+    signal,
   })
 }

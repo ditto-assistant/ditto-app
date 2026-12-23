@@ -1,3 +1,5 @@
+import { campaignOfDestination } from "./onboardingIntent"
+
 // pendingRedirect persists a post-login destination across auth flows that LEAVE
 // and re-enter the app — specifically the Firebase email-verification / password
 // link, which returns the user to a bare `/login` with no `?redirect=` param. The
@@ -28,15 +30,23 @@ export function setPendingRedirect(path: string): void {
   try {
     if (!isSafeRedirect(path)) return
     const value: Stored = { path, at: Date.now() }
+    // Google redirect returns in this tab. Email links carry their own
+    // redirect. A shared fallback is only appropriate for non-campaign links.
+    if (campaignOfDestination(path).utm_campaign) {
+      sessionStorage.setItem(KEY, JSON.stringify(value))
+      return
+    }
     localStorage.setItem(KEY, JSON.stringify(value))
+    sessionStorage.removeItem(KEY)
   } catch {
     // Storage may be unavailable (private mode / SSR) — degrade silently.
   }
 }
 
-export function getPendingRedirect(): string {
+export function getPendingRedirect(googleReturn = false): string {
   try {
-    const raw = localStorage.getItem(KEY)
+    const scoped = googleReturn && sessionStorage.getItem(KEY)
+    const raw = scoped || localStorage.getItem(KEY)
     if (!raw) return ""
     const value = JSON.parse(raw) as Stored
     if (
@@ -46,9 +56,11 @@ export function getPendingRedirect(): string {
       Date.now() - value.at > TTL_MS ||
       !isSafeRedirect(value.path)
     ) {
-      localStorage.removeItem(KEY)
+      const storage = scoped ? sessionStorage : localStorage
+      storage.removeItem(KEY)
       return ""
     }
+    if (!scoped && campaignOfDestination(value.path).utm_campaign) return ""
     return value.path
   } catch {
     return ""
@@ -58,6 +70,7 @@ export function getPendingRedirect(): string {
 export function clearPendingRedirect(): void {
   try {
     localStorage.removeItem(KEY)
+    sessionStorage.removeItem(KEY)
   } catch {
     // ignore
   }

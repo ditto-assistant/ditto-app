@@ -1,9 +1,27 @@
-import { homeChatPreviewEnabled } from "@/lib/homeChatPreview"
+import { PageHeading } from "@/components/shell/PageHeading"
+import { useConversationalOnboarding } from "@/components/onboarding/conversationalOnboardingState"
+import { CONVERSATIONAL_ONBOARDING_MARKER } from "@/lib/conversationalOnboarding"
+import {
+  onboardingLocalRevision,
+  readLocalOnboarding,
+} from "@/lib/onboardingLocalState"
+import { scanKey, scanOffers } from "@/lib/connectorScan"
+import {
+  CodeSurface,
+  MemoriesSurface,
+  TemporaryChatSurface,
+} from "./shell/lazyTools"
+import { createPRHandoff } from "./code/prHandoff"
+import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
+import { CardUnavailable } from "@/components/chat-message/feedCards"
 import { useChatQueueSnapshot } from "@/lib/chatQueueSnapshot"
 import { localSelection } from "@/desktop/local-chat-state"
 import { LocalChatSurface } from "@/desktop/lazy-local-chats"
 import { registerGenUIDeckCard } from "@/components/shell/genUIDeckIndex"
-import { registerGenUIAnswer } from "@/lib/genUIAnswers"
+import { genUIAnswerFor, registerGenUIAnswer } from "@/lib/genUIAnswers"
+import { type MessageReplyRole, parseReplyMetadata } from "@/lib/messageReply"
+import { toast } from "@/lib/toast"
+import { useThinkingAgentName } from "@/components/chat-message/thinkingAgentContext"
 import {
   type Component,
   createEffect,
@@ -11,6 +29,7 @@ import {
   createRenderEffect,
   createSignal,
   For,
+  lazy,
   Loading,
   Match,
   onCleanup,
@@ -19,9 +38,59 @@ import {
   untrack,
 } from "solid-js"
 import { Portal } from "@solidjs/web"
+
+// DITTO-2802: surfaces that are not on screen until the reader opens them
+// stay out of the boot bundle (Files alone pulls in the TipTap document
+// editor). Each renders inside its own <Loading> in the surface <Switch>.
+// The Files destination: the Library, or a course Space's course home (DITTO-4054).
+import { Button as RetryPrivacyButton } from "@/components/ui/button"
+import { FLAG_SOVEREIGN_MEMORY } from "@/api/features"
+import { useDittoQuery } from "@/lib/useDittoQuery"
+import {
+  SOVEREIGN_STATUS_URL,
+  SovereignStatusSchema,
+} from "@/api/sovereignMemory"
+const PrivateChat = lazy(() => import("@/components/memories/PrivateChat"))
+const CodeTaskBar = lazy(() => import("@/components/code/CodeTaskBar"), {
+  export: "CodeTaskBar",
+})
+const PersonalPRBar = lazy(() => import("@/components/code/PersonalPRBar"), {
+  export: "PersonalPRBar",
+})
+const WorkflowQuestionCard = lazy(
+  () => import("@/components/workflows/WorkflowQuestionCard"),
+  { export: "WorkflowQuestionCard" }
+)
+const BrowserSurface = lazy(() => import("@/components/BrowserSurface"))
+const FilesSurface = lazy(() => import("@/components/course/CourseFilesGate"))
+const AccountSurface = lazy(() => import("@/components/shell/AccountSurface"))
+const FriendsSurface = lazy(() => import("@/components/shell/FriendsSurface"))
+const TodosSurface = lazy(() => import("@/components/shell/TodosSurface"))
+const StudioEntrySurface = lazy(
+  () => import("@/components/shell/StudioEntrySurface")
+)
+const AgentTasksSurface = lazy(() =>
+  import("@/components/agent-tasks/AgentTasksSurface").then((module) => ({
+    default: module.AgentTasksSurface,
+  }))
+)
+// A connector chat (Telegram, Slack, GroupMe, ...), the Code surface and
+// Memories are only on screen once opened; each renders inside its own
+// <Loading>.
+const ConnectorChatSurface = lazy(
+  () => import("@/components/shell/ConnectorChatSurface")
+)
+const GroupChatSurface = lazy(
+  () => import("@/components/group-chat/GroupChatSurface")
+)
 import { createHotkey } from "@/lib/hotkeys"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
-import { queryData } from "@/lib/queryData"
+import { latestQueryData, queryData } from "@/lib/queryData"
+import {
+  activeGroupChatId,
+  clearActiveGroupChat,
+  clearGroupChatStreams,
+} from "@/lib/groupChatState"
 import "./ChatFeed.css"
 import {
   ArrowLeft,
@@ -44,22 +113,19 @@ import {
 import {} from "@/api/sessions"
 import type { ContentV2 } from "@/types/memory"
 import {
-  FLAG_CHAT_CONNECTORS,
+  FLAG_AGENT_GROUP_CHATS,
+  FLAG_AWAY_DIGEST,
+  FLAG_COLLAPSE_CROSS_AGENT_MESSAGES,
+  FLAG_DEFER_HIDDEN_CHAT_FEED,
   FLAG_FOLD_THREADS,
-  FLAG_GEN_UI,
-  FLAG_NOTIFICATIONS,
   FLAG_WORKFLOW_FROM_CHAT,
   FLAG_WORKFLOW_INLINE_SUGGESTIONS,
 } from "@/api/features"
-import {
-  CompactionLiveIndicator,
-  CompactionMarker,
-  CompactionSummaryDialog,
-} from "@/components/chat/ThreadCompactionGhost"
 import { ConversationStartMarker } from "@/components/chat/ConversationStartMarker"
 import { ChatDayDivider } from "@/components/chat/ChatDayDivider"
 import { ChatTimePositionBar } from "@/components/chat/ChatTimePositionBar"
 import { MovedFromMarker } from "@/components/chat/MovedFromMarker"
+import { OlderHistoryErrorRow } from "@/components/chat/OlderHistoryErrorRow"
 import {
   FoldedThreadBackBar,
   FoldedThreadPill,
@@ -71,35 +137,39 @@ import {
   foldedThreadMarkers,
 } from "@/lib/foldedThreads"
 import { movedFromOrigin } from "@/lib/conversationMove"
+import {
+  createReleaseScheduler,
+  MAX_INITIAL_SAVES,
+} from "@/lib/conversationRetention"
 import { resolveMainAgentIdentity } from "@/lib/mainAgentIdentity"
 import { useHeldConversationMove } from "@/hooks/useHeldConversationMove"
-import {
-  type LiveCompaction,
-  useThreadCompactions,
-} from "@/hooks/useThreadCompaction"
-import type { ThreadCompactionEntry } from "@/api/threadCompaction"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import {
   agentTasksView,
   browserOpen,
-  consumeRequestedThreadForScope,
   mainSurface,
   requestedThread,
+  type RequestedThread,
   returnFromSettings,
   setMainSurface,
 } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
-import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
 import { codeStartViewActive } from "@/components/code/codeModeState"
-import { CodeTaskBar } from "@/components/code/CodeTaskBar"
+import "@/components/code/PRPanel.css"
+import { PersonalPREmptyState } from "@/components/code/PersonalPREmptyState"
 import {
+  activePersonalPRThreadId,
   codeThreadJobId,
   isCodeThreadMetadata,
+  isKnownPersonalPRThread,
+  isPersonalPRThreadMetadata,
+  setActiveCodeRouterThreadId,
   setActiveCodeThreadId,
+  setActivePersonalPRThreadId,
 } from "@/lib/codeThreads"
-import { CodeSurface } from "@/components/code/CodeSurface"
-import MemoriesSurface from "@/components/MemoriesSurface"
-import BrowserSurface from "@/components/BrowserSurface"
+import { isRouterThread } from "@/components/shell/dittoCodeFilter"
+// Its lazy chunk would load this after the app stylesheet.
+import "@/components/computers/ComputerPicker.css"
 import ErrorState from "@/components/ui/ErrorState"
 import { LazyShow } from "@/lib/LazyShow"
 import {
@@ -122,6 +192,15 @@ import {
 } from "@/lib/agentActivityNote"
 import { AgentActivityNote } from "./chat-message/AgentActivityNote"
 import { AgentActivityGroupRow } from "./chat-message/AgentActivityGroup"
+import { CrossAgentReplyPreview } from "./chat-message/CrossAgentReplyPreview"
+import {
+  type CrossAgentCollapseState,
+  crossAgentReplyPreviewText,
+  resolveActiveHostAgentId,
+  settleCrossAgentCollapse,
+  shouldCollapseCrossAgentReply,
+} from "@/lib/crossAgentReply"
+import { sessionAgentId } from "@/components/threads/agentFolders"
 import {
   agentActivityGroups,
   agentActivityMemberHidden,
@@ -139,19 +218,40 @@ import {
   AGENT_WELCOME_ORIGIN,
   agentWelcomeMarker,
 } from "@/lib/agentWelcomeEvent"
+import { AWAY_DIGEST_ORIGIN } from "@/lib/awayDigest"
+import AwayActions, { digestSchema } from "@/components/continuity/AwayActions"
+import { AwayDigestLabel } from "@/components/continuity/AwayDigestLabel"
 import { chatPlatformActivity } from "@/lib/chatPlatformActivity"
-import { workflowAuthoringMarker } from "@/lib/workflowAuthoringEvent"
+import {
+  isWorkflowAuthoringFailureMarker,
+  workflowAuthoringMarker,
+} from "@/lib/workflowAuthoringEvent"
+import {
+  consumeChatThreadRequest,
+  deferQuestionJump,
+  refreshAuthoringRunsAtPair,
+} from "@/components/workflows/workflowQuestionNavigation"
+import { workflowQuestionFor } from "@/lib/workflowQuestion"
+import {
+  activeBackgroundTask,
+  BACKGROUND_TASK_ORIGIN,
+} from "@/lib/backgroundTaskStatus"
+import BackgroundTaskIndicator from "./chat/BackgroundTaskIndicator"
+import { systemNotificationMarker } from "@/lib/systemNotificationEvent"
 import { ChatPlatformActivityRow } from "@/components/chat-message/ChatPlatformActivityRow"
 import {
+  type FeedInferencePresentation,
   parseInferenceContext,
-  projectInferenceTurns,
+  projectFeedInferenceTurns,
 } from "@/lib/inferenceTrace"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
+import { yieldEscapeToFilledField } from "@/lib/fieldOwnsEscape"
+import { runSettingsEscapeStep } from "@/lib/settingsEscapeStep"
 import { useChatSocket } from "@/contexts/ChatSocketContext"
 import { useLiveMode } from "@/contexts/LiveModeContext"
 import {
   AccessibleKnowledgeGraphsContext,
-  useAccessibleKnowledgeGraphs,
+  useFeedAccessibleKnowledgeGraphs,
 } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
@@ -167,7 +267,13 @@ import {
   useSenderTagResolver,
 } from "@/hooks/useSenderTagResolver"
 import { useThreads } from "@/hooks/useThreads"
-import { useFeature, useFeatures } from "@/hooks/useFeatures"
+import {
+  agentHistoryWindow,
+  type AgentHistoryWindow,
+  hasHiddenReply,
+} from "@/lib/chat/agentHistoryWindow"
+import { shouldDeferHiddenChatWork } from "@/lib/chat/hiddenChatFeedGate"
+import { useFeature } from "@/hooks/useFeatures"
 import {
   type ChatScrollController,
   planPendingMessageSlide,
@@ -190,6 +296,7 @@ import {
   withoutPendingDeletes,
 } from "@/lib/pendingMessageDeletes"
 import { messageRenderKey } from "@/lib/messageRenderKeys"
+import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
 import { retryChatQueueMessage } from "@/lib/chatQueueTransport"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { msg, T, useT } from "@/i18n"
@@ -201,8 +308,20 @@ import {
 } from "@/lib/foregroundNotifications"
 import { UI_CONSTANTS } from "./ChatFeed/constants"
 import { Card, CardContent } from "@/components/ui/card"
+import {
+  getSharedAgentForThread,
+  isSharedAgentsLoading,
+} from "@/api/agentShares"
+import { useChatHeldForConsent } from "@/components/onboarding/conversationalOnboardingState"
+import HistoryImportTurn from "./chat-message/HistoryImportTurn"
+import {
+  createHistoryImportChat,
+  HistoryImportContext,
+  privateHistoryScope,
+} from "./chat-message/historyImportChat"
 import ChatScroller from "./chat/ChatScroller"
 import InterruptedReplyNotice from "@/components/chat-message/InterruptedReplyNotice"
+import WorkflowAuthoringRetryNotice from "@/components/chat-message/WorkflowAuthoringRetryNotice"
 import ChatMessage, {
   type AssistantFrame,
   AssistantFrameContext,
@@ -215,18 +334,17 @@ import {
   AgentTasksSkeleton,
   MemoriesSkeleton,
 } from "./skeletons/SurfaceSkeletons"
-import FriendsSurface from "@/components/shell/FriendsSurface"
-import FilesSurface from "@/components/files/FilesSurface"
-import StudioEntrySurface from "@/components/shell/StudioEntrySurface"
 import { useFilesDirectory } from "@/components/files/FilesDirectory"
-import AccountSurface from "@/components/shell/AccountSurface"
 import { Glyph } from "@/components/shell/Brand"
-import HomeSurface, { ThreadEmptyState } from "@/components/shell/HomeSurface"
+import HomeSurface, { EmptyThread } from "@/components/shell/HomeSurface"
+const ConnectorScanQuestion = lazy(
+  () => import("@/components/chat-message/ConnectorScanQuestion")
+)
+const PersistedSetupTranscript = lazy(
+  () => import("@/components/onboarding/PersistedSetupTranscript")
+)
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
-import TemporaryChatSurface from "@/components/shell/TemporaryChatSurface"
-import ConnectorChatSurface, {
-  ConnectorChatSkeleton,
-} from "@/components/shell/ConnectorChatSurface"
+import { ConnectorChatSkeleton } from "@/components/shell/ConnectorChatSkeleton"
 import ConnectorDestinationToggle from "@/components/shell/ConnectorDestinationToggle"
 import {
   closeConnectorDittoChat,
@@ -243,12 +361,17 @@ import {
   useConnectorSurfaceDecision,
 } from "@/hooks/useConnectorMessages"
 import SurfaceSkeleton from "@/components/shell/SurfaceSkeleton"
-import { type AttentionCard } from "@/components/notifications/attentionCard"
+import {
+  type AttentionCard,
+  genUICardNotification,
+} from "@/components/notifications/attentionCard"
 import { GenUICardModal } from "@/components/shell/GenUICardModal"
 import { openCardModal, openCardModalID } from "@/components/shell/cardModal"
 import { NotificationsSurface } from "@/components/notifications/NotificationsPanel"
 import {
+  getNotification,
   ingestSocketNotification,
+  notificationsPopoverOpen,
   removeNotification,
   setNotificationScope,
   upsertNotification,
@@ -264,6 +387,7 @@ import {
   setCardReceiptScope,
   setCardSurfaceScope,
   showChat,
+  useCloseCardsOnNavigation,
 } from "@/components/files/cardSurfaceState"
 import {
   canOwnAttentionDeckSlot,
@@ -278,15 +402,23 @@ import {
   createChatFeedModeration,
 } from "./ChatFeed/queryProjections"
 import type { JSX } from "@solidjs/web"
-import { notifyError } from "@/lib/errors"
+import {
+  isRequestCancelledError,
+  notifyError,
+  type UserFacingError,
+} from "@/lib/errors"
+import { getErrorCode } from "@/types/errors"
 
 // ============================================================================
 // ChatFeed - Main Component
 // ============================================================================
 
+/** How long the reader stays at the latest message before older history goes. */
+const HISTORY_RELEASE_DELAY_MS = 1500
+
 interface ChatFeedProps {
+  canSendSovereign?: boolean
   sendMessage: JSX.Element
-  composerSupportsCompactionDrawer: boolean
 }
 
 const ConnectorDittoContextBar: Component<{
@@ -337,27 +469,52 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const t = useT()
   const conversationHistory = useConversationHistory()
   const { messages, streamingAssistant } = conversationHistory
-  const { isLoading: isAuthLoading, user: authUser } = useAuth()
+  const {
+    isLoading: isAuthLoading,
+    user: authUser,
+    isCurrentPrincipal,
+  } = useAuth()
   const userQuery = useUser()
   const userAvatarSource = useUserAvatarSource()
-  const featuresQuery = useFeatures()
-  const genUIEnabled = useFeature(FLAG_GEN_UI)
+  const groupChatsEnabled = useFeature(FLAG_AGENT_GROUP_CHATS)
+  createEffect(
+    () => groupChatsEnabled(),
+    (enabled) => {
+      if (!enabled && activeGroupChatId()) clearActiveGroupChat()
+    }
+  )
+  // Scope active group-chat selection and ephemeral streams to the signed-in user.
+  let lastGroupChatUid: string | undefined
+  createEffect(
+    () => authUser()?.uid ?? "",
+    (uid) => {
+      if (lastGroupChatUid !== undefined && lastGroupChatUid !== uid) {
+        clearActiveGroupChat()
+        clearGroupChatStreams()
+      }
+      lastGroupChatUid = uid
+    }
+  )
+  // Mirror mountedConnectorSession so a non-keyed <Match> teardown never
+  // reads null when clearActiveGroupChat() closes the surface.
+  let lastGroupChatId: string | null = null
+  const mountedGroupChatId = createMemo(() => {
+    const id = activeGroupChatId()
+    if (id) lastGroupChatId = id
+    return lastGroupChatId ?? ""
+  })
   // Conversation → workflow ships behind flags; with one off, its part of the
   // chat is simply not there (useFeature reads the cache and fails closed, so
   // it can never suspend the shell).
+  const awayActionsEnabled = useFeature(FLAG_AWAY_DIGEST)
   const workflowFromChatEnabled = useFeature(FLAG_WORKFLOW_FROM_CHAT)
   const workflowSuggestionsEnabled = useFeature(
     FLAG_WORKFLOW_INLINE_SUGGESTIONS
   )
+  const collapseCrossAgentMessagesEnabled = useFeature(
+    FLAG_COLLAPSE_CROSS_AGENT_MESSAGES
+  )
   const cardCollectorMountedAt = Date.now()
-  const hasGenUICardSurface = () => genUIEnabled()
-  const notificationsEnabled = useFeature(FLAG_NOTIFICATIONS)
-  // The full-screen Notifications pane serves BOTH features, so it must render
-  // whenever either can put something in it. Gating it on gen_ui alone left the
-  // durable-inbox user with a working bell and popover whose "View all" opened
-  // nothing. The card COLLECTOR below stays gen_ui-only — that part really is
-  // Gen UI's.
-  const hasNotificationsSurface = () => genUIEnabled() || notificationsEnabled()
   const {
     activeThreadId,
     setActiveThreadId,
@@ -365,6 +522,14 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     sidebarAgents,
     registerThreadMetadata,
   } = useThreads()
+  // Navigating directly to any regular thread (e.g. Quick Search, NewChat,
+  // notifications, sidebar) must always dismiss an active group chat surface.
+  createEffect(
+    () => activeThreadId(),
+    (tid) => {
+      if (tid && activeGroupChatId()) clearActiveGroupChat()
+    }
+  )
   // A Ditto Code task is a chat thread: it opens here, and the shell frames it
   // as Code (rail, task list) while it is on screen. The task list knows a
   // task's thread before the session list does; the thread's metadata covers
@@ -381,6 +546,21 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     if (!jobId) return null
     return { threadId: id, jobId }
   })
+  const activeCodeRouterThread = createMemo(() => {
+    if (mainSurface() !== "chat" || activeCodeTask()) return null
+    const id = activeThreadId()
+    if (!id) return null
+    const session = sessions().find((s) => s.id === id)
+    return isRouterThread(id, session, sidebarAgents()) ? id : null
+  })
+  const activePersonalPRThread = createMemo(() => {
+    if (mainSurface() !== "chat" || activeCodeTask()) return null
+    const id = activeThreadId()
+    if (!id) return null
+    const session = sessions().find((s) => s.id === id)
+    if (isPersonalPRThreadMetadata(session?.metadata)) return id
+    return isKnownPersonalPRThread(authUser()?.uid, id) ? id : null
+  })
   // Synchronous, so the rail never paints Chats for a frame on the way in.
   createRenderEffect(
     () => activeCodeTask()?.threadId ?? null,
@@ -388,7 +568,23 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       setActiveCodeThreadId(threadId)
     }
   )
-  onCleanup(() => setActiveCodeThreadId(null))
+  createRenderEffect(
+    () => activeCodeRouterThread(),
+    (threadId) => {
+      setActiveCodeRouterThreadId(threadId)
+    }
+  )
+  createRenderEffect(
+    () => activePersonalPRThread(),
+    (threadId) => {
+      setActivePersonalPRThreadId(threadId)
+    }
+  )
+  onCleanup(() => {
+    setActiveCodeThreadId(null)
+    setActiveCodeRouterThreadId(null)
+    setActivePersonalPRThreadId(null)
+  })
   const filesDirectory = useFilesDirectory()
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
 
@@ -400,7 +596,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   // hook here and the one inside ConnectorChatSurface share a query key, so
   // this branch decision costs no extra fetch — and it `select`s down to a
   // count, so it does not also keep the whole transcript in a second store.
-  const chatConnectorsEnabled = useFeature(FLAG_CHAT_CONNECTORS)
   const activeConnectorSession = createMemo(() => {
     if (mainSurface() !== "chat") return null
     const id = activeThreadId()
@@ -411,27 +606,26 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       : null
   })
   const connectorDecision = useConnectorSurfaceDecision(
-    () =>
-      chatConnectorsEnabled() ? (activeConnectorSession()?.id ?? null) : null,
-    () =>
-      ["whatsapp", "groupme"].includes(
-        activeConnectorSession()?.metadata?.provider?.toLowerCase() ?? ""
+    () => activeConnectorSession()?.id ?? null,
+    () => {
+      const session = activeConnectorSession()
+      const provider = session?.metadata?.provider?.toLowerCase() ?? ""
+      return (
+        ["whatsapp", "groupme"].includes(provider) ||
+        ((provider === "discord" || provider === "googlemessages") &&
+          session?.metadata?.source === "desktop-local")
       )
+    }
   )
   // The provider owns this projection's request and every imperative cache write.
   // Pending connector decisions retain the ordinary feed until native/legacy is known.
   createRenderEffect(
-    () =>
-      [
-        activeConnectorSession()?.id,
-        connectorDecision(),
-        chatConnectorsEnabled(),
-      ] as const,
-    ([sessionID, decision, enabled]) => {
-      if (!sessionID || (enabled && decision === "pending")) return
+    () => [activeConnectorSession()?.id, connectorDecision()] as const,
+    ([sessionID, decision]) => {
+      if (!sessionID || decision === "pending") return
       conversationHistory.setConnectorPrivateHistory(
         sessionID,
-        enabled && decision === "native"
+        decision === "native"
       )
     }
   )
@@ -456,11 +650,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   )
   // Session to hand the native surface: non-null while the decision is
   // "native" (render it) or still "pending" (hold a skeleton rather than
-  // flashing the legacy cards and swapping). "legacy" — including flag off,
-  // empty thread, or endpoint error — falls through to the normal feed.
+  // flashing the legacy cards and swapping). "legacy" — including an empty
+  // thread or endpoint error — falls through to the normal feed.
   const connectorChatSession = createMemo(() => {
     const session = activeConnectorSession()
-    if (!session || !chatConnectorsEnabled()) return null
+    if (!session) return null
     return connectorDecision() === "legacy" ? null : session
   })
   // The session the mounted surface reads: the last non-null one. A non-keyed
@@ -490,12 +684,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   })
 
   const showComposer = () =>
-    !(
-      homeChatPreviewEnabled &&
-      showHome() &&
-      !activeThreadId() &&
-      !pendingAgentThread()
-    ) &&
     !localSelection() &&
     shouldShowComposer(
       mainSurface(),
@@ -504,6 +692,8 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       !!pendingAgentThread(),
       codeStartViewActive(authUser()?.uid ?? "", activeGraph().kgID)
     ) &&
+    // Group chats bring their own attributed multi-agent composer.
+    !(activeGroupChatId() && groupChatsEnabled()) &&
     // The native connector chat surface brings its own platform composer;
     // the Ditto composer would send to the Ditto agent, not the platform.
     (!connectorChatSession() || !!connectorDittoSession()) &&
@@ -511,12 +701,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     cardSurfaceView() !== "cards"
   const keepComposerMounted = () =>
     showComposer() || (mainSurface() === "new-chat" && !isDesktop())
-  const hasMobileCompactionDrawer = () =>
-    !isDesktop() &&
-    mainSurface() === "chat" &&
-    showComposer() &&
-    props.composerSupportsCompactionDrawer &&
-    !pendingAgentThread()
   const attentionCardCache = new Map<
     string,
     { fingerprint: string; card: AttentionCard }
@@ -529,6 +713,278 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const [feedScrollReady, setFeedScrollReady] = createSignal(false, {
     ownedWrite: true,
   })
+
+  type FeedJump = {
+    pairID: string
+    role: MessageReplyRole
+    question?: RequestedThread["question"]
+  }
+  const MAX_REPLY_JUMP_PAGES = 25
+  let replyJumpRunId = 0
+  let replyJumpHighlightTimer: number | undefined
+  let replyJumpHighlightedEl: HTMLElement | null = null
+
+  const clearReplyJumpHighlight = () => {
+    if (replyJumpHighlightTimer !== undefined) {
+      window.clearTimeout(replyJumpHighlightTimer)
+      replyJumpHighlightTimer = undefined
+    }
+    if (replyJumpHighlightedEl) {
+      replyJumpHighlightedEl.classList.remove("is-reply-jump-target")
+      replyJumpHighlightedEl = null
+    }
+  }
+  onCleanup(clearReplyJumpHighlight)
+
+  const findReplyTargetElement = (
+    view: HTMLElement,
+    target: FeedJump
+  ): HTMLElement | null => {
+    const escapedId =
+      typeof CSS !== "undefined" && typeof CSS.escape === "function"
+        ? CSS.escape(target.pairID)
+        : target.pairID.replace(/["\\]/g, "\\$&")
+    if (target.question) {
+      const pair = view.querySelector<HTMLElement>(
+        `.message-pair[data-message-id="${escapedId}"]`
+      )
+      if (!pair) return null
+      // The row can precede its async form. The exact pair is still a
+      // valid target while it loads, or after another device answered.
+      const { runId, stepRunId } = target.question
+      return (
+        Array.from(
+          pair.querySelectorAll<HTMLElement>("[data-workflow-run-id]")
+        ).find(
+          (card) =>
+            card.dataset.workflowRunId === runId &&
+            card.dataset.workflowStepRunId === stepRunId
+        ) ?? pair
+      )
+    }
+    return view.querySelector<HTMLElement>(
+      `.chat-message-row[data-reply-pair-id="${escapedId}"][data-reply-role="${target.role}"]`
+    )
+  }
+
+  const highlightReplyTargetElement = (targetEl: HTMLElement) => {
+    clearReplyJumpHighlight()
+    feedScroll?.reveal(targetEl, { block: "center", smooth: true })
+    const focusTarget =
+      targetEl.querySelector<HTMLElement>(".chat-message-card") ?? targetEl
+    if (!focusTarget.hasAttribute("tabindex")) {
+      focusTarget.setAttribute("tabindex", "-1")
+    }
+    focusTarget.focus({ preventScroll: true })
+    targetEl.classList.remove("is-reply-jump-target")
+    void targetEl.offsetWidth
+    targetEl.classList.add("is-reply-jump-target")
+    replyJumpHighlightedEl = targetEl
+    replyJumpHighlightTimer = window.setTimeout(() => {
+      targetEl.classList.remove("is-reply-jump-target")
+      if (replyJumpHighlightedEl === targetEl) {
+        replyJumpHighlightedEl = null
+      }
+      replyJumpHighlightTimer = undefined
+    }, 1600)
+  }
+
+  const waitForPaintFrame = () =>
+    new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    })
+
+  const waitForBusyHistoryMs = (ms: number) =>
+    new Promise<void>((resolve) => {
+      window.setTimeout(resolve, ms)
+    })
+
+  const retryReplyJump = (
+    scope: string,
+    target: FeedJump,
+    staleCursor: boolean
+  ) => {
+    if (feedKey() !== scope) return
+    if (!staleCursor) {
+      void jumpToReplyTarget(target)
+      return
+    }
+    if (conversationHistory.hasActivePendingMessage()) {
+      resumeOlderPage = scope
+      resumeOlderPageStaleCursor = true
+      resumeReplyJumpTarget = { scope, target }
+      return
+    }
+    void conversationHistory
+      .refetch({ cancelRefetch: false, throwOnError: true })
+      .then(() => {
+        if (feedKey() === scope) void jumpToReplyTarget(target)
+      })
+      .catch((refetchError) => {
+        if (isRequestCancelledError(refetchError)) {
+          if (feedKey() === scope) {
+            resumeOlderPage = scope
+            resumeOlderPageStaleCursor = true
+            resumeReplyJumpTarget = { scope, target }
+          }
+          return
+        }
+        if (feedKey() === scope) {
+          notifyError(refetchError, t, {
+            operation: t(msg("Couldn't load older messages")),
+            where: "Chat history",
+            onRetry: () => retryReplyJump(scope, target, true),
+          })
+        }
+      })
+  }
+
+  const jumpToReplyTarget = async (target: FeedJump) => {
+    const view = feedScroll?.element
+    if (!view || !view.isConnected) return
+    const runId = ++replyJumpRunId
+    const scope = feedKey()
+    if (resumeReplyJumpTarget?.scope === scope) {
+      resumeOlderPage = undefined
+      resumeOlderPageStaleCursor = false
+      resumeReplyJumpTarget = undefined
+    }
+
+    let targetEl = findReplyTargetElement(view, target)
+    let pagesLoaded = 0
+    let busyWaits = 0
+    const MAX_BUSY_WAITS = 10
+    while (
+      !targetEl &&
+      runId === replyJumpRunId &&
+      feedKey() === scope &&
+      view.isConnected
+    ) {
+      // Check IDs before mounting history. A missing target can go directly
+      // to pagination. Recheck after each fetch as those rows may now be local.
+      const start = renderWindow().start
+      if (hasHiddenReply(chatDisplayMessages(), start, target.pairID)) {
+        revealLocalHistory()
+        await waitForPaintFrame()
+        if (
+          runId !== replyJumpRunId ||
+          feedKey() !== scope ||
+          !view.isConnected
+        )
+          return
+        targetEl = findReplyTargetElement(view, target)
+        if (!targetEl && renderWindow().start >= start) break
+        continue
+      }
+      if (
+        pagesLoaded >= MAX_REPLY_JUMP_PAGES ||
+        (!conversationHistory.hasUnrevealedPages() &&
+          !conversationHistory.hasNextPage())
+      )
+        break
+      let progressed = false
+      try {
+        progressed = await conversationHistory.fetchNextPageIfIdle()
+      } catch (error) {
+        if (isRequestCancelledError(error)) {
+          progressed = false
+        } else {
+          if (runId === replyJumpRunId && feedKey() === scope) {
+            const staleCursor =
+              getErrorCode(error) === "conversation_feed_invalid"
+            notifyError(error, t, {
+              operation: t(msg("Couldn't load older messages")),
+              where: "Chat history",
+              onRetry: () => retryReplyJump(scope, target, staleCursor),
+            })
+          }
+          return
+        }
+      }
+      if (runId !== replyJumpRunId || feedKey() !== scope || !view.isConnected)
+        return
+      if (progressed) {
+        autoLoadFailed.delete(scope)
+        if (olderLoadError()?.scope === scope) setOlderLoadError(null)
+      }
+      if (!progressed) {
+        if (
+          busyWaits < MAX_BUSY_WAITS &&
+          (conversationHistory.isFetchingNextPage() ||
+            conversationHistory.isLoading())
+        ) {
+          busyWaits += 1
+          await waitForBusyHistoryMs(150)
+          if (
+            runId !== replyJumpRunId ||
+            feedKey() !== scope ||
+            !view.isConnected
+          )
+            return
+          targetEl = findReplyTargetElement(view, target)
+          continue
+        }
+        // A head refresh may have just finished between check and retry; wait once.
+        if (busyWaits < MAX_BUSY_WAITS) {
+          busyWaits += 1
+          await waitForBusyHistoryMs(150)
+          if (
+            runId !== replyJumpRunId ||
+            feedKey() !== scope ||
+            !view.isConnected
+          )
+            return
+          targetEl = findReplyTargetElement(view, target)
+          if (targetEl) break
+          continue
+        }
+        break
+      }
+      busyWaits = 0
+      pagesLoaded += 1
+      await waitForPaintFrame()
+      if (runId !== replyJumpRunId || feedKey() !== scope || !view.isConnected)
+        return
+      targetEl = findReplyTargetElement(view, target)
+    }
+
+    if (runId !== replyJumpRunId || feedKey() !== scope || !view.isConnected) {
+      return
+    }
+    if (target.question && targetEl?.matches(".message-pair")) {
+      const active = () =>
+        runId === replyJumpRunId &&
+        feedKey() === scope &&
+        view.isConnected &&
+        transcriptShown()
+      await refreshAuthoringRunsAtPair(
+        queryClient,
+        target.question.uid,
+        targetEl
+      )
+      // The run detail loads after the receipt. Wait briefly for the exact
+      // step, retaining the pair fallback for a resolved or missing step.
+      for (let attempt = 0; attempt < 10 && active(); attempt++) {
+        await (attempt === 0 ? waitForPaintFrame() : waitForBusyHistoryMs(100))
+        if (!active()) return
+        targetEl = findReplyTargetElement(view, target)
+        if (!targetEl?.matches(".message-pair")) break
+      }
+      if (!active()) return
+    }
+    if (targetEl) {
+      highlightReplyTargetElement(targetEl)
+    } else if (
+      conversationHistory.hasUnrevealedPages() ||
+      conversationHistory.hasNextPage()
+    ) {
+      toast.info(
+        t(msg("Couldn't load enough history to find the original message"))
+      )
+    } else {
+      toast.info(t(msg("Original message unavailable")))
+    }
+  }
   // The turn this device sent reserves the viewport (CSS, see ChatFeed.css)
   // so its prompt sits at the top with the reply below. Cleared per feed.
   const [reserveLatestTurn, setReserveLatestTurn] = createSignal(false)
@@ -546,14 +1002,28 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const queryClient = useQueryClient()
   const chatSocket = useChatSocket()
   const activeAgentID = createMemo(() => activeThreadId() ?? MAIN_SESSION_ID)
-  // Desktop keeps compaction history in the timeline. On mobile the composer
-  // owns both its history entry and live progress in the attached bottom drawer.
-  const threadCompaction = useThreadCompactions(activeAgentID)
+  // Resolve the owning agent ID for the active thread, matching foldedAgentID's
+  // rules (Space Main `main:<kg>` stays distinct from personal Main `main`, and
+  // an unresolved thread returns "" rather than falling back to the thread ID).
+  const activeHostAgentId = createMemo(() =>
+    resolveActiveHostAgentId({
+      activeThreadId: activeThreadId(),
+      mainSessionId: MAIN_SESSION_ID,
+      activeKgID: activeKgID(),
+      sidebarAgents: sidebarAgents(),
+      sessions: sessions(),
+      getSessionAgentId: sessionAgentId,
+    })
+  )
   // Queue rows are the durable source for failed prompts. Fetch them for every
   // visible thread (not only while a response is streaming), then share the
   // exact cache key the composer/socket reducers already maintain. The rows
   // are read from the cache (useChatQueueSnapshot below), never this query's
   // `.data`, so a thread switch is not held behind this fetch (DITTO-2553).
+  const deferHiddenChatFeed = useFeature(FLAG_DEFER_HIDDEN_CHAT_FEED)
+  const chatWorkDeferred = () =>
+    shouldDeferHiddenChatWork(mainSurface(), deferHiddenChatFeed())
+
   useQuery(() => ({
     queryKey: chatQueueKey(activeGraph().kgID, activeAgentID()),
     queryFn: () =>
@@ -561,7 +1031,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
         (history) => chatHistoryToQueueState(activeAgentID(), history)
       ),
     enabled:
-      !!authUser()?.uid && activeGraph().ready && chatSocketRoutesAvailable(),
+      !!authUser()?.uid &&
+      activeGraph().ready &&
+      chatSocketRoutesAvailable() &&
+      !isOptimisticAgentId(activeAgentID()) &&
+      !chatWorkDeferred(),
     // The socket keeps this per-agent cache authoritative: every queue row
     // change rides the user topic as a `message` frame (ChatSocketContext
     // patches the exact same key), and each (re)connect hydrates a snapshot. So
@@ -572,8 +1046,13 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     refetchOnWindowFocus: false,
     retry: false,
   }))
+  // Gate on activeGraph().ready so an unresolved ("loading") or unavailable
+  // ("missing") Space — whose fallback kgID is "" — never reads Personal Main's
+  // cached failed prompts at chatQueueKey("", "main").
   const chatQueueState = useChatQueueSnapshot(() =>
-    chatQueueKey(activeGraph().kgID, activeAgentID())
+    activeGraph().ready
+      ? chatQueueKey(activeGraph().kgID, activeAgentID())
+      : ["chat-queue", "__unavailable__"]
   )
   // A turn deleted while saving and then saved while the app was closed
   // reaches no rename here; its queue row names the saved pair instead.
@@ -590,6 +1069,15 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       for (const entry of links) {
         const [turnID, clientMessageID, pairID] = entry.split("|")
         linkPendingDeleteTurn(turnID, pairID, clientMessageID)
+        // The same link settles a sent row whose pair.created/stream.done
+        // this device missed (backgrounded through an approval pause,
+        // reconnected with resume.miss); otherwise it stays the newest row.
+        conversationHistory.adoptQueuedTurnPair(
+          activeThreadId() ?? null,
+          activeGraph().kgID,
+          turnID,
+          pairID
+        )
       }
     }
   )
@@ -768,6 +1256,8 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       (connectorDecision() === "native" && !!connectorDittoSession()),
   }))
 
+  useCloseCardsOnNavigation()
+
   const returnToRegularConversation = (): void => {
     const target = showChat()
     if (target && target.threadId !== activeThreadId()) {
@@ -776,17 +1266,20 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     if (target) setMainSurface(target.surface)
   }
 
+  const [questionJump, setQuestionJump] =
+    createSignal<ReturnType<typeof deferQuestionJump>>(null)
   // A notification row asked for a conversation. ChatFeed is where that can be
   // honoured: it holds the thread context and the active graph, neither of
   // which a module-level row handler can reach.
   createEffect(
-    () => [requestedThread(), activeKgID()] as const,
-    ([, kgID]) => {
+    () => [requestedThread(), activeKgID(), authUser()?.uid] as const,
+    ([, kgID, uid]) => {
       // Scoped to the active graph: a session id only means something inside the
       // graph it came from, so a request for another graph waits rather than
       // opening the wrong conversation.
-      const target = consumeRequestedThreadForScope(kgID)
+      const target = consumeChatThreadRequest(kgID, uid)
       if (!target) return
+      setQuestionJump(deferQuestionJump(target, feedKey()))
       // Leave the notifications surface if it is covering the transcript,
       // otherwise the thread opens behind it and nothing appears to happen.
       if (cardSurfaceView() === "cards") showChat()
@@ -799,7 +1292,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     }
   )
 
-  const accessibleGraphs = useAccessibleKnowledgeGraphs()
+  const accessibleGraphs = useFeedAccessibleKnowledgeGraphs()
   const companies = useCompanies()
   const canModerateActiveGraph = createChatFeedModeration(
     accessibleGraphs,
@@ -848,7 +1341,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
         // (Linear-style: the cache IS the UI, the network only revalidates).
         // Only an UNCACHED thread gets the skeleton, which masks the previous
         // thread's placeholder feed until this thread's first page lands.
-        if (isNewChatSurface() || conversationHistory.hasCachedFeed()) {
+        if (
+          isNewChatSurface() ||
+          isOptimisticAgentId(activeThreadId()) ||
+          conversationHistory.hasCachedFeed()
+        ) {
           clearTimeout(switchTimer)
           setSwitchingThread(false)
           return
@@ -880,40 +1377,73 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const autoLoadPending = new Set<string>()
   const autoLoadFailed = new Map<string, number>()
   const underfillRounds = new Map<string, number>()
+  const [olderLoadError, setOlderLoadError] = createSignal<{
+    scope: string
+    error: UserFacingError
+    staleCursor: boolean
+  } | null>(null)
+  const [retryingOlderLoad, setRetryingOlderLoad] = createSignal(false)
+  const activeOlderLoadError = createMemo(() => {
+    const current = olderLoadError()
+    return current && current.scope === feedKey() ? current : null
+  })
   const fetchApproachingOlderMessages = async (
     userGesture = false,
-    underfill = false
+    underfill = false,
+    supersededRetries = 0
   ) => {
+    // Every automatic page starts here: none for a transcript nobody can see.
+    if (!canPageHistory()) return
     const scope = feedKey()
     if (userGesture) underfillRounds.delete(scope)
     const failure = autoLoadFailed.get(scope)
-    if (failure && userGesture && Date.now() - failure > 3000)
+    if (failure && userGesture && Date.now() - failure > 3000) {
       autoLoadFailed.delete(scope)
+      if (olderLoadError()?.scope === scope) setOlderLoadError(null)
+    }
     if (
       autoLoadPending.has(scope) ||
       autoLoadFailed.has(scope) ||
       conversationHistory.isLoading() ||
       conversationHistory.isFetchingNextPage() ||
-      !conversationHistory.hasNextPage()
+      (!hasLocalHistory() && !conversationHistory.hasNextPage())
     )
       return
     autoLoadPending.add(scope)
     let succeeded = false
+    let failed = false
     try {
-      succeeded = await conversationHistory.fetchNextPageIfIdle()
-      if (succeeded && underfill && feedKey() === scope)
-        underfillRounds.set(scope, (underfillRounds.get(scope) ?? 0) + 1)
+      const local = hasLocalHistory()
+      if (local) {
+        revealLocalHistory()
+        succeeded = true
+      } else {
+        succeeded = await conversationHistory.fetchNextPageIfIdle(underfill)
+      }
+      if (succeeded) {
+        // A local reveal cannot satisfy a deferred server read or reply jump.
+        if (!local && olderLoadError()?.scope === scope) setOlderLoadError(null)
+        if (!local && resumeOlderPage === scope) {
+          resumeOlderPage = undefined
+          resumeOlderPageStaleCursor = false
+        }
+        if (underfill && feedKey() === scope)
+          underfillRounds.set(scope, (underfillRounds.get(scope) ?? 0) + 1)
+      }
     } catch (error) {
-      if (feedKey() === scope) {
-        autoLoadFailed.set(scope, Date.now())
-        notifyError(error, t, {
-          operation: t(msg("Couldn't load older messages")),
-          where: "Chat history",
-          onRetry: () => {
-            autoLoadFailed.delete(scope)
-            if (feedKey() === scope) void fetchApproachingOlderMessages()
-          },
-        })
+      if (!isRequestCancelledError(error)) {
+        failed = true
+        if (feedKey() === scope) {
+          autoLoadFailed.set(scope, Date.now())
+          const staleCursor =
+            getErrorCode(error) === "conversation_feed_invalid"
+          const ue = notifyError(error, t, {
+            operation: t(msg("Couldn't load older messages")),
+            where: "Chat history",
+            onRetry: () => void retryOlderMessages(scope, staleCursor),
+          })
+          setOlderLoadError({ scope, error: ue, staleCursor })
+        }
       }
     } finally {
       autoLoadPending.delete(scope)
@@ -926,9 +1456,136 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
           )
             fillUnderfilledHistory()
         })
+      } else if (
+        !failed &&
+        feedKey() === scope &&
+        canPageHistory() &&
+        conversationHistory.hasNextPage()
+      ) {
+        // A head refresh superseded or cancelled this older-page fetch. If the
+        // refresh is still in flight, the post-fetch effect resumes via
+        // resumeOlderPage; if it already settled, retry up to twice after paint.
+        if (conversationHistory.isFetching()) {
+          resumeOlderPage = scope
+        } else if (
+          supersededRetries < 2 &&
+          (userGesture || underfill || resumeOlderPage === scope)
+        ) {
+          requestAnimationFrame(() => {
+            if (feedKey() === scope && canPageHistory()) {
+              void fetchApproachingOlderMessages(
+                userGesture,
+                underfill,
+                supersededRetries + 1
+              )
+            }
+          })
+        }
       }
     }
   }
+
+  const retryOlderMessages = async (
+    scope = feedKey(),
+    staleCursor = activeOlderLoadError()?.staleCursor ?? false
+  ) => {
+    autoLoadFailed.delete(scope)
+    if (olderLoadError()?.scope === scope) setOlderLoadError(null)
+    if (resumeReplyJumpTarget?.scope === scope)
+      resumeReplyJumpTarget = undefined
+    if (feedKey() !== scope) return
+    // A retry pressed away from the transcript runs on return.
+    if (!canPageHistory()) {
+      resumeOlderPage = scope
+      resumeOlderPageStaleCursor = staleCursor
+      return
+    }
+    setRetryingOlderLoad(true)
+    try {
+      if (staleCursor) {
+        // Never refetch over an active pending/streaming message; defer until
+        // the pending turn settles so server data cannot drop the optimistic pair.
+        if (conversationHistory.hasActivePendingMessage()) {
+          resumeOlderPage = scope
+          resumeOlderPageStaleCursor = true
+          return
+        }
+        // A 400 conversation_feed_invalid means the stored cursor no longer
+        // points to a valid row. Refresh the head window first so the next
+        // page request uses a fresh cursor instead of re-sending the dead one.
+        await conversationHistory.refetch({
+          cancelRefetch: false,
+          throwOnError: true,
+        })
+        if (feedKey() !== scope) return
+      }
+      await fetchApproachingOlderMessages(true)
+    } catch (error) {
+      if (isRequestCancelledError(error)) {
+        if (feedKey() === scope) {
+          resumeOlderPage = scope
+          resumeOlderPageStaleCursor = staleCursor
+        }
+        return
+      }
+      if (feedKey() === scope) {
+        autoLoadFailed.set(scope, Date.now())
+        const nextStaleCursor =
+          getErrorCode(error) === "conversation_feed_invalid"
+        const ue = notifyError(error, t, {
+          operation: t(msg("Couldn't load older messages")),
+          where: "Chat history",
+          onRetry: () => void retryOlderMessages(scope, nextStaleCursor),
+        })
+        setOlderLoadError({ scope, error: ue, staleCursor: nextStaleCursor })
+      }
+      return
+    } finally {
+      setRetryingOlderLoad(false)
+    }
+  }
+
+  // DITTO-2802: history read far back through is released once the reader
+  // has settled at the latest message again. Intent is read when the timer
+  // fires, not when it was set: still this feed, still at the latest. The
+  // release keeps every page down to the oldest row on screen, so a feed that
+  // shrank to fit its viewport (or short rows) loses nothing visible.
+  const oldestVisibleMessageId = (view: HTMLElement): string | undefined => {
+    const box = view.getBoundingClientRect()
+    let oldest: { id: string; top: number } | undefined
+    for (const row of view.querySelectorAll<HTMLElement>(
+      ".message-pair[data-message-id]"
+    )) {
+      const rect = row.getBoundingClientRect()
+      const id = row.dataset.messageId
+      if (!id || rect.height === 0) continue
+      if (rect.bottom <= box.top || rect.top >= box.bottom) continue
+      if (!oldest || rect.top < oldest.top) oldest = { id, top: rect.top }
+    }
+    return oldest?.id
+  }
+  // A fetch in flight or a turn being sent blocks the release. The scheduler
+  // keeps it and runs it again once that blocker clears (the effect below);
+  // each run recomputes the oldest row on screen.
+  const historyRelease = createReleaseScheduler(HISTORY_RELEASE_DELAY_MS)
+  const scheduleHistoryRelease = () => {
+    const scope = feedKey()
+    historyRelease.schedule(() => {
+      const view = feedScroll?.element
+      if (feedKey() !== scope || !view?.isConnected) return "done"
+      if (!feedScroll?.metrics().atLatest) return "done"
+      const oldest = oldestVisibleMessageId(view)
+      if (!oldest) return "done"
+      if (renderWindow().windowed && !conversationHistory.releaseBlocked())
+        revealLocalHistory(oldest)
+      if (conversationHistory.releaseScrolledHistory(oldest)) return "done"
+      return conversationHistory.releaseBlocked() ? "busy" : "done"
+    })
+  }
+  createEffect(conversationHistory.releaseBlocked, (blocked) => {
+    if (!blocked) historyRelease.unblocked()
+  })
+  onCleanup(historyRelease.cancel)
 
   const fillUnderfilledHistory = () => {
     const scope = feedKey()
@@ -938,7 +1595,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       autoLoadFailed.has(scope) ||
       conversationHistory.isLoading() ||
       conversationHistory.isFetchingNextPage() ||
-      !conversationHistory.hasNextPage()
+      (!hasLocalHistory() && !conversationHistory.hasNextPage())
     )
       return
     void fetchApproachingOlderMessages(false, true)
@@ -952,9 +1609,10 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     )
   }
 
-  // A send from this device: reserve the viewport for the new turn, bring the
-  // reader to the latest message (one write, and none when already there),
-  // and hold the prompt at the top while the reply grows below it (Lifted).
+  // A send from this device: apply a compact send buffer on the new turn,
+  // bring the reader to the latest message (one write, and none when already
+  // there), and hold the prompt at the top if a long reply outgrows the
+  // viewport (Lifted).
   const settleLocalSend = (turnID: string) => {
     setReserveLatestTurn(true)
     feedScroll?.toLatest({ reason: "send" })
@@ -994,8 +1652,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     (pendingId, prevPendingId) => {
       if (!pendingId && prevPendingId) settledForTurnKey = undefined
       if (pendingId && !prevPendingId) {
-        // Leave the New Chat surface when user sends a message.
-        setMainSurface("chat")
         // A command-driven send streams under a `remote-<turnID>` id too;
         // the slot's localSend mark is what tells it from another device.
         // Only a send from here moves the feed; another device's stream
@@ -1007,6 +1663,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
           localSend: streamingAssistant()?.localSend,
           composerFocused: isComposerFocused(),
         })
+        // A socket replay can arrive after Files has restored a document.
+        // Only a send from this device should bring chat to the front.
+        if (!isRemote) setMainSurface("chat")
         // Before the scroll owner exists the localSend effect below
         // settles the turn once it does.
         if (
@@ -1045,23 +1704,71 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   // API returns newest-first, but DOM needs oldest-first for visual top-to-bottom
   // Rows deleted while still saving stay hidden through refetches, socket
   // projections and reloads until their saved pair is gone (ditto-app#4064).
-  const displayMessages = createMemo(() =>
-    withoutPendingDeletes(messages()).slice().reverse()
-  )
+  const displayMessages = createMemo(() => {
+    if (chatWorkDeferred() || !activeGraph().ready) return []
+    return withoutPendingDeletes(messages()).slice().reverse()
+  })
   const isLoading = createMemo(
     () =>
       !isNewChatSurface() &&
       (switchingThread() || conversationHistory.isLoading() || isAuthLoading())
   )
-  const visibleFailedPrompts = createMemo(() =>
-    failedPrompts().filter(
+  const visibleFailedPrompts = createMemo(() => {
+    if (!activeGraph().ready) return []
+    return failedPrompts().filter(
       (prompt) =>
         !isTurnPendingDelete(prompt.messageID || prompt.id) &&
         !isTurnPendingDelete(prompt.clientMessageID)
     )
-  )
+  })
   // Rows deleted while saving do not count: a thread whose only rows were
   // deleted shows its empty state.
+  // Keep the welcome exchange mounted after the connector decision, even
+  // before Main receives its first server turn. Never replace active setup
+  // during OAuth verification, since its card records the connection.
+  const onboardingPhase = useConversationalOnboarding()
+  const hasSetupTranscript = createMemo(() => {
+    const uid = authUser()?.uid
+    if (
+      !uid ||
+      activeAgentID() !== MAIN_SESSION_ID ||
+      activeKgID() ||
+      onboardingPhase()
+    )
+      return false
+    onboardingLocalRevision()
+    const local = readLocalOnboarding(uid)
+    return (
+      local.completed &&
+      !!local.steps.inbox &&
+      local.steps[CONVERSATIONAL_ONBOARDING_MARKER] === "completed"
+    )
+  })
+  // Verification can settle in another tab before the question mounts here.
+  const [storageRevision, setStorageRevision] = createSignal(0)
+  const scanChanged = (event: StorageEvent) => {
+    if (!event.key || event.key === scanKey(authUser()?.uid ?? ""))
+      setStorageRevision((n) => n + 1)
+  }
+  window.addEventListener("storage", scanChanged)
+  onCleanup(() => window.removeEventListener("storage", scanChanged))
+  const showScan = createMemo(() => {
+    storageRevision()
+    const uid = authUser()?.uid
+    if (
+      !uid ||
+      onboardingPhase() ||
+      !showComposer() ||
+      connectorDittoSession() ||
+      !activeGraph().ready ||
+      !activeGraph().canWrite
+    )
+      return false
+    return scanOffers(uid).some(
+      (row) =>
+        row.threadId === activeAgentID() && row.kgID === activeGraph().kgID
+    )
+  })
   const hasContentRaw = createMemo(
     () => displayMessages().length > 0 || visibleFailedPrompts().length > 0
   )
@@ -1092,9 +1799,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const onlyPendingDeletes = () =>
     !hasContentRaw() && (messages().length > 0 || failedPrompts().length > 0)
   const hasContent = () =>
-    hasContentRaw() || (feedReadiness().ready && !onlyPendingDeletes())
-  // First-run setup lives on its own route (/onboarding) now; the feed only
-  // ever renders real history.
+    showScan() ||
+    hasSetupTranscript() ||
+    hasContentRaw() ||
+    (feedReadiness().ready && !onlyPendingDeletes())
+  // Transient scan offers do not latch the feed once dismissed.
   const chatDisplayMessages = displayMessages
   // Moving a conversation that was placed in the wrong chat into one of its
   // own, from the divider above it, and carrying out a request that had to
@@ -1113,6 +1822,46 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   // leads back. Off, nothing here is fetched or drawn.
   const foldThreadsEnabled = useFeature(FLAG_FOLD_THREADS)
   const surfaceCoordinator = useSurfaceCoordinator()
+  const termsHeld = useChatHeldForConsent()
+  const historyScope = createMemo(() => {
+    if (
+      !isCurrentPrincipal() ||
+      termsHeld() ||
+      !showComposer() ||
+      (mainSurface() !== "chat" && mainSurface() !== "new-chat") ||
+      activeGroupChatId() ||
+      activePersonalPRThread() ||
+      activeCodeTask() ||
+      activeConnectorSession()
+    )
+      return null
+    const id = activeThreadId()
+    if (id && id !== MAIN_SESSION_ID) {
+      if (getSharedAgentForThread(id) || isSharedAgentsLoading()) return null
+      const session = sessions().find((row) => row.id === id)
+      if (
+        !session ||
+        session.type !== "chat" ||
+        session.kgID ||
+        (session.threadKind &&
+          session.threadKind !== "normal" &&
+          session.threadKind !== "main")
+      )
+        return null
+    }
+    return privateHistoryScope(
+      authUser()?.uid,
+      activeGraph(),
+      activeHostAgentId(),
+      id,
+      pendingAgentThread()
+    )
+  })
+  const historyChat = createHistoryImportChat(historyScope, () => {
+    setReserveLatestTurn(false)
+    feedScroll?.toLatest({ reason: "send" })
+  })
+
   // The agent whose main chat is on screen, or "" on any other thread. A
   // thread id is not an agent id: an agent's main thread can have its own.
   // A Space's Main is its own agent (`main:<kg>`), never personal Main.
@@ -1144,11 +1893,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       mainSurface() === "chat" &&
       activeKgID() !== undefined
   )
-  const foldedThreads = createMemo<FoldedThreadMarker[]>(() =>
-    foldThreadsEnabled() && foldedAgentID()
-      ? foldedThreadMarkers(queryData(agentAllThreads)?.items ?? [])
-      : []
-  )
+  const foldedThreads = createMemo<FoldedThreadMarker[]>(() => {
+    if (!foldThreadsEnabled() || !foldedAgentID()) return []
+    void agentAllThreads.dataUpdatedAt
+    return foldedThreadMarkers(latestQueryData(agentAllThreads)?.items ?? [])
+  })
   const [openedFromPill, setOpenedFromPill] = createSignal<{
     threadId: string
     mainThreadId: string
@@ -1218,8 +1967,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     /** Notification writes for newly seen cards, applied by an effect. */
     notices: AttentionNotice[]
   }>(() => {
-    if (!hasGenUICardSurface())
+    if (chatWorkDeferred()) {
       return { cards: [], freshCardIDs: [], answers: [], notices: [] }
+    }
     const cards: AttentionCard[] = []
     const freshCardIDs: string[] = []
     // A memo may not write reactive state: upserting the notification here
@@ -1229,7 +1979,8 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     const collect = (
       messageID: string,
       parts: readonly ContentV2[],
-      fresh = false
+      fresh = false,
+      arrivedAt?: number
     ) => {
       parts.forEach((part, index) => {
         if (part.type !== "tool_result") return
@@ -1259,18 +2010,19 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
         // stacked a duplicate row for each identity of the same card.
         const notificationID = `genui:${typeof uiId === "string" ? uiId : id}`
         notices.push(
-          metadata.complete
+          metadata.complete ||
+            (typeof uiId === "string" && genUIAnswerFor(uiId))
             ? { id: notificationID }
             : {
                 id: notificationID,
-                upsert: {
+                upsert: genUICardNotification({
                   id: notificationID,
-                  kind: "gen_ui",
                   title: metadata.title,
-                  body: metadata.status,
-                  timestamp: Date.now(),
-                  cardUI: typeof uiId === "string" ? uiId : undefined,
-                },
+                  status: metadata.status,
+                  uiId: typeof uiId === "string" ? uiId : undefined,
+                  arrivedAt,
+                  fresh,
+                }),
               }
         )
 
@@ -1278,7 +2030,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
           id,
           kind: match.kind,
           uiId: typeof uiId === "string" ? uiId : undefined,
-          sizeHint: genUICardSize(match.record),
+          sizeHint: genUICardSize(match.record, "deck"),
           metadata: () => metadata,
           render: (controls) =>
             renderGenerativeCard(output, {
@@ -1298,7 +2050,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
         }
         attentionCardCache.set(id, { fingerprint, card })
         cards.push(card)
-        if (fresh && !metadata.complete && card.sizeHint !== "inline") {
+        if (
+          fresh &&
+          !metadata.complete &&
+          genUICardSize(match.record) !== "inline"
+        ) {
           freshCardIDs.push(id)
         }
       })
@@ -1315,7 +2071,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
         message.timestamp instanceof Date
           ? message.timestamp.getTime()
           : new Date(message.timestamp).getTime()
-      collect(message.id, message.output ?? [], at > mountedAt)
+      collect(message.id, message.output ?? [], at > mountedAt, at)
       // The backend stamps a2ui on the text part that answered a card
       // (backend#2224); harvesting it here is what makes "You answered"
       // survive a reload.
@@ -1331,7 +2087,18 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     }
     const streaming = streamingAssistant()
     if (streaming) collect(streaming.pendingMessageId, streaming.output, true)
-    return { cards, freshCardIDs, answers, notices }
+    // History can contain the answer in a later turn, before the answer
+    // registry has hydrated. Resolve those notices in the same batch.
+    const answered = new Set(answers.map(({ uiId }) => `genui:${uiId}`))
+    return {
+      cards,
+      freshCardIDs,
+      answers,
+      notices: notices.map(
+        (notice): AttentionNotice =>
+          answered.has(notice.id) ? { id: notice.id } : notice
+      ),
+    }
   })
   createEffect(
     () => collectedAttentionCards().notices,
@@ -1352,6 +2119,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       >["answers"]
       for (const { uiId, label, response } of answers) {
         registerGenUIAnswer(uiId, { label, response })
+        // A cached card has no new notice batch when its answer arrives.
+        const id = `genui:${uiId}`
+        if (getNotification(id)) removeNotification(id)
       }
     }
   )
@@ -1398,29 +2168,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
         ((conversationHistory.isLoading() || isAuthLoading()) && !hasContent()))
   )
 
-  // Backroom can revoke the experiment while the app is open. Return to the
-  // stable chat surface immediately so a stale module-level Cards selection
-  // cannot leave the conversation hidden.
-  //
-  // The pane is now shared: it holds Gen UI cards AND the full-screen
-  // notification inbox. Revoking gen_ui must therefore only reclaim it when
-  // nothing else can fill it — gated on gen_ui alone, this effect slammed the
-  // pane shut on every render for a notifications-only user, so "View all"
-  // opened and closed in the same tick and the surface never appeared.
-  createEffect(
-    () =>
-      [
-        featuresQuery.status === "success" && !hasNotificationsSurface(),
-        cardSurfaceView(),
-      ] as const,
-    ([reclaimChat, surfaceView]) => {
-      if (reclaimChat) {
-        if (surfaceView === "cards") returnToRegularConversation()
-        else showChat()
-      }
-    }
-  )
-
   // Main surfaces are first-class views, not side effects of the chat feed.
   // A cold reload starts on "new-chat", but durable failed prompts must win over
   // that empty surface so a refresh can never hide the user's retry controls.
@@ -1438,17 +2185,143 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       `${authUser()?.uid ?? ""}:${activeKgID()}:${activeThreadId() ?? "main"}`
   )
 
-  // A refresh can temporarily make an automatic page request a no-op.
-  // Recheck once it completes even when the feed's dimensions did not change.
+  const [reveal, setReveal] = createSignal<{
+    revision: number
+    trimTo?: string
+  }>({ revision: 0 })
+  const savedTailCount = () => {
+    const rows = chatDisplayMessages()
+    let count = 0
+    // Bound the first mount even for agents with only scheduled activity.
+    while (
+      count < MAX_INITIAL_SAVES &&
+      count < rows.length &&
+      isAgentSavedMemoryPair(rows[rows.length - 1 - count]!)
+    )
+      count++
+    return count
+  }
+  const renderWindow = createMemo((previous?: AgentHistoryWindow) =>
+    agentHistoryWindow(
+      previous,
+      feedKey(),
+      !!activeThreadId(),
+      chatDisplayMessages(),
+      reveal(),
+      savedTailCount()
+    )
+  )
+  const renderedMessages = createMemo(() => {
+    const start = renderWindow().start
+    const rows = chatDisplayMessages()
+    return start ? rows.slice(start) : rows
+  })
+  const hasLocalHistory = () => renderWindow().start > 0
+  const revealLocalHistory = (trimTo?: string) =>
+    setReveal((current) => ({ revision: current.revision + 1, trimTo }))
+
+  // DITTO-2802: "If it is not visible, don't load it." Older history is paged
+  // only into a transcript the reader can see. Memories, Files, Settings and
+  // the other surfaces unmount the scroller; the notification cards keep it
+  // mounted under their stage, and Home renders in place of its rows.
+  const transcriptShown = createMemo(
+    () => feedScrollReady() && !showHome() && cardSurfaceView() !== "cards"
+  )
+  // Only an explicit Open chat may move the reader. Reuse the existing
+  // bounded, cancellable history pager and reveal the exact delivered pair.
   createEffect(
     () =>
-      [feedKey(), feedScrollReady(), conversationHistory.isFetching()] as const,
-    ([scope, ready, fetching]) => {
-      if (!ready || fetching) return
+      [
+        questionJump(),
+        feedKey(),
+        transcriptShown() &&
+          !conversationHistory.isLoading() &&
+          !switchingThread(),
+      ] as const,
+    ([target, scope, ready]) => {
+      if (!target) return
+      const action = target.action(scope, ready)
+      if (action === "wait") return
+      setQuestionJump(null)
+      if (action === "cancel") return
+      const question = target.question
+      void waitForPaintFrame().then(() => {
+        if (scope === feedKey() && transcriptShown())
+          void jumpToReplyTarget({
+            pairID: question.pairId,
+            role: "assistant",
+            question,
+          })
+      })
+    }
+  )
+  // Asked when a page would start, so a background tab or a pane laid out
+  // with no box (display: none) does not page either.
+  const canPageHistory = () => {
+    const view = feedScroll?.element
+    return (
+      transcriptShown() &&
+      !!view?.isConnected &&
+      view.clientHeight > 0 &&
+      document.visibilityState !== "hidden"
+    )
+  }
+  // Leaving stops the older page this feed asked for: its rows would land
+  // where nobody reads them. A head refresh is left alone, and the pages
+  // already held stay (the cancel reverts to the cache as it stands). The
+  // reader did ask for that page, so it is asked for again on their return;
+  // a reader parked at the oldest row has no scroll left to ask with. The
+  // ask is kept until a page for it has landed.
+  let resumeOlderPage: string | undefined
+  let resumeOlderPageStaleCursor = false
+  let resumeReplyJumpTarget: { scope: string; target: FeedJump } | undefined
+  createEffect(transcriptShown, (shown, wasShown) => {
+    if (
+      !shown &&
+      wasShown &&
+      autoLoadPending.has(feedKey()) &&
+      conversationHistory.cancelOlderPageFetch()
+    )
+      resumeOlderPage = feedKey()
+  })
+
+  // A refresh can temporarily make an automatic page request a no-op.
+  // Recheck once it completes even when the feed's dimensions did not change,
+  // and when the transcript is shown again: it resumes filling where it left.
+  createEffect(
+    () =>
+      [
+        feedKey(),
+        transcriptShown(),
+        conversationHistory.isFetching(),
+        conversationHistory.hasActivePendingMessage(),
+      ] as const,
+    ([scope, shown, fetching, hasPending]) => {
+      if (!shown || fetching) return
       requestAnimationFrame(() => {
+        if (feedKey() !== scope || !feedScroll?.element.isConnected) return
+        if (resumeOlderPage === scope) {
+          if (resumeOlderPageStaleCursor) {
+            if (hasPending || conversationHistory.hasActivePendingMessage())
+              return
+            resumeOlderPageStaleCursor = false
+            const deferredJump =
+              resumeReplyJumpTarget?.scope === scope
+                ? resumeReplyJumpTarget.target
+                : undefined
+            resumeReplyJumpTarget = undefined
+            if (deferredJump) {
+              resumeOlderPage = undefined
+              retryReplyJump(scope, deferredJump, true)
+            } else {
+              void retryOlderMessages(scope, true)
+            }
+          } else {
+            void fetchApproachingOlderMessages()
+          }
+        }
+        // Skipped by its own guard when the resumed page just started.
         if (
-          feedKey() === scope &&
-          feedScroll?.element.isConnected &&
           feedScroll.metrics().maxScroll === 0 &&
           feedScroll.element.querySelector(".message-pair[data-message-id]")
         )
@@ -1460,11 +2333,17 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     setActiveChatFeedKey(key)
   })
   onCleanup(() => setActiveChatFeedKey(null))
+  // A release belongs to the return that scheduled it: leaving the feed, even
+  // to come straight back, cancels it (opening a feed is not a return).
+  createEffect(feedKey, () => {
+    historyRelease.cancel()
+  })
 
   const showFiles = createMemo(() => mainSurface() === "files")
   const showStudio = createMemo(() => mainSurface() === "studio")
   const showFriends = createMemo(() => mainSurface() === "friends")
   const showTemporary = createMemo(() => mainSurface() === "temporary")
+  const showTodos = createMemo(() => mainSurface() === "todos")
   const showBrowser = browserOpen
   const showSettings = createMemo(() => mainSurface() === "settings")
   const showArchive = createMemo(() => mainSurface() === "archived")
@@ -1477,6 +2356,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       setReserveLatestTurn(false)
       autoLoadFailed.clear()
       underfillRounds.clear()
+      setOlderLoadError(null)
+      setRetryingOlderLoad(false)
+      resumeOlderPage = undefined
+      resumeOlderPageStaleCursor = false
+      resumeReplyJumpTarget = undefined
     },
     { defer: true }
   )
@@ -1581,9 +2465,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
           measured.add(nativeComposer)
           observer.observe(nativeComposer)
         }
-        // The idle state removes its destination shelf padding. Measuring that
-        // short state as the natural focused height makes the first focus paint
-        // overlap 64px too far, then jump when ResizeObserver publishes 121px.
+        // Measure the native composer's natural outer height (including the
+        // persistent destination shelf padding) once its outer dock has its
+        // full 188px reserve so `--connector-dock-overlap` matches cleanly.
         const expandedNativeDock =
           nativeComposer?.parentElement &&
           Number.parseFloat(
@@ -1674,7 +2558,10 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
           ""
         )}
       </div>
-      <div class="chat-feed-surface-stack">
+      <div
+        class="chat-feed-surface-stack"
+        inert={cardSurfaceView() === "cards"}
+      >
         <Switch>
           <Match
             when={
@@ -1713,6 +2600,12 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
             </Loading>
           </Match>
 
+          <Match when={showTodos()}>
+            <Loading fallback={<SurfaceSkeleton />}>
+              <TodosSurface />
+            </Loading>
+          </Match>
+
           <Match when={showTemporary()}>
             <Loading fallback={<SurfaceSkeleton />}>
               <TemporaryChatSurface />
@@ -1735,9 +2628,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
               data-main-surface="archived"
             >
               <header class="depth-header navigation-space-header">
-                <h1 class="settings-depth-title">
+                <PageHeading class="settings-depth-title">
                   <T>Archived conversations</T>
-                </h1>
+                </PageHeading>
               </header>
               <div class="settings-detail overflow-auto">
                 <LazyShow
@@ -1770,6 +2663,15 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
             </Loading>
           </Match>
 
+          <Match when={activeGroupChatId() && groupChatsEnabled()}>
+            <Loading fallback={<ConnectorChatSkeleton />}>
+              <GroupChatSurface
+                threadId={mountedGroupChatId()}
+                onClose={clearActiveGroupChat}
+              />
+            </Loading>
+          </Match>
+
           {/* Native connector chat: a connector-backed external thread whose
               per-message endpoint has rows renders the dedicated 1:1 view.
               Own <Suspense> per the surface-boundary rule, so a cold read here
@@ -1793,6 +2695,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                   privatePendingMessageId={
                     streamingAssistant()?.pendingMessageId
                   }
+                  dittoReplying={conversationHistory.isSessionStreaming(
+                    mountedConnectorSession().id
+                  )}
                   hasOlderPrivateMessages={conversationHistory.hasNextPage()}
                   isLoadingOlderPrivateMessages={conversationHistory.isFetchingNextPage()}
                   onLoadOlderPrivateMessages={
@@ -1817,7 +2722,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                           actorUID={authUser()?.uid}
                           kgID={activeKgID()}
                           canModerate={canModerateActiveGraph()}
-                          genUIEnabled={genUIEnabled()}
                           workflowFromChat={false}
                           workflowSuggestions={false}
                           latestMessageId={chatDisplayMessages().at(-1)?.id}
@@ -1831,9 +2735,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
           </Match>
 
           <Match when={true}>
-            <div
-              class={hasNotificationsSurface() ? "chat-card-stage" : "contents"}
-            >
+            <div class="chat-card-stage">
               {/*
                 One expression owns the whole class string. A dynamic `class`
                 compiles to `el.className = …`, which wipes anything `classList`
@@ -1846,26 +2748,14 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
               <FeedCardChat>
                 <div
                   class={
-                    // The stage and this layer must use the SAME predicate as the
-                    // surface's own <Show>: they are what makes the pane a stack
-                    // rather than a column. Gated on gen_ui alone, a
-                    // notifications-only user got the surface rendered UNDER a
-                    // still-active transcript, so "View all" hid the composer and
-                    // otherwise appeared to do nothing.
-                    !hasNotificationsSurface()
-                      ? "contents"
-                      : cardSurfaceView() === "chat"
-                        ? "chat-transcript-layer is-active"
-                        : "chat-transcript-layer"
+                    // The stage and this layer are what makes the pane a stack
+                    // rather than a column.
+                    cardSurfaceView() === "chat"
+                      ? "chat-transcript-layer is-active"
+                      : "chat-transcript-layer"
                   }
-                  aria-hidden={
-                    hasNotificationsSurface() && cardSurfaceView() === "cards"
-                      ? "true"
-                      : "false"
-                  }
-                  inert={
-                    hasNotificationsSurface() && cardSurfaceView() === "cards"
-                  }
+                  aria-hidden={cardSurfaceView() === "cards" ? "true" : "false"}
+                  inert={cardSurfaceView() === "cards"}
                 >
                   <Show when={connectorDittoSession()}>
                     {(session) => (
@@ -1877,15 +2767,31 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                   </Show>
                   <Show when={activeCodeTask()?.jobId}>
                     {(jobId) => (
-                      <Loading fallback={null}>
-                        <CodeTaskBar jobId={jobId()} />
-                      </Loading>
+                      <OptionalLazyBoundary name="CodeTaskBar">
+                        <Loading fallback={null}>
+                          <CodeTaskBar jobId={jobId()} />
+                        </Loading>
+                      </OptionalLazyBoundary>
+                    )}
+                  </Show>
+                  <Show when={activePersonalPRThread()} keyed>
+                    {(prThreadId) => (
+                      <OptionalLazyBoundary name="PersonalPRBar">
+                        <Loading fallback={null}>
+                          <PersonalPRBar
+                            threadId={prThreadId}
+                            reviewing={!!streamingAssistant()}
+                          />
+                        </Loading>
+                      </OptionalLazyBoundary>
                     )}
                   </Show>
                   <ChatScroller
                     class={cn(
                       "messages-container",
-                      showHome() && "home-surface-active"
+                      showHome() &&
+                        !historyChat.current() &&
+                        "home-surface-active"
                     )}
                     scrollViewClassName="messages-scroll-view"
                     resetKey={feedKey()}
@@ -1893,11 +2799,13 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                       takeChatSurfaceReturn(feedKey())
                     }
                     isStreaming={!!streamingAssistant()}
-                    jumpHidden={
-                      showHome() ||
-                      (hasNotificationsSurface() &&
-                        cardSurfaceView() === "cards")
+                    loadingNewer={
+                      transcriptShown() &&
+                      conversationHistory.isCatchingUp() &&
+                      !showLoadingSkeleton() &&
+                      displayMessages().length > 0
                     }
+                    jumpHidden={showHome() || cardSurfaceView() === "cards"}
                     onController={(controller) => {
                       feedScroll = controller
                       setFeedScrollReady(!!controller)
@@ -1906,6 +2814,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                       void fetchApproachingOlderMessages(true)
                     }
                     onUnderfilled={fillUnderfilledHistory}
+                    onReturnedToLatest={scheduleHistoryRelease}
                     overlay={(controls) => (
                       <ChatTimePositionBar {...controls} />
                     )}
@@ -1929,6 +2838,17 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                           <ConversationSkeleton />
                         </Match>
 
+                        <Match
+                          when={
+                            historyChat.current() &&
+                            (showHome() ||
+                              (!hasContent() &&
+                                !chatDisplayMessages().length &&
+                                !foldedThreads().length))
+                          }
+                        >
+                          {null}
+                        </Match>
                         <Match when={showHome() && !activeThreadId()}>
                           <HomeSurface />
                         </Match>
@@ -1962,7 +2882,15 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                             activeThreadId()
                           }
                         >
-                          <ThreadEmptyState />
+                          <Show
+                            when={activePersonalPRThread()}
+                            keyed
+                            fallback={<EmptyThread />}
+                          >
+                            {(prThreadId) => (
+                              <PersonalPREmptyState threadId={prThreadId} />
+                            )}
+                          </Show>
                         </Match>
 
                         <Match
@@ -1973,7 +2901,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                             chatDisplayMessages().length === 0
                           }
                         >
-                          <ThreadEmptyState />
+                          <EmptyThread />
                         </Match>
 
                         <Match
@@ -1991,97 +2919,114 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                           <AccessibleKnowledgeGraphsContext
                             value={accessibleGraphs}
                           >
-                            <MessagesList
-                              reserveLatestTurn={reserveLatestTurn()}
-                              messages={chatDisplayMessages()}
-                              failedPrompts={visibleFailedPrompts()}
-                              streamingAssistant={streamingAssistant()}
-                              userAvatarSrc={userAvatarSrc()}
-                              ownerName={ownerName()}
-                              resolveSender={resolveSenderTag()}
-                              actorUID={authUser()?.uid}
-                              kgID={activeKgID()}
-                              canModerate={canModerateActiveGraph()}
-                              genUIEnabled={genUIEnabled()}
-                              workflowFromChat={workflowFromChatEnabled()}
-                              workflowSuggestions={
-                                workflowFromChatEnabled() &&
-                                workflowSuggestionsEnabled()
-                              }
-                              sessionId={activeAgentID()}
-                              isStreaming={!!streamingAssistant()}
-                              isSummarizing={liveMode.isSummarizing()}
-                              compactions={
-                                hasMobileCompactionDrawer()
-                                  ? []
-                                  : threadCompaction.entries()
-                              }
-                              liveCompaction={
-                                hasMobileCompactionDrawer()
-                                  ? null
-                                  : threadCompaction.live()
-                              }
-                              hasEarlierMessages={
-                                conversationHistory.hasNextPage() ||
-                                conversationHistory.hasUnrevealedPages()
-                              }
-                              movingConversationPairId={moveConversation.movingPairId()}
-                              queuedConversationPairId={
-                                queuedMove()?.id ?? null
-                              }
-                              onMoveConversation={moveConversationFrom}
-                              movedFrom={movedFrom()}
-                              foldedThreads={foldedThreads()}
-                              onOpenFoldedThread={openFoldedThread}
-                              foldedThreadOrigin={foldedThreadOrigin() !== null}
-                              onBackToMainChat={backToMainChat}
-                              movingConversationBack={moveConversation.movingBack()}
-                              onMoveConversationBack={() =>
-                                void moveConversation.moveBack()
-                              }
-                              retryAvailable={chatSocket.supports(
-                                CHAT_FAILED_TURN_RETRY_CAPABILITY
-                              )}
-                              onRetryFailed={retryFailedPrompt}
-                              onDismissFailed={dismissFailedPrompt}
-                            />
+                            <HistoryImportContext value={historyChat}>
+                              <MessagesList
+                                showScan={showScan()}
+                                reserveLatestTurn={reserveLatestTurn()}
+                                messages={renderedMessages()}
+                                failedPrompts={visibleFailedPrompts()}
+                                streamingAssistant={streamingAssistant()}
+                                userAvatarSrc={userAvatarSrc()}
+                                ownerName={ownerName()}
+                                resolveSender={resolveSenderTag()}
+                                actorUID={authUser()?.uid}
+                                kgID={activeKgID()}
+                                canModerate={canModerateActiveGraph()}
+                                workflowFromChat={workflowFromChatEnabled()}
+                                workflowSuggestions={
+                                  workflowFromChatEnabled() &&
+                                  workflowSuggestionsEnabled()
+                                }
+                                awayActionsEnabled={awayActionsEnabled()}
+                                collapseCrossAgentMessages={collapseCrossAgentMessagesEnabled()}
+                                hostAgentId={activeHostAgentId()}
+                                sessionId={activeAgentID()}
+                                isStreaming={!!streamingAssistant()}
+                                isSummarizing={liveMode.isSummarizing()}
+                                hasEarlierMessages={
+                                  hasLocalHistory() ||
+                                  conversationHistory.hasNextPage() ||
+                                  conversationHistory.hasUnrevealedPages()
+                                }
+                                movingConversationPairId={moveConversation.movingPairId()}
+                                queuedConversationPairId={
+                                  queuedMove()?.id ?? null
+                                }
+                                onMoveConversation={moveConversationFrom}
+                                movedFrom={movedFrom()}
+                                foldedThreads={foldedThreads()}
+                                onOpenFoldedThread={openFoldedThread}
+                                foldedThreadOrigin={
+                                  foldedThreadOrigin() !== null
+                                }
+                                onBackToMainChat={backToMainChat}
+                                movingConversationBack={moveConversation.movingBack()}
+                                onMoveConversationBack={() =>
+                                  void moveConversation.moveBack()
+                                }
+                                retryAvailable={chatSocket.supports(
+                                  CHAT_FAILED_TURN_RETRY_CAPABILITY
+                                )}
+                                onRetryFailed={retryFailedPrompt}
+                                onDismissFailed={dismissFailedPrompt}
+                                onJumpToReplyTarget={(target) =>
+                                  void jumpToReplyTarget(target)
+                                }
+                                olderLoadError={activeOlderLoadError()?.error}
+                                retryingOlderLoad={retryingOlderLoad()}
+                                onRetryOlderLoad={() =>
+                                  void retryOlderMessages()
+                                }
+                              />
+                            </HistoryImportContext>
                           </AccessibleKnowledgeGraphsContext>
                         </Match>
                       </Switch>
                     </Loading>
+                    <HistoryImportTurn
+                      chat={historyChat}
+                      onNewChat={(vendor) => {
+                        // An explicit child bypasses Home placement, which can
+                        // otherwise route the question into an existing chat.
+                        const main = resolveMainAgentIdentity(
+                          "",
+                          sidebarAgents(),
+                          sessions()
+                        )
+                        const draft = {
+                          agentId: main.agentId,
+                          agentName: main.name,
+                        }
+                        historyChat.tryHistory(vendor, draft)
+                        surfaceCoordinator.openNewChat(draft)
+                      }}
+                    />
                   </ChatScroller>
                 </div>
               </FeedCardChat>
-              <Show
-                when={
-                  hasNotificationsSurface() && cardSurfaceView() === "cards"
-                }
-              >
-                {/* The old Cards drawer slot, repurposed: full-screen
-                    Notifications (Aug 28 redesign — swipe deck removed). The
-                    same inner Suspense keeps any cold read here off the
-                    app-wide AppSkeleton boundary; see AGENTS.md. Mounted only
-                    while it owns the pane — an always-mounted copy doubled
-                    every list the popover rendered. */}
-                <Loading fallback={<SurfaceSkeleton />}>
-                  <NotificationsSurface onDone={returnToRegularConversation} />
-                </Loading>
-              </Show>
               {/* Gen UI renders as a modal over the live conversation — a
                   chip, a provenance chip, or a notification row opens the one
                   card it points at without leaving the chat. */}
-              <Show when={genUIEnabled()}>
-                <GenUICardModal cards={attentionCards()} />
-              </Show>
+              <GenUICardModal cards={attentionCards()} />
             </div>
           </Match>
         </Switch>
       </div>
 
+      {/* View all is reachable from every surface. Leave the underlying
+          view mounted so returning preserves its drafts and reading position. */}
+      <Show when={cardSurfaceView() === "cards"}>
+        <div class="notification-inbox-layer">
+          <Loading fallback={<SurfaceSkeleton />}>
+            <NotificationsSurface onDone={returnToRegularConversation} />
+          </Loading>
+        </div>
+      </Show>
       <Show when={keepComposerMounted()}>
         {/* Primary navigation lives in the mobile drawer. Keep the composer
             mounted while returning to the directory so its draft survives. */}
         <footer
+          inert={!showComposer()}
           class={[
             "mobile-command-region",
             { "is-composer-hidden": !showComposer() },
@@ -2099,12 +3044,22 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                   {t(msg("Private · thread included as context"))}
                 </span>
               </Show>
+              <Show
+                when={
+                  !connectorDittoSession() &&
+                  activeBackgroundTask(activeAgentID(), activeKgID())
+                }
+              >
+                {(task) => <BackgroundTaskIndicator label={task().label} />}
+              </Show>
               <Loading
                 fallback={
                   <div class="h-[68px] w-full animate-pulse rounded-xl bg-muted/40" />
                 }
               >
-                {props.sendMessage}
+                <HistoryImportContext value={historyChat}>
+                  {props.sendMessage}
+                </HistoryImportContext>
               </Loading>
             </div>
           </Show>
@@ -2123,9 +3078,13 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
         )}
       </Show>
       <Show when={showBrowser()}>
-        <Portal>
-          <BrowserSurface />
-        </Portal>
+        <OptionalLazyBoundary name="BrowserSurface">
+          <Loading fallback={null}>
+            <Portal>
+              <BrowserSurface />
+            </Portal>
+          </Loading>
+        </OptionalLazyBoundary>
       </Show>
     </div>
   )
@@ -2136,8 +3095,31 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
  * thinking…", DITTO-1996) for the rows below it.
  */
 const ChatFeed: Component<ChatFeedProps> = (props) => {
+  const { user: authUser } = useAuth()
   const { activeThreadId, sessions, sidebarAgents } = useThreads()
   const activeKgID = useActiveGraphKgID()
+  const privacyGraph = useActiveGraphState()
+  const sovereignOffered = useFeature(FLAG_SOVEREIGN_MEMORY)
+  const privacyPending = () =>
+    mainSurface() === "chat" &&
+    !!authUser()?.uid &&
+    sovereignOffered() &&
+    activeKgID() === undefined
+  const personal = () =>
+    mainSurface() === "chat" &&
+    activeKgID() === "" &&
+    !!authUser()?.uid &&
+    sovereignOffered()
+  const privateStatus = useDittoQuery({
+    queryKey: "sovereignStatus",
+    url: SOVEREIGN_STATUS_URL,
+    schema: SovereignStatusSchema,
+    enabled: personal,
+    staleTime: 30000,
+    // Another device can switch this account while the chat stays open.
+    refetchOnWindowFocus: true,
+    refetchInterval: 60000,
+  })
   const thinkingName = createMemo(() =>
     thinkingAgentName(
       activeThreadId(),
@@ -2156,12 +3138,91 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     if (!id) return "bubble"
     if (codeThreadJobId(id)) return "flat"
     const metadata = sessions().find((s) => s.id === id)?.metadata
-    return isCodeThreadMetadata(metadata) ? "flat" : "bubble"
+    if (
+      isCodeThreadMetadata(metadata) ||
+      isPersonalPRThreadMetadata(metadata) ||
+      isKnownPersonalPRThread(authUser()?.uid, id)
+    ) {
+      return "flat"
+    }
+    return "bubble"
   })
   return (
     <ThinkingAgentNameContext value={thinkingName}>
       <AssistantFrameContext value={assistantFrame}>
-        <ChatFeedSurface {...props} />
+        <Show
+          when={
+            !privacyPending() &&
+            (!personal() ||
+              (privateStatus.isSuccess &&
+                queryData(privateStatus)?.privateRecall !== true))
+          }
+          fallback={
+            <Show
+              when={
+                personal() &&
+                privateStatus.isSuccess &&
+                queryData(privateStatus)?.privateRecall === true
+              }
+              fallback={
+                <Show
+                  when={personal() && privateStatus.isError}
+                  fallback={
+                    <p role="status" class="p-4">
+                      <Show
+                        when={
+                          privacyPending() &&
+                          privacyGraph().status === "missing"
+                        }
+                        fallback={
+                          <T>
+                            Checking memory privacy. Chat is paused until Ditto
+                            can verify your settings.
+                          </T>
+                        }
+                      >
+                        <T>
+                          This Space is unavailable. Select another Space in the
+                          sidebar to continue.
+                        </T>
+                      </Show>
+                    </p>
+                  }
+                >
+                  <div role="alert" class="p-4">
+                    <T>
+                      Chat is paused because Ditto could not verify memory
+                      privacy.
+                    </T>
+                    <RetryPrivacyButton
+                      onClick={() => void privateStatus.refetch()}
+                    >
+                      <T>Try again</T>
+                    </RetryPrivacyButton>
+                  </div>
+                </Show>
+              }
+            >
+              <Loading>
+                <Show
+                  when={props.canSendSovereign}
+                  fallback={
+                    <p role="status">
+                      <T>Finish account setup before sending a message.</T>
+                    </p>
+                  }
+                >
+                  <PrivateChat
+                    thread={activeThreadId() || MAIN_SESSION_ID}
+                    uid={authUser()?.uid ?? ""}
+                  />
+                </Show>
+              </Loading>
+            </Show>
+          }
+        >
+          <ChatFeedSurface {...props} />
+        </Show>
       </AssistantFrameContext>
     </ThinkingAgentNameContext>
   )
@@ -2188,10 +3249,23 @@ const SettingsEscapeHotkey: Component = () => {
   createHotkey(
     "Escape",
     (event: KeyboardEvent) => {
-      if (event.defaultPrevented || hasOpenModal() || hasActiveModalRoot()) {
+      // An open header drawer (notifications) owns Escape: it closes
+      // itself and Settings stays put (DITTO-4089).
+      if (
+        event.defaultPrevented ||
+        hasOpenModal() ||
+        hasActiveModalRoot() ||
+        notificationsPopoverOpen()
+      ) {
         return
       }
+      // A field with text in it takes Escape first, so a half-written
+      // workflow description or a search survives (DITTO-4195).
+      if (yieldEscapeToFilledField(event)) return
       event.preventDefault()
+      // A view opened inside the page (New workflow) backs out to the page
+      // before Escape leaves Settings (DITTO-4216).
+      if (runSettingsEscapeStep()) return
       track("settings", {
         action: "close",
         context: "surface",
@@ -2251,6 +3325,7 @@ const SettingsSurface: Component = () => {
 // ----------------------------------------------------------------------------
 
 interface MessagesListProps {
+  showScan?: boolean
   messages: Memory[]
   failedPrompts: ChatSocketEvent[]
   streamingAssistant: StreamingAssistant | null
@@ -2260,7 +3335,6 @@ interface MessagesListProps {
   actorUID?: string
   kgID?: string
   canModerate?: boolean
-  genUIEnabled: boolean
   /** "Save as workflow" is switched on (the workflow_from_chat flag). */
   workflowFromChat: boolean
   /**
@@ -2268,6 +3342,11 @@ interface MessagesListProps {
    * workflow_from_chat, which its one action needs).
    */
   workflowSuggestions: boolean
+  /** Collapse cross-agent replies behind a preview (collapse_cross_agent_messages). */
+  awayActionsEnabled?: boolean
+  collapseCrossAgentMessages?: boolean
+  /** Owning agent id of the currently viewed thread. */
+  hostAgentId?: string
   /**
    * Server id of the conversation these rows belong to ("main" for the main
    * chat). Lets a finished turn offer "Save as workflow".
@@ -2275,8 +3354,6 @@ interface MessagesListProps {
   sessionId?: string
   isStreaming: boolean
   isSummarizing: boolean
-  compactions?: ThreadCompactionEntry[]
-  liveCompaction?: LiveCompaction | null
   /** Older messages exist beyond the loaded window (see buildChatTimeline). */
   hasEarlierMessages: boolean
   /** The conversation being moved to a new chat, by its first pair, if any. */
@@ -2300,16 +3377,20 @@ interface MessagesListProps {
   retryAvailable: boolean
   onRetryFailed: (message: ChatSocketEvent) => Promise<void>
   onDismissFailed: (message: ChatSocketEvent) => Promise<void>
+  onJumpToReplyTarget?: (target: {
+    pairID: string
+    role: MessageReplyRole
+  }) => void
   /** The latest turn was sent from here: it reserves the viewport (CSS). */
   reserveLatestTurn: boolean
+  /** Inline error shown above the oldest loaded row when pagination fails. */
+  olderLoadError?: UserFacingError
+  /** True while a manual retry of older history is running. */
+  retryingOlderLoad?: boolean
+  onRetryOlderLoad?: () => void
 }
 
 const MessagesList: Component<MessagesListProps> = (props) => {
-  // Which compaction summary is open (key from compactionEntryKey), if any.
-  const [openCompactionKey, setOpenCompactionKey] = createSignal<string | null>(
-    null
-  )
-
   // props.messages is oldest-first (ServerMessages/ChatFeed reverse the
   // newest-first cache for top-to-bottom rendering), so the last entry is the
   // latest pair — the only one Edit is allowed on.
@@ -2332,6 +3413,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
   return (
     <div
       class="messages-list"
+      data-agent-thread={props.sessionId}
       data-reserve-latest={props.reserveLatestTurn ? "true" : undefined}
     >
       <Show when={props.foldedThreadOrigin && props.onBackToMainChat}>
@@ -2353,16 +3435,40 @@ const MessagesList: Component<MessagesListProps> = (props) => {
           />
         )}
       </Show>
+      {/* Keep the opening conversational onboarding bubbles visible at the top
+          of personal Main after the first real message lands, so they never
+          disappear when EmptyThread switches to MessagesList. */}
+      <Show
+        when={
+          !props.hasEarlierMessages &&
+          !props.kgID &&
+          !props.foldedThreadOrigin &&
+          props.sessionId === MAIN_SESSION_ID
+        }
+      >
+        <OptionalLazyBoundary name="PersistedSetupTranscript">
+          <Loading fallback={null}>
+            <PersistedSetupTranscript />
+          </Loading>
+        </OptionalLazyBoundary>
+      </Show>
+      <Show when={props.olderLoadError}>
+        {(error) => (
+          <OlderHistoryErrorRow
+            error={error()}
+            retrying={props.retryingOlderLoad}
+            onRetry={() => props.onRetryOlderLoad?.()}
+          />
+        )}
+      </Show>
       <ServerMessages
         messages={props.messages}
         foldedThreads={props.foldedThreads}
         onOpenFoldedThread={props.onOpenFoldedThread}
-        compactions={props.compactions ?? []}
         hasEarlierMessages={props.hasEarlierMessages}
         movingConversationPairId={props.movingConversationPairId}
         queuedConversationPairId={props.queuedConversationPairId}
         onMoveConversation={props.onMoveConversation}
-        onOpenCompaction={setOpenCompactionKey}
         streamingAssistant={props.streamingAssistant}
         userAvatarSrc={props.userAvatarSrc}
         ownerName={props.ownerName}
@@ -2370,9 +3476,11 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         actorUID={props.actorUID}
         kgID={props.kgID}
         canModerate={props.canModerate}
-        genUIEnabled={props.genUIEnabled}
         workflowFromChat={props.workflowFromChat}
         workflowSuggestions={props.workflowSuggestions}
+        awayActionsEnabled={props.awayActionsEnabled}
+        collapseCrossAgentMessages={props.collapseCrossAgentMessages}
+        hostAgentId={props.hostAgentId}
         sessionId={props.sessionId}
         openSuggestionPairId={openSuggestionPairId()}
         latestMessageId={latestMessageId()}
@@ -2380,24 +3488,22 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         retryAvailable={props.retryAvailable}
         onRetryFailed={props.onRetryFailed}
         onDismissFailed={props.onDismissFailed}
+        onJumpToReplyTarget={props.onJumpToReplyTarget}
       />
+      <Show when={props.showScan && props.actorUID}>
+        <OptionalLazyBoundary name="ConnectorScanQuestion">
+          <Loading fallback={null}>
+            <ConnectorScanQuestion
+              uid={props.actorUID ?? ""}
+              threadId={props.sessionId ?? MAIN_SESSION_ID}
+              kgID={props.kgID ?? ""}
+            />
+          </Loading>
+        </OptionalLazyBoundary>
+      </Show>
       <Show when={props.isSummarizing}>
         <SummarizingIndicator />
       </Show>
-      <CompactionLiveIndicator
-        live={props.liveCompaction ?? null}
-        latest={props.compactions?.[0] ?? null}
-        onOpen={setOpenCompactionKey}
-      />
-      <CompactionSummaryDialog
-        open={openCompactionKey() !== null}
-        onOpenChange={(open) => {
-          if (!open) setOpenCompactionKey(null)
-        }}
-        entries={props.compactions ?? []}
-        activeKey={openCompactionKey()}
-        onActiveKeyChange={setOpenCompactionKey}
-      />
     </div>
   )
 }
@@ -2448,13 +3554,10 @@ interface ServerMessagesProps {
   foldedThreads?: readonly FoldedThreadMarker[]
   onOpenFoldedThread?: (threadId: string) => void
   failedPrompts: ChatSocketEvent[]
-  /** Compaction history (newest first); rendered as markers in the timeline. */
-  compactions?: ThreadCompactionEntry[]
   hasEarlierMessages: boolean
   movingConversationPairId: string | null
   queuedConversationPairId: string | null
   onMoveConversation: (pairId: string) => void
-  onOpenCompaction?: (key: string) => void
   streamingAssistant: StreamingAssistant | null
   userAvatarSrc: string
   ownerName?: string
@@ -2462,9 +3565,13 @@ interface ServerMessagesProps {
   actorUID?: string
   kgID?: string
   canModerate?: boolean
-  genUIEnabled: boolean
   workflowFromChat: boolean
   workflowSuggestions: boolean
+  /** Collapse cross-agent replies behind a preview (collapse_cross_agent_messages). */
+  awayActionsEnabled?: boolean
+  collapseCrossAgentMessages?: boolean
+  /** Owning agent id of the currently viewed thread. */
+  hostAgentId?: string
   /** Server id of the conversation ("main" for the main chat). */
   sessionId?: string
   /** The one pair whose open workflow suggestion may ask. */
@@ -2474,6 +3581,10 @@ interface ServerMessagesProps {
   retryAvailable: boolean
   onRetryFailed: (message: ChatSocketEvent) => Promise<void>
   onDismissFailed: (message: ChatSocketEvent) => Promise<void>
+  onJumpToReplyTarget?: (target: {
+    pairID: string
+    role: MessageReplyRole
+  }) => void
 }
 
 // ----------------------------------------------------------------------------
@@ -2489,7 +3600,7 @@ interface MessageRowProps {
    */
   auditDialogOpen?: boolean
   onAuditDialogOpenChange?: (open: boolean) => void
-  inferencePresentation?: { hidePrompt: boolean; skipOutput: number }
+  inferencePresentation?: FeedInferencePresentation
   message: Memory
   streamingAssistant: StreamingAssistant | null
   userAvatarSrc: string
@@ -2498,19 +3609,58 @@ interface MessageRowProps {
   actorUID?: string
   kgID?: string
   canModerate?: boolean
-  genUIEnabled: boolean
   workflowFromChat: boolean
   workflowSuggestions: boolean
+  /** Collapse cross-agent replies behind a preview (collapse_cross_agent_messages). */
+  awayActionsEnabled?: boolean
+  collapseCrossAgentMessages?: boolean
+  /** Owning agent id of the currently viewed thread. */
+  hostAgentId?: string
   /** Server id of the conversation ("main" for the main chat). */
   sessionId?: string
   /** The one pair whose open workflow suggestion may ask. */
   openSuggestionPairId?: string
   /** id of the latest (most recent) message pair — gates the Edit action. */
   latestMessageId?: string
+  onJumpToReplyTarget?: (target: {
+    pairID: string
+    role: MessageReplyRole
+  }) => void
+}
+
+function resolveReplySpeakerLabel(
+  metadata: Record<string, unknown> | null | undefined,
+  assistantDisplayName: string,
+  actorUID: string | undefined,
+  resolveSender: SenderResolver,
+  t: ReturnType<typeof useT>,
+  isSharedGraph = false
+): string | undefined {
+  const reply = parseReplyMetadata(metadata)
+  if (!reply || !reply.available) return undefined
+  if (reply.role === "assistant") return assistantDisplayName
+  if (reply.authorUID && actorUID && reply.authorUID === actorUID) {
+    return t(msg("You"))
+  }
+  if (reply.authorUID) {
+    return resolveSender(reply.authorUID)?.label || t(msg("Member"))
+  }
+  return isSharedGraph ? t(msg("Member")) : t(msg("You"))
 }
 
 const MessageRow: Component<MessageRowProps> = (props) => {
   const t = useT()
+  const assistantDisplayName = useThinkingAgentName()
+  const replySpeakerLabel = createMemo(() =>
+    resolveReplySpeakerLabel(
+      props.message.metadata,
+      assistantDisplayName(),
+      props.actorUID,
+      props.resolveSender,
+      t,
+      Boolean(props.kgID)
+    )
+  )
   // Reactive check: is this specific message currently streaming?
   // Recalculates only when streamingAssistant changes — not when other messages update.
   const isPending = createMemo(
@@ -2572,11 +3722,45 @@ const MessageRow: Component<MessageRowProps> = (props) => {
     if (origin !== AGENT_WELCOME_ORIGIN && !ownTurn) return null
     return agentWelcomeMarker(getMemoryText(props.message).prompt, origin)
   })
+  // Ditto speaking first after time away (DITTO-2887): the pair's input is a
+  // fixed marker, the output is Ditto's message. Origin only, no text fallback.
+  const awayDigest = createMemo(
+    () => props.message.messageOrigin === AWAY_DIGEST_ORIGIN
+  )
+  const snapshot = createMemo(() => {
+    if (
+      !awayDigest() ||
+      props.kgID ||
+      !props.actorUID ||
+      !props.awayActionsEnabled ||
+      (props.message.authorUID && props.message.authorUID !== props.actorUID)
+    )
+      return
+    return digestSchema.safeParse(props.message.metadata?.awayDigest).data
+  })
+  const [collapsed, setCollapsed] = createSignal<boolean>()
   const workflowAuthoring = createMemo(() =>
     workflowAuthoringMarker(
       getMemoryText(props.message).prompt,
       props.message.messageOrigin
     )
+  )
+  // Ditto speaking first from account state (DITTO-2784): the input is a
+  // server event drawn as a marker. Origin only, no text fallback; a
+  // notification with no marker still never shows a user bubble.
+  const workflowQuestion = createMemo(() =>
+    workflowQuestionFor(props.message, props)
+  )
+  const systemNotification = createMemo(() =>
+    systemNotificationMarker(
+      getMemoryText(props.message).prompt,
+      props.message.messageOrigin
+    )
+  )
+  // Server-originated report-back after a background task finishes (DITTO-3155):
+  // hide the internal marker so Ditto simply follows up naturally in the thread.
+  const backgroundTaskReport = createMemo(
+    () => props.message.messageOrigin === BACKGROUND_TASK_ORIGIN
   )
   // A Discord exchange the agent's bot already answered: neither half is
   // something the viewer said, so the whole pair folds into one row. Only the
@@ -2645,6 +3829,20 @@ const MessageRow: Component<MessageRowProps> = (props) => {
     return parts
   })
 
+  // A superseded Router snapshot shows none of its output (skipOutput),
+  // and so none of the activity the feed summarized for it either.
+  const traceFeed = () => {
+    const feed = props.message.feed
+    const presentation = props.inferencePresentation
+    if (!feed || !(presentation?.skipOutput || presentation?.superseded))
+      return feed
+    return {
+      ...feed,
+      activity: undefined,
+      outputStats: { total: feed.outputStats.total, hidden: 0 },
+    }
+  }
+
   // "Save as workflow" and the end-of-turn workflow suggestion: only on a
   // saved turn the signed-in person wrote, in a known conversation.
   // Behind their flags: with workflow_from_chat off there is no save action
@@ -2674,17 +3872,86 @@ const MessageRow: Component<MessageRowProps> = (props) => {
       saveAsWorkflow(),
       workflowSuggestion(),
       props.workflowSuggestions ? props.message.metadata : undefined,
-      props.message.output
+      // A feed turn's tool calls are summarized, not sent: judge its work
+      // by the names it ran.
+      props.message.feed
+        ? (props.message.feed.activity?.toolNames ?? []).map((name) => ({
+            type: "tool_call" as const,
+            content: "",
+            toolCall: { id: "", name, args: "" },
+          }))
+        : props.message.output
     )
 
+  const live = () => (isPending() ? props.streamingAssistant : null)
+  const handoff = createPRHandoff(
+    props,
+    () => live()?.output,
+    finalizedOutputParts,
+    activePersonalPRThreadId
+  )
   // The reply is one ChatMessage from the first frame to the saved pair: the
   // phase (streaming or finished) is a prop, not a different component, so
   // finishing a reply updates it in place instead of swapping it out.
   const showReply = () =>
+    !!handoff() ||
     isPending() ||
     (props.message.output?.length ?? 0) > 0 ||
-    (props.message.seedMemories?.length ?? 0) > 0
-  const live = () => (isPending() ? props.streamingAssistant : null)
+    (props.message.seedMemories?.length ?? 0) > 0 ||
+    (props.message.feed?.seedMemoryCount ?? 0) > 0 ||
+    (props.message.feed?.outputStats.total ?? 0) > 0
+  const respondingAgent = () =>
+    live()?.respondingAgent ?? props.message.respondingAgent ?? null
+  const mentionChain = () =>
+    live()?.mentionChain ?? props.message.mentionChain ?? null
+  const isMentionFollowUp = () => !!mentionChain()?.triggeredByAgentName
+
+  const [crossAgentUserExpanded, setCrossAgentUserExpanded] = createSignal<
+    boolean | null
+  >(null)
+  const collapseCrossAgentState = createMemo<
+    CrossAgentCollapseState | undefined
+  >((previous) =>
+    settleCrossAgentCollapse(
+      previous,
+      shouldCollapseCrossAgentReply(
+        props.message,
+        {
+          pending: isPending(),
+          respondingAgent: respondingAgent(),
+          mentionChain: mentionChain(),
+          output: live()?.output,
+        },
+        {
+          enabled: !!props.collapseCrossAgentMessages,
+          hostAgentId: props.hostAgentId,
+        }
+      ),
+      {
+        pending: isPending(),
+        ready:
+          !!props.collapseCrossAgentMessages && !!props.hostAgentId?.trim(),
+        userExpanded: crossAgentUserExpanded(),
+      }
+    )
+  )
+  const collapseCrossAgentEligible = () =>
+    !!collapseCrossAgentState()?.collapsed
+  const crossAgentExpanded = () => crossAgentUserExpanded() === true
+  const crossAgentPreview = createMemo(() => {
+    if (!collapseCrossAgentEligible() || crossAgentExpanded()) return ""
+    return crossAgentReplyPreviewText(live()?.output ?? finalizedOutputParts())
+  })
+  const mentionHopCapNotice = createMemo(() => {
+    const chain = mentionChain()
+    if (isPending() || !chain?.stoppedByHopCap) return undefined
+    return (chain.hop ?? 0) > 0
+      ? t(msg("Mention chain paused at hop limit ({{hop}}/{{maxHops}})"), {
+          hop: chain.hop ?? 0,
+          maxHops: chain.maxHops ?? 3,
+        })
+      : t(msg("Mention chain paused at hop limit"))
+  })
 
   // DITTO-2089: an exchange an agent sent over MCP, or a memory an agent
   // saved, is machine-to-machine traffic. It rests as a one-line note and the
@@ -2729,6 +3996,66 @@ const MessageRow: Component<MessageRowProps> = (props) => {
     return t(msg("Agent message via MCP"))
   }
 
+  const assistantMessage = () => (
+    <ChatMessage
+      outputParts={
+        live()?.output ?? handoff()?.panels ?? finalizedOutputParts()
+      }
+      streamingArgs={live()?.streamingArgs}
+      pendingModerationText={live()?.pendingModerationText}
+      timestamp={props.message.timestamp}
+      isUser={false}
+      appConnectedLabel={appConnected() ?? undefined}
+      isOptimistic={isPending()}
+      isStreaming={isLiveStreaming()}
+      imagePartial={live()?.generatedImagePartial}
+      // Ditto tuning the request shows only while the reply starts; a
+      // finished reply keeps the details in its ⋯ menu instead.
+      autoDecision={live()?.autoDecision}
+      source={isPending() ? undefined : props.message.source}
+      inference={isPending() ? undefined : inferenceContext()}
+      feedbackType={isPending() ? undefined : props.message.feedbackType}
+      feedbackComment={isPending() ? undefined : props.message.feedbackComment}
+      authorUID={isPending() ? undefined : props.message.authorUID}
+      actorUID={props.actorUID}
+      kgID={props.kgID}
+      sessionId={props.sessionId}
+      canModerate={props.canModerate}
+      genUIEnabled
+      saveAsWorkflow={isPending() ? undefined : detailsSaveAsWorkflow()}
+      canForwardToAgent
+      canReplyToMessage
+      feed={isPending() ? undefined : props.message.feed}
+      respondingAgent={respondingAgent()}
+      mentionChain={mentionChain()}
+      afterReply={
+        <>
+          <Show when={!collapseCrossAgentEligible() && mentionHopCapNotice()}>
+            {(notice) => (
+              <div
+                class="mt-1.5 inline-flex items-center rounded-md bg-muted/60 px-2 py-0.5 text-[11px] text-muted-foreground"
+                data-testid="mention-hop-cap-notice"
+              >
+                {notice()}
+              </div>
+            )}
+          </Show>
+          <Show when={!isPending() && workflowSuggestion()}>
+            {(offer) => (
+              <WorkflowSuggestionChip
+                source={offer().source}
+                suggestion={offer().suggestion}
+              />
+            )}
+          </Show>
+        </>
+      }
+      menuProps={{
+        id: props.message.id,
+      }}
+    />
+  )
+
   // The pair as it reads in the feed; an agent activity note mounts the same
   // content inside its audit modal instead.
   const pairBody = () => (
@@ -2769,10 +4096,45 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           </p>
         )}
       </Show>
+      <Show when={awayDigest()}>
+        <p class="app-connected-marker" data-away-digest-marker>
+          <BotIcon size={14} aria-hidden="true" />
+          <span>
+            <AwayDigestLabel at={props.message.timestamp} />
+          </span>
+        </p>
+      </Show>
       <Show when={workflowAuthoring()}>
         {(marker) => (
           <p class="app-connected-marker" data-workflow-authoring-marker>
             <WorkflowIcon size={14} aria-hidden="true" />
+            <span>{marker()}</span>
+          </p>
+        )}
+      </Show>
+      <Show when={workflowQuestion()?.stepRunId} keyed>
+        {(_stepRunId) => (
+          <OptionalLazyBoundary
+            name="WorkflowQuestionCard"
+            fallback={(retry) => <CardUnavailable onRetry={retry} />}
+          >
+            <Loading
+              fallback={
+                <p class="app-connected-marker">{systemNotification()}</p>
+              }
+            >
+              <WorkflowQuestionCard
+                delivery={untrack(() => workflowQuestion()!)}
+                timestamp={props.message.timestamp}
+              />
+            </Loading>
+          </OptionalLazyBoundary>
+        )}
+      </Show>
+      <Show when={!workflowQuestion() && systemNotification()}>
+        {(marker) => (
+          <p class="app-connected-marker" data-system-notification-marker>
+            <BotIcon size={14} aria-hidden="true" />
             <span>{marker()}</span>
           </p>
         )}
@@ -2783,7 +4145,11 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           !appConnected() &&
           !approvalOutcome() &&
           !agentWelcome() &&
+          !awayDigest() &&
           !workflowAuthoring() &&
+          systemNotification() === null &&
+          !backgroundTaskReport() &&
+          !isMentionFollowUp() &&
           props.message.input &&
           props.message.input.length > 0
         }
@@ -2803,10 +4169,15 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           authorUID={props.message.authorUID}
           actorUID={props.actorUID}
           kgID={props.kgID}
+          sessionId={props.sessionId}
           canModerate={props.canModerate}
-          genUIEnabled={props.genUIEnabled}
+          genUIEnabled
           isLatestMessagePair={isLatestEditablePair()}
           canForwardToAgent
+          canReplyToMessage
+          replySpeakerLabel={replySpeakerLabel()}
+          onJumpToReplyTarget={props.onJumpToReplyTarget}
+          feed={props.message.feed}
           menuProps={{
             id: props.message.id,
           }}
@@ -2814,49 +4185,47 @@ const MessageRow: Component<MessageRowProps> = (props) => {
       </Show>
 
       {/* Assistant message: one instance whether streaming or finished. */}
-      <Show when={showReply()}>
-        <ChatMessage
-          outputParts={live()?.output ?? finalizedOutputParts()}
-          streamingArgs={live()?.streamingArgs}
-          pendingModerationText={live()?.pendingModerationText}
-          timestamp={props.message.timestamp}
-          isUser={false}
-          isOptimistic={isPending()}
-          isStreaming={isLiveStreaming()}
-          imagePartial={live()?.generatedImagePartial}
-          // Ditto tuning the request shows only while the reply starts; a
-          // finished reply keeps the details in its ⋯ menu instead.
-          autoDecision={live()?.autoDecision}
-          source={isPending() ? undefined : props.message.source}
-          inference={isPending() ? undefined : inferenceContext()}
-          feedbackType={isPending() ? undefined : props.message.feedbackType}
-          feedbackComment={
-            isPending() ? undefined : props.message.feedbackComment
-          }
-          authorUID={isPending() ? undefined : props.message.authorUID}
-          actorUID={props.actorUID}
-          kgID={props.kgID}
-          canModerate={props.canModerate}
-          genUIEnabled={props.genUIEnabled}
-          saveAsWorkflow={isPending() ? undefined : detailsSaveAsWorkflow()}
-          canForwardToAgent
-          afterReply={
-            <Show when={!isPending() && workflowSuggestion()}>
-              {(offer) => (
-                <WorkflowSuggestionChip
-                  source={offer().source}
-                  suggestion={offer().suggestion}
-                />
-              )}
-            </Show>
-          }
-          menuProps={{
-            id: props.message.id,
-          }}
-        />
+      <Show
+        when={
+          showReply() && !(snapshot() && (collapsed() ?? snapshot()?.dismissed))
+        }
+      >
+        <Show when={collapseCrossAgentEligible()} fallback={assistantMessage()}>
+          <CrossAgentReplyPreview
+            agentName={respondingAgent()?.name || assistantDisplayName()}
+            triggeredByAgentName={mentionChain()?.triggeredByAgentName}
+            preview={crossAgentPreview()}
+            hopCapNotice={mentionHopCapNotice()}
+            pairId={props.message.id}
+            live={isLiveStreaming()}
+            expanded={crossAgentExpanded()}
+            onToggle={() =>
+              setCrossAgentUserExpanded((current) => !(current === true))
+            }
+          >
+            {assistantMessage}
+          </CrossAgentReplyPreview>
+        </Show>
+      </Show>
+      <Show when={snapshot()}>
+        {(value) => (
+          <AwayActions
+            snapshot={value()}
+            owner={props.actorUID!}
+            pair={props.message.id}
+            onCollapse={(v) => setCollapsed(v)}
+          />
+        )}
       </Show>
       <Show when={props.message.interrupted && !isPending()}>
         <InterruptedReplyNotice message={props.message} />
+      </Show>
+      <Show
+        when={
+          isWorkflowAuthoringFailureMarker(workflowAuthoring()) && !isPending()
+        }
+      >
+        <WorkflowAuthoringRetryNotice marker={workflowAuthoring()!} />
       </Show>
     </>
   )
@@ -2881,6 +4250,8 @@ const MessageRow: Component<MessageRowProps> = (props) => {
             }
             streaming={isLiveStreaming()}
             streamingArgs={props.streamingAssistant?.streamingArgs}
+            pairId={props.message.id}
+            feed={isPending() ? undefined : traceFeed()}
           />
         )}
       </Show>
@@ -2982,6 +4353,8 @@ const TurnRow: Component<TurnRowProps> = (props) => {
 }
 
 const ServerMessages: Component<ServerMessagesProps> = (props) => {
+  const t = useT()
+  const assistantDisplayName = useThinkingAgentName()
   // With normal column flow, content grows downward (away from scroll origin)
   // No spacer or ResizeObserver needed - scroll position is structurally stable
   //
@@ -2989,34 +4362,24 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
   // references. Background refetches parse fresh objects from both APIs;
   // Solid's <For> keys by item identity, so using those objects here would
   // remount every row and could clamp scrollTop while the timeline is replaced.
-  const timeline = createMemo(() =>
-    buildChatTimeline(
-      props.messages,
-      props.failedPrompts,
-      props.compactions ?? [],
-      {
-        hasEarlierMessages: props.hasEarlierMessages,
-        dayDividers: true,
-        foldedThreads: props.foldedThreads,
-      }
-    )
-  )
-  const timelineKeys = createMemo(() => timeline().map((entry) => entry.key))
-  const inferencePresentation = createMemo(() =>
-    projectInferenceTurns(
-      timeline().flatMap((entry) =>
+  // Grouping and inference belong to the exact snapshot rendered by For.
+  // A queued downstream computation could otherwise read a retired timeline
+  // during a thread switch and pass a non-iterable value to agentActivityGroups.
+  const timeline = createMemo(() => {
+    const entries = buildChatTimeline(props.messages, props.failedPrompts, {
+      hasEarlierMessages: props.hasEarlierMessages,
+      dayDividers: true,
+      foldedThreads: props.foldedThreads,
+    })
+    const inferencePresentation = projectFeedInferenceTurns(
+      entries.flatMap((entry) =>
         entry.kind === "memory" ? [entry.message] : []
       )
     )
-  )
-  const timelineByKey = createMemo(
-    () => new Map(timeline().map((entry) => [entry.key, entry]))
-  )
-  // DITTO-2489: runs of agent traffic and compaction markers collapse into
-  // one row. The latest turn and a live one never join a run: the scroll
-  // controller needs them on screen (agentActivityGroups).
-  const activityGroups = createMemo(() =>
-    agentActivityGroups(timeline(), {
+    // DITTO-2489: runs of agent traffic collapse into one row. The latest turn
+    // and a live one never join a run: the scroll controller needs them on screen
+    // (agentActivityGroups).
+    const activityGroups = agentActivityGroups(entries, {
       isNote: (message) =>
         agentActivityNoteKind(message, { pending: false }) !== null,
       senderOf: (message) => agentActivitySender(message),
@@ -3027,7 +4390,16 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
         message.id.startsWith("remote-") ||
         message.id.startsWith("sending-"),
     })
-  )
+    return entries.map((entry) => ({
+      key: entry.key,
+      entry,
+      position: activityGroups.get(entry.key),
+      inference:
+        entry.kind === "memory"
+          ? inferencePresentation.get(entry.message.id)
+          : undefined,
+    }))
+  })
   // Open groups, by member key: a group stays open while any of its members
   // does, so it survives growing or a page of older rows loading above it.
   const [openMembers, setOpenMembers] = createSignal<ReadonlySet<string>>(
@@ -3043,7 +4415,7 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
   createEffect(
     () => {
       const key = auditOpenKey()
-      return key !== null && !timelineByKey().has(key)
+      return key !== null && !timeline()?.some((entry) => entry.key === key)
     },
     (gone) => {
       if (gone) setAuditOpenKey(null)
@@ -3062,9 +4434,15 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
   }
 
   return (
-    <For each={timelineKeys()}>
-      {(entryKey) => {
-        const groupPosition = () => activityGroups().get(entryKey)
+    // The row and its value must have the same lifetime. A separately
+    // recomputed key -> entry map could lose the day or message during
+    // hydration while its old row was still reading a narrowed Show value.
+    // Solid updates the keyed accessor in place for surviving turn IDs.
+    <For each={timeline()} keyed={(row) => row.key}>
+      {(row) => {
+        const entryKey = untrack(row).key
+        const entry = () => row()?.entry
+        const groupPosition = () => row()?.position
         const groupHeader = () => {
           const position = groupPosition()
           return position?.index === 0 ? position.group : undefined
@@ -3078,7 +4456,6 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
             auditOpenKey()
           )
         }
-        const entry = () => timelineByKey().get(entryKey)
         const memory = () => {
           const current = entry()
           return current?.kind === "memory" ? current.message : undefined
@@ -3086,10 +4463,6 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
         const failedMessage = () => {
           const current = entry()
           return current?.kind === "failed" ? current.message : undefined
-        }
-        const compaction = () => {
-          const current = entry()
-          return current?.kind === "compaction" ? current.entry : undefined
         }
         const conversationStart = () => {
           const current = entry()
@@ -3113,8 +4486,8 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
                 />
               )}
             </Show>
-            <Show when={dayStart()}>
-              {(at) => <ChatDayDivider at={at()} />}
+            <Show keyed when={dayStart()}>
+              {(at) => <ChatDayDivider at={at} />}
             </Show>
             <Show when={conversationStart()}>
               {(start) => (
@@ -3133,14 +4506,6 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
                     props.movingConversationPairId !== start().pairId
                   }
                   queued={props.queuedConversationPairId === start().pairId}
-                />
-              )}
-            </Show>
-            <Show when={compaction()}>
-              {(item) => (
-                <CompactionMarker
-                  entry={item()}
-                  onOpen={(key) => props.onOpenCompaction?.(key)}
                 />
               )}
             </Show>
@@ -3166,21 +4531,24 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
                               : current
                         )
                       }
-                      inferencePresentation={inferencePresentation().get(
-                        message().id
-                      )}
+                      inferencePresentation={row()?.inference}
                       streamingAssistant={props.streamingAssistant}
                       userAvatarSrc={props.userAvatarSrc}
                       resolveSender={props.resolveSender}
                       actorUID={props.actorUID}
                       kgID={props.kgID}
                       canModerate={props.canModerate}
-                      genUIEnabled={props.genUIEnabled}
                       workflowFromChat={props.workflowFromChat}
                       workflowSuggestions={props.workflowSuggestions}
+                      awayActionsEnabled={props.awayActionsEnabled}
+                      collapseCrossAgentMessages={
+                        props.collapseCrossAgentMessages
+                      }
+                      hostAgentId={props.hostAgentId}
                       sessionId={props.sessionId}
                       openSuggestionPairId={props.openSuggestionPairId}
                       latestMessageId={props.latestMessageId}
+                      onJumpToReplyTarget={props.onJumpToReplyTarget}
                     />
                   )}
                 </Show>
@@ -3190,6 +4558,15 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
                       message={message()}
                       userAvatarSrc={props.userAvatarSrc}
                       retryAvailable={props.retryAvailable}
+                      replySpeakerLabel={resolveReplySpeakerLabel(
+                        message().metadata as Record<string, unknown>,
+                        assistantDisplayName(),
+                        props.actorUID,
+                        props.resolveSender,
+                        t,
+                        Boolean(props.kgID)
+                      )}
+                      onJumpToReplyTarget={props.onJumpToReplyTarget}
                       onRetry={() => props.onRetryFailed(message())}
                       onDismiss={() => props.onDismissFailed(message())}
                     />

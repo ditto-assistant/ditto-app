@@ -65,6 +65,10 @@ button:disabled {
   color: #999da3;
   margin-top: 3px;
 }
+.permission span.detail {
+  color: #7d8188;
+  max-width: 245px;
+}
 .permission button {
   font-size: 11px;
 }

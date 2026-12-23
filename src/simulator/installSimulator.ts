@@ -1,4 +1,5 @@
 import type { QueryClient } from "@tanstack/solid-query"
+import type { Owner } from "solid-js"
 
 import type { useThreads } from "@/hooks/useThreads"
 import { installSimulatorControls } from "@/simulator/simulatorControls"
@@ -18,9 +19,10 @@ import { installSimulatorSnapshotController } from "@/simulator/snapshotControll
  */
 export function installSimulatorHooks(
   threads: ReturnType<typeof useThreads>,
-  queryClient: QueryClient
+  queryClient: QueryClient,
+  owner?: Owner | null
 ): void {
   installSimulatorScrollProbe()
   installSimulatorControls(threads, queryClient)
-  installSimulatorSnapshotController(threads)
+  installSimulatorSnapshotController(threads, owner)
 }

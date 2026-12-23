@@ -337,7 +337,8 @@ async function main(): Promise<void> {
       )
   }
 
-  // Positive control: a send behind a streaming reply queues and shows.
+  // A follow-up sent during a streaming reply steers directly in the chat feed
+  // and must never draw the removed queue panel.
   await waitForMode(page, "idle", 120_000)
   await page.waitForTimeout(500)
   await send(
@@ -346,22 +347,22 @@ async function main(): Promise<void> {
     "Send message"
   )
   if (!(await waitForMode(page, "stop", 15_000)))
-    failures.push("the reply to queue behind never started")
+    failures.push("the reply to steer behind never started")
   await page.waitForTimeout(800)
   const firstFrame = frames.length
   await start(page)
-  await send(page, 'Then reply with the single word "done".', "Queue message")
+  await send(page, 'Then reply with the single word "done".', "Send message")
   await page.waitForTimeout(2_000)
-  const queued = await stop(page)
-  const queuedSummary = {
-    ...summarize(queued.samples, queued.resizes),
+  const steered = await stop(page)
+  const steeredSummary = {
+    ...summarize(steered.samples, steered.resizes),
     socket: frames.slice(firstFrame).map((entry) => entry.frame),
   }
-  console.log(`queued behind a reply: ${JSON.stringify(queuedSummary)}`)
-  if (queuedSummary.panelFrames === 0)
-    failures.push("the send made during a reply never drew the queue panel")
+  console.log(`steered behind a reply: ${JSON.stringify(steeredSummary)}`)
+  if (steeredSummary.panelFrames > 0)
+    failures.push("the send made during a reply drew the removed queue panel")
   if (!(await waitForMode(page, "idle", 180_000)))
-    failures.push("the queued turn never finished (composer never idle)")
+    failures.push("the steered turn never finished (composer never idle)")
 
   await browser.close()
   if (ordinary.length === 0)
@@ -376,7 +377,7 @@ async function main(): Promise<void> {
         ).toFixed(1)
       : "n/a"
   console.log(
-    `${verdict} sends=${ordinary.length} maxOrdinaryPx=${maxOrdinaryPx} queuedPanelFrames=${queuedSummary.panelFrames} watcherPanelFrames=${watcher ? watched.reduce((n, entry) => n + entry.panelFrames, 0) : "n/a"}`
+    `${verdict} sends=${ordinary.length} maxOrdinaryPx=${maxOrdinaryPx} steeredPanelFrames=${steeredSummary.panelFrames} watcherPanelFrames=${watcher ? watched.reduce((n, entry) => n + entry.panelFrames, 0) : "n/a"}`
   )
   if (failures.length > 0) {
     console.log(failures.join("\n"))

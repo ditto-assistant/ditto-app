@@ -924,6 +924,15 @@
     align-items: center;
     gap: 10px 6px;
   }
+  .library-header:has(.library-trash-trigger) {
+    grid-template-areas:
+      "search search search trash"
+      "new filter view settings";
+  }
+  .library-trash-trigger {
+    grid-area: trash;
+    justify-self: end;
+  }
   .library-header h1 {
     position: absolute;
     width: 1px;

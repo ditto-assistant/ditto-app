@@ -11,18 +11,50 @@ import {
   addSimulatorConversation,
   simulatorSeedMemories,
 } from "@/simulator/mockChatState"
-import { simulatorScenario } from "@/simulator/simulatorScenario"
+import {
+  isNewUserScenario,
+  simulatorScenario,
+} from "@/simulator/simulatorScenario"
+import {
+  demoMemoryPersonaActive,
+  demoPersonaAboutMeReply,
+  demoPersonaSeedMemories,
+} from "@/simulator/demoMemoryPersona"
+import {
+  demoChatGPTImported,
+  demoChatGPTSeedMemories,
+} from "@/simulator/demoChatGPTImport"
+import { isSimulatorPairDeleted } from "@/simulator/routes/memoryFixtures"
 import {
   isWorkflowFromChatPrompt,
   runWorkflowFromChatTurn,
 } from "@/simulator/scenarios/workflowFromChat"
+import { startSimulatorChatRun } from "@/simulator/routes/agentsRecipes"
 import { DittoHTTPError } from "@/types/errors"
 import type { ContentV2 } from "@/types/memory"
 import {
   simulatorArtifactEditPlan,
   simulatorGenUIForPrompt,
 } from "./promptFixtures"
+import { guideTurn, runGuideTurn } from "./guideInChat"
+import {
+  googleWorkspaceDemoTurnFor,
+  runGoogleWorkspaceDemoTurn,
+} from "./googleWorkspaceDemo"
 import { runScriptedStream, scriptedStreamFor } from "./scriptedStreams"
+import { streamChunks } from "./streamChunks"
+import { shareMemoryTurn } from "@/simulator/scenarios/shareMemory"
+import { noveltySearchTurn } from "@/simulator/scenarios/noveltySearch"
+import { personalityReadTurn } from "@/simulator/scenarios/personalityRead"
+import { simulatorKGSubscriptions } from "@/simulator/mockFetchDittoAPI"
+import {
+  runXRepostDemoTurn,
+  xRepostDemoTurnFor,
+} from "@/simulator/scenarios/xRepostDemo"
+import {
+  isOaxacaTripPrompt,
+  runOaxacaTripTurn,
+} from "@/simulator/scenarios/oaxacaTrip"
 
 export type PromptOptions = Parameters<typeof prompt>[0]
 
@@ -48,6 +80,24 @@ export async function simulatePrompt(opts: PromptOptions): Promise<string> {
   // "sim:<name>" prompt). They open the stream themselves: some fail first.
   const script = scriptedStreamFor(inputText)
   if (script) return runScriptedStream(opts, script, recordSimulatorTurn)
+  // The connect-google-workspace demo video's payoff: the week, from the
+  // calendar and inbox just connected. Brand-new accounts only (the video
+  // records ?scenario=empty), so Maya's default simulator is unchanged.
+  if (
+    isNewUserScenario() &&
+    !opts.a2uiAction &&
+    googleWorkspaceDemoTurnFor(inputText)
+  )
+    return runGoogleWorkspaceDemoTurn(opts, recordSimulatorTurn)
+  // ?scenario=x-repost-demo: write and post an X post, then share it to the
+  // connected chats, each through its real approval card.
+  const xRepostTurn = opts.a2uiAction ? null : xRepostDemoTurnFor(inputText)
+  if (xRepostTurn)
+    return runXRepostDemoTurn(opts, xRepostTurn, recordSimulatorTurn)
+  // ?scenario=oaxaca-trip: a page from a memory and the latest email, sent
+  // to a friend through the page-link and Google Messages approval cards.
+  if (!opts.a2uiAction && isOaxacaTripPrompt(inputText))
+    return runOaxacaTripTurn(opts, recordSimulatorTurn)
   opts.onOpen?.()
   // A card response (an a2ui submit) answers fast, like the other
   // fixtures. The default stream below is ~150 setTimeout ticks for
@@ -103,10 +153,60 @@ export async function simulatePrompt(opts: PromptOptions): Promise<string> {
     return runWorkflowFromChatTurn(opts, inputText, addSimulatorConversation)
   }
 
+  // A saved workflow picked under @ in the composer: the pick is the
+  // go-ahead, so run_workflow starts it and returns the card that follows the
+  // run, with one short sentence (backend chatv2-workflow-run.go).
+  const picked = opts.contextMentions?.find((m) => m.type === "workflow")
+  const started = picked ? startSimulatorChatRun(picked.id) : undefined
+  if (started) {
+    const { run, recipe } = started
+    const callId = `sim-run-workflow-${run.id}`
+    const args = JSON.stringify({ recipe_id: recipe.id })
+    const output = JSON.stringify({
+      kind: "recipe_run_proposal",
+      status: "started",
+      recipeId: recipe.id,
+      recipeName: recipe.name,
+      kgId: "",
+      runId: run.id,
+    })
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    opts.onToolCallProgress?.({
+      id: callId,
+      name: "run_workflow",
+      arguments: args,
+    })
+    opts.onToolCallCompleted?.(callId, "run_workflow")
+    opts.onToolResult?.({ id: callId, originToolName: "run_workflow", output })
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    const text = `Your ${recipe.name.split(",")[0].toLowerCase()} has started.`
+    opts.textCallback?.(text)
+    const memory = recordSimulatorTurn(opts.sessionId, opts.input, text)
+    memory.output = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: { id: callId, name: "run_workflow", args },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: { id: callId, output },
+      },
+      { type: "text", content: text },
+    ]
+    opts.onPairID?.(memory.id)
+    return text
+  }
+
+  // A saved guide started in chat ("Start in a chat"), and its follow-ups.
+  const guide = guideTurn(opts.sessionId ?? undefined, inputText)
+  if (guide) return runGuideTurn(opts, guide, recordSimulatorTurn)
+
   // "connect my own Discord bot": the discord_bot_setup tool's card, so the
   // inline setup can be exercised in a real chat turn.
   if (
-    /\b(set ?up|connect|add|use)\b.*\b(own|my)\b.*\bdiscord bot\b|\bdiscord bot setup\b/i.test(
+    /\b(set ?up|connect|add|use)\b.*\b(own|my|a)\b.*\bdiscord bot\b|\bdiscord bot setup\b/i.test(
       inputText
     )
   ) {
@@ -122,8 +222,100 @@ export async function simulatePrompt(opts: PromptOptions): Promise<string> {
       }),
     })
     const text =
-      "Here's the setup. Everything happens in the card: paste your bot token into its masked field, and it goes straight to your Secrets, never into this chat."
+      "Love it. Your bot will answer in your server with its own name and avatar, powered by me. Four quick steps, all in this card. Your token goes straight into your encrypted Secrets, never into this chat."
     opts.textCallback?.(text)
+    const memory = recordSimulatorTurn(opts.sessionId, opts.input, text)
+    opts.onPairID?.(memory.id)
+    return text
+  }
+
+  // ?scenario=share-memory(-friend): Maya's Lisbon note, and Sam asking his
+  // Ditto about it through his subscription to her shared Space.
+  const shared = await shareMemoryTurn(
+    opts,
+    inputText,
+    recordSimulatorTurn,
+    (username) =>
+      simulatorKGSubscriptions.some((g) => g.graphUsername === username)
+  )
+  if (shared !== undefined) return shared
+
+  // ?scenario=novelty-search: asking about episode 100 through the public
+  // @heydittoai/novelty-search Space once subscribed.
+  const novelty = await noveltySearchTurn(
+    opts,
+    inputText,
+    recordSimulatorTurn,
+    (username) =>
+      simulatorKGSubscriptions.some((g) => g.graphUsername === username)
+  )
+  if (novelty !== undefined) return novelty
+
+  // ?scenario=personality-read: a brief, direct answer for a profile that is
+  // high in conscientiousness and low in agreeableness.
+  const personality = await personalityReadTurn(
+    opts,
+    inputText,
+    recordSimulatorTurn
+  )
+  if (personality !== undefined) return personality
+
+  // `?demo` "what do you know about me?": a short answer grounded in the
+  // demo persona's memories that still exist, with the ones it recalled as
+  // the backend's `seed.memories`, so deleting a memory changes the answer.
+  const aboutMe = demoMemoryPersonaActive()
+    ? demoPersonaAboutMeReply(inputText, isSimulatorPairDeleted, {
+        chatGPTImported: demoChatGPTImported(),
+      })
+    : null
+  if (aboutMe) {
+    const seedMemories = [
+      ...demoChatGPTSeedMemories(aboutMe.recalled),
+      ...demoPersonaSeedMemories(aboutMe.recalled),
+    ]
+    opts.onChatEmote?.({
+      mood: "thinking",
+      phase: "prompt",
+      motion: "",
+      confidence: 0.9,
+    })
+    await new Promise((resolve) => setTimeout(resolve, 700))
+    opts.onSeedMemories?.({ memories: seedMemories })
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    const chunks = streamChunks(aboutMe.text)
+    for (const chunk of chunks) {
+      await new Promise((resolve) => setTimeout(resolve, 70))
+      opts.textCallback?.(chunk)
+    }
+    opts.onChatEmote?.({
+      mood: "dimples",
+      phase: "response",
+      motion: "",
+      confidence: 0.9,
+    })
+    const memory = recordSimulatorTurn(opts.sessionId, opts.input, aboutMe.text)
+    memory.seedMemories = seedMemories
+    opts.onPairID?.(memory.id)
+    return aboutMe.text
+  }
+
+  // "show me link previews": favicon links inside prose, and a link alone in
+  // its paragraph as a full preview card.
+  if (inputText.trim().toLowerCase() === "show me link previews") {
+    const text = [
+      "These are the ones I'd try first:",
+      "",
+      "- [Gemini Tasks](https://gemini.google.com/tasks): free in the US since Nov 17. [The Verge](https://www.theverge.com/ai-agents-week) liked it but found it unsettling.",
+      "- [Ditto](https://heyditto.ai/): the [privacy policy](https://heyditto.ai/privacy) openly says there's no end-to-end encryption yet. See https://github.com/ditto-assistant for the code.",
+      "",
+      "The full review:",
+      "",
+      "https://www.theverge.com/ai-agents-week",
+    ].join("\n")
+    for (const chunk of streamChunks(text)) {
+      await new Promise((resolve) => setTimeout(resolve, 30))
+      opts.textCallback?.(chunk)
+    }
     const memory = recordSimulatorTurn(opts.sessionId, opts.input, text)
     opts.onPairID?.(memory.id)
     return text
@@ -290,6 +482,26 @@ export async function simulatePrompt(opts: PromptOptions): Promise<string> {
   ).join("\n\n")
   // Auto's decision arrives before the first token, as the backend's
   // `model.routing` notice does, so the reply shows the choice being made.
+  const promptText = opts.input
+    .filter((p) => p.type === "text")
+    .map((p) => p.content)
+    .join(" ")
+    .toLowerCase()
+  const promptEmote = /oh no|urgent|panic|emergency|deadline/.test(promptText)
+    ? { mood: "shocked", phase: "prompt", motion: "hop", confidence: 0.93 }
+    : /thanks|lifesaver|love|awesome|amazing/.test(promptText)
+      ? { mood: "love", phase: "prompt", motion: "hop", confidence: 0.94 }
+      : /remember|birthday|save/.test(promptText)
+        ? { mood: "thinking", phase: "prompt", motion: "", confidence: 0.9 }
+        : /plan|budget|calculate|code/.test(promptText)
+          ? { mood: "focused", phase: "prompt", motion: "", confidence: 0.89 }
+          : {
+              mood: "excited",
+              phase: "prompt",
+              motion: "hop",
+              confidence: 0.91,
+            }
+  opts.onChatEmote?.(promptEmote)
   const routing: ModelRouting = {
     mode: "auto",
     model: "openai/gpt-5.6-luna",
@@ -310,10 +522,36 @@ export async function simulatePrompt(opts: PromptOptions): Promise<string> {
   // Then the memories Ditto recalled, as the backend's `seed.memories`.
   opts.onSeedMemories?.({ memories: simulatorSeedMemories })
   const chunks = text.match(/.{1,32}(?:\s|$)/g) ?? [text]
-  for (const chunk of chunks) {
+  for (let idx = 0; idx < chunks.length; idx++) {
+    const chunk = chunks[idx]!
     await new Promise((resolve) =>
       setTimeout(resolve, SIMULATOR_STREAM_CHUNK_MS)
     )
+    if (idx === 2) {
+      const responseEmote = /oh no|urgent|panic|deadline/.test(promptText)
+        ? { mood: "determined", phase: "response", motion: "", confidence: 0.9 }
+        : /remember|birthday|save/.test(promptText)
+          ? {
+              mood: "proud",
+              phase: "response",
+              motion: "nod",
+              confidence: 0.92,
+            }
+          : /funny|joke|card/.test(promptText)
+            ? {
+                mood: "cool",
+                phase: "response",
+                motion: "hop",
+                confidence: 0.93,
+              }
+            : {
+                mood: "dimples",
+                phase: "response",
+                motion: "",
+                confidence: 0.88,
+              }
+      opts.onChatEmote?.(responseEmote)
+    }
     opts.textCallback?.(chunk)
   }
   const memory = recordSimulatorTurn(opts.sessionId, opts.input, text)

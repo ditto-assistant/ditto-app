@@ -9,7 +9,7 @@
 import "./simulator-global.css"
 import { createRouter, memoryHistory } from "@solidjs/router"
 import { UserCheck } from "lucide-solid"
-import { Component, lazy, Loading, onSettled } from "solid-js"
+import { Component, getOwner, lazy, Loading, onSettled } from "solid-js"
 import { AppToaster } from "@/components/ui/AppToaster"
 import { Portal } from "@solidjs/web"
 import LiveMode from "@/components/LiveMode"
@@ -214,10 +214,13 @@ export default SimulatorEntry
 
 function SimulatorController() {
   const threads = useThreads()
+  // Review views mount under this component's owner (inside the app's
+  // providers), not the onSettled owner, which cannot create roots.
+  const owner = getOwner()
 
   onSettled(() => {
     installSimulatorControls(threads, queryClient)
-    installSimulatorSnapshotController(threads)
+    installSimulatorSnapshotController(threads, owner)
   })
 
   return null

@@ -7,11 +7,13 @@ import {
   kindFromServerKind,
   markAllNotificationsSeen,
   markNotificationSeen,
+  needsYouList,
   notificationList as notificationListSignal,
   notificationPeekQueue as notificationPeekQueueSignal,
   notificationPeek as notificationPeekSignal,
   notificationPreviewText,
   removeNotification,
+  replaceNotificationIdentity,
   replaceServerNotifications,
   resetNotificationsForTest,
   setNotificationReadSync,
@@ -110,6 +112,10 @@ describe("notificationList", () => {
     expect(kindFromServerKind("mcp_cleanup_suggested")).toBe("mcp")
     expect(kindFromServerKind("memory_merge_pending")).toBe("memory")
     expect(kindFromServerKind("folder_merge_suggested")).toBe("memory")
+  })
+
+  it("files feedback status updates under feedback, not system noise", () => {
+    expect(kindFromServerKind("feedback_status_changed")).toBe("feedback")
   })
 
   it("prioritizes required durable updates while no-close transient receipts remain FIFO", () => {
@@ -282,15 +288,9 @@ describe("notificationList", () => {
     })
   })
 
-  it("routes completed conversation summaries into the bell once", () => {
+  it("ignores compaction.status socket events", () => {
     setNotificationScope("user-1")
-    const compactedState = {
-      currentObjective: "Ship the notification change",
-      knowledgeDiff: "The sticky pill is being retired",
-      activeConstraints: "Keep the timeline marker",
-      summary: "Compaction remains available from conversation history.",
-    }
-    const completed = {
+    ingestSocketNotification({
       type: "compaction.status",
       eventID: "event-17",
       graphID: "app_graph_owner",
@@ -303,33 +303,15 @@ describe("notificationList", () => {
         compactionID: 17,
         foldedPairs: 12,
         lastCompactedAt: "2026-09-11T14:59:00Z",
-        compactedState,
+        compactedState: {
+          currentObjective: "Keep compaction quiet",
+          summary: "Internal compaction state.",
+        },
       },
-    }
-
-    ingestSocketNotification({
-      ...completed,
-      status: "running",
-      data: { ...completed.data, status: "running" },
     })
+
     expect(notificationList()).toHaveLength(0)
-
-    ingestSocketNotification(completed)
-    ingestSocketNotification(completed)
-
-    expect(notificationList()).toEqual([
-      expect.objectContaining({
-        id: "compaction:app_graph_owner:thread-7:17",
-        kind: "memory",
-        serverKind: "thread_compacted",
-        title: "Conversation summarized",
-        body: "Ditto folded 12 earlier turns into a working summary.",
-        threadKey: "app_graph_owner:thread-7",
-        thread: { graphId: "app_graph_owner", sessionId: "thread-7" },
-        timestamp: Date.parse("2026-09-11T14:59:00Z"),
-      }),
-    ])
-    expect(unreadNotificationCount()).toBe(1)
+    expect(unreadNotificationCount()).toBe(0)
   })
 
   it("only scopes live task navigation with an authoritative graph id", () => {
@@ -384,6 +366,58 @@ describe("durable server notifications", () => {
     body: "Refactor the parser",
     timestamp: 10,
     ...overrides,
+  })
+
+  it("silences only the visible Space and keeps its question actionable", () => {
+    setNotificationScope("user-1")
+    setVisibleThread("space", "agent")
+    const read = vi.fn()
+    setNotificationReadSync(read)
+    const entry = serverEntry({
+      serverKind: "workflow_needs_you",
+      kind: "workflow",
+      threadKey: "space:agent",
+      actionable: true,
+    })
+    upsertNotification(entry)
+    expect(notificationPeek()).toBeUndefined()
+    expect(unreadNotificationCount()).toBe(0)
+    expect(needsYouList()).toHaveLength(1)
+    expect(read).toHaveBeenCalledWith(["n1"])
+    upsertNotification({
+      ...entry,
+      id: "srv:n2",
+      serverId: "n2",
+      threadKey: "other:agent",
+    })
+    expect(unreadNotificationCount()).toBe(1)
+    expect(notificationPeek()?.id).toBe("srv:n2")
+    markAllNotificationsSeen()
+    expect(unreadNotificationCount()).toBe(0)
+    expect(needsYouList()).toHaveLength(2)
+    replaceServerNotifications([
+      entry,
+      { ...entry, id: "srv:n2", serverId: "n2", actionable: false },
+    ])
+    expect(notificationPeek()).toBeUndefined()
+    expect(needsYouList()).toHaveLength(1)
+  })
+
+  it("never sends a read for a decision without a durable alert", () => {
+    setNotificationScope("user-1")
+    const read = vi.fn()
+    setNotificationReadSync(read)
+    upsertNotification(
+      serverEntry({
+        serverId: "pending:run:step",
+        id: "srv:pending:run:step",
+        actionable: true,
+        read: true,
+      })
+    )
+    markNotificationSeen("srv:pending:run:step")
+    markAllNotificationsSeen()
+    expect(read).not.toHaveBeenCalled()
   })
 
   it("pushes a durable read to the server when marking all seen", () => {
@@ -443,6 +477,96 @@ describe("durable server notifications", () => {
         .map((entry) => entry.id)
         .sort()
     ).toEqual(["local:card", "srv:n2"])
+  })
+
+  it("keeps a just-filed row and its toast when an older list lacks it", () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(1_000)
+    setNotificationScope("user-1")
+    // The inbox fetch leaves before the error is filed...
+    const requestedBeforeFiling = Date.now()
+    vi.setSystemTime(2_000)
+    upsertNotification({
+      id: "err:local",
+      kind: "error",
+      serverKind: "error",
+      title: "Couldn't open that chat",
+      body: "It may have been moved or deleted.",
+      timestamp: 1,
+      feedback: {
+        status: "error",
+        retention: "history",
+        duration: 8000,
+        dismissible: true,
+      },
+    })
+    expect(notificationPeek()?.id).toBe("err:local")
+    replaceNotificationIdentity(
+      "err:local",
+      serverEntry({
+        id: "srv:e1",
+        serverId: "e1",
+        serverKind: "error",
+        title: "Couldn't open that chat",
+      })
+    )
+    // ...and lands afterwards, however late (DITTO-3823). The toast stays.
+    vi.setSystemTime(60_000)
+    replaceServerNotifications([serverEntry()], {
+      requestedAt: requestedBeforeFiling,
+    })
+    expect(notificationPeek()?.id).toBe("srv:e1")
+    expect(notificationList().map((entry) => entry.id)).toContain("srv:e1")
+
+    // A list requested after filing is authoritative: one that omits the row
+    // (dismissed elsewhere) removes it.
+    replaceServerNotifications([serverEntry()], { requestedAt: Date.now() })
+    expect(notificationList().map((entry) => entry.id)).not.toContain("srv:e1")
+    vi.useRealTimers()
+  })
+
+  it("keeps a witnessed turn row and a same-millisecond arrival", () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(5_000)
+    setNotificationScope("user-1")
+    setVisibleThread("g1", "agent-1")
+    const requestedAt = Date.now()
+    // Same millisecond as the request: it may not be in that list.
+    upsertNotification(serverEntry({ id: "srv:n5", serverId: "n5" }))
+    // A finished turn for the thread on screen takes the witnessed path.
+    upsertNotification(
+      serverEntry({
+        id: "srv:t1",
+        serverId: "t1",
+        serverKind: "turn_completed",
+        threadKey: "g1:agent-1",
+      })
+    )
+    replaceServerNotifications([serverEntry()], { requestedAt })
+    const ids = notificationList().map((entry) => entry.id)
+    expect(ids).toContain("srv:n5")
+    expect(ids).toContain("srv:t1")
+    vi.useRealTimers()
+  })
+
+  it("keeps a socket row that arrived after an in-flight list left", () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(1_000)
+    setNotificationScope("user-1")
+    const requestedAt = Date.now()
+    vi.setSystemTime(2_000)
+    upsertNotification(serverEntry({ id: "srv:n9", serverId: "n9" }))
+    replaceServerNotifications([serverEntry()], { requestedAt })
+    expect(notificationList().map((entry) => entry.id)).toContain("srv:n9")
+
+    // Once a later list includes it, it converges like any other row.
+    replaceServerNotifications(
+      [serverEntry(), serverEntry({ id: "srv:n9", serverId: "n9" })],
+      { requestedAt: Date.now() }
+    )
+    replaceServerNotifications([serverEntry()], { requestedAt: Date.now() })
+    expect(notificationList().map((entry) => entry.id)).not.toContain("srv:n9")
+    vi.useRealTimers()
   })
 
   it("a row the server already marked read does not light the badge", () => {
@@ -661,32 +785,6 @@ describe("Personal Main under the server's canonical graph id", () => {
       graphId: "user_memories_user-2",
       sessionId: "main",
     })
-  })
-
-  it('a Main summary opens Main, which the client scopes as ""', () => {
-    setNotificationScope("user-1")
-    ingestSocketNotification(
-      {
-        type: "compaction.status",
-        graphID: "user_memories_user-1",
-        agentID: "main",
-        status: "completed",
-        data: {
-          sessionID: "main",
-          status: "completed",
-          compactionID: 3,
-          foldedPairs: 4,
-          compactedState: { summary: "Folded." },
-        },
-      },
-      { userId: "user-1" }
-    )
-    expect(notificationList()[0]).toEqual(
-      expect.objectContaining({
-        threadKey: ":main",
-        thread: { graphId: "", sessionId: "main" },
-      })
-    )
   })
 
   it("the inbox refresh re-keys a frame that arrived before the uid", () => {

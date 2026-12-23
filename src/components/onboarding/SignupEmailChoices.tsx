@@ -1,15 +1,23 @@
-import type { SignupEmailChoices as Choices } from "@/hooks/useTermsOfService"
+import type { SignupEmailChoices as Choices } from "@/api/termsOfServicePolicy"
 import { T } from "@/i18n"
 
 /**
  * The signup email notice a person is shown. v3 (DITTO-1761) replaced the
  * separate newsletter and product-updates boxes with one optional opt-in that
- * sets both topics; the backend refuses a v3 choice that splits them, and
+ * sets both topics; the backend refuses a one-box choice that splits them, and
  * still accepts v2 from native builds that bundle the older web app.
+ *
+ * This component shows v3. The chat consent card shows v4, the same terms in
+ * its own shorter, first-person wording (DITTO-2776), so it records
+ * SIGNUP_EMAIL_CARD_NOTICE_VERSION instead. Each surface records the notice
+ * it actually showed.
  */
 export const SIGNUP_EMAIL_NOTICE_VERSION = "signup-email-2026-11-04-v3"
-export const initialSignupEmailChoices = (): Choices => ({
-  noticeVersion: SIGNUP_EMAIL_NOTICE_VERSION,
+export const SIGNUP_EMAIL_CARD_NOTICE_VERSION = "signup-email-2026-11-18-v4"
+export const initialSignupEmailChoices = (
+  noticeVersion: string = SIGNUP_EMAIL_NOTICE_VERSION
+): Choices => ({
+  noticeVersion,
   onboarding: true,
   newsletter: false,
   productUpdates: false,
@@ -17,8 +25,13 @@ export const initialSignupEmailChoices = (): Choices => ({
 
 export default function SignupEmailChoices(props: {
   value: Choices
-  onChange: (value: Choices) => void
+  onChange?: (value: Choices) => void
   disabled?: boolean
+  /**
+   * Posts the opt-in as `<name>=yes` from a native form, for the auth site's
+   * server-rendered consent step, which is never hydrated (DITTO-2792).
+   */
+  name?: string
 }) {
   return (
     <>
@@ -38,11 +51,13 @@ export default function SignupEmailChoices(props: {
         <label class="flex min-h-11 cursor-pointer items-start gap-3 py-2 text-sm leading-6">
           <input
             type="checkbox"
+            name={props.name}
+            value={props.name ? "yes" : undefined}
             class="mt-1 h-4 w-4 shrink-0 accent-primary"
             checked={props.value.newsletter && props.value.productUpdates}
             onChange={(event) => {
               const checked = event.currentTarget.checked
-              props.onChange({
+              props.onChange?.({
                 ...props.value,
                 newsletter: checked,
                 productUpdates: checked,

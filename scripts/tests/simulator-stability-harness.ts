@@ -9,6 +9,7 @@
  *   SIMULATOR_URL=http://127.0.0.1:3001/ bun scripts/tests/simulator-stability-harness.ts
  */
 import { chromium, type Locator, type Page } from "playwright"
+import { readComposerValue } from "./composerLocator"
 import { runConnectorSendRecovery } from "./simulator-connector-send-recovery"
 import {
   agentChatScenarios,
@@ -563,19 +564,19 @@ async function installStabilityProbe(page: Page) {
     let composerFocusCalls = 0
     let composerFocusEvents = 0
     let composerBlurEvents = 0
-    const originalFocus = HTMLTextAreaElement.prototype.focus
+    const originalFocus = HTMLElement.prototype.focus
 
     const isComposerTextarea = (element: Element | null) =>
-      element instanceof HTMLTextAreaElement &&
-      element.matches("textarea[data-testid='chat-composer-textarea']")
+      element instanceof HTMLElement &&
+      element.matches("[data-testid='chat-composer-textarea']")
     const containsComposerTextarea = (node: Node) =>
       node.nodeType === Node.ELEMENT_NODE &&
       (isComposerTextarea(node as Element) ||
         !!(node as Element).querySelector?.(
-          "textarea[data-testid='chat-composer-textarea']"
+          "[data-testid='chat-composer-textarea']"
         ))
 
-    HTMLTextAreaElement.prototype.focus = function focusWithProbe(...args) {
+    HTMLElement.prototype.focus = function focusWithProbe(...args) {
       if (isComposerTextarea(this)) {
         composerFocusCalls += 1
       }
@@ -704,7 +705,7 @@ async function installStabilityProbe(page: Page) {
         mainContentRemovalEvents = []
       },
       restoreFocus: () => {
-        HTMLTextAreaElement.prototype.focus = originalFocus
+        HTMLElement.prototype.focus = originalFocus
         document.removeEventListener("focusin", onFocusIn, true)
         document.removeEventListener("focusout", onFocusOut, true)
       },
@@ -861,10 +862,12 @@ async function runSettingsAppsGoogleToggleStability(page: Page) {
   const googleDialog = page.locator('[data-slot="dialog-content"]').filter({
     has: page.locator('[role="group"][aria-label="Toggle Gmail"]'),
   })
-  await googleDialog.getByText("maya@omniaura.ai", { exact: true }).waitFor({
-    state: "visible",
-    timeout: 30_000,
-  })
+  await googleDialog
+    .getByText("maya@northstar.example", { exact: true })
+    .waitFor({
+      state: "visible",
+      timeout: 30_000,
+    })
   if ((await googleDialog.getAttribute("role")) !== "dialog") {
     throw new Error("Google Workspace Manage surface is missing role=dialog")
   }
@@ -2651,7 +2654,7 @@ async function runRepoMentionFocusStability(page: Page) {
   await textarea.pressSequentially("ditto", { delay: 180 })
 
   const [value, textareaFocused, snapshot] = await Promise.all([
-    textarea.inputValue(),
+    readComposerValue(textarea),
     textarea.evaluate((element) => document.activeElement === element),
     stabilitySnapshot(page),
   ])
@@ -2826,7 +2829,7 @@ async function runMobileTemporaryChatDraftIsolation(page: Page) {
     state: "visible",
     timeout: 30_000,
   })
-  if ((await textarea.inputValue()) !== "") {
+  if ((await readComposerValue(textarea)) !== "") {
     throw new Error("Temporary Chats inherited the private chat draft")
   }
 
@@ -2864,7 +2867,7 @@ async function runMobileTemporaryChatDraftIsolation(page: Page) {
     await contacts.locator(`[data-chat-thread-id="${threadId}"]`).click()
   }
   await textarea.waitFor({ state: "visible", timeout: 30_000 })
-  const restoredChatDraft = await textarea.inputValue()
+  const restoredChatDraft = await readComposerValue(textarea)
   if (restoredChatDraft !== "private chat draft") {
     throw new Error(
       `Chats restored ${JSON.stringify(restoredChatDraft)} instead of the existing draft`
@@ -2877,7 +2880,7 @@ async function runMobileTemporaryChatDraftIsolation(page: Page) {
     timeout: 30_000,
   })
   if (
-    (await textarea.inputValue()) !== "private chat draft" ||
+    (await readComposerValue(textarea)) !== "private chat draft" ||
     (await page.evaluate(
       () => window.__dittoSimulator!.activeChat().threadId
     )) !== threadId
@@ -2885,7 +2888,7 @@ async function runMobileTemporaryChatDraftIsolation(page: Page) {
     throw new Error("Back-to-owner changed the underlying chat or draft")
   await closeMobileAppMenu(page)
   await textarea.waitFor({ state: "visible", timeout: 30_000 })
-  const restoredAfterDirectory = await textarea.inputValue()
+  const restoredAfterDirectory = await readComposerValue(textarea)
   if (restoredAfterDirectory !== "private chat draft") {
     throw new Error(
       `Reopened chat restored ${JSON.stringify(restoredAfterDirectory)} instead of the existing draft`
@@ -2897,7 +2900,7 @@ async function runMobileTemporaryChatDraftIsolation(page: Page) {
     state: "visible",
     timeout: 30_000,
   })
-  const restoredSearchQuery = await textarea.inputValue()
+  const restoredSearchQuery = await readComposerValue(textarea)
   if (restoredSearchQuery !== "ux-leak-test") {
     throw new Error(
       `Temporary Chats restored ${JSON.stringify(restoredSearchQuery)} instead of its own draft`
@@ -3038,9 +3041,7 @@ const MOBILE_SETTINGS_LAYOUT_TABS: MobileSettingsTab[] = [
 ]
 
 async function openMobileSettingsLayoutTab(page: Page, tab: MobileSettingsTab) {
-  // Settings is the drawer's footer gear, and holds what used to be Customize
-  // (DITTO-2472), so every tab is one picker choice away. While Settings is
-  // open that gear reads "Exit settings", so an open Settings uses its picker.
+  // Open Settings through the account menu once, then use its section picker.
   const settingsOpen = await page
     .locator('[data-main-surface="settings"], [data-main-surface="account"]')
     .filter({ visible: true })
@@ -3048,7 +3049,8 @@ async function openMobileSettingsLayoutTab(page: Page, tab: MobileSettingsTab) {
   if (!settingsOpen) {
     await openMobileAppMenu(page)
     const menu = page.getByRole("dialog", { name: "App menu", exact: true })
-    await menu.getByRole("button", { name: "Settings", exact: true }).click()
+    await menu.getByRole("button", { name: /^Account menu for/ }).click()
+    await page.getByRole("menuitem", { name: "Settings", exact: true }).click()
     await menu.waitFor({
       state: "detached",
       timeout: 30_000,
@@ -3244,7 +3246,7 @@ async function runMobileSettingsResponsiveLayout(
     }
   }
 
-  const firstSnapshot = snapshots.companies!
+  const firstSnapshot = snapshots[MOBILE_SETTINGS_LAYOUT_TABS[0]!.id]!
 
   const stability = await stabilitySnapshot(page)
   if (stability.mainContentRemovals > 0) {
@@ -3458,8 +3460,7 @@ async function openSimulatorConnectorThread(page: Page) {
   await dismissBlockingOverlays(page)
   const composer = page.locator("[data-testid=connector-composer] textarea")
   if (await composer.isVisible().catch(() => false)) return
-  // Messaging apps left the agent list for the launcher (DITTO-1753):
-  // "Apps, code and tools" -> Telegram drills the pane into Telegram's chats.
+  // The Telegram tile drills the pane into Telegram's chats.
   // On a narrow layout the pane is the App menu drawer, which stays open on
   // an app choice so the drilled-in chat list is right there; only picking
   // the chat closes it.
@@ -3477,11 +3478,9 @@ async function openSimulatorConnectorThread(page: Page) {
     .first()
   if (!(await thread.isVisible().catch(() => false))) {
     await pane()
-      .getByRole("button", { name: /^Apps, code and tools/ })
-      .filter({ visible: true })
+      .locator('button[data-app-key="provider:telegram"]')
       .first()
       .click()
-    await page.getByRole("menuitem", { name: /^Telegram\b/ }).click()
     await thread.waitFor({ state: "visible", timeout: 30_000 })
   }
   await thread.click()
@@ -4029,7 +4028,7 @@ async function runConnectorMessageParity(page: Page) {
   await picker.waitFor({ state: "visible", timeout: 10_000 })
   await page.keyboard.press("Enter")
   await page.waitForTimeout(400)
-  const draft = await field.inputValue()
+  const draft = await readComposerValue(field)
   if (!draft.startsWith("hey @")) {
     throw new Error(`draft after completing a mention = ${draft}`)
   }

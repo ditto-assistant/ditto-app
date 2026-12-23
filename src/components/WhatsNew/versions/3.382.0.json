@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep browser sign-in prompts in context",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Handle passkeys in the active browser session",
+          "description": "Passkey prompts are now tied to the browser window that started the sign-in, so choices stay with the right session. Ditto Desktop also supports manual sign-in prompts and cancels requests that are no longer active."
+        }
+      ]
+    }
+  ]
+}

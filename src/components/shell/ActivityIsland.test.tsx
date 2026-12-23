@@ -14,13 +14,12 @@ const ActivityIsland = () => (
   </>
 )
 import {
+  notificationsPopoverOpen,
   resetNotificationsForTest,
   upsertNotification,
-  notificationsPopoverOpen,
 } from "../notifications/notificationList"
 
 const mocks = vi.hoisted(() => ({
-  flags: { gen_ui: true, notifications: false } as Record<string, boolean>,
   count: vi.fn(() => 0),
   requestAgentTasks: vi.fn(),
   runtime: "web" as "web" | "native-ios",
@@ -32,7 +31,8 @@ vi.mock("@/hooks/useAgentJobs", () => ({
 }))
 
 vi.mock("@/hooks/useFeatures", () => ({
-  useFeature: (key: string) => () => mocks.flags[key] ?? false,
+  useFeature: () => () => false,
+  useCachedFeature: () => () => false,
 }))
 
 vi.mock("@/hooks/useWorkspaceDirectory", () => ({
@@ -61,7 +61,6 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
 
 afterEach(() => {
   resetNotificationsForTest()
-  mocks.flags = { gen_ui: true, notifications: false }
   mocks.count.mockReturnValue(0)
   mocks.requestAgentTasks.mockClear()
   mocks.runtime = "web"
@@ -107,7 +106,8 @@ describe("ActivityIsland", () => {
     await fireEvent.click(bell)
     flush()
     expect(notificationsPopoverOpen()).toBe(true)
-    expect(screen.getByText("You're all caught up")).toBeInTheDocument()
+    // The drawer's body follows its frame by one task (DITTO-2802).
+    expect(await screen.findByText("You're all caught up")).toBeInTheDocument()
 
     await fireEvent.click(bell)
     flush()
@@ -132,7 +132,7 @@ describe("ActivityIsland", () => {
 
     await fireEvent.click(bell)
     flush()
-    expect(screen.getByText("Nightly digest")).toBeInTheDocument()
+    expect(await screen.findByText("Nightly digest")).toBeInTheDocument()
     expect(screen.getByText("Task completed")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "View all" })).toBeInTheDocument()
   })
@@ -192,14 +192,7 @@ describe("ActivityIsland", () => {
     expect(notificationsPopoverOpen()).toBe(true)
   })
 
-  it("renders no bell when both flags are off", () => {
-    mocks.flags = { gen_ui: false, notifications: false }
-    const { container } = render(() => <ActivityIsland />)
-    expect(container.querySelector("button")).toBeNull()
-  })
-
-  it("shows the bell for a notifications-only user", () => {
-    mocks.flags = { gen_ui: false, notifications: true }
+  it("shows the bell with an empty feature map (gen_ui and notifications are retired)", () => {
     render(() => <ActivityIsland />)
     expect(
       screen.getByRole("button", { name: "Notifications" })
@@ -305,10 +298,46 @@ describe("ActivityIsland", () => {
       screen.getByRole("button", { name: "Notifications, 1 unread" })
     )
     flush()
-    expect(screen.getByText("Friend request")).toBeInTheDocument()
+    expect(await screen.findByText("Friend request")).toBeInTheDocument()
     expect(container.querySelector(".v2-island-notification")).toBeNull()
     expect(
       document.querySelectorAll("#header-notifications-drawer")
     ).toHaveLength(1)
+  })
+
+  it("reopens with the list already there instead of loading it again", async () => {
+    upsertNotification({
+      id: "kept",
+      kind: "friend",
+      title: "Friend request",
+      body: "Ada sent a request",
+      timestamp: Date.now(),
+    })
+    flush()
+    render(() => <ActivityIsland />)
+    const bell = screen.getByRole("button", { name: "Notifications, 1 unread" })
+    await fireEvent.click(bell)
+    flush()
+    expect(await screen.findByText("Friend request")).toBeInTheDocument()
+
+    await fireEvent.keyDown(document, { key: "Escape" })
+    flush()
+    expect(notificationsPopoverOpen()).toBe(false)
+    const drawer = document.getElementById("header-notifications-drawer")
+    // Closed: hidden and inert, but the body stays mounted.
+    expect(drawer).toHaveAttribute("data-active", "false")
+    expect(drawer).toHaveAttribute("inert")
+    expect(drawer?.querySelector(".notifications-list")).not.toBeNull()
+    expect(screen.queryByText("Loading notifications…")).toBeNull()
+
+    await fireEvent.click(bell)
+    flush()
+    // Same flush as the click: no task, no placeholder.
+    expect(drawer).toHaveAttribute("data-active", "true")
+    expect(screen.queryByText("Loading notifications…")).toBeNull()
+    expect(screen.getByText("Friend request")).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: "Mark all read" })
+    ).toBeInTheDocument()
   })
 })

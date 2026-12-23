@@ -72,6 +72,7 @@ beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
 })
 afterEach(() => {
+  vi.useRealTimers()
   cleanup()
   client.clear()
   vi.unstubAllEnvs()
@@ -111,6 +112,7 @@ function mount(path: string, launchTap = false) {
         <button onClick={() => surface.openSettings("preferences")}>
           Appearance
         </button>
+        <button onClick={() => surface.openSettings("general")}>Account</button>
         <button onClick={() => surface.returnFromSettings()}>
           Back from Settings
         </button>
@@ -303,9 +305,8 @@ describe("Settings is one history entry", () => {
   it("a pop that never lands waits for a pending leave guard before writing", async () => {
     await openChatThenSettingsPages()
     const go = vi.spyOn(window.history, "go").mockImplementation(() => {})
-    const { registerSurfaceLeaveGuard } = await import(
-      "@/lib/surfaceLeaveGuard"
-    )
+    const { registerSurfaceLeaveGuard } =
+      await import("@/lib/surfaceLeaveGuard")
     let approve!: (value: boolean) => void
     const decision = new Promise<boolean>((done) => {
       approve = done
@@ -338,9 +339,8 @@ describe("Settings is one history entry", () => {
   it("a pending pop out of Settings does not skip the leave guard for other navigation", async () => {
     await openChatThenSettingsPages()
     const go = vi.spyOn(window.history, "go").mockImplementation(() => {})
-    const { registerSurfaceLeaveGuard } = await import(
-      "@/lib/surfaceLeaveGuard"
-    )
+    const { registerSurfaceLeaveGuard } =
+      await import("@/lib/surfaceLeaveGuard")
     const asked = vi.fn(async () => true)
     let unregister: (() => void) | undefined
     try {
@@ -446,6 +446,22 @@ describe("Settings is one history entry", () => {
     await waitFor(() => expect(mainSurface()).toBe("chat"))
     expect(window.location.pathname).toBe("/chat/demo-thread")
   })
+
+  it("keeps Account on /settings/account and General on /settings/preferences (DITTO-2859)", async () => {
+    mount("/settings/account")
+    await waitFor(() => expect(mainSurface()).toBe("settings"))
+    expect(window.location.pathname).toBe("/settings/account")
+
+    fireEvent.click(screen.getByText("Appearance"))
+    await waitFor(() =>
+      expect(window.location.pathname).toBe("/settings/preferences")
+    )
+
+    fireEvent.click(screen.getByText("Account"))
+    await waitFor(() =>
+      expect(window.location.pathname).toBe("/settings/account")
+    )
+  })
 })
 
 it("lets a tapped web push route a cold launch and keeps the tap out of the URL", async () => {
@@ -453,6 +469,7 @@ it("lets a tapped web push route a cold launch and keeps the tap out of the URL"
   // In the app the tap routes on mount, before auth settles and the startup
   // path is hydrated; that hydration must not put the launch surface back.
   authLoading.set(true)
+  vi.useFakeTimers({ shouldAdvanceTime: true })
   mount(
     `/?${WEB_PUSH_CLICK_PARAM}=${encodeURIComponent(JSON.stringify(tap))}`,
     true
@@ -463,7 +480,8 @@ it("lets a tapped web push route a cold launch and keeps the tap out of the URL"
   await waitFor(() => expect(window.location.pathname).toBe("/friends"))
   expect(mainSurface()).toBe("friends")
   // Neither the launch view nor a later reflection puts the tap back.
-  await new Promise((resolve) => setTimeout(resolve, 50))
+  await vi.runOnlyPendingTimersAsync()
+  vi.useRealTimers()
   expect(window.location.search).toBe("")
   expect(mainSurface()).toBe("friends")
 })
@@ -623,6 +641,21 @@ it("gives the embedded Memory folder a stable URL and restores its graph subview
   await waitFor(() => expect(window.location.pathname).toBe("/files/memories"))
   window.history.back()
   await waitFor(() => expect(filesMemoryView()).toBe("graph"))
+})
+
+it("opens another Space's graph map in one click from the Memories list (DITTO-4176)", async () => {
+  mount("/files/memories?graph=team-a")
+  await waitFor(() => expect(mainSurface()).toBe("files"))
+  expect(filesMemoryView()).toBe("list")
+  // MemoryGraphFiles.openGraph: switch Space, then open the map.
+  setActiveGraphAlias("team-b")
+  setFilesMemoryView("graph")
+  await waitFor(() => expect(activeGraphAlias()).toBe("team-b"))
+  await waitFor(() => expect(window.location.pathname).toBe("/files/graph"))
+  expect(filesMemoryView()).toBe("graph")
+  expect(new URLSearchParams(window.location.search).get("graph")).toBe(
+    "team-b"
+  )
 })
 
 it("hydrates an approved incoming link without asking the editor twice", async () => {

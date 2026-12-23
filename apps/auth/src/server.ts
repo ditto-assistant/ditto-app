@@ -4,7 +4,14 @@ import type { ConsentRequest } from "@/api/appGrants"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { FeaturesResponse } from "@/api/features"
 import type { ConsentContext, ConsentProfile } from "@/api/oauth"
-import type { AuthPageData, AuthPublicError, AuthSession } from "./contracts"
+import type {
+  AuthDeviceContext,
+  AuthDevicePage,
+  AuthLoginContext,
+  AuthPageData,
+  AuthPublicError,
+  AuthSession,
+} from "./contracts"
 
 const PREVIEW_API = /^(pr|be|br)-([1-9][0-9]*)-api\.heyditto\.ai$/
 const STAGING_API = /^staging-api(?:-([1-9][0-9]*))?\.heyditto\.ai$/
@@ -214,7 +221,7 @@ function applySetCookies(
 }
 
 const API_ROUTES = [
-  /^\/api\/v5\/auth\/session(?:\/switch)?$/,
+  /^\/api\/v5\/auth\/session(?:\/(?:switch|handoff))?$/,
   /^\/api\/v2\/oauth\/consent-context$/,
   /^\/api\/v5\/consent-profile\/[^/]+$/,
   /^\/api\/v5\/chat-agents$/,
@@ -222,13 +229,40 @@ const API_ROUTES = [
   /^\/api\/v5\/consent-requests\/[^/]+(?:\/approve|\/decline)?$/,
   /^\/api\/v2\/oauth\/(?:authorize|deny)$/,
   /^\/api\/v2\/mcp\/device-verify$/,
+  // The heyditto CLI device sign-in reads what the CLI asked for (DITTO-3976).
+  /^\/api\/v2\/mcp\/device-code\/[^/]+$/,
   /^\/api\/v2\/users(?:\/[^/]+)?$/,
+  // The Terms + AI processing step (DITTO-2792): read the current Terms and
+  // what the account has agreed to, then record its agreement.
+  /^\/api\/v2\/terms-of-service(?:\/accept)?$/,
+  /^\/api\/v2\/users\/[^/]+\/tos-status$/,
+  /^\/api\/v5\/user-acknowledgements$/,
+  // Public company invite link metadata lookup for contextual sign-in copy.
+  /^\/api\/v5\/company-invite-links\/[^/]+$/,
 ]
 
 export interface AuthAPIResult<T> {
   status: number
   data: T | null
   referenceId?: string
+  /**
+   * A refusal's machine fields (go-kit errs `code` and `action`). Copy is
+   * chosen from these, never from the backend's message, which is not read.
+   */
+  code?: string
+  action?: string
+}
+
+const MACHINE_FIELD = /^[a-z0-9_]{1,64}$/
+
+function machineField(raw: unknown, name: "code" | "action") {
+  const value =
+    raw && typeof raw === "object" && name in raw
+      ? (raw as Record<string, unknown>)[name]
+      : undefined
+  return typeof value === "string" && MACHINE_FIELD.test(value)
+    ? value
+    : undefined
 }
 
 /** Internal allowlisted API calls only; this is deliberately not an HTTP proxy. */
@@ -290,6 +324,12 @@ export async function authAPI<T>(
     status: response.status,
     data: response.ok ? (raw as T) : null,
     referenceId: ref && /^[A-Za-z0-9_-]{1,160}$/.test(ref) ? ref : undefined,
+    ...(response.ok
+      ? {}
+      : {
+          code: machineField(raw, "code"),
+          action: machineField(raw, "action"),
+        }),
   }
 }
 
@@ -306,6 +346,109 @@ export async function readAuthSession(
   }
 }
 
+export function parseDesktopSignInParams(
+  params: URLSearchParams
+): { port: number; state: string; pairingCode: string } | null {
+  const port = Number(params.get("port"))
+  const state = params.get("state") ?? ""
+  const pairingCode = params.get("code") ?? ""
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) return null
+  if (!/^[A-Za-z0-9_-]{32,128}$/.test(state)) return null
+  if (!/^\d{6}$/.test(pairingCode)) return null
+  return { port, state, pairingCode }
+}
+
+/** A device code as the CLI prints it (`ABCD-1234`), or null. */
+export function normalizeDeviceUserCode(value: unknown): string | null {
+  if (typeof value !== "string" || value.length > 32) return null
+  const cleaned = value.toUpperCase().replace(/[^A-Z0-9]/g, "")
+  return cleaned.length === 8
+    ? `${cleaned.slice(0, 4)}-${cleaned.slice(4)}`
+    : null
+}
+
+/**
+ * Intents the auth site approves: the heyditto CLI's sign-in, with or without
+ * provider-key access. Claude Code, Codex and MCP links stay in the app.
+ */
+const CLI_DEVICE_INTENTS = new Set(["", "login", "keys", "cli"])
+
+export function isCLIDeviceIntent(intent: string | null | undefined): boolean {
+  return CLI_DEVICE_INTENTS.has((intent ?? "").trim().toLowerCase())
+}
+
+/** The same device link on the app, for the intents the app approves. */
+export function appDeviceURL(config: AuthServerConfig, search: string): string {
+  return appReturnURL(config, "/device" + search)
+}
+
+const deviceContextSchema = z.object({
+  user_code: z.string(),
+  status: z.enum(["pending", "approved", "denied", "expired"]),
+  intent: z.string().default("login"),
+  client: z.string().default(""),
+  client_version: z.string().default(""),
+  hostname: z.string().default(""),
+  client_unverified: z.boolean().optional(),
+  network_mismatch: z.boolean().optional(),
+  permissions: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(128),
+        group: z.string().min(1).max(64).optional(),
+        group_title: z.string().max(120).optional(),
+        title: z.string().max(200),
+        description: z.string().max(1000).default(""),
+        risk: z.enum(["standard", "sensitive", "high"]).optional(),
+      })
+    )
+    .max(128)
+    .nullish(),
+})
+
+/** Read what the CLI asked for. Only the fields this page shows are kept. */
+export async function loadDevicePage(
+  context: AuthRequestContext,
+  params: URLSearchParams,
+  session: AuthSession | null
+): Promise<AuthDevicePage> {
+  const userCode = normalizeDeviceUserCode(params.get("code"))
+  if (!userCode) return { userCode: "", context: null, lookup: "invalid" }
+  if (!session?.canAccess) return { userCode, context: null, lookup: "ok" }
+  const result = await authAPI<unknown>(
+    context,
+    `/api/v2/mcp/device-code/${encodeURIComponent(userCode)}`
+  ).catch((error: unknown) => {
+    console.error("Reading the device code failed", { error })
+    return { status: 503, data: null }
+  })
+  if (result.status === 404 || result.status === 410)
+    return { userCode, context: null, lookup: "not_found" }
+  const parsed = deviceContextSchema.safeParse(result.data)
+  if (result.status >= 400 || !parsed.success)
+    return { userCode, context: null, lookup: "unavailable" }
+  const data = parsed.data
+  const device: AuthDeviceContext = {
+    userCode: data.user_code,
+    status: data.status,
+    intent: data.intent.trim().toLowerCase() || "login",
+    client: data.client,
+    clientVersion: data.client_version,
+    hostname: data.hostname,
+    clientUnverified: data.client_unverified === true,
+    networkMismatch: data.network_mismatch === true,
+    permissions: (data.permissions ?? []).map((entry) => ({
+      id: entry.id,
+      ...(entry.group ? { group: entry.group } : {}),
+      ...(entry.group_title ? { groupTitle: entry.group_title } : {}),
+      title: entry.title,
+      description: entry.description,
+      ...(entry.risk ? { risk: entry.risk } : {}),
+    })),
+  }
+  return { userCode, context: device, lookup: "ok" }
+}
+
 /** Only local auth/consent routes can be a continuation; never an arbitrary URL. */
 export function safeReturnTo(value: unknown): string {
   if (
@@ -320,13 +463,158 @@ export function safeReturnTo(value: unknown): string {
       return "/"
     if (
       url.pathname === "/oauth/consent" ||
-      /^\/apps\/consent\/[A-Za-z0-9_-]+$/.test(url.pathname)
+      /^\/apps\/consent\/[A-Za-z0-9_-]+$/.test(url.pathname) ||
+      (url.pathname === "/desktop-sign-in" &&
+        parseDesktopSignInParams(url.searchParams) !== null) ||
+      url.pathname === "/device"
     )
       return url.pathname + url.search
     return "/"
   } catch {
     return "/"
   }
+}
+
+/**
+ * Validates a relative path on `context.config.appURL` for returning the user
+ * to the Ditto app after signing in on `auth.heyditto.ai`.
+ * Never accepts external origins, protocol-relative paths, or auth loops.
+ */
+export function safeAppReturn(value: unknown): string | null {
+  if (
+    typeof value !== "string" ||
+    !value ||
+    value.length > 4096 ||
+    !value.startsWith("/") ||
+    value.startsWith("//") ||
+    /[\r\n\t\\]/.test(value)
+  ) {
+    return null
+  }
+  try {
+    const url = new URL(value, "https://app.invalid")
+    if (url.origin !== "https://app.invalid" || url.pathname.startsWith("//")) {
+      return null
+    }
+    if (url.pathname === "/login" || url.pathname === "/signup") {
+      return "/"
+    }
+    return `${url.pathname}${url.search}${url.hash}`
+  } catch {
+    return null
+  }
+}
+
+export function appReturnURL(
+  config: AuthServerConfig,
+  appReturn: string
+): string {
+  return new URL(appReturn, config.appURL).href
+}
+
+// Pure URL parsers (kept out of `@/lib/deviceFunnel` / `@/lib/onboardingIntent`
+// so the SSR server bundle never pulls in `@/lib/firebase`).
+const DEVICE_INTENTS = new Set([
+  "claude",
+  "codex",
+  "cli",
+  "mcp_link",
+  "mcp_inbox_recovery",
+])
+
+function deviceFunnelIntent(destination: string): string | undefined {
+  if (!destination) return undefined
+  let path = destination
+  try {
+    path = decodeURIComponent(destination)
+  } catch {
+    /* keep raw */
+  }
+  if (!path.startsWith("/device")) return undefined
+  const queryStart = path.indexOf("?")
+  const params = new URLSearchParams(
+    queryStart >= 0 ? path.slice(queryStart + 1) : ""
+  )
+  const raw = params.get("intent")?.trim().toLowerCase() ?? ""
+  return DEVICE_INTENTS.has(raw) ? raw : undefined
+}
+
+function deviceFunnelLabel(destination: string): string {
+  switch (deviceFunnelIntent(destination)) {
+    case undefined:
+    case "mcp_link":
+    case "mcp_inbox_recovery":
+      return ""
+    case "claude":
+      return "Claude Code"
+    case "codex":
+      return "Codex"
+    default:
+      return "the Ditto CLI"
+  }
+}
+
+function isGoogleDocsNotionDestination(destination: string): boolean {
+  try {
+    const url = new URL(destination, "https://app.heyditto.ai")
+    return (
+      url.origin === "https://app.heyditto.ai" &&
+      url.pathname === "/onboarding" &&
+      url.searchParams.get("template") === "google-docs-notion"
+    )
+  } catch {
+    return false
+  }
+}
+
+async function resolveLoginContext(
+  context: AuthRequestContext,
+  pathname: string,
+  appReturn: string | null
+): Promise<AuthLoginContext | undefined> {
+  if (appReturn) {
+    const inviteMatch = /^\/companies\/join\/([^/?#]+)/.exec(appReturn)
+    if (inviteMatch?.[1]) {
+      let token = inviteMatch[1]
+      try {
+        token = decodeURIComponent(token)
+      } catch {
+        // Keep raw token if malformed percent-encoding.
+      }
+      if (token && !token.includes("/")) {
+        const info = await authAPI<{
+          companyName?: string
+          companySlug?: string
+        }>(
+          context,
+          `/api/v5/company-invite-links/${encodeURIComponent(token)}`
+        ).catch(() => ({ status: 503, data: null }))
+        const companyName =
+          info.data?.companyName?.trim() ||
+          (info.data?.companySlug?.trim()
+            ? `@${info.data.companySlug.trim()}`
+            : "")
+        if (companyName) {
+          return { kind: "company_invite", companyName }
+        }
+      }
+    }
+    if (deviceFunnelIntent(appReturn) === "mcp_link") {
+      return { kind: "mcp_link" }
+    }
+    const cliLabel = deviceFunnelLabel(appReturn)
+    if (cliLabel) {
+      return { kind: "cli_connect", label: cliLabel }
+    }
+    if (isGoogleDocsNotionDestination(appReturn)) {
+      return { kind: "template_docs_notion" }
+    }
+    return pathname === "/signup" ? { kind: "signup" } : { kind: "app_signin" }
+  }
+  if (pathname === "/signup") {
+    return { kind: "signup" }
+  }
+  return undefined
 }
 
 export function publicError(
@@ -342,7 +630,8 @@ export function publicError(
 export async function loadAuthPage(
   context: AuthRequestContext,
   returnTo?: string,
-  session?: AuthSession | null
+  session?: AuthSession | null,
+  appReturnOverride?: string | null
 ): Promise<AuthPageData> {
   const url = new URL(context.request.url)
   const target =
@@ -353,9 +642,16 @@ export async function loadAuthPage(
             : url.pathname + url.search
         )
       : safeReturnTo(returnTo)
+  const appReturn =
+    target === "/"
+      ? appReturnOverride !== undefined
+        ? safeAppReturn(appReturnOverride)
+        : safeAppReturn(url.searchParams.get("appReturn"))
+      : null
   const page: AuthPageData = {
     path: url.pathname,
     returnTo: target,
+    ...(appReturn ? { appReturn } : {}),
     csrfToken: context.csrfToken,
     session: session === undefined ? await readAuthSession(context) : session,
     error: null,
@@ -378,6 +674,15 @@ export async function loadAuthPage(
       "resource",
     ])
       params[name] = consent.searchParams.get(name) || ""
+    const reportQuery = new URLSearchParams()
+    for (const field of ["required_connectors", "optional_connectors"]) {
+      const value = consent.searchParams.getAll(field).join(",")
+      if (value) {
+        params[field] = value
+        reportQuery.set(field, value)
+      }
+    }
+    const reportFields = reportQuery.toString()
     const clientID = params.client_id
     const urlClient = /^https?:\/\//i.test(clientID)
     // A client-metadata URL has a profile too: the name its own document
@@ -396,12 +701,22 @@ export async function loadAuthPage(
       clientID && !urlClient && page.session?.canAccess
         ? authAPI<ConsentContext>(
             context,
-            `/api/v2/oauth/consent-context?client_id=${encodeURIComponent(clientID)}`
+            `/api/v2/oauth/consent-context?client_id=${encodeURIComponent(clientID)}${reportFields ? "&" + reportFields : ""}`
           )
         : Promise.resolve({ status: 200, data: null })
-    const [profile, access] = await Promise.all([
+    // A metadata-URL client's context is read only for its chat apps; a
+    // failure there just hides them.
+    const chatContextPromise =
+      clientID && urlClient && page.session?.canAccess
+        ? authAPI<ConsentContext>(
+            context,
+            `/api/v2/oauth/consent-context?client_id=${encodeURIComponent(clientID)}`
+          ).catch(() => ({ status: 503, data: null }))
+        : Promise.resolve({ status: 200, data: null })
+    const [profile, access, urlChatContext] = await Promise.all([
       profilePromise,
       contextPromise,
+      chatContextPromise,
     ])
     const [agents, features] = page.session?.canAccess
       ? await Promise.all([
@@ -419,6 +734,11 @@ export async function loadAuthPage(
       params,
       profile: profile.data,
       context: access.data,
+      chatContext: urlClient
+        ? urlChatContext.status < 400
+          ? urlChatContext.data
+          : null
+        : access.data,
       agents: agents.data?.agents ?? [],
       features: features.data,
       contextFailed: access.status >= 400,
@@ -431,6 +751,23 @@ export async function loadAuthPage(
       `/api/v5/consent-requests/${encodeURIComponent(id)}`
     )
     page.appConsent = response.data?.consentRequest ?? null
+  } else if (consent.pathname === "/device") {
+    page.device = await loadDevicePage(
+      context,
+      consent.searchParams,
+      page.session
+    )
+    if (!page.session?.canAccess)
+      page.loginContext = { kind: "cli_connect", label: "the Ditto CLI" }
+  } else if (consent.pathname === "/desktop-sign-in") {
+    page.desktopSignIn =
+      parseDesktopSignInParams(consent.searchParams) ?? undefined
+  } else {
+    page.loginContext = await resolveLoginContext(
+      context,
+      url.pathname,
+      appReturn
+    )
   }
   return page
 }
@@ -514,14 +851,22 @@ export function authResponse(
   response.headers.set("X-Content-Type-Options", "nosniff")
   response.headers.set("X-Frame-Options", "DENY")
   // Browsers apply form-action to the complete redirect chain. OAuth's
-  // registered callback is deliberately cross-origin, including after retry.
-  const oauthPage = /^\/(?:oauth\/consent|auth\/oauth\/(?:approve|deny))$/.test(
-    new URL(context.request.url).pathname
-  )
+  // registered callback is deliberately cross-origin, including after retry;
+  // /auth/switch with appReturn redirects back to the paired Ditto app origin.
+  const pathname = new URL(context.request.url).pathname
+  const oauthPage =
+    /^\/(?:oauth\/consent|desktop-sign-in|auth\/(?:oauth\/(?:approve|deny|accept-terms)|desktop-sign-in\/confirm))$/.test(
+      pathname
+    )
+  const appOrigin = new URL(context.config.appURL).origin
+  const formAction = oauthPage
+    ? ""
+    : pathname === "/auth/switch"
+      ? `; form-action 'self' ${appOrigin}`
+      : "; form-action 'self'"
   response.headers.set(
     "Content-Security-Policy",
-    "frame-ancestors 'none'; base-uri 'none'" +
-      (oauthPage ? "" : "; form-action 'self'")
+    `frame-ancestors 'none'; base-uri 'none'${formAction}`
   )
   for (const cookie of context.setCookies)
     response.headers.append("Set-Cookie", cookie)

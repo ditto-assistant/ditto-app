@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More reliable connector chat",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Use @mentions without waiting on a stalled search",
+          "description": "Connector chat now handles mention suggestions more reliably and shows loading feedback while suggestions refresh, including when Ditto refreshes cached results."
+        }
+      ]
+    }
+  ]
+}

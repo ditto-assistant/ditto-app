@@ -1,7 +1,14 @@
 /** Native connector-chat rendering, composer, and Ditto ChatFeed handoff. */
 
-import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import {
+  fireEvent,
+  render as renderBare,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal, flush, onCleanup } from "solid-js"
+import type { JSX } from "@solidjs/web"
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import { TranslationProvider } from "solid-translate"
 import german from "@/locales/de.json"
@@ -15,8 +22,8 @@ import {
 } from "@/lib/connectorTyping"
 import ConnectorChatSurface, {
   ConnectorAttachmentView,
-  ConnectorChatSkeleton,
 } from "./ConnectorChatSurface"
+import { ConnectorChatSkeleton } from "./ConnectorChatSkeleton"
 
 const mocks = vi.hoisted(() => ({
   recorderCleanup: vi.fn(),
@@ -45,6 +52,8 @@ const mocks = vi.hoisted(() => ({
     customAllowed: false,
   },
   participants: [] as Array<Record<string, unknown>>,
+  participantsPending: false,
+  participantsFetching: false,
   participantsEnabled: undefined as (() => boolean) | undefined,
   connection: {
     id: "conn-1",
@@ -62,7 +71,6 @@ const mocks = vi.hoisted(() => ({
   messagesPending: false,
   messagesError: false,
   threadSending: false,
-  sendFlag: true,
   attachmentFetch: vi.fn(),
   setTyping: vi.fn(() => Promise.resolve({ ok: undefined })),
   threadOnSendSuccess: undefined as ((sent: any) => void) | undefined,
@@ -90,8 +98,7 @@ vi.mock("@/components/InlineVoiceRecorder", () => ({
 
 /**
  * The connector composer's drafts go through the SAME store as the Ditto
- * composer. Only solid-query's wiring is replaced here (the surface renders
- * without a QueryClientProvider); `@/lib/composerDrafts` itself is real, so
+ * composer. Only the draft hook's query wiring is replaced here; `@/lib/composerDrafts` itself is real, so
  * these tests exercise the actual keying, precedence and tombstone rules
  * rather than a stand-in for them. The hook's own query behaviour is covered
  * in src/hooks/useComposerDraft.test.tsx.
@@ -284,13 +291,20 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
   useConnectorParticipants: (_session: unknown, enabled: () => boolean) => {
     mocks.participantsEnabled = enabled
     return {
-      isSuccess: true,
-      isPending: false,
+      get isSuccess() {
+        return !mocks.participantsPending
+      },
+      get isPending() {
+        return mocks.participantsPending
+      },
+      get isFetching() {
+        return mocks.participantsFetching
+      },
       get dataUpdatedAt() {
-        return enabled() ? 1 : 0
+        return enabled() && !mocks.participantsPending ? 1 : 0
       },
       get data() {
-        return enabled() ? mocks.participants : []
+        return enabled() && !mocks.participantsPending ? mocks.participants : []
       },
     }
   },
@@ -301,9 +315,10 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
   useConnectorAutoSync: () => () => false,
 }))
 
+// chat_connectors / chat_connectors_send are retired; the surface reads no
+// flag itself, and children keep their other flags on.
 vi.mock("@/hooks/useFeatures", () => ({
-  useFeature: (flag: string) => () =>
-    flag === "chat_connectors_send" ? mocks.sendFlag : true,
+  useFeature: () => () => true,
 }))
 
 // The surface opens media in the app's viewer (a modal over the thread) rather
@@ -365,6 +380,17 @@ const field = () =>
 
 const composer = () => screen.getByTestId("connector-composer")
 
+// The surface reads the shared query cache (contact labels), as it does under
+// the app's root provider. Each render gets its own empty cache.
+const render = (ui: () => JSX.Element) => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  return renderBare(() => (
+    <QueryClientProvider client={client}>{ui()}</QueryClientProvider>
+  ))
+}
+
 const type = (value: string) => {
   fireEvent.input(field(), { target: { value } })
   flush()
@@ -399,6 +425,8 @@ beforeEach(() => {
   mocks.threadRefresh.mockClear()
   mocks.backfillWhatsAppThread.mockReset()
   mocks.backfillWhatsAppThread.mockResolvedValue({ ok: { imported: 0 } })
+  mocks.participantsPending = false
+  mocks.participantsFetching = false
   mocks.participants = [
     {
       id: "1",
@@ -426,7 +454,6 @@ beforeEach(() => {
     ok: new Blob(["photo"], { type: "image/jpeg" }),
   })
   mocks.connection.provider = "telegram"
-  mocks.sendFlag = true
   mocks.threadOnSendError = undefined
 })
 
@@ -1018,6 +1045,165 @@ describe("ConnectorChatSurface attachments", () => {
     revokeObjectURL.mockRestore()
   })
 
+  it("loads authenticated Telegram videos with IntersectionObserver and keeps them playing through transcript updates", async () => {
+    const observers: Array<{
+      cb: IntersectionObserverCallback
+      elements: Set<Element>
+      disconnected: boolean
+    }> = []
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        private state: (typeof observers)[number]
+        constructor(cb: IntersectionObserverCallback) {
+          this.state = { cb, elements: new Set(), disconnected: false }
+          observers.push(this.state)
+        }
+        observe(el: Element) {
+          this.state.elements.add(el)
+        }
+        unobserve(el: Element) {
+          this.state.elements.delete(el)
+        }
+        disconnect() {
+          this.state.disconnected = true
+          this.state.elements.clear()
+        }
+      }
+    )
+    onTestFinished(() => {
+      vi.unstubAllGlobals()
+    })
+
+    const createObjectURL = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:telegram-video")
+    const revokeObjectURL = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => {})
+    let resolveFetch!: (value: { ok: Blob }) => void
+    mocks.attachmentFetch.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveFetch = resolve
+        })
+    )
+
+    const videoURL =
+      "/api/v5/users/u/connector-threads/external:telegram-channel-1/messages/215060/attachments/0"
+    const [messages, setMessages] = createSignal<Record<string, unknown>[]>([
+      {
+        ...platformMessage,
+        id: "row-video-1",
+        messageId: "215060",
+        text: "",
+        attachments: [{ type: "video", name: "nerds-demo.mp4", url: videoURL }],
+      },
+    ])
+    mocks.messagesSource = messages
+    const currentSession = session()
+    const view = render(() => <ConnectorChatSurface session={currentSession} />)
+
+    // A transcript refresh before intersection must not tear down the observer
+    // and leave the video stuck on "Loading attachment…" with zero fetches.
+    setMessages([
+      {
+        ...platformMessage,
+        id: "row-video-1",
+        messageId: "215060",
+        text: "",
+        attachments: [{ type: "video", name: "nerds-demo.mp4", url: videoURL }],
+      },
+      {
+        ...platformMessage,
+        id: "row-text-2",
+        messageId: "215061",
+        text: "it's from the live app",
+        sentAt: "2026-10-01T12:01:00Z",
+        attachments: [],
+      },
+    ])
+    flush()
+
+    const active = observers.filter(
+      (o) => !o.disconnected && o.elements.size > 0
+    )
+    expect(active.length).toBeGreaterThan(0)
+    const target = [...active[active.length - 1].elements][0]
+    expect(target.classList.contains("is-video-loading")).toBe(true)
+
+    active[active.length - 1].cb(
+      [{ isIntersecting: true, target } as IntersectionObserverEntry],
+      {} as IntersectionObserver
+    )
+    flush()
+
+    await waitFor(() => expect(mocks.attachmentFetch).toHaveBeenCalledTimes(1))
+    const signal = mocks.attachmentFetch.mock.calls[0][1] as AbortSignal
+
+    // A reaction / new message arriving mid-download must not abort the video fetch.
+    setMessages([
+      {
+        ...platformMessage,
+        id: "row-video-1",
+        messageId: "215060",
+        text: "",
+        reactions: [{ emoji: "🔥", count: 1, reactedBySelf: false }],
+        attachments: [{ type: "video", name: "nerds-demo.mp4", url: videoURL }],
+      },
+      {
+        ...platformMessage,
+        id: "row-text-2",
+        messageId: "215061",
+        text: "it's from the live app",
+        sentAt: "2026-10-01T12:01:00Z",
+        attachments: [],
+      },
+    ])
+    flush()
+    expect(signal.aborted).toBe(false)
+    expect(mocks.attachmentFetch).toHaveBeenCalledTimes(1)
+
+    resolveFetch({ ok: new Blob(["mp4"], { type: "video/mp4" }) })
+    const video = await screen.findByLabelText("nerds-demo.mp4")
+    expect(video.tagName).toBe("VIDEO")
+    expect(video.getAttribute("src")).toBe("blob:telegram-video")
+    expect(video.hasAttribute("playsinline")).toBe(true)
+    expect(target.classList.contains("is-video-loading")).toBe(false)
+
+    // Another transcript update after playback is ready must not revoke the
+    // playing video's blob URL or reset it back to "Loading attachment…".
+    setMessages([
+      {
+        ...platformMessage,
+        id: "row-video-1",
+        messageId: "215060",
+        text: "",
+        reactions: [{ emoji: "🔥", count: 2, reactedBySelf: true }],
+        attachments: [{ type: "video", name: "nerds-demo.mp4", url: videoURL }],
+      },
+      {
+        ...platformMessage,
+        id: "row-text-2",
+        messageId: "215061",
+        text: "it's from the live app",
+        sentAt: "2026-10-01T12:01:00Z",
+        attachments: [],
+      },
+    ])
+    flush()
+    expect(revokeObjectURL).not.toHaveBeenCalled()
+    expect(mocks.attachmentFetch).toHaveBeenCalledTimes(1)
+    expect(screen.getByLabelText("nerds-demo.mp4").getAttribute("src")).toBe(
+      "blob:telegram-video"
+    )
+
+    view.unmount()
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:telegram-video")
+    createObjectURL.mockRestore()
+    revokeObjectURL.mockRestore()
+  })
+
   /**
    * What the Slack bug looked like: a chat app handed out an image URL that
    * only a browser carrying that app's own session can open, so the thread
@@ -1564,7 +1750,9 @@ describe("ConnectorChatSurface Ditto ChatFeed handoff", () => {
     const newer = mocks.threadSend.mock.calls[1][1].retryActionId
     await Promise.resolve()
     flush()
-    expect(field()).toHaveValue("Newer active send")
+    // The newer send emptied the box itself; the older receipt's queued
+    // cleanup must not raise a recovery banner over it.
+    expect(field()).toHaveValue("")
     expect(screen.queryByTestId("connector-send-recovery")).toBeNull()
     mocks.threadOnSendSuccess?.({
       text: "Newer active send",
@@ -1747,9 +1935,13 @@ describe("ConnectorChatSurface Ditto ChatFeed handoff", () => {
       type("Uncertain reply")
       submitViaEnter()
       const sent = mocks.threadSend.mock.calls[0]
-      fireEvent.keyDown(field(), { key: "Escape" })
-      flush()
+      expect(screen.queryByTestId("composer-context")).toBeNull()
       mocks.threadOnSendError?.(sent[0], active.id, sent[1].retryActionId, [])
+      flush()
+      // The failed send comes back whole, reply target included.
+      expect(field().value).toBe("Uncertain reply")
+      expect(screen.getByTestId("composer-context")).toBeTruthy()
+      fireEvent.keyDown(field(), { key: "Escape" })
       flush()
       expect(screen.queryByTestId("composer-context")).toBeNull()
       view.unmount()
@@ -2271,8 +2463,10 @@ describe("ConnectorChatSurface thread attachments", () => {
       expect(text).toBe("look at this")
       expect(options.files).toHaveLength(1)
       expect((options.files[0] as File).type).toBe("image/png")
-      expect(screen.getByTestId("composer-attachments")).toBeTruthy()
-      expect(field().value).toBe("look at this")
+      // The composer empties on dispatch, before any receipt: the optimistic
+      // bubble now carries the message.
+      expect(screen.queryByTestId("composer-attachments")).toBeNull()
+      expect(field().value).toBe("")
       mocks.threadOnSendSuccess?.({
         ...options,
         text,
@@ -2406,6 +2600,9 @@ describe("ConnectorChatSurface thread attachments", () => {
     submitViaEnter()
     await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledTimes(2))
     expect(mocks.threadSend.mock.calls.at(-1)?.[1].retryActionId).toBe(original)
+    // The retry fails too, which puts first.png back in the tray.
+    mocks.threadOnSendError?.("", active.id, original, sentFiles)
+    flush()
     pasteFiles([png("second.png")])
     submitViaEnter()
     await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledTimes(3))
@@ -2413,6 +2610,235 @@ describe("ConnectorChatSurface thread attachments", () => {
       original
     )
     expect(mocks.threadSend.mock.calls.at(-1)?.[1].files).toHaveLength(2)
+  })
+
+  it("empties the composer on Enter, so text typed before the receipt is only the new text", async () => {
+    const active = session()
+    render(() => <ConnectorChatSurface session={active} />)
+    type("o? a new 1?")
+    submitViaEnter()
+    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledOnce())
+    // No receipt yet: the box is already empty.
+    expect(field().value).toBe("")
+    type("what it do")
+    expect(field().value).toBe("what it do")
+    const [text, options] = mocks.threadSend.mock.calls[0]
+    mocks.threadOnSendSuccess?.({
+      ...options,
+      text,
+      sessionID: active.id,
+      actionId: options.retryActionId,
+    })
+    flush()
+    expect(field().value).toBe("what it do")
+    submitViaEnter()
+    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledTimes(2))
+    expect(mocks.threadSend.mock.calls[1][0]).toBe("what it do")
+    expect(field().value).toBe("")
+  })
+
+  it("puts a failed send back above newer text, and takes it out again when a late receipt proves delivery", async () => {
+    const active = session()
+    render(() => <ConnectorChatSurface session={active} />)
+    type("first")
+    submitViaEnter()
+    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledOnce())
+    const [text, options] = mocks.threadSend.mock.calls[0]
+    type("second")
+    mocks.threadOnSendError?.(text, active.id, options.retryActionId, [])
+    flush()
+    expect(field().value).toBe("first\n\nsecond")
+    mocks.threadOnSendSuccess?.({
+      ...options,
+      text,
+      sessionID: active.id,
+      actionId: options.retryActionId,
+    })
+    flush()
+    expect(field().value).toBe("second")
+  })
+
+  it("brings back a failed send's files when the same text was retyped meanwhile", async () => {
+    const active = session()
+    render(() => <ConnectorChatSurface session={active} />)
+    pasteFiles([png("keep-me.png")])
+    type("same words")
+    submitViaEnter()
+    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledOnce())
+    expect(screen.queryByTestId("composer-attachments")).toBeNull()
+    type("same words")
+    const [text, options] = mocks.threadSend.mock.calls[0]
+    mocks.threadOnSendError?.(
+      text,
+      active.id,
+      options.retryActionId,
+      options.files
+    )
+    flush()
+    expect(field().value).toBe("same words")
+    expect(screen.getByTestId("composer-attachments").textContent).toContain(
+      "keep-me.png"
+    )
+  })
+
+  it("takes a restored reply chip back out when a late receipt proves the merged send was delivered", async () => {
+    const active = session()
+    render(() => <ConnectorChatSurface session={active} />)
+    fireEvent.click(screen.getAllByTestId("action-reply")[0])
+    flush()
+    type("answer")
+    submitViaEnter()
+    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledOnce())
+    const [text, options] = mocks.threadSend.mock.calls[0]
+    type("later")
+    mocks.threadOnSendError?.(text, active.id, options.retryActionId, [])
+    flush()
+    expect(screen.getByTestId("composer-context")).toBeTruthy()
+    mocks.threadOnSendSuccess?.({
+      ...options,
+      text,
+      sessionID: active.id,
+      actionId: options.retryActionId,
+    })
+    flush()
+    expect(field().value).toBe("later")
+    expect(screen.queryByTestId("composer-context")).toBeNull()
+  })
+
+  const reactiveSending = () => {
+    const [sending, setSending] = createSignal(false)
+    Object.defineProperty(mocks, "threadSending", {
+      get: sending,
+      configurable: true,
+      enumerable: true,
+    })
+    onTestFinished(() => {
+      Object.defineProperty(mocks, "threadSending", {
+        value: false,
+        writable: true,
+        configurable: true,
+        enumerable: true,
+      })
+    })
+    return setSending
+  }
+
+  it.each(["success", "failure"])(
+    "queues Enter pressed while the previous send is in flight, then %s",
+    async (outcome) => {
+      const setSending = reactiveSending()
+      const active = session()
+      render(() => <ConnectorChatSurface session={active} />)
+      type("first")
+      submitViaEnter()
+      await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledOnce())
+      setSending(true)
+      flush()
+      type("second")
+      submitViaEnter()
+      expect(mocks.threadSend).toHaveBeenCalledOnce()
+      expect(field().value).toBe("second")
+      const [text, options] = mocks.threadSend.mock.calls[0]
+      if (outcome === "success")
+        mocks.threadOnSendSuccess?.({
+          ...options,
+          text,
+          sessionID: active.id,
+          actionId: options.retryActionId,
+        })
+      else mocks.threadOnSendError?.(text, active.id, options.retryActionId, [])
+      setSending(false)
+      flush()
+      if (outcome === "success") {
+        // Sent in order, once the first settled.
+        await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledTimes(2))
+        expect(mocks.threadSend.mock.calls[1][0]).toBe("second")
+        expect(field().value).toBe("")
+      } else {
+        // The failed message is back above the queued one; nothing goes out
+        // on its own.
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        expect(mocks.threadSend).toHaveBeenCalledOnce()
+        expect(field().value).toBe("first\n\nsecond")
+      }
+    }
+  )
+
+  it.each(["more text", "edit mode"])(
+    "does not auto-send a queued message once the composer changed (%s)",
+    async (change) => {
+      const setSending = reactiveSending()
+      const active = session()
+      mocks.messages = [{ ...platformMessage, isFromSelf: true }]
+      render(() => <ConnectorChatSurface session={active} />)
+      type("first")
+      submitViaEnter()
+      await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledOnce())
+      setSending(true)
+      flush()
+      type("second")
+      submitViaEnter()
+      if (change === "more text") type("second, and more")
+      else {
+        fireEvent.click(screen.getAllByTestId("action-more")[0])
+        flush()
+        fireEvent.click(screen.getByTestId("action-edit"))
+        flush()
+      }
+      const [text, options] = mocks.threadSend.mock.calls[0]
+      mocks.threadOnSendSuccess?.({
+        ...options,
+        text,
+        sessionID: active.id,
+        actionId: options.retryActionId,
+      })
+      setSending(false)
+      flush()
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(mocks.threadSend).toHaveBeenCalledOnce()
+      expect(mocks.threadEdit).not.toHaveBeenCalled()
+      if (change === "more text") expect(field().value).toBe("second, and more")
+    }
+  )
+
+  it("keeps the box empty when switching back to a thread whose send is still in flight", async () => {
+    const first = session()
+    const other = session()
+    const [current, setCurrent] = createSignal(first)
+    render(() => <ConnectorChatSurface session={current()} />)
+    type("still sending")
+    submitViaEnter()
+    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledOnce())
+    const [text, options] = mocks.threadSend.mock.calls[0]
+    setCurrent(other)
+    flush()
+    setCurrent(first)
+    flush()
+    await Promise.resolve()
+    flush()
+    expect(field().value).toBe("")
+    // A failure still comes back into this box.
+    mocks.threadOnSendError?.(text, first.id, options.retryActionId, [])
+    flush()
+    expect(field().value).toBe("still sending")
+  })
+
+  it("restores an untouched failed send exactly and retries it under the same action id", async () => {
+    const active = session()
+    render(() => <ConnectorChatSurface session={active} />)
+    type("try me")
+    submitViaEnter()
+    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledOnce())
+    expect(field().value).toBe("")
+    const [text, options] = mocks.threadSend.mock.calls[0]
+    mocks.threadOnSendError?.(text, active.id, options.retryActionId, [])
+    flush()
+    expect(field().value).toBe("try me")
+    submitViaEnter()
+    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledTimes(2))
+    expect(mocks.threadSend.mock.calls[1][1].retryActionId).toBe(
+      options.retryActionId
+    )
   })
 
   it("preserves new content when an older send succeeds", async () => {
@@ -2439,19 +2865,6 @@ describe("ConnectorChatSurface thread attachments", () => {
     expect(
       screen.getByTestId("composer-attachments").textContent
     ).not.toContain("first.png")
-  })
-
-  it("keeps Slack Thread sending gated when the send flag is off", () => {
-    mocks.sendFlag = false
-    mocks.connection = { ...mocks.connection, provider: "slack" }
-    render(() => <ConnectorChatSurface session={session()} />)
-    expect(
-      (screen.getByTestId("composer-mode-thread") as HTMLButtonElement).disabled
-    ).toBe(true)
-    pasteFiles([png("flag.png")])
-    type("private question")
-    submitViaEnter()
-    expect(mocks.threadSend).not.toHaveBeenCalled()
   })
 
   it("gives the files back when the platform send fails", async () => {
@@ -2938,7 +3351,7 @@ describe("ConnectorChatSurface message actions", () => {
     menu = screen.getByTestId("message-menu")
     fireEvent.click(menu.querySelector(".connector-menu-reactions button")!)
     flush()
-    expect(mocks.threadReact).toHaveBeenCalledWith("500", "👍")
+    expect(mocks.threadReact).toHaveBeenCalledWith("500", "👍", "replace")
     fireEvent.contextMenu(row, { clientX: 80, clientY: 90 })
     flush()
     fireEvent.pointerDown(document.body)
@@ -3035,8 +3448,9 @@ describe("ConnectorChatSurface message actions", () => {
       replyToMessageId: "500",
       mentions: [],
     })
-    // The reply target stays available until the send is confirmed.
-    expect(screen.getByTestId("composer-context")).toBeTruthy()
+    // The reply target leaves with the message, on dispatch.
+    expect(screen.queryByTestId("composer-context")).toBeNull()
+    expect(field().value).toBe("")
   })
 
   it("cancels a reply without sending it", () => {
@@ -3075,7 +3489,7 @@ describe("ConnectorChatSurface message actions", () => {
     expect(pill?.getAttribute("aria-pressed")).toBe("true")
     fireEvent.click(pill!)
     flush()
-    expect(mocks.threadReact).toHaveBeenCalledWith("500", "")
+    expect(mocks.threadReact).toHaveBeenCalledWith("500", "", "replace")
 
     fireEvent.click(screen.getAllByTestId("action-react")[0])
     flush()
@@ -3084,7 +3498,7 @@ describe("ConnectorChatSurface message actions", () => {
       .querySelectorAll("button")[0]
     fireEvent.click(choice)
     flush()
-    expect(mocks.threadReact).toHaveBeenLastCalledWith("500", "👍")
+    expect(mocks.threadReact).toHaveBeenLastCalledWith("500", "👍", "replace")
   })
 
   it("renders distinct GroupMe custom reactions and adds their typed key without unliking", () => {
@@ -3135,13 +3549,15 @@ describe("ConnectorChatSurface message actions", () => {
     flush()
     expect(mocks.threadReact).toHaveBeenLastCalledWith(
       "500",
-      "groupme:emoji:1:52"
+      "groupme:emoji:1:52",
+      "replace"
     )
     fireEvent.click(other)
     flush()
     expect(mocks.threadReact).toHaveBeenLastCalledWith(
       "500",
-      "groupme:emoji:1:53"
+      "groupme:emoji:1:53",
+      "replace"
     )
     const unsupported = screen.getByRole("button", {
       name: "React with ⭐ (4)",
@@ -3173,7 +3589,7 @@ describe("ConnectorChatSurface message actions", () => {
       })
     )
     flush()
-    expect(mocks.threadReact).toHaveBeenCalledWith("500", "")
+    expect(mocks.threadReact).toHaveBeenCalledWith("500", "", "replace")
   })
 
   it("keeps the quick reaction picker selectable through transcript scroll", () => {
@@ -3190,7 +3606,7 @@ describe("ConnectorChatSurface message actions", () => {
     expect(mocks.threadReact).not.toHaveBeenCalled()
     fireEvent.click(picker.querySelector('[title="Thumbs up"]')!)
     flush()
-    expect(mocks.threadReact).toHaveBeenCalledWith("500", "👍")
+    expect(mocks.threadReact).toHaveBeenCalledWith("500", "👍", "replace")
   })
 
   it("still dismisses the quick reaction picker for outside scrolling", () => {
@@ -3238,7 +3654,7 @@ describe("ConnectorChatSurface message actions", () => {
     expect(picker.querySelector('[title="Thumbs up"]')).toBeNull()
     fireEvent.click(picker.querySelector('[title="Handshake"]')!)
     flush()
-    expect(mocks.threadReact).toHaveBeenCalledWith("500", "🤝")
+    expect(mocks.threadReact).toHaveBeenCalledWith("500", "🤝", "replace")
     expect(screen.queryByTestId("reaction-picker")).toBeNull()
   })
 
@@ -3432,6 +3848,116 @@ describe("ConnectorChatSurface @mentions", () => {
     typeWithCaret("mail me@example.com")
     expect(screen.queryByTestId("mention-picker")).toBeNull()
   })
+
+  it("pre-warms participants on composer focus without fetching for read-only opens or GroupMe DMs", () => {
+    const [active, setActive] = createSignal(
+      session({
+        id: "external:telegram-group-1",
+        metadata: { provider: "telegram", connectorThreadKind: "group" },
+      })
+    )
+    render(() => <ConnectorChatSurface session={active()} />)
+    expect(mocks.participantsEnabled?.()).toBe(false)
+
+    fireEvent.focus(field())
+    flush()
+    expect(mocks.participantsEnabled?.()).toBe(true)
+
+    // Switching to another thread resets participantsEnabled until the user
+    // focuses or types "@" in the new conversation.
+    setActive(
+      session({
+        id: "external:telegram-group-2",
+        metadata: { provider: "telegram", connectorThreadKind: "group" },
+      })
+    )
+    flush()
+    expect(mocks.participantsEnabled?.()).toBe(false)
+
+    // GroupMe DMs never fetch a roster even on focus.
+    mocks.connection.provider = "groupme"
+    setActive(
+      session({
+        id: "external:groupme-dm-1",
+        metadata: { provider: "groupme", connectorThreadKind: "dm" },
+      })
+    )
+    flush()
+    fireEvent.focus(field())
+    flush()
+    expect(mocks.participantsEnabled?.()).toBe(false)
+
+    // Read-only / disabled composers never warm the roster either.
+    mocks.connection.provider = "telegram"
+    mocks.connection.capabilities = {
+      canSend: false,
+      canSendTyping: true,
+      sendHint: "",
+      sendMode: "user",
+    }
+    setActive(
+      session({
+        id: "external:telegram-readonly-1",
+        metadata: { provider: "telegram", connectorThreadKind: "group" },
+      })
+    )
+    flush()
+    expect(mocks.participantsEnabled?.()).toBe(false)
+  })
+
+  it("closes the mention picker synchronously and supports consecutive mentions", () => {
+    render(() => <ConnectorChatSurface session={session()} />)
+
+    typeWithCaret("hey @ma")
+    const picker = screen.getByTestId("mention-picker")
+    fireEvent.mouseDown(picker.querySelectorAll("button")[0])
+    flush()
+    expect(field().value).toBe("hey @maya ")
+    // Synchronously closed before any animation frame so double-clicks cannot re-enter.
+    expect(screen.queryByTestId("mention-picker")).toBeNull()
+
+    typeWithCaret("hey @maya and @bri")
+    const secondPicker = screen.getByTestId("mention-picker")
+    fireEvent.mouseDown(secondPicker.querySelectorAll("button")[0])
+    flush()
+    expect(field().value).toBe("hey @maya and Brian White ")
+    expect(screen.queryByTestId("mention-picker")).toBeNull()
+
+    submitViaEnter()
+    expect(mocks.threadSend).toHaveBeenCalledWith("hey @maya and Brian White", {
+      files: [],
+      retryActionId: expect.any(String),
+      replyToMessageId: "",
+      mentions: [
+        { userId: "1", label: "@maya" },
+        { userId: "2", label: "Brian White" },
+      ],
+    })
+  })
+
+  it("shows a loading row while participants are still fetching for an active @ query", () => {
+    mocks.participantsPending = true
+    mocks.participantsFetching = true
+    render(() => <ConnectorChatSurface session={session()} />)
+
+    typeWithCaret("@ma")
+    expect(screen.queryByTestId("mention-picker")).toBeNull()
+    expect(screen.getByTestId("mention-picker-loading").textContent).toContain(
+      "Loading"
+    )
+  })
+
+  it("shows the loading row during cached refetches when no cached match exists", () => {
+    mocks.participantsPending = false
+    mocks.participantsFetching = true
+    render(() => <ConnectorChatSurface session={session()} />)
+
+    typeWithCaret("@zzz")
+    expect(screen.queryByTestId("mention-picker")).toBeNull()
+    expect(screen.getByTestId("mention-picker-loading").textContent).toContain(
+      "Loading"
+    )
+  })
 })
 
 /**
@@ -3498,6 +4024,96 @@ describe("ConnectorChatSurface typing", () => {
     expect(screen.getByTestId("connector-typing").textContent).toContain(
       "Maya Chen is typing…"
     )
+  })
+
+  // FB-116: the main feed's pending row never reached this view, so a reply
+  // being worked on showed nothing until it landed.
+  it("shows Ditto replying while a Ditto turn is in flight in the thread", () => {
+    const active = session()
+    const [replying, setReplying] = createSignal(true)
+    const [pendingId, setPendingId] = createSignal<string | null>(null)
+    render(() => (
+      <ConnectorChatSurface
+        session={active}
+        dittoReplying={replying()}
+        privatePendingMessageId={pendingId()}
+      />
+    ))
+    expect(screen.getByTestId("connector-typing")).toHaveAttribute(
+      "data-progress-kind",
+      "ditto"
+    )
+    expect(screen.getByTestId("connector-typing").textContent).toContain(
+      "Ditto is replying…"
+    )
+    // Once the private turn draws its own pending row, do not add a second.
+    setPendingId("pending-1")
+    flush()
+    expect(screen.queryByTestId("connector-typing")).toBeNull()
+    setPendingId(null)
+    setReplying(false)
+    flush()
+    expect(screen.queryByTestId("connector-typing")).toBeNull()
+  })
+
+  it("waits on a bot the user just wrote to, and only on a bot", () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    vi.setSystemTime(new Date("2026-08-29T09:01:00Z"))
+    mocks.participants = [{ id: "U1", name: "OpenClaw", isBot: true }]
+    mocks.messages = [
+      { ...platformMessage, senderName: "OpenClaw" },
+      {
+        ...platformMessage,
+        id: "m2",
+        messageId: "p2",
+        senderId: "me",
+        senderName: "Me",
+        text: "summarise my inbox",
+        sentAt: "2026-08-29T09:00:30Z",
+        isFromSelf: true,
+      },
+    ]
+    const active = session()
+    render(() => <ConnectorChatSurface session={active} />)
+    expect(mocks.participantsEnabled?.()).toBe(true)
+    expect(screen.getByTestId("connector-typing")).toHaveAttribute(
+      "data-progress-kind",
+      "bot"
+    )
+    expect(screen.getByTestId("connector-typing").textContent).toContain(
+      "Waiting for OpenClaw to reply…"
+    )
+    // A bot that never answers does not keep the line up forever.
+    vi.advanceTimersByTime(3 * 60 * 1000)
+    flush()
+    expect(screen.queryByTestId("connector-typing")).toBeNull()
+  })
+
+  it("does not claim a person is working on a reply", () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    vi.setSystemTime(new Date("2026-08-29T09:01:00Z"))
+    mocks.participants = [{ id: "U1", name: "Maya Chen", isBot: false }]
+    mocks.messages = [
+      platformMessage,
+      {
+        ...platformMessage,
+        id: "m2",
+        messageId: "p2",
+        senderId: "me",
+        senderName: "Me",
+        sentAt: "2026-08-29T09:00:30Z",
+        isFromSelf: true,
+      },
+    ]
+    const active = session()
+    render(() => <ConnectorChatSurface session={active} />)
+    expect(screen.queryByTestId("connector-typing")).toBeNull()
   })
 
   it("says what they are actually doing", () => {
@@ -3711,6 +4327,30 @@ describe("ConnectorChatSurface draft durability", () => {
     await waitFor(() => expect(field().value).toBe("the newest thing I typed"))
   })
 
+  it("persists a reply target picked while a send is still in flight", async () => {
+    const active = session()
+    const store = await import("@/lib/composerDrafts")
+    render(() => <ConnectorChatSurface session={active} />)
+    type("in flight")
+    submitViaEnter()
+    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledOnce())
+    expect(field().value).toBe("")
+    fireEvent.click(screen.getAllByTestId("action-reply")[0])
+    flush()
+    await Promise.resolve()
+    flush()
+    const scope = {
+      accountVersion: 0,
+      uid: draftMocks.uid,
+      agentID: active.id,
+      kgID: null,
+    }
+    expect(store.readLocalDraft(scope)?.meta?.replyTo?.messageId).toBe(
+      platformMessage.messageId
+    )
+    expect(store.readLocalDraft(scope)?.prompt ?? "").toBe("")
+  })
+
   it("preserves composer state on a cross-principal success before the draft scope advances", async () => {
     const active = session()
     const store = await import("@/lib/composerDrafts")
@@ -3741,7 +4381,8 @@ describe("ConnectorChatSurface draft durability", () => {
       mentions: [],
     })
     flush()
-    expect(field().value).toBe("Owner A pending send")
+    // Emptied on dispatch; the stored record is what must survive untouched.
+    expect(field().value).toBe("")
     expect(draftMocks.mirrorWrites).toHaveLength(writes)
     expect(store.readLocalDraft(scope)).toEqual(before)
   })
@@ -4425,7 +5066,7 @@ describe("ConnectorChatSurface touch gestures", () => {
 
     // One request, not two, and the emoji the chat actually allows.
     expect(mocks.threadReact).toHaveBeenCalledTimes(1)
-    expect(mocks.threadReact).toHaveBeenCalledWith("500", "👍")
+    expect(mocks.threadReact).toHaveBeenCalledWith("500", "👍", "replace")
 
     // The spurious first-tap menu is the regression this guards: wait past the
     // window in which it would have appeared.
@@ -4459,7 +5100,11 @@ describe("ConnectorChatSurface touch gestures", () => {
     const row = rowFor("500")
     tap(row)
     tap(row)
-    expect(mocks.threadReact).toHaveBeenCalledExactlyOnceWith("500", "")
+    expect(mocks.threadReact).toHaveBeenCalledExactlyOnceWith(
+      "500",
+      "",
+      "replace"
+    )
   })
 
   it("takes back a reaction this account already made", async () => {
@@ -4477,7 +5122,7 @@ describe("ConnectorChatSurface touch gestures", () => {
 
     // "" is the remove direction of the same one-reaction-per-message route.
     expect(mocks.threadReact).toHaveBeenCalledTimes(1)
-    expect(mocks.threadReact).toHaveBeenCalledWith("500", "")
+    expect(mocks.threadReact).toHaveBeenCalledWith("500", "", "replace")
     await afterDoubleTapWindow()
     expect(screen.queryByTestId("message-menu")).toBeNull()
   })
@@ -4549,6 +5194,29 @@ describe("ConnectorChatSurface touch gestures", () => {
       ".connector-menu-reactions button"
     ).length
     expect(firstAction).toBe(reactionCount)
+  })
+
+  // FB-132 / DITTO-3784: only the emoji scroll. A "More" inside the
+  // hidden-scrollbar list sat past its clipped edge on every phone (eight 44px
+  // quick reactions overflow the menu), so it could not be seen or tapped. The
+  // geometry itself is asserted in scripts/tests/simulator-mobile-menus-layout.ts.
+  it("keeps More outside the scrolling emoji list in the tap menu", async () => {
+    mocks.messages = [touchable]
+    render(() => <ConnectorChatSurface session={session()} />)
+    tap(rowFor("500"), 120, 140)
+    await afterDoubleTapWindow()
+
+    const menu = await screen.findByTestId("message-menu")
+    const bar = menu.querySelector(".connector-menu-reactions")!
+    const list = bar.querySelector(".connector-menu-reactions-list")
+    const more = bar.querySelector(".connector-menu-reactions-more")
+    expect(list).toBeTruthy()
+    expect(more).toBeTruthy()
+    expect(list!.contains(more)).toBe(false)
+    expect(more!.parentElement).toBe(bar)
+    const emoji = bar.querySelectorAll('button[aria-label^="React with"]')
+    expect(emoji.length).toBeGreaterThan(0)
+    for (const button of emoji) expect(list!.contains(button)).toBe(true)
   })
 
   /**
@@ -4651,7 +5319,7 @@ describe("ConnectorChatSurface touch gestures", () => {
 
     tap(row, 120, 140)
     tap(row, 121, 140)
-    expect(mocks.threadReact).toHaveBeenCalledWith("500", "")
+    expect(mocks.threadReact).toHaveBeenCalledWith("500", "", "replace")
 
     const compatibilityClick = new MouseEvent("click", {
       bubbles: true,
@@ -4716,7 +5384,11 @@ describe("ConnectorChatSurface touch gestures", () => {
       const react = () => {
         tap(row, 87, 625)
         tap(row, 88, 625)
-        expect(mocks.threadReact).toHaveBeenCalledExactlyOnceWith("500", "")
+        expect(mocks.threadReact).toHaveBeenCalledExactlyOnceWith(
+          "500",
+          "",
+          "replace"
+        )
         expect(rowFor("500")).toBe(row)
         expect(row.querySelector(".connector-reactions")).toBeNull()
       }
@@ -4900,7 +5572,7 @@ describe("GroupMe long messages", () => {
         "x".repeat(4001),
         expect.anything()
       )
-      expect(field().value).toHaveLength(4001)
+      expect(field().value).toBe("")
     }
   )
 })
@@ -4931,7 +5603,7 @@ it("accepts long GroupMe emoji without truncation and only shows a count when ne
   submitViaEnter()
   expect(mocks.threadSend).toHaveBeenCalledTimes(2)
   expect(mocks.threadSend.mock.calls[1][0]).toBe("🙂".repeat(4001))
-  expect(field().value).toBe("🙂".repeat(4001))
+  expect(field().value).toBe("")
   type("Short message")
   expect(screen.queryByText(/Sends as .* GroupMe messages/)).toBeNull()
 })
@@ -5165,7 +5837,8 @@ describe("GroupMe custom reaction picker", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "React with 👍" }))
     expect(mocks.threadReact).toHaveBeenCalledExactlyOnceWith(
       platformMessage.messageId,
-      "👍"
+      "👍",
+      "replace"
     )
   })
   it("focuses search for a mouse on a hybrid touchscreen device", async () => {
@@ -5276,7 +5949,8 @@ describe("GroupMe custom reaction picker", () => {
       flush()
       expect(mocks.threadReact).toHaveBeenCalledExactlyOnceWith(
         platformMessage.messageId,
-        "groupme:emoji:1:52"
+        "groupme:emoji:1:52",
+        "replace"
       )
     }
   )
@@ -5316,7 +5990,8 @@ describe("GroupMe custom reaction picker", () => {
       flush()
       expect(mocks.threadReact).toHaveBeenCalledExactlyOnceWith(
         platformMessage.messageId,
-        key
+        key,
+        "replace"
       )
       expect(screen.queryByTestId("reaction-picker")).toBeNull()
     }
@@ -6354,14 +7029,15 @@ it("uses human catalog names and a translated fallback for unsupported GroupMe r
   ).toBeVisible()
   fireEvent.click(unknown)
   flush()
-  expect(mocks.threadReact).toHaveBeenCalledWith("500", "")
+  expect(mocks.threadReact).toHaveBeenCalledWith("500", "", "replace")
   fireEvent.click(
     screen.getByRole("button", { name: "React with brown bottle (2)" })
   )
   flush()
   expect(mocks.threadReact).toHaveBeenLastCalledWith(
     "500",
-    "groupme:emoji:1:52"
+    "groupme:emoji:1:52",
+    "replace"
   )
 })
 

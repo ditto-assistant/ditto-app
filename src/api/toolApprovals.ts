@@ -22,6 +22,7 @@ const ToolApprovalSchema = z.object({
   surface: z.string().optional().default(""),
   endpointId: z.string().optional().default(""),
   companyId: z.string().optional().default(""),
+  recipeRunId: z.string().optional().default(""),
   sessionId: z.string().optional().default(""),
   /**
    * Every call one inbound request parked shares a requestId. A single
@@ -48,6 +49,14 @@ const ToolApprovalSchema = z.object({
   createdAt: z.string().optional().default(""),
   expiresAt: z.string().optional().default(""),
   executedAt: z.string().optional(),
+  requiresPasskey: z.boolean().nullish().catch(false).default(false),
+  computerId: z.string().nullish().catch("").default(""),
+  computerName: z.string().nullish().catch("").default(""),
+  computerActionClass: z.string().nullish().catch("").default(""),
+  computerTargetApp: z.string().nullish().catch("").default(""),
+  computerTargetOrigin: z.string().nullish().catch("").default(""),
+  screenshotUrl: z.string().nullish().catch("").default(""),
+  canGrantScoped: z.boolean().nullish().catch(false).default(false),
 })
 
 export type ToolApproval = z.infer<typeof ToolApprovalSchema>
@@ -93,11 +102,36 @@ export async function listDecidableToolApprovals(): Promise<ToolApproval[]> {
  * side effect twice: the second call answers 409 rather than deleting anything
  * a second time.
  */
-export async function approveToolApproval(id: string): Promise<ToolApproval> {
+export async function approveToolApproval(
+  id: string,
+  options?: {
+    passkeyProof?: string
+    grantDurationMinutes?: number
+    fromNotification?: boolean
+  }
+): Promise<ToolApproval> {
+  const body: {
+    passkeyProof?: string
+    grantDurationMinutes?: number
+    fromNotification?: boolean
+  } = {}
+  if (options?.passkeyProof) body.passkeyProof = options.passkeyProof
+  if (
+    typeof options?.grantDurationMinutes === "number" &&
+    options.grantDurationMinutes > 0
+  ) {
+    body.grantDurationMinutes = options.grantDurationMinutes
+  }
+  if (options?.fromNotification) {
+    body.fromNotification = true
+  }
   return fetchDittoAPIOrThrow(
     () => `/api/v5/tool-approvals/${encodeURIComponent(id)}/approve`,
     ToolApprovalSchema,
-    { method: "POST" }
+    {
+      method: "POST",
+      ...(Object.keys(body).length > 0 ? { body } : {}),
+    }
   )
 }
 

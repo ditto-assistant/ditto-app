@@ -2,6 +2,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  Errored,
   For,
   lazy,
   Loading,
@@ -11,10 +12,13 @@ import {
   Switch,
 } from "solid-js"
 import type { AgentArtifact } from "@/api/agentArtifacts"
+import AppDomainsDialog from "@/components/AppDomainsDialog"
+import AppProjectMenu from "@/components/files/AppProjectMenu"
 import { SidebarErrorBoundary } from "@/components/SidebarErrorBoundary"
 import { SubjectDirectory } from "@/components/SubjectSurface"
 import { BrandIcon, type IconName } from "@/components/shell/Brand"
-import { msg, useT } from "@/i18n"
+import { Button } from "@/components/ui/button"
+import { msg, T, useT } from "@/i18n"
 import {
   FileFilterMenu,
   fileKind,
@@ -22,10 +26,18 @@ import {
   FileLibraryToolbar,
 } from "@/components/files/FileDirectoryControls"
 import FileDirectoryList from "@/components/files/FileDirectoryList"
-import FilePreview from "@/components/files/FilePreview"
 import Library from "@/components/files/Library"
+import { SidebarSpaceSwitcher } from "@/components/shell/WorkspaceStrip"
+import {
+  clearPendingFilePreviewReturnFocusOrigin,
+  type FilePreviewReturnFocusOrigin,
+  peekFilePreviewReturnFocusOrigin,
+  scheduleFilePreviewFocusReturn,
+} from "@/components/files/filePreviewFocusReturn"
 import { useFilesDirectory } from "@/components/files/FilesDirectory"
 import MemoryGraphFiles from "@/components/files/MemoryGraphFiles"
+import UnavailableSpaceState from "@/components/files/UnavailableSpaceState"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import {
   filesMemoryView,
   filesReturnSurface,
@@ -40,11 +52,8 @@ import {
   useWorkspaceDirectory,
   workspaceLabel,
 } from "@/hooks/useWorkspaceDirectory"
-import {
-  isAudioArtifact,
-  isImageArtifact,
-  safeBrowserURL,
-} from "@/lib/artifactTypes"
+import { libraryThumbnailURL } from "./libraryThumbnail"
+import { isAudioArtifact, isImageArtifact } from "@/lib/artifactTypes"
 import {
   advanceCriticallyDampedCarousel,
   projectedCarouselTarget,
@@ -67,18 +76,86 @@ import "../shell/StudioFilesLibrary.css"
 const MemoryMapView = lazy(
   () => import("@/components/memories/MemoryGraphOverview")
 )
+// The preview pulls in the document editor. Tasks reuses this module's folder
+// browser and actions, so the preview loads only when a file is opened.
+const FilePreview = lazy(() => import("@/components/files/FilePreview"))
 
 export default function FilesSurface() {
   const t = useT()
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
   const isWide = useMediaQuery("(min-width: 1280px)")
   const directory = useFilesDirectory()
+  let surfaceRef: HTMLElement | undefined
+  let documentPaneRef: HTMLElement | undefined
+  let lastOpenReturnOrigin: FilePreviewReturnFocusOrigin | null = null
+  let lastOpenTarget: {
+    agentId: string
+    artifactId: string
+    projectKey: string | null
+  } | null = null
+
+  createEffect(
+    () => (directory.view() === "editor" ? directory.previewTarget() : null),
+    (target, previous) => {
+      if (target) {
+        const remembered = peekFilePreviewReturnFocusOrigin(surfaceRef)
+        if (remembered) {
+          lastOpenReturnOrigin = remembered
+        } else if (!previous) {
+          lastOpenReturnOrigin = null
+        }
+        lastOpenTarget = {
+          agentId: target.artifact?.agentId || target.agentId,
+          artifactId: target.artifact?.id || target.artifactId,
+          projectKey: target.project
+            ? `project:${target.project.agentId}:${target.project.projectDir}`
+            : null,
+        }
+        documentPaneRef =
+          surfaceRef?.querySelector<HTMLElement>(".files-document-pane") ??
+          undefined
+        return
+      }
+      if (previous && lastOpenTarget) {
+        const closedTarget = lastOpenTarget
+        const closedOrigin = lastOpenReturnOrigin
+        const closedPane =
+          documentPaneRef ??
+          surfaceRef?.querySelector<HTMLElement>(".files-document-pane") ??
+          null
+        lastOpenTarget = null
+        lastOpenReturnOrigin = null
+        documentPaneRef = undefined
+        clearPendingFilePreviewReturnFocusOrigin()
+        scheduleFilePreviewFocusReturn({
+          source: "surface",
+          origin: closedOrigin,
+          scope: surfaceRef ?? null,
+          closingRoot: closedPane,
+          layoutKeys: [closedTarget.projectKey],
+          identities: [
+            {
+              agentId: closedTarget.agentId,
+              artifactId: closedTarget.artifactId,
+            },
+          ],
+        })
+      }
+    }
+  )
+  const previewBackLabel = () =>
+    isWide()
+      ? t(msg("Close file preview"))
+      : t(msg("Back to {{folder}}"), { folder: directory.categoryLabel() })
   const memoriesSelected = () => filesMemoryView() !== "closed"
   const memoryGraphOpen = () => filesMemoryView() === "graph"
   const canReturnToTasks = () => filesReturnSurface() === "agent-tasks"
 
   return (
     <section
+      ref={(element) => {
+        surfaceRef = element
+      }}
       class={[
         "depth-surface files-surface",
         {
@@ -170,29 +247,67 @@ export default function FilesSurface() {
               visible={canReturnToTasks() && !isWide()}
               onReturn={returnFromFiles}
             />
-            <Loading
+            {/* A preview chunk that fails to load (a deploy removed it, the
+                network dropped) stays in this pane, with the same way back to
+                the folder that the preview's own back control offers. */}
+            <Errored
               fallback={
-                <div class="directory-state" role="status">
-                  Opening file…
+                <div class="directory-state">
+                  <p role="alert">
+                    <T>Couldn't open this file. Reload to try again.</T>
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => directory.showList()}
+                  >
+                    {previewBackLabel()}
+                  </Button>
                 </div>
               }
             >
-              <FilePreview
-                focusDocument
-                target={target()}
-                onBack={directory.showList}
-                backLabel={
-                  isWide()
-                    ? "Close file preview"
-                    : t(msg("Back to {{folder}}"), {
-                        folder: directory.categoryLabel(),
-                      })
+              <Loading
+                fallback={
+                  <div class="directory-state" role="status">
+                    Opening file…
+                  </div>
                 }
-                backText={directory.categoryLabel()}
-                onArtifactResolved={directory.noteOpenedArtifact}
-              />
-            </Loading>
+              >
+                <FilePreview
+                  focusDocument
+                  target={target()}
+                  onBack={directory.showList}
+                  backLabel={previewBackLabel()}
+                  backText={directory.categoryLabel()}
+                  onArtifactResolved={directory.noteOpenedArtifact}
+                  projectActions={
+                    <Show
+                      when={
+                        directory.canPublishProjects() &&
+                        directory.previewProject()?.projectType === "app" &&
+                        directory.previewProject()
+                      }
+                    >
+                      {(project) => (
+                        <AppProjectMenu project={project()} preview />
+                      )}
+                    </Show>
+                  }
+                />
+              </Loading>
+            </Errored>
           </aside>
+        )}
+      </Show>
+      <Show when={directory.appDomainsProject()}>
+        {(project) => (
+          <AppDomainsDialog
+            open
+            onClose={directory.closeAppDomains}
+            projectName={project().name}
+            target={project().target}
+          />
         )}
       </Show>
     </section>
@@ -209,7 +324,13 @@ function SelectedFilesTray(props: {
   const t = useT()
   const directory = useFilesDirectory()
   const workspaces = useWorkspaceDirectory()
+  const activeGraph = useActiveGraphState()
+  // A ?graph= link to a Space the viewer can't open (stale, removed, no
+  // access) must not draw an empty memory map as if that Space existed.
+  const spaceMissing = () =>
+    props.memoriesSelected && activeGraph().status === "missing"
   const activeGraphTitle = (): string => {
+    if (spaceMissing()) return t(msg("Unavailable Space"))
     const graph = workspaces.activeWorkspace()
     if (!graph) return t(msg("Memory"))
     if (graph.isMain) return t(msg("Personal Space"))
@@ -267,7 +388,10 @@ function SelectedFilesTray(props: {
                 <BrandIcon name="forward" />
               </button>
             </Show>
-            <h2 id="storage-file-heading">{heading()}</h2>
+            {/* Focusable so a view swap can land focus here (DITTO-4178). */}
+            <h2 id="storage-file-heading" tabindex="-1">
+              {heading()}
+            </h2>
           </div>
           <Show
             when={
@@ -316,29 +440,31 @@ function SelectedFilesTray(props: {
         when={props.memoriesSelected}
         fallback={<FileDirectoryList variant="main" />}
       >
-        <Show
-          when={props.memoryGraphOpen}
-          fallback={
-            <div role="region" aria-label={t(msg("Memories and subjects"))}>
-              <MemoryGraphFiles onOpenGraph={props.onOpenMemoryGraph} />
-              <h3>{t(msg("Subjects"))}</h3>
-              <SubjectDirectory fileTray />
-            </div>
-          }
-        >
-          <div
-            class="memory-files-graph"
-            role="region"
-            aria-label={`${activeGraphTitle()} knowledge graph`}
+        <Show when={!spaceMissing()} fallback={<UnavailableSpaceState />}>
+          <Show
+            when={props.memoryGraphOpen}
+            fallback={
+              <div role="region" aria-label={t(msg("Memories and subjects"))}>
+                <MemoryGraphFiles onOpenGraph={props.onOpenMemoryGraph} />
+                <h3>{t(msg("Subjects"))}</h3>
+                <SubjectDirectory fileTray />
+              </div>
+            }
           >
-            <Loading
-              fallback={<div role="status">Loading knowledge graph…</div>}
+            <div
+              class="memory-files-graph"
+              role="region"
+              aria-label={`${activeGraphTitle()} knowledge graph`}
             >
-              <SidebarErrorBoundary context="files_memory_map">
-                <MemoryMapView />
-              </SidebarErrorBoundary>
-            </Loading>
-          </div>
+              <Loading
+                fallback={<div role="status">Loading knowledge graph…</div>}
+              >
+                <SidebarErrorBoundary context="files_memory_map">
+                  <MemoryMapView />
+                </SidebarErrorBoundary>
+              </Loading>
+            </div>
+          </Show>
         </Show>
       </Show>
     </section>
@@ -655,7 +781,9 @@ export function FilesSidebarDirectory() {
       class="files-sidebar-directory"
       aria-label={t(msg("Library sidebar"))}
     >
-      {/* The panel is already titled Library; its views need no heading. */}
+      <Show when={workspaces.workspaces().length > 1}>
+        <SidebarSpaceSwitcher />
+      </Show>
       <nav class="files-sidebar-list" aria-label={t(msg("Library views"))}>
         <For each={LIBRARY_SIDEBAR_TABS}>
           {(tab) => (
@@ -802,9 +930,7 @@ export function selectFolderThumbnail(
   if (!artifact) return null
 
   const imageURL = isImageArtifact(artifact)
-    ? safeBrowserURL(
-        artifact.previewURL || artifact.fileURL || artifact.downloadURL
-      )
+    ? libraryThumbnailURL(artifact)
     : ""
   const kind =
     folderId === "projects"

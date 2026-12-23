@@ -12,7 +12,7 @@ import {
   jobTranscript,
   mergeJobEvents,
   type SeenJobEvents,
-} from "./jobTranscript"
+} from "./jobTranscriptModel"
 
 /**
  * A job's run as a conversation, rendered by the chat's own message component

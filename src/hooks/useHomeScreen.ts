@@ -1,11 +1,23 @@
+import { navigationCommand } from "@/lib/surfaceNavigation"
 import type { FileCategory } from "@/components/files/filesState"
 import { createSignal } from "solid-js"
+import {
+  type BrowserSession,
+  isDesktopBrowserSession,
+} from "@/api/browserSessions"
 import { setSecretFormRequest } from "@/lib/secretFormRequest"
+import {
+  noteHeldSettingsRequest,
+  settingsHeld,
+  settingsHeldForConsent,
+} from "@/lib/settingsHold"
 import { rememberChatSurfaceDeparture } from "@/lib/chat/scrollController"
 import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { studioPreviewEnabled } from "@/lib/studioPreview"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
+import { clearActiveGroupChat } from "@/lib/groupChatState"
 import { DEFAULT_SETTINGS_TAB, isSettingsTab } from "@/lib/navigationSpaces"
+import { softKeyboardOpen } from "@/lib/chat/jumpLatestPress"
 
 export type MainSurface =
   | "new-chat"
@@ -19,6 +31,7 @@ export type MainSurface =
   | "archived"
   | "agent-tasks"
   | "memories"
+  | "todos"
 type SettingsReturnSurface = Exclude<MainSurface, "settings">
 type FilesReturnSurface = Exclude<MainSurface, "files">
 type AgentTasksReturnSurface = Exclude<MainSurface, "agent-tasks">
@@ -53,9 +66,102 @@ export interface FileSuggestionReviewRequest {
 
 export type FilesMemoryView = "closed" | "list" | "graph"
 
-const [mainSurface, setMainSurfaceSignal] =
-  createSignal<MainSurface>("new-chat")
+const [mainSurface, setMainSurfaceSignal] = createSignal<MainSurface>("chat")
 const [browserOpen, setBrowserOpen] = createSignal(false)
+const [browserMinimized, setBrowserMinimizedSignal] = createSignal(false)
+let browserAutoMinimized = false
+let browserAutoExpanded = false
+const setBrowserMinimized = (next: boolean) => {
+  browserAutoMinimized = false
+  browserAutoExpanded = false
+  setBrowserMinimizedSignal(next)
+}
+const [requestedBrowserSession, setRequestedBrowserSession] = createSignal<
+  BrowserSession | undefined
+>(undefined)
+
+export interface LocalComputerFocusTarget {
+  x?: number
+  y?: number
+  frameWidth?: number
+  frameHeight?: number
+  label?: string
+  approvalId?: string
+}
+
+export interface RequestedLocalComputer {
+  computerId: string
+  computerName?: string
+  focusTarget?: LocalComputerFocusTarget
+}
+
+const [requestedLocalComputer, setRequestedLocalComputer] = createSignal<
+  RequestedLocalComputer | undefined
+>(undefined)
+
+const NON_TEXT_INPUT_TYPES = new Set([
+  "button",
+  "checkbox",
+  "color",
+  "date",
+  "datetime-local",
+  "file",
+  "hidden",
+  "image",
+  "month",
+  "radio",
+  "range",
+  "reset",
+  "submit",
+  "time",
+  "week",
+])
+
+/**
+ * True while the user is actively composing text (an editable field outside the
+ * browser overlay is focused, or the mobile soft keyboard is open). Agent-driven
+ * auto-opens open minimized so they never pop over the keyboard or composer.
+ */
+const isUserActivelyTyping = (): boolean => {
+  if (typeof document === "undefined") return false
+  const active = document.activeElement
+  if (
+    active instanceof HTMLElement &&
+    active.closest('[data-main-surface="browser"]')
+  ) {
+    return false
+  }
+  if (softKeyboardOpen()) return true
+  if (!(active instanceof HTMLElement)) return false
+  // Focus alone is not typing: the composer keeps focus after a send, so
+  // treating focus as typing minimized every agent-opened computer on the
+  // turn the user was waiting for it (DITTO-3079). Only a draft in progress
+  // counts.
+  if (active.matches("textarea")) {
+    return (active as HTMLTextAreaElement).value.trim().length > 0
+  }
+  const editableHost = active.closest("[contenteditable]")
+  if (
+    active.isContentEditable ||
+    (editableHost !== null &&
+      editableHost.getAttribute("contenteditable") !== "false")
+  ) {
+    const host = (editableHost as HTMLElement | null) ?? active
+    return (host.textContent ?? "").trim().length > 0
+  }
+  if (active.tagName === "INPUT") {
+    const input = active as HTMLInputElement
+    const type = (input.type || "text").toLowerCase()
+    return !NON_TEXT_INPUT_TYPES.has(type) && input.value.trim().length > 0
+  }
+  return false
+}
+let requestedBrowserSessionFreshFlag = false
+const consumeRequestedBrowserSessionFresh = (): boolean => {
+  if (!requestedBrowserSessionFreshFlag) return false
+  requestedBrowserSessionFreshFlag = false
+  return true
+}
 
 /**
  * Every surface change funnels through here, which makes it the one place that
@@ -70,6 +176,7 @@ const setMainSurface = (next: MainSurface): MainSurface => {
   if (next !== "chat" && mainSurface() === "chat") {
     rememberChatSurfaceDeparture()
   }
+  if (next !== "chat") clearActiveGroupChat()
   if (mainSurface() === "new-chat" && next !== "new-chat")
     clearPendingAgentThread()
   if (mainSurface() === "settings" && next !== "settings")
@@ -81,15 +188,45 @@ const setMainSurface = (next: MainSurface): MainSurface => {
 // until they ask for something new; their next turn re-arms it.
 const [browserAutoOpenSuppressed, setBrowserAutoOpenSuppressed] =
   createSignal(false)
+// The floating computer window takes the screen (and covers what is under it)
+// only while someone is here to watch it: they touched this tab recently, or
+// sent the turn from it. An idle tab that receives a turn it did not send (a
+// queued or scheduled turn, another device, a stream replayed after the socket
+// reconnects) only gets the minimized pill, so it can never enter take-control
+// by itself and sit over the composer.
+const USER_PRESENT_AFTER_INTERACTION_MS = 2 * 60_000
+const USER_PRESENT_AFTER_LOCAL_SEND_MS = 10 * 60_000
+let lastUserInteractionAt = 0
+let lastLocalSendAt = 0
+if (typeof window !== "undefined") {
+  const noteInteraction = () => {
+    lastUserInteractionAt = Date.now()
+  }
+  for (const type of ["pointerdown", "keydown", "wheel", "touchstart"]) {
+    window.addEventListener(type, noteInteraction, {
+      capture: true,
+      passive: true,
+    })
+  }
+}
+const isUserPresent = (): boolean => {
+  if (typeof document !== "undefined" && document.visibilityState === "hidden")
+    return false
+  const now = Date.now()
+  return (
+    now - lastUserInteractionAt < USER_PRESENT_AFTER_INTERACTION_MS ||
+    now - lastLocalSendAt < USER_PRESENT_AFTER_LOCAL_SEND_MS
+  )
+}
 // Where Settings returns to. Settings is never its own return target: there is
 // one configuration surface (DITTO-2472), so a hop between its pages cannot
 // leave Back pointing at another configuration page.
 const [settingsReturnSurface, setSettingsReturnSurface] =
-  createSignal<SettingsReturnSurface>("new-chat")
+  createSignal<SettingsReturnSurface>("chat")
 const [filesReturnSurface, setFilesReturnSurface] =
-  createSignal<FilesReturnSurface>("new-chat")
+  createSignal<FilesReturnSurface>("chat")
 const [agentTasksReturnSurface, setAgentTasksReturnSurface] =
-  createSignal<AgentTasksReturnSurface>("new-chat")
+  createSignal<AgentTasksReturnSurface>("chat")
 /**
  * Which page the `agent-tasks` surface shows. `"code"` is Ditto Code mode
  * (`/code`): repositories, the start-a-task composer and tasks grouped by
@@ -112,32 +249,129 @@ const [filesMemoryView, setFilesMemoryView] =
   createSignal<FilesMemoryView>("closed")
 const isHomeVisible = () => mainSurface() === "new-chat"
 
-const requestNewChat = () => setMainSurface("new-chat")
-const requestMainAgent = () => setMainSurface("chat")
-const requestFriends = () => setMainSurface("friends")
-const requestStudio = () =>
+const requestNewChatRaw = () => {
+  clearActiveGroupChat()
+  setMainSurface("new-chat")
+}
+const requestMainAgentRaw = () => {
+  clearActiveGroupChat()
+  setMainSurface("chat")
+}
+const requestFriendsRaw = () => setMainSurface("friends")
+const requestStudioRaw = () =>
   studioPreviewEnabled ? setMainSurface("studio") : mainSurface()
-const requestTemporaryChats = () => setMainSurface("temporary")
-const requestBrowser = () => {
+const requestTemporaryChatsRaw = () => setMainSurface("temporary")
+const applyRequestedBrowserSession = (
+  session?: BrowserSession,
+  freshTicket = false
+) => {
+  if (session && typeof session === "object" && "id" in session) {
+    const alreadyOpenSameDesktop =
+      browserOpen() &&
+      requestedBrowserSession()?.id === session.id &&
+      isDesktopBrowserSession(requestedBrowserSession()) &&
+      isDesktopBrowserSession(session)
+    if (alreadyOpenSameDesktop) return
+    requestedBrowserSessionFreshFlag = freshTicket
+    setRequestedLocalComputer(undefined)
+    setRequestedBrowserSession((prev) =>
+      prev &&
+      prev.id === session.id &&
+      prev.viewUrl === session.viewUrl &&
+      isDesktopBrowserSession(prev) === isDesktopBrowserSession(session)
+        ? prev
+        : session
+    )
+  } else {
+    requestedBrowserSessionFreshFlag = false
+    setRequestedBrowserSession(undefined)
+  }
+}
+const clearRequestedBrowserSession = () => {
+  requestedBrowserSessionFreshFlag = false
+  setRequestedBrowserSession(undefined)
+}
+const clearRequestedLocalComputer = () => {
+  setRequestedLocalComputer(undefined)
+}
+const requestLocalComputerLiveView = (target: RequestedLocalComputer) => {
+  if (!target.computerId?.trim()) return
+  requestedBrowserSessionFreshFlag = false
+  setRequestedBrowserSession(undefined)
+  setRequestedLocalComputer({
+    computerId: target.computerId.trim(),
+    computerName: target.computerName?.trim() || undefined,
+    focusTarget: target.focusTarget,
+  })
   setBrowserAutoOpenSuppressed(false)
+  browserAutoMinimized = false
+  browserAutoExpanded = false
+  setBrowserMinimizedSignal(false)
+  setBrowserOpen(true)
+}
+const requestBrowser = (session?: BrowserSession) => {
+  setRequestedLocalComputer(undefined)
+  applyRequestedBrowserSession(session, false)
+  setBrowserAutoOpenSuppressed(false)
+  browserAutoMinimized = false
+  browserAutoExpanded = false
+  setBrowserMinimizedSignal(false)
   setBrowserOpen(true)
 }
 const closeBrowser = () => {
-  setBrowserAutoOpenSuppressed(true)
   setBrowserOpen(false)
+  browserAutoMinimized = false
+  browserAutoExpanded = false
+  setBrowserMinimizedSignal(false)
+  requestedBrowserSessionFreshFlag = false
+  setRequestedBrowserSession(undefined)
+  setRequestedLocalComputer(undefined)
+  setBrowserAutoOpenSuppressed(true)
 }
-/** Open the live browser for an agent-driven browser tool call. */
-const autoOpenBrowser = () => {
+/** Open the live browser/computer desktop for an agent-driven tool call. */
+const autoOpenBrowser = (session?: BrowserSession) => {
   if (browserAutoOpenSuppressed()) return
+  const alreadyOpen = browserOpen()
+  const typing = isUserActivelyTyping()
+  applyRequestedBrowserSession(session, true)
+  if (!isUserPresent()) {
+    // Nobody is watching: show that the agent is on the computer without
+    // taking the screen, and keep an already-open window as it is.
+    if (!alreadyOpen) {
+      browserAutoMinimized = true
+      browserAutoExpanded = false
+      setBrowserMinimizedSignal(true)
+    }
+  } else if (!alreadyOpen) {
+    browserAutoMinimized = typing
+    browserAutoExpanded = !typing
+    setBrowserMinimizedSignal(typing)
+  } else if (browserAutoMinimized && !typing) {
+    // Only expand if minimization was automatic (respect manual minimize).
+    browserAutoMinimized = false
+    browserAutoExpanded = true
+    setBrowserMinimizedSignal(false)
+  } else if (browserAutoExpanded && typing) {
+    // Only re-minimize if expansion was automatic (respect explicit user expand/request).
+    browserAutoExpanded = false
+    browserAutoMinimized = true
+    setBrowserMinimizedSignal(true)
+  }
   setBrowserOpen(true)
 }
-/** A new user turn earns a fresh auto-open. */
-const rearmBrowserAutoOpen = () => setBrowserAutoOpenSuppressed(false)
-const requestFiles = (options: RequestFilesOptions = {}) => {
-  if (deferSurfaceLeave(() => requestFiles(options))) return
+/**
+ * A turn the user sent from this tab earns a fresh auto-open. Turns this tab
+ * did not send never re-arm it, so a close or hand-back holds through them.
+ */
+const rearmBrowserAutoOpen = () => {
+  lastLocalSendAt = Date.now()
+  setBrowserAutoOpenSuppressed(false)
+}
+const requestFilesRaw = (options: RequestFilesOptions = {}) => {
+  if (deferSurfaceLeave(() => requestFilesRaw(options))) return
   const currentSurface = mainSurface()
   if (options.navigation === "browse") {
-    setFilesReturnSurface("new-chat")
+    setFilesReturnSurface("chat")
   } else if (currentSurface !== "files") {
     setFilesReturnSurface(currentSurface)
   }
@@ -159,17 +393,54 @@ const requestFileSuggestionReview = (request: FileSuggestionReviewRequest) => {
 }
 const clearFileSuggestionReviewRequest = () =>
   setFileSuggestionReviewRequest(null)
-const requestArchive = () => setMainSurface("archived")
+const requestArchiveRaw = () => setMainSurface("archived")
+/** Shows /todos as its URL describes it (a shared or notification link). */
+const requestTodosRaw = () => setMainSurface("todos")
+// Counts asks for the active Space's own board, so a To-dos page already
+// showing one issue or another Space goes back to it.
+const [todoBoardRequests, setTodoBoardRequests] = createSignal(0)
+const requestTodoBoardRaw = () => {
+  setTodoBoardRequests((count) => count + 1)
+  return setMainSurface("todos")
+}
+export interface RequestSettingsOptions {
+  /**
+   * Allow opening Settings during post-consent conversational onboarding
+   * (e.g. out-of-usage recovery to buy credits, subscribe, or add an API key)
+   * without dismissing setup. Still held before Terms consent is accepted.
+   */
+  allowDuringSetup?: boolean
+}
+
 // The default reads the last tab WRITTEN, not the signal: in Solid 2 a write
 // is not visible until the next flush, so `setSettingsSurfaceTab("apps");
 // requestSettings()` would otherwise open the previous tab.
-const requestSettings = (tab: SettingsSurfaceTab = latestSettingsTab) => {
-  if (tab === "friends") return requestFriends()
-  if (tab === "archived") return requestArchive()
-  const next = isSettingsTab(tab) ? tab : DEFAULT_SETTINGS_TAB
+const requestSettingsRaw = (
+  tab?: SettingsSurfaceTab,
+  options?: RequestSettingsOptions
+) => {
+  const explicitTab = tab !== undefined
+  const requestedTab = tab ?? latestSettingsTab
+  // Friends and Archive are their own surfaces, not Settings tabs.
+  if (requestedTab === "friends") return requestFriends()
+  if (requestedTab === "archived") return requestArchive()
+  const next = isSettingsTab(requestedTab) ? requestedTab : DEFAULT_SETTINGS_TAB
+  // Conversational onboarding stays in the chat (src/lib/settingsHold.ts),
+  // except while Settings is already open (in-Settings navigation) or after
+  // consent when explicitly opening Billing (`usage`) or opting in via
+  // `allowDuringSetup` (out-of-usage recovery). A bare `requestSettings()`
+  // (such as Cmd+,) has `explicitTab === false`, so even if `latestSettingsTab`
+  // is `usage`, the shortcut still respects the hold.
+  const bypassHold =
+    mainSurface() === "settings" ||
+    (!settingsHeldForConsent() &&
+      options?.allowDuringSetup !== false &&
+      ((explicitTab && next === "usage") || Boolean(options?.allowDuringSetup)))
+  if (settingsHeld() && !bypassHold)
+    return noteHeldSettingsRequest(explicitTab ? requestedTab : undefined)
   if (
     (mainSurface() !== "settings" || next !== settingsSurfaceTab()) &&
-    deferSurfaceLeave(() => requestSettings(next))
+    deferSurfaceLeave(() => requestSettingsRaw(next, options))
   )
     return
   const currentSurface = mainSurface()
@@ -190,16 +461,19 @@ const openAgentTasksView = (view: AgentTasksView) => {
   setAgentTasksView(view)
   setMainSurface("agent-tasks")
 }
-const requestAgentTasks = () => {
-  if (mainSurface() !== "agent-tasks" && deferSurfaceLeave(requestAgentTasks))
+const requestAgentTasksRaw = () => {
+  if (
+    mainSurface() !== "agent-tasks" &&
+    deferSurfaceLeave(requestAgentTasksRaw)
+  )
     return
   openAgentTasksView("tasks")
 }
 /** Open Ditto Code mode (`/code`). */
-const requestCode = () => {
+const requestCodeRaw = () => {
   if (
     (mainSurface() !== "agent-tasks" || agentTasksView() !== "code") &&
-    deferSurfaceLeave(requestCode)
+    deferSurfaceLeave(requestCodeRaw)
   )
     return
   openAgentTasksView("code")
@@ -212,18 +486,20 @@ const returnFromAgentTasks = () => {
   }
 }
 // Workflows (formerly Automations + Recipes) is a Settings page.
-const requestAutomations = () => {
+const requestAutomationsRaw = () => {
   requestSettings("workflows")
 }
 // Entering Memories from another primary surface starts at its requested tab.
 // In-surface tab changes and Settings return preserve the subject being read.
-const requestMemories = () => {
-  if (deferSurfaceLeave(requestMemories)) return
+const requestMemoriesRaw = () => {
+  if (deferSurfaceLeave(requestMemoriesRaw)) return
   if (mainSurface() !== "memories") setActiveSubjectData(null)
   setMainSurface("memories")
 }
-const requestHome = requestNewChat
-const requestThreadView = requestMainAgent
+const requestThreadView = (): void => {
+  clearActiveGroupChat()
+  requestMainAgent()
+}
 
 /**
  * A conversation a notification wants opened, as {graphId, sessionId}.
@@ -238,6 +514,7 @@ const requestThreadView = requestMainAgent
  * window.location.assign() would reload the app and still not open the thread.
  */
 export interface RequestedThread {
+  question?: { uid: string; runId: string; stepRunId: string; pairId: string }
   graphId: string
   sessionId: string
 }
@@ -246,8 +523,8 @@ const [requestedThread, setRequestedThread] =
 // Taking a command must be synchronous even though its reactive notification
 // commits later, otherwise two consumers can open the same request.
 let pendingThreadRequest: RequestedThread | null = null
-const requestThread = (target: RequestedThread) => {
-  if (deferSurfaceLeave(() => requestThread(target))) return
+const requestThreadRaw = (target: RequestedThread) => {
+  if (deferSurfaceLeave(() => requestThreadRaw(target))) return
   pendingThreadRequest = target
   setRequestedThread(target)
   setMainSurface("chat")
@@ -274,6 +551,8 @@ export interface ActiveSubjectData {
   name: string
   description?: string | null
   pairCount?: number
+  /** The viewer's hidden/locked mark, when the list knew it. */
+  privacy?: "hidden" | "locked"
 }
 
 const [activeSubjectData, setActiveSubjectData] =
@@ -282,12 +561,32 @@ const [activeSubjectData, setActiveSubjectData] =
 // Open a subject in the Memories surface's "Subjects" tab. Subjects always
 // live inside the Memories surface now; there is no separate full-page subject
 // view. Used by external entry points (quick search, chat subject links).
-const requestSubjectView = (subject: ActiveSubjectData) => {
-  if (deferSurfaceLeave(() => requestSubjectView(subject))) return
+const requestSubjectViewRaw = (subject: ActiveSubjectData) => {
+  if (deferSurfaceLeave(() => requestSubjectViewRaw(subject))) return
   setActiveSubjectData(subject)
   setMemoriesTab("subjects")
   setMainSurface("memories")
 }
+
+// Explicit navigation requests are commands that announce once, so the phone home
+// (DITTO-3169) steps aside for a notification, live action or quick search.
+// requestBrowser is left out: Ditto opens the browser by itself during runs.
+const requestNewChat = navigationCommand(requestNewChatRaw)
+const requestMainAgent = navigationCommand(requestMainAgentRaw)
+const requestFriends = navigationCommand(requestFriendsRaw)
+const requestStudio = navigationCommand(requestStudioRaw)
+const requestTemporaryChats = navigationCommand(requestTemporaryChatsRaw)
+const requestFiles = navigationCommand(requestFilesRaw)
+const requestArchive = navigationCommand(requestArchiveRaw)
+const requestTodos = navigationCommand(requestTodosRaw)
+const requestTodoBoard = navigationCommand(requestTodoBoardRaw)
+const requestSettings = navigationCommand(requestSettingsRaw)
+const requestAgentTasks = navigationCommand(requestAgentTasksRaw)
+const requestCode = navigationCommand(requestCodeRaw)
+const requestAutomations = navigationCommand(requestAutomationsRaw)
+const requestMemories = navigationCommand(requestMemoriesRaw)
+const requestThread = navigationCommand(requestThreadRaw)
+const requestSubjectView = navigationCommand(requestSubjectViewRaw)
 
 // Select a subject without leaving the current surface (used by the Memories
 // "Subjects" subtab, where the browser is embedded rather than full-screen).
@@ -312,18 +611,23 @@ export type SettingsSurfaceTab =
   | "apps"
   | "agents"
   | "workflows"
+  | "email-sequences"
   | "archived"
   | "ditto-code"
+  | "local-computer"
   | "models"
   | "voice"
   | "storage"
   | "mcp"
   | "ditto-mcp"
   | "security"
+  | "approvals"
+  | "security-keys"
   | "secrets"
   | "consoles"
   | "import"
   | "passport"
+  | "teleport"
   | "dev"
   | "about"
   | "danger"
@@ -347,18 +651,23 @@ export const normalizeSettingsSurfaceTab = (
     case "apps":
     case "agents":
     case "workflows":
+    case "email-sequences":
     case "archived":
     case "ditto-code":
+    case "local-computer":
     case "models":
     case "voice":
     case "storage":
     case "mcp":
     case "ditto-mcp":
     case "security":
+    case "approvals":
+    case "security-keys":
     case "secrets":
     case "consoles":
     case "import":
     case "passport":
+    case "teleport":
     case "dev":
     case "about":
     case "danger":
@@ -370,12 +679,19 @@ export const normalizeSettingsSurfaceTab = (
     case "recipes":
       return "workflows"
     // Chat connections folded into Apps, which now lists every integration.
-    // Old deep links and the stored last-tab value still resolve.
+    // Old deep links and the stored last-tab value still resolve. The backend
+    // sends "chats" as the reconnect link for personal chat connectors, and
+    // "app-store" was the tab Apps replaced.
     case "connections":
+    case "chats":
+    case "app-store":
       return "apps"
     // Companies, App development and Model routing (the "router"/"endpoints"
     // tab) moved to admin.heyditto.ai and developer.heyditto.ai. Old deep
     // links, CLI links and stored tab values land on the page linking there.
+    // App development was called Partner, then Admin, before Developer.
+    case "partner":
+    case "admin":
     case "companies":
     case "developer":
     case "endpoints":
@@ -409,9 +725,10 @@ export const normalizeSettingsSurfaceTab = (
     case "hippius":
     case "private-storage":
       return "storage"
-    // Teleport became a section of the Ditto Code page (DITTO-2124).
-    case "teleport":
-      return "ditto-code"
+    case "this-computer":
+    case "on-this-computer":
+    case "desktop":
+      return "local-computer"
     // "MCP servers & tools" split in two (DITTO-2524): /settings/mcp keeps the
     // third-party servers Ditto uses; connecting Ditto into Claude, Codex,
     // Cursor and the rest, with the personal MCP keys, is its own page.
@@ -426,6 +743,10 @@ export const normalizeSettingsSurfaceTab = (
     case "privacy":
     case "privacy-security":
       return "security"
+    case "passkeys":
+    case "security-key":
+    case "hardware-keys":
+      return "security-keys"
     default:
       return null
   }
@@ -441,7 +762,9 @@ const getLastSettingsTab = (): SettingsSurfaceTab => {
     const stored = normalizeSettingsSurfaceTab(
       localStorage.getItem(SETTINGS_LAST_TAB_KEY)
     )
-    if (stored && isSettingsTab(stored)) return stored
+    if (stored && isSettingsTab(stored)) {
+      return stored
+    }
   } catch {
     // localStorage not available
   }
@@ -563,6 +886,14 @@ export {
   requestBrowser,
   autoOpenBrowser,
   browserOpen,
+  browserMinimized,
+  setBrowserMinimized,
+  requestedBrowserSession,
+  consumeRequestedBrowserSessionFresh,
+  clearRequestedBrowserSession,
+  requestedLocalComputer,
+  requestLocalComputerLiveView,
+  clearRequestedLocalComputer,
   closeBrowser,
   rearmBrowserAutoOpen,
   requestFiles,
@@ -570,11 +901,13 @@ export {
   clearFileSuggestionReviewRequest,
   requestFriends,
   requestStudio,
-  requestHome,
   requestMainAgent,
   requestMemories,
   requestNewChat,
   requestTemporaryChats,
+  requestTodoBoard,
+  requestTodos,
+  todoBoardRequests,
   requestSettings,
   requestSubjectView,
   requestThread,

@@ -4,6 +4,11 @@
 @source "../../../src/components/brand/DittoLogo.tsx";
 @source "../../../src/lib/brand-icons.tsx";
 @source "../../../src/components/agents/AgentConnectionForm.tsx";
+/* The app's Terms + AI processing step, shared with the welcome modal. */
+@source "../../../src/components/AIDataConsentDetails.tsx";
+@source "../../../src/components/onboarding/ConsentDisclosure.tsx";
+@source "../../../src/components/onboarding/consentStepCopy.tsx";
+@source "../../../src/components/onboarding/SignupEmailChoices.tsx";
 @import "../../../src/styles/variables.css";
 @import "../../../src/styles/brand-kit-themes.css";
 @import "../../../src/styles/brand-kit-fonts.css";
@@ -130,7 +135,8 @@ a {
 /* The app's Card is already the surface; nested in the shell card it would
    paint a second box. Keep one surface level. */
 .auth-card [data-testid="auth-oauth-consent"],
-.auth-card [data-testid="auth-app-consent"] {
+.auth-card [data-testid="auth-app-consent"],
+.auth-card [data-testid="auth-cli-device"] {
   max-width: none;
   border: 0 !important;
   border-radius: 0 !important;
@@ -138,9 +144,84 @@ a {
   box-shadow: none !important;
 }
 .auth-card
-  :is([data-testid="auth-oauth-consent"], [data-testid="auth-app-consent"])
+  :is(
+    [data-testid="auth-oauth-consent"],
+    [data-testid="auth-app-consent"],
+    [data-testid="auth-cli-device"]
+  )
   > [data-slot] {
   padding-inline: var(--auth-inset);
+}
+
+/* Grouped CLI permission scopes on /device (DITTO-4008). */
+.auth-perm-group {
+  border: 1px solid var(--border);
+  border-radius: var(--app-radius-control);
+  background: color-mix(in oklch, var(--muted) 22%, transparent);
+  overflow: hidden;
+}
+.auth-perm-group-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+  padding: 0.625rem 0.875rem;
+  border-bottom: 1px solid color-mix(in oklch, var(--border) 75%, transparent);
+  background: color-mix(in oklch, var(--muted) 40%, transparent);
+}
+.auth-perm-row {
+  display: flex;
+  min-height: 44px;
+  cursor: pointer;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.75rem 0.875rem;
+  transition: background-color 140ms ease-out;
+}
+.auth-perm-row + .auth-perm-row {
+  border-top: 1px solid color-mix(in oklch, var(--border) 55%, transparent);
+}
+.auth-perm-row:hover {
+  background: color-mix(in oklch, var(--muted) 35%, transparent);
+}
+.auth-perm-row:has(:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.auth-perm-row[data-risk="sensitive"] {
+  background: color-mix(in oklch, oklch(0.75 0.16 70) 8%, transparent);
+}
+.auth-perm-row[data-risk="sensitive"]:hover {
+  background: color-mix(in oklch, oklch(0.75 0.16 70) 13%, transparent);
+}
+.auth-perm-row[data-risk="high"] {
+  background: color-mix(in oklch, var(--destructive) 10%, transparent);
+}
+.auth-perm-row[data-risk="high"]:hover {
+  background: color-mix(in oklch, var(--destructive) 16%, transparent);
+}
+.auth-perm-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  border-radius: 9999px;
+  padding: 0.125rem 0.5rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+.auth-perm-badge[data-risk="sensitive"] {
+  border: 1px solid color-mix(in oklch, oklch(0.78 0.16 70) 45%, transparent);
+  background: color-mix(in oklch, oklch(0.78 0.16 70) 16%, transparent);
+  color: oklch(0.88 0.12 75);
+}
+.auth-perm-badge[data-risk="high"] {
+  border: 1px solid color-mix(in oklch, var(--destructive) 55%, transparent);
+  background: color-mix(in oklch, var(--destructive) 18%, transparent);
+  color: oklch(0.84 0.14 22);
 }
 
 .auth-card :is(h1, h2) {

@@ -20,6 +20,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
 }))
+vi.mock("@/hooks/useFeatures", () => ({ useFeature: () => () => true }))
+vi.mock("@/hooks/useKeyStorage", () => ({
+  useUserKeyStorage: () => ({ isPending: false, data: { keys: [] } }),
+}))
 vi.mock("@/hooks/useAgentJobs", () => ({
   invalidateAgentJobScope: vi.fn(),
   useAgentJobDetail: () => ({
@@ -37,7 +41,7 @@ vi.mock("@/hooks/useArtifactViewer", () => ({
   useArtifactViewer: () => ({ viewArtifact: vi.fn() }),
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphState: () => () => mocks.graph,
+  useActiveGraphState: () => () => ({ ...mocks.graph, canWrite: true }),
 }))
 vi.mock("@/hooks/useAgentTaskNavigation", () => ({
   requestAgentTask: vi.fn(),

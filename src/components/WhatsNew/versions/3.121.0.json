@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A clearer signup consent card",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Review signup choices at a glance",
+          "description": "The signup consent card brings the Terms, AI processing, age confirmation, and setup-email information together in a shorter list. Open the Terms and Privacy Policy from their links, and choose separately whether to receive product news and tips."
+        }
+      ]
+    }
+  ]
+}

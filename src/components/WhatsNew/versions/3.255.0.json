@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect to a computer through its linked relay",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep computer connections tied to the device",
+          "description": "When computer relay features are available, Ditto Desktop can connect to a computer through a relay linked to that device. The connection handles suspend and account changes, helping computer access remain scoped to the right device."
+        }
+      ]
+    }
+  ]
+}

@@ -26,6 +26,17 @@ describe("MCP harness identity", () => {
     ).toEqual({ name: "Grok", logoKey: "grok" })
   })
 
+  it("recognizes the heyditto CLI as Ditto CLI (DITTO-3930)", () => {
+    expect(
+      mcpHarnessIdentity({
+        mcpHarness: { id: "heyditto-cli", evidence: "initialize" },
+      })
+    ).toEqual({ name: "Ditto CLI", logoKey: "ditto" })
+    expect(
+      mcpSenderName({ _dittoMCPSender: { harness: "heyditto-cli" } })
+    ).toBe("Ditto CLI")
+  })
+
   it.each(["constructor", "__proto__", "toString", "unknown"])(
     "rejects unsupported id %s",
     (id) => {

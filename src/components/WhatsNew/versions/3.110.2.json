@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand Ditto Edge sharing",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See what Ditto Edge shares before you join",
+          "description": "The Ditto Edge opt-in explains what leaves your computer: Ditto Edge stores only public Ditto files, not your account data, and Platform receives your operating system, processor type, and memory size when you enroll."
+        }
+      ]
+    }
+  ]
+}

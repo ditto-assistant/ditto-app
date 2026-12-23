@@ -6,6 +6,21 @@ html:has(.studio-shell) :is(.studio-shell, .portal-scope) {
   --app-studio-hover: var(--app-control-hover);
   --app-studio-accent: var(--app-action);
   --app-studio-accent-soft: var(--app-selection);
+  /* Counts and unread marks: one Ditto-teal pill with dark numerals in every
+     palette and mode, so app tiles, agent rows and the bell agree. */
+  --app-attention: oklch(82% 0.11 200);
+  --app-attention-ink: oklch(22% 0.04 210);
+  /* The open row in the side pane: one neutral step above the pane. */
+  --app-sidebar-select: color-mix(
+    in oklch,
+    var(--app-ink) 8%,
+    var(--app-studio-sidebar)
+  );
+  --app-sidebar-select-hover: color-mix(
+    in oklch,
+    var(--app-ink) 11%,
+    var(--app-studio-sidebar)
+  );
   --app-accent-soft: var(--app-studio-accent-soft);
   --app-accent-ink: var(--app-studio-accent);
   --app-content-rail-max: 820px;
@@ -56,7 +71,13 @@ html .product-shell.studio-shell :is(button, label, summary, [role="tab"]) {
 }
 html
   .product-shell.studio-shell
-  :is(button, a, input, select, textarea):focus-visible {
+  :is(
+    button,
+    a,
+    input:not(.directory-search-input),
+    select,
+    textarea
+  ):focus-visible {
   outline: 2px solid var(--app-action);
   outline-offset: 3px;
 }
@@ -65,6 +86,17 @@ html
   :is(.directory-search, .directory-search-input) {
   border-radius: 8px;
   box-shadow: none;
+}
+/* The search field, not its bare input, carries the keyboard outline so the
+   icon sits inside it (DITTO-2861). Touch screens keep only the border change
+   from .directory-search:focus-within. */
+@media not all and (hover: none) and (pointer: coarse) {
+  html
+    .product-shell.studio-shell
+    .directory-search:has(.directory-search-input:focus-visible) {
+    outline: 2px solid var(--app-action);
+    outline-offset: 3px;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .studio-shell,

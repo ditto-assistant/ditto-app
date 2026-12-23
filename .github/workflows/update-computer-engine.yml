@@ -1,0 +1,65 @@
+name: Check cmux-cua release
+on:
+  schedule:
+    - cron: "17 14 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: update-computer-engine
+
+jobs:
+  update:
+    if: github.repository == 'ditto-assistant/ditto-app' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          ref: main
+          persist-credentials: false
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eo pipefail
+          gh api repos/manaflow-ai/cmux-cua/releases/latest |
+            python3 scripts/desktop/update-computer-engine.py >> "$GITHUB_OUTPUT"
+      - name: Mint repository-scoped release token
+        if: steps.check.outputs.version != ''
+        id: app
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          app-id: ${{ secrets.RELEASE_NOTES_GITHUB_APP_ID }}
+          private-key: ${{ secrets.RELEASE_NOTES_GITHUB_APP_PRIVATE_KEY }}
+          owner: ditto-assistant
+          repositories: ditto-app
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Propose the new pin for review
+        if: steps.check.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          VERSION: ${{ steps.check.outputs.version }}
+        run: |
+          gh auth setup-git
+          branch="maintenance/cmux-cua-$VERSION"
+          if git ls-remote --exit-code origin "refs/heads/$branch" >/dev/null; then
+            echo "Branch already exists. Leaving review changes intact."
+          else
+            git switch -c "$branch"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add scripts/desktop/build-computer-sidecar.mjs
+            git commit -m "chore(desktop): pin cmux-cua $VERSION"
+            git push origin "$branch"
+          fi
+          # Only an open proposal suppresses a new PR. A closed proposal can
+          # be retried without force-pushing over any reviewer edits.
+          open_pr=$(gh pr list --head "$branch" --base main --state open --json number --jq '.[0].number // empty')
+          if [[ -z "$open_pr" ]]; then
+            gh pr create --head "$branch" --base main \
+              --title "chore(desktop): pin cmux-cua $VERSION" \
+              --body "Review https://github.com/manaflow-ai/cmux-cua/releases/tag/cmux-cua-v$VERSION and verify the checksum-enforced macOS sidecar build, permissions, takeover and input before merging."
+          fi

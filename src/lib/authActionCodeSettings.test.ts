@@ -48,6 +48,23 @@ describe("getAuthActionCodeSettings", () => {
     })
   })
 
+  it("sends packaged desktop custom-scheme origins to the hosted login page", () => {
+    Object.defineProperty(window, "location", {
+      value: {
+        hostname: "app",
+        origin: "ditto-desktop://app",
+        protocol: "ditto-desktop:",
+      },
+      writable: true,
+      configurable: true,
+    })
+
+    expect(getAuthActionCodeSettings()).toEqual({
+      url: HOSTED_LOGIN_URL,
+      handleCodeInApp: false,
+    })
+  })
+
   it.each([
     "localhost",
     "app.heyditto.ai",

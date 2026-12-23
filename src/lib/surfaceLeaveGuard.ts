@@ -1,3 +1,5 @@
+import { carryNavigationCommand } from "@/lib/surfaceNavigation"
+
 /** A mounted editor may finish a draft before a signal-based destination change. */
 interface SurfaceLeaveGuard {
   shouldBlock: () => boolean
@@ -7,6 +9,8 @@ interface SurfaceLeaveGuard {
 type Registration = SurfaceLeaveGuard
 interface LeaveTransaction {
   intent: () => void
+  after?: (() => void)[]
+  onCancel?: (() => void)[]
   approved: Set<Registration>
   waiting?: Registration
 }
@@ -17,6 +21,12 @@ const registrations = new Set<Registration>()
 let pending: LeaveTransaction | undefined
 let replaying = false
 
+function cancelTransaction(transaction: LeaveTransaction): void {
+  if (pending !== transaction) return
+  pending = undefined
+  for (const hook of transaction.onCancel ?? []) hook()
+}
+
 export function registerSurfaceLeaveGuard(
   guard: SurfaceLeaveGuard
 ): () => void {
@@ -25,7 +35,7 @@ export function registerSurfaceLeaveGuard(
   return () => {
     registrations.delete(registration)
     // A completion from an unmounted editor must never navigate a newer one.
-    if (pending?.waiting === registration) pending = undefined
+    if (pending?.waiting === registration) cancelTransaction(pending)
   }
 }
 
@@ -45,7 +55,7 @@ async function finishLeave(transaction: LeaveTransaction): Promise<void> {
       const allowed = await guard.beforeLeave()
       if (pending !== transaction) return
       if (!allowed || !registrations.has(guard)) {
-        pending = undefined
+        cancelTransaction(transaction)
         return
       }
       transaction.approved.add(guard)
@@ -57,14 +67,51 @@ async function finishLeave(transaction: LeaveTransaction): Promise<void> {
     // navigation; none should start another prompt halfway through its writes.
     replaying = true
     try {
-      transaction.intent()
+      try {
+        transaction.intent()
+        for (const hook of transaction.after ?? []) hook()
+      } catch {
+        for (const hook of transaction.onCancel ?? []) hook()
+      }
     } finally {
       replaying = false
     }
   } catch {
     // Failed saves and synchronously throwing guards keep every selection put.
-    if (pending === transaction) pending = undefined
+    cancelTransaction(transaction)
   }
+}
+
+export function hasPendingSurfaceLeaveTransaction(): boolean {
+  return pending !== undefined
+}
+
+/**
+ * Run a follow-up after the currently pending leave transaction is approved
+ * and its primary intent finishes, without replacing that intent. Optional
+ * `onCancel` runs if the transaction cancels (denied, unmounted, or errored).
+ * Both callbacks are discarded if a newer navigation replaces the intent.
+ */
+export function afterPendingSurfaceLeave(
+  action: () => void,
+  onCancel?: () => void
+): boolean {
+  if (!pending) return false
+  pending.after ??= []
+  pending.after.push(action)
+  if (onCancel) {
+    pending.onCancel ??= []
+    pending.onCancel.push(onCancel)
+  }
+  return true
+}
+
+export function hasBlockingSurfaceLeaveGuard(): boolean {
+  if (replaying) return false
+  return (
+    pending !== undefined ||
+    [...registrations].some((guard) => guard.shouldBlock())
+  )
 }
 
 /** Returns true when the caller must defer its entire navigation operation. */
@@ -72,11 +119,18 @@ export function deferSurfaceLeave(action: () => void): boolean {
   if (replaying) return false
   if (pending) {
     // A later destination replaces the old intent while the same saves finish.
-    pending.intent = action
+    // Discard follow-ups bound to the superseded intent.
+    pending.intent = carryNavigationCommand(action)
+    pending.after = undefined
+    pending.onCancel = undefined
     return true
   }
   if (![...registrations].some((guard) => guard.shouldBlock())) return false
-  const transaction: LeaveTransaction = { intent: action, approved: new Set() }
+  // A deferred navigation command announces when (and only if) it replays.
+  const transaction: LeaveTransaction = {
+    intent: carryNavigationCommand(action),
+    approved: new Set(),
+  }
   pending = transaction
   void finishLeave(transaction)
   return true

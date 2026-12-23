@@ -398,6 +398,22 @@ describe("refreshRevenueCatSubscription", () => {
     expect(result.billingProvider).toBe("revenuecat")
   })
 
+  it("parses trialing v5 subscription status returned by RevenueCat refresh", () => {
+    const result = RevenueCatRefreshResponseSchema.parse({
+      active: true,
+      balance: 0,
+      billingProvider: "revenuecat",
+      planKey: "solo",
+      planTier: 0,
+      planVersion: "2026_10_actual_usage_v5",
+      productId: "ditto_v5_plus_monthly",
+      subscriptionStatus: "trialing",
+    })
+
+    expect(result.subscriptionStatus).toBe("trialing")
+    expect(result.planKey).toBe("solo")
+  })
+
   it("posts to the RevenueCat refresh endpoint for the current user", async () => {
     const response = { refreshed: true }
     mockFetchDittoAPIOrThrow.mockResolvedValue(response)

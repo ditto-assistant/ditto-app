@@ -1,14 +1,18 @@
-import { Bot, Brain, Loader2, Plug } from "lucide-solid"
-import { createSignal, flush, For, Match, Show, Switch } from "solid-js"
+import { Loader2 } from "lucide-solid"
+import { createSignal, flush, Match, Show, Switch } from "solid-js"
 import { AI_DATA_CONSENT_PRIVACY_POLICY_URL } from "@/api/aiDataConsent"
 import { AIDataConsentDetails } from "@/components/AIDataConsentDialog"
-import ConnectorLogo from "@/components/connectors/ConnectorLogo"
-import GateUpdateNotice from "@/components/onboarding/GateUpdateNotice"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import SignupEmailChoices, {
   initialSignupEmailChoices,
 } from "@/components/onboarding/SignupEmailChoices"
-import { Disclosure } from "@/components/onboarding/steps/TermsStep"
+import { Disclosure } from "@/components/onboarding/ConsentDisclosure"
+import {
+  ConsentAgreementLabel,
+  ConsentStatement,
+  ConsentStepLede,
+  ConsentStepTitle,
+} from "@/components/onboarding/consentStepCopy"
 import { useAcceptTerms } from "@/components/onboarding/useAcceptTerms"
 import { Button } from "@/components/ui/button"
 import {
@@ -22,76 +26,39 @@ import {
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { usePatchOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
-import { msg, T, useT } from "@/i18n"
+import { T } from "@/i18n"
 import { cn } from "@/lib/utils"
-import type { JSX } from "@solidjs/web"
 import "./onboarding.css"
 
-export type WelcomeChoice = "apps" | "chat"
-
-type Point = {
-  id: string
-  icon: (props: { class?: string }) => JSX.Element
-  title: ReturnType<typeof msg>
-  body: ReturnType<typeof msg>
-}
-
-const POINTS: Point[] = [
-  {
-    id: "main",
-    icon: Brain,
-    title: msg("Ditto is your main agent"),
-    body: msg(
-      "Talk to it about anything. It remembers what matters, so you never repeat yourself."
-    ),
-  },
-  {
-    id: "agents",
-    icon: Bot,
-    title: msg("Add agents for the rest"),
-    body: msg(
-      "Specialists for research, ops or code sit next to Ditto in the sidebar and share what it knows."
-    ),
-  },
-  {
-    id: "apps",
-    icon: Plug,
-    title: msg("Connect your apps"),
-    body: msg(
-      "Slack, Gmail, Calendar, Google Messages and more, so Ditto can find things and act where you already work."
-    ),
-  },
-]
-
-const APP_LOGOS = ["slack", "googlemessages", "telegram", "google"]
+export type WelcomeChoice = "chat"
 
 /**
- * The one screen a new account sees after signing in: what Ditto is, and two
- * ways in. It replaces the multi-step `/onboarding` flow for a plain signup.
+ * The consent screen a new account sees after signing in, with one Continue
+ * into Ditto's chat (which carries the overview and asks what to connect). It
+ * replaces the multi-step `/onboarding` flow for a plain signup.
  *
- * When the account has not accepted the Terms of Service yet, the same screen
- * carries that consent — the full Terms, the AI processing notice and the
- * signup email choices are all still here, one tap away — and neither action
- * works until it is given. Without pending consent, closing it any way
- * (Escape, the ×, either button) counts as seen.
+ * It carries the Terms consent — the full Terms, the AI processing notice and
+ * the signup email choices are all here, one tap away — and Continue does not
+ * work until it is given. Without pending consent, closing it any way
+ * (Escape, the ×, Continue) counts as seen.
  */
 export default function WelcomeModal(props: {
   open: boolean
   needsTerms: boolean
-  /**
-   * Chat-first onboarding: the overview and the Connect apps button move into
-   * Ditto's chat, so this screen is only the consent with one Continue.
-   */
-  chat?: boolean
   onDone: (choice: WelcomeChoice) => void
+  /**
+   * Opened on request (the held composer's Review Terms): consent can be put
+   * off, so the × and Escape close it without recording anything.
+   */
+  onDismiss?: () => void
 }) {
-  const t = useT()
   // An account that accepted an earlier version is re-accepting, not signing
   // up: the backend refuses signup email choices from it with a 400, which
   // left such an account on this screen with nothing happening (DITTO-2140).
   // Same rule as the /onboarding Terms step.
   const updateOnly = () => terms.tos.status?.ever_accepted === true
   const terms = useAcceptTerms({ updateOnly })
+  const hasEmail = () => terms.hasEmail?.() ?? true
   const [agreed, setAgreed] = createSignal(false)
   const [emailChoices, setEmailChoices] = createSignal(
     initialSignupEmailChoices()
@@ -177,12 +144,15 @@ export default function WelcomeModal(props: {
       open={props.open}
       onOpenChange={(open) => {
         // Consent cannot be dismissed past; everything else counts as seen.
-        if (!open && !props.needsTerms) props.onDone("chat")
+        // A step opened on request closes without recording anything.
+        if (open) return
+        if (props.onDismiss) props.onDismiss()
+        else if (!props.needsTerms) props.onDone("chat")
       }}
     >
       <DialogContent
         class="flex max-h-[calc(100dvh-1.5rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[520px]"
-        hideCloseButton={props.needsTerms}
+        hideCloseButton={props.needsTerms && !props.onDismiss}
         data-testid="welcome-modal"
         onOpenAutoFocus={(event) => {
           // Start at the top, on the heading: focusing the first control (the
@@ -206,65 +176,12 @@ export default function WelcomeModal(props: {
               tabIndex={-1}
               class="mt-3 text-2xl font-semibold tracking-tight focus:outline-none"
             >
-              <T>Meet Ditto</T>
+              <ConsentStepTitle />
             </DialogTitle>
             <DialogDescription class="max-w-sm text-center text-sm leading-6">
-              <Show
-                when={props.chat}
-                fallback={
-                  <T>
-                    One assistant that remembers you, works with your other
-                    agents and plugs into the apps you use.
-                  </T>
-                }
-              >
-                <T>
-                  One assistant that remembers you and works in the apps you
-                  use. Agree below and Ditto will help you connect them.
-                </T>
-              </Show>
+              <ConsentStepLede />
             </DialogDescription>
           </DialogHeader>
-
-          <Show when={!props.chat}>
-            <ul class="mt-7 space-y-5" role="list">
-              <For each={POINTS}>
-                {(point) => (
-                  <li class="flex gap-4">
-                    <span
-                      class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border bg-muted/40"
-                      aria-hidden="true"
-                    >
-                      <point.icon class="h-5 w-5 text-foreground" />
-                    </span>
-                    <span class="min-w-0">
-                      <span class="block text-sm font-semibold">
-                        {t(point.title)}
-                      </span>
-                      <span class="mt-0.5 block text-sm leading-6 text-muted-foreground">
-                        {t(point.body)}
-                      </span>
-                      <Show when={point.id === "apps"}>
-                        <span class="mt-2 flex gap-1.5" aria-hidden="true">
-                          <For each={APP_LOGOS}>
-                            {(provider) => (
-                              <span class="flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-background">
-                                <ConnectorLogo
-                                  provider={provider}
-                                  size={14}
-                                  decorative
-                                />
-                              </span>
-                            )}
-                          </For>
-                        </span>
-                      </Show>
-                    </span>
-                  </li>
-                )}
-              </For>
-            </ul>
-          </Show>
 
           <Show when={props.needsTerms}>
             <div
@@ -275,20 +192,7 @@ export default function WelcomeModal(props: {
               {/* What the box in the footer agrees to, in full. The box itself
                   sits in the footer so it is never below the fold
                   (DITTO-2164); this stays here, where there is room for it. */}
-              <div
-                id="welcome-consent-statement"
-                class="rounded-xl border border-border p-3.5 text-[13px] leading-5 text-muted-foreground"
-              >
-                <T>
-                  I agree to the Terms of Service and consent to Ditto sending
-                  my messages, uploads, voice data, and relevant app context to
-                  Ditto and selected AI providers to provide the service, as
-                  described here.
-                </T>
-                <span class="mt-1 block">
-                  <T>Continuing also confirms you're 18 or older.</T>
-                </span>
-              </div>
+              <ConsentStatement id="welcome-consent-statement" />
               <Disclosure
                 id="welcome-full-terms"
                 label={<T>Read the full Terms of Service</T>}
@@ -328,9 +232,10 @@ export default function WelcomeModal(props: {
                   <AIDataConsentDetails error={terms.saveError()} />
                 </div>
               </Disclosure>
-              {/* Shown once the Terms status says this is a first acceptance; an
-                  account re-accepting cannot record signup choices. */}
-              <Show when={terms.tos.status && !updateOnly()}>
+              {/* Shown once the Terms status says this is a first acceptance
+                  and the account has an email address; wallet-only and
+                  re-accepting accounts cannot record signup choices. */}
+              <Show when={terms.tos.status && !updateOnly() && hasEmail()}>
                 <Disclosure
                   id="welcome-email-choices"
                   label={<T>Emails from Ditto</T>}
@@ -359,10 +264,6 @@ export default function WelcomeModal(props: {
             "padding-bottom": "calc(1rem + env(safe-area-inset-bottom, 0px))",
           }}
         >
-          {/* The modal isolates the shell, whose bell is the only other place
-              to apply a waiting update. Without this, a bug in the modal kept
-              people on the broken build after its fix shipped (DITTO-2140). */}
-          <GateUpdateNotice class="w-full" />
           <Show when={props.needsTerms}>
             <div class="flex flex-col" data-testid="welcome-consent-row">
               <label
@@ -390,10 +291,7 @@ export default function WelcomeModal(props: {
                   class="mt-0.5 h-4 w-4 shrink-0 accent-primary"
                 />
                 <span>
-                  <T>
-                    I agree to the Terms of Service and to AI processing, and
-                    I'm 18 or older.
-                  </T>
+                  <ConsentAgreementLabel />
                 </span>
               </label>
               <p class="flex flex-wrap gap-x-3 pl-8 text-xs leading-5 text-muted-foreground">
@@ -424,70 +322,24 @@ export default function WelcomeModal(props: {
               onRetry={() => void choose(lastChoice())}
             />
           </Show>
-          <Show
-            when={!props.chat}
-            fallback={
-              <Button
-                type="button"
-                size="lg"
-                class="w-full aria-disabled:opacity-60"
-                disabled={busy()}
-                aria-disabled={needsAgreement() ? "true" : undefined}
-                aria-describedby={
-                  props.needsTerms ? "welcome-consent-status" : undefined
-                }
-                data-testid="welcome-continue"
-                aria-busy={pressed("chat") ? "true" : "false"}
-                onClick={() => void choose("chat")}
-              >
-                <Show when={pressed("chat")}>
-                  <Loader2
-                    class="mr-2 h-4 w-4 animate-spin"
-                    aria-hidden="true"
-                  />
-                </Show>
-                <T>Continue</T>
-              </Button>
+          <Button
+            type="button"
+            size="lg"
+            class="w-full aria-disabled:opacity-60"
+            disabled={busy()}
+            aria-disabled={needsAgreement() ? "true" : undefined}
+            aria-describedby={
+              props.needsTerms ? "welcome-consent-status" : undefined
             }
+            data-testid="welcome-continue"
+            aria-busy={pressed("chat") ? "true" : "false"}
+            onClick={() => void choose("chat")}
           >
-            <Button
-              type="button"
-              size="lg"
-              class="w-full aria-disabled:opacity-60"
-              disabled={busy()}
-              aria-disabled={needsAgreement() ? "true" : undefined}
-              aria-describedby={
-                props.needsTerms ? "welcome-consent-status" : undefined
-              }
-              data-testid="welcome-connect-apps"
-              aria-busy={pressed("apps") ? "true" : "false"}
-              onClick={() => void choose("apps")}
-            >
-              <Show when={pressed("apps")}>
-                <Loader2 class="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
-              </Show>
-              <T>Connect apps</T>
-            </Button>
-            <Button
-              type="button"
-              size="lg"
-              variant="secondary"
-              class="w-full aria-disabled:opacity-60"
-              disabled={busy()}
-              aria-disabled={needsAgreement() ? "true" : undefined}
-              aria-describedby={
-                props.needsTerms ? "welcome-consent-status" : undefined
-              }
-              data-testid="welcome-start-chatting"
-              aria-busy={pressed("chat") ? "true" : "false"}
-              onClick={() => void choose("chat")}
-            >
-              <Show when={pressed("chat")}>
-                <Loader2 class="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
-              </Show>
-              <T>Start chatting</T>
-            </Button>
-          </Show>
+            <Show when={pressed("chat")}>
+              <Loader2 class="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+            </Show>
+            <T>Continue</T>
+          </Button>
           <Show when={props.needsTerms}>
             <button
               type="button"
@@ -561,8 +413,8 @@ function ConsentStatus(props: {
               fallback={<T>Couldn't save your agreement.</T>}
             >
               <T>
-                Still couldn't save. Check your connection: a VPN or
-                firewall can block Ditto.
+                Still couldn't save. Check your connection: a VPN or firewall
+                can block Ditto.
               </T>
             </Show>{" "}
             {/* A 24px target; the negative margin keeps the line at 20px. */}
@@ -594,8 +446,6 @@ function ConsentStatus(props: {
  */
 export function WelcomeGateModal(props: {
   needsTerms: boolean
-  /** Chat-first onboarding: see WelcomeModal's `chat`. */
-  chat?: boolean
   onClosed: () => void
 }) {
   const patch = usePatchOnboardingProfile()
@@ -603,9 +453,9 @@ export function WelcomeGateModal(props: {
   const compose = useComposeContext()
   const [open, setOpen] = createSignal(true)
 
-  // Seen is seen: either button, Escape or the × finishes setup for good, so
+  // Seen is seen: Continue, Escape or the × finishes setup for good, so
   // the modal never comes back for this account on any device.
-  const done = (choice: WelcomeChoice) => {
+  const done = () => {
     setOpen(false)
     patch.mutate({
       completed: true,
@@ -614,29 +464,19 @@ export function WelcomeGateModal(props: {
         done: "completed",
       },
     })
-    if (choice === "apps") {
-      // Same destination as the sidebar's Connect apps card.
-      surfaces.openSettings("apps")
-    } else {
-      surfaces.openMainAgent()
-      queueMicrotask(() => compose.focusMainInput())
-    }
+    surfaces.openMainAgent()
+    queueMicrotask(() => compose.focusMainInput())
     props.onClosed()
   }
 
-  // With nothing to consent to, chat-first onboarding has no screen at all:
-  // the person lands in Ditto's chat, which asks what to connect.
-  if (props.chat && !props.needsTerms) {
-    queueMicrotask(() => done("chat"))
+  // With nothing to consent to there is no screen at all: the person lands in
+  // Ditto's chat, which asks what to connect.
+  if (!props.needsTerms) {
+    queueMicrotask(() => done())
     return null
   }
 
   return (
-    <WelcomeModal
-      open={open()}
-      needsTerms={props.needsTerms}
-      chat={props.chat}
-      onDone={done}
-    />
+    <WelcomeModal open={open()} needsTerms={props.needsTerms} onDone={done} />
   )
 }

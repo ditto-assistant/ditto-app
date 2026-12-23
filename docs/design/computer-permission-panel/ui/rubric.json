@@ -1,0 +1,9 @@
+{
+  "reviewer": "Codex",
+  "iteration": 1,
+  "design": "pass",
+  "hierarchy": "pass",
+  "layout": "pass",
+  "accessibility": "visible labels and keyboard fallback",
+  "states": "both panes"
+}

@@ -11,6 +11,8 @@ import {
 export default function RecoveryScanner(props: {
   onScan: (code: string) => void
   disabled?: boolean
+  /** Status line after a successful scan; defaults to the passphrase-reset copy. */
+  scannedMessage?: string
 }) {
   const t = useT()
   const [scanning, setScanning] = createSignal(false)
@@ -37,11 +39,12 @@ export default function RecoveryScanner(props: {
   const finish = (code: string) => {
     stop()
     setStatus(
-      t(
-        msg(
-          "Recovery code added. Choose and confirm your new passphrase to continue."
+      props.scannedMessage ??
+        t(
+          msg(
+            "Recovery code added. Choose and confirm your new passphrase to continue."
+          )
         )
-      )
     )
     props.onScan(code)
   }

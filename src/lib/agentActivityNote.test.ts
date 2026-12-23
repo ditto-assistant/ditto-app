@@ -19,6 +19,26 @@ const pair = (patch: Partial<Memory>): Memory =>
 const saved = { pending: false }
 
 describe("agentActivityNoteKind", () => {
+  it("keeps a saved workflow question inline without unfolding other saves", () => {
+    const question = pair({
+      messageOrigin: "system_notification",
+      source: "notification",
+      agentSaved: true,
+      output: [],
+      metadata: { workflowQuestion: { runId: "run", stepRunId: "step" } },
+    })
+    expect(agentActivityNoteKind(question, saved)).toBeNull()
+    expect(
+      agentActivityNoteKind({ ...question, agentSaved: undefined }, saved)
+    ).toBeNull()
+    expect(
+      agentActivityNoteKind({ ...question, messageOrigin: undefined }, saved)
+    ).toBe("saved")
+    expect(agentActivityNoteKind({ ...question, metadata: {} }, saved)).toBe(
+      "saved"
+    )
+  })
+
   it("folds an exchange only on the server-owned mcp origin", () => {
     expect(agentActivityNoteKind(pair({ messageOrigin: "mcp" }), saved)).toBe(
       "exchange"
@@ -26,6 +46,24 @@ describe("agentActivityNoteKind", () => {
     expect(agentActivityNoteKind(pair({}), saved)).toBeNull()
     expect(
       agentActivityNoteKind(pair({ messageOrigin: "future-origin" }), saved)
+    ).toBeNull()
+  })
+
+  it("keeps server-projected agent-to-agent mention follow-ups inline even if historical messageOrigin was mcp", () => {
+    expect(
+      agentActivityNoteKind(
+        pair({
+          messageOrigin: "mcp",
+          respondingAgent: { id: "main", name: "Main Agent" },
+          mentionChain: {
+            triggeredByAgentID: "search-1",
+            triggeredByAgentName: "Search",
+            hop: 1,
+            maxHops: 3,
+          },
+        }),
+        saved
+      )
     ).toBeNull()
   })
 
@@ -74,6 +112,39 @@ describe("agentActivityNoteKind", () => {
         output: waiting,
       })
     ).toBeNull()
+  })
+
+  it("judges a bounded-feed turn by its summary, or by its parts without one", () => {
+    const unanswered = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: { id: "t1", name: "ask_user", args: "{}" },
+      },
+    ] as Memory["output"]
+    const feed = (activity?: { pendingToolCallCount: number }) =>
+      ({ revision: "1", activity }) as unknown as Memory["feed"]
+    // The summary counts a pending call the feed did not send.
+    expect(
+      agentActivityNoteKind(
+        pair({
+          messageOrigin: "mcp",
+          output: [{ type: "text", content: "hi" }],
+          feed: feed({ pendingToolCallCount: 1 }),
+        }),
+        saved
+      )
+    ).toBeNull()
+    // No summary: a pending call it did send keeps the turn inline.
+    expect(
+      agentActivityNoteKind(
+        pair({ messageOrigin: "mcp", output: unanswered, feed: feed() }),
+        saved
+      )
+    ).toBeNull()
+    expect(
+      agentActivityNoteKind(pair({ messageOrigin: "mcp", feed: feed() }), saved)
+    ).toBe("exchange")
   })
 
   it("folds an agent-saved memory into a saved note", () => {

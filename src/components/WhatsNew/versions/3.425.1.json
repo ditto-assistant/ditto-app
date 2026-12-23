@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A lighter inference inspector",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Load inference traces when you need them",
+          "description": "Inference traces now load only while the inspector is open, reducing background work during chats. Your selected trace is still there when you close and reopen the inspector."
+        }
+      ]
+    }
+  ]
+}

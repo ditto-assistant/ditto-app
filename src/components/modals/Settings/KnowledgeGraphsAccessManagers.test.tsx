@@ -67,6 +67,8 @@ vi.mock("@/hooks/useAppStore", () => ({
   useRenameGraphSlug: mutation,
   useRevokeGraphShare: mutation,
   useShareGraph: mutation,
+  useSpacePrivacySettings: pendingQuery,
+  useUpdateSpacePrivacySettings: mutation,
 }))
 vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
   useAccessibleKnowledgeGraphs: () => graphsOverride?.() ?? pendingQuery(),

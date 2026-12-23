@@ -1,3 +1,4 @@
+import { cpSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { defineConfig, externalizeDepsPlugin } from "electron-vite"
@@ -22,7 +23,20 @@ export default defineConfig({
         process.env.DITTO_DESKTOP_WEBAUTHN_KEYCHAIN_GROUP ?? ""
       ),
     },
-    plugins: [externalizeDepsPlugin()],
+    plugins: [
+      externalizeDepsPlugin(),
+      {
+        name: "computer-permission-panel",
+        writeBundle({ dir }) {
+          if (!dir) throw new Error("Missing Electron main output directory")
+          cpSync(
+            resolve(configDir, "desktop/panel/permissions"),
+            resolve(dir, "permissions"),
+            { recursive: true }
+          )
+        },
+      },
+    ],
     build: {
       outDir: "dist-electron/main",
       lib: {
@@ -38,17 +52,26 @@ export default defineConfig({
     },
   },
   preload: {
-    plugins: [externalizeDepsPlugin()],
+    define: {
+      __DITTO_DESKTOP_RELEASE_CHANNEL__: JSON.stringify(desktopReleaseChannel),
+    },
+    plugins: [
+      externalizeDepsPlugin({ exclude: ["electron-chrome-extensions"] }),
+    ],
     build: {
       outDir: "dist-electron/preload",
-      lib: {
-        entry: resolve(configDir, "desktop/preload.ts"),
-        formats: ["cjs"],
-      },
       rollupOptions: {
+        input: {
+          preload: resolve(configDir, "desktop/preload.ts"),
+          "browser-chrome-preload": resolve(
+            configDir,
+            "desktop/browserChromePreload.ts"
+          ),
+        },
         external: ["electron"],
         output: {
-          entryFileNames: "preload.cjs",
+          format: "cjs",
+          entryFileNames: "[name].cjs",
         },
       },
     },

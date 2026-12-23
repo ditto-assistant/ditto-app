@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Get into your chats sooner",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Load panels and editors when you open them",
+          "description": "Ditto now loads panels, file previews, and editing tools only when you open them, reducing the code loaded at startup. If one of these tools can't load, the rest of your chat stays available while you retry."
+        }
+      ]
+    }
+  ]
+}

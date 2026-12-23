@@ -18,8 +18,9 @@ export const PERSONAL_MAIN_RECIPE_KG_ID = ""
 
 // Per-step "Run only if" gate: the runner compares a prior step's output (by
 // output key; dotted paths reach into JSON objects) before running the step.
-// When not met, `otherwise` decides: skip just the step, or stop the run
-// gracefully.
+// When not met, `otherwise` decides: skip just the step, stop the run
+// gracefully, or end the run quietly as a pre-check skip ("skip_run": the
+// backend records outcome empty / precheck_skipped and delivers nothing).
 export const CONDITION_OPS = [
   "equals",
   "not_equals",
@@ -34,6 +35,11 @@ export const CONDITION_OPS = [
 ] as const
 export type ConditionOp = (typeof CONDITION_OPS)[number]
 
+// What an unmet condition does: skip the step, stop the run, or skip the
+// whole run quietly (a pre-check gate that found nothing to do).
+export const CONDITION_OTHERWISE = ["skip", "stop", "skip_run"] as const
+export type ConditionOtherwise = (typeof CONDITION_OTHERWISE)[number]
+
 // Presence/truthiness operators compare nothing — the value input is hidden.
 export const VALUELESS_CONDITION_OPS: ReadonlySet<string> = new Set([
   "exists",
@@ -46,7 +52,7 @@ export const StepConditionSchema = z.object({
   key: z.string().default(""),
   op: z.enum(CONDITION_OPS).default("equals"),
   value: z.string().default(""),
-  otherwise: z.enum(["skip", "stop"]).default("skip"),
+  otherwise: z.enum(CONDITION_OTHERWISE).default("skip"),
 })
 export type StepCondition = z.infer<typeof StepConditionSchema>
 
@@ -61,6 +67,9 @@ export const NODE_KINDS = [
   "subrecipe",
   // Stops the run and asks the person a question (control.questions).
   "ask",
+  // One model call, no tools, answering in its outputSchema; its out-edges
+  // branch on that answer like a router's (pkg/services/recipes/decision.go).
+  "decision",
 ] as const
 export type NodeKind = (typeof NODE_KINDS)[number]
 
@@ -116,6 +125,37 @@ export const foundNothing = (run: {
   status?: string | null
   outcome?: RunOutcome
 }): boolean => run.status === "completed" && run.outcome === "empty"
+
+// Why a completed run got its outcome, when the backend recorded it: a class,
+// never text from the run. Two of them are about a decision step, and they
+// mean different things: the decision had no usable answer (nothing that
+// depended on it ran), or it answered and chose a path with nothing to do.
+// Absent on older backends and on runs finished before it was recorded.
+export const OUTCOME_DECISION_UNUSABLE = "decision_unusable"
+export const OUTCOME_DECISION_NO_ACTION = "decision_no_action"
+export const OutcomeReasonSchema = z.string().nullish().catch(undefined)
+
+/**
+ * What a completed run's decision step did, when that is why it has nothing
+ * to show: "unusable" (no usable decision, so nothing that depended on it ran)
+ * or "no_action" (it decided nothing needed doing). Null otherwise, and for a
+ * run that has a result: the decision is then not why it looks as it does.
+ */
+export type DecisionOutcome = "unusable" | "no_action"
+export function decisionOutcome(run: {
+  status?: string | null
+  outcome?: RunOutcome
+  outcomeReason?: string | null
+}): DecisionOutcome | null {
+  if (run.status !== "completed" || run.outcome !== "empty") return null
+  switch (run.outcomeReason) {
+    case OUTCOME_DECISION_UNUSABLE:
+      return "unusable"
+    case OUTCOME_DECISION_NO_ACTION:
+      return "no_action"
+  }
+  return null
+}
 
 export const RecipeStepSchema = z.object({
   id: z.string(),
@@ -289,9 +329,121 @@ export const WorkflowPlanSchema = z.looseObject({
 })
 export type WorkflowPlan = z.infer<typeof WorkflowPlanSchema>
 
+export const WORKFLOW_DEST_KINDS = ["owner_thread", "thread", "inbox"] as const
+export type WorkflowDestKind = (typeof WORKFLOW_DEST_KINDS)[number]
+
+export const WORKFLOW_WAKE_MODES = [
+  "never",
+  "always",
+  "on_action_needed",
+  "on_non_empty",
+  "on_failure",
+  "custom",
+] as const
+export type WorkflowWakeMode = (typeof WORKFLOW_WAKE_MODES)[number]
+
+export const WORKFLOW_DELIVERY_ACTIONS = ["wake", "post", "silent"] as const
+export type WorkflowDeliveryAction = (typeof WORKFLOW_DELIVERY_ACTIONS)[number]
+
+export const WorkflowOwnerSchema = z.object({
+  agentUserId: z.string().optional().default(""),
+  agentId: z.string(),
+})
+export type WorkflowOwner = z.infer<typeof WorkflowOwnerSchema>
+
+export const WorkflowOutputDestinationSchema = z.object({
+  kind: z
+    .enum(WORKFLOW_DEST_KINDS)
+    .catch("owner_thread")
+    .default("owner_thread"),
+  sessionId: z.string().optional(),
+})
+export type WorkflowOutputDestination = z.infer<
+  typeof WorkflowOutputDestinationSchema
+>
+
+export const WorkflowWakeOutcomesSchema = z.object({
+  completedOk: z.enum(WORKFLOW_DELIVERY_ACTIONS).optional().catch(undefined),
+  completedEmpty: z.enum(WORKFLOW_DELIVERY_ACTIONS).optional().catch(undefined),
+  failed: z.enum(WORKFLOW_DELIVERY_ACTIONS).optional().catch(undefined),
+  awaitingApproval: z
+    .enum(WORKFLOW_DELIVERY_ACTIONS)
+    .optional()
+    .catch(undefined),
+  awaitingInput: z.enum(WORKFLOW_DELIVERY_ACTIONS).optional().catch(undefined),
+})
+export type WorkflowWakeOutcomes = z.infer<typeof WorkflowWakeOutcomesSchema>
+
+export const WorkflowWakePolicySchema = z.object({
+  mode: z
+    .enum(WORKFLOW_WAKE_MODES)
+    .catch("on_action_needed")
+    .default("on_action_needed"),
+  outcomes: WorkflowWakeOutcomesSchema.nullish().catch(undefined),
+  when: z.string().optional(),
+  allowStepOverride: z.boolean().optional(),
+})
+export type WorkflowWakePolicy = z.infer<typeof WorkflowWakePolicySchema>
+
+export const WorkflowOutputRoutingSchema = z.object({
+  destination: WorkflowOutputDestinationSchema.default({
+    kind: "owner_thread",
+  }),
+  wake: WorkflowWakePolicySchema.default({
+    mode: "on_action_needed",
+    allowStepOverride: true,
+  }),
+})
+export type WorkflowOutputRouting = z.infer<typeof WorkflowOutputRoutingSchema>
+
+export function defaultWorkflowOutputRouting(): WorkflowOutputRouting {
+  return {
+    destination: { kind: "owner_thread" },
+    wake: { mode: "on_action_needed", allowStepOverride: true },
+  }
+}
+
+export function writeSpecOwnerAgentId(
+  spec?: Pick<RecipeWriteSpec, "ownerAgentId" | "owner"> | null
+): string {
+  return spec?.ownerAgentId?.trim() || spec?.owner?.agentId?.trim() || ""
+}
+
+export function writeSpecOwner(
+  spec?: Pick<RecipeWriteSpec, "ownerAgentId" | "owner"> | null
+): WorkflowOwner | undefined {
+  const agentId = writeSpecOwnerAgentId(spec)
+  if (!agentId) return undefined
+  return {
+    agentId,
+    agentUserId:
+      spec?.owner?.agentId?.trim() === agentId
+        ? (spec.owner.agentUserId ?? "")
+        : "",
+  }
+}
+
+// A problem or risk the backend found by reading a workflow, named to a step.
+export const RecipeIssueSchema = z.object({
+  // A plain string: an older client must not reject a kind a newer backend
+  // adds. "script_gated_tool" is the one this client can fix.
+  kind: z.string(),
+  step: z.number(),
+  stepId: z.string().default(""),
+  stepName: z.string().default(""),
+  message: z.string().default(""),
+  tools: z
+    .array(z.string())
+    .nullish()
+    .transform((v) => v ?? []),
+})
+
 export const RecipeSchema = z.object({
   id: z.string(),
   userId: z.string(),
+  // Optional rather than defaulted to "" so callers can distinguish an explicit
+  // Personal Main assignment ("") from an omitted field on older responses.
+  kgId: z.string().optional(),
   name: z.string(),
   description: z.string().default(""),
   enabled: z.boolean(),
@@ -300,6 +452,8 @@ export const RecipeSchema = z.object({
   runsInChat: z.boolean().optional().catch(undefined),
   // 'active' for a live recipe, 'draft' for autosaved in-progress work.
   status: z.enum(["draft", "active"]).default("active"),
+  // ISO-8601 RFC3339 timestamp when archived; omitted when active.
+  archivedAt: z.string().nullish(),
   createdAt: z.string(),
   updatedAt: z.string(),
   // Steps are attached only on the detail view; the list endpoint omits the key
@@ -327,6 +481,8 @@ export const RecipeSchema = z.object({
   // Whether the most recent completed run found anything ("empty" when it
   // finished with nothing to show). Absent on older backends and before a run.
   lastRunOutcome: RunOutcomeSchema,
+  // Why it got that outcome (see OutcomeReasonSchema). Absent on older backends.
+  lastRunOutcomeReason: OutcomeReasonSchema,
   pendingActionsCount: z
     .number()
     .nullish()
@@ -334,23 +490,22 @@ export const RecipeSchema = z.object({
   // Authoring problems the backend found by reading the workflow — each one
   // fails at run time with certainty. Detail view only; absent on older backends.
   issues: z
-    .array(
-      z.object({
-        // A plain string: an older client must not reject a kind a newer
-        // backend adds. "script_gated_tool" is the one this client can fix.
-        kind: z.string(),
-        step: z.number(),
-        stepId: z.string().default(""),
-        stepName: z.string().default(""),
-        message: z.string().default(""),
-        tools: z
-          .array(z.string())
-          .nullish()
-          .transform((v) => v ?? []),
-      })
-    )
+    .array(RecipeIssueSchema)
     .nullish()
     .transform((v) => v ?? []),
+  // Risks the backend found that do not stop the workflow from running, e.g.
+  // "decision_event_auto_approve": a decision reads the event that started
+  // the run and a path it can choose runs a send or change tool without
+  // asking. Detail view and save responses only; absent on older backends.
+  // Read one by one: a malformed entry is dropped, never the valid ones.
+  warnings: z
+    .array(RecipeIssueSchema.nullable().catch(null))
+    .nullish()
+    .catch(undefined)
+    .transform((v) =>
+      v == null ? v : v.filter((w): w is RecipeIssue => w != null)
+    )
+    .optional(),
   // The chat a workflow was saved from ("Save as workflow"). Absent on
   // workflows made any other way, and on older backends.
   sourceSessionId: z.string().nullish(),
@@ -358,9 +513,23 @@ export const RecipeSchema = z.object({
   // The plan the steps were assembled from, when Ditto built the workflow
   // that way and no step has been changed by hand since.
   plan: WorkflowPlanSchema.nullish(),
+  // Agent ownership & output routing (DITTO-3564). Absent on older backends.
+  author: z
+    .object({
+      kind: z.string().optional(),
+      agentUserId: z.string().optional(),
+      agentId: z.string().optional(),
+    })
+    .nullish()
+    .catch(undefined),
+  owner: WorkflowOwnerSchema.nullish().catch(undefined),
+  outputRouting: WorkflowOutputRoutingSchema.nullish().catch(undefined),
 })
 export type Recipe = z.infer<typeof RecipeSchema>
-export type RecipeIssue = Recipe["issues"][number]
+export type RecipeIssue = z.infer<typeof RecipeIssueSchema>
+
+/** A warning that a decision can be steered by the event that started the run. */
+export const WARNING_DECISION_EVENT_AUTO_APPROVE = "decision_event_auto_approve"
 
 export const RecipeListResponseSchema = z.object({
   recipes: z
@@ -371,6 +540,15 @@ export const RecipeListResponseSchema = z.object({
 
 /** The step did its work, but its answer couldn't be put in its output shape. */
 export const FAILURE_OUTPUT_FORMAT = "output_format"
+
+/** Credits were temporarily held by another running task; waiting and retrying fixes it. */
+export const FAILURE_WALLET_RESERVED = "wallet_funds_reserved"
+
+/**
+ * A decision step's answer was not a usable decision, so it took no branch.
+ * The run still completes; running it again retries the decision.
+ */
+export const FAILURE_DECISION_INVALID = "decision_invalid"
 
 /**
  * A connected app (Gmail, …) refused a call because its saved connection lacks
@@ -489,7 +667,7 @@ export const RecipeRunSchema = z.object({
     "failed",
     "cancelled",
   ]),
-  trigger: z.enum(["manual", "scheduled", "chat"]),
+  trigger: z.enum(["manual", "scheduled", "chat", "event", "repeat"]),
   context: z.unknown().optional(),
   frontier: z.unknown().optional(),
   parentRunId: z.string().default(""),
@@ -505,8 +683,16 @@ export const RecipeRunSchema = z.object({
   // Set when a run completes: "empty" means it finished but produced nothing
   // (its last step was skipped, failed under continue, or returned nothing).
   outcome: RunOutcomeSchema,
+  // Why (see OutcomeReasonSchema); absent on older backends.
+  outcomeReason: OutcomeReasonSchema,
   // On a chat workflow's first completed run only (see FirstRunCheckSchema).
   firstRunCheck: FirstRunCheckSchema,
+  // Delivery provenance stamped by the unified delivery pipeline (DITTO-3564).
+  deliveredDestinationKind: z.string().nullish(),
+  deliveredSessionId: z.string().nullish(),
+  deliveredPairId: z.string().nullish(),
+  deliveredMessageId: z.string().nullish(),
+  wokeAgent: z.boolean().optional(),
   createdAt: z.string(),
   // Attached only on the run-detail response; the runs list omits both keys.
   stepRuns: z
@@ -604,12 +790,18 @@ export interface RecipeWriteSpec {
   // The plan the steps were assembled from, sent back as it came. The backend
   // stores it only when it still assembles into exactly these steps.
   plan?: WorkflowPlan
+  // Agent ownership & output routing (DITTO-3564).
+  // Backend WriteSpec decodes flat `ownerAgentId`; `owner` is kept optional for
+  // legacy payloads and read-side helpers.
+  ownerAgentId?: string | null
+  owner?: WorkflowOwner | null
+  outputRouting?: WorkflowOutputRouting | null
   // Stable key stamped on Apply so a repeat create (e.g. clicking Apply twice, or
   // after a chat reload) is a server-side no-op returning the already-created
   // recipe instead of a duplicate.
   idempotencyKey?: string
   // The chat this workflow was saved from (create only).
-  source?: RecipeSource
+  source?: RecipeSource | null
   // Read by the backend for its `workflow_created` event and never stored:
   // where the person started (see WorkflowEntry), and whether the editor is
   // giving the workflow a schedule (that is a separate request, so the
@@ -623,9 +815,16 @@ const userBase = (userId: string) =>
 const base = (userId: string) => `${userBase(userId)}/recipes`
 
 export function listRecipes(
-  userId: string
+  userId: string,
+  kg?: string,
+  opts: { includeArchived?: boolean } = {}
 ): Promise<Result<z.infer<typeof RecipeListResponseSchema>>> {
-  return fetchDittoAPI(base(userId), RecipeListResponseSchema)
+  const qs = new URLSearchParams()
+  if (kg && kg !== "main") qs.set("kg", kg)
+  if (opts.includeArchived) qs.set("include_archived", "true")
+  const query = qs.toString()
+  const suffix = query ? `?${query}` : ""
+  return fetchDittoAPI(`${base(userId)}${suffix}`, RecipeListResponseSchema)
 }
 
 export function getRecipe(userId: string, id: string): Promise<Result<Recipe>> {
@@ -657,14 +856,66 @@ export async function getRecipeByKey(
 // written into the stored card itself, so a reload, the same card on another
 // surface, and the assistant's next turn all see the decision.
 export const ChatCardStatusSchema = z.object({
-  status: z.enum(["applied", "dismissed"]),
+  status: z.enum(["pending", "applying", "applied", "failed", "dismissed"]),
   recipeId: z.string().optional(),
   automationId: z.string().optional(),
 })
 export type ChatCardStatus = z.infer<typeof ChatCardStatusSchema>
 
 export const ChatCardStatusReadSchema = ChatCardStatusSchema.extend({
-  status: z.enum(["pending", "applying", "applied", "dismissed", "superseded"]),
+  // Applied authoring cards keep run receipts outside the immutable pair.
+  lastRunId: z.string().nullish().catch(undefined),
+  overlappingRunIds: z.string().nullish().catch(undefined),
+  status: z.enum([
+    "pending",
+    "applying",
+    "applied",
+    "started",
+    "failed",
+    "unknown",
+    "dismissed",
+    "superseded",
+  ]),
+  outcome: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? undefined),
+  postId: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? undefined),
+  postUrl: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? undefined),
+  profileUrl: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? undefined),
+  scheduledPostId: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? undefined),
+  error: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? undefined),
+  errorCode: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? undefined),
+  idempotencyKey: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? undefined),
+  conflictCardId: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? undefined),
+  claimToken: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? undefined),
 })
 export type ChatCardStatusRead = z.infer<typeof ChatCardStatusReadSchema>
 
@@ -713,7 +964,25 @@ export function decideWorkflowAuthoring(
 export function setChatCardStatus(
   userId: string,
   toolCallId: string,
-  body: ChatCardStatus & { appendOnly?: boolean }
+  body: ChatCardStatus & {
+    appendOnly?: boolean
+    kind?: string
+    outcome?: string
+    postId?: string
+    postUrl?: string
+    profileUrl?: string
+    targetPostId?: string
+    scheduledPostId?: string
+    scheduledFor?: string
+    error?: string
+    errorCode?: string
+    proposalId?: string
+    idempotencyKey?: string
+    action?: string
+    toolName?: string
+    releaseApplying?: boolean
+    claimToken?: string
+  }
 ): Promise<Result<ChatCardStatusRead>> {
   return fetchDittoAPI(
     `${userBase(userId)}/chat-cards/${encodeURIComponent(toolCallId)}/status`,
@@ -740,9 +1009,15 @@ export function createRecipe(
     // Ask for a notification that this draft is kept, with a link to it. The
     // backend sends one only for a draft made from a chat.
     notifyDraft?: boolean
+    // Scope a non-chat workflow create to the active space (omitted for main).
+    kgId?: string
   } = {}
 ): Promise<Result<Recipe>> {
-  return fetchDittoAPI(base(userId), RecipeSchema, {
+  const suffix =
+    opts.kgId && opts.kgId !== "main"
+      ? `?kg=${encodeURIComponent(opts.kgId)}`
+      : ""
+  return fetchDittoAPI(`${base(userId)}${suffix}`, RecipeSchema, {
     method: "POST",
     body: opts.notifyDraft ? { ...spec, notifyDraft: true } : spec,
   })
@@ -772,6 +1047,188 @@ export function deleteRecipe(
     z.object({ deleted: z.boolean() }),
     { method: "DELETE" }
   )
+}
+
+export function setRecipeArchived(
+  userId: string,
+  id: string,
+  archived = true
+): Promise<Result<Recipe>> {
+  return fetchDittoAPI(
+    `${base(userId)}/${encodeURIComponent(id)}/archive`,
+    RecipeSchema,
+    { method: "POST", body: { archived } }
+  )
+}
+
+export const WorkflowOwnerViewSchema = z.object({
+  agentId: z.string(),
+  agentUserId: z.string().optional().default(""),
+  name: z.string().default("Main Agent"),
+  avatar: z.string().optional().default(""),
+  mainThreadId: z.string().default("main"),
+})
+export type WorkflowOwnerView = z.infer<typeof WorkflowOwnerViewSchema>
+
+export const WorkflowDestViewSchema = z.object({
+  kind: z.string().default("owner_thread"),
+  sessionId: z.string().optional().default(""),
+  label: z.string().default(""),
+  href: z.string().default(""),
+})
+export type WorkflowDestView = z.infer<typeof WorkflowDestViewSchema>
+
+export const WorkflowLastRunViewSchema = z.object({
+  runId: z.string(),
+  trigger: z.string().default("manual"),
+  status: z.string(),
+  outcome: RunOutcomeSchema,
+  outcomeReason: OutcomeReasonSchema,
+  startedAt: z.string().nullish(),
+  finishedAt: z.string().nullish(),
+  createdAt: z.string(),
+  wokeAgent: z.boolean().optional().default(false),
+  deliveredDestinationKind: z.string().optional().default(""),
+  deliveredSessionId: z.string().optional().default(""),
+  deliveredPairId: z.string().optional().default(""),
+  deliveredMessageId: z.string().optional().default(""),
+  deliveredHref: z.string().default(""),
+  runHref: z.string().default(""),
+})
+export type WorkflowLastRunView = z.infer<typeof WorkflowLastRunViewSchema>
+
+export const WorkflowPendingApprovalViewSchema = z.object({
+  id: z.string(),
+  source: z.string().default("recipe_action"),
+  recipeRunId: z.string(),
+  stepName: z.string().optional().default(""),
+  toolName: z.string(),
+  summary: z.string().default(""),
+  createdAt: z.string(),
+  chatHref: z.string().default(""),
+})
+export type WorkflowPendingApprovalView = z.infer<
+  typeof WorkflowPendingApprovalViewSchema
+>
+
+export const WorkflowHealthViewSchema = z.object({
+  failingSince: z.string().nullish(),
+  consecutiveFailures: z.number().optional().default(0),
+  attention: z.string().optional().default(""),
+  attentionDetail: z.string().optional().default(""),
+})
+export type WorkflowHealthView = z.infer<typeof WorkflowHealthViewSchema>
+
+export const WorkflowRecentFailureViewSchema = z.object({
+  runId: z.string(),
+  trigger: z.string().default("manual"),
+  errorMessage: z.string().optional().default(""),
+  failureCode: z.string().optional().default(""),
+  startedAt: z.string().nullish(),
+  finishedAt: z.string().nullish(),
+  createdAt: z.string(),
+  deliveredHref: z.string().default(""),
+  runHref: z.string().default(""),
+})
+export type WorkflowRecentFailureView = z.infer<
+  typeof WorkflowRecentFailureViewSchema
+>
+
+export const WorkflowStatusSchema = z.object({
+  recipeId: z.string(),
+  name: z.string(),
+  description: z.string().optional().default(""),
+  kgId: z.string().optional().default(""),
+  status: z.string().default("active"),
+  enabled: z.boolean().default(true),
+  owner: WorkflowOwnerViewSchema,
+  routing: z.object({
+    destination: WorkflowDestViewSchema,
+    wake: WorkflowWakePolicySchema,
+  }),
+  lastRun: WorkflowLastRunViewSchema.nullish(),
+  nextRunAt: z.string().nullish(),
+  scheduleState: z.string().default("manual"),
+  pendingApprovals: z
+    .array(WorkflowPendingApprovalViewSchema)
+    .nullish()
+    .transform((v) => v ?? []),
+  health: WorkflowHealthViewSchema.default({
+    consecutiveFailures: 0,
+    attention: "",
+    attentionDetail: "",
+  }),
+  recentFailures: z
+    .array(WorkflowRecentFailureViewSchema)
+    .nullish()
+    .transform((v) => v ?? []),
+})
+export type WorkflowStatus = z.infer<typeof WorkflowStatusSchema>
+
+export const WorkflowRunFeedItemSchema = z.object({
+  id: z.string(),
+  recipeId: z.string(),
+  recipeName: z.string().default(""),
+  kgId: z.string().optional().default(""),
+  trigger: z.string().default("manual"),
+  status: z.string(),
+  outcome: RunOutcomeSchema,
+  outcomeReason: OutcomeReasonSchema,
+  ownerAgentId: z.string().optional().default(""),
+  ownerAgentUserId: z.string().optional().default(""),
+  startedAt: z.string().nullish(),
+  finishedAt: z.string().nullish(),
+  createdAt: z.string(),
+  errorMessage: z.string().optional().default(""),
+  wokeAgent: z.boolean().optional().default(false),
+  deliveredDestinationKind: z.string().optional().default(""),
+  deliveredSessionId: z.string().optional().default(""),
+  deliveredPairId: z.string().optional().default(""),
+  deliveredMessageId: z.string().optional().default(""),
+  deliveredHref: z.string().default(""),
+  runHref: z.string().default(""),
+})
+export type WorkflowRunFeedItem = z.infer<typeof WorkflowRunFeedItemSchema>
+
+export const WorkflowRunsResponseSchema = z.object({
+  runs: z
+    .array(WorkflowRunFeedItemSchema)
+    .nullish()
+    .transform((v) => v ?? []),
+})
+export type WorkflowRunsResponse = z.infer<typeof WorkflowRunsResponseSchema>
+
+export function workflowStatusUrl(recipeId: string): string {
+  return `/api/v5/workflows/${encodeURIComponent(recipeId)}/status`
+}
+
+export interface WorkflowRunsQueryParams {
+  ownerAgent?: string
+  status?: string
+  kgId?: string
+  limit?: number
+}
+
+export function workflowRunsUrl(params: WorkflowRunsQueryParams = {}): string {
+  const qs = new URLSearchParams()
+  if (params.ownerAgent) qs.set("owner_agent", params.ownerAgent)
+  if (params.status) qs.set("status", params.status)
+  if (params.kgId) qs.set("kg", params.kgId)
+  if (params.limit && params.limit > 0) qs.set("limit", String(params.limit))
+  const suffix = qs.toString()
+  return `/api/v5/workflow-runs${suffix ? `?${suffix}` : ""}`
+}
+
+export function getWorkflowStatus(
+  recipeId: string
+): Promise<Result<WorkflowStatus>> {
+  return fetchDittoAPI(workflowStatusUrl(recipeId), WorkflowStatusSchema)
+}
+
+export function listWorkflowRuns(
+  params: WorkflowRunsQueryParams = {}
+): Promise<Result<WorkflowRunsResponse>> {
+  return fetchDittoAPI(workflowRunsUrl(params), WorkflowRunsResponseSchema)
 }
 
 export function runRecipeNow(
@@ -866,10 +1323,18 @@ export type AskForm = z.infer<typeof AskFormSchema>
 
 /** The question a run is stopped on, with the step run it belongs to. */
 export function pendingQuestion(
-  run: Pick<RecipeRun, "stepRuns"> | undefined
+  run: Pick<RecipeRun, "status" | "stepRuns"> | undefined
 ): { stepRun: RecipeStepRun; form: AskForm } | undefined {
-  for (const stepRun of run?.stepRuns ?? []) {
-    if (stepRun.kind !== "ask" || stepRun.status !== "awaiting_input") continue
+  // A cancelled run can still have an unfinished step. A stored answer
+  // likewise precedes the worker claiming the resume.
+  if (run?.status !== "awaiting_input") return
+  for (const stepRun of run.stepRuns ?? []) {
+    if (
+      stepRun.kind !== "ask" ||
+      stepRun.status !== "awaiting_input" ||
+      stepRun.output != null
+    )
+      continue
     const form = AskFormSchema.safeParse(stepRun.input)
     if (form.success && form.data.questions.length > 0)
       return { stepRun, form: form.data }
@@ -881,26 +1346,30 @@ export function pendingQuestion(
 export function answerRecipeRun(
   userId: string,
   runId: string,
+  stepRunId: string,
   answers: Record<string, unknown>
 ): Promise<Result<RecipeRun>> {
   return fetchDittoAPI(
     `${userBase(userId)}/recipe-runs/${encodeURIComponent(runId)}/answer`,
     RecipeRunSchema,
-    { method: "POST", body: { answers } }
+    { method: "POST", body: { stepRunId, answers } }
   )
 }
 
 export function applyRecipeAction(
   userId: string,
   actionId: string,
-  opts: { always?: boolean } = {}
+  opts: { always?: boolean; passkeyProof?: string } = {}
 ): Promise<Result<RecipeProposedAction>> {
   return fetchDittoAPI(
     `${userBase(userId)}/recipe-actions/${encodeURIComponent(actionId)}/apply`,
     RecipeProposedActionSchema,
     {
       method: "POST",
-      body: { always: opts.always ?? false },
+      body: {
+        always: opts.always ?? false,
+        ...(opts.passkeyProof ? { passkeyProof: opts.passkeyProof } : {}),
+      },
     }
   )
 }
@@ -964,7 +1433,7 @@ export const RecipeStepDraftSchema = z.object({
   // Synthesis can emit control nodes too (router/fanout); subrecipe is excluded.
   // A plan that asks assembles an "ask" step (its form is in `control`).
   kind: z
-    .enum(["agentic", "script", "router", "fanout", "ask"])
+    .enum(["agentic", "script", "router", "fanout", "ask", "decision"])
     .default("agentic"),
   goal: z.string().default(""),
   script: z.string().default(""),

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A steadier Android chat experience",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep previews and chat steady on Android",
+          "description": "Android improvements help image previews recover when files are temporarily unavailable and keep chat scrolling and the keyboard layout stable through device changes. Availability may depend on your app configuration."
+        }
+      ]
+    }
+  ]
+}

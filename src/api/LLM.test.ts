@@ -1,3 +1,7 @@
+import {
+  forgetPersonalPRThread,
+  rememberPersonalPRThread,
+} from "@/lib/codeThreads"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   ErrorPaymentRequired,
@@ -411,6 +415,26 @@ describe("prompt", () => {
     expect(body.skipMemories).toBe(true)
   })
 
+  it("omits cross-thread recall for a personal PR", async () => {
+    rememberPersonalPRThread("user-abc", "pr-thread", {
+      title: "test",
+      repository: "acme/repo",
+      number: 42,
+    })
+    try {
+      await promptFn({
+        input: [makeInput()],
+        sessionId: "pr-thread",
+        memorySourceProviders: ["slack"],
+      })
+      const body = JSON.parse(mockFetchEventSource.mock.calls[0][1].body)
+      expect(body.skipMemories).toBe(true)
+      expect(body).not.toHaveProperty("memorySourceProviders")
+    } finally {
+      forgetPersonalPRThread("user-abc", "pr-thread")
+    }
+  })
+
   it("serializes selected chat-app recall sources", async () => {
     await promptFn({
       input: [makeInput()],
@@ -499,7 +523,6 @@ describe("prompt", () => {
       "X-Device-ID": "test-device-id",
       "X-App-Version": "1.0.0-test",
       "X-Platform": "web",
-      "X-Email": "test@example.com",
     })
   })
 

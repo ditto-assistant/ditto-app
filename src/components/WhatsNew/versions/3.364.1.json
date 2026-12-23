@@ -1,0 +1,29 @@
+{
+  "sections": [
+    {
+      "title": "Navigate desktop settings more smoothly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep your place in settings",
+          "description": "Settings sections now retain their expanded or collapsed state as you move between them. Desktop settings flows are clearer, and navigation takes less work."
+        },
+        {
+          "type": "improved",
+          "title": "Use keyboard shortcuts to archive",
+          "description": "You can now archive items with the keyboard, making it easier to manage your archive without interrupting your workflow."
+        }
+      ]
+    },
+    {
+      "title": "Get clearer setup guidance",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Continue setup after adding a provider key",
+          "description": "Setup now preserves your chosen provider and restores guidance for a pending task after you save a provider key, so you can continue where you left off."
+        }
+      ]
+    }
+  ]
+}

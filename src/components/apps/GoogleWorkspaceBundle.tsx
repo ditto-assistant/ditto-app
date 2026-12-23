@@ -11,7 +11,14 @@ import {
 import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
 import type { ComposioApp } from "@/api/composio"
+import { FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH } from "@/api/features"
 import { useComposioApps, useConnectComposioApp } from "@/hooks/useComposioApps"
+import {
+  COMPOSIO_AUTHORIZATION_HOLD_MS,
+  releaseComposioAppAuthorizations,
+} from "@/hooks/useComposioConnectionCompletion"
+import { useAuth } from "@/hooks/useAuth"
+import { useCachedFeature } from "@/hooks/useFeatures"
 import {
   beginComposioBundleRun,
   cancelComposioBundleRun,
@@ -19,18 +26,22 @@ import {
   type ComposioBundleRun,
   type ComposioBundleStepState,
   composioBundleStepStates,
+  type ComposioConnectWindow,
   type ComposioLinkNavigator,
   onComposioConnectionComplete,
   openComposioConnectPopup,
   readComposioBundleRun,
   resumeNativeComposioBundleRun,
 } from "@/lib/composioConnectFlow"
-import { isNativePlatform } from "@/lib/platform"
+import { isBundledDesktopOrigin } from "@/lib/connectorOAuth"
+import { bindDesktopComposioConnection } from "@/lib/desktopComposioConnect"
+import { isDesktopApp, isNativePlatform } from "@/lib/platform"
 import { msg, Plural, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { track } from "@/lib/analytics"
 import AppIcon from "./AppIcon"
 import {
+  GOOGLE_SUPER_SLUG,
   GOOGLE_WORKSPACE_SLUGS,
   summarizeGoogleWorkspace,
 } from "./googleWorkspace"
@@ -107,10 +118,34 @@ export const GoogleWorkspaceBundleDialog: Component<{
   onConnected?: () => void
 }> = (props) => {
   const t = useT()
+  const { user } = useAuth()
+  const desktopSystemBrowserOAuth = useCachedFeature(
+    FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH
+  )
   const connect = useConnectComposioApp()
   const [selected, setSelected] = createSignal<ReadonlySet<string>>(new Set())
   // The run lives in shared storage because the window making progress is the
   // popup, not this one. Mirror it into a signal and follow its updates.
+  // A running bundle with no progress past the authorization hold window is
+  // treated as abandoned so reopening the dialog never stays stuck on
+  // "Signing in…" after a closed popup (DITTO-2064).
+  let activePopup: ComposioConnectWindow | null = null
+  const readActiveBundleRun = (
+    uid: string | undefined,
+    now = Date.now()
+  ): ComposioBundleRun | null => {
+    const current = readComposioBundleRun(now)
+    if (
+      current?.status === "running" &&
+      now - current.updatedAt >= COMPOSIO_AUTHORIZATION_HOLD_MS &&
+      (!activePopup || activePopup.closed)
+    ) {
+      if (uid) releaseComposioAppAuthorizations(uid, current.startedAt)
+      clearComposioBundleRun()
+      return null
+    }
+    return current
+  }
   const [run, setRun] = createSignal<ComposioBundleRun | null>(
     readComposioBundleRun()
   )
@@ -120,7 +155,19 @@ export const GoogleWorkspaceBundleDialog: Component<{
     return current ? composioBundleStepStates(current) : {}
   }
   let finishedRunAt = 0
-  onCleanup(onComposioConnectionComplete(() => setRun(readComposioBundleRun())))
+  onCleanup(
+    onComposioConnectionComplete(() => setRun(readActiveBundleRun(user()?.uid)))
+  )
+  createEffect(
+    () => ({ open: props.open, uid: user()?.uid }),
+    ({ open, uid }) => {
+      if (!open) return
+      const sync = () => setRun(readActiveBundleRun(uid))
+      sync()
+      window.addEventListener("focus", sync)
+      return () => window.removeEventListener("focus", sync)
+    }
+  )
 
   // A run ends in another window, so completion is observed rather than
   // awaited: report it once, refresh what the catalog now says, and let the
@@ -168,14 +215,25 @@ export const GoogleWorkspaceBundleDialog: Component<{
     }
   })
 
-  const apps = () => props.bundle.summary().apps
+  const superApp = createMemo(() =>
+    props.bundle.summary().apps.find((app) => app.slug === GOOGLE_SUPER_SLUG)
+  )
+  const apps = createMemo(() =>
+    props.bundle.summary().apps.filter((app) => app.slug !== GOOGLE_SUPER_SLUG)
+  )
+  const hasIndividual = () =>
+    apps().some((app) => app.connectionStatus === "connected")
+  const [keepIndividual, setKeepIndividual] = createSignal(false)
+  createEffect(
+    () => props.open,
+    (open) => {
+      if (!open) setKeepIndividual(false)
+    }
+  )
   const connectable = createMemo(() =>
     apps().filter((app) => app.connectionStatus !== "connected")
   )
 
-  // Opening the dialog offers everything that is not connected yet; that is the
-  // "select all of Google" case the bundle exists for. Reopening after a run
-  // starts from whatever is still unconnected rather than the stale selection.
   createEffect(
     () => ({
       open: props.open,
@@ -202,21 +260,35 @@ export const GoogleWorkspaceBundleDialog: Component<{
   const allSelected = () =>
     connectable().length > 0 && selectedApps().length === connectable().length
 
-  const runConnect = () => {
-    const queue = selectedApps().map((app) => app.slug)
+  const runConnect = (queue: string[]) => {
     if (queue.length === 0 || running()) return
 
     // The window has to be created inside this click, or the browser treats
     // step one as an unsolicited popup.
     //
-    // In the native app there is no popup to drive itself between steps: each
-    // step is its own browser sheet on a different origin, whose callback page
-    // cannot see this run. This window advances it when a sheet returns, and
-    // only once the backend confirms that step connected.
-    const native = isNativePlatform()
-    const nativeOptions = native
+    // In the native app and bundled Desktop (`ditto-desktop://app`), the
+    // Composio callback lands on a hosted origin whose localStorage cannot see
+    // this run. This window advances the run when each step returns, and only
+    // once the backend confirms that step connected.
+    const bundledDesktop = isBundledDesktopOrigin()
+    const useDesktopSystemBrowser = desktopSystemBrowserOAuth()
+    const openerDriven =
+      isNativePlatform() ||
+      bundledDesktop ||
+      (useDesktopSystemBrowser && isDesktopApp())
+    const openerOptions = openerDriven
       ? {
           closeButtonText: t(msg("Done")),
+          useDesktopSystemBrowser,
+          onDesktopOpenFailed: () => {
+            toast.error(
+              t(
+                msg(
+                  "Couldn't open your browser to connect your Google apps. Try again."
+                )
+              )
+            )
+          },
           onReturn: () => {
             void resumeNativeComposioBundleRun(
               navigator,
@@ -227,22 +299,46 @@ export const GoogleWorkspaceBundleDialog: Component<{
           },
         }
       : undefined
-    let popup = openComposioConnectPopup("google-workspace", nativeOptions)
+    let popup = openComposioConnectPopup("google-workspace", openerOptions)
     if (!popup) {
-      toast.error(t(msg("Allow pop-ups to connect your Google apps.")))
+      toast.error(
+        bundledDesktop
+          ? t(msg("Couldn't open the Google sign-in window."))
+          : t(msg("Allow pop-ups to connect your Google apps."))
+      )
       return
     }
+    activePopup = popup
+    let pendingConnectionId = ""
     const navigator: ComposioLinkNavigator = {
-      mintLink: async (slug) => {
-        const { redirectUrl } = await connect.mutate({ slug })
+      mintLink: async (slug, run) => {
+        const { redirectUrl, connectedAccountId } = await connect.mutate({
+          slug,
+          bundleRun: run.startedAt,
+        })
+        pendingConnectionId = connectedAccountId
         return redirectUrl
       },
       navigate: (url) => {
-        if (native && popup?.closed)
-          popup = openComposioConnectPopup("google-workspace", nativeOptions)
-        if (popup) popup.location.href = url
+        if (useDesktopSystemBrowser && isDesktopApp() && !bundledDesktop) {
+          popup?.close()
+          popup = openComposioConnectPopup("google-workspace", openerOptions)
+          activePopup = popup
+        } else if (openerDriven && popup?.closed) {
+          popup = openComposioConnectPopup("google-workspace", openerOptions)
+          activePopup = popup
+        }
+        if (!popup) throw new Error("Unable to open Google sign-in window")
+        if (pendingConnectionId) {
+          bindDesktopComposioConnection(popup, pendingConnectionId)
+          pendingConnectionId = ""
+        }
+        popup.location.href = url
       },
-      close: () => popup?.close(),
+      close: () => {
+        popup?.close()
+        if (activePopup === popup) activePopup = null
+      },
     }
     track("apps", {
       action: "google_workspace_bundle_connect",
@@ -260,7 +356,22 @@ export const GoogleWorkspaceBundleDialog: Component<{
    * say plainly that an abandoned consent screen is the person's to close.
    */
   const stopRun = () => {
+    const stopped = readComposioBundleRun()
+    const uid = user()?.uid
+    // Releasing is scoped to the signed-in user, so a Stop pressed before sign-in
+    // has resolved must not cancel a run whose sign-ins it cannot free.
+    if (stopped && !uid) {
+      toast.error(t(msg("Still signing you in. Press Stop again in a moment.")))
+      return
+    }
     cancelComposioBundleRun()
+    activePopup?.close()
+    activePopup = null
+    // This window never sees the Google window close, so stopping is the
+    // person's word that its consent screen is abandoned. Without releasing
+    // it, connecting the same service again was refused as an overlapping
+    // sign-in and the row read "Failed" (backend#4606).
+    if (stopped && uid) releaseComposioAppAuthorizations(uid, stopped.startedAt)
     setRun(readComposioBundleRun())
     toast.info(t(msg("Stopped. You can close the Google window.")))
   }
@@ -274,9 +385,8 @@ export const GoogleWorkspaceBundleDialog: Component<{
           </DialogTitle>
           <DialogDescription class="text-pretty">
             <T>
-              Pick the Google services Ditto should work with. Google asks for
-              consent once per service; Ditto walks you through them in one
-              window and keeps each one separately disconnectable.
+              Connecting is optional. Review the permissions in Google before
+              granting access.
             </T>
           </DialogDescription>
         </DialogHeader>
@@ -309,70 +419,151 @@ export const GoogleWorkspaceBundleDialog: Component<{
               </div>
             }
           >
-            <div class="flex items-center justify-between gap-3">
-              <p class="text-xs text-muted-foreground" aria-live="polite">
-                <Show
-                  when={connectable().length > 0}
-                  fallback={<T>Every Google service is connected.</T>}
-                >
-                  <Plural
-                    n={selectedApps().length}
-                    one="1 service selected"
-                    other="{n} services selected"
-                  />
+            <Show
+              when={
+                superApp() &&
+                (!keepIndividual() ||
+                  !hasIndividual() ||
+                  superApp()?.connectionStatus !== "available")
+              }
+              fallback={
+                <Show when={superApp() && keepIndividual()}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => setKeepIndividual(false)}
+                  >
+                    <T>Show Google Super</T>
+                  </Button>
                 </Show>
-              </p>
-              <Show when={connectable().length > 0}>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  class="min-h-10"
-                  disabled={running()}
-                  onClick={() =>
-                    setSelected(
-                      allSelected()
-                        ? new Set()
-                        : new Set(connectable().map((app) => app.slug))
-                    )
-                  }
+              }
+            >
+              <div class="space-y-3 rounded-xl border p-4">
+                <h3 class="font-medium">
+                  <T>Google Super</T>
+                </h3>
+                <p class="text-sm text-muted-foreground">
+                  <T>
+                    Give Ditto access to Gmail, Calendar, Drive and more through
+                    Composio in one sign-in. For narrower access, choose
+                    individual services below.
+                  </T>
+                </p>
+                <Show when={hasIndividual()}>
+                  <p class="text-sm">
+                    <T>
+                      Your individual connections stay active for existing
+                      workflows. Use the same Google account to combine matching
+                      actions in search. Keep separate accounts for work and
+                      personal use.
+                    </T>
+                  </p>
+                </Show>
+                <Show
+                  when={superApp()?.connectionStatus !== "connected"}
+                  fallback={<T>Google Super connected</T>}
                 >
-                  <Show fallback={<T>Select all</T>} when={allSelected()}>
-                    <T>Clear all</T>
+                  <Button
+                    type="button"
+                    class="min-h-11"
+                    disabled={running() || selectedApps().length > 0}
+                    onClick={() => runConnect([GOOGLE_SUPER_SLUG])}
+                  >
+                    <Show
+                      when={superApp()?.connectionStatus === "needs_attention"}
+                      fallback={
+                        <Show
+                          when={hasIndividual()}
+                          fallback={<T>Connect Google Super</T>}
+                        >
+                          <T>Add Google Super</T>
+                        </Show>
+                      }
+                    >
+                      <T>Reconnect Google Super</T>
+                    </Show>
+                  </Button>
+                  <Show
+                    when={
+                      hasIndividual() &&
+                      superApp()?.connectionStatus === "available"
+                    }
+                  >
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      disabled={running()}
+                      onClick={() => setKeepIndividual(true)}
+                    >
+                      <T>Keep individual services</T>
+                    </Button>
                   </Show>
-                </Button>
-              </Show>
-            </div>
-
-            <div class="divide-y divide-border overflow-hidden rounded-lg border border-border">
-              <For each={apps()}>
-                {(app) => (
-                  <GoogleServiceRow
-                    app={app}
-                    selected={selected().has(app.slug)}
+                </Show>
+              </div>
+            </Show>
+            <Show when={apps().length > 0}>
+              <h3 class="font-medium">
+                <T>Individual services</T>
+              </h3>
+              <div class="flex items-center justify-between gap-3">
+                <p class="text-xs text-muted-foreground" aria-live="polite">
+                  <Show
+                    when={connectable().length > 0}
+                    fallback={<T>Every Google service is connected.</T>}
+                  >
+                    <Plural
+                      n={selectedApps().length}
+                      one="1 service selected"
+                      other="{n} services selected"
+                    />
+                  </Show>
+                </p>
+                <Show when={connectable().length > 0}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    class="min-h-10"
                     disabled={running()}
-                    state={stepState()[app.slug]}
-                    onToggle={() => toggle(app.slug)}
-                  />
-                )}
-              </For>
-            </div>
+                    onClick={() =>
+                      setSelected(
+                        allSelected()
+                          ? new Set()
+                          : new Set(connectable().map((app) => app.slug))
+                      )
+                    }
+                  >
+                    <Show fallback={<T>Select all</T>} when={allSelected()}>
+                      <T>Clear all</T>
+                    </Show>
+                  </Button>
+                </Show>
+              </div>
 
+              <div class="divide-y divide-border overflow-hidden rounded-lg border border-border">
+                <For each={apps()}>
+                  {(app) => (
+                    <GoogleServiceRow
+                      app={app}
+                      selected={selected().has(app.slug)}
+                      disabled={running()}
+                      state={stepState()[app.slug]}
+                      onToggle={() => toggle(app.slug)}
+                    />
+                  )}
+                </For>
+              </div>
+            </Show>
             <p class="text-xs text-muted-foreground" aria-live="polite">
               <Show
                 when={running()}
                 fallback={
                   <T>
-                    Each service stays its own connection. Add another account,
-                    rename one, or disconnect it from its app card in the
-                    catalog.
+                    Manage each connection from its app card in the catalog.
                   </T>
                 }
               >
-                <T>
-                  Finish each Google sign-in in the other window. Ditto moves to
-                  the next service on its own; you can leave this open.
-                </T>
+                <T>Finish signing in with Google in the other window.</T>
               </Show>
             </p>
 
@@ -387,26 +578,32 @@ export const GoogleWorkspaceBundleDialog: Component<{
                   <T>Stop</T>
                 </Button>
               </Show>
-              <Button
-                type="button"
-                class="min-h-11"
-                disabled={running() || selectedApps().length === 0}
-                onClick={runConnect}
+              <Show
+                when={running() || selectedApps().length > 0 || !superApp()}
               >
-                <Show when={running()}>
-                  <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
-                </Show>
-                <Show
-                  when={!running()}
-                  fallback={<T>Waiting for the Google window…</T>}
+                <Button
+                  type="button"
+                  class="min-h-11"
+                  disabled={running() || selectedApps().length === 0}
+                  onClick={() =>
+                    runConnect(selectedApps().map((app) => app.slug))
+                  }
                 >
-                  <Plural
-                    n={selectedApps().length}
-                    one="Connect 1 service"
-                    other="Connect {n} services"
-                  />
-                </Show>
-              </Button>
+                  <Show when={running()}>
+                    <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
+                  </Show>
+                  <Show
+                    when={!running()}
+                    fallback={<T>Waiting for the Google window…</T>}
+                  >
+                    <Plural
+                      n={selectedApps().length}
+                      one="Connect 1 service"
+                      other="Connect {n} services"
+                    />
+                  </Show>
+                </Button>
+              </Show>
             </div>
           </Show>
         </Show>

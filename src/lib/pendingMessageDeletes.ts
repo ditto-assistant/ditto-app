@@ -17,6 +17,11 @@
 //
 // Every rename of a turn's id goes through `rememberMessageRenderKey`, which
 // is how a tombstone follows a row from one id to the next.
+//
+// A saved pair deleted from the feed gets a tombstone too
+// (`rememberDeletedMessage`), already marked deleted: the delete endpoint
+// answers before the pair is gone and a page fetch in flight writes back the
+// rows it read earlier, so without it the row came back (2026-11-24).
 
 import { createSignal } from "solid-js"
 import { deleteConversation } from "@/api/userContent"
@@ -141,10 +146,12 @@ function prune(now: number): void {
     (entry) => now - entry.createdAt < TOMBSTONE_TTL_MS
   )
   // The cap only ever drops finished tombstones; one still waiting on a
-  // cancel or a pair delete is kept until it expires.
+  // cancel or a pair delete is kept until it expires. The newest finished one
+  // is always kept: it can be a delete confirmed a moment ago whose pair an
+  // in-flight page is about to write back.
   const pending = fresh.filter(isPendingTombstone)
   const finished = fresh.filter((entry) => !isPendingTombstone(entry))
-  const room = Math.max(0, MAX_TOMBSTONES - pending.length)
+  const room = Math.max(1, MAX_TOMBSTONES - pending.length)
   const keptFinished = new Set(finished.slice(finished.length - room))
   tombstones = fresh.filter(
     (entry) => isPendingTombstone(entry) || keptFinished.has(entry)
@@ -264,6 +271,11 @@ function startPairDelete(entry: Tombstone, pairID: string): void {
       startedDeletes.delete(key)
       return
     }
+    // Another delete of this pair was confirmed meanwhile.
+    if ((findTombstone(pairID) ?? entry).deleted.includes(pairID)) {
+      startedDeletes.delete(key)
+      return
+    }
     const remove = host.deletePair ?? deleteSavedPair
     let confirmed = false
     try {
@@ -333,6 +345,34 @@ export function requestPendingMessageDelete(
     for (const alias of entry.ids)
       if (!isUnsavedMessageId(alias)) startPairDelete(entry, alias)
   } else for (const alias of entry.ids) follow(entry, alias)
+}
+
+/**
+ * Hide a saved pair the server has accepted a delete for. The delete endpoint
+ * answers before the pair is gone, and a page fetch already in flight writes
+ * back the rows it read before the delete, so either can draw the pair again;
+ * this tombstone keeps it out of the feed until it expires.
+ */
+export function rememberDeletedMessage(
+  pairID: string,
+  options: { now?: number } = {}
+): void {
+  if (!pairID || isUnsavedMessageId(pairID)) return
+  // A row deleted while saving whose own delete gave up (or is still
+  // retrying): this delete is confirmed, so no later load sends it again.
+  const tracked = findTombstone(pairID)
+  if (tracked) {
+    if (!tracked.deleted.includes(pairID)) {
+      tracked.deleted.push(pairID)
+      persist()
+    }
+    return
+  }
+  const now = options.now ?? Date.now()
+  tombstones.push({ ids: [pairID], deleted: [pairID], createdAt: now })
+  prune(now)
+  persist()
+  bump()
 }
 
 /** Record that `newId` is the same turn as the tombstoned `knownId`. */

@@ -23,15 +23,16 @@ vi.mock("@/hooks/useAuth", () => ({
 vi.mock("@/api/composio", () => ({
   getComposioActionProposal: mocks.get,
   approveComposioActionProposal: mocks.approve,
+  editComposioActionDraft: vi.fn(),
   denyComposioActionProposal: mocks.deny,
 }))
 
 import {
   ComposioActionApprovalCard,
-  type ComposioActionProposal,
   composioActionProposalQueryKey,
   resolveComposioProposalStatus,
 } from "./ComposioActionApprovalCard"
+import { type ComposioActionProposal } from "./composioActionApprovalCardProtocol"
 
 const PROPOSAL_ID = "4fe876a5-485a-4fa8-b771-b9c1570f2832"
 
@@ -151,7 +152,7 @@ describe("ComposioActionApprovalCard decision durability", () => {
 
   it("keeps one approval decided across a remount with the pre-click envelope", async () => {
     const client = newClient()
-    mocks.get.mockResolvedValue({ ok: row("pending") })
+    mocks.get.mockImplementation(never)
     mocks.approve.mockResolvedValue({
       ok: row("approved", {
         result: { updated: 1 },
@@ -175,14 +176,16 @@ describe("ComposioActionApprovalCard decision durability", () => {
         composioActionProposalQueryKey("u1", PROPOSAL_ID)
       )?.status
     ).toBe("approved")
-    // The result the app returned is visible without a reload.
+    // Decided cards collapse automatically; expanding reveals the returned result without a reload.
+    expect(screen.queryByText(/"updated": 1/)).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: /show details/i }))
+    flush()
     expect(screen.getByText(/"updated": 1/)).toBeTruthy()
 
     first.unmount()
     // Remount (the message re-rendered, or the page reloaded and restored the
     // cache) with the envelope as it was before the click and a revalidation
     // that has not answered.
-    mocks.get.mockImplementation(never)
     mount(client, () => <ComposioActionApprovalCard proposal={envelope()} />)
     flush()
     expect(screen.getByText(/approved and completed/i)).toBeTruthy()

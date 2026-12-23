@@ -96,4 +96,18 @@ describe("artifactEditHistory", () => {
     history = redoArtifactEdit(history)
     expect(history.current).toEqual(local)
   })
+
+  it("does not duplicate the redo head when undoing the same uncommitted active edit twice", () => {
+    const initial = snapshot({ content: "v1" })
+    const dirty = snapshot({ content: "dirty" })
+    let history = createArtifactEditHistory(initial, 2)
+
+    history = undoArtifactEdit(history, dirty)
+    history = undoArtifactEdit(history, dirty)
+    expect(history.future).toEqual([dirty])
+
+    history = redoArtifactEdit(history)
+    expect(history.current).toEqual(dirty)
+    expect(history.future).toEqual([])
+  })
 })

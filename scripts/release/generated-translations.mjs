@@ -1,5 +1,6 @@
 /** Data-only scope shared by publication and the trusted auto-merge controller. */
 import { createHash } from "node:crypto"
+import { translationValueProblem } from "./translation-quality.mjs"
 export function isTranslationFile(file, config) {
   // This controller is intentionally scoped to the app's current layout.
   // A directory migration needs an explicit scope/publisher update; it must
@@ -26,7 +27,18 @@ const dictionary = (value) =>
     (text) => typeof text === "string" && text.trim().length > 0
   )
 
-export function translationProblem(files, contents, config) {
+/**
+ * @param {{ filename: string, status: string }[]} files
+ * @param {Record<string, any>} contents
+ * @param {{ sourceLocale: string, targetLocales: string[], localesDir?: string }} config
+ * @param {Record<string, Record<string, unknown>> | null} [baseContents]
+ */
+export function translationProblem(
+  files,
+  contents,
+  config,
+  baseContents = null
+) {
   const changed = files.filter((file) =>
     isTranslationFile(file.filename, config)
   )
@@ -71,13 +83,25 @@ export function translationProblem(files, contents, config) {
       return `invalid translation lock entry: ${key}`
   }
   for (const locale of config.targetLocales) {
-    const target = contents[`src/locales/${locale}.json`]
+    const filename = `src/locales/${locale}.json`
+    const target = contents[filename]
     if (
       !dictionary(target) ||
       Object.keys(target).length !== Object.keys(source).length ||
       Object.keys(source).some((key) => !Object.hasOwn(target, key))
     )
       return `incomplete translation catalog: ${locale}`
+    // When the caller supplies base catalogs (e.g. publish-time check against
+    // HEAD), reject quality defects in any newly added or modified entry so
+    // corrupted translations never open a doomed PR.
+    if (baseContents) {
+      const baseTarget = baseContents[filename] ?? {}
+      for (const [key, text] of Object.entries(source)) {
+        if (baseTarget[key] === target[key]) continue
+        const quality = translationValueProblem(locale, text, target[key])
+        if (quality) return `invalid translation (${locale}): ${quality}`
+      }
+    }
   }
   return null
 }

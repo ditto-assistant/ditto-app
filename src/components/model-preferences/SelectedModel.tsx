@@ -71,7 +71,12 @@ export const SelectedModel: Component<{
             >
               {(model) => (
                 <span class="size-6">
-                  {getModelIcon(model().displayName, provider())}
+                  {getModelIcon(
+                    model().displayName,
+                    provider(),
+                    undefined,
+                    selectedModelId()
+                  )}
                 </span>
               )}
             </Show>

@@ -1,22 +1,7 @@
 import { type Component } from "solid-js"
-import { z } from "zod"
 import { MessagesSquare } from "lucide-solid"
 import { T } from "@/i18n"
-
-/**
- * WorkflowGuideSchema mirrors the backend's workflowGuide (run_workflow on a
- * workflow that runs as a conversation, chatv2-workflow-run.go). The result
- * carries the guide's instructions for the model; the card shows only that
- * the guide has started, never the instructions.
- */
-export const WorkflowGuideSchema = z.object({
-  kind: z.literal("workflow_guide"),
-  recipeId: z.string(),
-  recipeName: z.string(),
-  description: z.string().optional(),
-})
-
-export type WorkflowGuide = z.infer<typeof WorkflowGuideSchema>
+import { type WorkflowGuide } from "./workflowGuideCardProtocol"
 
 /** A quiet marker in the conversation: from here, Ditto is following a guide. */
 export const WorkflowGuideCard: Component<{ guide: WorkflowGuide }> = (

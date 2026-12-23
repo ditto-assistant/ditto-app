@@ -1,3 +1,4 @@
+import { flush as flushSolid } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { toast } from "@/lib/toast"
 import {
@@ -100,6 +101,7 @@ beforeEach(() => {
 afterEach(() => {
   resetErrorInboxForTest()
   resetNotificationsForTest()
+  flushSolid()
   vi.clearAllMocks()
   vi.restoreAllMocks()
 })
@@ -134,6 +136,7 @@ describe("errorReportFor", () => {
 describe("fileErrorNotification", () => {
   it("puts the error in the drawer at once, unread, with its facts", () => {
     fileErrorNotification(serverError(), { where: "Workflows › approvals" })
+    flushSolid()
 
     const [entry] = notificationList()
     expect(entry).toMatchObject({
@@ -255,6 +258,146 @@ describe("fileErrorNotification", () => {
 
     expect(mocks.reportErrorNotification).toHaveBeenCalledTimes(2)
   })
+
+  it("keeps transient errors out of the unread drawer and server inbox (DITTO-3586)", async () => {
+    installSink()
+    fileErrorNotification(serverError(), {
+      where: "Chat connection",
+      retention: "transient",
+    })
+    flushSolid()
+    await flush()
+
+    expect(notificationPeek()?.title).toBe("Couldn't approve the action")
+    expect(notificationList()).toHaveLength(0)
+    expect(unreadNotificationCount()).toBe(0)
+    expect(mocks.reportErrorNotification).not.toHaveBeenCalled()
+
+    dismissNotificationPeek()
+    flushSolid()
+    expect(notificationPeek()).toBeUndefined()
+    expect(notificationList()).toHaveLength(0)
+  })
+
+  it("allows a durable filing to proceed after a transient filing for the same reference", async () => {
+    installSink()
+    mocks.reportErrorNotification.mockResolvedValue({
+      notification: serverRow(),
+      ref: "d3k1q8a0p8m2",
+      recorded: false,
+    })
+
+    fileErrorNotification(serverError(), {
+      where: "Chat connection",
+      retention: "transient",
+    })
+    flushSolid()
+    expect(notificationList()).toHaveLength(0)
+    expect(mocks.reportErrorNotification).not.toHaveBeenCalled()
+
+    fileErrorNotification(serverError(), {
+      where: "Workflows › approvals",
+      retention: "history",
+    })
+    flushSolid()
+    await flush()
+
+    expect(mocks.reportErrorNotification).toHaveBeenCalledTimes(1)
+    expect(notificationList().map((entry) => entry.id)).toEqual(["srv:row-1"])
+  })
+
+  it("prevents a later transient filing from downgrading an existing durable entry", async () => {
+    installSink()
+    mocks.reportErrorNotification.mockResolvedValue({
+      notification: serverRow(),
+      ref: "d3k1q8a0p8m2",
+      recorded: false,
+    })
+
+    fileErrorNotification(serverError(), {
+      where: "Workflows › approvals",
+      retention: "history",
+    })
+    flushSolid()
+    await flush()
+    expect(notificationList().map((entry) => entry.id)).toEqual(["srv:row-1"])
+
+    fileErrorNotification(serverError(), {
+      where: "Chat connection",
+      retention: "transient",
+    })
+    flushSolid()
+    await flush()
+
+    expect(mocks.reportErrorNotification).toHaveBeenCalledTimes(1)
+    expect(notificationList().map((entry) => entry.id)).toEqual(["srv:row-1"])
+  })
+
+  it("does not duplicate a promoted server row or explicit-id durable entry after the coalesce window", async () => {
+    vi.useFakeTimers()
+    try {
+      installSink()
+      mocks.reportErrorNotification.mockResolvedValue({
+        notification: serverRow(),
+        ref: "d3k1q8a0p8m2",
+        recorded: false,
+      })
+
+      // 1. Durable entry promoted to server id ("srv:row-1")
+      fileErrorNotification(serverError(), {
+        id: "explicit-history-id",
+        where: "Workflows › approvals",
+        retention: "history",
+      })
+      flushSolid()
+      await vi.advanceTimersByTimeAsync(0)
+      dismissNotificationPeek()
+      flushSolid()
+      expect(notificationList().map((entry) => entry.id)).toEqual(["srv:row-1"])
+
+      // Advance past COALESCE_MS (30s) and raise the same ref transiently.
+      vi.advanceTimersByTime(31_000)
+      fileErrorNotification(serverError(), {
+        where: "Chat connection",
+        retention: "transient",
+      })
+      flushSolid()
+
+      expect(notificationPeek()).toBeUndefined()
+      expect(notificationList().map((entry) => entry.id)).toEqual(["srv:row-1"])
+
+      // 2. Local durable entry with explicit context.id (before/without server promotion)
+      resetErrorInboxForTest()
+      resetNotificationsForTest()
+      flushSolid()
+
+      fileErrorNotification(serverError(), {
+        id: "explicit-local-id",
+        where: "Workflows › approvals",
+        retention: "history",
+      })
+      flushSolid()
+      dismissNotificationPeek()
+      flushSolid()
+      expect(notificationList().map((entry) => entry.id)).toEqual([
+        "err:explicit-local-id",
+      ])
+
+      vi.advanceTimersByTime(31_000)
+      fileErrorNotification(serverError(), {
+        where: "Chat connection",
+        retention: "transient",
+      })
+      flushSolid()
+
+      expect(notificationPeek()).toBeUndefined()
+      expect(notificationList().map((entry) => entry.id)).toEqual([
+        "err:explicit-local-id",
+      ])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
 
 describe("notifyError", () => {
@@ -266,6 +409,7 @@ describe("notifyError", () => {
       (key) => key,
       { operation: "Couldn't rename the chat", where: "Chats › rename" }
     )
+    flushSolid()
 
     expect(notificationList()).toHaveLength(1)
     expect(notificationPeek()?.title).toBe("Couldn't rename the chat")
@@ -273,6 +417,29 @@ describe("notifyError", () => {
     expect(entry?.title).toBe("Couldn't rename the chat")
     expect(entry?.error?.ref).toBe("abc123")
     expect(entry?.error?.where).toBe("Chats › rename")
+  })
+
+  it("shows transient error toasts without persisting unread notifications (DITTO-3586)", async () => {
+    installSink()
+    notifyError(
+      new DittoHTTPError(404, "stream_not_found", {
+        referenceId: "ref-chat-404",
+      }),
+      (key) => key,
+      {
+        operation: "Couldn't open that chat",
+        where: "Chat",
+        id: "chat-unreadable-missing",
+        transient: true,
+      }
+    )
+    flushSolid()
+    await flush()
+
+    expect(notificationPeek()?.title).toBe("Couldn't open that chat")
+    expect(notificationList()).toHaveLength(0)
+    expect(unreadNotificationCount()).toBe(0)
+    expect(mocks.reportErrorNotification).not.toHaveBeenCalled()
   })
 })
 

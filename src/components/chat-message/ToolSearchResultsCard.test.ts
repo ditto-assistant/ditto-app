@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   parseToolSearchQuery,
   parseToolSearchResults,
-} from "./ToolSearchResultsCard"
+} from "./toolSearchResultsCardProtocol"
 
 describe("parseToolSearchResults", () => {
   it("parses the stable Code Mode search response", () => {

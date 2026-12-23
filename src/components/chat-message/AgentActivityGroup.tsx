@@ -6,10 +6,10 @@ import {
 } from "@/lib/agentActivityGroups"
 
 /**
- * One row standing in for a run of agent traffic and compaction markers
- * (DITTO-2489): "Claude, Gmail Desk +3 · 12 messages · 3 compactions". The
- * whole row toggles the run open in place; the chevron turns to show which
- * way. The members render below it, in order, when it is open.
+ * One row standing in for a run of agent traffic (DITTO-2489):
+ * "Claude, Gmail Desk +3 · 12 messages". The whole row toggles the run open in
+ * place; the chevron turns to show which way. The members render below it, in
+ * order, when it is open.
  */
 export function AgentActivityGroupRow(props: {
   group: AgentActivityGroup
@@ -25,22 +25,10 @@ export function AgentActivityGroupRow(props: {
       ? t(msg("{{names}} +{{count}}"), { names, count: more })
       : names
   }
-  const counts = () => {
-    const parts = [
-      props.group.messages === 1
-        ? t(msg("1 message"))
-        : t(msg("{{count}} messages"), { count: props.group.messages }),
-    ]
-    if (props.group.compactions > 0)
-      parts.push(
-        props.group.compactions === 1
-          ? t(msg("1 compaction"))
-          : t(msg("{{count}} compactions"), {
-              count: props.group.compactions,
-            })
-      )
-    return parts.join(" · ")
-  }
+  const counts = () =>
+    props.group.messages === 1
+      ? t(msg("1 message"))
+      : t(msg("{{count}} messages"), { count: props.group.messages })
   return (
     <div
       class="agent-activity-group"

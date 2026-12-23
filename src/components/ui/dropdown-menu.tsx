@@ -3,6 +3,7 @@ import { CheckIcon, ChevronRightIcon, CircleIcon } from "lucide-solid"
 import { omit } from "solid-js"
 
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
+import { useDialogOverlayMount } from "@/lib/overlayMount"
 import { cn } from "@/lib/utils"
 import type { ComponentProps } from "@solidjs/web"
 
@@ -15,10 +16,17 @@ function DropdownMenu(props: ComponentProps<typeof DropdownMenuPrimitive>) {
   return <DropdownMenuPrimitive {...props} />
 }
 
+/** Inside a dialog, joins the dialog's layer unless `mount` says otherwise. */
 function DropdownMenuPortal(
   props: ComponentProps<typeof DropdownMenuPrimitive.Portal>
 ) {
-  return <DropdownMenuPrimitive.Portal {...props} />
+  const dialogMount = useDialogOverlayMount()
+  return (
+    <DropdownMenuPrimitive.Portal
+      {...(dialogMount ? { mount: dialogMount } : {})}
+      {...props}
+    />
+  )
 }
 
 function DropdownMenuTrigger(
@@ -40,14 +48,17 @@ function DropdownMenuContent(
 ) {
   const local = props
   const rest = omit(props, "class", "gapSize", "children")
+  const mount = useDialogOverlayMount() ?? getInteractiveOverlayRoot()
   return (
-    // Mount into the interactive overlay root (not <body>) so the menu stays
-    // clickable when opened above an open modal. Modals isolate the background
+    // Inside a dialog, mount into the dialog's own layer so the menu paints
+    // above it (see overlayMount.ts). Elsewhere, mount into the interactive
+    // overlay root (not <body>) so the menu stays clickable when opened above
+    // an open modal. Modals isolate the background
     // by marking every other <body> child `inert` + `aria-hidden` (see
     // modal-accessibility.ts); a portal landing directly in <body> would be
     // inerted and swallow all taps — most visibly on mobile, where toolbar
     // actions collapse into this menu (the inline buttons are desktop-only).
-    <DropdownMenuPrimitive.Portal mount={getInteractiveOverlayRoot()}>
+    <DropdownMenuPrimitive.Portal mount={mount}>
       <DropdownMenuPrimitive.Content
         data-slot="dropdown-menu-content"
         gapSize={local.gapSize ?? 4}
@@ -249,12 +260,13 @@ function DropdownMenuSubContent(
 ) {
   const local = props
   const rest = omit(props, "class", "children")
+  const mount = useDialogOverlayMount() ?? getInteractiveOverlayRoot()
   return (
     // Same portal as DropdownMenuContent, and for a second reason: the parent
     // content is `overflow-x-hidden overflow-y-auto`, so a submenu rendered in
     // place is clipped by it and positioned against that scroll box instead of
     // the viewport. Left unportalled it lands off-screen next to a sidebar.
-    <DropdownMenuPrimitive.Portal mount={getInteractiveOverlayRoot()}>
+    <DropdownMenuPrimitive.Portal mount={mount}>
       <DropdownMenuPrimitive.SubContent
         data-slot="dropdown-menu-sub-content"
         class={cn(

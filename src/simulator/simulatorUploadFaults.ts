@@ -12,6 +12,8 @@
  * instant uploads.
  */
 
+import { simulatorJSONResponse } from "./simulatorLatency"
+
 export type SimulatorUploadFault = {
   delayMs?: number
   failNames?: string[]
@@ -38,6 +40,10 @@ function uploadName(body: unknown): string | undefined {
     } catch {
       return undefined
     }
+  }
+  if (body && typeof body === "object" && "filename" in body) {
+    const filename = (body as { filename?: unknown }).filename
+    return typeof filename === "string" ? filename : undefined
   }
   return undefined
 }
@@ -73,9 +79,9 @@ export async function applySimulatorUploadFault(
   const name = uploadName(body)
   if (name && fault.failNames?.includes(name)) {
     const status = fault.status ?? 503
-    return new Response(
-      JSON.stringify({ error: `Simulated upload failure (${status})` }),
-      { status, headers: { "Content-Type": "application/json" } }
+    return simulatorJSONResponse(
+      { error: `Simulated upload failure (${status})` },
+      { status }
     )
   }
   return undefined

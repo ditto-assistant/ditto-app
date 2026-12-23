@@ -177,25 +177,7 @@ export function searchCapabilities(rawTerm: string, limit = 8): Capability[] {
   return scored.slice(0, limit).map((s) => s.cap)
 }
 
-export type CapabilityDeepLinkTarget =
-  | { type: "settings-tab"; tab: string }
-  | { type: "unknown"; path: string }
-
-/**
- * Parse a capability `deepLink` into a navigation intent. Pure string parsing —
- * the consumer maps `settings-tab` onto `setSettingsSurfaceTab` /
- * `normalizeSettingsSurfaceTab` so this module stays free of app state.
- */
-export function parseCapabilityDeepLink(
-  deepLink: string | undefined
-): CapabilityDeepLinkTarget | null {
-  if (!deepLink) return null
-  const settingsMatch = deepLink.match(
-    /^\/(?:settings|ai|connections)\/([\w-]+)$/
-  )
-  if (settingsMatch) return { type: "settings-tab", tab: settingsMatch[1] }
-  if (deepLink === "/friends") return { type: "settings-tab", tab: "friends" }
-  if (deepLink === "/chat/archive")
-    return { type: "settings-tab", tab: "archived" }
-  return { type: "unknown", path: deepLink }
-}
+export {
+  type CapabilityDeepLinkTarget,
+  parseCapabilityDeepLink,
+} from "./deepLink"

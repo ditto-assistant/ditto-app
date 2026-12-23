@@ -1,9 +1,15 @@
 import { Accessor } from "solid-js"
 import { useComposerDraft } from "@/hooks/useComposerDraft"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { newThreadDraftAgentID } from "@/hooks/usePendingAgentThread"
 import { useThreads } from "@/hooks/useThreads"
 import type { DraftHydration, DraftMeta } from "@/lib/composerDrafts"
 import { MAIN_SESSION_ID } from "@/lib/chatSocketBridge"
+import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
+import {
+  activeGraphIsStudent,
+  isStudentSharedThreadId,
+} from "@/lib/studentPrivateThread"
 import { isConnectorDittoChatSession } from "@/components/shell/connectorDittoChatState"
 
 interface PromptStorageData {
@@ -30,23 +36,45 @@ interface PromptStorageData {
  * The Ditto composer's draft, for the active thread.
  *
  * Drafts are keyed by the active thread/agent id ("main" for the default
- * thread) and the active graph, so the root composer and each thread reply
- * keep their own in-progress text. All of the storage, keying, precedence and
- * flush behaviour lives in `useComposerDraft` / `src/lib/composerDrafts.ts`,
- * shared with the connected-chat composers — this hook is just the Ditto
- * composer's scope.
+ * thread; `newThreadDraftAgentID` for a thread not created yet) and the active
+ * graph, so the root composer and each thread reply keep their own in-progress
+ * text. All of the storage, keying, precedence and flush behaviour lives in
+ * `useComposerDraft` / `src/lib/composerDrafts.ts`, shared with the
+ * connected-chat composers — this hook is just the Ditto composer's scope.
  */
 export function usePromptStorage(): PromptStorageData {
-  const { activeThreadId } = useThreads()
+  const threads = useThreads()
+  const { activeThreadId } = threads
   const activeGraph = useActiveGraphState()
 
-  const agentId = (): string => activeThreadId() ?? MAIN_SESSION_ID
+  // An explicit New Thread has its own draft until its first message creates
+  // the thread; keyed as "main" it showed, replaced and consumed Main's.
+  const newThreadID = (): string | null =>
+    activeThreadId() === null ? newThreadDraftAgentID() : null
+  const agentId = (): string =>
+    activeThreadId() ?? newThreadID() ?? MAIN_SESSION_ID
+  // Students in a Space must never issue GET/PATCH/DELETE draft requests
+  // against the shared main thread (which returns 403 while redirecting to
+  // their private thread).
+  const isStudentSharedTarget = (): boolean =>
+    activeGraphIsStudent(activeGraph()) &&
+    isStudentSharedThreadId(
+      activeThreadId(),
+      threads.sidebarAgents?.() ?? [],
+      threads.sessions?.() ?? [],
+      activeGraph().kgID,
+      threads.isPending?.() ?? false
+    )
   const draft = useComposerDraft({
     agentID: agentId,
     // The Ditto composer's drafts have always been graph-scoped, and its
     // threads belong to the active graph, so pass it explicitly.
     kgID: () => activeGraph().kgID,
     enabled: () => activeGraph().ready,
+    localOnly: () =>
+      newThreadID() !== null ||
+      isOptimisticAgentId(agentId()) ||
+      isStudentSharedTarget(),
   })
   const isPrivateConnectorChat = (): boolean =>
     isConnectorDittoChatSession(agentId())

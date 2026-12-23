@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest"
 import {
+  beginSharedAgentsLoading,
+  setSharedAgentsRegistry,
+} from "@/api/agentShares"
+import {
   type ChatSocketEvent,
   ChatSocketEventSchema,
   threadTopic,
@@ -25,6 +29,7 @@ import {
   eventTargetsScope,
   finalizedEventScope,
   isPairFinalizedEvent,
+  isStoppedStreamTerminal,
   kgOwnerUid,
   MAIN_SESSION_ID,
   planQueueMessage,
@@ -34,6 +39,7 @@ import {
   promptStatusComposerIntent,
   promptStatusIsStreaming,
   promptStatusThreadWaiting,
+  queueSnapshotCompletedPairs,
   SESSIONS_HEAD_REFRESH,
   STOPPED_REPLY_MESSAGE,
   streamErrorDisplayMessage,
@@ -127,6 +133,51 @@ describe("activeThreadChatTopicForGraph", () => {
     expect(
       activeThreadChatTopicForGraph({ kgID: "", ready: true }, SELF, null)
     ).toBe(mainThreadTopic)
+  })
+
+  it("defers personal non-main topic derivation while the shared-agent registry is loading, then resolves the shared owner", () => {
+    setSharedAgentsRegistry([])
+    const release = beginSharedAgentsLoading()
+    try {
+      expect(
+        activeThreadChatTopicForGraph(
+          { kgID: "", ready: true },
+          SELF,
+          "shared-thread-1"
+        )
+      ).toBeNull()
+
+      setSharedAgentsRegistry([
+        {
+          id: "shared-agent-1",
+          ownerUid: OWNER,
+          ownerHandle: "owner",
+          ownerName: "Owner",
+          name: "Shared Ops",
+          status: "active",
+          mainThreadId: "shared-thread-1",
+          shareId: "share-1",
+          role: "editor",
+          metadata: {},
+          lastActivityAt: null,
+          sharedAt: "2026-10-01T00:00:00Z",
+          createdAt: "2026-10-01T00:00:00Z",
+          updatedAt: "2026-10-01T00:00:00Z",
+        },
+      ])
+      release()
+
+      expect(
+        activeThreadChatTopicForGraph(
+          { kgID: "", ready: true },
+          SELF,
+          "shared-thread-1"
+        )
+      ).toBe(threadTopic(OWNER, "shared-thread-1"))
+    } finally {
+      release()
+      setSharedAgentsRegistry([])
+    }
   })
 
   it("uses self for a ready shared graph with no concrete thread", () => {
@@ -581,6 +632,19 @@ describe("chatEventInvalidations", () => {
         scope()
       )
     ).toEqual([["sessions", graphID]])
+  })
+
+  it("also refreshes connector connections on Discord presence and thread updates", () => {
+    expect(
+      chatEventInvalidations(
+        event({
+          type: "connector.threads.updated",
+          topic: userTopic(SELF),
+          data: { provider: "discord", sessionIDs: [] },
+        }),
+        scope()
+      )
+    ).toEqual([["sessions", ""], ["connector-connections"]])
   })
 
   it("refreshes the main graph when a connector update omits graphID", () => {
@@ -1815,6 +1879,41 @@ describe("planStreamEvent", () => {
     })
   })
 
+  it("preserves server respondingAgent and mentionChain on remote stream frames", () => {
+    const respondingAgent = { id: "main", name: "Main Agent" }
+    const mentionChain = {
+      triggeredByAgentID: "search-1",
+      triggeredByAgentName: "Search",
+      hop: 1,
+      maxHops: 3,
+    }
+    expect(
+      planStreamEvent(
+        mainStream("chat.content", {
+          streamID: "stream-m",
+          turnID: "turn-m",
+          messageID: "turn-m",
+          content: "Working on it",
+          respondingAgent,
+          mentionChain,
+        }),
+        viewingMain
+      )
+    ).toEqual({
+      kind: "stream",
+      graphId: "",
+      sessionId: MAIN_SESSION_ID,
+      phase: "content",
+      content: "Working on it",
+      identity: {
+        streamID: "stream-m",
+        turnID: "turn-m",
+        respondingAgent,
+        mentionChain,
+      },
+    })
+  })
+
   it("records pair.created and carries the pair through terminal finalization", () => {
     expect(
       planStreamEvent(
@@ -2195,6 +2294,75 @@ describe("applyQueueMessageEvent", () => {
     )
     state = applyQueueMessageEvent(state, "main", queued("b"))
     expect(state.agentTitle).toBe("Ditto")
+  })
+})
+
+describe("queueSnapshotCompletedPairs", () => {
+  it("extracts completed resultPairID links from queue.messages.snapshot frames", () => {
+    const snapshot = event({
+      type: "queue.messages.snapshot",
+      graphID: "app_eng_owner",
+      agentID: "eng-thread",
+      data: {
+        items: [
+          {
+            type: "message",
+            id: "turn-1",
+            messageID: "turn-1",
+            status: "completed",
+            metadata: { resultPairID: "pair-1" },
+          },
+          {
+            type: "message",
+            id: "turn-2",
+            messageID: "turn-2",
+            status: "running",
+            metadata: { resultPairID: "pair-running-ignored" },
+          },
+          {
+            type: "message",
+            id: "turn-failed",
+            messageID: "turn-failed",
+            status: "failed",
+            metadata: { resultPairID: "pair-failed-ignored" },
+          },
+          {
+            type: "message",
+            id: "turn-canceled",
+            messageID: "turn-canceled",
+            status: "canceled",
+            metadata: { resultPairID: "pair-canceled-ignored" },
+          },
+          {
+            type: "message",
+            id: "turn-3",
+            messageID: "turn-3",
+            graphID: "app_other_owner",
+            agentID: "other-thread",
+            status: "completed",
+            metadata: { resultPairID: "pair-3" },
+          },
+        ],
+      },
+    })
+
+    expect(queueSnapshotCompletedPairs(snapshot)).toEqual([
+      {
+        graphID: "app_eng_owner",
+        agentID: "eng-thread",
+        turnID: "turn-1",
+        pairID: "pair-1",
+      },
+      {
+        graphID: "app_other_owner",
+        agentID: "other-thread",
+        turnID: "turn-3",
+        pairID: "pair-3",
+      },
+    ])
+    expect(
+      queueSnapshotCompletedPairs(event({ type: "message", id: "turn-1" }))
+    ).toEqual([])
   })
 })
 
@@ -2602,6 +2770,155 @@ describe("provider authentication recovery", () => {
     expect(text).toContain("Settings → Models")
     expect(text).not.toContain("Customize")
     expect(text).not.toContain("secret-example-token")
+  })
+
+  it("maps structured provider_authentication_failed events for GM BYOK without raw 401 text", () => {
+    const text = streamErrorDisplayMessage(
+      ChatSocketEventSchema.parse({
+        type: "stream.error",
+        code: "provider_authentication_failed",
+        error:
+          "Your saved GM API key was rejected. Update or remove it in Settings → Models to continue.",
+      })
+    )
+    expect(text).toContain("GM rejected the API key")
+    expect(text).toContain("Settings → Models")
+  })
+
+  it("recognizes google-ai and generativelanguage aliases on authentication failures", () => {
+    for (const raw of [
+      "google-ai rejected credentials",
+      "generativelanguage API key invalid",
+      'POST "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions": 401 Unauthorized',
+    ]) {
+      const text = streamErrorDisplayMessage(
+        ChatSocketEventSchema.parse({
+          type: "stream.error",
+          code: "provider_authentication_failed",
+          error: raw,
+        })
+      )
+      expect(text).toContain("Google AI rejected the API key")
+      expect(text).not.toContain("OpenAI")
+      expect(text).toContain("Settings → Models")
+    }
+  })
+
+  it("falls back to generic provider label for untagged provider_authentication_failed", () => {
+    const text = streamErrorDisplayMessage(
+      ChatSocketEventSchema.parse({
+        type: "stream.error",
+        code: "provider_authentication_failed",
+        error:
+          "Ditto couldn't authenticate with the AI provider. Your message is saved while the connection is repaired.",
+      })
+    )
+    expect(text).toContain("The selected AI provider rejected the API key")
+    expect(text).toContain("Settings → Models")
+  })
+
+  it("maps structured v2 chat failure codes without falling back to generic copy", () => {
+    expect(
+      streamErrorDisplayMessage(
+        ChatSocketEventSchema.parse({
+          type: "stream.error",
+          code: "turn_interrupted",
+          error: "raw detail",
+        })
+      )
+    ).toContain("Ditto was interrupted")
+
+    expect(
+      streamErrorDisplayMessage(
+        ChatSocketEventSchema.parse({
+          type: "stream.error",
+          code: "moderation_unavailable",
+          error: "raw detail",
+        })
+      )
+    ).toContain("Safety checks are temporarily unavailable")
+
+    expect(
+      streamErrorDisplayMessage(
+        ChatSocketEventSchema.parse({
+          type: "stream.error",
+          code: "resource_access_denied",
+          error: "SQLSTATE DQ006",
+        })
+      )
+    ).toContain("organization license")
+  })
+})
+
+describe("neutral stream.done terminals (chat_failure_classification_v2)", () => {
+  it("treats stream.done {canceled: true} as stopped even without local stop state and removes the queue row", () => {
+    const canceledDone = ChatSocketEventSchema.parse({
+      type: "stream.done",
+      topic: threadTopic(SELF, MAIN_SESSION_ID),
+      threadID: MAIN_SESSION_ID,
+      agentID: MAIN_SESSION_ID,
+      messageID: "msg-cancel-1",
+      turnID: "msg-cancel-1",
+      clientMessageID: "cmid-cancel-1",
+      data: { canceled: true },
+    })
+
+    expect(isStoppedStreamTerminal(canceledDone)).toBe(true)
+    const plan = planStreamEvent(canceledDone, {
+      isLocalEcho: () => false,
+      activeSessionId: MAIN_SESSION_ID,
+    })
+    expect(plan).toMatchObject({
+      kind: "rehydrate",
+      errorMessage: STOPPED_REPLY_MESSAGE,
+    })
+
+    const initial = applyQueueMessages(undefined, MAIN_SESSION_ID, [
+      ChatSocketEventSchema.parse({
+        type: "message",
+        id: "msg-cancel-1",
+        messageID: "msg-cancel-1",
+        clientMessageID: "cmid-cancel-1",
+        agentID: MAIN_SESSION_ID,
+        status: "running",
+      }),
+    ])
+    const patches = planQueueMessage(canceledDone)
+    expect(patches).toHaveLength(1)
+    const next = patches![0]!.apply(initial)
+    expect(next.items).toHaveLength(0)
+  })
+
+  it("keeps a requeued turn in queued status when stream.done carries {requeued: true}", () => {
+    const requeuedDone = ChatSocketEventSchema.parse({
+      type: "stream.done",
+      topic: threadTopic(SELF, MAIN_SESSION_ID),
+      threadID: MAIN_SESSION_ID,
+      agentID: MAIN_SESSION_ID,
+      messageID: "msg-requeue-1",
+      turnID: "msg-requeue-1",
+      clientMessageID: "cmid-requeue-1",
+      data: { requeued: true },
+    })
+
+    expect(isStoppedStreamTerminal(requeuedDone)).toBe(false)
+    const initial = applyQueueMessages(undefined, MAIN_SESSION_ID, [
+      ChatSocketEventSchema.parse({
+        type: "message",
+        id: "msg-requeue-1",
+        messageID: "msg-requeue-1",
+        clientMessageID: "cmid-requeue-1",
+        agentID: MAIN_SESSION_ID,
+        status: "running",
+      }),
+    ])
+    const patches = planQueueMessage(requeuedDone)
+    expect(patches).toHaveLength(1)
+    const next = patches![0]!.apply(initial)
+    expect(next.items).toHaveLength(1)
+    expect(next.items[0]?.status).toBe("queued")
+    expect(next.queuedCount).toBe(1)
+    expect(next.runningCount).toBe(0)
   })
 })
 

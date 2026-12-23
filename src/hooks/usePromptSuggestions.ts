@@ -57,6 +57,7 @@ interface PromptSuggestionOptions {
   accountVersion: Accessor<number>
   agentId: Accessor<string>
   kgId: Accessor<string | undefined>
+  inlineEnabled: Accessor<boolean>
   enabled: Accessor<boolean>
   blocked: Accessor<boolean>
   busy: Accessor<boolean>
@@ -94,11 +95,12 @@ export function usePromptSuggestions(options: PromptSuggestionOptions) {
     newThread = false
   ) =>
     `${loginKey()}\0${kgId ?? ""}\0${agentId}${newThread ? "\0new-thread" : ""}`
-  const recallKey = () =>
+  const recallKey = createMemo(() =>
     JSON.stringify([
       options.skipMemories?.() ?? false,
       [...(options.memorySourceProviders?.() ?? [])].sort(),
     ])
+  )
 
   onSettled(() => {
     const change = () => setVisible(document.visibilityState !== "hidden")
@@ -147,6 +149,7 @@ export function usePromptSuggestions(options: PromptSuggestionOptions) {
     () => {
       if (!options.enabled()) return null
       const text = options.text()
+      if (text !== "" && !options.inlineEnabled()) return null
       const mode = text === "" ? "followup" : "autocomplete"
       return {
         user: options.user(),
@@ -171,8 +174,11 @@ export function usePromptSuggestions(options: PromptSuggestionOptions) {
       } as const
     },
     (input) => {
-      activeController?.abort()
-      setSuggestion(null)
+      if (activeController) {
+        activeController.abort()
+        activeController = undefined
+      }
+      if (untrack(suggestion) !== null) setSuggestion(null)
       if (!input) return
       const {
         user,
@@ -208,10 +214,11 @@ export function usePromptSuggestions(options: PromptSuggestionOptions) {
         return
       const key = `${scope}\0${turn ?? 0}\0${recall}\0${text}`
       if (dismissedKey === key || attempted.has(key)) return
-      const controller = new AbortController()
-      activeController = controller
+      let controller: AbortController | undefined
       const timer = setTimeout(
         () => {
+          controller = new AbortController()
+          activeController = controller
           attempted.add(key)
           if (attempted.size > 80)
             attempted.delete(attempted.values().next().value!)
@@ -236,13 +243,14 @@ export function usePromptSuggestions(options: PromptSuggestionOptions) {
             },
             controller.signal,
             (delta) => {
-              if (controller.signal.aborted) return
+              if (controller?.signal.aborted) return
               state.text += delta
-              setSuggestion({ ...state })
+              // A rejected prediction must never flash in the empty composer.
+              if (mode === "autocomplete") setSuggestion({ ...state })
             }
           )
             .then((complete) => {
-              if (controller.signal.aborted) return
+              if (controller?.signal.aborted) return
               if (
                 complete &&
                 state.text.trim() &&
@@ -252,14 +260,17 @@ export function usePromptSuggestions(options: PromptSuggestionOptions) {
               else setSuggestion(null)
             })
             .catch(() => {
-              if (!controller.signal.aborted) setSuggestion(null)
+              if (!controller?.signal.aborted) setSuggestion(null)
             })
         },
         mode === "followup" ? 150 : DEBOUNCE_MS
       )
       return () => {
         clearTimeout(timer)
-        controller.abort()
+        if (controller) {
+          controller.abort()
+          if (activeController === controller) activeController = undefined
+        }
       }
     }
   )

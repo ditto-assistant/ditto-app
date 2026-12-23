@@ -1,5 +1,12 @@
 import { peerMessageFixture } from "@/simulator/peerMessageFixture"
+import {
+  applyChatProgressEvent,
+  beginChatProgressTurn,
+  pauseChatProgressForContent,
+  resetChatProgress,
+} from "@/lib/chatProgress"
 import { cleanup, render, screen } from "@solidjs/testing-library"
+import { flush } from "solid-js"
 
 import { afterEach, describe, expect, it, vi } from "vitest"
 import ChatMessage, { AssistantFrameContext } from "./ChatMessage"
@@ -14,6 +21,7 @@ interface AvatarMockProps {
 
 interface MessageActionsMockProps {
   canEdit?: boolean
+  canReply?: boolean
   canDelete?: boolean
   canCopyUnformatted?: boolean
   canCopy?: boolean
@@ -24,6 +32,7 @@ interface MessageActionsMockProps {
   modelLabel?: string
   timestampLabel?: string
   onEdit?: () => void
+  onReply?: () => void
   onDelete?: () => void
   copyUnformattedSource?: string
 }
@@ -46,6 +55,10 @@ vi.mock("@/hooks/useFontSize", () => ({
 
 const confirmMemoryDeletionMock = vi.fn()
 
+vi.mock("@/hooks/useMemoryViewer", () => ({
+  useMemoryViewer: () => ({ viewMemory: vi.fn(), isLoading: () => false }),
+}))
+
 vi.mock("@/hooks/useMemoryDeletion", () => ({
   createMemoryDeletion: () => ({
     confirmMemoryDeletion: confirmMemoryDeletionMock,
@@ -53,11 +66,13 @@ vi.mock("@/hooks/useMemoryDeletion", () => ({
 }))
 
 const beginMessageEditMock = vi.fn()
+const beginMessageReplyMock = vi.fn()
 const focusMainInputMock = vi.fn()
 
 vi.mock("@/contexts/ComposeContext", () => ({
   useComposeContext: () => ({
     beginMessageEdit: beginMessageEditMock,
+    beginMessageReply: beginMessageReplyMock,
     focusMainInput: focusMainInputMock,
   }),
 }))
@@ -69,8 +84,14 @@ vi.mock("@/lib/haptics", () => ({
 }))
 
 vi.mock("../MarkdownRenderer", () => ({
-  default: (props: { children?: JSX.Element }) => (
-    <div class="markdown-content">{props.children}</div>
+  default: (props: { children?: JSX.Element; class?: string }) => (
+    <div
+      class={
+        props.class ? `markdown-content ${props.class}` : "markdown-content"
+      }
+    >
+      {props.children}
+    </div>
   ),
 }))
 
@@ -88,6 +109,11 @@ vi.mock("./MessageActions", () => ({
       data-can-copy-unformatted={String(props.canCopyUnformatted === true)}
       data-copy-source={props.copyUnformattedSource}
     >
+      {props.canReply && (
+        <button data-testid="reply-button" onClick={() => props.onReply?.()}>
+          Reply
+        </button>
+      )}
       {props.canEdit && (
         <button data-testid="edit-button" onClick={() => props.onEdit?.()}>
           Edit
@@ -109,10 +135,23 @@ vi.mock("./MessagePartsRenderer", () => ({
     header?: JSX.Element
     footer?: JSX.Element
     isMessageStreaming?: boolean
+    hideToolDetails?: boolean
+    answerBubble?: boolean
+    agentId?: string
+    liveProgress?: { summary: string; step?: number; total?: number }
   }) => (
     <div
       data-testid="message-parts"
+      data-agent-id={props.agentId ?? ""}
       data-streaming={String(!!props.isMessageStreaming)}
+      data-hide-tool-details={String(!!props.hideToolDetails)}
+      data-answer-bubble={String(!!props.answerBubble)}
+      data-live-progress={props.liveProgress?.summary ?? ""}
+      data-live-progress-step={
+        props.liveProgress?.step !== undefined
+          ? String(props.liveProgress.step)
+          : ""
+      }
     >
       {props.header}
       <span data-testid="message-parts-text">
@@ -290,8 +329,46 @@ describe("ChatMessage", () => {
     expect(rows).toHaveLength(3)
     expect(rows[0]).not.toHaveClass("is-assistant-bubble")
     expect(rows[1]).toHaveClass("is-assistant", "is-assistant-bubble")
+    expect(
+      rows[1].querySelector('[data-testid="message-parts"]')
+    ).toHaveAttribute("data-answer-bubble", "true")
     expect(rows[2]).toHaveClass("is-assistant")
     expect(rows[2]).not.toHaveClass("is-assistant-bubble")
+    expect(
+      rows[2].querySelector('[data-testid="message-parts"]')
+    ).toHaveAttribute("data-answer-bubble", "false")
+  })
+
+  it("applies .chat-answer-bubble to plain fallback assistant replies only on bubble frames", () => {
+    const { container } = render(() => (
+      <>
+        <ChatMessage
+          content="Legacy plain reply."
+          timestamp={new Date("2026-11-09T12:00:00Z")}
+          isUser={false}
+          menuProps={{ id: "fallback-bubble" }}
+        />
+        <ChatMessage
+          content="Flat code reply."
+          timestamp={new Date("2026-11-09T12:00:00Z")}
+          isUser={false}
+          assistantFrame="flat"
+          menuProps={{ id: "fallback-flat" }}
+        />
+        <ChatMessage
+          content="User prompt."
+          timestamp={new Date("2026-11-09T12:00:00Z")}
+          isUser
+          menuProps={{ id: "fallback-user" }}
+        />
+      </>
+    ))
+    const rows = container.querySelectorAll(".chat-message-row")
+    expect(rows[0].querySelector(".chat-answer-bubble")).toHaveTextContent(
+      "Legacy plain reply."
+    )
+    expect(rows[1].querySelector(".chat-answer-bubble")).toBeNull()
+    expect(rows[2].querySelector(".chat-answer-bubble")).toBeNull()
   })
 
   it("takes the frame from the surface, so a Ditto Code thread stays flat", () => {
@@ -560,7 +637,7 @@ describe("ChatMessage", () => {
     expect(screen.queryByTestId("edit-button")).not.toBeInTheDocument()
   })
 
-  it("heads a starting reply with its start line, and not a finished one", () => {
+  it("omits developer Auto model-routing chrome on main-chat assistant replies", () => {
     const decision = {
       model: "openai/gpt-6-luna",
       effort: "low",
@@ -579,16 +656,11 @@ describe("ChatMessage", () => {
         menuProps={{ id: "message-1" }}
       />
     ))
-    const status = screen.getByTestId("reply-start-line")
-    // Passed as the renderer's header, which it draws above Details and the
-    // answer (covered in MessagePartsRenderer.test).
-    expect(
-      status.compareDocumentPosition(screen.getByTestId("message-parts-text")) &
-        Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy()
+    expect(screen.queryByTestId("reply-start-line")).toBeNull()
+    expect(screen.getByTestId("chat-assistant-who")).toBeInTheDocument()
+    expect(screen.getByTestId("message-parts-text")).toHaveTextContent("Hel")
     unmount()
 
-    // A finished reply keeps the details in its ⋯ menu, not on the reply.
     render(() => (
       <ChatMessage
         timestamp={new Date("2026-05-31T12:00:00Z")}
@@ -602,9 +674,8 @@ describe("ChatMessage", () => {
   })
 
   // DITTO-1938: a pending row whose turn the server already completed (the
-  // slot bridging to its durable row) renders as finished, so the compact
-  // layout keeps the answer below Details. It stays optimistic: its id is not
-  // a durable pair, so it still offers no actions.
+  // slot bridging to its durable row) renders as finished. It stays optimistic:
+  // its id is not a durable pair, so it still offers no actions.
   it("renders a completed pending reply as finished but keeps it optimistic", () => {
     render(() => (
       <ChatMessage
@@ -639,40 +710,69 @@ describe("ChatMessage", () => {
     )
   })
 
-  it("shows Auto's choice before the reply's first part", () => {
-    render(() => (
+  it("hides developer Auto routing and tool details on main chat, while keeping them on flat code frames", () => {
+    const decision = {
+      model: "openai/gpt-6-luna",
+      effort: "low",
+      candidates: ["openai/gpt-6-luna"],
+      level: "quick",
+      tier: "fast",
+      reason: "simple",
+    }
+    const { unmount } = render(() => (
       <ChatMessage
         timestamp={new Date("2026-05-31T12:00:00Z")}
         isUser={false}
         isOptimistic
         outputParts={[]}
-        autoDecision={{
-          model: "openai/gpt-6-luna",
-          effort: "low",
-          candidates: ["openai/gpt-6-luna"],
-          level: "quick",
-          tier: "fast",
-          reason: "simple",
-        }}
+        autoDecision={decision}
         menuProps={{ id: "message-1" }}
       />
+    ))
+    expect(screen.queryByTestId("reply-start-line")).toBeNull()
+    expect(screen.getByTestId("chat-assistant-who")).toBeInTheDocument()
+    expect(screen.getByTestId("message-parts")).toHaveAttribute(
+      "data-hide-tool-details",
+      "true"
+    )
+    expect(screen.getByTestId("message-parts")).toHaveAttribute(
+      "data-streaming",
+      "true"
+    )
+    unmount()
+
+    render(() => (
+      <AssistantFrameContext value={() => "flat"}>
+        <ChatMessage
+          timestamp={new Date("2026-05-31T12:00:00Z")}
+          isUser={false}
+          isOptimistic
+          outputParts={[]}
+          autoDecision={decision}
+          menuProps={{ id: "message-2" }}
+        />
+      </AssistantFrameContext>
     ))
     expect(screen.getByTestId("reply-start-line")).toHaveTextContent(
       "GPT-6 Luna"
     )
+    expect(screen.getByTestId("message-parts")).toHaveAttribute(
+      "data-hide-tool-details",
+      "false"
+    )
   })
 
-  it("starts a reply with typing dots before anything else arrives", () => {
-    // A hand-picked model sends no Auto notice: the dots alone say Ditto is
-    // on it, so the pending reply is never an empty card.
+  it("starts a flat frame reply with reply-start-dots before anything else arrives", () => {
     render(() => (
-      <ChatMessage
-        timestamp={new Date("2026-05-31T12:00:00Z")}
-        isUser={false}
-        isOptimistic
-        outputParts={[]}
-        menuProps={{ id: "message-1" }}
-      />
+      <AssistantFrameContext value={() => "flat"}>
+        <ChatMessage
+          timestamp={new Date("2026-05-31T12:00:00Z")}
+          isUser={false}
+          isOptimistic
+          outputParts={[]}
+          menuProps={{ id: "message-1" }}
+        />
+      </AssistantFrameContext>
     ))
     expect(screen.getByTestId("reply-start-dots")).toBeInTheDocument()
     expect(screen.queryByTestId("auto-decision-tier")).toBeNull()
@@ -817,6 +917,29 @@ describe("ChatMessage", () => {
       "Hello there"
     )
     expect(focusMainInputMock).toHaveBeenCalled()
+  })
+
+  it("starts a reply to a Ditto message and focuses the composer input", () => {
+    render(() => (
+      <ChatMessage
+        outputParts={[{ type: "text", content: "Here is your answer" }]}
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser={false}
+        canReplyToMessage
+        menuProps={{ id: "pair-reply-1" }}
+      />
+    ))
+
+    screen.getByTestId("reply-button").click()
+
+    expect(beginMessageReplyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pairID: "pair-reply-1",
+        role: "assistant",
+        preview: "Here is your answer",
+      })
+    )
+    expect(focusMainInputMock).toHaveBeenCalledTimes(1)
   })
 
   it("extracts text from inputParts for Edit when v2 parts are used", () => {
@@ -1013,6 +1136,66 @@ describe("assistant outcome and action presentation", () => {
       "true"
     )
   })
+
+  // A steered turn (backend agent_steer.go) ends after its tool round with
+  // no prose. The bounded feed sends none of those tool parts, only the
+  // activity summary, and the row adds its seed memories and usage. That
+  // turn did save its work: it must not read as "No reply was saved."
+  const steeredFeed = (activity?: { toolResultCount: number }) => ({
+    revision: "1",
+    graph: "",
+    session: "main",
+    inputStats: { total: 1, hidden: 0 },
+    outputStats: { total: 10, hidden: 10 },
+    activity: activity && {
+      revision: "1",
+      total: 10,
+      toolCallCount: 5,
+      answerStart: 10,
+      toolResultCount: activity.toolResultCount,
+      reasoningCount: 0,
+      failedToolCount: 0,
+      pendingToolCallCount: 0,
+      toolNames: ["run_code"],
+    },
+  })
+  const steeredParts = [
+    { type: "seed_memories" as const, content: '{"memories":[]}' },
+    { type: "token_usage" as const, content: '{"inputTokens":100}' },
+  ]
+
+  it("does not say no reply was saved for a feed turn that only ran tools", () => {
+    render(() => (
+      <ChatMessage
+        outputParts={steeredParts}
+        feed={steeredFeed({ toolResultCount: 5 })}
+        timestamp={new Date("2026-12-04T15:10:53Z")}
+        isUser={false}
+        menuProps={{ id: "steered-feed-turn" }}
+      />
+    ))
+    expect(
+      screen.queryByTestId("response-outcome-unknown")
+    ).not.toBeInTheDocument()
+  })
+
+  it("still says no reply was saved when the feed held back no tool results", () => {
+    render(() => (
+      <ChatMessage
+        outputParts={steeredParts}
+        feed={{
+          ...steeredFeed({ toolResultCount: 0 }),
+          outputStats: { total: 1, hidden: 1 },
+        }}
+        timestamp={new Date("2026-12-04T15:10:53Z")}
+        isUser={false}
+        menuProps={{ id: "reasoning-only-feed-turn" }}
+      />
+    ))
+    expect(screen.getByTestId("response-outcome-unknown")).toHaveTextContent(
+      "No reply was saved."
+    )
+  })
 })
 
 describe("compact conversation metadata", () => {
@@ -1062,6 +1245,47 @@ describe("compact conversation metadata", () => {
       answer.compareDocumentPosition(actions[0]!) &
         Node.DOCUMENT_POSITION_FOLLOWING
     ).not.toBe(0)
+  })
+
+  it("shows remembered sources without an inline verification pill", () => {
+    render(() => (
+      <ChatMessage
+        outputParts={[
+          {
+            type: "seed_memories",
+            content: JSON.stringify({
+              memories: [{ pairID: "memory-1", preview: "Saved note" }],
+            }),
+          },
+          { type: "text", content: "Hello back." },
+          {
+            type: "token_usage",
+            content: JSON.stringify({
+              inputTokens: 10,
+              outputTokens: 5,
+              model: "test",
+              agentTurns: 1,
+              costCredits: 0,
+              billed: false,
+              costAvailable: true,
+              memoryComputation: {
+                verified: true,
+                memoriesAnalyzed: 1,
+                summary: "Analyzed 1 memory",
+                durationMs: 1,
+              },
+            }),
+          },
+        ]}
+        timestamp={new Date("2026-09-21T12:00:00Z")}
+        isUser={false}
+        menuProps={{ id: "remembered-answer" }}
+      />
+    ))
+    expect(screen.getByTestId("recalled-memory-pill")).toHaveTextContent(
+      "Saved note"
+    )
+    expect(screen.queryByTestId("memory-computation-pill")).toBeNull()
   })
 
   it("keeps the answer without a Ditto byline and puts the exact model in menu metadata", () => {
@@ -1274,5 +1498,90 @@ describe("MCP message delivery provenance", () => {
       />
     ))
     expect(screen.queryByTestId("agent-message-label")).not.toBeInTheDocument()
+  })
+
+  it("shows indeterminate Gmail scan fallback before the first frame and keeps it hidden after content pauses progress", () => {
+    resetChatProgress()
+    beginChatProgressTurn("main", "", ["s1", "t1"])
+    render(() => (
+      <ChatMessage
+        isUser={false}
+        isOptimistic
+        isStreaming
+        sessionId="main"
+        kgID=""
+        appConnectedLabel="Connected Gmail · alice@example.com"
+        outputParts={[]}
+        timestamp={new Date()}
+        menuProps={{ id: "gmail-scan" }}
+      />
+    ))
+
+    const parts = screen.getByTestId("message-parts")
+    expect(parts).toHaveAttribute(
+      "data-live-progress",
+      "Connecting to your Gmail inbox"
+    )
+    expect(parts).toHaveAttribute("data-live-progress-step", "")
+
+    applyChatProgressEvent(
+      "main",
+      "",
+      {
+        summary: "Scanning your last 60 days of mail",
+        icons: ["gmail"],
+        phase: "tools",
+        step: 2,
+        total: 4,
+        seq: 1,
+      },
+      ["s1", "t1"]
+    )
+    flush()
+    expect(parts).toHaveAttribute(
+      "data-live-progress",
+      "Scanning your last 60 days of mail"
+    )
+    expect(parts).toHaveAttribute("data-live-progress-step", "2")
+
+    // Content pauses live progress while streaming remains active: the static
+    // Gmail fallback must stay hidden instead of reappearing.
+    pauseChatProgressForContent("main", "", ["s1", "t1"])
+    flush()
+    expect(parts).toHaveAttribute("data-live-progress", "")
+    resetChatProgress()
+  })
+
+  it("forwards sessionId as artifact owner agentId on normal turns and falls back to respondingAgent", () => {
+    render(() => (
+      <ChatMessage
+        isUser={false}
+        sessionId="agent-research"
+        kgID="kg-1"
+        outputParts={[{ type: "text", content: "Done" }]}
+        timestamp={new Date()}
+        menuProps={{ id: "normal-turn" }}
+      />
+    ))
+    expect(screen.getByTestId("message-parts")).toHaveAttribute(
+      "data-agent-id",
+      "agent-research"
+    )
+    cleanup()
+
+    render(() => (
+      <ChatMessage
+        isUser={false}
+        respondingAgent={{ id: "agent-mention", name: "Mention" }}
+        kgID="kg-1"
+        outputParts={[{ type: "text", content: "Mention reply" }]}
+        timestamp={new Date()}
+        menuProps={{ id: "mention-turn" }}
+      />
+    ))
+    expect(screen.getByTestId("message-parts")).toHaveAttribute(
+      "data-agent-id",
+      "agent-mention"
+    )
   })
 })

@@ -81,13 +81,19 @@ describe("app-root error boundary telemetry", () => {
     renderRoot()
 
     await waitFor(() =>
-      expect(events().some((e) => e.error === "app root exploded")).toBe(true)
+      expect(events().some((e) => e.component === "AppRoot")).toBe(true)
     )
-    const caught = events().find((e) => e.error === "app root exploded")!
+    const caught = events().find((e) => "error_type" in e)!
     flush()
-    expect(caught.component).toBe("AppRoot")
-    flush()
-    expect(caught.outdated).toBe(false)
+    // Class only: the message and stack stay out of analytics (DITTO-2772).
+    expect(caught).toEqual({
+      component: "AppRoot",
+      error_type: "Error",
+      outdated: false,
+    })
+    expect(JSON.stringify(mocks.track.mock.calls)).not.toContain(
+      "app root exploded"
+    )
   })
 
   it("reports the self-reload, which the user only sees as a flash", async () => {
@@ -111,12 +117,10 @@ describe("app-root error boundary telemetry", () => {
     renderRoot()
 
     await waitFor(() =>
-      expect(events().some((e) => e.error === "app root exploded")).toBe(true)
+      expect(events().some((e) => "error_type" in e)).toBe(true)
     )
     flush()
-    expect(
-      events().find((e) => e.error === "app root exploded")!.outdated
-    ).toBe(true)
+    expect(events().find((e) => "error_type" in e)!.outdated).toBe(true)
     // An outdated chunk has its own reload path, so recovery must not also fire.
     flush()
     expect(mocks.attemptPersistedCacheRecovery).not.toHaveBeenCalled()

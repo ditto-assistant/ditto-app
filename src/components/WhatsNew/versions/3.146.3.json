@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Know when a computer handoff is saving",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See saving feedback during Hand back",
+          "description": "When you hand a computer session back, Ditto now shows saving feedback and pauses tab checks during the handoff."
+        }
+      ]
+    }
+  ]
+}

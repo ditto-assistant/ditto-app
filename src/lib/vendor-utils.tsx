@@ -5,6 +5,7 @@ import {
   SiBytedance,
   SiChutes,
   SiDeepseek,
+  SiDittoRouter,
   SiEngy,
   SiGemini,
   SiGM,
@@ -19,9 +20,11 @@ import {
   SiOpenai,
   SiOpenrouter,
   SiQwen,
+  SiQwenCloud,
   SiX,
   SiZhipu,
 } from "@/lib/brand-icons"
+import { isAutoModel } from "@/lib/autoModel"
 import { cn } from "@/lib/utils"
 import { Vendor } from "@/types/llm"
 import type { JSX } from "@solidjs/web"
@@ -38,6 +41,8 @@ export const VENDOR_COLORS: Record<string, string> = {
   xai: "#7A7A7A",
   moonshotai: "#2E5A8F",
   qwen: "#6F3AFA",
+  // Official QwenCloud brand violet from the qwencloud.com header SVG.
+  qwencloud: "#4F21FF",
   deepseek: "#4D6BFE",
   nvidia: "#76B900",
   bytedance: "#325AB4",
@@ -73,6 +78,7 @@ const VENDOR_ICONS: Record<string, (props: { class?: string }) => JSX.Element> =
     cerebras: (p) => <Microchip {...p} />,
     moonshotai: (p) => <SiMoonshot {...p} />,
     qwen: (p) => <SiQwen {...p} />,
+    qwencloud: (p) => <SiQwenCloud {...p} />,
     deepseek: (p) => <SiDeepseek {...p} />,
     nvidia: (p) => <SiNvidia {...p} />,
     bytedance: (p) => <SiBytedance {...p} />,
@@ -104,6 +110,7 @@ const MODEL_NAME_TO_VENDOR: [string, Vendor][] = [
   ["voxtral", "mistral"],
   ["codestral", "mistral"],
   ["llama", "meta"],
+  ["qwencloud", "qwencloud"],
   ["qwen", "qwen"],
   ["deepseek", "deepseek"],
   ["nemotron", "nvidia"],
@@ -124,19 +131,27 @@ const MODEL_NAME_TO_VENDOR: [string, Vendor][] = [
  * Get the best icon for a model.
  *
  * Resolution order:
+ * 0. Auto (`ditto/auto`, any level) is always the Ditto Router mark. Auto's
+ *    details carry its base model's provider, so the vendor must not decide it.
  * 1. Model-specific icon (gemini, grok, kimi) based on model name
  * 2. Vendor icon from `vendor` param (if provided)
  * 3. Vendor icon inferred from model name prefix (if vendor not provided)
  *
  * Handles both display names ("Gemini 3 Flash Preview") and
- * model IDs ("google/gemini-3-flash-preview").
+ * model IDs ("google/gemini-3-flash-preview"). Pass `modelId` when
+ * `modelName` is a display name, so Auto is recognised by its id.
  */
 export const getModelIcon = (
   modelName: string,
   vendor?: Vendor | string,
-  className?: string
+  className?: string,
+  modelId?: string
 ): JSX.Element | null => {
   const props = { class: cn("w-full h-full", className) }
+
+  if (isAutoModel(modelId) || isAutoModel(modelName)) {
+    return <SiDittoRouter {...props} />
+  }
 
   // Strip "provider/" prefix (e.g. "google/gemini-3-flash" → "gemini-3-flash")
   const raw = modelName.toLowerCase()
@@ -153,7 +168,11 @@ export const getModelIcon = (
     return VENDOR_ICONS[vendor](props)
   }
 
-  // 3. Infer vendor from model name
+  // 3. Infer vendor from model name (preserve explicit qwencloud/ prefix before
+  // falling back to the stripped model name, which starts with "qwen").
+  if (raw.startsWith("qwencloud/") && name) {
+    return VENDOR_ICONS.qwencloud(props)
+  }
   for (const [prefix, v] of MODEL_NAME_TO_VENDOR) {
     if (name.startsWith(prefix)) return VENDOR_ICONS[v]?.(props) ?? null
   }

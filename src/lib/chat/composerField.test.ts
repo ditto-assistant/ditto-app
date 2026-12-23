@@ -181,4 +181,28 @@ describe("createComposerField", () => {
     await field.commitComposition()
     expect(blur).not.toHaveBeenCalled()
   })
+
+  it("reports hasHeldClear only while an empty clear is held behind an open composition", () => {
+    const { textarea, field, type, start, end } = mount()
+    type("Gboard keeps wor")
+    expect(field.hasHeldClear()).toBe(false)
+    start()
+    field.write("")
+    expect(field.hasHeldClear()).toBe(true)
+    expect(textarea.value).toBe("Gboard keeps wor")
+    // A raw input event during the open composition supersedes the held clear
+    // immediately, even before draft synchronization calls write().
+    textarea.value = "typed before sync"
+    textarea.dispatchEvent(new Event("input", { bubbles: true }))
+    expect(field.hasHeldClear()).toBe(false)
+    // Typing synced text keeps hasHeldClear false.
+    type("fresh follow-up")
+    expect(field.hasHeldClear()).toBe(false)
+    // Clearing again holds once more until compositionend drains it.
+    field.write("")
+    expect(field.hasHeldClear()).toBe(true)
+    end()
+    expect(field.hasHeldClear()).toBe(false)
+    expect(textarea.value).toBe("")
+  })
 })

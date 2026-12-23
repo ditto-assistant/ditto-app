@@ -39,6 +39,14 @@ export const ConnectorSchema = z.object({
   id: z.string(),
   name: z.string(),
   authKind: ConnectorAuthKindSchema,
+  // Every auth flow the connector accepts, preferred first, when it offers
+  // more than one (e.g. Google Messages: QR on web, Google Account cookies
+  // via Ditto Desktop). Empty means `authKind` is the only flow.
+  authMethods: z
+    .array(ConnectorAuthKindSchema)
+    .nullable()
+    .transform((v) => v ?? [])
+    .optional(),
   logoKey: z.string().optional().default(""),
   description: z.string().optional().default(""),
   enabled: z.boolean().optional().default(true),
@@ -53,6 +61,22 @@ export const ConnectorSchema = z.object({
   connectionBonus: z.number().nonnegative().optional().default(0),
 })
 export type Connector = z.infer<typeof ConnectorSchema>
+
+/**
+ * Auth flows the UI can offer for a connector, preferred first. `authKind`
+ * always leads; `authMethods` adds alternatives. Unknown kinds are omitted so
+ * a future backend flow cannot become a dead control.
+ */
+export function connectorAuthMethods(
+  connector: Pick<Connector, "authKind" | "authMethods">
+): ConnectorAuthKind[] {
+  const methods: ConnectorAuthKind[] = []
+  for (const kind of [connector.authKind, ...(connector.authMethods ?? [])]) {
+    if (kind === "unknown" || methods.includes(kind)) continue
+    methods.push(kind)
+  }
+  return methods
+}
 
 export const ConnectorListSchema = z.object({
   connectors: z
@@ -116,6 +140,7 @@ export const ConnectionSchema = z.object({
   provider: z.string(),
   name: z.string().optional().default(""),
   displayName: z.string().optional().default(""),
+  accountBinding: z.string().optional(),
   status: ConnectionStatusSchema,
   graphId: z.string().optional().default(""),
   agentId: z.string().optional().default(""),
@@ -133,6 +158,14 @@ export const ConnectionSchema = z.object({
   lastError: z.string().optional().default(""),
   logoKey: z.string().optional().default(""),
   capabilities: ConnectionCapabilitiesSchema.optional(),
+  desktopAccounts: z
+    .array(z.string())
+    .nullable()
+    .transform((v) => v ?? undefined)
+    .optional(),
+  desktopOnly: z.boolean().optional(),
+  syncPaused: z.boolean().optional(),
+  desktopOnline: z.boolean().optional(),
 })
 export type Connection = z.infer<typeof ConnectionSchema>
 
@@ -254,6 +287,22 @@ export function syncConnection(id: string): Promise<Result<SyncResult>> {
 }
 
 /**
+ * Toggles cloud sync for a hosted connection (e.g. Discord Bot) without
+ * disconnecting or removing its credentials.
+ */
+export function setConnectionSyncEnabled(
+  id: string,
+  enabled: boolean
+): Promise<Result<Connection>> {
+  return fetchDittoAPI(
+    (uid) =>
+      `/api/v5/users/${encodeURIComponent(uid)}/connections/${encodeURIComponent(id)}/sync-enabled`,
+    ConnectionEnvelopeSchema,
+    { method: "PUT", body: { enabled } }
+  ).then((r) => (r.err ? r : { ok: r.ok.connection }))
+}
+
+/**
  * Disconnects (deletes) a connection. The backend acknowledges with a small
  * JSON body ({"ok": true}); callers only care about success, so the schema
  * accepts any body and the Result narrows to void. (z.void() here rejected
@@ -292,6 +341,12 @@ export const ConnectorAttachmentSchema = z.object({
   name: z.string().optional().default(""),
   url: z.string().optional().default(""),
   sourceId: z.string().optional(),
+  contentType: z.string().optional(),
+  size: z.number().int().nonnegative().optional(),
+  proxyUrl: z.string().optional(),
+  width: z.number().int().positive().optional(),
+  height: z.number().int().positive().optional(),
+  durationSecs: z.number().nonnegative().optional(),
 })
 export type ConnectorAttachment = z.infer<typeof ConnectorAttachmentSchema>
 
@@ -383,6 +438,81 @@ export function loadGroupMePage(
       messages: z.array(ConnectorMessageSchema),
     }),
     { method: "POST", body: { beforeId, refresh } }
+  )
+}
+
+export const DesktopHydrateResultSchema = z.object({
+  messages: z
+    .array(ConnectorMessageSchema)
+    .nullable()
+    .optional()
+    .transform((v) => v ?? []),
+  oldestMessageId: z.string().optional().default(""),
+  hasMore: z.boolean().optional().default(false),
+  desktopOnline: z.boolean().optional().default(false),
+})
+export type DesktopHydrateResult = z.infer<typeof DesktopHydrateResultSchema>
+
+/**
+ * Hydrates one page of a Desktop-synced Discord thread on demand via the user's
+ * live Ditto Desktop relay. Safe to call when opening an unvisited catalog-only
+ * thread or when scrolling up past the synced history window.
+ */
+export function hydrateDesktopThread(
+  sessionID: string,
+  opts?: { beforeId?: string; limit?: number }
+): Promise<Result<DesktopHydrateResult>> {
+  return fetchDittoAPI(
+    (uid) =>
+      `/api/v5/users/${encodeURIComponent(uid)}/connector-threads/${encodeURIComponent(sessionID)}/hydrate-desktop`,
+    DesktopHydrateResultSchema,
+    {
+      method: "POST",
+      body: {
+        ...(opts?.beforeId ? { beforeId: opts.beforeId } : {}),
+        ...(opts?.limit ? { limit: opts.limit } : {}),
+      },
+    }
+  )
+}
+
+export const DesktopRefreshAttachmentsResultSchema = z.object({
+  refreshedUrls: z
+    .array(
+      z.object({
+        original: z.string(),
+        refreshed: z.string(),
+      })
+    )
+    .nullable()
+    .optional()
+    .transform((v) => v ?? []),
+  desktopOnline: z.boolean().optional().default(false),
+})
+export type DesktopRefreshAttachmentsResult = z.infer<
+  typeof DesktopRefreshAttachmentsResultSchema
+>
+
+/**
+ * Asks the user's live Ditto Desktop relay to re-sign expired Discord CDN
+ * attachment URLs for one Desktop-synced Discord thread.
+ */
+export function refreshDesktopDiscordAttachments(
+  sessionID: string,
+  urls: string[],
+  messageId = ""
+): Promise<Result<DesktopRefreshAttachmentsResult>> {
+  return fetchDittoAPI(
+    (uid) =>
+      `/api/v5/users/${encodeURIComponent(uid)}/connector-threads/${encodeURIComponent(sessionID)}/refresh-attachments`,
+    DesktopRefreshAttachmentsResultSchema,
+    {
+      method: "POST",
+      body: {
+        urls,
+        ...(messageId ? { messageId } : {}),
+      },
+    }
   )
 }
 

@@ -1,0 +1,261 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
+import type { Accessor } from "solid-js"
+import { FLAG_SOVEREIGN_MEMORY } from "@/api/features"
+import {
+  SOVEREIGN_STATUS_URL,
+  sovereignHttpTransport,
+  type SovereignStatus,
+  SovereignStatusSchema,
+  type SovereignTransport,
+} from "@/api/sovereignMemory"
+import { useAuth } from "@/hooks/useAuth"
+import { useFeature } from "@/hooks/useFeatures"
+import { getPlatformString } from "@/lib/platform"
+import type { RosterDevice } from "@/lib/sovereign/dse1"
+import {
+  createBrowserDeviceStore,
+  type DevicePlatform,
+  requestPersistentStorage,
+  type SovereignDeviceStore,
+  type StorageTier,
+} from "@/lib/sovereign/opfsStore"
+import { joinWithPasskey } from "@/lib/sovereign/unlock"
+import { withDeviceLock } from "@/lib/sovereign/deviceLock"
+import { pinnedLaunchMeasure } from "@/lib/sovereign/shamir"
+import {
+  type EnrollResult,
+  enrollSovereignVault,
+  loadVerifiedRoster,
+  type PasskeyFactorInput,
+  type QuorumInput,
+  restoreFromRecovery,
+  type RestoreResult,
+  revokeDeviceAndRotate,
+  type RevokeResult,
+  VaultError,
+} from "@/lib/sovereign/vault"
+import { useDittoQuery } from "@/lib/useDittoQuery"
+
+export const SOVEREIGN_STATUS_KEY = "sovereignStatus"
+export const SOVEREIGN_ROSTER_KEY = "sovereignRoster"
+export const SOVEREIGN_DEVICE_KEY = "sovereignLocalDevice"
+
+/** 2-of-n: any two brokers in different zones can rebuild a key. */
+export const DEFAULT_QUORUM_THRESHOLD = 2
+
+const transport: SovereignTransport = sovereignHttpTransport
+let deviceStore: SovereignDeviceStore | null = null
+const store = () => (deviceStore ??= createBrowserDeviceStore())
+
+export const sovereignPlatform = (): DevicePlatform => {
+  const platform = getPlatformString()
+  return platform === "pwa" ? "web" : platform
+}
+
+export function useSovereignMemoryEnabled(): Accessor<boolean> {
+  return useFeature(FLAG_SOVEREIGN_MEMORY)
+}
+
+export function useSovereignStatus(enabled: Accessor<boolean>) {
+  return useDittoQuery({
+    queryKey: SOVEREIGN_STATUS_KEY,
+    url: SOVEREIGN_STATUS_URL,
+    schema: SovereignStatusSchema,
+    enabled,
+    staleTime: 30_000,
+  })
+}
+
+/**
+ * The quorum a fresh status allows, or null. Offered only when the relay has
+ * brokers and this build pins an enclave measurement to bind the shares to.
+ */
+export function quorumFromStatus(
+  status: Pick<SovereignStatus, "mpcAvailable" | "mpcBrokers">,
+  threshold = DEFAULT_QUORUM_THRESHOLD
+): QuorumInput | null {
+  const pinnedMeasure = pinnedLaunchMeasure()
+  if (!status.mpcAvailable || !pinnedMeasure) return null
+  if (status.mpcBrokers.length < Math.max(3, threshold)) return null
+  return { threshold, brokers: status.mpcBrokers, pinnedMeasure }
+}
+
+/** A roster already verified against the root identity, as plain data. */
+export interface VerifiedRosterView {
+  rootIdentityPub: string
+  devices: RosterDevice[]
+}
+
+/**
+ * Fetch the keybag and verify its roster hash chain and signatures inside the
+ * query function, so the UI only ever renders a roster that passed
+ * `verifyRoster` and receives plain objects (no proxy feeds back into a key).
+ * A device that holds the vault verifies against the root identity it pinned
+ * at enrollment, not the one the relay sends now.
+ */
+export function useSovereignRoster(enabled: Accessor<boolean>) {
+  const { user } = useAuth()
+  return useQuery(() => ({
+    queryKey: [SOVEREIGN_ROSTER_KEY, user()?.uid ?? ""],
+    enabled: enabled() && !!user()?.uid,
+    staleTime: 30_000,
+    retry: false,
+    queryFn: async (): Promise<VerifiedRosterView> => {
+      const uid = user()?.uid ?? ""
+      const keybag = await transport.keybag()
+      const pinned = (await store().loadDevice(uid))?.identityPub
+      const roster = await loadVerifiedRoster(keybag, uid, pinned)
+      return {
+        rootIdentityPub: pinned ?? keybag.rootIdentityPub,
+        devices: [...roster.devices.values()].map((device) => ({ ...device })),
+      }
+    },
+  }))
+}
+
+export interface LocalDeviceView {
+  deviceId: string | null
+  platform: DevicePlatform
+  tier: StorageTier
+  /** A revocation this device started whose key rotation has not finished. */
+  pendingJoin?: boolean
+  pendingRevocation: string | null
+}
+
+export function useLocalSovereignDevice(enabled: Accessor<boolean>) {
+  const { user } = useAuth()
+  return useQuery(() => ({
+    queryKey: [SOVEREIGN_DEVICE_KEY, user()?.uid ?? ""],
+    enabled: enabled() && !!user()?.uid,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async (): Promise<LocalDeviceView> => {
+      const uid = user()?.uid ?? ""
+      const device = uid ? await store().loadDevice(uid) : null
+      const state = device ? await store().loadState(uid) : null
+      return {
+        deviceId: device?.deviceId ?? null,
+        platform: sovereignPlatform(),
+        tier: await store().storageTier(),
+        pendingJoin: !!device && state?.pendingJoin === device.deviceId,
+        pendingRevocation: state?.pendingRotation?.targetDeviceId ?? null,
+      }
+    },
+  }))
+}
+
+function useInvalidateSovereign() {
+  const client = useQueryClient()
+  return () =>
+    Promise.all([
+      client.invalidateQueries({ queryKey: ["secrets", "keyring"] }),
+      client.invalidateQueries({ queryKey: [SOVEREIGN_STATUS_KEY] }),
+      client.invalidateQueries({ queryKey: [SOVEREIGN_ROSTER_KEY] }),
+      client.invalidateQueries({ queryKey: [SOVEREIGN_DEVICE_KEY] }),
+    ])
+}
+
+export interface EnrollVars {
+  recoveryCode: string
+  passphrase?: string
+  passkey?: PasskeyFactorInput
+  /** Opt into the attested enclave quorum. */
+  quorum?: boolean
+}
+
+export function useEnrollSovereign() {
+  const { user } = useAuth()
+  const invalidate = useInvalidateSovereign()
+  return useMutation(() => ({
+    mutationFn: async (vars: EnrollVars): Promise<EnrollResult> => {
+      const uid = user()?.uid
+      if (!uid) throw new Error("not signed in")
+      // Re-read the relay: a quorum the card offered from a cached status
+      // that is no longer available stops enrollment instead of silently
+      // enrolling without it.
+      const quorum = vars.quorum
+        ? quorumFromStatus(await transport.status())
+        : null
+      if (vars.quorum && !quorum)
+        throw new VaultError("quorum_reseal_unavailable")
+      void requestPersistentStorage()
+      return withDeviceLock(uid, () =>
+        enrollSovereignVault({
+          uid,
+          transport,
+          store: store(),
+          platform: sovereignPlatform(),
+          kgId: `user_memories_${uid}`,
+          recoveryCode: vars.recoveryCode,
+          passphrase: vars.passphrase,
+          passkey: vars.passkey,
+          quorum: quorum ?? undefined,
+        })
+      )
+    },
+    onSettled: () => invalidate(),
+  }))
+}
+
+export function useRestoreSovereign() {
+  const { user } = useAuth()
+  const invalidate = useInvalidateSovereign()
+  return useMutation(() => ({
+    mutationFn: async (
+      vars: { code: string } | { passkey: true }
+    ): Promise<RestoreResult> => {
+      const uid = user()?.uid
+      if (!uid) throw new Error("not signed in")
+      void requestPersistentStorage()
+      if ("passkey" in vars)
+        return joinWithPasskey({
+          uid,
+          store: store(),
+          transport,
+          platform: sovereignPlatform(),
+          current: () => user()?.uid === uid,
+        })
+      return withDeviceLock(uid, () =>
+        restoreFromRecovery({
+          uid,
+          code: vars.code,
+          transport,
+          store: store(),
+          platform: sovereignPlatform(),
+          kgIds: [`user_memories_${uid}`],
+        })
+      )
+    },
+    onSettled: () => invalidate(),
+  }))
+}
+
+export function useRevokeSovereignDevice() {
+  const { user } = useAuth()
+  const invalidate = useInvalidateSovereign()
+  return useMutation(() => ({
+    mutationFn: async (vars: { deviceId: string }): Promise<RevokeResult> => {
+      const uid = user()?.uid
+      if (!uid) throw new Error("not signed in")
+      const status = await transport.status()
+      // An enclave quorum must be resealed to the new epoch, or the rotation
+      // would silently delete it: refuse before anything changes.
+      let quorum: (QuorumInput & { required: boolean }) | undefined
+      if (status.mpcQuorums > 0) {
+        const available = quorumFromStatus(status)
+        if (!available) throw new VaultError("quorum_reseal_unavailable")
+        quorum = { ...available, required: true }
+      }
+      return withDeviceLock(uid, () =>
+        revokeDeviceAndRotate({
+          uid,
+          transport,
+          store: store(),
+          targetDeviceId: vars.deviceId,
+          quorum,
+        })
+      )
+    },
+    onSettled: () => invalidate(),
+  }))
+}

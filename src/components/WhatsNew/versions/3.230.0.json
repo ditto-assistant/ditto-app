@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Manage your Bittensor wallet",
+      "features": [
+        {
+          "type": "new",
+          "title": "Review wallet activity in Settings",
+          "description": "For accounts with managed wallet access, view your Bittensor wallet and its payment history in Settings. Review payment details and approve requests with passkey verification when needed."
+        }
+      ]
+    }
+  ]
+}

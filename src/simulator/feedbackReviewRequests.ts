@@ -6,10 +6,20 @@ import {
   whatsAppApprovalReviewResponse,
 } from "./whatsAppApprovalReviewRequests"
 import {
+  clearTelegramApprovalReview,
+  telegramApprovalReviewResponse,
+} from "./telegramApprovalReviewRequests"
+import {
   clearGroupMeApprovalReview,
   groupMeApprovalReviewResponse,
 } from "./groupMeApprovalReviewRequests"
+import {
+  clearConnectedSendReview,
+  connectedSendReviewResponse,
+} from "./connectedSendReviewRequests"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
+import { xRepostDemoResponse } from "./scenarios/xRepostDemo"
+import { oaxacaTripResponse } from "./scenarios/oaxacaTrip"
 
 export type ReviewQuestionMode = "fields" | "validation" | "pending" | "failure"
 type ReviewResponse = {
@@ -24,6 +34,8 @@ const pending = new Set<() => void>()
 export function clearFeedbackReviewRequests(): void {
   clearWhatsAppApprovalReview()
   clearGroupMeApprovalReview()
+  clearTelegramApprovalReview()
+  clearConnectedSendReview()
   current = undefined
   for (const finish of pending) finish()
   pending.clear()
@@ -98,12 +110,21 @@ function questionRun(id: string, mode: ReviewQuestionMode, completed = false) {
 
 export async function feedbackReviewResponse(
   path: string,
-  method: string
+  method: string,
+  body?: unknown
 ): Promise<ReviewResponse | undefined> {
   const whatsapp = await whatsAppApprovalReviewResponse(path, method)
   if (whatsapp) return whatsapp
+  const telegram = await telegramApprovalReviewResponse(path, method, body)
+  if (telegram) return telegram
   const groupMe = await groupMeApprovalReviewResponse(path, method)
   if (groupMe) return groupMe
+  const send = await connectedSendReviewResponse(path, method, body)
+  if (send) return send
+  const xRepost = await xRepostDemoResponse(path, method, body)
+  if (xRepost) return xRepost
+  const oaxaca = await oaxacaTripResponse(path, method, body)
+  if (oaxaca) return oaxaca
   const match = path.match(
     /\/recipe-runs\/(review-question-[^/?]+)(\/answer)?(?:\?|$)/
   )

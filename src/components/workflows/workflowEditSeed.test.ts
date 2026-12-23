@@ -66,6 +66,7 @@ describe("workflowEditSeed", () => {
       runMode: "cron",
       cronExpr: "0 8 * * 1-5",
       timezone: "America/Denver",
+      maxRuns: 10,
     })
     expect(seed.existing.automationId).toBe("a1")
     expect(seed.existing.keepAutomation).toMatchObject({
@@ -112,6 +113,18 @@ describe("workflowEditSeed", () => {
     expect(seed.steps?.[1].condition).toBe("x")
   })
 
+  it("seeds the simple editor with an event trigger schedule", () => {
+    const seed = workflowEditSeed(
+      recipe(),
+      automation({ triggerType: "event", cronExpr: "", timezone: "" })
+    )
+    expect(seed.schedule).toEqual({
+      runMode: "event",
+      maxRuns: 10,
+    })
+    expect(seed.existing.automationId).toBe("a1")
+  })
+
   it("seeds the graph editor when the flow branches", () => {
     const seed = workflowEditSeed(
       recipe({
@@ -123,5 +136,21 @@ describe("workflowEditSeed", () => {
     expect(seed.advancedSpec?.edges).toEqual([
       expect.objectContaining({ from: "s1", to: "s2" }),
     ])
+  })
+
+  it("seeds owner from legacy author.agentId when author.kind is omitted", () => {
+    const seed = workflowEditSeed(
+      recipe({
+        author: {
+          kind: "",
+          agentId: "agent-eng",
+          agentUserId: "u1",
+        },
+      })
+    )
+    expect(seed.owner).toEqual({
+      agentId: "agent-eng",
+      agentUserId: "u1",
+    })
   })
 })

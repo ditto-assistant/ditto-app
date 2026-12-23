@@ -11,6 +11,11 @@
  * the Google Workspace set earn 2B, every other app 1B, clamped to the cap, and
  * each group pays once.
  */
+import {
+  deliverSimulatorSetupCard,
+  resetSimulatorFirstSessionSetup,
+  scheduleSimulatorAppConnectedReply,
+} from "../scenarios/firstSessionSetup"
 import { isNewUserScenario } from "../simulatorScenario"
 import { failure, reply, route, type SimulatorRoute } from "./router"
 
@@ -22,6 +27,7 @@ const REWARD_CATALOG = [
   { group: "default", amount: 1_000_000_000 },
 ]
 const GOOGLE_SLUGS = new Set([
+  "googlesuper",
   "gmail",
   "googlecalendar",
   "googledrive",
@@ -55,6 +61,7 @@ type Profile = {
   role: string
   roleDetail: string
   acquisition: Record<string, string>
+  lastTouch: Record<string, string>
   steps: Record<string, "completed" | "skipped">
   startedAt: string | null
   completedAt: string | null
@@ -67,6 +74,7 @@ const freshProfile = (): Profile => ({
   role: "",
   roleDetail: "",
   acquisition: {},
+  lastTouch: {},
   steps: {},
   startedAt: null,
   completedAt: null,
@@ -79,6 +87,7 @@ const establishedProfile = (): Profile => ({
   role: "founder",
   roleDetail: "",
   acquisition: {},
+  lastTouch: {},
   steps: {
     terms: "completed",
     role: "completed",
@@ -114,6 +123,7 @@ export function recordSimulatorConnection(
 ) {
   if (kind === "composio") connectedComposio.add(ref)
   if (!isNewUserScenario()) return
+  if (kind === "composio") scheduleSimulatorAppConnectedReply(ref)
   const group =
     kind === "composio" && GOOGLE_SLUGS.has(ref) ? "google_workspace" : ref
   if (rewards.some((reward) => reward.group === group)) return
@@ -157,16 +167,15 @@ export const onboardingProfileRoutes: SimulatorRoute[] = [
     if (typeof body.roleDetail === "string") {
       next.roleDetail = body.roleDetail.slice(0, 80)
     }
-    if (
-      body.acquisition &&
-      typeof body.acquisition === "object" &&
-      Object.keys(next.acquisition).length === 0
-    ) {
-      next.acquisition = Object.fromEntries(
+    if (body.acquisition && typeof body.acquisition === "object") {
+      const touch = Object.fromEntries(
         Object.entries(body.acquisition as Record<string, unknown>).filter(
           (entry): entry is [string, string] => typeof entry[1] === "string"
         )
       )
+      // First touch is kept; every visit with landing context is the last.
+      if (Object.keys(next.acquisition).length === 0) next.acquisition = touch
+      next.lastTouch = touch
     }
     if (body.steps && typeof body.steps === "object") {
       for (const [id, value] of Object.entries(
@@ -187,11 +196,31 @@ export const onboardingProfileRoutes: SimulatorRoute[] = [
     profile = next
     return reply(view())
   }),
+  route("POST", "/api/v5/onboarding/notifications", ({ body }) => {
+    const kind = typeof body.kind === "string" ? body.kind : ""
+    // A brand-new account gets a scripted card in Main, as the backend
+    // writes it. `created` says whether this call wrote one, as the
+    // backend's does (false for a repeat; the simulator writes no turns).
+    const created = deliverSimulatorSetupCard(kind)
+    return reply({
+      kind,
+      messageId: "sim-onboarding-notification",
+      threadId: "main",
+      created,
+    })
+  }),
 ]
+
+/** The cross-tool intent the simulated account arrived with, if any. */
+export function simulatorOnboardingIntent(): string {
+  const intent = profile.lastTouch.intent ?? profile.acquisition.intent ?? ""
+  return ["one-memory", "switch-ai", "tell-once"].includes(intent) ? intent : ""
+}
 
 /** Test-only: return to the scenario's starting record. */
 export function resetSimulatorOnboardingProfile(): void {
   profile = isNewUserScenario() ? freshProfile() : establishedProfile()
   rewards.length = 0
   connectedComposio.clear()
+  resetSimulatorFirstSessionSetup()
 }

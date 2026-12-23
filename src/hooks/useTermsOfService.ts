@@ -4,9 +4,16 @@ import { z } from "zod"
 import { useAuth } from "@/hooks/useAuth"
 import { friendRequestsQueryKey } from "@/hooks/useFriends"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import { writeTermsConsentSnapshot } from "@/lib/tosConsentSnapshot"
 import { createSignal, onCleanup } from "solid-js"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { Result } from "@/types/common"
+import {
+  hasAcceptedCurrentTOS,
+  rememberAcceptedTOS,
+  type SignupEmailChoices,
+  termsAcceptanceRequest,
+} from "@/api/termsOfServicePolicy"
 
 // Define the Terms of Service schema
 const TermsOfServiceSchema = z.object({
@@ -34,56 +41,12 @@ const AcceptTOSResponseSchema = z.object({
 type TermsOfService = z.infer<typeof TermsOfServiceSchema>
 type TOSAcceptanceStatus = z.infer<typeof TOSAcceptanceStatusSchema>
 
-export interface SignupEmailChoices {
-  noticeVersion: string
-  onboarding: boolean
-  newsletter: boolean
-  productUpdates: boolean
-}
-
-const TOS_ACCEPTANCE_STORAGE_PREFIX = "ditto:tos-accepted"
-
-function getTOSAcceptanceStorageKey(userId: string, tosVersion: string) {
-  return `${TOS_ACCEPTANCE_STORAGE_PREFIX}:${userId}:${tosVersion}`
-}
-
-export function rememberAcceptedTOS(userId: string, tosVersion: string) {
-  try {
-    localStorage.setItem(getTOSAcceptanceStorageKey(userId, tosVersion), "true")
-  } catch {
-    // localStorage can be unavailable in restricted browser contexts.
-  }
-}
-
-export function hasLocallyAcceptedTOS(userId: string, tosVersion: string) {
-  try {
-    return (
-      localStorage.getItem(getTOSAcceptanceStorageKey(userId, tosVersion)) ===
-      "true"
-    )
-  } catch {
-    return false
-  }
-}
-
-export function hasAcceptedCurrentTOS(
-  status: TOSAcceptanceStatus | null,
-  tos: TermsOfService | null,
-  userId: string | undefined
-) {
-  if (!status?.has_accepted || !tos) return false
-  if (status.tos_version === tos.version) return true
-
-  // Some status responses only report that the user has accepted, not the
-  // accepted version. Native restarts are more likely to lose the optimistic
-  // query cache, so fall back to the version recorded after a successful
-  // server-side accept on this device.
-  return (
-    !status.tos_version &&
-    !!userId &&
-    hasLocallyAcceptedTOS(userId, tos.version)
-  )
-}
+export {
+  hasAcceptedCurrentTOS,
+  hasLocallyAcceptedTOS,
+  rememberAcceptedTOS,
+  type SignupEmailChoices,
+} from "@/api/termsOfServicePolicy"
 
 /**
  * Accepts the Terms of Service for a user
@@ -103,12 +66,12 @@ function acceptTermsOfService(
     AcceptTOSResponseSchema,
     {
       method: "POST",
-      body: {
-        userID: userId,
-        tosID: tosId,
+      body: termsAcceptanceRequest(
+        userId,
+        tosId,
         ageAcknowledged,
-        ...(emailChoices ? { emailChoices } : {}),
-      },
+        emailChoices
+      ),
     }
   )
 }
@@ -187,6 +150,7 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
       const tosVersion = queryData(tosQuery)?.version
       if (tosVersion) {
         rememberAcceptedTOS(userId, tosVersion)
+        writeTermsConsentSnapshot(userId, "consented", tosVersion)
       }
 
       // Directly set the TOS status as accepted instead of refetching

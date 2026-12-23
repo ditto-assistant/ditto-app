@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep chat messages in view",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Pixel moves out of the way while you read",
+          "description": "When you scroll up through chat history, Pixel now hides while the Jump to latest control is visible. Pixel returns when you reach the latest messages or focus the composer."
+        }
+      ]
+    }
+  ]
+}

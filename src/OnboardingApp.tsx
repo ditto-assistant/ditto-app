@@ -3,9 +3,14 @@ import { lazy, Loading, onSettled } from "solid-js"
 import { markAppBooted } from "@/lib/updateService"
 import PageLoader from "@/components/ui/loading/PageLoader"
 import Layout from "@/components/ui/Layout"
+import ConsentGate from "@/components/onboarding/ConsentGate"
 import AuthenticatedRoute from "@/hooks/AuthenticatedRoute"
+import { AIDataConsentProvider } from "@/hooks/useAIDataConsent"
+import { ProfileNameSync } from "@/hooks/useProfileNameSync"
 
+const TermsConsentRequest = lazy(() => import("@/screens/TermsConsentRequest"))
 const Login = lazy(() => import("@/components/Login"))
+const AuthAction = lazy(() => import("@/screens/AuthAction"))
 const MCPSettings = lazy(() => import("@/screens/MCPSettings"))
 const OpenClawConnect = lazy(() => import("@/screens/OpenClawConnect"))
 const HermesConnect = lazy(() => import("@/screens/HermesConnect"))
@@ -18,6 +23,7 @@ const DiscordLinkScreen = lazy(() => import("@/screens/DiscordLinkScreen"))
 const DesktopSignInHandoff = lazy(
   () => import("@/screens/DesktopSignInHandoff")
 )
+const BittensorApprove = lazy(() => import("@/screens/BittensorApprove"))
 
 /**
  * Hard-reload fallback for routes that aren't part of this onboarding tree.
@@ -59,6 +65,12 @@ export const HardReloadFallback = () => {
  * /connect/*. Includes /login so the auth round-trip stays inside this
  * minimal shell — users come back to their entry route after sign-in
  * without ever loading the full app shell.
+ *
+ * Every route that can mint an MCP key or link a connector sits behind
+ * ConsentGate: this shell never passes HomeScreen's OnboardingGate, so it
+ * collects the Terms and AI processing consent itself (DITTO-2772). The
+ * desktop sign-in handoff does not: it never signs this browser in, and the
+ * desktop app it hands the credential to runs the full app and its gate.
  */
 const OnboardingRouter = createRouter({
   routes: [
@@ -66,7 +78,27 @@ const OnboardingRouter = createRouter({
       path: "/mcp",
       component: () => (
         <Loading fallback={<PageLoader />}>
-          <MCPSettings />
+          <ConsentGate>
+            <MCPSettings />
+          </ConsentGate>
+        </Loading>
+      ),
+    },
+
+    /*
+     * The agent consent path's link (DITTO-2772): `heyditto consent` or the
+     * request_consent MCP tool hands it to the account's owner. Signed in and
+     * past the consent step, the page tells the waiting agent.
+     */
+    {
+      path: "/mcp/consent",
+      component: () => (
+        <Loading fallback={<PageLoader />}>
+          <AuthenticatedRoute>
+            <ConsentGate>
+              <TermsConsentRequest />
+            </ConsentGate>
+          </AuthenticatedRoute>
         </Loading>
       ),
     },
@@ -75,7 +107,9 @@ const OnboardingRouter = createRouter({
       path: "/mcp/newkey",
       component: () => (
         <Loading fallback={<PageLoader />}>
-          <MCPSettings autoOpenCreate />
+          <ConsentGate>
+            <MCPSettings autoOpenCreate />
+          </ConsentGate>
         </Loading>
       ),
     },
@@ -84,7 +118,9 @@ const OnboardingRouter = createRouter({
       path: "/connect/openclaw",
       component: () => (
         <Loading fallback={<PageLoader />}>
-          <OpenClawConnect />
+          <ConsentGate>
+            <OpenClawConnect />
+          </ConsentGate>
         </Loading>
       ),
     },
@@ -93,7 +129,9 @@ const OnboardingRouter = createRouter({
       path: "/connect/hermes",
       component: () => (
         <Loading fallback={<PageLoader />}>
-          <HermesConnect />
+          <ConsentGate>
+            <HermesConnect />
+          </ConsentGate>
         </Loading>
       ),
     },
@@ -102,7 +140,9 @@ const OnboardingRouter = createRouter({
       path: "/connect/claude",
       component: () => (
         <Loading fallback={<PageLoader />}>
-          <ClaudeConnect />
+          <ConsentGate>
+            <ClaudeConnect />
+          </ConsentGate>
         </Loading>
       ),
     },
@@ -122,7 +162,9 @@ const OnboardingRouter = createRouter({
       component: () => (
         <Loading fallback={<PageLoader />}>
           <AuthenticatedRoute>
-            <SlackLinkScreen />
+            <ConsentGate>
+              <SlackLinkScreen />
+            </ConsentGate>
           </AuthenticatedRoute>
         </Loading>
       ),
@@ -139,7 +181,9 @@ const OnboardingRouter = createRouter({
       component: () => (
         <Loading fallback={<PageLoader />}>
           <AuthenticatedRoute>
-            <ConnectorOAuthCallback />
+            <ConsentGate>
+              <ConnectorOAuthCallback />
+            </ConsentGate>
           </AuthenticatedRoute>
         </Loading>
       ),
@@ -154,7 +198,9 @@ const OnboardingRouter = createRouter({
       component: () => (
         <Loading fallback={<PageLoader />}>
           <AuthenticatedRoute>
-            <DiscordLinkScreen />
+            <ConsentGate>
+              <DiscordLinkScreen />
+            </ConsentGate>
           </AuthenticatedRoute>
         </Loading>
       ),
@@ -174,12 +220,37 @@ const OnboardingRouter = createRouter({
       ),
     },
 
+    /* Opened by the desktop app in the system browser to approve Sign in
+     * with Bittensor with the wallet extension that lives there (DITTO-2803).
+     * Not behind AuthenticatedRoute: it signs nothing in here; the desktop
+     * app redeems the session with its own verifier. */
+
+    {
+      path: "/oauth/bittensor",
+      component: () => (
+        <Loading fallback={<PageLoader />}>
+          <BittensorApprove />
+        </Loading>
+      ),
+    },
+
     {
       path: ["/login", "/signup"],
       component: () => (
         <Layout class="login-layout">
           <Loading fallback={<PageLoader />}>
             <Login />
+          </Loading>
+        </Layout>
+      ),
+    },
+
+    {
+      path: "/auth/action",
+      component: () => (
+        <Layout class="login-layout">
+          <Loading fallback={<PageLoader />}>
+            <AuthAction />
           </Loading>
         </Layout>
       ),
@@ -194,7 +265,14 @@ const OnboardingApp = () => {
   // otherwise the update service's boot watchdog would treat an /mcp or
   // /connect session as a build that failed to start.
   onSettled(markAppBooted)
-  return <OnboardingRouter />
+  // The consent step under ConsentGate records AI consent through this
+  // provider; FullApp mounts its own.
+  return (
+    <AIDataConsentProvider>
+      <ProfileNameSync />
+      <OnboardingRouter />
+    </AIDataConsentProvider>
+  )
 }
 
 export default OnboardingApp

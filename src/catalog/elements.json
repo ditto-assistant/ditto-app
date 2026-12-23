@@ -3,11 +3,11 @@
     "id": "element-aidata-consent-dialog-aidata-consent-details",
     "label": "AI Data Consent Details",
     "group": "Shared",
-    "source": "src/components/AIDataConsentDialog.tsx",
+    "source": "src/components/AIDataConsentDetails.tsx",
     "kind": "composite",
     "exportName": "AIDataConsentDetails",
-    "line": 34,
-    "endLine": 95,
+    "line": 26,
+    "endLine": 90,
     "screenId": "ai-consent",
     "route": "/"
   },
@@ -19,8 +19,8 @@
     "kind": "composite",
     "exportName": "default",
     "states": ["Closed", "Open", "Enabled", "Disabled"],
-    "line": 107,
-    "endLine": 178,
+    "line": 28,
+    "endLine": 99,
     "screenId": "ai-consent",
     "route": "/"
   },
@@ -307,19 +307,6 @@
     "route": "/files"
   },
   {
-    "id": "element-artifacts-modal-artifact-audio-preview",
-    "label": "Artifact Audio Preview",
-    "group": "Shared",
-    "source": "src/components/ArtifactsModal.tsx",
-    "kind": "composite",
-    "states": ["Enabled", "Disabled"],
-    "fixture": "{\"localComponent\":\"ArtifactAudioPreview\"}",
-    "line": 11202,
-    "endLine": 11393,
-    "screenId": "artifacts-hub",
-    "route": "/files"
-  },
-  {
     "id": "element-artifacts-modal-source-code-editor",
     "label": "Source Code Editor",
     "group": "Shared",
@@ -472,58 +459,6 @@
     "fixture": "{\"localComponent\":\"ChatFeedFallback\"}",
     "line": 11,
     "endLine": 56,
-    "route": "/",
-    "screenId": "home",
-    "contextDepth": 1
-  },
-  {
-    "id": "element-composer-mention-overlay-composer-mention-overlay",
-    "label": "Composer Mention Overlay",
-    "group": "Shared",
-    "source": "src/components/ComposerMentionOverlay.tsx",
-    "kind": "composite",
-    "exportName": "ComposerMentionOverlay",
-    "line": 36,
-    "endLine": 83,
-    "route": "/",
-    "screenId": "home",
-    "contextDepth": 1
-  },
-  {
-    "id": "element-context-mention-text-artifact-mention-link",
-    "label": "Artifact Mention Link",
-    "group": "Shared",
-    "source": "src/components/ContextMentionText.tsx",
-    "kind": "composite",
-    "fixture": "{\"localComponent\":\"ArtifactMentionLink\"}",
-    "line": 46,
-    "endLine": 62,
-    "route": "/",
-    "screenId": "home",
-    "contextDepth": 1
-  },
-  {
-    "id": "element-context-mention-text-context-mention-badge",
-    "label": "Context Mention Badge",
-    "group": "Shared",
-    "source": "src/components/ContextMentionText.tsx",
-    "kind": "composite",
-    "exportName": "ContextMentionBadge",
-    "line": 64,
-    "endLine": 147,
-    "route": "/",
-    "screenId": "home",
-    "contextDepth": 1
-  },
-  {
-    "id": "element-context-mention-text-context-mention-text",
-    "label": "Context Mention Text",
-    "group": "Shared",
-    "source": "src/components/ContextMentionText.tsx",
-    "kind": "composite",
-    "exportName": "ContextMentionText",
-    "line": 149,
-    "endLine": 167,
     "route": "/",
     "screenId": "home",
     "contextDepth": 1
@@ -754,19 +689,6 @@
     "endLine": 612,
     "screenId": "live-mode",
     "route": "/chat"
-  },
-  {
-    "id": "element-live-mode-face-live-mode-face",
-    "label": "Live Mode Face",
-    "group": "Shared",
-    "source": "src/components/LiveModeFace.tsx",
-    "kind": "composite",
-    "exportName": "default",
-    "line": 77,
-    "endLine": 114,
-    "route": "/chat",
-    "screenId": "live-mode",
-    "contextDepth": 1
   },
   {
     "id": "element-login-login",
@@ -1186,7 +1108,7 @@
     "route": "/settings/about",
     "trigger": {
       "role": "button",
-      "name": "What\u2019s new"
+      "name": "What’s new"
     }
   },
   {
@@ -1923,20 +1845,6 @@
       "role": "button",
       "name": "Details"
     },
-    "contextDepth": 1
-  },
-  {
-    "id": "element-artifacts-compactions-list-compactions-list",
-    "label": "Compactions List",
-    "group": "Documents & files",
-    "source": "src/components/artifacts/CompactionsList.tsx",
-    "kind": "composite",
-    "exportName": "CompactionsList",
-    "states": ["Closed", "Open"],
-    "line": 24,
-    "endLine": 105,
-    "route": "/files",
-    "screenId": "artifacts-hub",
     "contextDepth": 1
   },
   {
@@ -3238,20 +3146,6 @@
     "contextDepth": 2
   },
   {
-    "id": "element-chat-message-turn-compaction-part-turn-compaction-part",
-    "label": "Turn Compaction Part",
-    "group": "Chat messages",
-    "source": "src/components/chat-message/TurnCompactionPart.tsx",
-    "kind": "composite",
-    "exportName": "TurnCompactionPart",
-    "states": ["Closed", "Open"],
-    "line": 12,
-    "endLine": 79,
-    "route": "/files",
-    "screenId": "artifacts-hub",
-    "contextDepth": 2
-  },
-  {
     "id": "element-chat-message-uiaction-card-uiaction-card",
     "label": "UI Action Card",
     "group": "Chat messages",
@@ -3277,72 +3171,6 @@
     "route": "/chat",
     "screenId": "chat",
     "contextDepth": 2
-  },
-  {
-    "id": "element-chat-thread-compaction-ghost-summary-section",
-    "label": "Summary Section",
-    "group": "Chat",
-    "source": "src/components/chat/ThreadCompactionGhost.tsx",
-    "kind": "composite",
-    "fixture": "{\"localComponent\":\"SummarySection\"}",
-    "line": 76,
-    "endLine": 87,
-    "route": "/chat",
-    "screenId": "chat",
-    "contextDepth": 1
-  },
-  {
-    "id": "element-chat-thread-compaction-ghost-summary-content",
-    "label": "Summary Content",
-    "group": "Chat",
-    "source": "src/components/chat/ThreadCompactionGhost.tsx",
-    "kind": "composite",
-    "fixture": "{\"localComponent\":\"SummaryContent\"}",
-    "line": 89,
-    "endLine": 121,
-    "route": "/chat",
-    "screenId": "chat",
-    "contextDepth": 1
-  },
-  {
-    "id": "element-chat-thread-compaction-ghost-compaction-summary-dialog",
-    "label": "Compaction Summary Dialog",
-    "group": "Chat",
-    "source": "src/components/chat/ThreadCompactionGhost.tsx",
-    "kind": "composite",
-    "exportName": "CompactionSummaryDialog",
-    "states": ["Closed", "Open", "Enabled", "Disabled"],
-    "line": 137,
-    "endLine": 433,
-    "route": "/chat",
-    "screenId": "chat",
-    "contextDepth": 1
-  },
-  {
-    "id": "element-chat-thread-compaction-ghost-compaction-marker",
-    "label": "Compaction Marker",
-    "group": "Chat",
-    "source": "src/components/chat/ThreadCompactionGhost.tsx",
-    "kind": "composite",
-    "exportName": "CompactionMarker",
-    "line": 445,
-    "endLine": 478,
-    "route": "/chat",
-    "screenId": "chat",
-    "contextDepth": 1
-  },
-  {
-    "id": "element-chat-thread-compaction-ghost-compaction-live-indicator",
-    "label": "Compaction Live Indicator",
-    "group": "Chat",
-    "source": "src/components/chat/ThreadCompactionGhost.tsx",
-    "kind": "composite",
-    "exportName": "CompactionLiveIndicator",
-    "line": 491,
-    "endLine": 583,
-    "route": "/chat",
-    "screenId": "chat",
-    "contextDepth": 1
   },
   {
     "id": "element-code-v2-code-composer-workspace-v2-code-composer-workspace",
@@ -3976,70 +3804,6 @@
     "contextDepth": 1
   },
   {
-    "id": "element-modals-settings-app-data-sharing-pending-request-card",
-    "label": "Pending Request Card",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/AppDataSharing.tsx",
-    "kind": "composite",
-    "states": [
-      "Enabled",
-      "Disabled",
-      "Default",
-      "Selected",
-      "Loading",
-      "Ready",
-      "Error"
-    ],
-    "fixture": "{\"localComponent\":\"PendingRequestCard\"}",
-    "line": 48,
-    "endLine": 195,
-    "route": "/connections/apps",
-    "screenId": "connections-apps",
-    "contextDepth": 1
-  },
-  {
-    "id": "element-modals-settings-app-data-sharing-connected-app-card",
-    "label": "Connected App Card",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/AppDataSharing.tsx",
-    "kind": "composite",
-    "states": ["Enabled", "Disabled", "Loading", "Ready", "Error"],
-    "fixture": "{\"localComponent\":\"ConnectedAppCard\"}",
-    "line": 200,
-    "endLine": 294,
-    "route": "/connections/apps",
-    "screenId": "connections-apps",
-    "contextDepth": 1
-  },
-  {
-    "id": "element-modals-settings-app-data-sharing-app-data-sharing",
-    "label": "App Data Sharing",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/AppDataSharing.tsx",
-    "kind": "composite",
-    "exportName": "default",
-    "states": ["Loading", "Ready", "Error"],
-    "line": 296,
-    "endLine": 441,
-    "route": "/connections/apps",
-    "screenId": "connections-apps",
-    "contextDepth": 1
-  },
-  {
-    "id": "element-modals-settings-app-spending-grants-app-spending-grants",
-    "label": "App Spending Grants",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/AppSpendingGrants.tsx",
-    "kind": "composite",
-    "exportName": "default",
-    "states": ["Enabled", "Disabled", "Loading", "Ready", "Error"],
-    "line": 13,
-    "endLine": 146,
-    "route": "/connections/apps",
-    "screenId": "connections-apps",
-    "contextDepth": 1
-  },
-  {
     "id": "element-modals-settings-apps-tab-content-my-invites",
     "label": "My Invites",
     "group": "Settings",
@@ -4396,20 +4160,6 @@
     "route": "/settings/usage",
     "screenId": "settings-usage",
     "contextDepth": 2
-  },
-  {
-    "id": "element-modals-settings-cross-app-interop-cross-app-interop",
-    "label": "Cross App Interop",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/CrossAppInterop.tsx",
-    "kind": "composite",
-    "exportName": "default",
-    "states": ["Enabled", "Disabled", "Loading", "Ready", "Error"],
-    "line": 45,
-    "endLine": 405,
-    "route": "/connections/apps",
-    "screenId": "connections-apps",
-    "contextDepth": 1
   },
   {
     "id": "element-modals-settings-dev-tab-content-dev-tab-content",
@@ -6130,8 +5880,8 @@
       "Ready",
       "Error"
     ],
-    "line": 95,
-    "endLine": 732,
+    "line": 98,
+    "endLine": 830,
     "screenId": "onboarding",
     "route": "/onboarding"
   },
@@ -6142,8 +5892,8 @@
     "source": "src/components/onboarding/OnboardingScreen.tsx",
     "kind": "composite",
     "fixture": "{\"localComponent\":\"StepSkeleton\"}",
-    "line": 734,
-    "endLine": 748,
+    "line": 832,
+    "endLine": 846,
     "screenId": "onboarding",
     "route": "/onboarding"
   },
@@ -6160,103 +5910,6 @@
     "route": "/onboarding",
     "screenId": "onboarding-terms",
     "contextDepth": 1
-  },
-  {
-    "id": "element-onboarding-steps-agent-step-agent-step",
-    "label": "Agent Step",
-    "group": "Onboarding",
-    "source": "src/components/onboarding/steps/AgentStep.tsx",
-    "kind": "composite",
-    "exportName": "default",
-    "states": ["Unchecked", "Checked", "Loading", "Ready", "Error"],
-    "line": 29,
-    "endLine": 188,
-    "screenId": "onboarding-agent",
-    "route": "/onboarding"
-  },
-  {
-    "id": "element-onboarding-steps-apps-step-apps-step",
-    "label": "Apps Step",
-    "group": "Onboarding",
-    "source": "src/components/onboarding/steps/AppsStep.tsx",
-    "kind": "composite",
-    "exportName": "default",
-    "states": [
-      "Closed",
-      "Open",
-      "Enabled",
-      "Disabled",
-      "Loading",
-      "Ready",
-      "Error"
-    ],
-    "line": 60,
-    "endLine": 458,
-    "screenId": "onboarding-apps",
-    "route": "/onboarding"
-  },
-  {
-    "id": "element-onboarding-steps-apps-step-app-mark",
-    "label": "App Mark",
-    "group": "Onboarding",
-    "source": "src/components/onboarding/steps/AppsStep.tsx",
-    "kind": "composite",
-    "fixture": "{\"localComponent\":\"AppMark\"}",
-    "line": 460,
-    "endLine": 481,
-    "screenId": "onboarding-apps",
-    "route": "/onboarding"
-  },
-  {
-    "id": "element-onboarding-steps-done-step-done-step",
-    "label": "Done Step",
-    "group": "Onboarding",
-    "source": "src/components/onboarding/steps/DoneStep.tsx",
-    "kind": "composite",
-    "exportName": "default",
-    "states": ["Closed", "Open"],
-    "line": 20,
-    "endLine": 131,
-    "screenId": "onboarding-done",
-    "route": "/onboarding"
-  },
-  {
-    "id": "element-onboarding-steps-handle-step-handle-step",
-    "label": "Handle Step",
-    "group": "Onboarding",
-    "source": "src/components/onboarding/steps/HandleStep.tsx",
-    "kind": "composite",
-    "exportName": "default",
-    "states": ["Enabled", "Disabled", "Loading", "Ready", "Error"],
-    "line": 16,
-    "endLine": 173,
-    "screenId": "onboarding-handle",
-    "route": "/onboarding"
-  },
-  {
-    "id": "element-onboarding-steps-notifications-step-notifications-step",
-    "label": "Notifications Step",
-    "group": "Onboarding",
-    "source": "src/components/onboarding/steps/NotificationsStep.tsx",
-    "kind": "composite",
-    "exportName": "default",
-    "line": 12,
-    "endLine": 89,
-    "screenId": "onboarding-notifications",
-    "route": "/onboarding"
-  },
-  {
-    "id": "element-onboarding-steps-role-step-role-step",
-    "label": "Role Step",
-    "group": "Onboarding",
-    "source": "src/components/onboarding/steps/RoleStep.tsx",
-    "kind": "composite",
-    "exportName": "default",
-    "states": ["Enabled", "Disabled", "Unchecked", "Checked"],
-    "line": 51,
-    "endLine": 151,
-    "screenId": "onboarding-role",
-    "route": "/onboarding"
   },
   {
     "id": "element-onboarding-steps-terms-step-disclosure",
@@ -7513,13 +7166,13 @@
     "id": "element-v2-v2-connector-chat-surface-v2-connector-chat-skeleton",
     "label": "Connector Chat Skeleton",
     "group": "V2",
-    "source": "src/components/shell/ConnectorChatSurface.tsx",
+    "source": "src/components/shell/ConnectorChatSkeleton.tsx",
     "kind": "composite",
     "exportName": "ConnectorChatSkeleton",
     "states": ["Default", "Selected"],
     "selector": ".connector-chat-skeleton-surface",
-    "line": 324,
-    "endLine": 351,
+    "line": 19,
+    "endLine": 46,
     "screenId": "chat-connected",
     "route": "/chat/:threadId"
   },
@@ -8274,20 +7927,6 @@
     "fixture": "{\"localComponent\":\"NarrowChatHome\"}",
     "line": 59,
     "endLine": 77,
-    "screenId": "home",
-    "route": "/"
-  },
-  {
-    "id": "element-v2-v2-home-surface-v2-thread-empty-state",
-    "label": "Thread Empty State",
-    "group": "V2",
-    "source": "src/components/shell/HomeSurface.tsx",
-    "kind": "composite",
-    "exportName": "ThreadEmptyState",
-    "states": ["Loading", "Ready", "Error"],
-    "selector": ".thread-zero",
-    "line": 93,
-    "endLine": 175,
     "screenId": "home",
     "route": "/"
   },
@@ -9065,19 +8704,6 @@
     "contextDepth": 2
   },
   {
-    "id": "element-v2-v2-whats-app-conversation-avatar-v2-whats-app-conversation-avatar",
-    "label": "Whats App Conversation Avatar",
-    "group": "V2",
-    "source": "src/components/shell/WhatsAppConversationAvatar.tsx",
-    "kind": "composite",
-    "exportName": "WhatsAppConversationAvatar",
-    "line": 7,
-    "endLine": 98,
-    "route": "/",
-    "screenId": "app-menu",
-    "contextDepth": 2
-  },
-  {
     "id": "element-v2-v2-workspace-strip-v2-workspace-strip",
     "label": "Workspace Strip",
     "group": "V2",
@@ -9492,21 +9118,9 @@
     "source": "src/components/onboarding/OnboardingScreen.tsx",
     "kind": "composite",
     "fixture": "{\"localComponent\":\"StepState\"}",
-    "line": 424,
-    "endLine": 458,
+    "line": 520,
+    "endLine": 554,
     "screenId": "onboarding",
-    "route": "/onboarding"
-  },
-  {
-    "id": "element-onboarding-steps-apps-step-tile",
-    "label": "Tile",
-    "group": "Onboarding",
-    "source": "src/components/onboarding/steps/AppsStep.tsx",
-    "kind": "composite",
-    "fixture": "{\"localComponent\":\"Tile\"}",
-    "line": 248,
-    "endLine": 308,
-    "screenId": "onboarding-apps",
     "route": "/onboarding"
   },
   {

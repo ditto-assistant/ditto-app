@@ -1,6 +1,7 @@
 import { flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
+  afterPendingSurfaceLeave,
   registerSurfaceLeaveGuard,
   runAfterSurfaceLeave,
 } from "./surfaceLeaveGuard"
@@ -250,4 +251,28 @@ describe("concurrent mounted editors", () => {
       removeExisting()
     }
   })
+
+  it.each(["intent", "after"] as const)(
+    "runs onCancel hooks when replay throws in %s",
+    async (where) => {
+      const pending = deferred<boolean>()
+      const onCancel = vi.fn()
+      unregister = registerSurfaceLeaveGuard({
+        shouldBlock: () => true,
+        beforeLeave: () => pending.promise,
+      })
+      runAfterSurfaceLeave(() => {
+        if (where === "intent") throw new Error("intent failed")
+      })
+      expect(
+        afterPendingSurfaceLeave(() => {
+          if (where === "after") throw new Error("after failed")
+        }, onCancel)
+      ).toBe(true)
+      pending.resolve(true)
+      await pending.promise
+      await Promise.resolve()
+      expect(onCancel).toHaveBeenCalledTimes(1)
+    }
+  )
 })

@@ -1,26 +1,38 @@
 import { randomUUID } from "node:crypto"
 import { msg } from "solid-translate"
 import { isNavigableOAuthRedirect } from "@/lib/oauthRedirect"
-import type { AuthPageData } from "./contracts"
+import type {
+  AuthConsentStep,
+  AuthPageData,
+  AuthPublicError,
+} from "./contracts"
 import {
   parseAppConsentForm,
+  parseDevicePermissionsForm,
   parseOAuthConsentForm,
   selectedLinkAccountIDs,
   validOAuthFormParams,
 } from "./consentForms"
 import {
   actingContext,
+  appDeviceURL,
+  appReturnURL,
   authAPI,
   authRequestContext,
   authResponse,
+  isCLIDeviceIntent,
   loadAuthPage,
+  parseDesktopSignInParams,
   publicError,
   readAuthForm,
   readAuthSession,
+  safeAppReturn,
   safeReturnTo,
   validAuthPost,
 } from "./server"
 import type { AuthRequestContext } from "./server"
+import { consentRequired, loadConsentStep, recordConsent } from "./consentStep"
+import chromeEmailSignInHTML from "./chrome-email-sign-in.html?raw"
 
 interface AuthEvent {
   request: Request
@@ -31,6 +43,42 @@ interface AuthEvent {
 function field(form: FormData, key: string): string | null {
   const values = form.getAll(key)
   return values.length === 1 && typeof values[0] === "string" ? values[0] : null
+}
+
+// The consent step's own copy, the same words as the app's welcome modal.
+const consentNotChecked = msg(
+  "Tick the box above to agree to the Terms, then press the button again."
+)
+const consentTermsChanged = msg(
+  "The Terms of Service changed since this page opened. Review them, then agree again."
+)
+const consentTermsMissing = msg(
+  "The Terms of Service couldn't load. Check your connection and try again."
+)
+const consentNotSaved = msg(
+  "We couldn't save your agreement. Try again. If it keeps failing, check your connection: a VPN or firewall can block Ditto."
+)
+
+// The heyditto CLI sign-in's refusals (DITTO-3976), chosen from the
+// backend's status and code, never its message.
+const deviceCodeGone = msg(
+  "This sign-in code was already used or has expired. Run heyditto login again."
+)
+const devicePermissionsInvalid = msg(
+  "Review the permissions this sign-in asks for, then try again."
+)
+const deviceRateLimited = msg(
+  "Too many attempts. Wait a minute, then try again."
+)
+const deviceNotApproved = msg("Couldn't approve this sign-in. Try again.")
+
+function deviceVerifyError(result: { status: number; code?: string }) {
+  if (result.code === "device_permissions_invalid")
+    return devicePermissionsInvalid
+  if (result.status === 404 || result.status === 410 || result.status === 409)
+    return deviceCodeGone
+  if (result.status === 429) return deviceRateLimited
+  return deviceNotApproved
 }
 
 function redirect(path: string): Response {
@@ -133,6 +181,22 @@ export default async function authMiddleware(
     })
   }
   const url = new URL(event.request.url)
+  if (url.pathname === "/chrome-email-sign-in.html") {
+    const headers = {
+      "Cache-Control": "no-store",
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+      "Referrer-Policy": "no-referrer",
+      "X-Content-Type-Options": "nosniff",
+    }
+    if (event.request.method === "GET")
+      return new Response(chromeEmailSignInHTML, { headers })
+    if (event.request.method === "HEAD") return new Response(null, { headers })
+    return new Response(null, {
+      status: 405,
+      headers: { ...headers, Allow: "GET, HEAD" },
+    })
+  }
   const finish = (response: Response) => authResponse(context, response)
   const render = async (page: AuthPageData, status = 200) => {
     event.locals.authPage = page
@@ -158,11 +222,43 @@ export default async function authMiddleware(
       return finish(json({ service: "ditto-auth", rendering: "solid-2-ssr" }))
     if (event.request.method === "GET") {
       if (
-        !["/", "/login", "/signup", "/oauth/consent"].includes(url.pathname) &&
+        ![
+          "/",
+          "/login",
+          "/signup",
+          "/oauth/consent",
+          "/desktop-sign-in",
+          "/device",
+        ].includes(url.pathname) &&
         !/^\/apps\/consent\/[A-Za-z0-9_-]+$/.test(url.pathname)
       )
         return finish(new Response("Not found", { status: 404 }))
+      // Claude Code, Codex and MCP links approve in the app (DITTO-3976).
+      const deviceAppRedirect = () =>
+        finish(redirect(appDeviceURL(context.config, url.search)))
+      if (
+        url.pathname === "/device" &&
+        url.searchParams.has("intent") &&
+        !isCLIDeviceIntent(url.searchParams.get("intent"))
+      )
+        return deviceAppRedirect()
       const page = await loadAuthPage(context)
+      if (
+        url.pathname === "/device" &&
+        page.device?.context &&
+        !isCLIDeviceIntent(page.device.context.intent)
+      )
+        return deviceAppRedirect()
+      if (
+        (url.pathname === "/login" || url.pathname === "/signup") &&
+        page.returnTo === "/" &&
+        page.appReturn &&
+        page.session?.canAccess &&
+        url.searchParams.get("add") !== "1" &&
+        !url.searchParams.has("oobCode")
+      ) {
+        return finish(redirect(appReturnURL(context.config, page.appReturn)))
+      }
       return render(page)
     }
     if (event.request.method !== "POST")
@@ -178,6 +274,8 @@ export default async function authMiddleware(
         new Response("Reload this page and try again.", { status: 403 })
       )
     const target = safeReturnTo(field(form, "returnTo"))
+    const appReturn =
+      target === "/" ? safeAppReturn(field(form, "appReturn")) : null
     if (url.pathname === "/auth/session") {
       const token = field(form, "idToken")
       if (!token || token.length > 16_384)
@@ -203,15 +301,22 @@ export default async function authMiddleware(
           : undefined
       if (!(await createMissingUser(context, signup)))
         return finish(json({ error: "account_unavailable" }, 503))
-      return finish(json({ returnTo: target }))
+      return finish(
+        json({
+          returnTo: target,
+          ...(appReturn
+            ? { appRedirectURL: appReturnURL(context.config, appReturn) }
+            : {}),
+        })
+      )
     }
     const initialSession = await readAuthSession(context)
     if (url.pathname === "/auth/switch") {
       const userID = field(form, "userID")
-      if (
-        !userID ||
-        !initialSession?.accounts.some((account) => account.userID === userID)
-      )
+      const switchedAccount = userID
+        ? initialSession?.accounts.find((account) => account.userID === userID)
+        : undefined
+      if (!userID || !switchedAccount)
         return finish(
           new Response("Sign in to that account again.", { status: 401 })
         )
@@ -220,8 +325,14 @@ export default async function authMiddleware(
         body: { userID },
       })
       if (result.status >= 200 && result.status < 300)
-        return finish(redirect(target))
-      const page = await loadAuthPage(context, target)
+        return finish(
+          redirect(
+            appReturn && switchedAccount.canAccess
+              ? appReturnURL(context.config, appReturn)
+              : target
+          )
+        )
+      const page = await loadAuthPage(context, target, undefined, appReturn)
       page.error = publicError(
         msg("That account was signed out. Sign in again to continue."),
         result
@@ -243,16 +354,101 @@ export default async function authMiddleware(
         { method: "DELETE" }
       )
       if (result.status >= 200 && result.status < 300)
-        return finish(redirect(target))
-      const page = await loadAuthPage(context, target)
+        return finish(
+          redirect(
+            appReturn
+              ? `/login?appReturn=${encodeURIComponent(appReturn)}&add=1`
+              : target
+          )
+        )
+      const page = await loadAuthPage(context, target, undefined, appReturn)
       page.error = publicError(
         msg("Couldn't sign out. Please try again."),
         result
       )
       return render(page, 503)
     }
+    if (url.pathname === "/auth/desktop-sign-in/confirm") {
+      const params = new URLSearchParams()
+      params.set("port", field(form, "port") || "")
+      params.set("state", field(form, "state") || "")
+      params.set("code", field(form, "code") || "")
+      const parsed = parseDesktopSignInParams(params)
+      const actingUserID = field(form, "actingUserID") || ""
+      if (!parsed) {
+        const page = await loadAuthPage(context, target, initialSession)
+        page.path = "/desktop-sign-in"
+        page.error = publicError(
+          msg(
+            "This desktop sign-in link expired. Start again from Ditto Desktop."
+          )
+        )
+        return render(page, 400)
+      }
+      const acting = await actingContext(context, actingUserID)
+      if (!acting) {
+        const page = await loadAuthPage(context, target, initialSession)
+        page.path = "/login"
+        page.error = publicError(
+          msg("Your session ended. Sign in again to continue.")
+        )
+        return render(page, 401)
+      }
+      const checkedPage = await loadAuthPage(acting, target)
+      if (
+        !checkedPage.session?.canAccess ||
+        checkedPage.session.userID !== actingUserID
+      ) {
+        checkedPage.path = "/login"
+        checkedPage.error = publicError(
+          msg("Your session ended. Sign in again to continue.")
+        )
+        return render(checkedPage, 401)
+      }
+      const handoff = await authAPI<{ userID: string; customToken: string }>(
+        acting,
+        "/api/v5/auth/session/handoff",
+        {
+          method: "POST",
+          body: { userID: actingUserID },
+        }
+      )
+      if (
+        handoff.status < 200 ||
+        handoff.status >= 300 ||
+        !handoff.data?.customToken ||
+        handoff.data.userID !== actingUserID
+      ) {
+        checkedPage.path = "/desktop-sign-in"
+        checkedPage.desktopSignIn = parsed
+        checkedPage.error = publicError(
+          msg("Couldn't complete desktop sign-in. Try again."),
+          handoff
+        )
+        return render(checkedPage, handoff.status === 401 ? 401 : 503)
+      }
+      checkedPage.path = "/desktop-sign-in"
+      checkedPage.desktopHandoff = {
+        port: parsed.port,
+        state: parsed.state,
+        customToken: handoff.data.customToken,
+      }
+      return render(checkedPage)
+    }
+    // Cancel approves nothing: the code stays unused and expires.
+    if (url.pathname === "/auth/device/cancel") {
+      const page = await loadAuthPage(context, target, initialSession)
+      if (!page.device)
+        return finish(
+          new Response("Start again from your terminal.", { status: 400 })
+        )
+      // A code that already finished keeps its real outcome.
+      if (page.device.context?.status !== "pending") return render(page, 409)
+      page.device.outcome = "cancelled"
+      return render(page)
+    }
     if (url.pathname === "/auth/login") {
-      const page = await loadAuthPage(context, target)
+      const page = await loadAuthPage(context, target, undefined, appReturn)
       page.path = "/login"
       page.error = publicError(
         msg("Enable JavaScript to sign in, then try again.")
@@ -263,8 +459,12 @@ export default async function authMiddleware(
       ![
         "/auth/oauth/approve",
         "/auth/oauth/deny",
+        "/auth/oauth/accept-terms",
         "/auth/consent/approve",
         "/auth/consent/deny",
+        "/auth/consent/accept-terms",
+        "/auth/device/approve",
+        "/auth/device/accept-terms",
       ].includes(url.pathname)
     )
       return finish(new Response("Not found", { status: 404 }))
@@ -288,6 +488,115 @@ export default async function authMiddleware(
       )
       return render(page, 401)
     }
+    // The backend refuses an approval from an account that has not agreed to
+    // the Terms and AI processing (consent_required / accept_terms). Show the
+    // app's consent step; agreeing posts to .../accept-terms, which records
+    // consent and makes the same decision again (DITTO-2792).
+    const accepting = url.pathname.endsWith("/accept-terms")
+    const consentStep = async (
+      action: AuthConsentStep["action"],
+      status: number,
+      error: AuthPublicError | null
+    ) => {
+      page.consentStep = await loadConsentStep(
+        acting,
+        actingUserID,
+        form,
+        action,
+        Boolean(page.session?.email?.trim())
+      )
+      page.error = error
+      return render(page, status)
+    }
+    // Agreeing records consent only for a decision that is still valid,
+    // and only once the box is ticked; the decision itself follows.
+    const agree = async (action: AuthConsentStep["action"]) => {
+      if (field(form, "consent_agreed") !== "yes")
+        return consentStep(action, 400, publicError(consentNotChecked))
+      const shownTerms = field(form, "terms_id")
+      const recorded = await recordConsent(
+        acting,
+        actingUserID,
+        // The opt-in counts only when the step showed the choices.
+        field(form, "email_choices_shown") === "yes"
+          ? field(form, "email_updates") === "yes"
+          : null,
+        shownTerms
+      )
+      if (recorded.ok) return null
+      // Agreement covers only the Terms the step showed.
+      if (recorded.termsChanged)
+        return consentStep(
+          action,
+          409,
+          publicError(shownTerms ? consentTermsChanged : consentTermsMissing)
+        )
+      return consentStep(
+        action,
+        recorded.failure.status === 429 ? 429 : 503,
+        publicError(consentNotSaved, recorded.failure)
+      )
+    }
+
+    if (url.pathname.startsWith("/auth/device/")) {
+      const device = page.device
+      const deviceContext = device?.context
+      if (!device || !deviceContext) {
+        page.error = publicError(deviceCodeGone)
+        return render(page, 400)
+      }
+      if (!isCLIDeviceIntent(deviceContext.intent))
+        return finish(
+          redirect(
+            appDeviceURL(
+              context.config,
+              new URL(page.returnTo, context.config.publicOrigin).search
+            )
+          )
+        )
+      // An approved, denied or expired code renders its own state.
+      if (deviceContext.status !== "pending") return render(page, 409)
+      const permissions = parseDevicePermissionsForm(form, page)
+      if (!permissions) {
+        page.error = publicError(devicePermissionsInvalid)
+        return render(page, 400)
+      }
+      if (accepting) {
+        const refused = await agree("/auth/device/accept-terms")
+        if (refused) return refused
+      }
+      const result = await authAPI<{ success: boolean }>(
+        acting,
+        "/api/v2/mcp/device-verify",
+        {
+          method: "POST",
+          body: {
+            user_code: device.userCode,
+            // Only a CLI that asked for permissions gets the field.
+            ...(deviceContext.permissions.length > 0 ? { permissions } : {}),
+          },
+        }
+      )
+      if (consentRequired(result))
+        return accepting
+          ? consentStep(
+              "/auth/device/accept-terms",
+              503,
+              publicError(consentNotSaved, result)
+            )
+          : consentStep("/auth/device/accept-terms", 200, null)
+      if (
+        result.status < 200 ||
+        result.status >= 300 ||
+        result.data?.success !== true
+      ) {
+        page.error = publicError(deviceVerifyError(result), result)
+        return render(page, result.status === 429 ? 429 : 400)
+      }
+      device.outcome = "approved"
+      return render(page)
+    }
+
     if (url.pathname.startsWith("/auth/oauth/")) {
       if (!page.oauth || !validOAuthFormParams(page))
         return finish(
@@ -295,7 +604,7 @@ export default async function authMiddleware(
             status: 400,
           })
         )
-      const approving = url.pathname.endsWith("/approve")
+      const approving = !url.pathname.endsWith("/deny")
       const body = approving
         ? parseOAuthConsentForm(form, page)
         : {
@@ -311,6 +620,10 @@ export default async function authMiddleware(
         )
         return render(page, 400)
       }
+      if (accepting) {
+        const refused = await agree("/auth/oauth/accept-terms")
+        if (refused) return refused
+      }
       const result = await authAPI<{
         redirect_url: string
         account_links?: { user_code: string }[]
@@ -318,6 +631,16 @@ export default async function authMiddleware(
         method: "POST",
         body,
       })
+      if (approving && consentRequired(result))
+        // Consent was just recorded yet the backend still refuses: say the
+        // agreement did not take, with the reference, rather than loop.
+        return accepting
+          ? consentStep(
+              "/auth/oauth/accept-terms",
+              503,
+              publicError(consentNotSaved, result)
+            )
+          : consentStep("/auth/oauth/accept-terms", 200, null)
       const nextURL = result.data?.redirect_url
       if (
         !nextURL ||
@@ -332,6 +655,9 @@ export default async function authMiddleware(
         return render(page, result.status === 429 ? 429 : 400)
       }
       const failures: string[] = []
+      // A linked account is its own account: it agrees for itself, so one
+      // without consent is reported, not agreed for (DITTO-2792).
+      const needConsent: string[] = []
       if (approving) {
         const linked =
           selectedLinkAccountIDs(
@@ -353,20 +679,24 @@ export default async function authMiddleware(
               )
             : null
           if (approval?.data?.success !== true)
-            failures.push(account.email || account.displayName || userID)
+            (approval && consentRequired(approval)
+              ? needConsent
+              : failures
+            ).push(account.email || account.displayName || userID)
         }
       }
+      const incomplete = failures.length + needConsent.length > 0
       const native = !/^https?:\/\//i.test(nextURL)
-      if (!native && failures.length === 0) return finish(redirect(nextURL))
+      if (!native && !incomplete) return finish(redirect(nextURL))
       page.result = {
-        kind:
-          failures.length > 0
-            ? "link-incomplete"
-            : approving
-              ? "approved"
-              : "declined",
+        kind: incomplete
+          ? "link-incomplete"
+          : approving
+            ? "approved"
+            : "declined",
         redirectURL: nextURL,
         failedAccounts: failures,
+        ...(needConsent.length > 0 ? { consentAccounts: needConsent } : {}),
       }
       return render(page)
     }
@@ -380,13 +710,17 @@ export default async function authMiddleware(
       )
       return render(page, 400)
     }
-    const approving = url.pathname.endsWith("/approve")
+    const approving = !url.pathname.endsWith("/deny")
     const approvedScopes = approving ? parseAppConsentForm(form, page) : []
     if (approvedScopes === null) {
       page.error = publicError(
         msg("Review the selected permissions, then try again.")
       )
       return render(page, 400)
+    }
+    if (accepting) {
+      const refused = await agree("/auth/consent/accept-terms")
+      if (refused) return refused
     }
     const result = await authAPI<{ ok: boolean }>(
       acting,
@@ -395,6 +729,14 @@ export default async function authMiddleware(
         (approving ? "/approve" : "/decline"),
       { method: "POST", body: approving ? { approvedScopes } : {} }
     )
+    if (approving && consentRequired(result))
+      return accepting
+        ? consentStep(
+            "/auth/consent/accept-terms",
+            503,
+            publicError(consentNotSaved, result)
+          )
+        : consentStep("/auth/consent/accept-terms", 200, null)
     if (result.status < 200 || result.status >= 300) {
       page.error = publicError(
         msg("The request could not be completed. Please try again."),

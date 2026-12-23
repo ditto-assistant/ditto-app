@@ -90,6 +90,34 @@ test("unsupported local sends cannot silently discard attachments or send to an 
   assert.equal(count, 1);
 });
 
+test("local Discord sends support attachments, replies, and mentions through channelSend options", async () => {
+  const api = await model;
+  const calls = [];
+  const bridge = {
+    channelSend: async (...args) => {
+      calls.push(args);
+      return { id: "sent-1" };
+    },
+  };
+  const channel = {
+    service: "discord",
+    conversation: { id: "1001", title: "general", kind: "channel", guildId: "2002" },
+  };
+  const file = new File(["abc"], "clip.txt", { type: "text/plain" });
+  await api.sendLocalMessage(bridge, channel, "Hi @alice", {
+    files: [file],
+    replyToMessageId: api.localMessagePrefix("discord", "1001") + "99",
+    mentions: [{ userId: "1234567890", label: "@alice" }],
+    localAccountId: "me",
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][2], "Hi <@1234567890>");
+  assert.equal(calls[0][6].guildId, "2002");
+  assert.equal(calls[0][6].replyToId, "99");
+  assert.equal(calls[0][6].attachments.length, 1);
+  assert.equal(calls[0][6].attachments[0].name, "clip.txt");
+});
+
 test("leaving a local chat removes its IPC listener without affecting other subscribers", () => {
   const ipc = new EventEmitter();
   let api;

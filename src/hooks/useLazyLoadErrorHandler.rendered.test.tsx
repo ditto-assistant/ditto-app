@@ -116,7 +116,7 @@ describe("app-root boundary when the app shell cannot load", () => {
     await waitFor(() =>
       expect(
         mocks.track.mock.calls.filter(
-          ([, p]) => p?.component === "AppRoot" && p?.error
+          ([, p]) => p?.component === "AppRoot" && p?.error_type
         )
       ).toHaveLength(1)
     )

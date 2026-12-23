@@ -17,7 +17,6 @@ const states: FeedbackReviewState[] = [
   "warning",
   "update-ready",
   "update-required",
-  "update-completed",
   "approval",
   "confirmation",
   "release-notes",

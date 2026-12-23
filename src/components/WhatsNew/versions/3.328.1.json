@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Resume interrupted workflow setup",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Retry workflow authoring from chat",
+          "description": "If workflow creation stops unexpectedly, chat explains what happened and offers a retry action so you can continue without starting over."
+        }
+      ]
+    }
+  ]
+}

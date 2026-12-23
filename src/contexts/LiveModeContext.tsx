@@ -1,3 +1,5 @@
+import { App as CapacitorApp } from "@capacitor/app"
+import type { PluginListenerHandle } from "@capacitor/core"
 import { useQueryClient } from "@tanstack/solid-query"
 import {
   type Accessor,
@@ -7,12 +9,23 @@ import {
   flush,
   onCleanup,
   onSettled,
+  untrack,
   useContext,
 } from "solid-js"
+import {
+  type LiveSocket,
+  openLiveSocket,
+  type VoiceStep,
+} from "@/desktop/liveVoiceSocket"
 import { toast } from "@/lib/toast"
-import { isDelegatedApproval } from "@/lib/liveDelegatedApproval"
+import {
+  canApproveByVoice,
+  isDelegatedApproval,
+  matchesApprovalReadBack,
+} from "@/lib/liveDelegatedApproval"
 import { CameraCaptureError, classifyCameraError } from "@/lib/cameraErrors"
 import { track } from "@/lib/analytics"
+import { getSpeechLanguages } from "@/lib/dictation/speechLanguages"
 import { notifyError } from "@/lib/errors"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
@@ -29,19 +42,32 @@ import { activeGraphAlias } from "@/hooks/activeGraphParam"
 import { useUser } from "@/hooks/useUser"
 import { classifyMicrophoneError } from "@/lib/microphoneErrors"
 import { openNativeAppSettings } from "@/lib/nativeAppSettings"
-import { isNativePlatform } from "@/lib/platform"
+import { getPlatformString, isNativePlatform } from "@/lib/platform"
+import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
+import {
+  createLiveAudioSession,
+  type LiveAudioSessionState,
+} from "@/lib/liveAudioSession"
 import {
   createLiveClientActions,
   liveActionDriver,
 } from "@/lib/liveClientActions"
-import type { JSX } from "@solidjs/web"
-import { computerLiveBridge } from "@/desktop/desktopComputerLive"
+import { applyChatEmoteEvent } from "@/lib/chatEmote"
 import {
-  desktopLiveRouted,
-  toggleDesktopLive,
+  computerLiveBridge,
+  computerLiveValue,
+} from "@/desktop/desktopComputerLive"
+import {
+  createDesktopLiveSessionExtension,
+  type DesktopLiveSessionExtension,
+} from "@/desktop/desktopLiveRuntime"
+import {
+  computerLiveAvailable,
+  desktopComputerEnabled,
 } from "@/desktop/liveLauncherState"
+import type { JSX } from "@solidjs/web"
 
-type LiveModeState =
+export type LiveModeState =
   | "idle"
   | "connecting"
   | "reconnecting"
@@ -51,10 +77,6 @@ type LiveModeState =
   | "resume_unavailable"
 
 export type LiveSessionMode = "live" | "meeting"
-
-/** How a live (not meeting) session is presented: the floating orb in the
- * chat feed, or the full-screen view. Switching never touches the socket. */
-export type LiveView = "orb" | "expanded"
 
 interface Transcript {
   role: "user" | "assistant"
@@ -66,10 +88,26 @@ export type LiveClientMessage =
   | { type: "audio"; data: string }
   | { type: "image"; data: string; mimeType: string }
   | { type: "text"; text: string }
+  | { type: "context"; text: string }
+  | {
+      type: "client_tool_result"
+      id: string
+      ok: boolean
+      result?: unknown
+      error?: string
+    }
   | { type: "activity_start"; id?: string }
   | { type: "activity_end" }
   | { type: "recovery_input_ready"; id: string }
   | { type: "user_approval_response"; id: string; approved: boolean }
+  | { type: "shown_approval_cards"; cardIds: string[] }
+  | {
+      type: "approval_read_back"
+      id: string
+      action: string
+      target: string
+    }
+  | { type: "refresh_context" }
 
 const MAX_CALL_CONTROL_NOTICE_IDS = 64
 
@@ -146,6 +184,55 @@ export interface PendingApproval {
   args: Record<string, unknown>
   /** Server-set: a voice-delegated task's card (backend voice_delegation). */
   delegated?: boolean
+  /** Server-set: sends, payments, deletions, and merges remain strictly tap-only. */
+  tapOnly?: boolean
+  /** Server-set category explaining why the card is tap-only. */
+  tapOnlyReason?: string
+  /** Server-derived exact action label for verbal read-back verification. */
+  approvalAction?: string
+  /** Server-derived exact target label for verbal read-back verification. */
+  approvalTarget?: string
+}
+
+export interface CallContextT3Thread {
+  id: string
+  threadId?: string
+  title: string
+  hostName?: string
+  harness?: string
+  status: string
+  hostConnected: boolean
+  pendingPrompt?: boolean
+  updatedAt: string
+}
+
+export interface CallContextApproval {
+  id: string
+  toolName: string
+  action: string
+  target: string
+  status: string
+  tapOnly: boolean
+  tapOnlyReason?: string
+  createdAt: string
+}
+
+export interface CallContextReceipt {
+  id: string
+  kind: "approval" | "voice_task"
+  action: string
+  target?: string
+  status: string
+  summary?: string
+  at: string
+}
+
+export interface CallContextSnapshot {
+  generatedAt: string
+  activeT3Threads: CallContextT3Thread[]
+  pendingApprovals: CallContextApproval[]
+  lastReceipts: CallContextReceipt[]
+  degraded?: boolean
 }
 
 /** Progress of a task voice handed to the attached agent (delegated_task). */
@@ -356,6 +443,14 @@ interface LiveModeContextValue {
   pendingApproval: Accessor<PendingApproval | null>
   approvalResolution: Accessor<ApprovalResolution | null>
   delegatedTasks: Accessor<DelegatedTask[]>
+  callContextSnapshot: Accessor<CallContextSnapshot | null>
+  refreshCallContext: () => void
+  reportShownApprovalCard: (cardId: string, shown: boolean) => void
+  reportApprovalReadBack: (
+    cardId: string,
+    action: string,
+    target: string
+  ) => void
   respondToApproval: (approved: boolean) => void
   amplitude: Accessor<number>
   speechAmplitude: Accessor<number>
@@ -379,8 +474,6 @@ interface LiveModeContextValue {
   flipCamera: () => void
   toggleCamera: () => void
   getVideoElement: () => HTMLVideoElement | null
-  liveView: Accessor<LiveView>
-  setLiveView: (view: LiveView) => void
   /**
    * The thread the running call is attached to, captured when it started:
    * `null` is the main agent, `undefined` means no call. Like a phone call it
@@ -397,6 +490,16 @@ interface LiveModeContextValue {
    * settings…". Owned by whoever performs the action; cleared on session end. */
   actionCaption: Accessor<string | null>
   setActionCaption: (caption: string | null) => void
+  /** True on Ditto Desktop when the account has the `desktop_live_mode` flag. */
+  desktopAvailable: Accessor<boolean>
+  /** True when the user granted Computer Use consent in the native setup window. */
+  desktopComputerEnabled: Accessor<boolean>
+  /** True while the active live call is connected with desktop Computer Use. */
+  desktopComputerActive: Accessor<boolean>
+  /** True while a desktop Computer Use tool is actively running. */
+  desktopActing: Accessor<boolean>
+  /** Opens native Computer Use setup or revokes active consent on Ditto Desktop. */
+  toggleDesktopComputer: () => Promise<void>
 }
 
 const LiveModeContext = createContext<LiveModeContextValue | null>(null)
@@ -461,12 +564,10 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   }
 
   const [isActive, setIsActive] = createSignal(false)
-  const [liveView, setLiveView] = createSignal<LiveView>("orb")
   const [actionCaption, setActionCaption] = createSignal<string | null>(null)
-  // Every session opens as the orb; presentation never outlives its session.
+  // Action feedback belongs to the call that produced it.
   createEffect(isActive, (active, previous) => {
     if (previous === undefined || active) return
-    setLiveView("orb")
     setActionCaption(null)
   })
   const [mode, setMode] = createSignal<LiveSessionMode>("live")
@@ -494,7 +595,128 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     createSignal<PendingApproval | null>(null)
   const [approvalResolution, setApprovalResolution] =
     createSignal<ApprovalResolution | null>(null)
+  const [callContextSnapshot, setCallContextSnapshot] =
+    createSignal<CallContextSnapshot | null>(null)
+  const shownApprovalCardCounts = new Map<string, number>()
+  let lastSentShownCardKey = ""
+  let shownCardSyncPending = false
+  let approvalReadBackBuffer = ""
+  let approvalReadBackReportedId = ""
   const [isSummarizing, setIsSummarizing] = createSignal(false)
+  const [desktopComputerActive, setDesktopComputerActive] = createSignal(false)
+  const [desktopActing, setDesktopActing] = createSignal(false)
+  let desktopExt: DesktopLiveSessionExtension | null = null
+  let desktopSessionOwned = false
+  let voiceAccess = false
+  let voiceOffer: LiveSocket | null = null
+  let unsubscribeVoice: (() => void) | undefined
+  const offerId = "live-desktop-consent"
+
+  function cancelVoiceOffer() {
+    if (!voiceOffer) return
+    voiceOffer = null
+    toast.dismiss(offerId)
+    if (!desktopSessionOwned)
+      void computerLiveBridge()
+        ?.computerSessionStop?.("offer-closed")
+        .catch(() => {})
+  }
+
+  async function handleVoiceOffer(
+    socket: LiveSocket,
+    accept: boolean,
+    step?: VoiceStep
+  ) {
+    const bridge = computerLiveBridge()
+    if (
+      !bridge ||
+      !step ||
+      !computerLiveAvailable() ||
+      desktopComputerEnabled() ||
+      !sessionEstablished ||
+      mode() !== "live" ||
+      voiceAccess ||
+      !isActive() ||
+      audio.isMuted()
+    )
+      return
+    if (accept && voiceOffer !== socket) return
+    if (!accept) voiceOffer = socket
+    try {
+      const result = await step()
+      if (
+        ws !== socket ||
+        voiceOffer !== socket ||
+        !isActive() ||
+        !computerLiveAvailable() ||
+        audio.isMuted()
+      ) {
+        if (accept && computerLiveValue(result) === true)
+          void bridge.computerSessionStop?.("superseded")
+        return
+      }
+      if (computerLiveValue(result) !== true) {
+        cancelVoiceOffer()
+        toast.info(t(msg("Check Computer Use permissions on this Mac.")))
+        return
+      }
+      if (!accept) {
+        toast.info(
+          t(msg("Allow Ditto to see and control this Mac for this call?")),
+          {
+            id: offerId,
+            duration: 30000,
+            retention: "transient",
+            description: t(
+              msg(
+                "Say “Yeah, enable it” to allow access. Use the Computer Use button to stop."
+              )
+            ),
+          }
+        )
+        return
+      }
+      voiceOffer = null
+      toast.dismiss(offerId)
+      voiceAccess = true
+      desktopSessionOwned = true
+      unsubscribeVoice = bridge.onEvent((event) => {
+        if (
+          voiceAccess &&
+          ((event.type === "computer-enabled" && !event.enabled) ||
+            event.type === "overlay-gone")
+        ) {
+          void switchDesktopComputerMode(false)
+        }
+      })
+      await switchDesktopComputerMode(true)
+    } catch {
+      cancelVoiceOffer()
+      toast.error(t(msg("Couldn't update Computer Use. Try again.")))
+    }
+  }
+
+  function stopDesktopExtension(
+    reason = "Live session ended",
+    stopMainSession = true
+  ): void {
+    cancelVoiceOffer()
+    if (stopMainSession) {
+      voiceAccess = false
+      unsubscribeVoice?.()
+      unsubscribeVoice = undefined
+    }
+    if (desktopExt) {
+      desktopExt.stop(reason)
+      desktopExt = null
+    }
+    setDesktopActing(false)
+    setDesktopComputerActive(false)
+    if (stopMainSession && desktopSessionOwned) {
+      desktopSessionOwned = false
+      void computerLiveBridge()?.computerSessionStop?.(reason)
+    }
+  }
 
   const audio = useLiveModeAudio({
     onPlaybackStart: () => {
@@ -507,6 +729,110 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       }
     },
   })
+
+  function buildLiveAudioSessionState(): LiveAudioSessionState {
+    const currentMode = mode()
+    const currentMuted = audio.isMuted()
+    const currentState = state()
+    let status: string
+    if (currentMuted) {
+      status = "Muted"
+    } else {
+      switch (currentState) {
+        case "speaking":
+          status = "Speaking"
+          break
+        case "tool_calling":
+          status = "Thinking"
+          break
+        case "reconnecting":
+          status = "Reconnecting"
+          break
+        case "connecting":
+          status = "Connecting"
+          break
+        default:
+          status = "Listening"
+          break
+      }
+    }
+    return {
+      title: currentMode === "meeting" ? "Ditto Meeting" : "Ditto Live",
+      status,
+      muted: currentMuted,
+      mode: currentMode,
+    }
+  }
+
+  function handleToggleMute(): void {
+    if (
+      currentConnection?.captureMode === "continuous" &&
+      recoveryAwaitingSpeech &&
+      audio.isMuted()
+    ) {
+      if (providerRecoveryStatus === "reconnecting") {
+        toast.info(
+          t(msg("Reconnecting — you can unmute once the call recovers."))
+        )
+        return
+      }
+      // This explicit gesture arms capture only. It is never an utterance or
+      // a transcription completion, and must precede any new PCM.
+      sendLiveMessage({
+        type: "recovery_input_ready",
+        id: providerRecoveryId,
+      })
+      recoveryAwaitingSpeech = false
+      setRecoveryNeedsUnmute(false)
+    }
+    recoveryAutoMuted = false
+    audio.toggleMute()
+    desktopExt?.setMuted(audio.isMuted())
+  }
+
+  const liveAudioSession = createLiveAudioSession({
+    onToggleMute: () => {
+      if (isActive() && state() !== "resume_unavailable") {
+        handleToggleMute()
+      }
+    },
+    onEndSession: () => {
+      if (isActive()) {
+        stopLiveMode()
+      }
+    },
+    onInterruptionBegan: () => {
+      if (!isActive() || state() === "resume_unavailable") return
+      resetInterruptedPlayback()
+    },
+    onInterruptionEnded: (options) => {
+      if (
+        !isActive() ||
+        state() === "resume_unavailable" ||
+        options?.shouldResume === false
+      ) {
+        return
+      }
+      liveAudioSession.ensureActive()
+      void audio.ensureActive?.()
+      if (state() === "reconnecting" && !ws) {
+        clearReconnectTimer()
+        void connectLiveModeWebSocket(true)
+      }
+    },
+  })
+
+  createEffect(
+    () => ({
+      active: isActive(),
+      sessionState: buildLiveAudioSessionState(),
+      unavailable: state() === "resume_unavailable",
+    }),
+    ({ active, sessionState, unavailable }) => {
+      if (!active || unavailable) return
+      liveAudioSession.update(sessionState)
+    }
+  )
 
   let lastApprovalFeedback:
     | { id: string; status: ApprovalResolutionStatus }
@@ -588,6 +914,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   // Request text by task id, kept apart from the short visible list so a
   // task that scrolled out of it still shows its request on a later update.
   const delegatedTaskText = new Map<string, string>()
+  const warnedUnknownFrames = new Set<string>()
   let unqueuedHandOffs = 0
   const dismissDelegatedTaskToasts = () => {
     for (const id of openTaskToasts) toast.dismiss(id)
@@ -653,8 +980,9 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   }
   onCleanup(dismissDelegatedTaskToasts)
 
-  let ws: WebSocket | null = null
+  let ws: LiveSocket | null = null
   let wakeLock: WakeLockSentinel | null = null
+  let nativeAppStateListener: PluginListenerHandle | null = null
   let sessionStartedAt = 0
   let startupGeneration = 0
   let activeStartup: number | null = null
@@ -685,16 +1013,15 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   // Polling timer for summary generation detection
   let summaryPollTimer: ReturnType<typeof setInterval> | null = null
   let summaryPollTimeout: ReturnType<typeof setTimeout> | null = null
-  const endingSockets = new Map<WebSocket, ReturnType<typeof setTimeout>>()
+  const endingSockets = new Map<LiveSocket, ReturnType<typeof setTimeout>>()
 
   // Voice orchestration (lib/liveClientActions.ts): `client_action` frames run
   // against the app through the in-router bridge, and `client_context` keeps
   // the server's view of the route and active agent current. Context only goes
   // to a socket whose session has started.
-  let contextSocket: WebSocket | null = null
+  let contextSocket: LiveSocket | null = null
   const clientActions = createLiveClientActions({
     driver: liveActionDriver,
-    setLiveView: () => setLiveView,
     sessionReady: () =>
       !!ws && ws === contextSocket && ws.readyState === WebSocket.OPEN,
     sendContext: (message) => ws?.send(JSON.stringify(message)),
@@ -829,7 +1156,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     return false
   }
 
-  function flushPendingClientMessages(socket: WebSocket): void {
+  function flushPendingClientMessages(socket: LiveSocket): void {
     for (const message of pendingClientMessages) {
       socket.send(JSON.stringify(message))
       if (
@@ -998,37 +1325,114 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         return
       }
 
+      const desktopBridge = computerLiveBridge()
+      const wantDesktopComputer =
+        config.mode === "live" &&
+        !!desktopBridge &&
+        computerLiveAvailable() &&
+        (desktopComputerEnabled() || voiceAccess)
+      let attachDesktopComputer = false
+      if (wantDesktopComputer && desktopBridge.computerSessionStart) {
+        try {
+          const started = await desktopBridge.computerSessionStart()
+          if (generation !== connectionGeneration || !isActive()) {
+            if (computerLiveValue(started) === true) {
+              void desktopBridge.computerSessionStop?.("superseded")
+            }
+            return
+          }
+          attachDesktopComputer = computerLiveValue(started) === true
+          if (attachDesktopComputer) {
+            desktopSessionOwned = true
+          }
+        } catch {
+          attachDesktopComputer = false
+        }
+      }
+
       const wsParams = new URLSearchParams({
         token,
         session_id: config.threadId,
+        // A WebSocket upgrade cannot carry the X-Device-ID / X-App-Version /
+        // X-Platform headers every other request sends, so Live Mode feedback
+        // reached the team without them.
+        device_id: getDeviceID(),
+        app_version: APP_VERSION,
+        platform: getPlatformString(),
+        client_caps:
+          config.mode === "live" &&
+          desktopBridge?.openVoiceSocket &&
+          computerLiveAvailable() &&
+          !wantDesktopComputer
+            ? "delegated_task,desktop_offer"
+            : "delegated_task",
       })
       if (config.mode === "meeting") {
         wsParams.set("mode", "meeting")
       }
+      if (attachDesktopComputer) {
+        wsParams.set("client", "ditto-desktop")
+      }
       if (config.captureMode === "client_vad") {
         wsParams.set("activity_detection", "client_vad")
+      }
+      // The user's languages, primary first, so unclear speech is not heard
+      // as another language and answered in it (FB-106).
+      const speechLanguages = getSpeechLanguages()
+      if (speechLanguages.length > 0) {
+        wsParams.set("languages", speechLanguages.join(","))
       }
       if (isReconnect && resumeToken) {
         wsParams.set("resume_token", resumeToken)
       }
       const wsUrl = `${config.wsBase}/api/v2/realtime/ws?${wsParams.toString()}`
-      let socket: WebSocket
+      let socket: LiveSocket
       try {
-        socket = new WebSocket(wsUrl)
+        socket = openLiveSocket(
+          wsUrl,
+          wsParams.get("client_caps")?.includes("desktop_offer")
+            ? desktopBridge?.openVoiceSocket
+            : undefined
+        )
       } catch {
+        stopDesktopExtension("Socket failed to open", true)
         if (generation === connectionGeneration && isActive()) {
           scheduleLiveModeReconnect()
         }
         return
       }
       ws = socket
+      if (attachDesktopComputer && desktopBridge) {
+        stopDesktopExtension("Socket replaced", false)
+        desktopExt = createDesktopLiveSessionExtension({
+          bridge: desktopBridge,
+          send: (message) => {
+            if (ws === socket && socket.readyState === WebSocket.OPEN) {
+              socket.send(JSON.stringify(message))
+            }
+          },
+          isOpen: () =>
+            ws === socket &&
+            socket.readyState === WebSocket.OPEN &&
+            sessionEstablished,
+          bufferedAmount: () => (ws === socket ? socket.bufferedAmount : 0),
+          onActingChange: (acting) => {
+            if (ws === socket) setDesktopActing(acting)
+          },
+        })
+        desktopExt.setMuted(audio.isMuted())
+        setDesktopComputerActive(true)
+      } else {
+        stopDesktopExtension("computer-disabled", true)
+      }
 
       socket.onopen = () => {
         if (ws !== socket) return
         clearReconnectTimer()
       }
 
-      socket.onmessage = (event) => handleMessage(event, socket, isReconnect)
+      socket.onmessage = (event, step) =>
+        handleMessage(event, socket, isReconnect, step)
 
       socket.onerror = () => {
         // Browsers normally follow this with onclose, where we can distinguish
@@ -1037,6 +1441,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
       socket.onclose = (event) => {
         if (ws !== socket || !isActive()) return
+        stopDesktopExtension("Socket closed", false)
         track("Live Mode Disconnected", {
           closeCode: event.code,
           resumeReady,
@@ -1109,6 +1514,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   }
 
   function markResumeUnavailable(message: string): void {
+    stopDesktopExtension("resume_unavailable", true)
     clearReconnectTimer()
     connectionGeneration += 1
     if (ws) {
@@ -1123,6 +1529,16 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     camera.stopCamera()
     audio.stopCapture()
     audio.flushPlayback()
+    void liveAudioSession.stop()
+    removeNativeAppStateListener()
+    // A call that cannot resume must not keep the screen on: drop the held
+    // lock and orphan any in-flight request (acquireWakeLock releases a lock
+    // whose request is no longer current).
+    wakeLockRequest = null
+    if (wakeLock) {
+      wakeLock.release().catch(() => {})
+      wakeLock = null
+    }
     setRecoveryNeedsInput(false)
     setRecoveryNeedsUnmute(false)
     setCallControlNotice(false)
@@ -1133,8 +1549,9 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
   function handleMessage(
     event: MessageEvent,
-    socket: WebSocket,
-    isReconnect: boolean
+    socket: LiveSocket,
+    isReconnect: boolean,
+    step?: VoiceStep
   ) {
     if (ws !== socket) return
     let data: Record<string, unknown>
@@ -1148,6 +1565,15 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     const type = data.type as string
 
     switch (type) {
+      case "desktop_offer":
+        void handleVoiceOffer(socket, false, step)
+        break
+      case "desktop_offer_closed":
+        cancelVoiceOffer()
+        break
+      case "desktop_offer_accepted":
+        void handleVoiceOffer(socket, true, step)
+        break
       case "session_started": {
         if (isReconnect && resumeToken && data.resumed !== true) {
           markResumeUnavailable(
@@ -1221,6 +1647,28 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         reconnectAttempts = 0
         contextSocket = socket
         clientActions.sessionStarted()
+        if (
+          mode() !== "meeting" &&
+          (shownApprovalCardCounts.size > 0 ||
+            shownCardSyncPending ||
+            lastSentShownCardKey !== "")
+        ) {
+          syncShownApprovalCards(true)
+        }
+        if (voiceAccess) {
+          const capabilities = data.desktopComputer as
+            | { tools?: unknown }
+            | undefined
+          if (
+            !Array.isArray(capabilities?.tools) ||
+            !capabilities.tools.length
+          ) {
+            void switchDesktopComputerMode(false)
+            break
+          }
+          toast.info(t(msg("Computer Use enabled for this call")))
+        }
+        desktopExt?.start()
         if (isReconnect) {
           track(
             currentConnection?.mode === "meeting"
@@ -1303,6 +1751,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         break
 
       case "audio":
+        desktopExt?.noteActivity()
         if (
           providerRecoveryStatus === "reconnecting" ||
           (providerRecoveryStatus === "input_required" && !recoveryNewInputSent)
@@ -1331,6 +1780,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         break
 
       case "transcript": {
+        desktopExt?.noteActivity()
         const role = data.role as "user" | "assistant"
         const text = data.text as string
         if (mode() === "meeting" && role === "assistant") break
@@ -1354,6 +1804,39 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
             ...prev,
             { role, text, timestamp: Date.now() },
           ])
+          if (role === "user") {
+            // Reset the read-back accumulator on each user turn so read-back
+            // must come from a single assistant read-back response rather than
+            // words pieced together across unrelated earlier turns.
+            approvalReadBackBuffer = ""
+          }
+          if (role === "assistant" && typeof text === "string") {
+            const currentApproval = pendingApproval()
+            if (
+              currentApproval &&
+              canApproveByVoice(currentApproval) &&
+              currentApproval.approvalAction?.trim() &&
+              currentApproval.approvalTarget?.trim() &&
+              approvalReadBackReportedId !== currentApproval.id
+            ) {
+              approvalReadBackBuffer = `${approvalReadBackBuffer} ${text}`
+              if (
+                matchesApprovalReadBack(
+                  approvalReadBackBuffer,
+                  currentApproval.approvalAction,
+                  currentApproval.approvalTarget
+                )
+              ) {
+                approvalReadBackBuffer = ""
+                approvalReadBackReportedId = currentApproval.id
+                reportApprovalReadBack(
+                  currentApproval.id,
+                  currentApproval.approvalAction,
+                  currentApproval.approvalTarget
+                )
+              }
+            }
+          }
           if (state() === "tool_calling") {
             resetToolResultGraceTimer()
             setState("listening")
@@ -1370,6 +1853,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
       case "tool_call":
         if (mode() === "meeting") break
+        desktopExt?.noteActivity()
         resetToolResultGraceTimer()
         setActiveToolCall({
           id: (data.id as string) ?? "",
@@ -1392,15 +1876,36 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         // show the Approve/Decline card. The call stays parked server-side
         // until the user responds or it times out as a denial.
         setApprovalResolution(null)
+        approvalReadBackBuffer = ""
+        approvalReadBackReportedId = ""
         setPendingApproval({
           id: (data.id as string) ?? "",
           name: (data.name as string) ?? "tool",
           args: (data.args as Record<string, unknown>) ?? {},
-          // Only the server's top-level field marks a delegated card.
+          // Only the server's top-level fields set delegated / tap-only / read-back metadata.
           ...(data.delegated === true ? { delegated: true } : {}),
+          ...(data.tapOnly === true ? { tapOnly: true } : {}),
+          ...(typeof data.tapOnlyReason === "string" && data.tapOnlyReason
+            ? { tapOnlyReason: data.tapOnlyReason }
+            : {}),
+          ...(typeof data.approvalAction === "string" && data.approvalAction
+            ? { approvalAction: data.approvalAction }
+            : {}),
+          ...(typeof data.approvalTarget === "string" && data.approvalTarget
+            ? { approvalTarget: data.approvalTarget }
+            : {}),
         })
         break
 
+      case "call_context_snapshot": {
+        if (mode() === "meeting") break
+        if (data.snapshot && typeof data.snapshot === "object") {
+          setCallContextSnapshot(data.snapshot as CallContextSnapshot)
+        }
+        break
+      }
+
+      case "voice_main_task":
       case "delegated_task": {
         if (mode() === "meeting") break
         const status = data.status as DelegatedTaskStatus
@@ -1449,6 +1954,14 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
       case "user_approval_resolved": {
         const id = (data.id as string) ?? ""
+        approvalReadBackBuffer = ""
+        if (
+          id &&
+          data.status !== "not_recorded" &&
+          approvalReadBackReportedId === id
+        ) {
+          approvalReadBackReportedId = ""
+        }
         if (id && data.status === "not_recorded") {
           // The answer did not land; nothing changed and the card is still
           // open on the server. Show it again rather than a final failure.
@@ -1456,13 +1969,26 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
             (pendingApproval()?.id === id ? pendingApproval() : null) ??
             (approvalResolution()?.id === id ? approvalResolution() : null)
           if (card) {
-            const { id: cardId, name, args, delegated } = card
+            const {
+              id: cardId,
+              name,
+              args,
+              delegated,
+              tapOnly,
+              tapOnlyReason,
+              approvalAction,
+              approvalTarget,
+            } = card
             setApprovalResolution(null)
             setPendingApproval({
               id: cardId,
               name,
               args,
               ...(delegated ? { delegated: true } : {}),
+              ...(tapOnly ? { tapOnly: true } : {}),
+              ...(tapOnlyReason ? { tapOnlyReason } : {}),
+              ...(approvalAction ? { approvalAction } : {}),
+              ...(approvalTarget ? { approvalTarget } : {}),
             })
           }
           // Its own toast id: clearing the resolution above dismisses the
@@ -1492,6 +2018,16 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
           name: current?.name ?? (data.name as string) ?? "tool",
           args: current?.args ?? {},
           ...(current?.delegated ? { delegated: true } : {}),
+          ...(current?.tapOnly ? { tapOnly: true } : {}),
+          ...(current?.tapOnlyReason
+            ? { tapOnlyReason: current.tapOnlyReason }
+            : {}),
+          ...(current?.approvalAction
+            ? { approvalAction: current.approvalAction }
+            : {}),
+          ...(current?.approvalTarget
+            ? { approvalTarget: current.approvalTarget }
+            : {}),
           status,
         })
         break
@@ -1521,10 +2057,46 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       }
 
       case "interrupt":
+        desktopExt?.cancelQueued("The user interrupted before this action ran.")
         resetToolResultGraceTimer()
         audio.flushPlayback()
         resetSilenceTimer()
         setState("listening")
+        break
+
+      case "client_tool_call":
+        if (mode() === "meeting") break
+        desktopExt?.noteActivity()
+        if (desktopExt) {
+          desktopExt.handleToolCall(data)
+        } else if (
+          typeof data.id === "string" &&
+          data.id &&
+          ws === socket &&
+          socket.readyState === WebSocket.OPEN
+        ) {
+          socket.send(
+            JSON.stringify({
+              type: "client_tool_result",
+              id: data.id,
+              ok: false,
+              error: "Desktop Computer Use is not active.",
+            })
+          )
+        }
+        break
+
+      case "client_tool_cancel":
+        desktopExt?.cancelTools(data.ids)
+        break
+
+      case "chat.emote":
+      case "emote":
+        applyChatEmoteEvent(
+          callThreadId() ?? "main",
+          callGraph()?.kgID ?? "",
+          data
+        )
         break
 
       case "error": {
@@ -1533,6 +2105,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       }
 
       case "client_action":
+        desktopExt?.noteActivity()
         // Results go only to the socket that asked; the server times out
         // actions whose socket dropped.
         clientActions.handle(data, (result) => {
@@ -1541,8 +2114,20 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         })
         break
 
-      default:
+      default: {
+        const frameType = typeof data.type === "string" ? data.type : "missing"
+        if (
+          !warnedUnknownFrames.has(frameType) &&
+          warnedUnknownFrames.size < 20
+        ) {
+          warnedUnknownFrames.add(frameType)
+          console.warn("[LiveMode] Ignored unknown server frame type", {
+            type: frameType,
+            appVersion: APP_VERSION,
+          })
+        }
         break
+      }
     }
   }
 
@@ -1639,6 +2224,10 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       reconnectAttempts = 0
       connectionGeneration += 1
 
+      // Prime web audio keepalive early in the start gesture before async
+      // setup awaits can consume user activation on mobile browsers.
+      liveAudioSession.prime()
+
       await acquireWakeLock(generation)
       if (!isCurrentStart()) return
 
@@ -1721,6 +2310,12 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
       if (!isCurrentStart()) return
 
+      // Unlock playback AudioContext before the screen can turn off and start
+      // the OS/browser background audio session (after mic permission is
+      // granted so Android's microphone foreground service satisfies API 34+).
+      audio.preparePlayback?.()
+      void liveAudioSession.start(buildLiveAudioSessionState())
+
       // Build WebSocket URL with the call thread's session ID so the backend
       // persists the voice-session memory to the agent that was called.
       // Reconnects reuse currentConnection, so navigation never rebinds it.
@@ -1734,10 +2329,14 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       await connectLiveModeWebSocket(false, token)
       if (!isCurrentStart()) return
 
-      // Re-acquire wake lock when screen turns back on (browser releases it on screen lock)
+      // Keep audio alive across screen-off / screen-on transitions and
+      // re-acquire the screen wake lock when the page becomes visible again.
       document.addEventListener("visibilitychange", handleVisibilityChange)
+      window.addEventListener("pageshow", handleLifecycleResume)
+      window.addEventListener("focus", handleLifecycleResume)
       window.addEventListener("online", handleOnline)
       window.addEventListener("offline", handleOffline)
+      installNativeAppStateListener(generation)
     } catch (err) {
       if (!isCurrentStart()) return
       console.error("[LiveMode] Startup failed", err)
@@ -1754,13 +2353,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   }
 
   async function startLiveMode(): Promise<void> {
-    // Ditto Desktop with `desktop_live_mode`: Live runs in the native aura,
-    // which sees the screen and can use the computer once consented. Meeting
-    // mode keeps the in-app session.
-    if (desktopLiveRouted()) {
-      await toggleDesktopLive(computerLiveBridge())
-      return
-    }
+    // Live is the in-app session everywhere, Ditto Desktop included. The
+    // desktop's Computer Use Live is started from the account menu.
     flush()
     return startSession("live")
   }
@@ -1807,7 +2401,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     }
   }
 
-  function closeEndingSocket(socket: WebSocket): void {
+  function closeEndingSocket(socket: LiveSocket): void {
     const timer = endingSockets.get(socket)
     if (timer === undefined) return
     clearTimeout(timer)
@@ -1864,7 +2458,13 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     wakeLockRequest = request
     try {
       const lock = await navigator.wakeLock.request("screen")
-      if (providerDisposed || startupGeneration !== generation || !isActive()) {
+      if (
+        providerDisposed ||
+        startupGeneration !== generation ||
+        wakeLockRequest !== request ||
+        !isActive() ||
+        state() === "resume_unavailable"
+      ) {
         await lock.release().catch(() => {})
         return
       }
@@ -1879,8 +2479,72 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     }
   }
 
+  function installNativeAppStateListener(generation: number): void {
+    if (!isNativePlatform() || state() === "resume_unavailable") return
+    removeNativeAppStateListener()
+    void CapacitorApp.addListener(
+      "appStateChange",
+      ({ isActive: appActive }) => {
+        if (
+          providerDisposed ||
+          startupGeneration !== generation ||
+          !isActive() ||
+          state() === "resume_unavailable"
+        ) {
+          return
+        }
+        liveAudioSession.ensureActive()
+        void audio.ensureActive?.()
+        if (appActive && state() === "reconnecting" && !ws) {
+          clearReconnectTimer()
+          void connectLiveModeWebSocket(true)
+        }
+      }
+    )
+      .then((handle) => {
+        if (
+          providerDisposed ||
+          startupGeneration !== generation ||
+          !isActive() ||
+          state() === "resume_unavailable"
+        ) {
+          void handle.remove().catch(() => {})
+          return
+        }
+        nativeAppStateListener = handle
+      })
+      .catch(() => {
+        // Non-fatal if native App plugin is unavailable.
+      })
+  }
+
+  function removeNativeAppStateListener(): void {
+    const handle = nativeAppStateListener
+    nativeAppStateListener = null
+    if (handle) {
+      void handle.remove().catch(() => {})
+    }
+  }
+
+  function handleLifecycleResume(): void {
+    if (!isActive() || state() === "resume_unavailable") return
+    liveAudioSession.ensureActive()
+    void audio.ensureActive?.()
+  }
+
   async function handleVisibilityChange() {
-    if (document.visibilityState === "visible" && isActive()) {
+    if (!isActive()) return
+    if (state() !== "resume_unavailable") {
+      // Run on both hidden (screen turned off) and visible (screen turned back
+      // on) so any AudioContext or keepalive element the browser suspended on
+      // lock is resumed immediately.
+      liveAudioSession.ensureActive()
+      void audio.ensureActive?.()
+    }
+    if (
+      document.visibilityState === "visible" &&
+      state() !== "resume_unavailable"
+    ) {
       if (state() === "reconnecting" && !ws) {
         clearReconnectTimer()
         void connectLiveModeWebSocket(true)
@@ -1917,6 +2581,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   }
 
   function cleanupSession(options: { preserveSocket?: boolean } = {}) {
+    stopDesktopExtension("Live session ended", true)
     clientActions.sessionEnded()
     startupGeneration += 1
     activeStartup = null
@@ -1952,7 +2617,11 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     if (recoveryAutoMuted && audio.isMuted()) audio.toggleMute()
     recoveryAutoMuted = false
     audio.flushPlayback()
+    void liveAudioSession.stop()
+    removeNativeAppStateListener()
     document.removeEventListener("visibilitychange", handleVisibilityChange)
+    window.removeEventListener("pageshow", handleLifecycleResume)
+    window.removeEventListener("focus", handleLifecycleResume)
     window.removeEventListener("online", handleOnline)
     window.removeEventListener("offline", handleOffline)
 
@@ -1992,8 +2661,15 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     setActiveToolCall(null)
     setPendingApproval(null)
     setApprovalResolution(null)
+    setCallContextSnapshot(null)
+    shownApprovalCardCounts.clear()
+    lastSentShownCardKey = ""
+    shownCardSyncPending = false
+    approvalReadBackBuffer = ""
+    approvalReadBackReportedId = ""
     setDelegatedTasks([])
     delegatedTaskText.clear()
+    warnedUnknownFrames.clear()
     dismissDelegatedTaskToasts()
     sessionStartedAt = 0
     currentConnection = undefined
@@ -2112,6 +2788,54 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     clearSummarizing()
   })
 
+  function syncShownApprovalCards(force = false) {
+    if (!isActive() || mode() !== "live") return
+    const ids = Array.from(shownApprovalCardCounts.keys()).sort()
+    const key = ids.join(",")
+    if (!force && !shownCardSyncPending && key === lastSentShownCardKey) return
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: "shown_approval_cards", cardIds: ids }))
+      lastSentShownCardKey = key
+      shownCardSyncPending = false
+      return
+    }
+    shownCardSyncPending = true
+  }
+
+  function reportShownApprovalCard(cardId: string, shown: boolean) {
+    const id = cardId.trim()
+    if (!id) return
+    const current = shownApprovalCardCounts.get(id) ?? 0
+    if (shown) {
+      shownApprovalCardCounts.set(id, current + 1)
+    } else if (current <= 1) {
+      shownApprovalCardCounts.delete(id)
+    } else {
+      shownApprovalCardCounts.set(id, current - 1)
+    }
+    syncShownApprovalCards(false)
+  }
+
+  function reportApprovalReadBack(
+    cardId: string,
+    action: string,
+    target: string
+  ) {
+    const id = cardId.trim()
+    if (!id || !isActive() || mode() !== "live") return
+    sendLiveMessage({
+      type: "approval_read_back",
+      id,
+      action,
+      target,
+    })
+  }
+
+  function refreshCallContext() {
+    if (!isActive() || mode() !== "live") return
+    sendLiveMessage({ type: "refresh_context" })
+  }
+
   // Sends the user's tap on the approval card back to the backend, which
   // resolves the parked tool call. Replace the actionable card with an
   // in-flight indicator immediately; only the backend resolution can mark it
@@ -2131,8 +2855,103 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     })
     track("Live Mode User Approval", {
       action: approved ? "approve" : "decline",
-      tool: approval.name,
     })
+  }
+
+  async function switchDesktopComputerMode(enabled: boolean): Promise<void> {
+    if (
+      providerDisposed ||
+      !isActive() ||
+      mode() !== "live" ||
+      !currentConnection ||
+      state() === "resume_unavailable"
+    ) {
+      return
+    }
+    // Reconnect with a fresh WS session (no resume_token) on the same
+    // callThreadId/callGraph so Gemini adds or drops desktop tool declarations
+    // while keeping the call timer, transcripts, audio, and floating Pixel.
+    stopDesktopExtension(
+      enabled ? "computer-upgrade" : "computer-disabled",
+      !(enabled && voiceAccess)
+    )
+    clearReconnectTimer()
+    resetInterruptedPlayback()
+    connectionGeneration += 1
+    connectingGeneration = null
+    resumeToken = ""
+    resumeReady = false
+    sessionEstablished = false
+    reconnectAttempts = 0
+    if (ws) {
+      const previous = ws
+      ws = null
+      previous.onopen = null
+      previous.onmessage = null
+      previous.onerror = null
+      previous.onclose = null
+      if (
+        previous.readyState === WebSocket.OPEN ||
+        previous.readyState === WebSocket.CONNECTING
+      ) {
+        try {
+          previous.send(JSON.stringify({ type: "stop_session" }))
+        } catch {
+          // Socket may still be connecting; closing is sufficient.
+        }
+        previous.close()
+      }
+    }
+    setState("reconnecting")
+    if (!voiceAccess)
+      toast.info(
+        enabled
+          ? t(msg("Computer Use enabled for this call"))
+          : t(msg("Computer Use turned off — continuing voice call"))
+      )
+    await connectLiveModeWebSocket(false)
+  }
+
+  createEffect(
+    () => ({
+      active: isActive(),
+      liveMode: mode() === "live",
+      available: computerLiveAvailable(),
+      enabled: desktopComputerEnabled(),
+      connectionState: state(),
+    }),
+    ({ active, liveMode, available, enabled, connectionState }, prev) => {
+      if (!active || !liveMode || !prev || !prev.active) return
+      const want = available && (enabled || voiceAccess)
+      const currentActive = untrack(desktopComputerActive)
+      if (want === currentActive) return
+      if (
+        connectionState === "connecting" ||
+        connectionState === "reconnecting" ||
+        connectionState === "resume_unavailable"
+      )
+        return
+      queueMicrotask(() => {
+        void switchDesktopComputerMode(want)
+      })
+    }
+  )
+
+  async function toggleDesktopComputer(): Promise<void> {
+    const bridge = computerLiveBridge()
+    if (!bridge || !computerLiveAvailable()) return
+    try {
+      if (voiceAccess) return await switchDesktopComputerMode(false)
+      cancelVoiceOffer()
+      const result = desktopComputerEnabled()
+        ? await bridge.revoke()
+        : await bridge.openSetup()
+      if (!result.ok) {
+        toast.error(t(msg("Couldn't update Computer Use. Try again.")))
+      }
+    } catch {
+      toast.error(t(msg("Couldn't update Computer Use. Try again.")))
+    }
   }
 
   const value: LiveModeContextValue = {
@@ -2149,6 +2968,10 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     pendingApproval,
     approvalResolution,
     delegatedTasks,
+    callContextSnapshot,
+    refreshCallContext,
+    reportShownApprovalCard,
+    reportApprovalReadBack,
     respondToApproval,
     amplitude: audio.amplitude,
     speechAmplitude: audio.playbackAmplitude,
@@ -2160,30 +2983,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     stopLiveMode,
     sendText,
     isMuted: audio.isMuted,
-    toggleMute: () => {
-      if (
-        currentConnection?.captureMode === "continuous" &&
-        recoveryAwaitingSpeech &&
-        audio.isMuted()
-      ) {
-        if (providerRecoveryStatus === "reconnecting") {
-          toast.info(
-            t(msg("Reconnecting — you can unmute once the call recovers."))
-          )
-          return
-        }
-        // This explicit gesture arms capture only. It is never an utterance or
-        // a transcription completion, and must precede any new PCM.
-        sendLiveMessage({
-          type: "recovery_input_ready",
-          id: providerRecoveryId,
-        })
-        recoveryAwaitingSpeech = false
-        setRecoveryNeedsUnmute(false)
-      }
-      recoveryAutoMuted = false
-      audio.toggleMute()
-    },
+    toggleMute: handleToggleMute,
     cameraOn: camera.cameraOn,
     cameraBusy: camera.cameraBusy,
     cameraAvailable,
@@ -2193,13 +2993,17 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     flipCamera,
     toggleCamera,
     getVideoElement: camera.getVideoElement,
-    liveView,
-    setLiveView,
     callThreadId,
     callGraph,
     callStartedAt,
     actionCaption,
     setActionCaption,
+    desktopAvailable: computerLiveAvailable,
+    desktopComputerEnabled: () =>
+      desktopComputerEnabled() || desktopComputerActive(),
+    desktopComputerActive,
+    desktopActing,
+    toggleDesktopComputer,
   }
 
   return <LiveModeContext value={value}>{props.children}</LiveModeContext>

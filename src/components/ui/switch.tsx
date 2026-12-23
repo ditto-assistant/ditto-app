@@ -10,6 +10,7 @@ const Switch: Component<{
   disabled?: boolean
   class?: string
   "aria-label"?: string
+  "aria-describedby"?: string
   children?: JSX.Element
 }> = (props) => {
   // Kobalte focuses its absolutely positioned hidden input after a click.
@@ -35,6 +36,7 @@ const Switch: Component<{
           inputRef = element
         }}
         aria-label={props["aria-label"]}
+        aria-describedby={props["aria-describedby"]}
       />
       {/* The OFF state is the base class list, not a `data-[unchecked]:`
           variant: Kobalte only stamps `data-checked`, so every off-state

@@ -1,4 +1,5 @@
 import { Component, createMemo, For, Show, untrack } from "solid-js"
+import { CirclePause } from "lucide-solid"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { NextStepsList } from "@/components/recipes/NextSteps"
 import {
@@ -9,9 +10,11 @@ import {
   isFirstCompletedRun,
   outputToMarkdown,
   reconnectTarget,
+  runDecision,
   runFailure,
   type SavedFile,
   selectResultStep,
+  stepNumber,
   stoppedAtLine,
 } from "@/components/recipes/runPresentation"
 import {
@@ -21,20 +24,32 @@ import {
   Loader2,
 } from "@/components/shell/AppIcons"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
-import { foundNothing, pendingQuestion } from "@/api/recipes"
+import {
+  foundNothing,
+  pendingQuestion,
+  type RecipeStepRun,
+} from "@/api/recipes"
 import {
   useAnswerRecipeRun,
+  useRecipe,
   useRecipeRunDetail,
   useRecipeRuns,
 } from "@/hooks/useRecipes"
 import { ReconnectAppAction } from "./ReconnectAppAction"
 import { RunUnavailable } from "./RunUnavailable"
 import { RunQuestionForm } from "./RunQuestionForm"
+import { RunQuestionReceipt } from "./RunQuestionReceipt"
+import {
+  matchesWorkflowQuestion,
+  type WorkflowQuestionDelivery,
+} from "@/lib/workflowQuestion"
 import { insetBox, SecondaryAction, textActionLook } from "./WorkflowActions"
 import { openWorkflowTarget } from "./workflowNavigation"
-import { T, useT } from "@/i18n"
+import AgentProgressLine from "@/components/chat-message/AgentProgressLine"
+import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
+import { DittoHTTPError } from "@/types/errors"
 
 // Long enough to read the gist in chat; the run page has the rest.
 const PREVIEW_CHARS = 900
@@ -47,13 +62,30 @@ const PREVIEW_CHARS = 900
 export const InlineRunStatus: Component<{
   recipeId: string
   runId: string
+  // A delivered question owns only its own step. The original chat-started
+  // card follows the whole run, including each subsequent question.
+  delivery?: WorkflowQuestionDelivery
 }> = (props) => {
   const t = useT()
   const run = useRecipeRunDetail(() => props.runId)
-  const data = () => {
+  const detail = () => {
     void props.runId
     return untrackedQueryData(run)
   }
+  const data = createMemo(() => {
+    const r = detail()
+    if (
+      run.isError &&
+      run.error instanceof DittoHTTPError &&
+      [401, 403, 404].includes(run.error.status)
+    )
+      return
+    if (r?.id && r.id !== props.runId) return
+    if (r?.recipeId && r.recipeId !== props.recipeId) return
+    if (r && props.delivery && !matchesWorkflowQuestion(props.delivery, r))
+      return
+    return r
+  })
   const status = () => data()?.status
   const active = () => !status() || ACTIVE_RUN_STATUSES.has(status()!)
   const steps = () => data()?.stepRuns ?? []
@@ -61,6 +93,10 @@ export const InlineRunStatus: Component<{
     steps().find(
       (s) => s.status === "running" || s.status === "awaiting_approval"
     )
+  const running = () =>
+    status() === "running" &&
+    !pendingQuestion(data()) &&
+    (!current() || current()?.status === "running")
   const saved = createMemo(() =>
     findSavedFiles(steps(), data()?.actions ?? [], data()?.events ?? [])
   )
@@ -71,7 +107,8 @@ export const InlineRunStatus: Component<{
   )
   const result = createMemo(() => {
     const step = selectResultStep(steps(), saved().length > 0)
-    const md = step ? outputToMarkdown(step.output) : ""
+    // An ask step is already shown as a receipt, never as markdown.
+    const md = step && step.kind !== "ask" ? outputToMarkdown(step.output) : ""
     return md.length > PREVIEW_CHARS ? md.slice(0, PREVIEW_CHARS) + "…" : md
   })
   const open = () =>
@@ -79,12 +116,55 @@ export const InlineRunStatus: Component<{
   // A question the run is stopped on is asked right here, so answering never
   // leaves the conversation. Keyed by its step run below: a poll does not
   // reset what the person has typed, and a later question starts clean.
-  const question = createMemo(() => pendingQuestion(data()))
+  const question = createMemo(() => {
+    const q = pendingQuestion(data())
+    return !props.delivery || props.delivery.stepRunId === q?.stepRun.id
+      ? q
+      : undefined
+  })
+  const continuedAutomatically = (id: string) =>
+    !!data()?.events?.some(
+      (event) => event.stepRunId === id && event.type === "question_unanswered"
+    )
+  const answers = createMemo(() =>
+    steps().filter(
+      (step) =>
+        step.kind === "ask" &&
+        step.output != null &&
+        (step.status === "completed" ||
+          step.status === "awaiting_input" ||
+          (step.status === "skipped" && continuedAutomatically(step.id))) &&
+        (!props.delivery || step.id === props.delivery.stepRunId)
+    )
+  )
+  // If the run asks again, only its latest card should carry the live
+  // status, result and next steps. Prior cards keep just their own receipt.
+  const earlierQuestion = createMemo(() => {
+    if (!props.delivery || !data()) return false
+    const latest = steps().findLast(
+      (s) => s.kind === "ask" && s.status !== "skipped"
+    )
+    return latest && latest.id !== props.delivery.stepRunId
+  })
+  const hideHeader = () => !!(detail() && !data()) || !!earlierQuestion()
   const answer = useAnswerRecipeRun()
+  // What its decision step did, when that is why the run looks as it does:
+  // no usable answer, or an answer that nothing needed doing. Said in place
+  // of "found nothing", which would send the person off to fix a workflow
+  // that worked.
+  const decision = createMemo(() => {
+    const r = data()
+    return r ? runDecision(r, steps()) : null
+  })
+  // A "No" may legitimately skip everything left in a run. Don't ask the
+  // person to fix a workflow that finished right after their answer.
+  const finishedAfterAnswer = () =>
+    answers().length > 0 &&
+    steps().findLast((s) => s.status !== "skipped")?.kind === "ask"
   // Completed, but with nothing to show: said so, never "Done".
   const empty = () => {
     const r = data()
-    return !!r && foundNothing(r)
+    return !!r && foundNothing(r) && !decision()
   }
   // Only an empty run asks whether it was the first: a first run with
   // nothing to show reads as a fault ("Fix it"), a later one as a quiet week.
@@ -92,6 +172,7 @@ export const InlineRunStatus: Component<{
   const quietEmpty = () => {
     const r = data()
     if (!r || !empty()) return false
+    if (finishedAfterAnswer()) return true
     const first = isFirstCompletedRun(
       r,
       history.isSuccess ? history.data?.runs : undefined
@@ -125,7 +206,17 @@ export const InlineRunStatus: Component<{
   const openWorkflow = () => openWorkflowTarget({ recipeId: props.recipeId })
 
   return (
-    <div class={cn("mt-3", insetBox)} aria-live="polite">
+    <div
+      class={cn(
+        "mt-3 min-w-0 [overflow-wrap:anywhere]",
+        !running() && insetBox
+      )}
+      aria-live="polite"
+      data-workflow-run-id={props.runId}
+      data-workflow-step-run-id={
+        props.delivery?.stepRunId ?? question()?.stepRun.id
+      }
+    >
       <Show
         when={!unavailable()}
         fallback={
@@ -141,10 +232,28 @@ export const InlineRunStatus: Component<{
           </RunUnavailable>
         }
       >
-        <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+        <Show when={detail() && !data()}>
+          <T>This question is no longer available.</T>
+        </Show>
+        <Show when={running()}>
+          <LiveWorkflowProgress
+            recipeId={props.recipeId}
+            steps={steps()}
+            at={run.dataUpdatedAt}
+          />
+        </Show>
+        <div
+          class={[
+            "flex-wrap items-center justify-between gap-x-2 gap-y-1",
+            { flex: !hideHeader(), "mt-2": running() },
+          ]}
+          hidden={hideHeader()}
+        >
           <span
+            hidden={running()}
             class={[
-              "flex min-w-0 gap-1.5 text-sm",
+              "min-w-0 gap-1.5 text-sm",
+              { flex: !running() },
               {
                 "items-center": !failureLine(),
                 // A failure's sentence wraps; its icon stays on the first line.
@@ -178,10 +287,43 @@ export const InlineRunStatus: Component<{
                   <Show
                     when={empty()}
                     fallback={
-                      <>
-                        <Check size={14} class="shrink-0 text-primary" />
-                        <T>Done</T>
-                      </>
+                      <Show
+                        when={decision()?.outcome}
+                        fallback={
+                          <>
+                            <Check size={14} class="shrink-0 text-primary" />
+                            <T>Done</T>
+                          </>
+                        }
+                      >
+                        {(outcome) => (
+                          <Show
+                            when={outcome() === "unusable"}
+                            fallback={
+                              <>
+                                <Check
+                                  size={14}
+                                  class="shrink-0 text-muted-foreground"
+                                />
+                                <span
+                                  class="truncate"
+                                  data-run-decision="no_action"
+                                >
+                                  <T>Finished. Nothing needed doing.</T>
+                                </span>
+                              </>
+                            }
+                          >
+                            <AlertTriangle
+                              size={14}
+                              class="shrink-0 text-[var(--app-warning,var(--muted-foreground))]"
+                            />
+                            <span class="truncate" data-run-decision="unusable">
+                              <T>No usable decision, so nothing ran</T>
+                            </span>
+                          </Show>
+                        )}
+                      </Show>
                     }
                   >
                     <Show
@@ -193,7 +335,12 @@ export const InlineRunStatus: Component<{
                             class="shrink-0 text-muted-foreground"
                           />
                           <span class="truncate" data-run-outcome="empty">
-                            <T>Finished. Nothing new this time.</T>
+                            <Show
+                              when={finishedAfterAnswer()}
+                              fallback={<T>Finished. Nothing new this time.</T>}
+                            >
+                              <T>Finished</T>
+                            </Show>
                           </span>
                         </>
                       }
@@ -210,25 +357,42 @@ export const InlineRunStatus: Component<{
                 </Show>
               }
             >
-              <Loader2 size={14} class="shrink-0 animate-spin" />
+              <Show
+                when={question()}
+                fallback={
+                  <Loader2
+                    size={14}
+                    class="shrink-0 motion-safe:animate-spin"
+                  />
+                }
+              >
+                <CirclePause size={14} class="shrink-0" aria-hidden="true" />
+              </Show>
               <Show
                 when={status() === "awaiting_input"}
                 fallback={
                   <Show
                     when={status() === "awaiting_approval"}
                     fallback={
-                      <span class="truncate">
-                        <Show when={current()} fallback={<T>Running…</T>}>
-                          {(s) => s().name}
-                        </Show>
-                      </span>
+                      <Show when={!running()}>
+                        <span class="truncate">
+                          <Show when={current()} fallback={<T>Running…</T>}>
+                            {(s) => s().name}
+                          </Show>
+                        </span>
+                      </Show>
                     }
                   >
                     <T>Waiting for your approval</T>
                   </Show>
                 }
               >
-                <T>Waiting for your answer</T>
+                <Show
+                  when={answers().some((s) => s.status === "awaiting_input")}
+                  fallback={<T>Waiting for your answer</T>}
+                >
+                  <T>Resuming…</T>
+                </Show>
               </Show>
             </Show>
           </span>
@@ -251,14 +415,23 @@ export const InlineRunStatus: Component<{
             </SecondaryAction>
           </span>
         </div>
+        <For each={answers()} keyed={(step) => step.id}>
+          {(step) => (
+            <RunQuestionReceipt
+              step={step()}
+              automatic={continuedAutomatically(step().id)}
+            />
+          )}
+        </For>
         <Show when={question()?.stepRun.id} keyed>
-          {(_stepRunId) => (
+          {(stepRunId) => (
             <RunQuestionForm
               embedded
               form={untrack(() => question()!.form)}
               pending={answer.isPending}
               onAnswer={(answers) =>
                 answer.mutate({
+                  stepRunId,
                   runId: props.runId,
                   recipeId: props.recipeId,
                   answers,
@@ -269,15 +442,26 @@ export const InlineRunStatus: Component<{
         </Show>
         {/* Only a run that finished has a result: an earlier step's output
           under a failure would read as what the run produced. */}
-        <Show when={status() === "completed" && !empty() && result()}>
+        {/* A run that found nothing has no result to show, whatever its
+            decision step answered. */}
+        <Show
+          when={
+            !earlierQuestion() &&
+            status() === "completed" &&
+            !foundNothing(data()!) &&
+            result()
+          }
+        >
           <div class="mt-2 max-h-72 overflow-y-auto text-sm">
             <MarkdownRenderer>{result()}</MarkdownRenderer>
           </div>
         </Show>
-        <Show when={saved().length > 0}>
-          <SavedFileButtons files={saved()} />
+        <Show when={!earlierQuestion()}>
+          <Show when={saved().length > 0}>
+            <SavedFileButtons files={saved()} />
+          </Show>
+          <NextStepsList steps={nextSteps()} inChat />
         </Show>
-        <NextStepsList steps={nextSteps()} inChat />
       </Show>
     </div>
   )
@@ -304,4 +488,40 @@ const SavedFileButtons: Component<{ files: SavedFile[] }> = (props) => {
       )}
     </For>
   )
+}
+
+// Load the outline only while running. Step runs are history, so their
+// length and raw positions cannot tell us the total or editor ordinal.
+const LiveWorkflowProgress: Component<{
+  recipeId: string
+  steps: RecipeStepRun[]
+  at: number
+}> = (props) => {
+  const t = useT()
+  const recipe = useRecipe(() => props.recipeId)
+  const progress = createMemo(() => {
+    const step = props.steps.find((s) => s.status === "running")
+    const plan = untrackedQueryData(recipe)
+    const known =
+      step?.stepId &&
+      plan?.id === props.recipeId &&
+      plan.steps.some((s) => s.id === step.stepId)
+    const previous = props.steps.findLast(
+      (s) => s.status === "completed" && s.name
+    )
+    return {
+      summary: step?.name || t(msg("Running…")),
+      detail: previous
+        ? `✓ ${previous.name}`
+        : known
+          ? undefined
+          : t(msg("Workflow in progress")),
+      icons: [],
+      updateId: props.steps.length,
+      at: props.at,
+      step: known ? stepNumber(step, plan) : undefined,
+      total: known ? plan.steps.length : undefined,
+    }
+  })
+  return <AgentProgressLine progress={progress()} />
 }

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Reply to X messages more reliably",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Resolve senders after profile navigation",
+          "description": "Ditto Desktop now identifies X message senders when their numeric profiles load without redirecting, so you can reply to the right person."
+        }
+      ]
+    }
+  ]
+}

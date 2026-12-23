@@ -26,7 +26,7 @@ const agent = (extra: Partial<ChatAgent>): ChatAgent => ({
 describe("AgentAvatar", () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it("pauses a working mark while it is off screen", () => {
+  it("pauses a working connector mark while it is off screen", () => {
     let report: (entries: { isIntersecting: boolean }[]) => void = () => {}
     vi.stubGlobal(
       "IntersectionObserver",
@@ -40,7 +40,7 @@ describe("AgentAvatar", () => {
     )
     const { container } = render(() => (
       <AgentAvatar
-        agent={agent({ id: "main", kind: "main" })}
+        agent={agent({ id: "ext", metadata: { logoKey: "claude-code" } })}
         size={40}
         working
       />
@@ -55,31 +55,36 @@ describe("AgentAvatar", () => {
     expect(root.getAttribute("data-motion")).toBe("running")
   })
 
-  it("centres Ditto's mark on whole pixels and groups it for the sway", () => {
+  it("renders Main Ditto and custom agents as holographic Pixel avatars with sway group", () => {
     for (const size of [24, 28, 32, 36, 40, 56]) {
       const { container, unmount } = render(() => (
         <AgentAvatar agent={agent({ id: "main", kind: "main" })} size={size} />
       ))
-      const mark = container.querySelector("svg.app-mark")!
-      const side = Number(mark.getAttribute("width"))
-      expect((size - side) % 2, `${size}px avatar, ${side}px mark`).toBe(0)
-      expect(mark.querySelector(":scope > g[data-sway]")).not.toBeNull()
+      const pixel = container.querySelector(".pixel-avatar")!
+      expect(pixel).not.toBeNull()
+      expect(pixel.getAttribute("data-pixel-color")).toBe("tide")
+      expect(pixel.getAttribute("data-pixel-shape")).toBe("round")
+      expect(pixel.getAttribute("data-pixel-prop")).toBe("none")
+      expect(pixel.querySelector("svg g[data-sway]")).not.toBeNull()
       unmount()
     }
   })
 
-  it("leaves motion state to the paper face and to idle avatars", () => {
-    const paper = render(() => (
+  it("delegates motion state to PixelAvatar and omits it on idle connector marks", () => {
+    const pixel = render(() => (
       <AgentAvatar agent={agent({})} size={36} working />
     )).container
     expect(
-      paper.querySelector(".agent-avatar")!.hasAttribute("data-motion")
+      pixel.querySelector(".agent-avatar")!.hasAttribute("data-motion")
     ).toBe(false)
-    const idle = render(() => (
+    expect(
+      pixel.querySelector(".pixel-avatar--working")!.getAttribute("data-motion")
+    ).toBe("running")
+    const idleMain = render(() => (
       <AgentAvatar agent={agent({ id: "main", kind: "main" })} size={40} />
     )).container
     expect(
-      idle.querySelector(".agent-avatar")!.hasAttribute("data-motion")
+      idleMain.querySelector(".agent-avatar")!.hasAttribute("data-motion")
     ).toBe(false)
   })
 })

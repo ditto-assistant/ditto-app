@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Switch between spaces reliably",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Open chats and agents in the selected space",
+          "description": "When you switch spaces several times, Ditto now opens chats and agents from the space you selected instead of carrying over a view from the previous one."
+        }
+      ]
+    }
+  ]
+}

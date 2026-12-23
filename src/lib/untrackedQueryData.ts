@@ -1,5 +1,37 @@
 import { hashKey, type QueryKey, useQueryClient } from "@tanstack/solid-query"
-import { type Accessor, createSignal, onCleanup, untrack } from "solid-js"
+import {
+  type Accessor,
+  createSignal,
+  NotReadyError,
+  onCleanup,
+  untrack,
+} from "solid-js"
+
+/**
+ * Reads reactive state from a query-cache listener, or any other callback
+ * query-core runs synchronously inside its own state transitions. Returns
+ * `undefined` while the value is still resolving.
+ *
+ * `untrack` is not an opt-out from Solid 2 async reads: reading a value that
+ * is pending throws `NotReadyError`. Thrown from a cache listener, it escapes
+ * `Query.#dispatch`, so the `Query.fetch` that emitted the event rejects
+ * after marking the query `fetching` but before creating its retryer. The
+ * query is left fetching with no promise, and solid-query's data projection,
+ * finding a fetch with nothing to wait on, starts another one on every
+ * recompute, each of which dispatches into the same throwing listener. That
+ * loop is the DITTO-2802 space-switch stall: switching while the access list
+ * refetched leaves every key derived from the active graph pending, and the
+ * switch never lands (a synchronous loop that exhausts the renderer at
+ * native speed; a wedge waiting on mocked latency under CPU throttling).
+ */
+export function untrackedSettled<T>(read: Accessor<T>): T | undefined {
+  try {
+    return untrack(read)
+  } catch (error) {
+    if (error instanceof NotReadyError) return undefined
+    throw error
+  }
+}
 
 /**
  * A Solid Query result's data, read from a tracked scope WITHOUT registering
@@ -81,7 +113,16 @@ export function useQueryCacheRevision(
     ) {
       return
     }
-    if (hashKey(event.query.queryKey) !== hashKey(untrack(queryKey))) return
+    // A key that is still resolving names no entry yet. The consumer reads
+    // the key in its own tracked scope and re-runs when it settles, so
+    // skipping this event loses nothing.
+    const key = untrackedSettled(queryKey)
+    if (
+      key === undefined ||
+      event.query.queryKey[0] !== key[0] ||
+      hashKey(event.query.queryKey) !== hashKey(key)
+    )
+      return
     // NOT synchronously. The cache event fires before solid-query's own
     // subscriber has adopted the new result: that happens in a microtask
     // (`refetch()` on the resource) and lands in the result store one more
@@ -99,4 +140,73 @@ export function useQueryCacheRevision(
     if (pending !== undefined) clearTimeout(pending)
   })
   return revision
+}
+
+/**
+ * Wraps a Solid Query result so `.data` reads synchronously from the
+ * QueryClient cache instead of Solid Query's suspense-backed data projection.
+ *
+ * In solid-query v6, `.data` (and `queryData(query)`) yields a pending
+ * projection during any background refetch, mount-time revalidation, or poll.
+ * Under Solid 2, a `<Switch>`, `<Show>`, or `<Loading>` transition that reads
+ * such a query (for example returning from Settings > Apps or revealing loaded
+ * messages from `<ConversationSkeleton />`) stays frozen on the skeleton until
+ * that unrelated connector or metadata fetch settles.
+ *
+ * Reading the cache keyed by `queryKey()` with `dataUpdatedAt` and
+ * `useQueryCacheRevision` preserves reactive updates (including same-ms
+ * writes, key switches, and cache removals) while never throwing
+ * `NotReadyError` or blocking chats when a connector is slow, pending,
+ * polling, or errored.
+ */
+export function withCachedQueryData<
+  TData,
+  TQuery extends {
+    readonly data: TData | undefined
+    readonly dataUpdatedAt: number
+    readonly isPlaceholderData: boolean
+    readonly isPending: boolean
+    readonly fetchStatus: string
+  },
+>(
+  query: TQuery,
+  queryKey: Accessor<QueryKey>,
+  options?: {
+    placeholderData?: Accessor<TData | undefined>
+  }
+): TQuery {
+  const queryClient = useQueryClient()
+  // Store the latest resolved key in a plain variable so QueryCache listeners
+  // (which can fire synchronously inside Solid 2 effect callbacks) never invoke
+  // reactive prop getters without an ambient owner. `revision()` is private to
+  // this Proxy and is only tracked after `lastKey` has been populated below.
+  let lastKey: QueryKey | undefined
+  const revision = useQueryCacheRevision(() => lastKey ?? [])
+  return new Proxy(query, {
+    get(target, property) {
+      if (property === "data") {
+        const key = queryKey()
+        lastKey = key
+        void target.dataUpdatedAt
+        void revision()
+        const entry = queryClient
+          .getQueryCache()
+          .find({ queryKey: key, exact: true })
+        if (entry) {
+          if (entry.state.data !== undefined) return entry.state.data as TData
+          if (target.isPlaceholderData && options?.placeholderData) {
+            return options.placeholderData()
+          }
+          return undefined
+        }
+        if (target.isPlaceholderData && options?.placeholderData) {
+          return options.placeholderData()
+        }
+        return !target.isPending && target.fetchStatus !== "fetching"
+          ? untrackedSettled(() => target.data)
+          : undefined
+      }
+      return Reflect.get(target, property, target)
+    },
+  })
 }

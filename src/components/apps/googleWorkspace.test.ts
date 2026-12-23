@@ -94,7 +94,8 @@ describe("summarizeGoogleWorkspace", () => {
     for (const slug of GOOGLE_WORKSPACE_SLUGS) {
       expect(isGoogleWorkspaceSlug(slug)).toBe(true)
     }
-    expect(isGoogleWorkspaceSlug("googlesuper")).toBe(false)
+    expect(isGoogleWorkspaceSlug("googlesuper")).toBe(true)
+    expect(isGoogleWorkspaceSlug("youtube")).toBe(false)
     expect(isGoogleWorkspaceSlug("notion")).toBe(false)
   })
 })

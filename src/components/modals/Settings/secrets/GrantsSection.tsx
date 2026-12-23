@@ -85,6 +85,10 @@ export default function GrantsSection() {
                 <span class="settings-row-copy min-w-0">
                   <span class="settings-row-title flex flex-wrap items-center gap-2">
                     {sessionKindLabel(grant.sessionKind)}
+                    <Show when={grant.sessionKind === "browser_site"}>
+                      {" · "}
+                      <bdi>{grant.sessionId.split("|")[0]}</bdi>
+                    </Show>
                     <Show when={grant.sealed}>
                       <Badge variant="secondary">
                         <T>Ends if Ditto restarts</T>

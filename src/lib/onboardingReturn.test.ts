@@ -14,6 +14,15 @@ describe("onboarding OAuth return marker", () => {
     expect(takeOnboardingReturn()).toBe("")
   })
 
+  it("returns to Ditto's chat for conversational onboarding (DITTO-2778)", () => {
+    setOnboardingReturn("/")
+    expect(takeOnboardingReturn()).toBe("/")
+    expect(takeOnboardingReturn()).toBe("")
+    // Only the chat home itself, not any path under it.
+    setOnboardingReturn("/chat/abc")
+    expect(takeOnboardingReturn()).toBe("")
+  })
+
   it("only ever returns into onboarding", () => {
     setOnboardingReturn("/settings/apps")
     expect(takeOnboardingReturn()).toBe("")

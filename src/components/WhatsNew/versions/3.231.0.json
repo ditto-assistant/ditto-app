@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find Router work in Code",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open Router endpoints and threads from Code",
+          "description": "Ditto Router endpoints and their threads now live in the Code tab instead of Apps. Browse endpoints and filter the list to find the work you need."
+        }
+      ]
+    }
+  ]
+}

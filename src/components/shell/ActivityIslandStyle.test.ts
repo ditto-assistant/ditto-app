@@ -33,10 +33,9 @@ describe("V2 activity island styles", () => {
     expect(styles).toMatch(
       /\.island-anchor:is\([\s\S]*?\.has-notification-control,[\s\S]*?\.has-foreground-activity[\s\S]*?\) \{[\s\S]*?pointer-events: auto;/
     )
-    expect(activityIsland).toContain('"has-notification-control": visible()')
-    expect(activityIsland).toMatch(
-      /<Show when=\{visible\(\)\}>[\s\S]*?"card-indicator-toggle"/
-    )
+    // The bell is always rendered (gen_ui / notifications are retired).
+    expect(activityIsland).toContain('"has-notification-control": true')
+    expect(activityIsland).not.toContain("<Show when={visible()}>")
   })
 
   it("centers physical island surfaces on the viewport", () => {

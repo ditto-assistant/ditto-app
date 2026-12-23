@@ -105,10 +105,29 @@ export function shortModelName(model: string): string {
 /**
  * A readable name for a model id no cached catalog row names, in the
  * catalog's style: "openai/gpt-6.1-sol" → "GPT-6.1 Sol",
- * "anthropic/claude-sonnet-5" → "Claude Sonnet 5".
+ * "anthropic/claude-sonnet-5" → "Claude Sonnet 5",
+ * "claude-haiku-5-5" → "Claude Haiku 5.5".
  */
 export function readableModelName(model: string): string {
-  const words = shortModelName(model).split(/[-_]/).filter(Boolean)
+  const parts = shortModelName(model).split(/[-_]/).filter(Boolean)
+  const words: string[] = []
+  for (const [i, word] of parts.entries()) {
+    // A dashed version is one number: "claude-haiku-5-5" → "Claude Haiku 5.5".
+    // Only short parts join, so a date such as "20250929" stays apart, and a
+    // day after a year and month ("2024-04-09") is a date, not a version.
+    const prev = words.at(-1)
+    const afterYear = /^\d{4}$/.test(parts[i - 2] ?? "")
+    if (
+      prev &&
+      !afterYear &&
+      /^\d{1,2}$/.test(word) &&
+      /(^|\.)\d{1,2}$/.test(prev)
+    ) {
+      words[words.length - 1] = `${prev}.${word}`
+    } else {
+      words.push(word)
+    }
+  }
   if (words.length === 0) return model
   const head = words[0]!.toLowerCase()
   if (/^(gpt|o\d)$/.test(head) && words.length > 1 && /^\d/.test(words[1]!)) {

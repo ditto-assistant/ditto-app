@@ -36,12 +36,20 @@ export const knowledgeGraphSharesToMeQueryKey = [
   "knowledge-graph-shares-to-me",
 ] as const
 
+// The other person can share, subscribe or revoke while Settings is closed.
+// Refresh these lists on return even when the persisted cache is still fresh.
+const refreshSharedAccess = {
+  refetchOnMount: "always",
+  refetchOnWindowFocus: "always",
+} as const
+
 export function useKnowledgeGraphSharesToMe() {
   return useDittoQuery({
     queryKey: knowledgeGraphSharesToMeQueryKey,
     url: (userId) => `/api/v4/users/${userId}/kg/shared-with-me`,
     schema: KnowledgeGraphSharesToMeSchema,
     fallback: [],
+    ...refreshSharedAccess,
     staleTime: 60 * 1000,
   })
 }
@@ -59,11 +67,15 @@ function kgKey(kg?: Accessor<string>): string {
 // Owner-side sharing hooks take an optional `kg` accessor — the appID of a
 // dedicated graph to configure, or "" for the user's main memory. The kg is part
 // of the query key so switching graphs refetches that graph's settings.
+// Friend shares exist only for main memory. The backend refuses the read for a
+// company Space (403), and the sharing panel never shows them for any other
+// Space, so only main memory asks.
 export function useKnowledgeGraphFriendShares(kg?: Accessor<string>) {
   return useDittoQuery({
     queryKey: () => [...knowledgeGraphFriendSharesQueryKey, kgKey(kg)],
     url: (userId) => `/api/v4/users/${userId}/kg/friend-shares${kgSuffix(kg)}`,
     schema: KnowledgeGraphFriendSharesSchema,
+    enabled: () => kgKey(kg) === "",
     staleTime: 60 * 1000,
   })
 }
@@ -100,6 +112,7 @@ export function useKnowledgeGraphSubscriptions() {
     queryKey: knowledgeGraphSubscriptionsQueryKey,
     url: (userId) => `/api/v4/users/${userId}/kg/subscriptions`,
     schema: KnowledgeGraphSubscriptionsSchema,
+    ...refreshSharedAccess,
     staleTime: 60 * 1000,
   })
 }
@@ -109,6 +122,7 @@ export function useKnowledgeGraphSubscribers(kg?: Accessor<string>) {
     queryKey: () => [...knowledgeGraphSubscribersQueryKey, kgKey(kg)],
     url: (userId) => `/api/v4/users/${userId}/kg/subscribers${kgSuffix(kg)}`,
     schema: KnowledgeGraphSubscribersSchema,
+    ...refreshSharedAccess,
     staleTime: 60 * 1000,
   })
 }

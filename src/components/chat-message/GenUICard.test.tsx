@@ -5,6 +5,11 @@ import { clearAllGenUIDrafts } from "@/lib/genUIDrafts"
 import { onGenUIResponse } from "@/lib/genUIEvents"
 import { GenUICard, type GenUICardValue } from "./GenUICard"
 
+const copied = vi.hoisted(() => vi.fn(async () => true))
+const tracked = vi.hoisted(() => vi.fn())
+vi.mock("@/lib/clipboard", () => ({ copyTextToClipboard: copied }))
+vi.mock("@/lib/analytics", () => ({ track: tracked }))
+
 const invokeHost = vi.hoisted(() => ({
   openSettingsTab: vi.fn(),
   connectGitHub: vi.fn(),
@@ -59,7 +64,7 @@ const reviewCard: GenUICardValue = {
   inputs: [],
 }
 
-it("renders trusted billing controls and suppresses model-authored generic approval buttons", () => {
+it("renders trusted billing controls and suppresses model-authored generic approval buttons", async () => {
   render(() => (
     <GenUICard
       value={{
@@ -68,13 +73,16 @@ it("renders trusted billing controls and suppresses model-authored generic appro
       }}
     />
   ))
-  expect(screen.getByText("Trusted account billing controls")).toBeTruthy()
+  // The billing control loads on demand (DITTO-2802).
+  expect(
+    await screen.findByText("Trusted account billing controls")
+  ).toBeTruthy()
   expect(screen.queryByRole("button", { name: "Approve" })).toBeNull()
   expect(screen.getByText("12 slides")).toBeTruthy()
   expect(invokeHost.approveTask).not.toHaveBeenCalled()
 })
 
-it("never renders a free-text agent reply for a pending billing card", () => {
+it("never renders a free-text agent reply for a pending billing card", async () => {
   render(() => (
     <GenUICard
       value={{
@@ -85,8 +93,10 @@ it("never renders a free-text agent reply for a pending billing card", () => {
       }}
     />
   ))
+  expect(
+    await screen.findByText("Trusted account billing controls")
+  ).toBeTruthy()
   expect(screen.queryByRole("textbox")).toBeNull()
-  expect(screen.getByText("Trusted account billing controls")).toBeTruthy()
 })
 describe("GenUICard", () => {
   it("submits through the composer seam and resolves its deck lifecycle", async () => {
@@ -345,6 +355,38 @@ describe("GenUICard structured inputs", () => {
     flush()
 
     expect(await findByText("Headcount must be a number.")).toBeInTheDocument()
+  })
+
+  it("pages through chat questions without losing answers or submitting early", async () => {
+    const seen: string[] = []
+    listen((request) => seen.push(request.response))
+    const view = render(() => <GenUICard value={formCard} pageQuestions />)
+    const click = (name: RegExp) => {
+      fireEvent.click(view.getByRole("button", { name }))
+      flush()
+    }
+    expect(view.queryByLabelText(/Headcount/)).toBeNull()
+    click(/Next/)
+    expect(
+      await view.findByText("Project name is required.")
+    ).toBeInTheDocument()
+    fireEvent.input(view.getByLabelText(/Project name/), {
+      target: { value: "Q3" },
+    })
+    flush()
+    click(/Next/)
+    fireEvent.input(view.getByLabelText(/Headcount/), {
+      target: { value: "12" },
+    })
+    flush()
+    click(/Back/)
+    expect(view.getByLabelText(/Project name/)).toHaveValue("Q3")
+    expect(seen).toHaveLength(0)
+    click(/Next/)
+    click(/Approve/)
+    await waitFor(() => expect(seen).toHaveLength(1))
+    expect(seen[0]).toContain("Project name: Q3")
+    expect(seen[0]).toContain("Headcount: 12")
   })
 
   it("appends the filled values to the response the action sends", async () => {
@@ -1107,4 +1149,81 @@ describe("local card actions", () => {
       expect(invokeHost.cancelTask).toHaveBeenCalledExactlyOnceWith("job-1")
     )
   })
+})
+
+it("shows a ready reply, reveals its earlier source and asks in one tap", async () => {
+  const request = vi.fn(async () => ({
+    status: "queued" as const,
+    turnID: "turn",
+  }))
+  const stop = onGenUIResponse(request)
+  try {
+    const mount = () =>
+      render(() => (
+        <GenUICard
+          value={{
+            ...reviewCard,
+            uiId: "gmail-recall-mail-123",
+            state: "attention",
+            sections: [
+              {
+                type: "text",
+                title: "Suggested reply",
+                body: "I’ll include pricing on slide one.",
+                items: [],
+              },
+              {
+                type: "text",
+                title: "Dec 1 · Atlas",
+                body: "Please include pricing on slide one.",
+                items: [],
+              },
+            ],
+            actions: [
+              {
+                kind: "respond",
+                label: "What else should I know?",
+                response: "Show earlier context.",
+                style: "primary",
+                id: "recall_context",
+              },
+            ],
+          }}
+        />
+      ))
+    let view = mount()
+    expect(view.getByText("I’ll include pricing on slide one.")).toBeTruthy()
+    await fireEvent.click(view.getByText("Dec 1 · Atlas"))
+    expect(view.getByText("Please include pricing on slide one.")).toBeTruthy()
+    await fireEvent.click(view.getByRole("button", { name: "Edit" }))
+    flush()
+    await fireEvent.input(view.getByLabelText("Edit reply"), {
+      target: { value: "Unsent edit" },
+    })
+    flush()
+    view.unmount()
+    view = mount()
+    expect(view.getByText("Unsent edit")).toBeTruthy()
+    await fireEvent.click(view.getByText("Copy reply"))
+    await waitFor(() => expect(copied).toHaveBeenCalledWith("Unsent edit"))
+    expect(tracked).toHaveBeenCalledWith("Gmail Recall Copied", {
+      source: "mail",
+    })
+    expect(request).not.toHaveBeenCalled()
+    await fireEvent.click(view.getByText("What else should I know?"))
+    await waitFor(() =>
+      expect(tracked).toHaveBeenCalledWith("Gmail Recall Follow Up", {
+        source: "mail",
+      })
+    )
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actionId: "recall_context",
+        response: "Show earlier context.",
+      })
+    )
+  } finally {
+    stop()
+  }
 })

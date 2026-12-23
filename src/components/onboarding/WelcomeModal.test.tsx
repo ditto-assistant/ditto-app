@@ -51,33 +51,16 @@ describe("WelcomeModal", () => {
     terms.status = { has_accepted: false, ever_accepted: false }
   })
 
-  it("is one screen: what Ditto is, then Connect apps or Start chatting", async () => {
+  it("is only the consent and one Continue", async () => {
     const onDone = vi.fn()
-    render(() => <WelcomeModal open needsTerms={false} onDone={onDone} />)
+    render(() => <WelcomeModal open needsTerms onDone={onDone} />)
 
     expect(
       screen.getByRole("heading", { name: "Meet Ditto" })
     ).toBeInTheDocument()
-    expect(screen.getByText("Ditto is your main agent")).toBeInTheDocument()
-    expect(screen.getByText("Add agents for the rest")).toBeInTheDocument()
-    expect(screen.getByText("Connect your apps")).toBeInTheDocument()
-    expect(screen.queryByTestId("welcome-modal-consent")).toBeNull()
-
-    await fireEvent.click(screen.getByTestId("welcome-connect-apps"))
-    await waitFor(() => expect(onDone).toHaveBeenCalledWith("apps"))
-    expect(terms.accept).not.toHaveBeenCalled()
-  })
-
-  it("is only the consent and one Continue under chat-first onboarding", async () => {
-    const onDone = vi.fn()
-    render(() => <WelcomeModal open needsTerms chat onDone={onDone} />)
-
-    expect(
-      screen.getByRole("heading", { name: "Meet Ditto" })
-    ).toBeInTheDocument()
-    // The overview and Connect apps live in Ditto's chat now.
-    expect(screen.queryByText("Ditto is your main agent")).toBeNull()
-    expect(screen.queryByTestId("welcome-connect-apps")).toBeNull()
+    // The overview and connecting apps live in Ditto's chat.
+    expect(screen.queryByText("Connect apps")).toBeNull()
+    expect(screen.queryByText("Start chatting")).toBeNull()
     expect(screen.getByTestId("welcome-modal-consent")).toBeInTheDocument()
 
     const next = screen.getByTestId("welcome-continue")
@@ -88,16 +71,26 @@ describe("WelcomeModal", () => {
     expect(terms.accept).toHaveBeenCalledTimes(1)
   })
 
+  it("can be closed without agreeing when opened on request", async () => {
+    const onDone = vi.fn()
+    const onDismiss = vi.fn()
+    render(() => (
+      <WelcomeModal open needsTerms onDone={onDone} onDismiss={onDismiss} />
+    ))
+    await fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: "Escape",
+    })
+    await waitFor(() => expect(onDismiss).toHaveBeenCalled())
+    expect(onDone).not.toHaveBeenCalled()
+    expect(terms.accept).not.toHaveBeenCalled()
+  })
+
   it("carries the Terms consent when it is still owed, and records it first", async () => {
     const onDone = vi.fn()
     render(() => <WelcomeModal open needsTerms onDone={onDone} />)
 
-    const start = screen.getByTestId("welcome-start-chatting")
+    const start = screen.getByTestId("welcome-continue")
     expect(start).toHaveAttribute("aria-disabled", "true")
-    expect(screen.getByTestId("welcome-connect-apps")).toHaveAttribute(
-      "aria-disabled",
-      "true"
-    )
     // Nothing required is dropped: the full terms, the AI notice and the
     // signup email choices are all reachable from the modal.
     expect(
@@ -141,7 +134,7 @@ describe("WelcomeModal", () => {
     await fireEvent.click(
       screen.getByRole("checkbox", { name: /I agree to the Terms of Service/ })
     )
-    await fireEvent.click(screen.getByTestId("welcome-start-chatting"))
+    await fireEvent.click(screen.getByTestId("welcome-continue"))
     await waitFor(() => expect(onDone).toHaveBeenCalledWith("chat"))
     expect(terms.accept).toHaveBeenCalledWith({
       noticeVersion: "signup-email-2026-11-04-v3",
@@ -162,10 +155,7 @@ describe("WelcomeModal", () => {
     const footer = screen.getByTestId("welcome-modal-footer")
     const box = screen.getByRole("checkbox")
     expect(footer).toContainElement(box)
-    expect(footer).toContainElement(screen.getByTestId("welcome-connect-apps"))
-    expect(footer).toContainElement(
-      screen.getByTestId("welcome-start-chatting")
-    )
+    expect(footer).toContainElement(screen.getByTestId("welcome-continue"))
     expect(footer).toContainElement(
       screen.getByRole("link", { name: "Privacy Policy" })
     )
@@ -199,12 +189,12 @@ describe("WelcomeModal", () => {
     const onDone = vi.fn()
     render(() => <WelcomeModal open needsTerms onDone={onDone} />)
     await fireEvent.click(screen.getByRole("checkbox"))
-    await fireEvent.click(screen.getByTestId("welcome-connect-apps"))
+    await fireEvent.click(screen.getByTestId("welcome-continue"))
     await waitFor(() => expect(terms.accept).toHaveBeenCalled())
     expect(onDone).not.toHaveBeenCalled()
   })
 
-  // DITTO-2140: a new user pressed Connect apps over and over and nothing
+  // DITTO-2140: a new user pressed a welcome button over and over and nothing
   // happened. The button was disabled until a checkbox below the fold was
   // ticked, and nothing said so.
   it("explains a press before the box is ticked instead of doing nothing", async () => {
@@ -214,7 +204,7 @@ describe("WelcomeModal", () => {
     render(() => <WelcomeModal open needsTerms onDone={onDone} />)
 
     expect(screen.queryByRole("alert")).toBeNull()
-    await fireEvent.click(screen.getByTestId("welcome-connect-apps"))
+    await fireEvent.click(screen.getByTestId("welcome-continue"))
 
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Tick the box above to agree to the Terms"
@@ -227,8 +217,8 @@ describe("WelcomeModal", () => {
     // Ticking it clears the nudge and the same button now goes on.
     await fireEvent.click(screen.getByRole("checkbox"))
     expect(screen.queryByRole("alert")).toBeNull()
-    await fireEvent.click(screen.getByTestId("welcome-connect-apps"))
-    await waitFor(() => expect(onDone).toHaveBeenCalledWith("apps"))
+    await fireEvent.click(screen.getByTestId("welcome-continue"))
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("chat"))
   })
 
   it("shows a failed save inside the modal with a way to try again", async () => {
@@ -242,7 +232,7 @@ describe("WelcomeModal", () => {
     terms.accept.mockImplementationOnce(fail).mockImplementationOnce(fail)
     render(() => <WelcomeModal open needsTerms onDone={onDone} />)
     await fireEvent.click(screen.getByRole("checkbox"))
-    await fireEvent.click(screen.getByTestId("welcome-connect-apps"))
+    await fireEvent.click(screen.getByTestId("welcome-continue"))
 
     // DITTO-2166: the first failure is one line, Try again inside it, so the
     // footer does not grow by the three-line message over a 40px button.
@@ -254,7 +244,7 @@ describe("WelcomeModal", () => {
       screen.getByRole("button", { name: "Try again" })
     )
     expect(onDone).not.toHaveBeenCalled()
-    expect(screen.getByTestId("welcome-connect-apps")).toBeEnabled()
+    expect(screen.getByTestId("welcome-continue")).toBeEnabled()
 
     // A retry that fails too spells out what to check.
     await fireEvent.click(screen.getByRole("button", { name: "Try again" }))
@@ -265,9 +255,9 @@ describe("WelcomeModal", () => {
       )
     )
 
-    // Try again repeats the press that failed, Connect apps here.
+    // Try again repeats the press that failed.
     await fireEvent.click(screen.getByRole("button", { name: "Try again" }))
-    await waitFor(() => expect(onDone).toHaveBeenCalledWith("apps"))
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("chat"))
     expect(terms.accept).toHaveBeenCalledTimes(3)
   })
 
@@ -277,7 +267,7 @@ describe("WelcomeModal", () => {
     expect(await screen.findByRole("status")).toHaveTextContent(
       "Saving your agreement"
     )
-    expect(screen.getByTestId("welcome-connect-apps")).toBeDisabled()
+    expect(screen.getByTestId("welcome-continue")).toBeDisabled()
   })
 
   // The backend answers 400 to signup email choices from an account that
@@ -317,16 +307,11 @@ describe("WelcomeModal", () => {
     render(() => <WelcomeModal open needsTerms onDone={onDone} />)
     await fireEvent.click(screen.getByRole("checkbox"))
 
-    const start = screen.getByTestId("welcome-start-chatting")
+    const start = screen.getByTestId("welcome-continue")
     expect(start).toHaveAttribute("aria-busy", "false")
     await fireEvent.click(start)
     await waitFor(() => expect(start).toHaveAttribute("aria-busy", "true"))
     expect(start).toBeDisabled()
-    expect(screen.getByTestId("welcome-connect-apps")).toBeDisabled()
-    expect(screen.getByTestId("welcome-connect-apps")).toHaveAttribute(
-      "aria-busy",
-      "false"
-    )
 
     await fireEvent.click(start)
     expect(terms.accept).toHaveBeenCalledTimes(1)
@@ -340,7 +325,7 @@ describe("WelcomeModal", () => {
     terms.accept.mockResolvedValueOnce(false)
     render(() => <WelcomeModal open needsTerms onDone={vi.fn()} />)
     await fireEvent.click(screen.getByRole("checkbox"))
-    const start = screen.getByTestId("welcome-start-chatting")
+    const start = screen.getByTestId("welcome-continue")
     await fireEvent.click(start)
     await waitFor(() => expect(terms.accept).toHaveBeenCalled())
     await waitFor(() => expect(start).toHaveAttribute("aria-busy", "false"))
@@ -355,9 +340,10 @@ describe("WelcomeModal", () => {
     expect(terms.decline).toHaveBeenCalled()
   })
 
-  it("offers a waiting app update while consent is still owed", async () => {
+  it("never puts an app update over the welcome or the consent", async () => {
+    // DITTO-2769: the update banner rendered inside this modal and covered
+    // the welcome copy. An update now waits until the modal is gone.
     render(() => <WelcomeModal open needsTerms onDone={vi.fn()} />)
-    expect(screen.queryByTestId("gate-update-notice")).toBeNull()
     window.dispatchEvent(
       new CustomEvent("update-ready", {
         detail: {
@@ -368,8 +354,8 @@ describe("WelcomeModal", () => {
         },
       })
     )
-    expect(
-      await screen.findByRole("button", { name: "Update now" })
-    ).toBeInTheDocument()
+    await Promise.resolve()
+    expect(screen.queryByRole("button", { name: "Update now" })).toBeNull()
+    expect(screen.queryByText("A new version of Ditto is ready.")).toBeNull()
   })
 })

@@ -10,9 +10,11 @@ import {
   Show,
 } from "solid-js"
 import {
+  type Receipt,
   type ReceiptLeg,
   type ReceiptPageAnchor,
   type ReceiptSummaryLine,
+  snapshotReceiptAnchor,
 } from "@/api/receipts"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
@@ -44,6 +46,37 @@ const WINDOWS: { days: number; label: string }[] = [
   { days: 30, label: msg("Last 30 days") },
   { days: 90, label: msg("Last 90 days") },
 ]
+
+/** Formats a duration in seconds as compact human-readable compute time (e.g. "45s", "12m 30s", "1h 15m"). */
+export function formatComputeDuration(seconds: number): string {
+  const total = Math.max(0, Math.round(seconds))
+  if (total < 60) return `${total}s`
+  const hours = Math.floor(total / 3600)
+  const mins = Math.floor((total % 3600) / 60)
+  const secs = total % 60
+  if (hours > 0) {
+    return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`
+  }
+  return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`
+}
+
+/** Builds the compute transparency subtitle: machine size (vCPU / RAM), duration, and hourly rate. */
+export function formatComputeDetail(receipt: Receipt): string | null {
+  const parts: string[] = []
+  if (receipt.vcpu && receipt.memoryGiB) {
+    const sizeLabel = receipt.machineSize ? `${receipt.machineSize} · ` : ""
+    parts.push(`${sizeLabel}${receipt.vcpu} vCPU / ${receipt.memoryGiB} GiB`)
+  } else if (receipt.machineSize) {
+    parts.push(receipt.machineSize)
+  }
+  if (receipt.durationSeconds && receipt.durationSeconds > 0) {
+    parts.push(formatComputeDuration(receipt.durationSeconds))
+  }
+  if (receipt.hourlyRateMicroUsd && receipt.hourlyRateMicroUsd > 0) {
+    parts.push(`$${(receipt.hourlyRateMicroUsd / 1_000_000).toFixed(3)}/hr`)
+  }
+  return parts.length > 0 ? parts.join(" · ") : null
+}
 
 /** Calls in the window that match the active filters, from the summary. */
 export function matchingCalls(
@@ -172,10 +205,8 @@ const ReceiptsSection: Component = () => {
   const goNext = () => {
     const shown = data()
     if (loadingPage() || !shown?.hasNext) return
-    setAnchors((current) => [
-      ...current.slice(0, shown.page + 1),
-      shown.nextAnchor,
-    ])
+    const nextAnchor = snapshotReceiptAnchor(shown.nextAnchor)
+    setAnchors((current) => [...current.slice(0, shown.page + 1), nextAnchor])
     tableTop?.scrollIntoView?.({ block: "nearest" })
   }
   const goPrevious = () => {
@@ -326,6 +357,16 @@ const ReceiptsSection: Component = () => {
                         <div class="break-words">
                           {r().model || r().serviceName || r().provider || "—"}
                         </div>
+                        <Show when={formatComputeDetail(r())}>
+                          {(detail) => (
+                            <div class="text-xs text-muted-foreground tabular-nums">
+                              {detail()}
+                              <Show when={r().provider}>
+                                {` · ${r().provider}`}
+                              </Show>
+                            </div>
+                          )}
+                        </Show>
                         <Show when={r().appID}>
                           <div class="text-xs text-muted-foreground">
                             <T>

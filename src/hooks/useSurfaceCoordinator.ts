@@ -3,7 +3,12 @@ import {
   isLocalSessionID,
   openLocalSession,
 } from "@/desktop/local-chat-state"
-import { activeCodeThreadId } from "@/lib/codeThreads"
+import { clearActiveGroupChat } from "@/lib/groupChatState"
+import {
+  activeCodeRouterThreadId,
+  activeCodeThreadId,
+  activePersonalPRThreadId,
+} from "@/lib/codeThreads"
 import { type Accessor, createSignal } from "solid-js"
 import { cardSurfaceView, showChat } from "@/components/files/cardSurfaceState"
 import {
@@ -23,8 +28,11 @@ import {
   requestMemories,
   requestNewChat,
   requestSettings,
+  type RequestSettingsOptions,
   requestStudio,
   requestTemporaryChats,
+  requestTodoBoard,
+  requestTodos,
   returnFromSettings,
   setFilesMemoryView,
   setFilesRouteState,
@@ -35,6 +43,7 @@ import {
 } from "@/hooks/useHomeScreen"
 import { useThreads } from "@/hooks/useThreads"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { graphProjectionPending } from "@/hooks/activeGraphParam"
 import { resolveMainAgentIdentity } from "@/lib/mainAgentIdentity"
 import {
   clearPendingAgentThread,
@@ -45,7 +54,9 @@ import {
 } from "@/hooks/usePendingAgentThread"
 import type { ParsedView } from "@/lib/viewRoutes"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
+import { navigationCommand, withoutAnnouncing } from "@/lib/surfaceNavigation"
 import { studioPreviewEnabled } from "@/lib/studioPreview"
+import { settingsHeld, settingsHeldForConsent } from "@/lib/settingsHold"
 
 export type PrimarySurfaceDestination =
   | "chats"
@@ -105,6 +116,8 @@ export interface SurfaceCoordinator {
   mainDraftMainThread: () => string | null | undefined
   openChatDirectory: () => void
   openMainAgent: () => void
+  /** Default launch into Main: opens Main if it exists, otherwise stays draft-free. */
+  openMainLaunch: () => void
   openThread: (threadId: string) => void
   openFiles: (options?: RequestFilesOptions) => void
   openStudio: () => void
@@ -114,15 +127,25 @@ export interface SurfaceCoordinator {
   openFriend: (friendshipId: number) => void
   clearFriendSelection: () => void
   openTemporaryChats: (options?: OpenTemporaryChatsOptions) => void
-  openSettings: (tab?: SettingsSurfaceTab) => void
+  openSettings: (
+    tab?: SettingsSurfaceTab,
+    options?: RequestSettingsOptions
+  ) => void
   returnFromSettings: () => void
   openArchive: () => void
+  /** The active Space's to-do board. */
+  openTodoBoard: () => void
   openMemories: (tab?: MemoriesTab) => void
   openAgentTasks: () => void
   /** Ditto Code mode: the agent-tasks surface's Code view (`/code`). */
   openCode: () => void
   openBrowser: () => void
-  applyView: (view: ParsedView) => void
+  /**
+   * Mirror a parsed view onto the surfaces. Quiet by default (URL syncing);
+   * a caller acting on a command (Live Mode) passes `announce` so the phone
+   * home steps aside, after any leave-guard deferral has run.
+   */
+  applyView: (view: ParsedView, options?: { announce?: boolean }) => void
 }
 
 /**
@@ -135,12 +158,31 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
   const { activeThreadId, setActiveThreadId, sidebarAgents, sessions } =
     useThreads()
   const activeKgID = useActiveGraphKgID()
-  const mainIdentity = () =>
-    resolveMainAgentIdentity(activeKgID(), sidebarAgents(), sessions())
+  // A space switch applies its route (`/chat` opens Main) inside the same
+  // projection that writes the new alias, and Solid commits that write at the
+  // flush: the kgID and the directory read here still describe the space
+  // being left. Resolving from them selected the old space's `main:<kg>` in
+  // the new one, whose lookup 404ed as "Couldn't open that chat" (DITTO-2802,
+  // ref dbsc1dfrfp5h6s0ldal0). Mid-projection, name Main by its alias: the
+  // graph reset already selected it, and the server resolves it in whichever
+  // space is active. `resolvedIn` names the space whose directory answered.
+  const mainIdentity = () => {
+    if (graphProjectionPending())
+      return {
+        ...resolveMainAgentIdentity(undefined, []),
+        resolvedIn: undefined,
+      }
+    const kgID = activeKgID()
+    return {
+      ...resolveMainAgentIdentity(kgID, sidebarAgents(), sessions()),
+      resolvedIn: kgID,
+    }
+  }
   const closeFriendSearch = (): void => {
     setFriendSearchOpen(false)
   }
   const leaveCardSurface = (): void => {
+    clearActiveGroupChat()
     closeFriendSearch()
     clearPendingAgentThread()
     if (cardSurfaceView() !== "cards") return
@@ -156,11 +198,15 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     // query or render-time dependency is needed to label a Main draft.
     const main = agent ? undefined : mainIdentity()
     {
+      clearActiveGroupChat()
       closeFriendSearch()
       showChat()
       setActiveThreadId(null)
       startNewAgentThread(
-        agent ?? { agentId: main!.agentId, agentName: main!.name, main: true }
+        agent ?? { agentId: main!.agentId, agentName: main!.name, main: true },
+        agent && !agent.main && !agent.continueMain
+          ? { fresh: true }
+          : undefined
       )
       requestNewChat()
     }
@@ -196,31 +242,45 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     return main.mainThreadId === "main" ? null : main.mainThreadId
   }
 
-  const openChatDirectory = (): void => {
-    {
-      closeFriendSearch()
-      showChat()
-      setActiveThreadId(null)
-      clearPendingAgentThread()
-      requestNewChat()
-    }
-  }
-
-  const openMainAgent = (): void => {
+  const openMainAgentWithVirtualFallback = (
+    createDraftIfVirtual: boolean
+  ): void => {
+    clearActiveGroupChat()
     closeFriendSearch()
     const main = mainIdentity()
     if (main.virtual) {
-      // No Main row exists to open yet: its draft writes Main on first send.
-      openNewChat()
+      // No Main row exists to open yet: interactive navigation opens a draft
+      // that writes Main on first send, while default launch stays draft-free.
+      if (createDraftIfVirtual) openNewChat()
+      else openChatDirectory()
       return
     }
     clearPendingAgentThread()
     showChat()
-    setActiveThreadId(main.mainThreadId === "main" ? null : main.mainThreadId)
+    if (main.mainThreadId === "main") setActiveThreadId(null)
+    else setActiveThreadId(main.mainThreadId, { resolvedIn: main.resolvedIn })
     requestMainAgent()
   }
 
+  const openMainAgent = (): void => {
+    openMainAgentWithVirtualFallback(true)
+  }
+
+  const openMainLaunch = (): void => {
+    openMainAgentWithVirtualFallback(false)
+  }
+
+  const openChatDirectory = (): void => {
+    clearActiveGroupChat()
+    closeFriendSearch()
+    showChat()
+    setActiveThreadId(null)
+    clearPendingAgentThread()
+    requestNewChat()
+  }
+
   const openThread = (threadId: string): void => {
+    clearActiveGroupChat()
     if (isLocalSessionID(threadId)) {
       openChatDirectory()
       openLocalSession(threadId)
@@ -279,14 +339,38 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     requestTemporaryChats()
   }
 
-  const openSettings = (tab?: SettingsSurfaceTab): void => {
+  const openSettings = (
+    tab?: SettingsSurfaceTab,
+    options?: RequestSettingsOptions
+  ): void => {
+    const bypassHold =
+      mainSurface() === "settings" ||
+      (!settingsHeldForConsent() &&
+        options?.allowDuringSetup !== false &&
+        (tab === "usage" || Boolean(options?.allowDuringSetup)))
+    // Held during setup (DITTO-2778): answer before leaving anything, or the
+    // setup chat's unsent opening message is gone and Home shows its
+    // dashboard instead of the chat.
+    if (settingsHeld() && !bypassHold) {
+      // Omit the tab on generic `openSettings()` (Cmd+,) so a remembered
+      // `usage` last-tab never bypasses the onboarding hold.
+      if (tab !== undefined) requestSettings(tab)
+      else requestSettings()
+      return
+    }
     leaveCardSurface()
-    requestSettings(tab ?? getLastSettingsTab())
+    if (options) requestSettings(tab ?? getLastSettingsTab(), options)
+    else requestSettings(tab ?? getLastSettingsTab())
   }
 
   const openArchive = (): void => {
     leaveCardSurface()
     requestArchive()
+  }
+
+  const openTodoBoard = (): void => {
+    leaveCardSurface()
+    requestTodoBoard()
   }
 
   const openMemories = (tab?: MemoriesTab): void => {
@@ -315,11 +399,17 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     if (destination !== "temporary") leaveCardSurface()
     switch (destination) {
       case "chats":
-        // A Ditto Code task's thread belongs to Code: leaving it for Chats
-        // goes to the chat directory rather than staying on the task.
-        if (activeThreadId() && activeThreadId() !== activeCodeThreadId()) {
+        // A Ditto Code task, Ditto Router, or personal PR thread belongs to
+        // Code: leaving it for Chats opens Main Ditto rather than staying on
+        // the Code thread.
+        if (
+          activeThreadId() &&
+          activeThreadId() !== activeCodeThreadId() &&
+          activeThreadId() !== activeCodeRouterThreadId() &&
+          activeThreadId() !== activePersonalPRThreadId()
+        ) {
           requestMainAgent()
-        } else openChatDirectory()
+        } else openMainAgent()
         break
       case "code":
         openCode()
@@ -373,6 +463,11 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
       case "archived":
         openArchive()
         break
+      case "todos":
+        // Its Space, issue and pull request stay in the URL.
+        leaveCardSurface()
+        requestTodos()
+        break
       case "memories":
         if (view.filesMemoryView) {
           openFiles()
@@ -400,6 +495,12 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
         clearLocalSelection()
         action(...args)
       })
+  // A command someone (or something acting for them) issued. URL syncing
+  // (applyView) mirrors the address bar instead, including on first load, so
+  // it stays on plain `guarded` and never announces.
+  const navigation = <Args extends unknown[]>(
+    action: (...args: Args) => void
+  ) => guarded(navigationCommand(action))
 
   return {
     surface: mainSurface,
@@ -413,29 +514,40 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     temporaryChatFocusRequest,
     setTemporaryChatDraft,
     setFriendsSearchQuery,
-    openPrimary: guarded(openPrimary),
-    openNewChat: guarded(openNewChat),
-    openMainChat: guarded(openMainChat),
+    openPrimary: navigation(openPrimary),
+    openNewChat: navigation(openNewChat),
+    openMainChat: navigation(openMainChat),
     mainDraftWritesMain,
     mainDraftMainThread,
-    openChatDirectory: guarded(openChatDirectory),
-    openMainAgent: guarded(openMainAgent),
-    openThread: guarded(openThread),
-    openFiles: guarded(openFiles),
-    openStudio: guarded(openStudio),
-    openFriends: guarded(openFriends),
-    openFriendSearch: guarded(openFriendSearch),
+    openChatDirectory: navigation(openChatDirectory),
+    openMainAgent: navigation(openMainAgent),
+    // Initial cold-launch hydration from ViewUrlSync mirrors default boot state
+    // rather than an explicit user navigation command, so it must not announce
+    // and dismiss the mobile Agents home screen (DITTO-3169).
+    openMainLaunch: guarded(() => withoutAnnouncing(openMainLaunch)),
+    openThread: navigation(openThread),
+    openFiles: navigation(openFiles),
+    openStudio: navigation(openStudio),
+    openFriends: navigation(openFriends),
+    openFriendSearch: navigation(openFriendSearch),
     closeFriendSearch,
-    openFriend: guarded(openFriend),
-    clearFriendSelection: guarded(clearFriendSelection),
-    openTemporaryChats: guarded(openTemporaryChats),
-    openSettings: guarded(openSettings),
-    returnFromSettings: guarded(returnFromSettings),
-    openArchive: guarded(openArchive),
-    openMemories: guarded(openMemories),
-    openAgentTasks: guarded(openAgentTasks),
-    openCode: guarded(openCode),
+    openFriend: navigation(openFriend),
+    clearFriendSelection: navigation(clearFriendSelection),
+    openTemporaryChats: navigation(openTemporaryChats),
+    openSettings: navigation(openSettings),
+    returnFromSettings: navigation(returnFromSettings),
+    openArchive: navigation(openArchive),
+    openTodoBoard: navigation(openTodoBoard),
+    openMemories: navigation(openMemories),
+    openAgentTasks: navigation(openAgentTasks),
+    openCode: navigation(openCode),
     openBrowser,
-    applyView: guarded(applyView),
+    applyView: guarded(
+      (view: ParsedView, options?: { announce?: boolean }): void => {
+        const apply = () => withoutAnnouncing(() => applyView(view))
+        if (options?.announce) navigationCommand(apply)()
+        else apply()
+      }
+    ),
   }
 }

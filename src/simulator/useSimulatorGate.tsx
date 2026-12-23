@@ -11,12 +11,27 @@
  */
 
 import { showSimulatorGate } from "./SimulatorGateDialog"
+import { simulatorDictationScript } from "./simulatorDictation"
 
 export const isSimulator: boolean = !!import.meta.env.VITE_SIMULATOR
 
-export function useSimulatorGate(): { gate: () => void; isSimulator: boolean } {
+/**
+ * Gated features a scenario has scripted (see simulatorDictation.ts). They run
+ * through the real UI instead of opening the gate.
+ */
+export type SimulatorScriptedFeature = "dictation"
+
+const scriptedFeature = (feature: SimulatorScriptedFeature) =>
+  isSimulator && feature === "dictation" && !!simulatorDictationScript()
+
+export function useSimulatorGate(): {
+  gate: () => void
+  isSimulator: boolean
+  scripted: (feature: SimulatorScriptedFeature) => boolean
+} {
   return {
     gate: isSimulator ? showSimulatorGate : () => {},
     isSimulator,
+    scripted: scriptedFeature,
   }
 }

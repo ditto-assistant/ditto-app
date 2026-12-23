@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Recognize Ditto Auto",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See Ditto Router branding for Auto",
+          "description": "Auto now uses the Ditto Router mark in the model picker, composer, and current-model details, making it easier to tell when Ditto is choosing a model for you."
+        }
+      ]
+    }
+  ]
+}

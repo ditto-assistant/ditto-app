@@ -1,5 +1,5 @@
 import { TestRouter } from "@/test/renderWithRouter"
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 /// <reference lib="dom" />
 import {
   cleanup,
@@ -44,8 +44,15 @@ const state = vi.hoisted(() => ({
   pending: undefined as Deferred<unknown> | undefined,
   initialNextPage: false,
   pages: undefined as Record<string, unknown> | undefined,
-  requests: [] as { sort?: string; cursor?: string; status?: string }[],
+  attentionApps: undefined as Record<string, unknown>[] | undefined,
+  requests: [] as {
+    sort?: string
+    cursor?: string
+    status?: string
+    query?: string
+  }[],
 }))
+const [authUid, setAuthUid] = createSignal<string | undefined>("catalog-user")
 const googleDrive = {
   slug: "googledrive",
   name: "Google Drive",
@@ -76,7 +83,12 @@ const response = {
 }
 
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "catalog-user" }) }),
+  useAuth: () => ({
+    user: () => {
+      const uid = authUid()
+      return uid ? { uid } : null
+    },
+  }),
 }))
 vi.mock("@/api/composio", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/composio")>()
@@ -84,9 +96,23 @@ vi.mock("@/api/composio", async (importOriginal) => {
     ...actual,
     listComposioApps: (
       _uid: string,
-      params: { sort?: string; cursor?: string; status?: string }
+      params: {
+        sort?: string
+        cursor?: string
+        status?: string
+        query?: string
+      }
     ) => {
       state.requests.push(params)
+      if (params.status === "needs_attention" && state.attentionApps) {
+        return Promise.resolve({
+          ok: {
+            apps: state.attentionApps,
+            total: state.attentionApps.length,
+            categories: ["Productivity"],
+          },
+        })
+      }
       return (
         state.pending?.promise ??
         Promise.resolve(
@@ -134,9 +160,11 @@ async function waitForQuery(
 }
 
 beforeEach(() => {
+  setAuthUid("catalog-user")
   state.pending = undefined
   state.initialNextPage = false
   state.pages = undefined
+  state.attentionApps = undefined
   state.requests = []
   localStorage.clear()
 })
@@ -167,38 +195,78 @@ describe("AppCatalog query resets", () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
-    const { container } = render(() => (
-      <QueryClientProvider client={client}>
-        <AppCatalog
-          connectionDirectory
-          nativeApps={[
-            {
-              slug: "telegram",
-              name: "Telegram",
-              description: "Personal chats",
-              categories: ["Communication"],
-              connected: true,
-              onManage: vi.fn(),
-            },
-          ]}
-        />
-      </QueryClientProvider>
-    ))
-    await screen.findByRole("button", { name: "Connect Zoom" })
-    const names = () =>
-      [...container.querySelectorAll(".settings-row-title")].map(
-        (node) => node.textContent
+    const callbacks = new Set<IntersectionObserverCallback>()
+    class StubObserver {
+      constructor(private readonly cb: IntersectionObserverCallback) {
+        callbacks.add(cb)
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {
+        callbacks.delete(this.cb)
+      }
+      takeRecords(): IntersectionObserverEntry[] {
+        return []
+      }
+    }
+    vi.stubGlobal("IntersectionObserver", StubObserver)
+    try {
+      const { container } = render(() => (
+        <QueryClientProvider client={client}>
+          <div
+            data-testid="directory-scroller"
+            style={{ "overflow-y": "auto", height: "400px" }}
+          >
+            <AppCatalog
+              connectionDirectory
+              nativeApps={[
+                {
+                  slug: "telegram",
+                  name: "Telegram",
+                  description: "Personal chats",
+                  categories: ["Communication"],
+                  connected: true,
+                  onManage: vi.fn(),
+                },
+              ]}
+            />
+          </div>
+        </QueryClientProvider>
+      ))
+      await screen.findByRole("button", { name: "Connect Zoom" })
+      const names = () =>
+        [...container.querySelectorAll(".settings-row-title")].map(
+          (node) => node.textContent
+        )
+      expect(names()).toEqual(["Zoom", "Airtable", "Telegram"])
+      expect(state.requests.find((request) => !request.status)).toMatchObject({
+        sort: "popular",
+      })
+      const scroller = screen.getByTestId("directory-scroller")
+      Object.defineProperty(scroller, "scrollHeight", {
+        value: 2000,
+        configurable: true,
+      })
+      Object.defineProperty(scroller, "clientHeight", {
+        value: 400,
+        configurable: true,
+      })
+      fireEvent.scroll(scroller)
+      await waitFor(() => expect(callbacks.size).toBe(1))
+      for (const cb of [...callbacks]) {
+        cb(
+          [{ isIntersecting: true } as IntersectionObserverEntry],
+          undefined as unknown as IntersectionObserver
+        )
+      }
+      await screen.findByRole("button", { name: "Connect Notion" })
+      expect(names()).toEqual(["Zoom", "Airtable", "Notion", "Telegram"])
+      expect(state.requests).toContainEqual(
+        expect.objectContaining({ sort: "popular", cursor: "page-two" })
       )
-    expect(names()).toEqual(["Zoom", "Airtable", "Telegram"])
-    expect(state.requests.find((request) => !request.status)).toMatchObject({
-      sort: "popular",
-    })
-    fireEvent.click(screen.getByRole("button", { name: "Load more" }))
-    await screen.findByRole("button", { name: "Connect Notion" })
-    expect(names()).toEqual(["Zoom", "Airtable", "Notion", "Telegram"])
-    expect(state.requests).toContainEqual(
-      expect.objectContaining({ sort: "popular", cursor: "page-two" })
-    )
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it("retains the filtered row and account-label editor through reset and refetch", async () => {
@@ -328,6 +396,122 @@ describe("AppCatalog query resets", () => {
     )
     expect(
       screen.getByRole("button", { name: "Open GitHub" })
+    ).toBeInTheDocument()
+  })
+
+  // DITTO-3844: On hard reload, AppCatalog can mount while authUser() is still
+  // null/undefined before Firebase auth resolves. The pages memo must stay
+  // subscribed when uid transitions undefined -> signed-in so the catalog loads
+  // instead of sticking permanently on native-only rows.
+  it("loads the full catalog after auth settles from null on hard reload (DITTO-3844)", async () => {
+    setAuthUid(undefined)
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <AppCatalog
+          connectionDirectory
+          nativeApps={[
+            {
+              slug: "slack",
+              name: "Slack",
+              description: "Workspace chats",
+              categories: ["Communication"],
+              connected: true,
+              onManage: vi.fn(),
+            },
+          ]}
+        />
+      </QueryClientProvider>
+    ))
+    flush()
+    expect(screen.getByText("Loading app catalog…")).toBeInTheDocument()
+    // DITTO-3399: do not render the native-only partial list while the initial
+    // directory catalog is still loading.
+    expect(screen.queryByRole("button", { name: "Open Slack" })).toBeNull()
+
+    setAuthUid("catalog-user")
+    flush()
+
+    await screen.findByRole("button", { name: "Open Google Drive" })
+    expect(
+      screen.getByRole("button", { name: "Open Slack" })
+    ).toBeInTheDocument()
+    expect(screen.getByText("2 apps")).toBeInTheDocument()
+  })
+
+  // DITTO-2839: switching Needs attention -> All apps restores the full catalog
+  // immediately without leaving the filtered list behind, and Needs attention
+  // matches the pill count without double-counting Google Workspace.
+  it("switches Needs attention back to All apps immediately and matches pill count (DITTO-2839)", async () => {
+    const expiredGmail = {
+      ...googleDrive,
+      slug: "gmail",
+      name: "Gmail",
+      connectionStatus: "needs_attention" as const,
+      connections: [
+        {
+          ...googleDrive.connections[0],
+          id: "gmail-expired",
+          status: "EXPIRED" as const,
+        },
+      ],
+    }
+    state.pages = {
+      "": {
+        apps: [googleDrive, expiredGmail],
+        total: 2,
+        categories: ["Productivity"],
+      },
+    }
+    state.attentionApps = [expiredGmail]
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <AppCatalog
+          connectionDirectory
+          nativeApps={[
+            {
+              slug: "__google_workspace",
+              name: "Google Workspace",
+              description: "One or more Google services need review.",
+              categories: ["Productivity"],
+              connected: true,
+              status: "attention",
+              attentionCountedInCatalog: true,
+              onManage: vi.fn(),
+            },
+          ]}
+        />
+      </QueryClientProvider>
+    ))
+
+    await screen.findByRole("button", { name: "Open Google Drive" })
+    const attentionPill = await screen.findByRole("button", {
+      name: "Needs attention (1)",
+    })
+    expect(screen.getByText("3 apps")).toBeInTheDocument()
+
+    fireEvent.click(attentionPill)
+    flush()
+    await waitFor(() => expect(screen.getByText("1 app")).toBeInTheDocument())
+    expect(
+      screen.getByRole("button", { name: "Review Gmail connection" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", {
+        name: "Review Google Workspace connection",
+      })
+    ).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "All apps" }))
+    flush()
+    await waitFor(() => expect(screen.getByText("3 apps")).toBeInTheDocument())
+    expect(
+      screen.getByRole("button", { name: "Open Google Drive" })
     ).toBeInTheDocument()
   })
 })

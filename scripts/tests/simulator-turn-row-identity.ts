@@ -30,7 +30,9 @@ import type { CDPSession, Page } from "playwright"
  *    simulated stream's 120 ms start, so the stream also starts before the
  *    acknowledgement). In the first frame whose composer reads empty, the
  *    turn's row is already drawn, keyed by its clientMessageID
- *    (`sending-*`), and lifted to the top of the feed.
+ *    (`sending-*`), visibly inside the feed with a compact send buffer, and
+ *    pinned at the top inset (`LIFT_TOP_INSET_PX`) once the long reply
+ *    outgrows the viewport.
  *
  * The reply is scripted (`window.__dittoSimReplyMarkdown`, read by the
  * simulator's agent-chat world); the stream rate is the simulator's (24
@@ -91,6 +93,9 @@ type SendFrame = {
   row: boolean
   /** px between the top of the feed and the top of the turn's row. */
   rowTop: number | null
+  /** Computed min-height (px) of the latest turn's send buffer. */
+  rowMinHeight: number | null
+  feedHeight: number
   key: string | null
 }
 type Probe = {
@@ -241,6 +246,10 @@ export async function runTurnRowIdentity(
               row.getBoundingClientRect().top - feed.getBoundingClientRect().top
             )
           : null,
+        rowMinHeight: row
+          ? Math.round(parseFloat(getComputedStyle(row).minHeight) || 0)
+          : null,
+        feedHeight: Math.round(feed.clientHeight),
         key: row?.getAttribute("data-turn-key") ?? null,
       })
       if (performance.now() - probe.sentAt < 1_500)
@@ -301,6 +310,7 @@ export async function runTurnRowIdentity(
 
   const result = await page.evaluate((text) => {
     const probe = window.__turnRowProbe!
+    const feed = document.querySelector<HTMLElement>(".messages-scroll-view")
     const rows = Array.from(
       document.querySelectorAll<HTMLElement>(
         ".messages-scroll-view .message-pair"
@@ -322,9 +332,18 @@ export async function runTurnRowIdentity(
             msAfterSend: Math.round(firstCleared.t - probe.sentAt),
             row: firstCleared.row,
             rowTop: firstCleared.rowTop,
+            rowMinHeight: firstCleared.rowMinHeight,
+            feedHeight: firstCleared.feedHeight,
             key: firstCleared.key,
           }
         : null,
+      endRowTop:
+        current && feed
+          ? Math.round(
+              current.getBoundingClientRect().top -
+                feed.getBoundingClientRect().top
+            )
+          : null,
       rowDrawnMsAfterSend: firstRow
         ? Math.round(firstRow.t - probe.sentAt)
         : null,
@@ -388,12 +407,33 @@ export async function runTurnRowIdentity(
       failures.push(
         `the row drawn at send is keyed ${sendFrame.key}, not by its clientMessageID`
       )
-    // Lifted: the 12 px inset the reservation leaves (LIFT_TOP_INSET_PX).
-    if (sendFrame.rowTop === null || Math.abs(sendFrame.rowTop - 12) > 2)
+    // Drawn visibly inside the feed with a compact send buffer (never clipped
+    // above the top edge by an oversized reservation).
+    if (
+      sendFrame.rowTop === null ||
+      sendFrame.rowTop < 10 ||
+      sendFrame.rowTop > sendFrame.feedHeight - 60
+    )
       failures.push(
-        `the row was not lifted in the send frame (top ${sendFrame.rowTop} px)`
+        `the row was not cleanly visible in the send frame (top ${sendFrame.rowTop} px, feed ${sendFrame.feedHeight} px)`
+      )
+    if (sendFrame.rowMinHeight === null || sendFrame.rowMinHeight > 220)
+      failures.push(
+        `the send buffer was overly large in the send frame (min-height ${sendFrame.rowMinHeight} px)`
       )
   }
+  // Once the 10-section reply outgrows the viewport, liftLatest keeps the
+  // prompt visible near the top instead of scrolling it off-screen with the
+  // streaming tail (finalizing streaming chrome can settle it slightly below
+  // the 12 px inset, never above it).
+  if (
+    result.endRowTop === null ||
+    result.endRowTop < 10 ||
+    result.endRowTop > 200
+  )
+    failures.push(
+      `long reply did not stay anchored near the top (endRowTop ${result.endRowTop} px)`
+    )
   if (!result.turnKey?.startsWith("memory:sending-"))
     failures.push(`the finished turn is keyed ${result.turnKey}`)
   const metrics = {

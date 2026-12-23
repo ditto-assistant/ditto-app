@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Get back to chatting faster",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Focus the composer when switching agents",
+          "description": "Switching agents from the sidebar now puts the cursor in the chat composer, so you can start typing right away. Quick Search keeps its focus when it hands you back to chat."
+        }
+      ]
+    }
+  ]
+}
