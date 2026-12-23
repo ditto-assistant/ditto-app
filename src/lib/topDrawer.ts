@@ -128,7 +128,18 @@ export function observeTopDrawerGeometry(): () => void {
   // A transcript replacement can dirty layout for thousands of nodes.
   // Do not synchronously measure it for an empty drawer. Portal insertion
   // schedules a fresh measurement even if the shell changed while hidden.
+  const { dataset } = document.documentElement
+  // app.css squares the header's corners under an open drawer. A mark here
+  // spares it a `body:has()` rule, which every page change would re-run.
+  const markOpen = () => {
+    const open = root.querySelector(
+      ".top-drawer-peek, .top-drawer-dialog:not([hidden])"
+    )
+    if (!open) delete dataset.topDrawerOpen
+    else dataset.topDrawerOpen = "true"
+  }
   const observer = new MutationObserver(() => {
+    markOpen()
     if (
       root.querySelector(
         ':is(.top-drawer-peek, .top-drawer-backdrop, [role=dialog], [role=alertdialog]):not([inert], [hidden], [aria-hidden="true"])'
@@ -158,7 +169,9 @@ export function observeTopDrawerGeometry(): () => void {
   window.visualViewport?.addEventListener("resize", schedule)
   window.visualViewport?.addEventListener("scroll", schedule)
   measure()
+  markOpen()
   return () => {
+    delete dataset.topDrawerOpen
     if (frame) cancelAnimationFrame(frame)
     resize.disconnect()
     observer.disconnect()

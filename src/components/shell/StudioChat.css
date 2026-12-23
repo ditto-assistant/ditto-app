@@ -851,7 +851,8 @@ html .product-shell.studio-shell .primary-compose-shell .composer-form-body {
   /* Connected threads share the composer with private Ditto replies. Match
      the connector field's existing 720px rail across the destination toggle. */
   html
-    .product-shell.studio-shell:has(.connector-chat)
+    .studio-shell
+    .chat-feed-container:has(.connector-chat)
     .primary-compose-shell
     .composer-form-body {
     max-width: 720px;

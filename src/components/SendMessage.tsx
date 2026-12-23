@@ -6157,9 +6157,11 @@ export default function SendMessage(props: SendMessageProps) {
       }
       const prev = untrack(composerExpanded)
       const isForced = forced || suggestionForced
-      // A bare trigger fits in the compact slot. Measuring it would force
-      // layout after the editor write and before the first picker paint.
-      if (isDesktopApp && draft === "@" && !prev && !isForced && !ghost) return
+      // One character always fits in the compact slot. Measuring it would
+      // force layout in the middle of the first keypress, when the most styles
+      // are stale. The second character measures a settled page.
+      if (draft.length === 1 && draft !== "\n" && !prev && !isForced && !ghost)
+        return
       const needsWidthMeasure = (value: string, force: boolean) =>
         !force && value.length > 0 && !value.includes("\n")
       const shouldMeasure =
@@ -6309,8 +6311,20 @@ export default function SendMessage(props: SendMessageProps) {
         hasComposerAttachments(),
         isDesktopViewport(),
       ] as const,
-    ([textarea, , blocked, , , desktop]) => {
-      if (textarea && !blocked && !desktop) publishComposerGrowth(textarea)
+    ([textarea, draft, blocked, expanded, attachments, desktop]) => {
+      if (!textarea || blocked || desktop) return
+      // The first character cannot make the compact pill taller, and reading
+      // its height here would force layout in the middle of that keypress.
+      if (
+        draft.length === 1 &&
+        !expanded &&
+        !attachments &&
+        textarea
+          .closest<HTMLElement>(".chat-feed-container")
+          ?.style.getPropertyValue("--composer-growth") === "0px"
+      )
+        return
+      publishComposerGrowth(textarea)
     }
   )
 
