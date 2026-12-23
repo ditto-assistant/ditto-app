@@ -681,8 +681,6 @@ class Body {
       (off.squash ?? 0) +
       (still ? 0 : 0.012 * Math.sin((this.clock / 4) * 2 * Math.PI))
     model.pose(s, {
-      arms: true,
-      legs: true,
       yaw: held.yaw + (off.turn ?? 0),
       nod: held.nod - held.pitch + (off.nod ?? 0),
       roll: 0,

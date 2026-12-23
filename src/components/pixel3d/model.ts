@@ -107,16 +107,13 @@ const PIECES = 40
  * plain numbers and creates nothing new.
  */
 class LimbTube {
-  readonly geometry = new THREE.BufferGeometry()
-  /** Same points, but with true surface directions, for the outline. */
-  readonly shell = new THREE.BufferGeometry()
   readonly curve = new THREE.CubicBezierCurve3()
-  private readonly pos: THREE.BufferAttribute
+  private readonly pos: Float32Array
   /** Which way the surface faces at each point. */
-  private readonly real: THREE.BufferAttribute
+  private readonly real: Float32Array
   /** The same, eased into the body's near the joint. */
-  private readonly soft: THREE.BufferAttribute
-  private readonly index: Uint16Array
+  private readonly soft: Float32Array
+  readonly index: Uint16Array
   private readonly past: Float32Array
   private readonly lengths = new Float32Array(PIECES + 1)
   /** The directions around a ring. */
@@ -125,23 +122,22 @@ class LimbTube {
 
   constructor(
     private readonly spec: TubeSpec,
-    private readonly detail: Detail
+    private readonly detail: Detail,
+    /** The `nth` place in lists that all of Pixel's limbs share. */
+    lists: { pos: Float32Array; real: Float32Array; soft: Float32Array },
+    nth: number
   ) {
     const { rows, seg } = detail
     this.past = new Float32Array(rows)
     const turn = (_: unknown, j: number) => (j / seg) * 2 * Math.PI
     this.cos = Float32Array.from({ length: seg }, turn).map(Math.cos)
     this.sin = Float32Array.from({ length: seg }, turn).map(Math.sin)
-    const list = () => {
-      const a = new THREE.BufferAttribute(
-        new Float32Array((rows * seg + 2) * 3),
-        3
-      )
-      return a.setUsage(THREE.DynamicDrawUsage)
-    }
-    this.pos = list()
-    this.real = list()
-    this.soft = list()
+    const size = pointsIn(detail) * 3
+    const own = (list: Float32Array) =>
+      list.subarray(nth * size, (nth + 1) * size)
+    this.pos = own(lists.pos)
+    this.real = own(lists.real)
+    this.soft = own(lists.soft)
     const idx: number[] = []
     const start = rows * seg
     const last = (rows - 1) * seg
@@ -154,13 +150,6 @@ class LimbTube {
       }
     }
     this.index = Uint16Array.from(idx)
-    const index = new THREE.BufferAttribute(this.index, 1)
-    for (const g of [this.geometry, this.shell]) {
-      g.setAttribute("position", this.pos)
-      g.setIndex(index)
-    }
-    this.geometry.setAttribute("normal", this.soft)
-    this.shell.setAttribute("normal", this.real)
   }
 
   /** Call after moving the curve. */
@@ -168,7 +157,7 @@ class LimbTube {
     const { curve, past, cos, sin } = this
     const { rows, seg } = this.detail
     const { radius, corner, flare, root } = this.spec
-    const pos = this.pos.array
+    const pos = this.pos
     unkink(curve, radius)
     const { v0, v1, v2, v3 } = curve
     bend(BEND_X, v0.x, v1.x, v2.x, v3.x)
@@ -216,9 +205,6 @@ class LimbTube {
     v3.toArray(pos, to + 3)
     this.face()
     this.soften(body)
-    this.pos.needsUpdate = true
-    this.real.needsUpdate = true
-    this.soft.needsUpdate = true
   }
 
   /** Measures the curve and returns its length. */
@@ -250,8 +236,8 @@ class LimbTube {
   private face() {
     const { index } = this
     const { rows, seg } = this.detail
-    const pos = this.pos.array
-    const real = this.real.array
+    const pos = this.pos
+    const real = this.real
     real.fill(0)
     // The two round ends, which close the tube with a fan.
     const wall = (rows - 1) * 6 + 6
@@ -306,8 +292,8 @@ class LimbTube {
 
   /** Adds one triangle of a round end to the three points it joins. */
   private fan(a: number, b: number, c: number) {
-    const pos = this.pos.array
-    const real = this.real.array
+    const pos = this.pos
+    const real = this.real
     const ux = pos[c] - pos[b]
     const uy = pos[c + 1] - pos[b + 1]
     const uz = pos[c + 2] - pos[b + 2]
@@ -332,9 +318,9 @@ class LimbTube {
     const { past } = this
     const { rows, seg } = this.detail
     const { blend } = this.spec
-    const pos = this.pos.array
-    const soft = this.soft.array
-    soft.set(this.real.array)
+    const pos = this.pos
+    const soft = this.soft
+    soft.set(this.real)
     const flat = (body.half / body.tall) ** 2
     const ease = (i: number, keep: number) => {
       const x = pos[i]
@@ -353,6 +339,54 @@ class LimbTube {
     }
     // The point that closes the end inside the body.
     ease(rows * seg * 3, 0)
+  }
+}
+const pointsIn = ({ rows, seg }: Detail) => rows * seg + 2
+
+/**
+ * All of Pixel's limbs as one shape, because drawing four small things takes
+ * the graphics card's driver four times as long as drawing one.
+ */
+class Limbs {
+  readonly geometry = new THREE.BufferGeometry()
+  /** Same points, but with true surface directions, for the outline. */
+  readonly shell = new THREE.BufferGeometry()
+  readonly tubes: LimbTube[]
+  private readonly lists: THREE.BufferAttribute[]
+
+  constructor(specs: TubeSpec[], detail: Detail) {
+    const points = pointsIn(detail)
+    const list = () =>
+      new THREE.BufferAttribute(
+        new Float32Array(specs.length * points * 3),
+        3
+      ).setUsage(THREE.DynamicDrawUsage)
+    const [pos, real, soft] = (this.lists = [list(), list(), list()])
+    const arrays = {
+      pos: pos.array as Float32Array,
+      real: real.array as Float32Array,
+      soft: soft.array as Float32Array,
+    }
+    this.tubes = specs.map((spec, i) => new LimbTube(spec, detail, arrays, i))
+    const index = new THREE.BufferAttribute(
+      Uint16Array.from(
+        this.tubes.flatMap(({ index }, i) =>
+          Array.from(index, (point) => point + i * points)
+        )
+      ),
+      1
+    )
+    for (const g of [this.geometry, this.shell]) {
+      g.setAttribute("position", pos)
+      g.setIndex(index)
+    }
+    this.geometry.setAttribute("normal", soft)
+    this.shell.setAttribute("normal", real)
+  }
+
+  /** Call once every limb has moved. */
+  moved() {
+    for (const list of this.lists) list.needsUpdate = true
   }
 
   dispose() {
@@ -762,7 +796,6 @@ export type Reach = {
 }
 
 type Limb = {
-  group: THREE.Group
   side: number
   tube: LimbTube
   /** The hand's or foot's own angle, which trails behind the limb. */
@@ -778,6 +811,7 @@ export class PixelModel {
   private readonly heads = new Map<string, THREE.Group>()
   private readonly arms: Limb[] = []
   private readonly legs: Limb[] = []
+  private readonly limbs: Limbs
   private readonly skin: THREE.MeshToonMaterial
   private readonly bodySkin: THREE.MeshToonMaterial
   private readonly shell: THREE.ShaderMaterial
@@ -831,19 +865,17 @@ export class PixelModel {
     this.groundShadow.renderOrder = -1
     this.root.add(this.groundShadow, this.figure)
     this.figure.add(this.bodyParts)
-    for (const side of [-1, 1]) {
-      for (const [list, spec] of [
-        [this.arms, ARM],
-        [this.legs, LEG],
-      ] as const) {
-        const tube = new LimbTube(spec, facePx > 512 ? FINE : COARSE)
-        const group = this.part(tube.geometry, this.skin, tube.shell)
-        // The points move every frame, so the stored bounds would be stale.
-        for (const mesh of group.children) mesh.frustumCulled = false
-        list.push({ group, side, tube, trail: { x: 0, v: 0, set: false } })
-      }
-    }
-    for (const { group } of [...this.arms, ...this.legs]) this.figure.add(group)
+    this.limbs = new Limbs([ARM, LEG, ARM, LEG], facePx > 512 ? FINE : COARSE)
+    this.limbs.tubes.forEach((tube, i) => {
+      const trail = { x: 0, v: 0, set: false }
+      const list = i % 2 ? this.legs : this.arms
+      list.push({ side: i < 2 ? -1 : 1, tube, trail })
+    })
+    const { geometry, shell } = this.limbs
+    const group = this.part(geometry, this.skin, shell)
+    // The points move every frame, so the stored bounds would be stale.
+    for (const mesh of group.children) mesh.frustumCulled = false
+    this.figure.add(group)
   }
 
   /** A surface plus its inside-out shell, which draws the outline. */
@@ -1042,8 +1074,6 @@ export class PixelModel {
   pose(
     s: RigState,
     opts: {
-      arms: boolean
-      legs: boolean
       yaw: number
       nod: number
       roll: number
@@ -1088,9 +1118,7 @@ export class PixelModel {
     const H = ground - ys
     const [xl, xr] = o.edges(ys)
     for (const limb of this.arms) {
-      const { group, side, tube } = limb
-      group.visible = opts.arms
-      if (!opts.arms) continue
+      const { side, tube } = limb
       const arm = side < 0 ? s.l : s.r
       const { v0, v1, v2, v3 } = tube.curve
       const bend = arm.b ?? 0
@@ -1207,9 +1235,7 @@ export class PixelModel {
       .setPosition(other.copy(this.figure.position).setX(other.x - shift))
       .premultiply(inverse)
     for (const limb of this.legs) {
-      const { group, side, tube } = limb
-      group.visible = opts.legs
-      if (!opts.legs) continue
+      const { side, tube } = limb
       const lift = side < 0 ? s.fl : s.fr
       const { v0, v1, v2, v3 } = tube.curve
       // In the air the feet swing back on the way up and forward to land.
@@ -1240,6 +1266,7 @@ export class PixelModel {
       if (!down) for (const v of [v2, v3]) v.applyMatrix4(stance)
       tube.update(body)
     }
+    this.limbs.moved()
     const away = Math.min(1, jump / 26)
     const r = half * 0.8 * (1 + squash * 0.7) * (1 - away * 0.45)
     this.groundShadow.scale.set(r, r * 0.8, 1)
@@ -1248,7 +1275,7 @@ export class PixelModel {
   }
 
   dispose() {
-    for (const { tube } of [...this.arms, ...this.legs]) tube.dispose()
+    this.limbs.dispose()
     for (const skins of [this.propSkins, this.softSkins])
       for (const skin of skins.values()) skin.dispose()
     this.groundShadow.geometry.dispose()

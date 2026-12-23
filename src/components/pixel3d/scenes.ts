@@ -169,8 +169,6 @@ export const handover: SceneMaker = (m) => {
           },
         },
         {
-          arms: true,
-          legs: true,
           yaw: -30,
           nod: 4 + 5 * down * (1 - thanks) + 7 * hold(p, 3.6, 3.9, 4, 4.3),
           roll: 0,

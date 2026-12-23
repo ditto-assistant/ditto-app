@@ -296,8 +296,6 @@ export class Stage {
         },
       },
       {
-        arms: true,
-        legs: true,
         yaw: f.turn,
         nod: f.nod,
         roll: 0,
