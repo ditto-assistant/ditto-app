@@ -82001,6 +82001,46 @@
     "Resolve browser access permissions": {
       "hash": "d8014728a3ee7e0b",
       "source": "Resolve browser access permissions"
+    },
+    "{{count}} models": {
+      "hash": "b8da2febc493927a",
+      "source": "{{count}} models"
+    },
+    "CLIProxy detected on localhost:{{port}}": {
+      "hash": "afd82b16499e205f",
+      "source": "CLIProxy detected on localhost:{{port}}"
+    },
+    "CLIProxy detected on localhost:{{port}}, but an API key is required. Configure CLIPROXY_API_KEY or your CLIProxy config file.": {
+      "hash": "1dca0f390c0095d6",
+      "source": "CLIProxy detected on localhost:{{port}}, but an API key is required. Configure CLIPROXY_API_KEY or your CLIProxy config file."
+    },
+    "Ditto automatically routes local coding tasks through CLIProxy when detected on this computer, and also supports signing into each engine natively in Terminal.": {
+      "hash": "7ee8767c320eb007",
+      "source": "Ditto automatically routes local coding tasks through CLIProxy when detected on this computer, and also supports signing into each engine natively in Terminal."
+    },
+    "Providers: {{providers}}": {
+      "hash": "a444bd58115f0b0d",
+      "source": "Providers: {{providers}}"
+    },
+    "Ready via CLIProxy": {
+      "hash": "160fbc1401f1b8c5",
+      "source": "Ready via CLIProxy"
+    },
+    "Ready via CLIProxy ({{count}} models)": {
+      "hash": "611509e00ec64fa4",
+      "source": "Ready via CLIProxy ({{count}} models)"
+    },
+    "Route coding tasks through CLIProxy": {
+      "hash": "a044bcc7ceecd7cd",
+      "source": "Route coding tasks through CLIProxy"
+    },
+    "Use your local coding setup": {
+      "hash": "ea5f4e6d4bdb3deb",
+      "source": "Use your local coding setup"
+    },
+    "When a supported CLIProxy is ready on your computer, Ditto can detect it and use it to run coding tasks. Your task can use the coding tools and models configured in your local CLIProxy.": {
+      "hash": "5fa548ca92bbe8ad",
+      "source": "When a supported CLIProxy is ready on your computer, Ditto can detect it and use it to run coding tasks. Your task can use the coding tools and models configured in your local CLIProxy."
     }
   }
 }
