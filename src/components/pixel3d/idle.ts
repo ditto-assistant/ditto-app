@@ -155,20 +155,18 @@ export const HABITS: { id: string; label: string; mood: string; move: Move }[] =
       mood: "happy",
       move: {
         seconds: 3.8,
-        // One hand makes a point, then the other, then both.
+        // One hand makes a point, then the other.
         at: (t, p) => {
           const point = Math.sin(t * 8)
           const hand: Arm = [-10 + 4 * point, 0.35, 96 + 13 * point]
-          const r = hold(t, 0.1, 0.45, 1.3, 1.7)
-          const l = hold(t, 1.3, 1.65, 3, 3.5)
+          const first: Beat = [0.05, 0.5, 1.5, 2]
+          const second: Beat = [1.7, 2.15, 3.2, 3.7]
+          const r = hold(t, ...first)
+          const l = hold(t, ...second)
           return {
-            ...asRight(
-              t < 2
-                ? raise(right(p), hand, t, [0.05, 0.5, 1.3, 1.8])
-                : raise(right(p), hand, t, [2, 2.45, 3.1, 3.7])
-            ),
-            ...asLeft(raise(left(p), hand, t, [1.2, 1.65, 3.1, 3.7])),
-            turn: p.turn + 7 * r - 7 * l * (1 - hold(t, 2.1, 2.5, 3.6, 3.7)),
+            ...asRight(raise(right(p), hand, t, first)),
+            ...asLeft(raise(left(p), hand, t, second)),
+            turn: p.turn + 7 * r - 7 * l,
             nod: p.nod + 1.5 * point * Math.max(r, l),
             shift: lerp(p.shift, 2 * r - 2 * l, Math.max(r, l)),
           }
@@ -264,8 +262,6 @@ export const HABITS: { id: string; label: string; mood: string; move: Move }[] =
 
 /** Seconds it takes to change position. */
 const CHANGE = 0.9
-/** Seconds of just standing between one thing and the next. */
-const GAP = 0.6
 /** Seconds the arms are behind the body. */
 const TRAIL = 0.09
 /** Seconds between glances. */
@@ -306,20 +302,23 @@ function scramble(n: number) {
 }
 
 /** The `n`th position that a Pixel takes up. */
-function spellOf(mix: number, n: number) {
+function spellOf(mix: number, n: number, spell = 0) {
   const stance = STANCES[(mix + n) % STANCES.length]
   // Each position faces one way or the other.
   const side = scramble(mix + n) % 2 ? flip : (f: Frame) => f
   const pose = frame(stance.pose)
   const first = scramble(mix + n * 3)
   const habit = (i: number) => HABITS[(first + i) % HABITS.length]
-  const loop = [habit(0), stance, habit(1), habit(2)]
-  const length = loop.reduce((sum, { move }) => sum + move.seconds + GAP, 0)
+  const plan = [habit(0), stance, habit(1), habit(2), stance]
+  const busy = plan.reduce((sum, { move }) => sum + move.seconds, 0)
+  // The pauses share out what is left, so it is back at rest by the end and
+  // never changes position halfway through something.
+  const pause = Math.max(0, spell - busy) / (plan.length + 1)
   const doing = (t: number) => {
-    let p = t % length
-    for (const { move, mood } of loop) {
-      if (p < GAP) break
-      p -= GAP
+    let p = t
+    for (const { move, mood } of plan) {
+      if (p < pause) break
+      p -= pause
       if (p < move.seconds) {
         const edge = mood === stance.mood ? 1 : Math.min(p, move.seconds - p)
         return {
@@ -395,11 +394,11 @@ export function atEase(now: number, seed: number, spell: number): AtEase {
   const clock = now + ((mix % 1009) / 1009) * spell * STANCES.length
   const n = Math.floor(clock / spell)
   const t = clock - n * spell
-  const next = spellOf(mix, n).at(t)
+  const next = spellOf(mix, n, spell).at(t)
   if (t >= CHANGE || n === 0)
     return { ...next, frame: glancing(next.frame, clock, mix) }
   // It carries on with the last thing while it moves over to the new one.
-  const last = spellOf(mix, n - 1).at(spell + t)
+  const last = spellOf(mix, n - 1, spell).at(spell + t)
   const k = smoothstep(t, 0, CHANGE)
   const between = mixFrames(last.frame, next.frame, k)
   // A little dip on the way makes it a movement rather than a slide.
