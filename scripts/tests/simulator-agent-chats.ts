@@ -118,9 +118,14 @@ export async function navigateMobilePrimary(
   // in the launcher beside Search.
   await openMobileAppMenu(page)
   const menu = page.getByRole("dialog", { name: "App menu", exact: true })
-  await menu.getByRole("button", { name: /^Tools/ }).click()
+  const launcher = menu.getByRole("button", {
+    name: /^(Apps and tools|Tools)$/,
+  })
+  await launcher.waitFor()
+  const sheet = (await launcher.getAttribute("aria-haspopup")) === "dialog"
+  await launcher.click()
   await page
-    .getByRole("menuitem", {
+    .getByRole(sheet ? "button" : "menuitem", {
       name: destination === "Temporary" ? "Temporary chat" : destination,
       exact: true,
     })
