@@ -45,15 +45,15 @@ export const STANCES: Stance[] = [
     id: "stand",
     label: "Standing easy",
     mood: "happy",
-    pose: { turn: 6, la: -60, ra: -56 },
+    pose: { turn: 6, la: -44, ra: -40 },
     // Moves its weight onto one foot, and back again.
     move: {
       seconds: 4,
       at: (t, p) => {
         const over = hold(t, 0, 0.9, 2.6, 3.6)
         return {
-          x: p.x + 2.5 * over,
-          lean: p.lean + 3 * over,
+          x: p.x + over,
+          lean: p.lean + 2.5 * over,
           squash: p.squash + 0.02 * over,
           fl: 2.5 * over,
         }
@@ -83,7 +83,7 @@ export const STANCES: Stance[] = [
     id: "hip",
     label: "One hand on hip",
     mood: "happy",
-    pose: { rh: HIP, turn: 9, la: -58 },
+    pose: { rh: HIP, turn: 9, la: -42 },
     // Rocks back on its heels and up on its toes.
     move: {
       seconds: 3.6,
@@ -198,16 +198,22 @@ export const HABITS: { id: string; label: string; mood: string; move: Move }[] =
       },
     },
     {
-      id: "doze",
-      label: "Nods off for a second",
-      mood: "sleepy",
+      id: "chat",
+      label: "Talks to itself",
+      mood: "happy",
       move: {
-        seconds: 4.6,
+        seconds: 3.8,
+        // One arm makes a point, then the other.
         at: (t, p) => {
-          const sink = hold(t, 0.2, 2.8, 3.3, 3.5)
+          const one = hold(t, 0.1, 0.6, 1.2, 1.8)
+          const two = hold(t, 1.6, 2.1, 2.7, 3.4)
           return {
-            nod: p.nod + 9 * sink,
-            squash: p.squash + 0.045 * sink - 0.07 * settle(t, 3.4),
+            ra: lerp(p.ra, 32, one),
+            la: lerp(p.la, 32, two),
+            rh: { ...p.rh, w: p.rh.w * (1 - one) },
+            lh: { ...p.lh, w: p.lh.w * (1 - two) },
+            turn: p.turn + 6 * one - 6 * two,
+            squash: p.squash - 0.025 * (one + two),
           }
         },
       },
@@ -217,7 +223,7 @@ export const HABITS: { id: string; label: string; mood: string; move: Move }[] =
 /** Seconds it takes to change position. */
 const CHANGE = 0.9
 /** Seconds of just standing between one thing and the next. */
-const GAP = 1.2
+const GAP = 0.7
 /** Seconds the arms are behind the body. */
 const TRAIL = 0.09
 /** Seconds between glances. */
@@ -314,7 +320,7 @@ function glanceAt(mix: number, n: number): [number, number] {
   return [((h >>> 4) % 9) - 4, ((h >>> 9) % 4) - 1.5]
 }
 
-/** Lets the eyes wander, with the body turning a little after them. */
+/** Lets the eyes wander, the body turn after them and the arms drift. */
 function glancing(f: Frame, clock: number, mix: number): Frame {
   const n = Math.floor(clock / GLANCE)
   const t = clock - n * GLANCE
@@ -329,6 +335,9 @@ function glancing(f: Frame, clock: number, mix: number): Frame {
     gx: f.gx + free * lerp(ax, bx, eyes),
     gy: f.gy + free * lerp(ay, by, eyes),
     turn: f.turn + free * 1.4 * lerp(ax, bx, body),
+    // Loose arms are never quite still.
+    la: f.la + 5 * Math.sin(clock * 1.5),
+    ra: f.ra + 5 * Math.sin(clock * 1.5 + 0.9),
   }
 }
 
