@@ -744,5 +744,81 @@ describe("Pipeline timings breakdown", () => {
     render(() => <TokenUsageDisplay detailsOnly usage={baseUsage} />)
     flush()
     expect(screen.queryByTestId("token-usage-pipeline-timings")).toBeNull()
+    expect(screen.queryByTestId("routed-tool-groups")).toBeNull()
+    expect(screen.queryByTestId("excluded-tools-pill")).toBeNull()
+    expect(screen.queryByTestId("memory-computation-pill")).toBeNull()
+  })
+
+  it("renders routed tool groups and memory verification summary when present", () => {
+    render(() => (
+      <TokenUsageDisplay
+        detailsOnly
+        usage={{
+          ...baseUsage,
+          routedToolGroups: [
+            {
+              server: "github",
+              active: 6,
+              total: 25,
+              expanded: true,
+              reason: "mentioned",
+            },
+            {
+              server: "slack",
+              active: 0,
+              total: 20,
+              expanded: false,
+              reason: "collapsed",
+            },
+          ],
+          excludedToolGroups: ["web_search"],
+          revokedTools: ["read_links", "search_web"],
+          blockedSideEffects: [
+            { toolName: "send_email", reason: "read_only_question" },
+          ],
+          memoryComputation: {
+            memoriesAnalyzed: 5,
+            summary:
+              "Spans 14 days (2026-01-01 to 2026-01-15) across 5 unique memories",
+            operation: "date_math",
+            details: ["Date range: 2026-01-01 to 2026-01-15 (14 days)"],
+            durationMs: 7,
+            verified: true,
+          },
+        }}
+      />
+    ))
+    flush()
+
+    const groups = screen.getByTestId("routed-tool-groups")
+    expect(groups).toHaveTextContent("github")
+    expect(groups).toHaveTextContent("6/25")
+    expect(groups).toHaveTextContent("1 collapsed")
+
+    const excluded = screen.getByTestId("excluded-tools-trigger")
+    expect(excluded).toHaveTextContent("Skipped for this turn: Web search")
+    fireEvent.click(excluded)
+    flush()
+    expect(screen.getByTestId("excluded-tools-details")).toHaveTextContent(
+      "read_links, search_web"
+    )
+
+    const blocked = screen.getByTestId("blocked-side-effects-trigger")
+    expect(blocked).toHaveTextContent(
+      "Blocked unrequested action: send_email (read-only question)"
+    )
+    fireEvent.click(blocked)
+    flush()
+    expect(
+      screen.getByTestId("blocked-side-effects-details")
+    ).toHaveTextContent("send_email")
+
+    const verification = screen.getByTestId("memory-computation-trigger")
+    expect(verification).toHaveTextContent("Verified across 5 memories")
+    fireEvent.click(verification)
+    flush()
+    expect(screen.getByTestId("memory-computation-details")).toHaveTextContent(
+      "Spans 14 days"
+    )
   })
 })

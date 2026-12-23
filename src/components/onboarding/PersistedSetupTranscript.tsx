@@ -7,15 +7,17 @@ import { useFeature } from "@/hooks/useFeatures"
 import { useOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import { useTermsOfService } from "@/hooks/useTermsOfService"
 import { useUser } from "@/hooks/useUser"
-import { T } from "@/i18n"
+import { T, Var } from "@/i18n"
 import {
   CONVERSATIONAL_ONBOARDING_MARKER,
+  SETUP_EMAIL_STEP,
   SETUP_NAME_STEP,
   setupStale,
 } from "@/lib/conversationalOnboarding"
 import {
   effectiveOnboardingProfile,
   onboardingLocalRevision,
+  readOnboardingEmail,
 } from "@/lib/onboardingLocalState"
 import { connectedStarterCopy } from "./InboxFirstSetup"
 import { formatUserDisplayName } from "./SetupNameStep"
@@ -61,6 +63,12 @@ export default function PersistedSetupTranscript() {
   const persistedName = () => formatUserDisplayName(userQuery?.data)
   const showNameExchange = () =>
     steps()[SETUP_NAME_STEP] === "completed" && persistedName().length > 0
+  const persistedEmail = () =>
+    user()?.email?.trim() ||
+    userQuery?.data?.email?.trim() ||
+    readOnboardingEmail(user()?.uid ?? "")
+  const showEmailExchange = () =>
+    steps()[SETUP_EMAIL_STEP] === "completed" && persistedEmail().length > 0
   const shouldShow = () =>
     steps()[CONVERSATIONAL_ONBOARDING_MARKER] === "completed"
   const inboxAnswer = (): "connected" | "declined" | null => {
@@ -124,6 +132,36 @@ export default function PersistedSetupTranscript() {
           </div>
         </Show>
 
+        <Show when={showEmailExchange()}>
+          <div class="ditto-welcome__group">
+            <span class="ditto-welcome__avatar" role="img" aria-label="Ditto" />
+            <div class="ditto-welcome__bubbles">
+              <p class="ditto-welcome__bubble is-last">
+                <T>
+                  Want to add an email for backup or notifications? Totally
+                  optional.
+                </T>
+              </p>
+            </div>
+          </div>
+          <div class="ditto-welcome__reply" data-testid="persisted-email-reply">
+            <p class="ditto-welcome__bubble is-user is-last">
+              {persistedEmail()}
+            </p>
+          </div>
+          <div class="ditto-welcome__group" data-testid="persisted-email-sent">
+            <span class="ditto-welcome__avatar" role="img" aria-label="Ditto" />
+            <div class="ditto-welcome__bubbles">
+              <p class="ditto-welcome__bubble is-last">
+                <T>
+                  I sent a verification link to <Var>{persistedEmail()}</Var>.
+                  Open it whenever you're ready.
+                </T>
+              </p>
+            </div>
+          </div>
+        </Show>
+
         <Show
           when={showInboxAsk()}
           fallback={
@@ -144,15 +182,10 @@ export default function PersistedSetupTranscript() {
           <div class="ditto-welcome__group">
             <span class="ditto-welcome__avatar" role="img" aria-label="Ditto" />
             <div class="ditto-welcome__bubbles">
-              <p class="ditto-welcome__bubble">
-                <T>Thanks! Can I help with your email or calendar?</T>
-              </p>
               <p class="ditto-welcome__bubble is-last">
                 <T>
-                  If you connect Gmail or Google Calendar, I'll go through your
-                  recent mail or upcoming schedule and tell you what needs you.
-                  I can also search, draft, or schedule when you ask, and I
-                  check with you before I send, delete or change anything.
+                  I can help with your inbox, schedule, and files. You choose
+                  what I can access when Google asks.
                 </T>
               </p>
             </div>
@@ -164,7 +197,7 @@ export default function PersistedSetupTranscript() {
               data-testid="persisted-inbox-declined"
             >
               <p class="ditto-welcome__bubble is-user is-last">
-                <T>No, I'm good</T>
+                <T>Maybe later</T>
               </p>
             </div>
           </Show>
@@ -191,31 +224,23 @@ export default function PersistedSetupTranscript() {
                           <Show
                             when={connectedStarterCopy(steps()) === "gmail"}
                             fallback={
-                              <T>
-                                Your account is connected. Give me a moment to
-                                look through it.
-                              </T>
+                              <Show
+                                when={connectedStarterCopy(steps()) === "super"}
+                                fallback={<T>Your account is connected.</T>}
+                              >
+                                <T>Google services are connected.</T>
+                              </Show>
                             }
                           >
-                            <T>
-                              Gmail is connected. Scanning your recent inbox now
-                              — the first pass usually takes 15–30 seconds.
-                            </T>
+                            <T>Gmail is connected.</T>
                           </Show>
                         }
                       >
-                        <T>
-                          Gmail and Google Calendar are connected. Scanning your
-                          inbox and schedule now — the first pass usually takes
-                          15–30 seconds.
-                        </T>
+                        <T>Gmail and Google Calendar are connected.</T>
                       </Show>
                     }
                   >
-                    <T>
-                      Google Calendar is connected. Give me a moment to look
-                      through it.
-                    </T>
+                    <T>Google Calendar is connected.</T>
                   </Show>
                 </p>
               </div>

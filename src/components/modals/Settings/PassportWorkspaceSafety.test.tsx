@@ -60,7 +60,9 @@ vi.mock("@/hooks/useActiveGraph", () => ({
     graph.companyID === target.companyID,
 }))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: authState.uid }) }),
+  useAuth: () => ({
+    user: () => ({ uid: authState.uid, email: "passport@example.com" }),
+  }),
 }))
 
 vi.mock("@/api/passport", async (importOriginal) => {
@@ -154,6 +156,47 @@ afterEach(() => {
 })
 
 describe("passport workspace safety", () => {
+  it.each([false, true])(
+    "reports broken ZIPs only in the original workspace (changed=%s)",
+    async (changed) => {
+      passportMocks.listVendors.mockResolvedValue({
+        ok: [{ id: "chatgpt", label: "ChatGPT" }],
+      })
+      const { container } = render(() => (
+        <TestRouter
+          url="/settings?source=chatgpt"
+          routes={[{ path: "*", component: ImportTabContent }]}
+        />
+      ))
+      await screen.findByText(/Drop your ChatGPT/)
+      const file = new File(["bad"], "export.zip")
+      const read = deferred<ArrayBuffer>()
+      const open = vi.spyOn(file, "arrayBuffer").mockReturnValue(read.promise)
+      fireEvent.change(container.querySelector('input[type="file"]')!, {
+        target: { files: [file] },
+      })
+      await screen.findByText("export.zip")
+      const choose = screen.getByRole("button", {
+        name: "Choose conversations",
+      })
+      fireEvent.click(choose)
+      await waitFor(() => expect(open).toHaveBeenCalled())
+      if (changed) {
+        setActiveGraph({
+          ...activeGraph(),
+          alias: "other",
+          kgID: "other",
+          status: "resolved",
+        })
+        flush()
+      }
+      read.resolve(new ArrayBuffer(3))
+      await screen.findByText("Choose conversations")
+      expect(!!screen.queryByText(/Can’t preview this ZIP/)).toBe(!changed)
+      expect(passportMocks.upload).not.toHaveBeenCalled()
+    }
+  )
+
   it("keeps export estimates beside the download and discloses technical details", async () => {
     const { container } = render(() => <PassportTabContent />)
 
@@ -331,6 +374,46 @@ describe("passport workspace safety", () => {
     expect(
       screen.getByRole("button", { name: "Download your data" })
     ).toBeDisabled()
+  })
+
+  it("shows a loading estimate, not an error, while the signed-in user is restored", async () => {
+    authState.uid = ""
+    render(() => <ExportPassportCard />)
+    flush()
+
+    expect(screen.queryByText("Estimate unavailable")).toBeNull()
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(
+      screen.getByText("Memories").parentElement?.textContent
+    ).not.toContain("—")
+    expect(
+      screen.getByRole("button", { name: "Download your data" })
+    ).toBeDisabled()
+    expect(passportMocks.estimate).not.toHaveBeenCalled()
+
+    authState.uid = "passport-user"
+    setActiveGraph({ ...activeGraph() })
+    flush()
+
+    const download = screen.getByRole("button", { name: "Download your data" })
+    await waitFor(() => expect(download).toBeEnabled())
+    expect(screen.queryByText("Estimate unavailable")).toBeNull()
+  })
+
+  it("shows a loading estimate, not an error, while the workspace resolves", () => {
+    setActiveGraph({
+      alias: "team",
+      kgID: "",
+      status: "loading",
+      label: "Loading Space…",
+      canWrite: false,
+      ready: false,
+    })
+    render(() => <ExportPassportCard />)
+    flush()
+
+    expect(screen.queryByText("Estimate unavailable")).toBeNull()
+    expect(passportMocks.estimate).not.toHaveBeenCalled()
   })
 
   it("keeps a resolved export estimate through equivalent graph metadata refreshes", async () => {

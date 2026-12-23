@@ -194,4 +194,38 @@ describe("ChatFeed query projections", () => {
       expect(view.getByTestId("moderate").textContent).toBe("false")
     )
   })
+
+  it("stays stable when switching from a work graph back to main during a refetch error", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    clients.push(client)
+    client.setQueryData(["graphs"], graphs)
+    client.setQueryData(["companies"], companies)
+    const [kgID, setKgID] = createSignal("graph")
+    const Shell = () => {
+      const graphQuery = useQuery(() => ({
+        queryKey: ["graphs"],
+        queryFn: () => Promise.reject(new Error("transient ACL poll failure")),
+      }))
+      const companyQuery = useQuery(() => ({
+        queryKey: ["companies"],
+        queryFn: () => Promise.resolve(companies),
+      }))
+      const moderate = createChatFeedModeration(graphQuery, companyQuery, kgID)
+      return <span data-testid="moderate">{String(moderate())}</span>
+    }
+    const view = render(() => (
+      <QueryClientProvider client={client}>
+        <Shell />
+      </QueryClientProvider>
+    ))
+    await waitFor(() =>
+      expect(view.getByTestId("moderate").textContent).toBe("true")
+    )
+    setKgID("")
+    await waitFor(() =>
+      expect(view.getByTestId("moderate").textContent).toBe("false")
+    )
+  })
 })

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep app analytics first-party",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Stop sending app analytics to Plausible",
+          "description": "Ditto no longer sends app or Desktop analytics to Plausible, a third-party analytics service."
+        }
+      ]
+    }
+  ]
+}

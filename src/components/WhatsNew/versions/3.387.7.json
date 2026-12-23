@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your draft steady",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep agent renames out of your message editor",
+          "description": "When you rename an agent, the message editor stays untouched, helping keep your writing area stable while you work."
+        }
+      ]
+    }
+  ]
+}

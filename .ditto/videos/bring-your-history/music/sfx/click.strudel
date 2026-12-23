@@ -1,0 +1,7 @@
+// @samples vcsl
+// click: a dusty vinyl-style tick (VCSL CC0 stick tap + synthesized crackle grain)
+setcpm(84/4)
+stack(
+  s("tom_stick:VAR").speed(SPEED).hpf(1400).lpf(4200).decay(0.045).sustain(0).gain(0.6),
+  s("crackle").density(0.9).hpf(2000).lpf(6000).decay(0.03).sustain(0).gain(0.25)
+)

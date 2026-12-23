@@ -826,13 +826,13 @@ describe("Models settings controls", () => {
     fireEvent.click(screen.getByRole("switch", { name: "Auto" }))
     flush()
     expect(mocks.updatePreferences).toHaveBeenLastCalledWith({
-      mainModel: "ditto/auto",
+      mainModel: "ditto/auto-balanced",
       reasoningEffort: "",
     })
-    fireEvent.click(screen.getByRole("radio", { name: "Balanced" }))
+    fireEvent.click(screen.getByRole("radio", { name: "Quick" }))
     flush()
     expect(mocks.updatePreferences).toHaveBeenLastCalledWith({
-      mainModel: "ditto/auto-balanced",
+      mainModel: "ditto/auto",
       reasoningEffort: "",
     })
     fireEvent.click(screen.getByRole("radio", { name: "Thorough" }))
@@ -1106,6 +1106,31 @@ describe("Models settings controls", () => {
     )
     expect(list.getAttribute("data-pagination-key")).toBe(requestKey)
     expect(screen.getByTestId("model-list")).toBe(list)
+  })
+
+  it("uses Escape to close desktop filters before leaving Settings", () => {
+    mocks.desktop = true
+    render(() => <ModelPreferencesModal />)
+    flush()
+    const trigger = screen.getByRole("button", {
+      name: "Filters: filter and sort models",
+    })
+    fireEvent.click(trigger)
+    flush()
+    const panel = screen.getByRole("complementary", { name: "Model filters" })
+    const filter = within(panel).getByRole("button", { name: "128k+" })
+    filter.focus()
+    const escape = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    })
+    fireEvent(filter, escape)
+    flush()
+    expect(escape.defaultPrevented).toBe(true)
+    expect(trigger).toHaveFocus()
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
+    expect(panel).not.toBeInTheDocument()
   })
 
   it("discloses desktop filters without remounting the catalog", () => {
@@ -1540,7 +1565,7 @@ describe("Models settings controls", () => {
 
     expect(mocks.updatePreferences).toHaveBeenCalledWith({
       teeOnly: true,
-      mainModel: "ditto/auto",
+      mainModel: "ditto/auto-balanced",
       reasoningEffort: "",
     })
     expect(screen.getByTestId("tee-only-active-banner")).toBeVisible()

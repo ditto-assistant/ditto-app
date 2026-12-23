@@ -17,6 +17,7 @@ export type VaultDestructionBlock = "memories" | "retained_traffic"
 interface Props {
   open: boolean
   blockedBy?: VaultDestructionBlock
+  walletOnly?: boolean
   onClose: () => void
   onContinue: () => void
   onChangePassphrase: () => void
@@ -80,23 +81,50 @@ export default function DestroyVaultDialog(props: Props) {
                   props.blockedBy === "retained_traffic"
                 }
               >
-                <T>
-                  This vault protects encrypted AI request history. Destroying
-                  it would remove the keys needed to read that history, so Ditto
-                  blocks destruction. Change your passphrase or use your
-                  recovery code instead. Contact Ditto support if you need to
-                  remove encryption first.
-                </T>
+                <Show
+                  when={props.walletOnly}
+                  fallback={
+                    <T>
+                      This vault protects encrypted AI request history.
+                      Destroying it would remove the keys needed to read that
+                      history, so Ditto blocks destruction. Change your
+                      passphrase or use your recovery code instead. Contact
+                      Ditto support if you need to remove encryption first.
+                    </T>
+                  }
+                >
+                  <T>
+                    This vault protects encrypted AI request history. Destroying
+                    it would remove the keys needed to read that history, so
+                    Ditto blocks destruction. Set a passphrase with your
+                    recovery kit instead. Contact Ditto support if you need to
+                    remove encryption first.
+                  </T>
+                </Show>
               </Match>
               <Match when={state() === "blocked"}>
-                <T>
-                  This vault protects encrypted memories. Destroying it would
-                  remove the keys needed to read them, so Ditto blocks
-                  destruction while any Memory is encrypted. Your recovery code
-                  cannot restore a deleted vault. Change your passphrase or use
-                  your recovery code instead. Contact Ditto support if you need
-                  to remove encryption first.
-                </T>
+                <Show
+                  when={props.walletOnly}
+                  fallback={
+                    <T>
+                      This vault protects encrypted memories. Destroying it
+                      would remove the keys needed to read them, so Ditto blocks
+                      destruction while any Memory is encrypted. Your recovery
+                      code cannot restore a deleted vault. Change your
+                      passphrase or use your recovery code instead. Contact
+                      Ditto support if you need to remove encryption first.
+                    </T>
+                  }
+                >
+                  <T>
+                    This vault protects encrypted memories. Destroying it would
+                    remove the keys needed to read them, so Ditto blocks
+                    destruction while any Memory is encrypted. Your recovery
+                    code cannot restore a deleted vault. Set a passphrase with
+                    your recovery kit instead. Contact Ditto support if you need
+                    to remove encryption first.
+                  </T>
+                </Show>
               </Match>
               <Match when={state() === "error"}>
                 <T>
@@ -125,7 +153,9 @@ export default function DestroyVaultDialog(props: Props) {
           </Show>
           <Show when={state() === "blocked"}>
             <Button onClick={props.onChangePassphrase}>
-              <T>Change passphrase</T>
+              <Show when={props.walletOnly} fallback={<T>Change passphrase</T>}>
+                <T>Set a passphrase with your recovery kit</T>
+              </Show>
             </Button>
           </Show>
           <Show when={state() === "ready"}>

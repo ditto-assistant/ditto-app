@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Configure agents from chat details",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See clear agent wording in the editor",
+          "description": "Opening an agent's editor from chat details now uses the agent wording shown when you create or edit an agent elsewhere."
+        }
+      ]
+    }
+  ]
+}

@@ -51,13 +51,15 @@ describe("V2 material style contract", () => {
       /\.shell-header\s*:is\(\s*\.header-memory-drawer,\s*\.header-notifications-drawer,\s*\.header-context-drawer\s*\)\s*\{[^}]*--app-header-surface:\s*var\(--ditto-surface\);/
     )
   })
-  it("reserves active backdrop blur for the paired mobile edge cards", () => {
-    expect(activeBlurRules).toHaveLength(3)
+  it("reserves active backdrop blur for the mobile header card", () => {
+    expect(activeBlurRules).toHaveLength(1)
+    // The composer pill floats on the transcript: its region paints no
+    // drawer, glass or blur behind it.
     expect(
       activeBlurRules.filter(([selector]) =>
         selector.includes(".mobile-command-region")
       )
-    ).toHaveLength(2)
+    ).toHaveLength(0)
     expect(
       activeBlurRules.filter(([selector]) => selector.includes(".shell-header"))
     ).toHaveLength(1)

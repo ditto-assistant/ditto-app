@@ -8,13 +8,18 @@ are not recreated. Only strict `vX.Y.Z` tags reachable from main count.
 For each missing release, the job renders the commits after the preceding
 ancestor release tag through that release's tagged commit. Notes PR merge
 dates do not affect this range. Each release gets its own JSON entry, even
-when newer notes already exist. Releases without source changes are skipped;
+when newer notes already exist. Large backlogs are planned in bounded batches
+of 30 releases to stay within timeouts and API limits. Releases newer than
+the latest archived note take priority, oldest first. Remaining slots go to
+historical gaps, starting with platform-only releases that the old planner
+missed. Within each group the oldest gaps come first. Each merged batch deploy triggers the next
+until caught up. Releases without source changes are skipped;
 the agent also skips source-only maintenance with no user-facing changes.
 Existing notes, including previously merged rollups, stay unchanged.
 
 There is one generated-content workflow after a successful deployment of
 `main`; feature and integration branches continue through their normal PR flow.
-The former push-triggered `translate.yml` is retired. The no-shell agent runs `gm/gemini-4-neon` through Ditto Router (`ditto-app-release-notes`)
+The former push-triggered `translate.yml` is retired. The no-shell agent runs `gm/gpt-6-luna` through Ditto Router (`ditto-app-release-notes`)
 and drafts the backlog with read-only GitHub access and a restricted `faircopy` tool. That
 tool runs the pinned [Faircopy CLI](https://faircopy.dev/) from an isolated,
 locked install, outside the agent-writable checkout. It offers no arbitrary
@@ -31,11 +36,13 @@ generation defers until its merge deploy, avoiding repeated AI work against an
 unmerged catalog. An open generated PR that a newer planned release has outgrown
 does not defer anything: the run treats it as the reuse source of a recovery,
 seeds its notes and translations into a combined replacement through the newest
-tag, and closes it once the replacement contains every notes file it added
+tag (or continues cleanly from `main` without deferring if the old PR cannot be
+reused), and closes it once the replacement contains every notes file it added
 (`scripts/release/supersede-release-notes.ts`). So the generated PR keeps moving
 with main instead of one blocked head starving every later release (DITTO-2247:
-#3834 sat on v3.35.3 for 42 hours behind 37 newer releases). A newer tag with no
-`src/` changes plans nothing new and does not churn the open PR. A branch older
+#3834 sat on v3.35.3 for 42 hours behind 37 newer releases). The planner checks
+`src/`, `desktop/`, `ios/`, `android/` and `extensions/`. Changes confined to
+the notes archive or outside these directories do not churn the open PR. A branch older
 than main's package version is already superseded and does not block a
 replacement. This comparison uses the
 package version, not the latest tag: tags normally advance ahead of package.json.
@@ -98,8 +105,12 @@ incomplete catalogs are ineligible.
 It never checks out PR code. Other PRs and edits to existing notes require the
 normal manual workflow.
 
-The controller requires the current head's successful title check, Depot
-preview route/change/build checks, published preview and Ditto Review check.
+The controller runs the shared PR title validator from trusted main on each
+eligibility check, including immediately before merge. This avoids waiting for
+a missing `validate` job when GitHub blocks `pull_request_target` at startup.
+The controller requires a successful GitHub Actions `fast-gate`, preview
+route/change/build checks, a published preview and Ditto Review on the current
+head.
 It verifies the check Apps as well as their names, requires the trusted
 Ditto bot's APPROVE verdict for the same SHA, and blocks on unresolved review
 threads, other pending/failed checks, legacy statuses or an unclean merge.
@@ -125,12 +136,18 @@ a GITHUB_TOKEN merge. A manual retry can run **Release Notes Auto-merge** with
 the PR number. Both credentials already used by the publisher must stay set.
 
 A generated branch that falls behind main is updated through GitHub's branch-update
-API with an expected-head guard only when GitHub reports `BEHIND` (or a behind-gated
-check failed), avoiding needless merge commits that cancel in-flight Ditto Reviews
-when `main` allows clean squash merges. That push must receive fresh CI and Review approval.
-If a generated PR conflicts, its package version has been superseded, or Ditto Review
+API with an expected-head guard when GitHub reports `BEHIND` or Entire Gates fails.
+An approved single-commit batch also gets one update if GitHub Actions
+`fast-gate` fails. That job checks the whole tree, so a fix on main can unblock
+an unrelated formatting or type error. The update adds a second commit and
+requires fresh CI and review approval. A repeated fast-gate failure stays blocked.
+If a generated PR conflicts, its package version has been superseded, a changed
+translation fails deterministic quality checks, or Ditto Review
 leaves unresolved bot-only review threads (or `CHANGES_REQUESTED` with bot-only threads),
-the controller dispatches the combined generator on latest main. Human review threads
+the controller dispatches the combined generator on latest main. Translation
+quality defects always block auto-merge (`scopeProblem`), while structural
+scope (`recoveryScopeProblem`) still permits bounded regeneration and selective
+cache reuse (where defective entries are dropped and re-translated). Human review threads
 are never overridden or auto-resolved. It validates the
 old PR identity, exact head and entire data scope again in both draft and publish
 jobs. For auto-discovered supersession, if the older PR merges or moves during drafting,

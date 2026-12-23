@@ -111,9 +111,11 @@ function renderInstantStart(creatingAccount = false) {
 describe("DesktopInstantStart", () => {
   beforeEach(() => {
     mocks.native = false
-    mocks.status
-      .mockReset()
-      .mockResolvedValue({ enabled: false, instantStart: true })
+    mocks.status.mockReset().mockResolvedValue({
+      enabled: false,
+      instantStart: true,
+      mobileEnabled: false,
+    })
     mocks.createBittensorChallenge.mockReset().mockResolvedValue({
       challengeId: "c-1",
       message: MESSAGE,
@@ -155,8 +157,14 @@ describe("DesktopInstantStart", () => {
   })
 
   it.each([
-    ["both flags off", { enabled: false, instantStart: false }],
-    ["only Sign in with Bittensor on", { enabled: true, instantStart: false }],
+    [
+      "both flags off",
+      { enabled: false, instantStart: false, mobileEnabled: false },
+    ],
+    [
+      "only Sign in with Bittensor on",
+      { enabled: true, instantStart: false, mobileEnabled: false },
+    ],
   ])("renders nothing and touches no key while %s", async (_name, status) => {
     mocks.status.mockResolvedValue(status)
     const wallet = desktopWallet({ freshInstall: true })

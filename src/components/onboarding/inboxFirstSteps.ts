@@ -1,45 +1,27 @@
 import type { OnboardingStepResolution } from "@/api/onboardingProfile"
+import { SETUP_APPS_STEP } from "@/lib/conversationalOnboarding"
 
 /** The flag of the suggested-agents roster, the last setup step (DITTO-2785). */
 export const SUGGEST_AGENTS_FLAG = "suggest_agents"
+
+/** What connecting Google services records, from the picker or without it. */
+export const GOOGLE_CONNECTED_STEPS: Record<string, OnboardingStepResolution> =
+  {
+    [SETUP_APPS_STEP]: "completed",
+    inbox: "completed",
+    "inbox-googlesuper": "completed",
+  }
 
 const resolved = (
   steps: Readonly<Record<string, OnboardingStepResolution>>,
   id: string
 ) => steps[id] === "completed" || steps[id] === "skipped"
 
-/**
- * Whether inbox-first setup (DITTO-2777, DITTO-2779) has every answer it asks
- * for, in its order: email/calendar (Gmail or Google Calendar connected, or
- * "No, I'm good"); after a no, the chat apps; then optional memory encryption
- * (set up or skipped for now). Accounts already mid-setup from the earlier
- * agents-last flow also finish once `agents` is resolved. Until then setup
- * stays open, and with it the onboarding guide in Ditto's turns (DITTO-2782),
- * however many messages the person sends in between. Skip setup ends it at
- * any point.
- */
+/** The first connector decision ends guided setup. Later offers are optional. */
 export function inboxFirstSetupAnswered(
-  steps: Readonly<Record<string, OnboardingStepResolution>>,
-  _options?: { agentsOffered?: boolean }
-): boolean {
-  if (!resolved(steps, "inbox")) return false
-  if (steps.inbox === "skipped" && !resolved(steps, "messaging")) return false
-  return resolved(steps, "encryption") || resolved(steps, "agents")
-}
-
-/**
- * Whether inbox-first setup has finished the email/calendar (and conditional
- * messaging) step(s) and is waiting on the optional memory encryption step.
- * Used to deliver `onboarding.encryption_offer` (or settle it as skipped when
- * unavailable) for accounts resuming mid-setup in Main where InboxFirstSetup is
- * no longer mounted.
- */
-export function needsEncryptionOffer(
   steps: Readonly<Record<string, OnboardingStepResolution>>
 ): boolean {
-  if (!resolved(steps, "inbox")) return false
-  if (steps.inbox === "skipped" && !resolved(steps, "messaging")) return false
-  return !resolved(steps, "encryption") && !resolved(steps, "agents")
+  return resolved(steps, "inbox")
 }
 
 /**

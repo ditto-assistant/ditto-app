@@ -6,6 +6,12 @@
  * `scenario.reset` see and control it, and every mutation is logged.
  */
 
+import { simulatorScenario } from "../simulatorScenario"
+import { SIMULATOR_USER_ID } from "../simulatorConfig"
+import {
+  planQuestionNotificationFrame,
+  seedPlanQuestionChat,
+} from "./workflowQuestions"
 import {
   json,
   route,
@@ -20,6 +26,8 @@ export type SimulatorNotification = {
   body: string
   resourceType: string
   resourceId: string
+  actionable?: boolean
+  stepRunId?: string
   agentId: string
   kgId: string
   readAt: string
@@ -190,7 +198,16 @@ const COLLECTION = "notifications"
 const PREFS = "notificationPreferences"
 
 export function seedNotifications({ state }: Pick<SetupContext, "state">) {
-  for (const item of simulatorNotificationSeed()) state.insert(COLLECTION, item)
+  if (simulatorScenario() === "workflow-questions") {
+    seedPlanQuestionChat(SIMULATOR_USER_ID)
+    persistSocketNotification(
+      state,
+      planQuestionNotificationFrame(SIMULATOR_USER_ID)
+    )
+  } else {
+    for (const item of simulatorNotificationSeed())
+      state.insert(COLLECTION, item)
+  }
   state.insert(PREFS, { id: "me", preferences: {} })
 }
 
@@ -235,6 +252,8 @@ export function persistSocketNotification(
     body: str(fields.body),
     resourceType: str(fields.resourceType),
     resourceId: str(fields.resourceId),
+    actionable: existing?.actionable ?? fields.actionable === true,
+    stepRunId: str(fields.stepRunId) || existing?.stepRunId,
     agentId: str(fields.agentId),
     kgId: str(fields.kgId) || str(frame.graphID),
     readAt: existing?.readAt ?? "",

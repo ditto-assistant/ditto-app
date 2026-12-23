@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Direct a prompt to a space",
+      "features": [
+        {
+          "type": "new",
+          "title": "Mention a space in the composer",
+          "description": "When space mentions are available, type @ followed by a space name to scope your prompt to that space. A scope chip shows the selected space, and Ditto checks that the space is available before using it."
+        }
+      ]
+    }
+  ]
+}

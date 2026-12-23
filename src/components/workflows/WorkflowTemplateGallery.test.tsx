@@ -205,6 +205,33 @@ describe("WorkflowTemplateGallery", () => {
     expect(cards().length).toBeGreaterThan(0)
   })
 
+  it("fades the kinds row at whichever edge has more kinds past it", async () => {
+    renderGallery()
+    const strip = await screen.findByRole("group", {
+      name: "Kinds of workflow",
+    })
+    // jsdom has no layout: give the row more chips than room.
+    Object.defineProperty(strip, "scrollWidth", { value: 1000 })
+    Object.defineProperty(strip, "clientWidth", { value: 400 })
+
+    fireEvent.scroll(strip)
+    flush()
+    expect(strip.hasAttribute("data-fade-end")).toBe(true)
+    expect(strip.hasAttribute("data-fade-start")).toBe(false)
+
+    strip.scrollLeft = 300
+    fireEvent.scroll(strip)
+    flush()
+    expect(strip.hasAttribute("data-fade-start")).toBe(true)
+    expect(strip.hasAttribute("data-fade-end")).toBe(true)
+
+    strip.scrollLeft = 600
+    fireEvent.scroll(strip)
+    flush()
+    expect(strip.hasAttribute("data-fade-start")).toBe(true)
+    expect(strip.hasAttribute("data-fade-end")).toBe(false)
+  })
+
   it("hands the picked template to the caller", async () => {
     const onPick = renderGallery()
 

@@ -15,6 +15,17 @@ html
   --app-raised: var(--muted);
   z-index: 140;
 }
+[data-popper-positioner]:has(
+  > :is(
+    .doc-menu,
+    .doc-link-popover,
+    .doc-shortcuts-popover,
+    .document-outline-popover,
+    .doc-view-menu
+  )
+) {
+  z-index: 140 !important;
+}
 .file-preview.is-document .preview-bar {
   min-height: 68px;
   padding: 8px 16px 8px 8px;
@@ -43,6 +54,24 @@ html .preview-mobile-document-action {
 }
 .file-preview.is-document .preview-ribbon {
   display: flex;
+}
+.header-context-drawer:not([data-fullscreen="true"])
+  .file-preview.is-document
+  .preview-bar {
+  min-height: 56px;
+  gap: 4px;
+  padding: 6px 8px;
+}
+@container file-preview (max-width: 679px) {
+  .file-preview.is-document .preview-ribbon {
+    display: none;
+  }
+  .file-preview.is-document .preview-document-icon {
+    display: none;
+  }
+  html .file-preview.is-document .preview-title {
+    font-size: 16px;
+  }
 }
 .file-preview.is-document .preview-save {
   border-radius: 20px;
@@ -234,6 +263,7 @@ html .file-preview .artifact-markdown-preview.doc-page {
   position: relative;
   width: min(816px, 100%);
   max-width: 816px;
+  --doc-paginated: 1;
   --doc-page-pad-x: clamp(32px, 8cqi, 96px);
   /* The editor itself owns the full multi-page scroll height. */
   aspect-ratio: auto;
@@ -561,6 +591,28 @@ html .file-preview .doc-page th {
     padding: 40px clamp(24px, 8cqi, 56px) 56px;
   }
 }
+@container v2-document-pane (max-width: 680px) {
+  .file-preview .doc-canvas {
+    padding: 0;
+    scrollbar-gutter: auto;
+    background: var(--doc-paper);
+  }
+  html .file-preview .artifact-markdown-preview.doc-page {
+    width: 100%;
+    aspect-ratio: auto;
+    min-height: 100%;
+    --doc-paginated: 0;
+    --doc-page-pad-x: 20px;
+    border: 0;
+    padding: 24px 20px 48px;
+    background-color: var(--doc-paper);
+    background-image: none;
+    box-shadow: none;
+  }
+  .file-preview .doc-page-break {
+    display: none;
+  }
+}
 @media (max-width: 767px) {
   .file-preview.is-document .preview-ribbon {
     display: none;
@@ -596,12 +648,16 @@ html .file-preview .doc-page th {
     width: 100%;
     aspect-ratio: auto;
     min-height: var(--doc-page-height, calc(100vw * 22 / 17));
+    --doc-paginated: 0;
     --doc-page-pad-x: 20px;
     border: 0;
     padding: 24px 20px 48px;
     background-color: var(--doc-paper);
     background-image: none;
     box-shadow: none;
+  }
+  .file-preview .doc-page-break {
+    display: none;
   }
   .doc-status button {
     min-height: 44px;

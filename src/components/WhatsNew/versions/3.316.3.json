@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Recognize agents in chat details",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See the agent's avatar and clearer chat controls",
+          "description": "Chat details now show an agent's own avatar when available. Mute and snooze controls are easier to read, and their labels make clear whether the chat is muted."
+        }
+      ]
+    }
+  ]
+}

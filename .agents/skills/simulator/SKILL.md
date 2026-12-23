@@ -28,6 +28,15 @@ Use this repo-owned skill for Ditto frontend tasks where simulator mode can repl
    - Use Browser for localhost-focused checks when the in-app browser is already open.
    - Use the repo `agent-browser` skill at `.agents/skills/agent-browser/SKILL.md` when its CLI workflow is faster or more reliable.
 
+## Demo Videos
+
+For a narrated product video recorded from the simulator, use [`demo-video`](../demo-video/SKILL.md). Load the app with `?demo` to drop the synthetic "Archive assistant" agents from the sidebar.
+
+## Dictation and Desktop
+
+- Composer dictation is gated in the simulator until a script is set with `__dittoSimulator.setDictationScript({ text, words?, audioURL? })` (`src/simulator/simulatorDictation.ts`). The realtime token then points at a scripted ElevenLabs socket, and `audioURL` becomes the microphone.
+- Ditto Desktop runs on the simulator: `DITTO_DESKTOP_ENABLE_SMOKE_HOOKS=true DITTO_DESKTOP_URL=http://127.0.0.1:<port>/?demo <electron> dist-electron/main/main.js` after `bunx electron-vite build --config electron.vite.config.ts`, or `launchDesktop` in `packages/video-engine/src/desktop.ts`.
+
 ## Extending Mock Coverage
 
 When a simulator page fails with `Failed to fetch`, inspect the requested path before assuming the UI is broken.

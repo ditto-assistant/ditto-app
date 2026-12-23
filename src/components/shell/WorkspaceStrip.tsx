@@ -1,6 +1,7 @@
-import { createMemo, createSignal, For, Loading, Show } from "solid-js"
+import { createMemo, createSignal, For, lazy, Loading, Show } from "solid-js"
+import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
-import { FLAG_DEDICATED_GRAPHS, FLAG_SPACE_TEMPLATES } from "@/api/features"
+import { FLAG_SPACE_TEMPLATES } from "@/api/features"
 import {
   companyGraphDepth,
   companyGraphParentPath,
@@ -8,7 +9,6 @@ import {
   groupGraphSwitcherGraphs,
 } from "@/components/graphSwitcherGraphs"
 import { BrandIcon } from "@/components/shell/Brand"
-import { CreateSpaceDialog } from "@/components/shell/CreateSpaceDialog"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -18,14 +18,24 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { activeGraphAlias } from "@/hooks/activeGraphParam"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useFeature } from "@/hooks/useFeatures"
 import { requestSettings } from "@/hooks/useHomeScreen"
 import {
   useWorkspaceDirectory,
   workspaceLabel,
 } from "@/hooks/useWorkspaceDirectory"
-import { T } from "@/i18n"
+import { msg, T, useT } from "@/i18n"
+import { todoSpaceSupported } from "@/lib/todoRoute"
 import { track } from "@/lib/analytics"
+import { copyTextToClipboard } from "@/lib/clipboard"
+import { buildSpaceLink } from "@/lib/spaceLink"
+import { toast } from "@/lib/toast"
+
+const CreateSpaceDialog = lazy(() => import("./CreateSpaceDialog"), {
+  export: "CreateSpaceDialog",
+})
 
 // Main Memory and personal spaces share one section in both memory menus.
 const PERSONAL_GROUP_LABEL = "Personal"
@@ -89,10 +99,15 @@ export function SidebarSpaceSwitcher(props: {
 }
 
 export default function WorkspaceStrip(props: WorkspaceStripProps) {
+  const t = useT()
   const directory = useWorkspaceDirectory()
-  const canCreateSpace = useFeature(FLAG_DEDICATED_GRAPHS)
+  const surfaces = useSurfaceCoordinator()
+  const activeGraph = useActiveGraphState()
+  const canSeeTodos = useFeature("todo_boards")
   const canSeeTemplates = useFeature(FLAG_SPACE_TEMPLATES)
   const [createOpen, setCreateOpen] = createSignal(false)
+  // Controlled so the phone sheet's close button can dismiss the menu.
+  const [menuOpen, setMenuOpen] = createSignal(false)
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let triggerRef: HTMLButtonElement | undefined
 
@@ -119,11 +134,22 @@ export default function WorkspaceStrip(props: WorkspaceStripProps) {
   const activeLabel = createMemo(() => {
     const active = directory.activeWorkspace()
     if (active) return workspaceLabel(active)
+    const alias = activeGraphAlias()
+    // Personal Space is always the caller's own main graph; paint its label
+    // immediately on cold boot instead of flashing "Loading memory…".
+    if (!alias || alias === "main") return t(msg("Personal Space"))
     if (directory.isPending()) return "Loading memory…"
     // Keep the current route identifiable if its directory request fails;
     // this label does not create a selectable graph or imply access.
-    const alias = activeGraphAlias()
-    return !alias || alias === "main" ? "Personal Space" : alias
+    if (directory.error()) return alias
+    // Resolved another way (a moved Space's redirect): name it.
+    const graph = activeGraph()
+    if (graph.status === "resolved") return graph.label
+    if (graph.status === "loading") return "Loading memory…"
+    // Not in the directory: a stale or shared link to a Space the viewer
+    // can't open. Naming the raw alias made it look like a real Space
+    // (DITTO-4177).
+    return t(msg("Unavailable Space"))
   })
 
   const activeIsReadOnly = createMemo(() => {
@@ -138,6 +164,28 @@ export default function WorkspaceStrip(props: WorkspaceStripProps) {
     if (isCurrent(graph)) return
     track("graph_switcher", { action: "switch", readonly: !graph.canWrite })
     directory.selectWorkspace(graph)
+  }
+
+  // FB-114: the Space you are in, as a link to send its members. Personal
+  // Space is each viewer's own and a subscribed graph (@handle) is not a
+  // membership, so neither offers one.
+  const activeSpaceLink = createMemo(() => {
+    const active = directory.activeWorkspace()
+    if (!active || active.isMain || active.alias.startsWith("@")) return null
+    return buildSpaceLink(active.alias)
+  })
+
+  const copySpaceLink = async (): Promise<void> => {
+    const link = activeSpaceLink()
+    if (!link) return
+    track("graph_switcher", { action: "copy_link" })
+    if (await copyTextToClipboard(link)) {
+      toast.success(
+        t(msg("Link copied. Only members of this Space can open it."))
+      )
+    } else {
+      toast.error(t(msg("Failed to copy link")))
+    }
   }
 
   const openCreateDialog = (): void => {
@@ -164,7 +212,12 @@ export default function WorkspaceStrip(props: WorkspaceStripProps) {
     >
       {/* Non-modal so the New Space dialog owns #root isolation cleanly when
           opened from this menu (matching ThreadRowMenu and StudioAccount). */}
-      <DropdownMenu modal={false} placement={props.placement ?? "bottom-start"}>
+      <DropdownMenu
+        modal={false}
+        open={menuOpen()}
+        onOpenChange={setMenuOpen}
+        placement={props.placement ?? "bottom-start"}
+      >
         <DropdownMenuTrigger
           ref={triggerRef}
           class="workspace-trigger"
@@ -193,6 +246,25 @@ export default function WorkspaceStrip(props: WorkspaceStripProps) {
             if (createOpen()) event.preventDefault()
           }}
         >
+          {/* Phones show the menu as a full-screen sheet (app.css); this
+              header gives it a title and a close target. Hidden elsewhere. */}
+          <div class="workspace-menu-header">
+            <span class="workspace-menu-title">
+              <T>Spaces</T>
+            </span>
+            <button
+              type="button"
+              role="menuitem"
+              class="workspace-menu-close"
+              aria-label={t(msg("Close"))}
+              onClick={() => {
+                setMenuOpen(false)
+                triggerRef?.focus({ preventScroll: true })
+              }}
+            >
+              <BrandIcon name="close" />
+            </button>
+          </div>
           <div class="workspace-menu-list">
             <Show when={directory.workspaces().length === 0}>
               <div class="workspace-menu-status">
@@ -273,36 +345,70 @@ export default function WorkspaceStrip(props: WorkspaceStripProps) {
               </For>
             </DropdownMenuRadioGroup>
           </div>
-          <Show when={canCreateSpace()}>
+          <Show
+            when={
+              canSeeTodos() && todoSpaceSupported(directory.activeWorkspace())
+            }
+          >
             <div class="workspace-menu-actions">
               <DropdownMenuItem
                 class="workspace-menu-action"
-                onSelect={openCreateDialog}
+                onSelect={() => {
+                  const space = directory.activeWorkspace()
+                  if (!space || !todoSpaceSupported(space)) return
+                  surfaces.openTodoBoard()
+                  props.onNavigate?.()
+                }}
               >
-                <BrandIcon name="plus" />
-                <T>New Space</T>
+                <BrandIcon name="check" />
+                <T>Open to-dos</T>
               </DropdownMenuItem>
-              <Show when={canSeeTemplates()}>
-                <DropdownMenuItem
-                  class="workspace-menu-action"
-                  onSelect={openTemplates}
-                >
-                  <BrandIcon name="copy" />
-                  <T>From a template</T>
-                </DropdownMenuItem>
-              </Show>
             </div>
           </Show>
+          <Show when={activeSpaceLink()}>
+            <div class="workspace-menu-actions">
+              <DropdownMenuItem
+                class="workspace-menu-action"
+                data-testid="copy-space-link"
+                onSelect={() => void copySpaceLink()}
+              >
+                <BrandIcon name="link" />
+                <T>Copy link to this Space</T>
+              </DropdownMenuItem>
+            </div>
+          </Show>
+          <div class="workspace-menu-actions">
+            <DropdownMenuItem
+              class="workspace-menu-action"
+              onSelect={openCreateDialog}
+            >
+              <BrandIcon name="plus" />
+              <T>New Space</T>
+            </DropdownMenuItem>
+            <Show when={canSeeTemplates()}>
+              <DropdownMenuItem
+                class="workspace-menu-action"
+                onSelect={openTemplates}
+              >
+                <BrandIcon name="copy" />
+                <T>From a template</T>
+              </DropdownMenuItem>
+            </Show>
+          </div>
         </DropdownMenuContent>
       </DropdownMenu>
       <Show when={createOpen()}>
-        <CreateSpaceDialog
-          open={createOpen()}
-          onOpenChange={setCreateOpen}
-          onCreated={() => props.onNavigate?.()}
-          returnFocusTo={() => triggerRef}
-          workspaces={directory.workspaces}
-        />
+        <OptionalLazyBoundary name="CreateSpaceDialog">
+          <Loading fallback={null}>
+            <CreateSpaceDialog
+              open={createOpen()}
+              onOpenChange={setCreateOpen}
+              onCreated={() => props.onNavigate?.()}
+              returnFocusTo={() => triggerRef}
+              workspaces={directory.workspaces}
+            />
+          </Loading>
+        </OptionalLazyBoundary>
       </Show>
     </section>
   )

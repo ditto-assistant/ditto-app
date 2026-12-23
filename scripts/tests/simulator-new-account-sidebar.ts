@@ -41,11 +41,7 @@ async function passWelcome(page: Page): Promise<void> {
   if (!shown) return
   const consent = page.locator("#welcome-consent")
   if (await consent.count()) await consent.check()
-  const start = page.getByTestId("welcome-start-chatting")
-  const proceed = (await start.count())
-    ? start
-    : page.getByTestId("welcome-continue")
-  await proceed.click()
+  await page.getByTestId("welcome-continue").click()
   await welcome.waitFor({ state: "detached", timeout: 15_000 })
 }
 
@@ -118,8 +114,14 @@ async function checkPane(
   await page.goto(`${BASE}/?scenario=${scenario}`, {
     waitUntil: "domcontentloaded",
   })
-  await page.waitForSelector("#main-content", { timeout: 30_000 })
+  // An unconsented fresh account holds the shell behind the welcome modal
+  // until consent is accepted; wait for whichever mounts first.
+  await page
+    .locator('[data-testid="welcome-modal"], #main-content')
+    .first()
+    .waitFor({ state: "visible", timeout: 30_000 })
   await passWelcome(page)
+  await page.waitForSelector("#main-content", { timeout: 30_000 })
   await assertDittoLeadsPane(page, `${scenario} first load`, `${scenario}-1`)
 
   await page.locator(".bot-primary__card").click()

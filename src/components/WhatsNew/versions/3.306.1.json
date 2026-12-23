@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Manage your profile",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Save or reset only when your profile changes",
+          "description": "In Settings > Account, Save and Reset are now enabled only when there are changes to apply. After saving, the actions disable again until you edit your profile."
+        }
+      ]
+    }
+  ]
+}

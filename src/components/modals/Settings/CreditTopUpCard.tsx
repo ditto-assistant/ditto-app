@@ -45,15 +45,20 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { msg, T, useT, Var } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { useUser } from "@/hooks/useUser"
-import { formatDollarBalance, formatTokenBalance } from "@/lib/billingFormat"
-import { isNativeIOSPlatform, isNativePlatform } from "@/lib/platform"
+import { formatCredits, formatTokenBalance } from "@/lib/billingFormat"
 import {
+  isNativeAndroidPlatform,
+  isNativeIOSPlatform,
+  isNativePlatform,
+} from "@/lib/platform"
+import {
+  getRevenueCatOwnershipConflictMessage,
+  getRevenueCatStoreName,
   isRevenueCatOwnershipConflict,
   isRevenueCatPurchaseCancelled,
   loadRevenueCatCreditProducts,
   type NativeCreditProduct,
   purchaseRevenueCatCreditProduct,
-  REVENUECAT_OWNERSHIP_CONFLICT_MESSAGE,
   REVENUECAT_TRANSACTION_PENDING_CODE,
   REVENUECAT_VERIFICATION_UNAVAILABLE_CODE,
   revenueCatPurchaseErrorSummary,
@@ -62,12 +67,14 @@ import { DITTO_WEB_USAGE_URL } from "@/lib/urls"
 import { cn } from "@/lib/utils"
 import { notifyError } from "@/lib/errors"
 import { getErrorCode, getErrorStatus } from "@/types/errors"
+import { track } from "@/lib/analytics"
+import PayWithTaoSection from "./PayWithTaoCard"
 import type { JSX } from "@solidjs/web"
 
 const CREDIT_PACK_STALE_TIME_MS = 5 * 60 * 1000
 const CREDIT_PURCHASE_REFRESH_ATTEMPTS = 4
 const CREDIT_PURCHASE_REFRESH_DELAY_MS = 1250
-const WEB_TOP_UP_AMOUNTS_USD = [5, 10, 25, 50, 100] as const
+const WEB_TOP_UP_AMOUNTS_USD = [25, 50, 100, 250, 500, 1000] as const
 
 function formatUsdCents(cents: number) {
   return new Intl.NumberFormat("en-US", {
@@ -98,29 +105,33 @@ function creditPurchaseFailureMessage(
   error: unknown,
   purchaseCompleted: boolean
 ): string {
+  const storeName = getRevenueCatStoreName()
   if (isRevenueCatOwnershipConflict(error)) {
     return purchaseCompleted
       ? t(
           msg(
-            "Apple completed the purchase, but this receipt is linked to another Ditto account. No Ditto credits were added. Sign in to the original Ditto account or contact support."
-          )
+            "{{store}} completed the purchase, but this receipt is linked to another Ditto account. No Ditto credits were added. Sign in to the original Ditto account or contact support."
+          ),
+          { store: storeName }
         )
-      : REVENUECAT_OWNERSHIP_CONFLICT_MESSAGE
+      : getRevenueCatOwnershipConflictMessage()
   }
 
   const code = getErrorCode(error)
   if (purchaseCompleted && code === REVENUECAT_TRANSACTION_PENDING_CODE) {
     return t(
       msg(
-        "Apple completed the purchase, but RevenueCat is still publishing the transaction. No Ditto credits have been added yet. Open Usage settings again in a moment."
-      )
+        "{{store}} completed the purchase, but RevenueCat is still publishing the transaction. No Ditto credits have been added yet. Open Billing settings again in a moment."
+      ),
+      { store: storeName }
     )
   }
   if (purchaseCompleted && code === REVENUECAT_VERIFICATION_UNAVAILABLE_CODE) {
     return t(
       msg(
-        "Apple completed the purchase, but Ditto could not verify receipt ownership. No Ditto credits were added. Try again later or contact support."
-      )
+        "{{store}} completed the purchase, but Ditto could not verify receipt ownership. No Ditto credits were added. Try again later or contact support."
+      ),
+      { store: storeName }
     )
   }
 
@@ -128,8 +139,9 @@ function creditPurchaseFailureMessage(
   if (purchaseCompleted) {
     return t(
       msg(
-        "Apple completed the purchase, but Ditto could not confirm the credits yet. Open Usage settings again in a moment."
-      )
+        "{{store}} completed the purchase, but Ditto could not confirm the credits yet. Open Billing settings again in a moment."
+      ),
+      { store: storeName }
     )
   }
   if (purchaseErrorSummary)
@@ -484,7 +496,12 @@ export const NativeCreditTopUpSection: Component<{
                 fallback={
                   <>
                     <CreditCard class="h-4 w-4" />
-                    <T>Purchase with Apple</T>
+                    <Show
+                      when={isNativeAndroidPlatform()}
+                      fallback={<T>Purchase with Apple</T>}
+                    >
+                      <T>Purchase with Google Play</T>
+                    </Show>
                   </>
                 }
               >
@@ -518,11 +535,12 @@ export const NativeCreditTopUpSection: Component<{
 const CreditTopUpCard: Component<{
   showBalance?: boolean
   companyId?: string
+  embedded?: boolean
 }> = (props) => {
   const t = useT()
   const userQuery = useUser()
   const [webTopUpUsdInput, setWebTopUpUsdInput] = createSignal(
-    String(DEFAULT_TOKEN_TOPUP_USD)
+    String(props.embedded ? WEB_TOP_UP_AMOUNTS_USD[0] : DEFAULT_TOKEN_TOPUP_USD)
   )
   const [isStartingWebCheckout, setIsStartingWebCheckout] = createSignal(false)
   const [needsBillingDetails, setNeedsBillingDetails] = createSignal(false)
@@ -571,21 +589,17 @@ const CreditTopUpCard: Component<{
       return null
     return estimateTokenTopUpTokens(amount)
   })
-  // Dollars first, as on heyditto.ai/pricing (1B credits = $1 of usage).
+  // Show credit packs in B credits (no dollar-value conversion on credits).
   const estimatedWebTopUpLabel = createMemo(() => {
-    const amount = webTopUpUsd()
     const tokens = estimatedWebTopUpTokens()
-    return amount === null || tokens === null
-      ? t(msg("Select amount"))
-      : t(msg("${{amount}} of usage · {{credits}}B credits"), {
-          amount: amount.toLocaleString("en-US"),
-          credits: (tokens / 1_000_000_000).toLocaleString("en-US"),
-        })
+    return tokens === null ? t(msg("Select amount")) : formatCredits(tokens, t)
   })
   const estimatedCheckoutSummary = createMemo(() => {
     const amount = webTopUpUsd()
+    const tokens = estimatedWebTopUpTokens()
     if (
       amount === null ||
+      tokens === null ||
       amount < MIN_TOKEN_TOPUP_USD ||
       amount > MAX_TOKEN_TOPUP_USD
     )
@@ -593,7 +607,8 @@ const CreditTopUpCard: Component<{
     const feeCents = estimateCreditProcessingFeeCents(amount)
     const totalCents = estimateCreditCheckoutTotalCents(amount)
     return {
-      creditsLabel: formatUsdCents(amount * 100),
+      creditsLabel: formatCredits(tokens, t),
+      packPriceLabel: formatUsdCents(amount * 100),
       feeLabel: formatUsdCents(feeCents),
       subtotalLabel: formatUsdCents(totalCents),
     }
@@ -615,6 +630,11 @@ const CreditTopUpCard: Component<{
     setFundingUnavailable(false)
     setIsStartingWebCheckout(true)
     try {
+      track("credit_top_up", {
+        action: "checkout",
+        method: "card",
+        amount_usd: amount,
+      })
       // false: the simulator opened the demo handoff instead of leaving.
       if (
         (await (props.companyId
@@ -675,34 +695,8 @@ const CreditTopUpCard: Component<{
     }
   }
 
-  return (
-    <SettingsGroup
-      class="credit-top-up-settings"
-      title={
-        <span class="flex items-center gap-2">
-          <Coins class="h-4 w-4 text-muted-foreground" />
-          <T>Buy credits</T>
-        </span>
-      }
-      description={
-        // App Store packs can cost less than the web minimum.
-        <Show
-          when={!isNativeIOS}
-          fallback={
-            <T>
-              A one-time purchase. It does not start a subscription or automatic
-              refills.
-            </T>
-          }
-        >
-          <T>
-            A one-time purchase from $<Var>{MIN_TOKEN_TOPUP_USD}</Var> plus a
-            Stripe processing fee. It does not start a subscription or automatic
-            refills.
-          </T>
-        </Show>
-      }
-    >
+  const content = () => (
+    <>
       <Show when={!props.companyId && props.showBalance !== false}>
         <SettingsRow
           title={<T>Current balance</T>}
@@ -711,10 +705,10 @@ const CreditTopUpCard: Component<{
               when={!userQuery.isPending}
               fallback={<Skeleton class="h-4 w-16 rounded" />}
             >
-              <span class="text-sm font-medium">
+              <span class="text-sm font-medium tabular-nums">
                 {userQuery.isError
                   ? t(msg("Unavailable"))
-                  : formatDollarBalance(balance())}
+                  : formatCredits(balance(), t)}
               </span>
             </Show>
           }
@@ -751,10 +745,35 @@ const CreditTopUpCard: Component<{
           <Match when={!isNativePlatform()}>
             <div class="space-y-3">
               <div class="space-y-3">
+                <div class="grid grid-cols-3 gap-2 sm:grid-cols-6">
+                  <For each={WEB_TOP_UP_AMOUNTS_USD}>
+                    {(amount) => (
+                      <Button
+                        type="button"
+                        aria-pressed={
+                          webTopUpUsd() === amount ? "true" : "false"
+                        }
+                        variant={
+                          webTopUpUsd() === amount ? "default" : "outline"
+                        }
+                        class="min-h-11 rounded-full px-1 font-semibold tabular-nums"
+                        onClick={() => {
+                          setWebTopUpUsdInput(String(amount))
+                          track("credit_top_up", {
+                            action: "preset",
+                            amount_usd: amount,
+                          })
+                        }}
+                      >
+                        ${amount.toLocaleString("en-US")}
+                      </Button>
+                    )}
+                  </For>
+                </div>
                 <div class="flex flex-col gap-3 sm:flex-row sm:items-end">
                   <div class="min-w-0 flex-1">
                     <Label for="credit-top-up-usd">
-                      <T>Amount</T>
+                      <T>Pack price (USD)</T>
                     </Label>
                     <div class="relative mt-2">
                       <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">
@@ -780,35 +799,19 @@ const CreditTopUpCard: Component<{
                     </div>
                   </div>
                   <div class="shrink-0 sm:min-w-32 sm:text-right">
-                    <div class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    <div class="text-xs font-medium text-muted-foreground">
                       <T>You get</T>
                     </div>
-                    <div class="mt-1 text-sm font-medium">
+                    <div class="mt-1 text-sm font-semibold tabular-nums">
                       {estimatedWebTopUpLabel()}
                     </div>
                   </div>
-                </div>
-                <div class="grid grid-cols-3 gap-2 sm:grid-cols-5">
-                  <For each={WEB_TOP_UP_AMOUNTS_USD}>
-                    {(amount) => (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant={
-                          webTopUpUsd() === amount ? "secondary" : "outline"
-                        }
-                        class="px-2"
-                        onClick={() => setWebTopUpUsdInput(String(amount))}
-                      >
-                        ${amount}
-                      </Button>
-                    )}
-                  </For>
                 </div>
                 <Show when={webTopUpError()}>
                   {(error) => (
                     <div
                       id="credit-top-up-error"
+                      role="alert"
                       class="text-xs text-destructive"
                     >
                       {error()}
@@ -819,36 +822,68 @@ const CreditTopUpCard: Component<{
                   {(summary) => (
                     <div
                       data-testid="credit-top-up-fee-summary"
-                      class="space-y-1 rounded-lg border bg-muted/30 p-3 text-xs"
+                      class="space-y-1 rounded-lg border bg-muted/30 p-3 text-xs tabular-nums"
                     >
-                      <div class="flex items-center justify-between text-muted-foreground">
-                        <span>
-                          <T>Credits</T>
-                        </span>
-                        <span class="font-medium text-foreground">
-                          {summary().creditsLabel}
-                        </span>
-                      </div>
-                      <div class="flex items-center justify-between text-muted-foreground">
-                        <span>
-                          <T>Payment processing fee (Stripe)</T>
-                        </span>
-                        <span class="font-medium text-foreground">
-                          {summary().feeLabel}
-                        </span>
-                      </div>
-                      <div class="flex items-center justify-between border-t pt-1.5 font-medium text-foreground">
-                        <span>
-                          <T>Checkout total (before tax)</T>
-                        </span>
-                        <span>{summary().subtotalLabel}</span>
-                      </div>
-                      <p class="pt-0.5 text-[11px] text-muted-foreground">
-                        <T>
-                          Covers Stripe card and tax processing fees. Processing
-                          fees and sales tax do not add credits.
-                        </T>
-                      </p>
+                      <Show
+                        when={props.embedded}
+                        fallback={
+                          <>
+                            {" "}
+                            <div class="flex items-center justify-between text-muted-foreground">
+                              <span>
+                                <T>You receive</T>
+                              </span>
+                              <span class="font-semibold text-foreground">
+                                {summary().creditsLabel}
+                              </span>
+                            </div>
+                            <div class="flex items-center justify-between text-muted-foreground">
+                              <span>
+                                <T>Pack price</T>
+                              </span>
+                              <span class="font-medium text-foreground">
+                                {summary().packPriceLabel}
+                              </span>
+                            </div>
+                            <div class="flex items-center justify-between text-muted-foreground">
+                              <span>
+                                <T>Payment processing fee (Stripe)</T>
+                              </span>
+                              <span class="font-medium text-foreground">
+                                {summary().feeLabel}
+                              </span>
+                            </div>
+                            <div class="flex items-center justify-between border-t pt-1.5 font-medium text-foreground">
+                              <span>
+                                <T>Checkout total (before tax)</T>
+                              </span>
+                              <span>{summary().subtotalLabel}</span>
+                            </div>
+                            <p class="pt-0.5 text-pretty text-[11px] text-muted-foreground">
+                              <T>
+                                One-time charge only — does not enable
+                                auto-refill. Processing fees and sales tax do
+                                not add credits.
+                              </T>
+                            </p>
+                          </>
+                        }
+                      >
+                        <div class="flex flex-wrap items-baseline justify-between gap-1">
+                          <span class="font-medium">
+                            <T>Card total before tax</T>
+                          </span>
+                          <span class="text-sm font-semibold">
+                            {summary().subtotalLabel}
+                          </span>
+                        </div>
+                        <p class="text-muted-foreground">
+                          <T>
+                            Includes a <Var>{summary().feeLabel}</Var> Stripe
+                            fee. This one-time payment won’t enable auto-refill.
+                          </T>
+                        </p>
+                      </Show>
                     </div>
                   )}
                 </Show>
@@ -858,7 +893,7 @@ const CreditTopUpCard: Component<{
                   <T>
                     Save your billing address and supported payment method with
                     Stripe, then return to buy credits. This does not enable
-                    automatic top-ups.
+                    auto-refill.
                   </T>
                 </p>
                 <Button
@@ -894,7 +929,9 @@ const CreditTopUpCard: Component<{
                   fallback={
                     <>
                       <CreditCard class="h-4 w-4" />
-                      <T>Buy credits</T>
+                      <Show when={props.embedded} fallback={<T>Buy credits</T>}>
+                        <T>Pay by card</T>
+                      </Show>
                     </>
                   }
                 >
@@ -902,6 +939,11 @@ const CreditTopUpCard: Component<{
                   <T>Opening checkout</T>
                 </Show>
               </Button>
+              <Show when={props.embedded && !props.companyId}>
+                <PayWithTaoSection
+                  usd={webTopUpError() ? null : webTopUpUsd()}
+                />
+              </Show>
             </div>
           </Match>
 
@@ -931,7 +973,44 @@ const CreditTopUpCard: Component<{
           </Match>
         </Switch>
       </div>
-    </SettingsGroup>
+    </>
+  )
+
+  return (
+    <Show
+      when={!props.embedded}
+      fallback={<div class="credit-top-up-settings">{content()}</div>}
+    >
+      <SettingsGroup
+        class="credit-top-up-settings"
+        title={
+          <span class="flex items-center gap-2">
+            <Coins class="h-4 w-4 text-muted-foreground" />
+            <T>Buy credits</T>
+          </span>
+        }
+        description={
+          // App Store packs can cost less than the web minimum.
+          <Show
+            when={!isNativeIOS}
+            fallback={
+              <T>
+                A one-time purchase. It does not start a subscription or
+                auto-refill.
+              </T>
+            }
+          >
+            <T>
+              A one-time credit pack from $<Var>{MIN_TOKEN_TOPUP_USD}</Var> plus
+              a Stripe processing fee. It does not start a subscription or
+              auto-refill.
+            </T>
+          </Show>
+        }
+      >
+        {content()}
+      </SettingsGroup>
+    </Show>
   )
 }
 

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your X session on your device",
+      "features": [
+        {
+          "type": "new",
+          "title": "Connect X with a local browser session",
+          "description": "When this feature is available, connect an X account using a browser session stored in your device’s keychain. Your local session stays on that device."
+        }
+      ]
+    }
+  ]
+}

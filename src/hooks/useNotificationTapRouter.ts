@@ -1,24 +1,29 @@
+import { workflowCompletionHref } from "@/lib/workflowCompletion"
 import { queryData } from "@/lib/queryData"
 import { createEffect, createSignal } from "solid-js"
 import {
   openWorkflowTarget,
   workflowRunFromHref,
 } from "@/components/workflows/workflowNavigation"
-import { markNotificationRead } from "@/api/notifications"
+import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
+import { InboxRowSchema, markNotificationRead } from "@/api/notifications"
 import { type FileNotification, NotificationSchema } from "@/api/notifications"
 import {
   fileSuggestionTargetFromNotification,
   ingestSocketNotification,
   markNotificationSeen,
+  toggleNotificationsPopover,
 } from "@/components/notifications/notificationList"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { useAuth } from "@/hooks/useAuth"
+import { useCachedFeature } from "@/hooks/useFeatures"
 import {
   type RequestedThread,
   requestFileSuggestionReview,
   requestFriends,
+  requestLocalComputerLiveView,
   requestThread,
 } from "@/hooks/useHomeScreen"
 import { msg, useT } from "@/i18n"
@@ -89,6 +94,7 @@ export function parseNotification(
 export function useNotificationTapRouter() {
   const t = useT()
   const auth = useAuth()
+  const localComputersEnabled = useCachedFeature(FLAG_LOCAL_COMPUTERS)
   const accessibleGraphs = useAccessibleKnowledgeGraphs()
   const [pendingJobTarget, setPendingJobTarget] = createSignal<{
     jobId: string
@@ -252,6 +258,62 @@ export function useNotificationTapRouter() {
 
     const data = notificationData(dataValue)
     const kind = dataString(data, "kind", "type", "notificationType")
+    const resourceType = dataString(data, "resourceType", "resource_type")
+    if (
+      kind === "tool_approval_requested" ||
+      resourceType === "tool_approval"
+    ) {
+      const computerId = dataString(data, "computerId", "computer_id")
+      if (localComputersEnabled() && computerId.startsWith("host:")) {
+        const parseCoord = (value: unknown): number | undefined => {
+          if (value === null || value === undefined) return undefined
+          if (typeof value === "string" && value.trim() === "") return undefined
+          const n = Number(value)
+          return Number.isFinite(n) ? n : undefined
+        }
+        const parsedX = parseCoord(data.targetX ?? data.target_x)
+        const parsedY = parseCoord(data.targetY ?? data.target_y)
+        const parsedW = parseCoord(
+          data.targetFrameWidth ?? data.target_frame_width
+        )
+        const parsedH = parseCoord(
+          data.targetFrameHeight ?? data.target_frame_height
+        )
+        const targetLabel = dataString(
+          data,
+          "targetLabel",
+          "target_label",
+          "targetApp",
+          "target_app"
+        )
+        const approvalId = dataString(
+          data,
+          "approvalId",
+          "approval_id",
+          "resourceId",
+          "resource_id"
+        )
+        const hasCoords = parsedX !== undefined && parsedY !== undefined
+        requestLocalComputerLiveView({
+          computerId,
+          computerName:
+            dataString(data, "computerName", "computer_name") || undefined,
+          focusTarget:
+            hasCoords || targetLabel || approvalId
+              ? {
+                  x: hasCoords ? parsedX : undefined,
+                  y: hasCoords ? parsedY : undefined,
+                  frameWidth: parsedW,
+                  frameHeight: parsedH,
+                  label: targetLabel || undefined,
+                  approvalId: approvalId || undefined,
+                }
+              : undefined,
+        })
+      }
+      toggleNotificationsPopover(true)
+      return true
+    }
     const agentID = dataString(data, "agentId", "agent_id")
     if (kind === "turn_completed" && agentID) {
       routeToThread({
@@ -277,7 +339,9 @@ export function useNotificationTapRouter() {
     return true
   }
 
+  let latestTap = 0
   const handleNotificationTap = (tap: NotificationTap): void => {
+    const tapNumber = ++latestTap
     const parsed = parseNotification(tap.id, tap.title, tap.body, tap.data)
     const data = notificationData(tap.data)
     const notificationID =
@@ -285,7 +349,17 @@ export function useNotificationTapRouter() {
       dataString(data, "notificationId", "notification_id") ||
       tap.id ||
       ""
-    if (parsed.success) {
+    const completion =
+      dataString(data, "kind", "type", "notificationType") ===
+      "workflow_run_finished"
+    const href = dataString(data, "href").trim()
+    const link =
+      completion && href && resolveNativeNotificationHref(href, window.location)
+    // Encrypted pushes omit href. Older pushes can point to Main. Use the
+    // authenticated read response, never open the stale thread in the meantime.
+    const resolveRun =
+      completion && !(link && workflowRunFromHref(new URL(link.url)))
+    if (parsed.success && !resolveRun) {
       ingestSocketNotification(
         {
           type: "notification",
@@ -299,10 +373,25 @@ export function useNotificationTapRouter() {
       suppressForegroundNotification(notificationID)
       markNotificationSeen(`srv:${notificationID}`)
       // A tap made offline still refreshes the inbox; the next sync marks it.
-      void markNotificationRead(notificationID)
+      const read = markNotificationRead(notificationID)
         .catch(() => undefined)
         .finally(() => refreshNotificationInbox())
+      if (resolveRun) {
+        const uid = auth.user()?.uid
+        void read.then((result) => {
+          if (latestTap !== tapNumber || auth.user()?.uid !== uid) return
+          const row = InboxRowSchema.safeParse(result)
+          const href =
+            row.success &&
+            row.data.id === notificationID &&
+            workflowCompletionHref(row.data)
+          if (href) openNotificationFromData({ href })
+          else toggleNotificationsPopover(true)
+        })
+        return
+      }
     }
+    if (resolveRun) return toggleNotificationsPopover(true)
     openNotificationFromData(tap.data, parsed.success ? parsed.data : undefined)
   }
 

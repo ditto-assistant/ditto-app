@@ -150,6 +150,15 @@ export function cronError(expr: string): string | null {
  */
 export function formatCron(cron: string, timezone?: string): string {
   const tz = timezone ? ` (${timezone})` : ""
+  // A step only describes a regular cadence if it divides its whole field.
+  // For example, */40 runs at :00 and :40, not every 40 minutes.
+  const fields = (cron || "").trim().split(/\s+/).join(" ")
+  const minutes = Number(/^\*\/(\d+) \* \* \* \*$/.exec(fields)?.[1])
+  if (minutes > 1 && 60 % minutes === 0 && minutes < 60)
+    return `Every ${minutes} minutes${tz}`
+  const hours = Number(/^0 \*\/(\d+) \* \* \*$/.exec(fields)?.[1])
+  if (hours > 1 && 24 % hours === 0 && hours < 24)
+    return `Every ${hours} hours from midnight${tz}`
   const b = parseCron(cron)
   switch (b.freq) {
     case "hourly":

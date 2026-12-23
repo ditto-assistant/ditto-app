@@ -38,16 +38,24 @@ if (
   throw new Error(
     "Release is not the expected stable draft from the reviewed source"
   )
-const required = [zipName, dmgName, "SHA256SUMS.txt", "latest-mac.yml"]
-if (
-  !Array.isArray(release.assets) ||
-  release.assets.length !== required.length ||
-  required.some(
+const requiredMac = [zipName, dmgName, "SHA256SUMS.txt", "latest-mac.yml"]
+const optionalWin = [
+  `Ditto-${version}-win-x64.exe`,
+  "SHA256SUMS-win.txt",
+  "latest.yml",
+]
+const hasAllExpected = (names) =>
+  Array.isArray(release.assets) &&
+  release.assets.length === names.length &&
+  names.every(
     (name) =>
       release.assets.filter(
         (asset) => asset.name === name && asset.state === "uploaded"
-      ).length !== 1
+      ).length === 1
   )
+if (
+  !hasAllExpected(requiredMac) &&
+  !hasAllExpected([...requiredMac, ...optionalWin])
 )
   throw new Error("Draft has missing, duplicated, or unexpected assets")
 const bytes = readFileSync(zip)

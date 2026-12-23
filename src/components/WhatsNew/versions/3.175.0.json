@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Connect with a TAO wallet on mobile",
+      "features": [
+        {
+          "type": "new",
+          "title": "Approve wallet sign-in in your browser",
+          "description": "On mobile, Sign in with TAO can continue through a browser approval step for your wallet. Review the request and approve or cancel it to return to Ditto."
+        }
+      ]
+    },
+    {
+      "title": "Keep Ditto in the loop when building an agent team",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Continue chatting after adding suggested agents",
+          "description": "When you add suggested agents from a team card, Ditto now gets the result and can acknowledge the new team before continuing the conversation."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Open memories that are still processing",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Open an ingesting subject from the Library",
+          "description": "You can now open a subject from the Library while Ditto is still building its connections in Memories, instead of selecting a row that has no detail view yet."
+        }
+      ]
+    }
+  ]
+}

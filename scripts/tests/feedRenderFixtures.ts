@@ -834,6 +834,39 @@ export const FEED_FIXTURES: FeedFixture[] = [
     expect: { rows: 1, asUI: ["Log today's session"] },
   },
   {
+    id: "skill-import-card",
+    covers: ["card:skill_imported", "tool:import_skill"],
+    note: "A saved skill remains usable in chat after reloading its tool result.",
+    items: [
+      pair(
+        "qa-skill-import",
+        "Import this skill",
+        tool(
+          "qa-import",
+          "import_skill",
+          {},
+          {
+            kind: "skill_imported",
+            status: "created",
+            type: "skill",
+            name: "weekly-report",
+            source: "SKILL.md",
+            invocation: "/weekly-report",
+            agentId: "main",
+            kgId: "user_memories_sim-user-001",
+            revision: 1,
+          }
+        )
+      ),
+    ],
+    expect: {
+      rows: 1,
+      asUI: ["Skill saved", "SKILL.md", "Copy command"],
+      text: ["From SKILL.md", "/weekly-report"],
+      selector: ['[data-generative-card-kind="skill_imported"]'],
+    },
+  },
+  {
     id: "billing-control-card",
     covers: ["card:billing_control"],
     note: "The manage_billing gen-UI card (billing_control), only shown for that tool.",
@@ -1315,9 +1348,13 @@ export const FEED_FIXTURES: FeedFixture[] = [
           { action: "takeover" },
           {
             id: "ditto-c-qa-repeat",
-            viewUrl: "/api/v5/browser/sessions/ditto-c-qa-repeat/view/?ticket=2",
+            viewUrl:
+              "/api/v5/browser/sessions/ditto-c-qa-repeat/view/?ticket=2",
             mode: "desktop",
-            page: { title: "QA refreshed takeover", url: "https://x.com/login" },
+            page: {
+              title: "QA refreshed takeover",
+              url: "https://x.com/login",
+            },
           }
         ),
         { timestamp: "2026-10-30T13:05:00.000Z" }
@@ -1331,7 +1368,8 @@ export const FEED_FIXTURES: FeedFixture[] = [
           { action: "takeover" },
           {
             id: "ditto-c-qa-repeat",
-            viewUrl: "/api/v5/browser/sessions/ditto-c-qa-repeat/view/?ticket=1",
+            viewUrl:
+              "/api/v5/browser/sessions/ditto-c-qa-repeat/view/?ticket=1",
             mode: "desktop",
             page: { title: "QA first takeover", url: "https://x.com/login" },
           }
@@ -1348,8 +1386,7 @@ export const FEED_FIXTURES: FeedFixture[] = [
   {
     id: "chat-app-discovery",
     covers: ["tool:discover_apps", "result:chat-discovery"],
-    note: "App discovery offer (flag chat_app_discovery).",
-    flags: ["chat_app_discovery"],
+    note: "App discovery offer.",
     items: [
       pair(
         "qa-disc-1",

@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   activateModalFocusTrap,
+  cancelPendingModalFocusRestore,
+  getModalReturnFocusDefault,
   lockAppRootForModal,
   restoreFocusAfterModalClose,
 } from "./modal-accessibility"
@@ -177,6 +179,66 @@ describe("modal-accessibility", () => {
     expect(document.activeElement).toBe(menuButton)
   })
 
+  it("falls back to the first visible default target when the opener unmounted", async () => {
+    // DITTO-3830: the phone app menu closes as its New agent dialog opens,
+    // so the opener is gone by the time the dialog closes.
+    const appRoot = document.createElement("div")
+    appRoot.id = "root"
+    const hiddenDefault = document.createElement("button")
+    hiddenDefault.dataset.modalReturnFocusDefault = "true"
+    const menuButton = document.createElement("button")
+    menuButton.dataset.modalReturnFocusDefault = "true"
+    const menu = document.createElement("nav")
+    const opener = document.createElement("button")
+    menu.appendChild(opener)
+    appRoot.append(hiddenDefault, menuButton, menu)
+    document.body.appendChild(appRoot)
+
+    const modalRoot = document.createElement("div")
+    modalRoot.id = "modal-root"
+    document.body.appendChild(modalRoot)
+    const modalElement = document.createElement("div")
+    modalElement.dataset.modalRoot = "true"
+    modalElement.tabIndex = -1
+    modalRoot.appendChild(modalElement)
+
+    setVisibleRect(menuButton)
+    setVisibleRect(opener)
+    setVisibleRect(modalElement)
+    opener.focus()
+
+    const releaseFocusTrap = activateModalFocusTrap({
+      modalElement,
+      onClose: vi.fn(),
+    })
+    await Promise.resolve()
+    menu.remove()
+    releaseFocusTrap()
+    modalRoot.remove()
+    vi.runAllTimers()
+
+    expect(document.activeElement).toBe(menuButton)
+  })
+
+  it("picks the visible default target, then a laid-out one while the background is inert", () => {
+    const hidden = document.createElement("button")
+    hidden.dataset.modalReturnFocusDefault = "true"
+    const shown = document.createElement("button")
+    shown.dataset.modalReturnFocusDefault = "true"
+    const appRoot = document.createElement("div")
+    appRoot.append(hidden, shown)
+    document.body.appendChild(appRoot)
+    setVisibleRect(shown)
+
+    expect(getModalReturnFocusDefault()).toBe(shown)
+
+    appRoot.inert = true
+    expect(getModalReturnFocusDefault()).toBe(shown)
+
+    shown.remove()
+    expect(getModalReturnFocusDefault()).toBeNull()
+  })
+
   it("defers focus restoration until the next task", () => {
     const trigger = document.createElement("button")
     document.body.appendChild(trigger)
@@ -230,6 +292,39 @@ describe("modal-accessibility", () => {
     vi.runAllTimers()
 
     expect(document.activeElement).toBe(trigger)
+  })
+
+  it("cancels automatic deferred restore when focus moves to another control during retries", () => {
+    const trigger = document.createElement("button")
+    document.body.appendChild(trigger)
+    setVisibleRect(trigger)
+
+    const closingDialog = document.createElement("div")
+    closingDialog.dataset.modalRoot = "true"
+    document.body.appendChild(closingDialog)
+
+    const overlayButton = document.createElement("button")
+    document.body.appendChild(overlayButton)
+    setVisibleRect(overlayButton)
+
+    document.body.tabIndex = -1
+    document.body.focus()
+
+    restoreFocusAfterModalClose(trigger, {
+      explicit: false,
+      closingRoot: closingDialog,
+    })
+    // First attempt sees active modalRoot and schedules a retry.
+    vi.runOnlyPendingTimers()
+    expect(document.activeElement).toBe(document.body)
+
+    // Before the retry fires, a non-modal overlay takes focus.
+    closingDialog.remove()
+    overlayButton.focus()
+    expect(document.activeElement).toBe(overlayButton)
+
+    vi.runAllTimers()
+    expect(document.activeElement).toBe(overlayButton)
   })
 
   it("ignores Escape from a foreground modal root", async () => {
@@ -415,5 +510,57 @@ describe("modal-accessibility", () => {
 
     // DITTO-2108: scrollController.ts is the feed's only scroll writer.
     expect(scrollState.scrollTop).toBe(0)
+  })
+
+  it("defers background inert lock until after first paint and cancels return focus on override", async () => {
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      setTimeout(() => callback(performance.now()), 0)
+      return 1
+    })
+
+    const appRoot = document.createElement("div")
+    appRoot.id = "root"
+    const opener = document.createElement("button")
+    const composer = document.createElement("textarea")
+    appRoot.append(opener, composer)
+    document.body.appendChild(appRoot)
+
+    const modalRoot = document.createElement("div")
+    modalRoot.id = "modal-root"
+    const modalElement = document.createElement("div")
+    modalElement.dataset.modalRoot = "true"
+    modalElement.tabIndex = -1
+    modalRoot.appendChild(modalElement)
+    document.body.appendChild(modalRoot)
+
+    setVisibleRect(opener)
+    setVisibleRect(composer)
+    setVisibleRect(modalElement)
+
+    opener.focus()
+    const release = activateModalFocusTrap({
+      modalElement,
+      onClose: vi.fn(),
+    })
+
+    // Background lock is deferred past first paint so opening does not force
+    // a synchronous full-document style recalc before the dialog renders.
+    expect(appRoot.inert).toBeFalsy()
+    await Promise.resolve()
+    expect(document.activeElement).toBe(modalElement)
+
+    // After the post-paint task runs, background isolation is applied.
+    vi.runAllTimers()
+    expect(appRoot.inert).toBe(true)
+
+    // Closing lifts inert; an explicit focus transfer (e.g. composer focus)
+    // cancels pending modal return-focus so it never steals focus back.
+    release()
+    modalRoot.remove()
+    expect(appRoot.inert).toBe(false)
+    cancelPendingModalFocusRestore()
+    composer.focus()
+    vi.runAllTimers()
+    expect(document.activeElement).toBe(composer)
   })
 })

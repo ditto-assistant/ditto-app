@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A more consistent desktop app",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Use the same Ditto experience on desktop",
+          "description": "The desktop app now shares Ditto’s universal interface, bringing its familiar chat and navigation experience to the local desktop shell."
+        }
+      ]
+    }
+  ]
+}

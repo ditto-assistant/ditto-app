@@ -1,3 +1,4 @@
+import { clearCrew, pendingCrew } from "@/lib/crewPlan"
 import { flush } from "solid-js"
 import { readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
@@ -12,6 +13,8 @@ import {
   within,
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { getPendingRedirect, setPendingRedirect } from "@/lib/pendingRedirect"
+import { readLanding } from "@/lib/landingNote"
 import Login from "@/components/Login"
 import { userQueryKey } from "@/hooks/useUser"
 import { AccountSessionEndedError } from "@/lib/accountSessionEnded"
@@ -25,7 +28,13 @@ const authStyles = readFileSync(
   "utf8"
 )
 
+vi.mock("@/lib/analytics", () => ({
+  track: mocks.track,
+  isAnalyticsSuppressed: () => false,
+}))
+
 const mocks = vi.hoisted(() => ({
+  track: vi.fn(),
   pathname: "/login",
   previewID: "" as string | undefined,
   searchParams: {} as Record<string, string>,
@@ -46,6 +55,7 @@ const mocks = vi.hoisted(() => ({
   googleCustomParameters: vi.fn(),
   hasPendingGoogleRedirect: false,
   platform: {
+    isDesktopApp: false,
     isIOS: false,
     isMac: false,
     isMobile: false,
@@ -106,6 +116,7 @@ vi.mock("@/hooks/useBittensorSignIn", async (importOriginal) => ({
 
 vi.mock("@/api/bittensorAuth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/bittensorAuth")>()),
+  fetchBittensorStatus: () => mocks.bittensorStatus(),
   createBittensorChallenge: (...args: unknown[]) =>
     mocks.createBittensorChallenge(...args),
   verifyBittensorChallenge: (...args: unknown[]) =>
@@ -296,6 +307,7 @@ vi.mock("@/lib/googleAuthRedirect", () => ({
 
 vi.mock("@/lib/platform", () => ({
   getPlatformInfo: () => mocks.platform,
+  isDesktopApp: () => mocks.platform.isDesktopApp,
 }))
 
 vi.mock("@/components/ui/TermsOfServiceDialog", () => ({
@@ -336,6 +348,7 @@ describe("Login", () => {
     mocks.googleCustomParameters.mockReset()
     mocks.hasPendingGoogleRedirect = false
     Object.assign(mocks.platform, {
+      isDesktopApp: false,
       isIOS: false,
       isMac: false,
       isMobile: false,
@@ -398,9 +411,11 @@ describe("Login", () => {
     mocks.getAdditionalUserInfo.mockReset().mockReturnValue({ isNewUser: true })
     mocks.reauthenticateWithCredential.mockReset().mockResolvedValue({})
     mocks.authStateReady.mockReset().mockResolvedValue(undefined)
-    mocks.bittensorStatus
-      .mockReset()
-      .mockResolvedValue({ enabled: false, instantStart: false })
+    mocks.bittensorStatus.mockReset().mockResolvedValue({
+      enabled: false,
+      instantStart: false,
+      mobileEnabled: false,
+    })
     mocks.createBittensorChallenge.mockReset()
     mocks.verifyBittensorChallenge.mockReset()
     resetInstantStartAutoForTests()
@@ -1251,6 +1266,153 @@ describe("Login", () => {
         expect.objectContaining({ handleCodeInApp: true })
       )
       expect(mocks.signInWithEmailAndPassword).not.toHaveBeenCalled()
+    })
+
+    const paid =
+      "/onboarding?landing=home&utm_campaign=paid&utm_content=run01--worlds"
+
+    it.each([false, true])(
+      "counts form entry but not the email callback (callback=%s)",
+      (callback) => {
+        mocks.searchParams = { redirect: paid }
+        if (callback) openLink()
+        else mocks.pathname = "/signup"
+        mocks.track.mockClear()
+        render(() => <Login />)
+        flush()
+        expect(
+          mocks.track.mock.calls.filter(
+            ([name]) => name === "campaign_signup_view"
+          )
+        ).toHaveLength(callback ? 0 : 1)
+      }
+    )
+
+    it("stages campaign context for a Google signup inferred from the profile lookup", async () => {
+      mocks.searchParams = { redirect: paid }
+      mocks.getUser.mockResolvedValue({ err: new Error("user not found") })
+      mocks.signInWithPopup.mockImplementation(() => {
+        mocks.authUser = {
+          uid: "google-new",
+          email: "google@example.com",
+          emailVerified: true,
+          providerData: [],
+        }
+        return Promise.resolve({ user: mocks.authUser })
+      })
+      render(() => <Login />)
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continue with Google" })
+      )
+      flush()
+      await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith(paid))
+      expect(readLanding("google-new")).toMatchObject({ utm_campaign: "paid" })
+    })
+
+    it("returns the template through password verification without sharing ad credit", async () => {
+      mocks.native = true
+      mocks.pathname = "/signup"
+      mocks.searchParams = { redirect: paid + "&template=google-docs-notion" }
+      render(() => <Login />)
+      fireEvent.click(
+        screen.getByRole("button", { name: "Sign up with email" })
+      )
+      flush()
+      fillInput("First Name", "New")
+      fillInput("Last Name", "User")
+      fillInput("Email", "new@example.com")
+      fillInput("Password", "secret123")
+      fillInput("Confirm password", "secret123")
+      fireEvent.click(screen.getByRole("button", { name: "Create account" }))
+      flush()
+      await waitFor(() =>
+        expect(mocks.sendEmailVerification).toHaveBeenCalledOnce()
+      )
+      expect(
+        new URL(
+          mocks.sendEmailVerification.mock.calls[0][1].url
+        ).searchParams.get("redirect")
+      ).toBe("/onboarding?template=google-docs-notion&landing=home")
+      expect(readLanding("new-user-1")).toMatchObject({ utm_campaign: "paid" })
+    })
+
+    it("only recovers a Google campaign in the initiating redirect tab", () => {
+      setPendingRedirect(paid)
+      expect(getPendingRedirect()).toBe("")
+      expect(getPendingRedirect(true)).toBe(paid)
+      sessionStorage.clear()
+      expect(getPendingRedirect(true)).toBe("")
+      setPendingRedirect("/companies/join/example")
+      expect(getPendingRedirect()).toBe("/companies/join/example")
+    })
+
+    it("does not replay a passive tab's ad when Firebase restores another session", async () => {
+      setPendingRedirect("/settings")
+      mocks.searchParams = { redirect: paid }
+      mocks.authUser = {
+        uid: "other",
+        email: "other@example.com",
+        emailVerified: true,
+        providerData: [],
+      }
+      render(() => <Login />)
+      await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
+      expect(mocks.navigate).not.toHaveBeenCalledWith(paid)
+      expect(readLanding("other")).toBeNull()
+      expect(getPendingRedirect()).toBe("")
+    })
+
+    it("does not borrow another tab's paid redirect for an untagged link", async () => {
+      localStorage.setItem(
+        "ditto.pendingRedirect",
+        JSON.stringify({ path: paid, at: Date.now() })
+      )
+      rememberSentLink("new@example.com")
+      signInFromLink("new@example.com")
+      openLink()
+      render(() => <Login />)
+      await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
+      expect(readLanding("link-user")).toBeNull()
+    })
+
+    it.each([
+      paid,
+      "/onboarding?landing=home",
+      "/onboarding?landing=crew-private-b1&utm_source=x&utm_medium=paid_social&utm_campaign=dec26_crew&utm_content=xad-16k-s2&intent=crew-v4-four-support-1-gsm-weekly-p31",
+      paid + "&intent=crew-v4-two-support-email",
+    ])(
+      "carries a Crew plan through email signup to the verified owner %s",
+      async (destination) => {
+        mocks.searchParams = {
+          redirect: destination.includes("&intent=crew-v4")
+            ? destination
+            : destination + "&intent=crew-v3-support-notes",
+        }
+        mocks.getAdditionalUserInfo.mockReturnValue({ isNewUser: true })
+        rememberSentLink("new@example.com")
+        signInFromLink("new@example.com")
+        openLink()
+        render(() => <Login />)
+        await waitFor(() =>
+          expect(pendingCrew("link-user")?.team).toBe("Support + Product")
+        )
+        expect(pendingCrew("other")).toBeNull()
+        clearCrew("link-user")
+      }
+    )
+    it("binds the emailed campaign to the verified account before onboarding mounts", async () => {
+      mocks.searchParams = { redirect: paid }
+      mocks.getAdditionalUserInfo.mockReturnValue({ isNewUser: true })
+      rememberSentLink("new@example.com")
+      signInFromLink("new@example.com")
+      openLink()
+      render(() => <Login />)
+      await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith(paid))
+      expect(readLanding("link-user")).toMatchObject({
+        utm_campaign: "paid",
+        utm_content: "run01--worlds",
+      })
+      expect(localStorage.getItem("ditto.pendingRedirect")).toBeNull()
     })
 
     it("signs in from an opened link, scrubs the code and creates the profile with the names typed at sign-up", async () => {
@@ -2805,6 +2967,7 @@ describe("Login", () => {
       mocks.bittensorStatus.mockResolvedValue({
         enabled: true,
         instantStart: true,
+        mobileEnabled: false,
       })
       mocks.createBittensorChallenge.mockResolvedValue({
         challengeId: "c-1",
@@ -2884,6 +3047,7 @@ describe("Login", () => {
       mocks.bittensorStatus.mockResolvedValue({
         enabled: true,
         instantStart: false,
+        mobileEnabled: false,
       })
       const wallet = desktopWallet(true)
       render(() => <Login />)
@@ -2998,6 +3162,58 @@ describe("Login", () => {
       await waitFor(() => expect(mocks.signOut).toHaveBeenCalledOnce())
       await waitFor(() => expect(startNow()).not.toBeDisabled())
       expect(mocks.navigate).not.toHaveBeenCalledWith("/")
+    })
+  })
+
+  describe("Sign in with TAO browser extension detection", () => {
+    beforeEach(async () => {
+      const { resetBittensorSignInStatus } =
+        await import("@/hooks/useBittensorSignIn")
+      resetBittensorSignInStatus()
+    })
+
+    afterEach(() => {
+      delete window.injectedWeb3
+    })
+
+    it("hides Sign in with TAO on the web when no Substrate wallet is installed", async () => {
+      vi.useFakeTimers()
+      try {
+        mocks.bittensorStatus.mockResolvedValue({
+          enabled: true,
+          instantStart: false,
+          mobileEnabled: false,
+        })
+        render(() => <Login />)
+        await vi.advanceTimersByTimeAsync(3000)
+        expect(screen.queryByTestId("bittensor-sign-in")).toBeNull()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it("places Sign in with TAO first in the provider list when a Substrate wallet is detected", async () => {
+      mocks.bittensorStatus.mockResolvedValue({
+        enabled: true,
+        instantStart: false,
+        mobileEnabled: false,
+      })
+      window.injectedWeb3 = {
+        taostats: {
+          enable: vi.fn(async () => ({
+            accounts: { get: vi.fn(async () => []) },
+          })),
+          version: "1.0.0",
+        },
+      } as unknown as NonNullable<Window["injectedWeb3"]>
+
+      render(() => <Login />)
+      const taoButton = await screen.findByTestId("bittensor-sign-in")
+      const providerButtons = Array.from(
+        taoButton.parentElement?.querySelectorAll("button") ?? []
+      )
+      expect(providerButtons[0]).toBe(taoButton)
+      expect(taoButton).toHaveTextContent("Sign in with TAO")
     })
   })
 })

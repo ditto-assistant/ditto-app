@@ -225,15 +225,6 @@ export const chatsOrganizeLabel = (
       : "Recents"
 
 /** Menu label for the current sort choice. */
-export const chatsSortLabel = (
-  sort: ChatsSort
-): "Priority" | "Last updated" | "Manual order" =>
-  sort === "priority"
-    ? "Priority"
-    : sort === "manual"
-      ? "Manual order"
-      : "Last updated"
-
 /**
  * Whether an agent should even be offered as a group. Mirrors the guard in
  * `buildChatContacts` so callers can reason about it without importing the

@@ -10,6 +10,7 @@ export const SearchCardMetadataSchema = z.object({
 
 export const SessionMetadataSchema = z
   .object({
+    personalPR: z.boolean().optional(),
     thought_train_id: z.number().optional(),
     allowed_tools: z.array(z.string()).optional(),
     // Connector-backed external threads (chatconnect) carry their origin so the
@@ -17,6 +18,7 @@ export const SessionMetadataSchema = z
     // glyph. Unknown keys are stripped by Zod, so these must be declared to survive.
     provider: z.string().optional(),
     connectionId: z.string().optional(),
+    accountBinding: z.string().optional(),
     connectionID: z.string().optional(),
     logoKey: z.string().optional(),
     avatarUrl: z.string().optional(),
@@ -34,6 +36,28 @@ export const SessionMetadataSchema = z
     // keys, so omitting them here would silently drop them from every session.
     threadKind: z.string().optional(),
     threadId: z.string().optional(),
+    // Discord Desktop catalog & channel structure metadata so Cloud Web and
+    // Mobile render DMs, servers, categories, channels, threads, topics, and
+    // server icons consistently with Ditto Desktop.
+    desktopAccountId: z.string().optional(),
+    desktopChannelId: z.string().optional(),
+    desktopAccountLabel: z.string().optional(),
+    accountId: z.string().optional(),
+    guildId: z.string().optional(),
+    guildName: z.string().optional(),
+    guildAvatarUrl: z.string().optional(),
+    guildPosition: z
+      .union([z.string(), z.number().transform(String)])
+      .optional(),
+    categoryId: z.string().optional(),
+    categoryName: z.string().optional(),
+    categoryPosition: z
+      .union([z.string(), z.number().transform(String)])
+      .optional(),
+    parentId: z.string().optional(),
+    parentName: z.string().optional(),
+    position: z.union([z.string(), z.number().transform(String)]).optional(),
+    topic: z.string().optional(),
     // Newer agent-backed sessions can identify the account that owns their
     // resources. Keep both spellings while older backends roll forward; absent
     // ids deliberately remain absent rather than being inferred from titles.
@@ -186,11 +210,18 @@ const SessionBaseSchema = z.object({
   // A kind this build does not know yet must not fail the whole list: it
   // reads as absent (a main thread) instead.
   threadKind: ThreadKindSchema.optional().catch(undefined),
+  // Space threads default to 'space'; per-member student/private threads are
+  // 'private' and must never fold into the shared main chat (DITTO-3146).
+  // Fail closed on unrecognized non-absent values so future private visibility
+  // variants cannot bypass folded-chat exclusions.
+  visibility: z.enum(["space", "private"]).catch("private").optional(),
   // Canonical v3 metadata carries the resolved Space for alias validation.
   kgID: z.string().optional(),
   // Connected chats only: whether the chat saves to Ditto memories, which is
   // what lets agents search it. Absent (older backends) means saving is on.
   memorySaving: z.boolean().optional(),
+  // Optional snooze expiry timestamp when the thread is muted until a time.
+  mutedUntil: z.string().nullable().optional(),
   createdAt: z.string().datetime({ offset: true }).or(z.string()),
   updatedAt: z.string().datetime({ offset: true }).or(z.string()),
   // Compact sidebar metadata. These fields are optional on legacy /sessions
@@ -251,6 +282,7 @@ export type Session = z.infer<typeof SessionSchema>
 export type ConversationSurfaceContext = {
   kind: "temporary_chat"
   version: 1
+  spaceTrial?: import("@/lib/spaceTrial").SpaceTrial
 }
 
 export const TEMPORARY_CHAT_SURFACE_CONTEXT: ConversationSurfaceContext =
@@ -284,7 +316,7 @@ export type CreateSessionParams = {
   /** Client-generated idempotency key for double-click/retry-safe creation. */
   clientRequestID?: string
   allowedTools?: string[]
-  /** Ask the new agent to speak first (backend flag `agent_welcome`). */
+  /** Ask the new agent to speak first. */
   welcome?: boolean
 }
 

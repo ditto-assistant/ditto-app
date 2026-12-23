@@ -18,7 +18,7 @@ import {
   PIXEL_SHAPES,
   type PixelAvatarCustomization,
   storedPixelLook,
-} from "@/components/shell/PixelAvatar"
+} from "@/components/shell/pixelAvatarCustomization"
 import {
   createSimulatorSession,
   deleteSimulatorSession,
@@ -251,17 +251,114 @@ function parseSimulatorPixelAvatar(
   }
 }
 
+type MockAgentSharesBucket = {
+  shares: Array<{
+    id: string
+    userUid: string
+    username: string
+    displayName: string
+    role: string
+    createdAt: string
+  }>
+  invites: Array<{
+    id: string
+    email: string
+    role: string
+    status: string
+    createdAt: string
+  }>
+}
+
+const mockAgentSharesByAgent = new Map<string, MockAgentSharesBucket>()
+
+function getMockAgentSharesBucket(agentId: string): MockAgentSharesBucket {
+  let bucket = mockAgentSharesByAgent.get(agentId)
+  if (!bucket) {
+    bucket = { shares: [], invites: [] }
+    mockAgentSharesByAgent.set(agentId, bucket)
+  }
+  return bucket
+}
+
 export function handleMockChatAgents(
   path: string,
   options: { method?: string; body?: unknown } = {}
 ): MockChatSidebarResult | null {
   hydrateSimulatorChatEdits()
   const url = new URL(path, "https://simulator.local")
+  const method = options.method ?? "GET"
+  if (
+    url.pathname === "/api/v5/chat-agents/shared-with-me" &&
+    method === "GET"
+  ) {
+    return { handled: true, status: 200, body: { agents: [] } }
+  }
+  const shareMatch = url.pathname.match(
+    /^\/api\/v5\/chat-agents\/([^/]+)\/shares(?:\/([^/]+))?$/
+  )
+  if (shareMatch) {
+    const agentId = decodeURIComponent(shareMatch[1] ?? "")
+    const shareId = shareMatch[2] ? decodeURIComponent(shareMatch[2]) : ""
+    const bucket = getMockAgentSharesBucket(agentId)
+    if (method === "GET") {
+      return {
+        handled: true,
+        status: 200,
+        body: { shares: [...bucket.shares], invites: [...bucket.invites] },
+      }
+    }
+    if (method === "POST") {
+      const reqBody = (options.body ?? {}) as Record<string, unknown>
+      const target = String(
+        reqBody.target ?? reqBody.email ?? reqBody.username ?? ""
+      ).trim()
+      if (!target) {
+        return {
+          handled: true,
+          status: 400,
+          body: { error: "target is required" },
+        }
+      }
+      const nowIso = new Date().toISOString()
+      if (target.includes("@") && !target.startsWith("@")) {
+        const invite = {
+          id: `sim-invite-${crypto.randomUUID()}`,
+          email: target.toLowerCase(),
+          role: "editor",
+          status: "pending",
+          createdAt: nowIso,
+        }
+        bucket.invites.push(invite)
+        return { handled: true, status: 201, body: { invite } }
+      }
+      const handle = target.replace(/^@/, "")
+      const share = {
+        id: `sim-share-${crypto.randomUUID()}`,
+        userUid: `sim-user-${handle}`,
+        username: handle,
+        displayName: `@${handle}`,
+        role: "editor",
+        createdAt: nowIso,
+      }
+      bucket.shares.push(share)
+      return { handled: true, status: 201, body: { share } }
+    }
+    if (method === "DELETE") {
+      bucket.shares = bucket.shares.filter((s) => s.id !== shareId)
+      bucket.invites = bucket.invites.filter((i) => i.id !== shareId)
+      return { handled: true, status: 200, body: { revoked: true } }
+    }
+  }
+  if (
+    /^\/api\/v5\/chat-agents\/[^/]+\/participants$/.test(url.pathname) &&
+    method === "GET"
+  ) {
+    return { handled: true, status: 200, body: { participants: [] } }
+  }
   const match = url.pathname.match(
     /^\/api\/v5\/chat-agents(?:\/([^/]+)(?:\/(threads|connections|sessions|placement)(?:\/([^/]+)\/(title|move|move-back))?)?)?$/
   )
   if (!match) return null
-  const method = options.method ?? "GET"
   const body = (options.body ?? {}) as Record<string, unknown>
   const kg = url.searchParams.get("kg") ?? String(body.kg ?? "")
   let id = match[1] ? decodeURIComponent(match[1]) : ""
@@ -269,12 +366,28 @@ export function handleMockChatAgents(
   const threadIdInPath = match[3] ? decodeURIComponent(match[3]) : ""
   const threadAction = match[4] ?? ""
   if (!id) {
-    if (method === "GET")
+    if (method === "GET") {
+      const dittoOnlyParam = (
+        url.searchParams.get("ditto_agents_only") ?? ""
+      ).trim()
+      const dittoOnly =
+        dittoOnlyParam.toLowerCase() === "true" || dittoOnlyParam === "1"
+      const allAgents = simulatorChatAgentsForGraph(kg)
+      const agents = dittoOnly
+        ? allAgents.filter(
+            (agent) =>
+              (agent.kind === "main" || agent.kind === "chat") &&
+              !/^external:inference-[0-9a-f]{12}$/.test(agent.id) &&
+              agent.id !== "ditto-instruction-sync" &&
+              agent.metadata?.mcpAutoCreated !== true
+          )
+        : allAgents
       return {
         handled: true,
         status: 200,
-        body: { agents: simulatorChatAgentsForGraph(kg) },
+        body: { agents },
       }
+    }
     if (method === "POST") {
       const name = String(body.name ?? "").trim()
       if (!name)
@@ -685,12 +798,20 @@ export function handleMockChatAgents(
         body: createThread(agent, String(body.title ?? "New chat")),
       }
     if (method === "GET") {
+      const statusParam = url.searchParams.get("status") ?? "active"
+      const threadKindParam = url.searchParams.get("thread_kind") ?? ""
       const sessions = simulatorSessionsForGraph(kg).filter(
         (session) =>
-          session.status === "active" && simulatorSessionAgentId(session) === id
+          (statusParam === "all"
+            ? session.status !== "deleted"
+            : session.status === statusParam) &&
+          (!threadKindParam ||
+            (session.threadKind ?? "normal") === threadKindParam) &&
+          simulatorSessionAgentId(session) === id
       )
+      const maxLimit = threadKindParam === "normal" ? 500 : 100
       const limit = Math.min(
-        100,
+        maxLimit,
         Math.max(1, Number(url.searchParams.get("limit")) || 50)
       )
       const start = Math.max(0, Number(url.searchParams.get("cursor")) || 0)

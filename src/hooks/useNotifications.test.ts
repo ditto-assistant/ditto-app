@@ -91,6 +91,7 @@ describe("PAYG refill lifecycle notifications", () => {
     } as ChatSocketEvent
     handleNotificationEvent(event)
     handleNotificationEvent(event)
+    flush()
     expect(getNotification(`srv:${id}`)).toMatchObject({
       title: "PAYG refill",
       body: "Your card charge update",

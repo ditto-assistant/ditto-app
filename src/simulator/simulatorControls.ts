@@ -27,7 +27,12 @@ import {
   type SimulatorRunFailure,
 } from "./routes/agentsRecipes"
 import { setSimulatorDisconnectedApps } from "./simulatorConnectedApps"
-import { setSimulatorFlags } from "./simulatorFlags"
+import { setSimulatorFlags, simulatorFlagStore } from "./simulatorFlags"
+import {
+  applySimulatorWorkflow,
+  type SimulatorWorkflowApplied,
+  type SimulatorWorkflowDefinition,
+} from "./workflowApply"
 import { bumpSimulatorPairRevision } from "./conversationFeed"
 import { chatSidebarListUrl } from "@/api/chatSidebar"
 import { patchOnboardingProfile } from "@/api/onboardingProfile"
@@ -60,6 +65,8 @@ import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { clearCodeTask, selectCodeTask } from "@/components/code/codeModeState"
 import { requestFilePreview } from "@/lib/filePreview"
 import { connectSimulatorGoogle } from "./mockGoogleState"
+import { recordSimulatorConnection } from "./routes/onboarding"
+import { setSimulatorAppConnectedReplies } from "./scenarios/firstSessionSetup"
 import {
   emitSimulatorChatFrame,
   publishConnectorProjectionUpdated,
@@ -77,6 +84,15 @@ import {
   isWorkflowFromChatScenario,
   WORKFLOW_FROM_CHAT_SESSION_ID,
 } from "./scenarios/workflowFromChat"
+// Seeds the x-repost-demo connected chats when that scenario is open.
+import "./scenarios/xRepostDemo"
+// Seeds the oaxaca-trip conversation and its scripted voice line.
+import "./scenarios/oaxacaTrip"
+import {
+  type DictationScript,
+  setSimulatorDictationScript,
+  simulatorDictationScript,
+} from "./simulatorDictation"
 import {
   clearSimulatorOverride,
   clearSimulatorOverrides,
@@ -84,7 +100,13 @@ import {
   setSimulatorOverride,
   type SimulatorOverride,
   type SimulatorOverrideMatcher,
+  simulatorOverrides,
 } from "./simulatorOverrides"
+import {
+  installSimControl,
+  waitForSimulatorIdle,
+} from "@heyditto/sim-runtime/control"
+import { simulatorInFlightRequests } from "@heyditto/sim-runtime/latency"
 import { configureSimulatorGitHub } from "./simulatorGitHub"
 import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
 import { refreshAgentDirectoryHeads } from "@/hooks/useChatAgentDirectory"
@@ -161,6 +183,7 @@ declare global {
   interface Window {
     __dittoSimulator?: {
       openThread: (threadId: string | null) => void
+      seedNavigationCache: () => void
       openMainThread: () => void
       openNewChat: () => void
       openFilesSurface: () => void
@@ -353,6 +376,17 @@ declare global {
        */
       connectGoogle: () => Promise<void>
       /**
+       * Record Composio apps as connected, as finished hosted sign-ins would,
+       * and refetch the apps catalog. The hosted flow cannot run here, so a
+       * multi-app run (Google Workspace) is completed this way in recordings.
+       */
+      connectComposioApps: (slugs: string[]) => Promise<void>
+      /**
+       * Turn Ditto's reply to a new connection (the first-session Gmail
+       * pass) off or back on for this tab.
+       */
+      setAppConnectedReplies: (enabled: boolean) => void
+      /**
        * Simulate an image content mutation in a conversation message.
        * Changes the image URL of the first image part in the specified message,
        * then invalidates the conversation query to trigger a DOM update.
@@ -451,6 +485,14 @@ declare global {
        */
       emitChatFrame: (frame: Record<string, unknown>) => boolean
       /**
+       * Script the composer's voice capture (see simulatorDictation.ts): the
+       * live transcript reveals `text` word by word, and with `audioURL` the
+       * microphone plays that recording. `null` restores the default.
+       */
+      setDictationScript: (script: DictationScript | null) => void
+      /** The current dictation script, or null. */
+      dictationScript: () => DictationScript | null
+      /**
        * Create a chat whose history is exactly `items`, served as the
        * conversations endpoint's raw JSON (so the app's own schema parses
        * it, malformed rows included). Returns the new thread id; open it with
@@ -507,6 +549,10 @@ declare global {
        * with a technical error alone. null clears it.
        */
       failNextRun: (kind?: SimulatorRunFailure | null) => void
+      /** apply_workflow (workflows as code), matched by slug; see workflowApply.ts. */
+      applyWorkflow: (
+        definition: SimulatorWorkflowDefinition
+      ) => Promise<SimulatorWorkflowApplied>
       /** What the app sent, for assertions: tries, draft entries, seen chips. */
       workflowRequestLog: () => {
         tries: readonly Record<string, unknown>[]
@@ -561,13 +607,25 @@ export function installSimulatorControls(
 ) {
   if (!import.meta.env.VITE_SIMULATOR || typeof window === "undefined") return
 
-  window.__dittoSimulator = {
+  const dittoControls: NonNullable<Window["__dittoSimulator"]> = {
     hasStoredExchange: hasSimulatorStoredExchange,
     openThread: navigationCommand((threadId: string | null) => {
       clearPendingAgentThread()
       requestMainAgent()
       threads.setActiveThreadId(threadId === "main" ? null : threadId)
     }),
+    // A large restored account can force a Date-aware cache write during
+    // an otherwise local navigation. Keep this fixture out of normal boot.
+    seedNavigationCache: () => {
+      queryClient.setQueryData(
+        ["simulator-navigation-cache"],
+        Array.from({ length: 24000 }, (_, id) => ({
+          id,
+          created: new Date(1700000000000 + id),
+          text: "A representative cached record for navigation testing",
+        }))
+      )
+    },
     openMainThread: navigationCommand(() => {
       clearPendingAgentThread()
       requestMainAgent()
@@ -1526,6 +1584,12 @@ export function installSimulatorControls(
       connectSimulatorGoogle()
       await queryClient.invalidateQueries({ queryKey: ["google-status"] })
     },
+    connectComposioApps: async (slugs) => {
+      for (const slug of slugs) recordSimulatorConnection("composio", slug)
+      await queryClient.invalidateQueries({ queryKey: ["composio-apps"] })
+    },
+    setAppConnectedReplies: (enabled) =>
+      setSimulatorAppConnectedReplies(enabled),
     mutateImageInConversation: async ({ threadId, messageId, newImageUrl }) => {
       const conversations = simulatorConversationsBySession.get(threadId)
       if (!conversations) return
@@ -1616,6 +1680,8 @@ export function installSimulatorControls(
         ...(simulatorConversationsBySession.get(threadId) ?? []),
       ])
     },
+    setDictationScript: (script) => setSimulatorDictationScript(script),
+    dictationScript: () => simulatorDictationScript(),
     emitChatFrame: (frame) => {
       const emitted = emitSimulatorChatFrame(frame)
       if (!emitted) return false
@@ -1646,8 +1712,12 @@ export function installSimulatorControls(
       // A refetch, not a reset: the app's flags change as a rollout would
       // change them, with nothing torn down.
       await queryClient.refetchQueries({ queryKey: ["features"] })
+      // The simulated backend answers other endpoints from the flags too
+      // (discord off drops its seeded chat-app threads from the sidebar),
+      // so refresh everything else as well; a recorder replays setFlags
+      // after the app has already loaded.
       await queryClient.invalidateQueries({
-        queryKey: ["workflow-recommendations"],
+        predicate: (query) => query.queryKey[0] !== "features",
       })
     },
     setDisconnectedApps: async (apps) => {
@@ -1659,6 +1729,14 @@ export function installSimulatorControls(
     termsAcceptFailuresLeft: () => simulatorTermsAcceptFailuresLeft(),
     setFirstRunCheck: (check) => setSimulatorFirstRunCheck(check),
     failNextRun: (kind = "output_format") => failNextSimulatorRun(kind),
+    applyWorkflow: async (definition) => {
+      const applied = applySimulatorWorkflow(definition)
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["recipes"] }),
+        queryClient.invalidateQueries({ queryKey: ["automations"] }),
+      ])
+      return applied
+    },
     workflowRequestLog: () => ({
       tries: simulatorRehearsalRequests(),
       draftEntries: simulatorDraftEntries(),
@@ -1693,6 +1771,22 @@ export function installSimulatorControls(
           dataUpdatedAt: query.state.dataUpdatedAt,
         })),
   }
+
+  // `window.__dittoSim` is the shared control API (version 1) every Ditto
+  // simulator exposes; `window.__dittoSimulator` stays as an alias of the same
+  // object, carrying this app's own controls alongside the standard ones.
+  installSimControl({
+    aliases: ["__dittoSimulator"],
+    extensions: dittoControls,
+    flags: simulatorFlagStore,
+    setFlags: dittoControls.setFlags,
+    overrides: simulatorOverrides,
+    ready: () =>
+      waitForSimulatorIdle(
+        10_000,
+        () => simulatorInFlightRequests().length + queryClient.isFetching()
+      ),
+  })
 
   // ?scenario=workflow-from-chat lands on its seeded thread. Boot resets the
   // active thread once the active graph resolves, so re-open it until it has

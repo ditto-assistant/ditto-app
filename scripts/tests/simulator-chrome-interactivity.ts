@@ -44,7 +44,7 @@
  *              simulator latency. 4x/6x: CDP 400 ms / 50,000 B/s on assets
  *              plus 1,500 ms Scenario Sim latency and 50,000 B/s virtual body
  *              transfer (docs/qa/ditto-2802-budgets.md).
- *   CI_CONTROLS=sidebar,notifications,switcher,search,settings,composer,agent
+ *   CI_CONTROLS=sidebar,notifications,switcher,search,account,composer,agent
  *   CI_RUNS=3  CI_CADENCE_MS=100  CI_BUDGET_MS=100  CI_INPUT_DELAY_MS=50
  *   CI_CAP_MS  per-control give-up after first paint (default 60 s native,
  *              180 s throttled); a control that never responds is FAIL.
@@ -107,7 +107,7 @@ export type ControlId =
   | "notifications"
   | "switcher"
   | "search"
-  | "settings"
+  | "account"
   | "composer"
   | "agent"
 
@@ -138,7 +138,7 @@ export const ALL_CONTROLS: ControlId[] = [
   "notifications",
   "switcher",
   "search",
-  "settings",
+  "account",
   "composer",
   "agent",
 ]
@@ -378,11 +378,11 @@ export function installChromeProbe(control: string) {
         )
       case "search":
         return document.querySelector(".studio-panel-search")
-      case "settings":
-        return document.querySelector(".studio-footer-settings-icon")
+      case "account":
+        return document.querySelector(".studio-account")
       case "composer":
         return document.querySelector(
-          "textarea#home-chat-input, textarea[data-testid='chat-composer-textarea']"
+          "textarea#home-chat-input, [data-testid='chat-composer-textarea']"
         )
       case "agent": {
         const rows = agentRows().filter(
@@ -440,13 +440,10 @@ export function installChromeProbe(control: string) {
         if (!visibleBox(panel)) return "closed"
         return panel?.querySelector("input:disabled") ? "fallback" : "open"
       }
-      case "settings":
-        return [
-          element.classList.contains("is-selected") ? "selected" : "-",
-          document.querySelector("[data-testid='configuration-exit']")
-            ? "exit"
-            : "-",
-        ].join("|")
+      case "account":
+        return document.querySelector(".studio-account-menu")
+          ? "open"
+          : "closed"
       case "composer":
         // Text landing, not focus: the app focuses the composer by itself,
         // so focus cannot be attributed to a click.
@@ -493,7 +490,7 @@ export function installChromeProbe(control: string) {
       case "sidebar":
         return !!visibleBox(
           document.querySelector(
-            ".shell-sidebar-controls [aria-label^='Apps, code and tools']"
+            ".shell-sidebar-controls [aria-label^='Tools']"
           )
         )
       case "agent":
@@ -506,9 +503,7 @@ export function installChromeProbe(control: string) {
             )
           ) &&
           !!visibleBox(
-            document.querySelector(
-              "textarea[data-testid='chat-composer-textarea']"
-            )
+            document.querySelector("[data-testid='chat-composer-textarea']")
           )
         )
     }
@@ -538,7 +533,7 @@ export function installChromeProbe(control: string) {
       ),
       composer: !!visibleBox(
         document.querySelector(
-          "textarea#home-chat-input, textarea[data-testid='chat-composer-textarea']"
+          "textarea#home-chat-input, [data-testid='chat-composer-textarea']"
         )
       ),
     }
@@ -1080,7 +1075,7 @@ async function measureContext(
       await page.goto(url, { waitUntil: "commit" })
       await page
         .locator(
-          "textarea#home-chat-input, textarea[data-testid='chat-composer-textarea']"
+          "textarea#home-chat-input, [data-testid='chat-composer-textarea']"
         )
         .first()
         .waitFor({ state: "visible", timeout: cap })
@@ -1096,7 +1091,7 @@ async function measureContext(
       const settle = async (what: string) => {
         await page
           .locator(
-            "textarea#home-chat-input, textarea[data-testid='chat-composer-textarea']"
+            "textarea#home-chat-input, [data-testid='chat-composer-textarea']"
           )
           .first()
           .waitFor({ state: "visible", timeout: cap })

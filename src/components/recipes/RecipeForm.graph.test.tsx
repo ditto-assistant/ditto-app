@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 import { flush } from "solid-js"
 import {
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -499,5 +500,307 @@ describe("RecipeForm keeps suggested next steps through the graph editor", () =>
       kind: "script",
       suggestNextSteps: false,
     })
+  })
+})
+
+// A decision step asks a model one question and branches on its answer. The
+// editor holds it to what the backend checks on save (recipes/decision.go),
+// so a decision that would be refused is named here, on its node.
+describe("decision steps", () => {
+  const triageSchema = {
+    type: "object",
+    properties: {
+      worth_acting: { type: "boolean" },
+      reason: { type: "string" },
+      category: {
+        type: "string",
+        enum: ["spam", "abuse", "actionable", "other"],
+      },
+    },
+    required: ["worth_acting", "reason", "category"],
+  }
+  const g = (key: string, op: string, value = "") => ({
+    key,
+    op: op as never,
+    value,
+    otherwise: "skip" as const,
+  })
+  const graph = (
+    edges: Parameters<typeof validateRecipeGraph>[1],
+    decision: Partial<Parameters<typeof validateRecipeGraph>[0][number]> = {}
+  ) =>
+    validateRecipeGraph(
+      [
+        { key: "fetch", name: "Fetch", kind: "script", outputKey: "report" },
+        {
+          key: "decide",
+          name: "Triage",
+          kind: "decision",
+          outputKey: "triage",
+          outputSchema: triageSchema,
+          ...decision,
+        },
+        { key: "spam", name: "Close", kind: "script", outputKey: "closed" },
+        { key: "file", name: "File", kind: "script", outputKey: "closed" },
+      ],
+      [{ from: "fetch", to: "decide", kind: "seq" }, ...(edges ?? [])]
+    )
+
+  it("passes guarded branches on its answer and one default", () => {
+    expect(
+      graph([
+        {
+          from: "decide",
+          to: "spam",
+          kind: "branch",
+          guard: g("triage.category", "equals", "spam"),
+        },
+        // Exclusive branches may write the same key, as a router's may.
+        { from: "decide", to: "file", kind: "seq" },
+      ])
+    ).toBeNull()
+  })
+
+  it.each([
+    [
+      "a guard on another step's output",
+      g("report.category", "equals", "spam"),
+      /this decision's answer/,
+    ],
+    [
+      "a value the answer can't be",
+      g("triage.category", "equals", "bug"),
+      /can't be/,
+    ],
+    [
+      "a yes/no field compared with a word",
+      g("triage.worth_acting", "equals", "yes"),
+      /true or false/,
+    ],
+    [
+      "a field the answer doesn't have",
+      g("triage.severity", "truthy"),
+      /not one of/,
+    ],
+  ])("names %s on the decision's node", (_, guard, why) => {
+    const err = graph([
+      { from: "decide", to: "spam", kind: "branch", guard },
+      { from: "decide", to: "file", kind: "seq" },
+    ])
+    expect(err?.nodeKey).toBe("decide")
+    expect(err?.message).toMatch(why)
+  })
+
+  it("allows only one branch without a condition", () => {
+    const err = graph([
+      { from: "decide", to: "spam", kind: "seq" },
+      { from: "decide", to: "file", kind: "seq" },
+    ])
+    expect(err?.message).toMatch(/at most one branch without a condition/)
+  })
+
+  it("refuses a loop-back out of a decision", () => {
+    const err = graph([
+      {
+        from: "decide",
+        to: "fetch",
+        kind: "loop_back",
+        maxIterations: 2,
+        guard: g("triage.worth_acting", "falsy"),
+      },
+      { from: "decide", to: "spam", kind: "seq" },
+      { from: "spam", to: "file", kind: "seq" },
+    ])
+    expect(err?.message).toMatch(/decision can't have a loop-back/)
+  })
+
+  it("needs an output key and answer fields", () => {
+    const edges = [
+      { from: "decide", to: "spam", kind: "seq" as const },
+      { from: "spam", to: "file", kind: "seq" as const },
+    ]
+    expect(graph(edges, { outputKey: "" })?.message).toMatch(
+      /needs an output key/
+    )
+    expect(graph(edges, { outputKey: "my.triage" })?.message).toMatch(
+      /can't contain a dot/
+    )
+    expect(
+      graph(edges, { outputSchema: { type: "object", properties: {} } })
+        ?.message
+    ).toMatch(/at least one answer field/)
+  })
+
+  it("may end the workflow with no branches", () => {
+    expect(
+      validateRecipeGraph(
+        [
+          {
+            key: "decide",
+            name: "Triage",
+            kind: "decision",
+            outputKey: "triage",
+            outputSchema: triageSchema,
+          },
+        ],
+        []
+      )
+    ).toBeNull()
+  })
+
+  const mount = (spec: RecipeWriteSpec) => {
+    let handle: RecipeFormHandle | undefined
+    render(
+      withQuery(() => (
+        <RecipeForm
+          embedded
+          initialSpec={spec}
+          onReady={(h) => (handle = h)}
+          onDone={() => {}}
+        />
+      ))
+    )
+    return handle!
+  }
+
+  it("saves its question and answer shape, and no tools", () => {
+    const steps = mount({
+      name: "Triage",
+      steps: [
+        {
+          id: "d1",
+          key: "d1",
+          name: "Triage",
+          kind: "decision",
+          goal: "Is this worth acting on?",
+          outputKey: "triage",
+          outputSchema: triageSchema,
+          allowedTools: ["search_web"],
+        },
+      ],
+    }).spec().steps
+    expect(steps[0]).toMatchObject({
+      kind: "decision",
+      goal: "Is this worth acting on?",
+      outputKey: "triage",
+      outputSchema: triageSchema,
+      allowedTools: [],
+      autoApproveTools: [],
+    })
+  })
+
+  it("names each new decision's answer apart", () => {
+    const handle = mount({
+      name: "Two",
+      steps: [
+        { key: "a", name: "A", kind: "agentic", goal: "First?" },
+        { key: "b", name: "B", kind: "agentic", goal: "Second?" },
+      ],
+    })
+    for (const name of ["A", "B"]) {
+      fireEvent.click(screen.getAllByText(name)[0])
+      flush()
+      fireEvent.change(screen.getAllByLabelText("Type").at(-1)!, {
+        target: { value: "decision" },
+      })
+      flush()
+    }
+    expect(handle.spec().steps.map((s) => s.outputKey)).toEqual([
+      "decision",
+      "decision2",
+    ])
+  })
+
+  it("clears a branch that read the answer when a decision becomes a router", () => {
+    const handle = mount({
+      name: "Triage",
+      steps: [
+        {
+          key: "d",
+          name: "Triage",
+          kind: "decision",
+          goal: "Worth it?",
+          outputKey: "triage",
+          outputSchema: triageSchema,
+        },
+        { key: "s", name: "Spam", kind: "script", script: "return 1" },
+        { key: "o", name: "Other", kind: "script", script: "return 2" },
+      ],
+      edges: [
+        {
+          from: "d",
+          to: "s",
+          kind: "branch",
+          guard: g("triage.category", "equals", "spam"),
+        },
+        {
+          from: "d",
+          to: "o",
+          kind: "branch",
+          guard: g("inputs.mode", "truthy"),
+        },
+      ],
+    })
+    fireEvent.change(screen.getAllByLabelText("Type").at(-1)!, {
+      target: { value: "router" },
+    })
+    flush()
+    const edges = handle.spec().edges ?? []
+    expect(edges.find((e) => e.to === "s")?.guard ?? null).toBeNull()
+    // A branch on something else in the run is left as it was.
+    expect(edges.find((e) => e.to === "o")?.guard?.key).toBe("inputs.mode")
+  })
+
+  it("gives an AI step back its own answer shape, but not the starter one", () => {
+    const typed = mount({
+      name: "Pricing",
+      steps: [
+        {
+          name: "Compare",
+          kind: "agentic",
+          goal: "Compare plans.",
+          outputSchema: triageSchema,
+        },
+      ],
+    })
+    const type = () => screen.getAllByLabelText("Type").at(-1)!
+    fireEvent.change(type(), { target: { value: "decision" } })
+    flush()
+    fireEvent.change(type(), { target: { value: "agentic" } })
+    flush()
+    expect(typed.spec().steps[0].outputSchema).toEqual(triageSchema)
+    cleanup()
+
+    const plain = mount({
+      name: "Plain",
+      steps: [{ name: "Ask", kind: "agentic", goal: "Is it worth it?" }],
+    })
+    fireEvent.change(type(), { target: { value: "decision" } })
+    flush()
+    fireEvent.change(type(), { target: { value: "agentic" } })
+    flush()
+    expect(plain.spec().steps[0].outputSchema).toBeUndefined()
+  })
+
+  it("starts a step turned into a decision with an answer to fill in", () => {
+    const handle = mount({
+      name: "Triage",
+      steps: [{ name: "Ask", kind: "agentic", goal: "Is it worth it?" }],
+    })
+    fireEvent.change(screen.getByLabelText("Type"), {
+      target: { value: "decision" },
+    })
+    flush()
+    const [saved] = handle.spec().steps
+    expect(saved.kind).toBe("decision")
+    // The goal it had becomes its question.
+    expect(saved.goal).toBe("Is it worth it?")
+    expect(saved.outputKey).toBe("decision")
+    expect(Object.keys((saved.outputSchema as never)["properties"])).toEqual([
+      "worth_acting",
+      "reason",
+    ])
+    expect(handle.validationError()).toBeNull()
+    expect(screen.getByTestId("decision-answer-fields")).toBeTruthy()
   })
 })

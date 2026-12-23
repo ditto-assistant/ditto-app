@@ -22,6 +22,7 @@ export const BROWSER_SESSION_FEED_SELECTOR = ".messages-scroll-view"
 interface CardEntry {
   el: HTMLElement
   sessionId: () => string
+  isBlank: () => boolean
 }
 
 const entries = new Set<CardEntry>()
@@ -37,10 +38,25 @@ const setSuperseded = (el: HTMLElement, superseded: boolean) => {
   else el.removeAttribute("data-superseded")
 }
 
-/** Shows the newest card per (feed, session id) and hides the rest. */
+/**
+ * Shows the best active card per (feed, session id) and hides superseded ones:
+ * - For the same session id, a navigated (non-`about:blank`) card always beats
+ *   a blank one, and among equal cards the newest in document order wins.
+ * - Across session ids in the same feed, an earlier cold-start `about:blank`
+ *   card is superseded once a later navigated card appears.
+ */
 export function reconcileBrowserSessionCards(): void {
-  const newest = new Map<Element, Map<string, CardEntry>>()
-  const scoped: Array<{ entry: CardEntry; feed: Element; id: string }> = []
+  const bestBySession = new Map<
+    Element,
+    Map<string, { entry: CardEntry; blank: boolean }>
+  >()
+  const lastNonBlankByFeed = new Map<Element, HTMLElement>()
+  const scoped: Array<{
+    entry: CardEntry
+    feed: Element
+    id: string
+    blank: boolean
+  }> = []
   for (const entry of entries) {
     const id = entry.sessionId()
     const feed = entry.el.isConnected
@@ -50,21 +66,36 @@ export function reconcileBrowserSessionCards(): void {
       setSuperseded(entry.el, false)
       continue
     }
-    scoped.push({ entry, feed, id })
-    let byID = newest.get(feed)
+    const blank = entry.isBlank()
+    scoped.push({ entry, feed, id, blank })
+    if (!blank) {
+      const latestNonBlank = lastNonBlankByFeed.get(feed)
+      if (!latestNonBlank || isFollowing(latestNonBlank, entry.el)) {
+        lastNonBlankByFeed.set(feed, entry.el)
+      }
+    }
+    let byID = bestBySession.get(feed)
     if (!byID) {
       byID = new Map()
-      newest.set(feed, byID)
+      bestBySession.set(feed, byID)
     }
     const current = byID.get(id)
-    if (!current || isFollowing(current.el, entry.el)) byID.set(id, entry)
+    const shouldReplace =
+      !current ||
+      (!blank && current.blank) ||
+      (blank === current.blank && isFollowing(current.entry.el, entry.el))
+    if (shouldReplace) byID.set(id, { entry, blank })
   }
-  for (const { entry, feed, id } of scoped) {
-    setSuperseded(entry.el, newest.get(feed)?.get(id) !== entry)
+  for (const { entry, feed, id, blank } of scoped) {
+    const winner = bestBySession.get(feed)?.get(id)?.entry
+    const latestNonBlank = lastNonBlankByFeed.get(feed)
+    const supersededByLaterNavigation =
+      blank && !!latestNonBlank && isFollowing(entry.el, latestNonBlank)
+    setSuperseded(entry.el, winner !== entry || supersededByLaterNavigation)
   }
 }
 
-function schedule() {
+export function scheduleBrowserSessionCardReconcile(): void {
   if (!microtaskQueued) {
     microtaskQueued = true
     queueMicrotask(() => {
@@ -89,14 +120,15 @@ function schedule() {
  */
 export function registerBrowserSessionCard(
   el: HTMLElement,
-  sessionId: () => string
+  sessionId: () => string,
+  isBlank: () => boolean = () => false
 ): () => void {
-  const entry: CardEntry = { el, sessionId }
+  const entry: CardEntry = { el, sessionId, isBlank }
   entries.add(entry)
-  schedule()
+  scheduleBrowserSessionCardReconcile()
   return () => {
     entries.delete(entry)
     setSuperseded(el, false)
-    schedule()
+    scheduleBrowserSessionCardReconcile()
   }
 }

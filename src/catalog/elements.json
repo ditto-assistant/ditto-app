@@ -307,19 +307,6 @@
     "route": "/files"
   },
   {
-    "id": "element-artifacts-modal-artifact-audio-preview",
-    "label": "Artifact Audio Preview",
-    "group": "Shared",
-    "source": "src/components/ArtifactsModal.tsx",
-    "kind": "composite",
-    "states": ["Enabled", "Disabled"],
-    "fixture": "{\"localComponent\":\"ArtifactAudioPreview\"}",
-    "line": 11202,
-    "endLine": 11393,
-    "screenId": "artifacts-hub",
-    "route": "/files"
-  },
-  {
     "id": "element-artifacts-modal-source-code-editor",
     "label": "Source Code Editor",
     "group": "Shared",
@@ -472,58 +459,6 @@
     "fixture": "{\"localComponent\":\"ChatFeedFallback\"}",
     "line": 11,
     "endLine": 56,
-    "route": "/",
-    "screenId": "home",
-    "contextDepth": 1
-  },
-  {
-    "id": "element-composer-mention-overlay-composer-mention-overlay",
-    "label": "Composer Mention Overlay",
-    "group": "Shared",
-    "source": "src/components/ComposerMentionOverlay.tsx",
-    "kind": "composite",
-    "exportName": "ComposerMentionOverlay",
-    "line": 36,
-    "endLine": 83,
-    "route": "/",
-    "screenId": "home",
-    "contextDepth": 1
-  },
-  {
-    "id": "element-context-mention-text-artifact-mention-link",
-    "label": "Artifact Mention Link",
-    "group": "Shared",
-    "source": "src/components/ContextMentionText.tsx",
-    "kind": "composite",
-    "fixture": "{\"localComponent\":\"ArtifactMentionLink\"}",
-    "line": 46,
-    "endLine": 62,
-    "route": "/",
-    "screenId": "home",
-    "contextDepth": 1
-  },
-  {
-    "id": "element-context-mention-text-context-mention-badge",
-    "label": "Context Mention Badge",
-    "group": "Shared",
-    "source": "src/components/ContextMentionText.tsx",
-    "kind": "composite",
-    "exportName": "ContextMentionBadge",
-    "line": 64,
-    "endLine": 147,
-    "route": "/",
-    "screenId": "home",
-    "contextDepth": 1
-  },
-  {
-    "id": "element-context-mention-text-context-mention-text",
-    "label": "Context Mention Text",
-    "group": "Shared",
-    "source": "src/components/ContextMentionText.tsx",
-    "kind": "composite",
-    "exportName": "ContextMentionText",
-    "line": 149,
-    "endLine": 167,
     "route": "/",
     "screenId": "home",
     "contextDepth": 1
@@ -754,19 +689,6 @@
     "endLine": 612,
     "screenId": "live-mode",
     "route": "/chat"
-  },
-  {
-    "id": "element-live-mode-face-live-mode-face",
-    "label": "Live Mode Face",
-    "group": "Shared",
-    "source": "src/components/LiveModeFace.tsx",
-    "kind": "composite",
-    "exportName": "default",
-    "line": 77,
-    "endLine": 114,
-    "route": "/chat",
-    "screenId": "live-mode",
-    "contextDepth": 1
   },
   {
     "id": "element-login-login",
@@ -1186,7 +1108,7 @@
     "route": "/settings/about",
     "trigger": {
       "role": "button",
-      "name": "What\u2019s new"
+      "name": "What’s new"
     }
   },
   {
@@ -3882,70 +3804,6 @@
     "contextDepth": 1
   },
   {
-    "id": "element-modals-settings-app-data-sharing-pending-request-card",
-    "label": "Pending Request Card",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/AppDataSharing.tsx",
-    "kind": "composite",
-    "states": [
-      "Enabled",
-      "Disabled",
-      "Default",
-      "Selected",
-      "Loading",
-      "Ready",
-      "Error"
-    ],
-    "fixture": "{\"localComponent\":\"PendingRequestCard\"}",
-    "line": 48,
-    "endLine": 195,
-    "route": "/connections/apps",
-    "screenId": "connections-apps",
-    "contextDepth": 1
-  },
-  {
-    "id": "element-modals-settings-app-data-sharing-connected-app-card",
-    "label": "Connected App Card",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/AppDataSharing.tsx",
-    "kind": "composite",
-    "states": ["Enabled", "Disabled", "Loading", "Ready", "Error"],
-    "fixture": "{\"localComponent\":\"ConnectedAppCard\"}",
-    "line": 200,
-    "endLine": 294,
-    "route": "/connections/apps",
-    "screenId": "connections-apps",
-    "contextDepth": 1
-  },
-  {
-    "id": "element-modals-settings-app-data-sharing-app-data-sharing",
-    "label": "App Data Sharing",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/AppDataSharing.tsx",
-    "kind": "composite",
-    "exportName": "default",
-    "states": ["Loading", "Ready", "Error"],
-    "line": 296,
-    "endLine": 441,
-    "route": "/connections/apps",
-    "screenId": "connections-apps",
-    "contextDepth": 1
-  },
-  {
-    "id": "element-modals-settings-app-spending-grants-app-spending-grants",
-    "label": "App Spending Grants",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/AppSpendingGrants.tsx",
-    "kind": "composite",
-    "exportName": "default",
-    "states": ["Enabled", "Disabled", "Loading", "Ready", "Error"],
-    "line": 13,
-    "endLine": 146,
-    "route": "/connections/apps",
-    "screenId": "connections-apps",
-    "contextDepth": 1
-  },
-  {
     "id": "element-modals-settings-apps-tab-content-my-invites",
     "label": "My Invites",
     "group": "Settings",
@@ -4302,20 +4160,6 @@
     "route": "/settings/usage",
     "screenId": "settings-usage",
     "contextDepth": 2
-  },
-  {
-    "id": "element-modals-settings-cross-app-interop-cross-app-interop",
-    "label": "Cross App Interop",
-    "group": "Settings",
-    "source": "src/components/modals/Settings/CrossAppInterop.tsx",
-    "kind": "composite",
-    "exportName": "default",
-    "states": ["Enabled", "Disabled", "Loading", "Ready", "Error"],
-    "line": 45,
-    "endLine": 405,
-    "route": "/connections/apps",
-    "screenId": "connections-apps",
-    "contextDepth": 1
   },
   {
     "id": "element-modals-settings-dev-tab-content-dev-tab-content",
@@ -8855,19 +8699,6 @@
     "selector": ".thread-title-pending",
     "line": 26,
     "endLine": 74,
-    "route": "/",
-    "screenId": "app-menu",
-    "contextDepth": 2
-  },
-  {
-    "id": "element-v2-v2-whats-app-conversation-avatar-v2-whats-app-conversation-avatar",
-    "label": "Whats App Conversation Avatar",
-    "group": "V2",
-    "source": "src/components/shell/WhatsAppConversationAvatar.tsx",
-    "kind": "composite",
-    "exportName": "WhatsAppConversationAvatar",
-    "line": 7,
-    "endLine": 98,
     "route": "/",
     "screenId": "app-menu",
     "contextDepth": 2

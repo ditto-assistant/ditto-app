@@ -18,8 +18,15 @@ import {
 } from "solid-js"
 import { createStore, reconcile } from "solid-js"
 import { toast } from "@/lib/toast"
+import { isLegacyInstructionKeeperSession } from "@/api/instructionExtensions"
 import type { Session } from "@/api/sessions"
 import { SessionListSchema } from "@/api/sessions"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
@@ -98,7 +105,16 @@ const ArchivedTabContent: Component = () => {
       ) {
         setArchivedSessions(reconcile([], "id"))
       } else if (items) {
-        setArchivedSessions(reconcile(items, "id"))
+        // The legacy Instruction keeper is not offered for unarchiving:
+        // learning is Main Ditto's now (DITTO-3245). Its history is kept.
+        setArchivedSessions(
+          reconcile(
+            items.filter(
+              (session) => !isLegacyInstructionKeeperSession(session)
+            ),
+            "id"
+          )
+        )
       }
     }
   )
@@ -123,7 +139,9 @@ const ArchivedTabContent: Component = () => {
 
   const handleDeleteForever = (session: Session) => {
     showConfirmationDialog({
-      title: t(msg("Delete forever?")),
+      title: t(msg("Delete “{{name}}” forever?"), {
+        name: session.title || t(msg("Untitled Agent")),
+      }),
       content: t(
         msg(
           "This agent and its messages will be permanently deleted. This can't be undone."
@@ -176,6 +194,11 @@ const ArchivedTabContent: Component = () => {
           />
         </div>
 
+        <Show when={archivedSessions.length >= 100}>
+          <p class="text-sm text-muted-foreground">
+            <T>Search covers only the 100 archived agents shown here.</T>
+          </p>
+        </Show>
         <Switch>
           {/* Error state — gated on "nothing to show" so a failed background
                 refetch keeps the last-known list on screen. */}
@@ -249,18 +272,28 @@ const ArchivedTabContent: Component = () => {
                             <ArchiveRestore class="h-4 w-4" />
                             <T>Unarchive</T>
                           </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            class="text-destructive hover:text-destructive"
-                            onClick={() => handleDeleteForever(session)}
-                            aria-label={t(msg("Delete {{name}} forever"), {
-                              name: session.title || t(msg("agent")),
-                            })}
-                          >
-                            <Trash2 class="h-4 w-4" />
-                            <T>Delete forever</T>
-                          </Button>
+                          <DropdownMenu placement="bottom-end">
+                            <DropdownMenuTrigger
+                              class="flex size-11 items-center justify-center rounded-lg hover:bg-accent focus-visible:ring-2"
+                              aria-label={t(msg("More actions for {{name}}"), {
+                                name: session.title || t(msg("Untitled Agent")),
+                              })}
+                            >
+                              <span aria-hidden="true">•••</span>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent class="portal-scope">
+                              <DropdownMenuItem
+                                variant="destructive"
+                                onSelect={() => handleDeleteForever(session)}
+                                aria-label={t(msg("Delete {{name}} forever"), {
+                                  name: session.title || t(msg("agent")),
+                                })}
+                              >
+                                <Trash2 class="h-4 w-4" />
+                                <T>Delete forever</T>
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
                         </div>
                       </Show>
                     </div>

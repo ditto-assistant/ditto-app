@@ -74,9 +74,7 @@
   outline: 2px solid var(--app-ink);
   outline-offset: 1px;
 }
-.document-workspace:has(
-    .doc-toolbar-shell[data-narrow="false"] .doc-toolbar-scrollbar
-  )
+.document-workspace:has(.doc-toolbar-shell .doc-toolbar-scrollbar)
   .doc-search-panel {
   top: 74px;
 }

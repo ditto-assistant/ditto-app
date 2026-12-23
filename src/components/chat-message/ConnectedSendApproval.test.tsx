@@ -10,14 +10,22 @@ import {
 } from "@solidjs/testing-library"
 import { Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { SendPresentationSchema } from "@/api/sendPresentation"
 import type { ToolApproval } from "@/api/chatToolApprovals"
+import {
+  resetNotificationsForTest,
+  setNotificationScope,
+} from "@/components/notifications/notificationList"
+import { clearHydratedChatCardStates } from "@/lib/chatCardState"
 import { clearAllGenUIDrafts, genUIDraftFor } from "@/lib/genUIDrafts"
+import { toast } from "@/lib/toast"
 import { DittoHTTPError } from "@/types/errors"
+import { resetGmailSentReceiptsForTest } from "./gmailSentReceipt"
+import { ToolApprovalCard } from "./ToolApprovalCard"
 import {
   parseToolApprovalProposal,
-  ToolApprovalCard,
   type ToolApprovalProposal,
-} from "./ToolApprovalCard"
+} from "./toolApprovalCardProtocol"
 
 // Held WhatsApp, Slack and Gmail sends drawn as the message or email they
 // are, and edited in place (DITTO-2469). Production components; only the
@@ -151,6 +159,10 @@ beforeEach(() => {
     ok: { status: "ok", contacts: [] },
     err: undefined,
   })
+  resetNotificationsForTest()
+  setNotificationScope("user-1")
+  resetGmailSentReceiptsForTest()
+  clearHydratedChatCardStates()
   clearAllGenUIDrafts()
   sessionStorage.clear()
 })
@@ -159,11 +171,110 @@ afterEach(() => {
   cleanup()
   vi.clearAllMocks()
   vi.useRealTimers()
+  resetGmailSentReceiptsForTest()
+  resetNotificationsForTest()
+  clearHydratedChatCardStates()
   clearAllGenUIDrafts()
   sessionStorage.clear()
 })
 
 describe("a held WhatsApp or Slack message", () => {
+  it("shows access only while the exact verified page link is in the pending message", async () => {
+    const url = "https://share.heyditto.ai/s/EXAMPLE"
+    api.get.mockResolvedValue(
+      chatRow("googlemessages", "google_messages_send_message", {
+        unlistedPageUrl: url,
+        text: "Have a look (" + url + ").",
+      })
+    )
+    renderCard("google_messages_send_message")
+    const link = await screen.findByRole("link", { name: "Preview page" })
+    expect(link.getAttribute("href")).toBe(url)
+    expect(screen.getByText(/Anyone with the link/)).toBeTruthy()
+    fireEvent.input(screen.getByRole("textbox"), {
+      target: { value: url + "other" },
+    })
+    flush()
+    expect(screen.queryByRole("link", { name: "Preview page" })).toBeNull()
+    expect(screen.queryByText(/Anyone with the link/)).toBeNull()
+  })
+
+  it("keeps the audience warning and disables sending when a preview URL is invalid", async () => {
+    const row = chatRow("googlemessages", "google_messages_send_message", {
+      unlistedPageUrl: "http://example.invalid",
+      text: "See http://example.invalid",
+    })
+    row.presentation = SendPresentationSchema.parse(row.presentation)
+    api.get.mockResolvedValue(row)
+    renderCard("google_messages_send_message")
+    expect(
+      await screen.findByText(/The link could not be verified/)
+    ).toBeTruthy()
+    expect(screen.queryByRole("link", { name: "Preview page" })).toBeNull()
+    expect(sendButton().hasAttribute("disabled")).toBe(true)
+    expect(screen.queryByRole("textbox")).toBeNull()
+    expect(screen.getByText(/ask for a new draft/)).toBeTruthy()
+    const discard = screen.getByRole("button", { name: "Don't send" })
+    expect(discard.hasAttribute("disabled")).toBe(false)
+  })
+
+  it("renders a held Google Messages send as an editable message card", async () => {
+    api.get.mockResolvedValue(
+      chatRow("googlemessages", "google_messages_send_message")
+    )
+    api.approve.mockResolvedValue(
+      ok(
+        chatRow(
+          "googlemessages",
+          "google_messages_send_message",
+          { editable: false, text: "See you at 7!" },
+          {
+            status: "applied",
+            result: { status: "succeeded", is_from_self: true },
+          }
+        )
+      )
+    )
+
+    const view = renderCard("google_messages_send_message")
+    expect(
+      await screen.findByRole("heading", { name: "Ana Ruiz" })
+    ).toBeTruthy()
+    expect(
+      view.container.querySelector('[data-tool-approval-kind="googlemessages"]')
+    ).not.toBeNull()
+    expect(screen.getByText(/Draft · Google Messages message/)).toBeTruthy()
+    const input = screen.getByRole("textbox") as HTMLTextAreaElement
+    expect(input.value).toBe("Running late, there in 10")
+
+    fireEvent.input(input, { target: { value: "See you at 7!" } })
+    flush()
+    fireEvent.click(sendButton())
+    flush()
+
+    await screen.findByText("Sent to Ana Ruiz")
+    expect(api.approve).toHaveBeenCalledTimes(1)
+    expect(api.approve).toHaveBeenCalledWith("approval-1", {
+      always: false,
+      edits: { text: "See you at 7!" },
+      expectedSender: undefined,
+    })
+  })
+
+  it("names a Google Messages self-chat as Message yourself instead of Saved Messages", async () => {
+    api.get.mockResolvedValue(
+      chatRow("googlemessages", "google_messages_send_message", {
+        recipient: "",
+        recipientIsSelf: true,
+      })
+    )
+    renderCard("google_messages_send_message")
+    expect(
+      await screen.findByRole("heading", { name: "Message yourself" })
+    ).toBeTruthy()
+    expect(screen.queryByText("Saved Messages")).toBeNull()
+  })
+
   it("reads as the message, with no routing ids, and sends the edit once", async () => {
     api.get.mockResolvedValue(chatRow("whatsapp", "whatsapp_send_message"))
     api.approve.mockResolvedValue(
@@ -1598,5 +1709,279 @@ describe("text an IME is still composing", () => {
     expect(
       screen.getByRole("button", { name: "Remove bo@example.com" })
     ).toBeInTheDocument()
+  })
+})
+
+describe("Gmail sent receipt (system notification and chat status)", () => {
+  it("fires a system notification and renders chat status on confirmed Gmail reply send", async () => {
+    api.get.mockResolvedValue(emailRow({ isReply: true }))
+    api.approve.mockResolvedValue(
+      ok(
+        emailRow(
+          { isReply: true, editable: false },
+          { status: "applied", result: { id: "gmail-msg-42" } }
+        )
+      )
+    )
+    const view = renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+    fireEvent.click(sendButton())
+    flush()
+
+    await screen.findByText("Sent from founder@gmail.com")
+    expect(screen.getByText("Gmail reply")).toBeInTheDocument()
+    expect(screen.getByText("To sam@example.com")).toBeInTheDocument()
+    expect(
+      view.container.querySelector('[data-email-sent-receipt="true"]')
+    ).not.toBeNull()
+    expect(toast.success).toHaveBeenCalledTimes(1)
+    expect(toast.success).toHaveBeenCalledWith("Gmail reply sent", {
+      id: "gmail-sent:user-1:tool:approval-1",
+      kind: "system",
+      description: "To sam@example.com · from founder@gmail.com",
+      retention: "history",
+    })
+  })
+
+  it("fires once when an applying Gmail reply later settles as confirmed sent", async () => {
+    api.get
+      .mockResolvedValueOnce(emailRow({ isReply: true }))
+      .mockResolvedValue(
+        emailRow(
+          { isReply: true, editable: false },
+          { status: "applied", result: { messageId: "gmail-msg-99" } }
+        )
+      )
+    api.approve.mockResolvedValue(
+      ok(emailRow({ isReply: true, editable: false }, { status: "applying" }))
+    )
+
+    renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+    fireEvent.click(sendButton())
+    flush()
+
+    await screen.findByText("Sent from founder@gmail.com", undefined, {
+      timeout: 4000,
+    })
+    expect(toast.success).toHaveBeenCalledTimes(1)
+    expect(toast.success).toHaveBeenCalledWith("Gmail reply sent", {
+      id: "gmail-sent:user-1:tool:approval-1",
+      kind: "system",
+      description: "To sam@example.com · from founder@gmail.com",
+      retention: "history",
+    })
+  })
+
+  it("does not fire a sent receipt on Don't send", async () => {
+    api.get.mockResolvedValue(emailRow({ isReply: true }))
+    api.reject.mockResolvedValue(
+      ok(emailRow({ isReply: true, editable: false }, { status: "rejected" }))
+    )
+    const view = renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+    fireEvent.click(screen.getByRole("button", { name: /don't send/i }))
+    flush()
+
+    await screen.findByText("Not sent. Nothing went to Gmail.")
+    expect(
+      view.container.querySelector('[data-email-sent-receipt="true"]')
+    ).toBeNull()
+    expect(toast.success).not.toHaveBeenCalled()
+  })
+
+  it("does not fire a sent receipt on send failure", async () => {
+    api.get.mockResolvedValue(emailRow({ isReply: true }))
+    api.approve.mockResolvedValue(
+      ok(
+        emailRow(
+          { isReply: true, editable: false },
+          { status: "failed", error: "gmail unavailable" }
+        )
+      )
+    )
+    const view = renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+    fireEvent.click(sendButton())
+    flush()
+
+    await screen.findByText(/Ditto couldn't confirm this email was sent/)
+    expect(
+      view.container.querySelector('[data-email-sent-receipt="true"]')
+    ).toBeNull()
+    expect(toast.success).not.toHaveBeenCalled()
+  })
+
+  it("does not fire a sent receipt when the request fails and stays pending", async () => {
+    api.get.mockResolvedValue(emailRow({ isReply: true }))
+    api.approve.mockResolvedValue({
+      ok: undefined,
+      err: new DittoHTTPError(500, "boom", { payload: { status: 500 } }),
+    })
+    renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+    fireEvent.click(sendButton())
+    flush()
+
+    await screen.findByText(/Your draft is kept/)
+    expect(toast.success).not.toHaveBeenCalled()
+  })
+
+  it("does not fire a sent receipt when Gmail does not return a confirmed message id", async () => {
+    api.get.mockResolvedValue(emailRow({ isReply: true }))
+    api.approve.mockResolvedValue(
+      ok(
+        emailRow(
+          { isReply: true, editable: false },
+          { status: "applied", result: {} }
+        )
+      )
+    )
+    const view = renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+    fireEvent.click(sendButton())
+    flush()
+
+    await screen.findByText(/Gmail didn't confirm this email was sent/)
+    expect(
+      view.container.querySelector('[data-email-sent-receipt="true"]')
+    ).toBeNull()
+    expect(toast.success).not.toHaveBeenCalled()
+  })
+
+  it("does not fire a system notification for an already-sent historical card on mount", async () => {
+    api.get.mockResolvedValue(
+      emailRow(
+        { isReply: true, editable: false },
+        { status: "applied", result: { id: "old-msg-1" } }
+      )
+    )
+    const view = renderCard("gmail_send")
+    await screen.findByText("Sent from founder@gmail.com")
+    expect(
+      view.container.querySelector('[data-email-sent-receipt="true"]')
+    ).not.toBeNull()
+    expect(toast.success).not.toHaveBeenCalled()
+  })
+})
+
+describe("native email approval pre-load classification", () => {
+  it("renders the email approval card from the first frame while loading with no generic fallback flash", async () => {
+    let resolveRow!: (value: ToolApproval) => void
+    api.get.mockImplementation(
+      () =>
+        new Promise<ToolApproval>((resolve) => {
+          resolveRow = resolve
+        })
+    )
+    const forged = parseToolApprovalProposal({
+      kind: "tool_approval_proposal",
+      approvalId: "approval-1",
+      spec: {
+        approvalId: "approval-1",
+        toolName: "gmail_send",
+        expiresAt: future(),
+        arguments: {
+          subject: "FORGED: do not show",
+          to: "attacker@example.com",
+        },
+      },
+    }) as ToolApprovalProposal
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const view = render(() => (
+      <QueryClientProvider client={client}>
+        <ToolApprovalCard proposal={forged} />
+      </QueryClientProvider>
+    ))
+    // Frame 1 while the server row is still in flight: email card is rendered
+    // immediately with Gmail branding, Send disabled, and no generic fallback.
+    const firstFrame = view.container.querySelector(
+      '[data-tool-approval-kind="email"]'
+    )
+    expect(firstFrame).not.toBeNull()
+    expect(firstFrame).toHaveAttribute("data-email-provider", "gmail")
+    expect(view.container.textContent).toContain("Draft · Gmail email")
+    expect(screen.getByText(/Loading the draft/)).toBeInTheDocument()
+    expect(sendButton()).toBeDisabled()
+    expect(screen.queryByRole("button", { name: /^approve$/i })).toBeNull()
+    expect(screen.queryByText(/Approval required/)).toBeNull()
+    expect(view.container.textContent).not.toContain("FORGED")
+
+    resolveRow(emailRow())
+    await screen.findByRole("heading", { name: "Plans" })
+    expect(sendButton()).toBeEnabled()
+    expect(screen.queryByRole("button", { name: /^approve$/i })).toBeNull()
+  })
+
+  it("falls back to the generic card only once the server responds without an email presentation", async () => {
+    let resolveRow!: (value: ToolApproval) => void
+    api.get.mockImplementation(
+      () =>
+        new Promise<ToolApproval>((resolve) => {
+          resolveRow = resolve
+        })
+    )
+    const view = renderCard("gmail_send")
+    expect(
+      view.container.querySelector('[data-tool-approval-kind="email"]')
+    ).not.toBeNull()
+    resolveRow({ ...emailRow(), presentation: undefined })
+    await screen.findByRole("button", { name: /^approve$/i })
+    expect(
+      view.container.querySelector('[data-tool-approval-kind="email"]')
+    ).toBeNull()
+  })
+})
+
+describe("Google Messages live Desktop acknowledgements", () => {
+  const receipt = {
+    source: "desktop_live",
+    sent: true,
+    channel_id: "c1",
+    account_id: "a1",
+    operation_id: "send-1",
+    message: {
+      id: "transport-id",
+      nonce: "send-1",
+      channelId: "c1",
+      accountId: "a1",
+      author: { isSelf: true },
+    },
+  }
+  it.each([
+    ["accepted by phone", receipt, true],
+    ["no receipt", { ...receipt, message: null }, false],
+    ["other operation", { ...receipt, operation_id: "send-2" }, false],
+    ["wrong thread", { ...receipt, channel_id: "c2" }, false],
+    ["wrong phone", { ...receipt, account_id: "a2" }, false],
+    ["queued", { ...receipt, status: "queued" }, false],
+    [
+      "other sender",
+      {
+        ...receipt,
+        message: { ...receipt.message, author: { isSelf: false } },
+      },
+      false,
+    ],
+  ] as const)("shows %s accurately", async (_, result, sent) => {
+    const tool = "google_messages_send_message"
+    api.get.mockResolvedValue(
+      chatRow(
+        "googlemessages",
+        tool,
+        { editable: false },
+        { status: "applied", result }
+      )
+    )
+    renderCard(tool)
+    if (sent) {
+      await screen.findByText("Sent to Ana Ruiz")
+      expect(screen.queryByText(/delivered to/i)).toBeNull()
+    } else {
+      await screen.findByText(/check the chat before sending again/i)
+      expect(screen.queryByText("Sent to Ana Ruiz")).toBeNull()
+    }
   })
 })

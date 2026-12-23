@@ -59,7 +59,8 @@ try {
           ? page.locator("#mobile-sidebar")
           : page.locator("#desktop-context-pane")
       const main = scope.getByRole("button", {
-        name: "Ditto actions for Ditto",
+        name: "Actions for Ditto",
+        exact: true,
       })
       // Unstyled markup must not masquerade as the expected negative control.
       await page.waitForFunction(
@@ -81,7 +82,8 @@ try {
         .filter({ hasText: "Ops agent" })
       assert((await row.count()) === 1, `${mode}: expected one Ops agent row`)
       const menu = row.getByRole("button", {
-        name: "Ditto actions for Ops agent",
+        name: "Agent actions for Ops agent",
+        exact: true,
       })
       if (mode === "desktop") await row.hover()
       await rendered(menu, `${mode} agent menu`)

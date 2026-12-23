@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Fine-tune Video Studio scenes and audio",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep recordings in the chosen simulator scenario",
+          "description": "Video Studio now applies the selected scenario consistently when it controls, snapshots, or records a simulator. Scene recordings also track page navigation so the recorded address bar follows the page."
+        },
+        {
+          "type": "improved",
+          "title": "Set the length of a music bed",
+          "description": "Choose a target duration for rendered background music. By default, the music can match the narration length, so you don't have to loop it manually."
+        }
+      ]
+    }
+  ]
+}

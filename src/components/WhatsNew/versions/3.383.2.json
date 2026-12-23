@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Get back to conversations faster",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See the latest reply sooner",
+          "description": "When you switch agents, Ditto prioritizes the latest reply so it appears sooner. Ditto also loads only enough conversation history to fill a short screen."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep your place in conversation history",
+          "description": "Conversation history remains scrollable, and refreshing keeps your place."
+        }
+      ]
+    }
+  ]
+}

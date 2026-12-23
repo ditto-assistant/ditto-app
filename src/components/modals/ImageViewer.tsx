@@ -23,6 +23,11 @@ import {
 } from "solid-js"
 import { toast } from "@/lib/toast"
 import { fetchAgentArtifactContent } from "@/api/agentArtifacts"
+import { FLAG_ARTIFACT_LINK_REFRESH } from "@/api/features"
+import {
+  isRefreshableStorageURL,
+  refreshStorageURL,
+} from "@/api/storageRefresh"
 import { toUserFacingError } from "@/lib/errors"
 import Modal from "@/components/modals/Modal"
 import PdfPreview from "@/components/PdfPreview"
@@ -35,14 +40,26 @@ import {
 } from "@/hooks/useImageViewer"
 import { msg, useT } from "@/i18n"
 import { useArtifactFileDownload } from "@/hooks/useArtifactFileDownload"
-import { saveRemoteFile } from "@/lib/artifactFileDownload"
+import { useCachedFeature } from "@/hooks/useFeatures"
+import {
+  isExpiredStorageDownloadError,
+  saveRemoteFile,
+} from "@/lib/artifactFileDownload"
+import { fetchPdfPreviewBlob } from "@/lib/pdfPreview"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { formatMediaTime } from "@/lib/time"
 import "./ImageViewer.css"
 import { ModalId } from "@/hooks/useModal"
 import type { JSX } from "@solidjs/web"
 
-type MediaType = "image" | "pdf" | "audio" | "video" | "markdown" | "csv"
+type MediaType =
+  | "image"
+  | "pdf"
+  | "audio"
+  | "video"
+  | "markdown"
+  | "csv"
+  | "json"
 
 interface MediaViewerProps {
   url: string
@@ -50,6 +67,7 @@ interface MediaViewerProps {
   filename?: string
   /** The artifact behind the media, when known (see MediaMetadata). */
   artifact?: MediaMetadata["artifact"]
+  onDownload?: MediaMetadata["onDownload"]
   contentType?: string
   sizeBytes?: number
   gallery: readonly ImageViewerItem[]
@@ -81,6 +99,11 @@ export default function ImageViewer() {
     const mime = mediaMetadata().contentType?.split(";")[0].trim().toLowerCase()
     if (mime === "text/markdown" || mime === "text/x-markdown")
       return "markdown"
+    if (
+      mime === "application/json" &&
+      /[.]json$/i.test(mediaMetadata().filename ?? "")
+    )
+      return "json"
     if (mime === "text/csv") return "csv"
     if (mime === "application/pdf") return "pdf"
     if (mime?.startsWith("audio/")) return "audio"
@@ -88,6 +111,7 @@ export default function ImageViewer() {
     if (mime?.startsWith("image/")) return "image"
     const pathname = url.split(/[?#]/)[0].toLowerCase()
     if (/[.](md|markdown|mdown)$/.test(pathname)) return "markdown"
+    if (/[.]json$/.test(pathname)) return "json"
     if (/[.]csv$/.test(pathname)) return "csv"
     if (/[.]pdf$/.test(pathname)) return "pdf"
     if (/\.(mp3|wav|ogg|flac|m4a|aac)$/.test(pathname)) return "audio"
@@ -115,6 +139,7 @@ export default function ImageViewer() {
       type={mediaType()}
       filename={filename()}
       artifact={mediaMetadata().artifact}
+      onDownload={mediaMetadata().onDownload}
       contentType={mediaMetadata().contentType}
       sizeBytes={mediaMetadata().sizeBytes}
       gallery={mediaGallery()}
@@ -256,6 +281,8 @@ function MediaViewer(props: MediaViewerProps) {
   let audioRef!: HTMLAudioElement
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let containerRef!: HTMLDivElement
+  let zoomOutRef: HTMLButtonElement | undefined
+  let zoomInRef: HTMLButtonElement | undefined
 
   const boundedPosition = (
     next: { x: number; y: number },
@@ -344,6 +371,32 @@ function MediaViewer(props: MediaViewerProps) {
     }
   )
 
+  const linkRefreshEnabled = useCachedFeature(FLAG_ARTIFACT_LINK_REFRESH)
+  const loadPdfFallback = createMemo<
+    ((signal: AbortSignal) => Promise<Blob>) | undefined
+  >(() => {
+    if (!linkRefreshEnabled() || props.type !== "pdf") return undefined
+    const artifact = props.artifact
+    if (artifact && artifact.kg !== undefined) {
+      const agentId = artifact.agentId || "main"
+      const artifactId = artifact.id
+      const kg = artifact.kg
+      return async (signal: AbortSignal): Promise<Blob> => {
+        const response = await fetchAgentArtifactContent(agentId, artifactId, {
+          kg,
+          signal,
+        })
+        return response.blob()
+      }
+    }
+    const sourceURL = props.url
+    if (!isRefreshableStorageURL(sourceURL)) return undefined
+    return async (signal: AbortSignal): Promise<Blob> => {
+      const refreshed = await refreshStorageURL(sourceURL, { signal })
+      return fetchPdfPreviewBlob(refreshed.url, signal)
+    }
+  })
+
   const fileDownload = useArtifactFileDownload({
     entry: "media_viewer",
     kg: () => props.artifact?.kg,
@@ -362,11 +415,31 @@ function MediaViewer(props: MediaViewerProps) {
       await fileDownload.download(props.artifact, { kg: props.artifact.kg })
       return
     }
-    // URL-only media (chat images, screenshots): read the URL the viewer
-    // itself renders from and save it.
+    // URL-only media (chat images, screenshots, unmaterialized PDFs): read the
+    // URL the viewer itself renders from and save it, or delegate to a custom
+    // handler. Behind artifact_link_refresh, retry once with a fresh storage
+    // URL when an expired signature fails.
     setSavingMedia(true)
     try {
-      await saveRemoteFile(props.url, props.filename || "file")
+      if (props.onDownload) {
+        await props.onDownload()
+      } else {
+        const sourceURL = props.url
+        const filename = props.filename || "file"
+        try {
+          await saveRemoteFile(sourceURL, filename)
+        } catch (primaryError) {
+          if (
+            !linkRefreshEnabled() ||
+            !isRefreshableStorageURL(sourceURL) ||
+            !isExpiredStorageDownloadError(primaryError)
+          ) {
+            throw primaryError
+          }
+          const refreshed = await refreshStorageURL(sourceURL)
+          await saveRemoteFile(refreshed.url, filename)
+        }
+      }
     } catch (error) {
       console.error("Failed to save media:", error)
       toast.error(t(msg("Failed to download file")))
@@ -452,10 +525,29 @@ function MediaViewer(props: MediaViewerProps) {
   const zoomTo = (requested: number) => {
     if (!imageReady()) return
     const next = Math.min(4, Math.max(fitScale(), requested))
+    // Keep keyboard focus inside the modal if the active zoom button hits its
+    // bound and becomes disabled (otherwise browsers drop focus to BODY and
+    // Escape can miss the lightbox).
+    if (next <= fitScale() && document.activeElement === zoomOutRef) {
+      zoomInRef?.focus({ preventScroll: true })
+    } else if (next >= 4 && document.activeElement === zoomInRef) {
+      zoomOutRef?.focus({ preventScroll: true })
+    }
     setScale(next)
     setFitMode(next <= fitScale())
     setPosition((current) => boundedPosition(current, next))
   }
+  createEffect(
+    () => [imageReady(), scale() <= fitScale(), scale() >= 4] as const,
+    ([ready, atMin, atMax]) => {
+      if (!ready) return
+      if (atMin && document.activeElement === zoomOutRef) {
+        zoomInRef?.focus({ preventScroll: true })
+      } else if (atMax && document.activeElement === zoomInRef) {
+        zoomOutRef?.focus({ preventScroll: true })
+      }
+    }
+  )
   const handleActualSize = () => {
     if (!imageReady()) return
     setScale(1)
@@ -632,8 +724,14 @@ function MediaViewer(props: MediaViewerProps) {
     setIsDragging(false)
   }
 
-  // Double-click to reset zoom
-  const handleDoubleClick = () => {
+  // Double-click to reset zoom (ignore rapid clicks/taps on toolbar or nav buttons)
+  const handleDoubleClick = (e: MouseEvent) => {
+    if (
+      e.target instanceof Element &&
+      e.target.closest("button, .media-viewer-controls, .image-viewer-nav")
+    ) {
+      return
+    }
     if (!fitMode()) {
       handleReset()
     } else {
@@ -658,6 +756,20 @@ function MediaViewer(props: MediaViewerProps) {
     setInfoOpen(false)
     infoButton?.focus()
   }
+  // Intercept Escape in the capture phase while the Information panel is open
+  // so it closes only the panel even when focus is in the modal header outside
+  // .image-viewer-shell (and never leaks to an underlying fullscreen preview).
+  createEffect(infoOpen, (open) => {
+    if (!open) return
+    const onEscapeCapture = (event: KeyboardEvent) => {
+      if (event.isComposing || event.key !== "Escape") return
+      event.preventDefault()
+      event.stopPropagation()
+      closeInfo()
+    }
+    window.addEventListener("keydown", onEscapeCapture, true)
+    return () => window.removeEventListener("keydown", onEscapeCapture, true)
+  })
   const handleImageKeyDown: JSX.EventHandler<HTMLElement, KeyboardEvent> = (
     event
   ) => {
@@ -737,6 +849,7 @@ function MediaViewer(props: MediaViewerProps) {
   const renderMediaContent = () => {
     switch (props.type) {
       case "markdown":
+      case "json":
       case "csv":
         return <TextAttachmentPreview url={props.url} kind={props.type} />
       case "pdf":
@@ -744,6 +857,13 @@ function MediaViewer(props: MediaViewerProps) {
           <PdfPreview
             url={props.url}
             filename={props.filename ?? "PDF"}
+            loadFallback={loadPdfFallback()}
+            onDownload={() => void handleDownload()}
+            downloading={downloading()}
+            preferDownloadRecovery={
+              linkRefreshEnabled() &&
+              Boolean(props.artifact && props.artifact.kg !== undefined)
+            }
             class="media-viewer-content pdf-viewer"
           />
         )
@@ -844,7 +964,7 @@ function MediaViewer(props: MediaViewerProps) {
   }
 
   const canZoom = () => props.type === "image"
-  const showZoomControls = () => canZoom() && controlsVisible()
+  const showZoomControls = () => canZoom() && controlsVisible() && !infoOpen()
 
   return (
     <Modal
@@ -992,6 +1112,9 @@ function MediaViewer(props: MediaViewerProps) {
               aria-label={t(msg("Image zoom"))}
             >
               <button
+                ref={(element) => {
+                  zoomOutRef = element
+                }}
                 type="button"
                 class="media-control-button zoom-out"
                 disabled={
@@ -1013,6 +1136,9 @@ function MediaViewer(props: MediaViewerProps) {
                 {imageReady() ? `${Math.round(scale() * 100)}%` : "—"}
               </output>
               <button
+                ref={(element) => {
+                  zoomInRef = element
+                }}
                 type="button"
                 class="media-control-button zoom-in"
                 disabled={!imageReady() || !imageSize().width || scale() >= 4}

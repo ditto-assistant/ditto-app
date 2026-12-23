@@ -28,9 +28,36 @@ function setup(initial: SettingsSurfaceTab) {
 
 describe("SettingsPageTabs", () => {
   it("renders nothing for a single-tab page", () => {
-    setup("models")
+    setup("workflows")
     expect(screen.queryByRole("tablist")).toBeNull()
     expect(screen.queryByRole("tab")).toBeNull()
+  })
+
+  it("groups Ditto Code under Models and Teleport under Data controls", () => {
+    const { setActive } = setup("ditto-code")
+    expect(screen.getByRole("tablist", { name: "Models" })).toBeInTheDocument()
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+      "Models",
+      "Ditto Code",
+    ])
+    expect(screen.getByRole("tab", { name: "Ditto Code" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    )
+    setActive("teleport")
+    flush()
+    expect(
+      screen.getByRole("tablist", { name: "Data controls" })
+    ).toBeInTheDocument()
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+      "Export & backup",
+      "Import",
+      "Teleport",
+    ])
+    expect(screen.getByRole("tab", { name: "Teleport" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    )
   })
 
   it("renders the grouped page's tabs with the active one selected", () => {

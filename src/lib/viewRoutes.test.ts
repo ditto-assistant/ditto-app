@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest"
 import {
   buildViewPath,
+  buildViewUrl,
+  isAppOrMessagingUrl,
   isDefaultHomeLaunch,
   isKnownViewPath,
   parsePathToView,
 } from "./viewRoutes"
+import { redactAnalyticsPath } from "./analyticsPrivacy"
+import { SETTINGS_TABS } from "./navigationSpaces"
+import { FILE_CATEGORIES } from "@/components/files/filesState"
 
 describe("ordinary chat launch", () => {
   it.each([
@@ -61,13 +66,68 @@ describe("known view paths", () => {
     "/connections/apps",
     "/customize",
     "/customize/models",
-    "/settings/not-a-tab",
     "/memories",
     "/code",
     "/tasks",
     "/agents",
     "/automations/code-mode",
   ])("owns %s", (path) => {
+    expect(isKnownViewPath(path)).toBe(true)
+  })
+
+  it.each([
+    "/files/memories/qa-missing-topic",
+    "/files/memories/a/b",
+    "/files/graph/x",
+    "/files/about-you/x",
+  ])("does not own the memory sub-path %s (DITTO-3823)", (path) => {
+    expect(isKnownViewPath(path)).toBe(false)
+  })
+
+  it("does not own a task sub-path (DITTO-4205)", () => {
+    expect(isKnownViewPath("/files/tasks/nope-task")).toBe(false)
+    expect(isKnownViewPath("/files/tasks/")).toBe(true)
+  })
+
+  it.each(["/files/memories", "/files/memories/", "/files/all", "/files"])(
+    "still owns %s",
+    (path) => {
+      expect(isKnownViewPath(path)).toBe(true)
+    }
+  )
+
+  it.each([
+    "/settings/nope-tab",
+    "/settings/nope-tab/x",
+    "/files/nope-folder",
+    "/files/nope-folder/x",
+  ])("does not own the unknown tab or folder %s (DITTO-4210)", (path) => {
+    expect(isKnownViewPath(path)).toBe(false)
+  })
+
+  it.each([
+    "/settings",
+    "/settings/",
+    ...SETTINGS_TABS.map((tab) => `/settings/${tab}`),
+    // Renamed or moved tabs keep opening the page that replaced them.
+    "/settings/account",
+    "/settings/friends",
+    "/settings/archived",
+    "/settings/billing",
+    "/settings/api-keys",
+    "/settings/graphs",
+    "/settings/recipes",
+    "/settings/memory",
+    "/settings/chats",
+    "/settings/apps/slack",
+    ...FILE_CATEGORIES.map(({ id }) => `/files/${id}`),
+    "/files/tasks",
+    "/files/insights",
+    // Retired Customize links never dead-end.
+    "/ai/unknown",
+    "/customize/unknown",
+    "/connections/unknown",
+  ])("still owns %s (DITTO-4210)", (path) => {
     expect(isKnownViewPath(path)).toBe(true)
   })
 
@@ -183,15 +243,28 @@ describe("retired Customize URLs open Settings (DITTO-2472)", () => {
     // Provider keys moved from Plans & usage to Models (DITTO-2127).
     ["/settings/api-keys", "models"],
     ["/settings/billing", "usage"],
-    // Ditto Code, Teleport inside it (DITTO-2124).
+    // The backend's reconnect link for personal chat connectors.
+    ["/settings/chats", "apps"],
+    ["/settings/app-store", "apps"],
+    ["/settings/partner", "consoles"],
+    ["/settings/admin", "consoles"],
+    // Ditto Code lives under Models; Teleport has its own tab under Data controls.
     ["/connections/ditto-code", "ditto-code"],
-    ["/connections/teleport", "ditto-code"],
-    ["/customize/teleport", "ditto-code"],
+    ["/connections/teleport", "teleport"],
+    ["/customize/teleport", "teleport"],
+    ["/settings/teleport", "teleport"],
+    // Desktop-only On this computer page + aliases.
+    ["/settings/local-computer", "local-computer"],
+    ["/settings/this-computer", "local-computer"],
+    ["/settings/on-this-computer", "local-computer"],
+    ["/settings/desktop", "local-computer"],
     ["/connections/unknown", "apps"],
     ["/connections/models", "models"],
     ["/settings/models", "models"],
     ["/settings/apps", "apps"],
     ["/settings/preferences", "preferences"],
+    ["/settings/account", "general"],
+    ["/settings/general", "general"],
   ] as const)("opens %s as Settings → %s", (path, settingsTab) => {
     expect(parsePathToView(path)).toEqual({
       surface: "settings",
@@ -218,6 +291,7 @@ describe("retired Customize URLs open Settings (DITTO-2472)", () => {
     ["storage", "/settings/storage"],
     ["secrets", "/settings/secrets"],
     ["preferences", "/settings/preferences"],
+    ["general", "/settings/account"],
   ] as const)("round trips tab %s through %s", (settingsTab, path) => {
     expect(
       buildViewPath({
@@ -309,6 +383,19 @@ describe("V2 primary destination routes", () => {
     }
   )
 
+  it("round trips To-dos as a surface of its own", () => {
+    expect(isKnownViewPath("/todos")).toBe(true)
+    expect(parsePathToView("/todos", "?issue=LIFE-2").surface).toBe("todos")
+    expect(
+      buildViewPath({
+        surface: "todos",
+        threadId: null,
+        settingsTab: "general",
+        memoriesTab: "map",
+      })
+    ).toBe("/todos")
+  })
+
   it("keeps the Tasks folder distinct from Code mode", () => {
     expect(parsePathToView("/files/tasks").codeView).toBeUndefined()
     const base = {
@@ -371,5 +458,207 @@ describe("V2 primary destination routes", () => {
       surface: "chat",
       threadId: null,
     })
+  })
+})
+
+describe("app-detail and messaging-app view routes", () => {
+  it.each([
+    "/apps",
+    "/apps/slack",
+    "/messages/googlemessages",
+    "/messages/googlemessages/conv-1",
+  ])("gates %s behind FLAG_APP_PAGE_URLS", (path) => {
+    expect(isKnownViewPath(path)).toBe(false)
+    expect(isKnownViewPath(path, { appPageUrls: true })).toBe(true)
+    expect(isAppOrMessagingUrl(path)).toBe(true)
+  })
+
+  it("ignores app-detail, messaging, and sidebar URL parsing when appPageUrls is off", () => {
+    expect(parsePathToView("/apps/slack", "?sidebar=closed")).toEqual({
+      surface: "chat",
+      threadId: null,
+      settingsTab: null,
+      memoriesTab: null,
+    })
+    expect(
+      parsePathToView("/messages/slack/sess-1", "?source=cloud&sidebar=closed")
+    ).toEqual({
+      surface: "chat",
+      threadId: null,
+      settingsTab: null,
+      memoriesTab: null,
+    })
+    expect(
+      parsePathToView("/settings/apps/slack", "?connection=c1&sidebar=closed")
+    ).toEqual({
+      surface: "settings",
+      threadId: null,
+      settingsTab: "apps",
+      memoriesTab: null,
+    })
+  })
+
+  it("round-trips an app-detail page URL with connection and sidebar state", () => {
+    const built = buildViewUrl({
+      surface: "settings",
+      threadId: null,
+      settingsTab: "apps",
+      memoriesTab: "map",
+      appDetail: { appId: "__github", connectionId: "conn-1" },
+      sidebarState: "closed",
+    })
+    expect(built).toBe("/settings/apps/github?connection=conn-1&sidebar=closed")
+    const parsedUrl = new URL(built, "https://app.test")
+    expect(
+      parsePathToView(parsedUrl.pathname, parsedUrl.search, {
+        appPageUrls: true,
+      })
+    ).toEqual({
+      surface: "settings",
+      threadId: null,
+      settingsTab: "apps",
+      memoriesTab: null,
+      appDetail: { appId: "github", connectionId: "conn-1" },
+      sidebarState: "closed",
+    })
+  })
+
+  it("supports /apps/:appId alias while keeping reserved /apps/invite safe", () => {
+    expect(
+      parsePathToView("/apps/notion", "?sidebar=open", { appPageUrls: true })
+    ).toEqual({
+      surface: "settings",
+      threadId: null,
+      settingsTab: "apps",
+      memoriesTab: null,
+      appDetail: { appId: "notion", connectionId: null },
+      sidebarState: "open",
+    })
+    expect(parsePathToView("/apps/invite", "", { appPageUrls: true })).toEqual({
+      surface: "settings",
+      threadId: null,
+      settingsTab: "apps",
+      memoriesTab: null,
+    })
+    expect(
+      parsePathToView("/settings/apps/invite", "", { appPageUrls: true })
+    ).toEqual({
+      surface: "settings",
+      threadId: null,
+      settingsTab: "apps",
+      memoriesTab: null,
+    })
+  })
+
+  it("round-trips a local messaging-app selected chat URL with connection, source, and sidebar state", () => {
+    const built = buildViewUrl({
+      surface: "new-chat",
+      threadId: null,
+      settingsTab: "general",
+      memoriesTab: "map",
+      messagingApp: {
+        provider: "googlemessages",
+        conversationId: "conv-101",
+        connectionId: "acct-gm-1",
+        source: "local",
+      },
+      sidebarState: "open",
+    })
+    expect(built).toBe(
+      "/messages/googlemessages/conv-101?connection=acct-gm-1&source=local&sidebar=open"
+    )
+    const parsedUrl = new URL(built, "https://app.test")
+    expect(
+      parsePathToView(parsedUrl.pathname, parsedUrl.search, {
+        appPageUrls: true,
+      })
+    ).toEqual({
+      surface: "chat",
+      threadId: null,
+      settingsTab: null,
+      memoriesTab: null,
+      messagingApp: {
+        provider: "googlemessages",
+        conversationId: "conv-101",
+        connectionId: "acct-gm-1",
+        source: "local",
+      },
+      sidebarState: "open",
+    })
+  })
+
+  it("preserves source=cloud when round-tripping a cloud messaging-app chat URL", () => {
+    const built = buildViewUrl({
+      surface: "chat",
+      threadId: "sess-slack-1",
+      settingsTab: "general",
+      memoriesTab: "map",
+      messagingApp: {
+        provider: "slack",
+        conversationId: "sess-slack-1",
+        connectionId: "conn-slack-1",
+        source: "cloud",
+      },
+      sidebarState: "closed",
+    })
+    expect(built).toBe(
+      "/messages/slack/sess-slack-1?connection=conn-slack-1&source=cloud&sidebar=closed"
+    )
+    const parsedUrl = new URL(built, "https://app.test")
+    expect(
+      parsePathToView(parsedUrl.pathname, parsedUrl.search, {
+        appPageUrls: true,
+      })
+    ).toEqual({
+      surface: "chat",
+      threadId: null,
+      settingsTab: null,
+      memoriesTab: null,
+      messagingApp: {
+        provider: "slack",
+        conversationId: "sess-slack-1",
+        connectionId: "conn-slack-1",
+        source: "cloud",
+      },
+      sidebarState: "closed",
+    })
+  })
+
+  it("normalizes provider aliases and marks unknown messaging providers for fallback", () => {
+    expect(
+      parsePathToView("/messages/google-messages/conv-7", "", {
+        appPageUrls: true,
+      })
+    ).toMatchObject({
+      surface: "chat",
+      messagingApp: {
+        provider: "googlemessages",
+        conversationId: "conv-7",
+        connectionId: null,
+        source: null,
+      },
+    })
+    expect(
+      parsePathToView("/messages/not-real/conv-7", "", { appPageUrls: true })
+    ).toEqual({
+      surface: "chat",
+      threadId: null,
+      settingsTab: null,
+      memoriesTab: null,
+      messagingAppInvalid: true,
+    })
+  })
+
+  it("redacts messaging and app-detail parameters in analytics paths", () => {
+    expect(redactAnalyticsPath("/messages/googlemessages/conv-101")).toBe(
+      "/messages/:provider/:id"
+    )
+    expect(redactAnalyticsPath("/settings/apps/slack")).toBe(
+      "/settings/apps/:app"
+    )
+    expect(redactAnalyticsPath("/apps/slack")).toBe("/apps/:app")
+    expect(redactAnalyticsPath("/apps/invite/secret-token")).toBe(
+      "/apps/invite/:token"
+    )
   })
 })

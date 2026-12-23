@@ -11,6 +11,7 @@ export interface ConversationFile {
   id: string
   agentId: string | null
   title: string
+  filename?: string
   origin: "created" | "attached" | "referenced"
 }
 export interface ConversationSource {
@@ -25,6 +26,16 @@ export interface ConversationRecall {
   title?: string
   /** Original timestamp, without inferring a timezone for connector headers. */
   date?: string
+  matchKind?: NonNullable<Memory["seedMemories"]>[number]["matchKind"]
+  bridgeTerm?: string
+  linkedDate?: string
+  temporalState?: NonNullable<Memory["seedMemories"]>[number]["temporalState"]
+  supersededBy?: string
+  correctsMemoryID?: string
+  correctedByMemoryID?: string
+  disambiguated_names?: NonNullable<
+    Memory["seedMemories"]
+  >[number]["disambiguated_names"]
 }
 const record = (value: unknown): Record<string, unknown> | null =>
   value && typeof value === "object" && !Array.isArray(value)
@@ -94,7 +105,23 @@ function recallSummary(
       date ??= parsed.timestamp
     }
   }
-  const metadata = date ? { date } : {}
+  const provenance = {
+    ...(memory.matchKind ? { matchKind: memory.matchKind } : {}),
+    ...(memory.bridgeTerm ? { bridgeTerm: memory.bridgeTerm } : {}),
+    ...(memory.linkedDate ? { linkedDate: memory.linkedDate } : {}),
+    ...(memory.temporalState ? { temporalState: memory.temporalState } : {}),
+    ...(memory.supersededBy ? { supersededBy: memory.supersededBy } : {}),
+    ...(memory.correctsMemoryID
+      ? { correctsMemoryID: memory.correctsMemoryID }
+      : {}),
+    ...(memory.correctedByMemoryID
+      ? { correctedByMemoryID: memory.correctedByMemoryID }
+      : {}),
+    ...(memory.disambiguated_names && memory.disambiguated_names.length > 0
+      ? { disambiguated_names: memory.disambiguated_names }
+      : {}),
+  }
+  const metadata = { ...(date ? { date } : {}), ...provenance }
   if (!platform || !header) {
     return {
       id: memory.pairID,
@@ -185,6 +212,7 @@ export function conversationContext(messages: readonly Memory[]) {
     files.set(key, {
       id,
       agentId,
+      filename: str(item.originalFilename) || str(item.path) || old?.filename,
       title: title === "Untitled file" && old ? old.title : title,
       origin: old?.origin === "created" ? "created" : origin,
     })

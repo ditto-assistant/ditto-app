@@ -2,6 +2,7 @@ import { useLocation, useNavigate } from "@solidjs/router"
 import { createEffect } from "solid-js"
 import { useAuth } from "@/hooks/useAuth"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
+import { signedOutSpaceDestination } from "@/lib/spaceLink"
 import type { JSX } from "@solidjs/web"
 
 type AuthenticatedRouteProps = {
@@ -61,12 +62,21 @@ export default function AuthenticatedRoute(props: AuthenticatedRouteProps) {
           // A lapsed MCP sign-in's notice (DITTO-1639).
           (/^\/(?:settings|connections|customize)\/mcp\/?$/.test(pathname) &&
             new URLSearchParams(search).has("reconnect"))
+        // To-do links come from notifications and name a Space or an issue.
+        const todoDestination = /^\/todos\/?$/.test(pathname)
         if (
           preserveRedirect === false &&
+          !todoDestination &&
           !invitationDestination &&
           !connectorDestination
         ) {
-          navigate(`${target}?authReason=${reason}`)
+          // A Space link (FB-114) keeps only its Space through sign-in.
+          const space = signedOutSpaceDestination(search)
+          navigate(
+            space
+              ? `${target}?authReason=${reason}&redirect=${encodeURIComponent(space)}`
+              : `${target}?authReason=${reason}`
+          )
           return
         }
         // Preserve the full target URL (e.g. /agent/claim?t=...) so Login can

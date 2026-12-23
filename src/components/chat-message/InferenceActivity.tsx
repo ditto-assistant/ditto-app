@@ -1,13 +1,25 @@
+import { AskUserQuestionCard } from "./feedCards"
 import { type Accessor, createMemo, createSignal, For, Show } from "solid-js"
 import type { ContentV2 } from "@/api/getMemories"
+import type { BlockedSideEffect } from "@/api/LLM"
 import {
   isAskUserQuestionTool,
   parseAskUserQuestionExchange,
   parseAskUserQuestions,
   summarizeAskUserQuestion,
 } from "@/lib/askUserQuestion"
-import { AskUserQuestionCard } from "./AskUserQuestionCard"
+import {
+  BlockedSideEffectsPill,
+  formatBlockedSideEffectReason,
+  parseBlockedSideEffectToolResult,
+} from "./BlockedSideEffectsPill"
+import { ExcludedToolsPill } from "./ExcludedToolsPill"
+import { useT } from "@/i18n"
 import MessagePartsRenderer from "./MessagePartsRenderer"
+import {
+  formatDeduplicatedResultDetail,
+  parseDeduplicatedToolResult,
+} from "./toolResultDedup"
 import { TracePage, TraceText } from "./TraceNavigator"
 
 type Entry = {
@@ -22,7 +34,11 @@ export default function InferenceActivity(props: {
   parts: ContentV2[]
   streaming?: boolean
   streamingArgs?: Accessor<Map<string, string>>
+  excludedToolGroups?: readonly string[]
+  revokedTools?: readonly string[]
+  blockedSideEffects?: readonly BlockedSideEffect[]
 }) {
+  const t = useT()
   const [selected, setSelected] = createSignal<number | null>(null)
   const [search, setSearch] = createSignal("")
   const entries = createMemo(() => {
@@ -64,6 +80,43 @@ export default function InferenceActivity(props: {
       entry.results[0]?.toolCallResponse?.output
     )
   }
+  const dedupedEntryCache = new WeakMap<
+    Entry,
+    ReturnType<typeof parseDeduplicatedToolResult>
+  >()
+  const dedupedEntry = (entry: Entry) => {
+    if (dedupedEntryCache.has(entry)) return dedupedEntryCache.get(entry)
+    for (const result of entry.results) {
+      const parsed = parseDeduplicatedToolResult(
+        result.toolCallResponse?.output || result.content
+      )
+      if (parsed) {
+        dedupedEntryCache.set(entry, parsed)
+        return parsed
+      }
+    }
+    dedupedEntryCache.set(entry, undefined)
+    return undefined
+  }
+  const blockedSideEffectCache = new WeakMap<
+    Entry,
+    ReturnType<typeof parseBlockedSideEffectToolResult>
+  >()
+  const blockedSideEffectEntry = (entry: Entry) => {
+    if (blockedSideEffectCache.has(entry))
+      return blockedSideEffectCache.get(entry)
+    for (const result of entry.results) {
+      const parsed = parseBlockedSideEffectToolResult(
+        result.toolCallResponse?.output || result.content
+      )
+      if (parsed) {
+        blockedSideEffectCache.set(entry, parsed)
+        return parsed
+      }
+    }
+    blockedSideEffectCache.set(entry, undefined)
+    return undefined
+  }
   const filtered = createMemo(() => {
     const query = search().trim().toLowerCase()
     return query
@@ -81,6 +134,22 @@ export default function InferenceActivity(props: {
     <section aria-label="Agent activity browser" class="border-y border-border">
       <div class="flex flex-wrap items-center gap-3 py-2">
         <h3 class="text-sm font-medium">Activity ({entries().length})</h3>
+        <Show
+          when={
+            (props.excludedToolGroups?.length ?? 0) > 0 ||
+            (props.revokedTools?.length ?? 0) > 0
+          }
+        >
+          <ExcludedToolsPill
+            excludedToolGroups={props.excludedToolGroups}
+            revokedTools={props.revokedTools}
+          />
+        </Show>
+        <Show when={(props.blockedSideEffects?.length ?? 0) > 0}>
+          <BlockedSideEffectsPill
+            blockedSideEffects={props.blockedSideEffects}
+          />
+        </Show>
         <input
           aria-label="Filter activity"
           placeholder="Filter by tool or activity"
@@ -114,15 +183,28 @@ export default function InferenceActivity(props: {
                   </Show>
                 </span>
                 <Show when={entry.part.toolCall}>
-                  <span class="min-w-0 max-w-[55%] truncate text-muted-foreground">
+                  <span
+                    class="min-w-0 max-w-[55%] truncate text-muted-foreground"
+                    data-testid={
+                      blockedSideEffectEntry(entry)
+                        ? "trace-activity-blocked-badge"
+                        : dedupedEntry(entry)
+                          ? "trace-activity-dedup-badge"
+                          : undefined
+                    }
+                  >
                     {askUserExchange(entry)
                       ? summarizeAskUserQuestion(askUserExchange(entry)!) ||
                         "Asked you"
-                      : entry.results.length
-                        ? "Result saved"
-                        : props.streaming
-                          ? "Pending"
-                          : "No result"}
+                      : blockedSideEffectEntry(entry)
+                        ? `Blocked (${formatBlockedSideEffectReason(blockedSideEffectEntry(entry)!.reason, t)})`
+                        : dedupedEntry(entry)
+                          ? "Reused earlier result"
+                          : entry.results.length
+                            ? "Result saved"
+                            : props.streaming
+                              ? "Pending"
+                              : "No result"}
                   </span>
                 </Show>
               </button>
@@ -175,24 +257,89 @@ export default function InferenceActivity(props: {
                     />
                     <h5 class="my-2 text-xs text-muted-foreground">Result</h5>
                     <For each={entry().results}>
-                      {(result) => (
-                        <Show
-                          when={result.type === "tool_result_image"}
-                          fallback={
-                            <TraceText
-                              value={
-                                result.toolCallResponse?.output ||
-                                result.content
-                              }
+                      {(result) => {
+                        const blocked = () =>
+                          parseBlockedSideEffectToolResult(
+                            result.toolCallResponse?.output || result.content
+                          )
+                        const dedup = () =>
+                          parseDeduplicatedToolResult(
+                            result.toolCallResponse?.output || result.content
+                          )
+                        return (
+                          <Show
+                            when={result.type === "tool_result_image"}
+                            fallback={
+                              <Show
+                                when={blocked()}
+                                fallback={
+                                  <Show
+                                    when={dedup()}
+                                    fallback={
+                                      <TraceText
+                                        value={
+                                          result.toolCallResponse?.output ||
+                                          result.content
+                                        }
+                                      />
+                                    }
+                                  >
+                                    {(info) => (
+                                      <div
+                                        class="rounded border border-border/60 bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
+                                        data-testid="trace-activity-dedup-detail"
+                                      >
+                                        <div class="font-medium text-foreground">
+                                          Reused earlier result
+                                        </div>
+                                        <Show
+                                          when={formatDeduplicatedResultDetail(
+                                            info()
+                                          )}
+                                        >
+                                          {(detail) => (
+                                            <div class="mt-0.5">{detail()}</div>
+                                          )}
+                                        </Show>
+                                      </div>
+                                    )}
+                                  </Show>
+                                }
+                              >
+                                {(info) => (
+                                  <div
+                                    class="rounded border border-border/60 bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
+                                    data-testid="trace-activity-blocked-detail"
+                                  >
+                                    <div class="font-medium text-foreground">
+                                      Blocked unrequested action
+                                      {info().toolName
+                                        ? `: ${info().toolName}`
+                                        : ""}{" "}
+                                      (
+                                      {formatBlockedSideEffectReason(
+                                        info().reason,
+                                        t
+                                      )}
+                                      )
+                                    </div>
+                                    <Show when={info().note}>
+                                      {(note) => (
+                                        <div class="mt-0.5">{note()}</div>
+                                      )}
+                                    </Show>
+                                  </div>
+                                )}
+                              </Show>
+                            }
+                          >
+                            <MessagePartsRenderer
+                              parts={[result]}
+                              keyPrefix="trace-result-image"
                             />
-                          }
-                        >
-                          <MessagePartsRenderer
-                            parts={[result]}
-                            keyPrefix="trace-result-image"
-                          />
-                        </Show>
-                      )}
+                          </Show>
+                        )
+                      }}
                     </For>
                     <Show when={!entry().results.length}>
                       <p class="text-xs text-muted-foreground">

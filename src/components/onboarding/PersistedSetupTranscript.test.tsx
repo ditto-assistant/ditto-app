@@ -2,6 +2,7 @@ import { render, screen } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { OnboardingProfile } from "@/api/onboardingProfile"
+import { rememberOnboardingEmail } from "@/lib/onboardingLocalState"
 import { setTestFlags } from "@/test/featureFlags"
 import PersistedSetupTranscript from "./PersistedSetupTranscript"
 
@@ -90,10 +91,11 @@ describe("PersistedSetupTranscript", () => {
       "I agree"
     )
     expect(root).toHaveTextContent(
-      "Thanks! Can I help with your email or calendar?"
+      "I can help with your inbox, schedule, and files. You choose what I can access when Google asks."
     )
+    expect(root).not.toHaveTextContent(/inbox scan|search, draft, or schedule/i)
     expect(screen.getByTestId("persisted-inbox-connected")).toHaveTextContent(
-      "Gmail is connected. Scanning your recent inbox now — the first pass usually takes 15–30 seconds."
+      "Gmail is connected."
     )
   })
 
@@ -105,7 +107,7 @@ describe("PersistedSetupTranscript", () => {
     })
     const first = render(() => <PersistedSetupTranscript />)
     expect(screen.getByTestId("persisted-inbox-connected")).toHaveTextContent(
-      "Google Calendar is connected. Give me a moment to look through it."
+      "Google Calendar is connected."
     )
     first.unmount()
 
@@ -117,7 +119,7 @@ describe("PersistedSetupTranscript", () => {
     })
     render(() => <PersistedSetupTranscript />)
     expect(screen.getByTestId("persisted-inbox-connected")).toHaveTextContent(
-      "Gmail and Google Calendar are connected. Scanning your inbox and schedule now — the first pass usually takes 15–30 seconds."
+      "Gmail and Google Calendar are connected."
     )
   })
 
@@ -128,9 +130,7 @@ describe("PersistedSetupTranscript", () => {
     })
     render(() => <PersistedSetupTranscript />)
     const receipt = screen.getByTestId("persisted-inbox-connected")
-    expect(receipt).toHaveTextContent(
-      "Your account is connected. Give me a moment to look through it."
-    )
+    expect(receipt).toHaveTextContent("Your account is connected.")
     expect(receipt.textContent).not.toContain("Gmail")
     expect(receipt.textContent).not.toContain("Google Calendar")
   })
@@ -167,18 +167,18 @@ describe("PersistedSetupTranscript", () => {
     profileState.termsAcceptedAt = new Date().toISOString()
     render(() => <PersistedSetupTranscript />)
     expect(screen.getByTestId("persisted-setup-transcript")).toHaveTextContent(
-      "Thanks! Can I help with your email or calendar?"
+      "I can help with your inbox, schedule, and files. You choose what I can access when Google asks."
     )
   })
 
-  it("keeps the user's No, I'm good reply when email/calendar was declined", () => {
+  it("keeps the user's Maybe later reply when email/calendar was declined", () => {
     profileState.profile = makeProfile({
       "chat-consent": "completed",
       inbox: "skipped",
     })
     render(() => <PersistedSetupTranscript />)
     expect(screen.getByTestId("persisted-inbox-declined")).toHaveTextContent(
-      "No, I'm good"
+      "Maybe later"
     )
     expect(screen.queryByTestId("persisted-inbox-connected")).toBeNull()
   })
@@ -201,6 +201,30 @@ describe("PersistedSetupTranscript", () => {
     )
     expect(screen.getByTestId("persisted-name-reply")).toHaveTextContent(
       "Peyton Spencer"
+    )
+  })
+
+  it("keeps the persisted email exchange when the email step was completed", () => {
+    const queryClient = new QueryClient()
+    rememberOnboardingEmail("u1", "tao@example.com")
+    profileState.profile = makeProfile({
+      "chat-consent": "completed",
+      email: "completed",
+      inbox: "skipped",
+    })
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <PersistedSetupTranscript />
+      </QueryClientProvider>
+    ))
+    expect(screen.getByTestId("persisted-setup-transcript")).toHaveTextContent(
+      "Want to add an email for backup or notifications? Totally optional."
+    )
+    expect(screen.getByTestId("persisted-email-reply")).toHaveTextContent(
+      "tao@example.com"
+    )
+    expect(screen.getByTestId("persisted-email-sent")).toHaveTextContent(
+      "I sent a verification link to tao@example.com."
     )
   })
 })

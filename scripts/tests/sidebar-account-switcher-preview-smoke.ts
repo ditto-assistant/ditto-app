@@ -38,9 +38,10 @@ import {
   writeFileSync,
 } from "node:fs"
 import { chromium, type Page, type Request } from "playwright"
+import { readComposerValue } from "./composerLocator"
 import {
-  previewQAPassword,
   parseRoster,
+  previewQAPassword,
   previewTestEmail,
   previewTestUID,
   prScope,
@@ -320,11 +321,7 @@ async function typeDraft(page: Page, text: string): Promise<boolean> {
 }
 const draftValue = async (page: Page) => {
   await openChat(page)
-  return (
-    (await composer(page)
-      .inputValue()
-      .catch(() => null)) ?? null
-  )
+  return (await readComposerValue(composer(page)).catch(() => null)) ?? null
 }
 
 /**
@@ -513,14 +510,14 @@ try {
     `${await rows(page).count()} account rows`
   )
   expect(
-    "menu offers Add another account, Log out and Sign out of all accounts",
+    "single account offers Add another account and Log out only",
     (await page
       .getByRole("menuitem", { name: "Add another account" })
       .count()) === 1 &&
       (await page.getByRole("menuitem", { name: "Log out" }).count()) === 1 &&
       (await page
         .getByRole("menuitem", { name: "Sign out of all accounts" })
-        .count()) === 1
+        .count()) === 0
   )
   await closeMenu(page)
   const heroDraftTyped = await typeDraft(page, drafts.hero)

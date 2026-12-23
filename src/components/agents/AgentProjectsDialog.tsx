@@ -25,6 +25,7 @@ import type { JSX } from "@solidjs/web"
  */
 export function AgentProjectsDialog(props: {
   agentId: string
+  drawerPriority?: boolean
   agentName: string
   onClose: () => void
 }): JSX.Element {
@@ -74,7 +75,11 @@ export function AgentProjectsDialog(props: {
   }
 
   return (
-    <Dialog open onOpenChange={(open) => !open && props.onClose()}>
+    <Dialog
+      open
+      drawerPriority={props.drawerPriority}
+      onOpenChange={(open) => !open && props.onClose()}
+    >
       <DialogContent class="max-w-md" data-testid="agent-projects-dialog">
         <DialogHeader>
           <DialogTitle>

@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { Accessor } from "solid-js"
+import { notifyError } from "@/lib/errors"
 import { toast } from "@/lib/toast"
 import {
   acceptAppInvite,
@@ -15,15 +16,20 @@ import {
   provisionCompanyGraph,
   renameGraphSlug,
   revokeGraphShare,
+  revokeSpaceSharedMCPServer,
   setGraphKeyThreads,
   shareGraph,
+  shareMCPServerWithSpace,
   SpacePrivacySettingsSchema,
+  SpaceSharedMCPServerListSchema,
+  SpaceSharedMCPToolsResponseSchema,
   StoreAppsResponseSchema,
   updateGraphKeyTools,
   updateSpacePrivacySettings,
 } from "@/api/appStore"
 import { type MCPTool, MCPToolsResponseSchema } from "@/api/mcpTools"
 import { useAuth } from "@/hooks/useAuth"
+import { CHAT_AGENTS_QUERY_KEY } from "@/hooks/useChatAgents"
 import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
@@ -60,9 +66,13 @@ export function useCreateSpace() {
         | string
         | {
             name: string
+            description?: string
+            parent?: string
             parentAppID?: string
             parentGroupId?: string
             companyId?: string
+            ownersOnly?: boolean
+            metadata?: Record<string, unknown>
           }
     ) => {
       if (!user()?.uid) throw new Error("User not authenticated")
@@ -71,15 +81,19 @@ export function useCreateSpace() {
         typeof input === "string"
           ? undefined
           : {
+              description: input.description,
+              parent: input.parent,
               parentAppID: input.parentAppID,
               parentGroupId: input.parentGroupId,
               companyId: input.companyId,
+              ownersOnly: input.ownersOnly,
+              metadata: input.metadata,
             }
       const result = await createDedicatedGraph(name, opts)
       if (result.err) throw result.err
       return result.ok
     },
-    onSuccess: async (_data, input) => {
+    onSuccess: async (data, input) => {
       const invalidations = [
         queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] }),
         queryClient.invalidateQueries({
@@ -89,8 +103,21 @@ export function useCreateSpace() {
         // update right after a create (prefix-matches the userId-suffixed key).
         queryClient.invalidateQueries({ queryKey: ["entitlements"] }),
       ]
+      if (data?.kgID) {
+        invalidations.push(
+          queryClient.invalidateQueries({
+            queryKey: [CHAT_AGENTS_QUERY_KEY, data.kgID],
+          }),
+          queryClient.invalidateQueries({
+            queryKey: ["sessions", data.kgID],
+          })
+        )
+      }
       // Company-owned graph also shows under that company's graphs list.
-      const companyId = typeof input === "string" ? undefined : input.companyId
+      const companyId =
+        (typeof input === "string" ? undefined : input.companyId) ||
+        data?.ownerCompanyID ||
+        undefined
       if (companyId) {
         invalidations.push(
           queryClient.invalidateQueries({
@@ -188,6 +215,85 @@ export function useRevokeGraphShare(appId: Accessor<string>) {
   }))
 }
 
+export function useSpaceSharedMCPServers(appId: Accessor<string>) {
+  return useDittoQuery({
+    queryKey: () => ["spaceSharedMCPServers", appId()],
+    url: () => `/api/v5/graphs/${encodeURIComponent(appId())}/mcp-servers`,
+    schema: SpaceSharedMCPServerListSchema,
+    enabled: () => appId().length > 0,
+    staleTime: 15 * 1000,
+  })
+}
+
+export function useSpaceSharedMCPServerTools(
+  appId: Accessor<string>,
+  serverId: Accessor<string>,
+  enabled: Accessor<boolean>
+) {
+  return useDittoQuery({
+    queryKey: () => ["spaceSharedMCPServerTools", appId(), serverId()],
+    url: () =>
+      `/api/v5/graphs/${encodeURIComponent(appId())}/mcp-servers/${encodeURIComponent(serverId())}/tools`,
+    schema: SpaceSharedMCPToolsResponseSchema,
+    enabled: () => enabled() && appId().length > 0 && serverId().length > 0,
+    staleTime: 60 * 1000,
+  })
+}
+
+export function useShareMCPServerWithSpace(appId: Accessor<string>) {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const t = useT()
+  return useMutation(() => ({
+    mutationFn: async (serverId: string) => {
+      if (!user()?.uid) throw new Error("User not authenticated")
+      const result = await shareMCPServerWithSpace(appId(), serverId)
+      if (result.err) throw result.err
+      return result.ok
+    },
+    onSuccess: () => {
+      toast.success(t(msg("Shared MCP connection with this Space")))
+      return Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ["spaceSharedMCPServers"],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["spaceSharedMCPServerTools"],
+        }),
+      ])
+    },
+    onError: (e: Error) =>
+      toast.error(e.message || t(msg("Failed to share MCP connection"))),
+  }))
+}
+
+export function useRevokeSpaceSharedMCPServer(appId: Accessor<string>) {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const t = useT()
+  return useMutation(() => ({
+    mutationFn: async (serverId: string) => {
+      if (!user()?.uid) throw new Error("User not authenticated")
+      const result = await revokeSpaceSharedMCPServer(appId(), serverId)
+      if (result.err) throw result.err
+      return result.ok
+    },
+    onSuccess: () => {
+      toast.success(t(msg("Revoked shared MCP connection")))
+      return Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ["spaceSharedMCPServers"],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["spaceSharedMCPServerTools"],
+        }),
+      ])
+    },
+    onError: (e: Error) =>
+      toast.error(e.message || t(msg("Failed to revoke MCP connection"))),
+  }))
+}
+
 export function useSpacePrivacySettings(appId: Accessor<string>) {
   return useDittoQuery({
     queryKey: () => ["spacePrivacySettings", appId()],
@@ -222,9 +328,10 @@ export function useUpdateSpacePrivacySettings(appId: Accessor<string>) {
       })
     },
     onError: (e: Error) =>
-      toast.error(
-        e.message || t(msg("Failed to update Space privacy settings"))
-      ),
+      notifyError(e, t, {
+        operation: t(msg("Couldn't update Space privacy settings")),
+        where: "Settings › Spaces › Thread privacy",
+      }),
   }))
 }
 

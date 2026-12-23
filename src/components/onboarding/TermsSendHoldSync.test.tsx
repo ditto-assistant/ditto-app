@@ -7,6 +7,10 @@ import {
   setConversationalOnboarding,
   useTermsSendState,
 } from "./conversationalOnboardingState"
+import {
+  clearAllTermsConsentSnapshots,
+  readTermsConsentSnapshot,
+} from "@/lib/tosConsentSnapshot"
 import TermsSendHoldSync, { TERMS_RETRY_DELAYS_MS } from "./TermsSendHoldSync"
 
 // DITTO-2776: no composer sends before the account has accepted the current
@@ -48,6 +52,7 @@ vi.mock("@/hooks/useTermsOfService", async (importOriginal) => {
 afterEach(() => {
   cleanup()
   setConversationalOnboarding(null)
+  clearAllTermsConsentSnapshots()
   setUid("fresh")
   setStatus(null)
   setReadError(null)
@@ -198,5 +203,19 @@ describe("TermsSendHoldSync", () => {
     setConversationalOnboarding({ uid: "fresh", stage: "consent" })
     flush()
     expect(chatHeldForConsent("fresh")).toBe(true)
+  })
+
+  it("writes the local consent snapshot when Terms settle as accepted or owed", () => {
+    render(() => <TermsSendHoldSync />)
+    flush()
+    expect(readTermsConsentSnapshot("fresh")).toBeNull()
+
+    setStatus({ has_accepted: false })
+    flush()
+    expect(readTermsConsentSnapshot("fresh")).toBe("owed")
+
+    setStatus({ has_accepted: true, tos_version: "2.0" })
+    flush()
+    expect(readTermsConsentSnapshot("fresh", "2.0")).toBe("consented")
   })
 })

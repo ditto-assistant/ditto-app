@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep formatting clear in the composer",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep paths and filenames as written",
+          "description": "The composer now keeps names such as node_modules and /a/b_c/d_e.ts as literal text instead of treating their punctuation as italic markers. A leading underscore in a filename no longer changes the formatting of the text that follows."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Make the Apps list your own",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Customize apps in the sidebar",
+          "description": "The Apps list now uses compact icon tiles, with a control to show or hide app names. Use edit mode to choose which apps appear, find hidden apps with Show all, or hide an app from its context menu."
+        }
+      ]
+    }
+  ]
+}

@@ -5,7 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/solid-query"
-import { type Accessor } from "solid-js"
+import { type Accessor, createMemo } from "solid-js"
 import { toast } from "@/lib/toast"
 import {
   acceptAgentTransfer,
@@ -51,6 +51,7 @@ import {
 } from "@/api/oauth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
+import { BITTENSOR_DISCORD_QUERY_KEY } from "@/hooks/useBittensorDiscord"
 import { isAgentDirectoryKey } from "@/hooks/useChatAgentDirectory"
 import {
   INFERENCE_ENDPOINTS_QUERY_KEY,
@@ -59,11 +60,16 @@ import {
 import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import {
-  type ChatSidebarList,
   chatSidebarItemUrl,
+  type ChatSidebarList,
   ChatSidebarSelectedItemSchema,
 } from "@/api/chatSidebar"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { getActiveAuth } from "@/lib/firebase"
+import {
+  agentsHomeSnapshotClearGeneration,
+  patchAgentInHomeSnapshot,
+} from "@/lib/agentsHomeSnapshot"
 
 export const CHAT_AGENTS_QUERY_KEY = "chatAgents"
 export const CHAT_AGENT_THREADS_QUERY_KEY = "chatAgentThreads"
@@ -73,25 +79,49 @@ export const OAUTH_GRANTS_QUERY_KEY = "oauthGrants"
 /** Prefix shared by the outgoing (`[.., agentId]`) and incoming inbox queries. */
 export const AGENT_TRANSFERS_QUERY_KEY = "agentTransfers"
 
-function agentsUrl(kgID: string | undefined): string {
+function agentsUrl(kgID: string | undefined, dittoAgentsOnly = false): string {
   const params = new URLSearchParams()
   if (kgID) params.set("kg", kgID)
+  if (dittoAgentsOnly) params.set("ditto_agents_only", "true")
   const qs = params.toString()
   return `/api/v5/chat-agents${qs ? `?${qs}` : ""}`
 }
 
 /**
- * The active graph's agents. Disabled until the graph scope resolves, so a
- * cold read never suspends the sidebar (guard `.data` behind isPending).
+ * The active (or explicitly specified) graph's agents. Disabled until the
+ * graph scope resolves, so a cold read never suspends the sidebar (guard
+ * `.data` behind isPending).
  */
-export function useChatAgents(options: { enabled?: Accessor<boolean> } = {}) {
-  const activeKgID = useActiveGraphKgID()
+export function useChatAgents(
+  options: {
+    enabled?: Accessor<boolean>
+    dittoAgentsOnly?: boolean
+    /**
+     * Explicit Space `kgId` override (`""` or `"main"` for Personal Space).
+     * When omitted, tracks the active Space from `useActiveGraphKgID()`.
+     */
+    kg?: string | Accessor<string | undefined>
+  } = {}
+) {
+  const hasExplicitKg = options.kg !== undefined
+  const activeKgID = hasExplicitKg ? undefined : useActiveGraphKgID()
+  const resolvedKg = (): string | undefined => {
+    if (hasExplicitKg) {
+      const raw = typeof options.kg === "function" ? options.kg() : options.kg
+      return raw === "main" ? "" : raw
+    }
+    return activeKgID!()
+  }
+  const dittoOnly = options.dittoAgentsOnly === true
   return useDittoQuery({
-    queryKey: () => [CHAT_AGENTS_QUERY_KEY, activeKgID() ?? ""],
-    url: () => agentsUrl(activeKgID()),
+    queryKey: () =>
+      dittoOnly
+        ? [CHAT_AGENTS_QUERY_KEY, resolvedKg() ?? "", "ditto"]
+        : [CHAT_AGENTS_QUERY_KEY, resolvedKg() ?? ""],
+    url: () => agentsUrl(resolvedKg(), dittoOnly),
     schema: ChatAgentsResponseSchema,
     enabled: () =>
-      activeKgID() !== undefined &&
+      resolvedKg() !== undefined &&
       (options.enabled ? options.enabled() : true),
     staleTime: 60 * 1000,
     retry: false,
@@ -99,6 +129,10 @@ export function useChatAgents(options: { enabled?: Accessor<boolean> } = {}) {
 }
 
 const EMPTY_ARTIFACT_OWNER_AGENTS: ChatAgent[] = []
+
+function sameOwnerIds(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((id, index) => id === b[index])
+}
 
 /**
  * Resolve artifact owners that predate first-class chat agents.
@@ -115,11 +149,21 @@ export function useArtifactOwnerAgents(
 ) {
   const { user } = useAuth()
   const activeKgID = useActiveGraphKgID()
+  // Callers derive the ids from other queries' data, so they hand over a new
+  // array on every recompute even when the owners are the same. Rebuilding
+  // the query options for each one fed back into those queries during a
+  // Space switch: opening a shared graph from Memories spun the Files
+  // directory in one endless flush and froze the tab (DITTO-4174). Only a
+  // real change of owners may reach the options.
+  const ownerIds = createMemo(
+    () => [...new Set(agentIds().filter(Boolean))].sort().slice(0, 50),
+    { equals: sameOwnerIds }
+  )
 
   return useQuery<ChatAgent[], Error>(() => {
     const uid = user()?.uid ?? ""
     const kgID = activeKgID()
-    const ids = [...new Set(agentIds().filter(Boolean))].sort().slice(0, 50)
+    const ids = ownerIds()
     return {
       queryKey: [
         "artifact-owner-agents",
@@ -128,44 +172,46 @@ export function useArtifactOwnerAgents(
         ids.join("|"),
         !!options.rejectLookupErrors,
       ],
-      queryFn: async () => {
-        const resolved = await Promise.all(
-          ids.map(async (id): Promise<ChatAgent | null> => {
-            try {
-              const response = await fetchDittoAPIOrThrow(
-                () => chatSidebarItemUrl(uid, id, kgID ?? ""),
-                ChatSidebarSelectedItemSchema
-              )
-              const authoritative = response.agents.find(
-                (agent) => agent.id === id
-              )
-              if (authoritative) return authoritative
-              const item = response.item
-              const provider = item.metadata?.provider?.trim() ?? ""
-              return {
-                id,
-                kind:
-                  item.type === "external" && provider && provider !== "ditto"
-                    ? "connector"
-                    : "chat",
-                name: item.title.trim(),
-                mainThreadId: item.id,
-                kgId: kgID ?? "",
-                status: item.status,
-                pinned: item.pinned,
-                threadCount: 1,
-                lastActivityAt: item.updatedAt
-                  ? new Date(item.updatedAt)
-                  : null,
-                metadata: item.metadata ?? {},
-                connections: [],
-              }
-            } catch (error) {
-              if (options.rejectLookupErrors) throw error
-              return null
+      queryFn: async ({ signal }) => {
+        // Preserve roster order, but bound simultaneous single-owner reads.
+        const lookup = async (id: string): Promise<ChatAgent | null> => {
+          try {
+            const response = await fetchDittoAPIOrThrow(
+              () => chatSidebarItemUrl(uid, id, kgID ?? ""),
+              ChatSidebarSelectedItemSchema
+            )
+            const authoritative = response.agents.find(
+              (agent) => agent.id === id
+            )
+            if (authoritative) return authoritative
+            const item = response.item
+            const provider = item.metadata?.provider?.trim() ?? ""
+            return {
+              id,
+              kind:
+                item.type === "external" && provider && provider !== "ditto"
+                  ? "connector"
+                  : "chat",
+              name: item.title.trim(),
+              mainThreadId: item.id,
+              kgId: kgID ?? "",
+              status: item.status,
+              pinned: item.pinned,
+              threadCount: 1,
+              lastActivityAt: item.updatedAt ? new Date(item.updatedAt) : null,
+              metadata: item.metadata ?? {},
+              connections: [],
             }
-          })
-        )
+          } catch (error) {
+            if (options.rejectLookupErrors) throw error
+            return null
+          }
+        }
+        const resolved: (ChatAgent | null)[] = []
+        for (let i = 0; i < ids.length; i += 4) {
+          signal.throwIfAborted()
+          resolved.push(...(await Promise.all(ids.slice(i, i + 4).map(lookup))))
+        }
         return resolved.filter((agent): agent is ChatAgent => agent !== null)
       },
       enabled:
@@ -205,9 +251,15 @@ export function useChatAgentAllThreads(
   enabled: Accessor<boolean>
 ) {
   return useDittoQuery({
-    queryKey: () => [CHAT_AGENT_THREADS_QUERY_KEY, agentId(), "all", kg()],
+    queryKey: () => [
+      CHAT_AGENT_THREADS_QUERY_KEY,
+      agentId(),
+      "all",
+      "normal",
+      kg(),
+    ],
     url: () =>
-      `/api/v5/chat-agents/${encodeURIComponent(agentId())}/threads?status=all${kg() ? `&kg=${encodeURIComponent(kg())}` : ""}`,
+      `/api/v5/chat-agents/${encodeURIComponent(agentId())}/threads?status=all&thread_kind=normal&limit=500${kg() ? `&kg=${encodeURIComponent(kg())}` : ""}`,
     schema: ChatAgentThreadsResponseSchema,
     enabled: () => enabled() && agentId().length > 0,
     staleTime: 60 * 1000,
@@ -281,13 +333,19 @@ export function useCreateChatAgent() {
  */
 export function applyUpdatedChatAgentToCache(
   queryClient: QueryClient,
-  updated: ChatAgent
+  updated: ChatAgent,
+  uid?: string,
+  options?: { skipSnapshot?: boolean }
 ): void {
   const targetKg = updated.kgId || ""
   const isMain =
     updated.kind === "main" || (!!targetKg && updated.id === `main:${targetKg}`)
   const normalizedUpdated: ChatAgent =
     isMain && updated.kind !== "main" ? { ...updated, kind: "main" } : updated
+
+  const snapshotUids = new Set<string>()
+  const explicitUid = uid?.trim() || ""
+  if (explicitUid) snapshotUids.add(explicitUid)
 
   const matchesAgent = (candidate: ChatAgent): boolean => {
     if ((candidate.kgId || "") !== targetKg) return false
@@ -331,6 +389,10 @@ export function applyUpdatedChatAgentToCache(
   })) {
     const keyKg = typeof query.queryKey[1] === "string" ? query.queryKey[1] : ""
     if (keyKg !== targetKg) continue
+    const keyUid =
+      typeof query.queryKey[2] === "string" ? query.queryKey[2] : ""
+    if (explicitUid && keyUid && keyUid !== explicitUid) continue
+    if (!explicitUid && keyUid) snapshotUids.add(keyUid)
     const data = queryClient.getQueryData<InfiniteData<ChatSidebarList>>(
       query.queryKey
     )
@@ -433,23 +495,51 @@ export function applyUpdatedChatAgentToCache(
       })
     }
   }
+
+  // Persist renames / avatar customizations / status changes synchronously to
+  // the local Agents home snapshot so the next cold launch paints the updated
+  // identity on frame 0 without waiting for a directory refetch.
+  if (!options?.skipSnapshot) {
+    for (const targetUid of snapshotUids) {
+      patchAgentInHomeSnapshot(targetUid, normalizedUpdated)
+    }
+  }
 }
 
 export function useUpdateChatAgent() {
   const t = useT()
   const queryClient = useQueryClient()
+  const capturedScopes = new WeakMap<
+    object,
+    { uid: string; clearGeneration: number }
+  >()
   return useMutation(() => ({
     mutationFn: async (vars: {
       agentId: string
       input: UpdateChatAgentInput
       kg?: string
-    }) =>
-      unwrap(
+    }) => {
+      const uid = getActiveAuth().currentUser?.uid ?? ""
+      capturedScopes.set(vars, {
+        uid,
+        clearGeneration: uid ? agentsHomeSnapshotClearGeneration(uid) : 0,
+      })
+      return unwrap(
         await updateChatAgent(vars.agentId, vars.input, vars.kg || undefined),
         "Failed to update agent"
-      ),
-    onSuccess: (updated) => {
-      applyUpdatedChatAgentToCache(queryClient, updated)
+      )
+    },
+    onSuccess: (updated, vars) => {
+      const captured = capturedScopes.get(vars)
+      capturedScopes.delete(vars)
+      const clearedSinceStart = Boolean(
+        captured?.uid &&
+        agentsHomeSnapshotClearGeneration(captured.uid) !==
+          captured.clearGeneration
+      )
+      applyUpdatedChatAgentToCache(queryClient, updated, captured?.uid, {
+        skipSnapshot: clearedSinceStart,
+      })
       queryClient.invalidateQueries({ queryKey: [CHAT_AGENTS_QUERY_KEY] })
       queryClient.invalidateQueries({ queryKey: ["sessions"] })
     },
@@ -655,6 +745,7 @@ async function invalidateAfterAgentMove(
     AGENT_TRANSFERS_QUERY_KEY,
     INFERENCE_ENDPOINTS_QUERY_KEY,
     INFERENCE_KEYS_QUERY_KEY,
+    BITTENSOR_DISCORD_QUERY_KEY,
     "chat-sections",
     "agentModel",
     "agent-projects",

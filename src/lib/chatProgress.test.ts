@@ -504,7 +504,7 @@ describe("chatProgress store", () => {
         icons: ["gmail"],
         phase: "tools",
         seq: 2,
-        detail: "  First inbox scan usually takes 15–30 seconds  \nignored",
+        detail: "  Looking for requests and deadlines  \nignored",
         step: 2,
         total: 4,
       })
@@ -513,7 +513,7 @@ describe("chatProgress store", () => {
       icons: ["gmail"],
       phase: "tools",
       seq: 2,
-      detail: "First inbox scan usually takes 15–30 seconds ignored",
+      detail: "Looking for requests and deadlines ignored",
       step: 2,
       total: 4,
     })
@@ -547,7 +547,7 @@ describe("chatProgress store", () => {
     expect(fallback).toMatchObject({
       summary: "Connecting to your Gmail inbox",
       icons: ["gmail"],
-      detail: "First inbox scan usually takes 15–30 seconds",
+      detail: "Looking for requests and deadlines",
     })
     expect(fallback?.step).toBeUndefined()
     expect(fallback?.total).toBeUndefined()

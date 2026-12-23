@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/api/composio", () => ({
   getComposioActionProposal: mocks.get,
   approveComposioActionProposal: mocks.approve,
+  editComposioActionDraft: vi.fn(),
   denyComposioActionProposal: mocks.deny,
 }))
 vi.mock("@/hooks/useAuth", () => ({
@@ -23,10 +24,8 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 vi.mock("./cardOutcome", () => ({ useCardOutcome: () => mocks.report }))
 
-import {
-  ComposioActionApprovalCard,
-  type ComposioActionProposal,
-} from "./ComposioActionApprovalCard"
+import { ComposioActionApprovalCard } from "./ComposioActionApprovalCard"
+import { type ComposioActionProposal } from "./composioActionApprovalCardProtocol"
 
 const proposal: ComposioActionProposal = {
   kind: "composio_action_proposal",

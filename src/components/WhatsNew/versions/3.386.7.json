@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find message actions where you expect them",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Report a response from its long-press menu",
+          "description": "On Android, Report response is now available from a message's long-press menu, keeping it alongside the other message actions."
+        }
+      ]
+    }
+  ]
+}

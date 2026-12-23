@@ -16,6 +16,11 @@ import { DittoBackendError, DittoHTTPError } from "@/types/errors"
 import RemoteSessions from "@/components/shell/RemoteSessions"
 import { chatHeaderTitle } from "@/components/shell/chatHeaderTitle"
 import {
+  clearAllAgentsHomeSnapshots,
+  readAgentsHomeSnapshot,
+  writeAgentsHomeCountsSnapshot,
+} from "@/lib/agentsHomeSnapshot"
+import {
   CONNECTOR_SESSIONS_RECOVERY_POLL_MS,
   connectorSessionsRecoveryInterval,
   ThreadProvider,
@@ -83,6 +88,10 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 vi.mock("@/lib/fetch", () => ({
   fetchWithDittoHeaders: (...args: unknown[]) =>
     threadMocks.fetchWithDittoHeaders(...args),
+}))
+
+vi.mock("@/lib/firebase", () => ({
+  getActiveAuth: () => ({ currentUser: authMocks.user() }),
 }))
 
 vi.mock("@/firebaseConfig", () => ({
@@ -204,6 +213,8 @@ function renderThreadProvider(
 }
 
 beforeEach(() => {
+  localStorage.clear()
+  clearAllAgentsHomeSnapshots()
   publishChatSocketCapabilities([])
   publishChatSocketConnected(false)
   queryClient = new QueryClient({
@@ -318,6 +329,7 @@ describe("ThreadProvider unreadable selection (DITTO-2150)", () => {
       expect(errorMocks.notifyError.mock.calls[0]?.[0]).toBe(error)
       expect(errorMocks.notifyError.mock.calls[0]?.[2]).toMatchObject({
         operation: "Couldn't open that chat",
+        transient: true,
       })
     }
   )
@@ -4483,5 +4495,306 @@ describe("ThreadProvider", () => {
         (row) => row.id === "pinned-lane-only"
       )?.pinned
     ).toBe(true)
+  })
+})
+
+describe("ThreadProvider Agents home counts snapshot", () => {
+  it("keeps persisted snapshot counts visible when the counts query errors offline", async () => {
+    writeAgentsHomeCountsSnapshot("user-1", "", {
+      total: 10,
+      pinnedTotal: 1,
+      unreadTotal: 4,
+      unreadMessages: 9,
+      agentsTotal: 3,
+      providers: [
+        {
+          provider: "slack",
+          total: 5,
+          pinned: 0,
+          unread: 2,
+          unreadMessages: 4,
+        },
+      ],
+      routers: [],
+    })
+    threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+      async (urlFactory: unknown) => {
+        const url =
+          typeof urlFactory === "function"
+            ? String(urlFactory())
+            : String(urlFactory)
+        if (url.includes("/counts")) throw new Error("Offline")
+        if (url.includes("/unread")) return sidebarUnreadResponse()
+        return sidebarListResponse()
+      }
+    )
+
+    const threads = renderThreadProvider()
+    flush()
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryState(["sessions", "", "user-1", "counts", ""])
+          ?.status
+      ).toBe("error")
+    )
+
+    expect(threads().sidebarCounts()?.unreadMessages).toBe(9)
+    expect(threads().sidebarCounts()?.providers[0]?.provider).toBe("slack")
+    // Live unread lane succeeded with 0 unread sessions, so unreadCount()
+    // trusts the live unread lane over the stale snapshot total (4).
+    expect(threads().unreadCount()).toBe(0)
+  })
+
+  it("does not let a stale counts fetch overwrite snapshot counts cleared by markAllSidebarRead", async () => {
+    const initialCounts = {
+      total: 6,
+      pinnedTotal: 0,
+      unreadTotal: 2,
+      unreadMessages: 5,
+      agentsTotal: 2,
+      providers: [
+        {
+          provider: "slack",
+          total: 4,
+          pinned: 0,
+          unread: 2,
+          unreadMessages: 5,
+        },
+      ],
+      routers: [],
+    }
+    let resolveCounts!: (value: unknown) => void
+    let countsCall = 0
+    threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+      async (urlFactory: unknown) => {
+        const url =
+          typeof urlFactory === "function"
+            ? String(urlFactory())
+            : String(urlFactory)
+        if (url.includes("/counts")) {
+          countsCall += 1
+          if (countsCall === 1) {
+            return new Promise((resolve) => {
+              resolveCounts = resolve
+            })
+          }
+          return {
+            ...initialCounts,
+            unreadTotal: 0,
+            unreadMessages: 0,
+            providers: [
+              {
+                provider: "slack",
+                total: 4,
+                pinned: 0,
+                unread: 0,
+                unreadMessages: 0,
+              },
+            ],
+          }
+        }
+        if (url.includes("/unread")) return sidebarUnreadResponse()
+        return sidebarListResponse()
+      }
+    )
+    threadMocks.fetchWithDittoHeaders.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        scope: "all",
+        markedChats: 2,
+        markedMessages: 5,
+      }),
+    })
+
+    queryClient.setQueryData(
+      ["sessions", "", "user-1", "counts", ""],
+      initialCounts
+    )
+    writeAgentsHomeCountsSnapshot("user-1", "", initialCounts)
+
+    const threads = renderThreadProvider()
+    flush()
+    // Trigger an in-flight counts refetch while unread is still 5.
+    void queryClient.refetchQueries({
+      queryKey: ["sessions", "", "user-1", "counts", ""],
+    })
+    await waitFor(() => expect(resolveCounts).toBeTypeOf("function"))
+
+    await threads().markAllSidebarRead({ scope: "all" })
+    expect(readAgentsHomeSnapshot("user-1", "")?.counts?.unreadMessages).toBe(0)
+
+    // The pre-mark-all counts fetch resolves late: must NOT resurrect 5.
+    resolveCounts(initialCounts)
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryState(["sessions", "", "user-1", "counts", ""])
+          ?.fetchStatus
+      ).toBe("idle")
+    )
+    expect(readAgentsHomeSnapshot("user-1", "")?.counts?.unreadMessages).toBe(0)
+  })
+
+  it("persists decremented counts to the home snapshot when a single thread is marked read", async () => {
+    const initialCounts = {
+      total: 4,
+      pinnedTotal: 0,
+      unreadTotal: 2,
+      unreadMessages: 7,
+      agentsTotal: 2,
+      providers: [
+        {
+          provider: "slack",
+          total: 2,
+          pinned: 0,
+          unread: 2,
+          unreadMessages: 7,
+        },
+      ],
+      routers: [],
+    }
+    const unreadSession: Session = {
+      ...makeSession("thread-unread"),
+      unread: true,
+      unreadMessages: 3,
+      readToken: "tok-1",
+      metadata: { provider: "slack" },
+    }
+    queryClient.setQueryData(
+      ["sessions", "", "user-1", "counts", ""],
+      initialCounts
+    )
+    queryClient.setQueryData(["sessions", "", "user-1", "recent", ""], {
+      pages: [sidebarListResponse([unreadSession])],
+      pageParams: [""],
+    })
+    writeAgentsHomeCountsSnapshot("user-1", "", initialCounts)
+
+    threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+      async (urlFactory: unknown) => {
+        const url =
+          typeof urlFactory === "function"
+            ? String(urlFactory())
+            : String(urlFactory)
+        if (url.includes("/counts")) {
+          // Hold the follow-up counts refetch to prove immediate snapshot persistence.
+          return new Promise(() => {})
+        }
+        if (url.includes("/unread")) return sidebarUnreadResponse()
+        if (url.includes("/items/thread-unread")) {
+          return { item: unreadSession, agents: [] }
+        }
+        return sidebarListResponse([unreadSession])
+      }
+    )
+    threadMocks.fetchWithDittoHeaders.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        id: "thread-unread",
+        provider: "slack",
+        marked: true,
+        item: { ...unreadSession, unread: false, unreadMessages: 0 },
+        unreadMessages: 0,
+      }),
+    })
+
+    const threads = renderThreadProvider()
+    threads().setActiveThreadId("thread-unread")
+    flush()
+    await threads().acknowledgeSelectedThreadRead("thread-unread", "tok-1")
+
+    const snapshotCounts = readAgentsHomeSnapshot("user-1", "")?.counts
+    expect(snapshotCounts?.unreadTotal).toBe(1)
+    expect(snapshotCounts?.unreadMessages).toBe(4)
+    expect(snapshotCounts?.providers[0]?.unread).toBe(1)
+    expect(snapshotCounts?.providers[0]?.unreadMessages).toBe(4)
+  })
+
+  it("unregisterThreadMetadata removes registered shared session and agent metadata without deleting server rows", () => {
+    const threads = renderThreadProvider()
+    const sharedSession = makeSession("shared-main-1")
+    const sharedAgent = {
+      id: "shared-agent-1",
+      kind: "chat" as const,
+      name: "Shared Agent",
+      mainThreadId: "shared-main-1",
+      kgId: "",
+      status: "active" as const,
+      pinned: false,
+      threadCount: 1,
+      lastActivityAt: null,
+      metadata: {},
+      connections: [],
+      createdAt: new Date("2026-10-01T00:00:00Z"),
+      updatedAt: new Date("2026-10-01T00:00:00Z"),
+    }
+    threads().registerThreadMetadata(sharedSession, [sharedAgent])
+    threads().setActiveThreadId("shared-main-1")
+    flush()
+
+    expect(
+      threads()
+        .sessions()
+        .some((s) => s.id === "shared-main-1")
+    ).toBe(true)
+    expect(
+      threads()
+        .sidebarAgents()
+        .some((a) => a.id === "shared-agent-1")
+    ).toBe(true)
+    expect(threads().activeThreadId()).toBe("shared-main-1")
+
+    threads().unregisterThreadMetadata("shared-main-1", "shared-agent-1")
+    flush()
+
+    expect(
+      threads()
+        .sessions()
+        .some((s) => s.id === "shared-main-1")
+    ).toBe(false)
+    expect(
+      threads()
+        .sidebarAgents()
+        .some((a) => a.id === "shared-agent-1")
+    ).toBe(false)
+    expect(threads().activeThreadId()).toBeNull()
+  })
+
+  it("unregisterThreadMetadata preserves a synchronously promoted real agent id in Solid 2", () => {
+    const threads = renderThreadProvider()
+    const optimisticId = "optimistic-agent:test-1"
+    const realId = "agent-real-1"
+    const optimisticSession = makeSession(optimisticId)
+    const realSession = makeSession(realId)
+    const optimisticAgent = {
+      id: optimisticId,
+      kind: "chat" as const,
+      name: "Legal Coach",
+      mainThreadId: optimisticId,
+      kgId: "",
+      status: "active" as const,
+      pinned: false,
+      threadCount: 1,
+      lastActivityAt: null,
+      metadata: {},
+      connections: [],
+      createdAt: new Date("2026-10-01T00:00:00Z"),
+      updatedAt: new Date("2026-10-01T00:00:00Z"),
+    }
+    const realAgent = { ...optimisticAgent, id: realId, mainThreadId: realId }
+
+    threads().registerThreadMetadata(optimisticSession, [optimisticAgent])
+    threads().setActiveThreadId(optimisticId)
+    flush()
+    expect(threads().activeThreadId()).toBe(optimisticId)
+
+    // Mirrors NewThreadModal completion: promote activeThreadId to the real
+    // agent id and unregister the optimistic placeholder in the same turn
+    // before Solid 2 flushes the pending signal write.
+    threads().registerThreadMetadata(realSession, [realAgent])
+    threads().setActiveThreadId(realId)
+    threads().unregisterThreadMetadata(optimisticId, optimisticId)
+    flush()
+
+    expect(threads().activeThreadId()).toBe(realId)
   })
 })

@@ -9,6 +9,13 @@
  * save never leaves the demo.
  */
 import { PassportVendorIDSchema } from "@/api/passport"
+import {
+  DEMO_CHATGPT_IMPORT_COUNTS,
+  DEMO_CHATGPT_IMPORT_SAMPLE,
+  markDemoChatGPTImported,
+  resetDemoChatGPTImport,
+} from "../demoChatGPTImport"
+import { simulatorDemoMode } from "../simulatorScenario"
 import { failure, reply, route, type SimulatorRoute } from "./router"
 
 type PassportSample = {
@@ -123,7 +130,12 @@ export function resetSimulatorPassportJobs(): void {
   jobs = new Map()
   jobCounter = 0
   clockTicks = 0
+  resetDemoChatGPTImport()
 }
+
+/** `?demo` ChatGPT imports tell the demo persona's story (demoChatGPTImport.ts). */
+const demoChatGPT = (job: PassportJob) =>
+  job.kind === "import" && job.vendor === "chatgpt" && simulatorDemoMode()
 
 const newJob = (
   kind: PassportJob["kind"],
@@ -164,18 +176,23 @@ const jobView = (job: PassportJob) => {
 
 /** One background step per poll, so the UI walks through each state. */
 const advance = (job: PassportJob) => {
+  const demo = demoChatGPT(job)
+  const counts = demo ? DEMO_CHATGPT_IMPORT_COUNTS : IMPORT_COUNTS
+  const sample = demo ? DEMO_CHATGPT_IMPORT_SAMPLE : IMPORT_SAMPLE
+  // A first import from another assistant has no duplicates to skip.
+  const skipped = demo ? 0 : 4
   const step: Partial<PassportJob> | null =
     job.status === "parsing"
       ? {
           status: "preview_ready",
-          counts: { ...IMPORT_COUNTS },
-          sample: IMPORT_SAMPLE.map((sample) => ({ ...sample })),
+          counts: { ...counts },
+          sample: sample.map((item) => ({ ...item })),
         }
       : job.status === "committing"
         ? {
             status: "done",
-            imported: IMPORT_COUNTS.memories - 4,
-            skipped: 4,
+            imported: counts.memories - skipped,
+            skipped,
           }
         : job.status === "running"
           ? {
@@ -185,6 +202,7 @@ const advance = (job: PassportJob) => {
             }
           : null
   if (step) Object.assign(job, step, { updated_at: nextTimestamp() })
+  if (demo && step?.status === "done") markDemoChatGPTImported()
 }
 
 const exportPayload = (job: PassportJob) =>
@@ -196,7 +214,7 @@ const exportPayload = (job: PassportJob) =>
       job_id: job.id,
       graph: job.kg ?? "main",
       exported_at: job.created_at,
-      owner: { name: "Maya Rivera", email: "maya@northstarlabs.ai" },
+      owner: { name: "Maya Rivera", email: "maya@northstar.example" },
       counts: {
         memories: EXPORT_COUNTS.memories,
         subjects: EXPORT_COUNTS.subjects,

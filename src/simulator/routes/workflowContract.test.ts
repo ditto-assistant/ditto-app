@@ -45,8 +45,8 @@ import {
 } from "@/api/recipes"
 import {
   draftWorkflowFromRecommendation,
-  workflowRecommendationsPath,
   WorkflowRecommendationListSchema,
+  workflowRecommendationsPath,
 } from "@/api/workflowRecommendations"
 import { setWorkflowSuggestionStatus } from "@/api/workflowSuggestions"
 import { missingApps } from "@/components/workflows/workflowConnections"
@@ -61,11 +61,11 @@ import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { getErrorCode, getErrorStatus } from "@/types/errors"
 import * as simulatorFetchDittoAPI from "../mockFetchDittoAPI"
 import {
+  WORKFLOW_FROM_CHAT_PAIR_ID as PAIR,
   resetWorkflowSuggestionState,
   seedWorkflowFromChatScenario,
-  simulatorWorkflowSuggestion,
-  WORKFLOW_FROM_CHAT_PAIR_ID as PAIR,
   WORKFLOW_FROM_CHAT_SESSION_ID as SESSION,
+  simulatorWorkflowSuggestion,
 } from "../scenarios/workflowFromChat"
 import { SIMULATOR_USER_ID as uid } from "../simulatorConfig"
 import { setSimulatorDisconnectedApps } from "../simulatorConnectedApps"

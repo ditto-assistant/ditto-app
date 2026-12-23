@@ -18,6 +18,7 @@
  */
 import { strict as assert } from "node:assert"
 import { chromium, type Page } from "playwright"
+import { readComposerValue } from "./composerLocator"
 
 const BASE = (process.env.SIMULATOR_URL ?? "http://127.0.0.1:4173").replace(
   /\/$/,
@@ -32,7 +33,7 @@ const HOLD_MS = 2500
 // lands at all.
 const LAND_MS = 15_000
 const COMPOSER =
-  "textarea[data-testid='chat-composer-textarea'], textarea#home-chat-input"
+  "[data-testid='chat-composer-textarea'], textarea#home-chat-input"
 const ACCESS = "accessibleKnowledgeGraphs"
 
 type Sim = {
@@ -113,7 +114,7 @@ async function switchTo(
       const box = page.locator(COMPOSER).first()
       await box.waitFor({ state: "visible", timeout: LAND_MS })
       await box.fill("switch probe", { timeout: LAND_MS })
-      assert.equal(await box.inputValue(), "switch probe")
+      assert.equal(await readComposerValue(box), "switch probe")
       await box.fill("")
       return true
     }),

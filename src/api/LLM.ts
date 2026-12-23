@@ -1,11 +1,15 @@
+import { isKnownPersonalPRThread } from "@/lib/codeThreads"
 import { z } from "zod"
 import type { User } from "firebase/auth"
 import type { A2UIClientAction } from "@/components/chat-message/genUIProtocol"
 import { getToken } from "@/api/auth"
 import type { ConversationSurfaceContext } from "@/api/sessions"
-import { routes, getAPIBaseURL } from "@/firebaseConfig"
+import { getAPIBaseURL, routes } from "@/firebaseConfig"
 import { desktopMusicLease } from "@/desktop/desktopMusicTools"
+import { desktopObsidianLease } from "@/desktop/desktopObsidianTools"
+import { xLocalChatAccounts } from "@/desktop/xLocalChatAccounts"
 import type { ConversationStart } from "@/lib/conversationStart"
+import type { MessageReplyRef } from "@/lib/messageReply"
 import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
 import { fetchEventSource } from "@/lib/fetch-event-source"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
@@ -81,6 +85,30 @@ export interface PromptV2Content {
   safety?: ContentSafety
 }
 
+export interface MessageMention {
+  type: "agent" | "user"
+  id: string
+  name?: string
+  token?: string
+}
+
+export interface RespondingAgent {
+  id: string
+  name: string
+}
+
+export interface MentionChain {
+  originAgentID?: string
+  originPairID?: string
+  triggeredByAgentID?: string
+  triggeredByAgentName?: string
+  path?: string[]
+  blockedAgentIDs?: string[]
+  hop: number
+  maxHops: number
+  stoppedByHopCap?: boolean
+}
+
 export interface PromptContextMention {
   // "workflow" is one of the user's saved workflows, picked to run now: the
   // pick is the go-ahead, so the turn starts it (backend chatv2-workflow-run).
@@ -91,6 +119,9 @@ export interface PromptContextMention {
     | "artifact"
     | "memory"
     | "workflow"
+    | "agent"
+    | "user"
+    | "space"
   id: string
   token: string
 }
@@ -125,11 +156,38 @@ export interface TokenUsage {
   stopped?: boolean
   execution?: ExecutionProvenance
   timings?: TurnTimings
+  routedToolGroups?: RoutedToolGroup[]
+  revokedTools?: string[]
+  excludedToolGroups?: string[]
+  blockedSideEffects?: BlockedSideEffect[]
+  memoryComputation?: MemoryComputationSummary
   estimatedInputBreakdown?: {
     systemPromptTokens: number
     toolSchemaTokens: number
     historyTokens: number
   }
+}
+
+export interface RoutedToolGroup {
+  server: string
+  active: number
+  total: number
+  expanded?: boolean
+  reason?: string
+}
+
+export interface BlockedSideEffect {
+  toolName: string
+  reason: string
+}
+
+export interface MemoryComputationSummary {
+  memoriesAnalyzed: number
+  summary: string
+  operation?: string
+  details?: string[]
+  durationMs: number
+  verified: boolean
 }
 
 export interface TurnStageTiming {
@@ -585,6 +643,8 @@ export async function prompt(opts: {
   // The backend resolves these IDs against live, policy-filtered connections
   // before adding per-turn routing context.
   contextMentions?: PromptContextMention[]
+  // Structured @agent / @user mentions validated server-side.
+  mentions?: MessageMention[]
   // When provided, the backend persists this instead of the raw input.
   inputSummary?: PromptV2Content[]
   // When provided, the backend persists this instead of the raw LLM output.
@@ -602,6 +662,9 @@ export async function prompt(opts: {
   // Live Mode's Voice Agent sent this turn (@/lib/voiceAgentMessage). The
   // backend records it on the saved pair for the feed's label.
   voiceAgent?: boolean
+  // Specific earlier message in this conversation that the user is explicitly
+  // replying to (DITTO-3400). Resolved server-side within authorized scope.
+  replyTo?: MessageReplyRef
 }): Promise<string> {
   if (import.meta.env.VITE_SIMULATOR) {
     const { simulatePrompt } =
@@ -644,6 +707,15 @@ export async function prompt(opts: {
     }
     const localMusicLease = desktopMusicLease(getAPIBaseURL(), tok.ok.userID)
     if (localMusicLease) body.desktopToolsLease = localMusicLease
+    const localObsidianLease = desktopObsidianLease(
+      getAPIBaseURL(),
+      tok.ok.userID
+    )
+    if (localObsidianLease) body.desktopObsidianLease = localObsidianLease
+    // Public metadata of X accounts connected in this Ditto Desktop, so
+    // list_connected_accounts can list them (x_local_connected_accounts).
+    const localXAccounts = xLocalChatAccounts(tok.ok.userID)
+    if (localXAccounts.length) body.localConnectedAccounts = [...localXAccounts]
     if (opts.clientMessageID) {
       body.clientMessageID = opts.clientMessageID
     }
@@ -653,17 +725,23 @@ export async function prompt(opts: {
     if (opts.source) {
       body.source = opts.source
     }
-    if (opts.skipMemories) {
+    // Skip seed retrieval from the start for known PRs. The backend also
+    // enforces this from the server-side thread mapping for older clients.
+    const isPR = isKnownPersonalPRThread(tok.ok.userID, opts.sessionId)
+    if (opts.skipMemories || isPR) {
       body.skipMemories = true
     }
     if (opts.omitLegacyToolStream) {
       body.omitLegacyToolStream = true
     }
-    if (opts.memorySourceProviders?.length) {
+    if (!isPR && opts.memorySourceProviders?.length) {
       body.memorySourceProviders = opts.memorySourceProviders
     }
     if (opts.contextMentions?.length) {
       body.contextMentions = opts.contextMentions
+    }
+    if (opts.mentions?.length) {
+      body.mentions = opts.mentions
     }
     if (opts.inputSummary) {
       body.inputSummary = opts.inputSummary
@@ -673,6 +751,9 @@ export async function prompt(opts: {
     }
     if (opts.a2uiAction) {
       body.a2uiAction = opts.a2uiAction
+    }
+    if (opts.replyTo) {
+      body.replyTo = opts.replyTo
     }
     if (opts.surfaceContext) {
       body.surfaceContext = opts.surfaceContext

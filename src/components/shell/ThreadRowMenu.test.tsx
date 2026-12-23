@@ -375,35 +375,12 @@ describe("ThreadRowMenu", () => {
     expect(screen.getByRole("menuitem", { name: "Pin" })).toBeInTheDocument()
   })
 
-  // Archiving removes a chat from the sidebar and the trigger sits under the
-  // pointer while scrolling, so it must not fire straight from the menu.
-  it("does not archive until the dialog is confirmed", async () => {
+  it("archives immediately without a confirmation dialog and clears pinning", async () => {
     render(() => <ThreadRowMenu session={session} />)
     fireEvent.click(await openMenu())
     flush()
 
-    await screen.findByText("Archive this chat?")
-    expect(mocks.updateThread).not.toHaveBeenCalled()
-  })
-
-  it("names the chat it is about to archive", async () => {
-    render(() => <ThreadRowMenu session={session} />)
-    fireEvent.click(await openMenu())
-    flush()
-
-    expect(await screen.findByText(/Quarterly plan/)).toBeInTheDocument()
-  })
-
-  it("archives and clears pinning once confirmed", async () => {
-    render(() => <ThreadRowMenu session={session} />)
-    fireEvent.click(await openMenu())
-    flush()
-    await screen.findByText("Archive this chat?")
-
-    const buttons = screen.getAllByRole("button", { name: "Archive" })
-    fireEvent.click(buttons[buttons.length - 1])
-    flush()
-
+    expect(screen.queryByText("Archive this chat?")).toBeNull()
     await waitFor(() =>
       expect(mocks.updateThread).toHaveBeenCalledWith("thread-1", {
         status: "archived",
@@ -415,19 +392,56 @@ describe("ThreadRowMenu", () => {
     expect(mocks.setActiveThreadId).toHaveBeenCalledWith(null)
   })
 
-  it("cancels without touching the thread", async () => {
-    render(() => <ThreadRowMenu session={session} />)
-    fireEvent.click(await openMenu())
+  it("offers Unarchive for an already-archived chat and preserves its pin state", async () => {
+    render(() => (
+      <ThreadRowMenu
+        session={{ ...session, status: "archived", pinned: true }}
+      />
+    ))
+    fireEvent.pointerDown(
+      screen.getByRole("button", { name: /^Chat actions for / }),
+      {
+        button: 0,
+        pointerType: "mouse",
+      }
+    )
     flush()
-    await screen.findByText("Archive this chat?")
-
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    const item = await screen.findByRole("menuitem", { name: "Unarchive" })
+    fireEvent.click(item)
     flush()
 
     await waitFor(() =>
-      expect(screen.queryByText("Archive this chat?")).toBeNull()
+      expect(mocks.updateThread).toHaveBeenCalledWith("thread-1", {
+        status: "active",
+        pinned: true,
+      })
     )
-    expect(mocks.updateThread).not.toHaveBeenCalled()
+  })
+
+  it("keeps an unpinned archived chat unpinned when unarchived", async () => {
+    render(() => (
+      <ThreadRowMenu
+        session={{ ...session, status: "archived", pinned: false }}
+      />
+    ))
+    fireEvent.pointerDown(
+      screen.getByRole("button", { name: /^Chat actions for / }),
+      {
+        button: 0,
+        pointerType: "mouse",
+      }
+    )
+    flush()
+    const item = await screen.findByRole("menuitem", { name: "Unarchive" })
+    fireEvent.click(item)
+    flush()
+
+    await waitFor(() =>
+      expect(mocks.updateThread).toHaveBeenCalledWith("thread-1", {
+        status: "active",
+        pinned: false,
+      })
+    )
   })
 
   it("shows an in-place error saying the pin did not stick when pinning fails", async () => {

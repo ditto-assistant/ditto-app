@@ -46,7 +46,7 @@ const SIM_PEOPLE = [
   {
     uid: "sim-user-priya",
     username: "priya",
-    email: "priya@northstarlabs.ai",
+    email: "priya@northstar.example",
     name: "Priya Shah",
   },
   {
@@ -58,7 +58,7 @@ const SIM_PEOPLE = [
   {
     uid: "sim-external-guest",
     username: "jordan",
-    email: "jordan@fieldwork.studio",
+    email: "jordan@fieldwork.example",
     name: "Jordan Lee",
   },
 ]
@@ -111,6 +111,60 @@ function ownedApp(appID: string) {
       return { error: failure(403, "Only company managers can change this") }
   }
   return { app }
+}
+
+function spaceMemberForMcp(
+  appID: string,
+  headers?: Record<string, string>
+):
+  | {
+      error: ReturnType<typeof failure>
+      app?: undefined
+      uid?: undefined
+      canManage?: undefined
+    }
+  | { error?: undefined; app: SimApp; uid: string; canManage: boolean } {
+  const app = findApp(appID)
+  if (!app || workspace.deletedKnowledgeGraphs.has(app.appID)) {
+    return { error: failure(404, "Space not found") }
+  }
+  const actingUid = text(headers?.[SIMULATOR_UID_HEADER]) || SIMULATOR_USER_ID
+  if (actingUid !== SIMULATOR_USER_ID) {
+    if (app.companyId) {
+      const companyMember = (workspace.members[app.companyId] ?? []).find(
+        (m) => m.userUid === actingUid
+      )
+      if (companyMember) {
+        return {
+          app,
+          uid: actingUid,
+          canManage:
+            companyMember.role === "owner" || companyMember.role === "admin",
+        }
+      }
+    }
+    const shares = workspace.graphShares[app.appID] ?? []
+    const isSharedMember = shares.some(
+      (s) =>
+        (s.subjectType === "user" && s.subjectId === actingUid) ||
+        (s.subjectType === "company" &&
+          (workspace.members[s.subjectId] ?? []).some(
+            (m) => m.userUid === actingUid
+          ))
+    )
+    if (!isSharedMember) {
+      return { error: failure(404, "Space not found") }
+    }
+    return { app, uid: actingUid, canManage: false }
+  }
+  if (app.companyId) {
+    const company = findCompany(app.companyId)
+    if (!company) {
+      return { error: failure(404, "Space not found") }
+    }
+    return { app, uid: actingUid, canManage: isManager(company) }
+  }
+  return { app, uid: actingUid, canManage: true }
 }
 
 function archivedSpaceResponse(app: SimApp) {
@@ -484,25 +538,57 @@ export const workspaceGraphRoutes: SimulatorRoute[] = [
   route("POST", "/api/v5/graphs", ({ body }) => {
     const name = text(body.name)
     if (!name) return failure(422, "Space name is required")
-    const companyId = text(body.companyId)
+    const description = text(body.description)
+    let companyId = text(body.companyId)
     if (companyId) {
       const company = findCompany(companyId)
       if (!company) return failure(404, "Company not found")
       if (!isManager(company))
         return failure(403, "Only company managers can add Spaces")
     }
+    const parentAlias = text(body.parent)
     const parentGroupId = text(body.parentGroupId)
-    const parent = parentGroupId ? findApp(parentGroupId) : undefined
+    let parent = parentGroupId ? findApp(parentGroupId) : undefined
+    if (!parent && parentAlias) {
+      const graphMatch = accessibleKnowledgeGraphs().find(
+        (g) => g.alias === parentAlias || g.appID === parentAlias
+      )
+      if (graphMatch?.appID) parent = findApp(graphMatch.appID)
+    }
+    if (parent?.companyId) {
+      if (companyId && companyId !== parent.companyId) {
+        return failure(400, "Parent Space belongs to a different company")
+      }
+      if (!companyId) {
+        const parentCompany = findCompany(parent.companyId)
+        if (!parentCompany || !isManager(parentCompany))
+          return failure(403, "Only company managers can add Spaces")
+        companyId = parent.companyId
+      }
+    }
     const app = newApp({
       name,
       companyId,
-      parentAppID: text(body.parentAppID),
+      parentAppID: text(body.parentAppID) || (parent ? parent.appID : ""),
       parentGroupId: parent ? parent.appID : "",
     })
+    if (description) {
+      app.metadata.description = description
+    }
     if (parent && !parent.isMain)
       app.path = `${parent.path || parent.slug}/${app.slug}`
     workspace.apps.push(app)
-    return appResponse(app)
+    const resolvedAlias =
+      accessibleKnowledgeGraphs().find((g) => g.appID === app.appID)?.alias ||
+      app.appID
+    return {
+      ...appResponse(app),
+      alias: resolvedAlias,
+      description: app.metadata.description,
+      mainAgentID: `main:${app.kgID}`,
+      parentGroupId: app.parentGroupId,
+      ownerCompanyID: app.companyId,
+    }
   }),
   route("POST", "/api/v5/graphs/:appId/promote", ({ params, body }) => {
     const { app, error } = ownedApp(params.appId)
@@ -630,6 +716,127 @@ export const workspaceGraphRoutes: SimulatorRoute[] = [
     )
     return noContent()
   }),
+
+  // ----- space-shared custom MCP connections -----
+  route("GET", "/api/v5/graphs/:appId/mcp-servers", ({ params, headers }) => {
+    const access = spaceMemberForMcp(params.appId, headers)
+    if (access.error) return access.error
+    const { app, uid, canManage } = access
+    const list = workspace.spaceMcpServers[app.appID] ?? []
+    return {
+      spaceAppId: app.appID,
+      spaceKgId: app.kgID,
+      spaceName: app.name,
+      spaceSlug: app.slug,
+      canShare: canManage && !app.archived,
+      servers: list.map((s) => ({
+        ...s,
+        canRevoke: canManage && s.ownerUid === uid,
+      })),
+    }
+  }),
+  route(
+    "GET",
+    "/api/v5/graphs/:appId/mcp-servers/:serverId/tools",
+    ({ params, headers }) => {
+      const access = spaceMemberForMcp(params.appId, headers)
+      if (access.error) return access.error
+      const list = workspace.spaceMcpServers[access.app.appID] ?? []
+      if (!list.some((s) => s.serverId === params.serverId)) {
+        return failure(404, "Shared MCP connection not found")
+      }
+      return {
+        serverId: params.serverId,
+        tools: [
+          {
+            name: "send_task",
+            description: "Dispatch a task to the shared MCP server.",
+          },
+        ],
+      }
+    }
+  ),
+  route(
+    "POST",
+    "/api/v5/graphs/:appId/mcp-servers",
+    ({ params, body, headers }) => {
+      const access = spaceMemberForMcp(params.appId, headers)
+      if (access.error) return access.error
+      if (!access.canManage) {
+        return failure(403, "Only Space managers can share MCP connections")
+      }
+      if (access.app.archived) {
+        return failure(409, "Space is archived")
+      }
+      const serverId = text(
+        (body as Record<string, unknown> | undefined)?.serverId
+      )
+      if (!serverId) return failure(400, "serverId is required")
+      const appId = access.app.appID
+      const list = workspace.spaceMcpServers[appId] ?? []
+      const existing = list.find((s) => s.serverId === serverId)
+      if (existing) {
+        if (existing.ownerUid !== access.uid) {
+          return failure(
+            403,
+            "Only the owner of this MCP connection can share it"
+          )
+        }
+        return {
+          server: {
+            ...existing,
+            canRevoke: access.canManage && existing.ownerUid === access.uid,
+          },
+        }
+      }
+      const created = {
+        grantId: `sim-mcp-grant-${nextWorkspaceId()}`,
+        spaceAppId: appId,
+        spaceKgId: access.app.kgID,
+        serverId,
+        name: serverId,
+        description: "",
+        prefix: serverId,
+        ownerUid: access.uid,
+        sharedByHandle: "you",
+        sharedByName: "You",
+        enabled: true,
+        authType: "",
+        oauthStatus: "",
+        canRevoke: true,
+        createdAt: workspaceNow(),
+      }
+      workspace.spaceMcpServers[appId] = [...list, created]
+      return { server: { ...created } }
+    }
+  ),
+  route(
+    "DELETE",
+    "/api/v5/graphs/:appId/mcp-servers/:serverId",
+    ({ params, headers }) => {
+      const access = spaceMemberForMcp(params.appId, headers)
+      if (access.error) return access.error
+      if (!access.canManage) {
+        return failure(403, "Only Space managers can revoke MCP connections")
+      }
+      const appId = access.app.appID
+      const list = workspace.spaceMcpServers[appId] ?? []
+      const target = list.find((s) => s.serverId === params.serverId)
+      if (!target) {
+        return failure(404, "Shared MCP connection not found")
+      }
+      if (target.ownerUid !== access.uid) {
+        return failure(
+          403,
+          "Only the owner of this MCP connection can revoke its share"
+        )
+      }
+      workspace.spaceMcpServers[appId] = list.filter(
+        (s) => s.serverId !== params.serverId
+      )
+      return { revoked: true, serverId: params.serverId }
+    }
+  ),
 
   // ----- incoming graph transfers -----
   route("GET", "/api/v5/graph-transfers/incoming", () => ({

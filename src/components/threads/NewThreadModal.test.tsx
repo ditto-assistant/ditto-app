@@ -1,6 +1,6 @@
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 /// <reference lib="dom" />
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, within } from "@solidjs/testing-library"
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Session } from "@/api/sessions"
@@ -10,13 +10,18 @@ const mockCreateThread = vi.fn()
 const mockUpdateThread = vi.fn()
 const mockSetEditingSession = vi.fn()
 const mockSetActiveThreadId = vi.fn()
+const mockRegisterThreadMetadata = vi.fn()
+const mockUnregisterThreadMetadata = vi.fn()
 const mockCreateCloseHandler = vi.fn(() => vi.fn())
 const mockTrack = vi.fn()
 const mockFocusMainInput = vi.fn()
 const mockFetch = vi.fn()
 const mockToolsEnabled = vi.fn()
+const mockRequestConfirmation = vi.fn()
 let mockEditingSession: Session | null = null
+let mockActiveThreadId: string | null = "main"
 let mockKgID: string | undefined = ""
+const [mockKgVersion, setMockKgVersion] = createSignal(0)
 let mockOpeningContext: "agent" | undefined
 
 vi.mock("@/lib/fetch", () => ({
@@ -75,9 +80,16 @@ vi.mock("@/lib/toast", () => ({
 }))
 
 vi.mock("@/components/modals/Modal", () => ({
-  default: (props: { title: string; children: JSX.Element }) => (
+  default: (props: {
+    title: string
+    children: JSX.Element
+    onRequestClose?: () => void
+  }) => (
     <div>
       <h1>{props.title}</h1>
+      <button type="button" onClick={() => props.onRequestClose?.()}>
+        Dismiss modal
+      </button>
       {props.children}
     </div>
   ),
@@ -90,8 +102,13 @@ vi.mock("@/components/ui/button", () => ({
     disabled?: boolean
     variant?: string
     size?: string
+    type?: "button" | "submit" | "reset"
   }) => (
-    <button onClick={props.onClick} disabled={props.disabled}>
+    <button
+      type={props.type ?? "button"}
+      onClick={props.onClick}
+      disabled={props.disabled}
+    >
       {props.children}
     </button>
   ),
@@ -109,13 +126,32 @@ vi.mock("@/hooks/useModal", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useConfirmationDialog", () => ({
+  useConfirmationDialog: () => ({
+    requestConfirmation: (...args: unknown[]) =>
+      mockRequestConfirmation(...args),
+  }),
+}))
+
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     createThread: mockCreateThread,
     updateThread: mockUpdateThread,
     editingSession: () => mockEditingSession,
     setEditingSession: mockSetEditingSession,
-    setActiveThreadId: mockSetActiveThreadId,
+    activeThreadId: () => mockActiveThreadId,
+    setActiveThreadId: (id: string | null) => {
+      mockActiveThreadId = id
+      mockSetActiveThreadId(id)
+    },
+    registerThreadMetadata: mockRegisterThreadMetadata,
+    unregisterThreadMetadata: (sessionId: string, agentId?: string) => {
+      mockUnregisterThreadMetadata(sessionId, agentId)
+      if (mockActiveThreadId === sessionId) {
+        mockActiveThreadId = null
+      }
+    },
+    sessions: () => [],
   }),
 }))
 
@@ -137,7 +173,18 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphKgID: () => () => mockKgID,
+  useActiveGraphKgID: () => () => {
+    mockKgVersion()
+    return mockKgID
+  },
+}))
+
+vi.mock("@/components/agents/AgentProjectsDialog", () => ({
+  AgentProjectsDialog: (props: { agentId: string; agentName: string }) => (
+    <div data-testid="agent-projects-dialog">
+      {props.agentId}|{props.agentName}
+    </div>
+  ),
 }))
 
 vi.mock("@/components/threads/AgentModelField", () => ({
@@ -151,6 +198,18 @@ vi.mock("@/components/threads/AgentModelField", () => ({
 vi.mock("@/components/agents/AgentPublishSection", () => ({
   AgentPublishSection: (props: { agentId: string }) => (
     <div data-testid="agent-publish-section">{props.agentId}</div>
+  ),
+}))
+
+vi.mock("@/components/agents/AgentEmailSection", () => ({
+  AgentEmailSection: (props: { agentId: string }) => (
+    <div data-testid="agent-email-section">{props.agentId}</div>
+  ),
+}))
+
+vi.mock("@/components/agents/AgentSharingSection", () => ({
+  AgentSharingSection: (props: { agentId: string }) => (
+    <div data-testid="agent-sharing-section">{props.agentId}</div>
   ),
 }))
 
@@ -393,10 +452,12 @@ describe("NewThreadModal", () => {
     mockTrack.mockReset()
     mockFocusMainInput.mockReset()
     mockEditingSession = null
+    mockActiveThreadId = "main"
     mockKgID = ""
     mockOpeningContext = undefined
     mockFetch.mockReset()
     mockToolsEnabled.mockReset()
+    mockRequestConfirmation.mockReset().mockResolvedValue(true)
     vi.mocked(toast.success).mockClear()
     vi.mocked(toast.error).mockClear()
     mockSearchState.search.mockClear()
@@ -471,6 +532,138 @@ describe("NewThreadModal", () => {
     }
   )
 
+  it("saves the renamed chat when pressing Enter in Edit chat (DITTO-2805)", async () => {
+    const closeHandler = vi.fn()
+    mockCreateCloseHandler.mockReturnValueOnce(closeHandler)
+    mockEditingSession = {
+      id: "child-chat",
+      agentId: "main",
+      threadKind: "normal",
+      title: "Original chat title",
+      type: "chat",
+      status: "active",
+      pinned: false,
+      createdAt: "2026-09-16T12:00:00Z",
+      updatedAt: "2026-09-16T12:00:00Z",
+    }
+    mockUpdateThread.mockResolvedValue(undefined)
+    render(() => <NewThreadModal />)
+
+    const input = screen.getByRole("textbox", { name: "Chat name" })
+    // Pressing Enter with no changes does not submit.
+    fireEvent.keyDown(input, { key: "Enter" })
+    flush()
+    await Promise.resolve()
+    expect(mockUpdateThread).not.toHaveBeenCalled()
+
+    // Pressing Enter while IME composing does not submit.
+    fireEvent.input(input, { target: { value: "QA rename 1520" } })
+    flush()
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true })
+    flush()
+    await Promise.resolve()
+    expect(mockUpdateThread).not.toHaveBeenCalled()
+
+    // Pressing Enter submits the renamed title and closes the dialog.
+    fireEvent.keyDown(input, { key: "Enter" })
+    flush()
+    await Promise.resolve()
+    expect(mockUpdateThread).toHaveBeenCalledExactlyOnceWith("child-chat", {
+      title: "QA rename 1520",
+    })
+    expect(closeHandler).toHaveBeenCalledTimes(1)
+  })
+
+  it("saves the renamed agent when pressing Enter in Edit agent, but not from memory search (DITTO-2805)", async () => {
+    mockOpeningContext = "agent"
+    mockEditingSession = {
+      id: "agent-main",
+      agentId: "agent-main",
+      threadKind: "main",
+      title: "Ditto",
+      type: "chat",
+      status: "active",
+      pinned: false,
+      createdAt: "2026-09-16T12:00:00Z",
+      updatedAt: "2026-09-16T12:00:00Z",
+    }
+    mockUpdateThread.mockResolvedValue(undefined)
+    render(() => <NewThreadModal />)
+
+    const nameInput = screen.getByRole("textbox", { name: "Agent name" })
+    fireEvent.input(nameInput, { target: { value: "Ditto Renamed" } })
+    flush()
+
+    // Pressing Enter inside memory search must not save and close the editor.
+    const searchInput = screen.getByPlaceholderText(
+      "Search subjects or memories..."
+    )
+    fireEvent.keyDown(searchInput, { key: "Enter" })
+    flush()
+    await Promise.resolve()
+    expect(mockUpdateThread).not.toHaveBeenCalled()
+
+    // Pressing Enter in the Agent name field submits cleanly.
+    fireEvent.keyDown(nameInput, { key: "Enter" })
+    flush()
+    await Promise.resolve()
+    expect(mockUpdateThread).toHaveBeenCalledWith("agent-main", {
+      title: "Ditto Renamed",
+      allowedTools: [],
+    })
+  })
+
+  it("ignores modal dismissal while a save is in flight so failed saves stay retryable", async () => {
+    const closeHandler = vi.fn()
+    mockCreateCloseHandler.mockReturnValue(closeHandler)
+    mockEditingSession = {
+      id: "child-chat",
+      agentId: "main",
+      threadKind: "normal",
+      title: "Original chat title",
+      type: "chat",
+      status: "active",
+      pinned: false,
+      createdAt: "2026-09-16T12:00:00Z",
+      updatedAt: "2026-09-16T12:00:00Z",
+    }
+    let rejectSave!: (error: Error) => void
+    mockUpdateThread.mockImplementationOnce(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          rejectSave = reject
+        })
+    )
+    render(() => <NewThreadModal />)
+
+    const input = screen.getByRole("textbox", { name: "Chat name" })
+    fireEvent.input(input, { target: { value: "Pending rename" } })
+    flush()
+    fireEvent.keyDown(input, { key: "Enter" })
+    flush()
+
+    // While saving, backdrop/header/Escape dismissal must not close or prompt.
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss modal" }))
+    flush()
+    expect(mockRequestConfirmation).not.toHaveBeenCalled()
+    expect(closeHandler).not.toHaveBeenCalled()
+    expect(mockSetEditingSession).not.toHaveBeenCalled()
+
+    rejectSave(new Error("network error"))
+    await Promise.resolve()
+    await Promise.resolve()
+    flush()
+
+    // Once settled, dismissal asks to discard the unsaved rename and closes on confirm.
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss modal" }))
+    flush()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(mockRequestConfirmation).toHaveBeenCalledTimes(1)
+    expect(closeHandler).toHaveBeenCalledTimes(1)
+    expect(mockSetEditingSession).toHaveBeenCalledWith(null)
+  })
+
   it.each(["main", undefined] as const)(
     "keeps agent settings for a %s main thread",
     async (threadKind) => {
@@ -501,11 +694,15 @@ describe("NewThreadModal", () => {
       expect(
         screen.getByPlaceholderText("Search subjects or memories...")
       ).toBeInTheDocument()
+      fireEvent.input(screen.getByRole("textbox", { name: "Ditto name" }), {
+        target: { value: "Coding agent v2" },
+      })
+      flush()
       fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
       flush()
       await Promise.resolve()
       expect(mockUpdateThread).toHaveBeenCalledWith("agent-main", {
-        title: "Coding agent",
+        title: "Coding agent v2",
         allowedTools: ["search_web"],
       })
     }
@@ -540,6 +737,99 @@ describe("NewThreadModal", () => {
     updatedAt: "2026-09-16T12:00:00Z",
   })
 
+  it("enables Save Changes only for a real edit and requires a name the agent already had (DITTO-3726)", async () => {
+    mockOpeningContext = "agent"
+    mockEditingSession = editableAgent({ description: "Finds papers" })
+    mockUpdateThread.mockResolvedValue(undefined)
+    render(() => <NewThreadModal />)
+    const save = screen.getByRole("button", { name: "Save Changes" })
+    const name = screen.getByRole("textbox", { name: "Agent name" })
+    expect(save).toBeDisabled()
+
+    fireEvent.input(name, { target: { value: "Research team" } })
+    flush()
+    expect(save).not.toBeDisabled()
+
+    // Typing the saved value back, or only padding it, is not an edit.
+    fireEvent.input(name, { target: { value: " Research " } })
+    flush()
+    expect(save).toBeDisabled()
+
+    // Clearing the name is caught inline instead of saving the old name.
+    fireEvent.input(name, { target: { value: "   " } })
+    flush()
+    expect(save).toBeDisabled()
+    expect(name).toHaveAttribute("aria-invalid", "true")
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Give this agent a name."
+    )
+    fireEvent.click(save)
+    flush()
+    await Promise.resolve()
+    expect(mockUpdateThread).not.toHaveBeenCalled()
+
+    fireEvent.input(name, { target: { value: "Research" } })
+    flush()
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(name).not.toHaveAttribute("aria-invalid")
+
+    fireEvent.input(screen.getByRole("textbox", { name: "Description" }), {
+      target: { value: "Finds and summarizes papers" },
+    })
+    flush()
+    expect(save).not.toBeDisabled()
+    fireEvent.click(save)
+    flush()
+    await vi.waitFor(() =>
+      expect(mockUpdateThread).toHaveBeenCalledWith(
+        "research-main",
+        expect.objectContaining({
+          title: "Research",
+          metadata: expect.objectContaining({
+            description: "Finds and summarizes papers",
+          }),
+        })
+      )
+    )
+  })
+
+  it("does not count picking an avatar and then the original back as an edit", () => {
+    mockEditingSession = { ...editableAgent(), agentId: "main" }
+    render(() => <NewThreadModal />)
+    const save = screen.getByRole("button", { name: "Save Changes" })
+    const colors = within(
+      screen.getByRole("radiogroup", { name: "Avatar color" })
+    ).getAllByRole("radio")
+    const original = colors.find(
+      (radio) => radio.getAttribute("aria-checked") === "true"
+    )!
+    const other = colors.find((radio) => radio !== original)!
+    fireEvent.click(other)
+    flush()
+    expect(save).not.toBeDisabled()
+    fireEvent.click(original)
+    flush()
+    expect(save).toBeDisabled()
+  })
+
+  it("lets a still-unnamed chat stay unnamed until the person types one", () => {
+    mockEditingSession = {
+      ...editableAgent(),
+      id: "child-chat",
+      threadKind: "normal",
+      title: "New Thread",
+    }
+    render(() => <NewThreadModal />)
+    const save = screen.getByRole("button", { name: "Save Changes" })
+    const name = screen.getByRole("textbox", { name: "Chat name" })
+    expect(name).toHaveValue("")
+    expect(save).toBeDisabled()
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    fireEvent.input(name, { target: { value: "Latency" } })
+    flush()
+    expect(save).not.toBeDisabled()
+  })
+
   it("shows the agent's model and space only when editing an existing agent", () => {
     mockOpeningContext = "agent"
     mockKgID = "app_1_owner"
@@ -554,6 +844,10 @@ describe("NewThreadModal", () => {
     )
     // Publishing addresses the agent, not its main thread (DITTO-2182).
     expect(screen.getByTestId("agent-publish-section")).toHaveTextContent(
+      "research-agent"
+    )
+    // The per-agent email address also addresses the agent (DITTO-3137).
+    expect(screen.getByTestId("agent-email-section")).toHaveTextContent(
       "research-agent"
     )
     edited.unmount()
@@ -655,11 +949,17 @@ describe("NewThreadModal", () => {
     )
     flush()
     await vi.waitFor(() =>
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    )
+    fireEvent.input(screen.getByRole("textbox", { name: "Description" }), {
+      target: { value: "Edited after retry" },
+    })
+    flush()
+    await vi.waitFor(() =>
       expect(
         screen.getByRole("button", { name: "Save Changes" })
       ).not.toBeDisabled()
     )
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
 
   it("does not replace a missing existing train with a new empty configuration", async () => {
@@ -738,6 +1038,10 @@ describe("NewThreadModal", () => {
       })
     )
     render(() => <NewThreadModal />)
+    fireEvent.input(screen.getByRole("textbox", { name: "Description" }), {
+      target: { value: "Edited before save" },
+    })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
     flush()
     expect(screen.getByRole("textbox", { name: "Ditto name" })).toBeDisabled()
@@ -1166,5 +1470,373 @@ describe("NewThreadModal", () => {
     expect(
       screen.getByRole("button", { name: "Enable Delete Issue" })
     ).toBeInTheDocument()
+  })
+
+  it("exposes Projects and Skills controls when editing an agent or Main Ditto, but not when creating or renaming a child chat", () => {
+    // Creating a new agent: no Projects/Skills buttons yet.
+    mockEditingSession = null
+    render(() => <NewThreadModal />)
+    flush()
+    expect(screen.queryByTestId("edit-agent-projects-button")).toBeNull()
+    expect(screen.queryByTestId("edit-agent-skills-button")).toBeNull()
+
+    // Editing Main Ditto: Projects and Skills are available inside the editor.
+    mockEditingSession = {
+      id: "main",
+      type: "chat",
+      title: "Ditto",
+      status: "active",
+      pinned: false,
+      agentId: "main",
+      threadKind: "main",
+      createdAt: "2026-11-24T00:00:00Z",
+      updatedAt: "2026-11-24T00:00:00Z",
+    }
+    const { unmount } = render(() => <NewThreadModal />)
+    flush()
+    expect(screen.getByTestId("edit-agent-projects-button")).toBeInTheDocument()
+    expect(screen.getByTestId("edit-agent-skills-button")).toBeInTheDocument()
+    unmount()
+
+    // Renaming a child chat: no agent capability controls.
+    mockEditingSession = {
+      id: "child-1",
+      type: "chat",
+      title: "Quick question",
+      status: "active",
+      pinned: false,
+      agentId: "main",
+      threadKind: "normal",
+      createdAt: "2026-11-24T00:00:00Z",
+      updatedAt: "2026-11-24T00:00:00Z",
+    }
+    render(() => <NewThreadModal />)
+    flush()
+    expect(screen.queryByTestId("edit-agent-projects-button")).toBeNull()
+    expect(screen.queryByTestId("edit-agent-skills-button")).toBeNull()
+  })
+
+  it("opens Projects in personal space and closes/hides capability dialogs if the active space changes or mismatches", async () => {
+    mockKgID = ""
+    setMockKgVersion((v) => v + 1)
+    mockEditingSession = {
+      id: "main",
+      type: "chat",
+      title: "Ditto",
+      status: "active",
+      pinned: false,
+      agentId: "main",
+      threadKind: "main",
+      createdAt: "2026-11-24T00:00:00Z",
+      updatedAt: "2026-11-24T00:00:00Z",
+    }
+
+    const { unmount } = render(() => <NewThreadModal />)
+    flush()
+    fireEvent.click(screen.getByTestId("edit-agent-projects-button"))
+    flush()
+    await vi.waitFor(() => {
+      flush()
+      expect(screen.getByTestId("agent-projects-dialog")).toBeInTheDocument()
+    })
+
+    // Switching active space while open unmounts the dialog and hides capability buttons for the stale session.
+    mockKgID = "kg-other"
+    setMockKgVersion((v) => v + 1)
+    flush()
+    expect(screen.queryByTestId("agent-projects-dialog")).toBeNull()
+    expect(screen.queryByTestId("edit-agent-projects-button")).toBeNull()
+    expect(screen.queryByTestId("edit-agent-skills-button")).toBeNull()
+
+    // Switching back to the session's original space restores the buttons without reviving the closed dialog.
+    mockKgID = ""
+    setMockKgVersion((v) => v + 1)
+    flush()
+    expect(screen.getByTestId("edit-agent-projects-button")).toBeInTheDocument()
+    expect(screen.queryByTestId("agent-projects-dialog")).toBeNull()
+    unmount()
+
+    // A session explicitly scoped to a different graph never exposes capability controls.
+    mockKgID = "kg-current"
+    setMockKgVersion((v) => v + 1)
+    mockEditingSession = {
+      ...mockEditingSession,
+      id: "agent-other",
+      agentId: "agent-other",
+      kgID: "kg-stale",
+    }
+    render(() => <NewThreadModal />)
+    flush()
+    expect(screen.queryByTestId("edit-agent-projects-button")).toBeNull()
+    expect(screen.queryByTestId("edit-agent-skills-button")).toBeNull()
+  })
+
+  it("defers tool discovery until Tool permissions is opened when creating a new agent", () => {
+    mockOpeningContext = "agent"
+    render(() => <NewThreadModal />)
+    flush()
+
+    expect(mockToolsEnabled).toHaveBeenCalledWith(false)
+    expect(mockToolsEnabled).not.toHaveBeenCalledWith(true)
+  })
+
+  it("opens optimistically before createThread resolves and reconciles to the server session id", async () => {
+    mockOpeningContext = "agent"
+    let resolveCreate!: (session: Partial<Session>) => void
+    mockCreateThread.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveCreate = resolve
+        })
+    )
+    const closeSpy = vi.fn()
+    mockCreateCloseHandler.mockReturnValue(closeSpy)
+
+    render(() => <NewThreadModal />)
+    fireEvent.input(screen.getByRole("textbox", { name: "Agent name" }), {
+      target: { value: "Speedy" },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Create agent" }))
+    flush()
+
+    // Before the server responds: modal is already closed and an optimistic
+    // agent thread is active.
+    expect(closeSpy).toHaveBeenCalledOnce()
+    expect(mockSetActiveThreadId).toHaveBeenCalledTimes(1)
+    const optimisticId = mockSetActiveThreadId.mock.calls[0]![0] as string
+    expect(optimisticId).toMatch(/^optimistic-agent:/)
+
+    await Promise.resolve()
+    expect(mockFocusMainInput).toHaveBeenCalledOnce()
+
+    // Once the server confirms, reconcile to the authoritative thread id.
+    resolveCreate({ id: "server-agent-1", title: "Speedy" })
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(mockSetActiveThreadId).toHaveBeenLastCalledWith("server-agent-1")
+    expect(toast.success).toHaveBeenCalledWith("Agent created")
+  })
+
+  it("rolls back the optimistic agent and restores the previous thread when creation fails", async () => {
+    mockOpeningContext = "agent"
+    mockActiveThreadId = "existing-thread"
+    let rejectCreate!: (error: Error) => void
+    mockCreateThread.mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          rejectCreate = reject
+        })
+    )
+
+    render(() => <NewThreadModal />)
+    fireEvent.input(screen.getByRole("textbox", { name: "Agent name" }), {
+      target: { value: "Doomed" },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Create agent" }))
+    flush()
+
+    const optimisticId = mockSetActiveThreadId.mock.calls[0]![0] as string
+    expect(optimisticId).toMatch(/^optimistic-agent:/)
+
+    rejectCreate(new Error("boom"))
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(mockSetActiveThreadId).toHaveBeenLastCalledWith("existing-thread")
+    expect(toast.error).toHaveBeenCalledWith("Failed to create agent")
+    expect(toast.success).not.toHaveBeenCalled()
+  })
+
+  it("does not override activeThreadId when the user switches chats before creation settles", async () => {
+    mockOpeningContext = "agent"
+    let resolveCreate!: (session: Partial<Session>) => void
+    mockCreateThread.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveCreate = resolve
+        })
+    )
+
+    render(() => <NewThreadModal />)
+    fireEvent.input(screen.getByRole("textbox", { name: "Agent name" }), {
+      target: { value: "Background" },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Create agent" }))
+    flush()
+
+    // Simulate user navigating to another chat while POST is in flight.
+    mockActiveThreadId = "other-agent-thread"
+
+    resolveCreate({ id: "server-bg-1", title: "Background" })
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(mockSetActiveThreadId).toHaveBeenCalledTimes(1)
+    expect(mockActiveThreadId).toBe("other-agent-thread")
+  })
+
+  it("unregisters optimistic thread metadata when graph scope changes before resolve", async () => {
+    mockOpeningContext = "agent"
+    mockUnregisterThreadMetadata.mockClear()
+    let resolveCreate!: (session: Partial<Session>) => void
+    mockCreateThread.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveCreate = resolve
+        })
+    )
+
+    render(() => <NewThreadModal />)
+    fireEvent.input(screen.getByRole("textbox", { name: "Agent name" }), {
+      target: { value: "CrossGraphSuccess" },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Create agent" }))
+    flush()
+
+    const optSuccessId = mockSetActiveThreadId.mock.calls.at(-1)![0] as string
+    mockKgID = "other-kg"
+    resolveCreate({ id: "server-other-1", title: "CrossGraphSuccess" })
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(mockUnregisterThreadMetadata).toHaveBeenCalledWith(
+      optSuccessId,
+      optSuccessId
+    )
+  })
+
+  it("unregisters optimistic thread metadata when graph scope changes before reject", async () => {
+    mockOpeningContext = "agent"
+    mockUnregisterThreadMetadata.mockClear()
+    let rejectCreate!: (error: Error) => void
+    mockCreateThread.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          rejectCreate = reject
+        })
+    )
+
+    render(() => <NewThreadModal />)
+    fireEvent.input(screen.getByRole("textbox", { name: "Agent name" }), {
+      target: { value: "CrossGraphFail" },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Create agent" }))
+    flush()
+
+    const optFailId = mockSetActiveThreadId.mock.calls.at(-1)![0] as string
+    mockKgID = "other-kg"
+    rejectCreate(new Error("boom"))
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(mockUnregisterThreadMetadata).toHaveBeenCalledWith(
+      optFailId,
+      optFailId
+    )
+  })
+
+  it("closes immediately when clean and confirms before discarding unsaved agent edits (DITTO-4030)", async () => {
+    const closeHandler = vi.fn()
+    mockCreateCloseHandler.mockReturnValue(closeHandler)
+    mockOpeningContext = "agent"
+    mockEditingSession = editableAgent({ description: "Initial description" })
+
+    const first = render(() => <NewThreadModal />)
+
+    // Clean form closes immediately without a discard prompt.
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss modal" }))
+    flush()
+    expect(mockRequestConfirmation).not.toHaveBeenCalled()
+    expect(closeHandler).toHaveBeenCalledTimes(1)
+    expect(mockSetEditingSession).toHaveBeenCalledWith(null)
+    first.unmount()
+
+    closeHandler.mockClear()
+    mockSetEditingSession.mockClear()
+    mockRequestConfirmation.mockReset()
+    let resolveConfirm!: (confirmed: boolean) => void
+    mockRequestConfirmation.mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveConfirm = resolve
+        })
+    )
+
+    render(() => <NewThreadModal />)
+    const description = screen.getByRole("textbox", { name: "Description" })
+    fireEvent.input(description, { target: { value: "escape-test" } })
+    flush()
+
+    // Dirty dismiss opens one discard confirmation; repeated dismiss does not stack.
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss modal" }))
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss modal" }))
+    flush()
+    expect(mockRequestConfirmation).toHaveBeenCalledTimes(1)
+    expect(mockRequestConfirmation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        drawerPriority: true,
+        title: "Discard unsaved changes?",
+        confirmLabel: "Discard changes",
+        cancelLabel: "Keep editing",
+        variant: "destructive",
+      })
+    )
+    expect(closeHandler).not.toHaveBeenCalled()
+
+    // Choosing "Keep editing" keeps the dialog open with edits intact.
+    resolveConfirm(false)
+    await Promise.resolve()
+    await Promise.resolve()
+    flush()
+    expect(closeHandler).not.toHaveBeenCalled()
+    expect(description).toHaveValue("escape-test")
+
+    // Reverting to the saved value makes the form clean again.
+    fireEvent.input(description, { target: { value: "Initial description" } })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss modal" }))
+    flush()
+    expect(mockRequestConfirmation).toHaveBeenCalledTimes(1)
+    expect(closeHandler).toHaveBeenCalledTimes(1)
+  })
+
+  it("prompts before discarding unsubmitted note draft text or closing via Cancel (DITTO-4030)", async () => {
+    const closeHandler = vi.fn()
+    mockCreateCloseHandler.mockReturnValue(closeHandler)
+    mockEditingSession = editableAgent()
+    mockRequestConfirmation
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true)
+
+    render(() => <NewThreadModal />)
+    const noteInput = screen.getByRole("textbox", {
+      name: "Add a note or instruction",
+    })
+    fireEvent.input(noteInput, {
+      target: { value: "Remember quarterly goals" },
+    })
+    flush()
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    flush()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(mockRequestConfirmation).toHaveBeenCalledTimes(1)
+    expect(closeHandler).not.toHaveBeenCalled()
+    expect(noteInput).toHaveValue("Remember quarterly goals")
+
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss modal" }))
+    flush()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(mockRequestConfirmation).toHaveBeenCalledTimes(2)
+    expect(closeHandler).toHaveBeenCalledTimes(1)
+    expect(mockSetEditingSession).toHaveBeenCalledWith(null)
   })
 })

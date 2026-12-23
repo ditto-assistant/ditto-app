@@ -41,6 +41,16 @@ return tools.github.list_pull_requests({})`
     )
   })
 
+  it("lets translated connected titles put the action first", () => {
+    const translated = ((s: string, vars?: Record<string, string>) =>
+      s === "{{app}} · {{action}}"
+        ? [vars?.action, vars?.app].join(" / ")
+        : s) as typeof t
+    expect(toolActionTitle("my_app__sync_files", translated)).toBe(
+      "Sync files / My app"
+    )
+  })
+
   it("says what a connected-app tool does, in plain words", () => {
     expect(toolAction("slack__send_message", t)).toBe("posts to Slack")
     expect(toolAction("slack__slack_chat_post_message", t)).toBe(
@@ -56,6 +66,13 @@ return tools.github.list_pull_requests({})`
     expect(toolActionTitle("googledrive__download_file", t)).toBe(
       "Reads from Google Drive"
     )
+  })
+
+  it("names the action instead of an opaque provider prefix on approval chips", () => {
+    expect(toolActionTitle("t3_code__t3_thread_read", t)).toBe(
+      "T3 Code · T3 thread read"
+    )
+    expect(toolActionTitle("my_app__sync_files", t)).toBe("My app · Sync files")
   })
 
   it("knows which tools send, post or delete", () => {

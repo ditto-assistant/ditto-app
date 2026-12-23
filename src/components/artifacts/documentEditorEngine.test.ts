@@ -368,6 +368,28 @@ describe("document editor engine", () => {
     ).toBe(editor.view.dom)
   })
 
+  it("clears pagination widgets without looping when --doc-paginated is 0", async () => {
+    const editor = mount("Intro\n\nSecond paragraph\n\nThird paragraph")
+    const pagination = editor.state.plugins.find((plugin) =>
+      (plugin as unknown as { key: string }).key.startsWith(
+        "documentPagination"
+      )
+    )
+    expect(pagination).toBeDefined()
+    const paginationKey = (pagination as unknown as { key: string }).key
+    const root = editor.view.dom as HTMLElement
+    root.style.setProperty("--doc-paginated", "0")
+    editor.view.dispatch(
+      editor.state.tr.setMeta(paginationKey, [
+        { pos: 7, fillHeight: 100, gapHeight: 28 },
+      ])
+    )
+    expect(root.querySelector(".doc-page-break")).not.toBeNull()
+    await new Promise((resolve) => window.requestAnimationFrame(resolve))
+    await new Promise((resolve) => window.requestAnimationFrame(resolve))
+    expect(root.querySelector(".doc-page-break")).toBeNull()
+  })
+
   it("recovers headings and links only from an actual rich clipboard paste", () => {
     const editor = mount("Before")
     const markdown =
@@ -448,6 +470,18 @@ describe("document editor engine", () => {
     expect(documentEditorMarkdown(roundtrip(editor))).toContain(
       "ditto://artifact/agent-1/report-1"
     )
+  })
+
+  it("lets Escape bubble out of the editor without preventDefault so viewer shortcuts work", () => {
+    const editor = mount("# Heading\n\nParagraph text")
+    select(editor, "Paragraph")
+    const event = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    })
+    editor.view.dom.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(false)
   })
 
   it("preserves fenced code language, content and fence length", () => {

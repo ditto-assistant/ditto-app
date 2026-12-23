@@ -1,7 +1,7 @@
-import { FLAG_FOLD_THREADS } from "@/api/features"
-import { useFeature } from "@/hooks/useFeatures"
+import { FLAG_AGENT_PANEL_WORKFLOWS, FLAG_FOLD_THREADS } from "@/api/features"
+import { useFeature, useFeaturesAnswer } from "@/hooks/useFeatures"
 import { queryData } from "@/lib/queryData"
-import { localServices, localServiceName } from "@/desktop/local-chat-state"
+import { localServiceName, localServices } from "@/desktop/local-chat-state"
 import { LocalChatRows } from "@/desktop/lazy-local-chats"
 import {
   createEffect,
@@ -22,6 +22,8 @@ import { createStore, reconcile } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { toast } from "@/lib/toast"
 import {
+  Archive,
+  CalendarClock,
   FileText,
   Image as ImageIcon,
   MessageCircle,
@@ -30,6 +32,7 @@ import {
   UserRound,
   X,
 } from "lucide-solid"
+import { AgentPanelWorkflows } from "@/components/workflows/AgentPanelWorkflows"
 import { useShellNavigation } from "./ShellNavigationContext"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import {
@@ -40,11 +43,13 @@ import {
 } from "@/api/connectors"
 import { TelegramAvatar } from "./TelegramAvatar"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
-import { ConnectionListSchema } from "@/api/connectors"
+import { type Connection, ConnectionListSchema } from "@/api/connectors"
 import { dedupeAgents } from "@/api/chatSidebar"
 import type { AgentArtifact } from "@/api/agentArtifacts"
-import { isMCPSession, SessionSchema } from "@/api/sessions"
+import { isMCPSession, type Session, SessionSchema } from "@/api/sessions"
 import { AppMark, BrandIcon } from "@/components/shell/Brand"
+import AgentAvatar from "@/components/shell/AgentAvatar"
+import type { ChatAgent } from "@/api/chatAgents"
 import { useAgentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
 import { useMediaViewer } from "@/hooks/useImageViewer"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
@@ -53,6 +58,8 @@ import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { ThreadTitle } from "./ThreadTitle"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useThinkingLabel } from "@/hooks/useThinkingAgentName"
+import { useTelegramLabels } from "@/hooks/useTelegramLabels"
+import { telegramContact } from "@/lib/telegramContact"
 import { useAuth } from "@/hooks/useAuth"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads, useThreadSearch } from "@/hooks/useThreads"
@@ -108,7 +115,7 @@ import {
 import type { JSX } from "@solidjs/web"
 import { useShellChrome } from "@/components/onboarding/conversationalOnboardingState"
 
-type ContactTab = "chats" | "files" | "images"
+type ContactTab = "chats" | "files" | "images" | "workflows"
 
 const CONTACT_TABS: ReadonlyArray<{
   id: ContactTab
@@ -118,7 +125,18 @@ const CONTACT_TABS: ReadonlyArray<{
   { id: "chats", label: "Chats", icon: MessageCircle },
   { id: "files", label: "Files", icon: FileText },
   { id: "images", label: "Images", icon: ImageIcon },
+  { id: "workflows", label: "Workflows", icon: CalendarClock },
 ]
+
+const isWorkflowAgentContact = (contact: ChatContact | undefined): boolean =>
+  Boolean(
+    contact &&
+    (contact.kind === "ditto" || contact.kind === "agent") &&
+    (contact.agentId || contact.resourceAgentId)
+  )
+
+const workflowAgentIdForContact = (contact: ChatContact): string =>
+  (contact.agentId || contact.resourceAgentId || "").trim()
 
 /** Only meaningful context belongs under a chat title; dates stay out of navigation. */
 const conversationSubtitle = (conversation: ChatContactConversation): string =>
@@ -160,6 +178,8 @@ export default function ChatContactsSidebar(props: {
   const t = useT()
   // One chat per agent under `fold_threads` (DITTO-2110): no "New chat".
   const threadsFolded = useFeature(FLAG_FOLD_THREADS)
+  const agentPanelWorkflowsEnabled = useFeature(FLAG_AGENT_PANEL_WORKFLOWS)
+  const featuresAnswer = useFeaturesAnswer()
   // Configure opens the agent's settings, which wait for setup to finish
   // (DITTO-2778), like every other way into Settings.
   const chrome = useShellChrome()
@@ -288,6 +308,14 @@ export default function ChatContactsSidebar(props: {
         sessions()
       ).agents
   )
+  const agentsById = createMemo(
+    () => new Map(displayAgents().map((agent) => [agent.id, agent]))
+  )
+  /** The agent a Ditto agent contact IS, so its mark is that agent's avatar. */
+  const agentFor = (contact: ChatContact): ChatAgent | undefined =>
+    contact.kind === "agent"
+      ? agentsById().get(contact.agentId || contact.resourceAgentId || "")
+      : undefined
   const modelContacts = createMemo(() => {
     const original = buildChatContacts(
       displaySessions(),
@@ -792,7 +820,9 @@ export default function ChatContactsSidebar(props: {
       }
       registerThreadMetadata(session)
       setEditingSession(agentName ? { ...session, title: agentName } : session)
-      modal.createOpenHandler(ModalId.newThread)()
+      // "agent" gives the editor the agent wording (Edit agent, Agent name)
+      // used by New agent and the sidebar's Edit agent.
+      modal.createOpenHandler(ModalId.newThread, undefined, "agent")()
       props.onNavigate?.()
     } catch {
       if (isCurrent()) {
@@ -909,6 +939,7 @@ export default function ChatContactsSidebar(props: {
       >
         <ContactMark
           contact={profileProps.contact}
+          agent={agentFor(profileProps.contact)}
           large={!props.embeddedDetails}
           compact={props.embeddedDetails}
         />
@@ -986,7 +1017,7 @@ export default function ChatContactsSidebar(props: {
           <For each={linkedContacts(profileProps.contact)}>
             {(agent) => (
               <button type="button" onClick={() => openContact(agent)}>
-                <ContactMark contact={agent} />
+                <ContactMark contact={agent} agent={agentFor(agent)} />
                 <span>{agent.name}</span>
                 <BrandIcon name="forward" />
               </button>
@@ -1050,6 +1081,7 @@ export default function ChatContactsSidebar(props: {
           }
         >
           <ScopedChatsPanel
+            connections={connections()}
             contact={resourceProps.contact}
             onNewScopedChat={startScopedChat}
             prominentEmptyState={props.detailsPresentation === "surface"}
@@ -1083,15 +1115,75 @@ export default function ChatContactsSidebar(props: {
           activeThreadId={activeThreadId()}
         />
       </Match>
+      <Match
+        when={
+          resourceProps.tab === "workflows" &&
+          agentPanelWorkflowsEnabled() &&
+          isWorkflowAgentContact(resourceProps.contact)
+        }
+      >
+        <AgentPanelWorkflows
+          agentId={workflowAgentIdForContact(resourceProps.contact)}
+          isMain={resourceProps.contact.kind === "ditto"}
+          onNavigate={props.onNavigate}
+        />
+      </Match>
     </Switch>
   )
+  const visibleContactTabs = (contact: ChatContact) =>
+    CONTACT_TABS.filter(
+      (tab) =>
+        tab.id !== "workflows" ||
+        (agentPanelWorkflowsEnabled() && isWorkflowAgentContact(contact))
+    )
+  const activeTabForContact = (contact: ChatContact): ContactTab => {
+    const current = selectedTab()
+    return visibleContactTabs(contact).some((tab) => tab.id === current)
+      ? current
+      : "chats"
+  }
+  const embeddedResourceTabs = (contact: ChatContact) => {
+    const base = CONTACT_TABS.filter(
+      (tab) => tab.id === "files" || tab.id === "images"
+    )
+    if (agentPanelWorkflowsEnabled() && isWorkflowAgentContact(contact)) {
+      const workflowsTab = CONTACT_TABS.find((tab) => tab.id === "workflows")!
+      return [workflowsTab, ...base]
+    }
+    return base
+  }
   const embeddedResourceLabel = (tab: ContactTab): string => {
+    if (tab === "workflows") return t(msg("Workflows"))
     if (tab === "images") return t(msg("Images"))
     return selectedContact()?.kind === "ditto" ||
       selectedContact()?.kind === "agent"
       ? t(msg("Assistant files"))
       : t(msg("Connection files"))
   }
+  createEffect(
+    () => ({
+      tab: selectedTab(),
+      answer: featuresAnswer(),
+      enabled: agentPanelWorkflowsEnabled(),
+      contactId: selectedContactId(),
+      contact: selectedContact(),
+    }),
+    ({ tab, answer, enabled, contactId, contact }) => {
+      if (tab !== "workflows") return
+      if (!contact) {
+        if (!contactId) setSelectedTab("chats")
+        return
+      }
+      if (!isWorkflowAgentContact(contact)) {
+        setSelectedTab("chats")
+        return
+      }
+      if (answer === "waiting") return
+      if (!enabled) {
+        setSelectedTab("chats")
+      }
+    }
+  )
   return (
     <section
       class={[
@@ -1117,7 +1209,7 @@ export default function ChatContactsSidebar(props: {
             <Show when={selectedContact()}>
               {(contact) => (
                 <div>
-                  <For each={CONTACT_TABS.filter((tab) => tab.id !== "chats")}>
+                  <For each={embeddedResourceTabs(contact())}>
                     {(tab) => (
                       <ContactResourceDisclosure
                         label={embeddedResourceLabel(tab.id)}
@@ -1357,7 +1449,10 @@ export default function ChatContactsSidebar(props: {
                                   }
                                 }}
                               >
-                                <ContactMark contact={contact} />
+                                <ContactMark
+                                  contact={contact}
+                                  agent={agentFor(contact)}
+                                />
                                 <span class="chat-contact-row__copy">
                                   <strong>{contact.name}</strong>
                                   <Show
@@ -1477,6 +1572,7 @@ export default function ChatContactsSidebar(props: {
                                         }
                                       >
                                         <ScopedChatsPanel
+                                          connections={connections()}
                                           compact
                                           contact={contact}
                                           search={
@@ -1597,7 +1693,7 @@ export default function ChatContactsSidebar(props: {
                 role="tablist"
                 aria-label={`${contact().name} resources`}
               >
-                <For each={CONTACT_TABS}>
+                <For each={visibleContactTabs(contact())}>
                   {(tab) => (
                     <button
                       type="button"
@@ -1605,29 +1701,36 @@ export default function ChatContactsSidebar(props: {
                       id={`${instanceId}-v2-chat-contact-tab-${tab.id}`}
                       aria-controls={`${instanceId}-v2-chat-contact-panel-${tab.id}`}
                       aria-selected={
-                        selectedTab() === tab.id ? "true" : "false"
+                        activeTabForContact(contact()) === tab.id
+                          ? "true"
+                          : "false"
                       }
-                      tabindex={selectedTab() === tab.id ? 0 : -1}
-                      class={{ "is-active": selectedTab() === tab.id }}
+                      tabindex={
+                        activeTabForContact(contact()) === tab.id ? 0 : -1
+                      }
+                      class={{
+                        "is-active": activeTabForContact(contact()) === tab.id,
+                      }}
                       onClick={() => setSelectedTab(tab.id)}
                       onKeyDown={(event) => {
-                        const index = CONTACT_TABS.findIndex(
+                        const available = visibleContactTabs(contact())
+                        const index = available.findIndex(
                           (item) => item.id === tab.id
                         )
                         const next =
                           event.key === "ArrowRight"
-                            ? (index + 1) % CONTACT_TABS.length
+                            ? (index + 1) % available.length
                             : event.key === "ArrowLeft"
-                              ? (index + CONTACT_TABS.length - 1) %
-                                CONTACT_TABS.length
+                              ? (index + available.length - 1) %
+                                available.length
                               : event.key === "Home"
                                 ? 0
                                 : event.key === "End"
-                                  ? CONTACT_TABS.length - 1
+                                  ? available.length - 1
                                   : null
                         if (next === null) return
                         event.preventDefault()
-                        setSelectedTab(CONTACT_TABS[next].id)
+                        setSelectedTab(available[next].id)
                         const tabs =
                           event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(
                             '[role="tab"]'
@@ -1643,12 +1746,15 @@ export default function ChatContactsSidebar(props: {
               </div>
 
               <section
-                id={`${instanceId}-v2-chat-contact-panel-${selectedTab()}`}
+                id={`${instanceId}-v2-chat-contact-panel-${activeTabForContact(contact())}`}
                 class="chat-contact-panel"
                 role="tabpanel"
-                aria-labelledby={`${instanceId}-v2-chat-contact-tab-${selectedTab()}`}
+                aria-labelledby={`${instanceId}-v2-chat-contact-tab-${activeTabForContact(contact())}`}
               >
-                <ContactResources contact={contact()} tab={selectedTab()} />
+                <ContactResources
+                  contact={contact()}
+                  tab={activeTabForContact(contact())}
+                />
               </section>
             </div>
           )}
@@ -1723,6 +1829,7 @@ function contactConnectionLabels(contact: ChatContact): string[] {
 }
 
 function ScopedChatsPanel(props: {
+  connections: readonly Connection[]
   onNewScopedChat?: (contact: ChatContact) => void
   prominentEmptyState?: boolean
   /** Mount only for expanded groups; share the same bounded cache as details. */
@@ -1735,8 +1842,22 @@ function ScopedChatsPanel(props: {
   onOpen: (id: string | null) => void
 }) {
   const { registerThreadMetadata } = useThreads()
+  const { user } = useAuth()
+  const labels = useTelegramLabels()
   const [localSearch, setLocalSearch] = createSignal("")
+  const [archivedOpen, setArchivedOpen] = createSignal(false)
+  createEffect(
+    () => props.contact.id,
+    () => {
+      setArchivedOpen(false)
+    }
+  )
   const search = () => props.search?.() ?? localSearch()
+  const showArchivedDisclosure = () =>
+    !props.compact &&
+    props.contact.kind === "app" &&
+    !!props.contact.provider &&
+    props.contact.provider !== "imessage"
   const lane = useAppScopedThreads({
     provider: () =>
       props.contact.kind === "app" ? (props.contact.provider ?? "") : "",
@@ -1746,6 +1867,19 @@ function ScopedChatsPanel(props: {
     search,
     enabled: () => props.contact.provider !== "imessage",
   })
+  const toScopedConversation = (session: Session): ChatContactConversation => ({
+    session,
+    id: session.id === "main" ? null : session.id,
+    title:
+      session.threadKind === "main" && props.contact.agentId
+        ? "Main chat"
+        : session.title || "Untitled chat",
+    status: session.status,
+    updatedAt: session.lastActivityAt || session.updatedAt,
+    threadId: session.metadata?.threadId,
+    detail: isMCPSession(session) ? "MCP session" : undefined,
+  })
+
   const searching = () => search().trim().length > 0
 
   const conversations = createMemo((): ChatContactConversation[] => {
@@ -1761,26 +1895,34 @@ function ScopedChatsPanel(props: {
       (props.compact || lane.isPending() || lane.isError())
     )
       return props.contact.conversations
-    return rows.map((session) => ({
-      session,
-      id: session.id === "main" ? null : session.id,
-      title:
-        session.threadKind === "main" && props.contact.agentId
-          ? "Main chat"
-          : session.title || "Untitled chat",
-      status: session.status,
-      updatedAt: session.lastActivityAt || session.updatedAt,
-      threadId: session.metadata?.threadId,
-      detail: isMCPSession(session) ? "MCP session" : undefined,
-    }))
+    return rows.map(toScopedConversation)
   })
 
-  const chatConversations = createMemo(() =>
-    conversations().filter(
+  const chatConversations = createMemo(() => {
+    const rows = conversations().filter(
       (conversation) =>
         !conversation.session || !isMCPSession(conversation.session)
     )
-  )
+    if (props.contact.provider !== "telegram") return rows
+    const labelled: ChatContactConversation[] = []
+    const other: ChatContactConversation[] = []
+    for (const row of rows) {
+      const contact =
+        row.session &&
+        telegramContact(user()?.uid, row.session, props.connections)
+      if (!contact) {
+        other.push(row)
+        continue
+      }
+      const identity = contact.account + " · " + contact.peer
+      if (labels.has(contact)) {
+        labelled.push({ ...row, detail: "AI agent · " + identity })
+      } else {
+        other.push({ ...row, detail: identity })
+      }
+    }
+    return [...labelled, ...other]
+  })
   const mcpConversations = createMemo(() =>
     conversations().filter(
       (conversation) =>
@@ -1913,6 +2055,144 @@ function ScopedChatsPanel(props: {
         fetchNext={() => void lane.fetchNextPage()}
         label={`${props.contact.name} chats`}
         maxAutoPages={props.compact ? 0 : undefined}
+      />
+
+      <Show when={showArchivedDisclosure()}>
+        <details
+          class="contact-resource-disclosure chat-contact-archived"
+          open={archivedOpen()}
+          onToggle={(event) => setArchivedOpen(event.currentTarget.open)}
+        >
+          <summary>
+            <span class="chat-contact-archived__label">
+              <Archive size={14} aria-hidden="true" />
+              <span>Archived</span>
+            </span>
+          </summary>
+          <Show when={archivedOpen()}>
+            <ArchivedScopedChats
+              contact={props.contact}
+              search={search}
+              activeThreadId={props.activeThreadId}
+              isStreaming={props.isStreaming}
+              toScopedConversation={toScopedConversation}
+              onOpen={props.onOpen}
+            />
+          </Show>
+        </details>
+      </Show>
+    </div>
+  )
+}
+
+function ArchivedScopedChats(props: {
+  contact: ChatContact
+  search: () => string
+  activeThreadId: string | null
+  isStreaming: (conversation: { id: string | null }) => boolean
+  toScopedConversation: (session: Session) => ChatContactConversation
+  onOpen: (id: string | null) => void
+}) {
+  const { registerThreadMetadata } = useThreads()
+  const archivedLane = useAppScopedThreads({
+    provider: () =>
+      props.contact.kind === "app" ? (props.contact.provider ?? "") : "",
+    status: () => "archived",
+    search: props.search,
+  })
+  const archivedConversations = createMemo((): ChatContactConversation[] =>
+    archivedLane.sessions().map(props.toScopedConversation)
+  )
+  const archivedChatConversations = createMemo(() =>
+    archivedConversations().filter(
+      (conversation) =>
+        !conversation.session || !isMCPSession(conversation.session)
+    )
+  )
+  const archivedMcpConversations = createMemo(() =>
+    archivedConversations().filter(
+      (conversation) =>
+        !!conversation.session && isMCPSession(conversation.session)
+    )
+  )
+  const searching = () => props.search().trim().length > 0
+
+  return (
+    <div class="chat-contact-archived__body">
+      <Show
+        when={archivedLane.isFetching() && archivedConversations().length === 0}
+      >
+        <div class="chat-contacts__state" role="status">
+          Loading archived {props.contact.name} chats…
+        </div>
+      </Show>
+      <Show when={archivedLane.isError()}>
+        <div class="chat-contacts__state" role="status">
+          Archived chats could not be loaded.{" "}
+          <button
+            type="button"
+            class="min-h-11 underline"
+            onClick={() => void archivedLane.refetch()}
+          >
+            Retry
+          </button>
+        </div>
+      </Show>
+      <Show
+        when={
+          archivedConversations().length === 0 &&
+          !archivedLane.isFetching() &&
+          !archivedLane.isError() &&
+          !archivedLane.isPending()
+        }
+      >
+        <div class="chat-contacts__state">
+          {searching()
+            ? `No archived chats in ${props.contact.name} match "${props.search().trim()}".`
+            : `No archived chats in ${props.contact.name}.`}
+        </div>
+      </Show>
+      <Show when={archivedChatConversations().length > 0}>
+        <ConversationList
+          conversations={archivedChatConversations()}
+          activeThreadId={props.activeThreadId}
+          isStreaming={props.isStreaming}
+          onOpen={(id) => {
+            const session = archivedLane
+              .sessions()
+              .find((session) => session.id === (id ?? "main"))
+            if (session) registerThreadMetadata(session)
+            props.onOpen(id)
+          }}
+        />
+      </Show>
+      <Show when={archivedMcpConversations().length > 0}>
+        <section
+          class="chat-contact-section"
+          aria-label="Archived MCP sessions"
+        >
+          <p class="chat-contact-panel__eyebrow">MCP sessions</p>
+          <ConversationList
+            conversations={archivedMcpConversations()}
+            activeThreadId={props.activeThreadId}
+            isStreaming={props.isStreaming}
+            onOpen={(id) => {
+              const session = archivedLane
+                .sessions()
+                .find((session) => session.id === (id ?? "main"))
+              if (session) registerThreadMetadata(session)
+              props.onOpen(id)
+            }}
+          />
+        </section>
+      </Show>
+      <InfiniteListSentinel
+        class="chat-contacts__sentinel"
+        hasMore={archivedLane.hasNextPage}
+        isFetching={archivedLane.isFetching}
+        isError={archivedLane.isError}
+        fetchNext={() => void archivedLane.fetchNextPage()}
+        label={`Archived ${props.contact.name} chats`}
       />
     </div>
   )
@@ -2335,6 +2615,11 @@ export function ConnectorChatImage(props: {
 
 function ContactMark(props: {
   contact: ChatContact
+  /**
+   * The Ditto agent this contact is. When known, its mark is the agent's own
+   * avatar (the face the header and agent list show), not the app mark.
+   */
+  agent?: ChatAgent
   large?: boolean
   compact?: boolean
 }) {
@@ -2354,6 +2639,14 @@ function ContactMark(props: {
             decorative
             size={props.large ? 32 : props.compact ? 28 : 22}
           />
+        </Match>
+        <Match when={props.contact.kind === "agent" && props.agent}>
+          {(agent) => (
+            <AgentAvatar
+              agent={agent()}
+              size={props.large ? 36 : props.compact ? 32 : 24}
+            />
+          )}
         </Match>
         <Match
           when={

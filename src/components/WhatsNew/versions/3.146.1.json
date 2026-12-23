@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Get straight to your chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open Ditto directly into Main chat",
+          "description": "Ditto now opens Main chat directly instead of showing the separate Home dashboard. Your prompt stays ready while the conversation loads, and a recent chat snapshot can appear immediately while fresh data loads."
+        }
+      ]
+    }
+  ]
+}

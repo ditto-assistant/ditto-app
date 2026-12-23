@@ -3,13 +3,20 @@ import { toast } from "@/lib/toast"
 import {
   applyAutomationAction,
   type Automation,
+  type AutomationEventTrigger,
+  AutomationEventTriggersResponseSchema,
   type AutomationRun,
   AutomationRunDetailSchema,
   AutomationRunsResponseSchema,
+  AutomationSchema,
   AutomationToolsResponseSchema,
   type AutomationWriteSpec,
   createAutomation,
+  createAutomationEventTrigger,
+  type CreateAutomationEventTriggerRequest,
   deleteAutomation,
+  deleteAutomationEventTrigger,
+  EventTriggerDeliveriesResponseSchema,
   getAutomationByKey,
   listAutomations,
   pauseAutomation,
@@ -17,15 +24,24 @@ import {
   rejectAutomationAction,
   resumeAutomation,
   runAutomationNow,
+  testAutomationEventTrigger,
+  type TestEventTriggerResponse,
   updateAutomation,
 } from "@/api/automations"
 import { formatCron } from "@/components/automations/cronFormat"
+import {
+  formatPasskeyError,
+  isPasskeyGuidanceError,
+  resolveApprovalWithPasskeyRetry,
+} from "@/api/passkeys"
 import { track } from "@/lib/analytics"
 import { notifyError } from "@/lib/errors"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import { retryUnlessGone } from "@/lib/retryUnlessGone"
+import { isTerminalPollError } from "@/types/errors"
 
 const RUNNING_RUN_STATUSES = new Set([
   "pending",
@@ -67,7 +83,8 @@ export function useAutomationsList(opts: { enabled?: () => boolean } = {}) {
       enabled: graph.ready && !!userId && (opts.enabled?.() ?? true),
       // Serve cached data instantly on (re)navigation; refresh in the background.
       staleTime: 15_000,
-      refetchInterval: 30_000,
+      refetchInterval: (q) =>
+        isTerminalPollError(q.state.error) ? false : 30_000,
       refetchOnWindowFocus: false,
     }
   })
@@ -92,7 +109,9 @@ export function useMainAutomationsList() {
       queryFn: async () => unwrap(await listAutomations(userId as string)),
       enabled: !!userId,
       staleTime: 15_000,
-      refetchInterval: inMain ? false : 30_000,
+      refetchInterval: inMain
+        ? false
+        : (q) => (isTerminalPollError(q.state.error) ? false : 30_000),
       refetchOnWindowFocus: false,
     }
   })
@@ -104,12 +123,31 @@ export function useMainAutomationsList() {
  * tool as a checkbox instead of free-text. Cached aggressively (the catalog
  * changes only when the user connects/disconnects an integration).
  */
-export function useAutomationTools() {
+export function useAutomationTools(enabled: () => boolean = () => true) {
   return useDittoQuery({
     queryKey: ["automation-tools"],
+    enabled,
     url: (userId) => `/api/v2/users/${userId}/automation-tools`,
     schema: AutomationToolsResponseSchema,
     staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+  })
+}
+
+/**
+ * One automation by id, for a link to one the active list doesn't hold. Its key
+ * sits under ["automations"], so every mutation that refreshes the lists
+ * refreshes it too.
+ */
+export function useAutomation(automationId: () => string | undefined) {
+  return useDittoQuery({
+    queryKey: () => ["automations", "one", automationId() ?? ""],
+    url: (userId) =>
+      `/api/v2/users/${userId}/automations/${encodeURIComponent(automationId() ?? "")}`,
+    schema: AutomationSchema,
+    enabled: () => !!automationId(),
+    retry: retryUnlessGone,
+    staleTime: 15_000,
     refetchOnWindowFocus: false,
   })
 }
@@ -142,6 +180,7 @@ export function useAutomationRunDetail(runId: () => string | undefined) {
     url: (userId) => `/api/v2/users/${userId}/automation-runs/${runId()}`,
     schema: AutomationRunDetailSchema,
     enabled: () => !!runId(),
+    retry: retryUnlessGone,
     refetchInterval: (q) => {
       const status = q.state.data?.run.status
       if (!status || !RUNNING_RUN_STATUSES.has(status)) return false
@@ -212,13 +251,15 @@ export function useCreateAutomation(
       // Say WHICH schedule: a template can carry one ("every Monday") the
       // person never set themselves.
       const when =
-        a.triggerType === "once"
-          ? a.runAt
-            ? t(msg("Runs once at {{time}}"), {
-                time: new Date(a.runAt).toLocaleString(),
-              })
-            : ""
-          : formatCron(a.cronExpr, a.timezone)
+        a.triggerType === "event"
+          ? t(msg("Runs when an event arrives"))
+          : a.triggerType === "once"
+            ? a.runAt
+              ? t(msg("Runs once at {{time}}"), {
+                  time: new Date(a.runAt).toLocaleString(),
+                })
+              : ""
+            : formatCron(a.cronExpr, a.timezone)
       toast.success(t(msg("Workflow scheduled")), {
         description: when || undefined,
       })
@@ -360,12 +401,18 @@ export function useResolveAutomationAction() {
     Error,
     { actionId: string; apply: boolean; runId?: string }
   >(() => ({
-    mutationFn: async ({ actionId, apply }) =>
-      unwrap(
-        await (apply
-          ? applyAutomationAction(user()!.uid, actionId)
-          : rejectAutomationAction(user()!.uid, actionId))
-      ),
+    mutationFn: async ({ actionId, apply }) => {
+      if (!apply) {
+        return unwrap(await rejectAutomationAction(user()!.uid, actionId))
+      }
+      return unwrap(
+        await resolveApprovalWithPasskeyRetry(actionId, (passkeyProof) =>
+          passkeyProof
+            ? applyAutomationAction(user()!.uid, actionId, { passkeyProof })
+            : applyAutomationAction(user()!.uid, actionId)
+        )
+      )
+    },
     onSuccess: (action, vars) => {
       track("automations", {
         action: vars.apply ? "apply_action" : "reject_action",
@@ -388,6 +435,10 @@ export function useResolveAutomationAction() {
       )
     },
     onError: (e, vars) => {
+      if (vars.apply && isPasskeyGuidanceError(e)) {
+        toast.error(formatPasskeyError(e, t).message)
+        return
+      }
       notifyError(e, t, {
         operation: vars.apply
           ? t(msg("Couldn't apply this action"))
@@ -405,5 +456,141 @@ export function useResolveAutomationAction() {
       // Refresh the list so pendingActionsCount reflects the resolution.
       queryClient.invalidateQueries({ queryKey: ["automations"] })
     },
+  }))
+}
+
+/** List event/webhook triggers bound to an event-triggered automation. */
+export function useAutomationEventTriggers(
+  automationId: () => string | undefined,
+  enabled?: () => boolean
+) {
+  return useDittoQuery({
+    queryKey: () => ["automation-event-triggers", automationId() ?? ""],
+    url: (userId) =>
+      `/api/v2/users/${encodeURIComponent(userId)}/automations/${encodeURIComponent(automationId() ?? "")}/event-triggers`,
+    schema: AutomationEventTriggersResponseSchema,
+    enabled: () => !!automationId() && (enabled ? enabled() : true),
+    staleTime: 15_000,
+    refetchOnWindowFocus: false,
+  })
+}
+
+/** Recent delivery receipts for one event trigger. */
+export function useAutomationEventDeliveries(
+  automationId: () => string | undefined,
+  triggerId: () => string | undefined,
+  enabled?: () => boolean
+) {
+  return useDittoQuery({
+    queryKey: () => [
+      "automation-event-deliveries",
+      automationId() ?? "",
+      triggerId() ?? "",
+    ],
+    url: (userId) =>
+      `/api/v2/users/${encodeURIComponent(userId)}/automations/${encodeURIComponent(automationId() ?? "")}/event-triggers/${encodeURIComponent(triggerId() ?? "")}/deliveries?limit=20`,
+    schema: EventTriggerDeliveriesResponseSchema,
+    enabled: () =>
+      !!automationId() && !!triggerId() && (enabled ? enabled() : true),
+    staleTime: 5_000,
+    refetchOnWindowFocus: false,
+  })
+}
+
+export function useCreateAutomationEventTrigger(automationId: () => string) {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const t = useT()
+  return useMutation<
+    AutomationEventTrigger,
+    Error,
+    CreateAutomationEventTriggerRequest
+  >(() => ({
+    mutationFn: async (body) =>
+      unwrap(
+        await createAutomationEventTrigger(user()!.uid, automationId(), body)
+      ),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: ["automation-event-triggers", automationId()],
+      })
+      toast.success(t(msg("Event trigger created")))
+    },
+    onError: (e) =>
+      notifyError(e, t, {
+        operation: t(msg("Couldn't create event trigger")),
+        where: "Workflows › event triggers",
+      }),
+  }))
+}
+
+export function useDeleteAutomationEventTrigger(automationId: () => string) {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const t = useT()
+  return useMutation<unknown, Error, string>(() => ({
+    mutationFn: async (triggerId) =>
+      unwrap(
+        await deleteAutomationEventTrigger(
+          user()!.uid,
+          automationId(),
+          triggerId
+        )
+      ),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: ["automation-event-triggers", automationId()],
+      })
+      toast.success(t(msg("Event trigger revoked")))
+    },
+    onError: (e) =>
+      notifyError(e, t, {
+        operation: t(msg("Couldn't revoke event trigger")),
+        where: "Workflows › event triggers",
+      }),
+  }))
+}
+
+export function useTestAutomationEventTrigger(automationId: () => string) {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const t = useT()
+  return useMutation<
+    TestEventTriggerResponse,
+    Error,
+    { triggerId: string; payload?: Record<string, unknown> }
+  >(() => ({
+    mutationFn: async ({ triggerId, payload }) =>
+      unwrap(
+        await testAutomationEventTrigger(
+          user()!.uid,
+          automationId(),
+          triggerId,
+          payload
+        )
+      ),
+    onSuccess: (res, vars) => {
+      queryClient.invalidateQueries({
+        queryKey: [
+          "automation-event-deliveries",
+          automationId(),
+          vars.triggerId,
+        ],
+      })
+      queryClient.invalidateQueries({
+        queryKey: ["automation-runs", automationId()],
+      })
+      queryClient.invalidateQueries({ queryKey: ["automations"] })
+      toast.success(
+        res.outcome === "skipped_overlap"
+          ? t(msg("Test delivery recorded (skipped while a run is active)"))
+          : t(msg("Test event admitted"))
+      )
+    },
+    onError: (e) =>
+      notifyError(e, t, {
+        operation: t(msg("Couldn't send test event")),
+        where: "Workflows › event triggers",
+      }),
   }))
 }

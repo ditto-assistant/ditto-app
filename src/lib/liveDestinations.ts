@@ -61,7 +61,10 @@ type TabCopy = { label: string; description: string; aliases: string[] }
  * typecheck. `dev` is staff-only and `friends`/`archived` are surfaces.
  */
 const TAB_DESTINATIONS: Record<
-  Exclude<SettingsSurfaceTab, "friends" | "archived" | "dev">,
+  Exclude<
+    SettingsSurfaceTab,
+    "friends" | "archived" | "dev" | "local-computer"
+  >,
   TabCopy
 > = {
   general: {
@@ -120,6 +123,31 @@ const TAB_DESTINATIONS: Record<
     description: "Export or back up your Ditto data.",
     aliases: ["export", "backup", "download my data", "passport"],
   },
+  "security-keys": {
+    label: "Security keys and passkeys",
+    description:
+      "Hardware security key passthrough for the cloud browser and passkeys for purchase approvals.",
+    aliases: [
+      "security keys",
+      "hardware security keys",
+      "yubikey",
+      "passkeys",
+      "passkey",
+      "fido2",
+    ],
+  },
+  approvals: {
+    label: "Standing approvals",
+    description:
+      "Review and revoke actions you chose to always approve for specific targets.",
+    aliases: [
+      "approvals",
+      "always approve",
+      "always allow",
+      "standing approvals",
+      "revoke approval",
+    ],
+  },
   danger: {
     label: "Privacy and account controls",
     description: "Privacy, data consent, sign out and account deletion.",
@@ -156,6 +184,12 @@ const TAB_DESTINATIONS: Record<
       "groups",
       "graphs",
     ],
+  },
+  "email-sequences": {
+    label: "Email sequences",
+    description:
+      "Cold email outreach from your own Google inboxes, with an approval queue.",
+    aliases: ["cold email", "outreach", "email outreach", "sequences"],
   },
   workflows: {
     label: "Workflows",
@@ -209,15 +243,21 @@ const TAB_DESTINATIONS: Record<
     ],
   },
   "ditto-code": {
-    label: "Ditto Code settings",
+    label: "Ditto Code defaults",
+    description: "Default coding harness and model for Ditto Code runs.",
+    aliases: ["code settings", "coding model", "coding harness", "ditto code"],
+  },
+  teleport: {
+    label: "Teleport",
     description:
-      "Ditto Code's harness and model, and Teleport for moving sessions between devices.",
+      "Move coding sessions and repositories between your machines and Ditto Cloud.",
     aliases: [
-      "code settings",
-      "github",
-      "repositories",
       "teleport",
       "capsules",
+      "offload",
+      "cloud session",
+      "github",
+      "repositories",
     ],
   },
   storage: {
@@ -240,7 +280,13 @@ const TAB_DESTINATIONS: Record<
 function tabDestinations(): LiveDestination[] {
   const destinations: LiveDestination[] = []
   for (const tab of SETTINGS_TABS) {
-    if (tab === "dev" || tab === "friends" || tab === "archived") continue
+    if (
+      tab === "dev" ||
+      tab === "friends" ||
+      tab === "archived" ||
+      tab === "local-computer"
+    )
+      continue
     // Keys are a wire contract, so the former Customize pages keep their
     // `ai.` / `connections.` keys although every page is in Settings now
     // (DITTO-2472).
@@ -350,7 +396,7 @@ const SURFACE_DESTINATIONS: LiveDestination[] = [
     label: "Settings",
     description: "App settings, starting with the profile page.",
     aliases: ["preferences", "options"],
-    target: view("/settings/general"),
+    target: view("/settings/account"),
   },
   {
     // Customize was folded into Settings (DITTO-2472); the key stays for
@@ -431,10 +477,8 @@ export function findLiveDestination(key: unknown): LiveDestination | null {
   // client context, say "connections.secrets") resolves to the tab's home.
   const raw = key.slice(key.indexOf(".") + 1)
   if (!key.includes(".") || !raw) return null
-  // Teleport became a section of Ditto Code (DITTO-2124).
-  const tab = raw === "teleport" ? "ditto-code" : raw
   return (
-    liveDestinations().find((entry) => entry.key.endsWith(`.${tab}`)) ?? null
+    liveDestinations().find((entry) => entry.key.endsWith(`.${raw}`)) ?? null
   )
 }
 
@@ -473,6 +517,7 @@ const ROUTE_PREFIXES = [
   "/agent/claim",
   "/apps/invite",
   "/companies/join",
+  "/build",
   "/apps/tryout",
   "/graphs/transfers",
   "/kg/claim",
@@ -535,7 +580,7 @@ export function currentLiveSurfaceKey(state: LiveShellState): string {
       // are opened with open_agent); `activeAgentId` names it.
       return state.mainChat ? "chat.main" : "chat"
     default:
-      // friends, temporary, browser, studio
+      // friends, temporary, browser, studio, todos
       return state.surface
   }
 }

@@ -49,13 +49,13 @@ async function main() {
 
   // Wait for sidebar chat apps or agents to render.
   const appRow = page
-    .locator(".bot-chat-apps .bot-row__open[data-unread]")
+    .locator(".bot-chat-apps .bot-app-tile[data-unread]")
     .first()
   await appRow.waitFor({ state: "visible", timeout: 30_000 })
 
   // 1. Right-click unread messaging app in expanded sidebar -> Mark all read.
   const unreadAppsBefore = await page
-    .locator(".bot-chat-apps .bot-row__open[data-unread]")
+    .locator(".bot-chat-apps .bot-app-tile[data-unread]")
     .count()
   await appRow.click({ button: "right" })
   const menu = page.getByTestId("ditto-context-menu")
@@ -79,7 +79,7 @@ async function main() {
   await menu.waitFor({ state: "detached", timeout: 5_000 })
   await page.waitForFunction(
     (before) =>
-      document.querySelectorAll(".bot-chat-apps .bot-row__open[data-unread]")
+      document.querySelectorAll(".bot-chat-apps .bot-app-tile[data-unread]")
         .length < before,
     unreadAppsBefore,
     { timeout: 5_000 }

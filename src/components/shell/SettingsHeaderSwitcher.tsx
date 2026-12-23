@@ -52,6 +52,9 @@ export default function SettingsHeaderSwitcher(props: {
       <Show when={current()}>
         {(item) => (
           <>
+            {/* The chevron is silent, so assistive tech and copied text get
+                a comma instead of "SettingsConnectors". */}
+            <span class="sr-only">, </span>
             <ChevronRight
               size={14}
               class="settings-header-separator"

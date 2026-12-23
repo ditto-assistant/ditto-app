@@ -38,7 +38,11 @@ import {
   useCreateInferenceEndpoint,
   useInferenceEndpoints,
 } from "@/hooks/useInferenceEndpoints"
-import { useDeviceCodeContext, useVerifyDeviceCode } from "@/hooks/useMCPKeys"
+import {
+  useChatAppChoices,
+  useDeviceCodeContext,
+  useVerifyDeviceCode,
+} from "@/hooks/useMCPKeys"
 import { usePlanTierName } from "@/hooks/usePlanTierName"
 import { msg, T, useT, Var } from "@/i18n"
 import { queryData } from "@/lib/queryData"
@@ -111,11 +115,19 @@ export default function DeviceAuth() {
   const [selectedEndpointId, setSelectedEndpointId] = createSignal("")
   const [setAsDefault, setSetAsDefault] = createSignal(true)
 
-  // Auto-fill from URL params if provided (e.g., /device?code=ABCD-1234)
+  // Auto-fill from URL params if provided (e.g., /device?code=ABCD-1234).
+  // Never prefill for intent=mcp_link (P2-7 / DITTO-3914): require manual
+  // entry so a phished link cannot attach a victim's account in one click.
   createEffect(
-    () => firstString(searchParams.code),
-    (code) => {
-      if (code) setUserCode(formatUserCode(code))
+    () =>
+      [
+        firstString(searchParams.code),
+        firstString(searchParams.intent),
+      ] as const,
+    ([code, rawIntent]) => {
+      if (code && parseDeviceCodeIntent(rawIntent) !== "mcp_link") {
+        setUserCode(formatUserCode(code))
+      }
     }
   )
 
@@ -136,6 +148,11 @@ export default function DeviceAuth() {
   )
   const accountLink = createMemo(() => intent() === "mcp_link")
   const inboxRecovery = createMemo(() => intent() === "mcp_inbox_recovery")
+  // Whether this account may give MCP connections its connected chats
+  // (DITTO-2804): a link never includes them until the person picks apps.
+  const chatChoices = useChatAppChoices(() => accountLink())
+  const linkMayReadChats = () =>
+    accountLink() && queryData(chatChoices)?.enabled === true
   // A login that may also manage the account's provider keys (`keys`).
   const keyAccess = createMemo(() => intent() === "keys")
   const harnessLabel = createMemo(() => HARNESS_LABEL[intent()])
@@ -401,11 +418,68 @@ export default function DeviceAuth() {
               </div>
             </Show>
             <Show when={accountLink()}>
-              <p class="-mt-3 mb-6 text-xs text-muted-foreground">
+              <div
+                class="-mt-3 mb-6 flex gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-foreground"
+                data-testid="device-account-link-warning"
+              >
+                <Lock
+                  class="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400"
+                  aria-hidden="true"
+                />
+                <p>
+                  <T>
+                    Warning: another Ditto account's MCP connection will be able
+                    to read your memories and act in this account, within the
+                    connection's permissions. Only enter the code and approve if
+                    you started this link yourself. Pick an account other than
+                    the one the connection already uses.
+                  </T>
+                </p>
+              </div>
+            </Show>
+            <Show
+              when={
+                queryData(context)?.network_mismatch ||
+                queryData(context)?.client_unverified
+              }
+            >
+              <div
+                class="-mt-3 mb-6 flex gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-foreground"
+                data-testid="device-unverified-client-warning"
+              >
+                <Lock
+                  class="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400"
+                  aria-hidden="true"
+                />
+                <p>
+                  <Show
+                    when={queryData(context)?.network_mismatch}
+                    fallback={
+                      <T>
+                        The client name and hostname shown above are
+                        self-reported and unverified. Approve only if you
+                        requested this code yourself.
+                      </T>
+                    }
+                  >
+                    <T>
+                      This sign-in code was requested from a different network
+                      than your browser, and the client name/hostname are
+                      unverified. Do not approve if someone sent you this link.
+                    </T>
+                  </Show>
+                </p>
+              </div>
+            </Show>
+            <Show when={linkMayReadChats()}>
+              <p
+                class="-mt-3 mb-6 text-xs text-muted-foreground"
+                data-testid="device-link-chat-disclosure"
+              >
                 <T>
-                  Agents using that connection can then read and act in this
-                  account, within the connection's permissions. Pick an account
-                  other than the one the connection already uses.
+                  Your connected chats (Telegram, Slack) are not included. After
+                  you approve, you can let this connection read chosen chat apps
+                  in Settings → Agents; it can't send messages for you.
                 </T>
               </p>
             </Show>

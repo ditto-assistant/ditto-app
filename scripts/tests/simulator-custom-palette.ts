@@ -9,7 +9,6 @@
  * 3. Empty or invalid stored values fall back to the defaults instead of
  *    blanking the UI.
  */
-import assert from "node:assert/strict"
 import { mkdir } from "node:fs/promises"
 import { chromium, type Page } from "playwright"
 import { openReadySimulator } from "./simulator-mobile-ready"

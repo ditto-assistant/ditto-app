@@ -40,7 +40,10 @@ export const featuresMock = {
   featuresQueryKey: (uid: string | undefined) => ["features", uid],
   // The double never fails to load: whatever is set is the answer.
   featuresLoaded: () => true,
+  useFeatureFlags: (keys: readonly string[]) =>
+    keys.map((key) => () => flags()[key] === true),
   useFeature: (key: string) => () => flags()[key] === true,
+  useCachedFeature: (key: string) => () => flags()[key] === true,
   useFeaturesCurrent: () => () => answer() === "current",
   useFeaturesAnswer: () => answer,
   useFeatures: () => ({

@@ -1,13 +1,16 @@
 import { queryData } from "@/lib/queryData"
+import { isFocusDropped } from "@/lib/restoreFocusIfDropped"
 import {
   type Component,
   createMemo,
   createSignal,
+  createUniqueId,
   For,
   Match,
   onCleanup,
   Show,
   Switch,
+  untrack,
 } from "solid-js"
 import { useQuery } from "@tanstack/solid-query"
 import { Check, FileText, Loader2, Pencil, X } from "lucide-solid"
@@ -29,6 +32,7 @@ import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useTopSubjects } from "@/hooks/useTopSubjects"
+import { notifyError } from "@/lib/errors"
 import {
   type ActiveSubjectData,
   activeSubjectData,
@@ -38,14 +42,28 @@ import {
   subjectsFilter,
 } from "@/hooks/useHomeScreen"
 import { Subject } from "@/types/common"
+import { useSubjectPrivacy } from "@/hooks/useSubjectPrivacy"
+import { SubjectPrivacyControl } from "@/components/subjects/SubjectPrivacyControl"
+import { SubjectUnlockDialog } from "@/components/subjects/SubjectUnlockDialog"
+import { Switch as Toggle } from "@/components/ui/switch"
+import { Lock } from "@/components/shell/AppIcons"
+import {
+  setShowHiddenSubjects,
+  showHiddenSubjects,
+  subjectsUnlocked,
+} from "@/lib/subjectUnlock"
+import { getErrorStatus } from "@/types/errors"
 import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
+import { displaySubjectDescription } from "@/lib/subjectDescription"
 import type { JSX } from "@solidjs/web"
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000
 const MEMORY_LIMIT = 25
 const HEADLINE_MAX_LEN = 100
+// Past this a subject description is clamped to a few lines with Show more.
+const LONG_DESCRIPTION_CHARS = 600
 const TITLE_FALLBACK = "Memory Pair"
 
 interface SubjectMemoryItem {
@@ -90,6 +108,83 @@ function getMemoryHeadline(detail: {
   if (detail.preview.trim()) return truncate(detail.preview)
   if (detail.description.trim()) return truncate(detail.description)
   return "Untitled memory"
+}
+
+// Opening a subject from the Library tray swaps the tray out for the Memories
+// subject browser, which mounts a beat later behind a Loading boundary and can
+// remount again when its queries settle (the first focused row is replaced, so
+// focus falls to <body> once more). For a short window, keep handing keyboard
+// focus to the opened subject's row in the list (or, on the single-panel mobile
+// layout, to the subject heading) whenever focus has been dropped (QA-35).
+// The request ends early once the person presses a key or a pointer, opens a
+// different subject, or the window runs out.
+const SUBJECT_FOCUS_WINDOW_MS = 5000
+let pendingSubjectFocus: {
+  id: string
+  expiresAt: number
+  frame: number | undefined
+  opened: boolean
+} | null = null
+
+function subjectFocusTarget(id: string): HTMLElement | null {
+  const escaped = CSS.escape(id)
+  return (
+    document.querySelector<HTMLElement>(
+      `.subject-browser .memory-subject-row[data-subject-id="${escaped}"]`
+    ) ??
+    document.querySelector<HTMLElement>(
+      `.subject-browser.is-mobile [data-subject-heading="${escaped}"]`
+    )
+  )
+}
+
+function endSubjectFocus(): void {
+  const pending = pendingSubjectFocus
+  if (!pending) return
+  pendingSubjectFocus = null
+  if (pending.frame !== undefined) cancelAnimationFrame(pending.frame)
+  document.removeEventListener("keydown", endSubjectFocus, true)
+  document.removeEventListener("pointerdown", endSubjectFocus, true)
+}
+
+function watchSubjectFocus(): void {
+  const pending = pendingSubjectFocus
+  if (!pending) return
+  pending.frame = undefined
+  // The open can wait on a surface-leave guard, so the subject may not be
+  // active yet. Once it has been, a different active subject ends the request.
+  const activeId = untrack(activeSubjectData)?.id
+  if (activeId === pending.id) pending.opened = true
+  if (
+    Date.now() > pending.expiresAt ||
+    (pending.opened && activeId !== pending.id)
+  ) {
+    endSubjectFocus()
+    return
+  }
+  if (
+    isFocusDropped((active) =>
+      Boolean(active.closest(".memory-directory.is-file-tray"))
+    )
+  ) {
+    const target = subjectFocusTarget(pending.id)
+    if (target) target.focus()
+  }
+  pending.frame = requestAnimationFrame(watchSubjectFocus)
+}
+
+function openSubjectFromTray(subject: ActiveSubjectData): void {
+  endSubjectFocus()
+  pendingSubjectFocus = {
+    id: subject.id,
+    expiresAt: Date.now() + SUBJECT_FOCUS_WINDOW_MS,
+    frame: undefined,
+    opened: false,
+  }
+  document.addEventListener("keydown", endSubjectFocus, true)
+  document.addEventListener("pointerdown", endSubjectFocus, true)
+  requestSubjectView(subject)
+  pendingSubjectFocus.frame = requestAnimationFrame(watchSubjectFocus)
 }
 
 /**
@@ -188,13 +283,87 @@ export const SubjectDirectory: Component<{ fileTray?: boolean }> = (props) => (
   <SubjectList fileTray={props.fileTray} sidebar={!props.fileTray} />
 )
 
+/**
+ * Memories-list controls for hidden and locked subjects: show hidden ones,
+ * and unlock / lock locked ones. Renders nothing until the person has marked
+ * a subject, so the list looks exactly as before for everyone else.
+ */
+const SubjectPrivacyBar: Component = () => {
+  const t = useT()
+  const privacy = useSubjectPrivacy()
+  const [unlockOpen, setUnlockOpen] = createSignal(false)
+  return (
+    <Show when={privacy.hiddenCount() > 0 || privacy.lockedCount() > 0}>
+      <div
+        class="flex shrink-0 flex-wrap items-center justify-between gap-2 px-3 pt-2 text-xs text-muted-foreground"
+        data-testid="subject-privacy-bar"
+      >
+        <Show when={privacy.hiddenCount() > 0} fallback={<span />}>
+          <label class="inline-flex min-h-11 items-center gap-2">
+            <Toggle
+              checked={showHiddenSubjects()}
+              onChange={setShowHiddenSubjects}
+              aria-label={t(msg("Show hidden subjects"))}
+            />
+            <span>
+              {t(msg("Show hidden ({{count}})"), {
+                count: privacy.hiddenCount(),
+              })}
+            </span>
+          </label>
+        </Show>
+        <Show when={privacy.lockedCount() > 0}>
+          <Show
+            when={subjectsUnlocked()}
+            fallback={
+              <button
+                type="button"
+                class="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 font-medium text-foreground transition-colors hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/35"
+                onClick={() => setUnlockOpen(true)}
+                data-testid="subject-unlock-open"
+              >
+                <Lock size={14} aria-hidden="true" />
+                {t(msg("Unlock {{count}} locked"), {
+                  count: privacy.lockedCount(),
+                })}
+              </button>
+            }
+          >
+            <button
+              type="button"
+              class="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 font-medium text-foreground transition-colors hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/35"
+              onClick={() =>
+                void privacy.lockNow().then((err) => {
+                  if (err)
+                    notifyError(err, t, {
+                      operation: t(
+                        msg("Locked here, but couldn't lock your other devices")
+                      ),
+                    })
+                })
+              }
+              data-testid="subject-lock-now"
+            >
+              <Lock size={14} aria-hidden="true" />
+              <T>Lock again</T>
+            </button>
+          </Show>
+        </Show>
+      </div>
+      <Show when={unlockOpen()}>
+        <SubjectUnlockDialog open={unlockOpen()} onOpenChange={setUnlockOpen} />
+      </Show>
+    </Show>
+  )
+}
+
 const SubjectList: Component<{
   chrome?: JSX.Element
   fileTray?: boolean
   sidebar?: boolean
 }> = (props) => {
   const t = useT()
-  const topSubjects = useTopSubjects()
+  const topSubjects = useTopSubjects({ includeHidden: showHiddenSubjects })
   const atlas = useAtlasStatus()
   const selected = activeSubjectData
 
@@ -218,14 +387,6 @@ const SubjectList: Component<{
 
   const baseSubjects = createMemo(() =>
     isIngesting() ? ingestingSubjects() : topSubjects.subjects()
-  )
-
-  // Keyed by durable subject id so a refetch reconciles rows in place.
-  const surfaceSubjectKeys = createMemo(() =>
-    baseSubjects().map((subject) => subject.id)
-  )
-  const surfaceSubjectsByKey = createMemo(
-    () => new Map(baseSubjects().map((subject) => [subject.id, subject]))
   )
 
   // In "all" mode the initial top-subjects fetch gates the loader; in
@@ -270,6 +431,10 @@ const SubjectList: Component<{
             <T>Show all subjects</T>
           </button>
         </div>
+      </Show>
+
+      <Show when={!isIngesting()}>
+        <SubjectPrivacyBar />
       </Show>
 
       <div
@@ -318,10 +483,10 @@ const SubjectList: Component<{
             >
               {/* Keyed by durable subject id so a refetch reconciles rows in
                   place instead of remounting them (#2623). */}
-              <For each={surfaceSubjectKeys()}>
-                {(subjectId) => {
-                  const subject = () => surfaceSubjectsByKey().get(subjectId)!
-                  const isSelected = () => selected()?.id === subjectId
+              <For each={baseSubjects()} keyed={(subject) => subject.id}>
+                {(subject) => {
+                  const isSelected = () => selected()?.id === subject().id
+                  const detailId = createUniqueId()
                   const detail = () => {
                     const count = subject().pairCount
                     const countLabel =
@@ -331,7 +496,15 @@ const SubjectList: Component<{
                     if (subject().pending) {
                       return `Ingesting · ${countLabel}`
                     }
-                    const description = subject().description?.trim()
+                    if (subject().privacy === "locked") {
+                      return `Locked · ${countLabel}`
+                    }
+                    if (subject().privacy === "hidden") {
+                      return `Hidden · ${countLabel}`
+                    }
+                    const description = displaySubjectDescription(
+                      subject().description
+                    )
                     return description
                       ? `${countLabel} · ${description}`
                       : countLabel
@@ -349,6 +522,7 @@ const SubjectList: Component<{
                           {
                             "is-selected": isSelected(),
                             "is-pending": !!subject().pending,
+                            "opacity-70": !!subject().privacy,
                           },
                         ]}
                         onClick={() => {
@@ -357,20 +531,27 @@ const SubjectList: Component<{
                             name: subject().subjectText,
                             description: subject().description,
                             pairCount: subject().pairCount,
+                            privacy: subject().privacy,
                           }
-                          if (props.fileTray && !subject().pending)
-                            requestSubjectView(target)
+                          // The Library tray renders no subject detail, so a
+                          // click there must open the Memories surface. That
+                          // holds for an ingesting subject too: it and its
+                          // memories already exist, only its atlas edges are
+                          // still being built (DITTO-3868).
+                          if (props.fileTray) openSubjectFromTray(target)
                           else setActiveSubject(target)
                         }}
+                        data-subject-id={subject().id}
                         aria-current={isSelected() ? "page" : undefined}
                         aria-label={`View memory subject: ${subject().subjectText}`}
+                        aria-describedby={detailId}
                       >
                         <span class="subject-kind">
                           <BrandIcon name="subject" size={32} />
                         </span>
                         <span class="person-copy">
                           <strong>{subject().subjectText}</strong>
-                          <small>{detail()}</small>
+                          <small id={detailId}>{detail()}</small>
                         </span>
                         <BrandIcon name="forward" />
                       </button>
@@ -410,11 +591,38 @@ const SubjectDetail: Component<{
   const { user } = useAuth()
   const { viewMemory, isLoading: isMemoryLoading } = useMemoryViewer()
   const { viewArtifact } = useArtifactViewer()
-  const topSubjects = useTopSubjects()
+  const topSubjects = useTopSubjects({ includeHidden: showHiddenSubjects })
   // A subscribed graph is read-only — hide the edit affordances (the backend
   // also rejects edits to a graph the caller doesn't own).
   const writable = useSelectedKgWritable()
   const activeKgID = useActiveGraphKgID()
+  const privacy = useSubjectPrivacy()
+  const [unlockOpen, setUnlockOpen] = createSignal(false)
+  // The mode just saved here, shown until the privacy state is next written
+  // by a successful fetch (basis = its dataUpdatedAt when the change landed).
+  const [privacyOverride, setPrivacyOverride] = createSignal<{
+    id: string
+    mode: "visible" | "hidden" | "locked"
+    basis: number
+  } | null>(null)
+  const privacyMode = (): "visible" | "hidden" | "locked" => {
+    const override = privacyOverride()
+    if (
+      override &&
+      override.id === props.subject.id &&
+      privacy.query.dataUpdatedAt <= override.basis
+    )
+      return override.mode
+    const state = privacy.state()
+    // Once the privacy state has loaded it is authoritative: a subject it
+    // does not mark is visible, whatever an older list row said.
+    if (state)
+      return (
+        state.subjects.find((item) => item.subjectId === props.subject.id)
+          ?.mode ?? "visible"
+      )
+    return props.subject.privacy ?? "visible"
+  }
 
   let focusFrame: number | undefined
   const focusEditor = (element: HTMLElement): void => {
@@ -439,6 +647,20 @@ const SubjectDetail: Component<{
     setNameValue(props.subject.name)
     setEditingName(true)
   }
+
+  // A description long enough to dominate the panel starts clamped. Subjects
+  // still waiting on backend refinement can carry thousands of characters of
+  // raw " | "-joined notes (DITTO-3724). Expansion is scoped to the subject id,
+  // so switching subjects starts clamped again without a reset effect.
+  const [expandedDescFor, setExpandedDescFor] = createSignal<string | null>(
+    null
+  )
+  // Pending " | " context shows as its first note until the backend refines
+  // it (DITTO-3869); editing still starts from the stored description.
+  const shownDescription = () =>
+    displaySubjectDescription(props.subject.description)
+  const descIsLong = () => shownDescription().length > LONG_DESCRIPTION_CHARS
+  const descExpanded = () => expandedDescFor() === props.subject.id
 
   const startEditDesc = () => {
     setDescValue(props.subject.description ?? "")
@@ -477,6 +699,7 @@ const SubjectDetail: Component<{
         name: updated.subjectText,
         description: updated.description,
         pairCount: props.subject.pairCount,
+        privacy: props.subject.privacy,
       })
       // Update the sidebar list cache immediately
       topSubjects.updateSubjectInCache(updated.id, {
@@ -503,7 +726,11 @@ const SubjectDetail: Component<{
       user()?.uid ?? "anon",
       activeKgID(),
       props.subject.id,
+      subjectsUnlocked(),
     ],
+    // 423 means the subject is locked: asking again will not change that.
+    retry: (count: number, error: unknown) =>
+      getErrorStatus(error) !== 423 && count < 3,
     queryFn: async () => {
       const kg = activeKgID()
       if (kg === undefined) return { memories: [], files: [] }
@@ -541,16 +768,8 @@ const SubjectDetail: Component<{
     if (memoriesQuery.isPending) return []
     return queryData(memoriesQuery)?.files ?? []
   })
-  const memoryKeys = createMemo(() => memories().map((memory) => memory.pairId))
-  const memoriesByKey = createMemo(
-    () => new Map(memories().map((memory) => [memory.pairId, memory]))
-  )
   const fileKey = (file: SubjectFilePreview) =>
     `${file.agentId || "main"}:${file.artifactId}`
-  const fileKeys = createMemo(() => files().map(fileKey))
-  const filesByKey = createMemo(
-    () => new Map(files().map((file) => [fileKey(file), file]))
-  )
 
   return (
     <div class="memory-detail px-6 py-5">
@@ -561,7 +780,11 @@ const SubjectDetail: Component<{
           when={editingName()}
           fallback={
             <div class="flex items-center gap-2 min-w-0">
-              <h2 class="text-xl font-semibold leading-tight text-foreground">
+              <h2
+                class="text-xl font-semibold leading-tight text-foreground focus:outline-none"
+                tabindex="-1"
+                data-subject-heading={props.subject.id}
+              >
                 {props.subject.name}
               </h2>
               <Show when={writable()}>
@@ -623,7 +846,7 @@ const SubjectDetail: Component<{
         fallback={
           <div class="group mt-2 mb-4">
             <Show
-              when={props.subject.description}
+              when={shownDescription()}
               fallback={
                 <Show when={writable()}>
                   <button
@@ -637,10 +860,34 @@ const SubjectDetail: Component<{
               }
             >
               <div class="flex items-start gap-2">
-                <div class="flex-1 text-sm leading-relaxed text-foreground/80">
-                  <MarkdownRenderer>
-                    {props.subject.description!}
-                  </MarkdownRenderer>
+                <div class="min-w-0 flex-1 text-sm leading-relaxed text-foreground/80">
+                  <div
+                    id={`subject-description-${props.subject.id}`}
+                    data-testid="subject-description"
+                    class={cn(
+                      "break-words",
+                      descIsLong() && !descExpanded() && "line-clamp-6"
+                    )}
+                  >
+                    <MarkdownRenderer>{shownDescription()}</MarkdownRenderer>
+                  </div>
+                  <Show when={descIsLong()}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExpandedDescFor(
+                          descExpanded() ? null : props.subject.id
+                        )
+                      }}
+                      aria-expanded={descExpanded() ? "true" : "false"}
+                      aria-controls={`subject-description-${props.subject.id}`}
+                      class="mt-1 rounded-sm text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35"
+                    >
+                      <Show when={descExpanded()} fallback={<T>Show more</T>}>
+                        <T>Show less</T>
+                      </Show>
+                    </button>
+                  </Show>
                 </div>
                 <Show when={writable()}>
                   <button
@@ -708,6 +955,56 @@ const SubjectDetail: Component<{
         </div>
       </Show>
 
+      <div class="mt-3">
+        <SubjectPrivacyControl
+          subjectId={props.subject.id}
+          kgId={activeKgID() || undefined}
+          mode={privacyMode()}
+          onChanged={(mode) =>
+            setPrivacyOverride({
+              id: props.subject.id,
+              mode,
+              basis: privacy.query.dataUpdatedAt,
+            })
+          }
+          // Once the server state has caught up, it is the source of truth
+          // again (a later change on another device must show here).
+          onRefreshed={(subjectId) =>
+            setPrivacyOverride((current) =>
+              current?.id === subjectId ? null : current
+            )
+          }
+        />
+      </div>
+
+      <Show when={getErrorStatus(memoriesQuery.error) === 423}>
+        <div
+          class="mt-4 flex flex-col items-start gap-3 rounded-xl border bg-muted/30 p-4"
+          data-testid="subject-locked-notice"
+        >
+          <p class="text-sm text-muted-foreground">
+            <T>
+              This subject is locked. Unlock with your passkey or PIN to see its
+              memories.
+            </T>
+          </p>
+          <Button
+            type="button"
+            class="min-h-11"
+            onClick={() => setUnlockOpen(true)}
+          >
+            <Lock size={14} aria-hidden="true" />
+            <T>Unlock</T>
+          </Button>
+        </div>
+        <Show when={unlockOpen()}>
+          <SubjectUnlockDialog
+            open={unlockOpen()}
+            onOpenChange={setUnlockOpen}
+          />
+        </Show>
+      </Show>
+
       <div class="mb-3 mt-4 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
         <T>Memories</T>
         <Show when={!memoriesQuery.isPending && memories().length > 0}>
@@ -731,9 +1028,11 @@ const SubjectDetail: Component<{
             <Show
               when={!memoriesQuery.error}
               fallback={
-                <p class="py-8 text-sm text-destructive">
-                  <T>Failed to load memories for this subject.</T>
-                </p>
+                <Show when={getErrorStatus(memoriesQuery.error) !== 423}>
+                  <p class="py-8 text-sm text-destructive">
+                    <T>Failed to load memories for this subject.</T>
+                  </p>
+                </Show>
               }
             >
               <p class="py-8 text-sm italic text-muted-foreground">
@@ -753,19 +1052,29 @@ const SubjectDetail: Component<{
           }
         >
           <ul class="space-y-2" role="list">
-            <For each={memoryKeys()}>
-              {(pairId) => {
-                const memory = () => memoriesByKey().get(pairId)!
+            <For each={memories()} keyed={(memory) => memory.pairId}>
+              {(memory) => {
                 return (
                   <li>
                     <button
                       type="button"
-                      disabled={isMemoryLoading(memory().pairId)}
-                      onClick={() => viewMemory(memory().pairId)}
+                      // aria-disabled, not disabled: a disabled button drops
+                      // keyboard focus to <body> while the memory loads, so
+                      // the viewer has no opener to return focus to.
+                      aria-disabled={
+                        isMemoryLoading(memory().pairId) ? "true" : undefined
+                      }
+                      aria-busy={
+                        isMemoryLoading(memory().pairId) ? "true" : undefined
+                      }
+                      onClick={() => {
+                        if (isMemoryLoading(memory().pairId)) return
+                        void viewMemory(memory().pairId)
+                      }}
                       class={cn(
                         "group flex w-full flex-col gap-1 rounded-lg border border-border bg-card/30 px-4 py-3",
                         "text-left transition-all hover:border-primary/30 hover:bg-muted",
-                        "disabled:cursor-wait disabled:opacity-60",
+                        "aria-disabled:cursor-wait aria-disabled:opacity-60",
                         "memory-detail-row"
                       )}
                       aria-label={t(msg("View memory: {{headline}}"), {
@@ -812,9 +1121,8 @@ const SubjectDetail: Component<{
           Files ({files().length})
         </div>
         <ul class="space-y-2" role="list">
-          <For each={fileKeys()}>
-            {(key) => {
-              const file = () => filesByKey().get(key)!
+          <For each={files()} keyed={fileKey}>
+            {(file) => {
               return (
                 <li>
                   <button

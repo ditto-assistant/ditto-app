@@ -1,17 +1,43 @@
+import { T } from "@/i18n"
 import {
+  ArtifactDeleteApprovalCard,
+  AutomationApprovalCard,
+  ComposioActionApprovalCard,
   DiscordBotSetupCard,
-  DiscordBotSetupCardSchema,
-} from "./DiscordBotSetupCard"
+  FeedbackApprovalCard,
+  GenUICard,
+  GitHubAccessPromptCard,
+  JobApprovalCard,
+  LoginSecretCard,
+  ProviderKeyCard,
+  RecipeApprovalCard,
+  RecipeRunProposalCard,
+  SettingsProposalCard,
+  SkillImportCard,
+  UIActionCard,
+  ViewCard,
+  WorkflowActionProposalCard,
+  WorkflowApprovalCard,
+  WorkflowAuthoringStartedCard,
+  WorkflowCard,
+  WorkflowGuideCard,
+  WorkflowTemplateListCard,
+} from "./feedCards"
+import { DiscordBotSetupCardSchema } from "./discordBotSetupCardProtocol"
 import {
   PRESENT_PROVIDER_KEY_CARD_TOOL,
-  ProviderKeyCard,
   ProviderKeyCardSchema,
-} from "./ProviderKeyCard"
-import { Show } from "solid-js"
-import type { ZodType } from "zod"
+} from "./providerKeyCardProtocol"
+import {
+  LoginSecretCardSchema,
+  PRESENT_LOGIN_CARD_TOOL,
+} from "./loginSecretCardProtocol"
+import { lazy, Loading, Show } from "solid-js"
+import { z, type ZodType } from "zod"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
 import type { ContentV2 } from "@/types/memory"
 import { ChevronRight } from "@/components/shell/AppIcons"
+import { removeNotification } from "@/components/notifications/notificationList"
 import { reviveGenUICard } from "@/components/shell/genUIDeckIndex"
 import { genUIAnswerFor } from "@/lib/genUIAnswers"
 import { UIActionSchema } from "@/lib/uiAction"
@@ -19,58 +45,27 @@ import {
   findStructuredOutputRecord,
   parseStructuredRecord,
 } from "@/lib/structuredToolOutput"
+import { AutomationApprovalProposalSchema } from "./automationApprovalCardProtocol"
+import { FeedbackApprovalProposalSchema } from "./feedbackApprovalCardProtocol"
+import { JobApprovalProposalSchema } from "./jobApprovalCardProtocol"
+import { GitHubAccessPromptSchema } from "./gitHubAccessPromptCardProtocol"
 import {
-  AutomationApprovalCard,
-  AutomationApprovalProposalSchema,
-} from "./AutomationApprovalCard"
-import {
-  FeedbackApprovalCard,
-  FeedbackApprovalProposalSchema,
-} from "./FeedbackApprovalCard"
-import { JobApprovalCard, JobApprovalProposalSchema } from "./JobApprovalCard"
-import {
-  RecipeApprovalCard,
   RecipeApprovalProposalSchema,
   WorkflowAuthoringProposalSchema,
-} from "./RecipeApprovalCard"
-import {
-  RecipeRunProposalCard,
-  RecipeRunProposalSchema,
-} from "./RecipeRunProposalCard"
-import { WorkflowGuideCard, WorkflowGuideSchema } from "./WorkflowGuideCard"
-import {
-  WorkflowActionProposalCard,
-  WorkflowActionProposalSchema,
-} from "./WorkflowActionProposalCard"
-import { WorkflowCard, WorkflowCardSchema } from "./WorkflowCard"
-import {
-  WorkflowAuthoringStartedCard,
-  WorkflowAuthoringStartedSchema,
-} from "./WorkflowAuthoringStartedCard"
-import {
-  WorkflowTemplateListCard,
-  WorkflowTemplateListSchema,
-} from "./WorkflowTemplateListCard"
-import {
-  SettingsProposalCard,
-  SettingsProposalSchema,
-} from "./SettingsProposalCard"
-import {
-  ArtifactDeleteApprovalCard,
-  ArtifactDeleteProposalSchema,
-} from "./ArtifactDeleteApprovalCard"
-import { UIActionCard } from "./UIActionCard"
-import {
-  ComposioActionApprovalCard,
-  ComposioActionProposalSchema,
-} from "./ComposioActionApprovalCard"
-import {
-  WorkflowApprovalCard,
-  WorkflowApprovalProposalSchema,
-} from "./WorkflowApprovalCard"
-import { GenUICard, GenUICardTransportSchema } from "./GenUICard"
+} from "./recipeApprovalCardProtocol"
+import { RecipeRunProposalSchema } from "./recipeRunProposalCardProtocol"
+import { WorkflowGuideSchema } from "./workflowGuideCardProtocol"
+import { WorkflowActionProposalSchema } from "./workflowActionProposalCardProtocol"
+import { WorkflowCardSchema } from "./workflowCardProtocol"
+import { SkillImportSchema } from "./skillImportCardProtocol"
+import { WorkflowAuthoringStartedSchema } from "./workflowAuthoringStartedCardProtocol"
+import { WorkflowTemplateListSchema } from "./workflowTemplateListCardProtocol"
+import { SettingsProposalSchema } from "./settingsProposalCardProtocol"
+import { ArtifactDeleteProposalSchema } from "./artifactDeleteApprovalCardProtocol"
+import { ComposioActionProposalSchema } from "./composioActionApprovalCardProtocol"
+import { WorkflowApprovalProposalSchema } from "./workflowApprovalCardProtocol"
+import { GenUICardTransportSchema } from "./genUIProtocol"
 import { BillingControlTransportSchema } from "./genUIProtocol"
-import { ViewCard } from "./ViewCard"
 import { CardOutcomeProvider } from "./cardOutcome"
 import { ViewSchema } from "./viewProtocol"
 import type { JSX } from "@solidjs/web"
@@ -107,14 +102,20 @@ type GenerativeCardAdapter = {
 function defineCardAdapter<T>(
   kind: string,
   schema: ZodType<T>,
-  render: (value: T, context: GenerativeCardContext) => JSX.Element
+  render: (value: T, context: GenerativeCardContext) => JSX.Element,
+  canRender?: (value: T, context: GenerativeCardContext) => boolean
 ): GenerativeCardAdapter {
   return {
     kind,
     isValid: (value) => schema.safeParse(value).success,
     render: (value, context) => {
       const parsed = schema.safeParse(value)
-      return parsed.success ? (
+      if (!parsed.success) return null
+      if (canRender && !canRender(parsed.data, context)) return null
+      const data = parsed.data
+      // Render the adapter lazily inside CardOutcomeProvider's children getter
+      // so SolidJS component setup executes with CardOutcomeContext active.
+      return (
         <div
           class="generative-card-runtime"
           data-chat-card="generated"
@@ -128,10 +129,10 @@ function defineCardAdapter<T>(
               conversationThreadID: context.conversationThreadID,
             }}
           >
-            {render(parsed.data, context)}
+            {render(data, context)}
           </CardOutcomeProvider>
         </div>
-      ) : null
+      )
     },
   }
 }
@@ -145,10 +146,8 @@ const CARD_ADAPTERS = [
   defineCardAdapter(
     "billing_control",
     BillingControlTransportSchema,
-    (value, context) =>
-      context.originToolName === "manage_billing" ? (
-        <GenUICard value={value} />
-      ) : null
+    (value) => <GenUICard value={value} />,
+    (_, context) => context.originToolName === "manage_billing"
   ),
   // backend#2125's general-purpose generative card. `GenUICard` is the single
   // renderer for it in the transcript (a bespoke, hand-styled component, not
@@ -160,32 +159,76 @@ const CARD_ADAPTERS = [
       value={value}
       showHeader={context.placement !== "deck"}
       conversationThreadID={context.conversationThreadID}
-      onSubmitted={context.onResponseSubmitted}
+      pageQuestions={
+        context.placement === "chat" || context.placement === "deck"
+      }
+      onSubmitted={(result) => {
+        context.onResponseSubmitted?.(result)
+        if (context.placement === "chat" && value.uiId) {
+          removeNotification(`genui:${value.uiId}`)
+        }
+      }}
       onItemActivate={context.onItemActivate}
     />
   )),
-  defineCardAdapter("ui_action", UIActionSchema, (action) => (
-    <UIActionCard action={action} />
-  )),
+  defineCardAdapter(
+    "ui_action",
+    UIActionSchema.extend({
+      agent: z.string().optional(),
+      kg: z.string().optional(),
+    }),
+    (action, context) => {
+      if (action.action.target === "apps.telegram-bot") {
+        if (
+          context.originToolName !== "ui_action" ||
+          !action.agent ||
+          action.kg === undefined
+        )
+          return null
+        return <TelegramCard agent={action.agent} kg={action.kg} />
+      }
+      return <UIActionCard action={action} />
+    },
+    (action, context) =>
+      action.action.target !== "apps.telegram-bot" ||
+      (context.originToolName === "ui_action" &&
+        !!action.agent &&
+        action.kg !== undefined)
+  ),
+  defineCardAdapter(
+    "present_telegram_bot_setup",
+    z.object({
+      kind: z.literal("present_telegram_bot_setup"),
+      version: z.literal("1"),
+      agent: z.string(),
+      kg: z.string(),
+    }),
+    (card) => <TelegramCard agent={card.agent} kg={card.kg} />,
+    (_, context) => context.originToolName === "present_telegram_bot_setup"
+  ),
   // Holds a credential field, so only the discord_bot_setup tool's own
   // result (origin stamped by the server, never by a client) draws it.
   defineCardAdapter(
     "discord_bot_setup",
     DiscordBotSetupCardSchema,
-    (_, context) =>
-      context.originToolName === "discord_bot_setup" ? (
-        <DiscordBotSetupCard />
-      ) : null
+    (card) => <DiscordBotSetupCard author={card.author} />,
+    (_, context) => context.originToolName === "discord_bot_setup"
   ),
   // A provider's API key goes in this card's masked field (DITTO-2731), so it
   // is drawn only for present_provider_key_card's own result.
   defineCardAdapter(
     "provider_key_card",
     ProviderKeyCardSchema,
-    (card, context) =>
-      context.originToolName === PRESENT_PROVIDER_KEY_CARD_TOOL ? (
-        <ProviderKeyCard card={card} />
-      ) : null
+    (card) => <ProviderKeyCard card={card} />,
+    (_, context) => context.originToolName === PRESENT_PROVIDER_KEY_CARD_TOOL
+  ),
+  // A website login's username and password go in this card's fields
+  // (FB-128), so it is drawn only for present_login_card's own result.
+  defineCardAdapter(
+    "login_secret_card",
+    LoginSecretCardSchema,
+    (card) => <LoginSecretCard card={card} />,
+    (_, context) => context.originToolName === PRESENT_LOGIN_CARD_TOOL
   ),
   defineCardAdapter("settings_proposal", SettingsProposalSchema, (proposal) => (
     <SettingsProposalCard proposal={proposal} />
@@ -199,6 +242,16 @@ const CARD_ADAPTERS = [
     "job_approval_proposal",
     JobApprovalProposalSchema,
     (proposal) => <JobApprovalCard proposal={proposal} />
+  ),
+  // Only execute_agent_job may present the inline GitHub connect/install card
+  // so untrusted MCP tools cannot spoof an external GitHub OAuth or app prompt.
+  defineCardAdapter(
+    "github_access_prompt",
+    GitHubAccessPromptSchema,
+    (prompt, context) => (
+      <GitHubAccessPromptCard prompt={prompt} toolCallId={context.toolCallId} />
+    ),
+    (_, context) => context.originToolName === "execute_agent_job"
   ),
   defineCardAdapter(
     "automation_proposal",
@@ -249,6 +302,13 @@ const CARD_ADAPTERS = [
         idempotencyKey={context.toolCallId}
       />
     )
+  ),
+  // Only a server-stamped save may offer controls on a person's catalog.
+  defineCardAdapter(
+    "skill_imported",
+    SkillImportSchema,
+    (receipt) => <SkillImportCard receipt={receipt} />,
+    (_, context) => context.originToolName === "import_skill"
   ),
   // list_workflow_templates: pick a template and set it up in place.
   defineCardAdapter(
@@ -460,6 +520,13 @@ export function generativeCardMetadata(
         status: "Shown",
         complete: true,
       }
+    case "skill_imported":
+      return {
+        eyebrow: record.type === "workflow" ? "WORKFLOW" : "SKILL",
+        title: textField(record, "name") ?? "Import",
+        status: "Saved",
+        complete: true,
+      }
     // A saved workflow, not a decision: it never asks for attention.
     case "workflow_card":
       return {
@@ -625,10 +692,21 @@ export function latestGenerativeCardResult(
  */
 export type GenUICardSize = "inline" | "long" | "huge"
 
-export function genUICardSize(record: unknown): GenUICardSize {
+export function genUICardSize(
+  record: unknown,
+  placement: "chat" | "deck" = "chat"
+): GenUICardSize {
   const parsed = GenUICardTransportSchema.safeParse(record)
   if (!parsed.success) return "inline"
   const card = parsed.data
+  // Chat renders one question at a time, even for long questionnaires.
+  if (
+    placement === "chat" &&
+    card.inputs.length > 1 &&
+    !card.billingControl &&
+    !card.settingControl
+  )
+    return "inline"
   const items = card.sections.reduce(
     (count, section) => count + ("items" in section ? section.items.length : 0),
     0
@@ -707,6 +785,11 @@ export function renderGenerativeCard(
   const match = matchGenerativeCard(value)
   if (!match) return null
   if (
+    match.kind === "present_telegram_bot_setup" &&
+    context.originToolName !== match.kind
+  )
+    return null
+  if (
     match.kind === "billing_control" &&
     context.originToolName !== "manage_billing"
   )
@@ -719,6 +802,11 @@ export function renderGenerativeCard(
   if (
     match.kind === "provider_key_card" &&
     context.originToolName !== PRESENT_PROVIDER_KEY_CARD_TOOL
+  )
+    return null
+  if (
+    match.kind === "login_secret_card" &&
+    context.originToolName !== PRESENT_LOGIN_CARD_TOOL
   )
     return null
   const adapter = ADAPTER_BY_KIND.get(match.kind)
@@ -811,3 +899,18 @@ export function renderGenerativeCard(
 
 // Kept here as the canonical parser export for non-card tool result helpers.
 export { parseStructuredRecord }
+
+const TelegramPanel = lazy(() => import("../modals/Settings/TelegramPanel"))
+
+function TelegramCard(card: { agent: string; kg: string }) {
+  return (
+    <section data-chat-inline-card class="rounded-3xl border bg-card p-4">
+      <h3 class="mb-2 font-semibold">
+        <T>Telegram bot setup</T>
+      </h3>
+      <Loading fallback={<T>Loading…</T>}>
+        <TelegramPanel agent={card.agent} kg={card.kg} />
+      </Loading>
+    </section>
+  )
+}

@@ -1,28 +1,30 @@
-import { flush } from "solid-js"
+import { createRoot, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 vi.unmock("@/lib/toast")
 import { toast } from "@/lib/toast"
 import {
-  resetNotificationsForTest,
-  setNotificationScope,
+  notificationList,
   notificationPeek,
   notificationPeekQueue,
-  notificationList,
+  resetNotificationsForTest,
+  setNotificationScope,
 } from "../notifications/notificationList"
 import {
   addCardReceipt,
+  cardAttentionCount,
+  cardReturnTarget,
+  cardSurfaceView,
   selectCard,
+  selectedCardID,
   setCardAttentionCount,
   setCardReceiptScope,
   setCardSurfaceScope,
   showCards,
   showChat,
   toggleCardSurface,
-  cardAttentionCount,
-  cardReturnTarget,
-  cardSurfaceView,
-  selectedCardID,
+  useCloseCardsOnNavigation,
 } from "./cardSurfaceState"
+import { navigationCommand } from "@/lib/surfaceNavigation"
 
 beforeEach(() => {
   resetNotificationsForTest()
@@ -33,6 +35,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  window.history.replaceState(null, "", "/")
   sessionStorage.clear()
   setCardSurfaceScope(`reset:${crypto.randomUUID()}`)
   flush()
@@ -106,9 +109,71 @@ describe("cardSurfaceState", () => {
       )
     ).toEqual({
       view: "cards",
+      path: "/chat",
       selectedCardID: "card-a",
       returnTarget: { threadId: "thread-a", surface: "friends" },
     })
+  })
+
+  it("reopens the inbox on a reload of the page it covered", async () => {
+    window.history.replaceState(null, "", "/files/all")
+    setCardSurfaceScope("reload::graph-a")
+    showCards({ threadId: null, surface: "files" })
+    await Promise.resolve()
+    setCardSurfaceScope("reload::other")
+    flush()
+    expect(cardSurfaceView()).toBe("chat")
+
+    setCardSurfaceScope("reload::graph-a")
+    flush()
+    expect(cardSurfaceView()).toBe("cards")
+  })
+
+  it("shows the loaded page, not the inbox, when another URL is opened", async () => {
+    window.history.replaceState(null, "", "/files/all")
+    setCardSurfaceScope("cold::graph-a")
+    showCards({ threadId: null, surface: "files" })
+    await Promise.resolve()
+    setCardSurfaceScope("cold::other")
+    flush()
+
+    window.history.replaceState(null, "", "/settings/apps")
+    setCardSurfaceScope("cold::graph-a")
+    flush()
+    expect(cardSurfaceView()).toBe("chat")
+  })
+
+  it("does not reopen an inbox saved without the page it covered", () => {
+    sessionStorage.setItem(
+      "ditto:v2-card-surface:legacy%3A%3Agraph-a",
+      JSON.stringify({ view: "cards", selectedCardID: "", returnTarget: null })
+    )
+    window.history.replaceState(null, "", "/settings/apps")
+    setCardSurfaceScope("legacy::graph-a")
+    flush()
+    expect(cardSurfaceView()).toBe("chat")
+  })
+
+  it("closes the inbox on any explicit navigation command", () => {
+    const dispose = createRoot((dispose) => {
+      useCloseCardsOnNavigation()
+      return dispose
+    })
+    flush()
+    showCards({ threadId: "thread-a", surface: "files" })
+    flush()
+    expect(cardSurfaceView()).toBe("cards")
+
+    // A context-panel link such as Library > All files.
+    navigationCommand(() => {})()
+    flush()
+    expect(cardSurfaceView()).toBe("chat")
+
+    // Reopening afterwards still works and stays open until the next command.
+    showCards()
+    flush()
+    expect(cardSurfaceView()).toBe("cards")
+    dispose()
   })
 
   it("does not persist a pending write into another scope", async () => {
@@ -171,6 +236,7 @@ describe("cardSurfaceState", () => {
       title: "Saved to chat",
       detail: "Reply ready",
     })
+    flush()
     expect(notificationPeek()).toMatchObject({
       title: "Saved to chat · Reply ready",
       body: "",
@@ -196,6 +262,7 @@ describe("cardSurfaceState", () => {
     flush()
     addCardReceipt({ id: "saved", title: "Saved", detail: "First" })
     addCardReceipt({ id: "saved", title: "Saved", detail: "Second" })
+    flush()
     expect(notificationPeekQueue()).toHaveLength(1)
     expect(notificationPeek()?.title).toBe("Saved · Second")
     setCardReceiptScope("alice:graph:chat-a")
@@ -214,6 +281,7 @@ describe("cardSurfaceState", () => {
       detail: "Project brief",
       href: "/?view=files",
     })
+    flush()
     expect(notificationPeek()).toMatchObject({
       title: "Saved",
       body: "Project brief",
@@ -230,6 +298,7 @@ describe("cardSurfaceState", () => {
   it("starts expiry when the receipt reaches the shared drawer", () => {
     toast.info("Earlier result", { duration: 5000 })
     addCardReceipt({ id: "queued", title: "Saved", detail: "Reply" })
+    flush()
     expect(notificationPeek()?.title).toBe("Earlier result")
     vi.advanceTimersByTime(4999)
     flush()

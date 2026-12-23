@@ -71,6 +71,13 @@ const ERROR_CODE_LABELS: Record<string, string> = {
   TIMEOUT: msg("Timed out"),
   DISPATCH_FAILED: msg("Never started"),
   RUNNER_START_FAILED: msg("Didn't start in time"),
+  MODEL_ERROR: msg("Model error"),
+  INFERENCE_LEASE_DECLINED: msg("Model session declined"),
+  TERMINATED: msg("Interrupted"),
+  HARNESS_KEY_MISSING: msg("Missing API key"),
+  HARNESS_EXIT_1: msg("Agent exited with an error"),
+  ACCESS_REVOKED: msg("Access revoked"),
+  SPACE_ARCHIVED: msg("Space archived"),
 }
 
 // Live countdown of the agent's remaining run time. The wall-clock timeout keeps
@@ -159,7 +166,8 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
 
   const docxArtifacts = useAgentJobArtifacts(
     () => props.job.id,
-    () => isDocx() && props.job.status === "completed"
+    () => isDocx() && props.job.status === "completed",
+    () => props.job.kgId
   )
   const completedDocx = () =>
     docxArtifacts.isPending
@@ -170,6 +178,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
     const artifact = completedDocx()
     if (!artifact) return
     queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
+    queryClient.invalidateQueries({ queryKey: ["agent-artifact"] })
     viewArtifact(artifact.id, artifact.agentId)
   }
 
@@ -184,6 +193,8 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
           status === "cancelled")
       ) {
         queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
+        queryClient.invalidateQueries({ queryKey: ["agent-artifact"] })
+        queryClient.invalidateQueries({ queryKey: ["agent-job-artifacts"] })
         // The task lists (the Code panel's row) poll slowly; this view saw
         // the run end, so they should not keep saying Running.
         queryClient.invalidateQueries({ queryKey: ["agent-jobs"] })

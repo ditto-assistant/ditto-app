@@ -28,8 +28,13 @@ import {
   SecretsVocabularySchema,
   setupKeyring,
   type SetupKeyringResponse,
+  setupKeyringWithWallet,
+  type SetupWalletKeyringInput,
   type UnlockInput,
   unlockSecrets,
+  type VerifyWalletUnlockResponse,
+  verifyWalletVaultUnlock,
+  type WalletUnlockProof,
 } from "@/api/secrets"
 import { toast } from "@/lib/toast"
 import { useAuth } from "@/hooks/useAuth"
@@ -160,6 +165,58 @@ export function useSetupVault() {
   }))
 }
 
+export function useSetupVaultWithWallet() {
+  const t = useT()
+  const queryClient = useQueryClient()
+  const invalidate = useInvalidateSecrets()
+  return useMutation<SetupKeyringResponse, Error, SetupWalletKeyringInput>(
+    () => ({
+      mutationFn: async (input) => {
+        const result = await setupKeyringWithWallet(input)
+        if (result.err) throw result.err
+        return result.ok
+      },
+      onSuccess: () => {
+        invalidate()
+        void queryClient.invalidateQueries({ queryKey: ["graphEncryption"] })
+        toast.success(t(msg("TAO wallet vault created")))
+      },
+    })
+  )
+}
+
+export class WalletUnlockIncompleteError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = "WalletUnlockIncompleteError"
+  }
+}
+
+export function useVerifyWalletVaultUnlock() {
+  const t = useT()
+  return useMutation<VerifyWalletUnlockResponse, Error, WalletUnlockProof>(
+    () => ({
+      mutationFn: async (walletProof) => {
+        const result = await verifyWalletVaultUnlock(walletProof)
+        if (result.err) throw result.err
+        if (!result.ok.unlocked || !result.ok.graphKeyOpened) {
+          throw new WalletUnlockIncompleteError(
+            t(
+              msg(
+                "Wallet signature verified, but Ditto couldn't unlock your encrypted memories. Try again or use your recovery kit."
+              )
+            )
+          )
+        }
+        return result.ok
+      },
+      onSuccess: () => {
+        toast.success(t(msg("TAO wallet unlock verified")))
+      },
+    })
+  )
+}
+
 export function useRotatePassphrase() {
   const t = useT()
   const invalidate = useInvalidateSecrets()
@@ -216,9 +273,13 @@ export function useRecoverPassphrase() {
 
 export function useReissueRecoveryKit() {
   const invalidate = useInvalidateSecrets()
-  return useMutation<ReissueRecoveryKitResponse, Error, string>(() => ({
-    mutationFn: async (currentPassphrase) => {
-      const result = await reissueRecoveryKit(currentPassphrase)
+  return useMutation<
+    ReissueRecoveryKitResponse,
+    Error,
+    string | { walletProof: WalletUnlockProof }
+  >(() => ({
+    mutationFn: async (auth) => {
+      const result = await reissueRecoveryKit(auth)
       if (result.err) throw result.err
       return result.ok
     },
@@ -231,9 +292,13 @@ export function useReissueRecoveryKit() {
 export function useDestroyVault() {
   const t = useT()
   const invalidate = useInvalidateSecrets()
-  return useMutation<{ status: string }, Error, string>(() => ({
-    mutationFn: async (passphrase) => {
-      const result = await destroyVault(passphrase)
+  return useMutation<
+    { status: string },
+    Error,
+    string | { walletProof: WalletUnlockProof }
+  >(() => ({
+    mutationFn: async (auth) => {
+      const result = await destroyVault(auth)
       if (result.err) throw result.err
       return result.ok
     },
@@ -301,10 +366,19 @@ export function useDeleteSecret() {
   return useMutation<
     { status: string },
     Error,
-    { name: string; passphrase: string; scope?: string }
+    {
+      name: string
+      passphrase?: string
+      walletProof?: WalletUnlockProof
+      scope?: string
+    }
   >(() => ({
-    mutationFn: async ({ name, passphrase, scope }) => {
-      const result = await deleteSecret(name, passphrase, scope)
+    mutationFn: async ({ name, passphrase, walletProof, scope }) => {
+      const result = await deleteSecret(
+        name,
+        walletProof ? { walletProof } : (passphrase ?? ""),
+        scope
+      )
       if (result.err) throw result.err
       return result.ok
     },
@@ -313,7 +387,10 @@ export function useDeleteSecret() {
       toast.success(t(msg("Secret deleted")))
     },
     onError: (error: Error) =>
-      toast.error(error.message || t(msg("Couldn't delete that secret"))),
+      notifyError(error, t, {
+        operation: t(msg("Couldn't delete that secret")),
+        where: "Secrets › delete",
+      }),
   }))
 }
 
@@ -374,8 +451,8 @@ export function usePutBrowserLogin() {
       invalidate()
       toast.success(t(msg("Login saved")))
     },
-    onError: (error: Error) =>
-      toast.error(error.message || t(msg("Couldn't save that login"))),
+    // No error toast: SaveBrowserLoginDialog, the only caller, shows the
+    // failure inline. A toast lands in the drawer the modal makes unreachable.
   }))
 }
 

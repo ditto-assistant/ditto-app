@@ -10,6 +10,13 @@
  * Live Mode's create_agent opens too) and the composer's own submit paths.
  */
 import { type Browser, chromium, type Page } from "playwright"
+import { readComposerValue } from "./composerLocator"
+
+/** The agent row ··· button's name: "Actions for <name>" on the main agent, "Agent actions for <name>" otherwise. */
+const agentActionsName = (name: string) =>
+  new RegExp(
+    `^(?:Agent actions|Actions) for ${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`
+  )
 
 const url = process.env.SIMULATOR_URL
 if (!url) throw new Error("SIMULATOR_URL is required")
@@ -33,7 +40,7 @@ const settle = (page: Page) => page.waitForTimeout(400)
 const value = async (page: Page) => {
   await settle(page)
   return (await composer(page).count())
-    ? composer(page).first().inputValue()
+    ? readComposerValue(composer(page).first())
     : "<no composer>"
 }
 const active = (page: Page) =>
@@ -65,7 +72,7 @@ async function newThread(page: Page, agent: string) {
     await page.waitForTimeout(600)
   }
   const trigger = page
-    .getByRole("button", { name: `Ditto actions for ${agent}`, exact: true })
+    .getByRole("button", { name: agentActionsName(agent) })
     .filter({ visible: true })
     .first()
   await trigger.hover().catch(() => {})

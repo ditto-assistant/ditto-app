@@ -9,13 +9,21 @@ import {
 import type { JSX } from "@solidjs/web"
 import type { ChatAgent } from "@/api/chatAgents"
 import { FLAG_FOLD_THREADS } from "@/api/features"
-import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { useFeature } from "@/hooks/useFeatures"
+import { notifyError } from "@/lib/errors"
+import {
+  cachedStudentPrivateThreadId,
+  ensureStudentPrivateThread,
+  findStudentPrivateSessionForAgent,
+  getActiveStudentSpaceKgID,
+  invalidateStudentPrivateThreadQueries,
+  tryUseQueryClient,
+} from "@/lib/studentPrivateThread"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
@@ -24,26 +32,38 @@ import { useThreads } from "@/hooks/useThreads"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { msg, useT } from "@/i18n"
-import { memoryOrbPulseCount } from "@/lib/chatEmote"
+import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
 import { keyboardShortcut, shortcutDisplayParts } from "@/lib/keyboardShortcuts"
 import { mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import {
   announceSidebarBurrowIfSwitching,
-  pendingPixelStage,
   pixelStageKeyFor,
-  stagedPixelAgentId,
 } from "@/lib/pixelStage"
-import { shouldShowChatHistory } from "@/lib/shell"
+import { destinationForSurface, shouldShowChatHistory } from "@/lib/shell"
 import AgentAvatar from "./AgentAvatar"
+import AppAvatar from "./AppAvatar"
 import { BrandIcon } from "./Brand"
+import {
+  aiAppKey,
+  chatAppOrder,
+  hideChatApp,
+  isChatAppHidden,
+  messagingAppKey,
+  sortChatApps,
+} from "./chatAppsPrefs"
 import { useSidebarContextMenus } from "./contextMenus/useSidebarContextMenus"
 import Launcher from "./Launcher"
 import { useShellNavigation } from "./ShellNavigationContext"
 import {
   APP_LABELS,
   isMainAgentActiveThread,
+  isOtherAppsContainer,
   mainThreadIdOf,
   setSidebarDrill,
+  sidebarAppDisplayName,
+  sidebarAppLogoKey,
+  useActiveAIAppId,
+  useActiveAppProvider,
   useAgentPaneDirectory,
   workingAgentIds,
 } from "./agentPane"
@@ -61,17 +81,18 @@ const RAIL_DIRECTORY_REQUESTS = 6
  * away: icon buttons with their names in tooltips to the right, unread
  * badges on their corners, the current one marked. This is that rail for the
  * agents pane. Search, New chat and the launcher lead; Ditto, the connected
- * chat apps and the person's agents follow as faces and logos; the account
- * and Settings close it. Settings shows its sections as icons instead, as it
- * did. A chat app's chats need the pane's width, so picking one unfolds it.
+ * chat apps and agents follow. The account menu comes last. Settings
+ * shows its sections as icons. A chat app's chats need the pane's width, so picking one unfolds it.
  */
 export default function StudioRail(props: {
+  /** Student-role Space: hide builder tools and route agent clicks to private threads. */
+  student?: boolean
+  /** Active Space graph ID for scoping student private-thread lookups/creation. */
+  studentKgID?: string
   /** The space switcher, folded to its glyph, rendered by the sidebar. */
   space?: JSX.Element
   /** The account menu trigger, rendered for the rail by the sidebar. */
   account: JSX.Element
-  /** The Settings toggle, rendered for the rail by the sidebar. */
-  settings: JSX.Element
   /** Settings' sections as icons, shown while Settings is open. */
   settingsNav: () => JSX.Element
 }) {
@@ -79,7 +100,9 @@ export default function StudioRail(props: {
   const threadsFolded = useFeature(FLAG_FOLD_THREADS)
   const surfaces = useSurfaceCoordinator()
   const navigation = useShellNavigation()
+  const isStudent = () => !!props.student
   const settingsActive = () => mainSurface() === "settings"
+  const filesActive = () => destinationForSurface(mainSurface()) === "files"
   // The rail's scroller, handed to the agents so their read-ahead observer
   // has its root even when they are built before the rail is attached.
   const [scroller, setScroller] = createSignal<HTMLElement>()
@@ -101,7 +124,7 @@ export default function StudioRail(props: {
           <BrandIcon name="search" />
         </RailItem>
         {/* One chat per agent under fold_threads (DITTO-2110). */}
-        <Show when={!threadsFolded()}>
+        <Show when={!threadsFolded() && !isStudent()}>
           <RailItem
             label={t(msg("New chat"))}
             onClick={() => surfaces.openNewChat()}
@@ -110,38 +133,71 @@ export default function StudioRail(props: {
           </RailItem>
         </Show>
         <Launcher placement="right-start" onDrill={navigation.openSidebar} />
+        {/* Code is in the Tools launcher above. */}
+        <Show when={isStudent()}>
+          <RailItem
+            class="studio-rail__lessons"
+            label={t(msg("Lessons"))}
+            current={filesActive()}
+            onClick={() => surfaces.openFiles({ workspaceId: null })}
+          >
+            <BrandIcon name="docs-folder" />
+          </RailItem>
+        </Show>
       </div>
       <div ref={setScroller} class="studio-rail__scroll">
         <Show
           when={settingsActive()}
           fallback={
             <Loading fallback={<RailSkeleton />}>
-              <RailAgents scroller={scroller} />
+              <RailAgents
+                scroller={scroller}
+                student={isStudent()}
+                studentKgID={props.studentKgID}
+              />
             </Loading>
           }
         >
           {props.settingsNav()}
         </Show>
       </div>
-      <div class="studio-rail__foot">
-        {props.account}
-        {props.settings}
-      </div>
+      <div class="studio-rail__foot">{props.account}</div>
     </nav>
   )
 }
 
 /** Ditto, the chat apps and the person's agents, as faces on the rail. */
-function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
+function RailAgents(props: {
+  scroller: () => HTMLElement | undefined
+  student?: boolean
+  studentKgID?: string
+}) {
   const t = useT()
   const surfaces = useSurfaceCoordinator()
   const navigation = useShellNavigation()
   const threads = useThreads()
+  const queryClient = tryUseQueryClient()
+  const isStudent = () => !!props.student
   const modal = useModal()
   const contextMenus = useSidebarContextMenus()
   const { streamingThreadIds, threadAgentId } = useThreadStreaming()
   const pane = useAgentPaneDirectory()
+  // The pane's rule, so the rail marks the same app as selected.
+  const activeApp = useActiveAppProvider()
+  const activeAIAppId = useActiveAIAppId()
   const { directory, agents, primary } = pane
+  const isAIAppActive = (agent: ChatAgent): boolean => {
+    const active = activeAIAppId()
+    return (
+      !!active &&
+      (active === agent.id ||
+        (!!agent.mainThreadId && active === agent.mainThreadId))
+    )
+  }
+  const aiAppName = (agent: ChatAgent): string =>
+    isOtherAppsContainer(agent)
+      ? t(msg("Other apps"))
+      : sidebarAppDisplayName(agent) || t(msg("Coding client"))
   const working = createMemo(() => {
     const main = primary()
     const list = agents()
@@ -153,6 +209,8 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
     )
   })
 
+  const studentScopeKg = (agent: ChatAgent): string | undefined =>
+    props.studentKgID || getActiveStudentSpaceKgID() || agent.kgId || undefined
   const mainThreadOf = (agent: ChatAgent): string => mainThreadIdOf(agent)
   // The same rule as the pane's rows, so the rail marks the same agent.
   const isActive = (agent: ChatAgent): boolean => {
@@ -164,32 +222,69 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
       return true
     if (mainSurface() !== "chat") return false
     const active = threads.activeThreadId()
+    if (isStudent() && active) {
+      const kg = studentScopeKg(agent)
+      const priv = findStudentPrivateSessionForAgent(
+        agent.id,
+        threads.sessions(),
+        kg
+      )
+      if (
+        priv?.id === active ||
+        cachedStudentPrivateThreadId(kg, agent.id) === active
+      ) {
+        return true
+      }
+    }
     return agent.kind === "main"
       ? isMainAgentActiveThread(agent, active)
       : active === mainThreadOf(agent)
   }
   const openBot = (agent: ChatAgent): void => {
     announceSidebarBurrowIfSwitching(pixelStageKeyFor(agent))
+    if (isStudent()) {
+      const kg = studentScopeKg(agent)
+      const existing = findStudentPrivateSessionForAgent(
+        agent.id,
+        threads.sessions(),
+        kg
+      )
+      if (existing) {
+        threads.registerThreadMetadata(existing, [agent])
+        surfaces.openThread(existing.id)
+        return
+      }
+      if (kg) {
+        void ensureStudentPrivateThread(kg, agent.id).then((res) => {
+          if (!res.ok) {
+            notifyError(res.err, t, {
+              operation: t(msg("Couldn't open this chat")),
+              where: "Sidebar",
+            })
+            return
+          }
+          threads.registerThreadMetadata(res.ok, [agent])
+          invalidateStudentPrivateThreadQueries(queryClient, agent.id)
+          surfaces.openThread(res.ok.id)
+        })
+        return
+      }
+    }
     if (agent.kind === "main") surfaces.openMainAgent()
     else {
       threads.registerThreadMetadata(synthesizeAgentMainThread(agent), [agent])
       surfaces.openThread(mainThreadOf(agent))
     }
   }
-  const isDeparted = (agent: ChatAgent): boolean => {
-    if (
-      typeof agent.metadata.logoKey === "string" &&
-      agent.metadata.logoKey.length > 0
-    )
-      return false
-    if (!isActive(agent)) return false
-    const key = pixelStageKeyFor(agent)
-    return pendingPixelStage()?.agentKey === key || stagedPixelAgentId() === key
-  }
   const agentName = (agent: ChatAgent): string =>
     agent.kind === "main"
       ? mainAgentVisibleName(agent.name, t(msg("Ditto")))
       : agent.name
+
+  const agentLabel = (agent: ChatAgent) =>
+    working().has(agent.id)
+      ? agentName(agent) + " · " + t(msg("Working"))
+      : agentName(agent)
 
   // An agent waiting on a decision outranks its unread replies, as in the pane.
   const status = (agent: ChatAgent): RailBadge | undefined => {
@@ -249,6 +344,10 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
     let left = budget - mountedIds.size
     return all.filter((agent) => {
       if (mountedIds.has(agent.id)) return true
+      if (isOptimisticAgentId(agent.id) || isActive(agent)) {
+        mountedIds.add(agent.id)
+        return true
+      }
       if (left <= 0) return false
       left -= 1
       mountedIds.add(agent.id)
@@ -341,19 +440,43 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
     navigation.openSidebar()
   }
 
+  const visibleRailApps = createMemo(() => {
+    const entries = [
+      ...pane
+        .apps()
+        .filter((app) => !isChatAppHidden(messagingAppKey(app.provider)))
+        .map((app) => ({
+          key: messagingAppKey(app.provider),
+          kind: "messaging" as const,
+          app,
+        })),
+      ...(pane.aiApps?.() ?? [])
+        .filter((agent) => !isChatAppHidden(aiAppKey(agent.id)))
+        .map((agent) => ({
+          key: aiAppKey(agent.id),
+          kind: "ai" as const,
+          agent,
+        })),
+    ]
+    return sortChatApps(entries, chatAppOrder())
+  })
+
   return (
     <>
-      <Show when={primary()}>
+      <Show
+        when={
+          !isStudent() || pane.others().length === 0 ? primary() : undefined
+        }
+      >
         {(main) => (
           <RailItem
             class="studio-rail__agent studio-rail__ditto"
-            label={agentName(main())}
+            label={agentLabel(main())}
             current={isActive(main())}
             badge={status(main())}
             onClick={() => openBot(main())}
             onContextMenu={(event) =>
               contextMenus.openAgentContextMenu(event, main(), {
-                onOpen: () => openBot(main()),
                 onShowHistory: () => openAgentHistory(main()),
                 onNavigate: navigateToChats,
               })
@@ -364,32 +487,88 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
               size={32}
               working={working().has(main().id)}
               active={isActive(main())}
-              departed={isDeparted(main())}
-              memoryPulse={memoryOrbPulseCount(
-                main().kgId || null,
-                mainThreadOf(main())
-              )}
             />
           </RailItem>
         )}
       </Show>
-      <Show when={pane.apps().length}>
+      <Show when={!isStudent() && visibleRailApps().length > 0}>
         <span class="studio-rail__divider" aria-hidden="true" />
-        <For each={pane.apps()} keyed={(app) => app.provider}>
-          {(app) => (
-            <RailItem
-              class="studio-rail__app"
-              label={APP_LABELS[app().provider] ?? app().provider}
-              badge={unreadBadge(app().unread ?? 0)}
-              onClick={() => openApp(app().provider)}
-              onContextMenu={(event) =>
-                contextMenus.openAppContextMenu(event, app(), {
-                  onOpen: () => openApp(app().provider),
-                })
-              }
+        <For each={visibleRailApps()} keyed={(entry) => entry.key}>
+          {(entry) => (
+            <Show
+              when={entry().kind === "messaging"}
+              fallback={(() => {
+                const agent = () =>
+                  (
+                    entry() as {
+                      key: string
+                      kind: "ai"
+                      agent: ChatAgent
+                    }
+                  ).agent
+                return (
+                  <RailItem
+                    class="studio-rail__app"
+                    label={aiAppName(agent())}
+                    current={isAIAppActive(agent())}
+                    badge={unreadBadge(agent().unreadMessages ?? 0)}
+                    onClick={() => openAgentHistory(agent())}
+                    onContextMenu={(event) =>
+                      contextMenus.openAgentContextMenu(event, agent(), {
+                        onShowHistory: () => openAgentHistory(agent()),
+                        onHide: () => hideChatApp(aiAppKey(agent().id)),
+                        onNavigate: navigateToChats,
+                      })
+                    }
+                  >
+                    <AppAvatar
+                      provider={sidebarAppLogoKey(agent())}
+                      mcpClient
+                      size={32}
+                      active={isAIAppActive(agent())}
+                    />
+                  </RailItem>
+                )
+              })()}
             >
-              <ConnectorLogo provider={app().provider} size={20} decorative />
-            </RailItem>
+              {(() => {
+                const app = () =>
+                  (
+                    entry() as {
+                      key: string
+                      kind: "messaging"
+                      app: {
+                        provider: string
+                        total: number
+                        pinned?: number
+                        unread?: number
+                      }
+                    }
+                  ).app
+                return (
+                  <RailItem
+                    class="studio-rail__app"
+                    label={APP_LABELS[app().provider] ?? app().provider}
+                    current={activeApp() === app().provider}
+                    badge={unreadBadge(app().unread ?? 0)}
+                    onClick={() => openApp(app().provider)}
+                    onContextMenu={(event) =>
+                      contextMenus.openAppContextMenu(event, app(), {
+                        onOpen: () => openApp(app().provider),
+                        onHide: () =>
+                          hideChatApp(messagingAppKey(app().provider)),
+                      })
+                    }
+                  >
+                    <AppAvatar
+                      provider={app().provider}
+                      size={32}
+                      active={activeApp() === app().provider}
+                    />
+                  </RailItem>
+                )
+              })()}
+            </Show>
           )}
         </For>
       </Show>
@@ -398,28 +577,23 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
         {(agent) => (
           <RailItem
             class="studio-rail__agent"
-            label={agent().name}
+            label={agentLabel(agent())}
             current={isActive(agent())}
             badge={status(agent())}
             onClick={() => openBot(agent())}
-            onContextMenu={(event) =>
+            onContextMenu={(event) => {
+              if (isOptimisticAgentId(agent().id)) return
               contextMenus.openAgentContextMenu(event, agent(), {
-                onOpen: () => openBot(agent()),
                 onShowHistory: () => openAgentHistory(agent()),
                 onNavigate: navigateToChats,
               })
-            }
+            }}
           >
             <AgentAvatar
               agent={agent()}
               size={32}
               working={working().has(agent().id)}
               active={isActive(agent())}
-              departed={isDeparted(agent())}
-              memoryPulse={memoryOrbPulseCount(
-                agent().kgId || null,
-                mainThreadOf(agent())
-              )}
             />
           </RailItem>
         )}

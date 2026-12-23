@@ -301,17 +301,13 @@ describe("LiveModeProvider client actions", () => {
     expect(live().isActive()).toBe(true)
   })
 
-  it("set_live_view drives the orb/expanded view without ending the call", async () => {
+  it("rejects a fullscreen request while keeping the call connected", async () => {
     installDriver()
     const live = renderProvider()
     await live().startLiveMode()
 
     const socket = sockets[0]
     start(socket)
-
-    flush()
-    expect(live().liveView()).toBe("orb")
-
     receive(socket, {
       type: "client_action",
       id: "v-1",
@@ -321,26 +317,10 @@ describe("LiveModeProvider client actions", () => {
 
     await vi.waitFor(() =>
       expect(sent(socket, "client_action_result")).toEqual([
-        expect.objectContaining({ id: "v-1", ok: true, error: null }),
+        expect.objectContaining({ id: "v-1", ok: false, error: "unsupported" }),
       ])
     )
-
-    flush()
-    expect(live().liveView()).toBe("expanded")
-
-    receive(socket, {
-      type: "client_action",
-      id: "v-2",
-      action: { kind: "set_live_view", view: "orb" },
-    })
-    flush()
-
-    await vi.waitFor(() => expect(live().liveView()).toBe("orb"))
-
-    flush()
     expect(live().isActive()).toBe(true)
-
-    flush()
     expect(sockets).toHaveLength(1)
   })
 

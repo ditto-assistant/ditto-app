@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
+  plan: undefined as Record<string, unknown> | undefined,
   run: undefined as Record<string, unknown> | undefined,
   runError: undefined as unknown,
   refetchFailed: undefined as (() => boolean) | undefined,
@@ -16,6 +17,11 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock("@/hooks/useRecipes", () => ({
+  useRecipe: () => ({
+    isSuccess: !!mocks.plan,
+    data: mocks.plan,
+    dataUpdatedAt: 1,
+  }),
   useAnswerRecipeRun: () => ({ isPending: false, mutate: mocks.answer }),
   useRecipeRuns: (recipeId: () => string | undefined) => ({
     get isSuccess() {
@@ -91,6 +97,7 @@ const step = (output: unknown, status = "completed") => ({
 beforeEach(() => {
   mocks.open.mockReset()
   mocks.refetch.mockReset()
+  mocks.plan = undefined
   mocks.run = undefined
   mocks.runError = undefined
   mocks.refetchFailed = undefined
@@ -100,6 +107,62 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe("InlineRunStatus", () => {
+  it("shows the live workflow step in the chat progress card", () => {
+    mocks.plan = {
+      id: "r1",
+      steps: [
+        { id: "st3", position: 100 },
+        { id: "st1", position: 10 },
+        { id: "st2", position: 50 },
+      ],
+    }
+    mocks.run = {
+      id: "run-1",
+      recipeId: "r1",
+      status: "running",
+      stepRuns: [
+        step(null),
+        {
+          ...step(null, "running"),
+          id: "s2",
+          name: "Check updates",
+          stepId: "st2",
+          position: 50,
+        },
+      ],
+    }
+    render(() => <InlineRunStatus recipeId="r1" runId="run-1" />)
+    const bar = screen.getByRole("progressbar", { name: "Check updates" })
+    expect(bar).toHaveAttribute("aria-valuenow", "2")
+    expect(bar).toHaveAttribute("aria-valuemax", "3")
+    expect(screen.getByRole("button", { name: "Open run" })).toBeVisible()
+  })
+
+  it("does not guess a step count when the outline is missing", () => {
+    mocks.run = {
+      id: "run-1",
+      recipeId: "r1",
+      status: "running",
+      stepRuns: [step(null, "running")],
+    }
+    render(() => <InlineRunStatus recipeId="r1" runId="run-1" />)
+    expect(screen.getByRole("progressbar")).not.toHaveAttribute("aria-valuenow")
+  })
+  it("never shows a sibling run from another workflow", () => {
+    mocks.run = {
+      id: "run-1",
+      recipeId: "other",
+      status: "completed",
+      stepRuns: [step("Another workflow's result")],
+    }
+    render(() => <InlineRunStatus recipeId="r1" runId="run-1" />)
+    expect(
+      screen.getByText("This question is no longer available.")
+    ).toBeVisible()
+    expect(screen.queryByText("Another workflow's result")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Open run" })).toBeNull()
+  })
+
   it("says Done for a run that found something", () => {
     mocks.run = {
       status: "completed",
@@ -146,6 +209,56 @@ describe("InlineRunStatus", () => {
       recipeId: "r1",
       runId: "run-1",
     })
+  })
+
+  it("only attributes a skipped ask to a recorded automatic continuation", () => {
+    mocks.run = {
+      id: "run-1",
+      status: "completed",
+      stepRuns: [
+        {
+          ...step({ note: "", tags: [] }, "skipped"),
+          id: "a",
+          kind: "ask",
+          input: {
+            questions: [{ name: "note" }, { name: "tags" }, { name: "absent" }],
+          },
+        },
+        {
+          ...step({ other: "unvisited" }, "skipped"),
+          id: "b",
+          kind: "ask",
+          input: { questions: [{ name: "other" }] },
+        },
+        { ...step("Plan complete"), id: "c" },
+      ],
+      events: [{ stepRunId: "a", type: "question_unanswered" }],
+    }
+    render(() => <InlineRunStatus recipeId="r1" runId="run-1" />)
+    expect(screen.getByText("Continued without your answer")).toBeVisible()
+    expect(screen.queryByText("Answer received")).toBeNull()
+    expect(screen.getAllByText("Left blank")).toHaveLength(2)
+    expect(screen.queryByText("unvisited")).toBeNull()
+  })
+
+  it("shows a declined plan as finished when the last step was skipped", () => {
+    mocks.run = {
+      id: "run-1",
+      status: "completed",
+      outcome: "empty",
+      stepRuns: [
+        {
+          ...step({ keep: false }),
+          kind: "ask",
+          input: { questions: [{ name: "keep", label: "Keep this plan?" }] },
+        },
+        { ...step(undefined, "skipped"), id: "s2" },
+      ],
+    }
+    render(() => <InlineRunStatus recipeId="r1" runId="run-1" />)
+    expect(screen.getByText("Finished")).toBeVisible()
+    expect(screen.getByText("No")).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Fix it" })).toBeNull()
   })
 
   it("says nothing new, with no Fix it, when a later run finds nothing", () => {
@@ -296,8 +409,13 @@ describe("InlineRunStatus", () => {
     })
   })
 
-  it("asks the run's question in place and sends the answer without leaving", () => {
-    mocks.answer.mockReset()
+  it("awaits the inline answer and keeps the selection after a refusal", async () => {
+    let refuse!: (error: Error) => void
+    mocks.answer.mockReset().mockReturnValueOnce(
+      new Promise((_, reject) => {
+        refuse = reject
+      })
+    )
     mocks.run = {
       id: "run-1",
       recipeId: "r1",
@@ -328,9 +446,19 @@ describe("InlineRunStatus", () => {
     expect(screen.queryByRole("button", { name: "Answer" })).toBeNull()
     fireEvent.click(screen.getByRole("radio", { name: "Yes" }))
     flush()
-    fireEvent.click(screen.getByRole("button", { name: "Send answer" }))
+    const send = screen.getByRole("button", { name: "Send answer" })
+    fireEvent.click(send)
+    await Promise.resolve()
+    fireEvent.click(send)
+    expect(mocks.answer).toHaveBeenCalledTimes(1)
+    refuse(new Error("Question is still open"))
+    await Promise.resolve()
     flush()
-    expect(mocks.answer).toHaveBeenCalledWith({
+    expect(screen.queryByText("Answer received")).toBeNull()
+    fireEvent.click(send)
+    expect(mocks.answer).toHaveBeenCalledTimes(2)
+    expect(mocks.answer).toHaveBeenLastCalledWith({
+      stepRunId: "s2",
       runId: "run-1",
       recipeId: "r1",
       answers: { keep: true },

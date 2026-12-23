@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Your privacy choices",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Analytics respects your privacy settings",
+          "description": "When you opt out of analytics or your browser sends a Do Not Track or Global Privacy Control signal, Ditto no longer sends analytics events to its analytics services."
+        }
+      ]
+    }
+  ]
+}

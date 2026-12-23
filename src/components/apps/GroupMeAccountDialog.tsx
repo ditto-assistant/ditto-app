@@ -6,7 +6,6 @@ import {
   disconnectConnection,
 } from "@/api/connectors"
 import { useNativeApps } from "@/hooks/useNativeApps"
-import { useFeature } from "@/hooks/useFeatures"
 import { useRetainedQueryData } from "@/hooks/useRetainedQueryData"
 import { msg, T, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
@@ -22,7 +21,6 @@ export default function GroupMeAccountDialog(props: {
 }) {
   const query = useNativeApps()
   const t = useT()
-  const syncEnabled = useFeature("groupme_history_sync")
   const [syncPending, setSyncPending] = createSignal(false)
   const data = useRetainedQueryData(query)
   const app = () => data()?.apps.find((entry) => entry.id === "groupme")
@@ -45,13 +43,10 @@ export default function GroupMeAccountDialog(props: {
       (entry) => entry.provider === "groupme" && entry.status !== "disconnected"
     )
   const historyActive = () =>
-    syncEnabled() &&
-    history()?.status === "active" &&
-    !history()?.needsReconnect
+    history()?.status === "active" && !history()?.needsReconnect
   const changeSync = async (enabled: boolean) => {
     const selected = account()
-    if (!syncEnabled() || !selected || syncPending() || !historyQuery.isSuccess)
-      return
+    if (!selected || syncPending() || !historyQuery.isSuccess) return
     setSyncPending(true)
     try {
       if (enabled) {
@@ -137,10 +132,7 @@ export default function GroupMeAccountDialog(props: {
                 type="checkbox"
                 checked={historyActive()}
                 disabled={
-                  !syncEnabled() ||
-                  !account() ||
-                  syncPending() ||
-                  !historyQuery.isSuccess
+                  !account() || syncPending() || !historyQuery.isSuccess
                 }
                 onChange={(event) => {
                   const input = event.currentTarget
@@ -155,24 +147,14 @@ export default function GroupMeAccountDialog(props: {
                   <T>Sync group messages to memory</T>
                 </span>
                 <span class="mt-1 block text-xs text-muted-foreground">
-                  <Show
-                    when={syncEnabled()}
-                    fallback={
-                      <T>
-                        History sync is currently unavailable. Your saved
-                        messages are kept.
-                      </T>
-                    }
-                  >
-                    <T>
-                      Saves messages when you or your agents use GroupMe in
-                      Ditto. Older saved messages are kept.
-                    </T>
-                  </Show>
+                  <T>
+                    Saves messages when you or your agents use GroupMe in Ditto.
+                    Older saved messages are kept.
+                  </T>
                 </span>
               </span>
             </label>
-            <Show when={syncEnabled() && account() && historyQuery.isError}>
+            <Show when={account() && historyQuery.isError}>
               <div role="alert" class="mt-3 space-y-2 text-sm">
                 <p>
                   <T>Sync settings couldn't be loaded. Try again.</T>

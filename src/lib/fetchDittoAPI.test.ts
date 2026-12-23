@@ -1245,3 +1245,171 @@ describe("fetchDittoAPIOrThrow", () => {
     })
   })
 })
+
+describe("legacy password boundary", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockWaitForAuthReady.mockResolvedValue({ uid: "one" })
+  })
+  it("sends only public KDF settings in the enrollment passphrase slot", async () => {
+    const url = "/api/v6/sovereign/enroll"
+    const argon = { kind: "argon2id", t: 3, m: 65536, p: 2 }
+    for (const passphrase of [
+      argon,
+      { kind: "pbkdf2-sha256", iterations: 600000 },
+    ]) {
+      const body = {
+        kdfParams: { v: 1, passphrase },
+        wrappedPassphrase: "synthetic-envelope",
+      }
+      mockFetchWithDittoHeaders.mockResolvedValueOnce(
+        mockResponse({ message: "ok" })
+      )
+      const result = await fetchDittoAPI(url, SimpleSchema, {
+        method: "POST",
+        body,
+      })
+      expect(result.err).toBeUndefined()
+      expect(mockFetchWithDittoHeaders.mock.calls.at(-1)?.[1]?.body).toBe(
+        JSON.stringify(body)
+      )
+    }
+    for (const body of [
+      { kdfParams: { v: 1, passphrase: "synthetic" } },
+      { kdfParams: { v: 1, passphrase: { ...argon, extra: "synthetic" } } },
+      {
+        kdfParams: { v: 1, passphrase: argon },
+        nested: { recoveryCode: "synthetic" },
+      },
+      { kdfParams: { v: 1, passphrase: argon }, passphrase: "synthetic" },
+    ]) {
+      expect(
+        (await fetchDittoAPI(url, SimpleSchema, { method: "POST", body })).err
+      ).toBeDefined()
+    }
+    expect(mockFetchWithDittoHeaders).toHaveBeenCalledTimes(2)
+    expect(mockFetchForUser).not.toHaveBeenCalled()
+  })
+  it.each([
+    "/api/v5/secrets/logins",
+    "/api/v5/secrets/automations/bind",
+    "/api/v5/graphs/sample/encryption/enable",
+    "/api/v2/users/one/automations/sample/event-triggers",
+  ])("also stops password uploads from %s", async (url) => {
+    mockFetchForUser.mockResolvedValueOnce(
+      mockResponse({ legacyPasswordAllowed: false })
+    )
+    expect(
+      (
+        await fetchDittoAPI(url, SimpleSchema, {
+          method: "POST",
+          body: { passphrase: "synthetic" },
+        })
+      ).err
+    ).toBeDefined()
+    expect(mockFetchForUser).toHaveBeenCalledTimes(1)
+    expect(mockFetchForUser.mock.calls[0][2].body).toBeUndefined()
+    expect(mockFetchWithDittoHeaders).not.toHaveBeenCalled()
+  })
+  it.each(["passphrase", "newPassphrase", "currentPassphrase", "recoveryCode"])(
+    "never dispatches %s without affirmative live permission",
+    async (field) => {
+      for (const policy of [
+        { legacyPasswordAllowed: false },
+        {},
+        { legacyPasswordAllowed: "true" },
+      ]) {
+        mockFetchForUser.mockClear()
+        mockFetchForUser.mockResolvedValueOnce(mockResponse(policy))
+        const result = await fetchDittoAPI("/api/v5/secrets", SimpleSchema, {
+          method: "POST",
+          body: { [field]: "synthetic-only" },
+        })
+        expect(result.err).toBeDefined()
+        expect(mockFetchForUser).toHaveBeenCalledTimes(1)
+        expect(mockFetchForUser.mock.calls[0][2]).toMatchObject({
+          method: "GET",
+          cache: "no-store",
+        })
+        expect(JSON.stringify(mockFetchForUser.mock.calls)).not.toContain(
+          "synthetic-only"
+        )
+        expect(mockFetchWithDittoHeaders).not.toHaveBeenCalled()
+      }
+    }
+  )
+  it("denies a malformed policy and cancels a pending identity recheck", async () => {
+    const controller = new AbortController()
+    const submit = () =>
+      fetchDittoAPI("/api/v5/secrets", SimpleSchema, {
+        method: "POST",
+        body: { passphrase: "synthetic" },
+        signal: controller.signal,
+      })
+    mockFetchForUser.mockResolvedValueOnce(mockResponseWithTextError(200))
+    expect((await submit()).err?.message).toContain(
+      "Legacy password access unavailable"
+    )
+    mockFetchForUser.mockResolvedValueOnce(
+      mockResponse({ legacyPasswordAllowed: true })
+    )
+    mockWaitForAuthReady
+      .mockResolvedValueOnce({ uid: "one" })
+      .mockImplementationOnce(() => {
+        controller.abort()
+        return new Promise(() => {})
+      })
+    expect((await submit()).err?.name).toBe("AbortError")
+    expect(mockFetchForUser).toHaveBeenCalledTimes(2)
+  })
+  it("allows a legacy account but stops if the account changes during the check", async () => {
+    const submit = () =>
+      fetchDittoAPI("/api/v5/secrets", SimpleSchema, {
+        method: "POST",
+        body: { passphrase: "synthetic" },
+      })
+    mockFetchForUser
+      .mockResolvedValueOnce(mockResponse({ legacyPasswordAllowed: true }))
+      .mockResolvedValueOnce(mockResponse({ message: "ok" }))
+    expect((await submit()).ok?.message).toBe("ok")
+    mockWaitForAuthReady
+      .mockResolvedValueOnce({ uid: "one" })
+      .mockResolvedValueOnce({ uid: "two" })
+    mockFetchForUser.mockResolvedValueOnce(
+      mockResponse({ legacyPasswordAllowed: true })
+    )
+    expect((await submit()).err).toBeDefined()
+    expect(mockFetchForUser).toHaveBeenCalledTimes(3)
+  })
+  it("blocks serialized vault fields outside legacy routes, even with a legacy session", async () => {
+    for (const url of [
+      "/api/v5/sovereign/enroll",
+      "/api/v5/secrets/../elsewhere",
+      "/api/v5/secrets/..",
+      "/api/v5/secrets/..?x",
+      "/api/v5/secrets/.\t.",
+      "/api/v5/secrets/.#x",
+      "/api/v5/secrets/%2e%2e",
+      "https://example.invalid/api/v5/secrets",
+      () => "/api/v5/secrets",
+    ]) {
+      const result = await fetchDittoAPI(url, SimpleSchema, {
+        method: "POST",
+        body: { toJSON: () => ({ nested: { passphrase: "synthetic" } }) },
+      })
+      expect(result.err).toBeDefined()
+    }
+    const form = new FormData()
+    form.set("recoveryCode", "synthetic")
+    expect(
+      (
+        await fetchDittoAPI("/api/v5/secrets", SimpleSchema, {
+          method: "POST",
+          body: form,
+        })
+      ).err
+    ).toBeDefined()
+    expect(mockFetchForUser).not.toHaveBeenCalled()
+    expect(mockFetchWithDittoHeaders).not.toHaveBeenCalled()
+  })
+})

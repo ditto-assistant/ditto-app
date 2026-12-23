@@ -116,44 +116,40 @@ test("existing unrelated redirects survive and conflicting consent rules fail cl
 })
 
 test("production workflow gates generation immediately before live Hosting deploy; previews never invoke it", () => {
-  for (const workflowPath of [
-    "../../.github/workflows/firebase-hosting-merge.yml",
-    "../../.depot/workflows/firebase-hosting-merge.yml",
-  ]) {
-    const workflow = Bun.YAML.parse(
-      readFileSync(new URL(workflowPath, import.meta.url), "utf8")
-    ) as {
-      jobs: {
-        build_and_deploy: {
-          steps: Array<{
-            name?: string
-            if?: string
-            run?: string
-            uses?: string
-          }>
-        }
+  const workflowPath = "../../.github/workflows/firebase-hosting-merge.yml"
+  const workflow = Bun.YAML.parse(
+    readFileSync(new URL(workflowPath, import.meta.url), "utf8")
+  ) as {
+    jobs: {
+      build_and_deploy: {
+        steps: Array<{
+          name?: string
+          if?: string
+          run?: string
+          uses?: string
+        }>
       }
     }
-    const steps = workflow.jobs.build_and_deploy.steps
-    const index = steps.findIndex(
-      (step) => step.name === "Configure production consent redirects"
-    )
-    assert.ok(index >= 0, `${workflowPath}: missing consent redirect step`)
-    assert.equal(
-      steps[index].if,
-      "vars.AUTH_CONSENT_ENABLED == 'true'",
-      workflowPath
-    )
-    assert.match(steps[index].run!, /configure-hosting-redirects/, workflowPath)
-    assert.match(
-      steps[index + 1].uses!,
-      /firebase-action-hosting-deploy/,
-      workflowPath
-    )
   }
+  const steps = workflow.jobs.build_and_deploy.steps
+  const index = steps.findIndex(
+    (step) => step.name === "Configure production consent redirects"
+  )
+  assert.ok(index >= 0, `${workflowPath}: missing consent redirect step`)
+  assert.equal(
+    steps[index].if,
+    "vars.AUTH_CONSENT_ENABLED == 'true'",
+    workflowPath
+  )
+  assert.match(steps[index].run!, /configure-hosting-redirects/, workflowPath)
+  assert.match(
+    steps[index + 1].uses!,
+    /firebase-action-hosting-deploy/,
+    workflowPath
+  )
   const preview = readFileSync(
     new URL(
-      "../../.depot/workflows/firebase-hosting-pull-request.yml",
+      "../../.github/workflows/firebase-hosting-pull-request.yml",
       import.meta.url
     ),
     "utf8"
@@ -169,30 +165,14 @@ test("Workbox consent exclusions preserve its user-controlled activation policy"
     new URL("../../vite.config.ts", import.meta.url),
     "utf8"
   )
-  const expression = source.match(
-    /navigateFallbackDenylist:\s*(\[[\s\S]*?\n\s*\]),/
-  )?.[1]
-  assert.ok(expression, "actual Workbox config must contain its denylist")
-  const denylist = new Function("return " + expression)() as RegExp[]
-  // Exercise Workbox's own navigation matcher using the actual configured rules.
-  Object.assign(globalThis, {
-    self: globalThis,
-    location: new URL("https://app.heyditto.ai/"),
-  })
-  const { NavigationRoute } = await import("workbox-routing/NavigationRoute.js")
-  const route = new NavigationRoute(
-    () => Promise.resolve(new Response("PWA")),
-    { denylist }
-  )
-  const matches = (path: string, candidate = route) =>
-    Boolean(
-      candidate.match({
-        url: new URL(path, "https://app.heyditto.ai"),
-        request: { mode: "navigate" } as Request,
-        sameOrigin: true,
-        event: {} as Parameters<typeof route.match>[0]["event"],
-      })
-    )
+  const { isAppNavigation } = await import("../build/app-navigation")
+  assert.match(source, /runtimeCaching:\s*\[\s*navigationRoute,/)
+  const matches = (path: string) =>
+    isAppNavigation({
+      url: new URL(path, "https://app.heyditto.ai"),
+      request: { mode: "navigate" } as Request,
+      sameOrigin: true,
+    })
   for (const path of [
     "/oauth/consent?state=encoded%2Bstate",
     "/apps/consent",
@@ -209,15 +189,6 @@ test("Workbox consent exclusions preserve its user-controlled activation policy"
     "/login",
   ])
     assert.equal(matches(path), true, path)
-  const withoutFix = new NavigationRoute(
-    () => Promise.resolve(new Response("PWA")),
-    { denylist: denylist.filter((rule) => !rule.test("/apps/consent/request")) }
-  )
-  assert.equal(
-    matches("/apps/consent/request", withoutFix),
-    true,
-    "negative control must recover the cached-shell bug"
-  )
   assert.match(source, /skipWaiting:\s*false/)
   assert.match(source, /clientsClaim:\s*false/)
   assert.match(source, /registerType:\s*["']prompt["']/)

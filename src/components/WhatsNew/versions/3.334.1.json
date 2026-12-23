@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Start a new agent without the wait",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Create agents more responsively",
+          "description": "The new-agent composer opens sooner, and Ditto shows your agent in the sidebar right away as setup completes. Your draft and queued messages stay with the agent during creation."
+        }
+      ]
+    }
+  ]
+}

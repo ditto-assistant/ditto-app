@@ -310,7 +310,7 @@ async function run(page: Page, result: Result) {
   )
 
   // An old telemetry-only record never claims success/failure or offers an
-  // empty response to copy/rate/save. Reporting remains available.
+  // empty response to copy/save. Remaining menu actions stay available.
   const unknown = page.locator(
     `[data-message-id="${unknownID}"] .chat-message-row.has-response-layout`
   )
@@ -333,18 +333,27 @@ async function run(page: Page, result: Result) {
       .count(),
     0
   )
+  for (const removed of ["Helpful response", "Unhelpful response"]) {
+    assert.equal(
+      await unknownMenu
+        .getByRole("menuitem", { name: removed, exact: true })
+        .count(),
+      0
+    )
+  }
   assert.equal(
     await unknownMenu
-      .getByRole("menuitem", { name: "Helpful response", exact: true })
+      .getByRole("menuitem", { name: "Report response", exact: true })
       .count(),
-    0
+    1,
+    "An AI message with no visible answer can still be reported"
   )
   await unknownMenu
-    .getByRole("menuitem", { name: "Report response", exact: true })
+    .getByRole("menuitem", { name: "Bookmark", exact: true })
     .waitFor({ state: "visible" })
   await page.keyboard.press("Escape")
   result.assertions.push(
-    "Historical activity without an answer is explicitly unknown; no empty Copy/rating/Save actions."
+    "Historical activity without an answer is explicitly unknown; no empty Copy/Save actions."
   )
 
   // This uses the actual create mutation and artifact viewer against the
@@ -353,9 +362,19 @@ async function run(page: Page, result: Result) {
     page,
     response.getByRole("button", { name: "More actions", exact: true })
   )
-  await menu
-    .getByRole("menuitem", { name: "Helpful response", exact: true })
-    .waitFor({ state: "visible" })
+  for (const removed of ["Helpful response", "Unhelpful response"]) {
+    assert.equal(
+      await menu.getByRole("menuitem", { name: removed, exact: true }).count(),
+      0
+    )
+  }
+  assert.equal(
+    await menu
+      .getByRole("menuitem", { name: "Report response", exact: true })
+      .count(),
+    1,
+    "Every AI message offers Report response"
+  )
   await menu
     .getByRole("menuitem", { name: "Save as document", exact: true })
     .click()

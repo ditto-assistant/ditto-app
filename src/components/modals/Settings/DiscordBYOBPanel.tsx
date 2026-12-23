@@ -18,8 +18,11 @@ import {
 import type { JSX } from "@solidjs/web"
 import {
   connectDiscordBYOB,
+  type DiscordAuthor,
   type DiscordBYOBGuilds,
+  type DiscordInstall,
   getDiscordBYOBGuilds,
+  updateDiscordBYOBCommand,
 } from "@/api/discord"
 import type { SecretMetadata } from "@/api/secrets"
 import {
@@ -29,6 +32,7 @@ import {
   ExternalLink,
   KeyRound,
   Loader2,
+  Pencil,
   RefreshCw,
 } from "@/components/shell/AppIcons"
 import { Button } from "@/components/ui/button"
@@ -38,6 +42,13 @@ import { useDiscordStatus } from "@/hooks/useDiscord"
 import { useSecretsKeyring, useSecretsList } from "@/hooks/useSecrets"
 import { msg, Plural, T, useT } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import {
+  checkDiscordCommandName,
+  DEFAULT_DISCORD_COMMAND,
+  type DiscordCommandNameCheck,
+  normalizeDiscordCommandName,
+  suggestDiscordCommandName,
+} from "@/lib/discordCommandName"
 import {
   sendErrorFeedback,
   toUserFacingError,
@@ -127,6 +138,7 @@ export const DiscordBYOBPanel: Component<{
   disabled?: boolean
   /** In a chat card: no focus or scroll on mount, the transcript is the page. */
   inline?: boolean
+  author?: DiscordAuthor & { name: string }
 }> = (props) => {
   const t = useT()
   const { user } = useAuth()
@@ -196,7 +208,7 @@ export const DiscordBYOBPanel: Component<{
     return /^[0-9]{17,20}$/.test(id) ? id : ""
   }
   // Only this bot's servers: an earlier bot's servers say nothing about it.
-  const ownInstalls = createMemo(() =>
+  const botInstalls = createMemo(() =>
     (queryData(status)?.installs ?? []).filter(
       (i) =>
         i.botIdentity === "byob" &&
@@ -204,41 +216,167 @@ export const DiscordBYOBPanel: Component<{
         i.botApplicationId === appId()
     )
   )
+  // A connected bot can already have a different author in this server.
+  // Viewing a card must never transfer that connection.
+  const matchesAuthor = (i: DiscordInstall) => {
+    const a = props.author
+    const saved = i.settings?.discordAuthor
+    return (
+      !a ||
+      (saved?.agentId === a.agentId &&
+        saved.agentUserId === a.agentUserId &&
+        (saved.kgId ?? "") === (a.kgId ?? ""))
+    )
+  }
+  const ownInstalls = createMemo(() => botInstalls().filter(matchesAuthor))
   const boundGuildIds = createMemo(
     () => new Set(ownInstalls().map((i) => i.teamId))
   )
   const botGuilds = () => queryData(guilds)?.guilds ?? []
+
+  // The slash command (DITTO-3532). It belongs to the bot, so a connected
+  // server's answer wins; otherwise what the server says the bot uses now
+  // (/ditto for a bot new to Ditto, or a backend that predates the field).
+  const activeCommand = () =>
+    botInstalls()[0]?.commandName ||
+    queryData(guilds)?.commandName ||
+    DEFAULT_DISCORD_COMMAND
+  // Only a backend that reports the command can take a chosen one: an older
+  // one ignores the field and keeps /ditto, so the field is not offered.
+  const commandChoosable = () => queryData(guilds)?.commandName !== undefined
+  // undefined until the person edits the field: an untouched field sends no
+  // name, so the backend keeps the bot's current command.
+  const [commandDraft, setCommandDraft] = createSignal<string | undefined>()
+  // Set when a chosen name was not what the server saved: the name it did.
+  const [authorNotSaved, setAuthorNotSaved] = createSignal(false)
+  const [commandNotSaved, setCommandNotSaved] = createSignal("")
+  // Who and which bot a request was made for. A result that arrives after
+  // the account or bot changed belongs to neither the screen nor its draft.
+  const scopeKey = () =>
+    JSON.stringify([
+      user()?.uid ?? "",
+      bot() ? botKey(bot()!) : "",
+      props.author,
+    ])
+  const [connectScope, setConnectScope] = createSignal("")
+  createEffect(scopeKey, () => {
+    setAuthorNotSaved(false)
+    setCommandDraft(undefined)
+    setCommandNotSaved("")
+  })
+  const commandField = () => commandDraft() ?? activeCommand()
+  const commandCheck = createMemo(() => checkDiscordCommandName(commandField()))
+  const suggestedCommand = () => {
+    const s =
+      queryData(guilds)?.suggestedCommandName ||
+      suggestDiscordCommandName(queryData(guilds)?.bot ?? "")
+    return checkDiscordCommandName(s).ok &&
+      s !== activeCommand() &&
+      s !== normalizeDiscordCommandName(commandField())
+      ? s
+      : ""
+  }
+  const commandFieldId = createUniqueId()
+  const commandHintId = createUniqueId()
+  const commandErrorId = createUniqueId()
 
   const connect = useMutation(() => ({
     mutationFn: async (guildId: string) => {
       const owner = user()
       const secret = bot()
       if (!owner || !secret) throw new Error("no bot selected")
-      const res = await connectDiscordBYOB(
-        owner,
-        secret.name,
-        secret.scope,
-        guildId
-      )
+      const scope = scopeKey()
+      const draft = commandChoosable() ? commandDraft() : undefined
+      const chosen =
+        draft === undefined ? undefined : normalizeDiscordCommandName(draft)
+      // Older clients' request exactly, unless a name was chosen.
+      const res = props.author
+        ? await connectDiscordBYOB(
+            owner,
+            secret.name,
+            secret.scope,
+            guildId,
+            chosen,
+            props.author
+          )
+        : chosen === undefined
+          ? await connectDiscordBYOB(owner, secret.name, secret.scope, guildId)
+          : await connectDiscordBYOB(
+              owner,
+              secret.name,
+              secret.scope,
+              guildId,
+              chosen
+            )
       if (res.err) throw res.err
-      // The account that started this, even if another signs in meanwhile.
-      return { install: res.ok, uid: owner.uid }
+      // The account and bot that started this, even if they change meanwhile.
+      return { install: res.ok, uid: owner.uid, scope, chosen }
     },
-    onSuccess: ({ uid }) =>
-      queryClient.invalidateQueries({ queryKey: ["discord-status", uid] }),
+    onSuccess: async ({ install, uid, scope, chosen }) => {
+      if (scope === scopeKey()) {
+        setAuthorNotSaved(!matchesAuthor(install))
+        setCommandDraft(undefined)
+        // A server that ignored the name (an older backend, or one rolled
+        // back mid-setup) answers with its own; never claim the chosen one.
+        setCommandNotSaved(
+          chosen !== undefined && install.commandName !== chosen
+            ? install.commandName || DEFAULT_DISCORD_COMMAND
+            : ""
+        )
+      }
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["discord-status", uid] }),
+        queryClient.invalidateQueries({
+          queryKey: ["discord-byob-guilds", uid],
+        }),
+      ])
+    },
   }))
 
   const guildsError = (): UserFacingError | null =>
     guilds.isError ? toUserFacingError(guilds.error, t) : null
   const connectError = (): UserFacingError | null =>
-    connect.isError ? toUserFacingError(connect.error, t) : null
+    connect.isError && connectScope() === scopeKey()
+      ? toUserFacingError(connect.error, t)
+      : null
 
+  // What Discord itself has saved as the bot's Interactions Endpoint URL,
+  // as the backend read it with the bot's token. Authoritative wherever the
+  // backend reports it: a flag one browser remembers is lost on every other
+  // device and after storage is cleared, and step 4 then came back for a bot
+  // whose URL Discord had saved long before.
+  // A state this app does not know reads like an older backend, so it never
+  // shows the wrong instructions.
+  const endpointReported = () => {
+    const reported = queryData(guilds)?.interactionsEndpoint
+    return reported === "ok" || reported === "unset" || reported === "other"
+      ? reported
+      : undefined
+  }
   const endpointSaved = () => {
+    const reported = endpointReported()
+    if (reported !== undefined) return reported === "ok"
     savedTick()
     return readEndpointSaved(appId())
   }
-  // Self-attested, so it can be taken back: "Show step 4 again" reopens it.
+  // The bot (scopeKey) "I saved it" last asked Discord about, so the answer
+  // is never shown for another account or bot.
+  const [endpointCheckedFor, setEndpointCheckedFor] = createSignal("")
+  const endpointChecked = () => endpointCheckedFor() === scopeKey()
+  // On a backend that reports the URL, "I saved it" asks Discord again; on
+  // an older one it is self-attested and can be taken back ("Show step 4
+  // again").
   const setEndpointSaved = (saved: boolean) => {
+    if (endpointReported() !== undefined) {
+      if (!saved || guilds.isFetching) return
+      const checkedFor = scopeKey()
+      // A check that ends after the bot changed says nothing about the new
+      // one, and must not replace that bot's own answer.
+      void guilds.refetch().then(() => {
+        if (scopeKey() === checkedFor) setEndpointCheckedFor(checkedFor)
+      })
+      return
+    }
     writeEndpointSaved(appId(), saved)
     setSavedTick((n) => n + 1)
   }
@@ -360,22 +498,46 @@ export const DiscordBYOBPanel: Component<{
     </Button>
   )
   const ConnectButton = (p: { guild: { id: string; name: string } }) => {
-    const blocked = () => connect.isPending || !!props.disabled
+    const replacing = () =>
+      !!props.author &&
+      botInstalls().some((i) => i.teamId === p.guild.id && !matchesAuthor(i))
+    const blocked = () =>
+      connect.isPending ||
+      !!props.disabled ||
+      (commandChoosable() && commandDraft() !== undefined && !commandCheck().ok)
     return (
       <Button
         variant="default"
         size="sm"
         class={cn("min-h-11 shrink-0 gap-2", blocked() && PENDING)}
         aria-disabled={blocked() ? "true" : "false"}
-        aria-label={t(msg("Connect {{name}}"), { name: p.guild.name })}
+        aria-label={
+          replacing()
+            ? t(msg("Change author for {{name}} to {{agent}}"), {
+                name: p.guild.name,
+                agent: props.author?.name ?? "",
+              })
+            : t(msg("Connect {{name}}"), { name: p.guild.name })
+        }
         onClick={() => {
-          if (!blocked()) connect.mutate(p.guild.id)
+          if (blocked()) return
+          setConnectScope(scopeKey())
+          setCommandNotSaved("")
+          connect.mutate(p.guild.id)
         }}
       >
-        <Show when={connect.isPending && connect.variables === p.guild.id}>
+        <Show
+          when={
+            connect.isPending &&
+            connect.variables === p.guild.id &&
+            connectScope() === scopeKey()
+          }
+        >
           <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
         </Show>
-        <T>Connect</T>
+        <Show when={replacing()} fallback={<T>Connect</T>}>
+          <T>Change author</T>
+        </Show>
       </Button>
     )
   }
@@ -410,6 +572,29 @@ export const DiscordBYOBPanel: Component<{
           </span>
         </Show>
       </div>
+      <Show when={props.author}>
+        {(a) => (
+          <div class="space-y-1 text-sm">
+            <p class="break-words font-medium">
+              {t(msg("Author · {{name}}"), { name: a().name })}
+            </p>
+            <p class="text-muted-foreground">
+              <T>
+                This agent answers in servers you connect here. Its private
+                chats and notes stay private.
+              </T>
+            </p>
+            <Show when={authorNotSaved()}>
+              <p role="alert" class="text-destructive">
+                <T>
+                  The server connected, but the author wasn’t saved. Reload and
+                  try again.
+                </T>
+              </p>
+            </Show>
+          </div>
+        )}
+      </Show>
       {/* In chat the reply already says what this is; keep the card short. */}
       <Show when={!props.inline}>
         <p class="text-sm text-muted-foreground">
@@ -485,21 +670,40 @@ export const DiscordBYOBPanel: Component<{
                 <p>
                   {t(
                     msg(
-                      "{{bot}} is ready. Type /ditto in your server; the command can take a minute to appear the first time."
+                      "{{bot}} is ready. Type /{{command}} in your server; the command can take a minute to appear the first time."
                     ),
-                    { bot: botLabel() }
+                    { bot: botLabel(), command: activeCommand() }
                   )}
                 </p>
-                <Button
-                  variant="link"
-                  size="sm"
-                  class="min-h-11 px-0"
-                  onClick={() => setEndpointSaved(false)}
-                >
-                  <T>Show step 4 again</T>
-                </Button>
+                <Show when={endpointReported() === undefined}>
+                  <Button
+                    variant="link"
+                    size="sm"
+                    class="min-h-11 px-0"
+                    onClick={() => setEndpointSaved(false)}
+                  >
+                    <T>Show step 4 again</T>
+                  </Button>
+                </Show>
               </div>
             </div>
+          </Show>
+
+          <Show when={commandNotSaved()}>
+            {(name) => (
+              <p
+                role="status"
+                class="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm"
+                data-testid="discord-own-bot-command-not-saved"
+              >
+                {t(
+                  msg(
+                    "The server is connected, but Ditto didn't save the command name you chose. Your bot uses /{{command}}."
+                  ),
+                  { command: name() }
+                )}
+              </p>
+            )}
           </Show>
 
           <ol class="space-y-2">
@@ -691,6 +895,60 @@ export const DiscordBYOBPanel: Component<{
               <p class="text-muted-foreground">
                 <T>Other bots in the server stay connected.</T>
               </p>
+              <Show when={commandChoosable()}>
+                <div class="space-y-1" data-testid="discord-own-bot-command">
+                  <label for={commandFieldId} class="block text-xs font-medium">
+                    <T>Slash command</T>
+                  </label>
+                  <div class="flex min-h-11 items-center rounded-md border border-border bg-background focus-within:ring-2 focus-within:ring-ring">
+                    <span
+                      class="pl-3 font-mono text-muted-foreground"
+                      aria-hidden="true"
+                    >
+                      /
+                    </span>
+                    <input
+                      id={commandFieldId}
+                      class="min-h-11 w-full min-w-0 bg-transparent pr-3 font-mono text-base outline-none sm:text-sm"
+                      autocomplete="off"
+                      autocapitalize="none"
+                      spellcheck={false}
+                      value={commandField()}
+                      aria-invalid={commandCheck().ok ? "false" : "true"}
+                      aria-describedby={
+                        commandCheck().ok
+                          ? commandHintId
+                          : `${commandHintId} ${commandErrorId}`
+                      }
+                      onInput={(e) => setCommandDraft(e.currentTarget.value)}
+                    />
+                  </div>
+                  <p id={commandHintId} class="text-xs text-muted-foreground">
+                    <T>
+                      What people type in Discord to ask your bot. Keep /ditto
+                      or choose a name; it applies to every server this bot is
+                      connected to.
+                    </T>
+                  </p>
+                  <Show when={!commandCheck().ok}>
+                    <p id={commandErrorId} class="text-xs text-destructive">
+                      {commandNameProblem(commandCheck(), t)}
+                    </p>
+                  </Show>
+                  <Show when={suggestedCommand()}>
+                    {(name) => (
+                      <Button
+                        variant="link"
+                        size="sm"
+                        class="min-h-11 px-0 text-xs"
+                        onClick={() => setCommandDraft(name())}
+                      >
+                        {t(msg("Use /{{command}}"), { command: name() })}
+                      </Button>
+                    )}
+                  </Show>
+                </div>
+              </Show>
               <ul class="space-y-2">
                 <For each={botGuilds()}>
                   {(guild) => (
@@ -709,7 +967,9 @@ export const DiscordBYOBPanel: Component<{
             <Step
               n={4}
               state={stateOf("endpoint")}
-              title={t(msg("Turn on /ditto"))}
+              title={t(msg("Turn on /{{command}}"), {
+                command: activeCommand(),
+              })}
               done={t(msg("Interactions Endpoint URL saved in Discord"))}
             >
               <p>
@@ -764,13 +1024,56 @@ export const DiscordBYOBPanel: Component<{
                 <Button
                   variant="default"
                   size="sm"
-                  class="min-h-11 gap-2"
+                  class={cn(
+                    "min-h-11 gap-2",
+                    endpointReported() !== undefined &&
+                      guilds.isFetching &&
+                      PENDING
+                  )}
+                  aria-disabled={
+                    endpointReported() !== undefined && guilds.isFetching
+                      ? "true"
+                      : "false"
+                  }
                   onClick={() => setEndpointSaved(true)}
                 >
                   <Check class="h-4 w-4" aria-hidden="true" />
                   <T>I saved it</T>
                 </Button>
               </div>
+              <Show
+                when={endpointChecked() && !guilds.isFetching && guildsError()}
+              >
+                {(err) => <ErrorNote error={err()} />}
+              </Show>
+              <Show
+                when={
+                  endpointChecked() &&
+                  !guilds.isFetching &&
+                  !guilds.isError &&
+                  endpointReported() !== undefined &&
+                  endpointReported() !== "ok"
+                }
+              >
+                <p
+                  role="status"
+                  class="text-sm"
+                  data-testid="discord-own-bot-endpoint-not-saved"
+                >
+                  {endpointReported() === "other" ? (
+                    <T>
+                      Discord has a different Interactions Endpoint URL saved
+                      for this bot. Replace it with the URL above and choose
+                      Save Changes.
+                    </T>
+                  ) : (
+                    <T>
+                      Discord doesn't have this URL saved yet. Paste it into
+                      Interactions Endpoint URL and choose Save Changes.
+                    </T>
+                  )}
+                </p>
+              </Show>
               <p class="text-xs text-muted-foreground">
                 <T>
                   If Discord says it can't verify the URL, check that you copied
@@ -817,6 +1120,22 @@ export const DiscordBYOBPanel: Component<{
                 </ExternalButton>
                 <CheckAgain />
               </div>
+            )}
+          </Show>
+
+          {/* Only a backend that reports the command can change it. Keyed by
+              install: another bot or account gets a fresh editor, never a
+              draft or result meant for the last one. */}
+          <Show
+            when={ownInstalls()[0]?.commandName ? ownInstalls()[0]?.id : ""}
+            keyed
+          >
+            {(installId) => (
+              <CommandSettings
+                installId={installId}
+                active={activeCommand()}
+                disabled={props.disabled}
+              />
             )}
           </Show>
 
@@ -869,6 +1188,225 @@ export const DiscordBYOBPanel: Component<{
   )
 }
 
+const commandNameProblem = (
+  check: DiscordCommandNameCheck,
+  t: ReturnType<typeof useT>
+): string => {
+  if (check.ok) return ""
+  switch (check.reason) {
+    case "empty":
+      return t(msg("Enter a command name, or keep /ditto."))
+    case "spaces":
+      return t(msg("Command names can't contain spaces. Use - or _ instead."))
+    case "too_long":
+      return t(msg("Command names can be at most 32 characters."))
+    default:
+      return t(msg("Use letters, numbers, - or _ in command names."))
+  }
+}
+
+/**
+ * The connected bot's slash command, and changing it (DITTO-3532). The
+ * command belongs to the bot, so the change reaches every server connected
+ * through it. The server registers the new name with Discord before saving
+ * it, so the name shown here is always one Discord accepted.
+ */
+const CommandSettings: Component<{
+  installId: string
+  active: string
+  disabled?: boolean
+}> = (props) => {
+  const t = useT()
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const fieldId = createUniqueId()
+  const hintId = createUniqueId()
+  const errorId = createUniqueId()
+  const [editing, setEditing] = createSignal(false)
+  const [draft, setDraft] = createSignal("")
+  // The server answered without the requested name (it did not apply it).
+  const [notSaved, setNotSaved] = createSignal(false)
+  const check = createMemo(() => checkDiscordCommandName(draft()))
+  let input: HTMLInputElement | undefined
+  let change: HTMLButtonElement | undefined
+
+  // Focus follows the form: into the field on open, back to Change on close,
+  // never to <body> (the dialog's focus trap would jump to its top).
+  function close() {
+    setEditing(false)
+    queueMicrotask(() => change?.focus())
+  }
+
+  const save = useMutation(() => ({
+    mutationFn: async (name: string) => {
+      const owner = user()
+      if (!owner) throw new Error("not signed in")
+      const res = await updateDiscordBYOBCommand(owner, props.installId, name)
+      if (res.err) throw res.err
+      const install = res.ok as DiscordInstall
+      return { saved: install.commandName === name, uid: owner.uid }
+    },
+    onSuccess: async ({ saved, uid }) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["discord-status", uid] }),
+        queryClient.invalidateQueries({
+          queryKey: ["discord-byob-guilds", uid],
+        }),
+      ])
+      // Only close on a name the server says it saved; otherwise keep the
+      // form open and say so, with the name the bot still uses.
+      setNotSaved(!saved)
+      if (saved) close()
+    },
+  }))
+  const saveError = (): UserFacingError | null =>
+    save.isError ? toUserFacingError(save.error, t) : null
+  const blocked = () => save.isPending || !!props.disabled
+
+  const open = () => {
+    save.reset()
+    setNotSaved(false)
+    setDraft(props.active)
+    setEditing(true)
+    queueMicrotask(() => input?.focus())
+  }
+  const submit = () => {
+    if (blocked()) return
+    const c = check()
+    if (!c.ok) {
+      input?.focus()
+      return
+    }
+    if (c.name === props.active) {
+      close()
+      return
+    }
+    save.mutate(c.name)
+  }
+
+  return (
+    <div
+      class="space-y-2 rounded-lg border border-border/60 p-3 text-sm"
+      data-testid="discord-own-bot-command-settings"
+    >
+      <Show
+        when={editing()}
+        fallback={
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <p>
+              <T>Slash command</T>{" "}
+              <code
+                class="font-mono"
+                data-testid="discord-own-bot-active-command"
+              >
+                /{props.active}
+              </code>
+            </p>
+            <Button
+              ref={(el: HTMLButtonElement) => (change = el)}
+              variant="outline"
+              size="sm"
+              class={cn("min-h-11 gap-2", props.disabled && PENDING)}
+              aria-disabled={props.disabled ? "true" : "false"}
+              aria-label={t(msg("Change slash command"))}
+              onClick={() => {
+                if (!props.disabled) open()
+              }}
+            >
+              <Pencil class="h-4 w-4" aria-hidden="true" />
+              <T>Change</T>
+            </Button>
+          </div>
+        }
+      >
+        <form
+          class="space-y-2"
+          onSubmit={(e) => {
+            e.preventDefault()
+            submit()
+          }}
+        >
+          <label for={fieldId} class="block text-xs font-medium">
+            <T>Slash command</T>
+          </label>
+          <div class="flex min-h-11 items-center rounded-md border border-border bg-background focus-within:ring-2 focus-within:ring-ring">
+            <span
+              class="pl-3 font-mono text-muted-foreground"
+              aria-hidden="true"
+            >
+              /
+            </span>
+            <input
+              ref={(el) => (input = el)}
+              id={fieldId}
+              class="min-h-11 w-full min-w-0 bg-transparent pr-3 font-mono text-base outline-none sm:text-sm"
+              autocomplete="off"
+              autocapitalize="none"
+              spellcheck={false}
+              value={draft()}
+              aria-invalid={check().ok ? "false" : "true"}
+              aria-describedby={check().ok ? hintId : `${hintId} ${errorId}`}
+              onInput={(e) => setDraft(e.currentTarget.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  close()
+                }
+              }}
+            />
+          </div>
+          <p id={hintId} class="text-xs text-muted-foreground">
+            <T>
+              Applies to every server this bot is connected to. Discord can take
+              a minute to show the new name.
+            </T>
+          </p>
+          <Show when={!check().ok}>
+            <p id={errorId} class="text-xs text-destructive">
+              {commandNameProblem(check(), t)}
+            </p>
+          </Show>
+          <Show when={saveError()}>{(err) => <ErrorNote error={err()} />}</Show>
+          <Show when={notSaved() && !save.isPending}>
+            <ErrorNote
+              message={t(
+                msg(
+                  "Ditto didn't save the new name. Your bot still uses /{{command}}."
+                ),
+                { command: props.active }
+              )}
+            />
+          </Show>
+          <div class="flex flex-wrap gap-2">
+            <Button
+              type="submit"
+              variant="default"
+              size="sm"
+              class={cn("min-h-11 gap-2", blocked() && PENDING)}
+              aria-disabled={blocked() ? "true" : "false"}
+            >
+              <Show when={save.isPending}>
+                <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
+              </Show>
+              <T>Save command</T>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              class="min-h-11"
+              onClick={() => close()}
+            >
+              <T>Cancel</T>
+            </Button>
+          </div>
+        </form>
+      </Show>
+    </div>
+  )
+}
+
 const Step: Component<{
   n: number
   state: StepState
@@ -907,7 +1445,7 @@ const Step: Component<{
         <p class="text-sm font-medium leading-tight">
           {props.title}
           <span class="sr-only">
-            {" — "}
+            {", "}
             <Switch>
               <Match when={props.state === "done"}>
                 <T>done</T>

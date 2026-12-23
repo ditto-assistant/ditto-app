@@ -11,7 +11,7 @@
  *   4. Switch to hero and back to friend from the saved-accounts list.
  *   5. Continue → the authorize call carries friend's ID token, the backend
  *      accepts it, and the success screen renders.
- *   6. Agent claim, Slack link and Discord link: nothing is sent on load; a
+ *   6. Agent claim, Slack link and Discord link: no claim or link on load; a
  *      press is sent as the shown account; switching clears the error and the
  *      next press is sent as the other account. The tokens are made up, so
  *      the backend rejects them and nothing is linked or claimed.
@@ -35,8 +35,8 @@ import {
 } from "node:fs"
 import { chromium, type Page, type Request } from "playwright"
 import {
-  previewQAPassword,
   parseRoster,
+  previewQAPassword,
   previewTestEmail,
   previewTestUID,
   prScope,
@@ -354,10 +354,31 @@ try {
       if (isAction(request)) early.push(request.url())
     }
     page.on("request", onRequest)
-    await page.goto(
-      new URL(`${target.path}pr${pr}-qa-${Date.now().toString(36)}`, previewURL)
-        .href
-    )
+    const fakeToken = `pr${pr}-qa-${Date.now().toString(36)}`
+    const peek = `${api}/api/v2/identity-links/peek`
+    // Identity-link pages now inspect the token before enabling the button.
+    // Supply context only for this synthetic token. Consume stays on the real
+    // preview API and must still reject both presses as the expected accounts.
+    if (target.id !== "agent-claim") {
+      await page.route(peek, (route) => {
+        const request = route.request()
+        if (
+          request.method() !== "POST" ||
+          request.postDataJSON()?.token !== fakeToken
+        )
+          return route.continue()
+        return route.fulfill({
+          json: {
+            provider: target.id.split("-")[0],
+            teamId: "qa-team",
+            teamName: "Preview team",
+            externalUserId: "qa-user",
+            authorized: true,
+          },
+        })
+      })
+    }
+    await page.goto(new URL(`${target.path}${fakeToken}`, previewURL).href)
     await chooser(page).filter({ hasText: active.email }).waitFor()
     await action.waitFor()
     await page.waitForTimeout(3_000)
@@ -368,7 +389,7 @@ try {
     checks.push({
       check: stage,
       status: "pass",
-      detail: `shows ${active.email.split("@")[0]}; no request in 3s`,
+      detail: `shows ${active.email.split("@")[0]}; no claim or consume in 3s`,
     })
 
     stage = `${target.name} is sent as the shown account`
@@ -396,6 +417,7 @@ try {
       status: "pass",
       detail: `error cleared; next press HTTP ${secondStatus} as the new account`,
     })
+    if (target.id !== "agent-claim") await page.unroute(peek)
     ;[active, other] = [other, active]
   }
 } catch (error) {

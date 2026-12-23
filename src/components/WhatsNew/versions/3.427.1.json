@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer screen reader navigation",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Agent list headings are easier to identify",
+          "description": "Screen readers now announce agent list headings using their label alone, without including nearby action buttons."
+        }
+      ]
+    }
+  ]
+}

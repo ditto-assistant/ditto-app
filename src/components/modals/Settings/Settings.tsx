@@ -1,3 +1,6 @@
+import { FLAG_SOVEREIGN_MEMORY } from "@/api/features"
+import { useFeature } from "@/hooks/useFeatures"
+import { VaultSecrets } from "@/components/sovereign/VaultSecrets"
 import { toast } from "@/lib/toast"
 import { useQueryClient } from "@tanstack/solid-query"
 import { useNavigate } from "@solidjs/router"
@@ -27,13 +30,17 @@ import ArchivedTabContent from "@/components/modals/Settings/ArchivedTabContent"
 import DevTabContent from "@/components/modals/Settings/DevTabContent"
 import FeedbackTabContent from "@/components/modals/Settings/FeedbackTabContent"
 import DittoCodeTabContent from "@/components/modals/Settings/DittoCodeTabContent"
+import LocalComputerTabContent from "@/components/modals/Settings/LocalComputerTabContent"
 import FriendsTabContent from "@/components/modals/Settings/FriendsTabContent"
 import ImportTabContent from "@/components/modals/Settings/ImportTabContent"
 import KnowledgeGraphsTabContent from "@/components/modals/Settings/KnowledgeGraphsTabContent"
+import { SovereignMemorySection } from "@/components/modals/Settings/SovereignMemoryPanel"
 import MergeSettingsGroups from "@/components/merge/MergeSettingsGroups"
 import KeyboardShortcutsTabContent from "@/components/modals/Settings/KeyboardShortcutsTabContent"
 import NotificationsTabContent from "@/components/modals/Settings/NotificationsTabContent"
 import SecretsTabContent from "@/components/modals/Settings/SecretsTabContent"
+import SecurityKeysTabContent from "@/components/modals/Settings/SecurityKeysTabContent"
+import StandingApprovalsTabContent from "@/components/modals/Settings/StandingApprovalsTabContent"
 import SkillsTabContent from "@/components/modals/Settings/SkillsTabContent"
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
@@ -43,7 +50,9 @@ import InstructionExtensionsSection from "@/components/modals/Settings/Instructi
 import PreferencesTabContent from "@/components/modals/Settings/PreferencesTabContent"
 import ReceiptsTabContent from "@/components/modals/Settings/ReceiptsTabContent"
 import ReferralsTabContent from "@/components/modals/Settings/ReferralsTabContent"
+import EmailSequencesTabContent from "@/components/modals/Settings/EmailSequencesTabContent"
 import StorageTabContent from "@/components/modals/Settings/StorageTabContent"
+import TeleportTabContent from "@/components/modals/Settings/TeleportTabContent"
 import UsageTabContent from "@/components/modals/Settings/UsageTabContent"
 import VoiceSettingsContent from "@/components/modals/Settings/VoiceSettingsContent"
 // Settings Components
@@ -67,10 +76,12 @@ import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { isDevSettingsTabVisible } from "@/lib/apiBase"
+import { isLocalComputerSettingsVisible } from "@/lib/localComputerSettings"
 import { createPersistedScrollPositions } from "@/lib/scroll-position-persistence"
 import { installScrollResetGuard } from "@/lib/scroll-reset-guard"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import { cn } from "@/lib/utils"
+import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
 import { useFeatures } from "@/hooks/useFeatures"
 import {
   MobileSettingsSectionOwnerContext,
@@ -112,6 +123,7 @@ function useSettingsContent(
   showPageTitle: () => boolean,
   accountOnly: () => boolean = () => false
 ) {
+  const sovereign = useFeature(FLAG_SOVEREIGN_MEMORY)
   const t = useT()
   const navigate = useNavigate()
   const { signOut, user } = useAuth()
@@ -258,6 +270,8 @@ function useSettingsContent(
         return <ReceiptsTabContent />
       case "referrals":
         return <ReferralsTabContent />
+      case "email-sequences":
+        return <EmailSequencesTabContent />
       case "feedback":
         return <FeedbackTabContent />
       case "apps":
@@ -271,6 +285,10 @@ function useSettingsContent(
         return <ArchivedTabContent />
       case "ditto-code":
         return <DittoCodeTabContent />
+      case "local-computer":
+        return (
+          <LocalComputerTabContent onOpenImport={() => onTabChange("import")} />
+        )
       case "models":
         return <ModelPreferencesModal />
       case "voice":
@@ -309,19 +327,49 @@ function useSettingsContent(
         )
       case "security":
         return (
-          <KnowledgeGraphsTabContent
-            view="encryption"
-            onOpenSharing={() => onTabChange("groups")}
-          />
+          <div class="space-y-6">
+            <div class="space-y-1">
+              <h2 class="text-base font-semibold">
+                <T>Memory privacy</T>
+              </h2>
+              <p class="text-sm text-muted-foreground">
+                <T>Ditto encrypts saved memories at rest automatically.</T>
+              </p>
+            </div>
+            <SovereignMemorySection />
+            <details
+              data-space-protection=""
+              class="rounded-xl border border-border p-4"
+            >
+              <summary class="cursor-pointer font-medium">
+                <T>Existing cloud memories by Space</T>
+              </summary>
+              <KnowledgeGraphsTabContent
+                view="encryption"
+                sovereignPersonal={sovereign()}
+                onOpenSharing={() => onTabChange("groups")}
+              />
+            </details>
+          </div>
         )
+      case "approvals":
+        return <StandingApprovalsTabContent />
+      case "security-keys":
+        return <SecurityKeysTabContent />
       case "secrets":
-        return <SecretsTabContent />
+        return (
+          <VaultSecrets onSecurity={() => onTabChange("security")}>
+            <SecretsTabContent />
+          </VaultSecrets>
+        )
       case "consoles":
         return <ConsolesTabContent />
       case "import":
         return <ImportTabContent />
       case "passport":
         return <PassportTabContent />
+      case "teleport":
+        return <TeleportTabContent />
       case "dev":
         return <DevTabContent />
       case "about":
@@ -639,6 +687,9 @@ export function SettingsSurfaceContent(props: {
                     <Match when={activeTab() === "referrals"}>
                       {content.tabContent("referrals")}
                     </Match>
+                    <Match when={activeTab() === "email-sequences"}>
+                      {content.tabContent("email-sequences")}
+                    </Match>
                     <Match when={activeTab() === "feedback"}>
                       {content.tabContent("feedback")}
                     </Match>
@@ -656,6 +707,15 @@ export function SettingsSurfaceContent(props: {
                     </Match>
                     <Match when={activeTab() === "ditto-code"}>
                       {content.tabContent("ditto-code")}
+                    </Match>
+                    <Match
+                      when={
+                        activeTab() === "local-computer" &&
+                        (isLocalComputerSettingsVisible() ||
+                          featureOn(FLAG_LOCAL_COMPUTERS))
+                      }
+                    >
+                      {content.tabContent("local-computer")}
                     </Match>
                     <Match when={activeTab() === "models"}>
                       {content.tabContent("models")}
@@ -675,6 +735,12 @@ export function SettingsSurfaceContent(props: {
                     <Match when={activeTab() === "security"}>
                       {content.tabContent("security")}
                     </Match>
+                    <Match when={activeTab() === "approvals"}>
+                      {content.tabContent("approvals")}
+                    </Match>
+                    <Match when={activeTab() === "security-keys"}>
+                      {content.tabContent("security-keys")}
+                    </Match>
                     <Match when={activeTab() === "secrets"}>
                       {content.tabContent("secrets")}
                     </Match>
@@ -686,6 +752,9 @@ export function SettingsSurfaceContent(props: {
                     </Match>
                     <Match when={activeTab() === "passport"}>
                       {content.tabContent("passport")}
+                    </Match>
+                    <Match when={activeTab() === "teleport"}>
+                      {content.tabContent("teleport")}
                     </Match>
                     <Match
                       when={activeTab() === "dev" && isDevSettingsTabVisible()}

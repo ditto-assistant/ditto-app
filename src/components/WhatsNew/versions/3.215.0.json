@@ -1,0 +1,34 @@
+{
+  "sections": [
+    {
+      "title": "Find and manage coding tasks",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Search and filter your coding tasks",
+          "description": "Search tasks across repositories and filter them by active, failed, or needs attention status. Your manual group order stays in place while you filter."
+        },
+        {
+          "type": "new",
+          "title": "See coding tasks that need attention",
+          "description": "A new Code overview strip brings approval requests and failed tasks you can resume into view, with a quick way to approve eligible tasks."
+        },
+        {
+          "type": "improved",
+          "title": "See which setup a coding task is using",
+          "description": "Task details now show the runtime and model for the task, making it easier to understand how it is running."
+        }
+      ]
+    },
+    {
+      "title": "Review suggested settings changes",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Apply suggested Ditto Code settings from chat",
+          "description": "When Ditto proposes changes to your coding preferences, review the before-and-after values and apply or dismiss them directly in the conversation."
+        }
+      ]
+    }
+  ]
+}

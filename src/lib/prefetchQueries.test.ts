@@ -2,6 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { prefetchQueries } from "./prefetchQueries"
 import { queryClient } from "./queryClient"
 import {
+  clearAllAgentsHomeSnapshots,
+  readAgentsHomeSnapshot,
+  writeAgentsHomeCountsSnapshot,
+  writeAgentsHomeDirectorySnapshot,
+} from "./agentsHomeSnapshot"
+import {
   clearAllMainFeedSnapshots,
   readMainFeedSnapshot,
 } from "./mainFeedSnapshot"
@@ -11,6 +17,8 @@ const mocks = vi.hoisted(() => ({
   fetchConversationHistoryPage: vi.fn(),
   fetchDittoAPIOrThrow: vi.fn(),
   getUser: vi.fn(),
+  prefetchAccountMentionSources: vi.fn(),
+  prefetchMentionSources: vi.fn(),
 }))
 
 vi.mock("@/lib/firebase", () => ({
@@ -43,6 +51,11 @@ vi.mock("@/api/userContent", () => ({
   getConversationCount: vi.fn(async () => 0),
 }))
 
+vi.mock("@/lib/prefetchMentionSources", () => ({
+  prefetchAccountMentionSources: mocks.prefetchAccountMentionSources,
+  prefetchMentionSources: mocks.prefetchMentionSources,
+}))
+
 vi.mock(
   "@/components/modals/PersonalityAssessments/hooks/usePersonalityAssessments",
   () => ({
@@ -58,11 +71,15 @@ describe("prefetchQueries", () => {
   beforeEach(() => {
     localStorage.clear()
     clearAllMainFeedSnapshots()
+    clearAllAgentsHomeSnapshots()
     queryClient.clear()
     mocks.currentUid = "user-1"
     mocks.fetchConversationHistoryPage.mockReset()
     mocks.fetchDittoAPIOrThrow.mockReset()
     mocks.getUser.mockReset()
+    mocks.prefetchAccountMentionSources.mockReset()
+    mocks.prefetchMentionSources.mockReset()
+    window.history.replaceState(null, "", "/")
     mocks.fetchDittoAPIOrThrow.mockResolvedValue({ has_accepted: true })
     mocks.getUser.mockResolvedValue({ ok: { uid: "user-1" } })
     scheduledIdle = null
@@ -178,5 +195,325 @@ describe("prefetchQueries", () => {
 
     expect(await user2Feed.promise).toBe("user-2")
     expect(await user2TosPath.promise).toBe("/api/v2/users/user-2/tos-status")
+  })
+
+  it("synchronously seeds agent directory and chat app counts from the local home snapshot and refreshes in the background", async () => {
+    writeAgentsHomeDirectorySnapshot("user-1", "", {
+      agents: [
+        {
+          id: "main",
+          kind: "main",
+          name: "Custom Ditto",
+          mainThreadId: "main",
+          kgId: "",
+          status: "active",
+          pinned: false,
+          threadCount: 1,
+          lastActivityAt: new Date("2026-11-28T10:00:00Z"),
+          metadata: {},
+          connections: [],
+        },
+      ],
+      agentsTotal: 1,
+      agentNextCursor: "",
+    })
+    writeAgentsHomeCountsSnapshot("user-1", "", {
+      total: 10,
+      pinnedTotal: 0,
+      unreadTotal: 2,
+      unreadMessages: 5,
+      providers: [
+        {
+          provider: "telegram",
+          total: 5,
+          pinned: 0,
+          unread: 2,
+          unreadMessages: 5,
+        },
+      ],
+      routers: [],
+    })
+
+    const directoryFetched = Promise.withResolvers<string>()
+    const countsFetched = Promise.withResolvers<void>()
+    mocks.fetchConversationHistoryPage.mockResolvedValue({
+      items: [],
+      nextCursor: "",
+    })
+    mocks.fetchDittoAPIOrThrow.mockImplementation(
+      async (pathOrFn: string | (() => string)) => {
+        const path = typeof pathOrFn === "function" ? pathOrFn() : pathOrFn
+        if (path.includes("view=agents")) {
+          directoryFetched.resolve(path)
+          return {
+            items: [],
+            nextCursor: "",
+            agents: [
+              {
+                id: "main",
+                kind: "main",
+                name: "Refreshed Ditto",
+                mainThreadId: "main",
+                kgId: "",
+                status: "active",
+                pinned: false,
+                threadCount: 1,
+                lastActivityAt: new Date("2026-11-28T10:05:00Z"),
+                metadata: {},
+                connections: [],
+              },
+            ],
+            agentsTotal: 1,
+            agentNextCursor: "",
+            pinned: {
+              items: [],
+              nextCursor: "",
+              total: 0,
+              returned: 0,
+              hasMore: false,
+            },
+            warnings: [],
+          }
+        }
+        if (path.includes("/counts")) {
+          countsFetched.resolve()
+          return {
+            total: 12,
+            pinnedTotal: 0,
+            unreadTotal: 3,
+            unreadMessages: 8,
+            providers: [
+              {
+                provider: "telegram",
+                total: 6,
+                pinned: 0,
+                unread: 3,
+                unreadMessages: 8,
+              },
+            ],
+            routers: [],
+          }
+        }
+        return { has_accepted: true }
+      }
+    )
+
+    prefetchQueries("user-1")
+
+    // Seeded synchronously before any network request settles.
+    const seededDir = queryClient.getQueryData<{
+      pages: Array<{ agents: Array<{ name: string }> }>
+    }>(["sessions", "", "user-1", "agent-directory", ""])
+    expect(seededDir?.pages[0]?.agents[0]?.name).toBe("Custom Ditto")
+
+    const seededCounts = queryClient.getQueryData<{
+      providers: Array<{ provider: string; unread?: number }>
+    }>(["sessions", "", "user-1", "counts", ""])
+    expect(seededCounts?.providers[0]?.provider).toBe("telegram")
+    expect(seededCounts?.providers[0]?.unread).toBe(2)
+
+    const [directoryPath] = await Promise.all([
+      directoryFetched.promise,
+      countsFetched.promise,
+    ])
+    expect(directoryPath).toContain("excludeConnectors=1")
+    expect(directoryPath).not.toContain("provider=")
+    await vi.waitFor(() => {
+      const updated = readAgentsHomeSnapshot("user-1", "")
+      expect(updated?.agents?.[0]?.name).toBe("Refreshed Ditto")
+      expect(updated?.counts?.providers[0]?.unread).toBe(3)
+    })
+  })
+
+  it("ignores legacy unscoped agent directory snapshots while keeping chat app counts on cold boot", async () => {
+    const legacyKey = `ditto:agents-home:v1:${encodeURIComponent("http://localhost:3400")}:user-1:`
+    localStorage.setItem(
+      legacyKey,
+      JSON.stringify({
+        version: 1,
+        savedAt: Date.now(),
+        agents: [
+          {
+            id: "external:discord-1",
+            kind: "connector",
+            name: "Discord DM",
+            mainThreadId: "external:discord-1",
+            kgId: "",
+            status: "active",
+            pinned: false,
+            threadCount: 1,
+            lastActivityAt: "2026-11-28T10:00:00Z",
+            metadata: { provider: "discord" },
+            connections: [],
+          },
+        ],
+        agentsTotal: 900,
+        agentNextCursor: "legacy-unscoped-cursor",
+        counts: {
+          total: 10,
+          pinnedTotal: 0,
+          unreadTotal: 1,
+          unreadMessages: 2,
+          providers: [
+            {
+              provider: "discord",
+              total: 10,
+              pinned: 0,
+              unread: 1,
+              unreadMessages: 2,
+            },
+          ],
+          routers: [],
+        },
+      })
+    )
+
+    const directoryFetched = Promise.withResolvers<string>()
+    mocks.fetchConversationHistoryPage.mockResolvedValue({
+      items: [],
+      nextCursor: "",
+    })
+    mocks.fetchDittoAPIOrThrow.mockImplementation(
+      async (pathOrFn: string | (() => string)) => {
+        const path = typeof pathOrFn === "function" ? pathOrFn() : pathOrFn
+        if (path.includes("view=agents")) {
+          directoryFetched.resolve(path)
+          return {
+            items: [],
+            nextCursor: "",
+            agents: [
+              {
+                id: "agent-personal",
+                kind: "chat",
+                name: "Research Assistant",
+                mainThreadId: "agent-personal-main",
+                kgId: "",
+                status: "active",
+                pinned: false,
+                threadCount: 1,
+                lastActivityAt: new Date("2026-11-28T10:05:00Z"),
+                metadata: {},
+                connections: [],
+              },
+            ],
+            agentsTotal: 1,
+            agentNextCursor: "",
+            pinned: {
+              items: [],
+              nextCursor: "",
+              total: 0,
+              returned: 0,
+              hasMore: false,
+            },
+            warnings: [],
+          }
+        }
+        return { has_accepted: true }
+      }
+    )
+
+    prefetchQueries("user-1")
+
+    // Legacy connector-only directory snapshot must not seed the excludeConnectors lane.
+    expect(
+      queryClient.getQueryData([
+        "sessions",
+        "",
+        "user-1",
+        "agent-directory",
+        "",
+      ])
+    ).toBeUndefined()
+    // Chat-app counts from the same snapshot still seed synchronously.
+    expect(
+      queryClient.getQueryData<{
+        providers: Array<{ provider: string }>
+      }>(["sessions", "", "user-1", "counts", ""])?.providers[0]?.provider
+    ).toBe("discord")
+
+    const path = await directoryFetched.promise
+    expect(path).toContain("excludeConnectors=1")
+    expect(path).not.toContain("provider=")
+    await vi.waitFor(() => {
+      expect(readAgentsHomeSnapshot("user-1", "")?.agents?.[0]?.name).toBe(
+        "Research Assistant"
+      )
+    })
+  })
+
+  it("defers @ mention source warming to browser idle time rather than critical boot", () => {
+    mocks.fetchConversationHistoryPage.mockResolvedValue({
+      items: [],
+      nextCursor: "",
+    })
+
+    prefetchQueries("user-1")
+
+    // Must not block critical boot work synchronously.
+    expect(mocks.prefetchMentionSources).not.toHaveBeenCalled()
+    expect(scheduledIdle).not.toBeNull()
+
+    scheduledIdle!({
+      didTimeout: false,
+      timeRemaining: () => 50,
+    })
+
+    expect(mocks.prefetchMentionSources).toHaveBeenCalledTimes(1)
+    expect(mocks.prefetchMentionSources).toHaveBeenCalledWith({
+      uid: "user-1",
+      kgID: "",
+      threadId: null,
+      canWrite: true,
+      includeWorkflows: true,
+      includeFiles: true,
+    })
+  })
+
+  it("warms only account mention sources during auth idle when a non-main ?graph= route is open", () => {
+    window.history.replaceState(null, "", "/?graph=company-space")
+    mocks.fetchConversationHistoryPage.mockResolvedValue({
+      items: [],
+      nextCursor: "",
+    })
+
+    prefetchQueries("user-1")
+    scheduledIdle!({
+      didTimeout: false,
+      timeRemaining: () => 50,
+    })
+
+    expect(mocks.prefetchAccountMentionSources).toHaveBeenCalledTimes(1)
+    expect(mocks.prefetchAccountMentionSources).toHaveBeenCalledWith("user-1")
+    expect(mocks.prefetchMentionSources).not.toHaveBeenCalled()
+  })
+
+  it("prefetches the onboarding profile alongside ToS during critical boot", async () => {
+    mocks.fetchConversationHistoryPage.mockResolvedValue({
+      items: [],
+      nextCursor: "",
+    })
+    const profileRequested = Promise.withResolvers<string>()
+    mocks.fetchDittoAPIOrThrow.mockImplementation(async (path: string) => {
+      if (path === "/api/v5/onboarding/profile") {
+        profileRequested.resolve(path)
+        return {
+          exists: false,
+          role: "",
+          roleDetail: "",
+          acquisition: {},
+          lastTouch: {},
+          steps: {},
+          startedAt: null,
+          completedAt: null,
+          dismissedAt: null,
+          revision: 0,
+          credits: null,
+        }
+      }
+      return { has_accepted: true }
+    })
+
+    prefetchQueries("user-1")
+    expect(await profileRequested.promise).toBe("/api/v5/onboarding/profile")
   })
 })

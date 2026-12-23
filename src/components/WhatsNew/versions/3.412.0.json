@@ -1,0 +1,44 @@
+{
+  "sections": [
+    {
+      "title": "Finish setup from chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Answer scan questions inline",
+          "description": "After connecting Gmail or Calendar, you can answer Ditto’s scan question right in chat. Setup wraps up when you make your first choice or start a conversation, so you can get to using Ditto sooner."
+        }
+      ]
+    },
+    {
+      "title": "Explore shared notes privately",
+      "features": [
+        {
+          "type": "new",
+          "title": "Ask Ditto about shared notes",
+          "description": "Ask private follow-up questions about published notes or a topic and get answers with links to sources. Your chat stays private and clears when you leave or change topics."
+        },
+        {
+          "type": "improved",
+          "title": "View shared maps on any screen",
+          "description": "Shared maps now keep labels within the map, and invalid links no longer disrupt the page."
+        },
+        {
+          "type": "improved",
+          "title": "Find files on shared pages",
+          "description": "Files on shared pages appear once, with their public labels and dates, so you can find the right item more easily."
+        }
+      ]
+    },
+    {
+      "title": "Search privately from a scheduled workflow",
+      "features": [
+        {
+          "type": "new",
+          "title": "Allow one matching search on your device",
+          "description": "When a scheduled workflow asks to search memory, you can let your device run that same search once when the workflow runs again. Results stay on your device, and leaving the view or waiting 15 minutes ends the permission."
+        }
+      ]
+    }
+  ]
+}

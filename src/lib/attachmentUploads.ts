@@ -254,6 +254,17 @@ export class AttachmentUploadQueue<R> {
     }
   }
 
+  /** True when `item` already has a fresh READY upload for `scope`. */
+  isReady(item: AttachmentUploadItem, scope: AttachmentUploadScope): boolean {
+    const entry = this.entries.get(item)
+    return (
+      !!entry &&
+      entry.status === "ready" &&
+      sameScope(entry.scope, scope) &&
+      this.now() - (entry.readyAt ?? 0) <= this.maxResultAgeMs
+    )
+  }
+
   /** True while any listed attachment is not READY. */
   hasPending(items: Iterable<AttachmentUploadItem>): boolean {
     for (const item of items) {
@@ -285,12 +296,6 @@ export class AttachmentUploadQueue<R> {
     const entry = this.entries.get(item)
     if (!entry || entry.status !== "failed") return
     this.launch(item, entry.kind, entry.scope)
-  }
-
-  retryAllFailed(): void {
-    for (const [item, entry] of [...this.entries]) {
-      if (entry.status === "failed") this.retry(item)
-    }
   }
 
   /**
@@ -359,8 +364,7 @@ export class AttachmentUploadQueue<R> {
       !entry ||
       !sameScope(entry.scope, scope) ||
       entry.status === "failed" ||
-      (entry.status === "ready" &&
-        this.now() - (entry.readyAt ?? 0) > this.maxResultAgeMs)
+      (entry.status === "ready" && !this.isReady(item, scope))
     ) {
       entry = this.launch(item, kind, scope)
     }

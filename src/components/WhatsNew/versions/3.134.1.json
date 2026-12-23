@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand provider sign-in errors",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See which provider needs attention",
+          "description": "When a reply cannot start because a provider needs you to sign in again, the chat now recognizes the error and names the affected provider, including Google AI services."
+        }
+      ]
+    }
+  ]
+}

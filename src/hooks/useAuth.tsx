@@ -4,6 +4,7 @@ import { Auth, User } from "firebase/auth"
 import { toast } from "@/lib/toast"
 import { forgetSurfaceDrafts } from "@/lib/surfaceDraftSession"
 import { forgetAccountDrafts } from "@/lib/draftSessionRetention"
+import { deleteRecordingsForUser } from "@/lib/dictation/recordingStore"
 import { resetChatEmotes } from "@/lib/chatEmote"
 import { resetChatProgress } from "@/lib/chatProgress"
 import { resetBackgroundTaskStatus } from "@/lib/backgroundTaskStatus"
@@ -54,6 +55,10 @@ import {
   sharedSessionSupported,
 } from "../lib/sharedSession"
 import {
+  consumeAuthPortalReturnPending,
+  isAuthPortalReturnPending,
+} from "../lib/authPortalRedirect"
+import {
   ACCOUNT_SESSIONS_STORAGE_KEY,
   ACTIVE_ACCOUNT_STORAGE_KEY,
 } from "../lib/authStorageKeys"
@@ -62,9 +67,17 @@ import { unregisterNativeNotificationDevice } from "@/api/nativeNotifications"
 import { prefetchQueries } from "../lib/prefetchQueries"
 import { clearQueryCaches, queryClient } from "../lib/queryClient"
 import {
+  clearAgentsHomeSnapshot,
+  clearAllAgentsHomeSnapshots,
+} from "@/lib/agentsHomeSnapshot"
+import {
   clearAllMainFeedSnapshots,
   clearMainFeedSnapshot,
 } from "@/lib/mainFeedSnapshot"
+import {
+  clearAllTermsConsentSnapshots,
+  clearTermsConsentSnapshot,
+} from "@/lib/tosConsentSnapshot"
 import {
   initRevenueCatPurchases,
   logOutRevenueCatPurchases,
@@ -80,6 +93,10 @@ import { preloadAvatar } from "./useUserAvatar"
 import { getDeviceID } from "@/lib/deviceId"
 import { isWebPushSupported } from "@/lib/webPush"
 import type { JSX } from "@solidjs/web"
+import {
+  clearSubjectUnlock,
+  syncSubjectUnlockAccount,
+} from "@/lib/subjectUnlock"
 
 type AuthContextType = {
   user: Accessor<User | null>
@@ -292,14 +309,19 @@ export const AuthProvider = (props: AuthProviderProps) => {
             setIsLoading(false)
           }
           if (firebaseUser) {
-            // Read the stored address before syncActiveAccountSession
-            // overwrites it, so a change is still detectable here.
-            const storedEmail =
-              listAccountSessions().find(
-                (account) => account.id === subscribedAccountID
-              )?.email ?? null
+            // Read the stored account before syncActiveAccountSession
+            // overwrites it, so an email change or first-time email addition
+            // on an existing wallet-only account is still detectable here.
+            const storedAccount = listAccountSessions().find(
+              (account) => account.id === subscribedAccountID
+            )
+            const storedEmail = storedAccount?.email ?? null
             syncActiveAccountSession(firebaseUser, subscribedAccountID)
-            if (storedEmail && firebaseUser.email !== storedEmail) {
+            if (
+              storedAccount &&
+              (!storedAccount.uid || storedAccount.uid === firebaseUser.uid) &&
+              (firebaseUser.email ?? "") !== (storedEmail ?? "")
+            ) {
               void reconcileChangedEmail(firebaseUser)
             }
             // A sign-in that just happened also becomes the active shared
@@ -423,28 +445,43 @@ export const AuthProvider = (props: AuthProviderProps) => {
         console.warn("[sharedSession] could not hydrate account", err)
       }
     }
-    // Only a browser that never chose a slot adopts a shared account. After
-    // Log out or Add account the active slot is a fresh empty one, and the
-    // user picks from the chooser instead of being signed in silently.
-    if (
-      firstHydratedID &&
-      getActiveAccountID() === DEFAULT_ACCOUNT_ID &&
+    // Only a browser that never chose a slot adopts a shared account — unless
+    // this tab explicitly returned from an auth.heyditto.ai portal sign-in to a
+    // non-login app destination. Returning to /login or /signup (e.g. pressing
+    // Back without signing in) clears the return marker so a stale account is
+    // never silently adopted.
+    const onAuthRoute =
+      typeof window !== "undefined" &&
+      (window.location.pathname === "/login" ||
+        window.location.pathname === "/signup")
+    const portalReturn = onAuthRoute
+      ? (consumeAuthPortalReturnPending(), false)
+      : isAuthPortalReturnPending()
+    const targetSessionID =
+      (portalReturn && shared.userID
+        ? listAccountSessions().find((entry) => entry.uid === shared.userID)?.id
+        : undefined) ?? firstHydratedID
+    const canAdopt = () =>
+      (portalReturn || getActiveAccountID() === DEFAULT_ACCOUNT_ID) &&
       !getActiveAuth().currentUser &&
       !user()
-    ) {
+    if (targetSessionID && canAdopt()) {
       await runAccountTransition(
         () => {
-          setActiveAccountSession(firstHydratedID)
+          consumeAuthPortalReturnPending()
+          setActiveAccountSession(targetSessionID)
           resetAccountScopedState()
         },
+        canAdopt,
         () =>
-          getActiveAccountID() === DEFAULT_ACCOUNT_ID &&
-          !getActiveAuth().currentUser &&
-          !user(),
-        () =>
-          getActiveAccountID() === DEFAULT_ACCOUNT_ID &&
+          (portalReturn || getActiveAccountID() === DEFAULT_ACCOUNT_ID) &&
           !getActiveAuth().currentUser
       )
+    } else if (
+      portalReturn &&
+      (getActiveAuth().currentUser || user() || !shared.userID)
+    ) {
+      consumeAuthPortalReturnPending()
     }
   }
 
@@ -461,6 +498,14 @@ export const AuthProvider = (props: AuthProviderProps) => {
     }
   )
 
+  // Locked subjects lock again whenever the signed-in account changes.
+  createEffect(
+    () => (isLoading() ? undefined : (user()?.uid ?? null)),
+    (uid) => {
+      if (uid !== undefined) syncSubjectUnlockAccount(uid ?? undefined)
+    }
+  )
+
   createEffect(user, (currentUser) => {
     if (!currentUser) return
 
@@ -470,7 +515,11 @@ export const AuthProvider = (props: AuthProviderProps) => {
   })
 
   const resetAccountScopedState = (
-    options: { activeAccountChanged?: boolean } = {}
+    options: {
+      activeAccountChanged?: boolean
+      /** Keep the subject unlock while the active account stays the same. */
+      preserveSubjectUnlock?: boolean
+    } = {}
   ) => {
     setAccountScopedStateVersion((version) => version + 1)
     // Reset the Memories KG selection so an app-KG alias from the previous
@@ -481,6 +530,8 @@ export const AuthProvider = (props: AuthProviderProps) => {
     // account's composer would target it, but removing some other saved
     // account says nothing about the one still in use.
     if (options.activeAccountChanged !== false) {
+      // An unlock of locked subjects belongs to the account that unlocked.
+      if (!options.preserveSubjectUnlock) clearSubjectUnlock()
       clearPendingAgentThread()
       resetChatEmotes()
       resetChatProgress()
@@ -538,7 +589,10 @@ export const AuthProvider = (props: AuthProviderProps) => {
     await runAccountTransition(
       () => {
         beginAddAccountSession()
-        resetAccountScopedState()
+        // Adding an account leaves the active one in place; a cancelled or
+        // failed add must not relock its subjects. A real switch to the new
+        // account changes the uid, which relocks them (syncSubjectUnlockAccount).
+        resetAccountScopedState({ preserveSubjectUnlock: true })
       },
       () => attempt === accountTransitionAttempt && stillOriginal(),
       stillOriginal
@@ -640,7 +694,10 @@ export const AuthProvider = (props: AuthProviderProps) => {
     }
     forgetSurfaceDrafts(removedUID)
     forgetAccountDrafts(removedUID)
+    void deleteRecordingsForUser(removedUID)
     clearMainFeedSnapshot(removedUID)
+    clearAgentsHomeSnapshot(removedUID)
+    clearTermsConsentSnapshot(removedUID)
     if (!removingActiveAccount) {
       resetAccountScopedState({ activeAccountChanged: false })
     }
@@ -670,7 +727,10 @@ export const AuthProvider = (props: AuthProviderProps) => {
     }
     forgetSurfaceDrafts(signedOutUID)
     forgetAccountDrafts(signedOutUID)
+    void deleteRecordingsForUser(signedOutUID)
     clearMainFeedSnapshot(signedOutUID)
+    clearAgentsHomeSnapshot(signedOutUID)
+    clearTermsConsentSnapshot(signedOutUID)
     clearLogoutStorage()
     // Drop the account's in-memory data before any network cleanup.
     resetAccountScopedState()
@@ -702,7 +762,10 @@ export const AuthProvider = (props: AuthProviderProps) => {
       for (const uid of ended) {
         forgetSurfaceDrafts(uid)
         forgetAccountDrafts(uid)
+        void deleteRecordingsForUser(uid)
         clearMainFeedSnapshot(uid)
+        clearAgentsHomeSnapshot(uid)
+        clearTermsConsentSnapshot(uid)
       }
       for (const uid of ended) {
         await forgetDesktopAccount(uid)
@@ -741,6 +804,8 @@ export const AuthProvider = (props: AuthProviderProps) => {
     }
     clearLogoutStorage()
     clearAllMainFeedSnapshots()
+    clearAllAgentsHomeSnapshots()
+    clearAllTermsConsentSnapshots()
     resetAccountScopedState()
     clearQueryCaches()
     await forgetAccounts(uids)
@@ -793,7 +858,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
       setUser(current, { force: true })
       const storedEmail = account?.email ?? null
       syncActiveAccountSession(current, accountID)
-      if (storedEmail && current.email !== storedEmail) {
+      if (account && (current.email ?? "") !== (storedEmail ?? "")) {
         void reconcileChangedEmail(current)
       }
       return

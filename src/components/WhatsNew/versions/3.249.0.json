@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect local tools to Ditto",
+      "features": [
+        {
+          "type": "new",
+          "title": "Opt in to local harness capabilities",
+          "description": "Ditto Desktop can now connect its local harness to the relay and provide its supported capabilities to Ditto. The connection uses your authenticated account, and you can choose whether to enable it."
+        }
+      ]
+    }
+  ]
+}

@@ -88,8 +88,8 @@ export const WorkflowSaveProgress: Component<{
       <Show when={props.slow}>
         <p class="text-muted-foreground" data-testid="workflow-save-slow">
           <T>
-            This is taking longer than usual. It's still going — no need to
-            press again.
+            This is taking longer than usual. It's still going, so there's no
+            need to press again.
           </T>
         </p>
       </Show>

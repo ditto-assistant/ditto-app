@@ -139,6 +139,28 @@ describe("useActiveGraphState", () => {
     }
   })
 
+  it("marks student Spaces with isStudent and canChat without KG write rights", () => {
+    mocks.alias = "test-org/test-course"
+    mocks.query.data = {
+      knowledgeGraphs: [
+        {
+          alias: "test-org/test-course",
+          kgID: "app_test-course_owner",
+          name: "Test Course",
+          canWrite: false,
+          canChat: true,
+          role: "student",
+        },
+      ],
+    }
+    const { result } = renderState(useActiveGraphState)
+    expect(result().role).toBe("student")
+    expect(result().isStudent).toBe(true)
+    expect(result().canChat).toBe(true)
+    expect(result().canWrite).toBe(false)
+    expect(result().canAdminister).toBe(false)
+  })
+
   // DITTO-2346: CLI 3.6.1 printed `?graph=<storage kgID>` session links.
   it("canonicalizes a listed graph's storage KG ID to its alias without resolving under it", () => {
     mocks.alias = "app_ditto-30c005_owner"

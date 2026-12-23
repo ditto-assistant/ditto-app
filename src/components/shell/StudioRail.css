@@ -55,8 +55,7 @@
 
 /* One button size for every rail item, tools and faces alike. */
 .studio-rail__item,
-.studio-rail .launcher__trigger,
-.studio-rail .studio-footer-settings-icon {
+.studio-rail .launcher__trigger {
   position: relative;
   display: inline-flex;
   flex: none;
@@ -81,21 +80,18 @@
       var(--app-ease-out-quart, ease-out);
 }
 .studio-rail__item:hover,
-.studio-rail .launcher__trigger:hover,
-.studio-rail .studio-footer-settings-icon:hover {
+.studio-rail .launcher__trigger:hover {
   background: var(--app-studio-hover, var(--app-raised));
   color: var(--app-ink);
 }
 .studio-rail__item:focus-visible,
 .studio-rail .launcher__trigger:focus-visible,
-.studio-rail .studio-footer-settings-icon:focus-visible,
 .studio-rail .studio-account:focus-visible {
   outline: 2px solid var(--app-focus, var(--app-action));
   outline-offset: 1px;
 }
 .studio-rail__item > .brand-icon,
-.studio-rail .launcher__trigger > .brand-icon,
-.studio-rail .studio-footer-settings-icon > .brand-icon {
+.studio-rail .launcher__trigger > .brand-icon {
   width: 19px;
   height: 19px;
 }

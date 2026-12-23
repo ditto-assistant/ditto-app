@@ -1,13 +1,16 @@
 import { Accessor, createEffect } from "solid-js"
+import type { ComposerTextElement } from "@/lib/chat/composerField"
 
-interface UseAutoResizeTextareaOptions {
+interface UseAutoResizeTextareaOptions<
+  T extends ComposerTextElement = HTMLTextAreaElement,
+> {
   /** The draft, read reactively so every change re-measures the field. */
   value: Accessor<string>
   maxHeight?: number
   debounceMs?: number
   onScrollChange?: (hasScroll: boolean) => void
   /** Runs right after the hook writes the field's height, in the same frame. */
-  onResize?: (textarea: HTMLTextAreaElement) => void
+  onResize?: (textarea: T) => void
 }
 
 /**
@@ -18,9 +21,11 @@ interface UseAutoResizeTextareaOptions {
  * themselves, so this only runs where that is missing (WebKit before 26).
  * There the stylesheet's max-height still caps the inline height.
  */
-export function useAutoResizeTextarea(
-  textAreaRef: Accessor<HTMLTextAreaElement | null>,
-  options: UseAutoResizeTextareaOptions
+export function useAutoResizeTextarea<
+  T extends ComposerTextElement = HTMLTextAreaElement,
+>(
+  textAreaRef: Accessor<T | null>,
+  options: UseAutoResizeTextareaOptions<T>
 ): void {
   const {
     maxHeight = 200,
@@ -33,15 +38,20 @@ export function useAutoResizeTextarea(
     typeof CSS.supports === "function" &&
     CSS.supports("field-sizing", "content")
 
+  if (sizedByCss) return
+
   createEffect(
     () => [options.value(), textAreaRef()] as const,
     () => {
-      if (sizedByCss) return
       let rafId: number | null = null
 
       const autoResizeTextarea = () => {
         const element = textAreaRef()
         if (!element) return
+        if (element.getAttribute("data-composer-rich-text") === "true") {
+          onResize?.(element)
+          return
+        }
 
         const ta = element
         const currentHeight = ta.clientHeight

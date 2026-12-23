@@ -132,6 +132,7 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
   useRenameAgentArtifact: fixture.mutation,
   useUnpublishAgentArtifactShare: fixture.mutation,
   useUpdateAgentArtifactContent: fixture.mutation,
+  useUploadSpaceAudioArtifact: fixture.mutation,
 }))
 // These unrelated network/editor surfaces are not the row/header/details path.
 vi.mock("@/components/artifacts/ShareVisibilityControl", () => ({

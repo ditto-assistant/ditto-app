@@ -253,15 +253,27 @@ export function CodeWorkspacePicker(props: {
     if (option) toggle(option)
   }
   const onKeyDown = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229)
+      return
+    if (event.key === "Escape") {
+      event.preventDefault()
+      event.stopPropagation()
+      close()
+      return
+    }
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault()
       const step = event.key === "ArrowDown" ? 1 : -1
-      setActive((current) => (current + step + rowCount()) % rowCount())
+      const next = (active() + step + rowCount()) % rowCount()
+      setActive(next)
+      document
+        .getElementById(optionId(next))
+        ?.scrollIntoView?.({ block: "nearest" })
       return
     }
     if (event.key === "Enter") {
       event.preventDefault()
-      activate(active())
+      if (active() < rowCount()) activate(active())
     }
   }
   const sectionLabel = (section: RepoOption["section"]) => {
@@ -311,7 +323,9 @@ export function CodeWorkspacePicker(props: {
         aria-controls={listboxId}
         aria-expanded="true"
         aria-autocomplete="list"
-        aria-activedescendant={optionId(active())}
+        aria-activedescendant={
+          active() < rowCount() ? optionId(active()) : undefined
+        }
         placeholder={t(msg("Search repositories or paste a URL"))}
         value={query()}
         autocomplete="off"
@@ -450,6 +464,21 @@ export function CodeWorkspacePicker(props: {
         >
           <p class="code-repo-note" role="status">
             <T>Couldn't load your repositories. Paste a URL instead.</T>
+          </p>
+        </Show>
+        <Show
+          when={
+            query().trim() &&
+            !options().length &&
+            (!props.githubReady ||
+              (repos.fetchStatus !== "fetching" && repos.status !== "error"))
+          }
+        >
+          <p class="code-repo-note" role="status">
+            <T>
+              No matching repositories. Try another name or paste a repository
+              URL.
+            </T>
           </p>
         </Show>
         <Show when={!props.githubReady}>

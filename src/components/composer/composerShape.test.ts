@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { PIXEL_COLORS } from "@/components/shell/PixelAvatar"
 import {
   COMPOSER_AGENT_ACTION_PALETTES,
   composerAgentActionColors,
   estimateCompactInlineSlotWidth,
   measureComposerTextWidth,
+  readComposerFontMetrics,
   resolveComposerExpanded,
 } from "./composerShape"
 
@@ -135,6 +136,24 @@ describe("composerShape", () => {
   it("falls back cleanly when measuring text width without canvas", () => {
     expect(measureComposerTextWidth("")).toBe(0)
     expect(measureComposerTextWidth("hello")).toBeGreaterThan(0)
+  })
+
+  it("reuses pre-read font metrics without calling getComputedStyle per keystroke", () => {
+    const textarea = document.createElement("textarea")
+    const computedStyleSpy = vi.spyOn(window, "getComputedStyle")
+    try {
+      const metrics = readComposerFontMetrics(textarea)
+      expect(metrics).not.toBeNull()
+      const callsAfterRead = computedStyleSpy.mock.calls.length
+      for (const sample of ["a", "ab", "abc", "abcd", "abcde"]) {
+        expect(
+          measureComposerTextWidth(sample, textarea, metrics)
+        ).toBeGreaterThan(0)
+      }
+      expect(computedStyleSpy.mock.calls.length).toBe(callsAfterRead)
+    } finally {
+      computedStyleSpy.mockRestore()
+    }
   })
 
   it("provides WCAG AA (>= 4.5:1) action colors for every agent Pixel palette", () => {

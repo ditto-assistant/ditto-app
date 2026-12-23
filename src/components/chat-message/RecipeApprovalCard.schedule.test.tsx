@@ -4,12 +4,14 @@ import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { DittoHTTPError } from "@/types/errors"
 
 const mocks = vi.hoisted(() => ({
   createRecipe: vi.fn(),
   createAutomation: vi.fn(),
   recordDecision: vi.fn(),
   recipes: undefined as Array<{ id: string; name: string }> | undefined,
+  recipeError: null as Error | null,
   automations: undefined as
     | Array<{
         id: string
@@ -28,6 +30,17 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 
 vi.mock("@/hooks/useRecipes", () => ({
+  useRecipe: (id: () => string | undefined) => ({
+    isSuccess: false,
+    isFetching: false,
+    get isError() {
+      return !!id() && mocks.recipeError !== null
+    },
+    get error() {
+      return id() ? mocks.recipeError : null
+    },
+    data: undefined,
+  }),
   useRecipesList: () => ({
     isSuccess: true,
     get data() {
@@ -125,6 +138,7 @@ describe("RecipeApprovalCard scheduling", () => {
     mocks.createRecipe.mockReset()
     mocks.createAutomation.mockReset()
     mocks.recordDecision.mockReset()
+    mocks.recipeError = null
     __resetSupersededProposals()
   })
 
@@ -426,9 +440,19 @@ describe("RecipeApprovalCard scheduling", () => {
     view.unmount()
 
     mocks.recipes = []
-    render(
+    mocks.recipeError = null
+    const pendingVerify = render(
       withQuery(() => (
         <RecipeApprovalCard proposal={applied} idempotencyKey="call-12" />
+      ))
+    )
+    expect(screen.queryByText("This workflow has been deleted.")).toBeNull()
+    pendingVerify.unmount()
+
+    mocks.recipeError = new DittoHTTPError(404, "Workflow not found")
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard proposal={applied} idempotencyKey="call-12b" />
       ))
     )
     expect(
@@ -436,6 +460,7 @@ describe("RecipeApprovalCard scheduling", () => {
     ).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /Run now|Open/ })).toBeNull()
     mocks.recipes = undefined
+    mocks.recipeError = null
     mocks.automations = undefined
   })
 
@@ -453,5 +478,122 @@ describe("RecipeApprovalCard scheduling", () => {
       status: "dismissed",
     })
     expect(screen.getByText("Not saved")).toBeInTheDocument()
+  })
+
+  it("omits maxRuns and expiresAt when absent from the proposal", async () => {
+    mocks.createRecipe.mockResolvedValueOnce({ id: "recipe-omit-1" })
+    mocks.createAutomation.mockResolvedValueOnce({ id: "auto-omit-1" })
+
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={scheduled}
+          idempotencyKey="call-omit-budget"
+        />
+      ))
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: /^save workflow$/i }))
+    await waitFor(() => expect(mocks.createAutomation).toHaveBeenCalledTimes(1))
+
+    const sent = mocks.createAutomation.mock.calls[0][0] as Record<
+      string,
+      unknown
+    >
+    expect(sent).not.toHaveProperty("maxRuns")
+    expect(sent).not.toHaveProperty("expiresAt")
+    expect(sent).not.toHaveProperty("clearRunBudget")
+  })
+
+  it("sanitizes fractional and negative maxRuns proposals before saving", async () => {
+    mocks.createRecipe
+      .mockResolvedValueOnce({ id: "recipe-frac" })
+      .mockResolvedValueOnce({ id: "recipe-neg" })
+    mocks.createAutomation
+      .mockResolvedValueOnce({ id: "auto-frac" })
+      .mockResolvedValueOnce({ id: "auto-neg" })
+
+    const view = render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{
+            ...scheduled,
+            schedule: { ...scheduled.schedule, maxRuns: 2.8 },
+          }}
+          idempotencyKey="call-frac-budget"
+        />
+      ))
+    )
+    fireEvent.click(screen.getByRole("button", { name: /^save workflow$/i }))
+    await waitFor(() => expect(mocks.createAutomation).toHaveBeenCalledTimes(1))
+    expect(mocks.createAutomation).toHaveBeenLastCalledWith(
+      expect.objectContaining({ maxRuns: 2 })
+    )
+    view.unmount()
+
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{
+            ...scheduled,
+            schedule: { ...scheduled.schedule, maxRuns: -4 },
+          }}
+          idempotencyKey="call-neg-budget"
+        />
+      ))
+    )
+    fireEvent.click(screen.getByRole("button", { name: /^save workflow$/i }))
+    await waitFor(() => expect(mocks.createAutomation).toHaveBeenCalledTimes(2))
+    expect(mocks.createAutomation).toHaveBeenLastCalledWith(
+      expect.objectContaining({ maxRuns: 0 })
+    )
+  })
+
+  it("sends explicit clearRunBudget when clearLimit is set", async () => {
+    mocks.createRecipe.mockResolvedValueOnce({ id: "recipe-clear" })
+    mocks.createAutomation.mockResolvedValueOnce({ id: "auto-clear" })
+
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{
+            ...scheduled,
+            schedule: { ...scheduled.schedule, clearLimit: true },
+          }}
+          idempotencyKey="call-clear-budget"
+        />
+      ))
+    )
+    fireEvent.click(screen.getByRole("button", { name: /^save workflow$/i }))
+    await waitFor(() => expect(mocks.createAutomation).toHaveBeenCalledTimes(1))
+    expect(mocks.createAutomation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        maxRuns: 0,
+        expiresAt: null,
+        clearRunBudget: true,
+      })
+    )
+  })
+
+  it("shows event-specific fallback text when an event proposal has no summary", () => {
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{
+            ...scheduled,
+            kind: "recipe_update_proposal" as const,
+            recipeId: "r-evt-1",
+            scheduleAction: "set",
+            schedule: {
+              runMode: "event" as const,
+            },
+          }}
+          idempotencyKey="call-event-no-summary"
+        />
+      ))
+    )
+
+    expect(screen.getByText("Runs when an event arrives")).toBeInTheDocument()
+    expect(screen.queryByText("Runs on a schedule")).not.toBeInTheDocument()
   })
 })

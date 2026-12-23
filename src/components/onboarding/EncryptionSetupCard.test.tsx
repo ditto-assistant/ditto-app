@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { GraphEncryption } from "@/api/memoryEncryption"
 import { ProblemDetailError } from "@/types/errors"
@@ -28,6 +28,27 @@ vi.mock("@/hooks/useAuth", () => ({
       return uid ? { uid } : null
     },
   }),
+}))
+const walletIdState = vi.hoisted(() => ({
+  identities: [] as Array<{
+    id: string
+    address: string
+    publicKey: string
+    cryptoType: string
+    kind: string
+    createdAt: string
+  }>,
+  isError: false,
+  refetch: vi.fn(),
+}))
+vi.mock("@/hooks/useBittensorSignIn", () => ({
+  useBittensorSignInIdentities: () => ({
+    identities: () => walletIdState.identities,
+    isPending: () => false,
+    isError: () => walletIdState.isError,
+    refetch: walletIdState.refetch,
+  }),
+  useInjectedBittensorWallets: () => () => [],
 }))
 
 const setup = vi.hoisted(() => ({
@@ -125,6 +146,25 @@ vi.mock("@/components/modals/Settings/secrets/VaultSetupCard", () => ({
   },
 }))
 vi.mock("@/lib/errors", () => ({ notifyError: vi.fn() }))
+vi.mock("@/components/sovereign/SovereignVaultSetupCard", () => ({
+  default: (props: {
+    onComplete?: (result: null) => void
+    onSkip?: () => void
+    onHoldChange?: (holding: boolean) => void
+  }) => (
+    <div data-testid="mock-sovereign-setup">
+      <button type="button" onClick={() => props.onHoldChange?.(true)}>
+        Show sovereign kit
+      </button>
+      <button type="button" onClick={() => props.onComplete?.(null)}>
+        Finish sovereign
+      </button>
+      <button type="button" onClick={() => props.onSkip?.()}>
+        Skip sovereign
+      </button>
+    </div>
+  ),
+}))
 
 function baseEncryption(
   overrides: Partial<GraphEncryption> = {}
@@ -175,6 +215,9 @@ describe("EncryptionSetupCard (DITTO-2779)", () => {
     encState.isPending = false
     encState.isError = false
     encState.enablePending = false
+    walletIdState.identities = []
+    walletIdState.isError = false
+    walletIdState.refetch.mockReset()
     encState.enableMutate.mockResolvedValue({})
     patch.mutate.mockImplementation(async (body) => {
       setup.publish({
@@ -293,6 +336,7 @@ describe("EncryptionSetupCard (DITTO-2779)", () => {
     })
     encState.enableMutate.mockRejectedValueOnce(
       new ProblemDetailError({
+        type: "about:blank",
         status: 400,
         code: "bad_passphrase",
         title: "Bad passphrase",
@@ -435,5 +479,79 @@ describe("EncryptionSetupCard (DITTO-2779)", () => {
     ).toHaveTextContent(
       "Couldn't enable memory encryption right now. Please try again."
     )
+  })
+
+  it("shows a retry alert when checking linked TAO wallets fails", async () => {
+    walletIdState.isError = true
+    inSetup()
+    render(() => <EncryptionSetupCard />)
+    await fireEvent.click(screen.getByTestId("setup-encryption-start"))
+    const alert = screen.getByTestId("setup-encryption-wallet-load-error")
+    expect(alert.textContent).toContain(
+      "Couldn't check your linked TAO wallets."
+    )
+    await fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(walletIdState.refetch).toHaveBeenCalledOnce()
+  })
+
+  describe("with sovereign_memory on (DITTO-3566)", () => {
+    beforeEach(() => {
+      setTestFlags({ inbox_first_setup: true, sovereign_memory: true })
+    })
+
+    it("offers Sovereign Memory instead of Standard setup and skips cleanly", async () => {
+      inSetup()
+      render(() => <EncryptionSetupCard />)
+      expect(screen.getByTestId("mock-sovereign-setup")).toBeInTheDocument()
+      expect(screen.queryByTestId("setup-encryption-start")).toBeNull()
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Skip sovereign" })
+      )
+      await waitFor(() =>
+        expect(patch.mutate).toHaveBeenCalledExactlyOnceWith({
+          steps: { encryption: "skipped" },
+        })
+      )
+      expect(encState.enableMutate).not.toHaveBeenCalled()
+    })
+
+    it("holds while the sovereign recovery kit is visible, then completes", async () => {
+      inSetup()
+      render(() => <EncryptionSetupCard />)
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Show sovereign kit" })
+      )
+      setConversationalOnboarding(null, { teardown: true })
+      expect(screen.getByTestId("encryption-setup-card")).toBeInTheDocument()
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Finish sovereign" })
+      )
+      await waitFor(() =>
+        expect(patch.mutate).toHaveBeenCalledExactlyOnceWith({
+          steps: { encryption: "completed" },
+        })
+      )
+    })
+
+    it("does not auto-skip when Standard Protection cannot start", async () => {
+      encState.data = baseEncryption({
+        unifiedEncryptionAvailable: false,
+        canEnableEncryption: false,
+        enableBlockedReason: undefined,
+      })
+      inSetup()
+      render(() => <EncryptionSetupCard />)
+      flush()
+      expect(screen.getByTestId("mock-sovereign-setup")).toBeInTheDocument()
+      expect(patch.mutate).not.toHaveBeenCalled()
+      // Control: the same account with the flag off is auto-skipped by the
+      // same effect, so the assertion above is not vacuous.
+      setTestFlags({ inbox_first_setup: true })
+      await waitFor(() =>
+        expect(patch.mutate).toHaveBeenCalledExactlyOnceWith({
+          steps: { encryption: "skipped" },
+        })
+      )
+    })
   })
 })

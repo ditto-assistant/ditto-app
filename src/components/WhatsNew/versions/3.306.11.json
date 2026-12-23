@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Chat with another agent",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Use the familiar chat experience on agent talk pages",
+          "description": "Agent talk conversations now use the same chat layout and composer as the rest of Ditto, making them easier to read and use."
+        }
+      ]
+    }
+  ]
+}

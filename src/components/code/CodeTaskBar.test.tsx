@@ -1,13 +1,21 @@
-import { render, screen } from "@solidjs/testing-library"
-import { describe, expect, it, vi } from "vitest"
+import { cleanup, render, screen } from "@solidjs/testing-library"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
-const mocks = vi.hoisted(() => ({ repoUrl: "" }))
+const mocks = vi.hoisted(() => ({
+  repoUrl: "",
+  harness: "" as string | undefined,
+  model: "" as string | undefined,
+  unifiedSitePublishing: false,
+  invalidateAgentJobScope: vi.fn(),
+}))
 vi.mock("./useCodeTasks", () => ({
   useCodeTaskList: () => ({ jobs: () => [] }),
   useCodeTask: () => () => ({
     id: "url-task",
     status: "completed",
     repoUrl: mocks.repoUrl,
+    harness: mocks.harness || undefined,
+    model: mocks.model || "",
   }),
 }))
 vi.mock("@/hooks/useAuth", () => ({
@@ -18,11 +26,14 @@ vi.mock("@/hooks/useActiveGraph", () => ({
   writableActiveGraphTarget: () => null,
 }))
 vi.mock("@/hooks/useAgentJobs", () => ({
-  invalidateAgentJobScope: vi.fn(),
+  invalidateAgentJobScope: mocks.invalidateAgentJobScope,
   useAgentJobActions: () => ({ cancelJob: vi.fn() }),
 }))
 vi.mock("@/hooks/useProjects", () => ({
   useProjects: () => ({ byId: () => new Map() }),
+}))
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: () => () => mocks.unifiedSitePublishing,
 }))
 vi.mock("./TaskRecoveryStatus", () => ({ TaskRecoveryStatus: () => null }))
 import { CodeTaskBar } from "./CodeTaskBar"
@@ -41,7 +52,46 @@ describe("repository chip navigation", () => {
   })
   it("keeps HTTPS repositories navigable", () => {
     mocks.repoUrl = "https://github.com/omniaura/example"
+    mocks.harness = "codex"
+    mocks.model = "openrouter::openai/gpt-5.5"
     render(() => <CodeTaskBar jobId="url-task" />)
     expect(screen.getByRole("link")).toHaveAttribute("href", mocks.repoUrl)
+    expect(screen.getByTestId("code-task-runtime-meta")).toHaveTextContent(
+      "Codex · gpt-5.5"
+    )
+  })
+})
+
+describe("task list refresh visibility", () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    cleanup()
+    mocks.invalidateAgentJobScope.mockClear()
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "visible",
+    })
+  })
+
+  it("pauses 8s invalidation while hidden and refreshes when visible again", () => {
+    vi.useFakeTimers()
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "hidden",
+    })
+    render(() => <CodeTaskBar jobId="url-task" />)
+
+    vi.advanceTimersByTime(32_000)
+    expect(mocks.invalidateAgentJobScope).not.toHaveBeenCalled()
+
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "visible",
+    })
+    document.dispatchEvent(new Event("visibilitychange"))
+    expect(mocks.invalidateAgentJobScope).toHaveBeenCalledTimes(1)
+
+    vi.advanceTimersByTime(8_000)
+    expect(mocks.invalidateAgentJobScope).toHaveBeenCalledTimes(2)
   })
 })

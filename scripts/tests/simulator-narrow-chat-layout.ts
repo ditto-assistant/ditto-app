@@ -7,6 +7,8 @@
  */
 import { mkdir } from "node:fs/promises"
 import { chromium, type Locator, type Page } from "playwright"
+import { openMobileMainChat } from "./simulator-app-menu"
+import { readComposerValue } from "./composerLocator"
 import { version } from "../../package.json"
 import {
   closeMobileAppMenu,
@@ -401,6 +403,7 @@ export async function runNarrowChatLayout(
   // domcontentloaded neither shell exists and the legacy path would run.
   await page.locator("#main-content").waitFor({ timeout: 60_000 })
   if (await page.locator(".studio-shell").count()) {
+    await openMobileMainChat(page)
     const composer = page.getByTestId("chat-composer-textarea")
     await composer.waitFor({ state: "visible" })
     const draft = `Retained narrow draft ${testCase.id}`
@@ -425,7 +428,7 @@ export async function runNarrowChatLayout(
       // items are the narrow navigation targets now.
       await menu.getByRole("list", { name: "Agents", exact: true }).waitFor()
       const launcher = menu.getByRole("button", {
-        name: /^Apps, code and tools/,
+        name: "Apps and tools",
       })
       assert(
         (await launcher.count()) === 1 &&
@@ -436,9 +439,13 @@ export async function runNarrowChatLayout(
       )
       const trigger = await launcher.boundingBox()
       await launcher.click()
-      const items = page.getByRole("menuitem")
-      await page
-        .getByRole("menuitem", { name: "Library", exact: true })
+      const sheet = page.getByRole("dialog", {
+        name: "Apps and tools",
+        exact: true,
+      })
+      const items = sheet.locator(".launcher__cell")
+      await sheet
+        .getByRole("button", { name: "Library", exact: true })
         .waitFor()
       const itemBoxes = (
         await Promise.all((await items.all()).map((item) => item.boundingBox()))
@@ -458,8 +465,8 @@ export async function runNarrowChatLayout(
         ).length,
       }
       await page.keyboard.press("Escape")
-      await page
-        .getByRole("menuitem", { name: "Library", exact: true })
+      await sheet
+        .getByRole("button", { name: "Library", exact: true })
         .waitFor({ state: "detached" })
       assert(
         layout.left >= -1 &&
@@ -474,9 +481,9 @@ export async function runNarrowChatLayout(
         !!trigger && trigger.width >= 44 && trigger.height >= 44,
         `Studio launcher touch target is below 44px: ${JSON.stringify(trigger)}`
       )
-      await closeMobileAppMenu(page)
+      await openMobileMainChat(page)
       assert(
-        (await composer.inputValue()) === draft &&
+        (await readComposerValue(composer)) === draft &&
           (await originalComposer.evaluate((node) => node.isConnected)),
         "Studio mobile navigation lost the narrow draft"
       )
@@ -1233,7 +1240,7 @@ export async function runNarrowChatLayout(
       name: "Search Ditto",
       exact: true,
     })
-    const input = search.getByRole("textbox", {
+    const input = search.getByRole("combobox", {
       name: "Search Ditto",
       exact: true,
     })

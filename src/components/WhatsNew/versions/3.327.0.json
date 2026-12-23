@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Send messages with a clear review step",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Review personal page links before sharing",
+          "description": "Preview a personal page and check its verified URL and access before you send a message. Ditto distinguishes unlisted copies in Files and helps you recover when it cannot verify a page link."
+        },
+        {
+          "type": "improved",
+          "title": "Recover Google Messages pairing",
+          "description": "Google Messages pairing now handles delayed sign-in details and clearer phone errors, making it easier to recover and review a message before you send it."
+        }
+      ]
+    }
+  ]
+}

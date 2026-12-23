@@ -9,7 +9,6 @@ import {
 } from "solid-js"
 import { parseThreadTopic } from "@/api/chatSocket"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
-import type { LiveView } from "@/contexts/LiveModeContext"
 import { getMemoryText } from "@/lib/memory-utils"
 import type { Memory } from "@/types/memory"
 import {
@@ -39,7 +38,6 @@ import {
  * the protocol logic testable without the app around it.
  */
 
-export type { LiveView }
 export type LiveHistoryDirection = "back" | "forward"
 
 /** The slice of the Navigation API (`window.navigation`) history steps read. */
@@ -96,7 +94,6 @@ export type LiveClientAction =
       text: string
       awaitReply: boolean
     }
-  | { kind: "set_live_view"; view: LiveView }
 
 export type LiveActionErrorCode =
   | "unknown_destination"
@@ -321,10 +318,6 @@ export function parseClientAction(data: unknown): ParsedClientAction | null {
         },
       }
     }
-    case "set_live_view":
-      return action.view === "orb" || action.view === "expanded"
-        ? { ok: true, id, action: { kind: "set_live_view", view: action.view } }
-        : unsupported("That view is not one Live Mode has.")
     default:
       return unsupported("Live Mode can't do that in this version of the app.")
   }
@@ -369,8 +362,6 @@ const sessionEnded = () => failure("timeout", "Live Mode ended first.")
 
 export interface LiveActionEnvironment {
   driver: () => LiveActionDriver | null
-  /** The provider's `setLiveView`, when the orb UI supplies one. */
-  setLiveView?: () => ((view: LiveView) => void) | undefined
   promptCapMs?: number
 }
 
@@ -407,20 +398,6 @@ export async function executeLiveAction(
   /** Aborts when the Live session ends; nothing more is sent after that. */
   signal: AbortSignal = new AbortController().signal
 ): Promise<Outcome> {
-  if (action.kind === "set_live_view") {
-    const setLiveView = env.setLiveView?.()
-    if (typeof setLiveView !== "function")
-      return failure("unsupported", "This app can't change the Live view yet.")
-    setLiveView(action.view)
-    return {
-      ok: true,
-      summary:
-        action.view === "expanded"
-          ? "Expanded Live Mode to full screen."
-          : "Minimized Live Mode to the orb.",
-    }
-  }
-
   const driver = env.driver()
   if (!driver)
     return failure("unsupported", "The app isn't ready to be controlled yet.")

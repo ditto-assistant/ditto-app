@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Customize your Discord bot",
+      "features": [
+        {
+          "type": "new",
+          "title": "Choose a custom bot command",
+          "description": "Set the slash command people use to talk to your Discord bot in Apps settings."
+        }
+      ]
+    }
+  ]
+}

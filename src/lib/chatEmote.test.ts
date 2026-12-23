@@ -6,8 +6,6 @@ import {
   beginDraftEmoteRequest,
   defaultMotionForMood,
   invalidateDraftEmote,
-  memoryOrbPulseCount,
-  notifyMemoryOrbPulse,
   parseChatEmote,
   resetChatEmotes,
 } from "./chatEmote"
@@ -41,7 +39,7 @@ describe("chatEmote", () => {
     expect(parseChatEmote({ mood: "" })).toBeNull()
   })
 
-  it("scopes emotes and memory orb pulses per (graphId, sessionId)", () => {
+  it("scopes emotes per (graphId, sessionId)", () => {
     applyChatEmoteEvent("main", "", {
       mood: "excited",
       phase: "prompt",
@@ -56,12 +54,6 @@ describe("chatEmote", () => {
     expect(activeChatEmote("", "main")?.mood).toBe("excited")
     expect(activeChatEmote("graph-a", "thread-2")?.mood).toBe("focused")
     expect(activeChatEmote("", "other")).toBeUndefined()
-
-    notifyMemoryOrbPulse("", "main")
-    notifyMemoryOrbPulse("", "main")
-    flush()
-    expect(memoryOrbPulseCount("", "main")).toBe(2)
-    expect(memoryOrbPulseCount("graph-a", "thread-2")).toBe(0)
   })
 
   it("gates phase=draft emotes on active draftSeq and drops stale or cleared responses", () => {

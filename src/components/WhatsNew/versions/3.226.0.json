@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Share Discord attachments from desktop",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep Discord conversations in sync",
+          "description": "Send attachments in Discord messages through Ditto Desktop. Messages sent from another device also appear in your desktop conversation right away."
+        }
+      ]
+    }
+  ]
+}

@@ -5,6 +5,7 @@ import {
   createUniqueId,
   For,
   onCleanup,
+  onSettled,
   Show,
   untrack,
 } from "solid-js"
@@ -19,57 +20,26 @@ import {
   latestSidebarBurrow,
   releasePixelStage,
 } from "@/lib/pixelStage"
-import type { PixelShape } from "@/components/shell/PixelAvatar"
-import { computePixelRenderVals } from "./pixelEngine"
+import { X } from "@/components/shell/AppIcons"
+import {
+  PIXEL_PALETTES,
+  PixelFace,
+  type PixelShape,
+} from "@/components/shell/PixelAvatar"
+import type { LiveModeState } from "@/contexts/LiveModeContext"
+import { pixelLiveHostRef } from "@/lib/pixelLiveHost"
+import {
+  notePixelCompanionShown,
+  pixelCompanionOnScreen,
+  pixelCompanionShownRecorded,
+} from "@/lib/pixelCompanionPreference"
+import { msg, useT } from "@/i18n"
+import {
+  COMPANION_HEAD_SHAPES,
+  computePixelRenderVals,
+  liveMoodForState,
+} from "./pixelEngine"
 import "./PixelCompanion.css"
-
-const COMPANION_HEAD_SHAPES: Record<
-  PixelShape,
-  { outer: string; inner: string }
-> = {
-  round: {
-    outer:
-      "M60 8c26 0 44 20 44 48 0 26-18 42-44 42S16 82 16 56c0-28 18-48 44-48z",
-    inner:
-      "M60 9.2c25.3 0 42.8 19.6 42.8 46.8 0 25.4-17.5 40.8-42.8 40.8S17.2 81.4 17.2 56c0-27.2 17.5-46.8 42.8-46.8z",
-  },
-  squircle: {
-    outer:
-      "M60 9C90 9 103 20 103 53C103 86 90 97 60 97C30 97 17 86 17 53C17 20 30 9 60 9Z",
-    inner:
-      "M60 10.4C89 10.4 101.6 21 101.6 53C101.6 85 89 95.6 60 95.6C31 95.6 18.4 85 18.4 53C18.4 21 31 10.4 60 10.4Z",
-  },
-  tall: {
-    outer:
-      "M60 3C84 3 96 23 96 54C96 83 83 100 60 100C37 100 24 83 24 54C24 23 36 3 60 3Z",
-    inner:
-      "M60 4.4C83 4.4 94.6 24 94.6 54C94.6 82 82 98.6 60 98.6C38 98.6 25.4 82 25.4 54C25.4 24 37 4.4 60 4.4Z",
-  },
-  wide: {
-    outer:
-      "M60 16C92 16 110 30 110 56C110 81 92 95 60 95C28 95 10 81 10 56C10 30 28 16 60 16Z",
-    inner:
-      "M60 17.4C91 17.4 108.6 31 108.6 56C108.6 80 91 93.6 60 93.6C29 93.6 11.4 80 11.4 56C11.4 31 29 17.4 60 17.4Z",
-  },
-  drop: {
-    outer:
-      "M60 2C67 16 102 33 102 60C102 85 84 98 60 98C36 98 18 85 18 60C18 33 53 16 60 2Z",
-    inner:
-      "M60 4C67 17.5 100.6 34 100.6 60C100.6 83.8 83 96.6 60 96.6C37 96.6 19.4 83.8 19.4 60C19.4 34 53 17.5 60 4Z",
-  },
-  ears: {
-    outer:
-      "M31 24L23 5L47 15C53 13 67 13 73 15L97 5L89 24C99 34 104 45 104 58C104 83 86 98 60 98C34 98 16 83 16 58C16 45 21 34 31 24Z",
-    inner:
-      "M32.4 25L25.4 8L47.5 16.5C53.2 14.6 66.8 14.6 72.5 16.5L94.6 8L87.6 25C97.4 34.8 102.6 45.6 102.6 58C102.6 82 85 96.6 60 96.6C35 96.6 17.4 82 17.4 58C17.4 45.6 22.6 34.8 32.4 25Z",
-  },
-  bean: {
-    outer:
-      "M68 8C93 8 105 27 103 55C101 84 84 98 56 97C30 96 15 81 17 59C19 40 29 32 35 22C40 13 51 8 68 8Z",
-    inner:
-      "M68 9.4C92 9.4 103.6 28 101.6 55C99.6 82.8 83 96.6 56 95.6C31 94.6 16.4 80 18.4 59C20.4 40.8 30 33 36.2 23C41.2 14.4 51.8 9.4 68 9.4Z",
-  },
-}
 
 export interface PixelCompanionProps {
   graphId?: string | null
@@ -78,12 +48,10 @@ export interface PixelCompanionProps {
   agentKey?: string
   /** Optional head shape matching the active agent's sidebar Pixel silhouette. */
   shape?: PixelShape
-  /** Optional holographic accent tint matching the active agent's Pixel colour. */
+  /** Accent for emote effects and the working light. */
   tint?: string
-  /** Optional light rim/brow tint matching the active agent's Pixel palette. */
-  rimColor?: string
-  /** Optional deep core fill colour matching the active agent's Pixel palette. */
-  coreColor?: string
+  /** Same matte fill as the agent list. */
+  headColor?: string
   /** True while the composer textarea has focus. */
   composerFocused: boolean
   /** Current text in the composer (drives typing gaze & curious mood). */
@@ -92,11 +60,25 @@ export interface PixelCompanionProps {
   isStreaming: boolean
   /** True when the current chat has messages (vs empty hero state). */
   hasMessages: boolean
+  /**
+   * The state of a minimized live call whose controls sit beside Pixel, or
+   * null with no call there. Pixel stands fully up and acts out the call.
+   */
+  liveState?: LiveModeState | null
+  liveCallActive?: boolean
+  /** True while a desktop Computer Use tool is actively running in Live Mode. */
+  liveActing?: boolean
+  /**
+   * Hide Pixel. When set, a small X sits on Pixel's head; the owner saves the
+   * choice and records the dismissal.
+   */
+  onDismiss?: () => void
 }
 
 const RISE = {
-  eyes: 65,
-  peek: 77,
+  // Clear the tilted smile even at the bottom of the idle glance and bob.
+  peek: 84,
+  focused: 94,
   out: 105,
 } as const
 
@@ -107,6 +89,10 @@ const RISE = {
  */
 export function PixelCompanion(props: PixelCompanionProps) {
   const uid = `px-${createUniqueId()}`
+  const t = useT()
+  // While Pixel is on screen, a minimized live call's controls grow out of
+  // its side instead of floating as an orb on top of it.
+  const liveHostRef = pixelLiveHostRef(() => props.liveCallActive ?? true)
   let clipRef: HTMLDivElement | undefined
   let fxRef: HTMLDivElement | undefined
   let hostRef: HTMLDivElement | undefined
@@ -127,12 +113,32 @@ export function PixelCompanion(props: PixelCompanionProps) {
   >("ready")
   const [displayShape, setDisplayShape] = createSignal<PixelShape>("round")
   const [displayTint, setDisplayTint] = createSignal("#5CE1E6")
-  const [displayRim, setDisplayRim] = createSignal("#B9F6F8")
-  const [displayCore, setDisplayCore] = createSignal("#0B2236")
+  const [displayHeadColor, setDisplayHeadColor] = createSignal(
+    PIXEL_PALETTES.tide.compactTop
+  )
 
-  const reducedMotion = () =>
+  const mountAnimPhaseSeconds =
+    typeof performance !== "undefined" ? performance.now() / 1000 : 0
+  const [reducedMotion, setReducedMotion] = createSignal(
     typeof window !== "undefined" &&
-    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+      Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)
+  )
+  createEffect(
+    () => true,
+    () => {
+      if (
+        typeof window === "undefined" ||
+        typeof window.matchMedia !== "function"
+      )
+        return
+      const media = window.matchMedia("(prefers-reduced-motion: reduce)")
+      setReducedMotion(media.matches)
+      const onChange = (event: MediaQueryListEvent) =>
+        setReducedMotion(event.matches)
+      media.addEventListener?.("change", onChange)
+      return () => media.removeEventListener?.("change", onChange)
+    }
+  )
 
   let zootDelayTimer: ReturnType<typeof setTimeout> | undefined
   let zootSettleTimer: ReturnType<typeof setTimeout> | undefined
@@ -152,10 +158,9 @@ export function PixelCompanion(props: PixelCompanionProps) {
         stageKey(),
         props.shape ?? "round",
         props.tint ?? "#5CE1E6",
-        props.rimColor ?? "#B9F6F8",
-        props.coreColor ?? "#0B2236",
+        props.headColor ?? props.tint ?? PIXEL_PALETTES.tide.compactTop,
       ] as const,
-    ([key, nextShape, nextTint, nextRim, nextCore]) => {
+    ([key, nextShape, nextTint, nextHeadColor]) => {
       claimedKey = key
       claimPixelStage(key)
 
@@ -170,11 +175,10 @@ export function PixelCompanion(props: PixelCompanionProps) {
       const applyLook = () => {
         setDisplayShape(nextShape)
         setDisplayTint(nextTint)
-        setDisplayRim(nextRim)
-        setDisplayCore(nextCore)
+        setDisplayHeadColor(nextHeadColor)
       }
 
-      if (reducedMotion() || (!switchedAgent && !recentSidebarBurrow)) {
+      if (untrack(reducedMotion) || (!switchedAgent && !recentSidebarBurrow)) {
         clearZootTimers()
         applyLook()
         setStagePhase("ready")
@@ -217,6 +221,26 @@ export function PixelCompanion(props: PixelCompanionProps) {
       releasePixelStage(claimedKey)
       claimedKey = null
     }
+  })
+
+  // The denominator of the dismissal rate: Pixel actually seen, once per page
+  // load. Pixel can stay mounted while unseen (a composer kept with
+  // display: none, or the phone's directory over an inert chat stage), and
+  // opening a chat does not remount it, so look again until it is seen.
+  onSettled(() => {
+    const el = clipRef
+    if (!el || pixelCompanionShownRecorded()) return
+    const seen = () => {
+      if (pixelCompanionShownRecorded()) return true
+      if (!pixelCompanionOnScreen(el)) return false
+      notePixelCompanionShown()
+      return true
+    }
+    if (seen()) return
+    const timer = setInterval(() => {
+      if (seen()) clearInterval(timer)
+    }, 1500)
+    return () => clearInterval(timer)
   })
 
   // Track responsive size from CSS --px-w / viewport width
@@ -270,8 +294,18 @@ export function PixelCompanion(props: PixelCompanionProps) {
   })
 
   const isTyping = createMemo(() => props.composerFocused && hasDraftText())
+  const [liveEnteredAt, setLiveEnteredAt] = createSignal(0)
+  createEffect(
+    () => Boolean(props.liveState),
+    (active, prev) => {
+      if (active && !prev) setLiveEnteredAt(Date.now())
+      if (!active) setLiveEnteredAt(0)
+    }
+  )
 
   // Effective mood:
+  // - While in a live call, desktop acting shows "determined", fresh in-call
+  //   server emotes express for 7.5s, and otherwise Pixel acts out the live state.
   // - While streaming, live turn emotes win (falling back to "thinking").
   // - While composing with draft text, a Jev-classified `phase: "draft"` emote
   //   reacts live to the draft's sentiment; before one lands, Pixel leans in
@@ -279,6 +313,21 @@ export function PixelCompanion(props: PixelCompanionProps) {
   // - After a turn finishes (before the user starts typing), the final turn
   //   emote holds for 7.5s, then settles to warm / happy / bashful.
   const effectiveMood = createMemo<ChatEmoteMood>(() => {
+    const live = props.liveState
+    if (live) {
+      if (props.liveActing) return "determined"
+      const emote = serverEmote()
+      if (
+        emote &&
+        emote.phase !== "draft" &&
+        !serverHoldExpired() &&
+        liveEnteredAt() > 0 &&
+        emote.at >= liveEnteredAt()
+      ) {
+        return emote.mood
+      }
+      return liveMoodForState(live)
+    }
     const emote = serverEmote()
     if (emote) {
       if (emote.phase === "draft") {
@@ -295,28 +344,35 @@ export function PixelCompanion(props: PixelCompanionProps) {
     return props.hasMessages ? "happy" : "bashful"
   })
 
+  const emoteActive = createMemo(() => {
+    const emote = serverEmote()
+    if (!emote) return false
+    return emote.phase === "draft"
+      ? !props.isStreaming && hasDraftText()
+      : !serverHoldExpired()
+  })
+
   // Height above the composer top edge (viewBox units: head top 8, chin 98).
   const riseAmount = createMemo<number>(() => {
-    const emote = serverEmote()
+    if (props.liveState) return RISE.out
     const mood = effectiveMood()
-    const emoteActive =
-      emote !== undefined &&
-      (emote.phase === "draft"
-        ? !props.isStreaming && hasDraftText()
-        : !serverHoldExpired())
-    if (props.isStreaming || emoteActive) {
+    if (props.isStreaming || emoteActive()) {
       return mood === "flat" || mood === "sleepy" ? RISE.out - 6 : RISE.out
     }
     if (isTyping() || props.hasMessages) return RISE.out
-    if (props.composerFocused) return RISE.peek
-    return RISE.eyes
+    if (props.composerFocused) return RISE.focused
+    return RISE.peek
   })
 
-  const isLedgeLit = createMemo(
-    () =>
-      stagePhase() === "zooting" ||
-      (stagePhase() !== "burrowed" && riseAmount() >= RISE.out - 8)
-  )
+  // A streamed happy emote still gets its full expression during the hold.
+  const idleScout = () =>
+    !props.liveState &&
+    !props.isStreaming &&
+    !props.composerFocused &&
+    !emoteActive()
+
+  const isLedgeLit = () =>
+    stagePhase() !== "burrowed" && (props.isStreaming || props.liveActing)
 
   const rigTranslateY = createMemo(() => {
     const w = size()
@@ -329,25 +385,24 @@ export function PixelCompanion(props: PixelCompanionProps) {
   })
 
   // Subtle head gaze: look down-left toward text while typing, up-left toward
-  // the conversation while replying, and gently follow pointer when idle.
+  // the conversation while replying, and neutral when idle. Avoid varying yaw
+  // per character so typing does not re-project 3D SVG geometry every keystroke.
   createEffect(
     () =>
       [
         isTyping(),
-        props.draftText.length,
         props.isStreaming,
         effectiveMood(),
+        reducedMotion(),
       ] as const,
-    ([typing, len, streaming, mood]) => {
-      if (reducedMotion()) {
+    ([typing, streaming, mood, reduced]) => {
+      if (reduced) {
         setYaw(0)
         setPitch(0)
         return
       }
       if (typing) {
-        // Sweep gaze subtly along the composer line as the user types.
-        const progress = Math.min(1, (len % 60) / 60)
-        setYaw(-24 + progress * 16)
+        setYaw(-18)
         setPitch(-9)
         return
       }
@@ -375,7 +430,7 @@ export function PixelCompanion(props: PixelCompanionProps) {
       if (key === lastAnimatedKey) return
       lastAnimatedKey = key
 
-      if (reducedMotion()) return
+      if (untrack(reducedMotion)) return
       const animateSupported = typeof hostRef?.animate === "function"
       if (!animateSupported) return
 
@@ -465,8 +520,7 @@ export function PixelCompanion(props: PixelCompanionProps) {
       size: size(),
       uid,
       tint: displayTint(),
-      animPhaseSeconds:
-        typeof performance !== "undefined" ? performance.now() / 1000 : 0,
+      animPhaseSeconds: mountAnimPhaseSeconds,
     })
   )
 
@@ -475,25 +529,39 @@ export function PixelCompanion(props: PixelCompanionProps) {
   return (
     <>
       <div
-        class={`pixel-companion-ledge ${isLedgeLit() ? "is-on" : ""} ${stagePhase() === "zooting" ? "is-zoot-flash" : ""}`}
+        class={`pixel-companion-ledge ${isLedgeLit() ? "is-on" : ""}`}
         style={{ "--px-ledge-color": displayTint() }}
         aria-hidden="true"
       />
       <div
-        ref={clipRef}
+        ref={(el) => {
+          clipRef = el
+          liveHostRef(el)
+        }}
         class="pixel-companion-clip"
         data-testid="pixel-companion"
         data-pixel-mood={effectiveMood()}
         data-pixel-stage={stagePhase()}
         data-pixel-agent={stageKey()}
         data-pixel-shape={displayShape()}
-        aria-hidden="true"
       >
         <div
           class={`pixel-companion-rig ${stagePhase() === "burrowed" ? "is-burrowing" : ""} ${stagePhase() === "zooting" ? "is-zooting" : ""}`}
           style={{ transform: `translateY(${rigTranslateY()})` }}
         >
-          <div ref={fxRef} class="pixel-companion-fx">
+          <Show when={props.onDismiss}>
+            <button
+              type="button"
+              class="pixel-companion-dismiss"
+              data-testid="pixel-companion-dismiss"
+              aria-label={t(msg("Hide Pixel"))}
+              title={t(msg("Hide Pixel"))}
+              onClick={() => props.onDismiss?.()}
+            >
+              <X class="h-3 w-3" aria-hidden="true" />
+            </button>
+          </Show>
+          <div ref={fxRef} class="pixel-companion-fx" aria-hidden="true">
             <div ref={hostRef} class="pixel-companion-host">
               <svg
                 id={vals().uid}
@@ -506,59 +574,6 @@ export function PixelCompanion(props: PixelCompanionProps) {
                 style={{ display: "block", overflow: "visible" }}
               >
                 <defs>
-                  <filter
-                    id={`${vals().uid}-glow`}
-                    x="-50%"
-                    y="-50%"
-                    width="200%"
-                    height="200%"
-                  >
-                    <feGaussianBlur stdDeviation="2" result="b" />
-                    <feMerge>
-                      <feMergeNode in="b" />
-                      <feMergeNode in="SourceGraphic" />
-                    </feMerge>
-                  </filter>
-                  <radialGradient id={vals().fillId} cx="50%" cy="50%" r="72%">
-                    <stop
-                      offset="0"
-                      stop-color={vals().tint}
-                      stop-opacity="0.6"
-                    />
-                    <stop
-                      offset="0.45"
-                      stop-color={vals().tint}
-                      stop-opacity="0.5"
-                    />
-                    <stop
-                      offset="0.78"
-                      stop-color={displayCore()}
-                      stop-opacity="0.73"
-                    />
-                    <stop
-                      offset="1"
-                      stop-color={displayCore()}
-                      stop-opacity="0.82"
-                    />
-                  </radialGradient>
-                  <radialGradient id={vals().rimId} cx="50%" cy="50%" r="50%">
-                    <stop
-                      offset="0"
-                      stop-color={vals().tint}
-                      stop-opacity="0"
-                    />
-                    <stop
-                      offset="0.7"
-                      stop-color={vals().tint}
-                      stop-opacity="0"
-                    />
-                    <stop
-                      offset="0.9"
-                      stop-color={vals().tint}
-                      stop-opacity="0.3"
-                    />
-                    <stop offset="1" stop-color="#E8FEFF" stop-opacity="0.6" />
-                  </radialGradient>
                   <linearGradient
                     id={`${vals().uid}-cloud-fade`}
                     x1="0"
@@ -584,125 +599,89 @@ export function PixelCompanion(props: PixelCompanionProps) {
                     <stop offset="0" stop-color="#EEF2FF" stop-opacity="0.28" />
                     <stop offset="0.6" stop-color="#EEF2FF" stop-opacity="0" />
                   </linearGradient>
-                  <clipPath id={`${vals().uid}-clip`}>
-                    <path d={headShape().outer} />
-                  </clipPath>
                 </defs>
 
                 <g
                   class="pxbob"
                   style={{ "animation-delay": vals().animDelay }}
                 >
-                  <g class="pxflick">
-                    <path
-                      d={headShape().outer}
-                      fill={`url(#${vals().fillId})`}
-                    />
-                    <path
-                      clip-path={`url(#${vals().uid}-clip)`}
-                      d={vals().gridBack}
-                      stroke="#FFFFFF"
-                      stroke-opacity="0.035"
-                      stroke-width="0.7"
-                      fill="none"
-                    />
-                    <path
-                      clip-path={`url(#${vals().uid}-clip)`}
-                      d={vals().gridFront}
-                      stroke="#FFFFFF"
-                      stroke-opacity="0.1"
-                      stroke-width="0.8"
-                      fill="none"
-                    />
-                    <path
-                      d={headShape().outer}
-                      fill={`url(#${vals().rimId})`}
-                    />
-                    <path
-                      d={headShape().outer}
-                      stroke={vals().tint}
-                      stroke-width="2.4"
-                      stroke-linejoin="round"
-                      fill="none"
-                      filter={`url(#${vals().uid}-glow)`}
-                    />
-                    <path
-                      d={headShape().inner}
-                      stroke="#E8FEFF"
-                      stroke-width="0.8"
-                      stroke-opacity="0.7"
-                      stroke-linejoin="round"
-                      fill="none"
-                    />
-
-                    <path
-                      d={vals().f.cheeks}
-                      fill={vals().mouth}
-                      opacity="0.35"
-                    />
-                    <g
-                      filter={`url(#${vals().uid}-glow)`}
-                      fill="none"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                    >
-                      <g class={vals().f.browAnim}>
-                        <path
-                          d={vals().f.brows}
-                          stroke={displayRim()}
-                          stroke-width={vals().browWidth}
-                          stroke-opacity={vals().browOpacity}
-                        />
-                      </g>
+                  <path
+                    class="pixel-companion-head"
+                    d={headShape().outer}
+                    fill={displayHeadColor()}
+                  />
+                  <Show
+                    when={!idleScout()}
+                    fallback={
                       <g
-                        class={vals().eyeCls}
-                        style={{ "animation-delay": vals().animDelay }}
+                        class="pixel-companion-idle"
+                        transform="translate(5 -2) scale(1.1)"
                       >
-                        <path
-                          d={vals().f.eyesFill}
-                          stroke="#FFFFFF"
-                          stroke-width="2.4"
-                        />
-                        <g class={vals().f.pupilAnim}>
+                        <PixelFace face="calm" readers={false} />
+                      </g>
+                    }
+                  >
+                    <g class="pixel-companion-expression" color="#191827">
+                      <path d={vals().f.cheeks} fill="#ef776b" opacity="0.35" />
+                      <g
+                        fill="none"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <g class={vals().f.browAnim}>
                           <path
-                            d={vals().f.pupils}
-                            fill="#FFFFFF"
-                            stroke="none"
+                            d={vals().f.brows}
+                            stroke="currentColor"
+                            stroke-width={vals().browWidth}
+                            stroke-opacity={vals().browOpacity}
                           />
                         </g>
+                        <g class={vals().f.eyeAnim}>
+                          <g
+                            class={vals().eyeCls}
+                            style={{ "animation-delay": vals().animDelay }}
+                          >
+                            <path
+                              d={vals().f.eyesFill}
+                              fill="currentColor"
+                              stroke="currentColor"
+                              stroke-width="2.4"
+                            />
+                          </g>
+                          <path
+                            class={vals().shutCls}
+                            style={{ "animation-delay": vals().animDelay }}
+                            d={vals().f.eyesShut}
+                            stroke="currentColor"
+                            stroke-width="2.4"
+                          />
+                          <path
+                            d={vals().f.eyesStroke}
+                            stroke="currentColor"
+                            stroke-width="2.6"
+                          />
+                        </g>
+                        <path
+                          d={vals().f.bags}
+                          stroke="currentColor"
+                          stroke-width="1.6"
+                          stroke-opacity="0.5"
+                        />
+                        <path
+                          d={vals().f.mouthStroke}
+                          stroke="currentColor"
+                          stroke-width="2.6"
+                          transform="translate(0 5)"
+                        />
+                        <path
+                          d={vals().f.mouthFill}
+                          fill="currentColor"
+                          stroke="currentColor"
+                          stroke-width="2.4"
+                          transform="translate(0 5)"
+                        />
                       </g>
-                      <path
-                        class={vals().shutCls}
-                        style={{ "animation-delay": vals().animDelay }}
-                        d={vals().f.eyesShut}
-                        stroke="#FFFFFF"
-                        stroke-width="2.4"
-                      />
-                      <path
-                        d={vals().f.eyesStroke}
-                        stroke="#FFFFFF"
-                        stroke-width="2.6"
-                      />
-                      <path
-                        d={vals().f.bags}
-                        stroke="#B9F6F8"
-                        stroke-width="1.6"
-                        stroke-opacity="0.5"
-                      />
-                      <path
-                        d={vals().f.mouthStroke}
-                        stroke={vals().mouth}
-                        stroke-width="2.6"
-                        transform="translate(0 5)"
-                      />
-                      <path
-                        d={vals().f.mouthFill}
-                        stroke={vals().mouth}
-                        stroke-width="2.4"
-                        transform="translate(0 5)"
-                      />
                     </g>
-
                     <Show when={vals().bookOn}>
                       <image
                         href={vals().f.bookImg}
@@ -714,10 +693,9 @@ export function PixelCompanion(props: PixelCompanionProps) {
                       <g class="pxhand">
                         <path
                           d={vals().bookHands}
-                          fill={`url(#${vals().fillId})`}
+                          fill={displayHeadColor()}
                           stroke={vals().tint}
                           stroke-width="2"
-                          filter={`url(#${vals().uid}-glow)`}
                         />
                         <path
                           d={vals().bookShine}
@@ -739,7 +717,6 @@ export function PixelCompanion(props: PixelCompanionProps) {
                           fill={`url(#${vals().uid}-cloud-fill)`}
                           stroke={`url(#${vals().uid}-cloud-fade)`}
                           stroke-width="1.8"
-                          filter={`url(#${vals().uid}-glow)`}
                         />
                       </g>
                     </g>
@@ -755,7 +732,6 @@ export function PixelCompanion(props: PixelCompanionProps) {
                             stroke-width={p.sw}
                             stroke-linecap="round"
                             stroke-linejoin="round"
-                            filter={`url(#${vals().uid}-glow)`}
                           />
                         </g>
                       )}
@@ -783,7 +759,7 @@ export function PixelCompanion(props: PixelCompanionProps) {
                         </g>
                       )}
                     </For>
-                  </g>
+                  </Show>
                 </g>
 
                 <For each={vals().mathBits}>
@@ -805,7 +781,6 @@ export function PixelCompanion(props: PixelCompanionProps) {
                         width={m.iw}
                         height={m.ih}
                         transform={`rotate(${m.rot} ${m.x} ${m.y})`}
-                        filter={`url(#${vals().uid}-glow)`}
                       />
                     </g>
                   )}
@@ -830,7 +805,6 @@ export function PixelCompanion(props: PixelCompanionProps) {
                         fill="none"
                         stroke-linecap="round"
                         stroke-dasharray={m.dash}
-                        filter={`url(#${vals().uid}-glow)`}
                       />
                     </g>
                   )}
@@ -851,7 +825,6 @@ export function PixelCompanion(props: PixelCompanionProps) {
                           stroke-width={p.sw}
                           stroke-linecap="round"
                           stroke-linejoin="round"
-                          filter={`url(#${vals().uid}-glow)`}
                         />
                       </g>
                     )}

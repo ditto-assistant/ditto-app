@@ -25,6 +25,7 @@ import {
   AgentRosterUpdateMarker,
   resetAgentRosterRows,
 } from "./AgentRosterCard"
+import { CardChatProvider, CardOutcomeProvider } from "./cardOutcome"
 
 // The roster's server state, the add and dismiss calls, and navigation are
 // faked; everything the card decides is real.
@@ -105,6 +106,11 @@ vi.mock("@/components/onboarding/useRecordSetupAgents", () => ({
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u-roster" }) }),
 }))
+// FB-1: what the card tells Ditto once agents exist.
+const reportChatCardOutcome = vi.hoisted(() =>
+  vi.fn(async () => ({ ok: { status: "accepted" } }))
+)
+vi.mock("@/api/chatCardOutcome", () => ({ reportChatCardOutcome }))
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({ openThread }),
 }))
@@ -178,6 +184,7 @@ beforeEach(() => {
   openThread.mockReset()
   registerThreadMetadata.mockReset()
   recordSetupAgents.mockReset()
+  reportChatCardOutcome.mockClear()
   adopted.length = 0
   setUpdatedCards({})
   resetAgentRosterRows()
@@ -603,6 +610,111 @@ describe("AgentRosterCard", () => {
     setServerState(state())
     render(() => <AgentRosterCard card={card} />)
     expect(screen.queryByTestId("agent-roster")).toBeNull()
+  })
+})
+
+describe("telling Ditto what was added (FB-1)", () => {
+  const inChat = () =>
+    render(() => (
+      <CardChatProvider sessionId={() => "main"}>
+        <CardOutcomeProvider
+          scope={{ kind: "agent_roster", toolCallId: "call_roster" }}
+        >
+          <AgentRosterCard card={card} />
+        </CardOutcomeProvider>
+      </CardChatProvider>
+    ))
+  const reports = () =>
+    reportChatCardOutcome.mock.calls.map((call) => call as unknown[])
+
+  it("reports once after Create all finishes, naming the roster, not the agents", async () => {
+    setServerState(state())
+    inChat()
+    fireEvent.click(screen.getByRole("button", { name: "Create all" }))
+    await waitFor(() =>
+      expect(screen.getByText(/Your team is ready/)).toBeInTheDocument()
+    )
+    await waitFor(() => expect(reports()).toHaveLength(1))
+    expect(reports()[0]).toEqual([
+      "u-roster",
+      "call_roster",
+      {
+        kind: "agent_roster",
+        decision: "applied",
+        title: undefined,
+        sessionId: "main",
+        rosterId: ROSTER_ID,
+      },
+    ])
+  })
+
+  it("reports each single add, so a later add is heard too", async () => {
+    setServerState(state())
+    inChat()
+    fireEvent.click(screen.getByRole("button", { name: "Add Deal Notes" }))
+    await waitFor(() => expect(reports()).toHaveLength(1))
+    fireEvent.click(screen.getByRole("button", { name: "Add Lead Follow-up" }))
+    await waitFor(() => expect(reports()).toHaveLength(2))
+  })
+
+  it("still reports an add that finishes during Create all when the run's own adds fail", async () => {
+    setServerState(state())
+    let release!: () => void
+    let failRun!: () => void
+    const runGate = new Promise<void>((resolve) => {
+      failRun = resolve
+    })
+    const base = addImpl
+    addImpl = (a) =>
+      a.id === "cccc3333"
+        ? new Promise((resolve) => {
+            release = () => resolve(base(a))
+          })
+        : runGate.then(() => Promise.reject(new Error("down")))
+    inChat()
+    fireEvent.click(screen.getByRole("button", { name: "Add Deal Notes" }))
+    await waitFor(() =>
+      expect(row("Deal Notes").dataset.entryStatus).toBe("adding")
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Create all" }))
+    await waitFor(() => expect(addCalls).toEqual(["cccc3333", "aaaa1111"]))
+    // The lone add lands while the run is still going…
+    release()
+    await waitFor(() =>
+      expect(row("Deal Notes").dataset.entryStatus).toBe("added")
+    )
+    expect(reports()).toHaveLength(0)
+    // …and every add of the run itself fails: Ditto still hears once.
+    failRun()
+    await waitFor(() => expect(addCalls).toHaveLength(3))
+    await waitFor(() => expect(reports()).toHaveLength(1))
+    expect(reports()[0][2]).toMatchObject({ rosterId: ROSTER_ID })
+  })
+
+  it("reports nothing when no agent was added", async () => {
+    setServerState(state())
+    addImpl = async () => {
+      throw new Error("down")
+    }
+    inChat()
+    fireEvent.click(screen.getByRole("button", { name: "Create all" }))
+    await waitFor(() => expect(addCalls).toHaveLength(3))
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Create all" })
+      ).not.toBeDisabled()
+    )
+    expect(reports()).toHaveLength(0)
+  })
+
+  it("reports nothing outside a chat (the onboarding roster)", async () => {
+    setServerState(state())
+    render(() => <AgentRosterCard card={card} />)
+    fireEvent.click(screen.getByRole("button", { name: "Add Deal Notes" }))
+    await waitFor(() =>
+      expect(row("Deal Notes").dataset.entryStatus).toBe("added")
+    )
+    expect(reports()).toHaveLength(0)
   })
 })
 

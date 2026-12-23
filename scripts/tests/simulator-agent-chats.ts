@@ -6,9 +6,13 @@
  * AGENT_CHAT_VIEWPORTS=desktop,mobile,narrow-mobile
  */
 import { chromium, type Locator, type Page } from "playwright"
+import { readComposerValue } from "./composerLocator"
 import { version } from "../../package.json"
 import { handleMockChatSidebar } from "../../src/simulator/mockChatSidebar"
 import { SIMULATOR_USER_ID } from "../../src/simulator/simulatorConfig"
+import { openMobileAppMenu } from "./simulator-app-menu"
+
+export { openMobileAppMenu } from "./simulator-app-menu"
 
 const root = (page: Page) =>
   page
@@ -106,33 +110,6 @@ export async function selectChatFilter(
     .waitFor()
 }
 
-/** Every narrow surface, Home included, exposes one dedicated app-menu control. */
-export async function openMobileAppMenu(page: Page) {
-  const menu = page.getByRole("dialog", { name: "App menu", exact: true })
-  // A closing drawer is briefly visible but no longer interactive. Wait for
-  // its real close before reopening, rather than clicking its outgoing rows.
-  if (await menu.isVisible()) {
-    if (await page.locator(".product-shell.is-mobile-sidebar-open").count())
-      return
-    await menu.waitFor({ state: "detached" })
-  }
-  const navigation = page.locator(".header-navigation, .studio-header-leading")
-  const trigger = navigation.getByRole("button", {
-    name: /^(Open navigation|Open app menu)$/,
-  })
-  await trigger.waitFor({ state: "visible" })
-  assert(
-    (await trigger.count()) === 1,
-    "Narrow header must expose one dedicated app-menu control"
-  )
-  await trigger.click()
-  await menu.waitFor()
-  await page.waitForFunction(() => {
-    const drawer = document.querySelector<HTMLElement>("#mobile-sidebar")
-    return !!drawer && drawer.getBoundingClientRect().left >= -0.1
-  })
-}
-
 export async function navigateMobilePrimary(
   page: Page,
   destination: "Library" | "Friends" | "Temporary"
@@ -141,9 +118,14 @@ export async function navigateMobilePrimary(
   // in the launcher beside Search.
   await openMobileAppMenu(page)
   const menu = page.getByRole("dialog", { name: "App menu", exact: true })
-  await menu.getByRole("button", { name: /^Apps, code and tools/ }).click()
+  const launcher = menu.getByRole("button", {
+    name: /^(Apps and tools|Tools)$/,
+  })
+  await launcher.waitFor()
+  const sheet = (await launcher.getAttribute("aria-haspopup")) === "dialog"
+  await launcher.click()
   await page
-    .getByRole("menuitem", {
+    .getByRole(sheet ? "button" : "menuitem", {
       name: destination === "Temporary" ? "Temporary chat" : destination,
       exact: true,
     })
@@ -1191,7 +1173,7 @@ export async function runNewUserAgentChatCreation(page: Page) {
     await page.waitForTimeout(250)
     assert(await heading.isVisible(), "Typing changed the scoped chat target")
     assert(
-      (await composer.inputValue()) === draft,
+      (await readComposerValue(composer)) === draft,
       "Scoped draft disappeared while its target settled"
     )
     assert(
@@ -1404,7 +1386,7 @@ export async function runAgentChatCreation(page: Page) {
     )
   }
   assert(
-    (await composer.inputValue()) === draft,
+    (await readComposerValue(composer)) === draft,
     "Pending agent draft was lost before send"
   )
   await page.getByRole("button", { name: "Send message", exact: true }).click()

@@ -85,6 +85,32 @@ describe("updateUserPreferences", () => {
     ).toBeUndefined()
   })
 
+  it("sends chatApps order and hiddenApps and preserves them through UserSchema parsing", async () => {
+    const response = makeUserResponse()
+    const chatApps = {
+      order: ["agent:ai-claude", "provider:slack", "provider:telegram"],
+      hiddenApps: ["provider:discord"],
+    }
+    const withChatApps = {
+      ...response,
+      preferences: { ...response.preferences, chatApps },
+    }
+    mockFetchDittoAPIOrThrow.mockResolvedValue(UserSchema.parse(withChatApps))
+
+    const saved = await updateUserPreferences({ chatApps })
+
+    expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledWith(
+      expect.any(Function),
+      UserSchema,
+      expect.objectContaining({ body: { chatApps } })
+    )
+    expect(saved.preferences.chatApps).toEqual(chatApps)
+    expect(UserPreferencesUpdateSchema.parse({ chatApps })).toEqual({
+      chatApps,
+    })
+    expect(UserSchema.parse(response).preferences.chatApps).toBeUndefined()
+  })
+
   it("sends explicit teeOnly toggle and preserves it through response parsing", async () => {
     const response = makeUserResponse()
     const withTeeOnly = {
@@ -355,4 +381,32 @@ describe("brand-kit appearance round trip", () => {
       })
     }
   }
+})
+
+it("accepts single contact edits and reads the account's saved digests", () => {
+  const key = "a".repeat(64)
+  const patch = { telegramAgentLabel: { key, enabled: false } }
+  expect(UserPreferencesUpdateSchema.parse(patch)).toEqual(patch)
+  expect(
+    UserPreferencesUpdateSchema.safeParse({
+      telegramAgentLabel: { key: "user:123", enabled: true },
+    }).success
+  ).toBe(false)
+  const response = makeUserResponse()
+  expect(
+    UserSchema.parse({
+      ...response,
+      preferences: { ...response.preferences, telegramAgentLabels: [key] },
+    }).preferences.telegramAgentLabels
+  ).toEqual([key])
+})
+
+it("isolates malformed label data from the rest of the profile", () => {
+  const response = makeUserResponse()
+  expect(
+    UserSchema.parse({
+      ...response,
+      preferences: { ...response.preferences, telegramAgentLabels: "user:123" },
+    }).preferences.telegramAgentLabels
+  ).toBeNull()
 })

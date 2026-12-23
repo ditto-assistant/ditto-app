@@ -6,7 +6,11 @@ import {
 } from "@/api/browserSessions"
 import { requestBrowser } from "@/hooks/useHomeScreen"
 import { Button } from "@/components/ui/button"
-import { registerBrowserSessionCard } from "@/lib/browserSessionCardDedupe"
+import {
+  registerBrowserSessionCard,
+  scheduleBrowserSessionCardReconcile,
+} from "@/lib/browserSessionCardDedupe"
+import { isAboutBlankBrowserSession } from "@/lib/browserToolResult"
 
 export function BrowserSessionCard(props: { session: BrowserSession }) {
   const isDesktop = () => isDesktopBrowserSession(props.session)
@@ -15,7 +19,17 @@ export function BrowserSessionCard(props: { session: BrowserSession }) {
   // A later card for the same session supersedes this one (FB-112).
   onSettled(() => {
     if (!rootRef) return
-    return registerBrowserSessionCard(rootRef, () => props.session.id)
+    return registerBrowserSessionCard(
+      rootRef,
+      () => props.session.id,
+      () => isAboutBlankBrowserSession(props.session)
+    )
+  })
+  onSettled(() => {
+    void props.session.id
+    void props.session.page.url
+    void props.session.page.title
+    scheduleBrowserSessionCardReconcile()
   })
   return (
     <div

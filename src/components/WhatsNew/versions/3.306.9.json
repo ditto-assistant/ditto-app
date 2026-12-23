@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Post and reply on X",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Recover when X changes an action link",
+          "description": "If an X post or reply fails because X has changed the action link, Ditto can refresh the link and retry. Account labels are also translated consistently and no longer show a duplicated @."
+        }
+      ]
+    }
+  ]
+}

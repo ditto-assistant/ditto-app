@@ -13,6 +13,7 @@ interface UseTOSCheckResult {
   tos: ReturnType<typeof useTermsOfService>["tos"]
   hasAccepted: boolean
   loading: boolean
+  error: string | null
 }
 
 /**
@@ -63,6 +64,9 @@ export function useTOSCheck(): UseTOSCheckResult {
     },
     get loading() {
       return tosService.tosLoading || tosService.statusLoading
+    },
+    get error() {
+      return tosService.error
     },
   }
 }

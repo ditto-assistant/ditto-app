@@ -58,7 +58,7 @@ async function sample(page: Page): Promise<Row[]> {
   return page.evaluate(async () => {
     const avatars = [
       ...document.querySelectorAll<HTMLElement>(
-        ".bot-primary .agent-avatar, .bot-row .agent-avatar"
+        ".bot-primary__card .agent-avatar, .bot-row .agent-avatar"
       ),
     ].filter((el) => el.getBoundingClientRect().width > 0)
     // The rocking group inside the face's SVG (DITTO-1901).
@@ -74,7 +74,7 @@ async function sample(page: Page): Promise<Row[]> {
       await new Promise((r) => setTimeout(r, 180))
     }
     return avatars.map((el, index) => {
-      const row = el.closest(".bot-primary, .bot-row")
+      const row = el.closest(".bot-primary__card, .bot-row")
       return {
         name:
           row?.querySelector(".bot-primary__name, .bot-row__name")
@@ -113,7 +113,7 @@ const failures: string[] = []
 try {
   if (VIDEO) await mkdir(VIDEO, { recursive: true })
   await page.goto(`${BASE}/?simWs=1`)
-  await page.locator(".bot-primary").waitFor({ timeout: 30_000 })
+  await page.locator(".bot-primary__card").waitFor({ timeout: 30_000 })
   for (const name of NAMES.slice(1))
     await page
       .locator(".bot-row__name", { hasText: name })
@@ -158,6 +158,50 @@ try {
   const together = busy.filter(animates).length
   console.log(`\nanimating together: ${together}/${NAMES.length}`)
 
+  // An approval can arrive while an agent is still working.
+  for (const [agent, selector, count] of [
+    ["main", ".bot-primary__card", 3],
+    [
+      "sim-chat-agent-ops",
+      '.bot-row__open[data-agent-thread="sim-agent-ops-main"]',
+      1,
+    ],
+  ] as const) {
+    await page.evaluate(
+      ({ agent, count }) =>
+        window.__dittoSimulator!.setAgentPendingApprovals(agent, count),
+      { agent, count }
+    )
+    const row = page.locator(selector)
+    await row.locator(".bot-row__needs-you").waitFor({ timeout: 5000 })
+    const name = await row
+      .locator(".bot-row__name, .bot-primary__name")
+      .boundingBox()
+    const approval = await row.locator(".bot-row__needs-you").boundingBox()
+    assert(name && approval, agent + ": missing name or approval")
+    assert(
+      name.width > 0 && name.x + name.width <= approval.x,
+      agent + ": approval obscures the name"
+    )
+    const working = await row.getByLabel(/is thinking…/).boundingBox()
+    assert(
+      working && working.width <= 1 && working.height <= 1,
+      agent + ": working status should be available only to screen readers"
+    )
+    assert.equal(
+      await row.locator(".agent-avatar[data-working]").count(),
+      1,
+      agent + ": lost working indicator"
+    )
+    // An idle avatar with a pending approval has its own nudge animation.
+    await page.evaluate(
+      (id) => window.__dittoSimulator!.setAgentPendingApprovals(id, 0),
+      agent
+    )
+    await row.locator(".bot-row__needs-you").waitFor({ state: "detached" })
+    await row.locator(".bot-row__working").waitFor({ timeout: 5000 })
+  }
+
   // Off screen: a paused working avatar (paper face or Ditto's mark) must
   // stop, not just be marked paused. Forced here; IntersectionObserver
   // sets the same attribute when a row scrolls away.
@@ -165,7 +209,7 @@ try {
     [...document.querySelectorAll<HTMLElement>(".agent-avatar[data-working]")]
       .slice(0, 2)
       .map((el) => {
-        const target = el.querySelector(".paper-avatar--working") ?? el
+        const target = el.querySelector("[data-motion]") ?? el
         target.setAttribute("data-motion", "paused")
         return el
           .getAnimations({ subtree: true })
@@ -179,7 +223,7 @@ try {
     document
       .querySelectorAll<HTMLElement>(".agent-avatar[data-working]")
       .forEach((el) =>
-        (el.querySelector(".paper-avatar--working") ?? el).setAttribute(
+        (el.querySelector("[data-motion]") ?? el).setAttribute(
           "data-motion",
           "running"
         )

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Manage Space files",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Move audio files to Trash",
+          "description": "Space admins can now move audio files to Trash from the file preview."
+        }
+      ]
+    }
+  ]
+}

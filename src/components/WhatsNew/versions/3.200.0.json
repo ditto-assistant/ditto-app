@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find billing details more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "A clearer view of plans, credits, and payments",
+          "description": "Billing settings now bring your plan, available credits, auto-refill status, and billing links together in a quick summary. You'll find plans and usage details in their own sections, alongside a separate credit-purchases area where you can choose a one-time pack or review auto-refill options."
+        }
+      ]
+    }
+  ]
+}

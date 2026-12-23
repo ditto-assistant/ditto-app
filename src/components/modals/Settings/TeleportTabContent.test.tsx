@@ -1,4 +1,4 @@
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   targetsError: false,
   targetsPending: false,
   endpointsError: false,
+  ready: (): boolean => true,
   planTier: 3,
   endpoints: [
     { id: "ep-1", slug: "work", model: "openai/gpt-5.6-luna" },
@@ -83,8 +84,12 @@ vi.mock("@/hooks/useInferenceEndpoints", () => ({
           data: undefined,
         }
       : {
-          isSuccess: true,
-          isPending: false,
+          get isSuccess() {
+            return mocks.ready()
+          },
+          get isPending() {
+            return !mocks.ready()
+          },
           isError: false,
           data: {
             endpoints: mocks.endpoints,
@@ -303,6 +308,7 @@ describe("TeleportTabContent", () => {
     mocks.targetsError = false
     mocks.targetsPending = false
     mocks.endpointsError = false
+    mocks.ready = () => true
     mocks.planTier = 3
     mocks.endpoints = [
       { id: "ep-1", slug: "work", model: "openai/gpt-5.6-luna" },
@@ -315,6 +321,19 @@ describe("TeleportTabContent", () => {
     mocks.showConfirmationDialog.mockReset()
     mocks.setActiveThreadId.mockReset()
     mocks.navigate.mockReset()
+  })
+
+  it("mounts only the first eight capsule cards until expanded", () => {
+    mocks.capsules = Array.from({ length: 10 }, (_, i) => ({
+      ...capsule,
+      id: `c-${i}`,
+    }))
+    renderTab()
+    expect(screen.getByTestId("teleport-capsule-c-7")).toBeInTheDocument()
+    expect(screen.queryByTestId("teleport-capsule-c-8")).toBeNull()
+    fireEvent.click(screen.getByText("Show more capsules"))
+    flush()
+    expect(screen.getByTestId("teleport-capsule-c-9")).toBeInTheDocument()
   })
 
   it("shows the CLI empty state when there are no capsules", () => {
@@ -430,6 +449,51 @@ describe("TeleportTabContent", () => {
     flush()
     await screen.findByText("Could not load inference endpoints.")
     expect(screen.getByLabelText("Launch cloud session")).toBeDisabled()
+  })
+
+  it("asks for a new selection when the displayed endpoint disappears", async () => {
+    const [ready, setReady] = createSignal(true)
+    mocks.ready = ready
+    mocks.capsules = [capsule]
+    renderTab()
+    fireEvent.click(screen.getByLabelText("Open heyditto-stack in Ditto Code"))
+    flush()
+    expect(await screen.findByLabelText("Launch cloud session")).toBeEnabled()
+    setReady(false)
+    flush()
+    mocks.endpoints.splice(0, 1)
+    setReady(true)
+    flush()
+    expect(
+      await screen.findByText(/selected endpoint is no longer available/)
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText("Inference endpoint")).toHaveTextContent(
+      "Choose another inference endpoint"
+    )
+    expect(screen.getByLabelText("Launch cloud session")).toBeDisabled()
+    expect(mocks.launch).not.toHaveBeenCalled()
+  })
+
+  it("uses the first endpoint when it arrives after the dialog opens", async () => {
+    const [ready, setReady] = createSignal(false)
+    mocks.ready = ready
+    mocks.capsules = [capsule]
+    mocks.launch.mockResolvedValue({
+      ok: { jobId: "job-1", threadId: "thread-9", agentId: "agent-1" },
+    })
+    renderTab()
+    fireEvent.click(screen.getByLabelText("Open heyditto-stack in Ditto Code"))
+    flush()
+    expect(await screen.findByLabelText("Launch cloud session")).toBeDisabled()
+    setReady(true)
+    flush()
+    fireEvent.click(screen.getByLabelText("Launch cloud session"))
+    await waitFor(() =>
+      expect(mocks.launch).toHaveBeenCalledWith(
+        "cap-1",
+        expect.objectContaining({ endpointId: "ep-1" })
+      )
+    )
   })
 
   it("launches a cloud session with the chosen harness, endpoint and prompt, then opens the thread", async () => {

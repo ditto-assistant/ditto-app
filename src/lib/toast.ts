@@ -120,12 +120,7 @@ function publish(
   const notificationId = toastNotificationId(id)
   const retention =
     options.retention ??
-    (options.important ||
-    status === "error" ||
-    status === "warning" ||
-    status === "loading"
-      ? "history"
-      : "transient")
+    (options.important || status === "loading" ? "history" : "transient")
   const simpleReceipt =
     retention === "transient" &&
     (status === "info" || status === "success") &&

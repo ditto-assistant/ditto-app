@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use Discord chats across web and mobile",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Browse and read cloud Discord conversations",
+          "description": "Discord conversations in Ditto’s web and mobile apps now render more like they do on desktop, including richer message formatting and media. Browse connected Discord servers and chats, with clearer tools to find and organize conversations."
+        }
+      ]
+    }
+  ]
+}

@@ -8,6 +8,7 @@ import type { CapacitorConfig } from "@capacitor/cli"
 // Android needs it disabled for proper fetch/streaming behavior.
 // IMPORTANT: Always sync platforms separately (cap sync ios && cap sync android).
 const isIOSSync = process.argv.some((a) => a.toLowerCase() === "ios")
+const isAndroidSync = process.argv.some((a) => a.toLowerCase() === "android")
 
 const config: CapacitorConfig = {
   appId: "ai.omniaura.ditto",
@@ -17,6 +18,9 @@ const config: CapacitorConfig = {
     // For local development, uncomment the line below and run `bun start`
     // url: "http://localhost:3000",
     androidScheme: "https",
+    // Older Ditto workers exclude /api from their cached navigation fallback.
+    // Start there to retire them before they can serve the previous app shell.
+    appStartPath: isAndroidSync ? "/api/ditto-native-start.html" : undefined,
   },
   ios: {
     // V2 owns the real device inset with env(safe-area-inset-*). Letting

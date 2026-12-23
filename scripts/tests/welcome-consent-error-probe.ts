@@ -144,11 +144,7 @@ function snapshot(page: Page, withRetry: boolean): Promise<Snapshot> {
         body: 0,
       }
     const buttons: Record<string, number> = {}
-    for (const id of [
-      "welcome-continue",
-      "welcome-connect-apps",
-      "welcome-start-chatting",
-    ]) {
+    for (const id of ["welcome-continue"]) {
       const element = footer.querySelector(`[data-testid="${id}"]`)
       if (element) buttons[id] = element.getBoundingClientRect().top
     }

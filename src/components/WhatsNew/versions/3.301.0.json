@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Follow conversations across agents",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Expand cross-agent replies when you need them",
+          "description": "Chat now groups replies from other agents behind a compact preview, which you can expand to read the full exchange. Connected chat conversations also show when Ditto or a bot is preparing a reply."
+        }
+      ]
+    }
+  ]
+}

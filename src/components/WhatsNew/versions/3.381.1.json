@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Navigate desktop connections more reliably",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Recover when a connection changes",
+          "description": "Desktop navigation now handles delayed requests more reliably. If a Teleport endpoint disappears while you’re choosing a workspace, Ditto prompts you to select another one."
+        }
+      ]
+    }
+  ]
+}

@@ -82,7 +82,7 @@ const MARKDOWN_ANSWER = `Here's a plan that should get the launch over the line 
 ## What to do this week
 
 1. **Freeze the scope today.** Anything not merged by 5pm moves to the next release.
-2. **Run the checklist with Maya** — she owns sign-off for billing and auth.
+2. **Run the checklist with Maya** (she owns sign-off for billing and auth).
 3. **Verify the release build** on a clean device before the store submission.
 
 ### Risks
@@ -97,7 +97,7 @@ const MARKDOWN_ANSWER = `Here's a plan that should get the launch over the line 
 | Onboarding | Sam | Needs review |
 | Notifications | Priya | In progress |
 
-> If anything slips, slip notifications first — it is the least user-visible.
+> If anything slips, slip notifications first; it is the least user-visible.
 
 A small script to check the build number before you submit:
 
@@ -353,7 +353,7 @@ export const STREAM_SCRIPTS: StreamScript[] = [
   {
     name: "browser-code",
     description:
-      "Code Mode drives the remote browser twice: a small envelope, then one at the 64 KiB output cap (FB-113).",
+      "Code Mode drives the remote browser: cold-start about:blank (rendered: false), then a small envelope and one at the 64 KiB output cap (FB-112, FB-113).",
     steps: [
       { kind: "routing" },
       {
@@ -361,6 +361,24 @@ export const STREAM_SCRIPTS: StreamScript[] = [
         text: "Opening the page now.",
         split: "word",
         ms: 30,
+      },
+      {
+        kind: "tool",
+        name: "run_code",
+        args: '{"code":"return mcp.computer_browser({action:\\"open\\"});"}',
+        result: JSON.stringify({
+          browser: {
+            id: "sim-cold-blank",
+            viewUrl:
+              "/api/v5/browser/sessions/sim-cold-blank/view/?ticket=sim-cold-ticket",
+            mode: "desktop",
+            page: { title: "", url: "about:blank" },
+          },
+          console: "",
+          return: { rendered: false, steps: [{ action: "open" }] },
+          tool_calls: 1,
+        }),
+        ms: 400,
       },
       {
         kind: "tool",

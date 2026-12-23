@@ -435,4 +435,689 @@ describe("DesktopLocalShell", () => {
       )
     })
   })
+
+  it("uses a funded gamma hotkey with no sign-in and shows how to fund it after a 402", async () => {
+    const ADDRESS = "5FA9nQDVg267DEd8m1ZypXLBnvN7SFxYwV7ndqSYGiN9TTpu"
+    const PUBLISHER = "5FHneW46xGXgs5mUiveU4sbTyGBzmstUspZC92UhjJM694ty"
+    const handlerRef: {
+      current: ((event: Record<string, unknown>) => void) | null
+    } = { current: null }
+    const balance = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        value: {
+          hotkey: ADDRESS,
+          credited_usd: "1.00",
+          used_usd: "0.50",
+          remaining_usd: "0.50",
+        },
+      })
+      .mockResolvedValue({
+        ok: true,
+        value: {
+          hotkey: ADDRESS,
+          credited_usd: "1.00",
+          used_usd: "1.00",
+          remaining_usd: "0.00",
+        },
+      })
+    const localChatSend = vi.fn(
+      async (_uid: string, request: { sessionId: string }) => {
+        // The runtime emits after the IPC call has started, never inside it.
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        handlerRef.current?.({
+          scope: "local-chat",
+          type: "error",
+          runId: "run-g",
+          sessionId: request.sessionId,
+          code: "insufficient_balance",
+          message:
+            "This hotkey has no Ditto Router balance (HTTP 402). Spend gamma at Ditto's service hotkey, then try again.",
+        })
+        return { ok: false, code: "local-operation-failed" }
+      }
+    )
+    const dittoSignIn = vi.fn()
+    const signChallenge = vi.fn()
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+      platform: "electron",
+      auth: { dittoSignIn, cancelDittoSignIn: vi.fn() },
+      bittensor: {
+        btcliAvailable: vi.fn().mockResolvedValue(true),
+        localWallet: {
+          status: vi.fn(),
+          address: vi.fn(),
+          signChallenge,
+        },
+        gammaWallet: {
+          status: vi.fn().mockResolvedValue({
+            ok: true,
+            value: {
+              available: true,
+              hasKey: true,
+              address: ADDRESS,
+              cryptoType: "ed25519",
+              source: "desktop",
+              btcli: null,
+            },
+          }),
+          address: vi.fn().mockResolvedValue({ ok: true, value: ADDRESS }),
+          services: vi.fn().mockResolvedValue({
+            ok: true,
+            value: {
+              netuid: 118,
+              publisher: PUBLISHER,
+              inferenceBase: "https://router.heyditto.ai",
+              balanceUrl: "https://api.heyditto.ai/b",
+              defaultModel: null,
+            },
+          }),
+          balance,
+          importBtcliHotkey: vi.fn(),
+          request: vi.fn(),
+        },
+      },
+      capabilities: {
+        localChatEnv: vi.fn().mockResolvedValue({
+          ok: true,
+          value: {
+            clis: {
+              claude: false,
+              codex: false,
+              t3: false,
+              btcli: true,
+              cursor: false,
+            },
+            envKeys: [],
+            ollamaModels: [],
+            engines: [
+              {
+                id: "free-trial",
+                kind: "free-trial",
+                provider: "ditto-router",
+                label: "$1 Free Trial (Ditto Router)",
+                badge: "$1 Free Trial",
+                detail: "Bittensor-first ladder",
+              },
+            ],
+            recommendedEngineId: "free-trial",
+            btcliDetected: true,
+            t3Detected: false,
+            harnessAvailable: false,
+          },
+        }),
+        localChatHistory: vi.fn().mockResolvedValue({
+          ok: true,
+          value: { sessions: [], activeSession: null, messages: [] },
+        }),
+        localChatSend,
+        memoryStatus: vi.fn().mockResolvedValue({
+          ok: true,
+          value: { stats: {}, roots: [], scanning: false, memoryEngine: true },
+        }),
+        onEvent: (cb: (event: Record<string, unknown>) => void) => {
+          handlerRef.current = cb
+          return () => {
+            handlerRef.current = null
+          }
+        },
+      },
+    }
+
+    const { getByTestId, getByPlaceholderText, getByLabelText } = render(() => (
+      <AppTranslationProvider>
+        <DesktopLocalShell />
+      </AppTranslationProvider>
+    ))
+
+    // A funded hotkey replaces the $1 trial as the default engine.
+    await waitFor(() => {
+      expect(getByTestId("local-engine-badge").textContent).toContain(
+        "Using Ditto Router (gamma) · Switch"
+      )
+    })
+    expect(getByTestId("desktop-gamma-balance").textContent).toContain("$0.50")
+
+    const textarea = getByPlaceholderText("Ask Ditto anything locally…")
+    await fireEvent.input(textarea, { target: { value: "Hello" } })
+    await fireEvent.click(getByLabelText("Send message"))
+
+    await waitFor(() => {
+      expect(localChatSend).toHaveBeenCalledTimes(1)
+    })
+    expect(localChatSend.mock.calls[0][1]).toMatchObject({ engineId: "gamma" })
+    expect("trialSession" in localChatSend.mock.calls[0][1]).toBe(false)
+
+    await waitFor(() => {
+      expect(getByTestId("desktop-gamma-funding-card")).toBeTruthy()
+    })
+    const card = getByTestId("desktop-gamma-funding-card")
+    expect(card.textContent).toContain(ADDRESS)
+    expect(card.textContent).toContain(
+      `btcli gamma mint --netuid 118 --hotkey ${ADDRESS} --amount-tao TAO_AMOUNT`
+    )
+    expect(card.textContent).toContain(
+      `btcli gamma spend --netuid 118 --service-hotkey ${PUBLISHER} --amount-gamma GAMMA_AMOUNT -H ${ADDRESS}`
+    )
+    expect(
+      card.querySelector('[data-testid="desktop-gamma-copy-address"]')
+    ).toBeTruthy()
+    // No account, sign-in or instant-start key was touched.
+    expect(dittoSignIn).not.toHaveBeenCalled()
+    expect(signChallenge).not.toHaveBeenCalled()
+    flush()
+  })
+})
+
+const GAMMA_ADDRESS = "5FA9nQDVg267DEd8m1ZypXLBnvN7SFxYwV7ndqSYGiN9TTpu"
+const GAMMA_PUBLISHER = "5FHneW46xGXgs5mUiveU4sbTyGBzmstUspZC92UhjJM694ty"
+
+/** A desktop bridge with only the $1 trial engine and a gamma wallet. */
+function installGammaDesktop(gamma: {
+  hasKey: boolean
+  address: ReturnType<typeof vi.fn>
+  balance: ReturnType<typeof vi.fn>
+  localChatSend: ReturnType<typeof vi.fn>
+}) {
+  ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+    platform: "electron",
+    auth: { dittoSignIn: vi.fn(), cancelDittoSignIn: vi.fn() },
+    bittensor: {
+      btcliAvailable: vi.fn().mockResolvedValue(false),
+      gammaWallet: {
+        status: vi.fn().mockResolvedValue({
+          ok: true,
+          value: {
+            available: true,
+            hasKey: gamma.hasKey,
+            address: gamma.hasKey ? GAMMA_ADDRESS : null,
+            cryptoType: gamma.hasKey ? "ed25519" : null,
+            source: gamma.hasKey ? "desktop" : null,
+            btcli: null,
+          },
+        }),
+        address: gamma.address,
+        services: vi.fn().mockResolvedValue({
+          ok: true,
+          value: {
+            netuid: 118,
+            publisher: GAMMA_PUBLISHER,
+            inferenceBase: "https://router.heyditto.ai",
+            balanceUrl: "https://api.heyditto.ai/b",
+            defaultModel: "ditto-auto",
+          },
+        }),
+        balance: gamma.balance,
+        importBtcliHotkey: vi.fn(),
+        request: vi.fn(),
+      },
+    },
+    capabilities: {
+      localChatEnv: vi.fn().mockResolvedValue({
+        ok: true,
+        value: {
+          clis: {
+            claude: false,
+            codex: false,
+            t3: false,
+            btcli: false,
+            cursor: false,
+          },
+          envKeys: [],
+          ollamaModels: [],
+          engines: [
+            {
+              id: "free-trial",
+              kind: "free-trial",
+              provider: "ditto-router",
+              label: "$1 Free Trial (Ditto Router)",
+              badge: "$1 Free Trial",
+              detail: "Bittensor-first ladder",
+            },
+          ],
+          recommendedEngineId: "free-trial",
+          btcliDetected: false,
+          t3Detected: false,
+          harnessAvailable: false,
+        },
+      }),
+      localChatHistory: vi.fn().mockResolvedValue({
+        ok: true,
+        value: { sessions: [], activeSession: null, messages: [] },
+      }),
+      localChatSend: gamma.localChatSend,
+      memoryStatus: vi.fn().mockResolvedValue({
+        ok: true,
+        value: { stats: {}, roots: [], scanning: false, memoryEngine: true },
+      }),
+      onEvent: () => () => {},
+    },
+  }
+}
+
+describe("DesktopLocalShell gamma review fixes", () => {
+  afterEach(() => {
+    delete (window as { dittoDesktop?: unknown }).dittoDesktop
+    document.getElementById("toast-root")?.remove()
+    vi.restoreAllMocks()
+  })
+
+  it("does not send a gamma turn when the payment hotkey cannot be created", async () => {
+    const address = vi.fn().mockResolvedValue({ ok: false, code: "failed" })
+    const localChatSend = vi.fn()
+    installGammaDesktop({
+      hasKey: false,
+      address,
+      balance: vi.fn(),
+      localChatSend,
+    })
+    const { getByTestId, getByPlaceholderText, getByLabelText } = render(() => (
+      <AppTranslationProvider>
+        <DesktopLocalShell />
+      </AppTranslationProvider>
+    ))
+    await waitFor(() => {
+      expect(getByTestId("local-engine-badge").textContent).toContain(
+        "Using $1 Free Trial · Switch"
+      )
+    })
+    const badge = getByTestId("local-engine-badge")
+    fireEvent.pointerDown(badge, { button: 0, pointerType: "mouse" })
+    flush()
+    fireEvent.pointerUp(badge, { button: 0, pointerType: "mouse" })
+    flush()
+    fireEvent.click(badge)
+    flush()
+    await waitFor(() => {
+      expect(screen.getByTestId("local-engine-option-gamma")).toBeTruthy()
+    })
+    const option = screen.getByTestId("local-engine-option-gamma")
+    fireEvent.pointerDown(option, { button: 0, pointerType: "mouse" })
+    flush()
+    fireEvent.pointerUp(option, { button: 0, pointerType: "mouse" })
+    flush()
+    fireEvent.click(option)
+    flush()
+    await waitFor(() => {
+      expect(getByTestId("local-engine-badge").textContent).toContain(
+        "Using Ditto Router (gamma) · Switch"
+      )
+    })
+
+    const textarea = getByPlaceholderText(
+      "Ask Ditto anything locally…"
+    ) as HTMLTextAreaElement
+    await fireEvent.input(textarea, { target: { value: "Hello" } })
+    await fireEvent.click(getByLabelText("Send message"))
+
+    await waitFor(() => {
+      expect(address.mock.calls.length).toBeGreaterThanOrEqual(2)
+    })
+    await waitFor(() => {
+      expect(textarea.value).toBe("Hello")
+    })
+    expect(localChatSend).not.toHaveBeenCalled()
+  })
+
+  it("stops showing an old balance as current when a refresh fails", async () => {
+    const balance = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        value: {
+          hotkey: GAMMA_ADDRESS,
+          credited_usd: "1.00",
+          used_usd: "0.50",
+          remaining_usd: "0.50",
+        },
+      })
+      .mockResolvedValue({ ok: false, code: "offline" })
+    installGammaDesktop({
+      hasKey: true,
+      address: vi.fn(),
+      balance,
+      localChatSend: vi.fn(),
+    })
+    const { getByTestId } = render(() => (
+      <AppTranslationProvider>
+        <DesktopLocalShell />
+      </AppTranslationProvider>
+    ))
+    await waitFor(() => {
+      expect(getByTestId("desktop-gamma-balance").textContent).toContain(
+        "$0.50"
+      )
+    })
+    await fireEvent.click(getByTestId("desktop-gamma-refresh"))
+    await waitFor(() => {
+      expect(getByTestId("desktop-gamma-balance").textContent).toContain(
+        "Balance unavailable"
+      )
+    })
+    expect(getByTestId("desktop-gamma-balance").textContent).not.toContain(
+      "$0.50"
+    )
+  })
+})
+
+describe("DesktopLocalShell local Slack access (no Ditto sign-in)", () => {
+  afterEach(() => {
+    delete (window as { dittoDesktop?: unknown }).dittoDesktop
+    document.getElementById("toast-root")?.remove()
+    vi.restoreAllMocks()
+  })
+
+  it("browses and searches local macOS Slack cache without Ditto sign-in", async () => {
+    const channelStatus = vi.fn().mockResolvedValue({
+      connected: true,
+      readOnly: true,
+      reason: "connected",
+      detail:
+        "Reading local Slack cache (1 workspace, 1 channel, 1 cached message).",
+      accounts: [
+        {
+          accountId: "T0DEMO0001",
+          connected: true,
+          user: { id: "T0DEMO0001", displayName: "Acme Synthetic" },
+        },
+      ],
+    })
+    const channelConversations = vi.fn().mockResolvedValue([
+      {
+        id: "C0ENG00001",
+        accountId: "T0DEMO0001",
+        title: "engineering",
+        kind: "channel",
+        guildId: "T0DEMO0001",
+        guildName: "Acme Synthetic",
+        cachedMessageCount: 2,
+      },
+    ])
+    const channelMessages = vi.fn().mockResolvedValue([
+      {
+        id: "1760000100.000100",
+        channelId: "C0ENG00001",
+        content: "Ship local Slack reader without cloud login",
+        timestamp: "2026-10-10T10:00:00.000Z",
+        author: { id: "U0ALICE001", displayName: "Alice" },
+        attachments: [
+          { id: "F1", filename: "plan.pdf", downloadedOnDisk: true },
+        ],
+      },
+    ])
+    const channelSearch = vi.fn().mockResolvedValue([
+      {
+        id: "1760000100.000100",
+        channelId: "C0ENG00001",
+        channelTitle: "engineering",
+        channelKind: "channel",
+        content: "Ship local Slack reader without cloud login",
+        timestamp: "2026-10-10T10:00:00.000Z",
+        author: { id: "U0ALICE001", displayName: "Alice" },
+      },
+    ])
+
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+      platform: "electron",
+      auth: { dittoSignIn: vi.fn(), cancelDittoSignIn: vi.fn() },
+      channels: {
+        channelStatus,
+        channelConversations,
+        channelMessages,
+        channelSearch,
+        slackSettings: vi.fn(),
+        messagesSettings: vi.fn(),
+      },
+      capabilities: {
+        localChatEnv: vi.fn().mockResolvedValue({
+          ok: true,
+          value: {
+            clis: {
+              claude: true,
+              codex: false,
+              t3: false,
+              btcli: false,
+              cursor: false,
+            },
+            envKeys: [],
+            ollamaModels: [],
+            engines: [
+              {
+                id: "cli:claude",
+                kind: "cli",
+                provider: "claude",
+                label: "Claude Code",
+                badge: "Claude Code",
+                detail: "Local Claude Code CLI",
+              },
+            ],
+            recommendedEngineId: "cli:claude",
+            btcliDetected: false,
+            t3Detected: false,
+            harnessAvailable: true,
+          },
+        }),
+        localChatHistory: vi.fn().mockResolvedValue({
+          ok: true,
+          value: { sessions: [], activeSession: null, messages: [] },
+        }),
+        memoryStatus: vi.fn().mockResolvedValue({
+          ok: true,
+          value: { stats: {}, roots: [], scanning: false, memoryEngine: true },
+        }),
+        onEvent: () => () => {},
+      },
+    }
+
+    const { getByTestId } = render(() => (
+      <AppTranslationProvider>
+        <DesktopLocalShell />
+      </AppTranslationProvider>
+    ))
+
+    await waitFor(() => {
+      expect(getByTestId("desktop-local-slack-panel")).toBeTruthy()
+      expect(getByTestId("local-slack-channel-C0ENG00001")).toBeTruthy()
+    })
+
+    await fireEvent.input(getByTestId("local-slack-search-input"), {
+      target: { value: "local Slack" },
+    })
+    await waitFor(() => {
+      expect(getByTestId("local-slack-search-results").textContent).toContain(
+        "Ship local Slack reader without cloud login"
+      )
+    })
+
+    await fireEvent.click(getByTestId("local-slack-channel-C0ENG00001"))
+    await waitFor(() => {
+      const viewer = getByTestId("desktop-local-slack-viewer")
+      expect(viewer.textContent).toContain(
+        "Ship local Slack reader without cloud login"
+      )
+      expect(viewer.textContent).toContain("plan.pdf (on disk)")
+      expect(viewer.textContent).toContain("no Ditto sign-in required")
+    })
+  })
+
+  it("shows macOS Privacy Settings action when local Slack access is denied", async () => {
+    const slackSettings = vi.fn().mockResolvedValue({ ok: true })
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+      platform: "electron",
+      auth: { dittoSignIn: vi.fn(), cancelDittoSignIn: vi.fn() },
+      channels: {
+        channelStatus: vi.fn().mockResolvedValue({
+          connected: false,
+          readOnly: true,
+          permissionDenied: true,
+          reason: "permission_denied",
+          detail:
+            "Allow Ditto in System Settings → Privacy & Security → Full Disk Access to read local Slack Desktop data.",
+        }),
+        channelConversations: vi.fn(),
+        channelMessages: vi.fn(),
+        slackSettings,
+        messagesSettings: vi.fn(),
+      },
+      capabilities: {
+        localChatEnv: vi.fn().mockResolvedValue({
+          ok: true,
+          value: {
+            clis: {
+              claude: false,
+              codex: false,
+              t3: false,
+              btcli: false,
+              cursor: false,
+            },
+            envKeys: [],
+            ollamaModels: [],
+            engines: [],
+            recommendedEngineId: "",
+            btcliDetected: false,
+            t3Detected: false,
+            harnessAvailable: false,
+          },
+        }),
+        localChatHistory: vi.fn().mockResolvedValue({
+          ok: true,
+          value: { sessions: [], activeSession: null, messages: [] },
+        }),
+        memoryStatus: vi.fn().mockResolvedValue({
+          ok: true,
+          value: { stats: {}, roots: [], scanning: false, memoryEngine: false },
+        }),
+        onEvent: () => () => {},
+      },
+    }
+
+    const { getByTestId } = render(() => (
+      <AppTranslationProvider>
+        <DesktopLocalShell />
+      </AppTranslationProvider>
+    ))
+
+    await waitFor(() => {
+      expect(getByTestId("local-slack-permission-prompt")).toBeTruthy()
+    })
+    await fireEvent.click(getByTestId("local-slack-open-privacy"))
+    expect(slackSettings).toHaveBeenCalledTimes(1)
+  })
+
+  it("shows a retry action when initial local Slack status fails and clears viewer on disconnect", async () => {
+    const channelStatus = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Temporary Slack cache read error"))
+      .mockResolvedValueOnce({
+        connected: true,
+        readOnly: true,
+        permissionDenied: false,
+        reason: "connected",
+        accounts: [
+          {
+            accountId: "T0TEST0001",
+            connected: true,
+            user: { id: "T0TEST0001", displayName: "Synthetic HQ" },
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        connected: false,
+        readOnly: true,
+        permissionDenied: true,
+        reason: "permission_denied",
+        detail: "Full Disk Access revoked.",
+      })
+    const channelConversations = vi.fn().mockResolvedValue([
+      {
+        id: "C0ENG00001",
+        accountId: "T0TEST0001",
+        title: "engineering",
+        kind: "channel",
+        cachedMessageCount: 1,
+      },
+    ])
+    const channelMessages = vi.fn().mockResolvedValue([
+      {
+        id: "1760000100.000100",
+        channelId: "C0ENG00001",
+        content: "Cached engineering update",
+        timestamp: "2026-10-09T12:00:00.000Z",
+        author: { displayName: "Alice", isSelf: false },
+        attachments: [],
+      },
+    ])
+
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+      platform: "electron",
+      auth: { dittoSignIn: vi.fn(), cancelDittoSignIn: vi.fn() },
+      channels: {
+        channelStatus,
+        channelConversations,
+        channelMessages,
+        slackSettings: vi.fn().mockResolvedValue({ ok: true }),
+      },
+      capabilities: {
+        localChatEnv: vi.fn().mockResolvedValue({
+          ok: true,
+          value: {
+            clis: {
+              claude: false,
+              codex: false,
+              t3: false,
+              btcli: false,
+              cursor: false,
+            },
+            envKeys: [],
+            ollamaModels: [],
+            engines: [],
+            recommendedEngineId: "",
+            btcliDetected: false,
+            t3Detected: false,
+            harnessAvailable: false,
+          },
+        }),
+        localChatHistory: vi.fn().mockResolvedValue({
+          ok: true,
+          value: { sessions: [], activeSession: null, messages: [] },
+        }),
+        memoryStatus: vi.fn().mockResolvedValue({
+          ok: true,
+          value: { stats: {}, roots: [], scanning: false, memoryEngine: false },
+        }),
+        onEvent: () => () => {},
+      },
+    }
+
+    const { getByTestId, queryByTestId, getByLabelText } = render(() => (
+      <AppTranslationProvider>
+        <DesktopLocalShell />
+      </AppTranslationProvider>
+    ))
+
+    // Initial error keeps panel reachable with a Retry button.
+    await waitFor(() => {
+      expect(getByTestId("local-slack-retry")).toBeTruthy()
+    })
+
+    // Retrying succeeds and lets the user open a channel.
+    await fireEvent.click(getByTestId("local-slack-retry"))
+    await waitFor(() => {
+      expect(getByTestId("local-slack-channel-C0ENG00001")).toBeTruthy()
+    })
+    await fireEvent.click(getByTestId("local-slack-channel-C0ENG00001"))
+    await waitFor(() => {
+      expect(getByTestId("desktop-local-slack-viewer").textContent).toContain(
+        "Cached engineering update"
+      )
+    })
+
+    // Refreshing after access is revoked clears the open Slack viewer.
+    await fireEvent.click(getByLabelText("Refresh local Slack cache"))
+    await waitFor(() => {
+      expect(getByTestId("local-slack-permission-prompt")).toBeTruthy()
+      expect(queryByTestId("desktop-local-slack-viewer")).toBeNull()
+    })
+  })
 })

@@ -4,15 +4,21 @@ import { existsSync, readFileSync } from "node:fs"
 
 const files = {
   builder: "electron-builder.yml",
+  bundledRenderer: "desktop/bundledRenderer.ts",
+  bundledRendererTest: "desktop/bundledRenderer.test.ts",
   logging: "desktop/logging.ts",
   main: "desktop/main.ts",
   menu: "desktop/menu.ts",
   menuTest: "desktop/menu.test.ts",
+  oauthConnect: "desktop/oauthConnect.ts",
+  oauthConnectTest: "desktop/oauthConnect.test.ts",
   mcpKeys: "src/components/modals/Settings/MCPKeysTabContent.tsx",
   openClawConnect: "src/screens/OpenClawConnect.tsx",
   smoke: "scripts/tests/desktop-smoke.mjs",
   builtMain: "dist-electron/main/main.js",
   builtPreload: "dist-electron/preload/preload.cjs",
+  gammaWallet: "desktop/gammaWallet.ts",
+  gammaWalletPreload: "desktop/preloadGammaWallet.ts",
   preload: "desktop/preload.ts",
   security: "desktop/security.ts",
   securityTest: "desktop/security.test.ts",
@@ -197,8 +203,13 @@ requireIncludes(
 )
 requireIncludes(
   "main",
-  "formatDesktopLogDetail",
-  "desktop logs must pass error details through the redaction helper"
+  "new DesktopFileLogger(",
+  "desktop logs must route through the redacting DesktopFileLogger"
+)
+requireIncludes(
+  "logging",
+  "formatDesktopLogDetail(error)",
+  "DesktopFileLogger must pass error details through the redaction helper"
 )
 requireIncludes(
   "main",
@@ -486,44 +497,31 @@ requireIncludes(
   "shows copy affordances for selected page text",
   "desktop menu tests should cover selected text context menus"
 )
-requireIncludes(
+requireMatches(
   "security",
-  'url.protocol !== "https:"',
-  "non-HTTPS URLs rejected"
+  /const EXTERNAL_WEB_PROTOCOLS = new Set\(\["https:", "http:"\]\)/,
+  "only web links (plus the narrow discord: and mailto: rules) may reach shell.openExternal"
 )
 requireIncludes(
   "security",
-  "hostname.endsWith(`.${domain}`)",
-  "allowlisted domains must not allow lookalike suffixes"
+  "!EXTERNAL_WEB_PROTOCOLS.has(url.protocol)",
+  "non-web schemes (file:, javascript:, custom app protocols) must stay blocked"
 )
-
-for (const domain of [
-  "antigravity.google",
-  "anthropic.com",
-  "brave.com",
-  "cerebras.ai",
-  "chutes.ai",
-  "claude.com",
-  "clawhub.ai",
-  "cursor.com",
-  "desearch.ai",
-  "exa.ai",
-  "firecrawl.dev",
-  "jina.ai",
-  "nvidia.com",
-  "openai.com",
-  "openclaw.ai",
-  "opencode.ai",
-  "openrouter.ai",
-  "parallel.ai",
-  "perplexity.ai",
-]) {
-  requireIncludes(
-    "security",
-    `"${domain}"`,
-    `known Settings docs/key-management links on ${domain} should open in the system browser`
-  )
-}
+requireMatches(
+  "security",
+  /!url\.username &&\s+!url\.password &&\s+!isThisMachineHost\(url\.hostname\)/,
+  "credential-bearing links must not open externally"
+)
+requireIncludes(
+  "security",
+  "!isThisMachineHost(url.hostname)",
+  "chat links must not make the browser reach services on this machine"
+)
+requireIncludes(
+  "securityTest",
+  '"https://cadmind.ai/"',
+  "desktop policy tests should cover an arbitrary chat link host"
+)
 
 for (const docsURL of [
   "https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp",
@@ -619,6 +617,41 @@ requireIncludes(
   "smoke-only window-state persistence hook must be disabled in production launches"
 )
 
+// The no-sign-in gamma path (DITTO-2803): btauth/1 keys stay in main, the
+// renderer reaches only named operations, and signing is allowlisted.
+requireIncludes(
+  "gammaWallet",
+  "options.trustedSender(event)",
+  "gamma payment hotkey IPC answers only the desktop app's own page"
+)
+requireIncludes(
+  "gammaWallet",
+  "isAllowedGammaRequest(services, method, url)",
+  "btauth/1 signatures are issued only for allowlisted Ditto Router routes"
+)
+requireIncludes(
+  "gammaWallet",
+  'redirect: "error"',
+  "signed requests never follow a redirect to another target"
+)
+requireNotMatches(
+  "gammaWallet",
+  /\/api\/v5\/auth\//,
+  "the gamma path never calls Ditto account auth"
+)
+requireNotMatches(
+  "gammaWalletPreload",
+  /from "\.\/gammaWallet"|safeStorage|from "node:/,
+  "the gamma preload must not import main-process code or secrets"
+)
+for (const key of ["builtPreload"]) {
+  requireNotMatches(
+    key,
+    /safeStorage|decryptString|sr25519Sign/,
+    "no key material or signing code ships in the renderer preload"
+  )
+}
+
 for (const key of ["preload", "builtPreload"]) {
   requireNotMatches(
     key,
@@ -653,9 +686,89 @@ requireIncludes(
   "built preload exposes the desktop bridge"
 )
 requireIncludes(
+  "main",
+  "protocol.registerSchemesAsPrivileged([BUNDLED_APP_SCHEME_PRIVILEGE])",
+  "bundled local renderer scheme must be registered as privileged before app ready"
+)
+requireIncludes(
+  "main",
+  "registerBundledRendererProtocol(",
+  "packaged desktop must serve its locally bundled renderer via the hardened protocol handler"
+)
+requireIncludes(
+  "bundledRenderer",
+  "BUNDLED_APP_ORIGIN = `${BUNDLED_APP_SCHEME}://${BUNDLED_APP_HOST}`",
+  "bundled renderer defines a single canonical local origin"
+)
+requireIncludes(
+  "bundledRenderer",
+  "allowServiceWorkers: false",
+  "bundled desktop scheme must disable service workers so signed bundle assets cannot be shadowed"
+)
+requireIncludes(
+  "bundledRenderer",
+  "realpathSync",
+  "bundled renderer protocol handler must block symlink escapes outside the renderer root"
+)
+requireIncludes(
+  "bundledRendererTest",
+  "blocks path traversal, malformed encodings, and symlink escapes",
+  "bundled renderer tests must cover path traversal and symlink escape blocking"
+)
+requireIncludes(
+  "security",
+  "BUNDLED_APP_URL",
+  "packaged desktop must default to the local bundled renderer URL"
+)
+requireIncludes(
+  "security",
+  "isBundledAppURL",
+  "desktop URL policy must validate the exact bundled renderer origin"
+)
+requireNotMatches(
+  "security",
+  /DEFAULT_HOSTED_APP_URL|RELEASE_CHANNEL_APP_URLS|TRUSTED_APP_HOSTS/,
+  "packaged desktop security policy must not default to or trust remote hosted UI origins"
+)
+requireIncludes(
+  "securityTest",
+  "refuses remote main-window URLs in packaged builds",
+  "desktop security tests must prove packaged builds refuse remote main-window URLs"
+)
+requireIncludes(
+  "securityTest",
+  "locks trusted app URLs strictly to the active desktop app origin",
+  "desktop security tests must prove trusted app checks stay locked to the active local origin"
+)
+requireIncludes(
   "builder",
   "asar: true",
   "desktop app is packaged as an ASAR archive"
+)
+requireIncludes(
+  "builder",
+  "dist-renderer/**",
+  "desktop app packages the locally built renderer inside the signed ASAR archive"
+)
+requireIncludes(
+  "main",
+  'ipcMain.handle("desktop:oauth-authorize"',
+  "desktop connector OAuth bridge must be registered behind trustedSender IPC"
+)
+requireIncludes(
+  "oauthConnect",
+  "isAllowedDesktopOAuthRedirectUri(",
+  "desktop connector OAuth bridge must restrict intercepted callback URIs to registered Ditto endpoints"
+)
+requireIncludes(
+  "oauthConnect",
+  "createSecureWebPreferences(",
+  "desktop connector OAuth popup must stay sandboxed and preload-free"
+)
+requireIncludes(
+  "oauthConnectTest",
+  "intercepts will-redirect before remote callback loads",
+  "desktop connector OAuth tests must cover redirect interception before remote callback execution"
 )
 
 console.log("Desktop security audit passed")

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Move between chats and apps more clearly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep Router conversations separate from apps",
+          "description": "Router chat history is now distinct from app navigation, making it easier to move between your conversations and code workspace. Returning to the agent list also preserves your Router threads."
+        }
+      ]
+    }
+  ]
+}

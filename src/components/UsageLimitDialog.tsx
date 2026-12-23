@@ -18,6 +18,7 @@ interface UsageLimitDialogProps {
   showPlanOption: boolean
   hasSubscription?: boolean
   onOpenChange: (open: boolean) => void
+  onTao?: () => void
   onBuyCredits: () => void
   onAddApiKey: () => void
   onManagePlan: () => void
@@ -65,6 +66,17 @@ export function UsageLimitDialog(props: UsageLimitDialogProps) {
           style={{ "border-color": "var(--app-line, var(--border))" }}
           aria-label="Usage options"
         >
+          <Show when={props.onTao}>
+            <li>
+              <Button
+                type="button"
+                class="min-h-12 w-full"
+                onClick={() => props.onTao?.()}
+              >
+                <T>Pay with TAO</T>
+              </Button>
+            </li>
+          </Show>
           <li>
             <button
               type="button"

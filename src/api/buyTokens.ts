@@ -1,4 +1,5 @@
 import { isNativePlatform } from "@/lib/platform"
+import { shareableAppOrigin } from "@/lib/spaceLink"
 import { z } from "zod"
 import { HttpsUrlSchema } from "@/api/httpsUrl"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
@@ -77,7 +78,7 @@ export async function startTokenCheckout(
       method: "POST",
       body: {
         amountCents: normalizedUsd * 100,
-        returnUrl: `${window.location.origin}/settings/usage?tokenSuccess=true`,
+        returnUrl: `${shareableAppOrigin()}/settings/usage?tokenSuccess=true`,
       },
     }
   )
@@ -98,7 +99,7 @@ export function setupCreditFunding(companyId?: string) {
         `/api/v5/users/${encodeURIComponent(userId)}/billing/funding/setup`
   return fetchDittoAPIOrThrow(url, z.object({ url: HttpsUrlSchema }), {
     method: "POST",
-    body: { returnUrl: `${window.location.origin}/settings/usage` },
+    body: { returnUrl: `${shareableAppOrigin()}/settings/usage` },
   }).then((result) => {
     if (new URL(result.url).protocol !== "https:")
       throw new Error("The funding setup URL is unavailable")

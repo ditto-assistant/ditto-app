@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest"
 import {
   composerModeFor,
+  type DraftState,
   draftStateFor,
   removeAttachment,
   sendControlFor,
-  turnStateFor,
-  type DraftState,
   type TurnState,
+  turnStateFor,
 } from "./composerMachines"
 
 describe("draftStateFor", () => {

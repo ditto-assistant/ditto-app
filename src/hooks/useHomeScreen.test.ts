@@ -5,7 +5,7 @@ import {
 } from "@/lib/secretFormRequest"
 import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
 import { surfaceNavigationRequests } from "@/lib/surfaceNavigation"
-import { beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   pendingAgentThread,
   startNewAgentThread,
@@ -263,8 +263,14 @@ describe("useHomeScreen settings navigation", () => {
     expect(normalizeSettingsSurfaceTab("usage")).toBe("usage")
     expect(normalizeSettingsSurfaceTab("billing")).toBe("usage")
     expect(normalizeSettingsSurfaceTab("api-keys")).toBe("models")
-    // Teleport is a section of Ditto Code now (DITTO-2124).
-    expect(normalizeSettingsSurfaceTab("teleport")).toBe("ditto-code")
+    // Teleport is its own tab under Data controls; desktop aliases resolve to local-computer.
+    expect(normalizeSettingsSurfaceTab("teleport")).toBe("teleport")
+    expect(normalizeSettingsSurfaceTab("local-computer")).toBe("local-computer")
+    expect(normalizeSettingsSurfaceTab("this-computer")).toBe("local-computer")
+    expect(normalizeSettingsSurfaceTab("on-this-computer")).toBe(
+      "local-computer"
+    )
+    expect(normalizeSettingsSurfaceTab("desktop")).toBe("local-computer")
     expect(normalizeSettingsSurfaceTab("hippius")).toBe("storage")
     expect(normalizeSettingsSurfaceTab("private-storage")).toBe("storage")
     expect(normalizeSettingsSurfaceTab("account")).toBe("general")
@@ -517,6 +523,84 @@ describe("useHomeScreen tasks navigation", () => {
   })
 })
 
+describe("useHomeScreen browser auto-open with nobody watching", () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "visible",
+    })
+    closeBrowser()
+    flush()
+    rearmBrowserAutoOpen()
+    flush()
+  })
+
+  it("idle chat with a ready computer never enters take-control by itself", () => {
+    vi.useFakeTimers()
+    closeBrowser()
+    flush()
+    rearmBrowserAutoOpen() // the user's last send from this tab
+    flush()
+    // Half an hour later, nobody has touched the tab.
+    vi.setSystemTime(Date.now() + 30 * 60_000)
+
+    // A turn this tab did not send hands back a live computer.
+    autoOpenBrowser()
+    flush()
+    expect(browserOpen()).toBe(true)
+    expect(browserMinimized()).toBe(true)
+
+    // More progress from that turn keeps it a pill, never the full window.
+    autoOpenBrowser()
+    autoOpenBrowser()
+    flush()
+    expect(browserMinimized()).toBe(true)
+
+    window.dispatchEvent(new Event("pointerdown"))
+    autoOpenBrowser()
+    flush()
+    expect(browserMinimized()).toBe(false)
+
+    // After the user hands control back, it stays closed until they send.
+    closeBrowser()
+    flush()
+    vi.setSystemTime(Date.now() + 20 * 60_000)
+    autoOpenBrowser()
+    flush()
+    expect(browserOpen()).toBe(false)
+  })
+
+  it("opens minimized in a hidden tab even right after a send", () => {
+    closeBrowser()
+    flush()
+    rearmBrowserAutoOpen()
+    flush()
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "hidden",
+    })
+    autoOpenBrowser()
+    flush()
+    expect(browserOpen()).toBe(true)
+    expect(browserMinimized()).toBe(true)
+  })
+
+  it("takes the screen again once the user is back in the tab", () => {
+    vi.useFakeTimers()
+    closeBrowser()
+    flush()
+    rearmBrowserAutoOpen()
+    flush()
+    vi.setSystemTime(Date.now() + 30 * 60_000)
+    window.dispatchEvent(new Event("pointerdown"))
+    autoOpenBrowser()
+    flush()
+    expect(browserOpen()).toBe(true)
+    expect(browserMinimized()).toBe(false)
+  })
+})
+
 describe("useHomeScreen browser auto-open", () => {
   beforeEach(() => {
     closeBrowser()
@@ -559,8 +643,25 @@ describe("useHomeScreen browser auto-open", () => {
     expect(browserOpen()).toBe(true)
   })
 
+  it("opens expanded when the composer only keeps focus after a send", () => {
+    const textarea = document.createElement("textarea")
+    document.body.appendChild(textarea)
+    try {
+      // After sending, the composer is empty but still focused: that is the
+      // user waiting for the computer, not typing over it.
+      textarea.focus()
+      autoOpenBrowser()
+      flush()
+      expect(browserOpen()).toBe(true)
+      expect(browserMinimized()).toBe(false)
+    } finally {
+      textarea.remove()
+    }
+  })
+
   it("opens minimized when autoOpenBrowser fires while the user is typing in the composer or the mobile keyboard is open", () => {
     const textarea = document.createElement("textarea")
+    textarea.value = "drafting a reply"
     document.body.appendChild(textarea)
     try {
       textarea.focus()
@@ -686,6 +787,7 @@ describe("useHomeScreen browser auto-open", () => {
     editorHost.setAttribute("contenteditable", "true")
     const editorChild = document.createElement("span")
     editorChild.tabIndex = 0
+    editorChild.textContent = "a draft in progress"
     editorHost.appendChild(editorChild)
     document.body.appendChild(editorHost)
     try {

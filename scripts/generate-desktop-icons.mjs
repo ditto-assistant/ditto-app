@@ -1,13 +1,5 @@
-import { spawnSync } from "node:child_process"
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs"
-import { tmpdir } from "node:os"
+import { createCanvas, loadImage } from "@napi-rs/canvas"
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
 const sourceIcon = "public/icons/desktop/source.png"
@@ -25,38 +17,113 @@ const icnsEntries = [
 
 const icoSizes = [16, 32, 48, 64, 128, 256]
 
+// Apple macOS HIG app icon template geometry on a 1024x1024 canvas:
+// 824x824 continuous superellipse centered with 100px optical margin and a
+// subtle downward ambient shadow so Ditto.app matches native macOS Dock and
+// Finder proportions instead of rendering as an oversized full-bleed square.
+const MASTER_SIZE = 1024
+const MAC_SQUIRCLE_SIZE = 824
+const MAC_SQUIRCLE_OFFSET = (MASTER_SIZE - MAC_SQUIRCLE_SIZE) / 2
+const MAC_SQUIRCLE_EXPONENT = 5
+
 if (!existsSync(sourceIcon)) {
   console.error(`Missing desktop icon source: ${sourceIcon}`)
   process.exit(1)
 }
 
-function run(command, args) {
-  const result = spawnSync(command, args, {
-    encoding: "utf8",
-    stdio: "pipe",
-  })
+function traceSuperellipse(ctx, x, y, width, height, exponent, steps = 256) {
+  const rx = width / 2
+  const ry = height / 2
+  const cx = x + rx
+  const cy = y + ry
+  const power = 2 / exponent
 
-  if (result.status !== 0) {
-    if (result.stdout) process.stdout.write(result.stdout)
-    if (result.stderr) process.stderr.write(result.stderr)
-    process.exit(result.status ?? 1)
+  ctx.beginPath()
+  for (let i = 0; i <= steps; i++) {
+    const theta = (i / steps) * Math.PI * 2
+    const cos = Math.cos(theta)
+    const sin = Math.sin(theta)
+    const px = cx + Math.sign(cos) * Math.pow(Math.abs(cos), power) * rx
+    const py = cy + Math.sign(sin) * Math.pow(Math.abs(sin), power) * ry
+    if (i === 0) ctx.moveTo(px, py)
+    else ctx.lineTo(px, py)
   }
+  ctx.closePath()
 }
 
-function generatePng(source, output, size) {
-  run("ffmpeg", [
-    "-y",
-    "-i",
-    source,
-    "-vf",
-    `scale=${size}:${size}:flags=lanczos`,
-    output,
-  ])
+function renderMacMasterIcon(sourceImage) {
+  const canvas = createCanvas(MASTER_SIZE, MASTER_SIZE)
+  const ctx = canvas.getContext("2d")
+  ctx.imageSmoothingEnabled = true
+  ctx.imageSmoothingQuality = "high"
+
+  // Subtle macOS HIG ambient drop shadow underneath the squircle tile.
+  ctx.save()
+  ctx.shadowColor = "rgba(0, 0, 0, 0.28)"
+  ctx.shadowBlur = 28
+  ctx.shadowOffsetX = 0
+  ctx.shadowOffsetY = 12
+  traceSuperellipse(
+    ctx,
+    MAC_SQUIRCLE_OFFSET,
+    MAC_SQUIRCLE_OFFSET,
+    MAC_SQUIRCLE_SIZE,
+    MAC_SQUIRCLE_SIZE,
+    MAC_SQUIRCLE_EXPONENT
+  )
+  ctx.fillStyle = "#08090c"
+  ctx.fill()
+  ctx.restore()
+
+  // Clip the canonical brand-kit square master into the macOS squircle.
+  ctx.save()
+  traceSuperellipse(
+    ctx,
+    MAC_SQUIRCLE_OFFSET,
+    MAC_SQUIRCLE_OFFSET,
+    MAC_SQUIRCLE_SIZE,
+    MAC_SQUIRCLE_SIZE,
+    MAC_SQUIRCLE_EXPONENT
+  )
+  ctx.clip()
+  ctx.drawImage(
+    sourceImage,
+    MAC_SQUIRCLE_OFFSET,
+    MAC_SQUIRCLE_OFFSET,
+    MAC_SQUIRCLE_SIZE,
+    MAC_SQUIRCLE_SIZE
+  )
+  ctx.restore()
+
+  // Crisp 1.5px inner rim highlight so dark tiles stay distinct on dark Docks.
+  ctx.save()
+  traceSuperellipse(
+    ctx,
+    MAC_SQUIRCLE_OFFSET + 1,
+    MAC_SQUIRCLE_OFFSET + 1,
+    MAC_SQUIRCLE_SIZE - 2,
+    MAC_SQUIRCLE_SIZE - 2,
+    MAC_SQUIRCLE_EXPONENT
+  )
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.14)"
+  ctx.lineWidth = 2
+  ctx.stroke()
+  ctx.restore()
+
+  return canvas
+}
+
+function resizeToPngBuffer(sourceDrawable, size) {
+  const canvas = createCanvas(size, size)
+  const ctx = canvas.getContext("2d")
+  ctx.imageSmoothingEnabled = true
+  ctx.imageSmoothingQuality = "high"
+  ctx.drawImage(sourceDrawable, 0, 0, size, size)
+  return canvas.toBuffer("image/png")
 }
 
 function createIcns(entries, output) {
-  const chunks = entries.map(([type, path]) => {
-    const image = readFileSync(path)
+  const chunks = entries.map(([type, image]) => {
     const chunk = Buffer.alloc(8 + image.length)
     chunk.write(type, 0, 4, "ascii")
     chunk.writeUInt32BE(chunk.length, 4)
@@ -75,10 +142,7 @@ function createIcns(entries, output) {
 }
 
 function createIco(entries, output) {
-  const images = entries.map(([size, path]) => ({
-    image: readFileSync(path),
-    size,
-  }))
+  const images = entries.map(([size, image]) => ({ image, size }))
   const headerSize = 6
   const entrySize = 16
   const imageStartOffset = headerSize + images.length * entrySize
@@ -110,27 +174,25 @@ function createIco(entries, output) {
 
 mkdirSync(desktopIconsDir, { recursive: true })
 
-const tempDir = mkdtempSync(join(tmpdir(), "ditto-desktop-icons-"))
+const sourceImage = await loadImage(readFileSync(sourceIcon))
+const macMasterCanvas = renderMacMasterIcon(sourceImage)
+const macMasterImage = await loadImage(macMasterCanvas.toBuffer("image/png"))
 
-try {
-  const icnsPngs = icnsEntries.map(([type, size]) => {
-    const path = join(tempDir, `${type}-${size}.png`)
-    generatePng(sourceIcon, path, size)
-    return [type, path]
-  })
+const icnsPngs = icnsEntries.map(([type, size]) => [
+  type,
+  resizeToPngBuffer(macMasterImage, size),
+])
+createIcns(icnsPngs, join(desktopIconsDir, "icon.icns"))
 
-  createIcns(icnsPngs, join(desktopIconsDir, "icon.icns"))
-  generatePng(sourceIcon, join(desktopIconsDir, "icon.png"), 512)
+writeFileSync(
+  join(desktopIconsDir, "icon.png"),
+  resizeToPngBuffer(sourceImage, 512)
+)
 
-  const icoInputs = icoSizes.map((size) => {
-    const path = join(tempDir, `ico-${size}.png`)
-    generatePng(sourceIcon, path, size)
-    return [size, path]
-  })
+const icoInputs = icoSizes.map((size) => [
+  size,
+  resizeToPngBuffer(sourceImage, size),
+])
+createIco(icoInputs, join(desktopIconsDir, "icon.ico"))
 
-  createIco(icoInputs, join(desktopIconsDir, "icon.ico"))
-
-  console.log(`Generated desktop icons in ${desktopIconsDir}`)
-} finally {
-  rmSync(tempDir, { force: true, recursive: true })
-}
+console.log(`Generated desktop icons in ${desktopIconsDir}`)

@@ -1,9 +1,18 @@
+import { createMemo, createRoot, createSignal, flush } from "solid-js"
 import { describe, expect, it } from "vitest"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import {
+  appProviderOfThread,
+  createAgentMembership,
   fallbackMainAgent,
+  isCodingClient,
+  isFirstPartySidebarApp,
   isMainAgentActiveThread,
+  isMCPContainer,
+  isPaneAgent,
+  sidebarAppDisplayName,
+  sidebarAppMeta,
   workingAgentIds,
 } from "./agentPane"
 
@@ -24,6 +33,36 @@ const agent = (id: string, extra: Partial<ChatAgent> = {}): ChatAgent => ({
 
 const session = (id: string, agentId: string): Session =>
   ({ id, agentId, title: id, status: "active", type: "chat" }) as Session
+
+it("skips directory work on reorder but updates on agent swaps and stream completion", () => {
+  let runs = 0
+  const { dispose, showOps, setIds, members } = createRoot((dispose) => {
+    const [ids, setIds] = createSignal(["ops", "research"])
+    const members = createAgentMembership(() => new Set(ids()))
+    const showOps = createMemo(() => {
+      runs++
+      return members().has("ops")
+    })
+    return { dispose, showOps, setIds, members }
+  })
+  try {
+    expect(showOps()).toBe(true)
+    setIds(["research", "ops"])
+    flush()
+    expect(showOps()).toBe(true)
+    expect(runs).toBe(1)
+    setIds(["research", "planning"])
+    flush()
+    expect(showOps()).toBe(false)
+    setIds([])
+    flush()
+    expect(members().size).toBe(0)
+    expect(showOps()).toBe(false)
+    expect(runs).toBe(3)
+  } finally {
+    dispose()
+  }
+})
 
 describe("workingAgentIds", () => {
   const agents = [
@@ -183,5 +222,116 @@ describe("fallbackMainAgent", () => {
         ready: true,
       })
     ).toMatchObject({ id: "main", kind: "main", kgId: "app_work_u1" })
+  })
+})
+
+describe("isMCPContainer and isCodingClient", () => {
+  it("keeps legacy kind=mcp rows out of Your agents even without mcpHarness", () => {
+    const legacy = agent("external:codex-handoff-110bba9a", { kind: "mcp" })
+    expect(isMCPContainer(legacy)).toBe(true)
+    expect(isCodingClient(legacy)).toBe(false)
+  })
+
+  it("lists harness-stamped kind=mcp rows and named mcpConnection containers under coding clients", () => {
+    const harnessMcp = agent("external:claude-code-8ebfa112", {
+      kind: "mcp",
+      metadata: { mcpHarness: { id: "claude-code", evidence: "initialize" } },
+    })
+    expect(isMCPContainer(harnessMcp)).toBe(true)
+    expect(isCodingClient(harnessMcp)).toBe(true)
+
+    const namedConn = agent("d6d56e3c-1ddd-45be-b8b5-b624bf0304b5", {
+      kind: "chat",
+      metadata: { mcpAutoCreated: true, mcpConnection: true },
+    })
+    expect(isMCPContainer(namedConn)).toBe(true)
+    expect(isCodingClient(namedConn)).toBe(true)
+  })
+
+  it("keeps person-made chat agents in Your agents even if stamped by the old adoption bug", () => {
+    const adopted = agent("user-agent-1", {
+      kind: "chat",
+      metadata: { mcpHarness: { id: "claude", evidence: "connection" } },
+    })
+    expect(isMCPContainer(adopted)).toBe(false)
+    expect(isCodingClient(adopted)).toBe(false)
+    expect(isFirstPartySidebarApp(adopted)).toBe(false)
+  })
+
+  it("reads backend-driven sidebarApp metadata for first-party AI apps and excludes mcpInbox", () => {
+    const claude = agent("ai-claude", {
+      kind: "mcp",
+      name: "claude-code",
+      metadata: {
+        mcpAutoCreated: true,
+        logoKey: "claude",
+        sidebarApp: {
+          placement: "apps",
+          category: "ai",
+          slug: "claude",
+          displayName: "Claude",
+          logoKey: "claude",
+        },
+      },
+    })
+    expect(isFirstPartySidebarApp(claude)).toBe(true)
+    expect(sidebarAppMeta(claude)).toEqual({
+      placement: "apps",
+      category: "ai",
+      slug: "claude",
+      displayName: "Claude",
+      logoKey: "claude",
+    })
+    expect(sidebarAppDisplayName(claude)).toBe("Claude")
+
+    const inbox = agent("ai-inbox", {
+      kind: "chat",
+      name: "Other apps",
+      metadata: {
+        mcpAutoCreated: true,
+        mcpInbox: true,
+        sidebarApp: {
+          placement: "apps",
+          category: "ai",
+          slug: "other",
+          inbox: true,
+        },
+      },
+    })
+    expect(isFirstPartySidebarApp(inbox)).toBe(false)
+    expect(sidebarAppMeta(inbox)).toBeUndefined()
+  })
+})
+
+describe("isPaneAgent", () => {
+  it("never lists the legacy Instruction keeper, even when active", () => {
+    expect(isPaneAgent(agent("ditto-instruction-sync"))).toBe(false)
+    expect(isPaneAgent(agent("helper"))).toBe(true)
+    expect(isPaneAgent(agent("main", { kind: "main" }))).toBe(true)
+    expect(isPaneAgent(agent("old", { status: "archived" }))).toBe(false)
+    expect(isPaneAgent(agent("slack", { kind: "connector" }))).toBe(false)
+  })
+})
+
+describe("appProviderOfThread", () => {
+  const chat = (id: string, provider?: string) =>
+    ({ id, metadata: provider ? { provider } : {} }) as unknown as Session
+  const sessions = [
+    chat("tg", "Telegram"),
+    chat("gm", "google_messages"),
+    chat("mail", "gmail"),
+    chat("plain"),
+  ]
+
+  it("names the messaging app by the pane's normalized provider", () => {
+    expect(appProviderOfThread(sessions, "tg")).toBe("telegram")
+    expect(appProviderOfThread(sessions, "gm")).toBe("googlemessages")
+  })
+
+  it("is empty for non-app, unknown or missing threads", () => {
+    expect(appProviderOfThread(sessions, "mail")).toBe("")
+    expect(appProviderOfThread(sessions, "plain")).toBe("")
+    expect(appProviderOfThread(sessions, "nope")).toBe("")
+    expect(appProviderOfThread(sessions, null)).toBe("")
   })
 })

@@ -7,6 +7,7 @@ import {
   DropdownMenuSubTrigger,
 } from "@/components/ui/dropdown-menu"
 import { type ChatAgent, chatAgentDisplayName } from "@/api/chatAgents"
+import { LEGACY_INSTRUCTION_KEEPER_ID } from "@/api/instructionExtensions"
 import { sessionAgentId } from "@/components/threads/agentFolders"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
@@ -61,6 +62,7 @@ export function forwardTargets(args: {
   ]
   for (const agent of args.agents) {
     if (agent.kind !== "chat" || agent.status !== "active") continue
+    if (agent.id === LEGACY_INSTRUCTION_KEEPER_ID) continue
     if (!agent.mainThreadId || agent.id === main.agentId) continue
     if (args.kgID && agent.kgId && agent.kgId !== args.kgID) continue
     targets.push({

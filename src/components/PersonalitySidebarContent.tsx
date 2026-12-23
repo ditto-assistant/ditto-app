@@ -278,7 +278,8 @@ export default function PersonalitySidebarContent() {
     try {
       await triggerPersonalityAssessment()
       toast.success(t(msg("Starting personality analysis...")))
-      jobStatusQuery.refetch()
+      void jobStatusQuery.refetch()
+      void lastSyncQuery.refetch()
     } catch {
       toast.error(t(msg("Failed to start personality analysis")))
     }

@@ -21,19 +21,28 @@ import { copyTextToClipboard } from "@/lib/clipboard"
 import {
   formatErrorDetails,
   isOutOfCreditsErrorCode,
+  isSpendLimitErrorCode,
   notifyError,
   sendErrorFeedback,
   toUserFacingError,
 } from "@/lib/errors"
 import { openProviderKeys } from "@/lib/providerKeys"
 import { formatChatTimestamp } from "@/lib/time"
+import { type MessageReplyRole, parseReplyMetadata } from "@/lib/messageReply"
 import AgentMessageLabel from "./AgentMessageLabel"
+import EnableDittoFallback from "./EnableDittoFallback"
+import MessageReplyQuote from "./MessageReplyQuote"
 import "./ChatResponsePresentation.css"
 
 interface FailedChatPromptProps {
   message: ChatSocketEvent
   retryAvailable: boolean
   userAvatarSrc?: string
+  replySpeakerLabel?: string
+  onJumpToReplyTarget?: (target: {
+    pairID: string
+    role: MessageReplyRole
+  }) => void
   onRetry: () => Promise<void>
   /**
    * Clears the card for good by cancelling the queued turn server-side, so it
@@ -55,6 +64,9 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
   const promptText = createMemo(() =>
     props.message.content.replaceAll("\u200b", "").trim()
   )
+  const replyQuote = createMemo(() =>
+    parseReplyMetadata(props.message.metadata as Record<string, unknown>)
+  )
   const attachments = createMemo<FailedAttachment[]>(() => {
     const value = props.message.metadata?.attachments
     if (!Array.isArray(value)) return []
@@ -73,16 +85,32 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
   const isOutOfCreditsFailure = createMemo(() =>
     isOutOfCreditsErrorCode(props.message.code)
   )
+  // The org's monthly spending limit is used up: an owner raises it, so the
+  // card points at Usage settings rather than asking for feedback.
+  const isSpendLimitFailure = createMemo(() =>
+    isSpendLimitErrorCode(props.message.code)
+  )
   const isProviderCreditFailure = createMemo(
     () => props.message.code === "provider_insufficient_credits"
   )
-  // Out-of-credits turns can always be retried once credits or a BYOK key are
-  // added, including rows persisted before the backend set retryable=true.
+  // Out-of-credits and spend-limit turns can always be retried once credits,
+  // a BYOK key or a raised limit are in place, even when a row omits the
+  // optional retryable flag. So can a turn that failed on the person's own
+  // key: a fixed key or Ditto Fallback answers it.
   const canRetry = createMemo(
-    () => props.message.retryable || isOutOfCreditsFailure()
+    () =>
+      props.message.retryable ||
+      isOutOfCreditsFailure() ||
+      isSpendLimitFailure() ||
+      props.message.byokFallback === true
   )
   const providerAuthFailure = createMemo(() => {
-    if (isOutOfCreditsFailure() || isProviderCreditFailure()) return false
+    if (
+      isOutOfCreditsFailure() ||
+      isSpendLimitFailure() ||
+      isProviderCreditFailure()
+    )
+      return false
     const error =
       `${props.message.code ?? ""} ${props.message.error}`.toLowerCase()
     return /\b401\b|invalid[_ ]api[_ ]key|invalid_api_key|provider_auth|unauthorized/.test(
@@ -119,20 +147,28 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
     )
     if (copied) toast.success(t(msg("Error details copied")))
   }
+  const isBillingSettingsFailure = createMemo(
+    () =>
+      props.message.code === "resource_payment_hold" ||
+      props.message.code === "resource_subscription_expired" ||
+      props.message.code === "resource_subscription_required"
+  )
   const failureTitle = createMemo(() => {
     if (isOutOfCreditsFailure()) return t(msg("You're out of credits"))
+    if (isSpendLimitFailure()) return failure().title
     if (isProviderCreditFailure()) return t(msg("Provider credits needed"))
     if (providerAuthFailure())
       return t(msg("Provider connection needs attention"))
     if (props.message.code === "generation_failed")
       return t(msg("Response failed"))
+    if (props.message.code) return failure().title
     return t(msg("Message needs attention"))
   })
   const openBillingSettings = () => {
     requestSettings("usage")
   }
   const manageProviderKeys = () => {
-    openProviderKeys()
+    openProviderKeys(undefined, { allowDuringSetup: true })
   }
 
   const retry = async () => {
@@ -191,6 +227,16 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
                   </span>
                 </Show>
               </div>
+
+              <Show when={replyQuote()}>
+                {(reply) => (
+                  <MessageReplyQuote
+                    reply={reply()}
+                    speakerLabel={props.replySpeakerLabel}
+                    onJump={props.onJumpToReplyTarget}
+                  />
+                )}
+              </Show>
 
               <Show when={promptText()}>
                 <p class="whitespace-pre-wrap break-words text-base leading-relaxed text-foreground">
@@ -259,6 +305,37 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
                   <T>Connect API key</T>
                 </Button>
               </Show>
+              <Show when={isSpendLimitFailure()}>
+                <Button
+                  variant="default"
+                  class="h-11"
+                  data-testid="failed-prompt-spend-limit"
+                  onClick={openBillingSettings}
+                >
+                  <Coins aria-hidden="true" class="size-4" />
+                  <T>Review spending limits</T>
+                </Button>
+              </Show>
+              <Show when={isBillingSettingsFailure()}>
+                <Button
+                  variant="default"
+                  class="h-11"
+                  data-testid="failed-prompt-billing-settings"
+                  onClick={openBillingSettings}
+                >
+                  <Coins aria-hidden="true" class="size-4" />
+                  <T>Usage settings</T>
+                </Button>
+              </Show>
+              {/* The turn failed on the person's own API key: offer to let
+                  Ditto answer on Ditto credits next time (and retry now). */}
+              <Show when={props.message.byokFallback}>
+                <EnableDittoFallback
+                  onEnabled={() =>
+                    props.retryAvailable && canRetry() ? retry() : undefined
+                  }
+                />
+              </Show>
               <Show when={isProviderCreditFailure() || providerAuthFailure()}>
                 <Button
                   variant="outline"
@@ -271,8 +348,11 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
               <Show
                 when={
                   !isOutOfCreditsFailure() &&
+                  !isSpendLimitFailure() &&
+                  !isBillingSettingsFailure() &&
                   !isProviderCreditFailure() &&
-                  !providerAuthFailure()
+                  !providerAuthFailure() &&
+                  failure().reportable
                 }
               >
                 <Button

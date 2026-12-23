@@ -10,24 +10,43 @@ import {
   type MCPServer,
   MCPServerListResponseSchema,
   MCPServerToolsResponseSchema,
-  startMCPServerOAuth,
+  refreshMCPServerTools,
+  type RefreshMCPServerToolsResponse,
   updateMCPServer,
   UpdateMCPServerRequest,
 } from "@/api/mcpServers"
 import { useAuth } from "@/hooks/useAuth"
+import { startMCPServerOAuthWithRelay } from "@/lib/mcpOAuthLoopback"
 import { msg, useT } from "@/i18n"
+import { withCachedQueryData } from "@/lib/untrackedQueryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
-export function useMCPServersList(enabled: boolean | Accessor<boolean> = true) {
-  return useDittoQuery({
+const EMPTY_MCP_SERVERS = { servers: [] as MCPServer[] }
+
+export interface UseMCPServersListOptions {
+  refetchOnMount?: boolean | "always"
+  refetchOnWindowFocus?: boolean | "always"
+}
+
+export function useMCPServersList(
+  enabled: boolean | Accessor<boolean> = true,
+  options: UseMCPServersListOptions = {}
+) {
+  const { user } = useAuth()
+  const query = useDittoQuery({
     queryKey: "mcpServers",
     url: "/api/v2/mcp/servers",
     schema: MCPServerListResponseSchema,
     // Keep lazy mention discovery from suspending the app-wide boundary while
     // the query transitions from disabled to fetching.
-    placeholderData: { servers: [] as MCPServer[] },
+    placeholderData: EMPTY_MCP_SERVERS,
     staleTime: 60 * 1000,
+    refetchOnMount: options.refetchOnMount,
+    refetchOnWindowFocus: options.refetchOnWindowFocus,
     enabled,
+  })
+  return withCachedQueryData(query, () => ["mcpServers", user()?.uid], {
+    placeholderData: () => EMPTY_MCP_SERVERS,
   })
 }
 
@@ -66,6 +85,7 @@ export function useCreateMCPServer(copy: MutationCopy = {}) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["mcpServers"] })
+      queryClient.invalidateQueries({ queryKey: ["agent-tools"] })
       if (!copy.silent) toast.success(t(msg("MCP server created")))
     },
     onError: (error: Error) => {
@@ -97,6 +117,7 @@ export function useUpdateMCPServer(copy: MutationCopy = {}) {
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ["mcpServers"] })
       queryClient.invalidateQueries({ queryKey: ["mcpServer", variables.id] })
+      queryClient.invalidateQueries({ queryKey: ["agent-tools"] })
       if (!copy.silent) toast.success(t(msg("MCP server updated")))
     },
     onError: (error: Error) => {
@@ -111,7 +132,7 @@ export function useStartMCPServerOAuth() {
   return useMutation(() => ({
     mutationFn: async (id: string) => {
       if (!user()?.uid) throw new Error("User not authenticated")
-      const result = await startMCPServerOAuth(id)
+      const result = await startMCPServerOAuthWithRelay(id)
       if (result.err || !result.ok) {
         throw result.err ?? new Error("Failed to start OAuth flow")
       }
@@ -139,6 +160,7 @@ export function useDisconnectMCPServerOAuth() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["mcpServers"] })
+      queryClient.invalidateQueries({ queryKey: ["agent-tools"] })
       toast.success("MCP server disconnected")
     },
     // The copy comes from the error's code and carries its reference; the
@@ -171,10 +193,85 @@ export function useDeleteMCPServer(copy: MutationCopy = {}) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["mcpServers"] })
+      queryClient.invalidateQueries({ queryKey: ["agent-tools"] })
       if (!copy.silent) toast.success(t(msg("MCP server deleted")))
     },
     onError: (error: Error) => {
       toast.error(error.message || t(msg("Failed to delete MCP server")))
+    },
+  }))
+}
+
+export function formatMCPToolsRefreshSummary(
+  data: Pick<
+    RefreshMCPServerToolsResponse,
+    "added" | "updated" | "removed" | "total"
+  >,
+  t: ReturnType<typeof useT>
+): string {
+  const parts: string[] = []
+  if (data.added.length > 0) {
+    parts.push(t(msg("+{{count}} added"), { count: data.added.length }))
+  }
+  if (data.updated.length > 0) {
+    parts.push(t(msg("{{count}} updated"), { count: data.updated.length }))
+  }
+  if (data.removed.length > 0) {
+    parts.push(t(msg("-{{count}} removed"), { count: data.removed.length }))
+  }
+  if (parts.length === 0) {
+    return t(msg("Tools up to date ({{count}} total)"), {
+      count: data.total,
+    })
+  }
+  return t(msg("Tools refreshed: {{changes}} ({{count}} total)"), {
+    changes: parts.join(", "),
+    count: data.total,
+  })
+}
+
+export function useRefreshMCPServerTools() {
+  const t = useT()
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+
+  return useMutation(() => ({
+    mutationFn: async ({
+      id,
+    }: {
+      id: string
+      name?: string
+    }): Promise<RefreshMCPServerToolsResponse> => {
+      if (!user()?.uid) throw new Error("User not authenticated")
+      const result = await refreshMCPServerTools(id)
+      if (result.err || !result.ok) {
+        throw result.err ?? new Error("Failed to refresh MCP server tools")
+      }
+      return result.ok
+    },
+    onSuccess: (data, variables) => {
+      const uid = user()?.uid
+      if (uid) {
+        queryClient.setQueryData(["mcpServerTools", variables.id, uid], {
+          tools: data.tools,
+        })
+      }
+      const invalidation = queryClient.invalidateQueries({
+        queryKey: ["mcpServers"],
+      })
+      void queryClient.invalidateQueries({ queryKey: ["agent-tools"] })
+      toast.success(formatMCPToolsRefreshSummary(data, t))
+      return invalidation
+    },
+    onError: (error: Error, variables) => {
+      queryClient.invalidateQueries({ queryKey: ["mcpServers"] })
+      notifyError(error, t, {
+        operation: t(msg("Couldn't refresh tools for {{name}}"), {
+          name: variables.name || t(msg("MCP server")),
+        }),
+        where: "Settings › Custom tools (MCP)",
+        id: `mcp-tools-refresh:${variables.id}`,
+      })
     },
   }))
 }

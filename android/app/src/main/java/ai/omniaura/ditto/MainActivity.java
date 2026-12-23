@@ -50,8 +50,13 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(DittoNativeHttpStreamPlugin.class);
         registerPlugin(DittoAppSettingsPlugin.class);
+        registerPlugin(DittoInstallReferrerPlugin.class);
         registerPlugin(DittoSystemBarsPlugin.class);
         registerPlugin(DittoLiveAudioSessionPlugin.class);
+        // DittoMobileEgressPlugin is intentionally not registered: the Android
+        // mobile cloud-browser relay and its dataSync foreground service are
+        // deferred and undeclared in the manifest (DITTO-3595).
+        config = DittoStartPage.launchConfig(this);
         super.onCreate(savedInstanceState);
         installDittoNavigationBarInsets();
         getBridge().addWebViewListener(new WebViewListener() {
@@ -60,6 +65,12 @@ public class MainActivity extends BridgeActivity {
                 // A new document must opt in again; login and older bundles
                 // continue to use Capacitor's native resize behavior.
                 setDittoKeyboardMotionEnabled(false);
+                DittoStartPage.onPageStarted(
+                    MainActivity.this,
+                    getBridge().getConfig().getStartPath(),
+                    getBridge().getLocalUrl(),
+                    webView.getUrl()
+                );
             }
         });
         installDittoSidebarGestureExclusion();

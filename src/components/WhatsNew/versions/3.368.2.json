@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Manage MCP servers more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep keyboard focus in the server form",
+          "description": "Opening Add Server or Edit server now moves focus to the Name field. When you cancel or save, focus returns to the control that opened the form."
+        }
+      ]
+    }
+  ]
+}

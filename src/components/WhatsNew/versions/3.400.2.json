@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Chat reliability",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "More reliable chat reconnects",
+          "description": "An earlier connection attempt can no longer interfere with a newer chat session, helping chat recover cleanly when you reconnect."
+        }
+      ]
+    }
+  ]
+}

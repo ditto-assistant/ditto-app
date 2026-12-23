@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Open desktop chats more quickly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Faster access to Discord and Google Messages",
+          "description": "Opening Discord and Google Messages chats in Ditto Desktop is more responsive, so you can get back to a conversation sooner."
+        }
+      ]
+    }
+  ]
+}

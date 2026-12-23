@@ -60,7 +60,12 @@ function respond(url: string, init: RequestInit = {}) {
       })
     )
   }
-  if (method === "PUT") stored = { ...stored, ...body }
+  if (method === "PUT") {
+    stored = { ...stored, ...body }
+    if (!stored.public) {
+      stored.public_name = stored.public_description = stored.shared_note = ""
+    }
+  }
   return Promise.resolve(
     new Response(JSON.stringify(view()), {
       status: 200,
@@ -159,12 +164,18 @@ describe("AgentPublishSection", () => {
     renderSection()
     await screen.findByTestId("agent-publish-section")
     fireEvent.click(
-      screen.getByRole("switch", {
-        name: "Anyone on Ditto can message this agent",
+      screen.getByRole("button", {
+        name: "Publish agent",
       })
     )
     await waitFor(() => expect(requests.at(-1)?.method).toBe("PUT"))
-    expect(requests.at(-1)?.body).toEqual({ public: true })
+    expect(requests.at(-1)?.body).toEqual({
+      public: true,
+      public_name: "Travel agent",
+      public_description: "Plans trips.",
+      shared_note: "",
+      public_fee_credits: 1_000_000,
+    })
     expect(await screen.findByText("Talk link")).toBeInTheDocument()
     expect(
       screen.getByText("https://app.heyditto.ai/talk/@peyton/agent_main")
@@ -193,19 +204,44 @@ describe("AgentPublishSection", () => {
     )
   })
 
-  it("keeps unsaved details when the toggle is flipped", async () => {
+  it("publishes the profile and selected fee together, then unpublishes even with invalid edits", async () => {
     renderSection()
     const name = await screen.findByLabelText("Public name")
     fireEvent.input(name, { target: { value: "Trip planner" } })
+    fireEvent.input(screen.getByLabelText("What this agent may share"), {
+      target: { value: " Use my itinerary checklist. " },
+    })
+    fireEvent.input(screen.getByLabelText("Fee per message (credits)"), {
+      target: { value: "1.5" },
+    })
+    flush()
+    expect(screen.getByRole("button", { name: "Publish agent" })).toBeDisabled()
+    fireEvent.click(screen.getByRole("button", { name: "$0.10" }))
     flush()
     fireEvent.click(
-      screen.getByRole("switch", {
-        name: "Anyone on Ditto can message this agent",
+      screen.getByRole("button", {
+        name: "Publish agent",
       })
     )
-    await waitFor(() => expect(requests.at(-1)?.body).toEqual({ public: true }))
+    await waitFor(() =>
+      expect(requests.at(-1)?.body).toEqual({
+        public: true,
+        public_name: "Trip planner",
+        public_description: "Plans trips.",
+        shared_note: "Use my itinerary checklist.",
+        public_fee_credits: 100_000_000,
+      })
+    )
+    expect(requests.filter((r) => r.method === "PUT")).toHaveLength(1)
     expect(await screen.findByText("Talk link")).toBeInTheDocument()
     expect(screen.getByLabelText("Public name")).toHaveValue("Trip planner")
+    fireEvent.input(screen.getByLabelText("Fee per message (credits)"), {
+      target: { value: "1.5" },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Unpublish" }))
+    await waitFor(() => expect(screen.queryByText("Talk link")).toBeNull())
+    expect(requests.at(-1)?.body).toEqual({ public: false })
   })
 
   it("marks the field a peer_publish_invalid points at", async () => {
@@ -221,9 +257,7 @@ describe("AgentPublishSection", () => {
     }
     fireEvent.input(name, { target: { value: "x".repeat(10) } })
     flush()
-    fireEvent.click(
-      screen.getByRole("button", { name: "Save publish settings" })
-    )
+    fireEvent.click(screen.getByRole("button", { name: "Publish agent" }))
     expect(
       await screen.findByText("Check this name and try again.")
     ).toBeInTheDocument()
@@ -236,8 +270,8 @@ describe("AgentPublishSection", () => {
     await screen.findByTestId("agent-publish-section")
     refuse = { status: 403, body: { code: "peer_publish_unavailable" } }
     fireEvent.click(
-      screen.getByRole("switch", {
-        name: "Anyone on Ditto can message this agent",
+      screen.getByRole("button", {
+        name: "Publish agent",
       })
     )
     await waitFor(() =>
@@ -253,8 +287,8 @@ describe("AgentPublishSection", () => {
     await screen.findByTestId("agent-publish-section")
     refuse = { status: 409, body: { code: "peer_publish_needs_username" } }
     fireEvent.click(
-      screen.getByRole("switch", {
-        name: "Anyone on Ditto can message this agent",
+      screen.getByRole("button", {
+        name: "Publish agent",
       })
     )
     expect(

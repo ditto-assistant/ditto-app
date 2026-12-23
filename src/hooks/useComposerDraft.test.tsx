@@ -83,8 +83,8 @@ vi.mock("@/lib/useDittoQuery", () => ({
 
 import { useComposerDraft } from "./useComposerDraft"
 import {
-  draftStorageKey,
   clearAllLocalDrafts,
+  draftStorageKey,
   flushDraftWrites,
   readLocalDraft,
   writeLocalDraft,
@@ -544,6 +544,7 @@ describe("useComposerDraft restoration", () => {
       { accountVersion: 0, uid: "user-a", agentID: "thread-9", kgID: "" },
       { prompt: "thread reply draft", updatedAt: 10 }
     )
+    const scan = vi.spyOn(queryClient.getQueryCache(), "find")
     const [agentID, setAgentID] = createSignal("root")
     const draft = mount({ agentID })
     expect(draft().hydration()?.prompt).toBe("root message draft")
@@ -557,6 +558,7 @@ describe("useComposerDraft restoration", () => {
     await waitFor(() =>
       expect(draft().hydration()?.prompt).toBe("root message draft")
     )
+    expect(scan).not.toHaveBeenCalled()
   })
 
   it("never shows one account the other account's draft", async () => {
@@ -797,6 +799,55 @@ describe("useComposerDraft persistence", () => {
     await vi.advanceTimersByTimeAsync(350)
     expect(api.save).not.toHaveBeenCalled()
     expect(draft().hydration()?.prompt).toBe("a temporary question")
+  })
+
+  it("avoids firing QueryCache writes on every mirrored keystroke while syncing on debounce", async () => {
+    vi.useFakeTimers()
+    const principal = { uid: "user-a" }
+    currentUser = () => principal
+    const draft = mount({ agentID: () => "main" })
+    const cacheEvents: string[] = []
+    const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+      if (event.type === "added" || event.type === "updated") {
+        cacheEvents.push(String(event.query.queryKey[0]))
+      }
+    })
+    try {
+      for (const next of ["H", "He", "Hel", "Hell", "Hello"]) {
+        draft().save(next)
+        flush()
+      }
+      expect(draft().hydration()?.prompt).toBe("Hello")
+      expect(cacheEvents).toEqual([])
+      await vi.advanceTimersByTimeAsync(350)
+      expect(api.save).toHaveBeenCalledWith("main", "", "Hello", undefined)
+      expect(
+        cacheEvents.filter((root) => root === "agentDraft").length
+      ).toBeGreaterThanOrEqual(1)
+    } finally {
+      unsubscribe()
+    }
+  })
+
+  it("reads an external local mirror update when returning to a previously saved scope", () => {
+    const [agentID, setAgentID] = createSignal("thread-a")
+    const draft = mount({ agentID })
+    const scopeA = { ...draft().scope()! }
+    draft().save("original draft in A")
+    flush()
+    expect(draft().hydration()?.prompt).toBe("original draft in A")
+
+    setAgentID("thread-b")
+    flush()
+    writeLocalDraft(scopeA, {
+      prompt: "updated externally while away",
+      updatedAt: Date.now() + 10,
+      dirty: true,
+    })
+
+    setAgentID("thread-a")
+    flush()
+    expect(draft().hydration()?.prompt).toBe("updated externally while away")
   })
 })
 
@@ -1368,5 +1419,58 @@ describe("rejected connector intent retirement", () => {
     } finally {
       clock.mockRestore()
     }
+  })
+
+  it("supports a local-only anonymousOwnerID when signed out without touching server drafts", () => {
+    currentUser = () => null
+    let localDraft!: ReturnType<typeof useComposerDraft>
+    let cloudDraft!: ReturnType<typeof useComposerDraft>
+    const Harness = () => {
+      localDraft = useComposerDraft({
+        agentID: () => "local:googlemessages:conv-1",
+        kgID: () => null,
+        localOnly: true,
+        anonymousOwnerID: () => "local:googlemessages:gm-pixel-1",
+      })
+      cloudDraft = useComposerDraft({
+        agentID: () => "cloud-thread-1",
+        kgID: () => null,
+        localOnly: false,
+        anonymousOwnerID: () => "local:googlemessages:gm-pixel-1",
+      })
+      return null
+    }
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <Harness />
+      </QueryClientProvider>
+    ))
+
+    expect(cloudDraft.scope()).toBeNull()
+    const captured = localDraft.scope()
+    expect(captured).toMatchObject({
+      uid: "local:googlemessages:gm-pixel-1",
+      agentID: "local:googlemessages:conv-1",
+      localOnly: true,
+    })
+
+    const sendIntent = {
+      actionId: "local-gm-send-1",
+      payload: JSON.stringify(["Hello offline", "", [], []]),
+    }
+    localDraft.save("Hello offline", {
+      connectorSend: sendIntent,
+      connectorRetry: sendIntent,
+    })
+    flush()
+    expect(readLocalDraft(captured!)).toMatchObject({
+      prompt: "Hello offline",
+    })
+    expect(api.save).not.toHaveBeenCalled()
+
+    expect(localDraft.discardSent(captured!, sendIntent.actionId)).toBe(true)
+    flush()
+    expect(readLocalDraft(captured!)).toBeNull()
+    expect(api.remove).not.toHaveBeenCalled()
   })
 })

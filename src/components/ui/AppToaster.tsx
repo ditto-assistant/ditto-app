@@ -30,6 +30,7 @@ import {
   NotificationApprovalActions,
   NotificationsPopover,
 } from "@/components/notifications/NotificationsPanel"
+import { NotificationPreview } from "@/components/notifications/NotificationPreview"
 import WhatsNew from "@/components/WhatsNew/WhatsNew"
 import {
   applyUpdate,
@@ -237,7 +238,7 @@ export function AppToaster(_props: {
                   <Show when={hasDescription()}>
                     {" "}
                     <div class="top-drawer-feedback-description">
-                      {description()}
+                      <NotificationPreview text={description()} />
                     </div>
                   </Show>
                   <Show when={entry().feedback?.progress !== undefined}>

@@ -14,7 +14,8 @@ import {
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import type { BeforeLeaveEventArgs } from "@solidjs/router"
 import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
-import ViewUrlSync from "./ViewUrlSync"
+import { surfaceNavigationRequests } from "@/lib/surfaceNavigation"
+import ViewUrlSync, { preAuthPageView } from "./ViewUrlSync"
 import {
   cardSurfaceView,
   showCards,
@@ -150,8 +151,9 @@ describe("ViewUrlSync", () => {
   })
 
   it.each(["/"])(
-    "opens %s directly in Main chat without creating a draft on launch",
+    "opens %s directly in Main chat without creating a draft or announcing navigation on launch",
     (path) => {
+      const beforeNav = surfaceNavigationRequests()
       setPathname(path)
       flush()
       setSearch("")
@@ -166,6 +168,7 @@ describe("ViewUrlSync", () => {
       expect(mainSurface()).toBe("chat")
       flush()
       expect(pathname()).toBe("/chat")
+      expect(surfaceNavigationRequests()).toBe(beforeNav)
     }
   )
 
@@ -214,6 +217,73 @@ describe("ViewUrlSync", () => {
     expect(pendingAgentThread()).toBeNull()
     expect(mainSurface()).toBe("chat")
     expect(window.__dittoInitialViewHydrated).toBe(true)
+  })
+
+  // DITTO-3825: the shell paints before the saved sign-in is restored. A page
+  // link must not show Main Ditto in that window.
+  it.each([
+    ["/settings/workflows", "settings"],
+    ["/files", "files"],
+    ["/files/memories", "files"],
+  ] as const)(
+    "shows %s before sign-in is restored instead of the chat",
+    (path, surface) => {
+      const original = window.location.pathname + window.location.search
+      window.history.replaceState(null, "", path)
+      try {
+        setPathname(path)
+        flush()
+        setSearch("")
+        flush()
+        setMainSurface("chat")
+        flush()
+        setAuthPending(true)
+        flush()
+        render(() => <ViewUrlSync />)
+        flush()
+        expect(mainSurface()).toBe(surface)
+        if (path === "/settings/workflows")
+          expect(settingsSurfaceTab()).toBe("workflows")
+        expect(navigate).not.toHaveBeenCalled()
+        expect(window.__dittoInitialViewHydrated).not.toBe(true)
+        setAuthPending(false)
+        flush()
+        expect(mainSurface()).toBe(surface)
+        expect(window.__dittoInitialViewHydrated).toBe(true)
+      } finally {
+        window.history.replaceState(null, "", original)
+      }
+    }
+  )
+
+  it("leaves chat links on the chat while sign-in is restored", () => {
+    const original = window.location.pathname + window.location.search
+    window.history.replaceState(null, "", "/chat/research-main")
+    try {
+      setMainSurface("chat")
+      flush()
+      setAuthPending(true)
+      flush()
+      render(() => <ViewUrlSync />)
+      flush()
+      expect(mainSurface()).toBe("chat")
+      expect(threadId()).toBeNull()
+    } finally {
+      window.history.replaceState(null, "", original)
+    }
+  })
+
+  it("only seeds plain page links before sign-in", () => {
+    expect(preAuthPageView("/settings/workflows", "")?.surface).toBe("settings")
+    expect(preAuthPageView("/files/memories", "")).not.toBeNull()
+    expect(preAuthPageView("/", "")).toBeNull()
+    expect(preAuthPageView("/chat", "")).toBeNull()
+    expect(preAuthPageView("/chat/abc", "")).toBeNull()
+    expect(preAuthPageView("/settings/apps/slack", "")).toBeNull()
+    expect(preAuthPageView("/messages/telegram", "")).toBeNull()
+    expect(preAuthPageView("/files", "?sidebar=open")).toBeNull()
+    expect(preAuthPageView("/files/memories/topic", "")).toBeNull()
+    expect(preAuthPageView("/not-a-page", "")).toBeNull()
   })
 
   it("does not turn later directory navigation into another launch, including remounts", () => {
@@ -350,8 +420,8 @@ describe("ViewUrlSync", () => {
       "ditto-code",
       "/settings/ditto-code",
     ],
-    ["/connections/teleport", "settings", "ditto-code", "/settings/ditto-code"],
-    ["/ai/teleport", "settings", "ditto-code", "/settings/ditto-code"],
+    ["/connections/teleport", "settings", "teleport", "/settings/teleport"],
+    ["/ai/teleport", "settings", "teleport", "/settings/teleport"],
     // MCP split in two (DITTO-2524); /settings/mcp stays MCP servers.
     ["/settings/mcp-keys", "settings", "ditto-mcp", "/settings/ditto-mcp"],
     ["/settings/use-ditto", "settings", "ditto-mcp", "/settings/ditto-mcp"],
@@ -443,6 +513,34 @@ describe("ViewUrlSync", () => {
     expect(mainSurface()).toBe("chat")
     flush()
     expect(pendingAgentThread()).toBeNull()
+  })
+})
+
+describe("To-dos", () => {
+  const open = (search: string) => {
+    let surfaces!: ReturnType<typeof useSurfaceCoordinator>
+    setPathname("/todos")
+    setSearch(search)
+    flush()
+    render(() => {
+      surfaces = useSurfaceCoordinator()
+      return <ViewUrlSync />
+    })
+    flush()
+    return surfaces
+  }
+
+  it("opens a to-do link in the shell with its query intact", () => {
+    open("?space=app_a_b&issue=ENG-2")
+    expect(mainSurface()).toBe("todos")
+    expect(navigate).not.toHaveBeenCalled()
+  })
+
+  it("drops the to-do query but keeps the Space when leaving", () => {
+    const surfaces = open("?space=app_a_b&issue=ENG-2&graph=team")
+    surfaces.openFriends()
+    flush()
+    expect(navigate.mock.lastCall?.[0]).toBe("/friends?graph=team")
   })
 })
 

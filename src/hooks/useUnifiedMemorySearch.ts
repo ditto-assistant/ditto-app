@@ -1,4 +1,4 @@
-import { createEffect } from "solid-js"
+import { createEffect, onCleanup } from "solid-js"
 import { createStore } from "solid-js"
 import {
   ComprehensivePairDetails,
@@ -71,12 +71,16 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
   // transferred graphs (v4 search endpoints are owner/ACL-aware). "" = main.
   const activeKgID = useActiveGraphKgID()
   let searchSeq = 0
+  onCleanup(() => {
+    searchSeq++
+  })
 
   const search = async (term: string) => {
     if (!user()?.uid || !term.trim()) return
 
     // Capture the active graph alias ONCE so every downstream call in this
     // search scopes to the same KG, even if the user switches mid-flight.
+    const seq = ++searchSeq
     const kg = activeKgID()
     if (kg === undefined) {
       setState((state) =>
@@ -92,10 +96,6 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
       )
       return
     }
-
-    // Claim a sequence number for this invocation; every setState below bails
-    // if a newer search has since started.
-    const seq = ++searchSeq
 
     setState((state) =>
       Object.assign(state, {
@@ -117,6 +117,7 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
         searchMemoriesWithDetails([term.trim()], { kg }),
       ])
 
+      if (seq !== searchSeq) return
       const subjects: Subject[] =
         subjectsResult.status === "fulfilled" && subjectsResult.value.ok
           ? subjectsResult.value.ok.results
@@ -149,6 +150,7 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
           topMatchedSubjects.map((s) => getPairIdsBySubjectId(s.id, kg))
         )
 
+        if (seq !== searchSeq) return
         // Collect all unique pair IDs, excluding ones we already have
         const existingPairIds = new Set(directMemories.map((m) => m.id))
         const newPairIds = new Set<string>()
@@ -171,6 +173,7 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
             pairIDs: pairIdsToFetch,
             kg,
           })
+          if (seq !== searchSeq) return
           if (detailsResult.ok) {
             pairDetails = { ...pairDetails, ...detailsResult.ok }
           }
@@ -179,6 +182,7 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
           const memoryResults = await Promise.allSettled(
             pairIdsToFetch.map((id) => getMemoryById(id, { kg }))
           )
+          if (seq !== searchSeq) return
           memoryResults.forEach((result) => {
             if (result.status === "fulfilled" && result.value?.length > 0) {
               subjectLinkedMemories.push(result.value[0])

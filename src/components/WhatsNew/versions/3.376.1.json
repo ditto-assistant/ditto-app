@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Finish setup before entering Ditto",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Wait for onboarding and consent status",
+          "description": "Ditto now keeps the app shell out of the way until it knows whether you need to complete onboarding or review the current terms. This prevents the main app from appearing before setup is ready."
+        }
+      ]
+    }
+  ]
+}

@@ -107,6 +107,21 @@ test("publication verification binds the reviewed source, asset and update metad
     writeFileSync(sumsFile, sums)
     release.assets[sumsIndex] = record("SHA256SUMS.txt", sums)
     assert.equal(check(), 0)
+
+    // Multi-platform canonical draft (macOS + complete Windows x64 asset set)
+    // is accepted, while partial or unknown Windows assets are rejected.
+    const winExe = Buffer.from("fixture WIN EXE")
+    const winSums = Buffer.from("fixture WIN SUMS")
+    const winMeta = Buffer.from("fixture WIN META")
+    release.assets.push(
+      record("Ditto-1.2.3-win-x64.exe", winExe),
+      record("SHA256SUMS-win.txt", winSums)
+    )
+    assert.notEqual(check(), 0)
+    release.assets.push(record("latest.yml", winMeta))
+    assert.equal(check(), 0)
+    release.assets.push(record("unexpected.bin", Buffer.from("extra")))
+    assert.notEqual(check(), 0)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

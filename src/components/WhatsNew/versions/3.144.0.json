@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Chat with Discord from your desktop",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Browse Discord servers and direct messages",
+          "description": "The desktop app now provides a fuller local Discord directory for servers and direct messages, with chat actions that match the rest of the conversation experience."
+        }
+      ]
+    }
+  ]
+}

@@ -145,12 +145,297 @@ test("discord: full desktop actions, attachment staging cleanup, pagination, and
   )
 })
 
-test("Google Messages is not a desktop service (AGPL bridge excluded)", async t => {
+test("discord: attachment contentType, long filename extension preservation, error cleanup, and CDN fetch/refresh", async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-channel-host-att-"))
+  const bin = path.join(root, "bin")
+  const stateDir = path.join(root, "state")
+  fs.mkdirSync(bin)
+  const peer = path.join(__dirname, "fixtures/channel-sidecar.cjs")
+  fs.writeFileSync(
+    path.join(bin, "ditto-discord-sidecar"),
+    `#!/bin/sh\nexport DITTO_CHANNEL_FIXTURE_SERVICE=discord\nexec ${quote(process.execPath)} ${quote(peer)} "$@"\n`,
+    { mode: 0o700 }
+  )
+  const host = new ChannelRuntime({ home: stateDir, binaryDir: bin })
+  const originalFetch = globalThis.fetch
+  t.after(async () => {
+    globalThis.fetch = originalFetch
+    await host.close()
+    fs.rmSync(root, { recursive: true, force: true })
+  })
+
+  await host.call("status", "discord")
+
+  // Attachment-only send preserves contentType and truncates long filenames while keeping extension.
+  const longPdf = `${"a".repeat(140)}.pdf`
+  const sent = await host.call(
+    "send",
+    "discord",
+    "fixture-chat",
+    "",
+    randomUUID(),
+    "discord-fixture",
+    undefined,
+    {
+      attachments: [
+        { name: longPdf, contentType: "application/pdf", bytes: new Uint8Array(Buffer.from("%PDF-1.4")) },
+      ],
+    }
+  )
+  assert.equal(sent.attachments.length, 1)
+  assert.equal(sent.attachments[0].contentType, "application/pdf")
+  assert.ok(sent.attachments[0].filename.endsWith(".pdf"), "extension must be preserved on truncation")
+  assert.ok(sent.attachments[0].filename.length <= 120)
+
+  // Staged temp directory is removed even when the sidecar rejects the upload.
+  await assert.rejects(
+    host.call("send", "discord", "fixture-chat", "fixture upload error", randomUUID(), "discord-fixture", undefined, {
+      attachments: [{ name: "too-big.zip", contentType: "application/zip", bytes: new Uint8Array(Buffer.from("PK")) }],
+    }),
+    /too large/i
+  )
+  assert.equal(fs.readdirSync(stateDir).filter(e => e.startsWith(".upload-")).length, 0)
+
+  // fetch-attachment rejects non-Discord CDN URLs (SSRF check).
+  await assert.rejects(
+    host.call("fetch-attachment", "discord", "https://evil.example/secret.pdf", "discord-fixture"),
+    /Only Discord attachment URLs/i
+  )
+
+  // fetch-attachment auto-refreshes an expired Discord CDN URL on 403 and cancels error response bodies.
+  const fetchedUrls = []
+  let cancelledBodies = 0
+  globalThis.fetch = async (url) => {
+    fetchedUrls.push(String(url))
+    if (!String(url).includes("refreshed=1")) {
+      return {
+        status: 403,
+        ok: false,
+        headers: new Headers(),
+        body: {
+          async cancel() {
+            cancelledBodies += 1
+          },
+        },
+      }
+    }
+    return new Response(new Uint8Array(Buffer.from("PDF-BYTES")), {
+      status: 200,
+      headers: { "content-type": "application/pdf" },
+    })
+  }
+  const fetched = await host.call(
+    "fetch-attachment",
+    "discord",
+    "https://cdn.discordapp.com/attachments/fixture/report.pdf?ex=old",
+    "discord-fixture",
+    "fixture-chat",
+    sent.id
+  )
+  assert.equal(fetched.refreshed, true)
+  assert.equal(cancelledBodies, 1, "403 error response body must be cancelled before retry")
+  assert.equal(fetched.contentType, "application/pdf")
+  assert.equal(fetched.filename, "report.pdf")
+  assert.equal(Buffer.from(fetched.bytes).toString("utf8"), "PDF-BYTES")
+  assert.equal(fetchedUrls.length, 2)
+  assert.ok(fetchedUrls[1].includes("refreshed=1"))
+
+  // Non-OK (500) responses also cancel their body before throwing.
+  globalThis.fetch = async () => ({
+    status: 500,
+    ok: false,
+    headers: new Headers(),
+    body: {
+      async cancel() {
+        cancelledBodies += 1
+      },
+    },
+  })
+  await assert.rejects(
+    host.call(
+      "fetch-attachment",
+      "discord",
+      "https://cdn.discordapp.com/attachments/fixture/err.pdf",
+      "discord-fixture"
+    ),
+    /HTTP 500/
+  )
+  assert.equal(cancelledBodies, 2, "500 error response body must be cancelled before throwing")
+
+  // If refreshAttachments rejects after a 403, preserve the original expired-attachment error.
+  const origRefresh = host.channels.refreshAttachments.bind(host.channels)
+  host.channels.refreshAttachments = async () => {
+    throw new Error("Discord account changed")
+  }
+  globalThis.fetch = async () => new Response("expired", { status: 403 })
+  try {
+    await assert.rejects(
+      host.call(
+        "fetch-attachment",
+        "discord",
+        "https://cdn.discordapp.com/attachments/fixture/gone.pdf",
+        "discord-fixture"
+      ),
+      /Attachment expired or unavailable \(HTTP 403\)/
+    )
+  } finally {
+    host.channels.refreshAttachments = origRefresh
+  }
+
+  // Malformed percent-escapes in a Discord CDN filename must not crash fetch-attachment.
+  globalThis.fetch = async () =>
+    new Response(new Uint8Array(Buffer.from("OK")), {
+      status: 200,
+      headers: { "content-type": "text/plain" },
+    })
+  const badPercent = await host.call(
+    "fetch-attachment",
+    "discord",
+    "https://cdn.discordapp.com/attachments/fixture/100%ZZ_notes.txt",
+    "discord-fixture"
+  )
+  assert.equal(Buffer.from(badPercent.bytes).toString("utf8"), "OK")
+  assert.ok(badPercent.filename.endsWith(".txt"))
+})
+
+test("discord: relayed send with staged image cleans temp dir and echoes message.created to ChannelRuntime emit", async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-channel-host-relay-"))
+  const bin = path.join(root, "bin")
+  const stateDir = path.join(root, "state")
+  fs.mkdirSync(bin)
+  const peer = path.join(__dirname, "fixtures/channel-sidecar.cjs")
+  fs.writeFileSync(
+    path.join(bin, "ditto-discord-sidecar"),
+    `#!/bin/sh\nexport DITTO_CHANNEL_FIXTURE_SERVICE=discord\nexec ${quote(process.execPath)} ${quote(peer)} "$@"\n`,
+    { mode: 0o700 }
+  )
+  const events = []
+  const originalFetch = globalThis.fetch
+  const imagePayload = Buffer.from("\x89PNG\r\n\x1a\nrelayed-image")
+  const transferId = randomUUID()
+  globalThis.fetch = async (url) => {
+    if (String(url).endsWith(`/api/v5/desktop/channels/attachments/${transferId}`)) {
+      return new Response(imagePayload, {
+        status: 200,
+        headers: { "content-type": "application/octet-stream" },
+      })
+    }
+    return new Response("not found", { status: 404 })
+  }
+  const host = new ChannelRuntime({
+    home: stateDir,
+    binaryDir: bin,
+    allowLocal: true,
+    emit: (e) => events.push(e),
+  })
+  t.after(async () => {
+    globalThis.fetch = originalFetch
+    await host.close()
+    fs.rmSync(root, { recursive: true, force: true })
+  })
+
+  host.relay.base = "http://127.0.0.1:8080"
+  host.relay.token = "relay-token"
+  const actionId = randomUUID()
+  const result = await host.relay.dispatch(
+    "discord",
+    "send_message",
+    {
+      accountId: "discord-fixture",
+      channelId: "fixture-chat",
+      content: "from mobile",
+      actionId,
+      attachments: [
+        {
+          id: transferId,
+          name: "mobile.png",
+          contentType: "image/png",
+          size: imagePayload.byteLength,
+        },
+      ],
+    },
+    randomUUID()
+  )
+  assert.equal(result.sent, true)
+  assert.equal(result.message.attachments.length, 1)
+  assert.equal(result.message.attachments[0].filename, "mobile.png")
+  assert.equal(result.message.attachments[0].size, imagePayload.byteLength)
+
+  const remaining = fs.readdirSync(stateDir).filter(entry => entry.startsWith(".upload-"))
+  assert.equal(remaining.length, 0, "staged upload temp dir must be cleaned up after relayed send")
+
+  const created = events.filter(e => e.event === "message.created" && e.data?.id === result.message.id)
+  assert.ok(created.length >= 1, "relayed send must emit message.created to desktop listeners")
+  assert.equal(created[created.length - 1].data.attachments[0].filename, "mobile.png")
+})
+
+test("Google Messages requires explicit on-demand sidecar configuration (no bundled AGPL binary)", async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-channel-host-"))
-  const host = new ChannelRuntime({ home: root, binaryDir: root, Channels: class { clients = {}; close() {} }, Sync: class { close() {} } })
+  const host = new ChannelRuntime({ home: root, binaryDir: root })
   t.after(async () => { await host.close(); fs.rmSync(root, { recursive: true, force: true }) })
-  for (const method of ["status", "login", "send"])
-    await assert.rejects(host.call(method, "googlemessages"), /Choose a local chat service/)
+  const status = await host.call("status", "googlemessages")
+  assert.equal(status.connected, false)
+  assert.equal(status.configured, false)
+  await assert.rejects(host.call("login", "googlemessages"), /not configured/)
+})
+
+test("ChannelRuntime reuses fresh connected status for immediate reads and invalidates on lifecycle transitions", async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-channel-host-status-cache-"))
+  let statusCalls = 0
+  let emitEvent = () => {}
+  class Channels {
+    constructor(_bin, _home, emit) {
+      this.clients = {}
+      emitEvent = emit
+    }
+    async status() {
+      statusCalls += 1
+      return {
+        connected: true,
+        user: { id: "d-1", displayName: "Me" },
+        accounts: [{ accountId: "d-1", connected: true, user: { id: "d-1", displayName: "Me" } }],
+      }
+    }
+    async conversations() { return [{ id: "ch-1", accountId: "d-1", title: "general", kind: "channel" }] }
+    async messages() { return [{ id: "m-1", channelId: "ch-1", content: "hi" }] }
+    async listEmojis() { return [] }
+    async logout() { return { connected: false } }
+    close() {}
+  }
+  let nowMs = 1_000_000
+  const host = new ChannelRuntime({
+    home: root,
+    binaryDir: root,
+    Channels,
+    Sync: class { close() {} },
+    localSlack: false,
+    now: () => nowMs,
+  })
+  t.after(async () => { await host.close(); fs.rmSync(root, { recursive: true, force: true }) })
+
+  // Opening Discord: status -> conversations -> messages + emojis should invoke sidecar status only once.
+  assert.equal((await host.call("status", "discord")).connected, true)
+  assert.equal((await host.call("conversations", "discord")).length, 1)
+  await Promise.all([
+    host.call("messages", "discord", "ch-1", 50, ""),
+    host.call("emojis", "discord", "g-1"),
+  ])
+  assert.equal(statusCalls, 1, "immediate read sequence must reuse connected status")
+
+  // Advancing past the TTL expires the cached read status cleanly.
+  nowMs += 2500
+  assert.equal((await host.call("conversations", "discord")).length, 1)
+  assert.equal(statusCalls, 2, "expired cached read status must refresh")
+
+  // Lifecycle event immediately invalidates the read status cache.
+  emitEvent({ service: "discord", event: "connection.status", data: { connected: true } })
+  assert.equal((await host.call("conversations", "discord")).length, 1)
+  assert.equal(statusCalls, 3, "connection.status event must invalidate cached read status")
+
+  // Logout also invalidates the read status cache.
+  await host.call("logout", "discord")
+  assert.equal((await host.call("conversations", "discord")).length, 1)
+  assert.ok(statusCalls >= 5, "logout must invalidate cached read status")
 })
 
 for (const service of process.platform === "darwin" ? ["imessage"] : []) {

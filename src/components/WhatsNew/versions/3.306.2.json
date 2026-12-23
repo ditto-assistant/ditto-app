@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Stay focused in connected chats",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep your place while chat refreshes",
+          "description": "A connected-chat refresh now keeps the conversation mounted, preserving your composer focus and restoring your place as messages reload."
+        }
+      ]
+    }
+  ]
+}

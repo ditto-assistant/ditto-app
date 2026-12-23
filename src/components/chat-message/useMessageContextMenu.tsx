@@ -7,6 +7,7 @@ import {
   Copy,
   Edit3,
   Link2,
+  Reply,
   Trash,
   Volume2,
 } from "@/components/shell/AppIcons"
@@ -39,11 +40,18 @@ export type MessageContextMenuInput = {
   plainTextSource?: string
   getPlainTextSource?: () => string | Promise<string>
   canEdit?: boolean
+  canReply?: boolean
   canDelete?: boolean
   hideDelete?: boolean
   onCopy: () => Promise<boolean>
   onEdit?: () => void
+  onReply?: () => void
   onDelete: () => void
+  /**
+   * Direct delete handler invoked after the inline two-step menu confirmation
+   * succeeds, avoiding a second modal/banner prompt.
+   */
+  onDeleteDirect?: () => void
   onBeforeOpen?: () => void
 }
 
@@ -113,6 +121,21 @@ export function useMessageContextMenu() {
       canLinkMemoryInGraph(input.kgID, deps.auth.user()?.uid)
 
     const entries: ContextMenuEntry[] = []
+
+    if (input.canReply && deps.isWritable() && input.onReply) {
+      entries.push({
+        kind: "item",
+        id: "reply-message",
+        label: t(msg("Reply")),
+        icon: () => <Reply size={15} />,
+        disabled: input.isOptimistic,
+        onSelect: () => {
+          triggerHaptic(HapticPattern.Light)
+          track("conversation", { action: "reply", entry: "context_menu" })
+          input.onReply?.()
+        },
+      })
+    }
 
     if (input.canCopy) {
       entries.push({
@@ -246,11 +269,12 @@ export function useMessageContextMenu() {
           label: t(msg("Delete")),
           icon: () => <Trash size={15} />,
           danger: true,
+          confirm: { label: t(msg("Confirm delete?")) },
           disabled: input.isOptimistic,
           onSelect: () => {
             triggerHaptic(HapticPattern.Light)
             track("conversation", { action: "delete", entry: "context_menu" })
-            input.onDelete()
+            ;(input.onDeleteDirect ?? input.onDelete)()
           },
         }
       )

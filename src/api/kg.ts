@@ -147,6 +147,7 @@ export function getKGGraph({
   maxEdges = 600,
   edgeType,
   kg,
+  reader,
 }: {
   limit?: number
   minWeight?: number
@@ -154,17 +155,24 @@ export function getKGGraph({
   edgeType?: "cooccur" | "semantic"
   // Knowledge graph alias to scope to. Omitted/"main" -> the user's main KG.
   kg?: string
+  reader?: { uid: string; signal: AbortSignal }
 } = {}): Promise<Result<KGGraph>> {
-  return fetchDittoAPI((userId) => {
-    const params = new URLSearchParams({
-      limit: String(limit),
-      minWeight: String(minWeight),
-      maxEdges: String(maxEdges),
-    })
-    if (edgeType) params.set("edgeType", edgeType)
-    if (kg && kg !== "main") params.set("kg", kg)
-    return `/api/v4/users/${userId}/kg/graph?${params}`
-  }, KGGraphResponseSchema)
+  return fetchDittoAPI(
+    (userId) => {
+      const params = new URLSearchParams({
+        limit: String(limit),
+        minWeight: String(minWeight),
+        maxEdges: String(maxEdges),
+      })
+      if (edgeType) params.set("edgeType", edgeType)
+      if (kg && kg !== "main") params.set("kg", kg)
+      return `/api/v4/users/${userId}/kg/graph?${params}`
+    },
+    KGGraphResponseSchema,
+    reader
+      ? { cache: "no-store", expectedUserID: reader.uid, signal: reader.signal }
+      : undefined
+  )
 }
 
 // --- Atlas ingestion status (chat -> memory -> subject -> edge pipeline) ---
@@ -241,11 +249,14 @@ export function getTopSubjects({
   limit = 15,
   offset = 0,
   kg,
+  includeHidden = false,
 }: {
   limit?: number
   offset?: number
   // Knowledge graph alias to scope to. Omitted/"main" -> the user's main KG.
   kg?: string
+  // Also return subjects the viewer hid (locked ones still need an unlock).
+  includeHidden?: boolean
 } = {}) {
   return fetchDittoAPIOrThrow((userId) => {
     const params = new URLSearchParams({
@@ -253,6 +264,7 @@ export function getTopSubjects({
       offset: String(offset),
     })
     if (kg && kg !== "main") params.set("kg", kg)
+    if (includeHidden) params.set("includeHidden", "true")
     return `/api/v4/users/${userId}/kg/subjects/top?${params}`
   }, GetTopSubjectsResponseSchema)
 }

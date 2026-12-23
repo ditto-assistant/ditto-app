@@ -6,6 +6,7 @@ import {
   Key,
   Link2,
   Plus,
+  RefreshCw,
   Server,
   Trash2,
   Unlink,
@@ -15,6 +16,7 @@ import {
   Component,
   createEffect,
   createSignal,
+  flush,
   For,
   Match,
   onSettled,
@@ -22,7 +24,9 @@ import {
   Switch,
 } from "solid-js"
 import { createStore, reconcile } from "solid-js"
+import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { toast } from "@/lib/toast"
+import { FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH } from "@/api/features"
 import { CreateMCPServerRequest, MCPServer } from "@/api/mcpServers"
 import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
@@ -36,6 +40,7 @@ import {
 } from "@/components/shell/SettingsPrimitives"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { useCachedFeature } from "@/hooks/useFeatures"
 import { msg, T, useT } from "@/i18n"
 import {
   useCreateMCPServer,
@@ -43,12 +48,20 @@ import {
   useDisconnectMCPServerOAuth,
   useMCPServersList,
   useMCPServerTools,
+  useRefreshMCPServerTools,
   useStartMCPServerOAuth,
   useUpdateMCPServer,
 } from "@/hooks/useMCPServers"
 import { track } from "@/lib/analytics"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import { watchOAuthCompletion } from "@/lib/oauthCompletionWatch"
+import {
+  isDesktopExternalSignInPopup,
+  openSignInPopup,
+  requireSafeAuthorizationURL,
+  severOpener,
+  UnsafeAuthorizationURLError,
+} from "@/lib/oauthNavigation"
 import { clearMCPReconnect, pendingReconnect } from "@/lib/mcpReconnect"
 import { requestConnectorManager } from "@/components/apps/connectorManagerRequest"
 import { requestSettings } from "@/hooks/useHomeScreen"
@@ -77,7 +90,9 @@ const ServerRow: Component<{
   onToggleExpand: (id: string) => void
   onConnectOAuth: (id: string) => void
   onDisconnectOAuth: (id: string) => void
+  onRefreshTools: (server: MCPServer) => void
   isConnecting: boolean
+  isRefreshing: boolean
   isExpanded: boolean
   /** Opened from a "reconnect this server" notice (?reconnect=<id>). */
   isReconnectTarget?: boolean
@@ -142,6 +157,10 @@ const ServerRow: Component<{
 
   const isOAuth = () => props.server.config.auth_type === "oauth"
   const oauthStatus = () => props.server.oauth_status ?? "not_connected"
+  const canRefreshTools = () =>
+    props.server.enabled && (!isOAuth() || oauthStatus() !== "not_connected")
+  const knownToolCount = () =>
+    toolsResolved() ? tools().length : props.server.tool_count
   const oauthStatusLabel = () => {
     switch (oauthStatus()) {
       case "connected":
@@ -191,6 +210,13 @@ const ServerRow: Component<{
                 {oauthStatusLabel()}
               </span>
             </Show>
+            <Show when={knownToolCount() !== undefined}>
+              <span class="whitespace-nowrap rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                {knownToolCount() === 1
+                  ? t(msg("1 tool"))
+                  : t(msg("{{count}} tools"), { count: knownToolCount()! })}
+              </span>
+            </Show>
           </span>
         }
         description={
@@ -229,6 +255,31 @@ const ServerRow: Component<{
                 <Show when={props.isReconnectTarget} fallback="Connect">
                   <T>Reconnect</T>
                 </Show>
+              </Button>
+            </Show>
+            <Show when={canRefreshTools()}>
+              <Button
+                variant="ghost"
+                size="sm"
+                class="h-11 w-11 p-0 text-muted-foreground hover:text-foreground"
+                onClick={() => props.onRefreshTools(props.server)}
+                disabled={props.isRefreshing}
+                aria-busy={props.isRefreshing ? "true" : undefined}
+                aria-label={
+                  props.isRefreshing
+                    ? t(msg("Refreshing tools…"))
+                    : t(msg("Refresh tools"))
+                }
+                title={
+                  props.isRefreshing
+                    ? t(msg("Refreshing tools…"))
+                    : t(msg("Refresh tools"))
+                }
+                data-mcp-refresh=""
+              >
+                <RefreshCw
+                  class={cn("h-4 w-4", props.isRefreshing && "animate-spin")}
+                />
               </Button>
             </Show>
             <Button
@@ -293,6 +344,16 @@ const ServerRow: Component<{
               </div>
             )}
           </Show>
+          <Show when={props.server.tools_refreshed_at}>
+            {(refreshedAt) => (
+              <div class="flex justify-between">
+                <span class="text-muted-foreground">
+                  <T>Tools Refreshed:</T>
+                </span>
+                <span>{formatDate(refreshedAt())}</span>
+              </div>
+            )}
+          </Show>
         </div>
 
         <Show when={isOAuth()}>
@@ -327,8 +388,33 @@ const ServerRow: Component<{
 
         <Show when={props.server.enabled}>
           <div class="mt-3">
-            <div class="text-xs font-medium mb-1">
-              <T>Available Tools:</T>
+            <div class="flex items-center justify-between gap-2 mb-1">
+              <div class="text-xs font-medium">
+                <T>Available Tools:</T>
+              </div>
+              <Show when={canRefreshTools()}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  class="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+                  onClick={() => props.onRefreshTools(props.server)}
+                  disabled={props.isRefreshing}
+                  data-mcp-refresh-panel=""
+                >
+                  <RefreshCw
+                    class={cn(
+                      "h-3.5 w-3.5 mr-1",
+                      props.isRefreshing && "animate-spin"
+                    )}
+                  />
+                  <Show
+                    when={props.isRefreshing}
+                    fallback={<T>Refresh tools</T>}
+                  >
+                    <T>Refreshing…</T>
+                  </Show>
+                </Button>
+              </Show>
             </div>
             <Switch>
               <Match when={toolsQuery.isPending && !toolsResolved()}>
@@ -438,6 +524,13 @@ const ServerForm: Component<{
       : ""
   )
   const [enabled, setEnabled] = createSignal(props.server?.enabled ?? true)
+  let nameInput: HTMLInputElement | undefined
+
+  // The control that opened the form is gone or behind it, so keyboard and
+  // screen reader users land on the first field instead of <body>.
+  onSettled(() => {
+    nameInput?.focus()
+  })
 
   const buildHeaders = (): Record<string, string> | undefined => {
     const type = authType()
@@ -480,7 +573,7 @@ const ServerForm: Component<{
     const request: CreateMCPServerRequest = {
       name: name().trim(),
       description: description().trim() || undefined,
-      transport: "sse",
+      transport: props.server?.transport ?? "sse",
       enabled: enabled(),
       config: {
         url: url().trim(),
@@ -499,6 +592,9 @@ const ServerForm: Component<{
           <T>Name *</T>
         </label>
         <Input
+          ref={(element) => {
+            nameInput = element
+          }}
           id="server-name"
           placeholder={t(msg("My MCP Server"))}
           value={name()}
@@ -671,18 +767,49 @@ const ServerForm: Component<{
 const MCPServersTabContent: Component = () => {
   const t = useT()
   const auth = useAuth()
+  const desktopSystemBrowserOAuth = useCachedFeature(
+    FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH
+  )
   const queryClient = useQueryClient()
-  const serversQuery = useMCPServersList()
+  const serversQuery = useMCPServersList(true, {
+    refetchOnMount: "always",
+    refetchOnWindowFocus: "always",
+  })
   // Silent: a partner's server is announced as its app, not as a server.
   const createServerMutation = useCreateMCPServer({ silent: true })
   const updateServerMutation = useUpdateMCPServer()
   const deleteServerMutation = useDeleteMCPServer()
   const startOAuthMutation = useStartMCPServerOAuth()
   const disconnectOAuthMutation = useDisconnectMCPServerOAuth()
+  const refreshToolsMutation = useRefreshMCPServerTools()
   const { showConfirmationDialog } = useConfirmationDialog()
 
+  const [refreshingServerIds, setRefreshingServerIds] = createSignal<
+    Set<string>
+  >(new Set())
   const [showCreateForm, setShowCreateForm] = createSignal(false)
   const [editingServer, setEditingServer] = createSignal<MCPServer | null>(null)
+  // Where focus goes back to when the create/edit form closes. "Add Server"
+  // re-renders as a new node, so it is reached through its ref instead.
+  let formTrigger: HTMLElement | null = null
+  let addServerButton: HTMLButtonElement | undefined
+  const openServerForm = (server: MCPServer | null) => {
+    formTrigger =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null
+    if (server) setEditingServer(server)
+    else setShowCreateForm(true)
+  }
+  const closeServerForm = () => {
+    setShowCreateForm(false)
+    setEditingServer(null)
+    const trigger = formTrigger
+    formTrigger = null
+    scheduleRestoreFocusIfDropped(() =>
+      trigger?.isConnected ? trigger : addServerButton
+    )
+  }
   const [expandedServerId, setExpandedServerId] = createSignal<string | null>(
     null
   )
@@ -813,7 +940,8 @@ const MCPServersTabContent: Component = () => {
   }
 
   const refetchServers = () => {
-    queryClient.invalidateQueries({ queryKey: ["mcpServers"] })
+    void queryClient.invalidateQueries({ queryKey: ["agent-tools"] })
+    return queryClient.invalidateQueries({ queryKey: ["mcpServers"] })
   }
 
   // The OAuth callback page posts a completion hint from the popup.
@@ -886,20 +1014,48 @@ const MCPServersTabContent: Component = () => {
   ) => {
     const popup =
       existingPopup === undefined
-        ? window.open("about:blank", "_blank", "width=600,height=720")
+        ? openSignInPopup("width=600,height=720", {
+            useDesktopSystemBrowser: desktopSystemBrowserOAuth(),
+            onOpenFailed: () => {
+              forgetOAuthServer(serverId)
+              toast.error(
+                t(
+                  msg(
+                    "Couldn't open your browser or sign-in window. Try again."
+                  )
+                )
+              )
+            },
+          })
         : existingPopup
+    // A handed-in window may have been opened without this.
+    severOpener(popup)
     if (popup) oauthPopups.set(popup, serverId)
     try {
       track("mcp_servers", { action: "oauth_start" })
       const result = await startOAuthMutation.mutate(serverId)
+      const authorizationURL = requireSafeAuthorizationURL(
+        result.authorization_url
+      )
       if (popup && !popup.closed) {
-        popup.location.href = result.authorization_url
-      } else {
-        window.location.assign(result.authorization_url)
+        popup.location.href = authorizationURL
+      } else if (!isDesktopExternalSignInPopup(popup)) {
+        window.location.assign(authorizationURL)
       }
-      if (popup) watchOAuthServer(serverId)
-    } catch {
-      // Error handled by mutation hook
+      if (popup && !(isDesktopExternalSignInPopup(popup) && popup.closed)) {
+        watchOAuthServer(serverId)
+      }
+    } catch (error) {
+      // Mutation errors are shown by the mutation hook; an unsafe sign-in
+      // URL never reaches it (DITTO-3203).
+      if (error instanceof UnsafeAuthorizationURLError)
+        toast.error(
+          t(
+            msg(
+              "This server's sign-in page isn't a secure https address, so Ditto didn't open it."
+            )
+          )
+        )
       if (popup) oauthPopups.delete(popup)
       popup?.close()
     }
@@ -951,17 +1107,51 @@ const MCPServersTabContent: Component = () => {
     disconnectOAuthMutation.mutate(serverId)
   }
 
+  const handleRefreshTools = async (server: MCPServer) => {
+    if (refreshingServerIds().has(server.id)) return
+    setRefreshingServerIds((prev) => {
+      const next = new Set(prev)
+      next.add(server.id)
+      return next
+    })
+    flush()
+    try {
+      track("mcp_servers", { action: "refresh_tools" })
+      await refreshToolsMutation.mutate({
+        id: server.id,
+        name: server.name,
+      })
+    } catch {
+      // Error surfaced via notifyError in useRefreshMCPServerTools
+    } finally {
+      setRefreshingServerIds((prev) => {
+        const next = new Set(prev)
+        next.delete(server.id)
+        return next
+      })
+    }
+  }
+
   const handleCreateServer = async (request: CreateMCPServerRequest) => {
     const isOAuth = request.config.auth_type === "oauth"
     // Open the popup inside the submit gesture so it isn't blocked.
+    let createdServerId: string | undefined
     const popup = isOAuth
-      ? (window.open("about:blank", "_blank", "width=600,height=720") ??
-        undefined)
+      ? (openSignInPopup("width=600,height=720", {
+          useDesktopSystemBrowser: desktopSystemBrowserOAuth(),
+          onOpenFailed: () => {
+            if (createdServerId) forgetOAuthServer(createdServerId)
+            toast.error(
+              t(msg("Couldn't open your browser or sign-in window. Try again."))
+            )
+          },
+        }) ?? undefined)
       : undefined
     try {
       track("mcp_servers", { action: "create" })
       const created = await createServerMutation.mutate(request)
-      setShowCreateForm(false)
+      createdServerId = created.id
+      closeServerForm()
       // A partner's own server is that partner's app: it lives on Connectors,
       // and its sign-in runs from there.
       if (created.connector) {
@@ -998,7 +1188,7 @@ const MCPServersTabContent: Component = () => {
         id: server.id,
         request,
       })
-      setEditingServer(null)
+      closeServerForm()
     } catch {
       // Error handled by mutation hook
     }
@@ -1073,10 +1263,7 @@ const MCPServersTabContent: Component = () => {
                 onSubmit={
                   editingServer() ? handleUpdateServer : handleCreateServer
                 }
-                onCancel={() => {
-                  setShowCreateForm(false)
-                  setEditingServer(null)
-                }}
+                onCancel={closeServerForm}
                 isLoading={
                   createServerMutation.isPending ||
                   updateServerMutation.isPending
@@ -1127,9 +1314,12 @@ const MCPServersTabContent: Component = () => {
             action={
               <Show when={!showCreateForm() && !editingServer()}>
                 <Button
+                  ref={(element: HTMLButtonElement) => {
+                    addServerButton = element
+                  }}
                   variant="outline"
                   size="sm"
-                  onClick={() => setShowCreateForm(true)}
+                  onClick={() => openServerForm(null)}
                 >
                   <Plus class="h-4 w-4 mr-1" />
                   <T>Add Server</T>
@@ -1173,13 +1363,15 @@ const MCPServersTabContent: Component = () => {
                     {(server) => (
                       <ServerRow
                         server={server}
-                        onEdit={setEditingServer}
+                        onEdit={openServerForm}
                         onDelete={handleDeleteServer}
                         onToggleEnabled={handleToggleEnabled}
                         onToggleExpand={handleToggleExpand}
                         onConnectOAuth={connectOAuth}
                         onDisconnectOAuth={handleDisconnectOAuth}
+                        onRefreshTools={handleRefreshTools}
                         isConnecting={startOAuthMutation.isPending}
+                        isRefreshing={refreshingServerIds().has(server.id)}
                         isExpanded={expandedServerId() === server.id}
                         isReconnectTarget={reconnectTargetId() === server.id}
                       />

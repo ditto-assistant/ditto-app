@@ -1,3 +1,4 @@
+import type { JSX } from "@solidjs/web"
 import {
   createEffect,
   createMemo,
@@ -13,6 +14,7 @@ import {
   instructionUrl,
   type InstructionView,
   InstructionViewSchema,
+  LEGACY_INSTRUCTION_KEEPER_ID,
   saveInstructionExtensions,
 } from "@/api/instructionExtensions"
 import { Button } from "@/components/ui/button"
@@ -21,6 +23,11 @@ import { Switch as SettingsSwitch } from "@/components/ui/switch"
 import { useAuth } from "@/hooks/useAuth"
 import { useChatAgents } from "@/hooks/useChatAgents"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import {
+  lastRunText,
+  nextCheckText,
+  topicStatusText,
+} from "@/lib/instructionLearning"
 import {
   isControlledResponseStyle,
   RESPONSE_STYLE_CONTROLS,
@@ -32,6 +39,7 @@ import {
   takeRequestedInstructionScope,
 } from "@/lib/settingsDeepLinks"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import PersonalityInstruction from "./PersonalityInstruction"
 import DittoCodeInstructionsEditor from "./DittoCodeInstructionsEditor"
 
 export default function InstructionExtensionsSection() {
@@ -57,7 +65,7 @@ export default function InstructionExtensionsSection() {
           (a) =>
             a.kgId === "" &&
             a.id !== "main" &&
-            a.id !== "ditto-instruction-sync"
+            a.id !== LEGACY_INSTRUCTION_KEEPER_ID
         )
   )
   const url = () => instructionUrl(agentId())
@@ -69,6 +77,12 @@ export default function InstructionExtensionsSection() {
     enabled: () => !dittoCodeScope(),
     retry: false,
     refetchOnWindowFocus: false,
+    // The scheduled worker changes this view (last check, next check,
+    // revision) with no client action, and the cache is persisted across
+    // reloads. Revalidate on every open so a reload shows its result and a
+    // quick edit does not start from a stale revision. A dirty draft is
+    // never overwritten by the refetch (see the hydration effect).
+    staleTime: 0,
   })
   const storageKey = () =>
     "ditto:instruction-draft:" + (auth.user()?.uid ?? "") + ":" + agentId()
@@ -126,6 +140,18 @@ export default function InstructionExtensionsSection() {
       if (
         (data.scope.agentId ?? "") !== scope ||
         data.scope.userId !== auth.user()?.uid
+      )
+        return
+      // Revisions only grow within one account and scope. A revalidation
+      // that started before a save can land after it; never let that older
+      // response replace the saved view (and its newer revision). Applies
+      // only to the scope already loaded: switching scope or account clears
+      // loadedScope first, so another scope's revision never blocks it.
+      const accepted = untrack(() => draft.view?.revision)
+      if (
+        key === loadedScope &&
+        accepted !== undefined &&
+        data.revision < accepted
       )
         return
       if (key !== loadedScope || !untrack(dirty)) {
@@ -440,132 +466,133 @@ export default function InstructionExtensionsSection() {
                               : "Learned from memories"}
                         </span>
                       </div>
-                      <label class="block text-sm">
-                        Extension name
-                        <input
-                          class="mt-1 min-h-11 w-full rounded-md border bg-background px-3"
-                          maxlength={80}
-                          value={extension.title}
+                      <InstructionFields extension={extension}>
+                        <label class="block text-sm">
+                          Extension name
+                          <input
+                            class="mt-1 min-h-11 w-full rounded-md border bg-background px-3"
+                            maxlength={80}
+                            value={extension.title}
+                            onInput={(e) => {
+                              setDraft((state) => {
+                                state.view!.settings.extensions[index()].title =
+                                  e.currentTarget.value
+                              })
+                              changed()
+                            }}
+                          />
+                        </label>
+                        <textarea
+                          class="min-h-40 w-full resize-y rounded-md border bg-background p-3 text-base leading-relaxed"
+                          placeholder="For example: Keep answers concise and explain unfamiliar terms."
+                          aria-label={controlName(index())}
+                          maxlength={1200}
+                          value={extension.text}
                           onInput={(e) => {
                             setDraft((state) => {
-                              state.view!.settings.extensions[index()].title =
+                              state.view!.settings.extensions[index()].text =
                                 e.currentTarget.value
                             })
                             changed()
                           }}
                         />
-                      </label>
-                      <textarea
-                        class="min-h-40 w-full resize-y rounded-md border bg-background p-3 text-base leading-relaxed"
-                        placeholder="For example: Keep answers concise and explain unfamiliar terms."
-                        aria-label={controlName(index())}
-                        maxlength={1200}
-                        value={extension.text}
-                        onInput={(e) => {
-                          setDraft((state) => {
-                            state.view!.settings.extensions[index()].text =
-                              e.currentTarget.value
-                          })
-                          changed()
-                        }}
-                      />
-                      <details class="text-sm">
-                        <summary class="min-h-11 cursor-pointer font-medium">
-                          Topic maintenance and sources
-                        </summary>
-                        <div class="space-y-3 pt-2">
-                          <label class="block text-sm">
-                            Keep a topic in sync (optional)
-                            <input
-                              class="mt-1 min-h-11 w-full rounded-md border bg-background px-3"
-                              maxlength={240}
-                              placeholder="For example: close family and their projects"
-                              value={extension.syncQuery ?? ""}
-                              onInput={(e) => {
-                                setDraft((state) => {
-                                  state.view!.settings.extensions[
-                                    index()
-                                  ].syncQuery = e.currentTarget.value
-                                })
-                                changed()
-                              }}
-                            />
-                          </label>
-                          <Show when={extension.syncQuery}>
+                        <details class="text-sm">
+                          <summary class="min-h-11 cursor-pointer font-medium">
+                            Topic maintenance and sources
+                          </summary>
+                          <div class="space-y-3 pt-2">
                             <label class="block text-sm">
-                              <span
-                                id={`instruction-${index()}-sync-kind-label`}
-                              >
-                                Maintain as
-                              </span>
-                              <span
-                                id={`instruction-${index()}-sync-kind-name`}
-                                class="sr-only"
-                              >
-                                {`(${controlName(index())})`}
-                              </span>
-                              <ThemedSelect
-                                aria-labelledby={`instruction-${index()}-sync-kind-label instruction-${index()}-sync-kind-name`}
-                                class="mt-1 min-h-11"
-                                value={extension.syncKind || "context"}
-                                options={[
-                                  {
-                                    value: "context",
-                                    label: "Background context",
-                                  },
-                                  {
-                                    value: "preference",
-                                    label: "Response preferences",
-                                  },
-                                ]}
-                                onChange={(value) => {
+                              Keep a topic in sync (optional)
+                              <input
+                                class="mt-1 min-h-11 w-full rounded-md border bg-background px-3"
+                                maxlength={240}
+                                placeholder="For example: close family and their projects"
+                                value={extension.syncQuery ?? ""}
+                                onInput={(e) => {
                                   setDraft((state) => {
                                     state.view!.settings.extensions[
                                       index()
-                                    ].syncKind = value
+                                    ].syncQuery = e.currentTarget.value
                                   })
                                   changed()
                                 }}
                               />
                             </label>
-                            <p class="text-xs text-muted-foreground">
-                              Maintenance:{" "}
-                              {extension.syncStatus || "Awaiting next check"}.
-                              Ditto keeps dated source statements, leaves
-                              uncertain or conflicting facts blank, and
-                              preserves your instruction text. Up to three
-                              topics per layer.
-                            </p>
-                          </Show>
-                          <For each={extension.context ?? []}>
-                            {(excerpt) => (
-                              <blockquote class="border-l-2 pl-3 text-sm text-muted-foreground">
-                                {excerpt.text}
-                                <footer class="mt-1 text-xs">
-                                  Memory {excerpt.memoryId} ·{" "}
-                                  {new Date(
-                                    excerpt.observedAt
-                                  ).toLocaleDateString()}
-                                </footer>
-                              </blockquote>
-                            )}
-                          </For>
-                        </div>
-                      </details>
-                      <Button
-                        variant="ghost"
-                        onClick={() => {
-                          setDraft((state) => {
-                            state.view!.settings.extensions = ((items) =>
-                              items.filter(
-                                (item) => item.key !== extension.key
-                              ))(state.view!.settings.extensions)
-                          })
-                          changed()
-                        }}
-                      >
-                        Remove instruction
-                      </Button>
+                            <Show when={extension.syncQuery}>
+                              <label class="block text-sm">
+                                <span
+                                  id={`instruction-${index()}-sync-kind-label`}
+                                >
+                                  Maintain as
+                                </span>
+                                <span
+                                  id={`instruction-${index()}-sync-kind-name`}
+                                  class="sr-only"
+                                >
+                                  {`(${controlName(index())})`}
+                                </span>
+                                <ThemedSelect
+                                  aria-labelledby={`instruction-${index()}-sync-kind-label instruction-${index()}-sync-kind-name`}
+                                  class="mt-1 min-h-11"
+                                  value={extension.syncKind || "context"}
+                                  options={[
+                                    {
+                                      value: "context",
+                                      label: "Background context",
+                                    },
+                                    {
+                                      value: "preference",
+                                      label: "Response preferences",
+                                    },
+                                  ]}
+                                  onChange={(value) => {
+                                    setDraft((state) => {
+                                      state.view!.settings.extensions[
+                                        index()
+                                      ].syncKind = value
+                                    })
+                                    changed()
+                                  }}
+                                />
+                              </label>
+                              <p class="text-xs text-muted-foreground">
+                                Maintenance:{" "}
+                                {topicStatusText(extension.syncStatus)}. Ditto
+                                keeps dated source statements, leaves uncertain
+                                or conflicting facts blank, and preserves your
+                                instruction text. Up to three topics per layer.
+                              </p>
+                            </Show>
+                            <For each={extension.context ?? []}>
+                              {(excerpt) => (
+                                <blockquote class="border-l-2 pl-3 text-sm text-muted-foreground">
+                                  {excerpt.text}
+                                  <footer class="mt-1 text-xs">
+                                    Memory {excerpt.memoryId} ·{" "}
+                                    {new Date(
+                                      excerpt.observedAt
+                                    ).toLocaleDateString()}
+                                  </footer>
+                                </blockquote>
+                              )}
+                            </For>
+                          </div>
+                        </details>
+                        <Button
+                          variant="ghost"
+                          onClick={() => {
+                            setDraft((state) => {
+                              state.view!.settings.extensions = ((items) =>
+                                items.filter(
+                                  (item) => item.key !== extension.key
+                                ))(state.view!.settings.extensions)
+                            })
+                            changed()
+                          }}
+                        >
+                          Remove instruction
+                        </Button>
+                      </InstructionFields>
                       <Show when={extension.evidence?.length}>
                         <details class="text-sm">
                           <summary class="cursor-pointer">
@@ -656,12 +683,14 @@ export default function InstructionExtensionsSection() {
                 </summary>
                 <div class="space-y-3 pt-3">
                   <p class="text-sm text-muted-foreground">
-                    Hero and Legend can keep preferences updated from clear
-                    evidence in your memories. Your own edits take priority.
+                    {agentId()
+                      ? "Main Ditto learns this agent's preferences from its conversations on this schedule (Hero and Legend). Pausing learning on Your account pauses it here too. Your own edits take priority."
+                      : "Main Ditto checks your memories on a schedule and keeps your preferences updated from clear evidence (Hero and Legend). This applies across your personal agents; each agent can still turn learning off or add its own instructions. Your own edits take priority."}
                   </p>
                   <label class="flex min-h-11 items-center gap-3 text-sm">
                     <SettingsSwitch
                       aria-label="Learn preferences from memories"
+                      aria-describedby="instruction-learning-status"
                       checked={view().settings.syncEnabled}
                       disabled={!view().eligible}
                       onChange={(checked) => {
@@ -697,13 +726,38 @@ export default function InstructionExtensionsSection() {
                       }}
                     />
                   </div>
+                  {/* Older backends send no learning field; keep their line. */}
+                  <Show
+                    when={view().learning}
+                    fallback={
+                      <p
+                        id="instruction-learning-status"
+                        role="status"
+                        class="text-sm text-muted-foreground"
+                      >
+                        Sync: {view().status}. Next check:{" "}
+                        {view().nextSyncAt &&
+                        !Number.isNaN(Date.parse(view().nextSyncAt))
+                          ? new Date(view().nextSyncAt).toLocaleString()
+                          : "Not scheduled"}
+                        .
+                      </p>
+                    }
+                  >
+                    {(learning) => (
+                      <div
+                        id="instruction-learning-status"
+                        role="status"
+                        class="space-y-1 text-sm text-muted-foreground"
+                        data-testid="instruction-learning-status"
+                      >
+                        <p>{lastRunText(learning())}</p>
+                        <p>{nextCheckText(learning())}</p>
+                      </div>
+                    )}
+                  </Show>
                   <p class="text-sm text-muted-foreground">
-                    Sync: {view().status}. Next check:{" "}
-                    {view().nextSyncAt &&
-                    !Number.isNaN(Date.parse(view().nextSyncAt))
-                      ? new Date(view().nextSyncAt).toLocaleString()
-                      : "Not scheduled"}
-                    . Your edits take priority over learned preferences. Turning
+                    Your edits take priority over learned preferences. Turning
                     off an agent instruction overrides the same account
                     instruction.
                   </p>
@@ -728,5 +782,22 @@ export default function InstructionExtensionsSection() {
         </Show>
       </Show>
     </section>
+  )
+}
+
+// Disabling the live profile changes its origin to user, but retains its key.
+function InstructionFields(props: {
+  extension: { key: string; text: string }
+  children: JSX.Element
+}) {
+  return (
+    <Show
+      when={props.extension.key === "personality"}
+      fallback={props.children}
+    >
+      <PersonalityInstruction text={props.extension.text}>
+        {props.children}
+      </PersonalityInstruction>
+    </Show>
   )
 }

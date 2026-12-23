@@ -398,7 +398,7 @@ describe("AccountMergeWizard", () => {
       target: { value: GMAIL.email },
     })
     flush()
-    await submitAndConfirm(GMAIL.email)
+    await submitAndConfirm(GMAIL.displayName)
     await waitFor(() =>
       expect(screen.getByTestId("merge-step-done")).toBeInTheDocument()
     )
@@ -493,7 +493,7 @@ describe("AccountMergeWizard", () => {
       target: { value: GMAIL.email },
     })
     flush()
-    await submitAndConfirm(GMAIL.email)
+    await submitAndConfirm(GMAIL.displayName)
     await waitFor(() => expect(state.notifyError).toHaveBeenCalled())
     expect(state.approve).not.toHaveBeenCalled()
     expect(state.removeAccount).not.toHaveBeenCalled()
@@ -511,7 +511,7 @@ describe("AccountMergeWizard", () => {
     flush()
     await fireEvent.click(screen.getByTestId("merge-accounts-submit"))
     expect(
-      await screen.findByText(`Delete ${GMAIL.email}?`)
+      await screen.findByText(`Delete ${GMAIL.displayName}?`)
     ).toBeInTheDocument()
     expect(state.create).not.toHaveBeenCalled()
     await fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
@@ -541,7 +541,7 @@ describe("AccountMergeWizard", () => {
       target: { value: GMAIL.email },
     })
     flush()
-    await submitAndConfirm(GMAIL.email)
+    await submitAndConfirm(GMAIL.displayName)
     await waitFor(() => expect(state.notifyError).toHaveBeenCalled())
     const shown = toUserFacingError(state.notifyError.mock.calls[0][0])
     expect(shown).toMatchObject({ action: "wait", retryable: true })
@@ -566,7 +566,9 @@ describe("AccountMergeWizard", () => {
     // DITTO-2957: this confirmation waited for the wizard to close and never
     // appeared, so the button did nothing.
     expect(
-      await screen.findByRole("dialog", { name: `Delete ${GMAIL.email}?` })
+      await screen.findByRole("dialog", {
+        name: `Delete ${GMAIL.displayName}?`,
+      })
     ).toBeInTheDocument()
     await fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
     flush()
@@ -596,7 +598,7 @@ describe("AccountMergeWizard", () => {
       target: { value: GMAIL.email },
     })
     flush()
-    await submitAndConfirm(GMAIL.email)
+    await submitAndConfirm(GMAIL.displayName)
     const notice = await screen.findByTestId("merge-run-notice")
     expect(notice).toHaveTextContent("still saving")
     // Leaving the step ends the notice; coming back starts clean.
@@ -810,7 +812,7 @@ describe("AccountMergeWizard", () => {
       target: { value: GMAIL.email },
     })
     flush()
-    await submitAndConfirm(GMAIL.email)
+    await submitAndConfirm(GMAIL.displayName)
     const notice = await screen.findByTestId("merge-run-notice")
     expect(notice).toHaveTextContent(
       "The merge went through, but its status couldn't be loaded"
@@ -841,7 +843,7 @@ describe("AccountMergeWizard", () => {
       target: { value: GMAIL.email },
     })
     flush()
-    await submitAndConfirm(GMAIL.email)
+    await submitAndConfirm(GMAIL.displayName)
     await waitFor(() =>
       expect(screen.getByTestId("merge-step-done")).toBeInTheDocument()
     )
@@ -868,7 +870,7 @@ describe("AccountMergeWizard", () => {
       target: { value: GMAIL.email },
     })
     flush()
-    await submitAndConfirm(GMAIL.email)
+    await submitAndConfirm(GMAIL.displayName)
     await waitFor(() =>
       expect(screen.getByTestId("merge-step-done")).toBeInTheDocument()
     )
@@ -889,7 +891,7 @@ describe("AccountMergeWizard", () => {
       target: { value: GMAIL.email },
     })
     flush()
-    await submitAndConfirm(GMAIL.email)
+    await submitAndConfirm(GMAIL.displayName)
     const notice = await screen.findByTestId("merge-run-notice")
     expect(notice).toHaveTextContent("Connection interrupted")
     expect(notice).not.toHaveTextContent("You're offline")
@@ -913,7 +915,7 @@ describe("AccountMergeWizard", () => {
       target: { value: GMAIL.email },
     })
     flush()
-    await submitAndConfirm(GMAIL.email)
+    await submitAndConfirm(GMAIL.displayName)
     await waitFor(() =>
       expect(screen.getByTestId("merge-done-failed")).toBeInTheDocument()
     )

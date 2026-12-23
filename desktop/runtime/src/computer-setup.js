@@ -60,6 +60,11 @@ for (const [id, name] of [
   $(id).addEventListener("click", () => action(name));
 void action("prepare");
 
+// Re-check live when returning from macOS System Settings.
+window.addEventListener("focus", () => {
+  if (!busy) void action("status");
+});
+
 void window.computerSetup
   .action("icon")
   .then((icon) => {

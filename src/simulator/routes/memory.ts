@@ -25,7 +25,15 @@ import {
   simulatorUploadURL,
 } from "../mockUploads"
 import { SIMULATOR_USER_ID } from "../simulatorConfig"
+import {
+  simulatorBatchTranscript,
+  simulatorRealtimeToken,
+} from "../simulatorDictation"
 import { setLargeSpaceMemoryFeedback } from "../scenarios/largeSpace"
+import {
+  isPersonalityReadScenario,
+  startPersonalityReadJob,
+} from "../scenarios/personalityRead"
 import {
   editSimulatorSubject,
   findSimulatorMemory,
@@ -37,6 +45,18 @@ import {
   simulatorSubjectMemoryPreview,
 } from "./memoryFixtures"
 import { failure, noContent, reply, route, type SimulatorRoute } from "./router"
+import {
+  isNoveltySearchScenario,
+  NOVELTY_SEARCH_DESCRIPTION,
+  NOVELTY_SEARCH_OWNER,
+  NOVELTY_SEARCH_SLUG,
+  NOVELTY_SEARCH_TITLE,
+} from "../scenarios/noveltySearch"
+import {
+  isShareMemoryFriendScenario,
+  isShareMemoryScenario,
+  SHARE_MEMORY_OWNER,
+} from "../scenarios/shareMemory"
 
 /** Presigned URLs in the simulator never expire within a demo session. */
 const SIMULATOR_URL_EXPIRATION = "2026-12-31T23:59:59.000Z"
@@ -117,6 +137,10 @@ const subscribableGraphs = () => [
     firstName: "Ariadne",
     lastName: "Tester",
   },
+  // Sam can subscribe to the Space Maya shared with him.
+  ...(isShareMemoryFriendScenario() ? [SHARE_MEMORY_OWNER] : []),
+  // The public Novelty Search Space (scenarios/noveltySearch.ts).
+  ...(isNoveltySearchScenario() ? [NOVELTY_SEARCH_OWNER] : []),
 ]
 let subscriptionID = 81
 
@@ -146,7 +170,11 @@ function friendSharesFor(kg: string): FriendShare[] {
     shares = []
     // Main memory starts shared with one accepted friend, so "Specific
     // friends" has a row to show and "Make private" has something to revoke.
-    const jordan = kg === "" ? simulatorFriendDirectory[0] : undefined
+    // The share-memory demo starts private, with nothing shared.
+    const jordan =
+      kg === "" && !isShareMemoryScenario()
+        ? simulatorFriendDirectory[0]
+        : undefined
     if (jordan)
       shares.push({
         id: friendShareID,
@@ -359,12 +387,16 @@ export const memoryRoutes: SimulatorRoute[] = [
       ? { ...report, status: "ready" }
       : failure(404, "insight report not found")
   }),
-  route("POST", "/api/v4/users/:userId/personality/assessment", () => ({
-    success: true,
-    message: "Personality assessment started",
-    jobId: "sim-personality-job-1",
-    status: "processing",
-  })),
+  route("POST", "/api/v4/users/:userId/personality/assessment", () =>
+    isPersonalityReadScenario()
+      ? startPersonalityReadJob()
+      : {
+          success: true,
+          message: "Personality assessment started",
+          jobId: "sim-personality-job-1",
+          status: "processing",
+        }
+  ),
 
   // --- Graph subscriptions -----------------------------------------------------
   route("GET", "/api/v4/users/:userId/kg/subscribable", ({ query }) => {
@@ -408,6 +440,14 @@ export const memoryRoutes: SimulatorRoute[] = [
       graphEnabled: true,
       createdAt: simulatorTimestamp,
       updatedAt: simulatorTimestamp,
+    }
+    if (
+      isNoveltySearchScenario() &&
+      owner.username === NOVELTY_SEARCH_OWNER.username &&
+      textField(body.graphSlug) === NOVELTY_SEARCH_SLUG
+    ) {
+      subscription.graphTitle = NOVELTY_SEARCH_TITLE
+      subscription.graphDescription = NOVELTY_SEARCH_DESCRIPTION
     }
     simulatorKGSubscriptions.push(subscription)
     return reply(subscription, 201)
@@ -633,8 +673,19 @@ export const memoryRoutes: SimulatorRoute[] = [
     url: silentAudioURL(),
   })),
   route("POST", "/api/v4/users/:userID/transcribe", () => {
+    const scripted = simulatorBatchTranscript()
+    if (scripted !== null) return { text: scripted }
     const text = dictations[dictationCount % dictations.length]!
     dictationCount += 1
     return { text }
   }),
+  // Scripted voice capture (see simulatorDictation.ts); otherwise the
+  // composer falls back to batch transcription.
+  route(
+    "POST",
+    "/api/v4/users/:userID/transcribe/realtime-token",
+    () =>
+      simulatorRealtimeToken() ??
+      failure(503, "realtime dictation unavailable in simulator")
+  ),
 ]

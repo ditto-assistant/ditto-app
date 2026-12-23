@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep floating chat position consistent",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Cancel a drag when chat stops floating",
+          "description": "If the floating chat stops floating while you’re moving it, the drag now cancels and restores its previous position. Ditto won’t save the interrupted move."
+        }
+      ]
+    }
+  ]
+}

@@ -7,11 +7,11 @@ vi.mock("@/hooks/useHomeScreen", () => ({ requestBrowser: vi.fn() }))
 
 import { BrowserSessionCard } from "./BrowserSessionCard"
 
-const desktop = (id: string, title = "x.com") => ({
+const desktop = (id: string, title = "x.com", url = "https://x.com/login") => ({
   id,
   viewUrl: `/api/v5/browser/sessions/${id}/view/?ticket=t`,
   mode: "desktop" as const,
-  page: { title, url: "https://x.com/login" },
+  page: { title, url },
 })
 
 const cards = (root: HTMLElement) =>
@@ -75,5 +75,85 @@ describe("BrowserSessionCard: one card per live session (FB-112)", () => {
     flush()
     await waitFor(() => expect(visible(container)).toHaveLength(1))
     expect(visible(container)[0].textContent).toContain("first")
+  })
+
+  it("does not let a later about:blank card supersede a navigated card for the same session", async () => {
+    const { container } = render(() => (
+      <div class="messages-scroll-view">
+        <div data-turn="1">
+          <BrowserSessionCard
+            session={desktop(
+              "ditto-c-abc",
+              "X - The Everything App / X",
+              "https://x.com"
+            )}
+          />
+        </div>
+        <div data-turn="2">
+          <BrowserSessionCard
+            session={desktop("ditto-c-abc", "", "about:blank")}
+          />
+        </div>
+      </div>
+    ))
+    await waitFor(() => expect(visible(container)).toHaveLength(1))
+    expect(visible(container)[0].textContent).toContain(
+      "X - The Everything App / X"
+    )
+    expect(cards(container)[1].getAttribute("data-superseded")).toBe("true")
+  })
+
+  it("hides an earlier cold-start about:blank card once a later navigated card appears in the feed", async () => {
+    const { container } = render(() => (
+      <div class="messages-scroll-view">
+        <div data-turn="1">
+          <BrowserSessionCard
+            session={desktop("ditto-c-cold", "", "about:blank")}
+          />
+        </div>
+        <div data-turn="2">
+          <BrowserSessionCard
+            session={desktop(
+              "ditto-c-live",
+              "X - The Everything App / X",
+              "https://x.com"
+            )}
+          />
+        </div>
+      </div>
+    ))
+    await waitFor(() => expect(visible(container)).toHaveLength(1))
+    expect(visible(container)[0].textContent).toContain(
+      "X - The Everything App / X"
+    )
+    expect(cards(container)[0].getAttribute("data-superseded")).toBe("true")
+  })
+
+  it("re-reconciles when a mounted card updates reactively from about:blank to a real page", async () => {
+    const [second, setSecond] = createSignal(
+      desktop("ditto-c-live", "", "about:blank")
+    )
+    const { container } = render(() => (
+      <div class="messages-scroll-view">
+        <div data-turn="1">
+          <BrowserSessionCard
+            session={desktop("ditto-c-cold", "", "about:blank")}
+          />
+        </div>
+        <div data-turn="2">
+          <BrowserSessionCard session={second()} />
+        </div>
+      </div>
+    ))
+    await waitFor(() => expect(cards(container)).toHaveLength(2))
+    await Promise.resolve()
+    // Two distinct blank sessions before navigation: both are visible initially.
+    expect(visible(container)).toHaveLength(2)
+
+    setSecond(desktop("ditto-c-live", "X", "https://x.com"))
+    flush()
+    await waitFor(() => expect(visible(container)).toHaveLength(1))
+    expect(visible(container)[0].textContent).toContain("X")
+    expect(cards(container)[0].getAttribute("data-superseded")).toBe("true")
   })
 })

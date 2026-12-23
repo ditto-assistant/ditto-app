@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep the interface steady while you type",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Avoid unnecessary shell updates in the composer",
+          "description": "Typing in the message composer no longer triggers unnecessary restyling of the app shell, helping keep the interface responsive as you write."
+        }
+      ]
+    }
+  ]
+}

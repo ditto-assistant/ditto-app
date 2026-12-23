@@ -1789,8 +1789,12 @@ button.connector-attachment-state {
 }
 
 /* The reaction bar Telegram floats above the action list. Its own rounded
-   container, scrollable when a chat allows more reactions than fit, so a long
-   allowed set never widens the menu past the screen. */
+   container; the emoji list inside it scrolls when a chat allows more
+   reactions than fit, so a long allowed set never widens the menu past the
+   screen. "More" is a sibling of that list, not a member of it: the eight
+   quick reactions alone (352px of 44px targets) overflow every phone-width
+   menu, and a "More" at the end of the scroller sat past its clipped edge
+   where no tap could reach it (FB-132). */
 .connector-menu-reactions {
   display: flex;
   align-items: center;
@@ -1799,11 +1803,20 @@ button.connector-attachment-state {
   padding: 2px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--muted) 70%, transparent);
+  overflow: hidden;
+}
+
+.connector-menu-reactions-list {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
 }
 
-.connector-menu-reactions::-webkit-scrollbar {
+.connector-menu-reactions-list::-webkit-scrollbar {
   display: none;
 }
 
@@ -1970,6 +1983,27 @@ button.connector-attachment-state {
      tell the two apart — the case this is for is a real phone, iOS Safari
      above all. */
   touch-action: pan-y pinch-zoom;
+}
+
+/* Press and hold opens the message menu (Reply, reactions, Copy), timed by
+   the row itself. On a touch phone the hold must not also start a native text
+   selection or raise the iOS callout: on iPhone that took the touch away
+   (pointercancel) and the menu never opened (DITTO-4060). Copy lives in the
+   menu. Links, media and fields keep their own native long press. */
+@media (hover: none) and (pointer: coarse) {
+  .connector-message .connector-bubble {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  .connector-message
+    .connector-bubble
+    :is(a[href], img, video, input, textarea, [contenteditable="true"]) {
+    -webkit-touch-callout: default;
+    -webkit-user-select: text;
+    user-select: text;
+  }
 }
 
 /* ------------------------------------------------------------ swipe to reply

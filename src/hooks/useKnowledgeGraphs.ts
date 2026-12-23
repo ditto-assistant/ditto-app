@@ -36,12 +36,20 @@ export const knowledgeGraphSharesToMeQueryKey = [
   "knowledge-graph-shares-to-me",
 ] as const
 
+// The other person can share, subscribe or revoke while Settings is closed.
+// Refresh these lists on return even when the persisted cache is still fresh.
+const refreshSharedAccess = {
+  refetchOnMount: "always",
+  refetchOnWindowFocus: "always",
+} as const
+
 export function useKnowledgeGraphSharesToMe() {
   return useDittoQuery({
     queryKey: knowledgeGraphSharesToMeQueryKey,
     url: (userId) => `/api/v4/users/${userId}/kg/shared-with-me`,
     schema: KnowledgeGraphSharesToMeSchema,
     fallback: [],
+    ...refreshSharedAccess,
     staleTime: 60 * 1000,
   })
 }
@@ -104,6 +112,7 @@ export function useKnowledgeGraphSubscriptions() {
     queryKey: knowledgeGraphSubscriptionsQueryKey,
     url: (userId) => `/api/v4/users/${userId}/kg/subscriptions`,
     schema: KnowledgeGraphSubscriptionsSchema,
+    ...refreshSharedAccess,
     staleTime: 60 * 1000,
   })
 }
@@ -113,6 +122,7 @@ export function useKnowledgeGraphSubscribers(kg?: Accessor<string>) {
     queryKey: () => [...knowledgeGraphSubscribersQueryKey, kgKey(kg)],
     url: (userId) => `/api/v4/users/${userId}/kg/subscribers${kgSuffix(kg)}`,
     schema: KnowledgeGraphSubscribersSchema,
+    ...refreshSharedAccess,
     staleTime: 60 * 1000,
   })
 }

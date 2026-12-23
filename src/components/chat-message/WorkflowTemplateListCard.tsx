@@ -1,46 +1,14 @@
 import { queryData } from "@/lib/queryData"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
-import { z } from "zod"
-import {
-  TemplateEnhancementSchema,
-  TemplateRequirementSchema,
-  type WorkflowTemplateOffer,
-} from "@/api/workflowTemplates"
+import { type WorkflowTemplateOffer } from "@/api/workflowTemplates"
 import { Button } from "@/components/ui/button"
 import { ChevronRight, Loader2, Sparkles } from "@/components/shell/AppIcons"
 import { ConnectAppButton } from "@/components/workflows/ConnectAppButton"
 import { useWorkflowTemplates } from "@/hooks/useWorkflowTemplates"
 import { Plural, T } from "@/i18n"
-import {
-  RecipeApprovalCard,
-  type RecipeApprovalProposal,
-} from "./RecipeApprovalCard"
-
-/**
- * WorkflowTemplateListSchema mirrors the backend list_workflow_templates result
- * (pkg/api/v2/chatv2-workflow-templates.go): a short list of starter
- * workflows, each marked ready or with the apps it still needs.
- */
-export const WorkflowTemplateListSchema = z.object({
-  kind: z.literal("workflow_template_list"),
-  query: z.string().nullish(),
-  templates: z.array(
-    z.object({
-      id: z.string(),
-      label: z.string(),
-      description: z.string(),
-      category: z.string(),
-      apps: z.array(z.string()).nullish(),
-      steps: z.number().default(0),
-      schedule: z.string().nullish(),
-      ready: z.boolean(),
-      missing: z.array(TemplateRequirementSchema).nullish(),
-      enhancements: z.array(TemplateEnhancementSchema).nullish(),
-    })
-  ),
-  total: z.number().default(0),
-})
-export type WorkflowTemplateList = z.infer<typeof WorkflowTemplateListSchema>
+import { RecipeApprovalCard } from "./RecipeApprovalCard"
+import { type RecipeApprovalProposal } from "./recipeApprovalCardProtocol"
+import { type WorkflowTemplateList } from "./workflowTemplateListCardProtocol"
 
 const browserTimezone = () => {
   try {

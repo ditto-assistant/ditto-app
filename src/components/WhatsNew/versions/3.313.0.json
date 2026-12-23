@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Follow feedback updates",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open a feedback report from its notification",
+          "description": "Feedback status notifications have their own icon, and you can turn them on or off in notification settings. Open Feedback settings from a notification to go directly to the report."
+        }
+      ]
+    }
+  ]
+}

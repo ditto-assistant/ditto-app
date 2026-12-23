@@ -7,6 +7,7 @@ import {
 } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import type { ChatAgent } from "@/api/chatAgents"
 import {
   type MentionOption,
   RepoMentionPopover,
@@ -56,6 +57,59 @@ const repo: MentionOption = {
 afterEach(() => cleanup())
 
 describe("RepoMentionPopover", () => {
+  it("reserves space when apps arrive before the agent catalog", async () => {
+    const [pending, setPending] = createSignal(true)
+    render(() => (
+      <RepoMentionPopover
+        items={[app]}
+        isLoading={false}
+        agentCatalogPending={pending()}
+        visible
+        selectedIndex={0}
+        onSelect={vi.fn()}
+      />
+    ))
+    const panel = screen.getByRole("listbox").parentElement!
+    expect(panel.style.height).toBe("320px")
+    setPending(false)
+    await waitFor(() => expect(panel.style.height).toBe(""))
+  })
+
+  it("keeps agent targets stable as the catalog replaces local results", async () => {
+    const local: MentionOption = {
+      key: "agent:search",
+      kind: "agent",
+      label: "Search",
+      detail: "Agent",
+      token: "@Search",
+    }
+    const [items, setItems] = createSignal([local])
+    const [query, setQuery] = createSignal("")
+    const onSelect = vi.fn()
+    render(() => (
+      <RepoMentionPopover
+        items={items()}
+        isLoading
+        visible
+        selectedIndex={0}
+        query={query()}
+        onSelect={onSelect}
+      />
+    ))
+    const panel = screen.getByRole("listbox").parentElement!
+    const row = screen.getByRole("option")
+    expect(panel.style.height).toBe("320px")
+    const refreshed = { ...local, label: "Search team", token: "@Search-team" }
+    setItems([refreshed, app])
+    await waitFor(() =>
+      expect(screen.getByRole("option", { name: /Search team/ })).toBe(row)
+    )
+    fireEvent.mouseDown(row)
+    expect(onSelect).toHaveBeenCalledWith(refreshed)
+    setQuery("sea")
+    await waitFor(() => expect(panel.style.height).toBe(""))
+  })
+
   it("scrolls an offscreen keyboard selection inside the picker", async () => {
     const [selected, setSelected] = createSignal(0)
     render(() => (
@@ -266,6 +320,60 @@ describe("RepoMentionPopover", () => {
     expect(onSelect).toHaveBeenCalledWith(workflow)
   })
 
+  it.each(["popover", "sheet"] as const)(
+    "tells an empty skill catalog from a search with no matches in the %s",
+    async (mode) => {
+      const [query, setQuery] = createSignal("")
+      render(() => (
+        <RepoMentionPopover
+          items={[]}
+          isLoading={false}
+          skillMode
+          visible
+          selectedIndex={0}
+          onSelect={vi.fn()}
+          mode={mode}
+          query={query()}
+        />
+      ))
+      const listbox = screen.getByRole("listbox", {
+        name: "Skills and workflows",
+      })
+      expect(listbox).toHaveTextContent("No skills or workflows ready to use")
+      expect(listbox).toHaveTextContent(
+        "Add or turn them on in Settings › Skills or Settings › Workflows."
+      )
+      expect(listbox).not.toHaveTextContent("No matching")
+
+      setQuery("zzz")
+      await waitFor(() =>
+        expect(listbox).toHaveTextContent("No matching skills or workflows")
+      )
+      expect(listbox).not.toHaveTextContent("ready to use")
+    }
+  )
+
+  it("does not call the skill catalog empty when it failed to load", () => {
+    render(() => (
+      <RepoMentionPopover
+        items={[]}
+        isLoading={false}
+        skillMode
+        filesError
+        visible
+        selectedIndex={0}
+        onSelect={vi.fn()}
+        query=""
+      />
+    ))
+    const listbox = screen.getByRole("listbox")
+    expect(listbox).toHaveTextContent(
+      "Some skills or workflows could not be loaded."
+    )
+    expect(listbox).not.toHaveTextContent("ready to use")
+    expect(listbox).not.toHaveTextContent("No matching")
+  })
+
   it("keeps option rows out of the tab order", () => {
     render(() => (
       <RepoMentionPopover
@@ -408,6 +516,222 @@ describe("RepoMentionPopover", () => {
     } finally {
       stop()
       header.remove()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it.each(["popover", "sheet"] as const)(
+    "renders live AgentAvatar for agents with avatar data and falls back to the generic robot icon without it (%s)",
+    (mode) => {
+      const searchAgent: ChatAgent = {
+        id: "agent-search",
+        kind: "chat",
+        name: "Search",
+        mainThreadId: "agent-search",
+        kgId: "",
+        status: "active",
+        pinned: false,
+        threadCount: 1,
+        lastActivityAt: null,
+        metadata: {
+          avatar: { color: "violet", shape: "ears" },
+        },
+        connections: [],
+      }
+      const withAvatar: MentionOption = {
+        key: "agent:agent-search",
+        kind: "agent",
+        label: "Search",
+        detail: "Ditto agent",
+        token: "@agent:search--agent-search",
+        agent: searchAgent,
+        contextMention: {
+          type: "agent",
+          id: "agent-search",
+          token: "@agent:search--agent-search",
+        },
+      }
+      const withoutAvatar: MentionOption = {
+        key: "agent:agent-fallback",
+        kind: "agent",
+        label: "alpha research",
+        detail: "Ditto agent",
+        token: "@agent:alpha-research--agent-fallback",
+        contextMention: {
+          type: "agent",
+          id: "agent-fallback",
+          token: "@agent:alpha-research--agent-fallback",
+        },
+      }
+
+      render(() => (
+        <RepoMentionPopover
+          items={[withAvatar, withoutAvatar]}
+          isLoading={false}
+          visible
+          selectedIndex={0}
+          onSelect={vi.fn()}
+          mode={mode}
+        />
+      ))
+
+      const searchOption = screen.getByRole("option", { name: /Search/ })
+      const agentAvatar = searchOption.querySelector(".agent-avatar")
+      const pixelAvatar = searchOption.querySelector(".pixel-avatar")
+      expect(agentAvatar).not.toBeNull()
+      expect(pixelAvatar).not.toBeNull()
+      expect(pixelAvatar?.getAttribute("data-pixel-color")).toBe("violet")
+      expect(pixelAvatar?.getAttribute("data-pixel-shape")).toBe("ears")
+      expect(searchOption.querySelector("svg.lucide-bot")).toBeNull()
+
+      const fallbackOption = screen.getByRole("option", {
+        name: /alpha research/,
+      })
+      expect(fallbackOption.querySelector(".agent-avatar")).toBeNull()
+      expect(fallbackOption.querySelector(".pixel-avatar")).toBeNull()
+      expect(fallbackOption.querySelector("svg.lucide-bot")).not.toBeNull()
+    }
+  )
+
+  it("waits for initial row layout before measuring the mention panel", async () => {
+    let notify: (() => void) | undefined
+    const observe = vi.fn()
+    const disconnect = vi.fn()
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          notify = callback
+        }
+        observe = observe
+        disconnect = disconnect
+      }
+    )
+    const row = document.createElement("div")
+    row.className = "composer-message-box-row relative"
+    document.body.append(row)
+    const measure = vi
+      .spyOn(row, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(100, 600, 500, 40))
+    try {
+      const view = render(
+        () => (
+          <RepoMentionPopover
+            items={[app]}
+            visible
+            isLoading={false}
+            selectedIndex={0}
+            onSelect={vi.fn()}
+          />
+        ),
+        { container: row }
+      )
+      await waitFor(() => expect(observe).toHaveBeenCalledWith(row))
+      expect(measure).not.toHaveBeenCalled()
+      notify?.()
+      await waitFor(() => expect(measure).toHaveBeenCalled())
+      view.unmount()
+      expect(disconnect).toHaveBeenCalled()
+    } finally {
+      row.remove()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("positions the desktop popover above the composer without overlapping input text or Tab/Esc hint chips", async () => {
+    vi.stubGlobal("innerWidth", 1280)
+    vi.stubGlobal("innerHeight", 800)
+    const composer = document.createElement("div")
+    composer.className = "composer-form-body"
+    const row = document.createElement("div")
+    row.className = "composer-message-box-row relative"
+    const editor = document.createElement("div")
+    editor.setAttribute("data-testid", "chat-composer-textarea")
+    const tabChip = document.createElement("kbd")
+    tabChip.setAttribute("data-testid", "prompt-suggestion-key")
+    tabChip.textContent = "Tab"
+    const escChip = document.createElement("kbd")
+    escChip.setAttribute("data-testid", "prompt-suggestion-dismiss-key")
+    escChip.textContent = "Esc"
+    row.append(editor, tabChip, escChip)
+    composer.append(row)
+    document.body.append(composer)
+
+    composer.getBoundingClientRect = () => new DOMRect(120, 620, 640, 96)
+    row.getBoundingClientRect = () => new DOMRect(164, 660, 520, 44)
+    editor.getBoundingClientRect = () => new DOMRect(164, 660, 520, 44)
+    tabChip.getBoundingClientRect = () => new DOMRect(300, 668, 34, 18)
+    escChip.getBoundingClientRect = () => new DOMRect(340, 668, 32, 18)
+
+    try {
+      render(
+        () => (
+          <RepoMentionPopover
+            items={[app, server, repo]}
+            isLoading={false}
+            visible
+            selectedIndex={0}
+            onSelect={vi.fn()}
+          />
+        ),
+        { container: row }
+      )
+
+      const popover = row.querySelector<HTMLElement>(
+        "[data-repo-mention-popover]"
+      )!
+      await waitFor(() => expect(popover.style.width).toBe("640px"))
+      expect(popover).toHaveAttribute("data-popover-placement", "above")
+      expect(popover.style.left).toBe("-44px")
+      expect(popover.style.bottom).toBe("92px")
+      expect(popover.style.maxHeight).toBe("320px")
+    } finally {
+      composer.remove()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("flips the desktop popover below the composer when space above is too small", async () => {
+    vi.stubGlobal("innerWidth", 1280)
+    vi.stubGlobal("innerHeight", 800)
+    const composer = document.createElement("div")
+    composer.className = "composer-form-body"
+    const row = document.createElement("div")
+    row.className = "composer-message-box-row relative"
+    const editor = document.createElement("div")
+    editor.setAttribute("data-testid", "chat-composer-textarea")
+    row.append(editor)
+    composer.append(row)
+    document.body.append(composer)
+
+    composer.getBoundingClientRect = () => new DOMRect(120, 72, 640, 88)
+    row.getBoundingClientRect = () => new DOMRect(132, 84, 616, 44)
+    editor.getBoundingClientRect = () => new DOMRect(132, 84, 616, 44)
+
+    try {
+      render(
+        () => (
+          <RepoMentionPopover
+            items={[app, repo]}
+            isLoading={false}
+            visible
+            selectedIndex={0}
+            onSelect={vi.fn()}
+          />
+        ),
+        { container: row }
+      )
+
+      const popover = row.querySelector<HTMLElement>(
+        "[data-repo-mention-popover]"
+      )!
+      await waitFor(() =>
+        expect(popover).toHaveAttribute("data-popover-placement", "below")
+      )
+      expect(popover.style.top).toBe("84px")
+      expect(popover.style.bottom).toBe("auto")
+    } finally {
+      composer.remove()
       vi.unstubAllGlobals()
     }
   })

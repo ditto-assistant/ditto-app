@@ -266,3 +266,18 @@ it("does not move draft focus when a tile status changes", async () => {
   await Promise.resolve()
   expect(draft).toHaveFocus()
 })
+
+it.each(["gmail", "googlecalendar"])(
+  "opens %s OAuth immediately without requesting a scan",
+  (slug) => {
+    render(() => (
+      <ChatComposioConnectButton slug={slug} name={slug} reply={false} />
+    ))
+    fireEvent.click(screen.getByRole("button", { name: "Connect " + slug }))
+    expect(mocks.open).toHaveBeenCalledTimes(1)
+    expect(mocks.mutate).toHaveBeenCalledWith({
+      slug,
+      replyTarget: { threadId: "main", kgID: "" },
+    })
+  }
+)

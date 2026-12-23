@@ -32,6 +32,7 @@ export default function MobileAgentMenu(props: {
   return (
     <DropdownMenu
       placement="bottom-end"
+      gutter={6}
       onOpenChange={(open) => {
         if (open) props.onOpen?.()
       }}
@@ -53,7 +54,7 @@ export default function MobileAgentMenu(props: {
         </Show>
       </DropdownMenuTrigger>
       <DropdownMenuContent
-        class="w-60"
+        class="floating-menu portal-scope mobile-agent-menu-content w-60"
         onCloseAutoFocus={(event) => {
           const next = action
           action = undefined

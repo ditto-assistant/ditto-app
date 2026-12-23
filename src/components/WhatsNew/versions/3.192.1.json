@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A more comfortable artifact workspace",
+      "features": [
+        {
+          "type": "improved",
+          "title": "View and edit files with more room",
+          "description": "The Main Chat artifact viewer has a clearer layout, improved fullscreen controls, and more reliable keyboard and focus behavior. Move between files and the surrounding workspace without losing your place."
+        }
+      ]
+    }
+  ]
+}

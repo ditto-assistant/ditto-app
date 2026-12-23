@@ -3,6 +3,7 @@
  * COMPOSER_BEFORE_URL optionally captures the unchanged app for comparison.
  */
 import { chromium } from "playwright"
+import { readComposerValue } from "./composerLocator"
 import { mkdir } from "node:fs/promises"
 import { resolve } from "node:path"
 
@@ -127,25 +128,30 @@ try {
       const modelMenuItem = page.getByTestId("composer-attach-model-item")
       await modelMenuItem.waitFor({ state: "visible" })
       await modelMenuItem.tap()
+      // The model item opens the full picker directly on a phone.
       await page
-        .locator('#v2-composer-model-drawer[data-active="true"]')
+        .locator('#v2-composer-model-picker[data-active="true"]')
         .waitFor({ state: "visible" })
       await page.keyboard.press("Escape")
-      if ((await field.inputValue()) !== "Help me plan today")
-        throw Error("Model drawer lost the draft")
+      if ((await readComposerValue(field)) !== "Help me plan today")
+        throw Error("Model picker lost the draft")
       await plus.tap()
       await recall.waitFor({ state: "visible" })
       await page.keyboard.press("Escape")
+      // Closing the picker hands focus back to the draft, and + opens over
+      // the draft without taking the keyboard, so Escape leaves the person
+      // typing where they were.
+      await recall.waitFor({ state: "hidden" })
       await page.waitForFunction(
         () =>
           document.activeElement ===
-          document.querySelector('[data-testid="composer-attach"]')
+          document.querySelector('[data-testid="chat-composer-textarea"]')
       )
       await field.fill("First line\nSecond line\nThird line")
       await page.waitForFunction(
         (initial) =>
           document
-            .querySelector('textarea[data-testid="chat-composer-textarea"]')!
+            .querySelector('[data-testid="chat-composer-textarea"]')!
             .getBoundingClientRect().height > initial,
         textareaHeight
       )

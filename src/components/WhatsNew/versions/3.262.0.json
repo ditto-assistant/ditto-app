@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Create videos with Video Studio",
+      "features": [
+        {
+          "type": "new",
+          "title": "Work with video projects from your desktop",
+          "description": "When Video Studio is available, its video tools can work with a project on your Mac: prepare scenes, control and record a simulator, render narration, build a cut, and review its output."
+        }
+      ]
+    }
+  ]
+}

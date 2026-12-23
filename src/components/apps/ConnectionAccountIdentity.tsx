@@ -39,6 +39,7 @@ export default function ConnectionAccountIdentity(props: {
   fallbackLabel: string
   /** Marks the account app actions use when they do not name one. */
   isDefault?: boolean
+  statusOverride?: string
   children?: JSX.Element
 }) {
   const t = useT()
@@ -55,6 +56,7 @@ export default function ConnectionAccountIdentity(props: {
   const active = () =>
     props.connection.status === "ACTIVE" && !props.connection.needsReconnect
   const statusLabel = () => {
+    if (props.statusOverride) return props.statusOverride
     if (props.connection.needsReconnect) return t(msg("Reconnect required"))
     switch (props.connection.status) {
       case "ACTIVE":

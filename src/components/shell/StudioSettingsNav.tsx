@@ -30,17 +30,19 @@ interface StudioSettingsNavProps {
  */
 export default function StudioSettingsNav(props: StudioSettingsNavProps) {
   const t = useT()
+  const items = createMemo(() => props.items)
   const groups = createMemo(() =>
     SETTINGS_SECTION_ORDER.filter((section) =>
-      props.items.some((item) => item.section === section)
+      items().some((item) => item.section === section)
     )
   )
   // The list holds pages; any tab of a page selects that page's entry.
-  const activeId = () =>
-    settingsPageIdForTab(props.activeTab, props.items) ?? props.activeTab
+  const activeId = createMemo(
+    () => settingsPageIdForTab(props.activeTab, items()) ?? props.activeTab
+  )
   const orderedItems = createMemo(() =>
     groups().flatMap((section) =>
-      props.items.filter((item) => item.section === section)
+      items().filter((item) => item.section === section)
     )
   )
   const selectWithKeyboard = (event: KeyboardEvent) => {
@@ -73,7 +75,7 @@ export default function StudioSettingsNav(props: StudioSettingsNavProps) {
     )
   }
   const SectionLink = (linkProps: { id: SettingsSurfaceTab }) => {
-    const item = () => props.items.find((entry) => entry.id === linkProps.id)
+    const item = () => items().find((entry) => entry.id === linkProps.id)
     const label = () => t(item()?.label ?? "")
     // Folded to icons, a section is named by a tooltip to its right, as the
     // rail's agents are. Spelled out, the row names itself: no tooltip.
@@ -131,7 +133,7 @@ export default function StudioSettingsNav(props: StudioSettingsNavProps) {
               {t(settingsSectionLabel(section))}
             </span>
             <For
-              each={props.items
+              each={items()
                 .filter((item) => item.section === section)
                 .map((item) => item.id)}
             >

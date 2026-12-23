@@ -6,7 +6,21 @@ import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import { setTestFlags } from "@/test/featureFlags"
 
 const mocks = vi.hoisted(() => ({
+  openTodoBoard: vi.fn(),
+  activeAlias: "main",
+  activeGraphState: { status: "main", label: "Personal Space" } as {
+    status: "main" | "resolved" | "loading" | "missing"
+    label: string
+  },
   activeWorkspace: vi.fn(),
+  companiesPending: false,
+  companies: [] as Array<{
+    id: string
+    name: string
+    slug: string
+    kind: string
+    role: string
+  }>,
   createSpaceMutate: vi.fn(),
   createSpacePending: false,
   error: vi.fn(),
@@ -45,19 +59,57 @@ vi.mock("@/hooks/useAppStore", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useCompanies", () => ({
+  useCompanies: () => ({
+    get isPending() {
+      return mocks.companiesPending
+    },
+    get status() {
+      return mocks.companiesPending ? "pending" : "success"
+    },
+    fetchStatus: "idle",
+    get dataUpdatedAt() {
+      return mocks.companiesPending ? 0 : 1
+    },
+    get data() {
+      return mocks.companiesPending ? undefined : { companies: mocks.companies }
+    },
+  }),
+}))
+
 vi.mock("@/hooks/useHomeScreen", () => ({
   requestSettings: mocks.requestSettings,
 }))
 
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({ openTodoBoard: mocks.openTodoBoard }),
+}))
+
 vi.mock("@/hooks/activeGraphParam", () => ({
-  activeGraphAlias: () => "main",
+  activeGraphAlias: () => mocks.activeAlias,
   graphAliasMatches: (candidate: string, requested: string) =>
     candidate === requested,
   setActiveGraphAlias: mocks.setActiveGraphAlias,
 }))
 
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => () => mocks.activeGraphState,
+}))
+
 vi.mock("@/lib/analytics", () => ({
   track: mocks.track,
+}))
+
+const copy = vi.hoisted(() => ({
+  text: vi.fn(),
+  success: vi.fn(),
+  error: vi.fn(),
+}))
+vi.mock("@/lib/clipboard", () => ({
+  copyTextToClipboard: copy.text,
+}))
+vi.mock("@/lib/toast", () => ({
+  toast: { success: copy.success, error: copy.error },
 }))
 
 import WorkspaceStrip from "./WorkspaceStrip"
@@ -144,6 +196,10 @@ describe("WorkspaceStrip", () => {
   beforeEach(() => {
     vi.useFakeTimers()
     setTestFlags({})
+    mocks.activeAlias = "main"
+    mocks.activeGraphState = { status: "main", label: "Personal Space" }
+    mocks.companiesPending = false
+    mocks.companies = []
     mocks.createSpacePending = false
     mocks.createSpaceMutate.mockReset()
     mocks.requestSettings.mockReset()
@@ -181,6 +237,22 @@ describe("WorkspaceStrip", () => {
     expect(
       screen.queryByRole("button", { name: "Work" })
     ).not.toBeInTheDocument()
+  })
+
+  it("closes from the sheet header's close button", () => {
+    render(() => <WorkspaceStrip />)
+    openMenu()
+
+    const menu = screen.getByRole("menu")
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Close" }))
+    flush()
+    vi.runAllTimers()
+    flush()
+
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: /^Memory: Personal Space/ })
+    ).toHaveAttribute("aria-expanded", "false")
   })
 
   it("groups personal and shared memories in the dropdown", () => {
@@ -279,19 +351,28 @@ describe("WorkspaceStrip", () => {
     ).toBeVisible()
   })
 
-  it("opens the dropdown with loading feedback while the directory loads", () => {
+  it("paints Personal Space immediately while the directory loads, and shows loading feedback for non-main spaces and inside the menu", () => {
+    mocks.activeAlias = "main"
     mocks.isPending.mockReturnValue(true)
     mocks.activeWorkspace.mockReturnValue(undefined)
     mocks.workspaces.mockReturnValue([])
-    render(() => <WorkspaceStrip />)
+    const { unmount } = render(() => <WorkspaceStrip />)
 
     expect(
-      screen.getByRole("button", { name: /^Memory: Loading memory/ })
+      screen.getByRole("button", { name: /^Memory: Personal Space/ })
     ).toBeVisible()
     openMenu()
     expect(
       within(screen.getByRole("menu")).getByRole("status")
     ).toHaveTextContent("Loading memories")
+    unmount()
+
+    mocks.activeAlias = "acme-ops"
+    render(() => <WorkspaceStrip />)
+    expect(
+      screen.getByRole("button", { name: /^Memory: Loading memory/ })
+    ).toBeVisible()
+    mocks.activeAlias = "main"
   })
 
   it("keeps the open menu and trigger mounted as pending memories arrive", () => {
@@ -335,6 +416,28 @@ describe("WorkspaceStrip", () => {
     flush()
     expect(mocks.refetch).toHaveBeenCalledTimes(1)
     expect(menu.getByRole("menuitem", { name: "Retrying…" })).toBeDisabled()
+  })
+
+  it("names a link to a Space the viewer can't open Unavailable, not its raw alias", () => {
+    mocks.activeAlias = "nope-graph"
+    mocks.activeGraphState = { status: "missing", label: "Unavailable Space" }
+    mocks.activeWorkspace.mockReturnValue(undefined)
+    render(() => <WorkspaceStrip />)
+    const trigger = document.querySelector(".workspace-trigger-label")
+    expect(trigger).toHaveTextContent("Unavailable Space")
+    expect(trigger).not.toHaveTextContent("nope-graph")
+  })
+
+  it("keeps the raw alias on the trigger when the directory request failed", () => {
+    mocks.activeAlias = "acme-ops"
+    mocks.activeGraphState = { status: "missing", label: "Unavailable Space" }
+    mocks.activeWorkspace.mockReturnValue(undefined)
+    mocks.workspaces.mockReturnValue([])
+    mocks.error.mockReturnValue(new Error("request failed"))
+    render(() => <WorkspaceStrip />)
+    expect(
+      document.querySelector(".workspace-trigger-label")
+    ).toHaveTextContent("acme-ops")
   })
 
   it("distinguishes a successful empty response from loading", () => {
@@ -420,17 +523,17 @@ describe("WorkspaceStrip", () => {
     expect(container.querySelector(".workspace-trigger-caret")).toBeNull()
   })
 
-  it("hides New Space when dedicated_graphs is disabled", () => {
+  it("offers New Space with no feature flags (dedicated_graphs is retired)", () => {
     render(() => <WorkspaceStrip compact />)
     openMenu()
 
     const menu = within(screen.getByRole("menu"))
-    expect(menu.queryByRole("menuitem", { name: "New Space" })).toBeNull()
+    expect(menu.getByRole("menuitem", { name: "New Space" })).toBeVisible()
     expect(menu.queryByRole("menuitem", { name: "From a template" })).toBeNull()
   })
 
   it("creates a Space from the menu, switches into it, and notifies onNavigate", async () => {
-    setTestFlags({ dedicated_graphs: true })
+    setTestFlags({})
     mocks.createSpaceMutate.mockResolvedValue({
       appID: "space-eng",
       name: "Engineering",
@@ -447,7 +550,7 @@ describe("WorkspaceStrip", () => {
 
     selectMenuItem(newSpaceItem)
 
-    const dialog = screen.getByRole("dialog", { name: "New Space" })
+    const dialog = await screen.findByRole("dialog", { name: "New Space" })
     const input = within(dialog).getByLabelText("New Space name")
     const submit = within(dialog).getByRole("button", { name: "Create Space" })
     expect(submit).toBeDisabled()
@@ -472,7 +575,7 @@ describe("WorkspaceStrip", () => {
   })
 
   it("keeps the New Space dialog open when creation fails", async () => {
-    setTestFlags({ dedicated_graphs: true })
+    setTestFlags({})
     mocks.createSpaceMutate.mockRejectedValue(new Error("limit reached"))
     render(() => <WorkspaceStrip compact />)
     openMenu()
@@ -483,7 +586,7 @@ describe("WorkspaceStrip", () => {
     )
     selectMenuItem(newSpaceItem)
 
-    const dialog = screen.getByRole("dialog", { name: "New Space" })
+    const dialog = await screen.findByRole("dialog", { name: "New Space" })
     const input = within(dialog).getByLabelText("New Space name")
     fireEvent.input(input, { target: { value: "Research" } })
     flush()
@@ -499,8 +602,42 @@ describe("WorkspaceStrip", () => {
     expect(input).toHaveValue("Research")
   })
 
+  it("offers the Space board independently of extraction", () => {
+    setTestFlags({ todo_boards: true, todo_extraction: false })
+    render(() => <WorkspaceStrip />)
+    openMenu()
+    expect(
+      within(screen.getByRole("menu")).getByRole("menuitem", {
+        name: "Open to-dos",
+      })
+    ).toBeVisible()
+  })
+  it("opens the board in the app through the surface coordinator", () => {
+    setTestFlags({ todo_boards: true })
+    const onNavigate = vi.fn()
+    render(() => <WorkspaceStrip compact onNavigate={onNavigate} />)
+    openMenu()
+    const item = within(screen.getByRole("menu")).getByRole("menuitem", {
+      name: "Open to-dos",
+    })
+    item.focus()
+    fireEvent.keyDown(item, { key: "Enter" })
+    flush()
+    expect(mocks.openTodoBoard).toHaveBeenCalledOnce()
+    expect(onNavigate).toHaveBeenCalledOnce()
+  })
+  it("honors a board denial even when extraction is enabled", () => {
+    setTestFlags({ todo_boards: false, todo_extraction: true })
+    render(() => <WorkspaceStrip />)
+    openMenu()
+    expect(
+      within(screen.getByRole("menu")).queryByRole("menuitem", {
+        name: "Open to-dos",
+      })
+    ).toBeNull()
+  })
   it("offers From a template when space_templates is enabled", () => {
-    setTestFlags({ dedicated_graphs: true, space_templates: true })
+    setTestFlags({ space_templates: true })
     const onNavigate = vi.fn()
     render(() => <WorkspaceStrip compact onNavigate={onNavigate} />)
     openMenu()
@@ -518,7 +655,7 @@ describe("WorkspaceStrip", () => {
   })
 
   it("prefers the refreshed access list alias over raw appID when switching into a created Space", async () => {
-    setTestFlags({ dedicated_graphs: true })
+    setTestFlags({})
     const createdGraph = graph({
       alias: "maya/launch-qa",
       kgID: "app_space-qa_user",
@@ -541,7 +678,7 @@ describe("WorkspaceStrip", () => {
       })
     )
 
-    const dialog = screen.getByRole("dialog", { name: "New Space" })
+    const dialog = await screen.findByRole("dialog", { name: "New Space" })
     fireEvent.input(within(dialog).getByLabelText("New Space name"), {
       target: { value: "Launch QA" },
     })
@@ -555,10 +692,216 @@ describe("WorkspaceStrip", () => {
     expect(mocks.setActiveGraphAlias).toHaveBeenCalledWith("maya/launch-qa")
   })
 
+  it("uses appID rather than bare slug when a personal Space is not yet in the refreshed list", async () => {
+    setTestFlags({})
+    mocks.createSpaceMutate.mockResolvedValue({
+      appID: "legal-a1b2c3",
+      slug: "legal",
+      name: "Legal",
+    })
+    render(() => <WorkspaceStrip compact />)
+    openMenu()
+
+    selectMenuItem(
+      within(screen.getByRole("menu")).getByRole("menuitem", {
+        name: "New Space",
+      })
+    )
+
+    const dialog = await screen.findByRole("dialog", { name: "New Space" })
+    fireEvent.input(within(dialog).getByLabelText("New Space name"), {
+      target: { value: "Legal" },
+    })
+    flush()
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Create Space" })
+    )
+    await Promise.resolve()
+    flush()
+
+    expect(mocks.setActiveGraphAlias).toHaveBeenCalledWith("legal-a1b2c3")
+  })
+
+  it.each(["owner", "admin"] as const)(
+    "restricts owner-only Space creation for an organization %s",
+    async (role) => {
+      mocks.companies = [
+        { id: "company-1", name: "Acme", slug: "acme", kind: "company", role },
+      ]
+      mocks.createSpaceMutate.mockResolvedValue({
+        appID: "legal-1",
+        slug: "legal",
+        alias: "acme/legal",
+        name: "Legal",
+      })
+      render(() => <WorkspaceStrip compact />)
+      openMenu()
+      selectMenuItem(
+        within(screen.getByRole("menu")).getByRole("menuitem", {
+          name: "New Space",
+        })
+      )
+      const dialog = within(
+        await screen.findByRole("dialog", { name: "New Space" })
+      )
+      fireEvent.input(dialog.getByLabelText("New Space name"), {
+        target: { value: "Legal" },
+      })
+      fireEvent.change(dialog.getByTestId("create-space-location"), {
+        target: { value: "company:company-1" },
+      })
+      flush()
+      const restriction = dialog.queryByRole("checkbox", {
+        name: /Organization owners only/,
+      })
+      if (role === "admin") {
+        expect(restriction).toBeNull()
+        return
+      }
+      expect(restriction).not.toBeChecked()
+      fireEvent.click(restriction!)
+      flush()
+      expect(restriction).toBeChecked()
+      fireEvent.click(dialog.getByRole("button", { name: "Create Space" }))
+      await Promise.resolve()
+      flush()
+      expect(mocks.createSpaceMutate).toHaveBeenCalledWith({
+        name: "Legal",
+        companyId: "company-1",
+        ownersOnly: true,
+      })
+    }
+  )
+
+  it("lets the user pick an Organization or Subspace location and description when creating a Space", async () => {
+    setTestFlags({})
+    mocks.companies = [
+      {
+        id: "company-1",
+        name: "Acme",
+        slug: "acme",
+        kind: "company",
+        role: "owner",
+      },
+    ]
+    const sharedWritable = graph({
+      alias: "friend-space-1",
+      kgID: "app_friend_other",
+      isMain: false,
+      name: "Friend Shared",
+      owned: false,
+      canWrite: true,
+      mode: "shared",
+      role: "editor",
+    })
+    const guestCompanySpace = graph({
+      alias: "otherorg/guest-space",
+      kgID: "app_otherorg_guest",
+      isMain: false,
+      companyID: "company-other",
+      companyName: "OtherOrg",
+      name: "Guest Space",
+      owned: false,
+      canWrite: true,
+      mode: "company",
+      role: "editor",
+    })
+    mocks.workspaces.mockReturnValue([
+      personal,
+      company,
+      nested,
+      readOnly,
+      sharedWritable,
+      guestCompanySpace,
+    ])
+    mocks.createSpaceMutate.mockResolvedValue({
+      appID: "legal-sub-1",
+      slug: "legal",
+      alias: "acme/ditto/subnet/legal",
+      name: "Legal",
+    })
+    render(() => <WorkspaceStrip compact />)
+    openMenu()
+
+    selectMenuItem(
+      within(screen.getByRole("menu")).getByRole("menuitem", {
+        name: "New Space",
+      })
+    )
+
+    const dialog = await screen.findByRole("dialog", { name: "New Space" })
+    fireEvent.input(within(dialog).getByLabelText("New Space name"), {
+      target: { value: "Legal" },
+    })
+    const locationSelect = within(dialog).getByTestId(
+      "create-space-location"
+    ) as HTMLSelectElement
+    // Offers Personal, managed Organization, and writable nested Subspace,
+    // while excluding mode="shared" and external-guest company Spaces.
+    const optionValues = Array.from(locationSelect.options).map((o) => o.value)
+    expect(optionValues).toContain("personal")
+    expect(optionValues).toContain("company:company-1")
+    expect(optionValues).toContain("parent:acme/ditto/subnet")
+    expect(optionValues).not.toContain("parent:friend-space-1")
+    expect(optionValues).not.toContain("parent:otherorg/guest-space")
+    expect(optionValues).not.toContain("company:company-other")
+    fireEvent.change(locationSelect, { target: { value: "company:company-1" } })
+    flush()
+    fireEvent.click(
+      within(dialog).getByRole("checkbox", { name: /Organization owners only/ })
+    )
+
+    fireEvent.change(locationSelect, {
+      target: { value: "parent:acme/ditto/subnet" },
+    })
+    fireEvent.input(within(dialog).getByLabelText("Space description"), {
+      target: { value: "Manage company C-Corp conversion" },
+    })
+    flush()
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Create Space" })
+    )
+    await Promise.resolve()
+    flush()
+
+    expect(mocks.createSpaceMutate).toHaveBeenCalledWith({
+      name: "Legal",
+      description: "Manage company C-Corp conversion",
+      parent: "acme/ditto/subnet",
+    })
+    expect(mocks.setActiveGraphAlias).toHaveBeenCalledWith(
+      "acme/ditto/subnet/legal"
+    )
+  })
+
+  it("hides company parent options while organization membership is still loading", async () => {
+    setTestFlags({})
+    mocks.companiesPending = true
+    mocks.workspaces.mockReturnValue([personal, company, nested, readOnly])
+    render(() => <WorkspaceStrip compact />)
+    openMenu()
+
+    selectMenuItem(
+      within(screen.getByRole("menu")).getByRole("menuitem", {
+        name: "New Space",
+      })
+    )
+
+    const dialog = await screen.findByRole("dialog", { name: "New Space" })
+    const locationSelect = within(dialog).getByTestId(
+      "create-space-location"
+    ) as HTMLSelectElement
+    const optionValues = Array.from(locationSelect.options).map((o) => o.value)
+    expect(optionValues).toContain("personal")
+    expect(optionValues).not.toContain("parent:acme/ditto/subnet")
+    expect(optionValues).not.toContain("parent:acme")
+  })
+
   it("defers switching to the created Space until a surface leave guard allows it", async () => {
     const { registerSurfaceLeaveGuard } =
       await import("@/lib/surfaceLeaveGuard")
-    setTestFlags({ dedicated_graphs: true })
+    setTestFlags({})
     mocks.createSpaceMutate.mockResolvedValue({
       appID: "space-guarded",
       name: "Guarded",
@@ -573,7 +916,7 @@ describe("WorkspaceStrip", () => {
     )
     selectMenuItem(newSpaceItem)
 
-    const dialog = screen.getByRole("dialog", { name: "New Space" })
+    const dialog = await screen.findByRole("dialog", { name: "New Space" })
     fireEvent.input(within(dialog).getByLabelText("New Space name"), {
       target: { value: "Guarded" },
     })
@@ -606,5 +949,45 @@ describe("WorkspaceStrip", () => {
     } finally {
       unregister()
     }
+  })
+
+  // FB-114: point a member at the Space you are in.
+  describe("Copy link to this Space", () => {
+    beforeEach(() => {
+      copy.text.mockReset().mockResolvedValue(true)
+      copy.success.mockReset()
+      copy.error.mockReset()
+    })
+
+    it("copies the active Space's ?graph= link", async () => {
+      mocks.activeWorkspace.mockImplementation(() => nested)
+      render(() => <WorkspaceStrip />)
+      openMenu()
+      selectMenuItem(
+        within(screen.getByRole("menu")).getByRole("menuitem", {
+          name: "Copy link to this Space",
+        })
+      )
+      await Promise.resolve()
+      flush()
+      expect(copy.text).toHaveBeenCalledWith(
+        `${window.location.origin}/?graph=acme%2Fditto%2Fsubnet`
+      )
+      expect(copy.success).toHaveBeenCalledWith(
+        "Link copied. Only members of this Space can open it."
+      )
+    })
+
+    it("is not offered for Personal Space or a subscribed graph", () => {
+      render(() => <WorkspaceStrip />)
+      openMenu()
+      expect(screen.queryByTestId("copy-space-link")).not.toBeInTheDocument()
+      document.body.innerHTML = ""
+
+      mocks.activeWorkspace.mockImplementation(() => readOnly)
+      render(() => <WorkspaceStrip />)
+      openMenu()
+      expect(screen.queryByTestId("copy-space-link")).not.toBeInTheDocument()
+    })
   })
 })

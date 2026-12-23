@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Verify Google Messages in a separate window",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep verification apart from your chats",
+          "description": "Google Messages verification now opens in an isolated Ditto Desktop window, keeping sign-in separate from your conversations."
+        }
+      ]
+    }
+  ]
+}

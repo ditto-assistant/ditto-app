@@ -50,6 +50,12 @@ export const AppResponseSchema = z.object({
   // Handle-namespaced, renameable slug (GitHub-repo style). Falls back to appID
   // server-side when unset, so it's always addressable.
   slug: z.string().optional().default(""),
+  // Canonical ?graph= alias returned by POST /api/v5/graphs (appID for personal
+  // spaces, canonical org/path for team company spaces).
+  alias: z.string().optional(),
+  kgID: z.string().optional(),
+  description: z.string().optional(),
+  mainAgentID: z.string().optional(),
   enabled: z.boolean().optional().default(false),
   archived: z.boolean().optional().default(false),
   // 'app' = a full developer app (shown in My apps); 'graph' = a lightweight
@@ -59,6 +65,8 @@ export const AppResponseSchema = z.object({
   // The app that owns this graph (empty = standalone). Lets one app own many
   // graphs; the Graphs UI groups children under their parent app.
   parentAppID: z.string().optional().default(""),
+  parentGroupId: z.string().optional(),
+  ownerCompanyID: z.string().optional(),
   createdAt: z.string().optional().default(""),
 })
 export type AppResponse = z.infer<typeof AppResponseSchema>
@@ -106,20 +114,33 @@ export function listGraphs(): Promise<
 export function createDedicatedGraph(
   name: string,
   opts?: {
+    description?: string
+    parent?: string
     parentAppID?: string
     parentGroupId?: string
     companyId?: string
+    ownersOnly?: boolean
+    metadata?: Record<string, unknown>
   }
 ): Promise<Result<AppResponse>> {
-  return fetchDittoAPI("/api/v5/graphs", AppResponseSchema, {
-    method: "POST",
-    body: {
-      name,
-      ...(opts?.parentAppID ? { parentAppID: opts.parentAppID } : {}),
-      ...(opts?.parentGroupId ? { parentGroupId: opts.parentGroupId } : {}),
-      ...(opts?.companyId ? { companyId: opts.companyId } : {}),
-    },
-  })
+  return fetchDittoAPI(
+    opts?.ownersOnly ? "/api/v5/graphs/owners-only" : "/api/v5/graphs",
+    AppResponseSchema,
+    {
+      method: "POST",
+      body: {
+        name,
+        ...(opts?.description ? { description: opts.description } : {}),
+        ...(opts?.parent ? { parent: opts.parent } : {}),
+        ...(opts?.parentAppID ? { parentAppID: opts.parentAppID } : {}),
+        ...(opts?.parentGroupId ? { parentGroupId: opts.parentGroupId } : {}),
+        ...(opts?.companyId ? { companyId: opts.companyId } : {}),
+        ...(opts?.metadata && Object.keys(opts.metadata).length > 0
+          ? { metadata: opts.metadata }
+          : {}),
+      },
+    }
+  )
 }
 
 // ===== company-owned graphs =====
@@ -212,6 +233,96 @@ export function revokeGraphShare(
 ): Promise<Result<unknown>> {
   return fetchDittoAPI(
     `/api/v5/graphs/${encodeURIComponent(appId)}/shares/${encodeURIComponent(shareId)}`,
+    z.unknown(),
+    { method: "DELETE" }
+  )
+}
+
+export const SpaceSharedMCPServerSchema = z.object({
+  grantId: z.string(),
+  spaceAppId: z.string(),
+  spaceKgId: z.string().optional().default(""),
+  serverId: z.string(),
+  name: z.string(),
+  description: z.string().optional().default(""),
+  prefix: z.string().optional().default(""),
+  ownerUid: z.string(),
+  sharedByHandle: z.string().optional().default(""),
+  sharedByName: z.string().optional().default(""),
+  enabled: z.boolean().default(true),
+  authType: z.string().optional().default(""),
+  oauthStatus: z.string().optional().default(""),
+  canRevoke: z.boolean().default(false),
+  createdAt: z.string().optional().default(""),
+})
+export type SpaceSharedMCPServer = z.infer<typeof SpaceSharedMCPServerSchema>
+
+export const SpaceSharedMCPServerListSchema = z.object({
+  spaceAppId: z.string().optional().default(""),
+  spaceKgId: z.string().optional().default(""),
+  spaceName: z.string().optional().default(""),
+  spaceSlug: z.string().optional().default(""),
+  canShare: z.boolean().default(false),
+  servers: z.array(SpaceSharedMCPServerSchema).default([]),
+})
+export type SpaceSharedMCPServerList = z.infer<
+  typeof SpaceSharedMCPServerListSchema
+>
+
+export const SpaceSharedMCPToolSchema = z.object({
+  name: z.string(),
+  description: z.string().optional().default(""),
+})
+export type SpaceSharedMCPTool = z.infer<typeof SpaceSharedMCPToolSchema>
+
+export const SpaceSharedMCPToolsResponseSchema = z.object({
+  serverId: z.string(),
+  tools: z.array(SpaceSharedMCPToolSchema).default([]),
+})
+export type SpaceSharedMCPToolsResponse = z.infer<
+  typeof SpaceSharedMCPToolsResponseSchema
+>
+
+const ShareSpaceMCPServerResponseSchema = z.object({
+  server: SpaceSharedMCPServerSchema,
+})
+
+export function listSpaceSharedMCPServers(
+  appId: string
+): Promise<Result<SpaceSharedMCPServerList>> {
+  return fetchDittoAPI(
+    `/api/v5/graphs/${encodeURIComponent(appId)}/mcp-servers`,
+    SpaceSharedMCPServerListSchema
+  )
+}
+
+export function listSpaceSharedMCPServerTools(
+  appId: string,
+  serverId: string
+): Promise<Result<SpaceSharedMCPToolsResponse>> {
+  return fetchDittoAPI(
+    `/api/v5/graphs/${encodeURIComponent(appId)}/mcp-servers/${encodeURIComponent(serverId)}/tools`,
+    SpaceSharedMCPToolsResponseSchema
+  )
+}
+
+export function shareMCPServerWithSpace(
+  appId: string,
+  serverId: string
+): Promise<Result<z.infer<typeof ShareSpaceMCPServerResponseSchema>>> {
+  return fetchDittoAPI(
+    `/api/v5/graphs/${encodeURIComponent(appId)}/mcp-servers`,
+    ShareSpaceMCPServerResponseSchema,
+    { method: "POST", body: { serverId } }
+  )
+}
+
+export function revokeSpaceSharedMCPServer(
+  appId: string,
+  serverId: string
+): Promise<Result<unknown>> {
+  return fetchDittoAPI(
+    `/api/v5/graphs/${encodeURIComponent(appId)}/mcp-servers/${encodeURIComponent(serverId)}`,
     z.unknown(),
     { method: "DELETE" }
   )

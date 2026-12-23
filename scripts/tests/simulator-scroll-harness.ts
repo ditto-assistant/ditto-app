@@ -11,6 +11,7 @@
  *   bun scripts/tests/simulator-scroll-harness.ts --json > scroll-harness-report.json
  */
 import { chromium, type Locator, type Page } from "playwright"
+import { readComposerValue } from "./composerLocator"
 import { runPersonalSettingsLayout } from "./simulator-personal-settings-layout"
 import { runDesktopSettingsSidebar } from "./simulator-settings-sidebar"
 import { runSidebarCreateActions } from "./simulator-sidebar-create-actions"
@@ -49,6 +50,12 @@ import {
   selectMobileSettingsSection,
 } from "./simulator-agent-chats"
 import { tmpdir } from "node:os"
+
+/** The agent row ··· button's name: "Actions for <name>" on the main agent, "Agent actions for <name>" otherwise. */
+const agentActionsName = (name: string) =>
+  new RegExp(
+    `^(?:Agent actions|Actions) for ${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`
+  )
 
 declare global {
   interface Window {
@@ -235,7 +242,7 @@ async function verifyHeaderSearchPreservesReading(
       })
       await (
         isStudio
-          ? appMenu.locator(".studio-nav-search")
+          ? appMenu.locator(".mobile-home__search")
           : appMenu.getByRole("button", {
               name: "Search everything",
               exact: true,
@@ -420,7 +427,7 @@ async function verifyHeaderSearchPreservesReading(
     for (const closeWith of ["Escape", "Close search"] as const) {
       await openSearch()
       const search = header.locator(".quick-search.is-header")
-      const input = search.getByRole("textbox", {
+      const input = search.getByRole("combobox", {
         name: "Search Ditto",
         exact: true,
       })
@@ -804,10 +811,9 @@ async function navigateChatSurfaceRoundTrip(
     await menu.waitFor({ state: "detached" })
     return
   }
-  const exitSettings = page.getByRole("button", {
-    name: "Exit settings",
-    exact: true,
-  })
+  const exitSettings = page.locator(
+    '[data-testid="configuration-exit"]:visible'
+  )
   if (direction === "return" && (await exitSettings.isVisible())) {
     await exitSettings.click()
     return
@@ -828,7 +834,7 @@ async function navigateChatSurfaceRoundTrip(
 async function openDesktopLauncherItem(page: Page, item: string) {
   const trigger = page
     .locator(".studio-panel-head, .shell-sidebar-controls")
-    .getByRole("button", { name: /^Apps, code and tools/ })
+    .getByRole("button", { name: /^Tools/ })
     .filter({ visible: true })
     .first()
   await trigger.waitFor({ state: "visible", timeout: 15_000 })
@@ -849,7 +855,7 @@ async function openStudioAgentHistory(scope: Locator, agent: string) {
   // An agent's history is "All chats" in its ··· menu.
   await scope
     .getByRole("list", { name: "Agents", exact: true })
-    .getByRole("button", { name: `Ditto actions for ${agent}`, exact: true })
+    .getByRole("button", { name: agentActionsName(agent) })
     .click()
   await scope
     .page()
@@ -862,7 +868,7 @@ async function openStudioAgentHistory(scope: Locator, agent: string) {
 
 /**
  * There is no rail (DITTO-1753). Library, Friends and Temporary chat are
- * launcher items; Settings is the footer gear, and holds what used to be
+ * launcher items; Settings is in the account menu, and holds what used to be
  * Customize (DITTO-2472); Chats is the pane's "Back to agents". `scope` is
  * the desktop sidebar or the narrow app menu.
  */
@@ -872,7 +878,8 @@ async function clickStudioDestination(
   label: string
 ) {
   if (label === "Settings") {
-    await scope.getByRole("button", { name: "Settings", exact: true }).click()
+    await scope.getByRole("button", { name: /^Account menu for/ }).click()
+    await page.getByRole("menuitem", { name: "Settings", exact: true }).click()
     return
   }
   if (label === "Chats") {
@@ -894,7 +901,7 @@ async function clickStudioDestination(
   }
   const launch = async (item: string) => {
     await scope
-      .getByRole("button", { name: /^Apps, code and tools/ })
+      .getByRole("button", { name: /^Tools/ })
       .filter({ visible: true })
       .first()
       .click()
@@ -987,7 +994,7 @@ function assertCompactSendBuffer(
 async function autoPageAndCheckAnchor(page: Page, divider: boolean) {
   const view = page.locator(".messages-scroll-view")
   const textarea = page.getByTestId("chat-composer-textarea")
-  const draft = await textarea.inputValue()
+  const draft = await readComposerValue(textarea)
   await page.evaluate(() => {
     const rows = Array.from({ length: 5 }, (_, i) => ({
       id: `auto-anchor-${i}`,
@@ -1043,7 +1050,7 @@ async function autoPageAndCheckAnchor(page: Page, divider: boolean) {
     .evaluate((row) => row.getBoundingClientRect().top)
   if (Math.abs(top - before.top) > 2)
     throw new Error(`Pagination moved the reader by ${top - before.top}px`)
-  if ((await textarea.inputValue()) !== draft)
+  if ((await readComposerValue(textarea)) !== draft)
     throw new Error("Pagination changed the draft")
   if (await page.getByRole("button", { name: "Load older messages" }).count())
     throw new Error("Obsolete history button remains")
@@ -2059,8 +2066,7 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
     return page.getByRole("dialog", { name: "App menu", exact: true })
   }
   const openPrimary = async (label: string) => {
-    // Every configuration page is in Settings (DITTO-2472), and while Settings
-    // is open its footer button reads "Exit settings". Already there is done.
+    // Every configuration page lives in Settings (DITTO-2472).
     if (
       label === "Settings" &&
       (await page
@@ -2073,10 +2079,9 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
       return
     const studioShell = (await page.locator(".studio-shell").count()) > 0
     if (desktop) {
-      const exitSettings = page.getByRole("button", {
-        name: "Exit settings",
-        exact: true,
-      })
+      const exitSettings = page.locator(
+        '[data-testid="configuration-exit"]:visible'
+      )
       if (label !== "Settings" && (await exitSettings.isVisible()))
         await exitSettings.click()
       await clickStudioDestination(
@@ -2108,11 +2113,10 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
         // Agents sits on Connectors but keeps the ai directory layout. It is
         // a quiet tab, opened from Use Ditto in other apps (below).
         ["agents", "Connectors"],
-        ["workflows", "Automation"],
+        ["workflows", "Workflows"],
         ["groups", "Spaces & sharing"],
         ["models", "Models"],
-        // Ditto Code, with Teleport inside it (DITTO-2124), is on Automation.
-        ["ditto-code", "Automation"],
+        ["ditto-code", "Models"],
       ],
     },
     {
@@ -2130,7 +2134,10 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
       space: "settings",
       label: "Settings",
       sectionLabel: "Settings section",
-      tabs: [["storage", "Privacy & security"]],
+      tabs: [
+        ["storage", "Privacy & security"],
+        ["teleport", "Data controls"],
+      ],
     },
   ] as const) {
     await openPrimary(group.label)
@@ -3293,9 +3300,7 @@ async function main() {
           try {
             for (const destination of ["Settings", "Library"] as const) {
               if (destination === "Settings") {
-                await sidebar
-                  .getByRole("button", { name: "Settings", exact: true })
-                  .click()
+                await clickStudioDestination(page, sidebar, "Settings")
                 await page
                   .locator(
                     '.settings-surface-scroll[data-navigation-space="settings"], .account-surface'
@@ -3355,7 +3360,7 @@ async function main() {
                   `${destination} return changed the reading anchor`
                 )
               assertAnchorPreserved(before, after, 3)
-              if ((await textarea.inputValue()) !== draft)
+              if ((await readComposerValue(textarea)) !== draft)
                 throw new Error(`${destination} return lost the draft`)
               const restoredGroups = await appGroupState.evaluate((groups) =>
                 groups.map(({ toggle, content, row }) => ({
@@ -3931,7 +3936,8 @@ async function main() {
               return !!panel && panel.scrollTop > 0
             })
             const account = sidebar.locator(".studio-account")
-            await sidebar.locator(".studio-footer-settings").focus()
+            await account.focus()
+            await page.keyboard.press("Shift+Tab")
             await page.keyboard.press("Tab")
             const shortViewport = await account.evaluate((element) => {
               const panel = element.closest(".studio-sidebar")!
@@ -4147,7 +4153,7 @@ async function main() {
             // The panel-header launcher replaced the organize menu.
             await sidebar
               .locator(".studio-panel-head")
-              .getByRole("button", { name: /^Apps, code and tools/ })
+              .getByRole("button", { name: /^Tools/ })
               .click()
             await page
               .getByRole("menuitem", { name: "Library", exact: true })
@@ -4191,7 +4197,7 @@ async function main() {
           if (!main) throw new Error("#main-content is missing")
           const trigger = sidebar
             .locator(".studio-panel-head")
-            .getByRole("button", { name: /^Apps, code and tools/ })
+            .getByRole("button", { name: /^Tools/ })
           await trigger.waitFor({ state: "visible", timeout: 15_000 })
           await trigger.click()
           const items = ["Library", "Archive"]
@@ -4409,7 +4415,7 @@ async function main() {
           const modelExpandedBefore =
             await modelContext.getAttribute("aria-expanded")
           const modelLabelBefore = await modelContext.getAttribute("aria-label")
-          const draftBefore = await textarea.inputValue()
+          const draftBefore = await readComposerValue(textarea)
           const deck = page.locator(".composer-context-deck")
           const contextBox = await deck.boundingBox()
           // DITTO-2108: the drawer is an overlay, so the feed keeps its height.
@@ -4434,9 +4440,11 @@ async function main() {
             )
           }
 
-          const drawer = deck.getByRole("menu", {
-            name: "Model context options",
-          })
+          // On a phone the chip opens the full picker in one tap; the
+          // reasoning drawer is a desktop shortcut.
+          const drawer = deck.locator(
+            '.composer-model-picker-panel[data-active="true"]'
+          )
           await drawer.waitFor({ state: "visible", timeout: 15_000 })
           await page
             .waitForFunction(
@@ -4473,17 +4481,17 @@ async function main() {
                   }))
               )
               throw new Error(
-                `model drawer did not settle: ${String(error)}; animations=${JSON.stringify(animations)}`
+                `model picker did not settle: ${String(error)}; animations=${JSON.stringify(animations)}`
               )
             })
           const drawerMetrics = await page.evaluate(() => {
             const command = document.querySelector(".mobile-command-region")
             const form = command?.querySelector(".composer-form-body")
             const deck = form?.querySelector(".composer-context-deck")
-            const drawer = deck?.querySelector(".composer-model-drawer-panel")
+            const drawer = deck?.querySelector(".composer-model-picker-panel")
             const context = deck?.querySelector(".composer-context-panel")
             if (!command || !form || !deck || !drawer || !context) {
-              throw new Error("mobile model drawer is incomplete")
+              throw new Error("mobile model picker is incomplete")
             }
             const bounds = (element: Element) => {
               const box = element.getBoundingClientRect()
@@ -4508,9 +4516,13 @@ async function main() {
               layout: deck.getAttribute("data-layout"),
               owned: form.contains(drawer) && command.contains(deck),
               horizontalOverflow: drawer.scrollWidth - drawer.clientWidth,
-              optionTargets: Array.from(drawer.querySelectorAll("button")).map(
-                bounds
-              ),
+              optionTargets: Array.from(
+                drawer.querySelectorAll(".model-picker-header button")
+              ).map(bounds),
+              reasoningDrawerActive:
+                deck
+                  .querySelector(".composer-model-drawer-panel")
+                  ?.getAttribute("data-active") === "true",
               portalCount: document.querySelectorAll(
                 ".composer-context-menu, .composer-context-submenu"
               ).length,
@@ -4527,12 +4539,13 @@ async function main() {
             drawerMetrics.feedHeight !== feedHeightBefore
           ) {
             throw new Error(
-              `opening the model drawer resized the feed: ${feedHeightBefore} -> ${drawerMetrics.feedHeight}`
+              `opening the model picker resized the feed: ${feedHeightBefore} -> ${drawerMetrics.feedHeight}`
             )
           }
           if (
             !drawerMetrics.owned ||
-            drawerMetrics.layout !== "model" ||
+            drawerMetrics.layout !== "picker" ||
+            drawerMetrics.reasoningDrawerActive ||
             drawerMetrics.portalCount !== 0 ||
             // The deck sits in the card's action line and stays static, so
             // the drawer anchors to the card, not the chips (DITTO-2180).
@@ -4543,7 +4556,7 @@ async function main() {
             Math.abs(drawerMetrics.deck.width - contextBox.width) > 1
           ) {
             throw new Error(
-              `model settings escaped the attached mobile drawer: ${JSON.stringify(drawerMetrics)}`
+              `the model picker escaped the attached mobile overlay: ${JSON.stringify(drawerMetrics)}`
             )
           }
           if (
@@ -4560,7 +4573,7 @@ async function main() {
                 box.right > drawerMetrics.viewportWidth + 1 ||
                 box.bottom > drawerMetrics.viewportHeight + 1
             ) ||
-            // The drawer opens above the card, never over the field.
+            // The picker opens above the card, never over the field.
             drawerMetrics.drawer.bottom > drawerMetrics.form.top + 1 ||
             drawerMetrics.drawer.bottom > drawerMetrics.deck.top + 1 ||
             drawerMetrics.drawer.bottom > drawerMetrics.context.top + 1 ||
@@ -4570,41 +4583,35 @@ async function main() {
             drawerMetrics.horizontalOverflow > 1
           ) {
             throw new Error(
-              `mobile model drawer clips or leaves the bottom card: ${JSON.stringify(drawerMetrics)}`
+              `mobile model picker clips or leaves the bottom card: ${JSON.stringify(drawerMetrics)}`
             )
           }
           if (
-            drawerMetrics.optionTargets.length < 2 ||
+            drawerMetrics.optionTargets.length < 1 ||
             drawerMetrics.optionTargets.some(
               (box) => box.width < 44 || box.height < 44
             )
           ) {
             throw new Error(
-              `model options lost their 44px touch targets: ${JSON.stringify(drawerMetrics.optionTargets)}`
+              `the picker's close control lost its 44px touch target: ${JSON.stringify(drawerMetrics.optionTargets)}`
             )
           }
-          const lastOption = drawer.locator("button").last()
-          await lastOption.scrollIntoViewIfNeeded()
-          const lastBox = await lastOption.boundingBox()
-          const drawerBox = await drawer.boundingBox()
-          if (
-            !lastBox ||
-            !drawerBox ||
-            lastBox.y < drawerBox.y - 1 ||
-            lastBox.y + lastBox.height > drawerBox.y + drawerBox.height + 1
-          ) {
-            throw new Error(
-              "the last model option cannot be reached inside the drawer"
-            )
-          }
+          const closeButton = drawer.getByRole("button", {
+            name: "Close model picker",
+          })
 
           // Exercise dismissal without changing the account's model preferences.
-          await lastOption.focus()
+          await closeButton.focus()
           await page.keyboard.press("Escape")
           await drawer.waitFor({ state: "hidden", timeout: 15_000 })
           await page
             .waitForFunction(
-              () => document.activeElement?.matches(".composer-model-chip"),
+              // Closing hands focus back to the draft: the chip is
+              // disabled once the composer collapses.
+              () =>
+                document.activeElement?.matches(
+                  '[data-testid="chat-composer-textarea"]'
+                ),
               undefined,
               { timeout: 5000 }
             )
@@ -4619,7 +4626,7 @@ async function main() {
                   ?.getAttribute("data-layout"),
               }))
               throw new Error(
-                `model drawer did not restore focus: ${String(error)}; state=${JSON.stringify(focus)}`
+                `model picker did not restore focus: ${String(error)}; state=${JSON.stringify(focus)}`
               )
             })
           const afterClose = await page.evaluate(() => ({
@@ -4641,10 +4648,10 @@ async function main() {
             (await modelContext.getAttribute("aria-expanded")) !== "false" ||
             (await modelContext.getAttribute("aria-label")) !==
               modelLabelBefore ||
-            (await textarea.inputValue()) !== draftBefore
+            (await readComposerValue(textarea)) !== draftBefore
           ) {
             throw new Error(
-              `model drawer dismissal changed the composer or its preferences: ${JSON.stringify(afterClose)}`
+              `model picker dismissal changed the composer or its preferences: ${JSON.stringify(afterClose)}`
             )
           }
 
@@ -4654,11 +4661,7 @@ async function main() {
             modelExpandedBefore,
             modelExpandedAfter,
             ...metrics,
-            drawer: `${drawerMetrics.deck.width}×${drawerMetrics.deck.height}`,
-            optionCount: drawerMetrics.optionTargets.length,
-            minOptionHeight: Math.min(
-              ...drawerMetrics.optionTargets.map((box) => box.height)
-            ),
+            picker: `${drawerMetrics.drawer.width}×${drawerMetrics.drawer.height}`,
             focusReturned: true,
             ...afterClose,
           }
@@ -4762,11 +4765,8 @@ async function main() {
             bottomGaps[stage] = after.distanceFromBottom
           }
           try {
+            // One tap: the chip opens the picker itself on a phone.
             await trigger.click()
-            await page
-              .getByRole("menu", { name: "Model context options" })
-              .getByRole("menuitem", { name: /^Choose model/ })
-              .click()
             await panel.waitFor({ state: "visible" })
             const search = panel.getByPlaceholder("Search models", {
               exact: true,
@@ -6411,11 +6411,9 @@ async function main() {
 
           if (viewport.id === "desktop") {
             const sidebar = page.locator(".studio-sidebar")
-            await sidebar
-              .getByRole("button", { name: "Settings", exact: true })
-              .click()
-            await sidebar
-              .getByRole("button", { name: "Exit settings", exact: true })
+            await clickStudioDestination(page, sidebar, "Settings")
+            await page
+              .locator('[data-testid="configuration-exit"]:visible')
               .click()
           } else {
             await openMobileAppMenu(page)
@@ -6423,9 +6421,7 @@ async function main() {
               name: "App menu",
               exact: true,
             })
-            await menu
-              .getByRole("button", { name: "Settings", exact: true })
-              .click()
+            await clickStudioDestination(page, menu, "Settings")
             await menu.waitFor({ state: "detached" })
             await selectMobileSettingsSection(page, "Appearance")
             await openMobileAppMenu(page)
@@ -6472,9 +6468,7 @@ async function main() {
             name: "App menu",
             exact: true,
           })
-          await menu
-            .getByRole("button", { name: "Settings", exact: true })
-            .click()
+          await clickStudioDestination(page, menu, "Settings")
           await menu.waitFor({ state: "detached" })
           await selectMobileSettingsSection(page, "Appearance")
           const appearance = page.locator(
@@ -7523,7 +7517,7 @@ async function main() {
             throw new Error(
               `Inspector did not preserve the usable conversation: ${JSON.stringify(continuity)}`
             )
-          if ((await composer.inputValue()) !== chatDraft)
+          if ((await readComposerValue(composer)) !== chatDraft)
             throw new Error("Inspector changed the chat draft")
           const after = await readScroll(page)
           assertNotTopReset(before, after)
@@ -7598,7 +7592,7 @@ async function main() {
             ))
           )
             throw new Error("Returning from Tasks replaced #main-content")
-          if ((await composer.inputValue()) !== draft)
+          if ((await readComposerValue(composer)) !== draft)
             throw new Error("Returning from Tasks lost the conversation draft")
           const after = await readScroll(page)
           assertNotTopReset(before, after)
@@ -8004,7 +7998,7 @@ async function main() {
             await appMenu.waitFor({ state: "visible", timeout: 15_000 })
             const search =
               (await page.locator(".studio-shell").count()) > 0
-                ? appMenu.locator(".studio-nav-search")
+                ? appMenu.locator(".mobile-home__search")
                 : appMenu.getByRole("button", {
                     name: "Search everything",
                     exact: true,
@@ -8842,7 +8836,7 @@ async function main() {
               .click()
             await sidebar.waitFor({ state: "hidden", timeout: 15_000 })
             const search = header.locator(".quick-search.is-header")
-            const input = search.getByRole("textbox", {
+            const input = search.getByRole("combobox", {
               name: "Search Ditto",
               exact: true,
             })
@@ -11523,8 +11517,8 @@ async function main() {
           try {
             for (const [provider, threadId] of providers) {
               await openConnectorThread(page, threadId)
-              // The previous provider leaves focus on the shelf; measure the
-              // undisclosed resting dock (#3274) before focus discloses it.
+              // Clear focus from the previous provider to measure the resting
+              // dock with destination choices kept visible and stable.
               await page.evaluate(() =>
                 (document.activeElement as HTMLElement | null)?.blur()
               )
@@ -11553,13 +11547,52 @@ async function main() {
                 throw new Error(
                   `${provider} leaves ${idleDock.blankAbove}px of empty space above the input`
                 )
-              // Destination choices are intentionally disclosed by composer focus.
+              const idleTranscript = await page
+                .locator(CONNECTOR_SCROLLER)
+                .boundingBox()
+              const idleComposerRow = await page
+                .locator(".connector-composer-row")
+                .boundingBox()
+              const idleToggle = await page
+                .getByTestId("composer-mode-thread")
+                .boundingBox()
+              const idleToggleVisibility = await page
+                .locator(".connector-destination-shelf")
+                .evaluate((element) => {
+                  const style = getComputedStyle(element)
+                  return {
+                    opacity: Number(style.opacity),
+                    visibility: style.visibility,
+                  }
+                })
+              if (
+                idleToggleVisibility.visibility !== "visible" ||
+                idleToggleVisibility.opacity < 0.99
+              )
+                throw new Error(
+                  `${provider} hid destination choices while resting: ${JSON.stringify(idleToggleVisibility)}`
+                )
               await page.locator(CONNECTOR_FIELD).focus()
+              await page.waitForTimeout(200)
               const transcript = page.locator(CONNECTOR_SCROLLER)
               const before = await transcript.boundingBox()
               const threadComposer = await page
                 .locator(".connector-composer-row")
                 .boundingBox()
+              if (
+                !idleTranscript ||
+                !before ||
+                !idleComposerRow ||
+                !threadComposer ||
+                !idleToggle ||
+                Math.abs(before.y - idleTranscript.y) > 1 ||
+                Math.abs(before.height - idleTranscript.height) > 1 ||
+                Math.abs(threadComposer.y - idleComposerRow.y) > 1 ||
+                Math.abs(threadComposer.height - idleComposerRow.height) > 1
+              )
+                throw new Error(
+                  `${provider} shifted layout between resting and focused states: transcript ${JSON.stringify(idleTranscript)} -> ${JSON.stringify(before)}, composer ${JSON.stringify(idleComposerRow)} -> ${JSON.stringify(threadComposer)}`
+                )
               const statusHeight = await page
                 .locator(".connector-composer-meta")
                 .evaluate((element) => element.getBoundingClientRect().height)
@@ -11703,6 +11736,327 @@ async function main() {
             await page.goto(baseUrl)
           }
           return { providers: providers.map(([name]) => name) }
+        },
+      },
+      {
+        id: "v2-connector-destination-buttons-stay-stable-on-blur",
+        run: async () => {
+          await connectorResetBetweenScenarios(page)
+          await openConnectorThread(page, CONNECTOR_TELEGRAM_A)
+
+          const readGeometry = () =>
+            page.evaluate(() => {
+              const shelf = document.querySelector<HTMLElement>(
+                ".connector-destination-shelf"
+              )
+              const threadBtn = document.querySelector<HTMLButtonElement>(
+                '[data-testid="composer-mode-thread"]'
+              )
+              const dittoBtn = document.querySelector<HTMLButtonElement>(
+                '[data-testid="composer-mode-ditto"]'
+              )
+              const transcript = document.querySelector<HTMLElement>(
+                ".connector-chat-scroll"
+              )
+              const nativeRow = document.querySelector<HTMLElement>(
+                ".connector-composer-row"
+              )
+              const privateRow = document.querySelector<HTMLElement>(
+                ".primary-compose-shell .composer-form-body"
+              )
+              const composerEl =
+                nativeRow && nativeRow.getBoundingClientRect().height > 0
+                  ? nativeRow
+                  : privateRow
+              const measureButton = (btn: HTMLButtonElement | null) => {
+                if (!btn) return null
+                const rect = btn.getBoundingClientRect()
+                const style = getComputedStyle(btn)
+                const cx = rect.left + rect.width / 2
+                const cy = rect.top + rect.height / 2
+                const hit =
+                  rect.width > 0 && rect.height > 0
+                    ? document.elementFromPoint(cx, cy)
+                    : null
+                return {
+                  text: btn.textContent?.trim() ?? "",
+                  pressed: btn.getAttribute("aria-pressed"),
+                  opacity: Number(style.opacity),
+                  visibility: style.visibility,
+                  x: rect.x,
+                  y: rect.y,
+                  width: rect.width,
+                  height: rect.height,
+                  hittable: !!hit && (hit === btn || btn.contains(hit)),
+                }
+              }
+              const shelfStyle = shelf ? getComputedStyle(shelf) : null
+              const transcriptRect = transcript?.getBoundingClientRect() ?? null
+              const composerRect = composerEl?.getBoundingClientRect() ?? null
+              const active = document.activeElement as HTMLElement | null
+              return {
+                shelf: shelfStyle
+                  ? {
+                      opacity: Number(shelfStyle.opacity),
+                      visibility: shelfStyle.visibility,
+                    }
+                  : null,
+                threadBtn: measureButton(threadBtn),
+                dittoBtn: measureButton(dittoBtn),
+                transcript: transcriptRect
+                  ? {
+                      y: transcriptRect.y,
+                      height: transcriptRect.height,
+                      bottom: transcriptRect.bottom,
+                    }
+                  : null,
+                composer: composerRect
+                  ? {
+                      x: composerRect.x,
+                      y: composerRect.y,
+                      width: composerRect.width,
+                      height: composerRect.height,
+                    }
+                  : null,
+                focusInsideComposer: !!(
+                  active &&
+                  active.closest(
+                    ".connector-composer, .primary-compose-shell, .connector-destination-shelf"
+                  )
+                ),
+              }
+            })
+
+          type GeometrySnapshot = Awaited<ReturnType<typeof readGeometry>>
+
+          const assertButtonsVisible = (
+            phase: string,
+            state: GeometrySnapshot
+          ) => {
+            if (
+              !state.shelf ||
+              state.shelf.visibility !== "visible" ||
+              state.shelf.opacity < 0.99
+            ) {
+              throw new Error(
+                `${phase}: destination shelf is hidden (${JSON.stringify(state.shelf)})`
+              )
+            }
+            for (const [label, btn, expectedText] of [
+              ["thread", state.threadBtn, "Reply in Telegram"],
+              ["ditto", state.dittoBtn, "Ask Ditto privately"],
+            ] as const) {
+              if (
+                !btn ||
+                btn.text !== expectedText ||
+                btn.visibility !== "visible" ||
+                btn.opacity < 0.99 ||
+                btn.width < 43.5 ||
+                btn.height < 43.5 ||
+                !btn.hittable
+              ) {
+                throw new Error(
+                  `${phase}: ${label} button is not stably visible/clickable (${JSON.stringify(btn)})`
+                )
+              }
+            }
+          }
+
+          const assertNoShift = (
+            phase: string,
+            before: GeometrySnapshot,
+            after: GeometrySnapshot
+          ) => {
+            if (
+              !before.transcript ||
+              !after.transcript ||
+              !before.composer ||
+              !after.composer ||
+              !before.threadBtn ||
+              !after.threadBtn ||
+              !before.dittoBtn ||
+              !after.dittoBtn
+            ) {
+              throw new Error(
+                `${phase}: missing geometry (${JSON.stringify({ before, after })})`
+              )
+            }
+            const deltas = {
+              transcriptY: Math.abs(after.transcript.y - before.transcript.y),
+              transcriptHeight: Math.abs(
+                after.transcript.height - before.transcript.height
+              ),
+              composerY: Math.abs(after.composer.y - before.composer.y),
+              composerHeight: Math.abs(
+                after.composer.height - before.composer.height
+              ),
+              threadBtnY: Math.abs(after.threadBtn.y - before.threadBtn.y),
+              dittoBtnY: Math.abs(after.dittoBtn.y - before.dittoBtn.y),
+            }
+            const shifted = Object.entries(deltas).filter(([, d]) => d > 1)
+            if (shifted.length > 0) {
+              throw new Error(
+                `${phase}: layout shifted (${JSON.stringify({ deltas, before, after })})`
+              )
+            }
+          }
+
+          const clickAwayOnTranscript = async () => {
+            const point = await page.evaluate(() => {
+              const scroller = document.querySelector<HTMLElement>(
+                ".connector-chat-scroll"
+              )
+              if (!scroller) return null
+              const rect = scroller.getBoundingClientRect()
+              const interactive =
+                'a, button, img, video, audio, input, textarea, [role="button"]'
+              for (const yRatio of [0.15, 0.3, 0.5, 0.7, 0.85]) {
+                for (const xOffset of [8, rect.width - 8, rect.width / 2]) {
+                  const x = rect.left + xOffset
+                  const y = rect.top + rect.height * yRatio
+                  const el = document.elementFromPoint(x, y)
+                  if (el && scroller.contains(el) && !el.closest(interactive)) {
+                    return { x, y }
+                  }
+                }
+              }
+              return null
+            })
+            if (!point) {
+              throw new Error(
+                "Could not find a non-interactive click-away point in transcript"
+              )
+            }
+            await page.mouse.click(point.x, point.y)
+            await page.waitForTimeout(250)
+          }
+
+          // 1. Initial resting state (no focus in composer)
+          await page.evaluate(() =>
+            (document.activeElement as HTMLElement | null)?.blur()
+          )
+          await page.waitForTimeout(250)
+          const resting = await readGeometry()
+          if (resting.focusInsideComposer) {
+            throw new Error("Resting check did not clear composer focus")
+          }
+          assertButtonsVisible("resting", resting)
+          // Verify the transparent dock overlap above the native composer does
+          // not swallow clicks meant for the bottom of the transcript.
+          const overlapPassesThrough = await page.evaluate(() => {
+            const composer = document.querySelector<HTMLElement>(
+              ".connector-composer"
+            )
+            const scroller = document.querySelector<HTMLElement>(
+              ".connector-chat-scroll"
+            )
+            if (!composer || !scroller) return false
+            const cRect = composer.getBoundingClientRect()
+            const sRect = scroller.getBoundingClientRect()
+            const probeY = Math.min(cRect.top - 12, sRect.bottom - 12)
+            const hit = document.elementFromPoint(
+              cRect.left + cRect.width / 2,
+              probeY
+            )
+            return !!hit && !hit.classList.contains("connector-composer-dock")
+          })
+          if (!overlapPassesThrough) {
+            throw new Error(
+              "Transparent connector-composer-dock overlap intercepted transcript pointer events"
+            )
+          }
+
+          // 2. Focus native Telegram composer -> click away -> explicit blur
+          await page.locator(CONNECTOR_FIELD).focus()
+          await page.waitForTimeout(250)
+          const nativeFocused = await readGeometry()
+          if (!nativeFocused.focusInsideComposer) {
+            throw new Error("Native composer did not receive focus")
+          }
+          assertButtonsVisible("native-focused", nativeFocused)
+          assertNoShift("resting -> native-focused", resting, nativeFocused)
+
+          await clickAwayOnTranscript()
+          const nativeClickedAway = await readGeometry()
+          if (nativeClickedAway.focusInsideComposer) {
+            throw new Error("Clicking transcript did not blur native composer")
+          }
+          assertButtonsVisible("native-click-away", nativeClickedAway)
+          assertNoShift(
+            "native-focused -> click-away",
+            nativeFocused,
+            nativeClickedAway
+          )
+
+          await page.locator(CONNECTOR_FIELD).focus()
+          await page.waitForTimeout(250)
+          await page.evaluate(() =>
+            (document.activeElement as HTMLElement | null)?.blur()
+          )
+          await page.waitForTimeout(250)
+          const nativeBlurred = await readGeometry()
+          assertButtonsVisible("native-blur", nativeBlurred)
+          assertNoShift("native-focused -> blur", nativeFocused, nativeBlurred)
+
+          // 3. Switch directly to "Ask Ditto privately" while blurred, focus
+          //    private composer, then click away and verify no shift.
+          await page.getByTestId("composer-mode-ditto").click()
+          await page
+            .getByTestId("chat-composer-textarea")
+            .waitFor({ state: "visible" })
+          await page.getByTestId("chat-composer-textarea").focus()
+          await page.waitForTimeout(250)
+          const privateFocused = await readGeometry()
+          if (!privateFocused.focusInsideComposer) {
+            throw new Error("Private composer did not receive focus")
+          }
+          assertButtonsVisible("private-focused", privateFocused)
+
+          await clickAwayOnTranscript()
+          const privateClickedAway = await readGeometry()
+          if (privateClickedAway.focusInsideComposer) {
+            throw new Error("Clicking transcript did not blur private composer")
+          }
+          assertButtonsVisible("private-click-away", privateClickedAway)
+          assertNoShift(
+            "private-focused -> click-away",
+            privateFocused,
+            privateClickedAway
+          )
+          if (
+            !nativeFocused.transcript ||
+            !privateClickedAway.transcript ||
+            Math.abs(
+              privateClickedAway.transcript.height -
+                nativeFocused.transcript.height
+            ) > 1
+          ) {
+            throw new Error(
+              `Transcript height drifted across native/private click-away: ${JSON.stringify({ native: nativeFocused.transcript, private: privateClickedAway.transcript })}`
+            )
+          }
+
+          // 4. Switch directly back to "Reply in Telegram" from the blurred
+          //    private state and confirm the button works immediately.
+          await page.getByTestId("composer-mode-thread").click()
+          await page.locator(CONNECTOR_FIELD).waitFor({ state: "visible" })
+          const returnedThread = await readGeometry()
+          assertButtonsVisible("returned-thread", returnedThread)
+          if (returnedThread.threadBtn?.pressed !== "true") {
+            throw new Error(
+              "Reply in Telegram button did not become selected on click"
+            )
+          }
+
+          return {
+            restingTranscriptHeight: resting.transcript?.height,
+            nativeClickedAwayTranscriptHeight:
+              nativeClickedAway.transcript?.height,
+            privateClickedAwayTranscriptHeight:
+              privateClickedAway.transcript?.height,
+            threadBtnY: nativeClickedAway.threadBtn?.y,
+            dittoBtnY: nativeClickedAway.dittoBtn?.y,
+          }
         },
       },
       {
@@ -12313,7 +12667,7 @@ async function main() {
             (await page
               .locator('.connector-mode-option[aria-pressed="true"]')
               .getAttribute("data-testid")) !== selectedDestination ||
-            (await field.inputValue()) !== "kept through every refetch"
+            (await readComposerValue(field)) !== "kept through every refetch"
           ) {
             throw new Error(
               "Hiding the destination toggle changed its mode or draft"
@@ -12800,8 +13154,7 @@ async function main() {
           // Watch pill and composer nodes from here on, sampling every frame
           // after paint (rAF → MessageChannel) for a visible composer.
           await page.evaluate(() => {
-            const composerSelector =
-              "textarea[data-testid='chat-composer-textarea']"
+            const composerSelector = "[data-testid='chat-composer-textarea']"
             const probe: NonNullable<Window["__dittoFoldedProbe"]> = {
               pills: Array.from(
                 document.querySelectorAll('[data-testid="folded-thread-pill"]')
@@ -12910,8 +13263,8 @@ async function main() {
           const composerAfter = await page.evaluate(() => {
             const probe = window.__dittoFoldedProbe!
             probe.sampling = false
-            const ta = document.querySelector<HTMLTextAreaElement>(
-              "textarea[data-testid='chat-composer-textarea']"
+            const ta = document.querySelector<HTMLElement & { value?: string }>(
+              "[data-testid='chat-composer-textarea']"
             )
             return {
               sameNode: !!ta && ta === probe.composer,

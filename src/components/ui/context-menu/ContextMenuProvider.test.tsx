@@ -64,6 +64,35 @@ describe("normalizeContextMenuEntries", () => {
       "item",
     ])
   })
+
+  it("drops empty submenus and normalizes submenu children", () => {
+    const noop = () => {}
+    const entries: ContextMenuEntry[] = [
+      { kind: "item", id: "a", label: "A", onSelect: noop },
+      {
+        kind: "submenu",
+        id: "empty",
+        label: "Empty",
+        items: [{ kind: "separator" }],
+      },
+      {
+        kind: "submenu",
+        id: "move",
+        label: "Move to…",
+        items: [
+          { kind: "separator" },
+          { kind: "item", id: "work", label: "Work", onSelect: noop },
+          { kind: "separator" },
+        ],
+      },
+    ]
+    const normalized = normalizeContextMenuEntries(entries)
+    expect(normalized).toHaveLength(2)
+    expect(normalized[1]?.kind).toBe("submenu")
+    if (normalized[1]?.kind === "submenu") {
+      expect(normalized[1].items.map((child) => child.kind)).toEqual(["item"])
+    }
+  })
 })
 
 describe("shouldAllowNativeContextMenu", () => {
@@ -269,5 +298,313 @@ describe("ContextMenuProvider", () => {
     flush()
     expect(shiftEvent.defaultPrevented).toBe(false)
     expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+  })
+
+  it("supports inline submenus via keyboard and pointer, and openFromAnchor toggling", () => {
+    const onMoveWork = vi.fn()
+    let anchorBtn!: HTMLButtonElement
+
+    function SubmenuHarness() {
+      const menu = useContextMenu()
+      return (
+        <button
+          ref={(el) => {
+            anchorBtn = el
+          }}
+          type="button"
+          data-testid="anchor-trigger"
+          aria-expanded={menu.isOpenFor(anchorBtn) ? "true" : "false"}
+          onClick={(event) =>
+            menu.openFromAnchor(
+              event.currentTarget,
+              [
+                {
+                  kind: "submenu",
+                  id: "move-to",
+                  label: "Move to…",
+                  items: [
+                    {
+                      kind: "item",
+                      id: "work",
+                      label: "Work",
+                      onSelect: onMoveWork,
+                    },
+                  ],
+                },
+              ],
+              { ariaLabel: "Agent actions" }
+            )
+          }
+        >
+          More
+        </button>
+      )
+    }
+
+    render(() => (
+      <AppTranslationProvider>
+        <ContextMenuProvider>
+          <SubmenuHarness />
+        </ContextMenuProvider>
+      </AppTranslationProvider>
+    ))
+    flush()
+
+    const trigger = screen.getByTestId("anchor-trigger")
+    fireEvent.click(trigger)
+    flush()
+
+    const menuEl = screen.getByRole("menu", { name: "Agent actions" })
+    expect(menuEl).toBeInTheDocument()
+    expect(screen.queryByRole("menuitem", { name: "Work" })).toBeNull()
+
+    // ArrowDown highlights submenu trigger, ArrowRight expands it and moves highlight to "Work".
+    fireEvent.keyDown(menuEl, { key: "ArrowDown" })
+    flush()
+    fireEvent.keyDown(menuEl, { key: "ArrowRight" })
+    flush()
+    const workItem = screen.getByRole("menuitem", { name: "Work" })
+    expect(workItem).toHaveAttribute("data-active", "true")
+
+    // ArrowLeft collapses back to the submenu trigger.
+    fireEvent.keyDown(menuEl, { key: "ArrowLeft" })
+    flush()
+    expect(screen.queryByRole("menuitem", { name: "Work" })).toBeNull()
+
+    // Re-expand via ArrowRight; Escape collapses the submenu first instead of closing the menu.
+    fireEvent.keyDown(menuEl, { key: "ArrowRight" })
+    flush()
+    expect(screen.getByRole("menuitem", { name: "Work" })).toHaveAttribute(
+      "data-active",
+      "true"
+    )
+    fireEvent.keyDown(menuEl, { key: "Escape" })
+    flush()
+    expect(screen.getByRole("menu", { name: "Agent actions" })).toBeVisible()
+    expect(screen.queryByRole("menuitem", { name: "Work" })).toBeNull()
+    expect(screen.getByRole("menuitem", { name: "Move to…" })).toHaveAttribute(
+      "data-active",
+      "true"
+    )
+
+    // Clicking the submenu trigger expands it, and clicking "Work" runs the callback and closes.
+    fireEvent.click(screen.getByRole("menuitem", { name: "Move to…" }))
+    flush()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Work" }))
+    flush()
+    expect(onMoveWork).toHaveBeenCalledOnce()
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+
+    // Clicking the anchor trigger opens, and clicking it a second time toggles closed.
+    fireEvent.click(trigger)
+    flush()
+    expect(screen.getByRole("menu", { name: "Agent actions" })).toBeVisible()
+    fireEvent.pointerDown(trigger)
+    fireEvent.click(trigger)
+    flush()
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+  })
+
+  it("still dismisses generic openAt menus with an anchorElement when clicking the anchor", () => {
+    const onSelect = vi.fn()
+    let openMenu!: () => void
+
+    function Harness() {
+      const ctx = useContextMenu()
+      let anchorEl: HTMLButtonElement | undefined
+      openMenu = () => {
+        ctx.openAt(
+          { x: 40, y: 40 },
+          [{ kind: "item", id: "copy", label: "Copy", onSelect }],
+          {
+            ariaLabel: "Generic anchored menu",
+            anchorElement: anchorEl ?? null,
+          }
+        )
+      }
+      return (
+        <button ref={anchorEl} type="button">
+          Anchor
+        </button>
+      )
+    }
+
+    render(() => (
+      <ContextMenuProvider>
+        <Harness />
+      </ContextMenuProvider>
+    ))
+
+    openMenu()
+    flush()
+    expect(
+      screen.getByRole("menu", { name: "Generic anchored menu" })
+    ).toBeVisible()
+
+    // Pointer-down on the anchor dismisses a generic openAt menu (unlike openFromAnchor).
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Anchor" }))
+    flush()
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+  })
+
+  it("supports inline two-step confirmation with timeout, Escape disarm, and second-click execution", async () => {
+    vi.useFakeTimers()
+    try {
+      const onDelete = vi.fn()
+      const onCopy = vi.fn()
+
+      function ConfirmHarness() {
+        const ctx = useContextMenu()
+        return (
+          <button
+            type="button"
+            data-testid="confirm-trigger"
+            onContextMenu={(event) =>
+              ctx.openFromEvent(
+                event,
+                [
+                  {
+                    kind: "item",
+                    id: "copy",
+                    label: "Copy",
+                    onSelect: onCopy,
+                  },
+                  {
+                    kind: "item",
+                    id: "delete",
+                    label: "Delete",
+                    danger: true,
+                    confirm: { label: "Confirm delete?" },
+                    onSelect: onDelete,
+                  },
+                ],
+                { ariaLabel: "Row actions" }
+              )
+            }
+          >
+            Row
+          </button>
+        )
+      }
+
+      render(() => (
+        <AppTranslationProvider>
+          <ContextMenuProvider>
+            <ConfirmHarness />
+          </ContextMenuProvider>
+        </AppTranslationProvider>
+      ))
+      flush()
+
+      const trigger = screen.getByTestId("confirm-trigger")
+      fireEvent.contextMenu(trigger, { clientX: 80, clientY: 90 })
+      flush()
+
+      // First click arms in place without closing the menu or executing.
+      const deleteItem = screen.getByRole("menuitem", { name: "Delete" })
+      fireEvent.click(deleteItem)
+      flush()
+
+      expect(onDelete).not.toHaveBeenCalled()
+      const menuEl = screen.getByRole("menu", { name: "Row actions" })
+      expect(menuEl).toBeVisible()
+      const armedItem = screen.getByRole("menuitem", {
+        name: "Confirm delete?",
+      })
+      expect(armedItem).toHaveAttribute("data-confirming", "true")
+      expect(
+        armedItem.querySelector(".ditto-context-menu__confirm-check")
+      ).not.toBeNull()
+      // Live status region stays outside role="menu" (valid ARIA children) and announces the prompt.
+      const statusEl = screen.getByTestId("ditto-context-menu-status")
+      expect(menuEl.contains(statusEl)).toBe(false)
+      expect(statusEl).toHaveTextContent("Confirm delete?")
+
+      // First Escape disarms without closing the menu; second Escape closes.
+      fireEvent.keyDown(menuEl, { key: "Escape" })
+      flush()
+      expect(screen.getByRole("menu", { name: "Row actions" })).toBeVisible()
+      expect(
+        screen.getByRole("menuitem", { name: "Delete" })
+      ).not.toHaveAttribute("data-confirming")
+      expect(statusEl).toHaveTextContent("")
+
+      // Timeout automatically disarms after 3000ms.
+      fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }))
+      flush()
+      expect(
+        screen.getByRole("menuitem", { name: "Confirm delete?" })
+      ).toHaveAttribute("data-confirming", "true")
+      vi.advanceTimersByTime(3_000)
+      flush()
+      expect(
+        screen.getByRole("menuitem", { name: "Delete" })
+      ).not.toHaveAttribute("data-confirming")
+      expect(onDelete).not.toHaveBeenCalled()
+
+      // Second click while armed executes onSelect and closes the menu.
+      fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }))
+      flush()
+      fireEvent.click(screen.getByRole("menuitem", { name: "Confirm delete?" }))
+      flush()
+      expect(onDelete).toHaveBeenCalledTimes(1)
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+
+      // Keyboard navigation away from an armed item disarms it cleanly.
+      fireEvent.contextMenu(trigger, { clientX: 80, clientY: 90 })
+      flush()
+      const reopened = screen.getByRole("menu", { name: "Row actions" })
+      fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }))
+      flush()
+      expect(
+        screen.getByRole("menuitem", { name: "Confirm delete?" })
+      ).toHaveAttribute("data-confirming", "true")
+      fireEvent.keyDown(reopened, { key: "ArrowUp" })
+      flush()
+      expect(
+        screen.getByRole("menuitem", { name: "Delete" })
+      ).not.toHaveAttribute("data-confirming")
+      fireEvent.keyDown(reopened, { key: "Enter" })
+      flush()
+      expect(onCopy).toHaveBeenCalledTimes(1)
+      expect(onDelete).toHaveBeenCalledTimes(1)
+
+      // Hovering another enabled item disarms the armed item.
+      fireEvent.contextMenu(trigger, { clientX: 80, clientY: 90 })
+      flush()
+      fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }))
+      flush()
+      expect(
+        screen.getByRole("menuitem", { name: "Confirm delete?" })
+      ).toHaveAttribute("data-confirming", "true")
+      fireEvent.pointerEnter(screen.getByRole("menuitem", { name: "Copy" }))
+      flush()
+      expect(
+        screen.getByRole("menuitem", { name: "Delete" })
+      ).not.toHaveAttribute("data-confirming")
+
+      // A pointer press started before timeout expiry still confirms if
+      // the timeout ticks before pointerup/click completes (even across
+      // microtasks between pointerup and click).
+      fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }))
+      flush()
+      const armedForHold = screen.getByRole("menuitem", {
+        name: "Confirm delete?",
+      })
+      fireEvent.pointerDown(armedForHold)
+      vi.advanceTimersByTime(3_500)
+      flush()
+      expect(armedForHold).toHaveAttribute("data-confirming", "true")
+      fireEvent.pointerUp(armedForHold)
+      await Promise.resolve()
+      flush()
+      expect(armedForHold).toHaveAttribute("data-confirming", "true")
+      fireEvent.click(armedForHold)
+      flush()
+      expect(onDelete).toHaveBeenCalledTimes(2)
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

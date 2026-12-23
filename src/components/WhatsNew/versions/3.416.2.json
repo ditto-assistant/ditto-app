@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep topic search keyboard-ready",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Return to topic search after clearing it",
+          "description": "When you clear a search with no matching topics, focus now returns to the topic search field so you can keep typing."
+        }
+      ]
+    }
+  ]
+}

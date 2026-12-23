@@ -6,118 +6,32 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import { z } from "zod"
 import AppIcon from "@/components/apps/AppIcon"
 import { TEAMSNAP_ICON_URL } from "@/components/apps/nativeAppBranding"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { Button } from "@/components/ui/button"
 import { Check, Loader2, Plug } from "@/components/shell/AppIcons"
-import { startMCPServerOAuth } from "@/api/mcpServers"
+import { FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH } from "@/api/features"
+import { startMCPServerOAuthWithRelay } from "@/lib/mcpOAuthLoopback"
 import { nativeAppConnectAccess } from "@/api/nativeApps"
+import { useCachedFeature } from "@/hooks/useFeatures"
 import { useMCPServersList } from "@/hooks/useMCPServers"
 import { useGoogleOAuth } from "@/hooks/useGoogleOAuth"
 import { useConnectNativeApp, useNativeApps } from "@/hooks/useNativeApps"
 import { msg, useT } from "@/i18n"
 import { getAPIBaseURL } from "@/lib/apiBase"
-import { normalizeConnectSlug } from "@/lib/composioConnectFlow"
 import { notifyError } from "@/lib/errors/notifyError"
 import { watchOAuthCompletion } from "@/lib/oauthCompletionWatch"
+import {
+  isDesktopExternalSignInPopup,
+  openSignInPopup,
+  requireSafeAuthorizationURL,
+  UnsafeAuthorizationURLError,
+} from "@/lib/oauthNavigation"
 import { queryData } from "@/lib/queryData"
-import { findStructuredOutputRecord } from "@/lib/structuredToolOutput"
 import { toast } from "@/lib/toast"
 import { ChatComposioConnectButton } from "./ChatComposioConnectButton"
-
-/** The tool allowed to produce this card for a built-in app (backend trust binding too). */
-export const OFFER_ACCOUNT_CONNECTION_TOOL = "offer_account_connection"
-/** The one tool allowed to produce this card for a remote MCP server (DITTO-2575). */
-export const CONNECT_MCP_SERVER_TOOL = "connect_mcp_server"
-const KIND = "connector_account_action"
-
-const ConnectorAccountActionSchema = z
-  .object({
-    kind: z.literal(KIND),
-    action: z.enum(["add_account", "reconnect", "connect"]),
-    app: z.object({
-      source: z.enum(["google", "composio", "app", "mcp"]),
-      slug: z.string().min(1).max(80),
-      name: z.string().trim().min(1).max(200),
-      provider: z.string().max(80).optional().default(""),
-    }),
-    account: z
-      .object({
-        accountId: z.string().min(1).max(400),
-        connectionId: z.string().min(1).max(200),
-        name: z.string().max(200).optional().default(""),
-        email: z.string().max(320).optional().default(""),
-      })
-      .optional(),
-    // A remote MCP server row the caller owns; the backend created or reused
-    // it for this person (connect_mcp_server).
-    mcp: z
-      .object({
-        serverId: z.string().min(1).max(200),
-        url: z.string().url().max(2048).startsWith("https://"),
-      })
-      .optional(),
-  })
-  // An MCP card may carry any action: connect_mcp_server sends "connect" for
-  // a first sign-in, "reconnect" for a row whose sign-in expired and
-  // "add_account" for a second account. Each one signs in to the card's own
-  // server row (mcp.serverId), so one OAuth start serves all three; only the
-  // copy differs.
-  .refine(
-    (card) =>
-      card.app.source === "mcp" ||
-      card.action === "add_account" ||
-      (card.action === "reconnect" && !!card.account),
-    { message: "a reconnect names its account" }
-  )
-  .refine(
-    (card) =>
-      (card.app.source === "mcp") ===
-        (!!card.mcp && card.mcp.serverId === card.app.slug) &&
-      (card.action !== "connect" || card.app.source === "mcp"),
-    { message: "an MCP card names its own server, and only it connects" }
-  )
-  .refine(
-    (card) =>
-      card.app.source !== "composio" ||
-      normalizeConnectSlug(card.app.slug) === card.app.slug,
-    { message: "composio slug must be canonical" }
-  )
-  .refine((card) => card.app.source !== "app" || card.app.provider !== "", {
-    message: "a native app names its provider",
-  })
-
-export type ConnectorAccountAction = z.infer<
-  typeof ConnectorAccountActionSchema
->
-
-/**
- * Parses the card offer_account_connection or connect_mcp_server returns.
- * Only those tools' results may become this card, and each only its own kind
- * of account: a lookalike `kind` from any other tool is data.
- */
-export function parseConnectorAccountAction(
-  toolName: string | undefined,
-  value: unknown
-): ConnectorAccountAction | undefined {
-  if (
-    toolName !== OFFER_ACCOUNT_CONNECTION_TOOL &&
-    toolName !== CONNECT_MCP_SERVER_TOOL
-  )
-    return undefined
-  const record = findStructuredOutputRecord(
-    value,
-    (record) => record.kind === KIND
-  )
-  const parsed = ConnectorAccountActionSchema.safeParse(record)
-  if (!parsed.success) return undefined
-  const fromMcpTool = toolName === CONNECT_MCP_SERVER_TOOL
-  return (parsed.data.app.source === "mcp") === fromMcpTool
-    ? parsed.data
-    : undefined
-}
+import { type ConnectorAccountAction } from "./chatAccountConnectionCardProtocol"
 
 /**
  * "Add another Gmail account" / "Reconnect work@example.com": the agent
@@ -394,7 +308,13 @@ function McpServerSignInButton(props: {
   label: string
 }) {
   const t = useT()
-  const servers = useMCPServersList()
+  const desktopSystemBrowserOAuth = useCachedFeature(
+    FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH
+  )
+  const servers = useMCPServersList(true, {
+    refetchOnMount: "always",
+    refetchOnWindowFocus: "always",
+  })
   const [busy, setBusy] = createSignal(false)
   const server = () =>
     queryData(servers)?.servers.find((each) => each.id === props.serverId)
@@ -406,32 +326,54 @@ function McpServerSignInButton(props: {
     if (busy()) return
     // Popup blockers allow a window only inside the click.
     const popup =
-      window.open("about:blank", "_blank", "width=600,height=720") ?? undefined
+      openSignInPopup("width=600,height=720", {
+        useDesktopSystemBrowser: desktopSystemBrowserOAuth(),
+        onOpenFailed: () => {
+          stopWatch?.()
+          stopWatch = undefined
+          toast.error(
+            t(msg("Couldn't open your browser or sign-in window. Try again."))
+          )
+        },
+      }) ?? undefined
     setBusy(true)
     try {
-      const result = await startMCPServerOAuth(props.serverId)
+      const result = await startMCPServerOAuthWithRelay(props.serverId)
       if (result.err || !result.ok) throw result.err ?? new Error("no URL")
+      const authorizationURL = requireSafeAuthorizationURL(
+        result.ok.authorization_url
+      )
       if (popup && !popup.closed) {
-        popup.location.href = result.ok.authorization_url
+        popup.location.href = authorizationURL
         stopWatch?.()
         stopWatch = watchOAuthCompletion({
-          refresh: () => void servers.refetch(),
+          refresh: () => servers.refetch(),
           isComplete: connected,
           onComplete: () => {
             stopWatch = undefined
             toast.success(t(msg("{{name}} connected"), { name: props.appName }))
           },
         })
-      } else {
-        window.location.assign(result.ok.authorization_url)
+      } else if (!isDesktopExternalSignInPopup(popup)) {
+        window.location.assign(authorizationURL)
       }
     } catch (error) {
       popup?.close()
-      notifyError(error, t, {
-        operation: t(msg("Couldn't start the {{appName}} sign-in"), {
-          appName: props.appName,
-        }),
-      })
+      // An unsafe sign-in URL is an expected refusal, not a failure to report.
+      if (error instanceof UnsafeAuthorizationURLError)
+        toast.error(
+          t(
+            msg(
+              "This server's sign-in page isn't a secure https address, so Ditto didn't open it."
+            )
+          )
+        )
+      else
+        notifyError(error, t, {
+          operation: t(msg("Couldn't start the {{appName}} sign-in"), {
+            appName: props.appName,
+          }),
+        })
     } finally {
       setBusy(false)
     }

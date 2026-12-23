@@ -29,6 +29,7 @@ import DittoLoader from "@/components/brand/DittoLoader"
 import DittoLogo from "@/components/brand/DittoLogo"
 import DittoThinking from "@/components/brand/DittoThinking"
 import { AppMark, BrandIcon } from "@/components/shell/Brand"
+import { isFirstPartyAutoLoadImageSrc } from "@/lib/trustedImageUrl"
 import { cn } from "@/lib/utils"
 import { holdA2UIComponentStyles } from "../a2uiComponentStyles"
 import {
@@ -671,8 +672,17 @@ function ComponentSwitch(props: SwitchProps) {
           data-testid={n().testId}
         >
           <Show
-            when={!str(n().imageUrl)}
-            fallback={<img src={str(n().imageUrl)} alt="" />}
+            when={
+              !str(n().imageUrl) ||
+              !isFirstPartyAutoLoadImageSrc(str(n().imageUrl))
+            }
+            fallback={
+              <img
+                src={str(n().imageUrl)}
+                alt=""
+                referrerpolicy="no-referrer"
+              />
+            }
           >
             <span>
               <Show

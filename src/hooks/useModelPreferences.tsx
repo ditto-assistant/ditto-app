@@ -72,9 +72,10 @@ export function useModelPreferences(
       const prefs = profile.preferences
 
       if (prefs.preferredModels) {
-        // Update main model
-        if (prefs.preferredModels.mainModel) {
-          modelPreferences.mainModel = prefs.preferredModels.mainModel
+        // Update main model when the profile carries a saved preference.
+        const savedMainModel = prefs.preferredModels.mainModel?.trim()
+        if (savedMainModel) {
+          modelPreferences.mainModel = savedMainModel
         }
       }
 

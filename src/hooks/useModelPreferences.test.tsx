@@ -176,7 +176,7 @@ describe("useModelPreferences", () => {
       DEFAULT_PREFERENCES.mainModel
     )
     flush()
-    expect(preferences().preferences.mainModel).toBe("ditto/auto")
+    expect(preferences().preferences.mainModel).toBe("ditto/auto-balanced")
     flush()
     expect(preferences().preferences.reasoningEffort).toBe("")
     flush()
@@ -193,24 +193,49 @@ describe("useModelPreferences", () => {
     flush()
     expect(preferences().preferences).not.toBe(DEFAULT_PREFERENCES)
     flush()
-    expect(preferences().preferences.mainModel).toBe("ditto/auto")
+    expect(preferences().preferences.mainModel).toBe("ditto/auto-balanced")
     flush()
     expect(preferences().preferences.reasoningEffort).toBe("")
     preferences().preferences.mainModel = "mutated-local-copy"
     flush()
-    expect(DEFAULT_PREFERENCES.mainModel).toBe("ditto/auto")
+    expect(DEFAULT_PREFERENCES.mainModel).toBe("ditto/auto-balanced")
     flush()
-    expect(renderPreferences()().preferences.mainModel).toBe("ditto/auto")
+    expect(renderPreferences()().preferences.mainModel).toBe(
+      "ditto/auto-balanced"
+    )
   })
 
-  it("uses Auto while the profile is pending under restricted model access", () => {
+  it("uses Auto Balanced while the profile is pending under restricted model access", () => {
     mocks.userQueryState.throwOnDataRead = true
     const preferences = renderPreferences(() => true)
     flush()
-    expect(preferences().preferences.mainModel).toBe("ditto/auto")
+    expect(preferences().preferences.mainModel).toBe("ditto/auto-balanced")
     flush()
     expect(preferences().preferences.reasoningEffort).toBe("")
     flush()
+    expect(mocks.updateUserPreferences).not.toHaveBeenCalled()
+  })
+
+  it("defaults to Auto Balanced when a loaded profile has no saved main model", () => {
+    mocks.userQueryState.data = makeUser("   ")
+    mocks.userQueryState.isLoading = false
+    mocks.userQueryState.isPending = false
+
+    const preferences = renderPreferences()
+    flush()
+    expect(preferences().preferences.mainModel).toBe("ditto/auto-balanced")
+    expect(autoLevelOf(preferences().preferences.mainModel)).toBe("balanced")
+  })
+
+  it("preserves an explicit Auto Quick choice without overwriting it with the default", () => {
+    mocks.userQueryState.data = makeUser("ditto/auto")
+    mocks.userQueryState.isLoading = false
+    mocks.userQueryState.isPending = false
+
+    const preferences = renderPreferences()
+    flush()
+    expect(preferences().preferences.mainModel).toBe("ditto/auto")
+    expect(autoLevelOf(preferences().preferences.mainModel)).toBe("quick")
     expect(mocks.updateUserPreferences).not.toHaveBeenCalled()
   })
 

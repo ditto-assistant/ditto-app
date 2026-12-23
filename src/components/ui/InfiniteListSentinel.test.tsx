@@ -10,11 +10,16 @@ import { InfiniteListSentinel } from "./InfiniteListSentinel"
  * controllable stub to be exercised at all.
  */
 const observers = new Set<IntersectionObserverCallback>()
+const observerOptions: Array<IntersectionObserverInit | undefined> = []
 
 function installObserver() {
   class StubIntersectionObserver {
-    constructor(private readonly callback: IntersectionObserverCallback) {
+    constructor(
+      private readonly callback: IntersectionObserverCallback,
+      options?: IntersectionObserverInit
+    ) {
       observers.add(this.callback)
+      observerOptions.push(options)
     }
     observe() {}
     unobserve() {}
@@ -47,12 +52,14 @@ function scrollBottomIntoView() {
 describe("InfiniteListSentinel", () => {
   beforeEach(() => {
     observers.clear()
+    observerOptions.length = 0
     installObserver()
   })
 
   afterEach(() => {
     vi.unstubAllGlobals()
     observers.clear()
+    observerOptions.length = 0
   })
 
   it("does not auto-load anything until the user actually scrolls", async () => {
@@ -128,6 +135,10 @@ describe("InfiniteListSentinel", () => {
     Object.defineProperty(scroller, "clientHeight", { value: 300 })
     fireEvent.scroll(scroller)
     await waitFor(() => expect(observers.size).toBe(1))
+    expect(observerOptions.at(-1)).toEqual({
+      root: scroller,
+      rootMargin: "600px 0px",
+    })
     scrollBottomIntoView()
     expect(fetchNext).toHaveBeenCalledOnce()
   })
@@ -268,5 +279,311 @@ describe("InfiniteListSentinel", () => {
     expect(observers.size).toBe(1)
     unmount()
     expect(observers.size).toBe(0)
+  })
+
+  it("hides the manual button while auto-paging, shows a spinner when loading, and reveals fallback when exhausted or unscrollable", async () => {
+    const fetchNext = vi.fn()
+    const [fetching, setFetching] = createSignal(false)
+    render(() => (
+      <div
+        data-testid="scroller"
+        style={{ "overflow-y": "auto", height: "300px" }}
+      >
+        <InfiniteListSentinel
+          hasMore={() => true}
+          isFetching={fetching}
+          fetchNext={fetchNext}
+          label="apps"
+          loadLabel="Load more"
+          loadAriaLabel="Load more apps"
+          loadingLabel="Loading apps…"
+          retryAriaLabel="Retry loading apps"
+          maxAutoPages={1}
+          rootMargin="800px 0px"
+          hideButtonWhileAuto
+        />
+      </div>
+    ))
+
+    const button = screen.getByRole("button", { name: "Load more apps" })
+    // Visually hidden during normal auto-scroll, but still focusable via keyboard.
+    expect(button.closest(".sr-only")).not.toBeNull()
+    expect(button.closest(".sr-only")?.className).toContain(
+      "focus-within:not-sr-only"
+    )
+    // Observed sentinel wrapper itself stays in normal flow (never sr-only).
+    const sentinel = document.querySelector("[data-infinite-sentinel]")
+    expect(sentinel?.className).not.toContain("sr-only")
+
+    // Loading state shows the visual status spinner while keeping the sr-only
+    // button mounted and keyboard-focusable (aria-disabled rather than native
+    // disabled, so leaving/re-entering tab order during a fetch still works).
+    setFetching(true)
+    await waitFor(() => {
+      const loadingButton = screen.getByRole("button", {
+        name: "Loading apps…",
+      })
+      expect(loadingButton).toBe(button)
+      expect(loadingButton).toHaveAttribute("aria-disabled", "true")
+      expect(loadingButton).not.toBeDisabled()
+      expect(loadingButton.closest(".sr-only")).not.toBeNull()
+    })
+    expect(screen.getAllByText("Loading…").length).toBeGreaterThanOrEqual(1)
+    setFetching(false)
+
+    // Scroll inner container -> observer uses the container as root with 800px margin.
+    const scroller = screen.getByTestId("scroller")
+    Object.defineProperty(scroller, "scrollHeight", {
+      value: 1200,
+      configurable: true,
+    })
+    Object.defineProperty(scroller, "clientHeight", {
+      value: 300,
+      configurable: true,
+    })
+    fireEvent.scroll(scroller)
+    await waitFor(() => expect(observers.size).toBe(1))
+    expect(observerOptions.at(-1)).toEqual({
+      root: scroller,
+      rootMargin: "800px 0px",
+    })
+
+    // First automatic page exhausts maxAutoPages={1} and reveals the fallback button.
+    scrollBottomIntoView()
+    expect(fetchNext).toHaveBeenCalledOnce()
+    await waitFor(() => {
+      const visibleButton = screen.getByRole("button", {
+        name: "Load more apps",
+      })
+      expect(visibleButton).toBe(button)
+      expect(visibleButton.closest(".sr-only")).toBeNull()
+    })
+
+    // While the manual fallback button is visible (e.g. exhausted budget or
+    // non-overflowing list), starting a fetch keeps that button mounted and
+    // preserves keyboard focus across the fetch.
+    const manualButton = screen.getByRole("button", { name: "Load more apps" })
+    manualButton.focus()
+    setFetching(true)
+    await waitFor(() => {
+      const loadingButton = screen.getByRole("button", {
+        name: "Loading apps…",
+      })
+      expect(loadingButton).toBe(manualButton)
+      expect(document.activeElement).toBe(manualButton)
+      expect(loadingButton).toHaveAttribute("aria-disabled", "true")
+    })
+  })
+
+  it("keeps the focused auto-hidden load button mounted and focused during fetch", async () => {
+    const [fetching, setFetching] = createSignal(false)
+    const fetchNext = vi.fn(() => setFetching(true))
+    render(() => (
+      <InfiniteListSentinel
+        hasMore={() => true}
+        isFetching={fetching}
+        fetchNext={fetchNext}
+        label="apps"
+        loadLabel="Load more"
+        loadAriaLabel="Load more apps"
+        loadingLabel="Loading apps…"
+        hideButtonWhileAuto
+      />
+    ))
+
+    const button = screen.getByRole("button", { name: "Load more apps" })
+    button.focus()
+    expect(document.activeElement).toBe(button)
+
+    // Activating the focused sr-only button starts a fetch without unmounting
+    // the button or dropping focus to document.body.
+    await fireEvent.click(button)
+    expect(fetchNext).toHaveBeenCalledOnce()
+    await waitFor(() => {
+      const loadingButton = screen.getByRole("button", {
+        name: "Loading apps…",
+      })
+      expect(loadingButton).toBe(button)
+      expect(document.activeElement).toBe(button)
+      expect(loadingButton).toHaveAttribute("aria-disabled", "true")
+      expect(loadingButton).not.toBeDisabled()
+    })
+
+    // Repeated activation while fetching stays a no-op.
+    await fireEvent.click(button)
+    expect(fetchNext).toHaveBeenCalledOnce()
+
+    setFetching(false)
+    await waitFor(() => {
+      const readyButton = screen.getByRole("button", {
+        name: "Load more apps",
+      })
+      expect(readyButton).toBe(button)
+      expect(document.activeElement).toBe(button)
+    })
+  })
+
+  it("resets automatic paging and scroll latch when resetKey changes", async () => {
+    const fetchNext = vi.fn()
+    const [key, setKey] = createSignal("all")
+    render(() => (
+      <InfiniteListSentinel
+        hasMore={() => true}
+        isFetching={() => false}
+        fetchNext={fetchNext}
+        label="apps"
+        maxAutoPages={1}
+        resetKey={key}
+      />
+    ))
+
+    await userScrolls()
+    scrollBottomIntoView()
+    expect(fetchNext).toHaveBeenCalledTimes(1)
+    await waitFor(() =>
+      expect(
+        document.querySelector('[data-auto-exhausted="true"]')
+      ).toBeInTheDocument()
+    )
+
+    // Changing query/filter resets both the budget and the scroll latch.
+    setKey("category:crm")
+    await waitFor(() => {
+      expect(observers.size).toBe(0)
+      expect(
+        document.querySelector("[data-auto-exhausted]")
+      ).not.toBeInTheDocument()
+      expect(
+        document.querySelector("[data-auto-armed]")
+      ).not.toBeInTheDocument()
+    })
+
+    await userScrolls()
+    scrollBottomIntoView()
+    expect(fetchNext).toHaveBeenCalledTimes(2)
+  })
+
+  it("pauses auto-fetching after maxAutoPagesPerScroll until the user scrolls again, revealing the manual fallback", async () => {
+    const fetchNext = vi.fn()
+    render(() => (
+      <div
+        data-testid="scroller"
+        style={{ "overflow-y": "auto", height: "300px" }}
+      >
+        <InfiniteListSentinel
+          hasMore={() => true}
+          isFetching={() => false}
+          fetchNext={fetchNext}
+          label="apps"
+          loadLabel="Load more"
+          loadAriaLabel="Load more apps"
+          maxAutoPages={30}
+          maxAutoPagesPerScroll={2}
+          hideButtonWhileAuto
+        />
+      </div>
+    ))
+
+    const scroller = screen.getByTestId("scroller")
+    let top = 200
+    Object.defineProperty(scroller, "scrollHeight", {
+      value: 2000,
+      configurable: true,
+    })
+    Object.defineProperty(scroller, "clientHeight", {
+      value: 300,
+      configurable: true,
+    })
+    Object.defineProperty(scroller, "scrollTop", {
+      get: () => top,
+      set: (v: number) => {
+        top = v
+      },
+      configurable: true,
+    })
+
+    fireEvent.scroll(scroller)
+    await waitFor(() => expect(observers.size).toBe(1))
+
+    // Two consecutive intersections without further scrolling hit the per-scroll cap.
+    scrollBottomIntoView()
+    await waitFor(() => expect(observers.size).toBe(1))
+    scrollBottomIntoView()
+    expect(fetchNext).toHaveBeenCalledTimes(2)
+
+    // Observer disarms and fallback button becomes visible instead of cascading.
+    await waitFor(() => expect(observers.size).toBe(0))
+    const button = screen.getByRole("button", { name: "Load more apps" })
+    expect(button.closest(".sr-only")).toBeNull()
+
+    // A tiny (<16px) layout scroll event does not re-arm.
+    top = 205
+    fireEvent.scroll(scroller)
+    await waitFor(() => expect(observers.size).toBe(0))
+
+    // Scrolling further (>=16px) re-arms smooth auto-paging and hides the button again.
+    top = 400
+    fireEvent.scroll(scroller)
+    await waitFor(() => expect(observers.size).toBe(1))
+    expect(button.closest(".sr-only")).not.toBeNull()
+    scrollBottomIntoView()
+    expect(fetchNext).toHaveBeenCalledTimes(3)
+  })
+
+  it("re-arms per-scroll automatic paging after Retry succeeds", async () => {
+    const [failed, setFailed] = createSignal(false)
+    const fetchNext = vi.fn()
+    render(() => (
+      <div
+        data-testid="scroller"
+        style={{ "overflow-y": "auto", height: "300px" }}
+      >
+        <InfiniteListSentinel
+          hasMore={() => true}
+          isFetching={() => false}
+          isError={failed}
+          fetchNext={fetchNext}
+          label="apps"
+          loadLabel="Load more"
+          loadAriaLabel="Load more apps"
+          retryAriaLabel="Retry loading apps"
+          maxAutoPages={30}
+          maxAutoPagesPerScroll={1}
+          hideButtonWhileAuto
+        />
+      </div>
+    ))
+
+    const scroller = screen.getByTestId("scroller")
+    Object.defineProperty(scroller, "scrollHeight", {
+      value: 2000,
+      configurable: true,
+    })
+    Object.defineProperty(scroller, "clientHeight", {
+      value: 300,
+      configurable: true,
+    })
+
+    fireEvent.scroll(scroller)
+    await waitFor(() => expect(observers.size).toBe(1))
+
+    // Automatic fetch reaches maxAutoPagesPerScroll=1 and fails.
+    scrollBottomIntoView()
+    expect(fetchNext).toHaveBeenCalledTimes(1)
+    setFailed(true)
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Retry loading apps" })
+      ).toBeInTheDocument()
+    )
+
+    // Clicking Retry resets both autoPages and pagesSinceScroll so automatic
+    // paging re-arms once the error clears.
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Retry loading apps" })
+    )
+    expect(fetchNext).toHaveBeenCalledTimes(2)
+    setFailed(false)
+    await waitFor(() => expect(observers.size).toBe(1))
   })
 })

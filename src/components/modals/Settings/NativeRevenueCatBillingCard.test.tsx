@@ -210,25 +210,33 @@ const mocks = vi.hoisted(() => ({
   },
 }))
 
-vi.mock("@tanstack/solid-query", () => ({
-  useQuery: (factory: () => { queryKey: unknown[] }) => {
-    const options = factory()
-    if (options.queryKey[0] === "revenuecat-customer-info") {
-      return mocks.customerInfoQuery
-    }
-    if (options.queryKey[0] === "creditPacks") return mocks.creditPacksQuery
-    if (options.queryKey[0] === "revenuecat-credit-products") {
-      return mocks.creditProductsQuery
-    }
-    if (options.queryKey[0] === "billingResources") {
-      return mocks.billingResourcesQuery
-    }
-    if (options.queryKey[0] === "resourceBillingPlans") {
-      return mocks.resourceBillingPlansQuery
-    }
-    return mocks.plansQuery
-  },
-}))
+vi.mock("@tanstack/solid-query", async (importOriginal) => {
+  const { QueryClient } =
+    await importOriginal<typeof import("@tanstack/solid-query")>()
+  // useResourceBilling subscribes to the cache, even when the observer
+  // provides the only result. Keep one empty cache for these observers.
+  const client = new QueryClient()
+  return {
+    useQueryClient: () => client,
+    useQuery: (factory: () => { queryKey: unknown[] }) => {
+      const options = factory()
+      if (options.queryKey[0] === "revenuecat-customer-info") {
+        return mocks.customerInfoQuery
+      }
+      if (options.queryKey[0] === "creditPacks") return mocks.creditPacksQuery
+      if (options.queryKey[0] === "revenuecat-credit-products") {
+        return mocks.creditProductsQuery
+      }
+      if (options.queryKey[0] === "billingResources") {
+        return mocks.billingResourcesQuery
+      }
+      if (options.queryKey[0] === "resourceBillingPlans") {
+        return mocks.resourceBillingPlansQuery
+      }
+      return mocks.plansQuery
+    },
+  }
+})
 
 vi.mock("@/lib/toast", () => ({
   toast: mocks.toast,
@@ -269,6 +277,9 @@ vi.mock("@/lib/nativeSubscriptionManagement", () => ({
 
 vi.mock("@/lib/revenueCatPurchases", () => ({
   getRevenueCatEntitlementId: () => "pro",
+  getRevenueCatOwnershipConflictMessage: () =>
+    "This Apple purchase is linked to another Ditto account. Sign in to the original Ditto account or contact support.",
+  getRevenueCatStoreName: () => "Apple",
   hasRevenueCatCancelledRenewal: mocks.hasRevenueCatCancelledRenewal,
   isRevenueCatOwnershipConflict: (error: unknown) => {
     const candidate = error as {
@@ -295,6 +306,19 @@ vi.mock("@/lib/revenueCatPurchases", () => ({
   REVENUECAT_OWNERSHIP_CONFLICT_MESSAGE:
     "This Apple purchase is linked to another Ditto account. Sign in to the original Ditto account or contact support.",
   restoreRevenueCatPurchases: mocks.restoreRevenueCatPurchases,
+  revenueCatProductIdsMatch: (left?: string | null, right?: string | null) => {
+    const a = left?.trim()
+    const b = right?.trim()
+    if (!a || !b) return false
+    if (a === b) return true
+    const aColon = a.indexOf(":")
+    const bColon = b.indexOf(":")
+    const aBase = aColon > 0 ? a.slice(0, aColon).trim() || null : null
+    const bBase = bColon > 0 ? b.slice(0, bColon).trim() || null : null
+    if (aBase && !bBase) return aBase === b
+    if (bBase && !aBase) return bBase === a
+    return false
+  },
   syncRevenueCatCustomerInfo: mocks.syncRevenueCatCustomerInfo,
 }))
 

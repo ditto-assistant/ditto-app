@@ -25,16 +25,23 @@ const api = vi.hoisted(() => ({
   verifyBittensorChallenge: vi.fn(),
 }))
 
+const capMocks = vi.hoisted(() => ({
+  native: false,
+}))
+
+vi.mock("@capacitor/core", () => ({
+  Capacitor: {
+    isNativePlatform: () => capMocks.native,
+    getPlatform: () => (capMocks.native ? "ios" : "web"),
+  },
+}))
+
 vi.mock("@/api/bittensorAuth", () => api)
 
 const { default: BittensorApprove } = await import("./BittensorApprove")
 
-function openPage() {
-  window.history.replaceState(
-    null,
-    "",
-    `/oauth/bittensor?c=${CHALLENGE.challengeId}`
-  )
+function openPage(query = `c=${CHALLENGE.challengeId}`) {
+  window.history.replaceState(null, "", `/oauth/bittensor?${query}`)
   return render(() => <BittensorApprove />)
 }
 
@@ -43,10 +50,12 @@ const phaseRegion = () => screen.getByTestId("bittensor-approve-phase")
 describe("BittensorApprove", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    capMocks.native = false
     resetWalletConnections()
   })
   afterEach(() => {
     cleanup()
+    capMocks.native = false
     delete window.injectedWeb3
   })
 
@@ -144,5 +153,56 @@ describe("BittensorApprove", () => {
     expect(explanation).toHaveTextContent("sr25519")
     expect(signRaw).not.toHaveBeenCalled()
     expect(api.verifyBittensorChallenge).not.toHaveBeenCalled()
+  })
+
+  it("shows mobile copy and a Return to Ditto deep-link button after approval when client=mobile", async () => {
+    api.getBittensorChallenge.mockResolvedValue(CHALLENGE)
+    api.verifyBittensorChallenge.mockResolvedValue({ redeemRequired: true })
+    const signRaw = vi.fn(async () => ({ signature: `0x${"ab".repeat(64)}` }))
+    window.injectedWeb3 = {
+      "subwallet-js": {
+        enable: vi.fn(async () => ({
+          accounts: {
+            get: async () => [
+              { address: ALICE, name: "SubWallet Coldkey", type: "sr25519" },
+            ],
+          },
+          signer: { signRaw },
+        })),
+        version: "1",
+      },
+    } as unknown as NonNullable<Window["injectedWeb3"]>
+
+    openPage(`c=${CHALLENGE.challengeId}&client=mobile`)
+
+    expect(
+      await screen.findByText("Continue only if the Ditto app shows this code:")
+    ).toBeInTheDocument()
+    expect(screen.getByText("Approve sign-in to Ditto")).toBeInTheDocument()
+
+    fireEvent.click(screen.getByText("Codes match"))
+    fireEvent.click(await screen.findByText("Connect wallet and approve"))
+
+    const returnLink = await screen.findByTestId("bittensor-return-to-app")
+    expect(returnLink).toHaveAttribute(
+      "href",
+      `ai.omniaura.ditto://bittensor/callback?c=${CHALLENGE.challengeId}`
+    )
+    expect(signRaw).toHaveBeenCalledOnce()
+    expect(api.verifyBittensorChallenge).toHaveBeenCalledWith({
+      challengeId: CHALLENGE.challengeId,
+      signature: `0x${"ab".repeat(64)}`,
+    })
+  })
+
+  it("refuses to load inside a native Capacitor WebView", async () => {
+    capMocks.native = true
+    openPage(`c=${CHALLENGE.challengeId}&client=mobile`)
+    expect(
+      await screen.findByText(
+        /Open this sign-in link in a browser or wallet app, not inside the Ditto app/
+      )
+    ).toBeInTheDocument()
+    expect(api.getBittensorChallenge).not.toHaveBeenCalled()
   })
 })

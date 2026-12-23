@@ -1,4 +1,6 @@
+import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import { queryData } from "@/lib/queryData"
+import { syncActiveStudentSpaceKgID } from "@/lib/studentPrivateThread"
 import { type Accessor, createEffect, createMemo } from "solid-js"
 import {
   findKnowledgeGraphByAlias,
@@ -57,6 +59,10 @@ export interface ActiveGraphState {
   canAdminister?: boolean
   /** True for the caller's personal Space or a Space they own directly. */
   owned?: boolean
+  /** Space role when resolved from accessible knowledge graphs. */
+  role?: AccessibleKnowledgeGraph["role"]
+  /** True when the active Space grants only the student role. */
+  isStudent?: boolean
   /** Ownership mode from accessible knowledge graphs (personal/company/shared). */
   mode?: "personal" | "company" | "shared"
   // Convenience: true only when the kgID is authoritative (main or resolved).
@@ -204,7 +210,7 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
       if (match) canonicalizeActiveGraphAlias(match, requestedAlias)
     }
   )
-  return createMemo<ActiveGraphState>(
+  const state = createMemo<ActiveGraphState>(
     () => {
       const requestedAlias = alias()
       if (!requestedAlias || requestedAlias === "main") {
@@ -283,6 +289,8 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
         canWrite: match.canWrite,
         canChat: match.canChat ?? (match.canWrite || match.role === "student"),
         canAdminister: match.role === "owner" || match.role === "admin",
+        ...(match.role !== undefined ? { role: match.role } : {}),
+        ...(match.role === "student" ? { isStudent: true } : {}),
         owned: match.owned,
         mode: match.mode,
         ready: true,
@@ -293,6 +301,18 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
     },
     { equals: sameActiveGraphState }
   )
+  createEffect(
+    () => {
+      const current = state()
+      return current.ready && current.isStudent && current.kgID
+        ? current.kgID
+        : null
+    },
+    (studentKg) => {
+      syncActiveStudentSpaceKgID(studentKg)
+    }
+  )
+  return state
 }
 
 /**
@@ -317,6 +337,8 @@ const sameActiveGraphState = (
   a.canWrite === b.canWrite &&
   a.canChat === b.canChat &&
   a.canAdminister === b.canAdminister &&
+  a.role === b.role &&
+  a.isStudent === b.isStudent &&
   a.owned === b.owned &&
   a.mode === b.mode &&
   a.ready === b.ready &&

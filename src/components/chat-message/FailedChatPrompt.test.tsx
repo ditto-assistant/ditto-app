@@ -46,6 +46,23 @@ vi.mock("@/lib/providerKeys", async (importOriginal) => ({
   openProviderKeys: settingsNav.openProviderKeys,
 }))
 
+// The Ditto Fallback offer reads the profile and writes the setting.
+const fallbackHooks = vi.hoisted(() => ({
+  setting: undefined as
+    | { enabled: boolean; monthlyLimitCents?: number }
+    | undefined,
+  enable: vi.fn(async () => undefined),
+}))
+vi.mock("@/hooks/useUser", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useUser")>()),
+  useUser: () => ({
+    isSuccess: true,
+    isRefetchError: false,
+    data: { preferences: { byokFallback: fallbackHooks.setting } },
+  }),
+  useEnableDittoFallback: () => ({ mutate: fallbackHooks.enable }),
+}))
+
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
@@ -183,6 +200,49 @@ describe("FailedChatPrompt", () => {
     expect(
       screen.getByRole("button", { name: "Manage API keys" })
     ).toBeEnabled()
+  })
+
+  it("sends a reached spending limit to Usage settings instead of feedback", async () => {
+    render(() => (
+      <FailedChatPrompt
+        message={{ ...failedMessage(), code: "resource_spend_limit_reached" }}
+        retryAvailable
+        onRetry={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    ))
+
+    expect(
+      screen.getByText("Monthly spending limit reached")
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/out of credits/i)).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: /Send feedback/ })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Retry failed message" })
+    ).toBeEnabled()
+    await fireEvent.click(
+      screen.getByRole("button", { name: /Review spending limits/ })
+    )
+    expect(settingsNav.requestSettings).toHaveBeenCalledWith("usage")
+  })
+
+  it("keeps a spend-limit failure retryable when the row omits retryable", () => {
+    const { retryable: _omitted, ...rest } = failedMessage()
+    render(() => (
+      <FailedChatPrompt
+        message={{ ...rest, code: "resource_spend_limit_reached" }}
+        retryAvailable
+        onRetry={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    ))
+
+    expect(
+      screen.getByRole("button", { name: "Retry failed message" })
+    ).toBeEnabled()
+    expect(screen.queryByText("Retry unavailable")).not.toBeInTheDocument()
   })
 
   it("respects retryable=false on provider_insufficient_credits failures", () => {
@@ -437,5 +497,157 @@ describe("FailedChatPrompt", () => {
     expect(
       screen.getByRole("button", { name: "Dismiss failed message" })
     ).toBeEnabled()
+  })
+
+  it("uses the classified failure title for turn_interrupted and moderation_unavailable instead of generic copy", () => {
+    render(() => (
+      <FailedChatPrompt
+        message={{
+          ...failedMessage(),
+          code: "turn_interrupted",
+          ref: "ref-interrupted",
+        }}
+        retryAvailable
+        onRetry={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    ))
+    expect(screen.getByText("Ditto was interrupted")).toBeInTheDocument()
+    expect(
+      screen.queryByText("Message needs attention")
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Retry failed message" })
+    ).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Send feedback" })).toBeEnabled()
+  })
+
+  it("hides Send feedback for non-reportable organization license denials and offers Usage settings for billing holds", async () => {
+    render(() => (
+      <FailedChatPrompt
+        message={{
+          ...failedMessage(),
+          code: "resource_access_denied",
+          retryable: false,
+        }}
+        retryAvailable
+        onRetry={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    ))
+    expect(
+      screen.getByText("Organization license required")
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Send feedback" })
+    ).not.toBeInTheDocument()
+
+    cleanup()
+    render(() => (
+      <FailedChatPrompt
+        message={{
+          ...failedMessage(),
+          code: "resource_subscription_required",
+          retryable: false,
+        }}
+        retryAvailable
+        onRetry={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    ))
+    expect(
+      screen.getByText("Organization funding requires a Pro plan")
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Send feedback" })
+    ).not.toBeInTheDocument()
+    await fireEvent.click(screen.getByTestId("failed-prompt-billing-settings"))
+    expect(settingsNav.requestSettings).toHaveBeenCalledWith("usage")
+  })
+
+  describe("Ditto Fallback offer", () => {
+    function byokFailure(): ChatSocketEvent {
+      return {
+        ...failedMessage(),
+        code: "provider_authentication_failed",
+        retryable: false,
+        byokFallback: true,
+      }
+    }
+
+    it("offers to turn on Ditto Fallback for an own-key failure and retries after", async () => {
+      fallbackHooks.setting = { enabled: false, monthlyLimitCents: 500 }
+      const onRetry = vi.fn(async () => undefined)
+      render(() => (
+        <FailedChatPrompt
+          message={byokFailure()}
+          retryAvailable
+          onRetry={onRetry}
+          onDismiss={vi.fn()}
+        />
+      ))
+      const info = screen.getByTestId("failed-prompt-ditto-fallback-info")
+      expect(info).toHaveAccessibleName("What Ditto Fallback does")
+      expect(info.getAttribute("title")).toContain(
+        "Ditto answers using Ditto credits, up to $5 a month"
+      )
+      // A non-retryable own-key failure becomes retryable: a fixed key or the
+      // fallback answers it.
+      expect(
+        screen.getByRole("button", { name: "Retry failed message" })
+      ).toBeEnabled()
+      fireEvent.click(screen.getByTestId("failed-prompt-enable-ditto-fallback"))
+      await waitFor(() => expect(fallbackHooks.enable).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(onRetry).toHaveBeenCalledTimes(1))
+    })
+
+    it("explains the fallback in plain words from the info icon", async () => {
+      fallbackHooks.setting = undefined
+      render(() => (
+        <FailedChatPrompt
+          message={byokFailure()}
+          retryAvailable
+          onRetry={vi.fn()}
+          onDismiss={vi.fn()}
+        />
+      ))
+      fireEvent.click(screen.getByTestId("failed-prompt-ditto-fallback-info"))
+      const explanation = await screen.findByTestId(
+        "failed-prompt-ditto-fallback-explanation"
+      )
+      expect(explanation).toHaveTextContent(
+        "When your own API key fails (out of credit, rate limited, revoked, or the provider is down), Ditto answers using Ditto credits, up to $5 a month."
+      )
+    })
+
+    it("hides the offer once the fallback is on", () => {
+      fallbackHooks.setting = { enabled: true, monthlyLimitCents: 500 }
+      render(() => (
+        <FailedChatPrompt
+          message={byokFailure()}
+          retryAvailable
+          onRetry={vi.fn()}
+          onDismiss={vi.fn()}
+        />
+      ))
+      expect(
+        screen.queryByTestId("failed-prompt-enable-ditto-fallback")
+      ).not.toBeInTheDocument()
+    })
+
+    it("never offers it for a failure on Ditto's own keys", () => {
+      fallbackHooks.setting = { enabled: false }
+      render(() => (
+        <FailedChatPrompt
+          message={failedMessage()}
+          retryAvailable
+          onRetry={vi.fn()}
+          onDismiss={vi.fn()}
+        />
+      ))
+      expect(
+        screen.queryByTestId("failed-prompt-enable-ditto-fallback")
+      ).not.toBeInTheDocument()
+    })
   })
 })

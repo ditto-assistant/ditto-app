@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Bring your browser profile to Ditto Desktop",
+      "features": [
+        {
+          "type": "new",
+          "title": "Import a local browser profile",
+          "description": "When browser import is available for your account, connect a Chromium browser profile to Ditto Desktop in a guided setup. Review the import and its permissions, and remove the imported access from Local Computer settings when you no longer need it."
+        }
+      ]
+    }
+  ]
+}

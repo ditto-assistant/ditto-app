@@ -27,26 +27,6 @@ const compareVersions = (a: string, b: string) => {
   return 0
 }
 
-const VERSION_LOADERS_BY_VERSION: Record<
-  string,
-  () => Promise<{ default: VersionNotes }>
-> = Object.fromEntries(
-  Object.entries(versionModules).map(([path, loader]) => [
-    versionFromPath(path),
-    loader,
-  ])
-)
-
-/** Lazy-load one version's raw release-notes JSON without eagerly bundling all notes. */
-export async function loadVersionNotes(
-  version: string
-): Promise<VersionNotes | null> {
-  const loader = VERSION_LOADERS_BY_VERSION[version]
-  if (!loader) return null
-  const mod = await loader()
-  return mod.default
-}
-
 export const ALL_VERSIONS_NEWEST_FIRST: VersionEntry[] = Object.entries(
   versionModules
 )

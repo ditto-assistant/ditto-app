@@ -1,11 +1,9 @@
 import { createEffect, createMemo, Show } from "solid-js"
 import { ConnectorListSchema } from "@/api/connectors"
-import { FLAG_CHAT_CONNECTORS, FLAG_INBOX_FIRST_SETUP } from "@/api/features"
+import { FLAG_INBOX_FIRST_SETUP } from "@/api/features"
 import { ENCRYPTION_OFFER } from "@/api/onboardingNotifications"
-import {
-  ChatAppConnectionsCard,
-  type ChatAppDiscoveryApp,
-} from "@/components/chat-message/ChatAppConnectionsCard"
+import { ChatAppConnectionsCard } from "@/components/chat-message/ChatAppConnectionsCard"
+import { type ChatAppDiscoveryApp } from "@/components/chat-message/chatAppConnectionsCardProtocol"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
@@ -46,7 +44,6 @@ export default function MessagingAppsCard(props: { apps: readonly string[] }) {
   const patch = usePatchOnboardingProfile()
   const conversation = useConversationHistory()
   const inboxFirst = useFeature(FLAG_INBOX_FIRST_SETUP)
-  const chatConnectors = useFeature(FLAG_CHAT_CONNECTORS)
   const open = () =>
     inboxFirst() && phase() === "agreed" && steps().messaging === undefined
   // Shared with Home's connect tiles (HomeSurface).
@@ -55,11 +52,11 @@ export default function MessagingAppsCard(props: { apps: readonly string[] }) {
     url: (uid) => `/api/v5/users/${encodeURIComponent(uid)}/connectors`,
     schema: ConnectorListSchema,
     transform: (data) => data.connectors,
-    enabled: () => open() && chatConnectors(),
+    enabled: () => open(),
     staleTime: 30_000,
   })
   const apps = createMemo((): ChatAppDiscoveryApp[] => {
-    const catalog = chatConnectors() ? (queryData(connectors) ?? []) : []
+    const catalog = queryData(connectors) ?? []
     return props.apps.flatMap((slug): ChatAppDiscoveryApp[] => {
       const connector = catalog.find(
         (entry) => entry.id === slug && entry.enabled && !entry.comingSoon
@@ -104,7 +101,7 @@ export default function MessagingAppsCard(props: { apps: readonly string[] }) {
   createEffect(
     () =>
       open() &&
-      (!chatConnectors() || connectors.isSuccess || connectors.isError) &&
+      (connectors.isSuccess || connectors.isError) &&
       apps().length === 0,
     (nothingToOffer) => {
       if (!nothingToOffer || answeredEmpty) return

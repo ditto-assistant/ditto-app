@@ -113,7 +113,10 @@ describe("ModelFamilyRow", () => {
       ))
       flush()
       const trigger = screen.getByRole(fusion ? "checkbox" : "button", {
-        name: fusion ? "Remove GPT-5.6 from fusion" : "Select GPT-5.6",
+        // The accessible name matches the visible title: the exact variant.
+        name: fusion
+          ? "Remove GPT-5.6 Luna from fusion"
+          : "Select GPT-5.6 Luna",
       })
       expect(trigger).toHaveTextContent("Luna")
       fireEvent.click(trigger)
@@ -340,6 +343,28 @@ describe("ModelFamilyRow", () => {
     expect(
       screen.getByRole("button", { name: "Select GPT-5.6 Luna" })
     ).toHaveAttribute("aria-pressed", "false")
+  })
+
+  it("names the exact model in use, as the composer chip does", () => {
+    const luna = {
+      ...model("GPT-5.6 Luna", 1, 6),
+      modelFamilyDisplayName: "GPT-5.6",
+    }
+    const family = groupIntoFamilies([luna])[0]
+    const [current, setCurrent] = createSignal<string | undefined>(luna.name)
+    const { container } = render(() => (
+      <ModelFamilyRow
+        {...rowProps}
+        family={family}
+        currentModelName={current()}
+        onSelectDefault={() => undefined}
+      />
+    ))
+    const title = () => container.querySelector(".model-family-name")
+    expect(title()).toHaveTextContent(/^GPT-5\.6 Luna$/)
+    setCurrent(undefined)
+    flush()
+    expect(title()).toHaveTextContent(/^GPT-5\.6$/)
   })
 
   it("renders price-sorted base variants and maps them through Pro mode", () => {
