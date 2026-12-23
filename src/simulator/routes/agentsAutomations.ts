@@ -575,6 +575,14 @@ export const agentAutomationRoutes: SimulatorRoute[] = [
     return { ...automation }
   }),
 
+  route(
+    "GET",
+    `${USER}/automations/:id`,
+    ({ params }) =>
+      findAutomation(params.id) ??
+      failure(404, "This workflow no longer exists.")
+  ),
+
   route("PATCH", `${USER}/automations/:id`, ({ params, body }) => {
     const updated = patchAutomation(
       params.id,

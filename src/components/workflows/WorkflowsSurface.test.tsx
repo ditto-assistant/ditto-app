@@ -299,7 +299,9 @@ vi.mock("@/i18n", () => ({
   useT: () => (value: string) => value,
 }))
 vi.mock("@/components/automations/AutomationDetail", () => ({
-  AutomationDetail: () => null,
+  AutomationDetail: (props: { automation: { name: string } }) => (
+    <p data-testid="automation-page">{props.automation.name}</p>
+  ),
 }))
 vi.mock("@/components/automations/AutomationRunDetail", () => ({
   AutomationRunDetail: () => null,
@@ -1601,6 +1603,79 @@ describe("opening a workflow the list doesn't hold", () => {
       { r: undefined, a: undefined, run: undefined },
       { replace: true }
     )
+  })
+})
+
+// DITTO-4238: the same for a scheduled workflow's link (?a=).
+describe("opening a scheduled workflow the list doesn't hold", () => {
+  const unlistedUrl = "/api/v2/users/workflow-user/automations/automation-9"
+  const answer = (reply: () => Promise<unknown>) => {
+    const rest = state.fetch.getMockImplementation()!
+    state.fetch.mockImplementation((url) =>
+      url === unlistedUrl ? reply() : rest(url)
+    )
+  }
+  const lookups = () =>
+    state.fetch.mock.calls.filter(([url]) => url === unlistedUrl).length
+
+  it("opens it when the account can read it", async () => {
+    answer(() =>
+      Promise.resolve({
+        ...automation,
+        id: "automation-9",
+        name: "Team brief",
+      })
+    )
+    params.reset({ a: "automation-9" })
+    renderSurface(new QueryClient())
+
+    flush()
+    expect(await screen.findByTestId("automation-page")).toHaveTextContent(
+      "Team brief"
+    )
+  })
+
+  it("says it is gone after one lookup, and Dismiss clears the link", async () => {
+    answer(() =>
+      Promise.reject(
+        new DittoHTTPError(404, "automation not found", {
+          referenceId: "dbcg9j7rfp5mkh68b6u0",
+        })
+      )
+    )
+    params.reset({ a: "automation-9" })
+    renderSurface(new QueryClient())
+
+    flush()
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This workflow was deleted, or it isn't in this account."
+    )
+    expect(screen.getByText(/dbcg9j7rfp5mkh68b6u0/)).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: /Daily project brief/ })
+    ).toBeVisible()
+    expect(lookups()).toBe(1)
+
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
+    flush()
+    expect(state.setParams).toHaveBeenLastCalledWith(
+      { a: undefined, r: undefined, run: undefined },
+      { replace: true }
+    )
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+  })
+
+  it("doesn't look up a workflow the list holds", async () => {
+    params.reset({ a: "automation-1" })
+    renderSurface(new QueryClient())
+
+    flush()
+    expect(await screen.findByTestId("automation-page")).toHaveTextContent(
+      "Daily project brief"
+    )
+    expect(
+      state.fetch.mock.calls.some(([url]) => url.includes("/automations/"))
+    ).toBe(false)
   })
 })
 
