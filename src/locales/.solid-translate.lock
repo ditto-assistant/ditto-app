@@ -82069,6 +82069,38 @@
     "Pinned agents": {
       "hash": "2a0ebee8d98a6151",
       "source": "Pinned agents"
+    },
+    "Discord prohibits personal account automation and may ban your account. Use a bot for automation. Avoid repeated searches and bulk sends. Stop if you see a warning.": {
+      "hash": "47cc054607b590c0",
+      "source": "Discord prohibits personal account automation and may ban your account. Use a bot for automation. Avoid repeated searches and bulk sends. Stop if you see a warning."
+    },
+    "Ditto now distinguishes Discord blocks from other connection problems, making it easier to understand why a Discord chat may not be available.": {
+      "hash": "695ca5b13b1954a7",
+      "source": "Ditto now distinguishes Discord blocks from other connection problems, making it easier to understand why a Discord chat may not be available."
+    },
+    "Ditto now pauses excessive Discord messaging and shows a notice during setup when a cooldown is in effect. This helps prevent repeated sends while Discord is limiting activity.": {
+      "hash": "3adfdb57fc8be62c",
+      "source": "Ditto now pauses excessive Discord messaging and shows a notice during setup when a cooldown is in effect. This helps prevent repeated sends while Discord is limiting activity."
+    },
+    "Keep Discord messaging at a steady pace": {
+      "hash": "a4207b6e95a2d23d",
+      "source": "Keep Discord messaging at a steady pace"
+    },
+    "Pause when Discord asks you to slow down": {
+      "hash": "20cb457c99e296fc",
+      "source": "Pause when Discord asks you to slow down"
+    },
+    "See clearer explanations when Discord blocks a connection": {
+      "hash": "c986a7b66679781a",
+      "source": "See clearer explanations when Discord blocks a connection"
+    },
+    "This is an unofficial WhatsApp connection. WhatsApp may restrict or ban your account. Avoid bulk or unsolicited messages. Stop if you see a warning.": {
+      "hash": "3d260e9c8eefe23b",
+      "source": "This is an unofficial WhatsApp connection. WhatsApp may restrict or ban your account. Avoid bulk or unsolicited messages. Stop if you see a warning."
+    },
+    "Understand Discord connection issues": {
+      "hash": "2887cb39a70a9680",
+      "source": "Understand Discord connection issues"
     }
   }
 }
