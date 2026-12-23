@@ -81945,6 +81945,18 @@
     "You can add up to 32 project folders.": {
       "hash": "e8144df6084c4e3d",
       "source": "You can add up to 32 project folders."
+    },
+    "Clearer share notifications": {
+      "hash": "6c8eb91b4c28ad9e",
+      "source": "Clearer share notifications"
+    },
+    "Screen readers skip the attachment icon": {
+      "hash": "8622573d602b19c0",
+      "source": "Screen readers skip the attachment icon"
+    },
+    "The paperclip remains visible in share notifications, but screen readers no longer announce it as “paperclip.”": {
+      "hash": "90b43ebaeb7be156",
+      "source": "The paperclip remains visible in share notifications, but screen readers no longer announce it as “paperclip.”"
     }
   }
 }
