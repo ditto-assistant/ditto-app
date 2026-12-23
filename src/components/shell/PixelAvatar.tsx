@@ -2,7 +2,7 @@ import { createMemo, createSignal, Match, Show, Switch } from "solid-js"
 import { COMPANION_HEAD_SHAPES } from "@/components/chat/pixelEngine"
 import Pixel3D from "@/components/pixel3d/Pixel3D"
 import type { PixelActivity } from "@/components/pixel3d/activityFor"
-import { pixelIsFlat } from "@/components/pixel3d/pixel3d"
+import { pixelIsFlat } from "@/components/pixel3d/pixelState"
 import type { ChatEmoteMood } from "@/lib/chatEmote"
 import { createOnScreen, type PaperLook } from "./PaperAvatar"
 import {

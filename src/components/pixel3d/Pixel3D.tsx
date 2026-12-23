@@ -1,5 +1,5 @@
 import { createEffect, createMemo, Show, untrack } from "solid-js"
-import { pixelIsFlat, pixelStudio, wantPixel3D } from "./pixel3d"
+import { pixelIsFlat, pixelStudio, wantPixel3D } from "./pixelState"
 import type { PixelSeat, PixelWish } from "./studio"
 
 /**

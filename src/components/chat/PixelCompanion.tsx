@@ -27,7 +27,7 @@ import {
   type PixelShape,
 } from "@/components/shell/PixelAvatar"
 import { createOnScreen } from "@/components/shell/PaperAvatar"
-import { pixelIsFlat } from "@/components/pixel3d/pixel3d"
+import { pixelIsFlat } from "@/components/pixel3d/pixelState"
 import PixelFigure from "@/components/pixel3d/PixelFigure"
 import type { PixelSeat } from "@/components/pixel3d/studio"
 import type { LiveModeState } from "@/contexts/LiveModeContext"

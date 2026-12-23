@@ -8,7 +8,7 @@ import {
   type PixelShape,
 } from "@/components/shell/PixelAvatar"
 import type { PixelActivity } from "./activityFor"
-import { pixelIsFlat } from "./pixel3d"
+import { pixelIsFlat } from "./pixelState"
 import Pixel3D from "./Pixel3D"
 import "./PixelTyping.css"
 

@@ -67,7 +67,7 @@ import {
   liveDockObstacles,
   registerComposerLiveEntry,
 } from "@/lib/liveDockObstacles"
-import { pixelIsFlat } from "@/components/pixel3d/pixel3d"
+import { pixelIsFlat } from "@/components/pixel3d/pixelState"
 import PixelFigure from "@/components/pixel3d/PixelFigure"
 import type { PixelSeat } from "@/components/pixel3d/studio"
 import { pixelLiveHostMounted } from "@/lib/pixelLiveHost"
