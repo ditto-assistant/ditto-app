@@ -2217,6 +2217,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     return start ? rows.slice(start) : rows
   })
   const hasLocalHistory = () => renderWindow().start > 0
+  const hasEarlierTurns = () =>
+    renderedMessages().length > 0 &&
+    (hasLocalHistory() || !!conversationHistory.hasNextPage())
   const revealLocalHistory = (trimTo?: string) =>
     setReveal((current) => ({ revision: current.revision + 1, trimTo }))
 
@@ -2789,6 +2792,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                   <ChatScroller
                     class={cn(
                       "messages-container",
+                      hasEarlierTurns() && "has-earlier-turns",
                       showHome() &&
                         !historyChat.current() &&
                         "home-surface-active"

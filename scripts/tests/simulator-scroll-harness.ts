@@ -10194,6 +10194,52 @@ async function main() {
         },
       },
       {
+        // The newest turn arrives before the older ones. It must open where
+        // it will stay, not at the top of a feed that is about to fill.
+        id: "long-chat-opens-in-place",
+        run: async () => {
+          // History has to take a round trip for the turns to arrive apart.
+          const url = new URL(
+            process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001/"
+          )
+          url.search = "?simWire=1&simLatency=70"
+          await page.goto(url.href)
+          await page.waitForFunction(() => !!window.__dittoSimulator)
+          await page.waitForTimeout(1500)
+          const bottoms = await page.evaluate(
+            () =>
+              new Promise<number[]>((resolve) => {
+                const seen: number[] = []
+                const started = performance.now()
+                const sample = () => {
+                  const newest = [
+                    ...document.querySelectorAll(".message-pair"),
+                  ].findLast((turn) =>
+                    turn.textContent?.includes("Follow-up 40")
+                  )
+                  if (newest) {
+                    seen.push(Math.round(newest.getBoundingClientRect().bottom))
+                  }
+                  if (performance.now() - started < 3000) {
+                    requestAnimationFrame(sample)
+                  } else resolve(seen)
+                }
+                window.__dittoSimulator!.openThread("sim-history-long")
+                sample()
+              })
+          )
+          const settled = bottoms.at(-1)
+          if (settled === undefined) throw new Error("newest turn never drawn")
+          const furthest = Math.max(
+            ...bottoms.map((bottom) => Math.abs(bottom - settled))
+          )
+          if (furthest > 8) {
+            throw new Error(`newest turn moved ${furthest}px while opening`)
+          }
+          return { frames: bottoms.length, furthest }
+        },
+      },
+      {
         id: "automation-proposal-card-visible",
         run: async () => {
           await page.evaluate(() => {
