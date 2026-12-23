@@ -31,6 +31,7 @@ import {
   Show,
   untrack,
 } from "solid-js"
+import { markStudioShell } from "@/lib/studioShellMark"
 import { setTopDrawerHeaderBusy } from "@/lib/topDrawer"
 import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import ActivityIsland from "@/components/shell/ActivityIsland"
@@ -210,6 +211,7 @@ interface ShellProps {
 }
 
 export default function Shell(props: ShellProps) {
+  onCleanup(markStudioShell())
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
   const { isPWA } = getPlatformInfo()
   const t = useT()

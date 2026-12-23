@@ -2257,7 +2257,8 @@
 }
 
 /* Keep the task draft mounted but out of layout and keyboard navigation. */
-body:has(.code-start .personal-prs[data-focused])
+body
+  :where(.chat-feed-container):has(.code-start .personal-prs[data-focused])
   .mobile-command-region:has(.composer-shell-root) {
   display: none;
 }
