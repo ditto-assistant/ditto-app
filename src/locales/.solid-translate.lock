@@ -81425,6 +81425,34 @@
     "Understand workflow run details": {
       "hash": "17624cefc59784e4",
       "source": "Understand workflow run details"
+    },
+    "Space: {{name}}": {
+      "source": "Space: {{name}}",
+      "hash": "8bcece8d1ee95374"
+    },
+    "Understand publishing in previews": {
+      "source": "Understand publishing in previews",
+      "hash": "baeab2f3e0ad30e0"
+    },
+    "Understand publishing limits in live previews": {
+      "source": "Understand publishing limits in live previews",
+      "hash": "3694bf9e7d227dd7"
+    },
+    "When you try to publish a file from a live preview, Ditto now explains why public publishing isn't available for that file type.": {
+      "source": "When you try to publish a file from a live preview, Ditto now explains why public publishing isn't available for that file type.",
+      "hash": "a53b62f2fbcf365e"
+    },
+    "See which Space you're chatting in": {
+      "hash": "3288b268bfacae1b",
+      "source": "See which Space you're chatting in"
+    },
+    "The chat header now shows the active Space beneath its title, making it easier to see where a conversation belongs. Space names remain visible on narrow phones.": {
+      "hash": "98a95d95a7efa33c",
+      "source": "The chat header now shows the active Space beneath its title, making it easier to see where a conversation belongs. Space names remain visible on narrow phones."
+    },
+    "View the active Space in chat": {
+      "hash": "044f3e2395b42d79",
+      "source": "View the active Space in chat"
     }
   }
 }

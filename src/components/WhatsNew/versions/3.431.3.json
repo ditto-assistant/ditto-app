@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand publishing in previews",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Understand publishing limits in live previews",
+          "description": "When you try to publish a file from a live preview, Ditto now explains why public publishing isn't available for that file type."
+        }
+      ]
+    }
+  ]
+}
