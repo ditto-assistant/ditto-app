@@ -425,6 +425,7 @@ describe("ChatAppDialog connection diagnostics", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Reconnect WhatsApp" }))
     flush()
+    expect(screen.getByText(/or ban your account/)).toBeVisible()
     expect(
       screen.queryByRole("button", { name: "Reconnect WhatsApp" })
     ).toBeNull()

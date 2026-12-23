@@ -1,11 +1,11 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -16,43 +16,41 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
+// Product safety ceilings, shared by all accounts and callers in the sidecar.
+// They do not imply that personal account automation is permitted.
 const (
-	maxAutoRetryAfter    = 15 * time.Second
-	minRateLimitCooldown = 60 * time.Second
-	maxRateLimitCooldown = 48 * time.Hour
+	minRateLimitCooldown = time.Minute
+	requestLimit         = 60
+	messageLimit         = 5
 )
 
 // errDiscordCaptchaRequired is returned when Discord challenges the QR login
 // ticket exchange with an interactive CAPTCHA.
 var errDiscordCaptchaRequired = errors.New("Discord asked for a CAPTCHA to finish QR sign-in. Sign in on discord.com in your browser on this network, then retry QR sign-in.")
 
-// discordRateLimitError fails fast on Cloudflare 1015 IP rate-limit bans or
-// long Retry-After windows so discordgo never sleeps for hours inside an RPC.
 type discordRateLimitError struct {
 	RetryAfter time.Duration
 	Cloudflare bool
+	Local      bool
 }
 
 func (e *discordRateLimitError) Error() string {
-	hint := ""
-	if e.RetryAfter > 0 {
-		hint = fmt.Sprintf(" (retry after %s)", formatRetryAfterDuration(e.RetryAfter))
+	reason := "HTTP 429"
+	if e.Local {
+		reason = "Ditto activity limit"
+	} else if e.Cloudflare {
+		reason = "HTTP 429 / Cloudflare 1015"
 	}
-	if e.Cloudflare {
-		return fmt.Sprintf("Discord is temporarily rate-limiting this network (HTTP 429 / Cloudflare 1015%s). Wait or switch this computer to a different network (for example, a mobile hotspot or VPN — and keep your phone off the same Wi-Fi) and try again.", hint)
-	}
-	return fmt.Sprintf("Discord is temporarily rate-limiting requests (HTTP 429%s). Wait a moment or switch this computer to a different network and try again.", hint)
+	return fmt.Sprintf("Discord requests paused (%s, retry after %s). Stop and wait. Do not retry automatically.", reason, formatRetryAfterDuration(e.RetryAfter))
 }
 
-// rateLimitTracker records an active Cloudflare 1015 / long-429 network block
-// in memory so background restores never re-hammer a blocked IP, while
-// automatically clearing the moment any Discord REST call succeeds (e.g. after
-// switching to a hotspot or VPN).
 type rateLimitTracker struct {
-	mu         sync.RWMutex
+	mu         sync.Mutex
 	until      time.Time
 	cloudflare bool
-	gen        uint64
+	local      bool
+	requests   []time.Time
+	messages   []time.Time
 	nowFn      func() time.Time
 }
 
@@ -63,99 +61,84 @@ func (r *rateLimitTracker) now() time.Time {
 	return time.Now()
 }
 
-func (r *rateLimitTracker) generation() uint64 {
-	if r == nil {
-		return 0
-	}
-	r.mu.RLock()
-	g := r.gen
-	r.mu.RUnlock()
-	return g
-}
-
 func (r *rateLimitTracker) record(err *discordRateLimitError) {
 	if r == nil || err == nil {
 		return
 	}
-	d := err.RetryAfter
-	if d < minRateLimitCooldown {
-		d = minRateLimitCooldown
-	}
-	if d > maxRateLimitCooldown {
-		d = maxRateLimitCooldown
-	}
-	until := r.now().Add(d)
 	r.mu.Lock()
-	r.gen++
+	defer r.mu.Unlock()
+	until := r.now().Add(max(minRateLimitCooldown, err.RetryAfter))
 	if until.After(r.until) {
 		r.until = until
+		r.cloudflare = err.Cloudflare
+		r.local = false
 	}
-	if err.Cloudflare {
-		r.cloudflare = true
-	}
-	r.mu.Unlock()
-}
-
-func (r *rateLimitTracker) clear() {
-	if r == nil {
-		return
-	}
-	r.mu.Lock()
-	r.gen++
-	r.until = time.Time{}
-	r.cloudflare = false
-	r.mu.Unlock()
-}
-
-// clearIfUnchanged clears an active cooldown only if no newer rate-limit event
-// was recorded after expectedGen was captured before the request started.
-func (r *rateLimitTracker) clearIfUnchanged(expectedGen uint64) {
-	if r == nil {
-		return
-	}
-	r.mu.Lock()
-	if r.gen == expectedGen && !r.until.IsZero() {
-		r.gen++
-		r.until = time.Time{}
-		r.cloudflare = false
-	}
-	r.mu.Unlock()
 }
 
 func (r *rateLimitTracker) active() *discordRateLimitError {
-	if r == nil {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.activeLocked(r.now())
+}
+
+func (r *rateLimitTracker) activeLocked(now time.Time) *discordRateLimitError {
+	if !now.Before(r.until) {
 		return nil
 	}
+	return &discordRateLimitError{RetryAfter: r.until.Sub(now), Cloudflare: r.cloudflare, Local: r.local}
+}
+
+func recentActivity(times []time.Time, now time.Time) []time.Time {
+	for len(times) > 0 && now.Sub(times[0]) >= time.Minute {
+		times = times[1:]
+	}
+	return times
+}
+
+// Reserve before network I/O. Never queue a delayed write. Denied requests
+// neither reach the provider nor extend a pause.
+func (r *rateLimitTracker) admit(req *http.Request) *discordRateLimitError {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	now := r.now()
-	r.mu.RLock()
-	until := r.until
-	cf := r.cloudflare
-	r.mu.RUnlock()
-	if until.IsZero() || !now.Before(until) {
-		return nil
+	if pause := r.activeLocked(now); pause != nil {
+		return pause
 	}
-	return &discordRateLimitError{
-		RetryAfter: until.Sub(now),
-		Cloudflare: cf,
+	path := strings.TrimRight(req.URL.Path, "/")
+	message := req.Method != http.MethodGet && req.Method != http.MethodHead &&
+		(strings.HasSuffix(path, "/messages") || strings.Contains(path, "/messages/")) &&
+		!strings.HasSuffix(path, "/ack")
+	r.requests = recentActivity(r.requests, now)
+	r.messages = recentActivity(r.messages, now)
+	if len(r.requests) >= requestLimit || (message && len(r.messages) >= messageLimit) {
+		r.until = now.Add(minRateLimitCooldown)
+		r.local = true
+		r.cloudflare = false
+		return r.activeLocked(now)
 	}
+	r.requests = append(r.requests, now)
+	if message {
+		r.messages = append(r.messages, now)
+	}
+	return nil
 }
 
 func formatRetryAfterDuration(d time.Duration) string {
 	if d >= time.Hour {
-		hours := int((d + 30*time.Minute) / time.Hour)
+		hours := int(1 + (d-1)/time.Hour)
 		if hours < 1 {
 			hours = 1
 		}
 		return fmt.Sprintf("~%dh", hours)
 	}
 	if d >= time.Minute {
-		mins := int((d + 30*time.Second) / time.Minute)
+		mins := int(1 + (d-1)/time.Minute)
 		if mins < 1 {
 			mins = 1
 		}
 		return fmt.Sprintf("~%dm", mins)
 	}
-	secs := int((d + 500*time.Millisecond) / time.Second)
+	secs := int(1 + (d-1)/time.Second)
 	if secs < 1 {
 		secs = 1
 	}
@@ -168,7 +151,7 @@ func parseRetryAfterHeader(raw string) time.Duration {
 		return 0
 	}
 	if seconds, err := strconv.ParseFloat(raw, 64); err == nil && seconds > 0 {
-		return time.Duration(seconds * float64(time.Second))
+		return retrySeconds(seconds)
 	}
 	if when, err := http.ParseTime(raw); err == nil {
 		if delta := time.Until(when); delta > 0 {
@@ -178,14 +161,7 @@ func parseRetryAfterHeader(raw string) time.Duration {
 	return 0
 }
 
-type restorableBody struct {
-	io.Reader
-	io.Closer
-}
-
-// isDiscordAPIHost returns true for Discord API hosts (and loopback test
-// servers), excluding third-party attachment storage and CDN hosts so uploads
-// or downloads cannot clear or poison the Discord API rate-limit tracker.
+// Only provider API traffic shares the budget. CDN transfers are separate.
 func isDiscordAPIHost(u *url.URL) bool {
 	if u == nil {
 		return false
@@ -217,25 +193,17 @@ func (t longRateLimitGuard) RoundTrip(req *http.Request) (*http.Response, error)
 		next = http.DefaultTransport
 	}
 	isDiscord := req != nil && isDiscordAPIHost(req.URL)
-	var startGen uint64
 	if isDiscord && t.tracker != nil {
-		startGen = t.tracker.generation()
+		if pause := t.tracker.admit(req); pause != nil {
+			if req.Body != nil {
+				_ = req.Body.Close()
+			}
+			return nil, pause
+		}
 	}
 	resp, err := next.RoundTrip(req)
-	if err != nil || resp == nil || !isDiscord {
+	if err != nil || resp == nil || !isDiscord || resp.StatusCode != http.StatusTooManyRequests {
 		return resp, err
-	}
-	if resp.StatusCode != http.StatusTooManyRequests {
-		isAuthoritativeDiscordResponse := (resp.StatusCode >= 200 && resp.StatusCode < 300) ||
-			(resp.StatusCode >= 400 && resp.StatusCode < 500 &&
-				(resp.StatusCode == http.StatusUnauthorized ||
-					resp.StatusCode == http.StatusBadRequest ||
-					resp.StatusCode == http.StatusNotFound ||
-					strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "application/json")))
-		if isAuthoritativeDiscordResponse && t.tracker != nil {
-			t.tracker.clearIfUnchanged(startGen)
-		}
-		return resp, nil
 	}
 
 	retryAfter := parseRetryAfterHeader(resp.Header.Get("Retry-After"))
@@ -247,29 +215,28 @@ func (t longRateLimitGuard) RoundTrip(req *http.Request) (*http.Response, error)
 		strings.Contains(lower, "cloudflare") ||
 		strings.EqualFold(resp.Header.Get("Server"), "cloudflare"))
 
-	if retryAfter > maxAutoRetryAfter || isCloudflare || isNonJSON {
-		_ = resp.Body.Close()
-		rlErr := &discordRateLimitError{
-			RetryAfter: retryAfter,
-			Cloudflare: isCloudflare,
-		}
-		if t.tracker != nil {
-			t.tracker.record(rlErr)
-		}
-		return nil, rlErr
+	_ = resp.Body.Close()
+	var payload struct {
+		RetryAfter float64 `json:"retry_after"`
 	}
-
-	// Short Discord JSON rate limit (<= 15s): restore the response body so
-	// discordgo's normal bucket retry can proceed cleanly.
-	resp.Body = restorableBody{
-		Reader: io.MultiReader(bytes.NewReader(snippet), resp.Body),
-		Closer: resp.Body,
+	if json.Unmarshal(snippet, &payload) == nil {
+		retryAfter = max(retryAfter, retrySeconds(payload.RetryAfter))
 	}
-	return resp, nil
+	pause := &discordRateLimitError{RetryAfter: max(minRateLimitCooldown, retryAfter), Cloudflare: isCloudflare}
+	t.tracker.record(pause)
+	return nil, pause
 }
 
-// guardLongRateLimits returns a copy of client whose transport fails fast on
-// Cloudflare 1015 / non-JSON 429s and long Retry-After windows (> 15s).
+func retrySeconds(seconds float64) time.Duration {
+	if !(seconds > 0) {
+		return 0
+	}
+	if seconds >= float64(math.MaxInt64)/float64(time.Second) {
+		return time.Duration(math.MaxInt64)
+	}
+	return time.Duration(math.Ceil(seconds * float64(time.Second)))
+}
+
 func guardLongRateLimits(client *http.Client) *http.Client {
 	return guardLongRateLimitsWithTracker(client, nil)
 }

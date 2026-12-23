@@ -2054,7 +2054,7 @@ describe("Local Discord organized directory UI", () => {
     await waitFor(() => {
       expect(
         surface.getByText(
-          "Discord is temporarily rate-limiting this network (HTTP 429). Wait or switch this computer to a different network (for example, a mobile hotspot or VPN — and keep your phone off the same Wi-Fi) and try again."
+          "Discord requests paused. Wait before trying again. Do not retry automatically."
         )
       ).toBeTruthy()
     })
@@ -2068,7 +2068,11 @@ describe("Local Discord organized directory UI", () => {
     })
     await refreshChannel("discord")
     await waitFor(() => {
-      expect(surface.getByText(richRateLimit)).toBeTruthy()
+      expect(surface.getByText(/retry after ~23h/)).toBeTruthy()
+      expect(surface.queryByText(/hotspot/)).toBeNull()
+      expect(
+        surface.getByText(/Discord prohibits personal account automation/)
+      ).toBeTruthy()
     })
 
     channelStatus.mockResolvedValueOnce({
@@ -2194,7 +2198,7 @@ describe("Local Discord organized directory UI", () => {
       })
     )
     const expectedFriendly =
-      "Discord is temporarily rate-limiting this network (HTTP 429). Wait or switch this computer to a different network (for example, a mobile hotspot or VPN — and keep your phone off the same Wi-Fi) and try again."
+      "Discord requests paused. Wait before trying again. Do not retry automatically."
     await waitFor(() => {
       expect(surface.getByText(expectedFriendly)).toBeTruthy()
       expect(toastErrorSpy).toHaveBeenCalledWith(expectedFriendly)
