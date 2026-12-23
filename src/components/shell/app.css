@@ -21818,7 +21818,7 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
 .top-drawer-history .notification-copy strong {
   padding-inline-end: var(--app-feedback-text-inset);
 }
-.top-drawer-history .notification-copy span,
+.top-drawer-history .notification-copy > span,
 .top-drawer-history .notification-meta {
   grid-column: 2;
   padding-inline-end: var(--app-feedback-text-inset);
