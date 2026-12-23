@@ -41,6 +41,7 @@ export interface ChannelEventData {
   nonce?: string
 }
 export interface ChannelEvent {
+  reportHealth?: boolean
   service: LocalService
   event: string
   accountId?: string

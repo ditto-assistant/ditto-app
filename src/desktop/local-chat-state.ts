@@ -17,6 +17,7 @@ import {
   localSessionID,
   type LocalStatus,
 } from "./local-chat-model"
+import { observeDiscordHealth } from "./discord-health"
 import { touchLocalChatForSync } from "./chat-sync"
 export { isLocalSessionID, localServiceName, localServices }
 export const bridge = () =>
@@ -615,6 +616,7 @@ export function initializeLocalChannels() {
   // Opening the shared app must not restore provider credentials implicitly.
   // Managing a local service is the first explicit native account access.
   unsubscribeChannelEvents = currentBridge.onChannelEvent((event) => {
+    observeDiscordHealth(event)
     const eventAccountId = event.accountId || event.data?.accountId || ""
     if (event.event === "access.changed") {
       // A grant changed or the active Ditto account switched (machine-level

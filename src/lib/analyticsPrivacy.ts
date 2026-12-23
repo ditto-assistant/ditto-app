@@ -229,6 +229,7 @@ export const ANALYTICS_PATH_HEADS: ReadonlySet<string> = new Set([
   "friends",
   "studio",
   "browser",
+  "build",
   "search",
   "temporary",
   "ai",
@@ -252,6 +253,7 @@ const PATH_PARAM_SLOTS: Readonly<
   Record<string, { placeholder: string; keep?: ReadonlySet<string> }>
 > = {
   "account-export": { placeholder: ":id" },
+  build: { placeholder: ":id" },
   r: { placeholder: ":code" },
   apps: { placeholder: ":app", keep: new Set(["invite", "tryout", "consent"]) },
   "apps/invite": { placeholder: ":token" },
@@ -299,6 +301,7 @@ export const ANALYTICS_PATH_WORDS: ReadonlySet<string> = new Set([
   "automations",
   "billing",
   "bittensor",
+  "build",
   "callback",
   "chats",
   "claim",
@@ -495,10 +498,16 @@ export function sanitizeFirstPartyEvent(
   referrer?: string | null
 ): FirstPartyAnalyticsEvent | null {
   if (!isSafeAnalyticsEventName(name)) return null
-  const url = redactAnalyticsUrl(rawUrl)
+  // The packaged renderer uses a custom scheme. Only this event may
+  // report from it, and never with the current path, query or referrer.
+  const desktopDiscord =
+    name === "discord_connection" && rawUrl.startsWith("ditto-desktop://app/")
+  const url = desktopDiscord
+    ? "ditto-desktop://app/discord"
+    : redactAnalyticsUrl(rawUrl)
   if (!url) return null
   const event: FirstPartyAnalyticsEvent = { name, url }
-  const origin = cleanReferrer(referrer)
+  const origin = desktopDiscord ? null : cleanReferrer(referrer)
   if (origin) event.referrer = origin
   const clean = sanitizeAnalyticsProps(props)
   if (clean) {
