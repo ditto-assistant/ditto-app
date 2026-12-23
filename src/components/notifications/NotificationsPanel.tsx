@@ -72,6 +72,7 @@ import {
   updateApplying,
 } from "@/lib/updateService"
 import { getNotificationPendingLabel } from "./notificationActionLabel"
+import { NotificationPreview } from "./NotificationPreview"
 import {
   dismissInboxNotification,
   inboxStatus,
@@ -1017,10 +1018,15 @@ export const NotificationList: Component<{
                     </strong>
                     <Show when={!expanded()}>
                       <span>
-                        {closedWorkflowRequest(entry())
-                          ? historicalWorkflowName(entry())
-                          : (getNotificationContent(entry().id)?.description ??
-                            notificationPreviewText(entry()))}
+                        <NotificationPreview
+                          text={
+                            closedWorkflowRequest(entry())
+                              ? historicalWorkflowName(entry())
+                              : (getNotificationContent(entry().id)
+                                  ?.description ??
+                                notificationPreviewText(entry()))
+                          }
+                        />
                       </span>
                     </Show>
                   </span>
