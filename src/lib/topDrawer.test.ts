@@ -67,6 +67,12 @@ describe("observeTopDrawerGeometry", () => {
       getTopDrawerPortalRoot().append(dialog)
       await Promise.resolve()
       expect(open()).toBe(true)
+      dialog.className = ""
+      await Promise.resolve()
+      expect(open()).toBe(false)
+      dialog.className = "top-drawer-dialog"
+      await Promise.resolve()
+      expect(open()).toBe(true)
       dialog.hidden = true
       await Promise.resolve()
       expect(open()).toBe(false)

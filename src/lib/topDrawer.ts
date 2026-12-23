@@ -150,7 +150,7 @@ export function observeTopDrawerGeometry(): () => void {
   observer.observe(root, {
     childList: true,
     subtree: true,
-    attributeFilter: ["inert", "hidden", "aria-hidden"],
+    attributeFilter: ["inert", "hidden", "aria-hidden", "class"],
   })
   const app = document.getElementById("root")
   if (app) observer.observe(app, { childList: true, subtree: true })
