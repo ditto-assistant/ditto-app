@@ -6,6 +6,7 @@ import {
   createMemo,
   createSignal,
   createUniqueId,
+  flush,
   For,
   Match,
   onCleanup,
@@ -33,12 +34,14 @@ import { Textarea } from "@/components/ui/textarea"
 import { useAuth } from "@/hooks/useAuth"
 import { useFeature } from "@/hooks/useFeatures"
 import { msg, T, useT, Var } from "@/i18n"
+import { track } from "@/lib/analytics"
 import { finishPastedSignatureLink } from "@/lib/bittensorSignIn"
 import {
   connectWallets as connectBrowserWallets,
   sameWalletKey,
   shortAddress,
   type WalletAccount,
+  watchInjectedWallets,
 } from "@/lib/bittensorWallet"
 import {
   BTCLI_PAYMENT_KEY_TYPE,
@@ -103,16 +106,18 @@ const QUOTE_DELAY_MS = 400
  * from a Bittensor wallet. Shown only on the web, the PWA and the desktop
  * app (never the native store builds) while `chain_gamma_credits` is on.
  */
-function PayWithTaoSection(props: { collapsible?: boolean } = {}) {
+function PayWithTaoSection(props: { usd: number | null }) {
   const enabled = useFeature(FLAG_CHAIN_GAMMA_CREDITS)
   return (
     <Show when={isCryptoPurchaseSurface() && enabled()}>
-      <PayWithTaoCard collapsible={props.collapsible} />
+      <PayWithTaoCard collapsible usd={props.usd} />
     </Show>
   )
 }
 
 type CardProps = {
+  /** Settings owns the USD input. null means invalid. */
+  usd?: number | null
   onContinue?: () => void
   onActive?: (active: boolean) => void
   /** Tests inject a fake chain and key store. */
@@ -170,8 +175,10 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
     if (untrack(uid) === owner) setFinalizedSpend(next ? { ...next } : null)
   }
 
+  let disposed = false
   let activeRunController: AbortController | null = null
   onCleanup(() => {
+    disposed = true
     activeRunController?.abort()
     activeRunController = null
   })
@@ -489,9 +496,23 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
 
   // Amount and its live quote.
   const [amount, setAmount] = createSignal("")
-  const [target, setTarget] = createSignal<string | null>(
+  const [localTarget, setTarget] = createSignal<string | null>(
     props.onContinue ? "5" : null
   )
+  const [detected, setDetected] = createSignal(false)
+  createEffect(
+    () => !desktop && props.usd !== undefined,
+    (enabled) => {
+      if (enabled)
+        return watchInjectedWallets((wallets) =>
+          setDetected(wallets.length > 0)
+        )
+    }
+  )
+  const [manual, setManual] = createSignal(false)
+  const shared = () =>
+    props.usd !== undefined && detected() && !manual() && mode() === "tao"
+  const target = () => (shared() ? String(props.usd ?? "") : localTarget())
   const [unresolved, setUnresolved] = createSignal(false)
   const [checked, setChecked] = createSignal(false)
   const activePayment = () =>
@@ -556,11 +577,11 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
   })
   /** A stake amount above what the chosen validator holds. */
   const overStake = () => {
+    // Loading a wallet’s stake positions must not invalidate a TAO quote.
+    if (mode() !== "stake") return false
     const units = amountUnits()
     const held = position()?.alphaUnits
-    return mode() === "stake" && units !== null && held !== undefined
-      ? units > held
-      : false
+    return units !== null && held !== undefined ? units > held : false
   }
   const [quote, setQuote] = createSignal<
     | { state: "idle" }
@@ -687,6 +708,9 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
 
   const walletGroup = createUniqueId()
   const [balances, setBalances] = createSignal<Map<string, bigint> | null>(null)
+  // Quick pay waits for these same reads. A refresh invalidates the outstanding click.
+  let balanceRead: Promise<void> | undefined
+  let feeRead: Promise<void> | undefined
   const [revision, refreshBalances] = createSignal(0)
   createEffect(
     () => ({
@@ -708,8 +732,9 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
           if (live) setBalances(new Map())
         }
       }
-      void read()
+      balanceRead = read()
       return () => {
+        balanceRead = undefined
         live = false
       }
     }
@@ -736,8 +761,9 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
           // An unavailable estimate is checked again on the real call before signing.
         }
       }
-      void read()
+      feeRead = read()
       return () => {
+        feeRead = undefined
         live = false
       }
     }
@@ -758,9 +784,10 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
     setBusy(true)
     try {
       const found = await connectWallets()()
-      if (uid() !== owner) return
+      if (disposed || uid() !== owner) return
       setAccounts(found)
       setSelected(found.length === 1 ? found[0].address : "")
+      return found.length === 1
     } catch (error) {
       if (getErrorCode(error) === "bittensor_wallet_no_extension") {
         setBtcliOpen(true)
@@ -771,6 +798,56 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
       })
     } finally {
       if (uid() === owner) setBusy(false)
+    }
+  }
+
+  const reviewAgain = () =>
+    toast.error(t(msg("Payment details changed. Review them and try again.")))
+  const [checking, setChecking] = createSignal(false)
+  const quickPay = async () => {
+    const owner = uid()
+    const reviewed = quote()
+    if (!owner || busy() || checking() || reviewed.state !== "ready") return
+    setChecking(true)
+    try {
+      if (!accounts() && !(await connect())) return
+      // Commit selection so both account effects start before capturing the reads.
+      flush()
+      const chosen = account()
+      if (!chosen || disposed || uid() !== owner) return
+      const funds = balanceRead
+      const networkFee = feeRead
+      await Promise.all([funds, networkFee])
+      flush()
+      if (disposed || uid() !== owner || !taoOpen()) return
+      if (
+        !shared() ||
+        quote() !== reviewed ||
+        account() !== chosen ||
+        balanceRead !== funds ||
+        feeRead !== networkFee
+      ) {
+        reviewAgain()
+        return
+      }
+      if (
+        !funds ||
+        !networkFee ||
+        !balances()?.has(chosen.address) ||
+        fee() === null
+      ) {
+        toast.error(
+          t(
+            msg(
+              "Couldn’t verify the wallet balance and fee. Review your wallet before paying."
+            )
+          )
+        )
+        return
+      }
+      if (!insufficient()) pay()
+    } finally {
+      if (!disposed) setChecking(false)
     }
   }
 
@@ -945,10 +1022,20 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
   }
 
   const pay = () => {
+    const snapshot = quote()
+    const chosen = account()
+    const submit = () => {
+      if (disposed || uid() !== owner || block()) return
+      if (account() !== chosen || quote() !== snapshot) {
+        reviewAgain()
+        return
+      }
+      return startPayment()
+    }
     const owner = uid()
     if (!owner || busy()) return
     if (!navigator.locks) {
-      void startPayment()
+      void submit()
       return
     }
     void navigator.locks.request(
@@ -961,7 +1048,7 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
           )
           return
         }
-        if (uid() === owner) await startPayment()
+        await submit()
       }
     )
   }
@@ -987,16 +1074,20 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
     }
     const reviewed = quote()
     if (
-      props.onContinue &&
+      (props.onContinue || shared()) &&
       (reviewed.state !== "ready" ||
         reviewed.rao !== units ||
+        (shared() &&
+          (!props.usd ||
+            reviewed.gamma / 10000000n !== BigInt(props.usd) * 100n)) ||
         reviewed.until <= Date.now())
     ) {
+      reviewAgain()
       setRefreshPrice((n) => n + 1)
       return
     }
     const reviewedMinimum =
-      props.onContinue && reviewed.state === "ready"
+      (props.onContinue || shared()) && reviewed.state === "ready"
         ? reviewed.minimum
         : undefined
     if (mode() === "stake") {
@@ -1019,6 +1110,12 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
           )
       )
     }
+    if (shared() && props.usd)
+      track("credit_top_up", {
+        action: "checkout",
+        method: "tao",
+        amount_usd: props.usd,
+      })
     return run(t(msg("Couldn't pay with TAO")), (owner, current, callbacks) =>
       payWithTao(
         {
@@ -1409,54 +1506,70 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
                       </Show>
                     </Button>
                   </Show>
-                  <div class="flex items-center justify-between gap-2">
-                    <Label for="pay-with-tao-amount">
-                      <Show
-                        when={!dollars()}
-                        fallback={<T>Target credit in USD</T>}
-                      >
-                        <Show
-                          when={mode() === "stake"}
-                          fallback={<T>Amount in TAO</T>}
-                        >
-                          <T>Amount in $DITTO</T>
-                        </Show>
+                  <Show when={detected() && mode() === "tao"}>
+                    <Button
+                      type="button"
+                      variant="link"
+                      onClick={() => {
+                        setAmount("")
+                        setManual(!manual())
+                      }}
+                    >
+                      <Show when={shared()} fallback={<T>Enter USD</T>}>
+                        <T>Enter TAO</T>
                       </Show>
-                    </Label>
-                    <Show when={mode() === "stake" && position()}>
-                      {(from) => (
-                        <Button
-                          type="button"
-                          variant="link"
-                          size="sm"
-                          class="h-auto min-h-11 p-0"
-                          onClick={() =>
-                            setAmount(formatCoinUnits(from().alphaUnits))
-                          }
+                    </Button>
+                  </Show>
+                  <Show when={!shared()}>
+                    <div class="flex items-center justify-between gap-2">
+                      <Label for="pay-with-tao-amount">
+                        <Show
+                          when={!dollars()}
+                          fallback={<T>Target credit in USD</T>}
                         >
-                          <T>Max</T>
-                        </Button>
-                      )}
-                    </Show>
-                  </div>
-                  <Input
-                    id="pay-with-tao-amount"
-                    inputmode="decimal"
-                    autocomplete="off"
-                    placeholder={dollars() ? "5.00" : "0.1"}
-                    value={dollars() ? (target() ?? "") : amount()}
-                    aria-invalid={
-                      amount().trim() !== "" && !amountUnits()
-                        ? "true"
-                        : undefined
-                    }
-                    aria-describedby="pay-with-tao-quote"
-                    onInput={(e) =>
-                      dollars()
-                        ? setTarget(e.currentTarget.value)
-                        : setAmount(e.currentTarget.value)
-                    }
-                  />
+                          <Show
+                            when={mode() === "stake"}
+                            fallback={<T>Amount in TAO</T>}
+                          >
+                            <T>Amount in $DITTO</T>
+                          </Show>
+                        </Show>
+                      </Label>
+                      <Show when={mode() === "stake" && position()}>
+                        {(from) => (
+                          <Button
+                            type="button"
+                            variant="link"
+                            size="sm"
+                            class="h-auto min-h-11 p-0"
+                            onClick={() =>
+                              setAmount(formatCoinUnits(from().alphaUnits))
+                            }
+                          >
+                            <T>Max</T>
+                          </Button>
+                        )}
+                      </Show>
+                    </div>
+                    <Input
+                      id="pay-with-tao-amount"
+                      inputmode="decimal"
+                      autocomplete="off"
+                      placeholder={dollars() ? "5.00" : "0.1"}
+                      value={dollars() ? (target() ?? "") : amount()}
+                      aria-invalid={
+                        amount().trim() !== "" && !amountUnits()
+                          ? "true"
+                          : undefined
+                      }
+                      aria-describedby="pay-with-tao-quote"
+                      onInput={(e) =>
+                        dollars()
+                          ? setTarget(e.currentTarget.value)
+                          : setAmount(e.currentTarget.value)
+                      }
+                    />
+                  </Show>
                   <p
                     id="pay-with-tao-quote"
                     class="text-xs text-muted-foreground"
@@ -1515,7 +1628,7 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
                               About <Var>{formatGammaUsd(ready().gamma)}</Var>{" "}
                               in credit
                             </T>
-                            <Show when={props.onContinue}>
+                            <Show when={props.onContinue || shared()}>
                               <span class="block">
                                 <T>
                                   Minimum{" "}
@@ -1673,7 +1786,9 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
                         type="button"
                         class="min-h-11 w-full"
                         disabled={
-                          (!!props.onContinue && quote().state !== "ready") ||
+                          checking() ||
+                          ((!!props.onContinue || shared()) &&
+                            quote().state !== "ready") ||
                           !account() ||
                           insufficient() ||
                           !amountUnits() ||
@@ -1687,7 +1802,7 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
                         </Show>
                         <Show
                           when={
-                            props.onContinue &&
+                            (props.onContinue || shared()) &&
                             amountUnits() &&
                             mode() === "tao"
                           }
@@ -1908,15 +2023,80 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
         <Show
           when={!props.collapsible}
           fallback={
-            <div class="border-t">
+            <div class="space-y-2">
+              <Show
+                when={
+                  shared() &&
+                  !taoOpen() &&
+                  !block() &&
+                  status() &&
+                  !needsRecoveryAttention() &&
+                  !unresolved() &&
+                  !busy() &&
+                  (!finalizedSpend() || finalizedSpend()?.credited)
+                }
+              >
+                <Button
+                  type="button"
+                  class="min-h-11 w-full"
+                  variant="outline"
+                  disabled={
+                    checking() ||
+                    !props.usd ||
+                    quote().state === "loading" ||
+                    quote().state === "idle"
+                  }
+                  onClick={() => {
+                    setTaoOpen(true)
+                    if (quote().state !== "ready") {
+                      setRefreshPrice((n) => n + 1)
+                      return
+                    }
+                    void quickPay()
+                  }}
+                >
+                  <Coins class="h-4 w-4" />
+                  <Show
+                    when={quote().state === "ready"}
+                    fallback={
+                      <Show
+                        when={
+                          quote().state === "idle" ||
+                          quote().state === "loading"
+                        }
+                        fallback={<T>Refresh TAO quote</T>}
+                      >
+                        <T>Pay with TAO</T>
+                      </Show>
+                    }
+                  >
+                    <T>
+                      Pay with TAO · <Var>{amount()}</Var> TAO
+                    </T>
+                  </Show>
+                </Button>
+              </Show>
               <SettingsDisclosure
                 open={taoOpen()}
                 onOpenChange={setTaoOpen}
                 tone={needsRecoveryAttention() ? "warning" : "neutral"}
-                label={t(msg("Pay with crypto (TAO / $DITTO)"))}
-                title={<T>Pay with crypto (TAO / $DITTO)</T>}
+                label={
+                  detected()
+                    ? t(msg("Wallet & payment details"))
+                    : t(msg("Pay with crypto (TAO / $DITTO)"))
+                }
+                title={
+                  <Show
+                    when={detected()}
+                    fallback={<T>Pay with crypto (TAO / $DITTO)</T>}
+                  >
+                    <T>Wallet &amp; payment details</T>
+                  </Show>
+                }
                 description={
-                  <T>Fund your balance from a Bittensor wallet or btcli.</T>
+                  <Show when={!detected()}>
+                    <T>Fund your balance from a Bittensor wallet or btcli.</T>
+                  </Show>
                 }
                 action={
                   <Show when={needsRecoveryAttention()}>

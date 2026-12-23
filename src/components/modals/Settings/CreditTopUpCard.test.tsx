@@ -123,6 +123,14 @@ vi.mock("@/hooks/useUser", () => ({
   useUser: () => mocks.userQuery,
 }))
 
+const analytics = vi.hoisted(() => vi.fn())
+vi.mock("@/lib/analytics", () => ({ track: analytics }))
+vi.mock("./PayWithTaoCard", () => ({
+  default: (props: { usd: number | null }) => (
+    <span data-testid="shared-target">{props.usd}</span>
+  ),
+}))
+
 vi.mock("@/lib/platform", () => ({
   isNativeAndroidPlatform: () => false,
   isNativeIOSPlatform: () => mocks.isNativeIOS,
@@ -204,6 +212,24 @@ describe("CreditTopUpCard", () => {
     vi.unstubAllGlobals()
   })
 
+  it("shares the $25 default and custom USD input with the embedded payment methods", () => {
+    mocks.userQuery.data = { balance: 0 }
+    render(() => <CreditTopUpCard embedded />)
+    expect(screen.getByLabelText("Pack price (USD)")).toHaveValue(25)
+    expect(screen.getByRole("button", { name: "Pay by card" })).toBeEnabled()
+    fireEvent.click(screen.getByRole("button", { name: "$1,000" }))
+    flush()
+    expect(screen.getByLabelText("Pack price (USD)")).toHaveValue(1000)
+    expect(screen.getByTestId("credit-top-up-fee-summary")).toHaveTextContent(
+      "Card total before tax"
+    )
+    expect(screen.getByTestId("shared-target")).toHaveTextContent("1000")
+    fireEvent.input(screen.getByLabelText("Pack price (USD)"), {
+      target: { value: "4" },
+    })
+    flush()
+    expect(screen.getByTestId("shared-target")).toBeEmptyDOMElement()
+  })
   it("uses Stripe token checkout on web", async () => {
     mocks.userQuery.data = { balance: 2_500_000_000 }
     mocks.startTokenCheckout.mockResolvedValue(undefined)
@@ -236,7 +262,16 @@ describe("CreditTopUpCard", () => {
       "Processing fees and sales tax do not add credits."
     )
 
-    fireEvent.click(screen.getByRole("button", { name: "100B · $100" }))
+    expect(
+      screen
+        .getAllByRole("button", { name: /^\$/ })
+        .map((button) => button.textContent)
+    ).toEqual(["$25", "$50", "$100", "$250", "$500", "$1,000"])
+    fireEvent.click(screen.getByRole("button", { name: "$100" }))
+    expect(analytics).toHaveBeenCalledWith("credit_top_up", {
+      action: "preset",
+      amount_usd: 100,
+    })
     flush()
     await waitFor(() => {
       expect(screen.getAllByText("100B credits").length).toBeGreaterThanOrEqual(
@@ -249,7 +284,9 @@ describe("CreditTopUpCard", () => {
         "$103.82"
       )
     })
-    fireEvent.click(screen.getByRole("button", { name: "5B · $5" }))
+    fireEvent.input(screen.getByLabelText("Pack price (USD)"), {
+      target: { value: "5" },
+    })
     flush()
     await waitFor(() => {
       expect(screen.getAllByText("5B credits").length).toBeGreaterThanOrEqual(1)
@@ -260,6 +297,11 @@ describe("CreditTopUpCard", () => {
 
     await waitFor(() => {
       expect(mocks.startTokenCheckout).toHaveBeenCalledWith(5)
+      expect(analytics).toHaveBeenCalledWith("credit_top_up", {
+        action: "checkout",
+        method: "card",
+        amount_usd: 5,
+      })
     })
   })
 

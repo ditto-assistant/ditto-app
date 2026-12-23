@@ -70,7 +70,6 @@ import { showDemoHandoff } from "@/simulator/demoHandoff"
 import CreditTopUpCard from "./CreditTopUpCard"
 import ResourcePlanCard from "./ResourcePlanCard"
 import NewsletterOfferCard from "./NewsletterOfferCard"
-import PayWithTaoSection from "./PayWithTaoCard"
 import ResourceUsageCard from "./ResourceUsageCard"
 import AutoTopUpCard from "./AutoTopUpCard"
 import AutoTopUpOffer from "./AutoTopUpOffer"
@@ -598,7 +597,7 @@ const WebBillingTabContent: Component<{
         onCatalogReady={(enabled) => setHasResourceCatalog(enabled)}
       />
 
-      {/* Band 3: Unified Add credits & auto-refill (+ tucked Pay with TAO). */}
+      {/* Band 3: Unified Add credits & auto-refill. */}
       <SettingsGroup
         title={<T>Add credits &amp; auto-refill</T>}
         description={
@@ -657,9 +656,6 @@ const WebBillingTabContent: Component<{
             <AutoTopUpCard embedded openRequest={autoTopUpOpenRequest()} />
           </Show>
         </div>
-        {/* Pay with TAO (DITTO-2803): web, PWA and desktop, behind its flag,
-            tucked inside a collapsed disclosure. */}
-        <PayWithTaoSection collapsible />
       </SettingsGroup>
 
       {/* Secondary disclosure: Usage & resource limits (only shown when

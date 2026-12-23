@@ -45,11 +45,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { msg, T, useT, Var } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { useUser } from "@/hooks/useUser"
-import {
-  formatCreditAmount,
-  formatCredits,
-  formatTokenBalance,
-} from "@/lib/billingFormat"
+import { formatCredits, formatTokenBalance } from "@/lib/billingFormat"
 import {
   isNativeAndroidPlatform,
   isNativeIOSPlatform,
@@ -71,12 +67,14 @@ import { DITTO_WEB_USAGE_URL } from "@/lib/urls"
 import { cn } from "@/lib/utils"
 import { notifyError } from "@/lib/errors"
 import { getErrorCode, getErrorStatus } from "@/types/errors"
+import { track } from "@/lib/analytics"
+import PayWithTaoSection from "./PayWithTaoCard"
 import type { JSX } from "@solidjs/web"
 
 const CREDIT_PACK_STALE_TIME_MS = 5 * 60 * 1000
 const CREDIT_PURCHASE_REFRESH_ATTEMPTS = 4
 const CREDIT_PURCHASE_REFRESH_DELAY_MS = 1250
-const WEB_TOP_UP_AMOUNTS_USD = [5, 10, 25, 50, 100] as const
+const WEB_TOP_UP_AMOUNTS_USD = [25, 50, 100, 250, 500, 1000] as const
 
 function formatUsdCents(cents: number) {
   return new Intl.NumberFormat("en-US", {
@@ -542,7 +540,7 @@ const CreditTopUpCard: Component<{
   const t = useT()
   const userQuery = useUser()
   const [webTopUpUsdInput, setWebTopUpUsdInput] = createSignal(
-    String(DEFAULT_TOKEN_TOPUP_USD)
+    String(props.embedded ? WEB_TOP_UP_AMOUNTS_USD[0] : DEFAULT_TOKEN_TOPUP_USD)
   )
   const [isStartingWebCheckout, setIsStartingWebCheckout] = createSignal(false)
   const [needsBillingDetails, setNeedsBillingDetails] = createSignal(false)
@@ -632,6 +630,11 @@ const CreditTopUpCard: Component<{
     setFundingUnavailable(false)
     setIsStartingWebCheckout(true)
     try {
+      track("credit_top_up", {
+        action: "checkout",
+        method: "card",
+        amount_usd: amount,
+      })
       // false: the simulator opened the demo handoff instead of leaving.
       if (
         (await (props.companyId
@@ -742,6 +745,31 @@ const CreditTopUpCard: Component<{
           <Match when={!isNativePlatform()}>
             <div class="space-y-3">
               <div class="space-y-3">
+                <div class="grid grid-cols-3 gap-2 sm:grid-cols-6">
+                  <For each={WEB_TOP_UP_AMOUNTS_USD}>
+                    {(amount) => (
+                      <Button
+                        type="button"
+                        aria-pressed={
+                          webTopUpUsd() === amount ? "true" : "false"
+                        }
+                        variant={
+                          webTopUpUsd() === amount ? "default" : "outline"
+                        }
+                        class="min-h-11 rounded-full px-1 font-semibold tabular-nums"
+                        onClick={() => {
+                          setWebTopUpUsdInput(String(amount))
+                          track("credit_top_up", {
+                            action: "preset",
+                            amount_usd: amount,
+                          })
+                        }}
+                      >
+                        ${amount.toLocaleString("en-US")}
+                      </Button>
+                    )}
+                  </For>
+                </div>
                 <div class="flex flex-col gap-3 sm:flex-row sm:items-end">
                   <div class="min-w-0 flex-1">
                     <Label for="credit-top-up-usd">
@@ -779,24 +807,6 @@ const CreditTopUpCard: Component<{
                     </div>
                   </div>
                 </div>
-                <div class="grid grid-cols-2 gap-2 sm:grid-cols-5">
-                  <For each={WEB_TOP_UP_AMOUNTS_USD}>
-                    {(amount) => (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant={
-                          webTopUpUsd() === amount ? "secondary" : "outline"
-                        }
-                        class="px-2 tabular-nums"
-                        onClick={() => setWebTopUpUsdInput(String(amount))}
-                      >
-                        {formatCreditAmount(estimateTokenTopUpTokens(amount))} ·
-                        ${amount}
-                      </Button>
-                    )}
-                  </For>
-                </div>
                 <Show when={webTopUpError()}>
                   {(error) => (
                     <div
@@ -814,42 +824,66 @@ const CreditTopUpCard: Component<{
                       data-testid="credit-top-up-fee-summary"
                       class="space-y-1 rounded-lg border bg-muted/30 p-3 text-xs tabular-nums"
                     >
-                      <div class="flex items-center justify-between text-muted-foreground">
-                        <span>
-                          <T>You receive</T>
-                        </span>
-                        <span class="font-semibold text-foreground">
-                          {summary().creditsLabel}
-                        </span>
-                      </div>
-                      <div class="flex items-center justify-between text-muted-foreground">
-                        <span>
-                          <T>Pack price</T>
-                        </span>
-                        <span class="font-medium text-foreground">
-                          {summary().packPriceLabel}
-                        </span>
-                      </div>
-                      <div class="flex items-center justify-between text-muted-foreground">
-                        <span>
-                          <T>Payment processing fee (Stripe)</T>
-                        </span>
-                        <span class="font-medium text-foreground">
-                          {summary().feeLabel}
-                        </span>
-                      </div>
-                      <div class="flex items-center justify-between border-t pt-1.5 font-medium text-foreground">
-                        <span>
-                          <T>Checkout total (before tax)</T>
-                        </span>
-                        <span>{summary().subtotalLabel}</span>
-                      </div>
-                      <p class="pt-0.5 text-pretty text-[11px] text-muted-foreground">
-                        <T>
-                          One-time charge only — does not enable auto-refill.
-                          Processing fees and sales tax do not add credits.
-                        </T>
-                      </p>
+                      <Show
+                        when={props.embedded}
+                        fallback={
+                          <>
+                            {" "}
+                            <div class="flex items-center justify-between text-muted-foreground">
+                              <span>
+                                <T>You receive</T>
+                              </span>
+                              <span class="font-semibold text-foreground">
+                                {summary().creditsLabel}
+                              </span>
+                            </div>
+                            <div class="flex items-center justify-between text-muted-foreground">
+                              <span>
+                                <T>Pack price</T>
+                              </span>
+                              <span class="font-medium text-foreground">
+                                {summary().packPriceLabel}
+                              </span>
+                            </div>
+                            <div class="flex items-center justify-between text-muted-foreground">
+                              <span>
+                                <T>Payment processing fee (Stripe)</T>
+                              </span>
+                              <span class="font-medium text-foreground">
+                                {summary().feeLabel}
+                              </span>
+                            </div>
+                            <div class="flex items-center justify-between border-t pt-1.5 font-medium text-foreground">
+                              <span>
+                                <T>Checkout total (before tax)</T>
+                              </span>
+                              <span>{summary().subtotalLabel}</span>
+                            </div>
+                            <p class="pt-0.5 text-pretty text-[11px] text-muted-foreground">
+                              <T>
+                                One-time charge only — does not enable
+                                auto-refill. Processing fees and sales tax do
+                                not add credits.
+                              </T>
+                            </p>
+                          </>
+                        }
+                      >
+                        <div class="flex flex-wrap items-baseline justify-between gap-1">
+                          <span class="font-medium">
+                            <T>Card total before tax</T>
+                          </span>
+                          <span class="text-sm font-semibold">
+                            {summary().subtotalLabel}
+                          </span>
+                        </div>
+                        <p class="text-muted-foreground">
+                          <T>
+                            Includes a <Var>{summary().feeLabel}</Var> Stripe
+                            fee. This one-time payment won’t enable auto-refill.
+                          </T>
+                        </p>
+                      </Show>
                     </div>
                   )}
                 </Show>
@@ -895,7 +929,9 @@ const CreditTopUpCard: Component<{
                   fallback={
                     <>
                       <CreditCard class="h-4 w-4" />
-                      <T>Buy credits</T>
+                      <Show when={props.embedded} fallback={<T>Buy credits</T>}>
+                        <T>Pay by card</T>
+                      </Show>
                     </>
                   }
                 >
@@ -903,6 +939,11 @@ const CreditTopUpCard: Component<{
                   <T>Opening checkout</T>
                 </Show>
               </Button>
+              <Show when={props.embedded && !props.companyId}>
+                <PayWithTaoSection
+                  usd={webTopUpError() ? null : webTopUpUsd()}
+                />
+              </Show>
             </div>
           </Match>
 
