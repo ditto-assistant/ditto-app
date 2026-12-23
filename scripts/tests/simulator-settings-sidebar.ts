@@ -8,15 +8,16 @@ export async function runDesktopSettingsSidebar(page: Page, viewport: string) {
   const original = page.viewportSize()!
   const results: Record<string, unknown>[] = []
   const main = await page.locator("#main-content").elementHandle()
-  const sidebar = page.locator(".v2-desktop-sidebar .v2-studio-sidebar")
+  const sidebar = page.locator(".desktop-sidebar .studio-sidebar")
   try {
     for (const size of [
       { width: 1440, height: 900 },
       { width: 1024, height: 768 },
     ]) {
       await page.setViewportSize(size)
-      await sidebar
-        .getByRole("button", { name: "Settings", exact: true })
+      await sidebar.getByRole("button", { name: /^Account menu for/ }).click()
+      await page
+        .getByRole("menuitem", { name: "Settings", exact: true })
         .click()
       const nav = page.getByRole("tablist", {
         name: "Settings sections",
@@ -32,9 +33,7 @@ export async function runDesktopSettingsSidebar(page: Page, viewport: string) {
         const geometry = await sidebar.evaluate((node) => {
           const nav = node.querySelector<HTMLElement>('[role="tablist"]')!
           const tabs = [...nav.querySelectorAll<HTMLElement>('[role="tab"]')]
-          const footer = node.querySelector<HTMLElement>(
-            ".v2-studio-sidebar-footer"
-          )!
+          const footer = node.querySelector<HTMLElement>(".studio-panel-foot")!
           const frame = node.getBoundingClientRect()
           const navBox = nav.getBoundingClientRect()
           const footerBox = footer.getBoundingClientRect()
@@ -61,7 +60,7 @@ export async function runDesktopSettingsSidebar(page: Page, viewport: string) {
               document.querySelectorAll(
                 '[role="tablist"][aria-label="Settings sections"]'
               ).length === 1 &&
-              nav.closest(".v2-desktop-sidebar") !== null &&
+              nav.closest(".desktop-sidebar") !== null &&
               !document.querySelector(
                 '#studio-settings-content [role="tablist"]'
               ),
@@ -91,11 +90,9 @@ export async function runDesktopSettingsSidebar(page: Page, viewport: string) {
           !geometry.allTabsVisible ||
           !geometry.footerVisible ||
           geometry.collapsed !== collapsed ||
-          !geometry.footerActions.includes("Exit settings") ||
           !geometry.footerActions.some((name) =>
-            name?.startsWith("Switch to ")
-          ) ||
-          !geometry.footerActions.some((name) => name?.startsWith("Open "))
+            name?.startsWith("Account menu for ")
+          )
         )
           throw new Error(
             `Settings sidebar at ${size.width}x${size.height}: ${JSON.stringify(geometry)}`
@@ -130,7 +127,7 @@ export async function runDesktopSettingsSidebar(page: Page, viewport: string) {
             tab?.getAttribute("aria-selected") === "true" &&
             !!document.querySelector(
               section === "general"
-                ? ".v2-account-scroll input[name=handle]"
+                ? ".account-scroll input[name=handle]"
                 : `.settings-surface-scroll[data-settings-tab="${section}"]`
             ) &&
             !!document.getElementById(tab.getAttribute("aria-controls")!)
@@ -143,9 +140,7 @@ export async function runDesktopSettingsSidebar(page: Page, viewport: string) {
       )
       if (!stablePane)
         throw new Error("Section keyboard navigation replaced its content pane")
-      await sidebar
-        .getByRole("button", { name: "Exit settings", exact: true })
-        .click()
+      await page.locator('[data-testid="configuration-exit"]:visible').click()
       await page
         .locator('[data-message-id="sim-long-40"]')
         .waitFor({ state: "attached" })

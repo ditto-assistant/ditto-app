@@ -296,12 +296,12 @@ async function checkRouterFollowUps(viewport: {
   // stopped from the composer mid-run, and one stopped before its run
   // streamed — the way the task bar's Stop does (it used to stay on "Ditto is
   // typing…" and Stop: no prompt.status ever ends a continuation job).
-  const submit = page.locator(".v2-composer-submit-button")
+  const submit = page.locator(".composer-submit-button")
   const composerSettled = async (what: string) => {
     try {
       await page.waitForFunction(
         () => {
-          const button = document.querySelector(".v2-composer-submit-button")
+          const button = document.querySelector(".composer-submit-button")
           const field = document.querySelector<HTMLTextAreaElement>(
             '[data-testid="chat-composer-textarea"]'
           )
@@ -461,18 +461,18 @@ try {
       .getAttribute("aria-label")) ?? "",
     /backend \+ infra/
   )
-  // The task opens in place of the start view. The simulator answers fetch
-  // in-page (Playwright's request events never see it), so assert what the
-  // launch carried through what the task shows: both repositories reach the
-  // runner, via the prompt line older backends read.
-  const taskView = page.locator(".v2-code-task-view")
-  await taskView
-    .getByText(/Working on/)
-    .first()
-    .click({ timeout: 10_000 })
+  // The task opens in place of the start view, as a conversation whose first
+  // message is the prompt. The simulator answers fetch in-page (Playwright's
+  // request events never see it), so assert what the launch carried through
+  // what the task shows: both repositories reach the runner, via the prompt
+  // line older backends read.
+  const taskView = page.locator(".code-task-view")
+  const prompt = taskView.locator(".message-pair").first()
+  await prompt.getByText(/Add a smoke test for Caddy/).waitFor({
+    timeout: 10_000,
+  })
   for (const repo of ["omniaura/infra", "omniaura/backend"]) {
-    // The prompt opens in a sheet over the task, outside its container.
-    await page
+    await prompt
       .locator(`a[href="https://github.com/${repo}"]`)
       .first()
       .waitFor({ timeout: 10_000 })
@@ -482,7 +482,6 @@ try {
     .waitFor({ state: "detached", timeout: 10_000 })
 
   // Pick a project: its repositories come with it and the chip names it.
-  await page.keyboard.press("Escape") // the prompt sheet opened above
   await page.getByRole("button", { name: "Back to tasks", exact: true }).click()
   await composer.waitFor()
   await picker.click()
@@ -519,7 +518,7 @@ try {
 
   // Router code tasks (?simCodeRouter=1): a started task IS a chat thread. It
   // opens on the chat surface — ChatFeed with the recorded run, the chat
-  // composer — framed as Code: the rail's Code panel and the task bar.
+  // composer — framed as Code: the pane's Code panel and the task bar.
   const routed = await openCode(
     "simGitHub=ready&simCodeTasks=1&simCodeRouter=1"
   )
@@ -538,21 +537,20 @@ try {
   assert.equal(
     (await routed.locator('nav[aria-label="Code tasks"]').count()) > 0,
     true,
-    "the rail keeps the Code panel while the task's thread is open"
+    "the pane keeps the Code panel while the task's thread is open"
   )
   // Follow-ups are held until the backend runs them on the task's VM.
   await routed
     .getByText("Follow-ups to code tasks are not available yet.")
     .waitFor()
-  // Chats in the rail leaves the task for the chat directory (the task's
-  // thread belongs to Code: before, the rail stayed on Code). Whether the
-  // thread is listed among chats is covered by v2ChatContacts.test.ts — here
-  // it would sit inside a collapsed Router contact, so a row-text check could
-  // not tell.
+  // The pane's "Back to agents" leaves the task for the agents directory (the
+  // task's thread belongs to Code: before, the pane stayed on Code). There
+  // is no rail (DITTO-1753). Whether the thread is listed among chats is
+  // covered by chatContacts.test.ts — here it would sit inside a collapsed
+  // Router contact, so a row-text check could not tell.
   await routed
-    .locator('nav[aria-label="Primary navigation"]')
-    .getByRole("link", { name: "Chats", exact: true })
-    .first()
+    .locator(".studio-panel")
+    .getByRole("button", { name: "Back to agents", exact: true })
     .click()
   await routed
     .locator('nav[aria-label="Code tasks"]')

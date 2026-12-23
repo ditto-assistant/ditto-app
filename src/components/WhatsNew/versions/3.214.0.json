@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Write with rich Markdown",
+      "features": [
+        {
+          "type": "new",
+          "title": "Format messages as you type",
+          "description": "Apply emphasis, strike through text, add inline code, and create headings, lists, quotes, and code blocks in the chat composer. The composer preserves your formatting in the Markdown message you send."
+        },
+        {
+          "type": "improved",
+          "title": "Keep the @ mention picker clear of your composer",
+          "description": "The picker now opens above or below the composer based on available space, and avoids overlapping active suggestions and attachments."
+        }
+      ]
+    }
+  ]
+}

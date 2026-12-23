@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Appearance",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "More reliable custom colors",
+          "description": "Custom palette changes now build on your latest selections, and invalid saved colors fall back safely instead of leaving parts of the app blank. The Studio sidebar also reflects your custom raised color."
+        }
+      ]
+    }
+  ]
+}

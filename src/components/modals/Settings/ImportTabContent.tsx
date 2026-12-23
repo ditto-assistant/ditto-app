@@ -1,3 +1,14 @@
+import { hasConversationArchive } from "@/lib/chatHistoryIntent"
+import {
+  ChatGPTScope,
+  useChatGPTScope,
+} from "@/components/chat-message/ChatGPTScope"
+import { extractPastedJSON } from "@/lib/extractPastedJSON"
+import { toUserFacingError } from "@/lib/errors"
+import { isTerminalPollError } from "@/types/errors"
+import { useAuth } from "@/hooks/useAuth"
+import { useQuery } from "@tanstack/solid-query"
+import { queryData } from "@/lib/queryData"
 import {
   AlertTriangle,
   Check,
@@ -10,44 +21,49 @@ import {
   ShieldCheck,
   Sparkles,
   UploadCloud,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   createEffect,
   createMemo,
-  createResource,
   createSignal,
+  deep,
   For,
+  lazy,
+  Loading,
   Match,
-  on,
   onCleanup,
   Show,
   Switch,
 } from "solid-js"
 import { useSearchParams } from "@solidjs/router"
 import { toast } from "@/lib/toast"
-import { createStore, reconcile } from "solid-js/store"
+import { createStore, reconcile } from "solid-js"
 import {
   commitPassportImport,
   getPassportJob,
   listPassportVendors,
+  MAX_PASSPORT_UPLOAD_BYTES,
   PassportJob,
   PassportSample,
   PassportVendor,
   PassportVendorID,
   PassportVendorIDSchema,
+  unlockPassport,
   uploadPassportImport,
 } from "@/api/passport"
 import { Button } from "@/components/ui/button"
 import {
-  V2SettingsGroup,
-  V2SettingsIntro,
-  V2SettingsPage,
-  V2SettingsRow,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsGroup,
+  SettingsIntro,
+  SettingsPage,
+  SettingsRow,
+} from "@/components/shell/SettingsPrimitives"
 import { Skeleton } from "@/components/ui/skeleton"
 import GraphSwitcher from "@/components/GraphSwitcher"
 import InsightReport from "@/components/InsightReport"
 import { useInsightReport } from "@/hooks/useInsightReport"
+import { useFeature } from "@/hooks/useFeatures"
+import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
 import { requestMemories, requestSubjectView } from "@/hooks/useHomeScreen"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
@@ -57,6 +73,7 @@ import {
 } from "@/hooks/useActiveGraph"
 import { msg, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
+import { analyticsSizeBucket } from "@/lib/analyticsLabels"
 import { notify } from "@/lib/notify"
 import { cn } from "@/lib/utils"
 import {
@@ -74,13 +91,13 @@ import { fileMatchesAccept } from "./passport/accept"
 import { formatBytes, formatRelative } from "./passport/formatters"
 
 const POLL_INTERVAL_MS = 1200
+const DesktopLegacyImport = lazy(
+  () => import("@/components/desktop/DesktopLegacyImport")
+)
+const DesktopBrowserImport = lazy(
+  () => import("@/components/desktop/DesktopBrowserImport")
+)
 const IMPORT_DOCS_URL = "https://heyditto.ai/docs/importing-your-memory"
-
-// Mirrors the backend's MaxUploadBytes (200 MiB). Enforced client-side so an
-// oversized upload is rejected before the multipart round-trip — and, for the
-// folder/zip path, before zipFilesToFile reads every file into memory (which
-// could OOM the tab on a multi-GB vault).
-const MAX_UPLOAD_BYTES = 200 * 1024 * 1024
 
 // Pre-made prompt users can send to any other LLM to have it export its
 // memory of them in the exact JSON shape the "paste" vendor expects, so they
@@ -97,30 +114,10 @@ Rules:
 - The JSON must be valid: double quotes only, escape any quotes or newlines inside values, and no trailing commas.
 - If your interface forces some formatting, put the JSON in a single \`\`\`json code block and nothing else.`
 
-/**
- * LLMs routinely wrap their reply in a ```json fence or add a sentence of
- * preamble despite being told not to. Pull the JSON object out of whatever the
- * user pasted so an export from any platform still uploads cleanly, instead of
- * failing on a stray code fence or "Here's your export:" line.
- */
-function extractPastedJSON(raw: string): string {
-  const trimmed = raw.trim()
-  if (!trimmed) return ""
-  // Prefer the contents of a fenced code block if one is present.
-  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/i)
-  const body = (fenced ? fenced[1] : trimmed).trim()
-  // Otherwise fall back to the outermost { ... } span, dropping any prose
-  // before or after it.
-  const start = body.indexOf("{")
-  const end = body.lastIndexOf("}")
-  if (start !== -1 && end > start) {
-    return body.slice(start, end + 1)
-  }
-  return body
-}
-
 export default function ImportTabContent() {
   const t = useT()
+  const { user: passportUser } = useAuth()
+  const [passportCredential, setPassportCredential] = createSignal("")
   const { showConfirmationDialog } = useConfirmationDialog()
   // The v5 passport backend resolves ?kg as a FULL kg_id, not the short alias.
   // ActiveGraphState keeps main distinct from a loading or invalid non-main
@@ -152,8 +149,9 @@ export default function ImportTabContent() {
     }
     return null
   })
-  const [vendorsResource, { refetch: refetchVendors }] = createResource(
-    async (): Promise<{
+  const vendorsQuery = useQuery(() => ({
+    queryKey: ["passportVendors"],
+    queryFn: async (): Promise<{
       vendors: PassportVendor[]
       error: string | null
     }> => {
@@ -161,15 +159,17 @@ export default function ImportTabContent() {
       if (result.err) {
         return {
           vendors: [],
-          error: result.err.message,
+          error: toUserFacingError(result.err, t).message,
         }
       }
       return {
         vendors: result.ok,
         error: null,
       }
-    }
-  )
+    },
+  }))
+  const vendorsResource = () => queryData(vendorsQuery)
+  const refetchVendors = () => vendorsQuery.refetch()
 
   // Import source (the vendor) is kept in the URL as `?source=` so it survives a
   // tab refresh — a user who picked "ChatGPT" and reloaded shouldn't be bounced
@@ -180,11 +180,16 @@ export default function ImportTabContent() {
   // vendor id that isn't in VENDOR_DETAILS — which would crash on .hint/.instructions.
   const selectedVendor = (): PassportVendorID => {
     const parsed = PassportVendorIDSchema.safeParse(params.source)
-    return parsed.success ? parsed.data : "paste"
+    return parsed.success
+      ? parsed.data === "claude_code"
+        ? "claude"
+        : parsed.data
+      : "paste"
   }
   const setSelectedVendor = (id: PassportVendorID): void =>
     setParams({ source: id === "paste" ? undefined : id }, { replace: true })
   const [selectedFile, setSelectedFile] = createSignal<File | null>(null)
+  const local = useChatGPTScope()
   const [uploading, setUploading] = createSignal(false)
   const [committing, setCommitting] = createSignal(false)
   const [job, setJob] = createSignal<PassportJob | null>(null)
@@ -228,8 +233,7 @@ export default function ImportTabContent() {
   // has moved to another surface by the time polling sees it.
   let previewNotifiedJobId: string | null = null
   let completionNotifiedJobId: string | null = null
-  createEffect(() => {
-    const current = job()
+  createEffect(job, (current) => {
     if (!current) return
 
     if (
@@ -272,41 +276,71 @@ export default function ImportTabContent() {
    * surfaced as a toast so a flaky connection doesn't leave the UI silently
    * stuck on "Parsing…".
    */
-  createEffect(
-    on(activePollId, (id) => {
-      if (!id) return
-      let cancelled = false
-      let pollInFlight = false
-      let consecutiveFailures = 0
-      const handle = window.setInterval(async () => {
-        if (pollInFlight) return
-        pollInFlight = true
-        try {
-          const result = await getPassportJob(id)
-          if (result.err) {
-            consecutiveFailures++
-            if (consecutiveFailures === 3) {
-              // Surface only once per streak so we don't spam.
-              toast.error(
-                t(msg("Lost connection to passport job — still trying.")) +
-                  " " +
-                  result.err.message
-              )
-            }
+  createEffect(activePollId, (id) => {
+    if (!id) return
+    let cancelled = false
+    let pollInFlight = false
+    let consecutiveFailures = 0
+    const pollOnce = async () => {
+      if (cancelled || pollInFlight) return
+      if (
+        typeof document !== "undefined" &&
+        document.visibilityState === "hidden"
+      )
+        return
+      pollInFlight = true
+      try {
+        const result = await getPassportJob(id)
+        if (cancelled) return
+        if (result.err) {
+          if (isTerminalPollError(result.err)) {
+            cancelled = true
+            window.clearInterval(handle)
+            const message = toUserFacingError(result.err, t).message
+            toast.error(message)
+            setJob((current) =>
+              current && current.id === id
+                ? {
+                    ...current,
+                    status: "error",
+                    error: message,
+                  }
+                : current
+            )
             return
           }
-          consecutiveFailures = 0
-          if (!cancelled && activePollId() === id) setJob(result.ok)
-        } finally {
-          pollInFlight = false
+          consecutiveFailures++
+          if (consecutiveFailures === 3) {
+            // Surface only once per streak so we don't spam.
+            toast.error(
+              t(msg("Lost connection to passport job — still trying.")) +
+                " " +
+                result.err.message
+            )
+          }
+          return
         }
-      }, POLL_INTERVAL_MS)
-      onCleanup(() => {
-        cancelled = true
-        window.clearInterval(handle)
-      })
-    })
-  )
+        consecutiveFailures = 0
+        if (!cancelled && activePollId() === id) setJob(result.ok)
+      } finally {
+        pollInFlight = false
+      }
+    }
+    const handle = window.setInterval(() => void pollOnce(), POLL_INTERVAL_MS)
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") void pollOnce()
+    }
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibilityChange)
+    }
+    return () => {
+      cancelled = true
+      window.clearInterval(handle)
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibilityChange)
+      }
+    }
+  })
 
   const vendorOptions = createMemo<PassportVendor[]>(() => {
     const fromServer = vendorsResource()?.vendors
@@ -332,7 +366,13 @@ export default function ImportTabContent() {
     setErrorMessage(null)
   }
 
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+  })
   const handleUpload = async () => {
+    if (uploading()) return
+    const actorUID = passportUser()?.uid
     const graph = activeGraph()
     if (!graph.ready || !graph.canWrite) {
       toast.error(
@@ -359,7 +399,7 @@ export default function ImportTabContent() {
       file = new File([text], "paste.json", { type: "application/json" })
     }
     if (!file) return
-    if (file.size > MAX_UPLOAD_BYTES) {
+    if (file.size > MAX_PASSPORT_UPLOAD_BYTES) {
       toast.error(
         t(
           msg(
@@ -367,7 +407,7 @@ export default function ImportTabContent() {
           ),
           {
             size: formatBytes(file.size),
-            limit: formatBytes(MAX_UPLOAD_BYTES),
+            limit: formatBytes(MAX_PASSPORT_UPLOAD_BYTES),
           }
         )
       )
@@ -375,21 +415,69 @@ export default function ImportTabContent() {
     }
     setUploading(true)
     setErrorMessage(null)
-    track("passport", {
-      action: "import_started",
-      vendor,
-      size_bytes: file.size,
-    })
     try {
       const target = {
         alias: graph.alias,
         kgID: graph.kgID,
+        companyID: graph.companyID,
+        companySlug: graph.companySlug,
+        companyName: graph.companyName,
         label:
-          graph.status === "main" ? t(msg("your main memory")) : graph.label,
+          graph.status === "main" ? t(msg("your personal Space")) : graph.label,
       }
+      if (vendor === "ditto" && passportCredential()) {
+        const credential = passportCredential()
+        setPassportCredential("")
+        const unlocked = await unlockPassport(file, credential)
+        if (unlocked.err) {
+          setErrorMessage(toUserFacingError(unlocked.err, t).message)
+          return
+        }
+        file = unlocked.ok
+        if (
+          passportUser()?.uid !== actorUID ||
+          !activeGraphTargetMatches(target, activeGraph())
+        ) {
+          setErrorMessage(
+            t(
+              msg(
+                "Your account or workspace changed. Choose the passport again to restore it."
+              )
+            )
+          )
+          return
+        }
+      }
+      const stillCurrent = () =>
+        !disposed &&
+        passportUser()?.uid === actorUID &&
+        selectedVendor() === vendor &&
+        activeGraphTargetMatches(target, activeGraph())
+      const needsReview =
+        vendor === "chatgpt" || (await hasConversationArchive(file))
+      if (!stillCurrent()) return
+      if (needsReview) {
+        const subset = await local.choose(file, vendor).catch(() => {
+          if (!stillCurrent()) return
+          setErrorMessage(
+            t(
+              msg(
+                "Can’t preview this ZIP. Check the source and choose an export with up to 64 MiB of uncompressed conversations."
+              )
+            )
+          )
+        })
+        if (!subset || !stillCurrent()) return
+        file = subset
+      }
+      track("passport", {
+        action: "import_started",
+        vendor,
+        size_bucket: analyticsSizeBucket(file.size),
+      })
       const result = await uploadPassportImport(vendor, file, target.kgID)
       if (result.err || !result.ok) {
-        const errText = result.err?.message ?? t(msg("Unknown error"))
+        const errText = toUserFacingError(result.err, t).message
         setErrorMessage(errText)
         toast.error(t(msg("Upload failed: {{error}}"), { error: errText }))
         return
@@ -438,9 +526,9 @@ export default function ImportTabContent() {
     try {
       const result = await commitPassportImport(current.id, {}, target.kgID)
       if (result.err || !result.ok) {
-        const errText = result.err?.message ?? t(msg("Unknown error"))
+        const errText = toUserFacingError(result.err, t).message
         setErrorMessage(errText)
-        toast.error(t(msg("Commit failed: {{error}}"), { error: errText }))
+        toast.error(t(msg("Import failed: {{error}}"), { error: errText }))
         return
       }
       setJob(result.ok)
@@ -492,13 +580,44 @@ export default function ImportTabContent() {
     setSelectedVendor("paste")
   }
 
+  const credentialScope = createMemo(() =>
+    JSON.stringify([
+      selectedVendor(),
+      activeGraph().alias,
+      activeGraph().kgID,
+      activeGraph().companyID,
+      passportUser()?.uid,
+    ])
+  )
+  createEffect(credentialScope, () => {
+    local.cancel()
+    setPassportCredential("")
+  })
+  createEffect(selectedFile, () => {
+    setPassportCredential("")
+  })
+
   const currentVendorDetails = createMemo(
     () => VENDOR_DETAILS[selectedVendor()]
   )
+  const localComputersFlag = useFeature(FLAG_LOCAL_COMPUTERS)
 
   return (
-    <V2SettingsPage class="v2-settings-import-page">
-      <V2SettingsIntro
+    <SettingsPage class="settings-import-page">
+      <Loading fallback={null}>
+        <Show when={window.dittoDesktop?.legacyImport}>
+          <DesktopLegacyImport />
+        </Show>
+        <Show
+          when={
+            localComputersFlag() &&
+            window.dittoDesktop?.localBrowser?.discoverImportProfiles
+          }
+        >
+          <DesktopBrowserImport />
+        </Show>
+      </Loading>
+      <SettingsIntro
         title={<T>Import memory</T>}
         description={
           <>
@@ -516,7 +635,7 @@ export default function ImportTabContent() {
         }
       />
 
-      <V2SettingsGroup
+      <SettingsGroup
         title={<T>Import your memory</T>}
         bodyClass="min-w-0 max-w-full space-y-4 p-4"
       >
@@ -572,7 +691,7 @@ export default function ImportTabContent() {
                 setSelectedVendor(e.currentTarget.value as PassportVendorID)
               }
               disabled={
-                vendorsResource.loading ||
+                vendorsQuery.isPending ||
                 uploading() ||
                 !!job() ||
                 !!importBlockedReason()
@@ -581,7 +700,7 @@ export default function ImportTabContent() {
               class="h-11 w-full min-w-0 max-w-full rounded-md border bg-background px-3 text-sm text-foreground disabled:opacity-50"
             >
               <Show
-                when={!vendorsResource.loading}
+                when={!vendorsQuery.isPending}
                 fallback={<option>{t(msg("Loading…"))}</option>}
               >
                 <For each={vendorOptions()}>
@@ -599,11 +718,42 @@ export default function ImportTabContent() {
           </label>
           <div class="flex min-w-0 max-w-full flex-col gap-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">
             <p class="text-foreground">{currentVendorDetails().hint}</p>
-            <p>{currentVendorDetails().instructions}</p>
+            <p>
+              {currentVendorDetails().settingsInstructions ??
+                currentVendorDetails().instructions}
+            </p>
           </div>
         </div>
 
         <Show when={!job()}>
+          <Show when={selectedVendor() === "ditto"}>
+            <div class="space-y-2">
+              <label for="passport-credential" class="text-sm font-medium">
+                <T>Vault password or recovery code</T>
+              </label>
+              <input
+                id="passport-credential"
+                type="password"
+                autocomplete="off"
+                class="min-h-11 w-full rounded-md border bg-background px-3 py-2 text-sm"
+                value={passportCredential()}
+                onInput={(e) => setPassportCredential(e.currentTarget.value)}
+                disabled={uploading()}
+                aria-describedby="passport-credential-hint"
+              />
+              <p
+                id="passport-credential-hint"
+                class="text-xs text-muted-foreground"
+              >
+                <T>
+                  For an encrypted passport, use the vault password or recovery
+                  code from when it was downloaded. Leave blank for an
+                  unencrypted passport.
+                </T>
+              </p>
+            </div>
+          </Show>
+
           <Show
             when={selectedVendor() !== "paste"}
             fallback={
@@ -677,6 +827,7 @@ export default function ImportTabContent() {
                 !isVendorEnabled(selectedVendor())
               }
               allowFolder={currentVendorDetails().supportsFolder}
+              folderExtensions={currentVendorDetails().folderExtensions}
               zipName={`${selectedVendor()}-folder.zip`}
               onSelect={handleFileSelect}
             />
@@ -701,43 +852,53 @@ export default function ImportTabContent() {
               {errorMessage()}
             </p>
           </Show>
-          <div class="flex items-center justify-end gap-2">
-            <Show when={selectedFile()}>
+          <Show when={local.choice()}>
+            {(choice) => <ChatGPTScope choice={choice()} />}
+          </Show>
+          <Show when={!local.choice()}>
+            <div class="flex items-center justify-end gap-2">
+              <Show when={selectedFile()}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => handleFileSelect(null)}
+                  disabled={uploading()}
+                >
+                  <T>Clear</T>
+                </Button>
+              </Show>
               <Button
-                variant="ghost"
                 size="sm"
-                onClick={() => handleFileSelect(null)}
-                disabled={uploading()}
-              >
-                <T>Clear</T>
-              </Button>
-            </Show>
-            <Button
-              size="sm"
-              onClick={handleUpload}
-              disabled={
-                uploading() ||
-                !!importBlockedReason() ||
-                !isVendorEnabled(selectedVendor()) ||
-                (selectedVendor() === "paste"
-                  ? !pasteJSON().trim()
-                  : !selectedFile())
-              }
-            >
-              <Show
-                when={uploading()}
-                fallback={
-                  <span class="inline-flex items-center gap-2">
-                    <UploadCloud class="h-4 w-4" aria-hidden="true" />
-                    <T>Upload &amp; preview</T>
-                  </span>
+                onClick={handleUpload}
+                disabled={
+                  uploading() ||
+                  !!importBlockedReason() ||
+                  !isVendorEnabled(selectedVendor()) ||
+                  (selectedVendor() === "paste"
+                    ? !pasteJSON().trim()
+                    : !selectedFile())
                 }
               >
-                <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
-                <T>Uploading…</T>
-              </Show>
-            </Button>
-          </div>
+                <Show
+                  when={uploading()}
+                  fallback={
+                    <span class="inline-flex items-center gap-2">
+                      <UploadCloud class="h-4 w-4" aria-hidden="true" />
+                      <Show
+                        when={selectedVendor() === "chatgpt"}
+                        fallback={<T>Upload &amp; preview</T>}
+                      >
+                        <T>Choose conversations</T>
+                      </Show>
+                    </span>
+                  }
+                >
+                  <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
+                  <T>Preparing preview…</T>
+                </Show>
+              </Button>
+            </div>
+          </Show>
         </Show>
 
         <Show when={job()}>
@@ -766,10 +927,10 @@ export default function ImportTabContent() {
             />
           )}
         </Show>
-      </V2SettingsGroup>
+      </SettingsGroup>
 
-      <V2SettingsGroup title={<T>What gets imported?</T>}>
-        <V2SettingsRow class="items-start">
+      <SettingsGroup title={<T>What gets imported?</T>}>
+        <SettingsRow class="items-start">
           <div class="space-y-2 text-sm text-muted-foreground">
             <p>
               <T>
@@ -798,9 +959,9 @@ export default function ImportTabContent() {
               </T>
             </p>
           </div>
-        </V2SettingsRow>
-      </V2SettingsGroup>
-    </V2SettingsPage>
+        </SettingsRow>
+      </SettingsGroup>
+    </SettingsPage>
   )
 }
 
@@ -811,6 +972,7 @@ function FileDropzone(props: {
   /** When true, a folder (e.g. an Obsidian vault) can be picked or dropped; it
    * is zipped client-side before upload. */
   allowFolder?: boolean
+  folderExtensions?: readonly string[]
   /** Name for the client-side zip produced from a picked folder. */
   zipName?: string
   onSelect: (file: File | null) => void
@@ -837,15 +999,15 @@ function FileDropzone(props: {
     (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name
 
   const zipFolder = async (files: File[]) => {
-    const notes = filterNoteFiles(files)
+    const notes = filterNoteFiles(files, props.folderExtensions)
     if (notes.length === 0) {
-      toast.error(t(msg("No .md or .txt notes found in that folder.")))
+      toast.error(t(msg("No supported import files found in that folder.")))
       return
     }
     // Guard before zipFilesToFile reads every note into memory: a vault whose
     // raw notes already exceed the upload cap can only OOM the tab and then 413.
     const totalBytes = notes.reduce((sum, f) => sum + f.size, 0)
-    if (totalBytes > MAX_UPLOAD_BYTES) {
+    if (totalBytes > MAX_PASSPORT_UPLOAD_BYTES) {
       toast.error(
         t(
           msg(
@@ -853,7 +1015,7 @@ function FileDropzone(props: {
           ),
           {
             size: formatBytes(totalBytes),
-            limit: formatBytes(MAX_UPLOAD_BYTES),
+            limit: formatBytes(MAX_PASSPORT_UPLOAD_BYTES),
           }
         )
       )
@@ -999,12 +1161,15 @@ function FileDropzone(props: {
                 disabled={busy()}
                 onClick={openPicker}
               >
-                <T>a .zip</T>
+                <T>choose a file</T>
               </button>
             </Show>
           </p>
           <p class="text-xs text-muted-foreground">
-            <T>Files stay on Ditto's servers only during the import.</T>
+            <T>
+              Uploading for preview does not save memories. Importing is
+              permanent.
+            </T>
           </p>
         </Match>
       </Switch>
@@ -1084,6 +1249,8 @@ function JobPanel(props: {
                 The full import covers <Var>{props.job.counts.memories}</Var>{" "}
                 memories across <Var>{props.job.counts.sessions}</Var> sessions.
                 Sample shows <Var>{props.job.sample.length}</Var> for context.
+                Cancel closes this preview without importing. It does not delete
+                the upload.
               </T>
             </span>
             <div class="flex gap-2">
@@ -1399,9 +1566,14 @@ export function SessionSampleList(props: { samples: PassportSample[] }) {
   const [sampleStore, setSampleStore] = createStore<{
     items: PassportSample[]
   }>({ items: [] })
-  createEffect(() => {
-    setSampleStore("items", reconcile(props.samples, { key: "session_id" }))
-  })
+  createEffect(
+    () => deep(props.samples),
+    (samples) => {
+      setSampleStore((state) => {
+        reconcile(samples, "session_id")(state.items)
+      })
+    }
+  )
   return (
     <div class="space-y-2">
       <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">

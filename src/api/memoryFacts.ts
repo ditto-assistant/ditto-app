@@ -19,7 +19,7 @@ const MemoryFactTopicSchema = z.object({
 })
 export type MemoryFactTopic = z.infer<typeof MemoryFactTopicSchema>
 
-const MemoryFactSchema = z.object({
+export const MemoryFactSchema = z.object({
   id: z.string(),
   topic: z.string(),
   /** Who or what the fact is about: "self", or a label such as "daughter". */

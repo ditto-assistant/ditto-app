@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Mobile chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "A roomier composer on phones",
+          "description": "The message field now spans the composer card, with its actions and context controls below. Longer drafts grow as you type, making it easier to write on smaller screens."
+        }
+      ]
+    }
+  ]
+}

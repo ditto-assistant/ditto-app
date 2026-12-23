@@ -47,7 +47,7 @@ describe("Space creation", () => {
       ),
     })
 
-    await result.mutateAsync({
+    await result.mutate({
       name: "Ditto research",
       parentGroupId: "parent-graph",
     })

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect Instagram on Desktop",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Recognize your account in Instagram's compact layout",
+          "description": "Ditto can now recognize your Instagram account when Instagram uses its compact layout. It checks the account on Instagram's home page, helping connection and publishing confirm the right account."
+        }
+      ]
+    }
+  ]
+}

@@ -21,7 +21,7 @@ export async function vaultHasEncryptedMemories(
   )
   if (!owned.some((graph) => graph.isMain || graph.alias === "main")) {
     return {
-      err: new Error("Cannot verify the vault's main Memory dependency"),
+      err: new Error("Cannot verify the vault's personal Space dependency"),
     }
   }
   // Main first: the usual restriction needs only one graph read. Also check other

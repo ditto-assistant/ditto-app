@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A smoother chat experience",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep typing while approval cards update",
+          "description": "Email and connected-app approval cards now update more smoothly, and typing in the composer stays responsive as suggestions and drafts change."
+        }
+      ]
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 import {
   ArrowRight,
+  Bot,
   Check,
   ChevronDown,
   Keyboard,
@@ -11,17 +12,16 @@ import {
   Square,
   Type,
   VoiceSettings,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   type Component,
   createMemo,
   createSignal,
   For,
-  type JSX,
   onCleanup,
   Show,
 } from "solid-js"
-import type { EnterKeyBehavior } from "@/api/getUser"
+import type { EnterKeyBehavior, RemoteControlDeliveryMode } from "@/api/getUser"
 import { FLAG_PROMPT_AUTOCOMPLETE } from "@/api/features"
 import { useAppearance } from "@/components/appearance-provider"
 import { Button } from "@/components/ui/button"
@@ -29,7 +29,11 @@ import { Switch } from "@/components/ui/switch"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useEnterKeyBehavior } from "@/hooks/useEnterKeyBehavior"
 import { useFeature } from "@/hooks/useFeatures"
-import { usePromptAutocompletePreference } from "@/hooks/usePromptAutocompletePreference"
+import {
+  useInlineCompletion,
+  usePromptAutocompletePreference,
+} from "@/hooks/usePromptAutocompletePreference"
+import { useRemoteControlDeliveryPreference } from "@/hooks/useRemoteControlDeliveryPreference"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useMediaQuery, useReducedMotion } from "@/hooks/useMediaQuery"
 import { localeEndonym, msg, T, useAppLocale, useT } from "@/i18n"
@@ -42,6 +46,7 @@ import {
   FONT_SIZE_SCALE_VALUE,
   type FontSize,
   fontSizePresetFor,
+  paletteHexValue,
   type Radius,
   resolveBase,
   TEXT_SCALE_MAX,
@@ -55,7 +60,12 @@ import {
   setInterfaceMotionEnabled,
 } from "@/lib/interfaceMotion"
 import { textScalePercent } from "@/lib/pinchTextScale"
-import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
+import {
+  pixelCompanionEnabled,
+  setPixelCompanionEnabled,
+} from "@/lib/pixelCompanionPreference"
+import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
+import type { JSX } from "@solidjs/web"
 
 interface Choice<T extends string> {
   value: T
@@ -66,9 +76,9 @@ interface Choice<T extends string> {
 
 function SettingsGroup(props: { title: string; children: JSX.Element }) {
   return (
-    <section class="v2-interface-settings-group">
-      <h2 class="v2-interface-settings-group-title">{props.title}</h2>
-      <div class="v2-interface-settings-group-body">{props.children}</div>
+    <section class="interface-settings-group">
+      <h2 class="interface-settings-group-title">{props.title}</h2>
+      <div class="interface-settings-group-body">{props.children}</div>
     </section>
   )
 }
@@ -81,15 +91,15 @@ function SettingsSection(props: {
 }) {
   const Icon = props.icon
   return (
-    <div class="v2-interface-settings-row">
-      <span class="v2-interface-setting-icon" aria-hidden="true">
+    <div class="interface-settings-row">
+      <span class="interface-setting-icon" aria-hidden="true">
         <Icon class="h-4 w-4" />
       </span>
-      <div class="v2-interface-setting-copy">
+      <div class="interface-setting-copy">
         <h3>{props.title}</h3>
         <p>{props.description}</p>
       </div>
-      <div class="v2-interface-setting-control">{props.children}</div>
+      <div class="interface-setting-control">{props.children}</div>
     </div>
   )
 }
@@ -158,9 +168,9 @@ function RovingRadioGroup<T extends string>(props: {
             <button
               type="button"
               role="radio"
-              aria-checked={selected()}
+              aria-checked={selected() ? "true" : "false"}
               data-value={choice.value}
-              tabIndex={
+              tabindex={
                 selected() || (!hasSelection() && index() === 0) ? 0 : -1
               }
               disabled={props.disabled}
@@ -194,8 +204,8 @@ function SegmentedChoices<T extends string>(props: {
       onChange={props.onChange}
       disabled={props.disabled}
       ariaLabel={props.ariaLabel}
-      class="v2-interface-segmented"
-      buttonClass="v2-interface-segment"
+      class="interface-segmented"
+      buttonClass="interface-segment"
     >
       {(choice) => {
         const Icon = choice.icon
@@ -237,29 +247,29 @@ const advancedThemeChoices: Choice<Theme>[] = [
 function ThemeMiniUI(props: { theme: Theme }) {
   const panel = (tone: string) => (
     <span
-      class="v2-personalization-theme-mini"
+      class="personalization-theme-mini"
       data-preview-tone={tone}
       data-ditto-theme="carbon"
       data-ditto-mode={tone}
     >
-      <span class="v2-personalization-theme-mini-rail">
+      <span class="personalization-theme-mini-rail">
         <span />
         <span />
         <span />
       </span>
-      <span class="v2-personalization-theme-mini-main">
-        <span class="v2-personalization-theme-mini-heading" />
-        <span class="v2-personalization-theme-mini-message is-ditto" />
-        <span class="v2-personalization-theme-mini-message is-user" />
-        <span class="v2-personalization-theme-mini-composer" />
+      <span class="personalization-theme-mini-main">
+        <span class="personalization-theme-mini-heading" />
+        <span class="personalization-theme-mini-message is-ditto" />
+        <span class="personalization-theme-mini-message is-user" />
+        <span class="personalization-theme-mini-composer" />
       </span>
     </span>
   )
 
   return (
-    <span class="v2-personalization-theme-thumbnail" aria-hidden="true">
+    <span class="personalization-theme-thumbnail" aria-hidden="true">
       <Show when={props.theme === "system"} fallback={panel(props.theme)}>
-        <span class="v2-personalization-theme-system">
+        <span class="personalization-theme-system">
           {panel("light")}
           {panel("dark")}
         </span>
@@ -279,15 +289,15 @@ function PrimaryThemePicker(props: {
       choices={primaryThemeChoices}
       onChange={props.onChange}
       ariaLabel={t(msg("Theme"))}
-      class="v2-personalization-primary-themes"
-      buttonClass="v2-personalization-theme-card"
+      class="personalization-primary-themes"
+      buttonClass="personalization-theme-card"
     >
       {(choice, selected) => (
         <>
           <ThemeMiniUI theme={choice.value} />
-          <span class="v2-personalization-theme-card-label">
+          <span class="personalization-theme-card-label">
             <span>{t(choice.label)}</span>
-            <span class="v2-personalization-theme-selected">
+            <span class="personalization-theme-selected">
               <Show when={selected}>
                 <Check class="h-3.5 w-3.5" />
                 <T>Selected</T>
@@ -311,13 +321,13 @@ function AdvancedThemePicker(props: {
       choices={advancedThemeChoices}
       onChange={props.onChange}
       ariaLabel={t(msg("Advanced themes"))}
-      class="v2-personalization-advanced-theme-grid"
-      buttonClass="v2-personalization-advanced-theme"
+      class="personalization-advanced-theme-grid"
+      buttonClass="personalization-advanced-theme"
     >
       {(choice, selected) => (
         <>
           <span
-            class="v2-personalization-advanced-theme-swatch"
+            class="personalization-advanced-theme-swatch"
             data-preview-tone={choice.value}
             data-ditto-theme={
               choice.value === "custom" ||
@@ -339,7 +349,7 @@ function AdvancedThemePicker(props: {
           </span>
           <span>{t(choice.label)}</span>
           <Show when={selected}>
-            <Check class="v2-personalization-advanced-check h-4 w-4" />
+            <Check class="personalization-advanced-check h-4 w-4" />
           </Show>
         </>
       )}
@@ -373,18 +383,20 @@ function CustomPaletteEditor(props: {
 }) {
   const t = useT()
   return (
-    <fieldset class="v2-personalization-palette">
+    <fieldset class="personalization-palette">
       <legend>
         <T>Custom palette</T>
       </legend>
-      <div class="v2-personalization-palette-grid">
+      <div class="personalization-palette-grid">
         <For each={customPaletteFields}>
           {(field) => (
             <label>
               <input
                 type="color"
                 aria-label={t(field.label)}
-                value={props.palette?.[field.key] ?? field.fallback}
+                value={
+                  paletteHexValue(props.palette?.[field.key]) ?? field.fallback
+                }
                 onInput={(event) =>
                   props.onChange(field.key, event.currentTarget.value)
                 }
@@ -401,10 +413,10 @@ function CustomPaletteEditor(props: {
 function AppearancePreview() {
   return (
     <section
-      class="v2-personalization-preview"
+      class="personalization-preview"
       aria-labelledby="v2-personalization-preview-title"
     >
-      <div class="v2-personalization-preview-copy">
+      <div class="personalization-preview-copy">
         <div>
           <h2 id="v2-personalization-preview-title">
             <T>Appearance preview</T>
@@ -418,9 +430,9 @@ function AppearancePreview() {
         </span>
       </div>
 
-      <div class="v2-personalization-preview-stage" aria-hidden="true">
-        <div class="v2-personalization-preview-rail">
-          <span class="v2-personalization-preview-mark">
+      <div class="personalization-preview-stage" aria-hidden="true">
+        <div class="personalization-preview-rail">
+          <span class="personalization-preview-mark">
             <i />
             <i />
             <i />
@@ -430,17 +442,17 @@ function AppearancePreview() {
           <span />
           <span />
         </div>
-        <div class="v2-personalization-preview-chat">
-          <div class="v2-personalization-preview-header">
+        <div class="personalization-preview-chat">
+          <div class="personalization-preview-header">
             <span />
             <strong>Ditto</strong>
             <i />
           </div>
-          <div class="v2-personalization-preview-messages">
+          <div class="personalization-preview-messages">
             <span class="is-ditto">A calm space to think.</span>
             <span class="is-user">That feels right.</span>
           </div>
-          <div class="v2-personalization-preview-composer">
+          <div class="personalization-preview-composer">
             <span>Message Ditto</span>
             <i>↑</i>
           </div>
@@ -585,7 +597,7 @@ function TextScaleControls(props: {
           ariaLabel={t(msg("Global font size"))}
         />
       </div>
-      <div class="v2-personalization-text-scale">
+      <div class="personalization-text-scale">
         <label
           for="appearance-text-scale"
           class="shrink-0 text-xs font-medium text-muted-foreground"
@@ -598,7 +610,7 @@ function TextScaleControls(props: {
           }}
           id="appearance-text-scale"
           type="range"
-          class="v2-personalization-text-scale-range"
+          class="personalization-text-scale-range"
           style={{
             "--text-scale-progress": `${((props.value - TEXT_SCALE_MIN) / (TEXT_SCALE_MAX - TEXT_SCALE_MIN)) * 100}%`,
           }}
@@ -680,7 +692,7 @@ function LanguagePicker(props: { onChange: () => void }) {
 
   return (
     <select
-      class="v2-personalization-language"
+      class="personalization-language"
       value={locale()}
       onChange={(event) => {
         setLocale(event.currentTarget.value)
@@ -695,6 +707,21 @@ function LanguagePicker(props: { onChange: () => void }) {
   )
 }
 
+const remoteControlDeliveryChoices: Choice<RemoteControlDeliveryMode>[] = [
+  {
+    value: "queue",
+    label: msg("Send normally"),
+    description: msg("Waits for Claude, or queues while it works."),
+  },
+  {
+    value: "steer",
+    label: msg("Send now"),
+    description: msg(
+      "Delivers right away where the session supports it. Others send normally."
+    ),
+  },
+]
+
 const PreferencesTabContent: Component<{
   onTabChange: (tab: SettingsSurfaceTab) => void
 }> = (props) => {
@@ -703,8 +730,10 @@ const PreferencesTabContent: Component<{
   const enterKey = useEnterKeyBehavior()
   const promptAutocompleteAvailable = useFeature(FLAG_PROMPT_AUTOCOMPLETE)
   const promptAutocomplete = usePromptAutocompletePreference()
+  const inlineCompletion = useInlineCompletion()
+  const remoteControlDelivery = useRemoteControlDeliveryPreference()
   const reducedMotion = useReducedMotion()
-  const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
+  const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
   const { showConfirmationDialog } = useConfirmationDialog()
   const [status, setStatus] = createSignal("")
   let advancedAppearance: HTMLDetailsElement | undefined
@@ -737,7 +766,7 @@ const PreferencesTabContent: Component<{
     queueMicrotask(() =>
       advancedAppearance
         ?.querySelector<HTMLButtonElement>(
-          '.v2-personalization-advanced-theme[data-value="high-contrast"]'
+          '.personalization-advanced-theme[data-value="high-contrast"]'
         )
         ?.focus()
     )
@@ -746,7 +775,7 @@ const PreferencesTabContent: Component<{
   const confirmReset = (): void => {
     showConfirmationDialog({
       title: t(msg("Reset appearance and layout?")),
-      content: (
+      content: () => (
         <p class="text-sm text-muted-foreground">
           <T>
             Theme, layout, type, and custom colors will return to their
@@ -765,17 +794,17 @@ const PreferencesTabContent: Component<{
 
   return (
     <div
-      class="v2-interface-settings v2-personalization-settings"
+      class="interface-settings personalization-settings"
       data-layout={isDesktop() ? "desktop" : "mobile"}
     >
-      <header class="v2-personalization-intro">
+      <header class="personalization-intro">
         <div>
           <p>
             <T>Appearance changes apply immediately.</T>
           </p>
         </div>
         <p
-          class="v2-personalization-save-status"
+          class="personalization-save-status"
           role="status"
           aria-live="polite"
           aria-atomic="true"
@@ -791,11 +820,11 @@ const PreferencesTabContent: Component<{
         </p>
       </header>
 
-      <div class="v2-interface-settings-list">
+      <div class="interface-settings-list">
         <SettingsGroup title={t(msg("Theme"))}>
-          <div class="v2-personalization-current-theme">
+          <div class="personalization-current-theme">
             <span
-              class="v2-personalization-advanced-theme-swatch"
+              class="personalization-advanced-theme-swatch"
               data-preview-tone={current().theme}
               aria-hidden="true"
             >
@@ -820,7 +849,7 @@ const PreferencesTabContent: Component<{
               ref={(element) => {
                 advancedAppearance = element
               }}
-              class="v2-personalization-advanced"
+              class="personalization-advanced"
               open={advancedThemeSelected()}
             >
               <summary>
@@ -831,7 +860,7 @@ const PreferencesTabContent: Component<{
                 </span>
                 <ChevronDown class="h-4 w-4" />
               </summary>
-              <div class="v2-personalization-advanced-body">
+              <div class="personalization-advanced-body">
                 <AdvancedThemePicker
                   value={current().theme}
                   onChange={setTheme}
@@ -839,14 +868,10 @@ const PreferencesTabContent: Component<{
                 <Show when={current().theme === "custom"}>
                   <CustomPaletteEditor
                     palette={current().customPalette}
-                    onChange={(key, value) =>
-                      setAppearance({
-                        customPalette: {
-                          ...(current().customPalette ?? {}),
-                          [key]: value,
-                        },
-                      })
-                    }
+                    onChange={(key, value) => {
+                      appearance.setCustomPaletteColor(key, value)
+                      announce(t(msg("Personalization updated")))
+                    }}
                   />
                 </Show>
               </div>
@@ -854,7 +879,7 @@ const PreferencesTabContent: Component<{
           </SettingsSection>
         </SettingsGroup>
 
-        <details class="v2-personalization-advanced">
+        <details class="personalization-advanced">
           <summary>
             <span>
               <strong>
@@ -866,7 +891,7 @@ const PreferencesTabContent: Component<{
           <AppearancePreview />
         </details>
 
-        <SettingsGroup title={t(msg("Interface character"))}>
+        <SettingsGroup title={t(msg("Look and feel"))}>
           <SettingsSection
             title={t(msg("Density"))}
             description={t(
@@ -895,21 +920,44 @@ const PreferencesTabContent: Component<{
               ariaLabel={t(msg("Corner radius"))}
             />
           </SettingsSection>
+          <SettingsSection
+            title={t(msg("Show Pixel"))}
+            description={t(
+              msg(
+                "Show Ditto's animated companion above the message box. Saved on this device."
+              )
+            )}
+            icon={Bot}
+          >
+            <button
+              type="button"
+              role="switch"
+              class="studio-motion-switch"
+              data-testid="pixel-companion-setting"
+              aria-label={t(msg("Show Pixel"))}
+              aria-checked={pixelCompanionEnabled() ? "true" : "false"}
+              onClick={() =>
+                setPixelCompanionEnabled(!pixelCompanionEnabled(), "settings")
+              }
+            >
+              <span />
+            </button>
+          </SettingsSection>
         </SettingsGroup>
 
         <SettingsGroup title={t(msg("Ditto behavior"))}>
           <Show when={promptAutocompleteAvailable()}>
             <SettingsSection
-              title={t(msg("Prompt autocomplete"))}
+              title={t(msg("Suggest my next message"))}
               description={t(
                 msg(
-                  "Suggest follow-up prompts and complete text as you type. Suggestions use credits. Saved to your account."
+                  "Suggest a full follow-up when the message box is empty. Suggestions use credits. Saved to your account."
                 )
               )}
               icon={Keyboard}
             >
               <Switch
-                aria-label={t(msg("Prompt autocomplete"))}
+                aria-label={t(msg("Suggest my next message"))}
                 checked={promptAutocomplete.enabled()}
                 disabled={
                   !promptAutocomplete.ready() || promptAutocomplete.isPending()
@@ -922,6 +970,28 @@ const PreferencesTabContent: Component<{
                 }}
               />
             </SettingsSection>
+            <Show when={promptAutocomplete.enabled()}>
+              <SettingsSection
+                title={t(msg("Finish my sentence"))}
+                description={t(
+                  msg(
+                    "Suggest words while I type. Suggestions use credits. Saved on this device."
+                  )
+                )}
+                icon={Keyboard}
+              >
+                <Switch
+                  aria-label={t(msg("Finish my sentence"))}
+                  checked={inlineCompletion.enabled()}
+                  disabled={
+                    !promptAutocomplete.ready() ||
+                    promptAutocomplete.isPending()
+                  }
+                  class="min-h-11 min-w-11 justify-center"
+                  onChange={inlineCompletion.setEnabled}
+                />
+              </SettingsSection>
+            </Show>
           </Show>
           <SettingsSection
             title={t(msg("Enter key behavior"))}
@@ -939,6 +1009,39 @@ const PreferencesTabContent: Component<{
               }}
               disabled={enterKey.isPending}
               ariaLabel={t(msg("Enter key behavior"))}
+            />
+          </SettingsSection>
+          <SettingsSection
+            title={t(msg("Remote Control default"))}
+            description={t(
+              msg(
+                "Choose what Send and Enter do in a Remote Control session. The other choice stays one click or Ctrl+Enter away. Saved to your account."
+              )
+            )}
+            icon={Keyboard}
+          >
+            <SegmentedChoices
+              value={
+                remoteControlDelivery.ready()
+                  ? remoteControlDelivery.mode()
+                  : null
+              }
+              choices={remoteControlDeliveryChoices}
+              onChange={(value) => {
+                void remoteControlDelivery
+                  .setMode(value)
+                  .then(() =>
+                    announce(t(msg("Remote Control default updated")))
+                  )
+                  .catch(() => {
+                    // The hook restores the saved choice and reports the error.
+                  })
+              }}
+              disabled={
+                !remoteControlDelivery.ready() ||
+                remoteControlDelivery.isPending()
+              }
+              ariaLabel={t(msg("Remote Control default"))}
             />
           </SettingsSection>
         </SettingsGroup>
@@ -964,7 +1067,7 @@ const PreferencesTabContent: Component<{
             )}
             icon={VoiceSettings}
           >
-            <div class="v2-personalization-destination-actions">
+            <div class="personalization-destination-actions">
               <button type="button" onClick={() => props.onTabChange("voice")}>
                 <VoiceSettings class="h-4 w-4" />
                 <span>
@@ -1004,9 +1107,11 @@ const PreferencesTabContent: Component<{
             <button
               type="button"
               role="switch"
-              class="v2-studio-motion-switch"
+              class="studio-motion-switch"
               aria-label={t(msg("Interface motion"))}
-              aria-checked={interfaceMotionEnabled() && !reducedMotion()}
+              aria-checked={
+                interfaceMotionEnabled() && !reducedMotion() ? "true" : "false"
+              }
               disabled={reducedMotion()}
               onClick={() =>
                 setInterfaceMotionEnabled(!interfaceMotionEnabled())
@@ -1059,7 +1164,7 @@ const PreferencesTabContent: Component<{
           >
             <button
               type="button"
-              class="v2-personalization-jump-action"
+              class="personalization-jump-action"
               onClick={focusHighContrastTheme}
             >
               <span>
@@ -1082,7 +1187,7 @@ const PreferencesTabContent: Component<{
           >
             <button
               type="button"
-              class="v2-personalization-jump-action"
+              class="personalization-jump-action"
               onClick={() => props.onTabChange("instructions")}
             >
               <span>
@@ -1093,7 +1198,7 @@ const PreferencesTabContent: Component<{
           </SettingsSection>
         </SettingsGroup>
 
-        <section class="v2-personalization-reset" aria-labelledby="reset-title">
+        <section class="personalization-reset" aria-labelledby="reset-title">
           <div>
             <h2 id="reset-title">
               <T>Reset appearance and layout</T>

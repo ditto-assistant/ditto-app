@@ -5,7 +5,7 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import NativeAppConnectionDialog from "./NativeAppConnectionDialog"
 import type { NativeApp } from "@/api/nativeApps"
@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
   activity: (() => "") as () => string,
 }))
 vi.mock("@/hooks/useHomeScreen", () => ({
-  requestConnections: mocks.manageChat,
+  requestSettings: mocks.manageChat,
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: mocks.uid }) }),
@@ -156,6 +156,7 @@ describe("native app editing access", () => {
       if (change === "provider") paused.providers[0].supportedAccess = ["read"]
       if (change === "owner") mocks.uid = "other-owner"
       setApp(paused)
+      flush()
       answer(true)
       await Promise.resolve()
       expect(mocks.connect).not.toHaveBeenCalled()

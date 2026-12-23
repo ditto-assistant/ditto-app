@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { renderHook } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
@@ -11,6 +12,9 @@ const mocks = vi.hoisted(() => ({
   alias: "main",
   setAlias: vi.fn(),
   accessible: {
+    get isSuccess() {
+      return !this.isPending
+    },
     isLoading: false,
     isPending: false,
     isFetching: false,
@@ -39,6 +43,10 @@ vi.mock("@/hooks/activeGraphParam", () => ({
 
 vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
   useAccessibleKnowledgeGraphs: () => mocks.accessible,
+  // The directory lists what the query cache holds (DITTO-3065); here that is
+  // the response the test set up.
+  useCachedAccessibleKnowledgeGraphs: () => () =>
+    mocks.accessible.response?.knowledgeGraphs ?? [],
 }))
 
 vi.mock("@/hooks/useCompanies", () => ({
@@ -67,13 +75,16 @@ function graph(
 
 describe("workspace directory presentation helpers", () => {
   it("labels the real main graph the way prod does", () => {
-    expect(workspaceLabel(graph())).toBe("Main Memory")
+    flush()
+    expect(workspaceLabel(graph())).toBe("Personal Space")
   })
 
   it("uses real graph names and aliases without invented workspace data", () => {
+    flush()
     expect(
       workspaceLabel(graph({ isMain: false, name: "Acme", alias: "acme" }))
     ).toBe("Acme")
+    flush()
     expect(
       workspaceLabel(graph({ isMain: false, name: "", alias: "shared" }))
     ).toBe("shared")
@@ -82,6 +93,7 @@ describe("workspace directory presentation helpers", () => {
   it.each([false, true])(
     "preserves a custom Main Space name (company main=%s)",
     (isCompanyMain) => {
+      flush()
       expect(
         workspaceLabel(
           graph({
@@ -97,10 +109,13 @@ describe("workspace directory presentation helpers", () => {
   )
 
   it("treats main memory as personal and every other graph as shared", () => {
+    flush()
     expect(workspaceScopeForGraph(graph())).toBe("personal")
     // A company graph and a graph a friend shared are the same kind of thing:
     // memory you reach beyond your own main.
+    flush()
     expect(workspaceScopeForGraph(graph({ isMain: false }))).toBe("shared")
+    flush()
     expect(
       workspaceScopeForGraph(graph({ isMain: false, companyID: "company-1" }))
     ).toBe("shared")
@@ -142,10 +157,15 @@ describe("useWorkspaceDirectory loading", () => {
 
       const { result } = renderHook(useWorkspaceDirectory)
 
+      flush()
       expect(result.isPending()).toBe(false)
+      flush()
       expect(result.workspaces()).toEqual([main, company])
+      flush()
       expect(result.activeWorkspace()).toBe(main)
+      flush()
       expect(result.sharedWorkspaces()).toEqual([company])
+      flush()
       expect(result.error()).toBeNull()
     }
   )
@@ -163,10 +183,15 @@ describe("useWorkspaceDirectory loading", () => {
 
       const { result } = renderHook(useWorkspaceDirectory)
 
+      flush()
       expect(result.isPending()).toBe(true)
+      flush()
       expect(result.workspaces()).toEqual([])
+      flush()
       expect(result.activeWorkspace()).toBeUndefined()
+      flush()
       expect(result.sharedWorkspaces()).toEqual([])
+      flush()
       expect(readData).not.toHaveBeenCalled()
     }
   )
@@ -179,10 +204,15 @@ describe("useWorkspaceDirectory loading", () => {
 
     const { result } = renderHook(useWorkspaceDirectory)
 
+    flush()
     expect(result.isPending()).toBe(false)
+    flush()
     expect(result.isFetching()).toBe(true)
+    flush()
     expect(result.workspaces()).toEqual([main])
+    flush()
     expect(result.activeWorkspace()).toBe(main)
+    flush()
     expect(result.error()).toBe(mocks.accessible.error)
   })
 
@@ -191,9 +221,13 @@ describe("useWorkspaceDirectory loading", () => {
 
     const { result } = renderHook(useWorkspaceDirectory)
 
+    flush()
     expect(result.isPending()).toBe(false)
+    flush()
     expect(result.workspaces()).toEqual([])
+    flush()
     expect(result.activeWorkspace()).toBeUndefined()
+    flush()
     expect(result.error()).toBe(mocks.accessible.error)
   })
 
@@ -203,6 +237,7 @@ describe("useWorkspaceDirectory loading", () => {
     const { result } = renderHook(useWorkspaceDirectory)
 
     await expect(result.refetch()).resolves.toBe(response)
+    flush()
     expect(mocks.accessible.refetch).toHaveBeenCalledOnce()
   })
 })

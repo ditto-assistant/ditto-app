@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place when opening a memory",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Return to the memory card after viewing details",
+          "description": "When you open a memory card while it is loading, keyboard focus now stays with the card. Closing the memory dialog returns focus there, so you can continue where you left off."
+        }
+      ]
+    }
+  ]
+}

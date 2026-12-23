@@ -27,12 +27,10 @@ import {
   createSignal,
   createUniqueId,
   For,
-  type JSX,
-  onCleanup,
-  onMount,
+  onSettled,
   Show,
 } from "solid-js"
-import { Dynamic } from "solid-js/web"
+import { Dynamic } from "@solidjs/web"
 import { isSafeLinkHref } from "@/components/MarkdownRenderer"
 import {
   DropdownMenu,
@@ -54,6 +52,7 @@ import { setDocumentEditorLineHeight } from "./documentEditorEngine"
 import { editorFontFamilyCSS } from "./markdownEditorFormatting"
 import DocumentToolbarScrollbar from "./DocumentToolbarScrollbar"
 import "./DocumentEditorToolbar.css"
+import type { JSX } from "@solidjs/web"
 
 export interface DocumentEditorToolbarProps {
   editor: () => Editor | undefined
@@ -112,6 +111,7 @@ export default function DocumentEditorToolbar(
   const [linkError, setLinkError] = createSignal(false)
   const [editingLink, setEditingLink] = createSignal(false)
   const [narrow, setNarrow] = createSignal(false)
+  const [touchMobile, setTouchMobile] = createSignal(false)
   const [linkAnchor, setLinkAnchor] = createSignal<HTMLElement>()
   const [toolbar, setToolbar] = createSignal<HTMLDivElement>()
   const toolbarId = `${fieldId}-toolbar`
@@ -122,17 +122,19 @@ export default function DocumentEditorToolbar(
   let linkApplied = false
   let commandCount = 0
 
-  onMount(() => {
+  onSettled(() => {
     // Phone layouts and narrow document panes keep a swipe row without a
     // desktop track. A document can live in a narrow split pane on desktop too.
     const mobileLayout = window.matchMedia(
       "(max-width: 767px), (max-width: 1023px) and (pointer: coarse)"
     )
-    const updateLayout = () =>
+    const updateLayout = () => {
+      setTouchMobile(mobileLayout.matches)
       setNarrow(
         mobileLayout.matches ||
           (toolbar()?.clientWidth ?? window.innerWidth) < 900
       )
+    }
     updateLayout()
     mobileLayout.addEventListener("change", updateLayout)
     const element = toolbar()
@@ -142,14 +144,14 @@ export default function DocumentEditorToolbar(
         : new ResizeObserver(updateLayout)
     if (element) observer?.observe(element)
     if (!observer) window.addEventListener("resize", updateLayout)
-    onCleanup(() => {
+    return () => {
       mobileLayout.removeEventListener("change", updateLayout)
       observer?.disconnect()
       if (!observer) window.removeEventListener("resize", updateLayout)
-    })
+    }
   })
 
-  onMount(() => {
+  onSettled(() => {
     const handleLinkShortcut = (event: KeyboardEvent) => {
       const instance = props.editor()
       if (
@@ -166,7 +168,7 @@ export default function DocumentEditorToolbar(
       openLink(true, linkTrigger)
     }
     document.addEventListener("keydown", handleLinkShortcut)
-    onCleanup(() => document.removeEventListener("keydown", handleLinkShortcut))
+    return () => document.removeEventListener("keydown", handleLinkShortcut)
   })
 
   // Tiptap state is not a Solid store. Every read subscribes to transactions
@@ -237,10 +239,18 @@ export default function DocumentEditorToolbar(
     return (
       <button
         type="button"
-        class="v2-doc-tool"
+        class="doc-tool"
         aria-label={tool.label}
         title={tool.label}
-        aria-pressed={tool.pressed}
+        aria-pressed={
+          tool.pressed === undefined
+            ? undefined
+            : tool.pressed === "mixed"
+              ? "mixed"
+              : tool.pressed
+                ? "true"
+                : "false"
+        }
         disabled={disabled() || tool.disabled}
         onClick={tool.onClick}
       >
@@ -267,7 +277,7 @@ export default function DocumentEditorToolbar(
       >
         <DropdownMenuTrigger
           ref={menu.triggerRef}
-          class={`v2-doc-menu-trigger ${menu.class ?? ""}`}
+          class={`doc-menu-trigger ${menu.class ?? ""}`}
           aria-label={menu.label}
           title={menu.label}
           disabled={!menu.readOnly && disabled()}
@@ -276,8 +286,8 @@ export default function DocumentEditorToolbar(
           <ChevronDown size={12} aria-hidden="true" />
         </DropdownMenuTrigger>
         <DropdownMenuContent
-          class="v2-doc-menu"
-          data-narrow={narrow()}
+          class="doc-menu"
+          data-narrow={narrow() ? "true" : "false"}
           onCloseAutoFocus={(event) => {
             // Mutations return to the document selection. Escape/cancel still
             // returns focus to the menu trigger for keyboard users.
@@ -353,10 +363,10 @@ export default function DocumentEditorToolbar(
 
   const FormattingControls = () => (
     <>
-      <div class="v2-doc-group">
+      <div class="doc-group">
         <Menu
           label={t(msg("Document zoom"))}
-          class="v2-doc-zoom"
+          class="doc-zoom"
           readOnly
           trigger={<span>{props.zoom()}%</span>}
         >
@@ -374,10 +384,10 @@ export default function DocumentEditorToolbar(
           </DropdownMenuRadioGroup>
         </Menu>
       </div>
-      <div class="v2-doc-group">
+      <div class="doc-group">
         <Menu
           label={t(msg("Paragraph style"))}
-          class="v2-doc-paragraph"
+          class="doc-paragraph"
           trigger={
             <span>
               {t(
@@ -395,7 +405,6 @@ export default function DocumentEditorToolbar(
               {(style) => (
                 <DropdownMenuRadioItem
                   value={String(style.level)}
-                  class={`v2-doc-style-option v2-doc-style-${style.level}`}
                   onSelect={() =>
                     run((chain) =>
                       style.level === 0
@@ -411,10 +420,10 @@ export default function DocumentEditorToolbar(
           </DropdownMenuRadioGroup>
         </Menu>
       </div>
-      <div class="v2-doc-group v2-doc-typeface">
+      <div class="doc-group">
         <Menu
           label={t(msg("Font family"))}
-          class="v2-doc-font"
+          class="doc-font"
           trigger={
             <span>
               {fontFamilies.find((font) => font.value === fontFamily())
@@ -443,7 +452,7 @@ export default function DocumentEditorToolbar(
             </For>
           </DropdownMenuRadioGroup>
         </Menu>
-        <div class="v2-doc-size" role="group" aria-label={t(msg("Font size"))}>
+        <div class="doc-size" role="group" aria-label={t(msg("Font size"))}>
           <Tool
             label={t(msg("Decrease font size"))}
             icon={Minus}
@@ -492,7 +501,7 @@ export default function DocumentEditorToolbar(
           />
         </div>
       </div>
-      <div class="v2-doc-group v2-doc-emphasis">
+      <div class="doc-group">
         <Tool
           label={t(msg("Bold"))}
           icon={Bold}
@@ -512,7 +521,7 @@ export default function DocumentEditorToolbar(
           onClick={() => run((chain) => chain.toggleUnderline())}
         />
       </div>
-      <div class="v2-doc-group v2-doc-link v2-doc-secondary">
+      <div class="doc-group doc-secondary">
         <Popover
           modal={false}
           open={linkOpen()}
@@ -523,7 +532,7 @@ export default function DocumentEditorToolbar(
             ref={(element: HTMLButtonElement) => {
               linkTrigger = element
             }}
-            class="v2-doc-tool"
+            class="doc-tool"
             aria-label={t(msg("Insert or edit link"))}
             title={t(msg("Insert or edit link"))}
             disabled={disabled()}
@@ -532,7 +541,7 @@ export default function DocumentEditorToolbar(
           </PopoverTrigger>
           <PopoverPortal mount={getInteractiveOverlayRoot()}>
             <PopoverContent
-              class="v2-doc-link-popover"
+              class="doc-link-popover"
               aria-label={t(msg("Insert or edit link"))}
               onOpenAutoFocus={(event) => {
                 event.preventDefault()
@@ -543,13 +552,12 @@ export default function DocumentEditorToolbar(
               }}
             >
               <form
-                class="v2-doc-link-form"
                 onSubmit={(event) => {
                   event.preventDefault()
                   applyLink()
                 }}
               >
-                <label class="v2-doc-link-field" for={`${fieldId}-text`}>
+                <label class="doc-link-field" for={`${fieldId}-text`}>
                   <span>{t(msg("Text"))}</span>
                   <input
                     id={`${fieldId}-text`}
@@ -557,7 +565,7 @@ export default function DocumentEditorToolbar(
                     onInput={(event) => setLinkText(event.currentTarget.value)}
                   />
                 </label>
-                <label class="v2-doc-link-field" for={`${fieldId}-url`}>
+                <label class="doc-link-field" for={`${fieldId}-url`}>
                   <span>{t(msg("Link"))}</span>
                   <input
                     ref={(element) => {
@@ -569,7 +577,7 @@ export default function DocumentEditorToolbar(
                     autocomplete="off"
                     placeholder="https://"
                     value={linkURL()}
-                    aria-invalid={linkError()}
+                    aria-invalid={linkError() ? "true" : "false"}
                     aria-describedby={
                       linkError() ? `${fieldId}-error` : undefined
                     }
@@ -580,19 +588,14 @@ export default function DocumentEditorToolbar(
                   />
                 </label>
                 <Show when={linkError()}>
-                  <p
-                    class="v2-doc-link-error"
-                    id={`${fieldId}-error`}
-                    role="alert"
-                  >
+                  <p id={`${fieldId}-error`} role="alert">
                     {t(msg("Enter a valid link."))}
                   </p>
                 </Show>
-                <div class="v2-doc-link-actions">
+                <div class="doc-link-actions">
                   <Show when={editingLink()}>
                     <button
                       type="button"
-                      class="v2-doc-link-remove"
                       onClick={() => {
                         if (!linkSelection) return
                         const selection = linkSelection
@@ -609,23 +612,20 @@ export default function DocumentEditorToolbar(
                   <button type="button" onClick={() => setLinkOpen(false)}>
                     {t(msg("Cancel"))}
                   </button>
-                  <button type="submit" class="v2-doc-link-apply">
-                    {t(msg("Apply"))}
-                  </button>
+                  <button type="submit">{t(msg("Apply"))}</button>
                 </div>
               </form>
             </PopoverContent>
           </PopoverPortal>
         </Popover>
       </div>
-      <div class="v2-doc-group v2-doc-lists v2-doc-secondary">
+      <div class="doc-group doc-secondary">
         <Menu
           label={
             formatting()?.alignment === "mixed"
               ? t(msg("Text alignment: mixed"))
               : t(msg("Text alignment"))
           }
-          class="v2-doc-alignment"
           trigger={
             <Show when={alignment()} fallback={<span>{t(msg("Mixed"))}</span>}>
               <Dynamic
@@ -665,7 +665,7 @@ export default function DocumentEditorToolbar(
           onClick={() => run((chain) => chain.toggleBulletList())}
         />
       </div>
-      <div class="v2-doc-group v2-doc-spacing">
+      <div class="doc-group">
         <Menu
           label={t(msg("Line spacing"))}
           trigger={<span>{t(msg("Spacing"))}</span>}
@@ -695,7 +695,7 @@ export default function DocumentEditorToolbar(
           </DropdownMenuRadioGroup>
         </Menu>
       </div>
-      <div class="v2-doc-group v2-doc-advanced">
+      <div class="doc-group">
         <Tool
           label={t(msg("Strikethrough"))}
           icon={Strikethrough}
@@ -763,7 +763,7 @@ export default function DocumentEditorToolbar(
       <Show when={props.onFind}>
         <button
           type="button"
-          class="v2-doc-tool v2-doc-find"
+          class="doc-tool doc-find"
           aria-label={t(msg("Find in document"))}
           title={t(msg("Find in document"))}
           onClick={() => {
@@ -773,11 +773,11 @@ export default function DocumentEditorToolbar(
           <Search size={18} aria-hidden="true" />
         </button>
       </Show>
-      <div class="v2-doc-group v2-doc-view-slot">{props.viewSlot}</div>
+      <div class="doc-group doc-view-slot">{props.viewSlot}</div>
       <Show when={!narrow()}>
         <Popover>
           <PopoverTrigger
-            class="v2-doc-tool v2-doc-shortcuts-trigger"
+            class="doc-tool"
             aria-label={t(msg("Keyboard shortcuts"))}
             title={t(msg("Keyboard shortcuts"))}
           >
@@ -785,7 +785,7 @@ export default function DocumentEditorToolbar(
           </PopoverTrigger>
           <PopoverPortal mount={getInteractiveOverlayRoot()}>
             <PopoverContent
-              class="v2-doc-shortcuts-popover"
+              class="doc-shortcuts-popover"
               aria-label={t(msg("Keyboard shortcuts"))}
             >
               <h2>{t(msg("Keyboard shortcuts"))}</h2>
@@ -824,12 +824,12 @@ export default function DocumentEditorToolbar(
   )
 
   return (
-    <div class="v2-doc-toolbar-shell" data-narrow={narrow()}>
+    <div class="doc-toolbar-shell" data-narrow={narrow() ? "true" : "false"}>
       <div
         id={toolbarId}
         ref={setToolbar}
-        class="v2-doc-toolbar v2-doc-toolbar-adaptive"
-        data-narrow={narrow()}
+        class="doc-toolbar doc-toolbar-adaptive"
+        data-narrow={narrow() ? "true" : "false"}
         role="toolbar"
         aria-label={t(msg("Document formatting"))}
         onMouseDown={(event) => {
@@ -875,7 +875,7 @@ export default function DocumentEditorToolbar(
               controlBounds.right - toolbarBounds.right
         }}
       >
-        <div class="v2-doc-group v2-doc-history">
+        <div class="doc-group">
           <Tool
             label={t(msg("Undo"))}
             icon={Undo2}
@@ -891,7 +891,7 @@ export default function DocumentEditorToolbar(
         </div>
         <FormattingControls />
       </div>
-      <Show when={!narrow() && toolbar()} keyed>
+      <Show when={!touchMobile() && toolbar()} keyed>
         {(target) => (
           <DocumentToolbarScrollbar target={target} controlsId={toolbarId} />
         )}

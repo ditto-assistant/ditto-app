@@ -1,0 +1,13 @@
+@import "tailwindcss" source(none);
+@import "../../styles/variables.css";
+@import "../shell/semantic.css";
+@import "./map.css";
+@source "./SpaceGraph.tsx";
+:host {
+  color: var(--foreground);
+  background: var(--background);
+  font-family: var(--font-ui);
+}
+button {
+  cursor: pointer;
+}

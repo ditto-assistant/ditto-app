@@ -1,3 +1,5 @@
+import { ScheduledSourceNotice } from "@/components/automations/ScheduledSourceNotice"
+import { queryData } from "@/lib/queryData"
 import { showTechnicalDetails } from "@/components/workflows/technicalDetails"
 import { modelRoutingSummary } from "@/lib/autoModel"
 import {
@@ -14,6 +16,8 @@ import {
   Hourglass,
   Layers,
   LoaderCircle,
+  MessageCircleQuestion,
+  Scale,
   Sparkles,
   Workflow,
 } from "lucide-solid"
@@ -24,18 +28,16 @@ import {
   createSignal,
   createUniqueId,
   For,
-  type JSX,
   Match,
-  onCleanup,
   Show,
   Switch,
   untrack,
 } from "solid-js"
 import {
+  type DecisionOutcome,
   foundNothing,
   type OutlineBlock,
   pendingQuestion,
-  PERSONAL_MAIN_RECIPE_KG_ID,
   type RecipeProposedAction,
   type RecipeRun,
   type RecipeRunEvent,
@@ -78,6 +80,8 @@ import {
   viewStack,
   viewTitle,
 } from "@/components/workflows/WorkflowActions"
+import { ReconnectAppAction } from "@/components/workflows/ReconnectAppAction"
+import { RunUnavailable } from "@/components/workflows/RunUnavailable"
 import {
   fmtCost,
   fmtDateTime,
@@ -102,7 +106,9 @@ import {
   isFirstCompletedRun,
   outputPreview,
   outputToMarkdown,
+  reconnectTarget,
   runAgainFixes,
+  runDecision,
   runFailure,
   runInputs,
   runProgress,
@@ -113,6 +119,7 @@ import {
   triggerLabel,
   upcomingSteps,
 } from "./runPresentation"
+import type { JSX } from "@solidjs/web"
 
 /**
  * RecipeRunDetail is the result page for one workflow run. It leads with what a
@@ -169,15 +176,24 @@ export const RecipeRunDetail: Component<{
   }
   const emptyTone = () => {
     const r = run()
-    return r && foundNothing(r) ? emptyRunTone(r, firstRun()) : undefined
+    return r && foundNothing(r) && !decision()
+      ? emptyRunTone(r, firstRun())
+      : undefined
   }
   const resolve = useResolveRecipeAction()
   const [resolvingId, setResolvingId] = createSignal<string | null>(null)
   const answer = useAnswerRecipeRun()
 
-  const run = () => (detail.isPending ? undefined : detail.data)
-  const steps = () => (detail.isPending ? [] : (detail.data?.stepRuns ?? []))
-  const actions = () => (detail.isPending ? [] : (detail.data?.actions ?? []))
+  const run = () => queryData(detail)
+  const steps = () => queryData(detail)?.stepRuns ?? []
+  const actions = () => queryData(detail)?.actions ?? []
+  // A completed run whose decision step decided what happened says that
+  // instead of "found nothing": it had no usable answer, or it answered that
+  // nothing needed doing.
+  const decision = createMemo(() => {
+    const r = run()
+    return r ? runDecision(r, steps()) : null
+  })
   // The workflow as an outline, when it kept its plan, and what each block
   // came back with in this run.
   // Only while the workflow is still the one this run ran (see
@@ -191,7 +207,7 @@ export const RecipeRunDetail: Component<{
   // The run timeline. The backend records each model turn, tool call and parked
   // action against the step that produced it; recipe events carry stepRunId,
   // which the automation timeline has no equivalent for.
-  const events = () => (detail.isPending ? [] : (detail.data?.events ?? []))
+  const events = () => queryData(detail)?.events ?? []
   const eventsByStep = createMemo(() => {
     const m = new Map<string, RecipeRunEvent[]>()
     for (const e of events()) {
@@ -213,11 +229,11 @@ export const RecipeRunDetail: Component<{
   // Polling refreshes the run every few seconds; this local 1s tick only keeps
   // the elapsed clock honest between polls, and stops once the run settles.
   const [now, setNow] = createSignal(Date.now())
-  createEffect(() => {
-    if (!isActive()) return
+  createEffect(isActive, (active) => {
+    if (!active) return
     setNow(Date.now())
     const id = setInterval(() => setNow(Date.now()), 1000)
-    onCleanup(() => clearInterval(id))
+    return () => clearInterval(id)
   })
   const runElapsed = () => {
     const r = run()
@@ -231,6 +247,7 @@ export const RecipeRunDetail: Component<{
     )
   }
 
+  const trigger = () => props.trigger ?? run()?.trigger
   const progress = createMemo(() => runProgress(steps(), recipeData()))
   const upcoming = createMemo(() =>
     isActive() ? upcomingSteps(steps(), recipeData()) : []
@@ -277,14 +294,14 @@ export const RecipeRunDetail: Component<{
   const runAgain = () => {
     const r = run()
     if (!r || rerun.isPending) return
-    rerun.mutate(
-      {
+    rerun
+      .mutate({
         id: r.recipeId,
-        kgId: PERSONAL_MAIN_RECIPE_KG_ID,
+        kgId: r.kgId || recipeData()?.kgId || "",
         inputs: runInputs(r),
-      },
-      { onSuccess: (next) => props.onOpenRun?.(next.id) }
-    )
+      })
+      .then((next) => props.onOpenRun?.(next.id))
+      .catch(() => {})
   }
 
   // Executed-path highlight over the recipe graph: which nodes ran (and how many
@@ -333,10 +350,12 @@ export const RecipeRunDetail: Component<{
 
   const act = (a: RecipeProposedAction, apply: boolean, always = false) => {
     setResolvingId(a.id)
-    resolve.mutate(
-      { actionId: a.id, apply, always, runId: props.runId },
-      { onSettled: () => setResolvingId(null) }
-    )
+    resolve
+      .mutate({ actionId: a.id, apply, always, runId: props.runId })
+      .catch(() => {})
+      .finally(() => {
+        setResolvingId(null)
+      })
   }
   // How many pending calls share this one's tool: "Always allow" answers them
   // all, which is the difference between one click and twelve.
@@ -357,20 +376,26 @@ export const RecipeRunDetail: Component<{
           <Show
             when={detail.isError}
             fallback={
-              <Show when={detail.isLoading}>
+              <Show when={detail.isPending}>
                 <div class="flex items-center gap-2 text-sm text-muted-foreground">
                   <Spinner /> <T>Loading run…</T>
                 </div>
               </Show>
             }
           >
-            <div class="flex flex-col items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-              <span>
-                <T>Couldn't load this run.</T>
-              </span>
-              <SecondaryAction onClick={() => detail.refetch()}>
-                <T>Retry</T>
-              </SecondaryAction>
+            <div class="rounded-lg border border-destructive/40 bg-destructive/10 p-3">
+              <RunUnavailable
+                error={detail.error}
+                subject="run"
+                where="Workflows › run"
+                onRetry={() => void detail.refetch()}
+              >
+                <Show when={props.onBack}>
+                  <SecondaryAction onClick={() => props.onBack?.()}>
+                    <T>Back to workflow</T>
+                  </SecondaryAction>
+                </Show>
+              </RunUnavailable>
             </div>
           </Show>
         }
@@ -383,7 +408,7 @@ export const RecipeRunDetail: Component<{
                   when={recipeData()?.name}
                   fallback={
                     <Show
-                      when={recipe.isLoading}
+                      when={recipe.isPending}
                       fallback={<T>Workflow run</T>}
                     >
                       <span class="inline-block h-6 w-48 max-w-full animate-skeleton-pulse rounded-md bg-muted align-middle" />
@@ -398,6 +423,7 @@ export const RecipeRunDetail: Component<{
                   run={r()}
                   elapsed={runElapsed()}
                   quietEmpty={emptyTone() === "quiet"}
+                  decision={decision()?.outcome}
                 />
                 <span
                   class="hidden text-muted-foreground sm:inline"
@@ -411,7 +437,7 @@ export const RecipeRunDetail: Component<{
                     {(at) => (
                       <>
                         {" · "}
-                        <time dateTime={at()} title={fmtDateTime(at())}>
+                        <time datetime={at()} title={fmtDateTime(at())}>
                           {fmtShortDateTime(at())}
                         </time>
                       </>
@@ -424,12 +450,13 @@ export const RecipeRunDetail: Component<{
             {/* A question the run is stopped on. First, like an approval:
                 nothing else moves until it is answered. */}
             <Show when={question()?.stepRun.id} keyed>
-              {(_stepRunId) => (
+              {(stepRunId) => (
                 <RunQuestionForm
                   form={untrack(() => question()!.form)}
                   pending={answer.isPending}
                   onAnswer={(answers) =>
                     answer.mutate({
+                      stepRunId,
                       runId: r().id,
                       recipeId: r().recipeId,
                       answers,
@@ -463,56 +490,68 @@ export const RecipeRunDetail: Component<{
                 </p>
                 <div class="mt-3 flex flex-col gap-3">
                   <For each={pending()}>
-                    {(a) => (
-                      <div class="rounded-lg border border-border bg-background p-3">
-                        <p class={itemTitle} title={a.toolName}>
-                          {toolLabel(a.toolName, t)}
-                        </p>
-                        <Show when={a.summary}>
-                          <p class="mt-1 break-words text-sm text-muted-foreground">
-                            {a.summary}
-                          </p>
-                        </Show>
-                        <ActionRow class="mt-3">
-                          <PrimaryAction
-                            onClick={() => act(a, true)}
-                            disabled={resolvingId() === a.id}
-                          >
-                            <T>Apply</T>
-                          </PrimaryAction>
-                          {/* Approve, and stop asking: pre-authorizes this tool
+                    {(a) => {
+                      const context = createUniqueId()
+                      const step = () =>
+                        steps().find((s) => s.id === a.stepRunId)?.name
+                      return (
+                        <div class="rounded-lg border border-border bg-background p-3">
+                          <div id={context}>
+                            <p class={itemTitle}>
+                              {toolLabel(a.toolName, t)}
+                              <Show when={step()}> · {step()}</Show>
+                            </p>
+                            <Show when={a.summary}>
+                              <p class="mt-1 break-words text-sm text-muted-foreground">
+                                {a.summary}
+                              </p>
+                            </Show>
+                          </div>
+                          <ActionRow class="mt-3">
+                            <PrimaryAction
+                              aria-describedby={context}
+                              onClick={() => act(a, true)}
+                              disabled={resolvingId() === a.id}
+                            >
+                              <T>Apply</T>
+                            </PrimaryAction>
+                            {/* Approve, and stop asking: pre-authorizes this tool
                               on the step and clears its other parked calls.
                               Every approval being one-off is why a scheduled
                               workflow asked again on every run and nobody kept
                               answering. */}
-                          <SecondaryAction
-                            onClick={() => act(a, true, true)}
-                            disabled={resolvingId() === a.id}
-                            title={t(
-                              msg(
-                                "Approve this, and let this step use {{tool}} without asking from now on"
-                              ),
-                              { tool: toolLabel(a.toolName, t) }
-                            )}
-                          >
-                            <Show
-                              when={sameTool(a) > 1}
-                              fallback={<T>Always allow</T>}
+                            <SecondaryAction
+                              aria-describedby={context}
+                              onClick={() => act(a, true, true)}
+                              disabled={resolvingId() === a.id}
+                              title={t(
+                                msg(
+                                  "Approve this, and let this step use {{tool}} without asking from now on"
+                                ),
+                                { tool: toolLabel(a.toolName, t) }
+                              )}
                             >
-                              <T>
-                                Always allow (<Var>{String(sameTool(a))}</Var>)
-                              </T>
-                            </Show>
-                          </SecondaryAction>
-                          <SecondaryAction
-                            onClick={() => act(a, false)}
-                            disabled={resolvingId() === a.id}
-                          >
-                            <T>Reject</T>
-                          </SecondaryAction>
-                        </ActionRow>
-                      </div>
-                    )}
+                              <Show
+                                when={sameTool(a) > 1}
+                                fallback={<T>Always allow</T>}
+                              >
+                                <T>
+                                  Always allow (<Var>{String(sameTool(a))}</Var>
+                                  )
+                                </T>
+                              </Show>
+                            </SecondaryAction>
+                            <SecondaryAction
+                              aria-describedby={context}
+                              onClick={() => act(a, false)}
+                              disabled={resolvingId() === a.id}
+                            >
+                              <T>Reject</T>
+                            </SecondaryAction>
+                          </ActionRow>
+                        </div>
+                      )
+                    }}
                   </For>
                 </div>
               </section>
@@ -594,6 +633,120 @@ export const RecipeRunDetail: Component<{
               )}
             </Show>
 
+            {/* What the decision step did, when that is the story of the
+                run: no usable answer (nothing that depended on it ran, and
+                running it again retries it), or an answer that nothing needed
+                doing (a quiet outcome, with the answer it gave). */}
+            <Show when={decision()}>
+              {(d) => (
+                <section
+                  aria-labelledby="run-decision-heading"
+                  data-run-decision={d().outcome}
+                  class={cn(
+                    d().outcome === "unusable"
+                      ? "rounded-xl border border-amber-500/40 bg-amber-500/5 p-4"
+                      : cardBox
+                  )}
+                >
+                  <h3
+                    id="run-decision-heading"
+                    class={cn("flex items-start gap-2", cardTitle)}
+                  >
+                    <Scale
+                      size={18}
+                      class={cn(
+                        "mt-0.5 shrink-0",
+                        d().outcome === "unusable"
+                          ? "text-amber-600 dark:text-amber-400"
+                          : "text-muted-foreground"
+                      )}
+                      aria-hidden="true"
+                    />
+                    <span class="min-w-0 break-words">
+                      <Show
+                        when={d().outcome === "unusable"}
+                        fallback={<T>Decided nothing needed doing</T>}
+                      >
+                        <T>No usable decision</T>
+                      </Show>
+                    </span>
+                  </h3>
+                  <p
+                    class="mt-1 break-words text-sm text-muted-foreground"
+                    data-run-decision-reason
+                  >
+                    <Show
+                      when={d().outcome === "unusable"}
+                      fallback={
+                        <Show
+                          when={d().step?.name}
+                          fallback={
+                            <T>
+                              The decision answered, and the path it chose had
+                              nothing to run.
+                            </T>
+                          }
+                        >
+                          {(name) =>
+                            t(
+                              msg(
+                                "“{{name}}” answered, and the path it chose had nothing to run."
+                              ),
+                              { name: name() }
+                            )
+                          }
+                        </Show>
+                      }
+                    >
+                      <Show
+                        when={d().reason}
+                        fallback={
+                          <T>
+                            The decision step didn't give a clear answer, so
+                            nothing that depends on it ran. Run it again to
+                            retry the decision.
+                          </T>
+                        }
+                      >
+                        {d().reason}
+                      </Show>
+                    </Show>
+                  </p>
+                  <Show
+                    when={
+                      d().outcome === "no_action" &&
+                      d().step &&
+                      outputToMarkdown(d().step?.output)
+                    }
+                  >
+                    {(answer) => (
+                      <div
+                        class="mt-2 text-sm [&_.markdown-content>:first-child]:!mt-0 [&_.markdown-content>:last-child]:!mb-0"
+                        data-run-decision-answer
+                      >
+                        <MarkdownRenderer>{answer()}</MarkdownRenderer>
+                      </div>
+                    )}
+                  </Show>
+                  <Show when={d().outcome === "unusable"}>
+                    <ActionRow class="mt-3">
+                      <PrimaryAction
+                        onClick={runAgain}
+                        disabled={rerun.isPending}
+                      >
+                        <T>Run again</T>
+                      </PrimaryAction>
+                      <Show when={props.onBack}>
+                        <SecondaryAction onClick={() => props.onBack?.()}>
+                          <T>Open workflow</T>
+                        </SecondaryAction>
+                      </Show>
+                    </ActionRow>
+                  </Show>
+                </section>
+              )}
+            </Show>
+
             {/* Finished with nothing to show. A first run (or one whose check
                 failed) says so plainly with the way to fix it; a later run
                 doesn't assume anything is wrong. */}
@@ -652,6 +805,14 @@ export const RecipeRunDetail: Component<{
                 <h3 id="run-result-heading" class={cn(sectionHeading, "mb-3")}>
                   <T>Result</T>
                 </h3>
+                <Show
+                  when={
+                    (trigger() === "scheduled" || trigger() === "repeat") &&
+                    finalStep()
+                  }
+                >
+                  <ScheduledSourceNotice />
+                </Show>
                 <Show when={savedFiles().length > 0}>
                   <SavedFilesList files={savedFiles()} class="mb-2" />
                 </Show>
@@ -740,12 +901,30 @@ export const RecipeRunDetail: Component<{
                   <Show
                     when={runAgainFixes(f())}
                     fallback={
-                      <Show when={props.onBack}>
-                        <ActionRow class="mt-3">
-                          <PrimaryAction onClick={() => props.onBack?.()}>
-                            <T>Open workflow</T>
-                          </PrimaryAction>
-                        </ActionRow>
+                      <Show
+                        when={reconnectTarget(f())}
+                        fallback={
+                          <Show when={props.onBack}>
+                            <ActionRow class="mt-3">
+                              <PrimaryAction onClick={() => props.onBack?.()}>
+                                <T>Open workflow</T>
+                              </PrimaryAction>
+                            </ActionRow>
+                          </Show>
+                        }
+                      >
+                        {(target) => (
+                          // Nothing in the workflow needs fixing: the app's
+                          // connection does.
+                          <ActionRow class="mt-3">
+                            <ReconnectAppAction target={target()} primary />
+                            <Show when={props.onBack}>
+                              <SecondaryAction onClick={() => props.onBack?.()}>
+                                <T>Open workflow</T>
+                              </SecondaryAction>
+                            </Show>
+                          </ActionRow>
+                        )}
                       </Show>
                     }
                   >
@@ -994,6 +1173,8 @@ const RunStatusLine: Component<{
   elapsed: number | null
   // An empty run that isn't a fault: a later run with nothing new.
   quietEmpty?: boolean
+  // What its decision step did, when that is why the run looks as it does.
+  decision?: DecisionOutcome
 }> = (props) => {
   const dur = () => (props.elapsed == null ? "" : formatDuration(props.elapsed))
   return (
@@ -1019,6 +1200,14 @@ const RunStatusLine: Component<{
             class="text-muted-foreground motion-safe:animate-spin"
           />
           <T>Starting…</T>
+        </Match>
+        <Match when={props.decision === "unusable"}>
+          <CircleAlert size={16} class="text-[var(--status-warning)]" />
+          <T>Finished without a usable decision</T>
+        </Match>
+        <Match when={props.decision === "no_action"}>
+          <CircleCheck size={16} class="text-muted-foreground" />
+          <T>Finished. Nothing needed doing.</T>
         </Match>
         <Match when={foundNothing(props.run) && props.quietEmpty}>
           <CircleCheck size={16} class="text-muted-foreground" />
@@ -1189,6 +1378,8 @@ const KIND_ICON: Record<
   router: GitBranch,
   fanout: Layers,
   subrecipe: Workflow,
+  ask: MessageCircleQuestion,
+  decision: Scale,
 }
 
 const StepStatusIcon: Component<{ status: RecipeStepRun["status"] }> = (
@@ -1279,7 +1470,7 @@ const StepRow: Component<{
           "flex min-h-12 w-full items-center gap-3 px-4 py-3 text-left text-sm!",
           expandable() ? "hover:bg-muted/40" : "cursor-default"
         )}
-        aria-expanded={expandable() ? open() : undefined}
+        aria-expanded={expandable() ? (open() ? "true" : "false") : undefined}
         aria-controls={expandable() ? bodyId : undefined}
         onClick={() => expandable() && setOpen((v) => !v)}
       >
@@ -1298,8 +1489,10 @@ const StepRow: Component<{
             </span>
           </Show>
           <span
-            class={cn("mt-1 flex min-w-0 items-center gap-1.5", helperText)}
-            classList={{ hidden: !!line() && !open() }}
+            class={[
+              cn("mt-1 flex min-w-0 items-center gap-1.5", helperText),
+              { hidden: !!line() && !open() },
+            ]}
           >
             {(() => {
               const Icon = KindIcon()
@@ -1423,7 +1616,7 @@ const StepTechnical: Component<{
           <TextAction
             disclosure
             open={showRaw()}
-            aria-expanded={showRaw()}
+            aria-expanded={showRaw() ? "true" : "false"}
             onClick={() => setShowRaw((v) => !v)}
           >
             <Show when={showRaw()} fallback={<T>Show raw data</T>}>
@@ -1442,7 +1635,7 @@ const StepTechnical: Component<{
           <TextAction
             disclosure
             open={showEvents()}
-            aria-expanded={showEvents()}
+            aria-expanded={showEvents() ? "true" : "false"}
             onClick={() => setShowEvents((v) => !v)}
           >
             {showEvents() ? (
@@ -1525,7 +1718,7 @@ const Disclosure: Component<{
         <TextAction
           disclosure
           open={open()}
-          aria-expanded={open()}
+          aria-expanded={open() ? "true" : "false"}
           aria-controls={panelId}
           onClick={() => setOpen((v) => !v)}
         >

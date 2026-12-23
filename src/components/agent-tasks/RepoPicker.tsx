@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { ChevronDown, FolderGit2, Github, Lock, X } from "lucide-solid"
 import {
   createMemo,
@@ -8,7 +9,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import type { GitHubRepo } from "@/api/github"
+import type { GitHubRepo, GitHubStatus } from "@/api/github"
 import { useGitHubRepos, useGitHubStatus } from "@/hooks/useGitHub"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT } from "@/i18n"
@@ -51,10 +52,11 @@ export function RepoPicker(props: RepoPickerProps) {
     accountVersion: accountScopedStateVersion(),
   })
 
-  const connected = () => !status.isPending && !!status.data?.connected
+  const connected = () =>
+    !status.isPending && !!queryData<GitHubStatus>(status)?.connected
 
   const repos = createMemo<GitHubRepo[]>(() =>
-    reposQuery.isPending ? [] : (reposQuery.data ?? [])
+    reposQuery.isPending ? [] : (queryData(reposQuery) ?? [])
   )
 
   const filtered = createMemo(() => {
@@ -175,7 +177,7 @@ export function RepoPicker(props: RepoPickerProps) {
           }
           autocomplete="off"
           aria-autocomplete="list"
-          aria-expanded={listVisible()}
+          aria-expanded={listVisible() ? "true" : "false"}
           aria-controls={listboxId}
           aria-activedescendant={activeOptionId()}
           class="w-full rounded-md border border-input bg-background px-3 py-2 pr-16 text-sm focus:outline-none focus:ring-1 focus:ring-ring max-sm:min-h-11 max-sm:pr-24 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:pr-24"
@@ -200,7 +202,7 @@ export function RepoPicker(props: RepoPickerProps) {
                 setActiveIndex(-1)
               }}
               aria-label={t(msg("Toggle repository list"))}
-              aria-expanded={listVisible()}
+              aria-expanded={listVisible() ? "true" : "false"}
               aria-controls={listboxId}
               class="inline-flex items-center justify-center rounded p-0.5 text-muted-foreground hover:text-foreground max-sm:min-h-11 max-sm:min-w-11 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
             >
@@ -242,15 +244,19 @@ export function RepoPicker(props: RepoPickerProps) {
                       type="button"
                       role="option"
                       tabindex={-1}
-                      aria-selected={activeIndex() === index()}
+                      aria-selected={
+                        activeIndex() === index() ? "true" : "false"
+                      }
                       onMouseDown={(e) => {
                         e.preventDefault()
                         pickRepo(repo)
                       }}
-                      class="flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-sm text-foreground transition-colors hover:bg-muted/60 max-sm:min-h-11 [@media(pointer:coarse)]:min-h-11"
-                      classList={{
-                        "bg-muted/60": activeIndex() === index(),
-                      }}
+                      class={[
+                        "flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-sm text-foreground transition-colors hover:bg-muted/60 max-sm:min-h-11 [@media(pointer:coarse)]:min-h-11",
+                        {
+                          "bg-muted/60": activeIndex() === index(),
+                        },
+                      ]}
                     >
                       <FolderGit2 class="h-3.5 w-3.5 flex-shrink-0 text-muted-foreground" />
                       <span class="truncate font-medium">{repo.name}</span>
@@ -274,7 +280,7 @@ export function RepoPicker(props: RepoPickerProps) {
         </Show>
       </div>
 
-      <Show when={!connected() && !status.isLoading}>
+      <Show when={!connected() && !status.isPending}>
         <p class="flex items-center gap-1 text-[11px] text-muted-foreground">
           <Github class="h-3 w-3" />
           <T>Connect GitHub in Settings to pick from your repositories.</T>

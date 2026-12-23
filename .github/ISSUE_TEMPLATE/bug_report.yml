@@ -1,0 +1,44 @@
+name: Bug Report
+description: Report a bug in Ditto Desktop, Web, iOS, or Android
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve Ditto! Please check existing issues first, and never include passwords, API keys, or private credentials.
+        For security vulnerabilities, see [SECURITY.md](https://github.com/ditto-assistant/ditto-app/blob/main/SECURITY.md) instead of opening a public issue.
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - macOS Desktop (Apple silicon)
+        - Web App (PWA)
+        - iOS (App Store)
+        - Android (Google Play)
+        - Windows Desktop (source build)
+        - Browser Companion Extension
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App Version / OS Version
+      placeholder: e.g., Ditto 3.331.0 on macOS 15.2 (M3)
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A clear description of the bug and what you expected to happen instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Open Ditto...
+        2. Click...
+        3. See error...
+    validations:
+      required: true

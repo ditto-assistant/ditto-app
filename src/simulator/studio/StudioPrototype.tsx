@@ -1,5 +1,5 @@
 import { createMemo, createSignal, For, Show } from "solid-js"
-import { V2Icon, type V2IconName } from "@/components/v2/V2Brand"
+import { BrandIcon, type IconName } from "@/components/shell/Brand"
 import "./studio-prototype.css"
 
 type Medium = "image" | "video" | "audio" | "document"
@@ -16,33 +16,32 @@ type Draft = {
 }
 
 const storageKey = "ditto.studioPrototype.v1"
-const media: { id: Medium; title: string; detail: string; icon: V2IconName }[] =
-  [
-    {
-      id: "image",
-      title: "Image",
-      detail: "Explore a visual direction and compare variations",
-      icon: "image",
-    },
-    {
-      id: "video",
-      title: "Video",
-      detail: "Plan short shots and review their sequence",
-      icon: "video",
-    },
-    {
-      id: "audio",
-      title: "Audio",
-      detail: "Shape a script, voice and individual takes",
-      icon: "audio",
-    },
-    {
-      id: "document",
-      title: "Document",
-      detail: "Write, review suggestions and keep the source editable",
-      icon: "doc",
-    },
-  ]
+const media: { id: Medium; title: string; detail: string; icon: IconName }[] = [
+  {
+    id: "image",
+    title: "Image",
+    detail: "Explore a visual direction and compare variations",
+    icon: "image",
+  },
+  {
+    id: "video",
+    title: "Video",
+    detail: "Plan short shots and review their sequence",
+    icon: "video",
+  },
+  {
+    id: "audio",
+    title: "Audio",
+    detail: "Shape a script, voice and individual takes",
+    icon: "audio",
+  },
+  {
+    id: "document",
+    title: "Document",
+    detail: "Write, review suggestions and keep the source editable",
+    icon: "doc",
+  },
+]
 
 function readDrafts(): Draft[] {
   try {
@@ -221,7 +220,7 @@ export default function StudioPrototype() {
                 <For each={media}>
                   {(item) => (
                     <button type="button" onClick={() => start(item.id)}>
-                      <V2Icon name={item.icon} aria-hidden="true" />
+                      <BrandIcon name={item.icon} aria-hidden="true" />
                       <strong>{item.title}</strong>
                       <span>{item.detail}</span>
                       <b aria-hidden="true">↗</b>
@@ -238,7 +237,7 @@ export default function StudioPrototype() {
                         type="button"
                         onClick={() => setActiveId(draft.id)}
                       >
-                        <V2Icon
+                        <BrandIcon
                           name={
                             media.find((item) => item.id === draft.medium)
                               ?.icon ?? "doc"

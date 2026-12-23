@@ -34,6 +34,20 @@ describe("subscription contract compatibility", () => {
       }).success
     ).toBe(true)
   })
+  it("keeps the subscription when the API reports an unknown native store", () => {
+    expect(
+      ResourceSubscriptionSchema.parse({ ...free, nativeStore: "google_play" })
+        .nativeStore
+    ).toBe("google_play")
+    const unknownStore = ResourceSubscriptionSchema.safeParse({
+      ...free,
+      nativeStore: "amazon_appstore",
+    })
+    expect(unknownStore.success).toBe(true)
+    expect(unknownStore.data?.nativeStore).toBeUndefined()
+    expect(unknownStore.data?.planKey).toBe(free.planKey)
+  })
+
   it("accepts a Free account before its first paid contract", () => {
     expect(ResourceSubscriptionSchema.parse(free)).toMatchObject({
       billingModel: undefined,

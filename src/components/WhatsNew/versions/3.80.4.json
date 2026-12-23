@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand Fast tools providers",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See which providers power Fast tools",
+          "description": "For accounts with Fast tools pilot access, the settings now identify when Inception plans memory reads and when OpenRouter handles the next-action and answer-model calls."
+        }
+      ]
+    }
+  ]
+}

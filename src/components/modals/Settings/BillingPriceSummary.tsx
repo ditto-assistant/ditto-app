@@ -1,6 +1,8 @@
+import { includedUsage } from "./includedUsage"
 import { type Component, Show } from "solid-js"
 import { type BillingPlan } from "@/api/billingResources"
-import { T, Var } from "@/i18n"
+import { T, useT, Var } from "@/i18n"
+import { formatCredits } from "@/lib/billingFormat"
 
 const money = (value: number) =>
   Number.isFinite(value) ? `$${value.toFixed(2)}` : "—"
@@ -8,23 +10,26 @@ const money = (value: number) =>
 /** A review of the selected contract, before Stripe quotes tax or proration. */
 const BillingPriceSummary: Component<{
   compact?: boolean
+  hidePricingLink?: boolean
+  plans?: BillingPlan[]
   plan: BillingPlan
   seats: number
   creditUnitsPerUSD: number
 }> = (props) => {
+  const t = useT()
   const extraSeats = () =>
     Math.max(0, props.seats - (props.plan.includedSeats ?? 1))
   const monthlyCents = () =>
     props.plan.monthlyAmountCents +
     extraSeats() * (props.plan.additionalSeatAmountCents ?? 0)
   const recurring = () => props.plan.purchaseType === "subscription"
-  const included = () =>
-    ((props.plan.resources.find(
-      (row) =>
-        row.resource === "inference" && row.quantityUnit === "credit_unit"
-    )?.included ?? 0) +
-      extraSeats() * (props.plan.additionalSeatCreditUnits ?? 0)) /
-    props.creditUnitsPerUSD
+  const usageLabel = () => includedUsage(props.plan, props.plans ?? [], t)
+  const depositCreditUnits = () =>
+    props.plan.depositAmountCents === undefined
+      ? undefined
+      : Math.round(
+          (props.plan.depositAmountCents / 100) * props.creditUnitsPerUSD
+        )
   return (
     <section
       aria-label={`${props.plan.name} pricing summary`}
@@ -58,7 +63,7 @@ const BillingPriceSummary: Component<{
               {props.plan.depositAmountCents === undefined
                 ? "—"
                 : money(props.plan.depositAmountCents / 100)}{" "}
-              <T>one time</T>
+              <T>starter pack</T>
             </Show>
           </Show>
         </h4>
@@ -83,24 +88,22 @@ const BillingPriceSummary: Component<{
           <Show when={props.plan.purchaseType === "deposit"}>
             <div class="flex justify-between gap-4">
               <dt>
-                <T>Initial credit purchase</T>
+                <T>Starter credit pack</T>
               </dt>
               <dd class="font-medium tabular-nums">
                 {props.plan.depositAmountCents === undefined
                   ? "—"
-                  : money(props.plan.depositAmountCents / 100)}
+                  : `${formatCredits(depositCreditUnits(), t)} (${money(props.plan.depositAmountCents / 100)})`}
               </dd>
             </div>
           </Show>
           <Show when={recurring()}>
             <div class="flex justify-between gap-4">
               <dt>
-                <T>Included usage each month</T>
+                <T>Included usage</T>
               </dt>
-              <dd class="text-right tabular-nums">
-                <T>
-                  <Var>{money(included())}</Var> of credits
-                </T>
+              <dd class="text-right font-medium tabular-nums">
+                {usageLabel()}
               </dd>
             </div>
             <div class="flex justify-between gap-4">
@@ -146,27 +149,52 @@ const BillingPriceSummary: Component<{
                   when={props.seats === 1}
                   fallback={
                     <T>
-                      <Var>{money(included())}</Var> of credits each month ·{" "}
-                      <Var>{props.seats}</Var> seats
+                      <Var>{usageLabel()}</Var> · <Var>{props.seats}</Var> seats
                     </T>
                   }
                 >
                   <T>
-                    <Var>{money(included())}</Var> of credits each month ·{" "}
-                    <Var>{props.seats}</Var> seat
+                    <Var>{usageLabel()}</Var> · <Var>{props.seats}</Var> seat
                   </T>
                 </Show>
               </Show>
             }
           >
-            <T>No monthly fee. Add credits before you use them.</T>
+            <Show
+              when={props.plan.depositAmountCents !== undefined}
+              fallback={<T>No subscription or monthly fee.</T>}
+            >
+              <T>
+                No subscription or monthly fee. Your{" "}
+                <Var>{money((props.plan.depositAmountCents ?? 0) / 100)}</Var>{" "}
+                starter pack adds{" "}
+                <Var>{formatCredits(depositCreditUnits(), t)}</Var> to your
+                balance.
+              </T>
+            </Show>
+            <Show when={props.plan.features.paidChatConnections}>
+              {" "}
+              <T>
+                On-device chat connections are free. AI replies use credits.
+              </T>
+            </Show>
           </Show>
         </p>
         <p class="text-xs text-muted-foreground">
-          <T>
-            Additional usage uses existing purchased credits without a separate
-            opt-in. Auto-top-up is optional.
-          </T>
+          <Show
+            when={props.plan.purchaseType === "deposit"}
+            fallback={
+              <T>
+                Usage beyond your monthly allowance uses your credit balance.
+                Auto-refill stays off unless you turn it on.
+              </T>
+            }
+          >
+            <T>
+              Activating pay as you go sets up auto-refill with a monthly refill
+              cap you control, and you can change or turn it off anytime.
+            </T>
+          </Show>
         </p>
       </Show>
       <Show
@@ -175,8 +203,8 @@ const BillingPriceSummary: Component<{
           <div class="space-y-2 border-t bg-background/50 px-4 py-3 text-xs text-muted-foreground">
             <p>
               <T>
-                Usage consumes credits at the quoted resource rate. Overages use
-                your existing purchased credits. Auto-top-up is optional.
+                Usage varies by task and model. Overages use your existing
+                purchased credits. Auto-refill is optional.
               </T>
             </p>
             <Show
@@ -199,25 +227,27 @@ const BillingPriceSummary: Component<{
                 when={props.plan.purchaseType === "deposit"}
                 fallback={
                   <T>
-                    Buy credits manually or opt in to auto-top-up. This purchase
-                    does not enable auto-top-up.
+                    Buy credit packs manually or opt in to auto-refill. This
+                    purchase does not enable auto-refill.
                   </T>
                 }
               >
-                <T>Automatic refills require your consent.</T>
+                <T>Auto-refill requires your consent.</T>
               </Show>
             </p>
           </div>
         }
       >
-        <a
-          class="inline-flex min-h-11 items-center text-sm underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          href="https://heyditto.ai/pricing"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <T>Full pricing and billing terms</T>
-        </a>
+        <Show when={!props.hidePricingLink}>
+          <a
+            class="inline-flex min-h-11 items-center text-sm underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            href="https://heyditto.ai/pricing"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <T>Full pricing and billing terms</T>
+          </a>
+        </Show>
       </Show>
     </section>
   )

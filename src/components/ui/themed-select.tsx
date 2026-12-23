@@ -34,9 +34,12 @@ export function ThemedSelect<T extends string>(props: {
 }) {
   const [open, setOpen] = createSignal(false)
   const current = () => props.options.find((o) => o.value === props.value)
-  createEffect(() => {
-    if (props.disabled) setOpen(false)
-  })
+  createEffect(
+    () => props.disabled,
+    (disabled) => {
+      if (disabled) setOpen(false)
+    }
+  )
   return (
     <DropdownMenu
       open={open()}

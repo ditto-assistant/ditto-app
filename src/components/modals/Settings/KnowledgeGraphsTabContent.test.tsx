@@ -1,6 +1,7 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 // Minimal query shapes: only the fields the component reads. Mutable module
@@ -10,6 +11,7 @@ type MockQuery<T> = {
   isLoading: boolean
   isSuccess: boolean
   isError: boolean
+  isRefetchError: boolean
   data: T | undefined
 }
 
@@ -29,6 +31,7 @@ const {
   state,
   mockUpdateSettingsMutate,
   mockRevokeFriendShareMutate,
+  mockShare,
   mockShowConfirmationDialog,
   mutationStub,
 } = vi.hoisted(() => {
@@ -37,6 +40,7 @@ const {
     isLoading: true,
     isSuccess: false,
     isError: false,
+    isRefetchError: false,
     data: undefined,
   })
   const successQuery = <T,>(data: T): MockQuery<T> => ({
@@ -44,6 +48,7 @@ const {
     isLoading: false,
     isSuccess: true,
     isError: false,
+    isRefetchError: false,
     data,
   })
   const errorQuery = <T,>(data?: T): MockQuery<T> => ({
@@ -51,6 +56,8 @@ const {
     isLoading: false,
     isSuccess: false,
     isError: true,
+    // v6: an error with cached data is a refetch error; without, a cold error.
+    isRefetchError: data !== undefined,
     data,
   })
   return {
@@ -63,6 +70,7 @@ const {
     },
     mockUpdateSettingsMutate: vi.fn(),
     mockRevokeFriendShareMutate: vi.fn(),
+    mockShare: vi.fn(async () => {}),
     mockShowConfirmationDialog: vi.fn(),
     mutationStub: () => ({ mutate: vi.fn(), isPending: false }),
   }
@@ -112,7 +120,10 @@ vi.mock("@/hooks/useKnowledgeGraphs", () => ({
     mutate: mockRevokeFriendShareMutate,
     isPending: false,
   }),
-  useShareKnowledgeGraphWithFriend: mutationStub,
+  useShareKnowledgeGraphWithFriend: () => ({
+    mutate: mockShare,
+    isPending: false,
+  }),
   useDismissKnowledgeGraphShare: mutationStub,
   useKnowledgeGraphSharesToMe: () => pendingQuery(),
   useKnowledgeGraphSubscribers: () => pendingQuery(),
@@ -127,14 +138,34 @@ vi.mock("@/hooks/useAppStore", () => ({
   useRenameGraphSlug: mutationStub,
   useRevokeGraphShare: mutationStub,
   useShareGraph: mutationStub,
+  useSpacePrivacySettings: () => pendingQuery(),
+  useUpdateSpacePrivacySettings: mutationStub,
 }))
 
 vi.mock("@/hooks/useCompanies", () => ({
   useCompanies: () => pendingQuery(),
+  useSpaceMetrics: () => successQuery({ currentSubscribers: 0, series: [] }),
 }))
 
-vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
-  useAccessibleKnowledgeGraphs: () => pendingQuery(),
+vi.mock("@/hooks/useAccessibleKnowledgeGraphs", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/hooks/useAccessibleKnowledgeGraphs")
+  >()),
+  useAccessibleKnowledgeGraphs: () =>
+    successQuery({
+      knowledgeGraphs: [
+        {
+          alias: "main",
+          kgID: "user_memories_test-uid",
+          mode: "personal",
+          role: "owner",
+          isMain: true,
+          appID: "",
+          canRead: true,
+          canWrite: true,
+        },
+      ],
+    }),
   useDeleteAccessibleKnowledgeGraph: mutationStub,
 }))
 
@@ -148,7 +179,7 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 }))
 
 vi.mock("@/hooks/activeGraphParam", () => ({
-  activeGraphAlias: () => "",
+  activeGraphAlias: () => "main",
 }))
 
 vi.mock("@/hooks/useConfirmationDialog", () => ({
@@ -161,17 +192,108 @@ vi.mock("@/components/GraphSwitcher", () => ({
   default: () => null,
 }))
 
+// Archive panels have their own tests (SpaceArchivePanels.test.tsx).
+vi.mock("@/components/modals/Settings/SpaceArchivePanels", () => ({
+  ArchiveSpaceCard: () => null,
+  ArchivedSpacesPanel: () => null,
+}))
+
 vi.mock("@/components/UsernameAutocomplete", () => ({
-  UsernameAutocomplete: (props: { value: string }) => (
-    <input value={props.value} />
+  UsernameAutocomplete: (props: {
+    value: string
+    onInput: (value: string) => void
+  }) => (
+    <input
+      value={props.value}
+      onInput={(e) => props.onInput(e.currentTarget.value)}
+    />
   ),
 }))
 
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import {
+vi.mock("@/components/mobile/MobileEgressTunnel", () => ({
+  default: () => null,
+}))
+
+vi.mock("@/components/spaceTemplates/SpaceTemplatesSection", () => ({
+  SpaceTemplatesSection: () => <div>Templates</div>,
+}))
+
+import KnowledgeGraphsTabContent, {
   canEditVisibility,
+  GraphIdentity,
   GraphSharingPanel,
 } from "@/components/modals/Settings/KnowledgeGraphsTabContent"
+import type { KnowledgeGraphSubscription } from "@/api/knowledgeGraphs"
+import type { JSX } from "@solidjs/web"
+
+const subscription = (
+  over: Partial<KnowledgeGraphSubscription>
+): KnowledgeGraphSubscription => ({
+  id: 1,
+  subscriberUserId: "test-uid",
+  graphUserId: "owner-uid",
+  graphUsername: "casefirm",
+  graphFirstName: "",
+  graphLastName: "",
+  graphTitle: "Case file",
+  graphDescription: "Closed matters",
+  graphEnabled: true,
+  createdAt: "",
+  updatedAt: "",
+  ...over,
+})
+
+it("mounts Space adoption on the personal Space when opening sharing settings", async () => {
+  render(() => (
+    <QueryClientProvider client={new QueryClient()}>
+      <KnowledgeGraphsTabContent />
+    </QueryClientProvider>
+  ))
+  expect(await screen.findByText("Space adoption")).toBeInTheDocument()
+  const subscribe = screen.getByText("Subscribe to a Space")
+  expect(subscribe.closest("details")).toBeNull()
+  expect(
+    subscribe.compareDocumentPosition(screen.getByText("Templates")) &
+      Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy()
+})
+
+describe("GraphIdentity", () => {
+  it("says an archived Space was archived, not that sharing stopped", () => {
+    render(() => (
+      <GraphIdentity
+        graph={subscription({ graphEnabled: false, graphArchived: true })}
+      />
+    ))
+
+    expect(screen.getByText("Archived")).toBeInTheDocument()
+    expect(
+      screen.getByText(/Its owner archived this Space/)
+    ).toBeInTheDocument()
+    expect(screen.queryByText("No access")).not.toBeInTheDocument()
+    expect(screen.queryByText(/stopped sharing/)).not.toBeInTheDocument()
+    expect(screen.queryByText("Closed matters")).not.toBeInTheDocument()
+  })
+
+  it("keeps the stopped-sharing notice for a Space that is not archived", () => {
+    render(() => (
+      <GraphIdentity graph={subscription({ graphEnabled: false })} />
+    ))
+
+    expect(screen.getByText("No access")).toBeInTheDocument()
+    expect(screen.getByText(/stopped sharing/)).toBeInTheDocument()
+    expect(screen.queryByText("Archived")).not.toBeInTheDocument()
+  })
+
+  it("shows the description of an enabled subscription", () => {
+    render(() => <GraphIdentity graph={subscription({})} />)
+
+    expect(screen.getByText("Closed matters")).toBeInTheDocument()
+    expect(screen.queryByText("Archived")).not.toBeInTheDocument()
+    expect(screen.queryByText("No access")).not.toBeInTheDocument()
+  })
+})
 
 const renderPanel = (kg = "") => {
   const queryClient = new QueryClient({
@@ -248,6 +370,7 @@ describe("GraphSharingPanel", () => {
       const radio = screen.getByRole("radio", { name })
       expect(radio).toBeDisabled()
       fireEvent.click(radio)
+      flush()
     }
 
     expect(mockUpdateSettingsMutate).not.toHaveBeenCalled()
@@ -261,6 +384,7 @@ describe("GraphSharingPanel", () => {
     renderPanel("")
 
     fireEvent.click(screen.getByRole("radio", { name: "Public" }))
+    flush()
 
     expect(mockUpdateSettingsMutate).not.toHaveBeenCalled()
   })
@@ -278,6 +402,7 @@ describe("GraphSharingPanel", () => {
     const publicRadio = screen.getByRole("radio", { name: "Public" })
     expect(publicRadio).not.toBeDisabled()
     fireEvent.click(publicRadio)
+    flush()
 
     expect(mockUpdateSettingsMutate).toHaveBeenCalledWith({
       publicSubscriptionsEnabled: true,
@@ -301,6 +426,7 @@ describe("GraphSharingPanel", () => {
     const privateRadio = screen.getByRole("radio", { name: "Private" })
     expect(privateRadio).toBeDisabled()
     fireEvent.click(privateRadio)
+    flush()
 
     expect(mockUpdateSettingsMutate).not.toHaveBeenCalled()
     expect(mockRevokeFriendShareMutate).not.toHaveBeenCalled()
@@ -318,6 +444,7 @@ describe("GraphSharingPanel", () => {
     renderPanel("")
 
     fireEvent.click(screen.getByRole("radio", { name: "Public" }))
+    flush()
 
     expect(mockUpdateSettingsMutate).toHaveBeenCalledTimes(1)
     expect(mockUpdateSettingsMutate).toHaveBeenCalledWith({
@@ -325,6 +452,37 @@ describe("GraphSharingPanel", () => {
       title: "Keep title",
       description: "Keep description",
     })
+  })
+
+  it("requires explicit consent for the entire Personal Space and named friend", async () => {
+    state.settings = successQuery<SharingSettings>({
+      publicSubscriptionsEnabled: false,
+      title: "",
+      description: "",
+    })
+    state.friendShares = successQuery<FriendShare[]>([])
+    renderPanel()
+    fireEvent.click(screen.getByRole("radio", { name: "Specific friends" }))
+    flush()
+    const input = screen.getByRole("textbox")
+    fireEvent.input(input, { target: { value: "@maya" } })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Review access" }))
+    expect(mockShare).not.toHaveBeenCalled()
+    const dialog = mockShowConfirmationDialog.mock.calls[0][0]
+    expect(dialog.title).toContain("entire Personal Space")
+    expect(dialog.content).toContain("@maya")
+    expect(dialog.content).toContain("future")
+    expect(dialog.content).toContain("Revoke")
+    fireEvent.input(input, { target: { value: "@other" } })
+    flush()
+    await dialog.onConfirm()
+    expect(mockShare).not.toHaveBeenCalled()
+    fireEvent.input(input, { target: { value: "@maya" } })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Review access" }))
+    await mockShowConfirmationDialog.mock.calls[1][0].onConfirm()
+    expect(mockShare).toHaveBeenCalledWith("maya")
   })
 
   it("revokes each loaded friend share via the confirmed make-private flow", () => {
@@ -340,6 +498,7 @@ describe("GraphSharingPanel", () => {
     renderPanel("")
 
     fireEvent.click(screen.getByRole("radio", { name: "Private" }))
+    flush()
 
     expect(mockShowConfirmationDialog).toHaveBeenCalledTimes(1)
     const options = mockShowConfirmationDialog.mock.calls[0][0]
@@ -364,6 +523,7 @@ describe("GraphSharingPanel", () => {
     renderPanel("app-1")
 
     fireEvent.click(screen.getByRole("radio", { name: "Public" }))
+    flush()
 
     expect(mockUpdateSettingsMutate).toHaveBeenCalledWith({
       publicSubscriptionsEnabled: true,

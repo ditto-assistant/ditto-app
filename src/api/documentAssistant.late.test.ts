@@ -49,3 +49,20 @@ it.each([200, 503])(
     }
   }
 )
+
+it.each([undefined, "gpt-4.1"] as const)(
+  "uses the selected stateless model %s without changing the default",
+  async (model) => {
+    mocks.fetch.mockResolvedValue(new Response("answer"))
+    await requestDocumentAssistant({
+      user: { uid: "qa" } as User,
+      prompt: "question",
+      systemPrompt: "system",
+      signal: new AbortController().signal,
+      model,
+    })
+    expect(JSON.parse(mocks.fetch.mock.calls[0][2].body).model).toBe(
+      model ?? "gpt-4o"
+    )
+  }
+)

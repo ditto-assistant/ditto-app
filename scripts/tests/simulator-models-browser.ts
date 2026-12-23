@@ -40,11 +40,11 @@ async function openSettingsModels(page: import("playwright").Page) {
   await page.goto(url.toString(), { waitUntil: "networkidle" })
   await acceptTermsIfNeeded(page)
 
-  const settingsEntry = page
-    .getByRole("button", { name: /^Settings$/i })
-    .or(page.getByRole("link", { name: /^Settings$/i }))
-    .or(page.getByText("Settings", { exact: true }))
-  await settingsEntry.first().click()
+  await page
+    .getByRole("button", { name: /^Account menu for/ })
+    .first()
+    .click()
+  await page.getByRole("menuitem", { name: "Settings", exact: true }).click()
   await page.waitForTimeout(1500)
 
   const modelsTab = page

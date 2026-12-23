@@ -5,7 +5,10 @@ import {
   graphAliasMatches,
   setActiveGraphAlias,
 } from "@/hooks/activeGraphParam"
-import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
+import {
+  useAccessibleKnowledgeGraphs,
+  useCachedAccessibleKnowledgeGraphs,
+} from "@/hooks/useAccessibleKnowledgeGraphs"
 
 /**
  * Main memory is "personal"; everything else is a graph you own beyond main, or
@@ -18,7 +21,7 @@ export type WorkspaceScope = "personal" | "shared"
 export function workspaceLabel(graph: AccessibleKnowledgeGraph): string {
   // Same vocabulary as the prod switcher, so the two shells name the same graph
   // the same way.
-  if (graph.isMain) return "Main Memory"
+  if (graph.isMain) return "Personal Space"
   return graph.name?.trim() || graph.alias
 }
 
@@ -35,15 +38,20 @@ export function workspaceScopeForGraph(
  */
 export function useWorkspaceDirectory() {
   const accessible = useAccessibleKnowledgeGraphs()
+  const cachedList = useCachedAccessibleKnowledgeGraphs()
 
-  const isPending = () => accessible.isLoading || accessible.isPending
+  const isPending = () => accessible.isPending || accessible.isLoading
 
   const workspaces = createMemo<AccessibleKnowledgeGraph[]>(() => {
     if (isPending()) return []
     // The accessible-graphs response is authoritative for access and already
     // carries company graphs and labels. Do not delay it on the independent
     // companies directory or fold it with guessed rows.
-    return [...(accessible.data?.knowledgeGraphs ?? [])]
+    //
+    // Read from the cache: a switch mounts readers that refetch a list older
+    // than ACCESS_REMOUNT_FRESH_MS, and a `.data` read of that refetch kept
+    // the header naming the space being left until it answered (DITTO-3065).
+    return [...cachedList()]
   })
 
   const activeWorkspace = createMemo(() => {
@@ -65,7 +73,7 @@ export function useWorkspaceDirectory() {
   return {
     activeWorkspace,
     error: () => accessible.error,
-    isFetching: () => accessible.isFetching,
+    isFetching: () => !accessible.isPending && accessible.isFetching,
     isPending,
     refetch: () => accessible.refetch(),
     selectWorkspace,

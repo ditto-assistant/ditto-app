@@ -101,6 +101,35 @@ function makeExternalMemory(overrides: Record<string, unknown> = {}) {
 // ============================================================================
 
 describe("MemorySchema", () => {
+  it("preserves app-event provenance alongside MCP provenance", () => {
+    for (const messageOrigin of [
+      "mcp",
+      "app_connected",
+      "agent_welcome",
+      "chat_platform",
+      "approval_outcome",
+      "workflow_authoring",
+      "away_digest",
+      "system_notification",
+      "background_task",
+    ]) {
+      expect(
+        MemorySchema.parse({ ...makeMemory(), messageOrigin }).messageOrigin
+      ).toBe(messageOrigin)
+    }
+  })
+  it("retains history content while ignoring unknown delivery origins", () => {
+    const sample = {
+      ...makeMemory(),
+      input: [{ type: "text", content: "Keep the history text" }],
+      messageOrigin: "future-surface",
+    }
+    const parsed = MemorySchema.parse(sample)
+    expect(parsed.id).toBe(sample.id)
+    expect(parsed.input).toEqual(sample.input)
+    expect(parsed.messageOrigin).toBeUndefined()
+  })
+
   it("preserves inference provenance through conversation validation", () => {
     const sourceContext = JSON.stringify({
       v: 1,
@@ -174,6 +203,49 @@ describe("MemorySchema", () => {
     })
     const result = MemorySchema.parse(memory)
     expect(result.tokenUsage?.execution?.attempts).toEqual([])
+  })
+
+  it("keeps the Fast tools receipt trace when saved history is hydrated", () => {
+    const orchestration = {
+      mode: "mercury_jev",
+      mainModel: "google/gemini-3.1-flash-lite",
+      costNanoUsd: 12345,
+      limitNanoUsd: 250000000,
+      steps: [
+        {
+          role: "mercury",
+          model: "inception/mercury-3",
+          costNanoUsd: 12345,
+          elapsedMs: 210,
+        },
+      ],
+    }
+    const memory = (trace: unknown) =>
+      makeMemory({
+        tokenUsage: {
+          model: orchestration.mainModel,
+          agentTurns: 1,
+          inputTokens: 10,
+          outputTokens: 10,
+          costCredits: 12345,
+          billed: true,
+          costAvailable: true,
+          execution: {
+            requestedModel: orchestration.mainModel,
+            totalAttempts: 0,
+            attempts: [],
+            orchestration: trace,
+          },
+        },
+      })
+    expect(
+      MemorySchema.parse(memory(orchestration)).tokenUsage?.execution
+        ?.orchestration
+    ).toEqual(orchestration)
+    expect(
+      MemorySchema.parse(memory({ ...orchestration, steps: null })).tokenUsage
+        ?.execution?.orchestration
+    ).toBeUndefined()
   })
 
   it("drops an odd Auto routing block instead of rejecting the memory", () => {
@@ -880,6 +952,75 @@ describe("Schema integration", () => {
       })
       expect(result.retrievalMetadata!.hybrid).toBe(true)
       expect(result.retrievalMetadata!.lexicalHits).toBe(3)
+    })
+
+    it("parses optional routedToolGroups and memoryComputation on tokenUsage and falls back on malformed shapes", () => {
+      const baseTokenUsage = {
+        model: "anthropic/claude-sonnet-5",
+        agentTurns: 1,
+        inputTokens: 1000,
+        outputTokens: 200,
+        costCredits: 500,
+        billed: true,
+        costAvailable: true,
+      }
+      const parsed = MemorySchema.parse({
+        ...makeMemory(),
+        tokenUsage: {
+          ...baseTokenUsage,
+          routedToolGroups: [
+            {
+              server: "github",
+              active: 8,
+              total: 24,
+              expanded: true,
+              reason: "mentioned",
+            },
+          ],
+          revokedTools: ["read_links", "search_web"],
+          excludedToolGroups: ["web_search"],
+          blockedSideEffects: [
+            { toolName: "send_email", reason: "read_only_question" },
+          ],
+          memoryComputation: {
+            memoriesAnalyzed: 4,
+            summary: "Analyzed 4 memories (4 unique)",
+            operation: "count",
+            details: ["Total retrieved: 4 (4 unique)"],
+            durationMs: 6,
+            verified: true,
+          },
+        },
+      })
+      expect(parsed.tokenUsage?.routedToolGroups).toHaveLength(1)
+      expect(parsed.tokenUsage?.routedToolGroups?.[0]?.server).toBe("github")
+      expect(parsed.tokenUsage?.revokedTools).toEqual([
+        "read_links",
+        "search_web",
+      ])
+      expect(parsed.tokenUsage?.excludedToolGroups).toEqual(["web_search"])
+      expect(parsed.tokenUsage?.blockedSideEffects).toEqual([
+        { toolName: "send_email", reason: "read_only_question" },
+      ])
+      expect(parsed.tokenUsage?.memoryComputation?.verified).toBe(true)
+      expect(parsed.tokenUsage?.memoryComputation?.memoriesAnalyzed).toBe(4)
+
+      const graceful = MemorySchema.parse({
+        ...makeMemory(),
+        tokenUsage: {
+          ...baseTokenUsage,
+          routedToolGroups: "bad-shape",
+          revokedTools: "not-an-array",
+          excludedToolGroups: 123,
+          blockedSideEffects: [{ toolName: 42 }],
+          memoryComputation: { verified: "not-a-bool" },
+        },
+      })
+      expect(graceful.tokenUsage?.routedToolGroups).toBeUndefined()
+      expect(graceful.tokenUsage?.revokedTools).toBeUndefined()
+      expect(graceful.tokenUsage?.excludedToolGroups).toBeUndefined()
+      expect(graceful.tokenUsage?.blockedSideEffects).toBeUndefined()
+      expect(graceful.tokenUsage?.memoryComputation).toBeUndefined()
     })
   })
 })

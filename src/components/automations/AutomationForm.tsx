@@ -12,12 +12,13 @@ import {
   createSignal,
   createUniqueId,
   For,
-  JSX,
-  on,
+  onSettled,
   Show,
+  untrack,
 } from "solid-js"
 import { useQueryClient } from "@tanstack/solid-query"
-import { createStore } from "solid-js/store"
+import { createStore } from "solid-js"
+import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
 import {
   type Automation,
@@ -56,6 +57,8 @@ import {
 } from "@/components/model-preferences/ModelPicker"
 import { AutoModelControl } from "@/components/model-preferences/AutoModelControl"
 import { autoModelId, autoModelLabel, stepAutoLevelOf } from "@/lib/autoModel"
+import { isTEEModel, isTEEModelId } from "@/lib/tee"
+import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useModelsSync } from "@/hooks/useModelsSync"
 import {
   isSimpleTemplate,
@@ -70,6 +73,7 @@ import { CodeModeValidator } from "./CodeModeValidator"
 import { ToolAccessMatrix } from "./ToolAccessMatrix"
 import { CronBuilder } from "./CronBuilder"
 import { cronError, formatCron } from "./cronFormat"
+import type { JSX } from "@solidjs/web"
 
 // millicents <-> dollars (100_000 millicents = $1).
 const mcToDollars = (mc: number) => (mc ? mc / 100_000 : 0)
@@ -93,7 +97,7 @@ const csv = (s: string) =>
 interface FormState {
   name: string
   description: string
-  triggerType: "cron" | "once"
+  triggerType: "cron" | "once" | "event"
   cronExpr: string
   timezone: string
   runAt: string
@@ -334,17 +338,26 @@ export const AutomationForm: Component<{
   // autosave stays on and submit promotes it. A blank/proposal form is a new
   // draft. isEdit (= editingActive) gates create-time helpers + the no-autosave rule.
   const editingActive = () =>
-    !!props.automation && props.automation.status === "active"
+    !!props.automation &&
+    (props.automation.status === "active" ||
+      props.automation.status === "completed_by_limit")
   const resuming = () =>
     !!props.automation && props.automation.status === "draft"
   const isEdit = editingActive
   const [f, set] = createStore<FormState>(
-    props.automation
-      ? initialState(props.automation)
-      : props.initialSpec
-        ? specToState(props.initialSpec)
-        : blankState()
+    untrack(() =>
+      props.automation
+        ? initialState(props.automation)
+        : props.initialSpec
+          ? specToState(props.initialSpec)
+          : blankState()
+    )
   )
+  const setField = <K extends keyof FormState>(key: K, value: FormState[K]) => {
+    set((draft) => {
+      draft[key] = value
+    })
+  }
   const create = useCreateAutomation()
   const update = useUpdateAutomation()
   const pending = () => create.isPending || update.isPending
@@ -370,29 +383,46 @@ export const AutomationForm: Component<{
   const accessibleGraphs = useAccessibleKnowledgeGraphs()
   const [savedCompanyScope, setSavedCompanyScope] =
     createSignal<SavedAutomationModelScope>()
-  createEffect(() => {
-    if (accessibleGraphs.isPending || accessibleGraphs.isError) return
-    const kgId = boundKgId()
-    const found = accessibleGraphs.data?.knowledgeGraphs.find(
-      (g) => g.kgID === kgId
-    )
-    const next = found
-      ? { kgId, companyID: found.companyID, mode: found.mode }
-      : undefined
-    setSavedCompanyScope((prev) =>
-      prev?.kgId === next?.kgId &&
-      prev?.companyID === next?.companyID &&
-      prev?.mode === next?.mode
-        ? prev
-        : next
-    )
-  })
+  createEffect(
+    () => {
+      if (accessibleGraphs.isPending || accessibleGraphs.isError)
+        return undefined
+      const kgId = boundKgId()
+      const found = queryData(accessibleGraphs)?.knowledgeGraphs.find(
+        (g) => g.kgID === kgId
+      )
+      return {
+        scope: found
+          ? { kgId, companyID: found.companyID, mode: found.mode }
+          : undefined,
+      }
+    },
+    (next) => {
+      if (!next) return
+      setSavedCompanyScope((prev) =>
+        prev?.kgId === next.scope?.kgId &&
+        prev?.companyID === next.scope?.companyID &&
+        prev?.mode === next.scope?.mode
+          ? prev
+          : next.scope
+      )
+    }
+  )
   const modelScope = createMemo(() =>
     automationModelScope(boundKgId(), graph(), savedCompanyScope())
   )
   const modelCompanyID = () => modelScope().companyID
   const modelScopeReady = () => modelScope().ready
   const modelBilling = useResourceBilling(modelCompanyID)
+  const modelPrefs = useModelPreferences()
+  const teeOnly = () => modelPrefs.preferences?.teeOnly === true
+  const models = useModelsSync()
+  const isModelAllowedInTee = (name: string) => {
+    const trimmed = name.trim()
+    if (!trimmed) return true
+    const matched = models.allModels().find((m) => m.name === trimmed)
+    return matched ? isTEEModel(matched) : isTEEModelId(trimmed)
+  }
   const autoOnly = () =>
     !modelScopeReady() ||
     flexiblePlanRestricts(modelBilling.snapshot(), "manualModels")
@@ -403,8 +433,12 @@ export const AutomationForm: Component<{
     automationModelForSpec(
       f.model,
       modelScopeReady() && !!modelBilling.snapshot(),
-      autoOnly()
+      autoOnly(),
+      teeOnly(),
+      isModelAllowedInTee(f.model)
     )
+  const removedByTeeOnly = () =>
+    teeOnly() && !!f.model.trim() && selectedModelName() !== f.model
   const removesSavedModel = () =>
     !!f.model.trim() && selectedModelName() !== f.model
   const currentSpec = () => ({
@@ -434,7 +468,9 @@ export const AutomationForm: Component<{
   })
   // When resuming a draft from the list, autosaves PATCH that same row and submit
   // promotes it (draft → active).
-  if (resuming()) draft.setDraftId(props.automation!.id)
+  onSettled(() => {
+    if (resuming()) draft.setDraftId(props.automation!.id)
+  })
 
   // Autosave whenever the form changes — for a new automation OR a resumed draft
   // (anything that isn't editing an already-live automation). defer skips the
@@ -444,23 +480,20 @@ export const AutomationForm: Component<{
   // resolution would be permanently bound to the main workspace); once the
   // binding resolves, the pending edit saves immediately. kgId on the follow-up
   // draft PATCHes is ignored server-side — harmless.
-  if (!editingActive() && autosaveEnabled()) {
-    createEffect(
-      on(
-        () => [currentSpec(), bindingReady()] as const,
-        ([spec, ready]) => {
-          if (!ready) return
-          if (spec.executionMode === "recipe" && boundKgId() !== "") return
-          draft.autosave({
-            ...spec,
-            kgId: boundKgId(),
-            idempotencyKey: props.idempotencyKey,
-          })
-        },
-        { defer: true }
-      )
-    )
-  }
+  createEffect(
+    () => ({
+      spec: currentSpec(),
+      ready: bindingReady(),
+      enabled: !editingActive() && autosaveEnabled(),
+      kgId: boundKgId(),
+      idempotencyKey: props.idempotencyKey,
+    }),
+    ({ spec, ready, enabled, kgId, idempotencyKey }, prev) => {
+      if (!prev || !enabled || !ready) return
+      if (spec.executionMode === "recipe" && kgId !== "") return
+      draft.autosave({ ...spec, kgId, idempotencyKey })
+    }
+  )
 
   // Whole-automation synthesis: describe the job and its timing once; the
   // backend drafts the schedule, execution mode, and goal/script, and the form
@@ -486,19 +519,19 @@ export const AutomationForm: Component<{
       return
     }
     const d = data.draft
-    if (d.name) set("name", d.name)
-    set("description", d.description)
-    set("triggerType", d.triggerType)
+    if (d.name) setField("name", d.name)
+    setField("description", d.description)
+    setField("triggerType", d.triggerType)
     if (d.triggerType === "cron") {
-      set("cronExpr", d.cronExpr)
-      set("timezone", d.timezone || "UTC")
+      setField("cronExpr", d.cronExpr)
+      setField("timezone", d.timezone || "UTC")
     } else {
-      set("runAt", toLocalInput(d.runAt))
+      setField("runAt", toLocalInput(d.runAt))
     }
-    set("executionMode", d.executionMode)
-    set("goal", d.goal)
-    set("script", d.script)
-    set("allowedTools", d.allowedTools.join(", "))
+    setField("executionMode", d.executionMode)
+    setField("goal", d.goal)
+    setField("script", d.script)
+    setField("allowedTools", d.allowedTools.join(", "))
     const errs = data.issues.filter((i) => i.severity === "error")
     setAutoGenNote(
       errs.length > 0
@@ -577,7 +610,7 @@ export const AutomationForm: Component<{
       )
       return
     }
-    set("script", data.script)
+    setField("script", data.script)
     const errCount = data.issues.filter((i) => i.severity === "error").length
     setSynthNote(
       data.ok
@@ -600,12 +633,12 @@ export const AutomationForm: Component<{
   // One shared fetch of the user's full tool catalog for both ToolMultiSelects.
   const toolsQuery = useAutomationTools()
   const toolCatalog = createMemo<AutomationTool[]>(() =>
-    toolsQuery.isPending ? [] : (toolsQuery.data?.tools ?? [])
+    toolsQuery.isPending ? [] : (queryData(toolsQuery)?.tools ?? [])
   )
   // System guardrails from the backend (min cron interval, per-user cap, per-run
   // ceilings) so the form can show the constraints before a 400.
   const limits = createMemo(() =>
-    toolsQuery.isPending ? undefined : toolsQuery.data?.limits
+    toolsQuery.isPending ? undefined : queryData(toolsQuery)?.limits
   )
   const minIntervalText = createMemo(() => {
     const secs = limits()?.minCronIntervalSeconds ?? 60
@@ -620,7 +653,6 @@ export const AutomationForm: Component<{
   const schedulePreview = createMemo(() =>
     f.cronExpr.trim() ? formatCron(f.cronExpr, f.timezone) : ""
   )
-  const models = useModelsSync()
   // A run is on Auto unless a model is picked: with no model chosen, Ditto
   // picks one each run at the default Auto level.
   const autoLevel = createMemo(() => stepAutoLevelOf(selectedModelName()))
@@ -638,14 +670,14 @@ export const AutomationForm: Component<{
   // Tool access: "all" (default) vs "specific". Stored as a UI mode so the
   // intent is explicit instead of the confusing "empty = all" convention.
   const [allowMode, setAllowMode] = createSignal<"all" | "specific">(
-    f.allowedTools ? "specific" : "all"
+    untrack(() => (f.allowedTools ? "specific" : "all"))
   )
   const [showAutoRun, setShowAutoRun] = createSignal(false)
   // Advanced (limits + budget) is collapsed by default to cut scrolling.
   const [showAdvanced, setShowAdvanced] = createSignal(false)
   const chooseAllowMode = (mode: "all" | "specific") => {
     setAllowMode(mode)
-    if (mode === "all") set("allowedTools", "") // all tools allowed
+    if (mode === "all") setField("allowedTools", "") // all tools allowed
   }
 
   // Client-side validation mirrors the backend's required-field rules so the
@@ -665,7 +697,7 @@ export const AutomationForm: Component<{
     if (f.executionMode === "recipe" && recipeUnavailable())
       return t(
         msg(
-          "Multi-step workflows can only be scheduled from your Main workspace."
+          "Multi-step workflows can only be scheduled from your personal Space."
         )
       )
     if (f.executionMode === "recipe" && !f.recipeId)
@@ -678,9 +710,9 @@ export const AutomationForm: Component<{
     quickStartTemplates(templatesQ.isSuccess ? templatesQ.data.templates : [])
   )
   const applyTemplate = (t: Template) => {
-    for (const [k, v] of Object.entries(t.apply)) {
-      set(k as keyof FormState, v as never)
-    }
+    set((draft) => {
+      Object.assign(draft, t.apply)
+    })
   }
 
   const save = async (e: Event) => {
@@ -705,7 +737,7 @@ export const AutomationForm: Component<{
     try {
       if (editingActive()) {
         // PATCH: no kgId — the binding is immutable after create.
-        await update.mutateAsync({
+        await update.mutate({
           id: props.automation!.id,
           spec: currentSpec(),
         })
@@ -717,12 +749,12 @@ export const AutomationForm: Component<{
         const id = await draft.stop()
         if (id) {
           // Promotion PATCH: the row keeps the kgId it was created with.
-          created = await update.mutateAsync({
+          created = await update.mutate({
             id,
             spec: { ...currentSpec(), status: "active" },
           })
         } else {
-          created = await create.mutateAsync({
+          created = await create.mutate({
             ...currentSpec(),
             status: "active",
             kgId: boundKgId(),
@@ -864,7 +896,7 @@ export const AutomationForm: Component<{
               <Input
                 id={id}
                 value={f.name}
-                onInput={(e) => set("name", e.currentTarget.value)}
+                onInput={(e) => setField("name", e.currentTarget.value)}
               />
             )}
           </Field>
@@ -873,7 +905,7 @@ export const AutomationForm: Component<{
               <Input
                 id={id}
                 value={f.description}
-                onInput={(e) => set("description", e.currentTarget.value)}
+                onInput={(e) => setField("description", e.currentTarget.value)}
               />
             )}
           </Field>
@@ -889,7 +921,10 @@ export const AutomationForm: Component<{
                 class={selectClass}
                 value={f.triggerType}
                 onChange={(e) =>
-                  set("triggerType", e.currentTarget.value as "cron" | "once")
+                  setField(
+                    "triggerType",
+                    e.currentTarget.value as "cron" | "once" | "event"
+                  )
                 }
               >
                 <option class={optionClass} value="cron">
@@ -897,6 +932,9 @@ export const AutomationForm: Component<{
                 </option>
                 <option class={optionClass} value="once">
                   <T>Once</T>
+                </option>
+                <option class={optionClass} value="event">
+                  <T>Event / webhook</T>
                 </option>
               </select>
             )}
@@ -907,7 +945,7 @@ export const AutomationForm: Component<{
                 id={id}
                 class={selectClass}
                 value={f.timezone}
-                onChange={(e) => set("timezone", e.currentTarget.value)}
+                onChange={(e) => setField("timezone", e.currentTarget.value)}
               >
                 <Show when={!TIMEZONES.includes(f.timezone)}>
                   <option class={optionClass} value={f.timezone}>
@@ -929,7 +967,7 @@ export const AutomationForm: Component<{
           <Field label={t(msg("When"))}>
             <CronBuilder
               value={f.cronExpr}
-              onChange={(c) => set("cronExpr", c)}
+              onChange={(c) => setField("cronExpr", c)}
             />
             <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
               <Show when={schedulePreview()}>
@@ -950,7 +988,7 @@ export const AutomationForm: Component<{
                 id={id}
                 type="datetime-local"
                 value={f.runAt}
-                onInput={(e) => set("runAt", e.currentTarget.value)}
+                onInput={(e) => setField("runAt", e.currentTarget.value)}
               />
             )}
           </Field>
@@ -965,7 +1003,7 @@ export const AutomationForm: Component<{
               class={selectClass}
               value={f.executionMode}
               onChange={(e) =>
-                set(
+                setField(
                   "executionMode",
                   e.currentTarget.value as "agentic" | "script" | "recipe"
                 )
@@ -983,7 +1021,7 @@ export const AutomationForm: Component<{
                 disabled={recipeUnavailable()}
               >
                 {recipeUnavailable() ? (
-                  <T>Multi-step workflow (Main workspace only)</T>
+                  <T>Multi-step workflow (personal Space only)</T>
                 ) : (
                   <T>Multi-step workflow</T>
                 )}
@@ -995,8 +1033,8 @@ export const AutomationForm: Component<{
         <Show when={recipeUnavailable()}>
           <p class="text-xs text-muted-foreground">
             <T>
-              Multi-step workflows can only be scheduled from your Main
-              workspace.
+              Multi-step workflows can only be scheduled from your personal
+              Space.
             </T>
           </p>
         </Show>
@@ -1021,13 +1059,13 @@ export const AutomationForm: Component<{
         </p>
 
         <Show when={f.executionMode === "recipe"}>
-          {/* isPending must be checked BEFORE reading recipesList.data: a
+          {/* isPending must be checked BEFORE reading queryData(recipesList): a
               cold read here suspends the whole Settings surface. */}
           <Field
             label={t(msg("Workflow"))}
             hint={t(
               msg(
-                "Manage workflows in Customize → Workflows. Only enabled workflows run."
+                "Manage workflows in Settings → Workflows. Only enabled workflows run."
               )
             )}
           >
@@ -1035,7 +1073,7 @@ export const AutomationForm: Component<{
               <Show
                 when={
                   !recipesList.isPending &&
-                  (recipesList.data?.recipes ?? []).length > 0
+                  (queryData(recipesList)?.recipes ?? []).length > 0
                 }
                 fallback={
                   <Show
@@ -1043,8 +1081,8 @@ export const AutomationForm: Component<{
                     fallback={
                       <p class="text-sm text-muted-foreground">
                         <T>
-                          No multi-step workflows yet — create one in Customize
-                          → Workflows first.
+                          No multi-step workflows yet — create one in Settings →
+                          Workflows first.
                         </T>
                       </p>
                     }
@@ -1059,12 +1097,12 @@ export const AutomationForm: Component<{
                   id={id}
                   class={selectClass}
                   value={f.recipeId}
-                  onChange={(e) => set("recipeId", e.currentTarget.value)}
+                  onChange={(e) => setField("recipeId", e.currentTarget.value)}
                 >
                   <option class={optionClass} value="">
                     <T>Choose a workflow…</T>
                   </option>
-                  <For each={recipesList.data?.recipes ?? []}>
+                  <For each={queryData(recipesList)?.recipes ?? []}>
                     {(r) => (
                       <option class={optionClass} value={r.id}>
                         {r.name} (
@@ -1098,7 +1136,7 @@ export const AutomationForm: Component<{
                   )
                 )}
                 value={f.goal}
-                onInput={(e) => set("goal", e.currentTarget.value)}
+                onInput={(e) => setField("goal", e.currentTarget.value)}
               />
             )}
           </Field>
@@ -1175,7 +1213,7 @@ export const AutomationForm: Component<{
                 variant="outline"
                 size="sm"
                 class="self-start"
-                aria-expanded={docsOpen()}
+                aria-expanded={docsOpen() ? "true" : "false"}
                 onClick={() => setDocsOpen((o) => !o)}
               >
                 <BookOpen size={13} />{" "}
@@ -1190,7 +1228,7 @@ export const AutomationForm: Component<{
               />
               <CodeModeEditor
                 value={f.script}
-                onChange={(v) => set("script", v)}
+                onChange={(v) => setField("script", v)}
                 catalog={toolCatalog()}
                 onRequestCompletion={requestCompletion}
                 placeholder={`const found = tools.search_memories({ queries: ["this week"] })\nconst body = "# Weekly digest\\n\\n" + JSON.stringify(found)\ntools.save_artifact({ path: "digests/weekly.md", content: body })\nreturn "Saved weekly digest"`}
@@ -1220,7 +1258,15 @@ export const AutomationForm: Component<{
                   </div>
                   <Show when={removesSavedModel()}>
                     <p role="status" class="text-xs text-muted-foreground">
-                      <T>Manual model will be removed on save</T>
+                      <Show
+                        when={removedByTeeOnly()}
+                        fallback={<T>Manual model will be removed on save</T>}
+                      >
+                        <T>
+                          Non-TEE model will switch to Auto on save because
+                          TEE-only mode is enabled.
+                        </T>
+                      </Show>
                     </p>
                   </Show>
                   <Show when={autoLevel()}>
@@ -1255,11 +1301,12 @@ export const AutomationForm: Component<{
                   // No model chosen is Auto too, so the switch has no "off"
                   // to write: a run leaves Auto when a model is picked below.
                   offByPickingModel
+                  teeOnly={teeOnly()}
                   lockedToAuto={
                     modelScopeReady() && !!modelBilling.snapshot() && autoOnly()
                   }
                   onChange={(level) => {
-                    if (level) set("model", autoModelId(level))
+                    if (level) setField("model", autoModelId(level))
                   }}
                   description={t(
                     msg("Ditto picks the model each time this runs")
@@ -1317,8 +1364,17 @@ export const AutomationForm: Component<{
                 >
                   <ModelPicker
                     value={autoLevel() ? "" : selectedModelName()}
+                    teeOnly={teeOnly()}
                     onSelect={(m) => {
-                      set("model", m)
+                      if (
+                        teeOnly() &&
+                        m &&
+                        !stepAutoLevelOf(m) &&
+                        !isModelAllowedInTee(m)
+                      ) {
+                        return
+                      }
+                      setField("model", m)
                       setShowModelPicker(false)
                     }}
                     toolsOnly
@@ -1371,8 +1427,8 @@ export const AutomationForm: Component<{
               error={toolsQuery.isError}
               allowed={f.allowedTools}
               autoApprove={f.autoApproveTools}
-              onAllowedChange={(v) => set("allowedTools", v)}
-              onAutoApproveChange={(v) => set("autoApproveTools", v)}
+              onAllowedChange={(v) => setField("allowedTools", v)}
+              onAutoApproveChange={(v) => setField("autoApproveTools", v)}
             />
           </Show>
 
@@ -1400,8 +1456,8 @@ export const AutomationForm: Component<{
                 allowed={f.allowedTools}
                 autoApprove={f.autoApproveTools}
                 showAllow={false}
-                onAllowedChange={(v) => set("allowedTools", v)}
-                onAutoApproveChange={(v) => set("autoApproveTools", v)}
+                onAllowedChange={(v) => setField("allowedTools", v)}
+                onAutoApproveChange={(v) => setField("autoApproveTools", v)}
               />
             </Collapsible>
           </Show>
@@ -1425,7 +1481,7 @@ export const AutomationForm: Component<{
           <NumberField
             label={t(msg("Timeout (s)"))}
             value={f.timeoutSeconds}
-            onInput={(v) => set("timeoutSeconds", v)}
+            onInput={(v) => setField("timeoutSeconds", v)}
             hint={
               limits()
                 ? t(msg("max {{value}}"), {
@@ -1437,7 +1493,7 @@ export const AutomationForm: Component<{
           <NumberField
             label={t(msg("Max tool calls"))}
             value={f.maxToolCalls}
-            onInput={(v) => set("maxToolCalls", v)}
+            onInput={(v) => setField("maxToolCalls", v)}
             hint={
               limits()
                 ? t(msg("max {{value}}"), {
@@ -1449,7 +1505,7 @@ export const AutomationForm: Component<{
           <NumberField
             label={t(msg("Max turns"))}
             value={f.maxTurns}
-            onInput={(v) => set("maxTurns", v)}
+            onInput={(v) => setField("maxTurns", v)}
             hint={
               limits()
                 ? t(msg("max {{value}}"), { value: limits()?.maxTurns ?? 0 })
@@ -1466,26 +1522,30 @@ export const AutomationForm: Component<{
             label={t(msg("Per-run cost cap ($)"))}
             step="0.01"
             value={f.maxCostDollars}
-            onInput={(v) => set("maxCostDollars", v)}
+            onInput={(v) => setField("maxCostDollars", v)}
             hint={t(msg("0 = no cap"))}
           />
           <NumberField
             label={t(msg("Lifetime budget ($)"))}
             step="0.01"
             value={f.budgetDollars}
-            onInput={(v) => set("budgetDollars", v)}
+            onInput={(v) => setField("budgetDollars", v)}
             hint={t(msg("0 = unlimited"))}
           />
           <NumberField
             label={t(msg("Max runs"))}
             value={f.maxRuns}
-            onInput={(v) => set("maxRuns", v)}
-            hint={t(msg("0 = unlimited"))}
+            onInput={(v) => setField("maxRuns", v)}
+            hint={t(
+              msg(
+                "0 = unlimited. Failed scheduled runs count toward the limit; manual runs do not."
+              )
+            )}
           />
           <NumberField
             label={t(msg("Auto-pause after N failures"))}
             value={f.disableOnFailureCount}
-            onInput={(v) => set("disableOnFailureCount", v)}
+            onInput={(v) => setField("disableOnFailureCount", v)}
             hint={t(msg("0 = never"))}
           />
           <Field label={t(msg("Starts (optional)"))}>
@@ -1494,7 +1554,7 @@ export const AutomationForm: Component<{
                 id={id}
                 type="datetime-local"
                 value={f.startAt}
-                onInput={(e) => set("startAt", e.currentTarget.value)}
+                onInput={(e) => setField("startAt", e.currentTarget.value)}
               />
             )}
           </Field>
@@ -1504,7 +1564,7 @@ export const AutomationForm: Component<{
                 id={id}
                 type="datetime-local"
                 value={f.expiresAt}
-                onInput={(e) => set("expiresAt", e.currentTarget.value)}
+                onInput={(e) => setField("expiresAt", e.currentTarget.value)}
               />
             )}
           </Field>
@@ -1516,7 +1576,7 @@ export const AutomationForm: Component<{
               class={selectClass}
               value={f.concurrencyPolicy}
               onChange={(e) =>
-                set(
+                setField(
                   "concurrencyPolicy",
                   e.currentTarget.value as "skip" | "allow"
                 )
@@ -1602,7 +1662,7 @@ const Collapsible: Component<{
       type="button"
       class="flex w-full items-center justify-between gap-2 px-3 py-2 text-sm font-medium text-foreground"
       onClick={props.onToggle}
-      aria-expanded={props.open}
+      aria-expanded={props.open ? "true" : "false"}
     >
       {props.title}
       <ChevronDown

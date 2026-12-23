@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Get more accurate voice transcription",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Use your preferred languages for voice",
+          "description": "Voice transcription and Live Mode now use the languages set in your app and browser preferences. This helps keep transcription and spoken replies aligned with the languages you use."
+        }
+      ]
+    }
+  ]
+}

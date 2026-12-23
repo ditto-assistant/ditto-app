@@ -1,4 +1,6 @@
 import { createEffect, createSignal, onCleanup, Show } from "solid-js"
+import { useAuth } from "@/hooks/useAuth"
+import { handleFromInput, handlePattern } from "@/api/handle"
 import { toast } from "@/lib/toast"
 import { Button } from "@/components/ui/button"
 import { msg, T, useT } from "@/i18n"
@@ -6,8 +8,29 @@ import { downloadBlob } from "@/lib/artifactDownloads"
 import { isNativePlatform } from "@/lib/platform"
 import { recoveryPdf, recoveryPng, recoveryQr } from "@/lib/vaultRecoveryKit"
 
+// Only safe, bounded text can reach the filename or the printed header.
+// Keep the suffix so plus-addressed accounts can be distinguished.
+function accountLabel(handle?: string | null, email?: string | null) {
+  const name = handleFromInput(handle?.trim() ?? "")
+  if (handlePattern.test(name)) return "@" + name
+  const match = /^([a-z0-9._+-]+)@([a-z0-9.-]{1,32})$/i.exec(email ?? "")
+  if (!match) return undefined
+  const [, local, domain] = match
+  const prefix = local.length > 2 ? local.slice(0, 2) : local.slice(0, 1)
+  const suffix = local.length > 5 ? local.slice(-3) : ""
+  return prefix + "..." + suffix + "@" + domain
+}
+
 export default function RecoveryKit(props: { code: string }) {
   const t = useT()
+  const { user, accountSessions } = useAuth()
+  const owner = user()
+  const label = accountLabel(
+    accountSessions?.().find((session) => session.uid === owner?.uid)?.profile
+      ?.handle,
+    owner?.email
+  )
+  const sameOwner = () => owner?.uid === user()?.uid
   const [qr, setQr] = createSignal("")
   const [failed, setFailed] = createSignal(false)
   const [busy, setBusy] = createSignal(false)
@@ -16,25 +39,26 @@ export default function RecoveryKit(props: { code: string }) {
   onCleanup(() => {
     generation++
   })
-  createEffect(() => {
-    const code = props.code
-    retry()
-    const current = ++generation
-    setQr("")
-    setFailed(false)
-    setBusy(false)
-    void recoveryQr(code).then(
-      (image) => {
-        if (current === generation) setQr(image)
-      },
-      () => {
-        if (current === generation) setFailed(true)
-      }
-    )
-  })
+  createEffect(
+    () => ({ code: props.code, retry: retry() }),
+    ({ code }) => {
+      const current = ++generation
+      setQr("")
+      setFailed(false)
+      setBusy(false)
+      void recoveryQr(code).then(
+        (image) => {
+          if (current === generation) setQr(image)
+        },
+        () => {
+          if (current === generation) setFailed(true)
+        }
+      )
+    }
+  )
 
   const save = async (format: "pdf" | "png") => {
-    if (!qr() || busy()) return
+    if (!qr() || busy() || !sameOwner()) return
     const current = generation
     const code = props.code
     const image = qr()
@@ -42,12 +66,22 @@ export default function RecoveryKit(props: { code: string }) {
     try {
       const blob =
         format === "pdf"
-          ? new Blob([new Uint8Array(await recoveryPdf(code, image))], {
-              type: "application/pdf",
-            })
+          ? new Blob(
+              [
+                new Uint8Array(
+                  await recoveryPdf(code, image, { accountLabel: label })
+                ),
+              ],
+              {
+                type: "application/pdf",
+              }
+            )
           : recoveryPng(image)
-      if (current !== generation) return
-      const filename = `ditto-recovery-kit.${format}`
+      if (current !== generation || !sameOwner()) return
+      const filename =
+        label && format === "pdf"
+          ? `ditto-recovery-kit-${label}.pdf`
+          : `ditto-recovery-kit.${format}`
       if (!isNativePlatform()) {
         downloadBlob(blob, filename)
         return
@@ -108,7 +142,7 @@ export default function RecoveryKit(props: { code: string }) {
             <Button
               class="h-auto min-h-11 w-full whitespace-normal"
               disabled={!qr() || busy()}
-              aria-busy={busy()}
+              aria-busy={busy() ? "true" : "false"}
               onClick={() => void save("pdf")}
             >
               <T>Download recovery kit (PDF)</T>

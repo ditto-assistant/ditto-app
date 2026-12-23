@@ -1,7 +1,11 @@
+import { useGoogleOAuth } from "@/hooks/useGoogleOAuth"
+import { deep, snapshot } from "solid-js"
+import { queryData } from "@/lib/queryData"
 import {
   AlertTriangle,
   AtSign,
   Check,
+  ChevronDown,
   Copy,
   Download,
   FolderGit2,
@@ -15,42 +19,77 @@ import {
   Slack,
   Trash2,
   Unlink,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   Component,
   createEffect,
   createMemo,
   createSignal,
   For,
-  type JSX,
+  lazy,
+  Loading,
+  onCleanup,
   Show,
 } from "solid-js"
-import { createStore, reconcile } from "solid-js/store"
+import { createStore, reconcile } from "solid-js"
 import { GOOGLE_APP_ICONS, GOOGLE_APPS } from "@/components/apps/GoogleIcons"
-import AppIcon from "@/components/apps/AppIcon"
-import AppCatalog, {
-  type ConnectionDirectoryView,
-  type NativeCatalogApp,
-} from "@/components/apps/AppCatalog"
+import AppCatalog, { type NativeCatalogApp } from "@/components/apps/AppCatalog"
+import { useOfficialMcpApps } from "@/components/apps/useOfficialMcpApps"
+import BrandedConnectorDialog, {
+  brandedConnectionId,
+} from "@/components/apps/BrandedConnectorDialog"
+import {
+  clearConnectorManagerRequest,
+  pendingConnectorManager,
+} from "@/components/apps/connectorManagerRequest"
+import { PluginBundleDialog } from "@/components/skills/PluginBundleDialog"
 import {
   GoogleWorkspaceBundleDialog,
   useGoogleWorkspaceBundle,
 } from "@/components/apps/GoogleWorkspaceBundle"
+import {
+  describeGoogleWorkspace,
+  isGoogleWorkspaceConnected,
+} from "@/components/apps/googleWorkspace"
 import { BASE_URL } from "@/firebaseConfig"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { userAvatarSrc } from "@/lib/userAvatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
-  V2SettingsGroup,
-  V2SettingsIntro,
-  V2SettingsPage,
-  V2SettingsRow,
-} from "@/components/v2/V2SettingsPrimitives"
-import AppSpendingGrants from "@/components/modals/Settings/AppSpendingGrants"
-import AppDataSharing from "@/components/modals/Settings/AppDataSharing"
-import CrossAppInterop from "@/components/modals/Settings/CrossAppInterop"
+  SettingsIntro,
+  SettingsPage,
+} from "@/components/shell/SettingsPrimitives"
 import { GitHubLinkedAccounts } from "@/components/modals/Settings/GitHubLinkedAccounts"
+import {
+  ObsidianAppDialog,
+  ObsidianGlyph,
+} from "@/components/modals/Settings/ObsidianAppDialog"
+import {
+  listObsidianConnections,
+  type ObsidianConnection,
+} from "@/api/obsidian"
+import {
+  FLAG_INSTAGRAM_LOCAL_AUTH,
+  FLAG_INSTAGRAM_WRITE_TOOLS,
+  FLAG_OBSIDIAN,
+  FLAG_PLAID_LOCAL_FIRST,
+  FLAG_X_LOCAL_AUTH,
+} from "@/api/features"
+import { PlaidLocalPanel } from "./PlaidLocalPanel"
+import { plaidLocalClient, type PlaidLocalStatus } from "@/lib/plaidLocal"
+import { SiInstagram, SiTwitter } from "@/lib/brand-icons"
+import {
+  instagramLocalAuthClient,
+  type InstagramLocalStatus,
+} from "@/lib/instagramLocalAuth"
+import { InstagramLocalAuthPanel } from "./InstagramLocalAuthPanel"
+import {
+  xLocalAuthClient,
+  type XLocalStatus,
+  xPlaceholderAccountId,
+} from "@/lib/xLocalAuth"
+import { XLocalAuthPanel } from "./XLocalAuthPanel"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
@@ -71,14 +110,18 @@ import {
   useUpdateSlackInstall,
 } from "@/hooks/useSlack"
 import { useDiscordOAuth, useDiscordStatus } from "@/hooks/useDiscord"
-import {
-  useAcceptAppInvite,
-  useMyAppInvites,
-  useStoreApps,
-} from "@/hooks/useAppStore"
+import { useBittensorDiscordConnections } from "@/hooks/useBittensorDiscord"
+import { Radio } from "lucide-solid"
+import { DiscordBYOBPanel } from "./DiscordBYOBPanel"
+
+const LazyBittensorDiscordDialog = lazy(() =>
+  import("./BittensorDiscordDialog").then((m) => ({
+    default: m.BittensorDiscordDialog,
+  }))
+)
 import { msg, Plural, T, useT, Var } from "@/i18n"
 import type { GoogleAccount } from "@/api/apps"
-import { FLAG_CHAT_CONNECTORS } from "@/api/features"
+import { FLAG_APP_PAGE_URLS } from "@/api/features"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { useFeature, useFeatures } from "@/hooks/useFeatures"
 import { type ChatApp, ChatAppDialog, chatAppStatus } from "./ChatAppDialog"
@@ -89,7 +132,22 @@ import {
   type SettingsAppStatus,
 } from "./SettingsAppShell"
 import { useChatApps } from "./useChatApps"
+import { showChat } from "@/components/files/cardSurfaceState"
+import { setSidebarDrill } from "@/components/shell/agentPane"
+import { setLocalSelection } from "@/desktop/local-chat-state"
+import { requestNewChat } from "@/hooks/useHomeScreen"
+import {
+  appDetailRouteState,
+  canonicalAppDetailSlug,
+  internalNativeAppIdFromSlug,
+  setAppDetailRouteState,
+} from "@/lib/appPageRoutes"
 import { track } from "@/lib/analytics"
+import {
+  clearSettingsAppRequest,
+  pendingSettingsApp,
+  type SettingsAppRequest,
+} from "@/lib/settingsAppRequest"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useRetainedQueryData } from "@/hooks/useRetainedQueryData"
 import { knowledgeGraphLabel } from "@/api/accessibleKnowledgeGraphs"
@@ -98,186 +156,102 @@ import { useAutomationTools } from "@/hooks/useAutomations"
 import type { GitHubRepo } from "@/api/github"
 import type { SlackInstall, SlackInstallSettings } from "@/api/slack"
 import type { DiscordInstall } from "@/api/discord"
+import type { JSX } from "@solidjs/web"
 
-const MyInvites: Component = () => {
-  const invites = useMyAppInvites()
-  const accept = useAcceptAppInvite()
-  const invitesData = useRetainedQueryData(invites)
-  const [retainedList, setList] = createStore<
-    NonNullable<typeof invites.data>["invites"]
-  >([])
-  const list = () => retainedList
-  createEffect(() =>
-    setList(reconcile(invitesData()?.invites ?? [], { key: "token" }))
-  )
-  return (
-    <Show
-      when={!invites.isError}
-      fallback={
-        <section class="space-y-2" role="alert">
-          <h3 class="text-sm font-semibold">
-            <T>App invitations unavailable</T>
-          </h3>
-          <p class="text-xs text-muted-foreground">
-            <T>Ditto couldn't check your pending app invitations.</T>
-          </p>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            class="min-h-11"
-            onClick={() => void invites.refetch()}
-          >
-            <T>Try again</T>
-          </Button>
-        </section>
-      }
-    >
-      <Show when={list().length > 0}>
-        <section class="space-y-3" aria-labelledby="app-invitations-heading">
-          <div>
-            <h3 id="app-invitations-heading" class="text-sm font-semibold">
-              <T>App invitations</T>
-            </h3>
-            <p class="text-xs text-muted-foreground">
-              <T>
-                Apps that invited you to try them. Accepting gives the app its
-                own isolated memory for you. It must ask separately before
-                touching your main memory.
-              </T>
-            </p>
-          </div>
-          <div class="-mx-4 border-y border-border">
-            <For each={list()}>
-              {(inv) => (
-                <V2SettingsRow
-                  icon={<AppIcon url={inv.iconUrl} alt={inv.appName} />}
-                  iconStyle="bare"
-                  title={inv.appName || inv.appId}
-                  description={
-                    <Show when={inv.adminEmail}>
-                      <T>
-                        Invited by <Var>{inv.adminEmail}</Var>
-                      </T>
-                    </Show>
-                  }
-                  action={
-                    <Button
-                      size="sm"
-                      disabled={accept.isPending}
-                      onClick={() => accept.mutate(inv.token)}
-                    >
-                      <T>Accept</T>
-                    </Button>
-                  }
-                />
-              )}
-            </For>
-          </div>
-        </section>
-      </Show>
-    </Show>
-  )
-}
-
-// ===== discover: public store catalog =====
-const DiscoverApps: Component = () => {
-  const apps = useStoreApps()
-  const appsData = useRetainedQueryData(apps)
-  const [retainedList, setList] = createStore<
-    NonNullable<typeof apps.data>["apps"]
-  >([])
-  const list = () => retainedList
-  createEffect(() =>
-    setList(reconcile(appsData()?.apps ?? [], { key: "appId" }))
-  )
-  return (
-    <section class="space-y-3">
-      <div>
-        <h3 class="text-sm font-semibold">
-          <T>First-party Ditto apps</T>
-        </h3>
-        <p class="text-xs text-muted-foreground">
-          <T>Built by Ditto and approved apps that use isolated memory.</T>
-        </p>
-      </div>
-      <Show
-        when={!apps.isError}
-        fallback={
-          <div class="space-y-2" role="alert">
-            <p class="text-sm text-muted-foreground">
-              <T>Ditto couldn't load the app catalog.</T>
-            </p>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              class="min-h-11"
-              onClick={() => void apps.refetch()}
-            >
-              <T>Try again</T>
-            </Button>
-          </div>
-        }
-      >
-        <Show
-          when={list().length > 0}
-          fallback={
-            <p class="text-sm text-muted-foreground">
-              <T>No apps published yet.</T>
-            </p>
-          }
-        >
-          <div class="grid min-w-0 gap-2 sm:grid-cols-2">
-            <For each={list()}>
-              {(app) => (
-                <div class="flex min-w-0 max-w-full items-start gap-3 rounded-lg border border-border p-3">
-                  <AppIcon url={app.iconUrl} alt={app.name} />
-                  <div class="min-w-0 flex-1">
-                    <div class="truncate text-sm font-medium">{app.name}</div>
-                    <Show when={app.tagline}>
-                      <div class="truncate text-xs text-muted-foreground">
-                        {app.tagline}
-                      </div>
-                    </Show>
-                  </div>
-                </div>
-              )}
-            </For>
-          </div>
-        </Show>
-      </Show>
-    </section>
-  )
-}
-
-/**
- * Settings → Apps: every integration Ditto has, as one list.
- *
- * Chat apps used to live on their own "Connections" tab while GitHub and Google
- * were stacked cards here, so "what is Ditto connected to?" had two answers in
- * two places and each service described its own state its own way. One list of
- * rows with one status vocabulary answers it once; the per-app dialog holds the
- * settings that used to be inline.
- *
- * Chat apps lead because they are the ones people connect first, then the
- * developer and workspace accounts.
- */
 const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   const t = useT()
   const features = useFeatures()
-  const chatAppsEnabled = useFeature(FLAG_CHAT_CONNECTORS)
-  const chat = useChatApps({ openBillingOnPaidPlanRequired: true })
+  const appPageUrlsEnabled = useFeature(FLAG_APP_PAGE_URLS)
+  const chat = useChatApps()
   const githubStatus = useGitHubStatus()
   const googleStatus = useGoogleStatus()
+  const bittensorDiscordQuery = useBittensorDiscordConnections()
+  const bittensorDiscordData = useRetainedQueryData(bittensorDiscordQuery)
+  const bittensorDiscordConnections = createMemo(
+    () => bittensorDiscordData()?.connections ?? []
+  )
+  const bittensorDiscordActiveCount = createMemo(
+    () =>
+      bittensorDiscordConnections().filter((c) => c.status === "active").length
+  )
+  const bittensorDiscordStatus = (): SettingsAppStatus => {
+    if (bittensorDiscordQuery.isError) return "attention"
+    if (bittensorDiscordConnections().some((c) => Boolean(c.lastError)))
+      return "attention"
+    return bittensorDiscordActiveCount() > 0 ? "connected" : "available"
+  }
+  const bittensorDiscordSummary = (): string => {
+    if (bittensorDiscordQuery.isError)
+      return t(msg("Ditto couldn't check this connection. Open to retry."))
+    const active = bittensorDiscordConnections().filter(
+      (c) => c.status === "active"
+    )
+    if (active.length > 0) {
+      const labels = active.map((c) => `SN${c.netuid}`).join(", ")
+      return t(msg("Live on {{subnets}} · Signed gateway webhooks"), {
+        subnets: labels,
+      })
+    }
+    const pending = bittensorDiscordConnections().filter(
+      (c) => c.status === "pending_challenge"
+    )
+    if (pending.length > 0) {
+      return t(msg("Finish Finney remark verification for SN{{netuid}}."), {
+        netuid: String(pending[0].netuid),
+      })
+    }
+    return t(
+      msg(
+        "Connect a Ditto agent to your official Bittensor Discord subnet channel via the OpenTensor Gateway."
+      )
+    )
+  }
+  const youtube = useGoogleOAuth("youtube")
+  const publishYouTube = useGoogleOAuth("youtube-publish")
 
   // Which app's dialog is open. Chat apps are keyed by provider id; the two
   // first-party integrations get reserved ids that no connector can collide
   // with (the catalog never advertises a bare "github"/"google" connector).
-  const [openAppId, setOpenAppId] = createSignal<string | null>(null)
+  const [openAppId, setOpenAppIdRaw] = createSignal<string | null>(null)
+  let syncedRouteWhileEnabled = false
+  const setOpenAppId = (
+    next: string | null | ((current: string | null) => string | null)
+  ) => {
+    const resolved = typeof next === "function" ? next(openAppId()) : next
+    setOpenAppIdRaw(resolved)
+    if (appPageUrlsEnabled()) {
+      if (resolved) syncedRouteWhileEnabled = true
+      setAppDetailRouteState(
+        resolved
+          ? { appId: canonicalAppDetailSlug(resolved), connectionId: null }
+          : null
+      )
+    }
+  }
   const openChatApp = createMemo(
     () => chat.apps().find((app) => app.id === openAppId()) ?? null
   )
+  // An in-chat card can ask for one app at one section (ui_action
+  // "apps.discord-bot"). Take the request once; closing the dialog drops the
+  // section so reopening the app later starts from its usual view.
+  const [openSection, setOpenSection] =
+    createSignal<SettingsAppRequest["section"]>()
+  // The app list can still be loading when the request arrives, so it is
+  // taken once the app is there; leaving the tab drops it unopened.
+  createEffect(
+    () => {
+      const request = pendingSettingsApp()
+      const found = !!request && chat.apps().some((a) => a.id === request.appId)
+      return found ? request : undefined
+    },
+    (request) => {
+      if (!request) return
+      clearSettingsAppRequest()
+      setOpenSection(request.section)
+      setOpenAppId(request.appId)
+    }
+  )
+  onCleanup(clearSettingsAppRequest)
 
   const githubStatusData = useRetainedQueryData(githubStatus)
   const githubConnected = (): boolean => !!githubStatusData()?.connected
@@ -303,41 +277,227 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   const [retainedGoogleAccounts, setRetainedGoogleAccounts] = createStore<
     GoogleAccount[]
   >([])
-  createEffect(() => {
-    setRetainedGoogleAccounts(
-      reconcile(googleStatusData()?.accounts ?? [], { key: "id" })
-    )
-  })
+  createEffect(
+    () => deep(googleStatusData()?.accounts ?? []),
+    (accounts) => {
+      setRetainedGoogleAccounts(reconcile([...accounts], (item) => item.id))
+    }
+  )
   const googleAccounts = (): GoogleAccount[] => retainedGoogleAccounts
+  const youtubeAccounts = createMemo(() =>
+    googleAccounts().filter((a) => a.youtubeAnalytics)
+  )
+  const youtubeStatus = (): "attention" | "connected" | "available" =>
+    googleStatus.isError
+      ? "attention"
+      : youtubeAccounts().length
+        ? "connected"
+        : "available"
   const workspace = useGoogleWorkspaceBundle()
-  const workspaceConnectedCount = () =>
-    workspace.summary().connectedSlugs.length
+  const obsidianEnabled = useFeature(FLAG_OBSIDIAN)
+  const plaidLocalEnabled = useFeature(FLAG_PLAID_LOCAL_FIRST)
+  const [plaidLocalStatus, setPlaidLocalStatus] =
+    createSignal<PlaidLocalStatus | null>(null)
+  const [plaidLocalLoadError, setPlaidLocalLoadError] = createSignal(false)
+  const [plaidHasOrphanLocalData, setPlaidHasOrphanLocalData] =
+    createSignal(false)
+  const [plaidOrphanChecked, setPlaidOrphanChecked] = createSignal(false)
+  let plaidFetchGeneration = 0
+  const refreshPlaidLocalStatus = async () => {
+    const gen = ++plaidFetchGeneration
+    if (!plaidLocalEnabled()) {
+      setPlaidLocalStatus(null)
+      setPlaidLocalLoadError(false)
+      return
+    }
+    try {
+      const res = await plaidLocalClient.status({ flagEnabled: true })
+      if (gen !== plaidFetchGeneration || !plaidLocalEnabled()) return
+      if (res.ok) {
+        setPlaidLocalStatus(res.value)
+        setPlaidLocalLoadError(false)
+      } else {
+        setPlaidLocalStatus(null)
+        setPlaidLocalLoadError(true)
+      }
+    } catch {
+      if (gen === plaidFetchGeneration && plaidLocalEnabled()) {
+        setPlaidLocalStatus(null)
+        setPlaidLocalLoadError(true)
+      }
+    }
+  }
+  createEffect(plaidLocalEnabled, (enabled) => {
+    if (enabled) {
+      setPlaidHasOrphanLocalData(false)
+      setPlaidOrphanChecked(true)
+      void refreshPlaidLocalStatus()
+    } else {
+      const gen = ++plaidFetchGeneration
+      setPlaidLocalStatus(null)
+      setPlaidLocalLoadError(false)
+      setPlaidOrphanChecked(false)
+      void plaidLocalClient.hasLocalData().then((hasData) => {
+        if (gen !== plaidFetchGeneration || plaidLocalEnabled()) return
+        setPlaidHasOrphanLocalData(hasData)
+        setPlaidOrphanChecked(true)
+        if (!hasData) {
+          setOpenAppId((current) =>
+            current === PLAID_LOCAL_APP_ID ? null : current
+          )
+        }
+      })
+    }
+  })
+  const xLocalAuthEnabled = useFeature(FLAG_X_LOCAL_AUTH)
+  const [xLocalStatus, setXLocalStatus] = createSignal<XLocalStatus | null>(
+    null
+  )
+  createEffect(xLocalAuthEnabled, (enabled) => {
+    if (!enabled) {
+      setXLocalStatus(null)
+      return
+    }
+    let active = true
+    void xLocalAuthClient.status().then((res) => {
+      if (active && res.ok) setXLocalStatus(res.value)
+    })
+    return () => {
+      active = false
+    }
+  })
+  const instagramLocalAuthEnabled = useFeature(FLAG_INSTAGRAM_LOCAL_AUTH)
+  const instagramWriteToolsEnabled = useFeature(FLAG_INSTAGRAM_WRITE_TOOLS)
+  const instagramSchedulerEnabled = createMemo(
+    () => instagramLocalAuthEnabled() && instagramWriteToolsEnabled()
+  )
+  const [instagramLocalStatus, setInstagramLocalStatus] =
+    createSignal<InstagramLocalStatus | null>(null)
+  const [instagramLocalLoadError, setInstagramLocalLoadError] =
+    createSignal(false)
+  const [instagramHasOrphanScheduled, setInstagramHasOrphanScheduled] =
+    createSignal(false)
+  createEffect(
+    () => ({
+      authEnabled: instagramLocalAuthEnabled(),
+      schedulerEnabled: instagramSchedulerEnabled(),
+    }),
+    ({ authEnabled, schedulerEnabled }) => {
+      let active = true
+      if (!schedulerEnabled) {
+        const listScheduled = window.dittoDesktop?.instagramWrite?.listScheduled
+        if (listScheduled) {
+          void listScheduled()
+            .then((res) => {
+              if (!active) return
+              const activePosts = res.ok
+                ? res.posts.filter(
+                    (p) =>
+                      p.status === "scheduled" ||
+                      p.status === "publishing" ||
+                      p.status === "uncertain" ||
+                      p.status === "missed" ||
+                      p.status === "failed"
+                  )
+                : []
+              setInstagramHasOrphanScheduled(activePosts.length > 0)
+            })
+            .catch(() => {
+              if (active) setInstagramHasOrphanScheduled(false)
+            })
+        } else {
+          setInstagramHasOrphanScheduled(false)
+        }
+      } else {
+        setInstagramHasOrphanScheduled(false)
+      }
+
+      if (!authEnabled) {
+        setInstagramLocalStatus(null)
+        setInstagramLocalLoadError(false)
+        return () => {
+          active = false
+        }
+      }
+      setInstagramLocalLoadError(false)
+      void instagramLocalAuthClient
+        .status()
+        .then((res) => {
+          if (!active) return
+          if (res.ok) {
+            setInstagramLocalStatus(res.value)
+            setInstagramLocalLoadError(false)
+          } else {
+            setInstagramLocalStatus(null)
+            setInstagramLocalLoadError(true)
+          }
+        })
+        .catch(() => {
+          if (!active) return
+          setInstagramLocalStatus(null)
+          setInstagramLocalLoadError(true)
+        })
+      return () => {
+        active = false
+      }
+    }
+  )
+  const [obsidianConnections, setObsidianConnections] = createSignal<
+    ObsidianConnection[]
+  >([])
+  const [obsidianLoading, setObsidianLoading] = createSignal(false)
+  const [obsidianLoadError, setObsidianLoadError] = createSignal(false)
+  let obsidianFetchGeneration = 0
+  const refreshObsidianConnections = async () => {
+    const gen = ++obsidianFetchGeneration
+    if (!obsidianEnabled()) {
+      setObsidianConnections([])
+      setObsidianLoadError(false)
+      return
+    }
+    setObsidianLoading(true)
+    try {
+      const res = await listObsidianConnections()
+      if (gen !== obsidianFetchGeneration || !obsidianEnabled()) return
+      if (res.ok) {
+        setObsidianConnections(res.ok)
+        setObsidianLoadError(false)
+      } else {
+        setObsidianLoadError(true)
+      }
+    } catch {
+      if (gen === obsidianFetchGeneration && obsidianEnabled()) {
+        setObsidianLoadError(true)
+      }
+    } finally {
+      if (gen === obsidianFetchGeneration) setObsidianLoading(false)
+    }
+  }
+  createEffect(obsidianEnabled, (enabled) => {
+    if (enabled) void refreshObsidianConnections()
+    else {
+      obsidianFetchGeneration++
+      setObsidianConnections([])
+      setObsidianLoadError(false)
+      setObsidianLoading(false)
+    }
+  })
   const workspaceStatus = (): SettingsAppStatus => {
     if (workspace.summary().needsAttention) return "attention"
-    return workspaceConnectedCount() > 0 ? "connected" : "available"
+    return isGoogleWorkspaceConnected(workspace.summary())
+      ? "connected"
+      : "available"
   }
-  const workspaceSummary = (): string => {
-    if (workspace.isError())
-      return t(msg("Ditto couldn't check these connections. Open to retry."))
-    if (workspace.summary().needsAttention)
-      return t(msg("One or more Google services need their access reviewed."))
-    const connected = workspaceConnectedCount()
-    if (connected === 0)
-      return t(msg("Gmail, Calendar, Drive, Docs, Sheets and more."))
-    const total = workspace.summary().apps.length
-    const account = workspace.summary().accounts[0]
-    const connectedPart = t(msg("{{connected}} of {{total}} services"), {
-      connected,
-      total,
+  const workspaceSummary = (): string =>
+    describeGoogleWorkspace(workspace.summary(), t, {
+      isError: workspace.isError(),
     })
-    return account ? `${connectedPart} · ${account}` : connectedPart
-  }
   const disconnectAllGoogleAccounts = useDisconnectAllGoogleAccounts()
   const { showConfirmationDialog } = useConfirmationDialog()
   // After a Google app connects through the catalog, offer to retire the
   // legacy Workspace connection so the two do not expose duplicate tools.
   const recommendLegacyGoogleDisconnect = () => {
-    const accounts = googleAccounts()
+    const accounts = googleAccounts().filter((a) => !a.youtubeAnalytics)
     if (accounts.length === 0) return
 
     showConfirmationDialog({
@@ -346,7 +506,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
           ? msg("Disconnect your old Google Workspace connection?")
           : msg("Disconnect your old Google Workspace connections?")
       ),
-      content: (
+      content: () => (
         <div class="space-y-2 text-sm text-muted-foreground">
           <p>
             <T>
@@ -408,25 +568,104 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
     return `${accountPart} · ${servicePart}`
   }
 
-  const [directoryView, setDirectoryView] =
-    createSignal<ConnectionDirectoryView>("connected")
+  // A branded connector's manager is keyed by its catalog slug, `mcp-<id>`,
+  // which no chat app or reserved id can collide with.
+  const officialMcp = useOfficialMcpApps({
+    onManage: (app) => setOpenAppId(brandedAppId(app.id)),
+  })
+  const openBrandedApp = createMemo(() =>
+    officialMcp.catalog().find((app) => brandedAppId(app.id) === openAppId())
+  )
+  // Another page asked for a connector's manager (an MCP reconnect link, a
+  // partner's URL added by hand): open it once the catalog is in, and start
+  // the sign-in the person already clicked for in the window it opened.
+  // A failed load keeps the request for the retry, and a list still
+  // refreshing (a server just added) keeps it until the server can be there.
+  createEffect(
+    () => {
+      const request = pendingConnectorManager()
+      if (!request || officialMcp.isPending() || officialMcp.isError())
+        return undefined
+      const app = officialMcp
+        .catalog()
+        .find((each) => each.id === request.connectorId)
+      const server = app
+        ? officialMcp
+            .serversFor(app)
+            .find((each) => each.id === request.serverId)
+        : undefined
+      if (app && request.serverId && !server && officialMcp.refreshing())
+        return undefined
+      return { request, app, server }
+    },
+    (ready) => {
+      if (!ready) return
+      const { request, app, server } = ready
+      clearConnectorManagerRequest()
+      if (!app) {
+        request.popup?.close()
+        return
+      }
+      setOpenAppId(brandedAppId(app.id))
+      if (request.popup !== undefined) {
+        if (server)
+          void officialMcp.connect(app, { server, popup: request.popup })
+        else request.popup?.close()
+        return
+      }
+      if (!server) return
+      requestAnimationFrame(() =>
+        document
+          .getElementById(brandedConnectionId(server.id))
+          ?.querySelector<HTMLButtonElement>(
+            "button[data-branded-sign-in]:not([disabled])"
+          )
+          ?.focus()
+      )
+    }
+  )
   const nativeApps = createMemo<NativeCatalogApp[]>(() => {
-    const apps: NativeCatalogApp[] = chatAppsEnabled()
-      ? chat.apps().map((app) => ({
-          slug: app.id,
-          name: app.name,
-          description: chatAppSummary(app, t),
-          categories: ["Communication"],
-          logoKey: app.logoKey,
-          connected: app.connected,
-          status: chatAppStatus(app),
-          onManage: () => setOpenAppId(app.id),
-        }))
-      : []
+    const apps: NativeCatalogApp[] = chat.apps().map((app) => ({
+      slug: app.id,
+      name: app.name,
+      description: chatAppSummary(app, t),
+      categories: ["Communication"],
+      logoKey: app.logoKey,
+      connected: app.connected,
+      status: chatAppStatus(app),
+      onManage: () => {
+        if (
+          app.id === "googlemessages" &&
+          (!app.connected || app.connection?.desktopOnly) &&
+          typeof window !== "undefined" &&
+          window.dittoDesktop?.channels
+        ) {
+          setAppDetailRouteState(null)
+          setSidebarDrill({ kind: "app", provider: "googlemessages" })
+          showChat()
+          requestNewChat()
+          setLocalSelection({ service: "googlemessages" })
+          return
+        }
+        setOpenAppId(app.id)
+      },
+    }))
     // Unknown initial status is not evidence of a disconnected account.
+    apps.push({
+      slug: BITTENSOR_DISCORD_APP_ID,
+      recommendationSlugs: ["bittensor-discord", "bittensor"],
+      name: "Bittensor Subnet Discord",
+      description: bittensorDiscordSummary(),
+      categories: ["Communication", "Developer tools"],
+      icon: <AppRowIcon icon={<Radio class="h-4 w-4 text-cyan-500" />} />,
+      connected: bittensorDiscordActiveCount() > 0,
+      status: bittensorDiscordStatus(),
+      onManage: () => setOpenAppId(BITTENSOR_DISCORD_APP_ID),
+    })
     if (githubStatusData() !== undefined)
       apps.push({
         slug: GITHUB_APP_ID,
+        recommendationSlugs: ["github"],
         name: "GitHub",
         description: githubSummary(),
         categories: ["Developer tools"],
@@ -438,19 +677,38 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
     if (!workspace.isPending())
       apps.push({
         slug: GOOGLE_WORKSPACE_APP_ID,
+        recommendationSlugs: workspace.summary().connectedSlugs,
         name: t(msg("Google Workspace")),
         description: workspaceSummary(),
         categories: ["Productivity", "Communication"],
         icon: <AppRowIcon icon={<GoogleWorkspaceGlyph />} />,
-        connected: workspaceConnectedCount() > 0,
+        connected: isGoogleWorkspaceConnected(workspace.summary()),
         status: workspaceStatus(),
         attentionCountedInCatalog: true,
         onManage: () => setOpenAppId(GOOGLE_WORKSPACE_APP_ID),
+      })
+    if (googleStatusData()?.youtubeAvailable || youtubeAccounts().length > 0)
+      apps.push({
+        slug: "youtube-analytics",
+        name: "YouTube Analytics",
+        description: t(
+          msg(
+            "Read YouTube reports and optionally upload, edit and schedule videos."
+          )
+        ),
+        categories: ["Social media"],
+        icon: <AppRowIcon icon={<YouTubeGlyph />} />,
+        connected: youtubeAccounts().length > 0,
+        status: youtubeStatus(),
+        onManage: () => setOpenAppId("youtube-analytics"),
       })
     // Keep legacy account management reachable while its status is unavailable.
     if (googleAccounts().length > 0 || googleStatus.isError)
       apps.push({
         slug: GOOGLE_APP_ID,
+        recommendationSlugs: GOOGLE_APPS.filter(
+          (app) => googleStatusData()?.[app.settingsKey] === true
+        ).map((app) => (app.id === "gmail" ? "gmail" : `google${app.id}`)),
         name: t(msg("Google Workspace (legacy)")),
         description: googleSummary(),
         categories: ["Productivity", "Communication"],
@@ -459,23 +717,286 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         status: googleStatus.isError ? "attention" : "connected",
         onManage: () => setOpenAppId(GOOGLE_APP_ID),
       })
+    if (obsidianEnabled()) {
+      const conns = obsidianConnections()
+      const hasError =
+        obsidianLoadError() ||
+        conns.some((c) => c.status === "error" || c.status === "needs_reauth")
+      apps.push({
+        slug: "obsidian",
+        name: "Obsidian",
+        description: obsidianLoadError()
+          ? t(msg("Could not check Obsidian cloud connections. Open to retry."))
+          : conns.length > 0
+            ? t(msg("{{count}} cloud vault(s) connected"), {
+                count: String(conns.length),
+              })
+            : t(
+                msg(
+                  "Headless Sync cloud vaults and local Ditto Desktop Obsidian CLI."
+                )
+              ),
+        categories: ["Productivity"],
+        icon: <ObsidianGlyph />,
+        connected: conns.length > 0,
+        status: hasError
+          ? "attention"
+          : conns.length > 0
+            ? "connected"
+            : "available",
+        onManage: () => setOpenAppId("obsidian"),
+      })
+    }
+    if (plaidLocalEnabled() || plaidHasOrphanLocalData()) {
+      const plaid = plaidLocalStatus()
+      const loadFailed = plaidLocalLoadError()
+      const orphanTeardown = !plaidLocalEnabled() && plaidHasOrphanLocalData()
+      apps.push({
+        slug: PLAID_LOCAL_APP_ID,
+        name: "Plaid (Local)",
+        description: orphanTeardown
+          ? t(
+              msg(
+                "Local bank data is still stored on this device. Open to disconnect and delete."
+              )
+            )
+          : loadFailed
+            ? t(msg("Could not check local Plaid connection. Open to retry."))
+            : plaid?.connected
+              ? t(
+                  msg(
+                    "{{accounts}} account(s) · {{tx}} cached transaction(s) · Data stays on this device"
+                  ),
+                  {
+                    accounts: String(plaid.cachedAccountCount),
+                    tx: String(plaid.cachedTransactionCount),
+                  }
+                )
+              : t(
+                  msg(
+                    "Read-only bank accounts and transactions. Data stays on this device."
+                  )
+                ),
+        categories: ["Finance"],
+        icon: <AppRowIcon icon={<Lock class="h-4 w-4" />} />,
+        connected: Boolean(plaid?.connected) || orphanTeardown,
+        status:
+          orphanTeardown || loadFailed || plaid?.lastSyncErrorCode
+            ? "attention"
+            : plaid?.connected
+              ? "connected"
+              : "available",
+        onManage: () => setOpenAppId(PLAID_LOCAL_APP_ID),
+      })
+    }
+    if (xLocalAuthEnabled()) {
+      const xState = xLocalStatus()
+      const xPlaceholderId = xState?.account
+        ? xPlaceholderAccountId(xState.account.username)
+        : null
+      apps.push({
+        slug: X_LOCAL_APP_ID,
+        name: "X",
+        description:
+          xState?.connected && xState.account
+            ? xPlaceholderId !== null
+              ? t(msg("Connected locally as X account ID {{id}}"), {
+                  id: xPlaceholderId,
+                })
+              : t(msg("Connected locally as @{{username}}"), {
+                  username: xState.account.username,
+                })
+            : t(
+                msg(
+                  "Connect your X account locally in device Keychain (never stored on Ditto servers)."
+                )
+              ),
+        categories: ["Communication"],
+        icon: <AppRowIcon icon={<SiTwitter class="h-4 w-4" />} />,
+        connected: Boolean(xState?.connected),
+        status: xState?.connected ? "connected" : "available",
+        onManage: () => setOpenAppId(X_LOCAL_APP_ID),
+      })
+    }
+    if (instagramLocalAuthEnabled() || instagramHasOrphanScheduled()) {
+      const igState = instagramLocalStatus()
+      const loadFailed = instagramLocalLoadError()
+      const pausedScheduled =
+        !instagramSchedulerEnabled() && instagramHasOrphanScheduled()
+      apps.push({
+        slug: INSTAGRAM_LOCAL_APP_ID,
+        name: "Instagram",
+        description: pausedScheduled
+          ? t(
+              msg(
+                "Scheduled Instagram posts are paused while disabled. Open to view or cancel."
+              )
+            )
+          : loadFailed
+            ? t(
+                msg(
+                  "Could not check local Instagram connection. Open to retry."
+                )
+              )
+            : igState?.connected && igState.account
+              ? t(msg("Connected locally as @{{username}}"), {
+                  username: igState.account.username,
+                })
+              : t(
+                  msg(
+                    "Connect Instagram inside Ditto Desktop's local Chrome profile to post and schedule (credentials stay in browser)."
+                  )
+                ),
+        categories: ["Communication"],
+        icon: <AppRowIcon icon={<SiInstagram class="h-4 w-4" />} />,
+        connected: Boolean(igState?.connected),
+        status:
+          pausedScheduled || loadFailed
+            ? "attention"
+            : igState?.connected
+              ? "connected"
+              : "available",
+        onManage: () => setOpenAppId(INSTAGRAM_LOCAL_APP_ID),
+      })
+    }
+    apps.push(...officialMcp.apps())
     return apps
   })
 
+  // Hydrate native/chat/branded app dialogs from `/settings/apps/:appId`
+  // (or `/apps/:appId`) when FLAG_APP_PAGE_URLS is enabled.
+  createEffect(
+    () => ({
+      enabled: appPageUrlsEnabled(),
+      route: appDetailRouteState(),
+      featuresPending: features.isPending,
+      chatApps: chat.apps(),
+      githubReady: githubStatusData() !== undefined || githubStatus.isError,
+      workspacePending: workspace.isPending(),
+      youtubeReady:
+        !!googleStatusData()?.youtubeAvailable ||
+        youtubeAccounts().length > 0 ||
+        googleStatus.isError,
+      googleReady: googleAccounts().length > 0 || googleStatus.isError,
+      googleSettled:
+        !googleStatus.isPending && googleStatusData() !== undefined,
+      obsidianOn: obsidianEnabled(),
+      plaidAvailable: plaidLocalEnabled() || plaidHasOrphanLocalData(),
+      plaidSettled: plaidLocalEnabled() || plaidOrphanChecked(),
+      branded: officialMcp.catalog(),
+    }),
+    ({
+      enabled,
+      route,
+      featuresPending,
+      chatApps,
+      githubReady,
+      workspacePending,
+      googleReady,
+      youtubeReady,
+      googleSettled,
+      obsidianOn,
+      plaidAvailable,
+      plaidSettled,
+      branded,
+    }) => {
+      if (!enabled) {
+        syncedRouteWhileEnabled = false
+        return
+      }
+      if (!route) {
+        if (syncedRouteWhileEnabled) {
+          setOpenAppIdRaw(null)
+        }
+        return
+      }
+      syncedRouteWhileEnabled = true
+      const slug = route.appId.trim().toLowerCase()
+      if (!slug) {
+        setOpenAppIdRaw(null)
+        return
+      }
+      const builtIn = internalNativeAppIdFromSlug(slug)
+      if (builtIn === GITHUB_APP_ID) {
+        if (githubReady) setOpenAppIdRaw(GITHUB_APP_ID)
+        return
+      }
+      if (builtIn === BITTENSOR_DISCORD_APP_ID) {
+        setOpenAppIdRaw(BITTENSOR_DISCORD_APP_ID)
+        return
+      }
+      if (builtIn === GOOGLE_WORKSPACE_APP_ID) {
+        if (!workspacePending) setOpenAppIdRaw(GOOGLE_WORKSPACE_APP_ID)
+        return
+      }
+      if (builtIn === "youtube-analytics") {
+        if (youtubeReady) setOpenAppIdRaw(builtIn)
+        else if (googleSettled) {
+          setOpenAppIdRaw(null)
+          setAppDetailRouteState(null)
+        }
+        return
+      }
+      if (builtIn === GOOGLE_APP_ID) {
+        if (googleReady) {
+          setOpenAppIdRaw(GOOGLE_APP_ID)
+        } else if (googleSettled) {
+          setOpenAppIdRaw(null)
+          setAppDetailRouteState(null)
+        }
+        return
+      }
+      if (builtIn === "obsidian") {
+        if (obsidianOn) {
+          setOpenAppIdRaw("obsidian")
+        } else if (!featuresPending) {
+          setOpenAppIdRaw(null)
+          setAppDetailRouteState(null)
+        }
+        return
+      }
+      if (builtIn === PLAID_LOCAL_APP_ID) {
+        if (plaidAvailable) {
+          setOpenAppIdRaw(PLAID_LOCAL_APP_ID)
+        } else if (!featuresPending && plaidSettled) {
+          setOpenAppIdRaw(null)
+          setAppDetailRouteState(null)
+        }
+        return
+      }
+      const matchedChat = chatApps.find((app) => app.id.toLowerCase() === slug)
+      if (matchedChat) {
+        setOpenAppIdRaw(matchedChat.id)
+        return
+      }
+      const matchedBranded = branded.find(
+        (app) =>
+          brandedAppId(app.id).toLowerCase() === slug ||
+          app.id.toLowerCase() === slug
+      )
+      if (matchedBranded) {
+        setOpenAppIdRaw(brandedAppId(matchedBranded.id))
+        return
+      }
+      setOpenAppIdRaw(null)
+    }
+  )
+
   return (
-    <V2SettingsPage class="settings-apps-content">
-      <V2SettingsIntro
+    <SettingsPage class="settings-apps-content">
+      <SettingsIntro
         headingLevel={1}
-        title={props.showTitle === false ? undefined : <T>Apps & services</T>}
-        class="v2-directory-intro"
+        title={props.showTitle === false ? undefined : <T>Connectors</T>}
+        class="directory-intro"
       />
 
       <Show
         when={
-          (chatAppsEnabled() && chat.error()) ||
+          chat.error() ||
           githubStatus.isError ||
           googleStatus.isError ||
-          workspace.isError()
+          workspace.isError() ||
+          officialMcp.isError()
         }
       >
         <div
@@ -493,10 +1014,11 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
             variant="outline"
             class="min-h-11"
             onClick={() => {
-              if (chatAppsEnabled()) chat.retryLists()
-              void githubStatus.refetch()
-              void googleStatus.refetch()
-              workspace.refetch()
+              if (chat.error()) chat.retryLists()
+              if (githubStatus.isError) void githubStatus.refetch()
+              if (googleStatus.isError) void googleStatus.refetch()
+              if (workspace.isError()) workspace.refetch()
+              if (officialMcp.isError()) officialMcp.retry()
             }}
           >
             <T>Try again</T>
@@ -510,27 +1032,49 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         onManageChatApp={setOpenAppId}
         openNativeAppId={openAppId() ?? undefined}
         onCloseNativeApp={() => setOpenAppId(null)}
+        routeAppId={
+          appPageUrlsEnabled()
+            ? (appDetailRouteState()?.appId ?? undefined)
+            : undefined
+        }
+        onOpenRouteApp={
+          appPageUrlsEnabled()
+            ? (appId) =>
+                setAppDetailRouteState({
+                  appId: canonicalAppDetailSlug(appId),
+                  connectionId: null,
+                })
+            : undefined
+        }
+        onCloseRouteApp={
+          appPageUrlsEnabled() ? () => setAppDetailRouteState(null) : undefined
+        }
+        onInvalidRouteApp={
+          appPageUrlsEnabled() ? () => setAppDetailRouteState(null) : undefined
+        }
         onRetryNative={() => {
           void features.refetch()
-          if (chatAppsEnabled()) chat.retryLists()
+          chat.retryLists()
           void githubStatus.refetch()
           void googleStatus.refetch()
           workspace.refetch()
+          officialMcp.retry()
         }}
         nativePending={
           features.isPending ||
-          (chatAppsEnabled() && chat.loading()) ||
+          officialMcp.isPending() ||
+          chat.loading() ||
           (githubStatus.isPending && githubStatusData() === undefined) ||
           (googleStatus.isPending && googleStatusData() === undefined) ||
           workspace.isPending()
         }
         nativeError={
-          (chatAppsEnabled() && !!chat.error()) ||
+          !!chat.error() ||
           githubStatus.isError ||
           googleStatus.isError ||
-          workspace.isError()
+          workspace.isError() ||
+          officialMcp.isError()
         }
-        onDirectoryViewChange={setDirectoryView}
         onComposioGoogleConnected={
           googleAccounts().length > 0
             ? recommendLegacyGoogleDisconnect
@@ -538,24 +1082,18 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         }
       />
 
-      <Show when={directoryView() === "browse"}>
-        <V2SettingsGroup
-          title={<T>Ditto apps</T>}
-          description={
-            <T>Apps built on Ditto, and what they may read from your memory.</T>
-          }
-          bodyClass="space-y-6 p-4"
-        >
-          <MyInvites />
-          <DiscoverApps />
-          <AppSpendingGrants />
-          <AppDataSharing />
-          <CrossAppInterop />
-        </V2SettingsGroup>
+      <Show when={officialMcp.skillsReview()}>
+        {(app) => (
+          <PluginBundleDialog
+            app={{ slug: app().id, name: app().name }}
+            onClose={officialMcp.closeSkillsReview}
+          />
+        )}
       </Show>
 
       <ChatAppDialog
         app={openChatApp()}
+        section={openSection()}
         paidPlanRequired={chat.requiresPaidPlan?.()}
         billingChecking={
           chat.billingReady?.() === false && !chat.billingError?.()
@@ -564,15 +1102,69 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         onRetryBilling={() => void chat.retryBilling?.()}
         onRefresh={chat.refreshConnections}
         onOpenChange={(open) => {
-          if (!open) setOpenAppId(null)
+          if (!open) {
+            setOpenAppId(null)
+            setOpenSection(undefined)
+          }
         }}
         onConnect={async (provider, creds, signal) => {
           const step = await chat.handleConnect(provider, creds, signal)
-          if (step.kind === "done" && !signal?.aborted) setOpenAppId(null)
+          if (step.kind === "done" && !signal?.aborted) {
+            setOpenAppId(null)
+            setOpenSection(undefined)
+          }
           return step
         }}
         onDisconnect={chat.handleDisconnect}
       />
+
+      <BrandedConnectorDialog
+        app={openBrandedApp()}
+        servers={
+          openBrandedApp() ? officialMcp.serversFor(openBrandedApp()!) : []
+        }
+        status={
+          openBrandedApp() ? officialMcp.status(openBrandedApp()!) : "available"
+        }
+        busy={openBrandedApp() ? officialMcp.busy(openBrandedApp()!) : false}
+        keyEntry={
+          openBrandedApp() ? officialMcp.keyEntry(openBrandedApp()!) : undefined
+        }
+        onSubmitKey={async (key) => {
+          const app = openBrandedApp()
+          return app ? officialMcp.submitKey(app, key) : false
+        }}
+        onCancelKey={officialMcp.closeKeyEntry}
+        onOpenChange={(open) => {
+          if (!open) {
+            officialMcp.closeKeyEntry()
+            setOpenAppId(null)
+          }
+        }}
+        onConnect={(server) => {
+          const app = openBrandedApp()
+          if (app) void officialMcp.connect(app, { server })
+        }}
+        onSetEnabled={(server, enabled) => {
+          const app = openBrandedApp()
+          if (app) void officialMcp.setEnabled(app, server, enabled)
+        }}
+        onDisconnect={(server) => {
+          const app = openBrandedApp()
+          if (app) void officialMcp.disconnect(app, server)
+        }}
+      />
+
+      <Show when={openAppId() === BITTENSOR_DISCORD_APP_ID}>
+        <Loading fallback={null}>
+          <LazyBittensorDiscordDialog
+            open={openAppId() === BITTENSOR_DISCORD_APP_ID}
+            onOpenChange={(open) => {
+              if (!open) setOpenAppId(null)
+            }}
+          />
+        </Loading>
+      </Show>
 
       <SettingsAppDialog
         open={openAppId() === GITHUB_APP_ID}
@@ -613,6 +1205,217 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         }
       />
 
+      <Show when={obsidianEnabled()}>
+        <ObsidianAppDialog
+          open={openAppId() === "obsidian"}
+          onOpenChange={(open) => {
+            if (!open) setOpenAppId(null)
+          }}
+          connections={obsidianConnections()}
+          loading={obsidianLoading()}
+          onRefresh={refreshObsidianConnections}
+        />
+      </Show>
+
+      <Show when={plaidLocalEnabled() || plaidHasOrphanLocalData()}>
+        <SettingsAppDialog
+          open={openAppId() === PLAID_LOCAL_APP_ID}
+          onOpenChange={(open) => {
+            if (!open) setOpenAppId(null)
+          }}
+          icon={<AppRowIcon icon={<Lock class="h-4 w-4" />} />}
+          name="Plaid (Local)"
+          description={
+            <T>
+              Read-only bank accounts and transactions stored strictly on this
+              device.
+            </T>
+          }
+          status={
+            plaidHasOrphanLocalData() ||
+            plaidLocalLoadError() ||
+            plaidLocalStatus()?.lastSyncErrorCode
+              ? "attention"
+              : plaidLocalStatus()?.connected
+                ? "connected"
+                : "available"
+          }
+        >
+          <PlaidLocalPanel
+            onStatusChange={(next) => {
+              setPlaidLocalStatus(next)
+              if (next === null && !plaidLocalEnabled()) {
+                const gen = ++plaidFetchGeneration
+                void plaidLocalClient.hasLocalData().then((hasData) => {
+                  if (gen !== plaidFetchGeneration || plaidLocalEnabled())
+                    return
+                  setPlaidHasOrphanLocalData(hasData)
+                })
+              }
+            }}
+            onLoadErrorChange={setPlaidLocalLoadError}
+          />
+        </SettingsAppDialog>
+      </Show>
+
+      <Show when={xLocalAuthEnabled()}>
+        <SettingsAppDialog
+          open={openAppId() === X_LOCAL_APP_ID}
+          onOpenChange={(open) => {
+            if (!open) setOpenAppId(null)
+          }}
+          icon={<AppRowIcon icon={<SiTwitter class="h-4 w-4" />} />}
+          name="X"
+          description={
+            <T>
+              Sign in directly to x.com inside an isolated local browser window.
+              Session cookies stay in your device Keychain and never reach Ditto
+              servers.
+            </T>
+          }
+          status={xLocalStatus()?.connected ? "connected" : "available"}
+        >
+          <SettingsAppSection
+            title={<T>Device-only X connection</T>}
+            description={
+              <T>
+                All posting, media upload, and DM actions run locally from this
+                computer. Approval cards are on by default and can be configured
+                for autonomous agent accounts below.
+              </T>
+            }
+          >
+            <XLocalAuthPanel onStatusChange={setXLocalStatus} />
+          </SettingsAppSection>
+        </SettingsAppDialog>
+      </Show>
+
+      <Show when={instagramLocalAuthEnabled() || instagramHasOrphanScheduled()}>
+        <SettingsAppDialog
+          open={openAppId() === INSTAGRAM_LOCAL_APP_ID}
+          onOpenChange={(open) => {
+            if (!open) setOpenAppId(null)
+          }}
+          icon={<AppRowIcon icon={<SiInstagram class="h-4 w-4" />} />}
+          name="Instagram"
+          description={
+            <T>
+              Sign in to instagram.com inside Ditto Desktop&apos;s dedicated
+              local Chrome profile. Credentials and cookies never leave the
+              local profile.
+            </T>
+          }
+          status={
+            instagramLocalLoadError() ||
+            (!instagramSchedulerEnabled() && instagramHasOrphanScheduled())
+              ? "attention"
+              : instagramLocalStatus()?.connected
+                ? "connected"
+                : "available"
+          }
+        >
+          <SettingsAppSection
+            title={<T>Local Chrome Instagram session</T>}
+            description={
+              <T>
+                Create single-image or carousel posts and schedule them from
+                chat. Approval cards are on by default and can be configured
+                below.
+              </T>
+            }
+          >
+            <InstagramLocalAuthPanel
+              onStatusChange={(next) => {
+                setInstagramLocalStatus(next)
+                if (next !== null) setInstagramLocalLoadError(false)
+              }}
+              onScheduledPostsChange={(posts) => {
+                if (!instagramSchedulerEnabled()) {
+                  const hasActive = posts.some(
+                    (p) =>
+                      p.status === "scheduled" ||
+                      p.status === "publishing" ||
+                      p.status === "uncertain" ||
+                      p.status === "missed" ||
+                      p.status === "failed"
+                  )
+                  setInstagramHasOrphanScheduled(hasActive)
+                }
+              }}
+            />
+          </SettingsAppSection>
+        </SettingsAppDialog>
+      </Show>
+
+      <SettingsAppDialog
+        open={openAppId() === "youtube-analytics"}
+        onOpenChange={(open) => {
+          if (!open) setOpenAppId(null)
+        }}
+        icon={<AppRowIcon icon={<YouTubeGlyph />} />}
+        name="YouTube Analytics"
+        description={
+          <T>
+            Connect for read-only channel reports or add publishing access.
+            Uploads start private. Ditto asks for approval before each change.
+          </T>
+        }
+        status={youtubeStatus()}
+      >
+        <Show when={googleStatus.isError}>
+          <p role="alert">
+            <T>Couldn’t check your YouTube connection.</T>
+          </p>
+          <Button variant="outline" onClick={() => void googleStatus.refetch()}>
+            <T>Try again</T>
+          </Button>
+        </Show>
+        <For each={youtubeAccounts()} keyed={(account) => account.id}>
+          {(account) => (
+            <p>
+              <span>{account().email}</span> ·{" "}
+              {account().youtubePublishing ? (
+                <T>Analytics and publishing</T>
+              ) : (
+                <T>Read only</T>
+              )}
+            </p>
+          )}
+        </For>
+        <Show when={googleStatusData()?.youtubeAvailable}>
+          <Button
+            disabled={youtube.isConnecting() || publishYouTube.isConnecting()}
+            onClick={() => void youtube.connect()}
+          >
+            <T>Connect analytics</T>
+          </Button>
+          <p>
+            <T>
+              Google’s publishing permission includes deleting videos. Ditto
+              offers uploads, captions, thumbnails, edits and release controls
+              only.
+            </T>
+          </p>
+          <Button
+            variant="outline"
+            disabled={youtube.isConnecting() || publishYouTube.isConnecting()}
+            onClick={() => void publishYouTube.connect()}
+          >
+            <T>Connect analytics and publishing</T>
+          </Button>
+        </Show>
+        <Show when={youtubeAccounts().length > 0}>
+          <p>
+            <T>
+              Disconnecting a Google account also disconnects its other Google
+              services in Ditto.
+            </T>
+          </p>
+          <Button variant="outline" onClick={() => setOpenAppId(GOOGLE_APP_ID)}>
+            <T>Manage Google accounts</T>
+          </Button>
+        </Show>
+      </SettingsAppDialog>
       <SettingsAppDialog
         open={openAppId() === GOOGLE_APP_ID}
         onOpenChange={(open) => {
@@ -636,15 +1439,27 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
       >
         <GoogleWorkspacePanel />
       </SettingsAppDialog>
-    </V2SettingsPage>
+    </SettingsPage>
   )
 }
 
 // Reserved dialog ids for the two first-party integrations. Chat apps key off
 // their provider id, and the connector catalog never advertises these.
 const GITHUB_APP_ID = "__github"
+const BITTENSOR_DISCORD_APP_ID = "__bittensor_discord"
+const YouTubeGlyph: Component = () => (
+  <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+    <rect x="1" y="4" width="22" height="16" rx="5" fill="#f03" />
+    <path d="M10 8.5v7l6-3.5z" fill="white" />
+  </svg>
+)
+
 const GOOGLE_APP_ID = "__google"
 const GOOGLE_WORKSPACE_APP_ID = "__google_workspace"
+const PLAID_LOCAL_APP_ID = "__plaid_local"
+const X_LOCAL_APP_ID = "__x_local"
+const INSTAGRAM_LOCAL_APP_ID = "__instagram_local"
+const brandedAppId = (connectorId: string) => `mcp-${connectorId}`
 
 /** Frames a lucide/brand glyph the way ConnectorLogo frames a chat app logo. */
 const AppRowIcon: Component<{ icon: JSX.Element }> = (props) => (
@@ -729,10 +1544,12 @@ export const GitHubPanel: Component = () => {
   const statusData = useRetainedQueryData(status)
   const reposData = useRetainedQueryData(repos)
   const [retainedRepos, setRetainedRepos] = createStore<GitHubRepo[]>([])
-  createEffect(() => {
-    const next = reposData()
-    setRetainedRepos(reconcile(next ?? [], { key: "id" }))
-  })
+  createEffect(
+    () => deep(reposData() ?? []),
+    (next) => {
+      setRetainedRepos(reconcile(next ?? [], (item) => item.id))
+    }
+  )
   const [search, setSearch] = createSignal("")
   const [langFilter, setLangFilter] = createSignal<string | null>(null)
   const [sortBy, setSortBy] = createSignal<"name" | "updated">("updated")
@@ -1259,9 +2076,14 @@ const SlackInstallRow: Component<{
   // accumulate into a draft and resync from server truth when the persisted
   // settings change (each mutation refetch reflects our just-saved value).
   const [draft, setDraft] = createSignal<SlackInstallSettings>(
-    props.install.settings ?? {}
+    snapshot(props.install.settings ?? {})
   )
-  createEffect(() => setDraft(props.install.settings ?? {}))
+  createEffect(
+    () => deep(props.install.settings ?? {}),
+    (settings) => {
+      setDraft(settings)
+    }
+  )
 
   const commitSettings = (patch: Partial<SlackInstallSettings>) => {
     const next = { ...draft(), ...patch }
@@ -1287,7 +2109,7 @@ const SlackInstallRow: Component<{
   const writableGraphs = createMemo(() =>
     graphs.isPending
       ? []
-      : (graphs.data?.knowledgeGraphs ?? []).filter(
+      : (queryData(graphs)?.knowledgeGraphs ?? []).filter(
           (g) => g.canWrite && !g.isMain
         )
   )
@@ -1306,7 +2128,7 @@ const SlackInstallRow: Component<{
   const readableGraphs = createMemo(() =>
     graphs.isPending
       ? []
-      : (graphs.data?.knowledgeGraphs ?? []).filter(
+      : (queryData(graphs)?.knowledgeGraphs ?? []).filter(
           (g) => g.canRead !== false && !g.isMain
         )
   )
@@ -1500,11 +2322,12 @@ const SlackInstallRow: Component<{
           </div>
           <ToolAccessMatrix
             catalog={
-              toolCatalog.isPending ? [] : (toolCatalog.data?.tools ?? [])
+              toolCatalog.isPending ? [] : (queryData(toolCatalog)?.tools ?? [])
             }
             loading={toolCatalog.isPending}
             error={toolCatalog.isError}
             allByDefault
+            priorityToolkits={["slack"]}
             allowed={csv(allowedTools())}
             autoApprove={csv(autoApproveTools())}
             onAllowedChange={(v) =>
@@ -1913,33 +2736,53 @@ const SlackMCPGuide: Component = () => {
 export const DiscordBotPanel: Component<{
   paidPlanRequired?: boolean
   billingChecking?: boolean
+  /** Open at "Use my own bot" (an in-chat setup card asked for it). */
+  ownBot?: boolean
 }> = (props) => {
   const t = useT()
   const status = useDiscordStatus()
   const { connect, disconnect, isConnecting } = useDiscordOAuth()
   const { showConfirmationDialog } = useConfirmationDialog()
+  const [showOwnBot, setShowOwnBot] = createSignal(!!props.ownBot)
+  createEffect(
+    () => props.ownBot,
+    (requested) => {
+      if (requested) setShowOwnBot(true)
+    }
+  )
 
   const handleConnect = () => {
     if (!props.paidPlanRequired && !props.billingChecking) connect()
   }
 
-  const installs = createMemo(() =>
-    status.isLoading || status.isPending ? [] : (status.data?.installs ?? [])
-  )
+  const installs = createMemo(() => queryData(status)?.installs ?? [])
+
+  const installName = (install: DiscordInstall) => {
+    const server = install.teamName || install.teamId
+    return install.botIdentity === "byob"
+      ? `${server} · ${install.botApplicationId || t(msg("Your bot"))}`
+      : server
+  }
 
   const handleDisconnect = (install: DiscordInstall) => {
     showConfirmationDialog({
-      title: t(msg("Remove Discord server")),
+      title: t(
+        install.botIdentity === "byob"
+          ? msg("Disconnect Discord bot")
+          : msg("Remove Discord server")
+      ),
       content: t(
-        msg(
-          "Remove {{name}}? The Ditto bot will leave this server and stop responding to /ditto."
-        ),
-        { name: install.teamName || install.teamId }
+        install.botIdentity === "byob"
+          ? msg("Disconnect {{name}} from Ditto? Your bot stays in the server.")
+          : msg(
+              "Remove {{name}}? The Ditto bot will leave this server and stop responding to /ditto."
+            ),
+        { name: installName(install) }
       ),
       confirmLabel: t(msg("Remove")),
       cancelLabel: t(msg("Cancel")),
       onConfirm: () => {
-        track("apps", { action: "disconnect_discord", teamId: install.teamId })
+        track("apps", { action: "disconnect_discord" })
         disconnect(install.id)
       },
       variant: "destructive",
@@ -1955,7 +2798,7 @@ export const DiscordBotPanel: Component<{
       </p>
 
       <Show
-        when={!status.isLoading && !status.isPending}
+        when={!status.isPending}
         fallback={
           <div class="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 class="h-4 w-4 animate-spin" />
@@ -1964,10 +2807,10 @@ export const DiscordBotPanel: Component<{
         }
       >
         <Show
-          when={status.data?.connected && installs().length > 0}
+          when={queryData(status)?.connected && installs().length > 0}
           fallback={
             <Show
-              when={!(status.isError && !status.data)}
+              when={!(status.isError && !queryData(status))}
               fallback={
                 <div class="space-y-2" role="alert">
                   <p class="text-sm text-destructive">
@@ -2014,14 +2857,32 @@ export const DiscordBotPanel: Component<{
                       <span class="truncate">
                         {install.teamName || install.teamId}
                       </span>
+                      <Show when={install.botIdentity === "byob"}>
+                        <span class="text-muted-foreground">
+                          <T>Your bot</T>
+                          <Show when={install.botApplicationId}>
+                            {(id) => (
+                              <span class="ml-1 font-mono text-xs">{id()}</span>
+                            )}
+                          </Show>
+                          {/* The command it answers to (DITTO-3532); older
+                              backends omit it, and then it is /ditto. */}
+                          <code
+                            class="ml-1 font-mono text-xs"
+                            data-testid="discord-install-command"
+                          >
+                            /{install.commandName || "ditto"}
+                          </code>
+                        </span>
+                      </Show>
                     </div>
                     <Button
                       variant="ghost"
                       size="sm"
-                      class="h-7 w-7 p-0 text-muted-foreground hover:text-destructive flex-shrink-0"
+                      class="min-h-11 min-w-11 p-0 text-muted-foreground hover:text-destructive flex-shrink-0"
                       onClick={() => handleDisconnect(install)}
                       aria-label={t(msg("Remove {{name}}"), {
-                        name: install.teamName || install.teamId,
+                        name: installName(install),
                       })}
                     >
                       <Trash2 class="h-3.5 w-3.5" />
@@ -2053,6 +2914,27 @@ export const DiscordBotPanel: Component<{
           </div>
         </Show>
       </Show>
+      <Button
+        variant="ghost"
+        class="min-h-11 gap-2"
+        aria-expanded={showOwnBot() ? "true" : "false"}
+        onClick={() => setShowOwnBot(!showOwnBot())}
+      >
+        <T>Use my own bot</T>
+        <ChevronDown
+          class={
+            showOwnBot()
+              ? "h-4 w-4 rotate-180 transition-transform"
+              : "h-4 w-4 transition-transform"
+          }
+          aria-hidden="true"
+        />
+      </Button>
+      <Show when={showOwnBot()}>
+        <DiscordBYOBPanel
+          disabled={props.paidPlanRequired || props.billingChecking}
+        />
+      </Show>
     </div>
   )
 }
@@ -2078,9 +2960,7 @@ export const SlackBotPanel: Component<{
     if (!props.paidPlanRequired && !props.billingChecking) connect()
   }
 
-  const installs = createMemo(() =>
-    status.isLoading || status.isPending ? [] : (status.data?.installs ?? [])
-  )
+  const installs = createMemo(() => queryData(status)?.installs ?? [])
 
   const handleDisconnect = (install: SlackInstall) => {
     showConfirmationDialog({
@@ -2094,7 +2974,7 @@ export const SlackBotPanel: Component<{
       confirmLabel: t(msg("Remove")),
       cancelLabel: t(msg("Cancel")),
       onConfirm: () => {
-        track("apps", { action: "disconnect_slack", teamId: install.teamId })
+        track("apps", { action: "disconnect_slack" })
         disconnect(install.id)
       },
       variant: "destructive",
@@ -2105,7 +2985,7 @@ export const SlackBotPanel: Component<{
     <div class="space-y-4">
       {/* No intro line: the dialog section above already says what this is. */}
       <Show
-        when={!status.isLoading && !status.isPending}
+        when={!status.isPending}
         fallback={
           <div class="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 class="h-4 w-4 animate-spin" />
@@ -2114,10 +2994,10 @@ export const SlackBotPanel: Component<{
         }
       >
         <Show
-          when={status.data?.connected && installs().length > 0}
+          when={queryData(status)?.connected && installs().length > 0}
           fallback={
             <Show
-              when={!(status.isError && !status.data)}
+              when={!(status.isError && !queryData(status))}
               fallback={
                 <div class="space-y-2" role="alert">
                   <p class="text-sm text-destructive">

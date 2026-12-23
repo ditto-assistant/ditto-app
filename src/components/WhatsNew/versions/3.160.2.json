@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A more reliable phone home",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Open the agent list after returning to the app",
+          "description": "The phone home now handles saved agent timestamps safely, so restored chat data no longer prevents the agent list from opening."
+        }
+      ]
+    }
+  ]
+}

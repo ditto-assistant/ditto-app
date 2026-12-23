@@ -1,6 +1,7 @@
-import { type JSX, mergeProps, splitProps } from "solid-js"
+import { merge, omit } from "solid-js"
 import { cn } from "@/lib/utils"
 import "./brand.css"
+import type { JSX } from "@solidjs/web"
 
 export type DittoSwipeStampSide = "left" | "right"
 
@@ -22,8 +23,9 @@ export interface DittoSwipeStampProps extends JSX.HTMLAttributes<HTMLSpanElement
  * are the only differentiators, so it never depends on color meaning.
  */
 const DittoSwipeStamp = (props: DittoSwipeStampProps) => {
-  const merged = mergeProps({ coach: false }, props)
-  const [local, rest] = splitProps(merged, ["side", "label", "coach", "class"])
+  const merged = merge({ coach: false }, props)
+  const local = merged
+  const rest = omit(merged, "side", "label", "coach", "class")
 
   return (
     <span

@@ -6,17 +6,16 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal, Suspense } from "solid-js"
+import { createSignal, Loading } from "solid-js"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { setTestFlags } from "@/test/featureFlags"
-import {
-  ChatAppConnectionsCard,
-  type ChatAppDiscoveryApp,
-} from "./ChatAppConnectionsCard"
+import { ChatAppConnectionsCard } from "./ChatAppConnectionsCard"
+import { type ChatAppDiscoveryApp } from "./chatAppConnectionsCardProtocol"
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   connect: vi.fn(),
+  reconnect: vi.fn(),
   complete: vi.fn(),
   open: vi.fn(),
   success: vi.fn(),
@@ -28,6 +27,12 @@ vi.mock(
   "@/hooks/useFeatures",
   async () => (await import("@/test/featureFlags")).featuresMock
 )
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({ activeThreadId: () => "romanee-thread" }),
+}))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => () => ({ ready: true, canWrite: true, kgID: "" }),
+}))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => mocks.user?.() }),
 }))
@@ -35,6 +40,7 @@ vi.mock("@/api/composio", async (original) => ({
   ...(await original<typeof import("@/api/composio")>()),
   listComposioApps: mocks.list,
   connectComposioApp: mocks.connect,
+  reconnectComposioConnection: mocks.reconnect,
   completeComposioConnection: mocks.complete,
 }))
 vi.mock("@/lib/composioConnectFlow", async (original) => ({
@@ -76,9 +82,10 @@ const catalogApp = (status: string) => ({
   maxConnections: 10,
 })
 beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
   localStorage.clear()
   vi.clearAllMocks()
-  setTestFlags({ chat_app_discovery: true })
+  setTestFlags({})
   const [uid, updateUid] = createSignal("tile-lifecycle-user")
   setUid = updateUid
   mocks.user = () => ({ uid: uid() })
@@ -113,7 +120,8 @@ beforeEach(() => {
 afterEach(async () => {
   cleanup()
   popup.closed = true
-  await new Promise((r) => setTimeout(r, 300))
+  await vi.advanceTimersByTimeAsync(300)
+  vi.useRealTimers()
   client.clear()
   localStorage.clear()
   setTestFlags({})
@@ -121,11 +129,11 @@ afterEach(async () => {
 function mount(two = false) {
   return render(() => (
     <QueryClientProvider client={client}>
-      <Suspense fallback={<div>Unexpected composer suspension</div>}>
+      <Loading fallback={<div>Unexpected composer suspension</div>}>
         <ChatAppConnectionsCard apps={[snapshot]} />
         {two && <ChatAppConnectionsCard apps={[snapshot]} />}
         <textarea aria-label="Draft" />
-      </Suspense>
+      </Loading>
     </QueryClientProvider>
   ))
 }
@@ -273,4 +281,172 @@ it("shares catalog reads and verifies an explicit resumed attempt once across du
   )
   expect(mocks.success).toHaveBeenCalledTimes(1)
   expect(mocks.list.mock.calls.length).toBeLessThanOrEqual(2)
+})
+
+it.each(["EXPIRED", "INITIATED", "INITIALIZING", "ACTIVE"])(
+  "reconnects the live owned account in one gesture and verifies only after its callback (%s)",
+  async (status) => {
+    serverStatus = "needs_attention"
+    mocks.list.mockImplementation(async () => ({
+      ok: {
+        apps: [
+          {
+            ...catalogApp(serverStatus),
+            connections: [
+              {
+                id: "ca-outlook-old",
+                status,
+                alias: "Work",
+                isDefault: true,
+              },
+            ],
+          },
+        ],
+        total: 1,
+        categories: [],
+      },
+    }))
+    mocks.reconnect.mockImplementation(async () => {
+      serverStatus = "connected"
+      return {
+        ok: {
+          redirectUrl: "https://login.microsoftonline.com/authorize",
+          connectedAccountId: "ca-outlook-old",
+        },
+      }
+    })
+    mocks.complete.mockImplementation(async () => {
+      serverStatus = "connected"
+      return {
+        ok: {
+          status: "active",
+          reused: false,
+          connectedAccountId: "ca-outlook-old",
+        },
+      }
+    })
+    mount()
+    const tile = await screen.findByRole("button", {
+      name: "Reconnect Airtable",
+    })
+    tile.focus()
+    fireEvent.click(tile)
+    fireEvent.click(tile)
+    await waitFor(() =>
+      expect(popup.location.href).toBe(
+        "https://login.microsoftonline.com/authorize"
+      )
+    )
+    expect(mocks.reconnect).toHaveBeenCalledExactlyOnceWith(
+      "tile-lifecycle-user",
+      "airtable",
+      "ca-outlook-old"
+    )
+    expect(mocks.connect).not.toHaveBeenCalled()
+    expect(mocks.complete).not.toHaveBeenCalled()
+    expect(mocks.success).not.toHaveBeenCalled()
+    await screen.findByRole("group", { name: "Airtable: Connecting" })
+    expect(
+      screen.queryByRole("group", { name: "Airtable, connected" })
+    ).toBeNull()
+    // Closure or COOP must recover a retry action without claiming success.
+    popup.closed = true
+    await screen.findByRole("button", { name: "Reconnect Airtable" })
+    expect(
+      screen.queryByRole("group", { name: "Airtable, connected" })
+    ).toBeNull()
+    expect(mocks.success).not.toHaveBeenCalled()
+    const callback = JSON.stringify({
+      connectionId: "ca-outlook-old",
+      completedAt: Date.now(),
+    })
+    localStorage.setItem("apps:composio-connection-complete", callback)
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: "apps:composio-connection-complete",
+        newValue: callback,
+      })
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByRole("group", { name: "Airtable, connected" })
+      ).toBeInTheDocument()
+    )
+    expect(mocks.success).toHaveBeenCalledTimes(1)
+    expect(document.activeElement).toBe(
+      screen.getByRole("group", { name: "Airtable, connected" })
+    )
+  }
+)
+
+it("returns an abandoned expired-account reconnect to Reconnect when backend temporarily reports connecting (DITTO-2550)", async () => {
+  serverStatus = "needs_attention"
+  mocks.list.mockImplementation(async () => ({
+    ok: {
+      apps: [
+        {
+          ...catalogApp(serverStatus),
+          connections: [
+            {
+              id: "ca-expired",
+              status: serverStatus === "connecting" ? "INITIATED" : "EXPIRED",
+              alias: "Work",
+              isDefault: true,
+            },
+          ],
+        },
+      ],
+      total: 1,
+      categories: [],
+    },
+  }))
+  mocks.reconnect.mockImplementation(async () => {
+    serverStatus = "connecting"
+    return {
+      ok: {
+        redirectUrl: "https://provider.example/reconnect",
+        connectedAccountId: "ca-expired",
+      },
+    }
+  })
+  mount()
+  const tile = await screen.findByRole("button", {
+    name: "Reconnect Airtable",
+  })
+  fireEvent.click(tile)
+  await screen.findByRole("group", { name: "Airtable: Connecting" })
+
+  // Closing the reconnect popup immediately recovers the Reconnect action
+  // instead of staying stuck in Connecting until backend timeout.
+  popup.closed = true
+  await screen.findByRole("button", { name: "Reconnect Airtable" })
+  expect(mocks.complete).not.toHaveBeenCalled()
+})
+
+it("stops POST /complete polling when the OAuth popup is abandoned and across full reloads (DITTO-3705)", async () => {
+  mount()
+  fireEvent.click(screen.getByRole("button", { name: "Connect Airtable" }))
+  await waitFor(() => expect(mocks.complete).toHaveBeenCalledTimes(1))
+
+  // Abandon the popup without finishing sign-in.
+  popup.closed = true
+  await vi.advanceTimersByTimeAsync(300)
+  mocks.complete.mockClear()
+
+  await vi.advanceTimersByTimeAsync(15_000)
+  window.dispatchEvent(new Event("focus"))
+  await vi.advanceTimersByTimeAsync(15_000)
+  expect(mocks.complete).not.toHaveBeenCalled()
+
+  // Simulate full page reload: unmount and mount a fresh tree with a fresh QueryClient.
+  cleanup()
+  client.clear()
+  client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+  mount()
+  await vi.advanceTimersByTimeAsync(15_000)
+  window.dispatchEvent(new Event("focus"))
+  await vi.advanceTimersByTimeAsync(15_000)
+  expect(mocks.complete).not.toHaveBeenCalled()
 })

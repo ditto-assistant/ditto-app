@@ -1,3 +1,7 @@
+import {
+  createSimulatorTerms,
+  SIMULATOR_TERMS,
+} from "../../src/simulator/termsState"
 import { route } from "../lib/router"
 
 const demoCollections = [
@@ -42,7 +46,9 @@ let demoBookmarks = [
   },
 ]
 
-export let simulatorTOSAccepted = false
+// Current and historical acceptance kept apart (src/simulator/termsState.ts),
+// so the standalone simulator can answer a re-acceptance too.
+export const simulatorTerms = createSimulatorTerms(SIMULATOR_TERMS.never)
 
 let simulatorGraphSharingSettings = {
   userId: "sim-user",
@@ -82,7 +88,7 @@ let simulatorGraphSubscribers = [
 ]
 
 export function setSimulatorTOSAccepted(accepted: boolean) {
-  simulatorTOSAccepted = accepted
+  simulatorTerms.set({ accepted })
 }
 
 export function registerMiscRoutes() {

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose how each coding task runs",
+      "features": [
+        {
+          "type": "new",
+          "title": "Pick a coding agent and model for a task",
+          "description": "Choose a connected coding agent or a coding model right from the Code composer, without leaving your task. Ditto remembers your selection for future tasks, and you can return to your account defaults at any time."
+        }
+      ]
+    }
+  ]
+}

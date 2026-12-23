@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Review Terms from any chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open the Terms when chatting is on hold",
+          "description": "If you need to accept the Terms before chatting, select Review Terms from the held composer to open the consent step, even when you're in another chat. You can dismiss the step without agreeing."
+        }
+      ]
+    }
+  ]
+}

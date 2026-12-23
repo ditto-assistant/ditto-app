@@ -6,7 +6,8 @@
     "src/a2ui-demo-entry.tsx",
     "src/catalog/catalog.tsx",
     "src/catalog/frame.tsx",
-    "src/catalog/app.tsx"
+    "src/catalog/app.tsx",
+    "src/**/*.tla.ts"
   ],
   "project": ["src/**/*.{ts,tsx,js,jsx}"],
   "ignore": [
@@ -23,7 +24,8 @@
     "@capacitor/ios",
     "@faircopy/rules-nlp",
     "basecoat-css",
-    "conventional-changelog-conventionalcommits"
+    "conventional-changelog-conventionalcommits",
+    "tla"
   ],
   "rules": {
     "files": "error",

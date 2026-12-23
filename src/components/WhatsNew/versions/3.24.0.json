@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Workflows",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Sort workflow run history",
+          "description": "Workflow and scheduled-workflow history is now shown in a single list. Choose to sort runs newest first, oldest first, or by status."
+        }
+      ]
+    }
+  ]
+}

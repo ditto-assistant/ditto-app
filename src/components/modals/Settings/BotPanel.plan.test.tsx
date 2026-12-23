@@ -1,16 +1,24 @@
+import { flush } from "solid-js"
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, expect, it, vi } from "vitest"
 import { createSignal } from "solid-js"
 import { DiscordBotPanel, SlackBotPanel } from "./AppsTabContent"
 
-const mocks = vi.hoisted(() => ({ connect: vi.fn(), confirm: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  connect: vi.fn(),
+  confirm: vi.fn(),
+  disconnect: vi.fn(),
+  installs: undefined as Array<Record<string, unknown>> | undefined,
+}))
 const status = () => ({
   isLoading: false,
   isPending: false,
+  isSuccess: true,
+  isRefetchError: false,
   isError: false,
   data: {
     connected: true,
-    installs: [
+    installs: mocks.installs ?? [
       {
         id: "install-1",
         teamId: "team-1",
@@ -24,7 +32,7 @@ vi.mock("@/hooks/useDiscord", () => ({
   useDiscordStatus: () => status(),
   useDiscordOAuth: () => ({
     connect: mocks.connect,
-    disconnect: vi.fn(),
+    disconnect: mocks.disconnect,
     isConnecting: () => false,
   }),
 }))
@@ -49,6 +57,64 @@ vi.mock("@/hooks/useConfirmationDialog", () => ({
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  mocks.installs = undefined
+})
+
+it("identifies and disconnects only the selected customer bot in a shared server", () => {
+  mocks.installs = [
+    {
+      id: "canonical",
+      teamId: "server",
+      teamName: "Same server",
+      settings: {},
+    },
+    ...["111", "222"].map((id) => ({
+      id: `install-${id}`,
+      teamId: "server",
+      teamName: "Same server",
+      settings: {},
+      botIdentity: "byob",
+      botApplicationId: id,
+    })),
+  ]
+  render(() => <DiscordBotPanel />)
+  flush()
+  fireEvent.click(
+    screen.getByRole("button", { name: "Remove Same server · 222" })
+  )
+  const confirmation = mocks.confirm.mock.calls[0][0]
+  expect(confirmation.content).toContain("Your bot stays in the server")
+  confirmation.onConfirm()
+  expect(mocks.disconnect).toHaveBeenCalledExactlyOnceWith("install-222")
+  expect(
+    screen.getByRole("button", { name: "Remove Same server · 111" })
+  ).toBeInTheDocument()
+  expect(
+    screen.getByRole("button", { name: /^Remove Same server$/ })
+  ).toBeInTheDocument()
+})
+
+it("distinguishes an older customer-bot response without an application ID", () => {
+  mocks.installs = [
+    { id: "official", teamId: "server", teamName: "Same server", settings: {} },
+    {
+      id: "older-byob",
+      teamId: "server",
+      teamName: "Same server",
+      settings: {},
+      botIdentity: "byob",
+    },
+  ]
+  render(() => <DiscordBotPanel />)
+  flush()
+  expect(
+    screen.getByRole("button", { name: /^Remove Same server$/ })
+  ).toBeInTheDocument()
+  fireEvent.click(
+    screen.getByRole("button", { name: "Remove Same server · Your bot" })
+  )
+  mocks.confirm.mock.calls[0][0].onConfirm()
+  expect(mocks.disconnect).toHaveBeenCalledExactlyOnceWith("older-byob")
 })
 
 it.each(["slack", "discord"])(
@@ -66,6 +132,7 @@ it.each(["slack", "discord"])(
     })
     expect(add).toBeDisabled()
     fireEvent.click(add)
+    flush()
     expect(mocks.connect).not.toHaveBeenCalled()
     const remove = screen.getByRole("button", {
       name:
@@ -75,6 +142,7 @@ it.each(["slack", "discord"])(
     })
     expect(remove).toBeEnabled()
     fireEvent.click(remove)
+    flush()
     expect(mocks.confirm).toHaveBeenCalledOnce()
   }
 )
@@ -102,14 +170,19 @@ it.each(["slack", "discord"])(
     })
     expect(add).toBeDisabled()
     fireEvent.click(add)
+    flush()
     expect(mocks.connect).not.toHaveBeenCalled()
     setChecking(false)
+    flush()
     expect(add).toBeEnabled()
     fireEvent.click(add)
+    flush()
     expect(mocks.connect).toHaveBeenCalledOnce()
     setRestricted(true)
+    flush()
     expect(add).toBeDisabled()
     fireEvent.click(add)
+    flush()
     expect(mocks.connect).toHaveBeenCalledOnce()
   }
 )

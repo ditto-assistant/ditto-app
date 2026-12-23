@@ -1,4 +1,5 @@
-import { Flag } from "@/components/v2/V2AppIcons"
+import { useMessageBack } from "./useMessageBack"
+import { Flag } from "@/components/shell/AppIcons"
 import { Component, createSignal, For } from "solid-js"
 import { Button } from "@/components/ui/button"
 import {
@@ -29,6 +30,7 @@ const FLAG_REASON_OPTIONS: { value: FeedbackFlagReason; label: string }[] = [
 ]
 
 const FeedbackFlagDialog: Component<FeedbackFlagDialogProps> = (props) => {
+  useMessageBack(() => props.open)
   const t = useT()
   const [selectedReason, setSelectedReason] =
     createSignal<FeedbackFlagReason>("inappropriate")
@@ -59,7 +61,7 @@ const FeedbackFlagDialog: Component<FeedbackFlagDialogProps> = (props) => {
   return (
     <Dialog open={props.open} onOpenChange={handleOpenChange}>
       <DialogContent
-        class="v2-message-dialog max-w-sm sm:max-w-md"
+        class="message-dialog max-w-sm sm:max-w-md"
         onCloseAutoFocus={(event) => {
           const target = props.returnFocus?.()
           if (target?.isConnected) {
@@ -90,7 +92,9 @@ const FeedbackFlagDialog: Component<FeedbackFlagDialogProps> = (props) => {
                     selectedReason() === option.value ? "default" : "outline"
                   }
                   class="justify-start"
-                  aria-pressed={selectedReason() === option.value}
+                  aria-pressed={
+                    selectedReason() === option.value ? "true" : "false"
+                  }
                   onClick={() => setSelectedReason(option.value)}
                   disabled={isSubmitting()}
                 >

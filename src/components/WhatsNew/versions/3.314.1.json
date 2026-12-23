@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your dictation recording",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Review uncertain transcripts before sending",
+          "description": "If transcription returns no words, the recorder stays open with your audio. When transcription returns uncertain text, review it before sending, keep the text, retry, or attach the recording as audio."
+        }
+      ]
+    }
+  ]
+}

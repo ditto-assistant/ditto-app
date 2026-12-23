@@ -1,17 +1,21 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { DittoBackendError, isConnectorSendRejected } from "@/types/errors"
 import {
   ChallengeSchema,
   ConnectionCapabilitiesSchema,
   ConnectionSchema,
   ConnectorAuthKindSchema,
+  connectorAuthMethods,
   ConnectorMessageSchema,
   ConnectorMessagesPageSchema,
   ConnectorSchema,
   deleteConnectorMessage,
   editConnectorMessage,
+  ErrorConnectorAvatarMissing,
   fetchConnectorAttachment,
+  fetchConnectorAvatar,
   sendConnectorMessage,
+  setConnectorThreadMemorySaving,
 } from "./connectors"
 
 const fetchWithDittoHeadersMock = vi.hoisted(() => vi.fn())
@@ -109,6 +113,54 @@ it("sends edits with the immutable principal rather than ambient account auth", 
   )
 })
 
+it("puts memory saving on the encoded connector thread and parses the result", async () => {
+  const principal = { uid: "memory-owner" } as import("firebase/auth").User
+  fetchForUserMock.mockResolvedValue(
+    new Response(
+      JSON.stringify({
+        sessionId: "external:telegram-ab12cd",
+        memorySaving: true,
+        catchUpQueued: true,
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } }
+    )
+  )
+  const result = await setConnectorThreadMemorySaving(
+    "external:telegram-ab12cd",
+    true,
+    principal
+  )
+  expect(result.ok).toEqual({
+    sessionId: "external:telegram-ab12cd",
+    memorySaving: true,
+    catchUpQueued: true,
+  })
+  expect(fetchForUserMock).toHaveBeenCalledWith(
+    principal,
+    expect.any(Function),
+    expect.objectContaining({
+      method: "PUT",
+      body: JSON.stringify({ enabled: true }),
+    })
+  )
+  expect(fetchForUserMock.mock.calls[0][1](principal.uid)).toMatch(
+    /\/api\/v5\/users\/memory-owner\/connector-threads\/external%3Atelegram-ab12cd\/memory-saving$/
+  )
+})
+
+it("reports a 404 for a chat that is not connected as an error", async () => {
+  const principal = { uid: "memory-owner" } as import("firebase/auth").User
+  fetchForUserMock.mockResolvedValue(
+    new Response(JSON.stringify({ status: 404, message: "not found" }), {
+      status: 404,
+      headers: { "Content-Type": "application/json" },
+    })
+  )
+  const result = await setConnectorThreadMemorySaving("main", false, principal)
+  expect(result.ok).toBeUndefined()
+  expect(result.err).toBeInstanceOf(Error)
+})
+
 describe("connector-thread wire schemas (backend#2270)", () => {
   it("parses nextCursor and defaults it when absent", () => {
     const withCursor = ConnectorMessagesPageSchema.parse({
@@ -163,6 +215,18 @@ describe("connector-thread wire schemas (backend#2270)", () => {
         sendMode: "telepathy",
       }).sendMode
     ).toBeUndefined()
+  })
+
+  it("preserves explicit typing support without inferring it from message sending", () => {
+    expect(
+      ConnectionCapabilitiesSchema.parse({ canSend: true }).canSendTyping
+    ).toBeUndefined()
+    for (const canSendTyping of [false, true]) {
+      expect(
+        ConnectionCapabilitiesSchema.parse({ canSend: true, canSendTyping })
+          .canSendTyping
+      ).toBe(canSendTyping)
+    }
   })
 
   it("preserves ordered GroupMe inline emoji references with raw placeholders", () => {
@@ -233,6 +297,26 @@ describe("chat connector pairing schemas", () => {
     expect(ConnectorAuthKindSchema.parse("passkey")).toBe("unknown")
   })
 
+  it("parses authMethods in preference order and omits unknown entries", () => {
+    const parsed = ConnectorSchema.parse({
+      id: "googlemessages",
+      name: "Google Messages",
+      authKind: "qr",
+      authMethods: ["qr", "cookies", "passkey", "qr"],
+    })
+    expect(connectorAuthMethods(parsed)).toEqual(["qr", "cookies"])
+    expect(
+      connectorAuthMethods(
+        ConnectorSchema.parse({
+          id: "whatsapp",
+          name: "WhatsApp",
+          authKind: "qr",
+          authMethods: null,
+        })
+      )
+    ).toEqual(["qr"])
+  })
+
   it("accepts QR and emoji device-pairing challenges", () => {
     for (const kind of ["qr", "emoji"]) {
       expect(
@@ -286,7 +370,112 @@ describe("connector attachments", () => {
   })
 })
 
+describe("connector avatars", () => {
+  const avatarURL = "/api/v5/users/u/connectors/whatsapp/avatars/g%40g.us"
+  const notFound = (body: unknown) =>
+    new Response(JSON.stringify(body), {
+      status: 404,
+      headers: { "Content-Type": "application/json" },
+    })
+
+  it("recognizes the backend's definitive no-avatar answer", async () => {
+    fetchWithDittoHeadersMock.mockResolvedValue(
+      notFound({ code: "no_avatar", status: 404 })
+    )
+    expect((await fetchConnectorAvatar(avatarURL)).err).toBe(
+      ErrorConnectorAvatarMissing
+    )
+    fetchWithDittoHeadersMock.mockResolvedValue(
+      notFound({ code: "no_avatar", status: 404 })
+    )
+    expect(
+      (await fetchConnectorAvatar((uid) => `/api/v5/users/${uid}/x`)).err
+    ).toBe(ErrorConnectorAvatarMissing)
+  })
+
+  it("keeps other failures retryable", async () => {
+    for (const response of [
+      notFound({ code: "not_found", status: 404 }),
+      new Response("not json", { status: 404 }),
+      new Response("{}", { status: 500 }),
+    ]) {
+      fetchWithDittoHeadersMock.mockResolvedValue(response)
+      const result = await fetchConnectorAvatar(avatarURL)
+      expect(result.err).toBeInstanceOf(Error)
+      expect(result.err).not.toBe(ErrorConnectorAvatarMissing)
+    }
+  })
+})
+
 describe("sending with attachments", () => {
+  afterEach(() => vi.useRealTimers())
+
+  it("bounds a stalled send and aborts the underlying request", async () => {
+    vi.useFakeTimers()
+    fetchWithDittoHeadersMock.mockImplementation(() => new Promise(() => {}))
+    let outcome: Awaited<ReturnType<typeof sendConnectorMessage>> | undefined
+    void sendConnectorMessage("s1", "stalled", "action-timeout").then(
+      (result) => {
+        outcome = result
+      }
+    )
+    await vi.advanceTimersByTimeAsync(30_001)
+    expect(outcome?.err?.name).toBe("TimeoutError")
+    const options = fetchWithDittoHeadersMock.mock.calls[0][1] as RequestInit
+    expect(options.signal?.aborted).toBe(true)
+  })
+
+  it("bounds a stalled response body, not just the initial fetch", async () => {
+    vi.useFakeTimers()
+    fetchWithDittoHeadersMock.mockResolvedValue(
+      new Response(new ReadableStream())
+    )
+    let outcome: Awaited<ReturnType<typeof sendConnectorMessage>> | undefined
+    void sendConnectorMessage("s1", "stalled body", "action-body").then(
+      (result) => {
+        outcome = result
+      }
+    )
+    await vi.advanceTimersByTimeAsync(30_001)
+    expect(outcome?.err?.name).toBe("TimeoutError")
+  })
+
+  it("gives uploads a bounded longer budget and consumes late responses", async () => {
+    vi.useFakeTimers()
+    let finish!: (response: Response) => void
+    fetchWithDittoHeadersMock.mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          finish = resolve
+        })
+    )
+    let outcome: Awaited<ReturnType<typeof sendConnectorMessage>> | undefined
+    void sendConnectorMessage("s1", "upload", "action-upload", {
+      files: [new File(["bytes"], "note.txt")],
+    }).then((result) => {
+      outcome = result
+    })
+    await vi.advanceTimersByTimeAsync(30_001)
+    expect(outcome).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(90_000)
+    expect(outcome?.err?.name).toBe("TimeoutError")
+    finish(okResponse())
+    await vi.advanceTimersByTimeAsync(0)
+    expect(outcome?.err?.name).toBe("TimeoutError")
+    expect(fetchWithDittoHeadersMock).toHaveBeenCalledTimes(1)
+  })
+
+  it("releases the deadline when delivery succeeds", async () => {
+    vi.useFakeTimers()
+    fetchWithDittoHeadersMock.mockResolvedValue(okResponse())
+    const result = await sendConnectorMessage("s1", "delivered", "action-ok")
+    expect(result.ok?.messageId).toBe("9")
+    const signal = fetchWithDittoHeadersMock.mock.calls[0][1]
+      .signal as AbortSignal
+    await vi.advanceTimersByTimeAsync(120_001)
+    expect(signal.aborted).toBe(false)
+  })
+
   const message = {
     id: "row-1",
     messageId: "9",

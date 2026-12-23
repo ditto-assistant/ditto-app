@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find shared items in chat details",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Browse conversation files and links together",
+          "description": "Conversation details now group shared files and links in one place, making it easier to return to something from the chat. The details pane now stays alongside the conversation."
+        }
+      ]
+    }
+  ]
+}

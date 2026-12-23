@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>agent-skills/skills/weekly-report/SKILL.md at main · northwind-labs/agent-skills</title>
+<style>
+  :root {
+    --bg: #0d1117; --bg-1: #151b23; --bg-2: #212830; --border: #3d444d; --border-m: #2f353d;
+    --fg: #f0f6fc; --fg-m: #9198a1; --accent: #4493f8; --btn: #212830; --btn-b: #3d444d;
+    --green: #238636; --hl: #1f2a3a;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg); color: var(--fg); overflow: hidden;
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  svg { fill: currentColor; }
+  a { color: inherit; text-decoration: none; }
+  .hdr { background: var(--bg-1); border-bottom: 1px solid var(--border-m); padding: 16px 16px 0; }
+  .hrow { display: flex; align-items: center; gap: 12px; height: 32px; }
+  .ibtn { width: 32px; height: 32px; border: 1px solid var(--border); border-radius: 6px; display: grid; place-items: center; color: var(--fg-m); }
+  .crumbs { font-size: 14px; display: flex; gap: 4px; align-items: center; }
+  .crumbs b { font-weight: 600; }
+  .crumbs .sep { color: var(--fg-m); margin: 0 2px; }
+  .hright { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  .search { width: 290px; height: 32px; border: 1px solid var(--border); border-radius: 6px; color: var(--fg-m); display: flex; align-items: center; gap: 8px; padding: 0 8px; font-size: 13px; }
+  .search kbd { border: 1px solid var(--border); border-radius: 4px; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 5px; }
+  .avatar { width: 32px; height: 32px; border-radius: 50%; background: linear-gradient(135deg, #d29922, #db6d28); display: grid; place-items: center; font-weight: 600; font-size: 13px; color: #1f1300; }
+  .tabs { display: flex; gap: 8px; margin-top: 12px; }
+  .tab { display: flex; align-items: center; gap: 8px; padding: 0 8px 10px; color: var(--fg); font-size: 14px; position: relative; }
+  .tab svg { color: var(--fg-m); width: 16px; height: 16px; }
+  .tab.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: #f78166; border-radius: 6px; }
+  .tab .n { background: #2f353d; border-radius: 2em; font-size: 12px; padding: 0 6px; font-weight: 500; }
+  .wrap { display: grid; grid-template-columns: 300px 1fr; height: calc(100vh - 105px); }
+  .tree { border-right: 1px solid var(--border-m); padding: 16px; overflow: hidden; }
+  .tree .top { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+  .branch { height: 32px; border: 1px solid var(--btn-b); background: var(--btn); border-radius: 6px; display: flex; align-items: center; gap: 6px; padding: 0 10px; font-weight: 600; font-size: 13px; flex: 1; }
+  .gofile { height: 32px; border: 1px solid var(--border); border-radius: 6px; display: flex; align-items: center; gap: 8px; padding: 0 8px; color: var(--fg-m); font-size: 13px; margin-bottom: 12px; }
+  .ti { display: flex; align-items: center; gap: 6px; height: 30px; border-radius: 6px; padding-left: 6px; font-size: 14px; color: var(--fg); }
+  .ti svg { width: 16px; height: 16px; color: var(--fg-m); flex: none; }
+  .ti .dir { color: #54aeff; }
+  .ti.sel { background: #2f353d; position: relative; }
+  .ti.sel::before { content: ""; position: absolute; left: -8px; top: 6px; bottom: 6px; width: 4px; border-radius: 6px; background: var(--accent); }
+  .main { padding: 16px 24px; overflow: hidden; }
+  .path { display: flex; align-items: center; gap: 4px; font-size: 16px; margin-bottom: 14px; }
+  .path a { color: var(--accent); font-weight: 600; }
+  .path .sep { color: var(--fg-m); }
+  .path b { font-weight: 600; }
+  .commit { border: 1px solid var(--border); border-radius: 6px; background: var(--bg-1); display: flex; align-items: center; gap: 8px; padding: 10px 16px; font-size: 13px; margin-bottom: 16px; }
+  .commit .av { width: 20px; height: 20px; border-radius: 50%; background: linear-gradient(135deg, #3fb950, #1f6feb); }
+  .commit b { font-weight: 600; }
+  .commit .msg { color: var(--fg-m); }
+  .commit .r { margin-left: auto; color: var(--fg-m); display: flex; gap: 6px; align-items: center; }
+  .commit code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .file { border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+  .fbar { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 8px; background: var(--bg-1); border-bottom: 1px solid var(--border); }
+  .seg { display: flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; height: 28px; }
+  .seg span { padding: 0 12px; display: grid; place-items: center; font-size: 13px; font-weight: 600; color: var(--fg); }
+  .seg span.on { background: #2f353d; box-shadow: inset 0 0 0 1px var(--border); border-radius: 6px; }
+  .meta { color: var(--fg-m); font-size: 12px; }
+  .acts { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  .grp { display: flex; }
+  .btn { height: 28px; border: 1px solid var(--btn-b); background: var(--btn); color: var(--fg); padding: 0 10px; font: 600 12px/26px inherit; font-family: inherit; display: flex; align-items: center; gap: 6px; position: relative; cursor: pointer; }
+  .btn svg { width: 16px; height: 16px; color: var(--fg-m); }
+  .grp .btn { border-radius: 0; margin-left: -1px; }
+  .grp .btn:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
+  .grp .btn:last-child { border-radius: 0 6px 6px 0; }
+  .btn.solo { border-radius: 6px; }
+  .btn.ok svg { color: #3fb950; }
+  .tip { position: absolute; top: 34px; z-index: 5; left: 50%; transform: translateX(-50%); background: #3d444d; color: var(--fg); font-size: 12px; font-weight: 500; padding: 4px 8px; border-radius: 6px; white-space: nowrap; opacity: 0; transition: opacity .12s; pointer-events: none; }
+  .tip.show { opacity: 1; }
+  .code { font: 13px/21px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; padding: 8px 0; background: var(--bg); }
+  .ln { display: grid; grid-template-columns: 64px 1fr; white-space: pre; transition: background .25s; }
+  .ln i { font-style: normal; text-align: right; padding-right: 16px; color: #656c76; user-select: none; }
+  .code.flash .ln { background: rgba(56, 139, 253, .12); }
+  .k { color: #7ee787; } .v { color: #a5d6ff; } .h { color: #79c0ff; font-weight: 600; } .p { color: #ff7b72; } .s { color: #a5d6ff; } .f { color: #d2a8ff; } .m { color: #8b949e; }
+</style>
+</head>
+<body>
+<div class="hdr">
+  <div class="hrow">
+    <div class="ibtn"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M1 2.75A.75.75 0 0 1 1.75 2h12.5a.75.75 0 0 1 0 1.5H1.75A.75.75 0 0 1 1 2.75Zm0 5A.75.75 0 0 1 1.75 7h12.5a.75.75 0 0 1 0 1.5H1.75A.75.75 0 0 1 1 7.75ZM1.75 12h12.5a.75.75 0 0 1 0 1.5H1.75a.75.75 0 0 1 0-1.5Z"/></svg></div>
+    <svg width="32" height="32" viewBox="0 0 24 24" style="fill:#f0f6fc"><path d="M12 1C5.923 1 1 5.923 1 12c0 4.867 3.149 8.979 7.521 10.436.55.096.756-.233.756-.522 0-.262-.013-1.128-.013-2.049-2.764.509-3.479-.674-3.699-1.292-.124-.317-.66-1.293-1.127-1.554-.385-.207-.936-.715-.014-.729.866-.014 1.485.797 1.691 1.128.99 1.663 2.571 1.196 3.204.907.096-.715.385-1.196.701-1.471-2.448-.275-5.005-1.224-5.005-5.432 0-1.196.426-2.186 1.128-2.956-.111-.275-.496-1.402.11-2.915 0 0 .921-.288 3.024 1.128a10.193 10.193 0 0 1 2.75-.371c.936 0 1.871.123 2.75.371 2.104-1.43 3.025-1.128 3.025-1.128.605 1.513.221 2.64.111 2.915.701.77 1.127 1.747 1.127 2.956 0 4.222-2.571 5.157-5.019 5.432.399.344.743 1.004.743 2.035 0 1.471-.014 2.654-.014 3.025 0 .289.206.632.756.522C19.851 20.979 23 16.854 23 12c0-6.077-4.922-11-11-11Z"/></svg>
+    <div class="crumbs"><span>northwind-labs</span><span class="sep">/</span><b>agent-skills</b></div>
+    <div class="hright">
+      <div class="search"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M10.68 11.74a6 6 0 0 1-7.922-8.982 6 6 0 0 1 8.982 7.922l3.04 3.04a.749.749 0 1 1-1.06 1.06l-3.04-3.04ZM11.5 7a4.499 4.499 0 1 0-8.997 0A4.499 4.499 0 0 0 11.5 7Z"/></svg><span>Type <kbd style="margin:0 2px">/</kbd> to search</span></div>
+      <div class="ibtn"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M7.75 2a.75.75 0 0 1 .75.75V7h4.25a.75.75 0 0 1 0 1.5H8.5v4.25a.75.75 0 0 1-1.5 0V8.5H2.75a.75.75 0 0 1 0-1.5H7V2.75A.75.75 0 0 1 7.75 2Z"/></svg></div>
+      <div class="ibtn"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M2.8 2.06A1.75 1.75 0 0 1 4.41 1h7.18c.7 0 1.333.417 1.61 1.06l2.74 6.395c.04.093.06.194.06.295v4.5A1.75 1.75 0 0 1 14.25 15H1.75A1.75 1.75 0 0 1 0 13.25v-4.5c0-.101.02-.202.06-.295Zm1.61.44a.25.25 0 0 0-.23.152L1.887 8H4.75a.75.75 0 0 1 .6.3L6.625 10h2.75l1.275-1.7a.75.75 0 0 1 .6-.3h2.863L11.82 2.652a.25.25 0 0 0-.23-.152Z"/></svg></div>
+      <div class="avatar">DR</div>
+    </div>
+  </div>
+  <div class="tabs">
+    <div class="tab on"><svg viewBox="0 0 16 16"><path d="m11.28 3.22 4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.749.749 0 0 1-1.275-.326.749.749 0 0 1 .215-.734L13.94 8l-3.72-3.72a.749.749 0 0 1 .326-1.275.749.749 0 0 1 .734.215Zm-6.56 0a.751.751 0 0 1 1.042.018.751.751 0 0 1 .018 1.042L2.06 8l3.72 3.72a.749.749 0 0 1-.326 1.275.749.749 0 0 1-.734-.215L.47 8.53a.75.75 0 0 1 0-1.06Z"/></svg>Code</div>
+    <div class="tab"><svg viewBox="0 0 16 16"><path d="M8 9.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z"/><path d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Z"/></svg>Issues <span class="n">4</span></div>
+    <div class="tab"><svg viewBox="0 0 16 16"><path d="M1.5 3.25a2.25 2.25 0 1 1 3 2.122v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.25 2.25 0 0 1 1.5 3.25Zm5.677-.177L9.573.677A.25.25 0 0 1 10 .854V2.5h1A2.5 2.5 0 0 1 13.5 5v5.628a2.251 2.251 0 1 1-1.5 0V5a1 1 0 0 0-1-1h-1v1.646a.25.25 0 0 1-.427.177L7.177 3.427a.25.25 0 0 1 0-.354Z"/></svg>Pull requests <span class="n">2</span></div>
+    <div class="tab"><svg viewBox="0 0 16 16"><path d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Zm4.879-2.773 4.264 2.559a.25.25 0 0 1 0 .428l-4.264 2.559A.25.25 0 0 1 6 10.559V5.442a.25.25 0 0 1 .379-.215Z"/></svg>Actions</div>
+    <div class="tab"><svg viewBox="0 0 16 16"><path d="M1.75 0h12.5C15.216 0 16 .784 16 1.75v12.5A1.75 1.75 0 0 1 14.25 16H1.75A1.75 1.75 0 0 1 0 14.25V1.75C0 .784.784 0 1.75 0ZM1.5 1.75v12.5c0 .138.112.25.25.25h12.5a.25.25 0 0 0 .25-.25V1.75a.25.25 0 0 0-.25-.25H1.75a.25.25 0 0 0-.25.25ZM11.75 3a.75.75 0 0 1 .75.75v7.5a.75.75 0 0 1-1.5 0v-7.5a.75.75 0 0 1 .75-.75Zm-8.25.75a.75.75 0 0 1 1.5 0v5.5a.75.75 0 0 1-1.5 0ZM8 3a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 8 3Z"/></svg>Projects</div>
+    <div class="tab"><svg viewBox="0 0 16 16"><path d="M8.533.133a1.75 1.75 0 0 0-1.066 0l-5.25 1.68A1.75 1.75 0 0 0 1 3.48V7c0 1.566.32 3.182 1.303 4.682.983 1.498 2.585 2.813 5.032 3.855a1.697 1.697 0 0 0 1.33 0c2.447-1.042 4.049-2.357 5.032-3.855C14.68 10.182 15 8.566 15 7V3.48a1.755 1.755 0 0 0-1.217-1.667Z"/></svg>Security</div>
+  </div>
+</div>
+<div class="wrap">
+  <div class="tree">
+    <div class="top"><div class="branch"><svg width="16" height="16" viewBox="0 0 16 16" style="color:var(--fg-m)"><path d="M9.5 3.25a2.25 2.25 0 1 1 3 2.122V6A2.5 2.5 0 0 1 10 8.5H6a1 1 0 0 0-1 1v1.128a2.251 2.251 0 1 1-1.5 0V5.372a2.25 2.25 0 1 1 1.5 0v1.836A2.493 2.493 0 0 1 6 7h4a1 1 0 0 0 1-1v-.628A2.25 2.25 0 0 1 9.5 3.25Z"/></svg>main</div></div>
+    <div class="gofile"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M10.68 11.74a6 6 0 0 1-7.922-8.982 6 6 0 0 1 8.982 7.922l3.04 3.04a.749.749 0 1 1-1.06 1.06l-3.04-3.04ZM11.5 7a4.499 4.499 0 1 0-8.997 0A4.499 4.499 0 0 0 11.5 7Z"/></svg>Go to file</div>
+    <div id="tree"></div>
+  </div>
+  <div class="main">
+    <div class="path"><a>agent-skills</a><span class="sep">/</span><a>skills</a><span class="sep">/</span><a>weekly-report</a><span class="sep">/</span><b>SKILL.md</b></div>
+    <div class="commit"><div class="av"></div><b>dana-reyes</b><span class="msg">Add weekly-report skill</span><span class="r"><code>3f2a9c1</code> · 2 days ago</span></div>
+    <div class="file">
+      <div class="fbar">
+        <div class="seg"><span>Preview</span><span class="on">Code</span><span>Blame</span></div>
+        <span class="meta" id="meta"></span>
+        <div class="acts">
+          <div class="grp">
+            <button class="btn">Raw</button>
+            <button class="btn" id="copy" aria-label="Copy raw file"><span class="tip" id="tip">Copy raw file</span><svg id="copyIcon" viewBox="0 0 16 16"><path d="M0 6.75C0 5.784.784 5 1.75 5h1.5a.75.75 0 0 1 0 1.5h-1.5a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-1.5a.75.75 0 0 1 1.5 0v1.5A1.75 1.75 0 0 1 9.25 16h-7.5A1.75 1.75 0 0 1 0 14.25Z"/><path d="M5 1.75C5 .784 5.784 0 6.75 0h7.5C15.216 0 16 .784 16 1.75v7.5A1.75 1.75 0 0 1 14.25 11h-7.5A1.75 1.75 0 0 1 5 9.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z"/></svg></button>
+            <button class="btn"><svg viewBox="0 0 16 16"><path d="M2.75 14A1.75 1.75 0 0 1 1 12.25v-2.5a.75.75 0 0 1 1.5 0v2.5c0 .138.112.25.25.25h10.5a.25.25 0 0 0 .25-.25v-2.5a.75.75 0 0 1 1.5 0v2.5A1.75 1.75 0 0 1 13.25 14Z"/><path d="M7.25 7.689V2a.75.75 0 0 1 1.5 0v5.689l1.97-1.969a.749.749 0 1 1 1.06 1.06l-3.25 3.25a.749.749 0 0 1-1.06 0L4.22 6.78a.749.749 0 1 1 1.06-1.06l1.97 1.969Z"/></svg></button>
+          </div>
+          <div class="grp">
+            <button class="btn"><svg viewBox="0 0 16 16"><path d="M11.013 1.427a1.75 1.75 0 0 1 2.474 0l1.086 1.086a1.75 1.75 0 0 1 0 2.474l-8.61 8.61c-.21.21-.47.364-.756.445l-3.251.93a.75.75 0 0 1-.927-.928l.929-3.25c.081-.286.235-.547.445-.758l8.61-8.61Zm.176 4.823L9.75 4.81l-6.286 6.287a.253.253 0 0 0-.064.108l-.558 1.953 1.953-.558a.253.253 0 0 0 .108-.064Zm1.238-3.763a.25.25 0 0 0-.354 0L10.811 3.75l1.439 1.44 1.263-1.263a.25.25 0 0 0 0-.354Z"/></svg></button>
+          </div>
+        </div>
+      </div>
+      <div class="code" id="code"></div>
+    </div>
+  </div>
+</div>
+<script>
+const ICON = {
+  dir: '<svg viewBox="0 0 16 16" class="dir"><path d="M1.75 1A1.75 1.75 0 0 0 0 2.75v10.5C0 14.216.784 15 1.75 15h12.5A1.75 1.75 0 0 0 16 13.25v-8.5A1.75 1.75 0 0 0 14.25 3H7.5a.25.25 0 0 1-.2-.1l-.9-1.2C6.07 1.26 5.55 1 5 1H1.75Z"/></svg>',
+  file: '<svg viewBox="0 0 16 16"><path d="M2 1.75C2 .784 2.784 0 3.75 0h6.586c.464 0 .909.184 1.237.513l2.914 2.914c.329.328.513.773.513 1.237v9.586A1.75 1.75 0 0 1 13.25 16h-9.5A1.75 1.75 0 0 1 2 14.25Zm1.75-.25a.25.25 0 0 0-.25.25v12.5c0 .138.112.25.25.25h9.5a.25.25 0 0 0 .25-.25V6h-2.75A1.75 1.75 0 0 1 9 4.25V1.5Zm6.75.062V4.25c0 .138.112.25.25.25h2.688l-.011-.013-2.914-2.914-.013-.011Z"/></svg>',
+  chev: '<svg viewBox="0 0 16 16"><path d="M12.78 5.22a.749.749 0 0 1 0 1.06l-4.25 4.25a.749.749 0 0 1-1.06 0L3.22 6.28a.749.749 0 1 1 1.06-1.06L8 8.94l3.72-3.72a.749.749 0 0 1 1.06 0Z"/></svg>',
+  right: '<svg viewBox="0 0 16 16"><path d="M6.22 3.22a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042L9.94 8 6.22 4.28a.75.75 0 0 1 0-1.06Z"/></svg>',
+}
+const tree = [
+  [0, "right", "dir", ".github"],
+  [0, "chev", "dir", "skills"],
+  [1, "right", "dir", "daily-standup"],
+  [1, "right", "dir", "release-notes"],
+  [1, "right", "dir", "triage-inbox"],
+  [1, "chev", "dir", "weekly-report"],
+  [2, "", "file", "SKILL.md", true],
+  [2, "right", "dir", "templates"],
+  [0, "", "file", "LICENSE"],
+  [0, "", "file", "README.md"],
+]
+document.getElementById("tree").innerHTML = tree.map(([d, c, i, n, sel]) =>
+  `<div class="ti${sel ? " sel" : ""}" style="padding-left:${6 + d * 16}px">${c ? ICON[c] : '<span style="width:16px"></span>'}${ICON[i]}<span>${n}</span></div>`).join("")
+
+const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+function hl(line, state) {
+  const e = esc(line)
+  if (state.inFront && /^[a-z]+:/.test(line)) { const at = e.indexOf(":"); return `<span class="k">${e.slice(0, at)}</span>:<span class="v">${e.slice(at + 1)}</span>` }
+  if (/^#+ /.test(line)) return `<span class="h">${e}</span>`
+  return e.replace(/"([^"]+)"/g, "<span class='s'>\"$1\"</span>")
+          .replace(/^(\s*)(\d+\.|-)(\s)/, "$1<span class='p'>$2</span>$3")
+          .replace(/(templates\/report\.md)/, "<span class='f'>$1</span>")
+}
+window.gh = {
+  text: "",
+  load(text) {
+    this.text = text
+    const lines = text.replace(/\n$/, "").split("\n")
+    let fence = 0
+    const html = lines.map((l, n) => {
+      const st = { inFront: fence === 1 }
+      if (l === "---") fence++
+      const body = l === "---" ? `<span class="p">---</span>` : hl(l, st)
+      return `<div class="ln"><i>${n + 1}</i><span>${body || " "}</span></div>`
+    }).join("")
+    document.getElementById("code").innerHTML = html
+    const loc = lines.filter((l) => l.trim()).length
+    document.getElementById("meta").textContent = `${lines.length} lines (${loc} loc) · ${(new Blob([text]).size / 1024).toFixed(1)} KB`
+  },
+}
+const copy = document.getElementById("copy"), tip = document.getElementById("tip")
+copy.addEventListener("mouseenter", () => tip.classList.add("show"))
+copy.addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText(window.gh.text) } catch {}
+  tip.textContent = "Copied!"; tip.classList.add("show"); copy.classList.add("ok")
+  document.getElementById("copyIcon").innerHTML = '<path d="M13.78 4.22a.75.75 0 0 1 0 1.06l-7.25 7.25a.75.75 0 0 1-1.06 0L2.22 9.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018L6 10.94l6.72-6.72a.75.75 0 0 1 1.06 0Z"/>'
+  const code = document.getElementById("code"); code.classList.add("flash"); setTimeout(() => code.classList.remove("flash"), 500)
+})
+</script>
+</body>
+</html>

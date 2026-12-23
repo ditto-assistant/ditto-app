@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use Ditto alongside Chrome",
+      "features": [
+        {
+          "type": "new",
+          "title": "Open the Ditto Companion in Chrome",
+          "description": "The HeyDitto Companion is available with the app release, giving you a Chrome sidebar for Ditto. Sign in with your Ditto account to use the same session in the app and companion."
+        }
+      ]
+    }
+  ]
+}

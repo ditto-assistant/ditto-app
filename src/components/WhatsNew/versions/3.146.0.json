@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose confidential models only",
+      "features": [
+        {
+          "type": "new",
+          "title": "Turn on TEE-only mode",
+          "description": "When offered, this mode limits model choices to those that run in a Trusted Execution Environment, including the Auto option. That restriction reduces the models available to you."
+        }
+      ]
+    }
+  ]
+}

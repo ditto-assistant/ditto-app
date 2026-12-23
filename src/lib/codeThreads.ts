@@ -1,4 +1,4 @@
-import { createSignal, untrack } from "solid-js"
+import { createSignal } from "solid-js"
 
 /**
  * Which chat threads are Ditto Code tasks.
@@ -12,7 +12,7 @@ import { createSignal, untrack } from "solid-js"
  * Two sources say a thread is a code task: the thread's own metadata
  * (`codeTask`, or the Ditto Code endpoint's `inference.systemKind`), and the
  * task list, which knows each task's thread before the session list has
- * loaded it. This module has no other imports so the shell (v2Shell) can read
+ * loaded it. This module has no other imports so the shell (shell) can read
  * it without a cycle.
  */
 
@@ -36,13 +36,14 @@ function load(): Map<string, CodeThreadEntry> {
   }
 }
 
+let entries: ReadonlyMap<string, CodeThreadEntry> = load()
 const [known, setKnown] =
-  createSignal<ReadonlyMap<string, CodeThreadEntry>>(load())
+  createSignal<ReadonlyMap<string, CodeThreadEntry>>(entries)
 
 /**
  * Record that run `jobId` (created at `createdAt`) belongs to `threadId`.
  * Only a newer run replaces the recorded one, and the registry is read
- * untracked here, so callers may record from an effect that also reads it:
+ * from its synchronous snapshot here, so callers may record from an effect that also reads it:
  * with a thread's runs arriving in any order the entry settles on the newest
  * instead of flipping between them.
  */
@@ -51,20 +52,37 @@ export function rememberCodeThread(
   jobId: string,
   createdAt?: string | number | null
 ): void {
-  if (!threadId || !jobId) return
-  const at =
-    typeof createdAt === "number" ? createdAt : Date.parse(createdAt ?? "") || 0
-  const current = untrack(known)
-  const existing = current.get(threadId)
-  if (existing && (existing.jobId === jobId || existing.at > at)) return
-  const next = new Map(current)
-  next.delete(threadId)
-  next.set(threadId, { jobId, at })
-  while (next.size > MAX_REMEMBERED) {
-    const oldest = next.keys().next().value
-    if (oldest === undefined) break
-    next.delete(oldest)
+  rememberCodeThreads([{ threadId, id: jobId, createdAt }])
+}
+
+/** Hydrating a page of jobs should publish and persist the registry once. */
+export function rememberCodeThreads(
+  jobs: readonly {
+    threadId?: string | null
+    id: string
+    createdAt?: string | number | null
+  }[]
+): void {
+  let next: Map<string, CodeThreadEntry> | undefined
+  for (const { threadId, id: jobId, createdAt } of jobs) {
+    if (!threadId || !jobId) continue
+    const at =
+      typeof createdAt === "number"
+        ? createdAt
+        : Date.parse(createdAt ?? "") || 0
+    const existing = (next ?? entries).get(threadId)
+    if (existing && (existing.jobId === jobId || existing.at > at)) continue
+    next ??= new Map(entries)
+    next.delete(threadId)
+    next.set(threadId, { jobId, at })
+    while (next.size > MAX_REMEMBERED) {
+      const oldest = next.keys().next().value
+      if (oldest === undefined) break
+      next.delete(oldest)
+    }
   }
+  if (!next) return
+  entries = next
   setKnown(next)
   try {
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify([...next]))
@@ -84,6 +102,7 @@ export const DITTO_CODE_SYSTEM_KIND = "ditto-code"
 interface CodeThreadMetadata {
   codeTask?: { jobId?: string } | null
   inference?: { systemKind?: string } | null
+  personalPR?: boolean | null
 }
 
 /** Whether a thread's metadata marks it as a Ditto Code thread. */
@@ -96,8 +115,143 @@ export function isCodeThreadMetadata(
   )
 }
 
+/** Whether a thread's metadata marks it as a personal GitHub PR conversation. */
+export function isPersonalPRThreadMetadata(
+  metadata: CodeThreadMetadata | null | undefined
+): boolean {
+  return metadata?.personalPR === true
+}
+
+/**
+ * Lightweight, account-scoped cache of recently opened personal PR threads so
+ * the chat header bar and Code rail framing paint immediately before the live
+ * GitHub access recheck resolves. Never treated as an authorization grant.
+ */
+export interface PersonalPRThreadSummary {
+  repository: string
+  number: number
+  title: string
+  url?: string
+  state?: "open" | "closed" | "merged"
+  draft?: boolean
+  authorLogin?: string
+  baseRef?: string
+  headRef?: string
+  headSha?: string
+  additions?: number
+  deletions?: number
+  changedFiles?: number
+}
+
+const PR_THREADS_STORAGE_KEY = "ditto:personal-pr-threads:v1"
+const MAX_REMEMBERED_PR_THREADS = 100
+
+function prThreadKey(uid: string, threadId: string): string {
+  return `${uid}\u0000${threadId}`
+}
+
+function loadPersonalPRThreads(): Map<string, PersonalPRThreadSummary> {
+  try {
+    const raw = sessionStorage.getItem(PR_THREADS_STORAGE_KEY)
+    const parsed = raw
+      ? (JSON.parse(raw) as [string, PersonalPRThreadSummary][])
+      : []
+    return new Map(Array.isArray(parsed) ? parsed : [])
+  } catch {
+    return new Map()
+  }
+}
+
+let prEntries: ReadonlyMap<string, PersonalPRThreadSummary> =
+  loadPersonalPRThreads()
+const [knownPRThreads, setKnownPRThreads] =
+  createSignal<ReadonlyMap<string, PersonalPRThreadSummary>>(prEntries)
+
+export function rememberPersonalPRThread(
+  uid: string,
+  threadId: string,
+  summary: PersonalPRThreadSummary
+): void {
+  if (!uid || !threadId) return
+  const key = prThreadKey(uid, threadId)
+  // Multiple evidence cards subscribe to the same detail. Avoid repeatedly
+  // invalidating every mounted PR subscriber while hydrating the thread.
+  const prior = prEntries.get(key)
+  if (prior && JSON.stringify(prior) === JSON.stringify(summary)) return
+  const next = new Map(prEntries)
+  next.delete(key)
+  next.set(key, summary)
+  while (next.size > MAX_REMEMBERED_PR_THREADS) {
+    const oldest = next.keys().next().value
+    if (oldest === undefined) break
+    next.delete(oldest)
+  }
+  prEntries = next
+  setKnownPRThreads(next)
+  try {
+    sessionStorage.setItem(PR_THREADS_STORAGE_KEY, JSON.stringify([...next]))
+  } catch {
+    // In-memory cache still works when sessionStorage is unavailable.
+  }
+}
+
+export function forgetPersonalPRThread(uid: string, threadId: string): void {
+  if (!uid || !threadId) return
+  const key = prThreadKey(uid, threadId)
+  if (!prEntries.has(key)) return
+  const next = new Map(prEntries)
+  next.delete(key)
+  prEntries = next
+  setKnownPRThreads(next)
+  try {
+    sessionStorage.setItem(PR_THREADS_STORAGE_KEY, JSON.stringify([...next]))
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+export function personalPRThreadSummary(
+  uid: string | null | undefined,
+  threadId: string | null | undefined
+): PersonalPRThreadSummary | undefined {
+  if (!uid || !threadId) return undefined
+  return knownPRThreads().get(prThreadKey(uid, threadId))
+}
+
+export function isKnownPersonalPRThread(
+  uid: string | null | undefined,
+  threadId: string | null | undefined
+): boolean {
+  return !!personalPRThreadSummary(uid, threadId)
+}
+
 // The code thread on screen, or null. ChatFeed owns the chat surface and sets
 // this; the shell reads it to put the rail on Code.
-const [active, setActive] = createSignal<string | null>(null)
+// ChatFeed synchronously projects the active task into the shell from a
+// render effect. That cross-component write is intentional, including when
+// the feed mounts after navigating away from a not-found page.
+const [active, setActive] = createSignal<string | null>(null, {
+  ownedWrite: true,
+})
 export const activeCodeThreadId = active
 export const setActiveCodeThreadId = setActive
+
+// A Ditto Router endpoint thread open on ChatFeed, or null. Keeps the shell
+// framed under the Code tab without turning the chat composer into a Ditto
+// Code sandbox job composer (which reads `activeCodeThreadId`).
+const [activeRouter, setActiveRouter] = createSignal<string | null>(null, {
+  ownedWrite: true,
+})
+export const activeCodeRouterThreadId = activeRouter
+export const setActiveCodeRouterThreadId = setActiveRouter
+
+// A personal GitHub PR conversation open on ChatFeed, or null. Keeps the shell
+// framed under the Code tab so the PR header bar and Code sidebar stay in view.
+const [activePersonalPR, setActivePersonalPR] = createSignal<string | null>(
+  null,
+  {
+    ownedWrite: true,
+  }
+)
+export const activePersonalPRThreadId = activePersonalPR
+export const setActivePersonalPRThreadId = setActivePersonalPR

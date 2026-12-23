@@ -265,4 +265,18 @@ describe("onboarding write queue", () => {
       { slot: "google-docs", connectionId: "docs-work" },
     ])
   })
+  it("ignores restore while a terminal action is in progress or after dispose", async () => {
+    const h = harness()
+    const active = h.queue.enqueue({ kind: "activate" })
+    h.queue.restore([{ slot: "google-docs", connectionId: "docs-work" }])
+    h.complete(0)
+    await active
+    await tick()
+    expect(h.requests.map((r) => r.command.kind)).toEqual(["activate"])
+    expect(h.queue.selections).toEqual([])
+
+    h.queue.dispose()
+    h.queue.restore([{ slot: "notion", connectionId: "notion-work" }])
+    expect(h.queue.selections).toEqual([])
+  })
 })

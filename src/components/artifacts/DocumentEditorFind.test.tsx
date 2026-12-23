@@ -6,8 +6,9 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import type { Editor } from "@tiptap/core"
-import { createSignal, Show } from "solid-js"
+import { createSignal, flush, Show } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import type { DocumentAssistantEditorBridge } from "./documentAssistantEditor"
 import DocumentEditor from "./DocumentEditor"
 import DocumentEditorFind from "./DocumentEditorFind"
 import {
@@ -57,6 +58,7 @@ const mountFind = (markdown = "**Alpha** and [ALPHA](https://example.com)") => {
       />
     </Show>
   ))
+  flush()
   return {
     editor,
     onChange,
@@ -64,19 +66,23 @@ const mountFind = (markdown = "**Alpha** and [ALPHA](https://example.com)") => {
     makeReadOnly: () => {
       editor.setEditable(false, false)
       setCanEdit(false)
+      flush()
     },
   }
 }
 const queryFor = (text: string) => {
   const input = screen.getByRole("textbox", { name: "Find in document" })
   fireEvent.input(input, { target: { value: text } })
+  flush()
   return input
 }
 const replacementFor = (text: string) => {
   fireEvent.click(screen.getByRole("button", { name: "Replace" }))
+  flush()
   fireEvent.input(screen.getByRole("textbox", { name: "Replace with" }), {
     target: { value: text },
   })
+  flush()
 }
 const selectionText = (editor: Editor) =>
   editor.state.doc.textBetween(
@@ -99,9 +105,11 @@ describe("document find workflows", () => {
     expect(input).toHaveFocus()
     expect(screen.getByRole("status")).toHaveTextContent("2 matches")
     fireEvent.keyDown(input, { key: "Enter" })
+    flush()
     expect(screen.getByRole("status")).toHaveTextContent("1 of 2")
     expect(selectionText(editor)).toBe("Alpha")
     fireEvent.keyDown(input, { key: "Enter", shiftKey: true })
+    flush()
     expect(screen.getByRole("status")).toHaveTextContent("2 of 2")
     expect(selectionText(editor)).toBe("ALPHA")
     expect(input).toHaveFocus()
@@ -116,8 +124,10 @@ describe("document find workflows", () => {
     const { editor } = mountFind(source)
     const input = queryFor("alpha")
     fireEvent.keyDown(input, { key: "Enter" })
+    flush()
     replacementFor("Beta")
     fireEvent.click(screen.getAllByRole("button", { name: "Replace" }).at(-1)!)
+    flush()
     expect(editor.view.dom.querySelector("strong")?.textContent).toBe("Beta")
     expect(editor.view.dom.querySelector("a")?.textContent).toBe("ALPHA")
     expect(selectionText(editor)).toBe("ALPHA")
@@ -133,6 +143,7 @@ describe("document find workflows", () => {
     queryFor("[a+b].*")
     replacementFor("<$&>")
     fireEvent.click(screen.getByRole("button", { name: "Replace all" }))
+    flush()
     expect(editor.state.doc.textContent).toBe("<$&> then <$&>")
     expect(editor.view.dom.querySelector("strong")?.textContent).toBe("<$&>")
     expect(editor.view.dom.querySelector("em")?.textContent).toBe("<$&>")
@@ -157,6 +168,7 @@ describe("document find workflows", () => {
       screen.queryByRole("button", { name: "Replace" })
     ).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Next match" }))
+    flush()
     expect(selectionText(editor)).toBe("Alpha")
     expect(onChange).not.toHaveBeenCalled()
   })
@@ -168,6 +180,7 @@ describe("document find workflows", () => {
     listeners.push(() => window.removeEventListener("keydown", exitDocument))
     const input = queryFor("alpha")
     fireEvent.keyDown(input, { key: "Escape" })
+    flush()
     expect(onClose).toHaveBeenCalledOnce()
     expect(exitDocument).not.toHaveBeenCalled()
     expect(screen.queryByRole("search")).not.toBeInTheDocument()
@@ -188,6 +201,46 @@ describe("document find workflows", () => {
     expect(input).toHaveFocus()
   })
 
+  it("retains the editor node and selection when content echoes back and permissions change", async () => {
+    let bridge: DocumentAssistantEditorBridge | undefined
+    const [content, setContent] = createSignal("Editable document")
+    const [canEdit, setCanEdit] = createSignal(true)
+    render(() => (
+      <DocumentEditor
+        content={content()}
+        setContent={setContent}
+        onAssistantBridge={(value) => {
+          bridge = value
+        }}
+        onSave={vi.fn()}
+        restoreToken={0}
+        imageHydrationToken={0}
+        canEdit={canEdit()}
+        showToolbar={false}
+      />
+    ))
+    flush()
+    const editor = screen.getByRole("textbox", { name: "Document content" })
+    fireEvent.click(screen.getByRole("button", { name: "Find" }))
+    flush()
+    const input = queryFor("Editable")
+    fireEvent.keyDown(input, { key: "Enter" })
+    flush()
+    expect(bridge?.getSnapshot().selection.text).toBe("Editable")
+    setContent("Editable document")
+    setCanEdit(false)
+    flush()
+    expect(screen.getByRole("textbox", { name: "Document content" })).toBe(
+      editor
+    )
+    expect(editor).toHaveAttribute("contenteditable", "false")
+    expect(bridge?.getSnapshot().selection.text).toBe("Editable")
+    setCanEdit(true)
+    flush()
+    expect(editor).toHaveAttribute("contenteditable", "true")
+    expect(bridge?.getSnapshot().selection.text).toBe("Editable")
+  })
+
   it("returns focus to a document control after closing Find in read mode", async () => {
     const onChange = vi.fn()
     render(() => (
@@ -201,13 +254,16 @@ describe("document find workflows", () => {
         showToolbar={false}
       />
     ))
+    flush()
     const trigger = screen.getByRole("button", { name: "Find" })
     const document = screen.getByRole("textbox", { name: "Document content" })
     fireEvent.click(trigger)
+    flush()
     const input = await screen.findByRole("textbox", {
       name: "Find in document",
     })
     fireEvent.keyDown(input, { key: "Escape" })
+    flush()
     await waitFor(() =>
       expect([trigger, document]).toContain(window.document.activeElement)
     )
@@ -228,15 +284,18 @@ describe("document find workflows", () => {
         showToolbar
       />
     ))
+    flush()
     const content = screen.getByRole("textbox", { name: "Document content" })
     content.focus()
     fireEvent.keyDown(content, { key: "f", ctrlKey: true })
+    flush()
     const input = await screen.findByRole("textbox", {
       name: "Find in document",
     })
     expect(input).toHaveFocus()
     content.focus()
     fireEvent.keyDown(content, { key: "f", ctrlKey: true })
+    flush()
     await waitFor(() => expect(input).toHaveFocus())
     expect(onChange).not.toHaveBeenCalled()
   })

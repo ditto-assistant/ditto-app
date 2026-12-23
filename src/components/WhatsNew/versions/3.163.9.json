@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Cleaner browser session cards",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Hide raw tool output and empty browser cards",
+          "description": "Chat replies no longer fall back to raw browser tool data or show blank cards when a session has no useful content. Sign-in details stay out of session cards, while genuine tool errors remain visible."
+        }
+      ]
+    }
+  ]
+}

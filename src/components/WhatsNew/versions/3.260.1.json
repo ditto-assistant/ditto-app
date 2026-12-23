@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See your app’s domain at a glance",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find custom domains on published app cards",
+          "description": "Published app cards now show the custom domain connected to an app. App details refresh when you take an app offline, so the card reflects its current status."
+        }
+      ]
+    }
+  ]
+}

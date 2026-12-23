@@ -6,18 +6,20 @@
  * AGENT_CHAT_VIEWPORTS=desktop,mobile,narrow-mobile
  */
 import { chromium, type Locator, type Page } from "playwright"
+import { readComposerValue } from "./composerLocator"
 import { version } from "../../package.json"
 import { handleMockChatSidebar } from "../../src/simulator/mockChatSidebar"
 import { SIMULATOR_USER_ID } from "../../src/simulator/simulatorConfig"
+import { openMobileAppMenu } from "./simulator-app-menu"
+
+export { openMobileAppMenu } from "./simulator-app-menu"
 
 const root = (page: Page) =>
   page
     .getByRole("region", { name: "Dittos and chats", exact: true })
     .filter({ visible: true })
 const rows = (page: Page) =>
-  root(page).locator(
-    ".v2-chat-contact-conversations button[data-chat-thread-id]"
-  )
+  root(page).locator(".chat-contact-conversations button[data-chat-thread-id]")
 function assert(value: unknown, message: string): asserts value {
   if (!value) throw new Error(message)
 }
@@ -35,7 +37,7 @@ async function waitForRows(page: Page, count: number) {
     await page.waitForFunction(
       ({ region, count }) =>
         region.querySelectorAll(
-          ".v2-chat-contact-conversations button[data-chat-thread-id]"
+          ".chat-contact-conversations button[data-chat-thread-id]"
         ).length === count,
       { region, count }
     )
@@ -108,58 +110,26 @@ export async function selectChatFilter(
     .waitFor()
 }
 
-/** Every narrow surface keeps a dedicated app-menu trigger. */
-export async function openMobileAppMenu(page: Page) {
-  const menu = page.getByRole("dialog", { name: "App menu", exact: true })
-  // A closing drawer is briefly visible but no longer interactive. Wait for
-  // its real close before reopening, rather than clicking its outgoing rows.
-  if (await menu.isVisible()) {
-    if (await page.locator(".v2-product-shell.is-mobile-sidebar-open").count())
-      return
-    await menu.waitFor({ state: "detached" })
-  }
-  const navigation = page.locator(
-    ".v2-header-navigation, .v2-studio-header-leading"
-  )
-  const menuTrigger = navigation.getByRole("button", {
-    name: /^(Open navigation|Open app menu)$/,
-  })
-  const trigger = menuTrigger
-  await trigger.waitFor({ state: "visible" })
-  assert(
-    (await trigger.count()) === 1,
-    "Narrow header must expose one dedicated app-menu control"
-  )
-  await trigger.click()
-  await menu.waitFor()
-  await page.waitForFunction(() => {
-    const drawer = document.querySelector<HTMLElement>("#v2-mobile-sidebar")
-    return !!drawer && drawer.getBoundingClientRect().left >= -0.1
-  })
-}
-
 export async function navigateMobilePrimary(
   page: Page,
   destination: "Library" | "Friends" | "Temporary"
 ) {
+  // There is no destination list in the drawer (DITTO-1753): every tool is
+  // in the launcher beside Search.
   await openMobileAppMenu(page)
   const menu = page.getByRole("dialog", { name: "App menu", exact: true })
-  const navigation = menu.getByRole("navigation", {
-    name: "Primary navigation",
-    exact: true,
+  const launcher = menu.getByRole("button", {
+    name: /^(Apps and tools|Tools)$/,
   })
-  if (destination === "Library") {
-    await navigation.getByRole("link", { name: "Library", exact: true }).click()
-  } else {
-    // Friends and Temporary chat live under the rail's More menu.
-    await navigation.getByRole("button", { name: "More", exact: true }).click()
-    await page
-      .getByRole("menuitem", {
-        name: destination === "Friends" ? "Friends" : "Temporary chat",
-        exact: true,
-      })
-      .click()
-  }
+  await launcher.waitFor()
+  const sheet = (await launcher.getAttribute("aria-haspopup")) === "dialog"
+  await launcher.click()
+  await page
+    .getByRole(sheet ? "button" : "menuitem", {
+      name: destination === "Temporary" ? "Temporary chat" : destination,
+      exact: true,
+    })
+    .click()
   await menu.waitFor({ state: "detached" })
 }
 
@@ -168,7 +138,7 @@ export async function openNewDittoSheet(page: Page) {
   await directory(page)
   if ((page.viewportSize()?.width ?? 1440) < 1024) {
     await root(page)
-      .locator(".v2-chat-contacts__toolbar")
+      .locator(".chat-contacts__toolbar")
       .getByRole("button", { name: "Create", exact: true })
       .click()
     await page
@@ -283,7 +253,7 @@ export async function closeMobileAppMenu(page: Page) {
   if (await close.isVisible()) {
     // A Settings action can already be closing the drawer. Its outgoing
     // controls remain visible during the transition but cannot receive clicks.
-    if (await page.locator(".v2-product-shell.is-mobile-sidebar-open").count())
+    if (await page.locator(".product-shell.is-mobile-sidebar-open").count())
       await close.click()
     await page
       .getByRole("dialog", { name: "App menu", exact: true })
@@ -562,7 +532,7 @@ export async function runAgentChatLifecycle(page: Page) {
   if ((page.viewportSize()?.width ?? 1440) >= 1280)
     await page.waitForFunction(
       () =>
-        document.querySelector(".v2-shell-header [data-header-page-title]")
+        document.querySelector(".shell-header [data-header-page-title]")
           ?.textContent === "QA chat",
       undefined,
       { timeout: 5000 }
@@ -944,7 +914,7 @@ export async function runAgentChatPagination(page: Page) {
   // Messaging apps come first and agent paging remains explicit, so browsing
   // either section never eagerly enumerates the whole agent roster.
   // Scroll the real long list, prove it did not auto-page, then click its pager.
-  const scroller = root(page).locator(".v2-chat-contacts__directory")
+  const scroller = root(page).locator(".chat-contacts__directory")
   await scroller.hover()
   await page.mouse.wheel(
     0,
@@ -1052,7 +1022,7 @@ export async function runAgentChatShortPage(page: Page) {
     `Short directory page advanced without an explicit click: ${pageSize} agents`
   )
   const geometry = await root(page)
-    .locator(".v2-chat-contacts__directory")
+    .locator(".chat-contacts__directory")
     .evaluate((node) => ({
       height: node.clientHeight,
       scrollHeight: node.scrollHeight,
@@ -1203,7 +1173,7 @@ export async function runNewUserAgentChatCreation(page: Page) {
     await page.waitForTimeout(250)
     assert(await heading.isVisible(), "Typing changed the scoped chat target")
     assert(
-      (await composer.inputValue()) === draft,
+      (await readComposerValue(composer)) === draft,
       "Scoped draft disappeared while its target settled"
     )
     assert(
@@ -1305,7 +1275,7 @@ export async function runAgentChatCreation(page: Page) {
       const composer = document.querySelector<HTMLTextAreaElement>(
         '[data-testid="chat-composer-textarea"]'
       )!
-      const stage = document.querySelector<HTMLElement>(".v2-shell-stage")!
+      const stage = document.querySelector<HTMLElement>(".shell-stage")!
       const targets = [main, composer, stage]
       let removals = 0
       const observer = new MutationObserver((mutations) => {
@@ -1416,7 +1386,7 @@ export async function runAgentChatCreation(page: Page) {
     )
   }
   assert(
-    (await composer.inputValue()) === draft,
+    (await readComposerValue(composer)) === draft,
     "Pending agent draft was lost before send"
   )
   await page.getByRole("button", { name: "Send message", exact: true }).click()
@@ -1500,9 +1470,7 @@ async function resetChatLane(page: Page, lane: "directory" | "agent") {
         : '[aria-label="Search Ops agent"]'
     )!
     const section = document.querySelector<HTMLElement>(
-      lane === "directory"
-        ? ".v2-chat-contacts__directory"
-        : ".v2-chat-contact-panel"
+      lane === "directory" ? ".chat-contacts__directory" : ".chat-contact-panel"
     )!
     input.focus({ preventScroll: true })
     section.scrollTop = 120
@@ -1641,23 +1609,29 @@ export async function runSpaceMainAgentChat(page: Page) {
   const name = "Writing partner"
   const description = "Keep drafts concise and preserve the author's voice."
   const chooseSpace = async (label: string) => {
+    // The space switcher heads the agents: the desktop pane, or the phone's
+    // app menu. Its choices open in a portaled menu of radio items.
     const mobile = (page.viewportSize()?.width ?? 1440) < 1024
-    if (mobile) await closeMobileAppMenu(page)
-    const scope = mobile ? page.locator(".v2-shell-header") : page
+    if (mobile) await openMobileAppMenu(page)
+    const scope = page.locator(
+      mobile ? "#mobile-sidebar" : ".studio-panel-head"
+    )
     const trigger = scope.getByRole("button", {
       name: /^Memory: .*Activate to switch memories\.$/,
     })
     if (
       (await trigger.getAttribute("aria-label"))?.includes(`Memory: ${label}.`)
-    )
+    ) {
+      if (mobile) await closeMobileAppMenu(page)
       return
+    }
     await trigger.click()
-    const choice = page
-      .getByRole("menu", { name: "Choose memory", exact: true })
-      .getByRole("menuitemradio", {
-        name: new RegExp(`^${label}`),
-      })
-    await choice.click()
+    const choice = page.locator(".workspace-menu").getByRole("menuitemradio", {
+      name: new RegExp(`^${label}`),
+    })
+    // The menu enters with a scale animation; keyboard activation selects
+    // without chasing the moving item (as the chat filter above does).
+    await choice.press("Enter")
     try {
       await scope
         .getByRole("button", {
@@ -1666,10 +1640,11 @@ export async function runSpaceMainAgentChat(page: Page) {
         })
         .waitFor({ timeout: 5000 })
       await page.waitForURL((url) =>
-        label === "Main Memory"
+        label === "Personal Space"
           ? !url.searchParams.has("graph")
           : url.searchParams.get("graph") === "writing"
       )
+      if (mobile) await closeMobileAppMenu(page)
     } catch (error) {
       const state = await page.evaluate(() => ({
         url: location.href,
@@ -1801,7 +1776,7 @@ export async function runSpaceMainAgentChat(page: Page) {
   )
   // Return the shared stability-harness page to its original graph. This also
   // proves the saved Space name and child never overwrite personal Main.
-  await chooseSpace("Main Memory")
+  await chooseSpace("Personal Space")
   await directory(page)
   await root(page)
     .getByRole("button", { name: "Open Main Ditto details", exact: true })
@@ -1925,7 +1900,7 @@ export async function runAgentChatInlineExpansion(page: Page) {
     const main = document.querySelector("#main-content")!
     const search = document.querySelector("[data-v2-agent-search]")!
     const scroller = document.querySelector<HTMLElement>(
-      ".v2-chat-contacts__directory"
+      ".chat-contacts__directory"
     )!
     const targets = [toggle, main, search, scroller]
     let removals = 0

@@ -1,11 +1,4 @@
-import {
-  type Accessor,
-  createEffect,
-  createMemo,
-  on,
-  onCleanup,
-  untrack,
-} from "solid-js"
+import { type Accessor, createEffect, createMemo, untrack } from "solid-js"
 import { toast } from "@/lib/toast"
 import { useMoveConversation } from "@/hooks/useMoveConversation"
 import { msg, useT } from "@/i18n"
@@ -83,22 +76,28 @@ export function useHeldConversationMove(feed: {
       Number.isFinite(began) ? began : Date.now()
     )
   }
-  createEffect(() => {
-    const target = queuedMove()
-    if (!queuedMoveReady(target, feed.streaming())) return
-    // Another move is still in flight and this one would be refused. Wait for
-    // it (these reads are tracked) instead of dropping the request. The move
-    // in flight leaves the reader in this chat while this request is held.
-    if (moveInFlight()) return
-    untrack(() => {
-      const queued = queuedConversationMove()
-      cancelQueuedConversationMove()
-      void moveConversation.move(target.id, getMemoryText(target).prompt, {
-        afterReply: true,
-        sourceThreadId: queued?.threadId ?? null,
+  createEffect(
+    () => ({
+      target: queuedMove(),
+      streaming: feed.streaming(),
+      inFlight: moveInFlight(),
+    }),
+    ({ target, streaming, inFlight }) => {
+      if (!queuedMoveReady(target, streaming)) return
+      // Another move is still in flight and this one would be refused. Wait for
+      // it (these reads are tracked) instead of dropping the request. The move
+      // in flight leaves the reader in this chat while this request is held.
+      if (inFlight) return
+      untrack(() => {
+        const queued = queuedConversationMove()
+        cancelQueuedConversationMove()
+        void moveConversation.move(target.id, getMemoryText(target).prompt, {
+          afterReply: true,
+          sourceThreadId: queued?.threadId ?? null,
+        })
       })
-    })
-  })
+    }
+  )
   // The reply has finished but the conversation cannot be found among the
   // saved messages: its first row still carries its placeholder id, or it is
   // not loaded. Ask for the saved feed once, and if it still does not turn
@@ -111,67 +110,71 @@ export function useHeldConversationMove(feed: {
     refetched: boolean
     giveUpAt: number
   } | null = null
-  createEffect(() => {
-    const queued = queuedConversationMove()
-    if (!queued || queued.scope !== moveScope()) {
-      waiting = null
-      return
-    }
-    const target = queuedMove()
-    if (feed.streaming()) return
-    if (target && !isClientPlaceholderPairId(target.id)) return
-    if (waiting?.request !== queued) {
-      waiting = {
-        request: queued,
-        refetched: false,
-        giveUpAt: Date.now() + 12_000,
-      }
-    }
-    const current = waiting
-    const refetch = current.refetched
-      ? undefined
-      : setTimeout(() => {
-          current.refetched = true
-          feed.refetch()
-        }, 1500)
-    const giveUp = setTimeout(
-      () => {
+  createEffect(
+    () => ({
+      queued: queuedConversationMove(),
+      scope: moveScope(),
+      target: queuedMove(),
+      streaming: feed.streaming(),
+    }),
+    ({ queued, scope, target, streaming }) => {
+      if (!queued || queued.scope !== scope) {
         waiting = null
-        cancelQueuedConversationMove()
-        toast.info(
-          t(
-            msg(
-              "Couldn't move that conversation yet. Try again from its divider."
+        return
+      }
+      if (streaming) return
+      if (target && !isClientPlaceholderPairId(target.id)) return
+      if (waiting?.request !== queued) {
+        waiting = {
+          request: queued,
+          refetched: false,
+          giveUpAt: Date.now() + 12_000,
+        }
+      }
+      const current = waiting
+      const refetch = current.refetched
+        ? undefined
+        : setTimeout(() => {
+            current.refetched = true
+            feed.refetch()
+          }, 1500)
+      const giveUp = setTimeout(
+        () => {
+          waiting = null
+          cancelQueuedConversationMove()
+          toast.info(
+            t(
+              msg(
+                "Couldn't move that conversation yet. Try again from its divider."
+              )
             )
           )
-        )
-      },
-      Math.max(0, current.giveUpAt - Date.now())
-    )
-    onCleanup(() => {
-      clearTimeout(refetch)
-      clearTimeout(giveUp)
-    })
-  })
+        },
+        Math.max(0, current.giveUpAt - Date.now())
+      )
+      return () => {
+        clearTimeout(refetch)
+        clearTimeout(giveUp)
+      }
+    }
+  )
   // A held request belongs to the chat it was made in. Leaving that chat drops
   // it, so nothing moves later behind the reader's back. The app can change
   // the chat too (a message sent from Home opens the chat it went to), so the
   // reader is told the move they asked for did not happen.
-  createEffect(
-    on(moveScope, (scope, previous) => {
-      const queued = queuedConversationMove()
-      if (queued && previous === queued.scope && scope !== queued.scope) {
-        cancelQueuedConversationMove()
-        toast.info(
-          t(
-            msg(
-              "That conversation wasn't moved because the chat changed. You can still move it from its divider."
-            )
+  createEffect(moveScope, (scope, previous) => {
+    const queued = queuedConversationMove()
+    if (queued && previous === queued.scope && scope !== queued.scope) {
+      cancelQueuedConversationMove()
+      toast.info(
+        t(
+          msg(
+            "That conversation wasn't moved because the chat changed. You can still move it from its divider."
           )
         )
-      }
-    })
-  )
+      )
+    }
+  })
 
   return { moveConversation, queuedMove, moveConversationFrom }
 }

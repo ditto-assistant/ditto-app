@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Keep your chats and drafts on track",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Preserve drafts and queued messages",
+          "description": "Ditto keeps drafts and queued messages with the right conversation when it creates an agent or sends a message. Error notices also stay connected to the conversation they belong to."
+        },
+        {
+          "type": "fixed",
+          "title": "Make settings and notifications more dependable",
+          "description": "Chat, settings, and notifications now handle more edge cases reliably, including save prompt dismissal and durable error notices."
+        }
+      ]
+    }
+  ]
+}

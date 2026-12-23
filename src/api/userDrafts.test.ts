@@ -1,10 +1,26 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  beginSharedAgentsLoading,
+  finishSharedAgentsLoading,
+  setSharedAgentsRegistry,
+} from "@/api/agentShares"
+import {
   agentDraftPath,
   AgentDraftSchema,
-  deleteAgentDraft,
-  saveAgentDraft,
+  deleteAgentDraft as deleteDraftForOwner,
+  saveAgentDraft as saveDraftForOwner,
 } from "./userDrafts"
+import type { AgentDraftMetadata } from "./userDrafts"
+
+const saveAgentDraft = (
+  agentID: string,
+  kgID: string | null,
+  prompt: string,
+  metadata?: AgentDraftMetadata
+) => saveDraftForOwner(agentID, kgID, prompt, metadata, "test-user")
+
+const deleteAgentDraft = (agentID: string, kgID: string | null) =>
+  deleteDraftForOwner(agentID, kgID, "test-user")
 
 it("retains connector operation identity and reply metadata through server draft parsing", () => {
   const metadata = {
@@ -74,6 +90,37 @@ describe("agentDraftPath", () => {
       "/api/v5/agents/external%3Atelegram-sim-1/draft"
     )
     expect(agentDraftPath("main", "")).toContain("?kg=")
+  })
+
+  it("uses agentOwner instead of kg for shared personal agents", () => {
+    setSharedAgentsRegistry([
+      {
+        id: "shared-agent-draft",
+        ownerUid: "owner-uid-9",
+        ownerHandle: "alice",
+        ownerName: "Alice",
+        name: "Shared",
+        status: "active",
+        mainThreadId: "shared-agent-draft",
+        shareId: "share-9",
+        role: "editor",
+        metadata: {},
+        sharedAt: "",
+        createdAt: "",
+        updatedAt: "",
+      },
+    ])
+    try {
+      expect(agentDraftPath("shared-agent-draft", "")).toBe(
+        "/api/v5/agents/shared-agent-draft/draft?agentOwner=owner-uid-9"
+      )
+      // Never combine agentOwner with an explicit workspace kg.
+      expect(agentDraftPath("shared-agent-draft", "app_space_owner")).toBe(
+        "/api/v5/agents/shared-agent-draft/draft?kg=app_space_owner"
+      )
+    } finally {
+      setSharedAgentsRegistry([])
+    }
   })
 })
 
@@ -260,6 +307,54 @@ describe("deleteAgentDraft", () => {
 
     const result = await deleteAgentDraft("agent-9", "")
     expect(result).toEqual({ ok: undefined })
+  })
+
+  it("waits for the shared-agents registry when loading before PATCH/DELETE", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
+    const release = beginSharedAgentsLoading()
+    try {
+      const savePromise = saveAgentDraft("shared-draft-loading", "", "hello")
+      const deletePromise = deleteAgentDraft("shared-draft-loading", "")
+
+      await Promise.resolve()
+      expect(mockFetchDittoAPI).not.toHaveBeenCalled()
+
+      setSharedAgentsRegistry([
+        {
+          id: "shared-draft-loading",
+          ownerUid: "owner-uid-11",
+          ownerHandle: "alice",
+          ownerName: "Alice",
+          name: "Shared",
+          status: "active",
+          mainThreadId: "shared-draft-loading",
+          shareId: "share-11",
+          role: "editor",
+          metadata: {},
+          sharedAt: "",
+          createdAt: "",
+          updatedAt: "",
+        },
+      ])
+      release()
+
+      await Promise.all([savePromise, deletePromise])
+      expect(mockFetchDittoAPI).toHaveBeenNthCalledWith(
+        1,
+        "/api/v5/agents/shared-draft-loading/draft?agentOwner=owner-uid-11",
+        AgentDraftSchema,
+        expect.objectContaining({ method: "PATCH" })
+      )
+      expect(mockFetchDittoAPI).toHaveBeenNthCalledWith(
+        2,
+        "/api/v5/agents/shared-draft-loading/draft?agentOwner=owner-uid-11",
+        expect.anything(),
+        expect.objectContaining({ method: "DELETE" })
+      )
+    } finally {
+      finishSharedAgentsLoading()
+      setSharedAgentsRegistry([])
+    }
   })
 })
 

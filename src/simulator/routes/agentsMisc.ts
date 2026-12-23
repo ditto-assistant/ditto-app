@@ -53,7 +53,7 @@ function composioProposal(proposalId: string): ComposioProposal {
     actionName: "Send email",
     account: SIMULATOR_EMAIL,
     arguments: {
-      recipient_email: "priya@northstarlabs.ai",
+      recipient_email: "priya@northstar.example",
       subject: "Launch checklist for Thursday",
       body: "Hi Priya, the checklist is attached. The only open item is the rollback owner. Can you confirm by Wednesday?",
     },
@@ -113,6 +113,9 @@ export const agentMiscRoutes: SimulatorRoute[] = [
 
   route("POST", "/api/v5/browser/sessions", browserUnavailable),
   route("GET", "/api/v5/browser/sessions/current/tabs", () => ({ tabs: [] })),
+  // Live remote coding sessions (RemoteSessions). None are running in the
+  // simulator; answering keeps the sidebar from reporting a refresh failure.
+  route("GET", "/api/v5/sessions/active", () => ({ sessions: [] })),
   route(
     "POST",
     "/api/v5/browser/sessions/current/tabs/:tabID/activate",

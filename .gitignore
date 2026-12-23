@@ -2,6 +2,8 @@
 
 # dependencies
 /node_modules
+# Workspace packages install their own (packages/video-engine).
+node_modules/
 /.pnp
 .pnp.js
 
@@ -10,6 +12,8 @@
 
 # production
 /build
+/.retained-assets/
+/apps/auth/dist/
 
 # misc
 .DS_Store
@@ -29,6 +33,7 @@ yarn-error.log*
 
 # Environment variables (keep .env.example for reference)
 .env
+.env.auth
 .env.development.local
 .env.production.local
 
@@ -72,3 +77,15 @@ pglite-debug.log
 
 # Local Python virtualenv (e.g. for helper scripts) — never committed.
 .venv/
+
+# Isolated desktop builds and unsigned internal artifacts
+/dist-electron/
+/release/
+/desktop/runtime/native/
+/desktop/runtime/tests/fixtures/acp-mock-agent.mjs
+
+/dist/share/
+
+# TLA-ts failure trace dumps
+Program_TTrace_*.tla
+Program_TTrace_*.bin

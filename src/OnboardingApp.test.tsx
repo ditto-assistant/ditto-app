@@ -1,9 +1,15 @@
 /// <reference lib="dom" />
-import { Route, Router, useNavigate } from "@solidjs/router"
+import { TestRouter } from "@/test/renderWithRouter"
+import { useNavigate } from "@solidjs/router"
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
-import { onMount } from "solid-js"
+import { onSettled } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { HardReloadFallback } from "./OnboardingApp"
+
+// This suite exercises only the reload handoff, not auth or boot services.
+vi.mock("@/hooks/AuthenticatedRoute", () => ({ default: () => null }))
+vi.mock("@/components/ui/loading/PageLoader", () => ({ default: () => null }))
+vi.mock("@/lib/updateService", () => ({ markAppBooted: vi.fn() }))
 
 /**
  * Regression: the slim onboarding shell (mounted for /mcp* and /connect/*) has
@@ -43,15 +49,21 @@ describe("OnboardingApp HardReloadFallback", () => {
   it("hard-loads the route being navigated TO, not the one being left", async () => {
     const Leaver = () => {
       const navigate = useNavigate()
-      onMount(() => navigate("/", { replace: true }))
+      onSettled(() => {
+        navigate("/", { replace: true })
+      })
       return <p>leaving</p>
     }
 
     render(() => (
-      <Router url="/connect/oauth/slack?code=one-time-code&state=xyz">
-        <Route path="/connect/oauth/:provider" component={Leaver} />
-        <Route path="*" component={HardReloadFallback} />
-      </Router>
+      <TestRouter
+        routes={[
+          { path: "/connect/oauth/:provider", component: Leaver },
+
+          { path: "*", component: HardReloadFallback },
+        ]}
+        url="/connect/oauth/slack?code=one-time-code&state=xyz"
+      />
     ))
 
     await waitFor(() => expect(assign).toHaveBeenCalled())
@@ -64,9 +76,10 @@ describe("OnboardingApp HardReloadFallback", () => {
 
   it("sends an unroutable entry URL home instead of reloading itself forever", async () => {
     render(() => (
-      <Router url="/connect/oauth/slack?code=one-time-code&state=xyz">
-        <Route path="*" component={HardReloadFallback} />
-      </Router>
+      <TestRouter
+        routes={[{ path: "*", component: HardReloadFallback }]}
+        url="/connect/oauth/slack?code=one-time-code&state=xyz"
+      />
     ))
 
     await waitFor(() => expect(assign).toHaveBeenCalled())

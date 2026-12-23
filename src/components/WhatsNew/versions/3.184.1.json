@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Paste into a live computer more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Choose whether Ditto can read your clipboard",
+          "description": "When you paste into a live computer from Ditto Desktop, a permission prompt lets you allow clipboard access for the current app run. If access or delivery fails, Ditto gives you clearer guidance."
+        }
+      ]
+    }
+  ]
+}

@@ -1,8 +1,11 @@
+import { QueryClient } from "@tanstack/solid-query"
 import { describe, expect, it } from "vitest"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import type { ChatAgent } from "@/api/chatAgents"
 import {
   bothInferenceEndpoints,
+  canMoveChatAgent,
+  canWriteAgentSourceSpace,
   isCurrentGraph,
   mergeCandidates,
   moveDestinationGroups,
@@ -94,6 +97,27 @@ describe("resolveEndpointAgent", () => {
   })
 })
 
+describe("canMoveChatAgent", () => {
+  it("allows custom chat and endpoint agents, but blocks main, space-main, template, and synthetic containers", () => {
+    expect(canMoveChatAgent(agent("research"))).toBe(true)
+    expect(
+      canMoveChatAgent(agent("ep-agent", { kind: "inference_endpoint" }))
+    ).toBe(true)
+    expect(canMoveChatAgent(agent("main", { kind: "main" }))).toBe(false)
+    expect(canMoveChatAgent(agent("main", { kind: "chat" }))).toBe(false)
+    expect(canMoveChatAgent(agent("main:app_work_u1", { kind: "main" }))).toBe(
+      false
+    )
+    expect(canMoveChatAgent(agent("main:app_work_u1", { kind: "chat" }))).toBe(
+      false
+    )
+    expect(canMoveChatAgent(agent("custom-id", { kind: "main" }))).toBe(false)
+    expect(canMoveChatAgent(agent("template-123"))).toBe(false)
+    expect(canMoveChatAgent(agent("other-apps"))).toBe(false)
+    expect(canMoveChatAgent(undefined)).toBe(false)
+  })
+})
+
 describe("moveDestinationGroups", () => {
   const main = graph({ kgID: "main-kg", alias: "main", isMain: true })
   const mine = graph({ kgID: "app_mine_u1", alias: "mine", name: "Mine" })
@@ -161,5 +185,53 @@ describe("bothInferenceEndpoints", () => {
     const b = agent("b", { connections: [endpointConnection("b", "ep-b")] })
     expect(bothInferenceEndpoints(a, b)).toBe(true)
     expect(bothInferenceEndpoints(a, agent("c"))).toBe(false)
+  })
+})
+
+describe("canWriteAgentSourceSpace", () => {
+  it("normalizes '' and 'main' and scopes cross-space lookups to the active account", () => {
+    const qc = new QueryClient()
+    qc.setQueryData(["accessibleKnowledgeGraphs", "u1"], {
+      knowledgeGraphs: [
+        graph({
+          alias: "main",
+          kgID: "user_memories_u1",
+          isMain: true,
+          canWrite: true,
+        }),
+        graph({ alias: "work", kgID: "app_work_u1", canWrite: true }),
+        graph({ alias: "ro", kgID: "app_ro_u2", canWrite: false }),
+      ],
+    })
+    // Conflicting snapshot for another account must never bleed into u1 (or vice versa).
+    qc.setQueryData(["accessibleKnowledgeGraphs", "u2"], {
+      knowledgeGraphs: [
+        graph({ alias: "work", kgID: "app_work_u1", canWrite: false }),
+        graph({ alias: "ro", kgID: "app_ro_u2", canWrite: true }),
+      ],
+    })
+    // Same Space (including "main" vs "") uses activeCanWrite.
+    expect(canWriteAgentSourceSpace("main", "", true, qc, "u1")).toBe(true)
+    expect(canWriteAgentSourceSpace("", "main", false, qc, "u1")).toBe(false)
+    // Different Space reads only the active account's snapshot.
+    expect(canWriteAgentSourceSpace("app_work_u1", "", false, qc, "u1")).toBe(
+      true
+    )
+    expect(canWriteAgentSourceSpace("app_work_u1", "", false, qc, "u2")).toBe(
+      false
+    )
+    expect(canWriteAgentSourceSpace("app_ro_u2", "", true, qc, "u1")).toBe(
+      false
+    )
+    expect(canWriteAgentSourceSpace("app_ro_u2", "", true, qc, "u2")).toBe(true)
+    expect(
+      canWriteAgentSourceSpace("main", "app_work_u1", false, qc, "u1")
+    ).toBe(true)
+    // Unknown Space, missing uid, or missing QueryClient fails closed.
+    expect(canWriteAgentSourceSpace("app_unknown_u3", "", true, qc, "u1")).toBe(
+      false
+    )
+    expect(canWriteAgentSourceSpace("app_work_u1", "", true, qc)).toBe(false)
+    expect(canWriteAgentSourceSpace("app_work_u1", "", true)).toBe(false)
   })
 })

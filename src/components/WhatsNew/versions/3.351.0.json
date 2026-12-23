@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Configure email for agents",
+      "features": [
+        {
+          "type": "new",
+          "title": "Manage an agent’s email address and preferences",
+          "description": "If your account has access to this feature, you can claim an email address for an agent, set its sender policy, and review recent messages and plan limits from the agent’s settings."
+        }
+      ]
+    }
+  ]
+}

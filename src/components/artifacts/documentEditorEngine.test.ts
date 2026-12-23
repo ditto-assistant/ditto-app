@@ -128,17 +128,17 @@ describe("document editor engine", () => {
   it("scrolls a distant match below the search panel without moving the shell or input focus", () => {
     const editor = mount("Before\n\nDistant match")
     const shell = document.createElement("div")
-    shell.className = "v2-document-editor"
+    shell.className = "document-editor"
     shell.scrollTop = 77
     const canvas = document.createElement("div")
-    canvas.className = "v2-document-content-scroll"
+    canvas.className = "document-content-scroll"
     Object.defineProperty(canvas, "clientHeight", { value: 400 })
     vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({
       top: 100,
       bottom: 500,
     } as DOMRect)
     const panel = document.createElement("section")
-    panel.className = "v2-doc-search-panel"
+    panel.className = "doc-search-panel"
     vi.spyOn(panel, "getBoundingClientRect").mockReturnValue({
       bottom: 240,
     } as DOMRect)
@@ -166,14 +166,14 @@ describe("document editor engine", () => {
     const editor = mount(source, { onUpdate })
     selectDocumentEditorMatch(editor, "alpha")
     expect(
-      Array.from(editor.view.dom.querySelectorAll(".v2-doc-search-match"))
+      Array.from(editor.view.dom.querySelectorAll("[data-search-match]"))
         .map((node) => node.textContent)
         .join("")
     ).toBe("Alpha")
     expect(documentEditorMarkdown(editor)).toBe(source)
-    expect(editor.getHTML()).not.toContain("v2-doc-search-match")
+    expect(editor.getHTML()).not.toContain("data-search-match")
     clearDocumentEditorSearch(editor)
-    expect(editor.view.dom.querySelector(".v2-doc-search-match")).toBeNull()
+    expect(editor.view.dom.querySelector("[data-search-match]")).toBeNull()
     expect(onUpdate).not.toHaveBeenCalled()
     expect(editor.can().undo()).toBe(false)
   })
@@ -364,8 +364,30 @@ describe("document editor engine", () => {
       ])
     )
     expect(
-      editor.view.dom.querySelector(".v2-doc-page-break")?.parentElement
+      editor.view.dom.querySelector(".doc-page-break")?.parentElement
     ).toBe(editor.view.dom)
+  })
+
+  it("clears pagination widgets without looping when --doc-paginated is 0", async () => {
+    const editor = mount("Intro\n\nSecond paragraph\n\nThird paragraph")
+    const pagination = editor.state.plugins.find((plugin) =>
+      (plugin as unknown as { key: string }).key.startsWith(
+        "documentPagination"
+      )
+    )
+    expect(pagination).toBeDefined()
+    const paginationKey = (pagination as unknown as { key: string }).key
+    const root = editor.view.dom as HTMLElement
+    root.style.setProperty("--doc-paginated", "0")
+    editor.view.dispatch(
+      editor.state.tr.setMeta(paginationKey, [
+        { pos: 7, fillHeight: 100, gapHeight: 28 },
+      ])
+    )
+    expect(root.querySelector(".doc-page-break")).not.toBeNull()
+    await new Promise((resolve) => window.requestAnimationFrame(resolve))
+    await new Promise((resolve) => window.requestAnimationFrame(resolve))
+    expect(root.querySelector(".doc-page-break")).toBeNull()
   })
 
   it("recovers headings and links only from an actual rich clipboard paste", () => {
@@ -448,6 +470,18 @@ describe("document editor engine", () => {
     expect(documentEditorMarkdown(roundtrip(editor))).toContain(
       "ditto://artifact/agent-1/report-1"
     )
+  })
+
+  it("lets Escape bubble out of the editor without preventDefault so viewer shortcuts work", () => {
+    const editor = mount("# Heading\n\nParagraph text")
+    select(editor, "Paragraph")
+    const event = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    })
+    editor.view.dom.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(false)
   })
 
   it("preserves fenced code language, content and fence length", () => {

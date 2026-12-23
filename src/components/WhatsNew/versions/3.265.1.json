@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep Video Studio work with the right account",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Stop work when your connected account changes",
+          "description": "Video Studio now cancels active jobs when you sign out or switch the connected account. This prevents another account from receiving unfinished work through its connection."
+        }
+      ]
+    }
+  ]
+}

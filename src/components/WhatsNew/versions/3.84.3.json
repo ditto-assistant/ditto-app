@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect apps on iPhone",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "More reliable app authorization",
+          "description": "You can now start connecting apps from the native iOS app without getting blocked by a pop-up warning. Google Workspace connections continue through the required browser flow, and Ditto confirms each connection before marking it complete."
+        }
+      ]
+    }
+  ]
+}

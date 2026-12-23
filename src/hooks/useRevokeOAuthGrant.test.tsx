@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -42,8 +43,11 @@ describe("OAuth revocation", () => {
     ))
     fireEvent.click(screen.getByRole("button", { name: "Revoke" }))
     await waitFor(() => expect(mocks.success).toHaveBeenCalled())
+    flush()
     expect(mocks.revoke).toHaveBeenCalledWith("grant-1")
+    flush()
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["oauthGrants"] })
+    flush()
     expect(mocks.error).not.toHaveBeenCalled()
   })
 })

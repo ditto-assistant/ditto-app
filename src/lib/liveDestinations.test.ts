@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest"
-import { NAVIGATION_SPACE_TABS } from "@/lib/navigationSpaces"
+import {
+  navigationPathForTab,
+  SETTINGS_TAB_LAYOUTS,
+} from "@/lib/navigationSpaces"
+import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import {
   currentLiveSurfaceKey,
   findLiveDestination,
@@ -50,20 +54,31 @@ describe("live destination registry", () => {
     }
   })
 
-  it("covers every settings, AI and connections page except the staff Dev tab", () => {
-    for (const [space, tabs] of Object.entries(NAVIGATION_SPACE_TABS)) {
-      for (const tab of tabs) {
-        const entry = findLiveDestination(`${space}.${tab}`)
-        if (tab === "dev") {
+  // Keys keep the group a page was in (a wire contract), but every page is
+  // a Settings page now (DITTO-2472).
+  it("covers every Settings page except staff/desktop-only tabs, under /settings", () => {
+    for (const [group, tabs] of Object.entries(SETTINGS_TAB_LAYOUTS)) {
+      for (const tab of tabs as readonly SettingsSurfaceTab[]) {
+        const entry = findLiveDestination(`${group}.${tab}`)
+        if (tab === "dev" || tab === "local-computer") {
           expect(entry).toBeNull()
           continue
         }
-        expect(entry, `${space}.${tab}`).not.toBeNull()
+        expect(entry, `${group}.${tab}`).not.toBeNull()
+        expect(entry!.key).toBe(`${group}.${tab}`)
         expect(entry!.target).toEqual({
           kind: "view",
-          path: `/${space}/${tab}`,
+          path: navigationPathForTab(tab),
         })
       }
+    }
+  })
+
+  it("sends no destination to a retired Customize URL", () => {
+    for (const entry of liveDestinations()) {
+      expect(entry.target.path, entry.key).not.toMatch(
+        /^\/(ai|connections|customize)(\/|$)/
+      )
     }
   })
 
@@ -113,7 +128,7 @@ describe("live destination registry", () => {
     // Container destinations open their first page, which has its own key.
     const landsOn: Record<string, string> = {
       settings: "settings.general",
-      ai: "ai.agents",
+      ai: "ai.instructions",
       connections: "connections.apps",
     }
     for (const entry of liveDestinations()) {
@@ -123,6 +138,25 @@ describe("live destination registry", () => {
         entry.key
       ).toBe(landsOn[entry.key] ?? entry.key)
     }
+  })
+
+  // Secrets and Private storage moved to Settings (DITTO-2126): a key from an
+  // older client context still finds the page.
+  it("resolves a pre-move destination key to the tab's current home", () => {
+    expect(findLiveDestination("connections.secrets")?.key).toBe(
+      "settings.secrets"
+    )
+    expect(findLiveDestination("connections.storage")?.key).toBe(
+      "settings.storage"
+    )
+    // Teleport moved to its own tab under Data controls and preserves repo aliases.
+    const teleport = findLiveDestination("connections.teleport")
+    expect(teleport?.key).toBe("settings.teleport")
+    expect(teleport?.aliases).toEqual(
+      expect.arrayContaining(["github", "repositories"])
+    )
+    expect(findLiveDestination("connections.nope")).toBeNull()
+    expect(findLiveDestination("nope")).toBeNull()
   })
 
   it("reports another agent's chat as chat, not Main's key", () => {

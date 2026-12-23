@@ -1,40 +1,33 @@
 /// <reference lib="dom" />
-import { render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import UsageTabContent from "./UsageTabContent"
 
 const mocks = vi.hoisted(() => ({
-  userQuery: {
-    data: { balance: 2_500_000_000 } as { balance?: number } | undefined,
-    dataUpdatedAt: 1,
-    fetchStatus: "idle" as "idle" | "fetching",
-    isError: false,
-    isPending: false,
-  },
+  openProviderKeys: vi.fn(),
 }))
 
 vi.mock("@/components/modals/Settings/APIKeysTabContent", () => ({
   default: () => <div>API keys content</div>,
 }))
 
+vi.mock("@/components/modals/Settings/PeerEarningsCard", () => ({
+  default: () => <div>Agent earnings content</div>,
+}))
+
 vi.mock("@/components/modals/Settings/BillingTabContent", () => ({
-  default: (props: { showBalance?: boolean }) => (
-    <div data-show-balance={String(props.showBalance)}>
+  default: (props: { embedded?: boolean; showBalance?: boolean }) => (
+    <div
+      data-embedded={String(props.embedded)}
+      data-show-balance={String(props.showBalance)}
+    >
       Billing checkout content
     </div>
   ),
 }))
 
-vi.mock("@/hooks/useUser", () => ({
-  useUser: () => mocks.userQuery,
-}))
-
-vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "usage-test-user" }) }),
-}))
-
-vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphKgID: () => () => "main",
+vi.mock("@/lib/providerKeys", () => ({
+  openProviderKeys: mocks.openProviderKeys,
 }))
 
 vi.mock("@/components/modals/Settings/ReceiptsSection", () => ({
@@ -44,50 +37,30 @@ vi.mock("@/components/modals/Settings/ReceiptsSection", () => ({
 describe("UsageTabContent", () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mocks.userQuery.data = { balance: 2_500_000_000 }
-    mocks.userQuery.isPending = false
-    mocks.userQuery.isError = false
-    mocks.userQuery.fetchStatus = "idle"
   })
 
-  it("shows usage controls and billing content", () => {
+  it("renders the unified embedded billing surface without duplicate balance or receipts cards", () => {
     render(() => <UsageTabContent />)
 
-    expect(screen.getByText("API keys content")).toBeInTheDocument()
-    expect(screen.getByText("Billing checkout content")).toBeInTheDocument()
-    expect(screen.getByText("$2.50")).toBeInTheDocument()
-    expect(screen.getByText("Balance")).toBeInTheDocument()
-    expect(screen.getByText("Billing checkout content")).toHaveAttribute(
-      "data-show-balance",
-      "false"
+    const billing = screen.getByText("Billing checkout content")
+    expect(billing).toBeInTheDocument()
+    expect(billing).toHaveAttribute("data-embedded", "true")
+    expect(billing).toHaveAttribute("data-show-balance", "false")
+    expect(screen.queryByText("Receipts content")).toBeNull()
+    expect(screen.queryByText("Agent earnings content")).toBeNull()
+  })
+
+  // DITTO-2127: provider keys live on Models. Plans & usage keeps a one-line
+  // pointer, not a second key editor.
+  it("points to Models for provider keys instead of embedding them", () => {
+    render(() => <UsageTabContent />)
+
+    expect(screen.queryByText("API keys content")).toBeNull()
+    expect(screen.queryByText("Your model provider keys")).toBeNull()
+    expect(screen.getByText("Using your own keys?")).toBeInTheDocument()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Manage them in Models" })
     )
-    const disclosure = screen.getByText("Your provider keys").closest("details")
-    expect(disclosure).not.toHaveAttribute("open")
-    expect(disclosure).toContainElement(screen.getByText("API keys content"))
-    expect(
-      screen
-        .getByText("Billing checkout content")
-        .compareDocumentPosition(disclosure!) & Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy()
-    expect(
-      screen.getByText(/own key is free in Ditto: no credits\s+and no markup/i)
-    ).toBeInTheDocument()
-  })
-
-  it("does not present an unavailable balance as zero", () => {
-    mocks.userQuery.data = undefined
-    render(() => <UsageTabContent />)
-
-    expect(screen.getByText("—")).toBeInTheDocument()
-    expect(screen.queryByText("$0.00")).toBeNull()
-  })
-
-  it("shows a settled fallback when the user query is idle and pending", () => {
-    mocks.userQuery.data = undefined
-    mocks.userQuery.isPending = true
-    render(() => <UsageTabContent />)
-
-    expect(screen.getByText("—")).toBeInTheDocument()
-    expect(screen.queryByText("$0.00")).toBeNull()
+    expect(mocks.openProviderKeys).toHaveBeenCalledOnce()
   })
 })

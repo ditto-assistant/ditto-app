@@ -1,15 +1,26 @@
+import { InAppBrowser } from "@capacitor/inappbrowser"
 import { toast } from "@/lib/toast"
 import { openDeployedApp } from "@/api/deployedApps"
 import { msg, type TranslateFn } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import { deployedAppFrameURL } from "@/lib/artifactTypes"
+import { openURLForCurrentPlatform } from "@/lib/desktop"
+import { notifyError } from "@/lib/errors"
 import { getActiveAuth, onActiveAuthChanged } from "@/lib/firebase"
-import { hasErrorStatus } from "@/types/errors"
+import { safeAuthorizationURL, severOpener } from "@/lib/oauthNavigation"
+import { isDesktopApp, isNativePlatform } from "@/lib/platform"
+import { getErrorCode, hasErrorStatus } from "@/types/errors"
 
-const SERVICE_RE = /\b(ditto-app-[a-f0-9]{12})\b/
-
-/** The Cloud Run service a deployed app's URL points at, if any. */
+/**
+ * The Cloud Run service a deployed app's URL points at, if any. Read from the
+ * host only: the stored URL is editable file metadata, so a service name in
+ * some other site's path must not pass for that app.
+ */
 export function deployedAppServiceName(url?: string): string | undefined {
-  return url ? SERVICE_RE.exec(url)?.[1] : undefined
+  const app = deployedAppFrameURL(url)
+  return app
+    ? /^ditto-app-[a-f0-9]{12}/.exec(new URL(app).hostname)?.[0]
+    : undefined
 }
 
 /** Where to load a deployed app, and until when that address works. */
@@ -76,16 +87,25 @@ async function lookup(
   try {
     const session = await openDeployedApp(service)
     if (session.access !== "space") return { url: serviceUrl }
+    // A blank tab shares Ditto's origin, so only a web address may reach it.
+    const url = safeAuthorizationURL(session.url)
+    if (!url) throw new Error("unsafe app session address")
     const expiresAt = session.expiresAt ? Date.parse(session.expiresAt) : NaN
-    return Number.isFinite(expiresAt)
-      ? { url: session.url, expiresAt }
-      : { url: session.url }
+    return Number.isFinite(expiresAt) ? { url, expiresAt } : { url }
   } catch (error) {
-    // Not a member (404/403): the stored URL of a space app would only show
-    // the platform's refusal page.
-    if ([403, 404].some((status) => hasErrorStatus(error, status))) {
+    // Not a member: the stored URL of a space app would only show the
+    // platform's refusal page. Told by the backend's code, never by the status
+    // alone: a backend without this route answers 404 for every app.
+    const code = getErrorCode(error)
+    if (
+      code === "deployed_app_not_found" ||
+      code === "deployed_app_forbidden"
+    ) {
       return null
     }
+    // No such route: that backend has no Space-only apps, so this one is
+    // public. A settled answer, so previews do not ask again on every mount.
+    if (hasErrorStatus(error, 404)) return { url: serviceUrl }
     // A 401 (an expired sign-in) says nothing about the app; any other failure
     // is the session service's. Not cached: the next mount asks again.
     if (!hasErrorStatus(error, 401)) {
@@ -229,34 +249,32 @@ export function watchDeployedAppUrl(
 }
 
 /**
- * Copies a deployed app's link. A space app's own URL refuses everyone but
- * Ditto's proxy, so for one it explains how members open it instead of
- * copying a link that would show Google's 403. When the access could not be
- * learned, the link is copied with that caveat rather than refused, so a
- * public app's link stays copyable.
+ * Copies a deployed app's own link, never a member's session address. The copy
+ * is made before the access lookup, inside the click: Safari refuses a
+ * clipboard write that follows a request. A Space-only app's own link refuses
+ * everyone, so the message then says how members open it instead.
  */
 export async function copyDeployedAppLink(
   serviceUrl: string,
   t: TranslateFn
 ): Promise<void> {
+  const copying = copyTextToClipboard(serviceUrl)
   const target = await resolveDeployedAppTarget(serviceUrl)
-  if (target === null || target.url !== serviceUrl) {
+  if (!(await copying)) {
+    toast.error(t(msg("Couldn't copy the app link.")))
+  } else if (target === null || target.url !== serviceUrl) {
     toast.info(
       t(
         msg(
-          "This app is private to its Space, so its link only works from Ditto. Members open it from the project with Open app."
+          "Link copied, but it won't open this app: it is private to its Space. Members open it from Ditto with Open app."
         )
       )
     )
-    return
-  }
-  if (!(await copyTextToClipboard(serviceUrl))) {
-    toast.error(t(msg("Couldn't copy the app link.")))
   } else if (target.unverified) {
     toast.info(
       t(
         msg(
-          "App link copied. If the app is private to its Space, the link only works for members opening it from Ditto."
+          "App link copied. If the app is private to its Space, members open it from Ditto instead."
         )
       )
     )
@@ -266,29 +284,46 @@ export async function copyDeployedAppLink(
 }
 
 /**
- * Opens a deployed app in a new tab. The tab is opened synchronously (inside
- * the click) so popup blockers allow it, then pointed at the resolved URL.
+ * Opens a deployed app outside Ditto. In a browser the tab is opened
+ * synchronously (inside the click) so popup blockers allow it, then pointed at
+ * the resolved URL. The desktop and mobile apps hand the resolved URL to the
+ * system browser instead: a blank tab there is an in-app window on desktop and
+ * does not exist on mobile.
  */
 export async function openDeployedAppInNewTab(
   serviceUrl: string,
   t: TranslateFn
 ): Promise<void> {
-  const tab = window.open("about:blank", "_blank")
-  if (!tab) {
+  const external = isDesktopApp() || isNativePlatform()
+  const tab = external ? null : window.open("about:blank", "_blank")
+  if (!external && !tab) {
     toast.error(t(msg("Allow pop-ups for Ditto to open the app in a new tab.")))
     return
   }
   // Before the lookup: the blank tab must never hold a handle on Ditto, even
   // if it is navigated elsewhere while the lookup is in flight.
-  tab.opener = null
+  severOpener(tab)
   // Whatever happens, the tab this opened goes somewhere.
   const url = await resolveDeployedAppUrl(serviceUrl).catch(() => serviceUrl)
   // Closed while the lookup ran: navigating a closed window can throw.
-  if (tab.closed) return
+  if (tab?.closed) return
   if (!url) {
-    tab.close()
+    tab?.close()
     toast.error(t(msg("This app is private to its Space.")))
     return
   }
-  tab.location.href = url
+  if (tab) {
+    // Replaced, so Back does not land on the blank page.
+    tab.location.replace(url)
+    return
+  }
+  try {
+    if (isNativePlatform()) await InAppBrowser.openInExternalBrowser({ url })
+    else await openURLForCurrentPlatform(url)
+  } catch (error) {
+    notifyError(error, t, {
+      operation: t(msg("Couldn't open the app")),
+      where: "live-app-open",
+    })
+  }
 }

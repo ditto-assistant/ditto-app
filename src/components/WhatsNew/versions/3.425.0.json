@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Manage Telegram bots from chat",
+      "features": [
+        {
+          "type": "new",
+          "title": "Set up and manage your Telegram bot in Ditto",
+          "description": "When Telegram bot connections are available for your account, you can start setup from an agent chat or Connectors. Ditto guides you through connecting the bot and lets you manage its settings in a chat card."
+        }
+      ]
+    }
+  ]
+}

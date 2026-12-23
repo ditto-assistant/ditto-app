@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Sign in with ChatGPT",
+      "features": [
+        {
+          "type": "new",
+          "title": "Continue with ChatGPT",
+          "description": "When this option is available, choose Continue with ChatGPT on the sign-in screen to sign in with your ChatGPT account."
+        }
+      ]
+    }
+  ]
+}

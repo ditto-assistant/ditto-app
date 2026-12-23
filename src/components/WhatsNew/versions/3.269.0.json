@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Fine-tune recurring action approvals",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Choose how long an approval lasts",
+          "description": "When multi-level approvals are available, choose a supported approval scope and duration for future matching actions. Clearer target names and an approval history help you review what you’ve approved and when each approval expires."
+        }
+      ]
+    }
+  ]
+}

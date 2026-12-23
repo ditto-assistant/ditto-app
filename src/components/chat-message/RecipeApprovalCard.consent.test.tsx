@@ -1,11 +1,12 @@
+import { createSignal, flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { JSX } from "solid-js"
+
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
-  mutateAsync: vi.fn(),
+  mutate: vi.fn(),
   runNow: vi.fn(),
   runNowAsync: vi.fn(),
   openWorkflowTarget: vi.fn(),
@@ -16,17 +17,24 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 vi.mock("@/hooks/useRecipes", () => ({
   useAnswerRecipeRun: () => ({ isPending: false, mutate: vi.fn() }),
+  useRecipe: () => ({
+    isSuccess: false,
+    isError: false,
+    isFetching: false,
+    error: null,
+    data: undefined,
+  }),
   useRecipeRuns: () => ({ isSuccess: true, data: { runs: [] } }),
-  useRecipesList: () => ({ data: undefined }),
-  useCreateRecipe: () => ({ isPending: false, mutateAsync: mocks.mutateAsync }),
-  useUpdateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
-  useDeleteRecipe: () => ({ mutateAsync: vi.fn() }),
+  useRecipesList: () => ({ isSuccess: true, data: undefined }),
+  useCreateRecipe: () => ({ isPending: false, mutate: mocks.mutate }),
+  useUpdateRecipe: () => ({ isPending: false, mutate: vi.fn() }),
+  useDeleteRecipe: () => ({ mutate: vi.fn() }),
   useRunRecipeNow: () => ({
     isPending: false,
-    mutate: mocks.runNow,
-    mutateAsync: mocks.runNowAsync,
+    mutate: mocks.runNowAsync,
   }),
   useRecipeByKey: () => ({ data: undefined, isPending: false }),
+  useDecideWorkflowAuthoring: () => vi.fn(),
   useRecordChatCardDecision: () => vi.fn(),
   useRecipeRunDetail: () => ({
     isSuccess: true,
@@ -46,12 +54,12 @@ vi.mock("@/hooks/useRecipes", () => ({
   }),
 }))
 vi.mock("@/hooks/useAutomations", () => ({
-  useAutomationsList: () => ({ data: undefined }),
+  useAutomationsList: () => ({ isSuccess: true, data: undefined }),
   useSetAutomationEnabled: () => ({ isPending: false, mutate: vi.fn() }),
   useAutomationByKey: () => ({ data: undefined, isPending: false }),
-  useCreateAutomation: () => ({ isPending: false, mutateAsync: vi.fn() }),
-  useUpdateAutomation: () => ({ isPending: false, mutateAsync: vi.fn() }),
-  useDeleteAutomation: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useCreateAutomation: () => ({ isPending: false, mutate: vi.fn() }),
+  useUpdateAutomation: () => ({ isPending: false, mutate: vi.fn() }),
+  useDeleteAutomation: () => ({ isPending: false, mutate: vi.fn() }),
 }))
 vi.mock("@/components/recipes/RecipeForm", () => ({ RecipeForm: () => null }))
 vi.mock("@/components/MarkdownRenderer", () => ({
@@ -65,6 +73,8 @@ import {
   __resetSupersededProposals,
   RecipeApprovalCard,
 } from "./RecipeApprovalCard"
+import { RecipeApprovalProposalSchema } from "./recipeApprovalCardProtocol"
+import type { JSX } from "@solidjs/web"
 
 const withQuery = (ui: () => JSX.Element) => {
   const queryClient = new QueryClient({
@@ -115,7 +125,7 @@ const gatedProposal = (schedule?: Sched) => ({
 
 describe("RecipeApprovalCard pre-authorization consent", () => {
   beforeEach(() => {
-    mocks.mutateAsync.mockReset()
+    mocks.mutate.mockReset()
     // Every test here reuses one tool-call id; an Apply in one must not read
     // as already-applied in the next.
     __resetSupersededProposals()
@@ -136,16 +146,17 @@ describe("RecipeApprovalCard pre-authorization consent", () => {
   })
 
   it("keeps the pre-authorization when the user leaves it checked", async () => {
-    mocks.mutateAsync.mockResolvedValue({ id: "r1" })
+    mocks.mutate.mockResolvedValue({ id: "r1" })
     render(
       withQuery(() => (
         <RecipeApprovalCard proposal={gatedProposal()} idempotencyKey="c1" />
       ))
     )
     fireEvent.click(screen.getByRole("button", { name: /save workflow/i }))
-    await waitFor(() => expect(mocks.mutateAsync).toHaveBeenCalled())
+    flush()
+    await waitFor(() => expect(mocks.mutate).toHaveBeenCalled())
 
-    const sent = mocks.mutateAsync.mock.calls[0][0] as {
+    const sent = mocks.mutate.mock.calls[0][0] as {
       steps: { autoApproveTools?: string[] }[]
     }
     expect(sent.steps[0].autoApproveTools).toEqual(["read_links"])
@@ -153,17 +164,19 @@ describe("RecipeApprovalCard pre-authorization consent", () => {
 
   // Declining must actually strip it from what is saved, not just from the UI.
   it("strips the pre-authorization when the user unchecks it", async () => {
-    mocks.mutateAsync.mockResolvedValue({ id: "r1" })
+    mocks.mutate.mockResolvedValue({ id: "r1" })
     render(
       withQuery(() => (
         <RecipeApprovalCard proposal={gatedProposal()} idempotencyKey="c1" />
       ))
     )
     fireEvent.click(screen.getByRole("checkbox", { name: /without asking/i }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: /save workflow/i }))
-    await waitFor(() => expect(mocks.mutateAsync).toHaveBeenCalled())
+    flush()
+    await waitFor(() => expect(mocks.mutate).toHaveBeenCalled())
 
-    const sent = mocks.mutateAsync.mock.calls[0][0] as {
+    const sent = mocks.mutate.mock.calls[0][0] as {
       steps: { autoApproveTools?: string[] }[]
     }
     expect(sent.steps[0].autoApproveTools).toEqual([])
@@ -206,6 +219,7 @@ describe("RecipeApprovalCard pre-authorization consent", () => {
     )
     expect(screen.queryByText(/each run will pause/i)).toBeNull()
     fireEvent.click(screen.getByRole("checkbox", { name: /without asking/i }))
+    flush()
     expect(screen.getByText(/each run will pause/i)).toBeInTheDocument()
   })
 
@@ -281,6 +295,7 @@ describe("RecipeApprovalCard pre-authorization consent", () => {
     )
     expect(screen.queryByText(/each run will pause/i)).toBeNull()
     fireEvent.click(screen.getByRole("checkbox", { name: /without asking/i }))
+    flush()
     expect(screen.getByText(/each run will pause/i)).toBeInTheDocument()
   })
 
@@ -301,7 +316,7 @@ describe("RecipeApprovalCard pre-authorization consent", () => {
 // never needs approval (save_artifact), so it warns without blocking; the
 // backend refuses the save when a gated tool truly needs consent.
 describe("RecipeApprovalCard consent for script steps", () => {
-  beforeEach(() => mocks.mutateAsync.mockReset())
+  beforeEach(() => mocks.mutate.mockReset())
 
   const scriptProposal = (...names: string[]) => {
     const p = gatedProposal(cronSchedule)
@@ -327,6 +342,7 @@ describe("RecipeApprovalCard consent for script steps", () => {
     expect(screen.queryByRole("status")).toBeNull()
 
     fireEvent.click(screen.getByRole("checkbox"))
+    flush()
     await waitFor(() =>
       expect(screen.getByRole("status").textContent).toContain(
         "Fetch daily pick is a script step."
@@ -345,6 +361,7 @@ describe("RecipeApprovalCard consent for script steps", () => {
       ))
     )
     fireEvent.click(screen.getByRole("checkbox"))
+    flush()
     await waitFor(() =>
       expect(screen.getByRole("status").textContent).toContain(
         "Fetch, Post are script steps."
@@ -362,6 +379,7 @@ describe("RecipeApprovalCard consent for script steps", () => {
       ))
     )
     fireEvent.click(screen.getByRole("checkbox"))
+    flush()
     await waitFor(() =>
       expect(
         (
@@ -377,52 +395,94 @@ describe("RecipeApprovalCard consent for script steps", () => {
 
 describe("RecipeApprovalCard after Apply", () => {
   beforeEach(() => {
-    mocks.mutateAsync.mockReset()
+    mocks.mutate.mockReset()
     mocks.runNow.mockReset()
     mocks.openWorkflowTarget.mockReset()
     __resetSupersededProposals()
+  })
+
+  it("restores each overlapping run on the saved proposal", () => {
+    const proposal = RecipeApprovalProposalSchema.parse({
+      ...gatedProposal(),
+      status: "applied",
+      appliedRecipeId: "recipe-new",
+      lastRunId: "latest",
+      overlappingRunIds: '["earlier"]',
+    })
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard proposal={proposal} idempotencyKey="tc-saved" />
+      ))
+    )
+    const links = screen.getAllByRole("button", { name: "Open run" })
+    expect(links).toHaveLength(2)
+    fireEvent.click(links[0])
+    expect(mocks.openWorkflowTarget).toHaveBeenCalledWith({
+      recipeId: "recipe-new",
+      runId: "earlier",
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Open" }))
+    expect(mocks.openWorkflowTarget).toHaveBeenLastCalledWith({
+      recipeId: "recipe-new",
+      runId: "latest",
+    })
   })
 
   // "Workflow saved" used to be a dead end, then a snapshot of the proposal.
   // Once created the card IS the saved workflow: it leads with Open, and runs
   // in place with the run page one click away.
   it("becomes the saved workflow, leading with Open, and runs in place", async () => {
-    mocks.mutateAsync.mockResolvedValue({ id: "recipe-new" })
+    const [lastRunId, setLastRunId] = createSignal<string>()
+    mocks.mutate.mockResolvedValue({ id: "recipe-new" })
     mocks.runNowAsync.mockResolvedValue({ id: "run-9" })
     render(
       withQuery(() => (
         <RecipeApprovalCard
-          proposal={gatedProposal()}
+          proposal={{ ...gatedProposal(), lastRunId: lastRunId() }}
           idempotencyKey="tc-next"
         />
       ))
     )
     fireEvent.click(screen.getByRole("button", { name: /Save workflow/ }))
+    flush()
     await screen.findByText("Workflow saved")
     const actions = screen.getAllByRole("button").map((b) => b.textContent)
     expect(actions[0]).toMatch(/^Open/)
     expect(screen.queryByRole("button", { name: /Save workflow/ })).toBeNull()
 
     fireEvent.click(screen.getByRole("button", { name: /Run now/ }))
+    flush()
     await vi.waitFor(() =>
       expect(mocks.runNowAsync).toHaveBeenCalledWith({
         id: "recipe-new",
         kgId: "",
+        // The stored card learns the run, so a reload still opens it.
+        savedCardToolCallId: "tc-next",
       })
     )
     // No navigation: the result shows on the card.
     expect(mocks.openWorkflowTarget).not.toHaveBeenCalled()
     await screen.findByText("Your brief is ready.")
     fireEvent.click(screen.getByRole("button", { name: /Open run/ }))
+    flush()
     expect(mocks.openWorkflowTarget).toHaveBeenLastCalledWith({
       recipeId: "recipe-new",
       runId: "run-9",
     })
 
     fireEvent.click(screen.getByRole("button", { name: /^Open$/ }))
+    flush()
     expect(mocks.openWorkflowTarget).toHaveBeenLastCalledWith({
       recipeId: "recipe-new",
       runId: "run-9",
+    })
+
+    setLastRunId("run-from-other-surface")
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: /Open run/ }))
+    expect(mocks.openWorkflowTarget).toHaveBeenLastCalledWith({
+      recipeId: "recipe-new",
+      runId: "run-from-other-surface",
     })
   })
 })
@@ -431,7 +491,7 @@ describe("RecipeApprovalCard after Apply", () => {
 // of them was dropped without a word. The card asks with the form field.
 describe("RecipeApprovalCard typed inputs", () => {
   beforeEach(() => {
-    mocks.mutateAsync.mockReset()
+    mocks.mutate.mockReset()
     __resetSupersededProposals()
   })
 
@@ -458,7 +518,7 @@ describe("RecipeApprovalCard typed inputs", () => {
   }
 
   it("shows a required choice's options and saves the one picked", async () => {
-    mocks.mutateAsync.mockResolvedValue({ id: "r1" })
+    mocks.mutate.mockResolvedValue({ id: "r1" })
     render(
       withQuery(() => (
         <RecipeApprovalCard proposal={withChoice()} idempotencyKey="c1" />
@@ -471,10 +531,12 @@ describe("RecipeApprovalCard typed inputs", () => {
       screen.getByRole("radiogroup", { name: /^Tone\s*\(required\)$/ })
     ).toBeTruthy()
     fireEvent.click(screen.getByRole("radio", { name: "Warm" }))
+    flush()
     expect(save).not.toBeDisabled()
     fireEvent.click(save)
-    await waitFor(() => expect(mocks.mutateAsync).toHaveBeenCalled())
-    const sent = mocks.mutateAsync.mock.calls[0][0] as {
+    flush()
+    await waitFor(() => expect(mocks.mutate).toHaveBeenCalled())
+    const sent = mocks.mutate.mock.calls[0][0] as {
       inputSchema: { name: string; default?: unknown }[]
     }
     expect(sent.inputSchema[0].default).toBe("warm")

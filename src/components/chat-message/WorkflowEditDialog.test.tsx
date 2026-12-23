@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import {
   cleanup,
@@ -6,7 +7,8 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import { createSignal, type JSX } from "solid-js"
+import { createSignal } from "solid-js"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Automation } from "@/api/automations"
 
@@ -19,9 +21,6 @@ const state = vi.hoisted(() => ({
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
-}))
-vi.mock("@tanstack/solid-query", () => ({
-  useQueryClient: () => ({ invalidateQueries: vi.fn() }),
 }))
 vi.mock("@/api/recipes", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/recipes")>()),
@@ -59,19 +58,19 @@ vi.mock("@/hooks/useRecipes", () => ({
       return state.recipe()
     },
   }),
-  useCreateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useCreateRecipe: () => ({ isPending: false, mutate: vi.fn() }),
   useUpdateRecipe: () => ({
     isPending: false,
-    mutateAsync: state.updateRecipe,
+    mutate: state.updateRecipe,
   }),
 }))
 vi.mock("@/hooks/useAutomations", () => {
-  const mutation = () => ({ isPending: false, mutateAsync: vi.fn() })
+  const mutation = () => ({ isPending: false, mutate: vi.fn() })
   return {
     useCreateAutomation: mutation,
     useUpdateAutomation: () => ({
       isPending: false,
-      mutateAsync: state.updateAutomation,
+      mutate: state.updateAutomation,
     }),
     useDeleteAutomation: mutation,
     useAutomationTools: () => ({
@@ -85,7 +84,9 @@ vi.mock("@/components/automations/CronBuilder", () => ({
   CronBuilder: (props: { value: string }) => <p>cron {props.value}</p>,
 }))
 vi.mock("@/components/recipes/RecipeForm", () => ({ RecipeForm: () => null }))
-vi.mock("@/lib/chat-scroll", () => ({ rememberChatSurfaceDeparture: vi.fn() }))
+vi.mock("@/lib/chat/scrollController", () => ({
+  rememberChatSurfaceDeparture: vi.fn(),
+}))
 vi.mock("@/i18n", () => ({
   msg: (text: string) => text,
   useT: () => (text: string) => text,
@@ -94,6 +95,7 @@ vi.mock("@/i18n", () => ({
 }))
 
 import WorkflowEditDialog from "./WorkflowEditDialog"
+import type { JSX } from "@solidjs/web"
 
 const recipe = (goal: string) => ({
   id: "r1",
@@ -137,12 +139,17 @@ afterEach(cleanup)
 
 const open = (automation?: Automation) => {
   const closed = vi.fn()
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
   render(() => (
-    <WorkflowEditDialog
-      recipeId="r1"
-      automation={automation}
-      onClose={closed}
-    />
+    <QueryClientProvider client={client}>
+      <WorkflowEditDialog
+        recipeId="r1"
+        automation={automation}
+        onClose={closed}
+      />
+    </QueryClientProvider>
   ))
   return closed
 }
@@ -152,13 +159,16 @@ describe("WorkflowEditDialog", () => {
     const closed = open(schedule)
     expect(screen.getByText("Loading workflow…")).toBeTruthy()
     setRecipe(recipe("Summarize my inbox"))
+    flush()
 
     expect(await screen.findByDisplayValue("Morning brief")).toBeTruthy()
     expect(screen.getByText("cron 0 8 * * 1-5")).toBeTruthy()
     fireEvent.input(screen.getByDisplayValue("Summarize my inbox"), {
       target: { value: "Summarize my inbox and calendar" },
     })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Save workflow" }))
+    flush()
 
     await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
     // The same workflow and the same step, rewritten: not a new one.
@@ -188,18 +198,23 @@ describe("WorkflowEditDialog", () => {
   it("keeps an edit in progress when the workflow refetches", async () => {
     open()
     setRecipe(recipe("Summarize my inbox"))
+    flush()
     fireEvent.input(await screen.findByDisplayValue("Summarize my inbox"), {
       target: { value: "Half-typed change" },
     })
+    flush()
     setRecipe(recipe("Summarize my inbox"))
+    flush()
     expect(screen.getByDisplayValue("Half-typed change")).toBeTruthy()
   })
 
   it("closes without saving on Cancel", async () => {
     const closed = open()
     setRecipe(recipe("Summarize my inbox"))
+    flush()
     await screen.findByDisplayValue("Morning brief")
     fireEvent.click(screen.getAllByRole("button", { name: "Cancel" })[0])
+    flush()
     await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
     expect(state.updateRecipe).not.toHaveBeenCalled()
   })
@@ -211,6 +226,7 @@ describe("WorkflowEditDialog", () => {
       "Couldn't load this workflow"
     )
     fireEvent.click(screen.getByRole("button", { name: "Close" }))
+    flush()
     expect(closed).toHaveBeenCalledTimes(1)
   })
 })

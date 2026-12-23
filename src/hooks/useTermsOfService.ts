@@ -1,11 +1,19 @@
+import { queryData } from "@/lib/queryData"
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { z } from "zod"
 import { useAuth } from "@/hooks/useAuth"
 import { friendRequestsQueryKey } from "@/hooks/useFriends"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
-import { createQueryProjection } from "@/lib/createQueryProjection"
+import { writeTermsConsentSnapshot } from "@/lib/tosConsentSnapshot"
+import { createSignal, onCleanup } from "solid-js"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { Result } from "@/types/common"
+import {
+  hasAcceptedCurrentTOS,
+  rememberAcceptedTOS,
+  type SignupEmailChoices,
+  termsAcceptanceRequest,
+} from "@/api/termsOfServicePolicy"
 
 // Define the Terms of Service schema
 const TermsOfServiceSchema = z.object({
@@ -33,56 +41,12 @@ const AcceptTOSResponseSchema = z.object({
 type TermsOfService = z.infer<typeof TermsOfServiceSchema>
 type TOSAcceptanceStatus = z.infer<typeof TOSAcceptanceStatusSchema>
 
-export interface SignupEmailChoices {
-  noticeVersion: string
-  onboarding: boolean
-  newsletter: boolean
-  productUpdates: boolean
-}
-
-const TOS_ACCEPTANCE_STORAGE_PREFIX = "ditto:tos-accepted"
-
-function getTOSAcceptanceStorageKey(userId: string, tosVersion: string) {
-  return `${TOS_ACCEPTANCE_STORAGE_PREFIX}:${userId}:${tosVersion}`
-}
-
-export function rememberAcceptedTOS(userId: string, tosVersion: string) {
-  try {
-    localStorage.setItem(getTOSAcceptanceStorageKey(userId, tosVersion), "true")
-  } catch {
-    // localStorage can be unavailable in restricted browser contexts.
-  }
-}
-
-export function hasLocallyAcceptedTOS(userId: string, tosVersion: string) {
-  try {
-    return (
-      localStorage.getItem(getTOSAcceptanceStorageKey(userId, tosVersion)) ===
-      "true"
-    )
-  } catch {
-    return false
-  }
-}
-
-export function hasAcceptedCurrentTOS(
-  status: TOSAcceptanceStatus | null,
-  tos: TermsOfService | null,
-  userId: string | undefined
-) {
-  if (!status?.has_accepted || !tos) return false
-  if (status.tos_version === tos.version) return true
-
-  // Some status responses only report that the user has accepted, not the
-  // accepted version. Native restarts are more likely to lose the optimistic
-  // query cache, so fall back to the version recorded after a successful
-  // server-side accept on this device.
-  return (
-    !status.tos_version &&
-    !!userId &&
-    hasLocallyAcceptedTOS(userId, tos.version)
-  )
-}
+export {
+  hasAcceptedCurrentTOS,
+  hasLocallyAcceptedTOS,
+  rememberAcceptedTOS,
+  type SignupEmailChoices,
+} from "@/api/termsOfServicePolicy"
 
 /**
  * Accepts the Terms of Service for a user
@@ -102,12 +66,12 @@ function acceptTermsOfService(
     AcceptTOSResponseSchema,
     {
       method: "POST",
-      body: {
-        userID: userId,
-        tosID: tosId,
+      body: termsAcceptanceRequest(
+        userId,
+        tosId,
         ageAcknowledged,
-        ...(emailChoices ? { emailChoices } : {}),
-      },
+        emailChoices
+      ),
     }
   )
 }
@@ -183,9 +147,10 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
     onSuccess: (success, variables) => {
       if (!success) return
       const userId = variables.uid
-      const tosVersion = tosQuery.data?.version
+      const tosVersion = queryData(tosQuery)?.version
       if (tosVersion) {
         rememberAcceptedTOS(userId, tosVersion)
+        writeTermsConsentSnapshot(userId, "consented", tosVersion)
       }
 
       // Directly set the TOS status as accepted instead of refetching
@@ -194,6 +159,7 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
         ["tosStatus", userId],
         (oldData) => ({
           has_accepted: true,
+          ever_accepted: true,
           tos_version: tosVersion ?? oldData?.tos_version,
           accepted_at: new Date().toISOString(),
         })
@@ -214,7 +180,7 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
     if (!userId || !ageAcknowledged) return false
 
     try {
-      return await acceptMutation.mutateAsync({
+      return await acceptMutation.mutate({
         uid: userId,
         tosId,
         ageAcknowledged,
@@ -231,12 +197,45 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
   // the startup refresh settles, it detaches the focused composer and closes
   // the native keyboard. Project both resources outside render tracking while
   // keeping pending (including an account change) distinct from acceptance.
-  const tos = createQueryProjection(() =>
-    tosQuery.isPending ? null : tosQuery.data || null
-  )
-  const status = createQueryProjection(() =>
-    statusQuery.isPending ? null : statusQuery.data || null
-  )
+  const [cacheVersion, setCacheVersion] = createSignal(0, { ownedWrite: true })
+  const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+    if (event.type === "updated" || event.type === "removed") {
+      const key = event.query.queryKey
+      if (key[0] === "termsOfService" || key[0] === "tosStatus")
+        setCacheVersion((value) => value + 1)
+    }
+  })
+  onCleanup(unsubscribe)
+  const tos = () => {
+    cacheVersion()
+    return (
+      queryClient.getQueryData<TermsOfService>(["termsOfService", version]) ??
+      null
+    )
+  }
+  const status = () => {
+    cacheVersion()
+    const uid = user()?.uid
+    const currentStatus = uid
+      ? (queryClient.getQueryData<TOSAcceptanceStatus>(["tosStatus", uid]) ??
+        null)
+      : null
+    if (!currentStatus) return null
+    // A persisted rejection (or old Terms document) is not evidence that the
+    // account still needs consent. Revalidate both halves before opening a
+    // prompt; a matching acceptance can keep the shell usable during refresh.
+    if (hasAcceptedCurrentTOS(currentStatus, tos(), uid)) return currentStatus
+    if (
+      !statusQuery.isFetchedAfterMount ||
+      (!version && !tosQuery.isFetchedAfterMount) ||
+      !statusQuery.isSuccess ||
+      !tosQuery.isSuccess ||
+      statusQuery.isFetching ||
+      tosQuery.isFetching
+    )
+      return null
+    return currentStatus
+  }
 
   return {
     get tos() {
@@ -249,7 +248,13 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
       return tosQuery.isPending
     },
     get statusLoading() {
-      return statusQuery.isPending
+      return (
+        status() === null &&
+        !statusQuery.isError &&
+        !tosQuery.isError &&
+        (!statusQuery.isFetchedAfterMount ||
+          (!version && !tosQuery.isFetchedAfterMount))
+      )
     },
     get error() {
       return tosQuery.error?.message || statusQuery.error?.message || null

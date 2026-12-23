@@ -47,6 +47,10 @@
  * across runs. The backend enables the provisioning endpoint when DITTO_ENV=local.
  * `destroy --local` removes the accounts again.
  */
+import {
+  confirmEncryptedSeed,
+  provisionEncryptedScenario,
+} from "./preview-encrypted-scenario"
 import { execFileSync } from "node:child_process"
 import { createSign, randomBytes } from "node:crypto"
 import {
@@ -64,7 +68,6 @@ import {
   Resolver,
 } from "node:dns/promises"
 import { homedir, userInfo } from "node:os"
-import { AI_DATA_CONSENT_VERSION } from "../src/api/aiDataConsentPolicy"
 import { dirname, join } from "node:path"
 import { describePreviewDNS, probePreviewDNS } from "../src/lib/previewDNS"
 import {
@@ -79,8 +82,8 @@ import {
   type BackroomLinkEvidence,
   COMMENT_MARKER,
   confirmedPreviewFixture,
+  connectionsNotConnectedMessage,
   decodeCommentState,
-  defaultOrgSlug,
   deriveAccounts,
   type DerivedAccount,
   featuresNotGrantedMessage,
@@ -91,6 +94,7 @@ import {
   missingGrantedFeatures,
   missingRequiredFeatures,
   type ProvisionOutcome,
+  provisionRequestBody,
   prScope,
   publicProvisionFailure,
   renderComment,
@@ -567,12 +571,14 @@ interface ProvisionResponse {
   planTier: number
   planTierName: string
   balance: number
+  memoriesUnavailable?: string
   memoriesInserted: number
   memoriesSkipped: number
   backroomRole?: string
   orgRole?: string
   orgSlug?: string
   features?: string[]
+  connections?: string[]
 }
 
 async function provision(
@@ -583,29 +589,9 @@ async function provision(
   scope: string,
   signal: AbortSignal
 ): Promise<ProvisionResponse | "unsupported"> {
-  const body: Record<string, unknown> = {
-    fixtureState: account.fixtureState ?? "ready",
-    aiConsentVersion: AI_DATA_CONSENT_VERSION,
-    scope,
-    planTier: account.planTier,
-    firstName: account.firstName,
-    lastName: account.lastName,
-  }
-  if (account.balanceTokens !== undefined)
-    body.balanceTokens = account.balanceTokens
-  if (account.memories) body.memories = account.memories
-  if (account.backroomRole) body.backroomRole = account.backroomRole
-  if (account.orgRole) {
-    body.orgRole = account.orgRole
-    // Every account of one scope joins the same default org unless the roster
-    // names one, so owner and members of a PR land in one organization.
-    body.orgSlug = account.orgSlug ?? defaultOrgSlug(scope)
-    if (!account.orgSlug) body.orgName = "Preview QA " + scope
-    // The backend verifies the scope against this account's uid and email and
-    // requires orgSlug to start with it, so previews cannot share an org.
-    body.scope = scope
-  }
-  if (account.features?.length) body.features = account.features
+  // The backend verifies `scope` against this account's uid and email and
+  // requires orgSlug to start with it, so previews cannot share an org.
+  const body = provisionRequestBody(account, scope)
   const response = await fetch(
     apiURL +
       "/api/v2/users/" +
@@ -692,7 +678,8 @@ interface GitHubComment {
 class GitHubError extends Error {
   constructor(
     public readonly status: number,
-    message: string
+    message: string,
+    public readonly rateLimited: boolean
   ) {
     super(message)
   }
@@ -713,16 +700,18 @@ async function github<T>(
       ...(init.headers ?? {}),
     },
   })
-  if (!response.ok)
+  if (!response.ok) {
+    const detail = await response.text()
     throw new GitHubError(
       response.status,
-      "github " +
-        path +
-        " failed: " +
-        response.status +
-        " " +
-        (await response.text())
+      `github ${path} failed: ${response.status} ${detail}`,
+      response.status === 429 ||
+        (response.status === 403 &&
+          (response.headers.get("x-ratelimit-remaining") === "0" ||
+            response.headers.has("retry-after") ||
+            /rate limit/i.test(detail)))
     )
+  }
   return (await response.json()) as T
 }
 
@@ -731,16 +720,23 @@ async function findStickyComment(
   repo: string,
   pr: number
 ): Promise<GitHubComment | null> {
+  let latest: GitHubComment | null = null
   for (let page = 1; page <= 10; page++) {
     const comments = await github<GitHubComment[]>(
       token,
       "/repos/" + repo + "/issues/" + pr + "/comments?per_page=100&page=" + page
     )
-    const hit = comments.find((c) => c.body?.startsWith(COMMENT_MARKER))
-    if (hit) return hit
+    for (const comment of comments) {
+      if (
+        comment.body?.startsWith(COMMENT_MARKER) &&
+        (!latest || comment.id > latest.id)
+      ) {
+        latest = comment
+      }
+    }
     if (comments.length < 100) break
   }
-  return null
+  return latest
 }
 
 async function upsertStickyComment(
@@ -751,22 +747,33 @@ async function upsertStickyComment(
 ) {
   const existing = await findStickyComment(token, repo, pr)
   if (existing) {
-    await github(token, "/repos/" + repo + "/issues/comments/" + existing.id, {
-      method: "PATCH",
-      body: JSON.stringify({ body }),
-    })
-  } else {
-    await github(token, "/repos/" + repo + "/issues/" + pr + "/comments", {
-      method: "POST",
-      body: JSON.stringify({ body }),
-    })
+    try {
+      await github(
+        token,
+        "/repos/" + repo + "/issues/comments/" + existing.id,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ body }),
+        }
+      )
+      return
+    } catch (error) {
+      // A comment from the previous CI app may be visible but not editable.
+      // The current identity can still publish a newer receipt.
+      if (!isAccessDenied(error)) throw error
+    }
   }
+  await github(token, "/repos/" + repo + "/issues/" + pr + "/comments", {
+    method: "POST",
+    body: JSON.stringify({ body }),
+  })
 }
 
 /** True when the token simply cannot see or write the target, not a bug. */
 function isAccessDenied(error: unknown): boolean {
   return (
     error instanceof GitHubError &&
+    !error.rateLimited &&
     (error.status === 401 || error.status === 403 || error.status === 404)
   )
 }
@@ -1028,6 +1035,70 @@ async function seed() {
         )
         return outcome
       }
+      if (account.scenario) {
+        activeSteps.set(account.handle, "Encrypted agent scenario")
+        const scenario = await provisionEncryptedScenario({
+          api: apiURL,
+          scope,
+          uid,
+          email: account.email,
+          password: account.password,
+          idToken: session.idToken,
+          signal,
+        })
+        outcome.scenario = scenario.scenario
+        outcome.scenarioAgents = scenario.agents
+        // Seed through the canonical writer only AFTER graph enrollment.
+        if (account.memories) {
+          const seeded = await fetch(
+            `${apiURL}/api/v2/users/${encodeURIComponent(uid)}/preview-test-account`,
+            {
+              method: "POST",
+              redirect: "error",
+              signal,
+              headers: {
+                Authorization: `Bearer ${session.idToken}`,
+                "Content-Type": "application/json",
+                "X-Email": account.email,
+                "X-Device-ID": DEVICE_ID,
+                "X-Platform": "ci",
+              },
+              body: JSON.stringify({
+                planTier: account.planTier,
+                memories: account.memories,
+              }),
+            }
+          )
+          if (!seeded.ok)
+            throw new Error(
+              "Encrypted scenario memory seed failed: " + seeded.status
+            )
+          const seedResult = (await seeded.json()) as ProvisionResponse
+          const protection = await fetch(
+            `${apiURL}/api/v5/graphs/user_memories_${uid}/encryption`,
+            {
+              redirect: "error",
+              signal,
+              headers: { Authorization: `Bearer ${session.idToken}` },
+            }
+          )
+          if (!protection.ok)
+            throw new Error("Encrypted scenario protection check failed")
+          const protectionState = (await protection.json()) as {
+            enrolled?: boolean
+            unencryptedMemories?: number
+            memoryCount?: number
+          }
+          confirmEncryptedSeed(
+            seedResult,
+            protectionState,
+            account.memories.count
+          )
+          result.memoriesInserted = seedResult.memoriesInserted
+          result.memoriesSkipped = seedResult.memoriesSkipped
+          result.memoriesUnavailable = seedResult.memoriesUnavailable
+        }
+      }
       outcome.balance = result.balance
       if (!confirmedPreviewFixture(result, account.fixtureState ?? "ready")) {
         throw new Error(
@@ -1038,6 +1109,7 @@ async function seed() {
       outcome.termsVersion = result.termsVersion
       outcome.aiConsentVersion = result.aiConsentVersion
       if (account.memories) {
+        if (result.memoriesUnavailable) outcome.memoriesUnavailable = true
         outcome.memoriesInserted = result.memoriesInserted
         outcome.memoriesSkipped = result.memoriesSkipped
       }
@@ -1072,6 +1144,17 @@ async function seed() {
         )
         if (missing.length) throw new Error(featuresNotGrantedMessage(missing))
         outcome.features = account.features
+      }
+      if (account.connections?.length) {
+        // A backend branch that predates simulated apps ignores the field; an
+        // account minted without them cannot exercise the flow under test.
+        const missing = missingGrantedFeatures(
+          account.connections,
+          result.connections
+        )
+        if (missing.length)
+          throw new Error(connectionsNotConnectedMessage(missing))
+        outcome.connections = account.connections
       }
       // The account's own flags are checked too, as on the restored path: a
       // flag echoed back by provisioning may still not take effect.
@@ -1135,7 +1218,6 @@ async function seed() {
     previewURL,
     backendBranch,
     backendSHA,
-    password: accounts[0].password,
     outcomes,
     loginURL,
     rosterSource,
@@ -1161,16 +1243,9 @@ async function seed() {
     }
   }
   if (process.env.GITHUB_STEP_SUMMARY) {
-    // The summary is visible to anyone with Actions access; the comment (or
-    // the artifact) already carries the password, so keep the summary to the
-    // status table.
-    appendFileSync(
-      process.env.GITHUB_STEP_SUMMARY,
-      comment.replace(
-        /```\n[^\n]+\n```/,
-        "```\n(see PR comment or the preview-test-accounts artifact)\n```"
-      ) + "\n"
-    )
+    // The comment carries no password (staff read it in Backroom), so the
+    // summary can repeat it verbatim.
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, comment + "\n")
   }
   const failed = outcomes.filter((o) => o.status === "failed")
   if (failed.length) {

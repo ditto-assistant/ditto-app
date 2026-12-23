@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
-import { Route, Router } from "@solidjs/router"
+import { TestRouter } from "@/test/renderWithRouter"
+
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { savePendingConnectorOAuth } from "@/lib/connectorOAuth"
@@ -19,13 +20,14 @@ vi.mock("@/hooks/useHomeScreen", () => ({
 
 const renderAt = (url: string) =>
   render(() => (
-    <Router url={url}>
-      <Route
-        path="/connect/oauth/:provider"
-        component={ConnectorOAuthCallback}
-      />
-      <Route path="*" component={() => <p>left the callback</p>} />
-    </Router>
+    <TestRouter
+      routes={[
+        { path: "/connect/oauth/:provider", component: ConnectorOAuthCallback },
+
+        { path: "*", component: () => <p>left the callback</p> },
+      ]}
+      url={url}
+    />
   ))
 
 /** The oauth_callback_failed events fired during this render, by reason. */

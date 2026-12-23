@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Start desktop conversations sooner",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open agent chats faster",
+          "description": "Starting a conversation with an agent on desktop no longer waits for the sidebar to finish painting, so your chat opens sooner."
+        }
+      ]
+    }
+  ]
+}

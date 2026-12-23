@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Protect Google Messages connections",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Verify the bridge before it runs",
+          "description": "Ditto Desktop now verifies the Google Messages bridge download before installing it and checks it again before launch. This helps protect your local connection from altered or incomplete bridge files."
+        }
+      ]
+    }
+  ]
+}

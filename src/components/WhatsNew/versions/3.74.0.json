@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Review agent activity more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Expand grouped activity in the conversation",
+          "description": "Runs of agent activity, such as memory saves, MCP exchanges, messages from other people, and conversation summaries, now appear together in one row you can expand. Open a row to review its items in order, with clearer labels for the connection or sender when available."
+        }
+      ]
+    }
+  ]
+}

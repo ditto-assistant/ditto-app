@@ -4,7 +4,7 @@ import { chromium } from "playwright"
 
 const css = readFileSync(
   process.env.WORKBOOK_LAYOUT_CSS ??
-    "src/components/v2/WorkbookWorkflowPreview.css",
+    "src/components/workbook/WorkbookWorkflowPreview.css",
   "utf8"
 )
 const rows: unknown[] = []
@@ -23,7 +23,7 @@ try {
         )
         .join("")
       await page.setContent(
-        `<style>*{box-sizing:border-box}body{margin:0}.workbook-preview{height:900px}.workbook-tabs{height:44px;flex:none}.workbook-status{height:48px;flex:none}.v2-preview-bar{height:56px;flex:none}${css}</style><section class="workbook-preview"><header class="v2-preview-bar">Back to Library</header><div class="workbook-tabs">Tabs</div><div class="workbook-toolbar">Tools</div>${conditional}<div class="workbook-formula">Formula</div><div class="workbook-body"><div class="workbook-scroll"><h1>Data</h1><table><tr><td>Visible data</td></tr></table></div><aside class="workbook-sidebar">Sheets</aside></div><footer class="workbook-status">Status</footer></section>`
+        `<style>*{box-sizing:border-box}body{margin:0}.workbook-preview{height:900px}.workbook-tabs{height:44px;flex:none}.workbook-status{height:48px;flex:none}.preview-bar{height:56px;flex:none}${css}</style><section class="workbook-preview"><header class="preview-bar">Back to Library</header><div class="workbook-tabs">Tabs</div><div class="workbook-toolbar">Tools</div>${conditional}<div class="workbook-formula">Formula</div><div class="workbook-body"><div class="workbook-scroll"><h1>Data</h1><table><tr><td>Visible data</td></tr></table></div><aside class="workbook-sidebar">Sheets</aside></div><footer class="workbook-status">Status</footer></section>`
       )
       const measured = await page.evaluate(() => {
         const rect = (selector: string) => {
@@ -72,12 +72,10 @@ try {
     }
     for (const state of ["loading", "error", "mounted"]) {
       await page.setContent(
-        `<style>*{box-sizing:border-box}body{margin:0}.v2-preview-bar{height:56px}${css}</style><section class="v2-file-preview has-workbook"><header class="v2-preview-bar">Back to Library</header><div class="v2-preview-canvas">${state === "mounted" ? '<section class="workbook-preview"><header class="v2-preview-bar">Editor back</header></section>' : `<div>${state}</div>`}</div></section>`
+        `<style>*{box-sizing:border-box}body{margin:0}.preview-bar{height:56px}${css}</style><section class="file-preview has-workbook"><header class="preview-bar">Back to Library</header><div class="preview-canvas">${state === "mounted" ? '<section class="workbook-preview"><header class="preview-bar">Editor back</header></section>' : `<div>${state}</div>`}</div></section>`
       )
       const measured = await page.evaluate(() => {
-        const node = document.querySelector(
-          ".v2-file-preview > .v2-preview-bar"
-        )!
+        const node = document.querySelector(".file-preview > .preview-bar")!
         const r = node.getBoundingClientRect()
         return {
           display: getComputedStyle(node).display,

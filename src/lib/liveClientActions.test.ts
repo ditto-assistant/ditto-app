@@ -1,4 +1,4 @@
-import { createRoot, createSignal } from "solid-js"
+import { createRoot, createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
 import type { Memory } from "@/types/memory"
@@ -128,12 +128,6 @@ describe("parseClientAction", () => {
       ok: true,
       action: { text: "hi", agentId: null, awaitReply: true },
     })
-    expect(
-      parseClientAction({
-        id: "a5",
-        action: { kind: "set_live_view", view: "expanded" },
-      })
-    ).toMatchObject({ ok: true, action: { view: "expanded" } })
   })
 
   it("answers an over-long id as unsupported instead of dropping it", () => {
@@ -163,7 +157,8 @@ describe("parseClientAction", () => {
       { kind: "new_chat", agentId: 7 },
       { kind: "prompt_agent", text: "" },
       { kind: "prompt_agent", text: "x".repeat(9000) },
-      { kind: "set_live_view", view: "fullscreen" },
+      { kind: "set_live_view", view: "expanded" },
+      { kind: "set_live_view", view: "orb" },
       { kind: "delete_everything" },
     ]) {
       expect(
@@ -207,7 +202,7 @@ describe("executeLiveAction", () => {
       { kind: "navigate", destination: "ai.groups" },
       driver
     )
-    expect(outcome).toEqual({ ok: true, summary: "Opened Memory settings." })
+    expect(outcome).toEqual({ ok: true, summary: "Opened Spaces & sharing." })
     expect(driver.navigate).toHaveBeenCalledWith(
       expect.objectContaining({ key: "ai.groups" })
     )
@@ -591,21 +586,6 @@ describe("executeLiveAction", () => {
     expect(driver.submit).not.toHaveBeenCalled()
   })
 
-  it("sets the live view when the provider offers it, else unsupported", async () => {
-    const setLiveView = vi.fn()
-    expect(
-      await run({ kind: "set_live_view", view: "orb" }, null, {
-        setLiveView: () => setLiveView,
-      })
-    ).toEqual({ ok: true, summary: "Minimized Live Mode to the orb." })
-    expect(setLiveView).toHaveBeenCalledWith("orb")
-    expect(
-      await run({ kind: "set_live_view", view: "expanded" }, null, {
-        setLiveView: () => undefined,
-      })
-    ).toMatchObject({ ok: false, error: "unsupported" })
-  })
-
   it("is unsupported before the in-router bridge registers", async () => {
     expect(
       await run({ kind: "navigate", destination: "friends" }, null)
@@ -655,6 +635,7 @@ describe("createLiveClientActions", () => {
     const { driver, setSnapshot } = fakeDriver()
     const { actions, contexts } = session(driver)
     actions.sessionStarted()
+    flush()
     setSnapshot({
       route: "/chat/t1",
       surface: "chat",
@@ -667,6 +648,7 @@ describe("createLiveClientActions", () => {
       activeAgentId: "agent-research",
       activeThreadId: "t2",
     })
+    flush()
     await vi.advanceTimersByTimeAsync(CLIENT_CONTEXT_DEBOUNCE_MS - 1)
     expect(contexts).toHaveLength(1)
     await vi.advanceTimersByTimeAsync(1)
@@ -678,6 +660,7 @@ describe("createLiveClientActions", () => {
     const { driver, setSnapshot } = fakeDriver()
     const { actions, contexts } = session(driver, false)
     actions.sessionStarted()
+    flush()
     setSnapshot({
       route: "/friends",
       surface: "friends",
@@ -726,7 +709,7 @@ describe("createLiveClientActions", () => {
     const { driver, setSnapshot } = fakeDriver()
     driver.navigate.mockImplementation(async () => {
       setSnapshot({
-        route: "/ai/groups",
+        route: "/settings/groups",
         surface: "ai.groups",
         activeAgentId: null,
         activeThreadId: null,
@@ -1247,6 +1230,7 @@ describe("followClientEvents", () => {
       const wait = watcher.wait({ status: "queued", turnID: "t" }, 75_000)
       const late = fakeClient()
       setClient(late)
+      flush()
       late.emit({ type: "chat.content", turnID: "t", content: "Hello" })
       late.emit({ type: "stream.done", turnID: "t" })
       await expect(wait).resolves.toEqual({
@@ -1271,11 +1255,14 @@ describe("followClientEvents", () => {
     )
     first.emit({ type: "a" })
     setClient(second)
+    flush()
     first.emit({ type: "lost" })
     second.emit({ type: "b" })
     setClient(null)
+    flush()
     second.emit({ type: "lost" })
     setClient(second)
+    flush()
     second.emit({ type: "c" })
     stop()
     second.emit({ type: "lost" })

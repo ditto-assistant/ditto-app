@@ -1,0 +1,152 @@
+{
+  "append": {
+    "headHash": "0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e",
+    "entrySeq": 1
+  },
+  "hybrid": {
+    "model": "m",
+    "dataCollection": "deny",
+    "zdr": true,
+    "allowFallbacks": false,
+    "nativeVendorRoute": false,
+    "persistTrace": false
+  },
+  "keybag": {
+    "kdfParams": {
+      "v": 1
+    },
+    "walletCryptoType": "",
+    "rootIdentityPub": "CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk=",
+    "wrappedRecovery": "CgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoK",
+    "roster": [
+      {
+        "deviceId": "dev_33333333333333333333333333333333",
+        "action": "ADD",
+        "prevHash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        "deviceSignPub": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+        "deviceKemPub": "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
+        "signerPub": "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=",
+        "signature": "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBA==",
+        "entrySeq": 0
+      }
+    ],
+    "epochKeybags": [
+      {
+        "namespaceId": "q6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6s=",
+        "targetDeviceId": "dev_33333333333333333333333333333333",
+        "hpkeEnc": "CwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCws=",
+        "hpkeCt": "DAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM",
+        "recoveryWrappedEk": "DQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0=",
+        "rosterEntrySeq": 0,
+        "epoch": 1
+      }
+    ],
+    "rootVersion": 1
+  },
+  "mpcEnroll": {
+    "brokers": [
+      {
+        "id": "broker-a",
+        "zone": "z",
+        "publicKey": "BgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgY="
+      }
+    ],
+    "epoch": 1,
+    "threshold": 2,
+    "total": 3
+  },
+  "pull": {
+    "envelopes": [
+      {
+        "deviceId": "dev_33333333333333333333333333333333",
+        "table": "memory_pairs",
+        "envelope": "Dw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8P",
+        "relayCursor": 7,
+        "seq": 0,
+        "epoch": 1,
+        "opKind": 1
+      }
+    ],
+    "nextCursor": 7,
+    "currentEpoch": 1
+  },
+  "pullEmpty": {
+    "envelopes": [],
+    "nextCursor": 0,
+    "currentEpoch": 1
+  },
+  "push": {
+    "results": [
+      {
+        "relayCursor": 1,
+        "duplicate": false
+      },
+      {
+        "relayCursor": 1,
+        "duplicate": true
+      }
+    ]
+  },
+  "receipt": {
+    "serverRecoveryDestroyedAt": "2026-12-15T00:00:00Z",
+    "issuedAt": "2026-12-15T00:00:00Z",
+    "version": "dsr1",
+    "userId": "u",
+    "keybagCommitment": "0707070707070707070707070707070707070707070707070707070707070707",
+    "rosterHead": "0808080808080808080808080808080808080808080808080808080808080808",
+    "namespaceId": "abababababababababababababababababababababababababababababababab",
+    "rootVersion": 1,
+    "epoch": 1,
+    "legacyServerWrapRemoved": true,
+    "serverWrapPresent": false
+  },
+  "rotate": {
+    "rosterHead": "1010101010101010101010101010101010101010101010101010101010101010",
+    "deletedEpochKeybags": 2,
+    "deletedEnvelopes": 0,
+    "deletedSnapshots": 0,
+    "deletedMpcQuorums": 0,
+    "epoch": 2
+  },
+  "shred": {
+    "snapshotStorageKeys": null,
+    "envelopes": 0,
+    "snapshots": 0,
+    "epochKeybags": 0,
+    "mpcQuorums": 0
+  },
+  "statusEnrolled": {
+    "serverRecoveryDestroyedAt": "2026-12-15T00:00:00Z",
+    "rosterHead": "0505050505050505050505050505050505050505050505050505050505050505",
+    "namespaces": [
+      {
+        "namespaceId": "abababababababababababababababababababababababababababababababab",
+        "epoch": 2
+      }
+    ],
+    "mpcBrokers": [
+      {
+        "id": "broker-a",
+        "zone": "gcp-us-east1",
+        "publicKey": "BgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgY="
+      }
+    ],
+    "envelopes": 3,
+    "mpcQuorums": 1,
+    "activeDevices": 2,
+    "rootVersion": 1,
+    "enrolled": true,
+    "legacyServerWrapPresent": false,
+    "mpcAvailable": true
+  },
+  "statusFresh": {
+    "namespaces": [],
+    "mpcBrokers": [],
+    "envelopes": 0,
+    "mpcQuorums": 0,
+    "activeDevices": 0,
+    "enrolled": false,
+    "legacyServerWrapPresent": true,
+    "mpcAvailable": false
+  }
+}

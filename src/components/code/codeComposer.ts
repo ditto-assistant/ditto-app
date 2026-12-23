@@ -8,7 +8,7 @@ import type { PromptContextMention } from "@/api/LLM"
  * Code mode has one input, the chat composer: the same mentions, drafts,
  * keyboard handling and look as Chats. On the start view the composer does not
  * send a chat turn; it hands the prompt to the surface, which starts a code
- * task in the picked workspace (see `V2CodeSurface`). Like Temporary Chats,
+ * task in the picked workspace (see `CodeSurface`). Like Temporary Chats,
  * the composer sits in ChatFeed's chrome and the surface inside its Switch, so
  * there is no shared provider — a module-level registration carries the
  * handoff.
@@ -77,3 +77,35 @@ export const setCodeTaskStarting = setStarting
 const [githubReady, setGithubReady] = createSignal(false)
 export const codeGithubReady = githubReady
 export const setCodeGithubReady = setGithubReady
+
+/**
+ * Why the last start did not go through, shown on the start view beside the
+ * kept draft. Separate from `codeTaskStarting`: one is "a request is in
+ * flight", the other "the last request ended without a task". `ref` is the
+ * backend request reference when there is one; `retry` says whether sending
+ * the same prompt again is safe (a timed-out start may already be running).
+ */
+export type CodeTaskStartFailure = {
+  message: string
+  ref?: string
+  retry: boolean
+}
+const [startFailure, setStartFailure] =
+  createSignal<CodeTaskStartFailure | null>(null)
+export const codeTaskStartFailure = startFailure
+export const setCodeTaskStartFailure = setStartFailure
+
+let resubmitter: (() => void) | null = null
+
+/** The composer registers how to send its current new-task draft again. */
+export function registerCodeTaskResubmit(next: () => void): () => void {
+  resubmitter = next
+  return () => {
+    if (resubmitter === next) resubmitter = null
+  }
+}
+
+/** "Try again" on a failed start: send the kept draft through the composer. */
+export function resubmitCodeTask(): void {
+  resubmitter?.()
+}

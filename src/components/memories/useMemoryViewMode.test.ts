@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { createRoot } from "solid-js"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { useMemoryViewMode } from "./useMemoryViewMode"
@@ -48,10 +49,13 @@ it("follows viewport changes until the user chooses a mode", () => {
   const first = mount()
   expect(first.value[0]()).toBe("list")
   resize(true)
+  flush()
   expect(first.value[0]()).toBe("map")
   first.value[1]("list")
   resize(false)
+  flush()
   resize(true)
+  flush()
   expect(first.value[0]()).toBe("list")
   first.dispose()
   expect(listeners.size).toBe(0)

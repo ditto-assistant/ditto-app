@@ -5,7 +5,7 @@ import {
   CreativeProjectManifestV1Schema,
   readCreativeProjectDraft,
 } from "@/lib/creativeProjectManifest"
-import { readV2RecentFiles } from "@/lib/v2RecentFiles"
+import { readRecentFiles } from "@/lib/recentFiles"
 
 export interface StudioImageScope {
   uid: string
@@ -125,7 +125,7 @@ export function recentStudioImageDrafts(
   storage?: DraftStorage
 ): CreativeProjectDraft[] {
   if (!scope.uid.trim()) return []
-  return readV2RecentFiles(scope.uid, scope.graphKgID, storage).flatMap(
+  return readRecentFiles(scope.uid, scope.graphKgID, storage).flatMap(
     (recent) => {
       const result = readCreativeProjectDraft(
         { ...scope, projectId: recent.artifactId },

@@ -6,6 +6,12 @@
  * `scenario.reset` see and control it, and every mutation is logged.
  */
 
+import { simulatorScenario } from "../simulatorScenario"
+import { SIMULATOR_USER_ID } from "../simulatorConfig"
+import {
+  planQuestionNotificationFrame,
+  seedPlanQuestionChat,
+} from "./workflowQuestions"
 import {
   json,
   route,
@@ -20,6 +26,8 @@ export type SimulatorNotification = {
   body: string
   resourceType: string
   resourceId: string
+  actionable?: boolean
+  stepRunId?: string
   agentId: string
   kgId: string
   readAt: string
@@ -65,6 +73,44 @@ export const simulatorNotificationSeed = (): SimulatorNotification[] => {
       kgId: "",
       readAt: "",
       createdAt: at(1),
+      read: false,
+      metadata: {
+        kind: "turn_completed",
+        severity: "info",
+      },
+    },
+    {
+      // A reply in ANOTHER space: opening it from Personal Space must switch
+      // to Research first, or the request waits for a graph never selected.
+      id: "sim-notif-turn-research",
+      type: "turn_completed",
+      title: "Ditto replied",
+      body: "summarize this week's research notes",
+      resourceType: "agent_chat_message",
+      resourceId: "sim-msg-research",
+      agentId: "main",
+      kgId: "app_sim_research",
+      readAt: "",
+      createdAt: at(1.5),
+      read: false,
+      metadata: {
+        kind: "turn_completed",
+        severity: "info",
+      },
+    },
+    {
+      // A reply preview that quotes TeX: the panel and toast must read it as
+      // text, not show the source (DITTO-1792).
+      id: "sim-notif-turn-math",
+      type: "turn_completed",
+      title: "Ditto replied",
+      body: "Render this: $$\\int_0^1 x^2 dx = \\frac{1}{3}$$ and inline \\(e^{i\\pi}+1=0\\)",
+      resourceType: "agent_chat_message",
+      resourceId: "sim-msg-2",
+      agentId: "main",
+      kgId: "",
+      readAt: "",
+      createdAt: at(2),
       read: false,
       metadata: {
         kind: "turn_completed",
@@ -152,7 +198,16 @@ const COLLECTION = "notifications"
 const PREFS = "notificationPreferences"
 
 export function seedNotifications({ state }: Pick<SetupContext, "state">) {
-  for (const item of simulatorNotificationSeed()) state.insert(COLLECTION, item)
+  if (simulatorScenario() === "workflow-questions") {
+    seedPlanQuestionChat(SIMULATOR_USER_ID)
+    persistSocketNotification(
+      state,
+      planQuestionNotificationFrame(SIMULATOR_USER_ID)
+    )
+  } else {
+    for (const item of simulatorNotificationSeed())
+      state.insert(COLLECTION, item)
+  }
   state.insert(PREFS, { id: "me", preferences: {} })
 }
 
@@ -197,6 +252,8 @@ export function persistSocketNotification(
     body: str(fields.body),
     resourceType: str(fields.resourceType),
     resourceId: str(fields.resourceId),
+    actionable: existing?.actionable ?? fields.actionable === true,
+    stepRunId: str(fields.stepRunId) || existing?.stepRunId,
     agentId: str(fields.agentId),
     kgId: str(fields.kgId) || str(frame.graphID),
     readAt: existing?.readAt ?? "",

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Complete app connections on desktop",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Finish OAuth sign-in in your browser",
+          "description": "When available, connector and MCP sign-in can open in your system browser. After approval, you return to Ditto to finish connecting the app."
+        }
+      ]
+    }
+  ]
+}

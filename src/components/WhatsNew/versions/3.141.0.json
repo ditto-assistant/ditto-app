@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Work with a live computer view",
+      "features": [
+        {
+          "type": "new",
+          "title": "Interact with streamed computer sessions",
+          "description": "Computer tasks can now show an interactive desktop stream in chat, so you can follow the session and work with the live view as it runs."
+        }
+      ]
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /**
  * Reactive per-session connector-thread messages (native 1:1 chat view).
  *
@@ -8,7 +9,7 @@
  * send mutation (optimistic append, 422 toast) and the one-shot auto-sync that
  * keeps a freshly-opened thread from showing stale history.
  *
- * ChatFeed and V2ConnectorChatSurface both call useConnectorMessages for the
+ * ChatFeed and ConnectorChatSurface both call useConnectorMessages for the
  * same session — the shared query key dedupes them into one cache entry, so
  * the branch decision and the surface render from the same data.
  */
@@ -29,7 +30,7 @@ import {
 } from "solid-js"
 import { toast } from "@/lib/toast"
 import type { User } from "firebase/auth"
-import { getErrorCode } from "@/types/errors"
+import { getErrorCode, getErrorStatus } from "@/types/errors"
 import {
   type Connection,
   ConnectionListSchema,
@@ -66,6 +67,7 @@ import {
 import {
   beginConnectorReactionIntent,
   CONNECTOR_REACTION_INTENT_TTL_MS,
+  type ConnectorReactionMode,
   expireConnectorReactionIntent,
   failConnectorReactionIntent,
   optimisticConnectorReactions,
@@ -76,14 +78,15 @@ import {
   type ConnectorDeleteIntent,
   retireConnectorDeleteIntent,
 } from "@/lib/connectorDeleteIntents"
-import { msg, useT } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
-import { useFeature } from "@/hooks/useFeatures"
 import {
   untrackedQueryData,
   useQueryCacheRevision,
+  withCachedQueryData,
 } from "@/lib/untrackedQueryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import { isRequestCancelledError, toUserFacingError } from "@/lib/errors"
+import { msg, type TranslateFn, useT } from "@/i18n"
 
 const CONNECTOR_MESSAGES_PAGE_SIZE = 50
 // WebSocket invalidations are the realtime path. While the socket is degraded,
@@ -103,6 +106,13 @@ export const connectorMessagesRecoveryInterval = (
 const messagesQueryKey = (uid: string | undefined, sessionID: string | null) =>
   ["connector-messages", uid, sessionID] as const
 
+/** Client errors other than 408/429 (e.g. 422 inactive connection, 404) are terminal until state changes. */
+const isRetryableConnectorQueryError = (error: unknown): boolean => {
+  const status = getErrorStatus(error)
+  if (status === undefined) return true
+  return status < 400 || status >= 500 || status === 408 || status === 429
+}
+
 /**
  * The user's live connections, for the chat surface. Deliberately NOT the
  * Settings useChatApps hook (a createResource tangled with dialog state) — the
@@ -111,7 +121,8 @@ const messagesQueryKey = (uid: string | undefined, sessionID: string | null) =>
  * degrades to its "no connection" state instead of blanking the thread.
  */
 export function useConnectorConnections(enabled?: Accessor<boolean>) {
-  return useDittoQuery({
+  const { user } = useAuth()
+  const query = useDittoQuery({
     queryKey: "connector-connections",
     url: (uid) => `/api/v5/users/${encodeURIComponent(uid)}/connections`,
     schema: ConnectionListSchema,
@@ -120,13 +131,38 @@ export function useConnectorConnections(enabled?: Accessor<boolean>) {
     enabled,
     staleTime: 60 * 1000,
   })
+  return withCachedQueryData(query, () => [
+    "connector-connections",
+    user()?.uid,
+  ])
 }
 
 /** Strip the transport prefix off a Ditto error for user-facing toasts. */
-export function connectorSendErrorMessage(error: unknown): string {
-  const raw =
-    error instanceof Error ? error.message : "Message could not be sent"
-  return raw.replace(/^HTTP \d+:\s*/, "") || "Message could not be sent"
+/**
+ * The toast description for a failed connected-chat action: the classifier's
+ * copy (never the error's own text) and the reference that finds its log line
+ * and error_events row (DITTO-1228).
+ */
+export function connectorFailureDescription(
+  error: unknown,
+  t: TranslateFn
+): string {
+  const failure = toUserFacingError(error, t)
+  return failure.referenceId
+    ? `${failure.message} ${t(msg("Reference: {{ref}}"), { ref: failure.referenceId })}`
+    : failure.message
+}
+
+/** Toast a failed reaction, edit or delete with its own title and the ref. */
+function toastConnectorFailure(
+  error: unknown,
+  t: TranslateFn,
+  operation: string
+): void {
+  const failure = toUserFacingError(error, t, { operation })
+  toast.error(failure.title, {
+    description: connectorFailureDescription(error, t),
+  })
 }
 
 export interface UseConnectorMessagesResult {
@@ -146,8 +182,17 @@ export interface UseConnectorMessagesResult {
    *  needs no text); pass retryActionId only when retrying the same logical
    *  message after an ambiguous failure. */
   send: (text: string, opts?: ConnectorSendArgs) => void
-  /** Toggle this account's reaction on a message ("" clears it). */
-  react: (messageID: string, emoji: string) => void
+  /**
+   * Send this account's reaction on a message. In `replace` mode (the
+   * default) `emoji` becomes the account's one reaction and "" clears it; in
+   * `toggle` mode (desktop-relayed Discord) `emoji` adds or removes that one
+   * reaction and "" removes the first one the account holds.
+   */
+  react: (
+    messageID: string,
+    emoji: string,
+    mode?: ConnectorReactionMode
+  ) => void
   reactionOptions: Accessor<ConnectorReactionOptions>
   /** Rewrite an owned message; reuse actionId for the same edit's retry. */
   edit: (
@@ -173,8 +218,8 @@ export interface ConnectorSendErrorAction {
  * otherwise post the message to the NEW thread while the optimistic bubble
  * stayed on the old one.
  */
-interface ConnectorSendVariables {
-  principal: User
+export interface ConnectorSendSuccess {
+  principal: User | null
   text: string
   actionId: string
   sessionID: string
@@ -187,6 +232,10 @@ interface ConnectorSendVariables {
   mentions: ConnectorMention[]
 }
 
+interface ConnectorSendVariables extends ConnectorSendSuccess {
+  principal: User
+}
+
 interface ConnectorMessageOpVariables {
   principal: User
   sessionID: string
@@ -195,8 +244,9 @@ interface ConnectorMessageOpVariables {
 }
 
 interface ConnectorReactVariables extends ConnectorMessageOpVariables {
-  /** "" clears this account's reaction. */
+  /** The key the request sends; what "" means depends on `mode`. */
   emoji: string
+  mode: ConnectorReactionMode
   requestID: string
 }
 export { optimisticConnectorReactions }
@@ -313,6 +363,14 @@ function connectorMessagesQueryOptions(
           chatSocketCapabilities().includes(CONNECTOR_MESSAGE_EVENTS_CAPABILITY)
         ),
     staleTime: 5_000,
+    // TanStack Query's default index-based `replaceEqualDeep` compares shifted
+    // newest-first messages by array position and aliases empty `reactions: []`
+    // (and `attachments: []`) onto one shared array reference across unrelated
+    // messages. Solid Query's `createProjection` tracks raw objects 1-to-1 in
+    // its family map, so a reaction on one message then updates every sibling
+    // sharing that reference — and any newly sent message aliased onto it.
+    // `createProjection` already reconciles rows by `id`, so disable it here.
+    structuralSharing: false,
   }
 }
 
@@ -334,32 +392,54 @@ export function useConnectorSurfaceDecision(
   nativeWhenEmpty?: Accessor<boolean>
 ): Accessor<ConnectorSurfaceDecision> {
   const { user } = useAuth()
+  const queryClient = useQueryClient()
   const query = useInfiniteQuery(() => ({
     ...connectorMessagesQueryOptions(user()?.uid, sessionID()),
     select: (data: InfiniteData<ConnectorMessagesPage>) =>
       flattenConnectorPages(data.pages).length,
   }))
-  // The count is read UNTRACKED (see untrackedQueryData): this memo lives in
-  // ChatFeed, above every per-surface boundary, so a tracked `.data` read here
-  // would register the shell's boundary and detach the whole feed on the next
-  // poll. And it is read whatever the status, so rows already loaded keep the
-  // native view through a failed refetch. The key is read here too: the
-  // helper cannot tell two threads' caches apart when one realtime event wrote
-  // both in the same millisecond.
+  // The count comes from the CACHE ENTRY, not the observer's `.data`: this
+  // memo lives in ChatFeed, above every per-surface boundary, so a tracked
+  // `.data` read here would register the shell's boundary and detach the whole
+  // feed on the next poll. Nor is an untracked `.data` read safe: `untrack`
+  // does not opt out of Solid 2 async reads, and a thread reopened with cached
+  // rows (a stale refetch in flight) threw NotReady here, holding the
+  // connector skeleton forever. The cache revision re-runs this on every write
+  // to the entry, and it is read whatever the status, so rows already loaded
+  // keep the native view through a failed refetch. The key is read here too:
+  // one realtime event can write two threads' caches in the same millisecond.
   const revision = useQueryCacheRevision(() =>
     messagesQueryKey(user()?.uid, sessionID())
   )
-  return createMemo(() => {
-    void sessionID()
-    void user()?.uid
-    void revision()
-    return connectorSurfaceDecision({
-      isSuccess: query.isSuccess,
-      isError: query.isError,
-      messageCount: untrackedQueryData(query) ?? 0,
-      nativeWhenEmpty: nativeWhenEmpty?.() ?? false,
-    })
-  })
+  // A cache reset empties the entry and reports "pending", but it says nothing
+  // new about which surface this thread gets. Answering "pending" there swapped
+  // ChatFeed's native branch for its skeleton, remounting the surface and
+  // dropping composer focus (DITTO-3700). Keep the settled answer for the same
+  // user and thread until the refetch settles; a new scope starts over.
+  const decision = createMemo(
+    (previous?: { scope: string; value: ConnectorSurfaceDecision }) => {
+      const uid = user()?.uid
+      const id = sessionID()
+      void revision()
+      const cached = queryClient.getQueryData<
+        InfiniteData<ConnectorMessagesPage>
+      >(messagesQueryKey(uid, id))
+      const scope = JSON.stringify([uid, id])
+      const value = connectorSurfaceDecision({
+        isSuccess: query.isSuccess,
+        isError: query.isError,
+        messageCount: flattenConnectorPages(cached?.pages).length,
+        nativeWhenEmpty: nativeWhenEmpty?.() ?? false,
+      })
+      if (
+        previous?.scope === scope &&
+        (value === "pending" || value === previous.value)
+      )
+        return previous
+      return { scope, value }
+    }
+  )
+  return () => decision().value
 }
 
 export function useConnectorMessages(
@@ -375,8 +455,8 @@ export function useConnectorMessages(
       files: File[],
       error: unknown,
       composed: ConnectorSendArgs
-    ) => ConnectorSendErrorAction | undefined
-    onSendSuccess?: (sent: ConnectorSendVariables) => void
+    ) => ConnectorSendErrorAction | false | undefined
+    onSendSuccess?: (sent: ConnectorSendSuccess) => void
   }
 ): UseConnectorMessagesResult {
   const { user } = useAuth()
@@ -436,6 +516,11 @@ export function useConnectorMessages(
     },
     enabled: !!user()?.uid && !!sessionID(),
     staleTime: 5 * 60 * 1000,
+    retry: (failureCount, error) =>
+      isRetryableConnectorQueryError(error) && failureCount < 3,
+    refetchOnWindowFocus: (query) =>
+      query.state.status !== "error" ||
+      isRetryableConnectorQueryError(query.state.error),
   }))
 
   // One logical send = {text, actionId}. The actionId is generated ONCE in
@@ -443,6 +528,11 @@ export function useConnectorMessages(
   // (a TanStack-level retry, or re-mutating with the same variables) carries
   // the same id and the server dedups instead of double-posting.
   const sendMutation = useMutation(() => ({
+    // An offline hint must not create an invisible queue of real messages.
+    // Attempt once with the API's bounded deadline, then return draft control
+    // to the person. Reconnection alone must never post an abandoned intent.
+    networkMode: "always",
+    retry: false,
     mutationFn: async (input: ConnectorSendVariables) => {
       const result = await sendConnectorMessage(
         input.sessionID,
@@ -458,139 +548,164 @@ export function useConnectorMessages(
       if (result.err) throw result.err
       return result.ok
     },
-    onMutate: async (input: ConnectorSendVariables) => {
-      const key = input.key
-      await queryClient.cancelQueries({ queryKey: key })
-      const previous =
-        queryClient.getQueryData<InfiniteData<ConnectorMessagesPage>>(key)
-      const optimistic: ConnectorMessage = {
-        id: `optimistic-${input.actionId}`,
-        messageId: "",
-        clientActionId: input.actionId,
-        senderId: "",
-        senderName: "",
-        senderAvatarUrl: "",
-        text: input.text,
-        sentAt: new Date().toISOString(),
-        editedAt: "",
-        // The bubble quotes its parent from the moment it appears, exactly as
-        // the reconciled row will.
-        replyToMessageId: input.replyToMessageId,
-        reactions: [],
-        isFromSelf: true,
-        // Local object-URL previews, so the user's own image is visible the
-        // instant they send it — the platform copy is not downloadable until
-        // the next sync mirrors the message.
-        attachments:
-          input.files.length > 0
-            ? rememberConnectorLocalAttachments(input.actionId, input.files)
-            : [],
-      }
-      queryClient.setQueryData<InfiniteData<ConnectorMessagesPage>>(
-        key,
-        (old) => {
-          // Pages are newest-first, and so is each page: the optimistic row
-          // goes to the FRONT of the first page.
-          if (!old || old.pages.length === 0) {
-            return {
-              pages: [
-                { messages: [optimistic], hasMore: false, nextCursor: "" },
-              ],
-              pageParams: [""],
-            }
-          }
+  }))
+  const prepareSend = async (input: ConnectorSendVariables) => {
+    const key = input.key
+    await queryClient.cancelQueries({ queryKey: key })
+    const previous =
+      queryClient.getQueryData<InfiniteData<ConnectorMessagesPage>>(key)
+    const optimistic: ConnectorMessage = {
+      id: `optimistic-${input.actionId}`,
+      messageId: "",
+      clientActionId: input.actionId,
+      senderId: "",
+      senderName: "",
+      senderAvatarUrl: "",
+      text: input.text,
+      sentAt: new Date().toISOString(),
+      editedAt: "",
+      // The bubble quotes its parent from the moment it appears, exactly as
+      // the reconciled row will.
+      replyToMessageId: input.replyToMessageId,
+      reactions: [],
+      isFromSelf: true,
+      // Local object-URL previews, so the user's own image is visible the
+      // instant they send it — the platform copy is not downloadable until
+      // the next sync mirrors the message.
+      attachments:
+        input.files.length > 0
+          ? rememberConnectorLocalAttachments(input.actionId, input.files)
+          : [],
+    }
+    queryClient.setQueryData<InfiniteData<ConnectorMessagesPage>>(
+      key,
+      (old) => {
+        // Pages are newest-first, and so is each page: the optimistic row
+        // goes to the FRONT of the first page.
+        if (!old || old.pages.length === 0) {
           return {
-            ...old,
-            pages: old.pages.map((page, index) =>
-              index === 0
-                ? { ...page, messages: [optimistic, ...page.messages] }
-                : page
-            ),
+            pages: [{ messages: [optimistic], hasMore: false, nextCursor: "" }],
+            pageParams: [""],
           }
         }
-      )
-      return { previous, optimisticID: optimistic.id, key }
-    },
-    onError: (error, variables, context) => {
-      // A canonical socket payload can beat an ambiguous HTTP failure. In that
-      // case the platform row proves the send committed: keep it, and do not
-      // invite a duplicate retry with an error toast/restored draft.
-      const current = context
-        ? queryClient.getQueryData<InfiniteData<ConnectorMessagesPage>>(
-            context.key
-          )
-        : undefined
-      const confirmed = current?.pages.some((page) =>
-        page.messages.some(
-          (message) =>
-            message.id !== context?.optimisticID &&
-            message.clientActionId === variables.actionId
-        )
-      )
-      if (confirmed) {
-        opts?.onSendSuccess?.(variables)
-        return
+        return {
+          ...old,
+          pages: old.pages.map((page, index) =>
+            index === 0
+              ? { ...page, messages: [optimistic, ...page.messages] }
+              : page
+          ),
+        }
       }
+    )
+    return { previous, optimisticID: optimistic.id, key }
+  }
 
-      // Roll back only this optimistic row. Restoring the whole pre-send
-      // snapshot would discard unrelated socket messages received while the
-      // request was pending. A focused recovery read also resolves the case
-      // where the HTTP response was lost after the server committed.
-      if (context) {
-        queryClient.setQueryData<InfiniteData<ConnectorMessagesPage>>(
-          context.key,
-          (old) =>
-            old
-              ? {
-                  ...old,
-                  pages: old.pages.map((page) => ({
-                    ...page,
-                    messages: page.messages.filter(
-                      (message) => message.id !== context.optimisticID
-                    ),
-                  })),
-                }
-              : old
-        )
-        void queryClient.invalidateQueries({ queryKey: context.key })
+  const completeSend = (
+    message: ConnectorMessage,
+    variables: ConnectorSendVariables,
+    context: Awaited<ReturnType<typeof prepareSend>>
+  ) => {
+    opts?.onSendSuccess?.(variables)
+    // Reconcile: swap the optimistic row for the server's row in place, so
+    // the bubble never flickers out and back in.
+    queryClient.setQueryData<InfiniteData<ConnectorMessagesPage>>(
+      context.key,
+      (old) => {
+        if (!old) return old
+        return {
+          ...old,
+          pages: old.pages.map((page) => ({
+            ...page,
+            messages: page.messages.map((m) =>
+              m.id === context.optimisticID ? message : m
+            ),
+          })),
+        }
       }
-      forgetConnectorLocalAttachments(variables.actionId)
-      const action = opts?.onSendError?.(
-        variables.text,
-        variables.sessionID,
-        variables.actionId,
-        variables.files,
-        error,
-        variables
+    )
+    // A successful send can create/reorder sidebar conversations.
+    queryClient.invalidateQueries({ queryKey: ["sessions"] })
+  }
+
+  const failSend = (
+    error: Error,
+    variables: ConnectorSendVariables,
+    context: Awaited<ReturnType<typeof prepareSend>>
+  ) => {
+    // A canonical socket payload can beat an ambiguous HTTP failure. In that
+    // case the platform row proves the send committed: keep it, and do not
+    // invite a duplicate retry with an error toast/restored draft.
+    const current = context
+      ? queryClient.getQueryData<InfiniteData<ConnectorMessagesPage>>(
+          context.key
+        )
+      : undefined
+    const confirmed = current?.pages.some((page) =>
+      page.messages.some(
+        (message) =>
+          message.id !== context?.optimisticID &&
+          message.clientActionId === variables.actionId
       )
-      toast.error(connectorSendErrorMessage(error), {
-        duration: action ? 12_000 : undefined,
-        action,
-      })
-    },
-    onSuccess: (message, variables, context) => {
+    )
+    if (confirmed) {
       opts?.onSendSuccess?.(variables)
-      // Reconcile: swap the optimistic row for the server's row in place, so
-      // the bubble never flickers out and back in.
+      return
+    }
+
+    // Roll back only this optimistic row. Restoring the whole pre-send
+    // snapshot would discard unrelated socket messages received while the
+    // request was pending. A focused recovery read also resolves the case
+    // where the HTTP response was lost after the server committed.
+    if (context) {
       queryClient.setQueryData<InfiniteData<ConnectorMessagesPage>>(
         context.key,
-        (old) => {
-          if (!old) return old
-          return {
-            ...old,
-            pages: old.pages.map((page) => ({
-              ...page,
-              messages: page.messages.map((m) =>
-                m.id === context.optimisticID ? message : m
-              ),
-            })),
-          }
-        }
+        (old) =>
+          old
+            ? {
+                ...old,
+                pages: old.pages.map((page) => ({
+                  ...page,
+                  messages: page.messages.filter(
+                    (message) => message.id !== context.optimisticID
+                  ),
+                })),
+              }
+            : old
       )
-      // A successful send can create/reorder sidebar conversations.
-      queryClient.invalidateQueries({ queryKey: ["sessions"] })
-    },
-  }))
+      void queryClient.invalidateQueries({ queryKey: context.key })
+    }
+    forgetConnectorLocalAttachments(variables.actionId)
+    const action = opts?.onSendError?.(
+      variables.text,
+      variables.sessionID,
+      variables.actionId,
+      variables.files,
+      error,
+      variables
+    )
+    if (action === false) return
+    toast.error(t(msg("Couldn't send message")), {
+      description: connectorFailureDescription(error, t),
+      duration: action ? 12_000 : undefined,
+      action,
+    })
+  }
+
+  const runSend = async (input: ConnectorSendVariables) => {
+    const context = await prepareSend(input)
+    flush()
+    try {
+      const message = await sendMutation.mutate(input)
+      completeSend(message, input, context)
+    } catch (error) {
+      failSend(
+        error instanceof Error ? error : new Error(String(error)),
+        input,
+        context
+      )
+    }
+  }
 
   // --- message operations on a message that already exists -----------------
   //
@@ -667,86 +782,110 @@ export function useConnectorMessages(
       if (result.err) throw result.err
       return result.ok
     },
-    onMutate: (input) => {
-      const current = queryClient.getQueryData<
-        InfiniteData<ConnectorMessagesPage>
-      >(input.key)
-      const message = current?.pages
-        .flatMap((page) => page.messages)
-        .find((candidate) => candidate.messageId === input.messageID)
-      if (!message) return { sequence: 0 }
-      const optimistic = beginConnectorReactionIntent(
-        {
-          uid: String(input.key[1] ?? ""),
-          sessionID: input.sessionID,
-          messageID: input.messageID,
-        },
-        message,
-        input.emoji,
-        input.requestID
-      )
-      replaceMessage(input.key, optimistic.message)
-      window.setTimeout(() => {
-        if (
-          expireConnectorReactionIntent(
-            {
-              uid: String(input.key[1] ?? ""),
-              sessionID: input.sessionID,
-              messageID: input.messageID,
-            },
-            optimistic.sequence
-          )
-        )
-          void queryClient.invalidateQueries({ queryKey: input.key })
-      }, CONNECTOR_REACTION_INTENT_TTL_MS)
-      return { sequence: optimistic.sequence }
-    },
-    onSuccess: (message, input, context) => {
-      const scope = {
+  }))
+  const prepareReaction = (input: ConnectorReactVariables) => {
+    const current = queryClient.getQueryData<
+      InfiniteData<ConnectorMessagesPage>
+    >(input.key)
+    const message = current?.pages
+      .flatMap((page) => page.messages)
+      .find((candidate) => candidate.messageId === input.messageID)
+    if (!message) return { sequence: 0 }
+    const optimistic = beginConnectorReactionIntent(
+      {
         uid: String(input.key[1] ?? ""),
         sessionID: input.sessionID,
         messageID: input.messageID,
-      }
-      const reconciled = reconcileConnectorReactionMessage(
-        scope,
-        message,
-        "http",
-        context.sequence
-      )
-      if (reconciled)
-        updateMessage(input.key, reconciled, (current) => ({
-          ...current,
-          reactions: reconciled.reactions,
-        }))
-    },
-    onError: (error, input, context) => {
-      const current = queryClient.getQueryData<
-        InfiniteData<ConnectorMessagesPage>
-      >(input.key)
-      const message = current?.pages
-        .flatMap((page) => page.messages)
-        .find((candidate) => candidate.messageId === input.messageID)
-      const failure = context
-        ? failConnectorReactionIntent(
-            {
-              uid: String(input.key[1] ?? ""),
-              sessionID: input.sessionID,
-              messageID: input.messageID,
-            },
-            context.sequence
-          )
-        : null
-      if (message && failure?.rollback)
-        replaceMessage(input.key, { ...message, reactions: failure.rollback })
-      void queryClient.invalidateQueries({ queryKey: input.key })
-      if (failure?.acknowledged) return
+      },
+      message,
+      input.emoji,
+      input.requestID,
+      Date.now(),
+      input.mode
+    )
+    replaceMessage(input.key, optimistic.message)
+    window.setTimeout(() => {
       if (
-        input.principal.uid === user()?.uid &&
-        input.sessionID === sessionID()
+        expireConnectorReactionIntent(
+          {
+            uid: String(input.key[1] ?? ""),
+            sessionID: input.sessionID,
+            messageID: input.messageID,
+          },
+          optimistic.sequence
+        )
       )
-        toast.error(connectorSendErrorMessage(error))
-    },
-  }))
+        void queryClient.invalidateQueries({ queryKey: input.key })
+    }, CONNECTOR_REACTION_INTENT_TTL_MS)
+    return { sequence: optimistic.sequence }
+  }
+
+  const completeReaction = (
+    message: ConnectorMessage,
+    input: ConnectorReactVariables,
+    context: ReturnType<typeof prepareReaction>
+  ) => {
+    const scope = {
+      uid: String(input.key[1] ?? ""),
+      sessionID: input.sessionID,
+      messageID: input.messageID,
+    }
+    const reconciled = reconcileConnectorReactionMessage(
+      scope,
+      message,
+      "http",
+      context.sequence
+    )
+    if (reconciled)
+      updateMessage(input.key, reconciled, (current) => ({
+        ...current,
+        reactions: reconciled.reactions,
+      }))
+  }
+
+  const failReaction = (
+    error: Error,
+    input: ConnectorReactVariables,
+    context: ReturnType<typeof prepareReaction>
+  ) => {
+    const current = queryClient.getQueryData<
+      InfiniteData<ConnectorMessagesPage>
+    >(input.key)
+    const message = current?.pages
+      .flatMap((page) => page.messages)
+      .find((candidate) => candidate.messageId === input.messageID)
+    const failure = context
+      ? failConnectorReactionIntent(
+          {
+            uid: String(input.key[1] ?? ""),
+            sessionID: input.sessionID,
+            messageID: input.messageID,
+          },
+          context.sequence
+        )
+      : null
+    if (message && failure?.rollback)
+      replaceMessage(input.key, { ...message, reactions: failure.rollback })
+    void queryClient.invalidateQueries({ queryKey: input.key })
+    if (failure?.acknowledged) return
+    if (input.principal.uid === user()?.uid && input.sessionID === sessionID())
+      toastConnectorFailure(error, t, t(msg("Couldn't update the reaction")))
+  }
+
+  const runReaction = async (input: ConnectorReactVariables) => {
+    const context = prepareReaction(input)
+    flush()
+    try {
+      const message = await reactMutation.mutate(input)
+      completeReaction(message, input, context)
+    } catch (error) {
+      failReaction(
+        error instanceof Error ? error : new Error(String(error)),
+        input,
+        context
+      )
+    }
+  }
 
   const editMutation = useMutation(() => ({
     mutationFn: async (input: ConnectorEditVariables) => {
@@ -780,7 +919,7 @@ export function useConnectorMessages(
         input.principal.uid === user()?.uid &&
         input.sessionID === sessionID()
       )
-        toast.error(connectorSendErrorMessage(error))
+        toastConnectorFailure(error, t, t(msg("Couldn't edit the message")))
     },
   }))
 
@@ -818,7 +957,7 @@ export function useConnectorMessages(
         input.principal.uid === user()?.uid &&
         input.sessionID === sessionID()
       )
-        toast.error(connectorSendErrorMessage(error))
+        toastConnectorFailure(error, t, t(msg("Couldn't delete the message")))
     },
   }))
 
@@ -862,9 +1001,18 @@ export function useConnectorMessages(
       // Only this explicit event handler can invoke provider pagination.
       // Refetches and reconnect recovery read stored messages only.
       if (id !== sessionID()) return
-      if (query.hasNextPage)
-        return query.fetchNextPage({ cancelRefetch: false })
-      return query.refetch()
+      try {
+        if (query.hasNextPage) {
+          return await query.fetchNextPage({
+            cancelRefetch: false,
+            throwOnError: true,
+          })
+        }
+        return await query.refetch({ throwOnError: true })
+      } catch (error) {
+        if (isRequestCancelledError(error)) return
+        throw error
+      }
     })().finally(() => {
       olderFlights.delete(scope)
       setOlderRequestRevision((value) => value + 1)
@@ -925,7 +1073,7 @@ export function useConnectorMessages(
       const id = sessionID()
       const principal = user()
       if (!id || !principal) return
-      sendMutation.mutate({
+      void runSend({
         principal,
         text: trimmed,
         // The dedup id for this logical send; a retry of this message must
@@ -940,16 +1088,21 @@ export function useConnectorMessages(
         mentions: [...(sendOpts?.mentions ?? [])],
       })
     },
-    react: (messageID: string, emoji: string) => {
+    react: (
+      messageID: string,
+      emoji: string,
+      mode: ConnectorReactionMode = "replace"
+    ) => {
       const id = sessionID()
       const principal = user()
       if (!id || !principal || !messageID) return
-      reactMutation.mutate({
+      void runReaction({
         principal,
         sessionID: id,
         key: messagesQueryKey(principal.uid, id),
         messageID,
         emoji,
+        mode,
         requestID: crypto.randomUUID(),
       })
     },
@@ -970,7 +1123,7 @@ export function useConnectorMessages(
       const key = messagesQueryKey(principal.uid, id)
       const receipt = beginConnectorEditReceipt(queryClient, key, messageID)
       try {
-        return await editMutation.mutateAsync({
+        return await editMutation.mutate({
           sessionID: id,
           key,
           messageID,
@@ -1075,12 +1228,16 @@ export function useConnectorParticipants(
     },
     enabled: !!user()?.uid && !!sessionID() && enabled(),
     staleTime: 5 * 60 * 1000,
+    retry: (failureCount, error) =>
+      isRetryableConnectorQueryError(error) && failureCount < 3,
+    refetchOnWindowFocus: (query) =>
+      query.state.status !== "error" ||
+      isRetryableConnectorQueryError(query.state.error),
   }))
 }
 
 export function useConnectorAutoSync(session: Accessor<Session | null>) {
   const { user } = useAuth()
-  const groupMeSyncEnabled = useFeature("groupme_history_sync")
   const [visible, setVisible] = createSignal(
     document.visibilityState === "visible"
   )
@@ -1093,52 +1250,62 @@ export function useConnectorAutoSync(session: Accessor<Session | null>) {
   const queryClient = useQueryClient()
   const connections = useConnectorConnections(() => !!session())
 
-  createEffect(() => {
-    const current = session()
-    const provider = current?.metadata?.provider?.toLowerCase()
-    if (!current || !provider) return
-    if (provider === "groupme" && (!visible() || !groupMeSyncEnabled())) return
-    if (provider.toLowerCase() === "groupme") {
+  createEffect(
+    () =>
+      [
+        session(),
+        visible(),
+        user()?.uid,
+        untrackedQueryData(connections),
+        connections.isPending,
+      ] as const,
+    ([, , , connectionData]) => {
+      const current = session()
+      const provider = current?.metadata?.provider?.toLowerCase()
+      if (!current || !provider) return
+      if (provider === "groupme" && !visible()) return
+      if (provider.toLowerCase() === "groupme") {
+        const uid = user()?.uid
+        if (!uid) return
+        const key = `${uid}:${current.id}`
+        if (autoSyncAttempted.has(key)) return
+        autoSyncAttempted.add(key)
+        void loadGroupMePage(current.id).then((result) => {
+          if (result.err) {
+            setGroupMeLoadFailure(key, true)
+            return
+          }
+          setGroupMeLoadFailure(key, false)
+          void queryClient.invalidateQueries({
+            queryKey: messagesQueryKey(uid, current.id),
+          })
+          void queryClient.invalidateQueries({ queryKey: ["sessions"] })
+        })
+        return
+      }
+      if (connections.isPending) return
+      const connection = connectionForProvider(connectionData ?? [], provider)
+      if (!connection || connection.status !== "active") return
+      if (!connectionSyncIsStale(connection)) return
+      if (autoSyncAttempted.has(current.id)) return
+      autoSyncAttempted.add(current.id)
+
       const uid = user()?.uid
-      if (!uid) return
-      const key = `${uid}:${current.id}`
-      if (autoSyncAttempted.has(key)) return
-      autoSyncAttempted.add(key)
-      void loadGroupMePage(current.id).then((result) => {
-        if (result.err) {
-          setGroupMeLoadFailure(key, true)
-          return
-        }
-        setGroupMeLoadFailure(key, false)
+      void syncConnection(connection.id).then((result) => {
+        if (result.err) return // stale-but-visible beats an error interstitial
         void queryClient.invalidateQueries({
           queryKey: messagesQueryKey(uid, current.id),
         })
         void queryClient.invalidateQueries({ queryKey: ["sessions"] })
+        // Private connector chats use the ordinary ChatFeed, whose transcript
+        // and context come from the conversation query rather than the native
+        // connector-messages projection.
+        void queryClient.invalidateQueries({ queryKey: ["conversations"] })
+        void queryClient.invalidateQueries({
+          queryKey: ["connector-connections"],
+        })
       })
-      return
     }
-    if (connections.isPending) return
-    const connection = connectionForProvider(connections.data ?? [], provider)
-    if (!connection || connection.status !== "active") return
-    if (!connectionSyncIsStale(connection)) return
-    if (autoSyncAttempted.has(current.id)) return
-    autoSyncAttempted.add(current.id)
-
-    const uid = user()?.uid
-    void syncConnection(connection.id).then((result) => {
-      if (result.err) return // stale-but-visible beats an error interstitial
-      void queryClient.invalidateQueries({
-        queryKey: messagesQueryKey(uid, current.id),
-      })
-      void queryClient.invalidateQueries({ queryKey: ["sessions"] })
-      // Private connector chats use the ordinary ChatFeed, whose transcript
-      // and context come from the conversation query rather than the native
-      // connector-messages projection.
-      void queryClient.invalidateQueries({ queryKey: ["conversations"] })
-      void queryClient.invalidateQueries({
-        queryKey: ["connector-connections"],
-      })
-    })
-  })
+  )
   return () => groupMeLoadFailures().has(`${user()?.uid}:${session()?.id}`)
 }

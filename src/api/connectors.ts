@@ -3,6 +3,7 @@ import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { Result } from "@/types/common"
 import type { User } from "firebase/auth"
+import { abortable } from "@/lib/abortable"
 
 // How a connector authenticates. Drives which credential form the Connections
 // tab renders for a given provider.
@@ -38,6 +39,14 @@ export const ConnectorSchema = z.object({
   id: z.string(),
   name: z.string(),
   authKind: ConnectorAuthKindSchema,
+  // Every auth flow the connector accepts, preferred first, when it offers
+  // more than one (e.g. Google Messages: QR on web, Google Account cookies
+  // via Ditto Desktop). Empty means `authKind` is the only flow.
+  authMethods: z
+    .array(ConnectorAuthKindSchema)
+    .nullable()
+    .transform((v) => v ?? [])
+    .optional(),
   logoKey: z.string().optional().default(""),
   description: z.string().optional().default(""),
   enabled: z.boolean().optional().default(true),
@@ -52,6 +61,22 @@ export const ConnectorSchema = z.object({
   connectionBonus: z.number().nonnegative().optional().default(0),
 })
 export type Connector = z.infer<typeof ConnectorSchema>
+
+/**
+ * Auth flows the UI can offer for a connector, preferred first. `authKind`
+ * always leads; `authMethods` adds alternatives. Unknown kinds are omitted so
+ * a future backend flow cannot become a dead control.
+ */
+export function connectorAuthMethods(
+  connector: Pick<Connector, "authKind" | "authMethods">
+): ConnectorAuthKind[] {
+  const methods: ConnectorAuthKind[] = []
+  for (const kind of [connector.authKind, ...(connector.authMethods ?? [])]) {
+    if (kind === "unknown" || methods.includes(kind)) continue
+    methods.push(kind)
+  }
+  return methods
+}
 
 export const ConnectorListSchema = z.object({
   connectors: z
@@ -97,6 +122,9 @@ export const ConnectionCapabilitiesSchema = z.object({
     .nullable()
     .optional()
     .transform((v) => v ?? false),
+  // Sending messages does not imply that this provider supports typing.
+  // Older backends omit this field; callers must require an explicit true.
+  canSendTyping: z.boolean().optional(),
   sendHint: z.string().optional().default(""),
   sendMode: ConnectorSendModeSchema,
 })
@@ -112,6 +140,7 @@ export const ConnectionSchema = z.object({
   provider: z.string(),
   name: z.string().optional().default(""),
   displayName: z.string().optional().default(""),
+  accountBinding: z.string().optional(),
   status: ConnectionStatusSchema,
   graphId: z.string().optional().default(""),
   agentId: z.string().optional().default(""),
@@ -129,6 +158,14 @@ export const ConnectionSchema = z.object({
   lastError: z.string().optional().default(""),
   logoKey: z.string().optional().default(""),
   capabilities: ConnectionCapabilitiesSchema.optional(),
+  desktopAccounts: z
+    .array(z.string())
+    .nullable()
+    .transform((v) => v ?? undefined)
+    .optional(),
+  desktopOnly: z.boolean().optional(),
+  syncPaused: z.boolean().optional(),
+  desktopOnline: z.boolean().optional(),
 })
 export type Connection = z.infer<typeof ConnectionSchema>
 
@@ -250,6 +287,22 @@ export function syncConnection(id: string): Promise<Result<SyncResult>> {
 }
 
 /**
+ * Toggles cloud sync for a hosted connection (e.g. Discord Bot) without
+ * disconnecting or removing its credentials.
+ */
+export function setConnectionSyncEnabled(
+  id: string,
+  enabled: boolean
+): Promise<Result<Connection>> {
+  return fetchDittoAPI(
+    (uid) =>
+      `/api/v5/users/${encodeURIComponent(uid)}/connections/${encodeURIComponent(id)}/sync-enabled`,
+    ConnectionEnvelopeSchema,
+    { method: "PUT", body: { enabled } }
+  ).then((r) => (r.err ? r : { ok: r.ok.connection }))
+}
+
+/**
  * Disconnects (deletes) a connection. The backend acknowledges with a small
  * JSON body ({"ok": true}); callers only care about success, so the schema
  * accepts any body and the Result narrows to void. (z.void() here rejected
@@ -288,6 +341,12 @@ export const ConnectorAttachmentSchema = z.object({
   name: z.string().optional().default(""),
   url: z.string().optional().default(""),
   sourceId: z.string().optional(),
+  contentType: z.string().optional(),
+  size: z.number().int().nonnegative().optional(),
+  proxyUrl: z.string().optional(),
+  width: z.number().int().positive().optional(),
+  height: z.number().int().positive().optional(),
+  durationSecs: z.number().nonnegative().optional(),
 })
 export type ConnectorAttachment = z.infer<typeof ConnectorAttachmentSchema>
 
@@ -331,6 +390,7 @@ export const ConnectorMessageSchema = z.object({
   clientActionId: z.string().optional().default(""),
   senderId: z.string().optional().default(""),
   senderName: z.string().optional().default(""),
+  mentionNames: z.record(z.string(), z.string()).optional(),
   // Owner-scoped URL serving the sender's cached peer photo (Telegram DM
   // and group avatars). Empty = none cached; render the initials fallback.
   senderAvatarUrl: z.string().optional().default(""),
@@ -378,6 +438,81 @@ export function loadGroupMePage(
       messages: z.array(ConnectorMessageSchema),
     }),
     { method: "POST", body: { beforeId, refresh } }
+  )
+}
+
+export const DesktopHydrateResultSchema = z.object({
+  messages: z
+    .array(ConnectorMessageSchema)
+    .nullable()
+    .optional()
+    .transform((v) => v ?? []),
+  oldestMessageId: z.string().optional().default(""),
+  hasMore: z.boolean().optional().default(false),
+  desktopOnline: z.boolean().optional().default(false),
+})
+export type DesktopHydrateResult = z.infer<typeof DesktopHydrateResultSchema>
+
+/**
+ * Hydrates one page of a Desktop-synced Discord thread on demand via the user's
+ * live Ditto Desktop relay. Safe to call when opening an unvisited catalog-only
+ * thread or when scrolling up past the synced history window.
+ */
+export function hydrateDesktopThread(
+  sessionID: string,
+  opts?: { beforeId?: string; limit?: number }
+): Promise<Result<DesktopHydrateResult>> {
+  return fetchDittoAPI(
+    (uid) =>
+      `/api/v5/users/${encodeURIComponent(uid)}/connector-threads/${encodeURIComponent(sessionID)}/hydrate-desktop`,
+    DesktopHydrateResultSchema,
+    {
+      method: "POST",
+      body: {
+        ...(opts?.beforeId ? { beforeId: opts.beforeId } : {}),
+        ...(opts?.limit ? { limit: opts.limit } : {}),
+      },
+    }
+  )
+}
+
+export const DesktopRefreshAttachmentsResultSchema = z.object({
+  refreshedUrls: z
+    .array(
+      z.object({
+        original: z.string(),
+        refreshed: z.string(),
+      })
+    )
+    .nullable()
+    .optional()
+    .transform((v) => v ?? []),
+  desktopOnline: z.boolean().optional().default(false),
+})
+export type DesktopRefreshAttachmentsResult = z.infer<
+  typeof DesktopRefreshAttachmentsResultSchema
+>
+
+/**
+ * Asks the user's live Ditto Desktop relay to re-sign expired Discord CDN
+ * attachment URLs for one Desktop-synced Discord thread.
+ */
+export function refreshDesktopDiscordAttachments(
+  sessionID: string,
+  urls: string[],
+  messageId = ""
+): Promise<Result<DesktopRefreshAttachmentsResult>> {
+  return fetchDittoAPI(
+    (uid) =>
+      `/api/v5/users/${encodeURIComponent(uid)}/connector-threads/${encodeURIComponent(sessionID)}/refresh-attachments`,
+    DesktopRefreshAttachmentsResultSchema,
+    {
+      method: "POST",
+      body: {
+        urls,
+        ...(messageId ? { messageId } : {}),
+      },
+    }
   )
 }
 
@@ -487,7 +622,8 @@ export function backfillWhatsAppThread(
  */
 export async function fetchConnectorAttachment(
   url: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  failure?: (response: Response) => Promise<Error>
 ): Promise<Result<Blob>> {
   if (!url.startsWith("/api/")) {
     return { err: new Error("Invalid attachment URL") }
@@ -495,6 +631,7 @@ export async function fetchConnectorAttachment(
   try {
     const response = await fetchWithDittoHeaders(() => url, { signal })
     if (!response.ok) {
+      if (failure) return { err: await failure(response) }
       let message = "Could not load attachment"
       try {
         const body = (await response.json()) as {
@@ -533,10 +670,29 @@ export async function fetchConnectorAvatar(
   if (typeof url === "function") {
     const { fetchWithDittoHeaders } = await import("@/lib/fetch")
     const response = await fetchWithDittoHeaders(url, { signal })
-    if (!response.ok) return { err: new Error("Could not load avatar") }
+    if (!response.ok) return { err: await avatarFailure(response) }
     return { ok: await response.blob() }
   }
-  return fetchConnectorAttachment(url, signal)
+  return fetchConnectorAttachment(url, signal, avatarFailure)
+}
+
+/**
+ * The backend's definitive "this conversation has no photo you may see"
+ * answer (a 404 with code `no_avatar`). It is not a transient failure: callers
+ * keep their fallback and stop asking for the rest of the session.
+ */
+export const ErrorConnectorAvatarMissing = new Error("No avatar")
+
+async function avatarFailure(response: Response): Promise<Error> {
+  if (response.status === 404) {
+    try {
+      const body = (await response.json()) as { code?: string }
+      if (body.code === "no_avatar") return ErrorConnectorAvatarMissing
+    } catch {
+      // A proxy 404 without the backend's body is not a definitive answer.
+    }
+  }
+  return new Error("Could not load avatar")
 }
 
 // Files a single send may carry, mirroring the backend's own caps. The size
@@ -572,7 +728,12 @@ export interface ConnectorMention {
  * 422 carries a connector-level `{error}` meant for the user (rate limits,
  * revoked scopes, …); 403 means the send flag is off for this account.
  */
-export function sendConnectorMessage(
+// Include auth, dispatch, upload and response parsing in one deadline. Text
+// should settle promptly; attachments get a separate budget for their bytes.
+export const CONNECTOR_SEND_TIMEOUT_MS = 30_000
+export const CONNECTOR_UPLOAD_TIMEOUT_MS = 120_000
+
+export async function sendConnectorMessage(
   sessionID: string,
   text: string,
   actionId: string,
@@ -582,20 +743,49 @@ export function sendConnectorMessage(
   const files = opts.files ?? []
   const mentions = opts.mentions ?? []
   const replyToMessageId = opts.replyToMessageId ?? ""
-  return fetchDittoAPI(
-    (uid) => `${connectorThreadURL(uid, sessionID)}/messages`,
-    ConnectorMessageEnvelopeSchema,
-    {
-      method: "POST",
-      user,
-      // Multipart only when there is something to upload: a plain message keeps
-      // the small JSON body (and its much tighter server-side size limit).
-      body:
-        files.length > 0
-          ? connectorSendForm(text, actionId, files, replyToMessageId, mentions)
-          : { text, actionId, replyToMessageId, mentions },
+  const controller = new AbortController()
+  const timeout = setTimeout(
+    () =>
+      controller.abort(
+        new DOMException("Connector send timed out", "TimeoutError")
+      ),
+    files.length > 0 ? CONNECTOR_UPLOAD_TIMEOUT_MS : CONNECTOR_SEND_TIMEOUT_MS
+  )
+  try {
+    const result = await abortable(controller.signal, () =>
+      fetchDittoAPI(
+        (uid) => `${connectorThreadURL(uid, sessionID)}/messages`,
+        ConnectorMessageEnvelopeSchema,
+        {
+          method: "POST",
+          signal: controller.signal,
+          user,
+          // Multipart only when there is something to upload: a plain message keeps
+          // the small JSON body (and its much tighter server-side size limit).
+          body:
+            files.length > 0
+              ? connectorSendForm(
+                  text,
+                  actionId,
+                  files,
+                  replyToMessageId,
+                  mentions
+                )
+              : { text, actionId, replyToMessageId, mentions },
+        }
+      )
+    )
+    return result.err ? result : { ok: result.ok.message }
+  } catch (error) {
+    return {
+      err:
+        error instanceof Error || error instanceof DOMException
+          ? error
+          : new Error("Connector send failed"),
     }
-  ).then((r) => (r.err ? r : { ok: r.ok.message }))
+  } finally {
+    clearTimeout(timeout)
+  }
 }
 
 /** The multipart body of a send with attachments; "file" repeats per upload. */
@@ -623,6 +813,33 @@ function connectorSendForm(
 
 const connectorThreadURL = (uid: string, sessionID: string) =>
   `/api/v5/users/${encodeURIComponent(uid)}/connector-threads/${encodeURIComponent(sessionID)}`
+
+export const ConnectorThreadMemorySavingSchema = z.object({
+  sessionId: z.string(),
+  memorySaving: z.boolean(),
+  // True when turning saving back on queued a pass over the messages that
+  // arrived while it was off.
+  catchUpQueued: z.boolean().optional().default(false),
+})
+export type ConnectorThreadMemorySaving = z.infer<
+  typeof ConnectorThreadMemorySavingSchema
+>
+
+/**
+ * Turns saving a connected chat to Ditto memories on or off. Off keeps the
+ * chat readable but out of what agents can search; nothing is deleted.
+ */
+export function setConnectorThreadMemorySaving(
+  sessionID: string,
+  enabled: boolean,
+  user?: User
+): Promise<Result<ConnectorThreadMemorySaving>> {
+  return fetchDittoAPI(
+    (uid) => `${connectorThreadURL(uid, sessionID)}/memory-saving`,
+    ConnectorThreadMemorySavingSchema,
+    { method: "PUT", body: { enabled }, user }
+  )
+}
 
 /**
  * Sets this account's reaction on a message; an empty emoji removes it.

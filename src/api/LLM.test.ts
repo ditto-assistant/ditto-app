@@ -1,3 +1,7 @@
+import {
+  forgetPersonalPRThread,
+  rememberPersonalPRThread,
+} from "@/lib/codeThreads"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   ErrorPaymentRequired,
@@ -5,6 +9,10 @@ import {
   ModerationBlockedError,
 } from "@/types/errors"
 import type { PromptV2Content, ToolCallInfo } from "./LLM"
+import {
+  DEFAULT_TRAJECTORY_CONTROL,
+  writeTrajectoryControl,
+} from "@/lib/trajectoryControl"
 
 // ============================================================================
 // Mock Setup
@@ -288,6 +296,57 @@ describe("prompt", () => {
     expect(mockGetToken).toHaveBeenCalledTimes(1)
   })
 
+  it("replays captured controls and explicit opt-out instead of the current setting", async () => {
+    const captured = {
+      ...DEFAULT_TRAJECTORY_CONTROL,
+      maxCostNanoUsd: "250000000",
+      maxMainCheckpoints: 0,
+    }
+    writeTrajectoryControl("user-abc", "", DEFAULT_TRAJECTORY_CONTROL)
+    try {
+      await promptFn({ input: [makeInput()], orchestration: captured })
+      expect(
+        JSON.parse(mockFetchEventSource.mock.calls.at(-1)![1].body)
+          .orchestration
+      ).toEqual(captured)
+      await promptFn({ input: [makeInput()], orchestration: null })
+      expect(
+        JSON.parse(mockFetchEventSource.mock.calls.at(-1)![1].body)
+      ).not.toHaveProperty("orchestration")
+    } finally {
+      writeTrajectoryControl("user-abc", "", undefined)
+    }
+  })
+
+  it("sends Fast tools only for the opted-in account, workspace and ordinary text chat", async () => {
+    writeTrajectoryControl(
+      "user-abc",
+      "workspace-a",
+      DEFAULT_TRAJECTORY_CONTROL
+    )
+    try {
+      await promptFn({ input: [makeInput()], kgID: "workspace-a" })
+      expect(
+        JSON.parse(mockFetchEventSource.mock.calls.at(-1)![1].body)
+          .orchestration
+      ).toEqual(DEFAULT_TRAJECTORY_CONTROL)
+      await promptFn({ input: [makeInput()], kgID: "workspace-b" })
+      expect(
+        JSON.parse(mockFetchEventSource.mock.calls.at(-1)![1].body)
+      ).not.toHaveProperty("orchestration")
+      await promptFn({
+        input: [makeInput()],
+        kgID: "workspace-a",
+        source: "artifact_edit",
+      })
+      expect(
+        JSON.parse(mockFetchEventSource.mock.calls.at(-1)![1].body)
+      ).not.toHaveProperty("orchestration")
+    } finally {
+      writeTrajectoryControl("user-abc", "workspace-a", undefined)
+    }
+  })
+
   it("throws when getToken returns an error", async () => {
     mockGetToken.mockResolvedValue({ err: new Error("Auth failed") })
     await expect(promptFn({ input: [makeInput()] })).rejects.toThrow()
@@ -354,6 +413,26 @@ describe("prompt", () => {
     const body = JSON.parse(init.body)
 
     expect(body.skipMemories).toBe(true)
+  })
+
+  it("omits cross-thread recall for a personal PR", async () => {
+    rememberPersonalPRThread("user-abc", "pr-thread", {
+      title: "test",
+      repository: "acme/repo",
+      number: 42,
+    })
+    try {
+      await promptFn({
+        input: [makeInput()],
+        sessionId: "pr-thread",
+        memorySourceProviders: ["slack"],
+      })
+      const body = JSON.parse(mockFetchEventSource.mock.calls[0][1].body)
+      expect(body.skipMemories).toBe(true)
+      expect(body).not.toHaveProperty("memorySourceProviders")
+    } finally {
+      forgetPersonalPRThread("user-abc", "pr-thread")
+    }
   })
 
   it("serializes selected chat-app recall sources", async () => {
@@ -444,7 +523,6 @@ describe("prompt", () => {
       "X-Device-ID": "test-device-id",
       "X-App-Version": "1.0.0-test",
       "X-Platform": "web",
-      "X-Email": "test@example.com",
     })
   })
 

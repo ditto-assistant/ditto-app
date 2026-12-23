@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/analytics", () => ({ track: mocks.track }))
 vi.mock("@/lib/updateService", () => ({
+  handleLazyLoadError: vi.fn(() => true),
   applyUpdate: mocks.applyUpdate,
   isOutdatedChunkError: mocks.isOutdatedChunkError,
   recoverFromBrokenBuild: mocks.recoverFromBrokenBuild,
@@ -52,7 +53,7 @@ describe("RouterErrorBoundary telemetry", () => {
     vi.restoreAllMocks()
   })
 
-  it("reports a crash that reaches it, with the Error ID shown on screen", async () => {
+  it("reports a crash that reaches it by class only (DITTO-2772)", async () => {
     render(() => (
       <RouterErrorBoundary>
         <Boom />
@@ -62,15 +63,20 @@ describe("RouterErrorBoundary telemetry", () => {
     await waitFor(() =>
       expect(screen.getByText(/Something Went Wrong/)).toBeTruthy()
     )
-    const caught = events().find((e) => e.error === "route exploded")
-    expect(caught).toBeTruthy()
-    expect(caught!.component).toBe("Router")
-    expect(caught!.outdated).toBe(false)
-    // The code printed at the bottom of the screen ties a user's screenshot to
-    // the event, so it has to be the SAME value, not a second random one.
-    expect(
-      screen.getByText(String(caught!.errorId), { exact: false })
-    ).toBeTruthy()
+    const caught = events().find((e) => "error_type" in e)
+    // The message, the stack and the on-screen Error ID stay out of analytics:
+    // the message can quote user content, and the Error ID would tie a user's
+    // screenshot to their event. The class and `outdated` are the signal.
+    expect(caught).toEqual({
+      component: "Router",
+      error_type: "Error",
+      outdated: false,
+    })
+    expect(JSON.stringify(mocks.track.mock.calls)).not.toContain(
+      "route exploded"
+    )
+    // The Error ID is still printed for the user to quote to support.
+    expect(screen.getByText(/Error ID:/)).toBeTruthy()
   })
 
   it("separates a stale-deploy chunk error from a real fault", async () => {
@@ -93,6 +99,28 @@ describe("RouterErrorBoundary telemetry", () => {
       component: "Router",
       action: "auto_update",
     })
+  })
+
+  it("offers a same-page build repair after automatic recovery already ran", async () => {
+    mocks.isOutdatedChunkError.mockReturnValue(true)
+    sessionStorage.setItem("ditto:chunkAutoReloadAt", String(Date.now()))
+    const reset = vi.fn()
+    vi.stubGlobal("__dittoResetCachedBuild", reset)
+    try {
+      render(() => (
+        <RouterErrorBoundary>
+          <Boom />
+        </RouterErrorBoundary>
+      ))
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Reload Ditto" })
+      )
+      expect(reset).toHaveBeenCalledOnce()
+      expect(mocks.recoverFromBrokenBuild).not.toHaveBeenCalled()
+      expect(mocks.applyUpdate).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it("reports how the user escapes the dead end", async () => {

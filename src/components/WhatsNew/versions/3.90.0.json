@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer Discord chat history",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See Discord usernames in chat history",
+          "description": "Synced Discord messages now include each author's username, making it easier to tell people apart when they share a display name."
+        }
+      ]
+    }
+  ]
+}

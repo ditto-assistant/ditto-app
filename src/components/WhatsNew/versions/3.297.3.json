@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer chat recovery messages",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find an action when a reply fails",
+          "description": "Chat now distinguishes recoverable reply interruptions from other failures and offers an action such as retry when available. Neutral stream updates are also less likely to be presented as errors."
+        }
+      ]
+    }
+  ]
+}

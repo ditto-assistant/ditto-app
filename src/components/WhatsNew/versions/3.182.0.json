@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect Obsidian with Ditto Desktop",
+      "features": [
+        {
+          "type": "new",
+          "title": "Manage Obsidian sync and vault access",
+          "description": "Set up Obsidian from Settings and manage its sync connection in Ditto Desktop. Choose the right vault and keep protected paths out of the integration."
+        }
+      ]
+    }
+  ]
+}

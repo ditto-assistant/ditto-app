@@ -71,6 +71,7 @@ async function findDirectProviderModel(modelId: Model) {
     "anthropic",
     "chutes",
     "engy",
+    "instant",
     "google-ai",
   ] as const) {
     if (!modelId.startsWith(`${provider}/`)) continue
@@ -83,7 +84,14 @@ async function findDirectProviderModel(modelId: Model) {
 
 async function findModelInProviderCatalog(
   modelId: Model,
-  provider: "gm" | "openai" | "anthropic" | "chutes" | "engy" | "google-ai"
+  provider:
+    | "gm"
+    | "openai"
+    | "anthropic"
+    | "chutes"
+    | "engy"
+    | "instant"
+    | "google-ai"
 ) {
   const query = new URLSearchParams({
     q: modelId,

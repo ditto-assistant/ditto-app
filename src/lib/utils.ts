@@ -1,12 +1,13 @@
-import { type ClassValue, clsx } from "clsx"
 import { toast } from "@/lib/toast"
-import { twMerge } from "tailwind-merge"
+
+export { cn } from "./cn"
 
 const MIME_BY_EXTENSION: Record<string, string> = {
   aac: "audio/aac",
   avif: "image/avif",
   bmp: "image/bmp",
   csv: "text/csv",
+  json: "application/json",
   flac: "audio/flac",
   gif: "image/gif",
   heic: "image/heic",
@@ -42,10 +43,6 @@ function isGenericMimeType(type: string): boolean {
     normalizedType === "application/octet-stream" ||
     normalizedType.endsWith("/*")
   )
-}
-
-export function cn(...inputs: ClassValue[]) {
-  return twMerge(clsx(inputs))
 }
 
 // Preferred extension where several map to one MIME type.

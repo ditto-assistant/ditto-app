@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Complete account merges with confidence",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Clear merge notices when you leave a step",
+          "description": "If a merge step can't continue, its notice now clears when you go back or close the wizard. Returning to the step starts fresh, without an old message lingering."
+        }
+      ]
+    }
+  ]
+}

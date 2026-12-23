@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Open artifact links from chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Recognize artifact links in more formats",
+          "description": "Ditto now recognizes artifact links even when they appear in inline code or are prefixed with a web address, so you can open the artifact directly from chat. Code that only mentions a link remains formatted as code."
+        }
+      ]
+    }
+  ]
+}

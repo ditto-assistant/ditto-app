@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Navigation",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Return to the right chat from a link",
+          "description": "Opening or refreshing a /chat link now takes you to the Main chat without replacing its history with a blank draft. For an unrecognized address, Ditto explains that it can’t find that page instead of silently redirecting home."
+        }
+      ]
+    }
+  ]
+}

@@ -1,19 +1,21 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
-import { createEffect, createMemo, untrack } from "solid-js"
+import { queryData } from "@/lib/queryData"
+import { createEffect, createMemo } from "solid-js"
 import { toast } from "@/lib/toast"
 import {
   answerRecipeRun,
   applyRecipeAction,
   type ChatCardStatus,
   createRecipe,
+  decideWorkflowAuthoring,
   deleteRecipe,
   getRecipeByKey,
+  listPendingRecipeActions,
+  listRecipes,
+  pendingQuestion,
   type PendingRecipeAction,
-  PendingRecipeActionsResponseSchema,
-  PERSONAL_MAIN_RECIPE_KG_ID,
   preauthorizeRecipeStep,
   type Recipe,
-  RecipeListResponseSchema,
   type RecipeProposedAction,
   type RecipeRun,
   RecipeRunSchema,
@@ -23,13 +25,28 @@ import {
   rejectRecipeAction,
   runRecipeNow,
   setChatCardStatus,
+  setRecipeArchived,
   updateRecipe,
+  type WorkflowAuthoringDecisionRequest,
+  WorkflowRunsResponseSchema,
+  workflowRunsUrl,
+  WorkflowStatusSchema,
+  workflowStatusUrl,
 } from "@/api/recipes"
 import { AutomationToolsResponseSchema } from "@/api/automations"
+import {
+  formatPasskeyError,
+  isPasskeyGuidanceError,
+  resolveApprovalWithPasskeyRetry,
+} from "@/api/passkeys"
 import { track } from "@/lib/analytics"
 import { notifyError, workflowInvalidReason } from "@/lib/errors"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
+import { clearRecipeDeleted, markRecipeDeleted } from "@/lib/deletedRecipes"
+import { DittoHTTPError, isTerminalPollError } from "@/types/errors"
 import { msg, useT } from "@/i18n"
+import { retryUnlessGone } from "@/lib/retryUnlessGone"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 const RUNNING_RUN_STATUSES = new Set([
@@ -50,19 +67,43 @@ function unwrap<T>(r: { ok?: T; err?: Error }): T {
 }
 
 /**
- * List the authenticated user's recipes. `enabled` holds the request back
- * for a caller that only needs the list some of the time (the composer's
- * picker, while it is open); the cache entry is the same either way.
+ * List the authenticated user's recipes for the active space. Main uses the
+ * endpoint without `?kg=`; a non-main space scopes to its resolved `kg_id`
+ * (read-gated server-side). An unresolved non-main alias stays disabled behind
+ * a pending key so it never falls back to personal main. `enabled` holds the
+ * request back for a caller that only needs the list some of the time (the
+ * composer's picker, while it is open); the cache entry is the same either way.
  */
-export function useRecipesList(opts: { enabled?: () => boolean } = {}) {
-  return useDittoQuery({
-    queryKey: ["recipes"],
-    url: (userId) => `/api/v2/users/${userId}/recipes`,
-    schema: RecipeListResponseSchema,
-    enabled: opts.enabled,
-    staleTime: 15_000,
-    refetchInterval: 30_000,
-    refetchOnWindowFocus: false,
+export function useRecipesList(
+  opts: {
+    enabled?: () => boolean
+    includeArchived?: () => boolean
+  } = {}
+) {
+  const activeGraph = useActiveGraphState()
+  const { user } = useAuth()
+  return useQuery(() => {
+    const graph = activeGraph()
+    const userId = user()?.uid
+    const kgID = graph.kgID
+    const scopeKey = graph.ready ? kgID : `pending:${graph.alias}`
+    const includeArchived = opts.includeArchived?.() ?? false
+    return {
+      queryKey: includeArchived
+        ? ["recipes", scopeKey, userId, "archived"]
+        : ["recipes", scopeKey, userId],
+      queryFn: async () =>
+        unwrap(
+          await (includeArchived
+            ? listRecipes(userId as string, kgID, { includeArchived: true })
+            : listRecipes(userId as string, kgID))
+        ),
+      enabled: graph.ready && !!userId && (opts.enabled?.() ?? true),
+      staleTime: 15_000,
+      refetchInterval: (q) =>
+        isTerminalPollError(q.state.error) ? false : 30_000,
+      refetchOnWindowFocus: false,
+    }
   })
 }
 
@@ -105,47 +146,48 @@ export function useRecipe(recipeId: () => string | undefined) {
     url: (userId) => `/api/v2/users/${userId}/recipes/${recipeId()}`,
     schema: RecipeSchema,
     enabled: () => !!recipeId(),
+    retry: retryUnlessGone,
     staleTime: 15_000,
     refetchOnWindowFocus: false,
   })
 }
 
 /**
- * Every workflow run parked waiting on this user — the approvals inbox.
+ * Every workflow run parked waiting on this user in the active space — the
+ * approvals inbox.
  *
- * Without this a parked action was reachable only by drilling Settings →
- * Workflows → the workflow → run history → the specific run, which is why
- * hundreds accumulated unresolved: a scheduled workflow would suspend and
- * nothing anywhere said so.
- *
- * Scoped to Personal Main, NOT the active graph. Scheduled/settings recipe runs
- * are deliberately Personal-Main-only (PERSONAL_MAIN_RECIPE_KG_ID, which every
- * recipe run-now passes), so scoping this to the active workspace would show an
- * empty inbox on a company graph while the list still displayed parked
- * workflows — a badge that disagrees with the list it belongs to. Matches
- * useRecipesList, which is likewise unscoped.
+ * Scoped to the active space (matching useRecipesList and useAutomationsList),
+ * so switching spaces shows only that space's parked approvals and stays
+ * disabled behind a pending key until a non-main space alias resolves.
  */
 export function usePendingRecipeActions() {
-  const q = useDittoQuery({
-    queryKey: ["recipe-pending-actions"],
-    url: (userId) =>
-      `/api/v2/users/${userId}/recipe-actions?kg=${encodeURIComponent(
-        PERSONAL_MAIN_RECIPE_KG_ID
-      )}`,
-    schema: PendingRecipeActionsResponseSchema,
-    staleTime: 15_000,
-    // Polled rather than pushed: an action can be parked by a scheduled run the
-    // user is not watching, so the badge has to appear on its own.
-    refetchInterval: 30_000,
-    refetchOnWindowFocus: true,
-    // No `fallback`: it would mask isError, making a failed fetch indistinguish-
-    // able from "nothing to approve" — the worst possible lie for this surface.
+  const activeGraph = useActiveGraphState()
+  const { user } = useAuth()
+  const q = useQuery(() => {
+    const graph = activeGraph()
+    const userId = user()?.uid
+    const kgID = graph.kgID
+    const scopeKey = graph.ready ? kgID : `pending:${graph.alias}`
+    return {
+      queryKey: ["recipe-pending-actions", scopeKey, userId],
+      queryFn: async () =>
+        unwrap(await listPendingRecipeActions(userId as string, kgID)),
+      enabled: graph.ready && !!userId,
+      staleTime: 15_000,
+      // Polled rather than pushed: an action can be parked by a scheduled run the
+      // user is not watching, so the badge has to appear on its own.
+      refetchInterval: (q) =>
+        isTerminalPollError(q.state.error) ? false : 30_000,
+      refetchOnWindowFocus: true,
+      // No `fallback`: it would mask isError, making a failed fetch indistinguish-
+      // able from "nothing to approve" — the worst possible lie for this surface.
+    }
   })
-  // Guarded HERE, not at the call site: a bare `() => q.data.actions` accessor
+  // Guarded HERE, not at the call site: a bare `() => queryData(q).actions` accessor
   // suspends wherever a consumer reads it, and this feeds an always-mounted
   // badge — precisely the shape that blanked the app in #1845.
   const actions = (): PendingRecipeAction[] =>
-    q.isPending ? [] : (q.data?.actions ?? [])
+    q.isPending ? [] : (queryData(q)?.actions ?? [])
   const count = createMemo(() => actions().length)
   return { query: q, actions, count }
 }
@@ -158,6 +200,7 @@ export function useRecipeRunDetail(runId: () => string | undefined) {
     url: (userId) => `/api/v2/users/${userId}/recipe-runs/${runId()}`,
     schema: RecipeRunSchema,
     enabled: () => !!runId(),
+    retry: retryUnlessGone,
     refetchInterval: (q) => {
       const status = q.state.data?.status
       if (!status || !RUNNING_RUN_STATUSES.has(status)) return false
@@ -171,21 +214,33 @@ export function useRecipeRunDetail(runId: () => string | undefined) {
   // this run ending.
   let watchedRunId: string | undefined
   let wasRunning = false
-  createEffect(() => {
-    const current = runId()
-    if (!query.isSuccess) return
-    void query.dataUpdatedAt
-    const status = untrack(() => query.data)?.status
-    const running = !!status && RUNNING_RUN_STATUSES.has(status)
-    if (watchedRunId !== current) {
-      watchedRunId = current
+  let previousWait: string | undefined
+  createEffect(
+    () => ({
+      current: runId(),
+      success: query.isSuccess,
+      updatedAt: query.dataUpdatedAt,
+      status: queryData(query)?.status,
+      waiting: pendingQuestion(queryData(query))?.stepRun.id,
+    }),
+    ({ current, success, status, waiting }) => {
+      if (!success) return
+      if (watchedRunId === current && previousWait !== waiting)
+        void queryClient.invalidateQueries({
+          queryKey: ["notifications", "inbox"],
+        })
+      previousWait = waiting
+      const running = !!status && RUNNING_RUN_STATUSES.has(status)
+      if (watchedRunId !== current) {
+        watchedRunId = current
+        wasRunning = running
+        return
+      }
+      if (wasRunning && !running)
+        void queryClient.invalidateQueries({ queryKey: ["recipes"] })
       wasRunning = running
-      return
     }
-    if (wasRunning && !running)
-      void queryClient.invalidateQueries({ queryKey: ["recipes"] })
-    wasRunning = running
-  })
+  )
   return query
 }
 
@@ -198,7 +253,8 @@ export function useRecipeRunDetail(runId: () => string | undefined) {
  */
 export function useRecipeByKey(
   key: () => string | undefined,
-  enabled?: () => boolean
+  enabled?: () => boolean,
+  options?: { refreshOnOpen?: boolean }
 ) {
   const { user } = useAuth()
   return useQuery<Recipe | null>(() => {
@@ -207,6 +263,9 @@ export function useRecipeByKey(
     return {
       queryKey: ["recipe-by-key", k ?? "", uid],
       queryFn: () => getRecipeByKey(uid as string, k as string),
+      // An email can reopen in another tab before the original tab persists
+      // the saved workflow. Revalidate even a recently cached 404 on open.
+      refetchOnMount: options?.refreshOnOpen ? "always" : true,
       enabled: !!uid && !!k && (enabled ? enabled() : true),
       staleTime: 5 * 60_000,
       refetchOnWindowFocus: false,
@@ -222,12 +281,86 @@ export function useRecipeByKey(
  */
 export function useRecordChatCardDecision() {
   const { user } = useAuth()
-  return async (toolCallId: string | undefined, body: ChatCardStatus) => {
+  const queryClient = useQueryClient()
+  return async (
+    toolCallId: string | undefined,
+    body: ChatCardStatus,
+    appendOnly = false
+  ) => {
     const uid = user()?.uid
-    if (!uid || !toolCallId) return
-    const res = await setChatCardStatus(uid, toolCallId, body)
-    if (res.err)
+    if (!uid || !toolCallId) {
+      if (appendOnly) throw new Error("Workflow decision unavailable")
+      return
+    }
+    const res = await setChatCardStatus(
+      uid,
+      toolCallId,
+      appendOnly ? { ...body, appendOnly: true } : body
+    )
+    if (res.err) {
+      if (appendOnly) throw res.err
       console.warn("could not record workflow card decision", res.err)
+    } else if (res.ok) {
+      await queryClient.cancelQueries({
+        queryKey: ["chat-card-status", uid, toolCallId],
+        exact: true,
+      })
+      queryClient.setQueryData(["chat-card-status", uid, toolCallId], res.ok)
+      if (appendOnly && res.ok.status !== body.status)
+        throw new Error("Workflow decision changed")
+    }
+  }
+}
+
+/** Authoring Apply/Dismiss is one server transaction. Never infer completion
+ * from a recipe-by-key cache or follow it with a separate status write. */
+export function useDecideWorkflowAuthoring() {
+  const t = useT()
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return async (
+    operationId: string,
+    body: WorkflowAuthoringDecisionRequest
+  ) => {
+    const uid = user()?.uid
+    if (!uid) throw new Error("Workflow decision unavailable")
+    const queryKey = [
+      "chat-card-status",
+      uid,
+      `workflow-authoring:${operationId}`,
+    ]
+    const res = await decideWorkflowAuthoring(uid, operationId, body)
+    // A GET started before this decision must not later replace its receipt.
+    await queryClient.cancelQueries({ queryKey, exact: true })
+    const decision = res.ok
+    if (res.err || !decision) {
+      // The response can be lost after the claim/commit. Read the ledger before
+      // choosing another action; a retry resumes the same durable approval.
+      await queryClient.invalidateQueries({ queryKey, exact: true })
+      throw (
+        res.err ??
+        new DittoHTTPError(
+          503,
+          t(
+            msg(
+              "Could not confirm this workflow's status. Check it and try again."
+            )
+          ),
+          { payload: { action: "retry", retryable: true } }
+        )
+      )
+    }
+    queryClient.setQueryData(queryKey, decision)
+    if (decision.status === "applied") {
+      if (decision.recipeId) clearRecipeDeleted(uid, decision.recipeId)
+      void queryClient.invalidateQueries({ queryKey: ["recipes"] })
+      void queryClient.invalidateQueries({ queryKey: ["automations"] })
+      if (decision.recipeId)
+        void queryClient.invalidateQueries({
+          queryKey: ["recipe", decision.recipeId],
+        })
+    }
+    return decision
   }
 }
 
@@ -241,32 +374,53 @@ export function useRecordChatCardDecision() {
 export interface RecipeSaveOptions {
   invalidInline?: boolean
   quietSuccess?: boolean
+  /** The caller shows every failure itself (with its reference and a retry). */
+  quietError?: boolean
 }
 
 export function useCreateRecipe(opts: RecipeSaveOptions = {}) {
   const t = useT()
   const { user } = useAuth()
+  const activeGraph = useActiveGraphState()
   const queryClient = useQueryClient()
   return useMutation<Recipe, Error, RecipeWriteSpec>(() => ({
-    mutationFn: async (spec) => unwrap(await createRecipe(user()!.uid, spec)),
+    mutationFn: async (spec) => {
+      const graph = activeGraph()
+      if (!spec.source?.sessionId && !graph.ready) {
+        throw new Error(t(msg("This space is still loading. Try again.")))
+      }
+      const uid = user()!.uid
+      const created = unwrap(
+        await createRecipe(
+          uid,
+          spec,
+          graph.kgID ? { kgId: graph.kgID } : undefined
+        )
+      )
+      clearRecipeDeleted(uid, created.id)
+      return created
+    },
     onSuccess: (r, spec) => {
+      const uid = user()?.uid
+      if (uid && (!r.userId || r.userId === uid)) {
+        // Seed the single-recipe cache with the authoritative saved record so
+        // mounted cards never wait on or misread a stale list refetch.
+        queryClient.setQueryData(["recipe", r.id, uid], r)
+      } else {
+        queryClient.invalidateQueries({ queryKey: ["recipe", r.id] })
+      }
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
-      if (spec.idempotencyKey) {
+      if (spec.idempotencyKey && uid) {
         // Replace a cached pre-create null for this proposal. Without this, the
         // same card open on another surface keeps its Apply button until the
         // by-key query happens to refetch.
-        queryClient.setQueryData(
-          ["recipe-by-key", spec.idempotencyKey, user()!.uid],
-          r
-        )
+        queryClient.setQueryData(["recipe-by-key", spec.idempotencyKey, uid], r)
       }
-      // useRecipe keys on ["recipe", id, userId]; ["recipes"] does NOT prefix-
-      // match it, so the detail view keeps stale steps/edges without this.
-      queryClient.invalidateQueries({ queryKey: ["recipe", r.id] })
-      track("recipes", { action: "create", context: r.id })
+      track("recipes", { action: "create" })
       if (!opts.quietSuccess) toast.success(t(msg("Workflow created")))
     },
     onError: (e) => {
+      if (opts.quietError) return
       if (opts.invalidInline && workflowInvalidReason(e)) return
       notifyError(e, t, {
         operation: t(msg("Couldn't create the workflow")),
@@ -289,10 +443,15 @@ export function useUpdateRecipe(opts: RecipeSaveOptions = {}) {
         // The detail query is keyed ["recipe", id, userId] — not a prefix of
         // ["recipes"] — so invalidate it explicitly or the edit view stays stale.
         queryClient.invalidateQueries({ queryKey: ["recipe", vars.id] })
-        track("recipes", { action: "update", context: vars.id })
+        queryClient.invalidateQueries({
+          queryKey: ["workflow-status", vars.id],
+        })
+        queryClient.invalidateQueries({ queryKey: ["workflow-runs"] })
+        track("recipes", { action: "update" })
         if (!opts.quietSuccess) toast.success(t(msg("Workflow updated")))
       },
       onError: (e) => {
+        if (opts.quietError) return
         if (opts.invalidInline && workflowInvalidReason(e)) return
         notifyError(e, t, {
           operation: t(msg("Couldn't update the workflow")),
@@ -320,7 +479,7 @@ export function usePreauthorizeRecipeStep() {
     onSuccess: (_r, vars) => {
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
       queryClient.invalidateQueries({ queryKey: ["recipe", vars.recipeId] })
-      track("recipes", { action: "preauthorize_step", context: vars.recipeId })
+      track("recipes", { action: "preauthorize_step" })
       toast.success(t(msg("Step can now run on its own")))
     },
     onError: (e) =>
@@ -336,16 +495,74 @@ export function useDeleteRecipe() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   return useMutation<{ deleted: boolean }, Error, string>(() => ({
-    mutationFn: async (id) => unwrap(await deleteRecipe(user()!.uid, id)),
-    onSuccess: (_r, id) => {
+    mutationFn: async (id) => {
+      const uid = user()!.uid
+      const res = unwrap(await deleteRecipe(uid, id))
+      // Record the authoritative deletion outside useMutation's post-yield
+      // transition so mounted WorkflowCards flip to deleted immediately even
+      // while the invalidated ["recipes"] refetch is still in flight.
+      markRecipeDeleted(uid, id)
+      return res
+    },
+    onSuccess: (_res, id) => {
+      queryClient.removeQueries({ queryKey: ["recipe", id] })
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
-      track("recipes", { action: "delete", context: id })
+      queryClient.invalidateQueries({ queryKey: ["workflow-status"] })
+      queryClient.invalidateQueries({ queryKey: ["workflow-runs"] })
+      track("recipes", { action: "delete" })
       toast.success(t(msg("Workflow deleted")))
     },
     onError: (e) =>
       notifyError(e, t, {
         operation: t(msg("Couldn't delete the workflow")),
         where: "Workflows › delete",
+      }),
+  }))
+}
+
+export function useSetRecipeArchived() {
+  const t = useT()
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return useMutation<Recipe, Error, { id: string; archived: boolean }>(() => ({
+    mutationFn: async ({ id, archived }) =>
+      unwrap(await setRecipeArchived(user()!.uid, id, archived)),
+    onSuccess: (updated, vars) => {
+      const uid = user()?.uid
+      if (uid && (!updated.userId || updated.userId === uid)) {
+        queryClient.setQueryData<Recipe>(["recipe", vars.id, uid], (prev) =>
+          prev
+            ? {
+                ...prev,
+                ...updated,
+                steps: updated.steps.length > 0 ? updated.steps : prev.steps,
+                edges: updated.edges.length > 0 ? updated.edges : prev.edges,
+              }
+            : updated
+        )
+      }
+      queryClient.invalidateQueries({ queryKey: ["recipe", vars.id] })
+      queryClient.invalidateQueries({ queryKey: ["recipes"] })
+      queryClient.invalidateQueries({ queryKey: ["automations"] })
+      queryClient.invalidateQueries({
+        queryKey: ["workflow-status", vars.id],
+      })
+      queryClient.invalidateQueries({ queryKey: ["workflow-runs"] })
+      queryClient.invalidateQueries({ queryKey: ["recipe-runs", vars.id] })
+      queryClient.invalidateQueries({ queryKey: ["recipe-pending-actions"] })
+      track("recipes", { action: vars.archived ? "archive" : "restore" })
+      toast.success(
+        vars.archived
+          ? t(msg("Workflow archived"))
+          : t(msg("Workflow restored"))
+      )
+    },
+    onError: (e, vars) =>
+      notifyError(e, t, {
+        operation: vars.archived
+          ? t(msg("Couldn't archive the workflow"))
+          : t(msg("Couldn't restore the workflow")),
+        where: vars.archived ? "Workflows › archive" : "Workflows › restore",
       }),
   }))
 }
@@ -362,14 +579,35 @@ export function useRunRecipeNow(opts: { quiet?: boolean } = {}) {
   return useMutation<
     RecipeRun,
     Error,
-    { id: string; kgId: string; inputs?: unknown }
+    {
+      id: string
+      kgId: string
+      inputs?: unknown
+      toolCallId?: string
+      savedCardToolCallId?: string
+    }
   >(() => ({
-    mutationFn: async ({ id, kgId, inputs }) =>
-      unwrap(await runRecipeNow(user()!.uid, id, kgId, inputs)),
-    onSuccess: (_r, vars) => {
+    mutationFn: async ({ id, kgId, inputs, toolCallId, savedCardToolCallId }) =>
+      unwrap(
+        await runRecipeNow(user()!.uid, id, kgId, inputs, {
+          toolCallId,
+          savedCardToolCallId,
+        })
+      ),
+    onSuccess: (run, vars) => {
+      if (
+        run.userId &&
+        vars.savedCardToolCallId?.startsWith("workflow-authoring:")
+      )
+        void queryClient.invalidateQueries({
+          queryKey: ["chat-card-status", run.userId, vars.savedCardToolCallId],
+          exact: true,
+        })
       queryClient.invalidateQueries({ queryKey: ["recipe-runs", vars.id] })
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
-      track("recipes", { action: "run_now", context: vars.id })
+      queryClient.invalidateQueries({ queryKey: ["workflow-status", vars.id] })
+      queryClient.invalidateQueries({ queryKey: ["workflow-runs"] })
+      track("recipes", { action: "run_now" })
       if (!opts.quiet) toast.success(t(msg("Run started")))
     },
     onError: (e) =>
@@ -388,12 +626,17 @@ export function useAnswerRecipeRun() {
   return useMutation<
     RecipeRun,
     Error,
-    { runId: string; recipeId: string; answers: Record<string, unknown> }
+    {
+      runId: string
+      recipeId: string
+      stepRunId: string
+      answers: Record<string, unknown>
+    }
   >(() => ({
-    mutationFn: async ({ runId, answers }) =>
-      unwrap(await answerRecipeRun(user()!.uid, runId, answers)),
-    onSuccess: (_run, vars) => {
-      track("recipes", { action: "answer_question", context: vars.runId })
+    mutationFn: async ({ runId, stepRunId, answers }) =>
+      unwrap(await answerRecipeRun(user()!.uid, runId, stepRunId, answers)),
+    onSuccess: () => {
+      track("recipes", { action: "answer_question" })
     },
     onError: (e) => {
       notifyError(e, t, {
@@ -404,6 +647,7 @@ export function useAnswerRecipeRun() {
     // Refetch after an error too: a refused answer usually means the run
     // moved on (answered in another tab, or cancelled).
     onSettled: (_r, _e, vars) => {
+      queryClient.invalidateQueries({ queryKey: ["notifications", "inbox"] })
       queryClient.invalidateQueries({ queryKey: ["recipe-run", vars.runId] })
       queryClient.invalidateQueries({
         queryKey: ["recipe-runs", vars.recipeId],
@@ -417,21 +661,40 @@ export function useResolveRecipeAction() {
   const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const downgradedAlwaysActions = new WeakSet<RecipeProposedAction>()
   return useMutation<
     RecipeProposedAction,
     Error,
     { actionId: string; apply: boolean; runId?: string; always?: boolean }
   >(() => ({
-    mutationFn: async ({ actionId, apply, always }) =>
-      unwrap(
-        await (apply
-          ? applyRecipeAction(user()!.uid, actionId, { always })
-          : rejectRecipeAction(user()!.uid, actionId))
-      ),
+    mutationFn: async ({ actionId, apply, always }) => {
+      if (!apply) {
+        return unwrap(await rejectRecipeAction(user()!.uid, actionId))
+      }
+      let downgradedAlways = false
+      const resolved = unwrap(
+        await resolveApprovalWithPasskeyRetry(
+          actionId,
+          (passkeyProof) =>
+            passkeyProof
+              ? applyRecipeAction(user()!.uid, actionId, {
+                  always: false,
+                  passkeyProof,
+                })
+              : applyRecipeAction(user()!.uid, actionId, { always }),
+          () => {
+            if (always) downgradedAlways = true
+          }
+        )
+      )
+      if (downgradedAlways) downgradedAlwaysActions.add(resolved)
+      return resolved
+    },
     onSuccess: (action, vars) => {
+      const downgradedFromAlways = downgradedAlwaysActions.has(action)
+      const wasAlways = Boolean(vars.always && !downgradedFromAlways)
       track("recipes", {
         action: vars.apply ? "apply_action" : "reject_action",
-        context: vars.runId ?? "",
       })
       // The tool ran and refused the call (a file that no longer exists). The
       // backend closed the action and resumed the run with that error, so it
@@ -440,7 +703,7 @@ export function useResolveRecipeAction() {
         toast.warning(
           t(msg("{{tool}} didn't go through"), { tool: action.toolName }),
           {
-            description: vars.always
+            description: wasAlways
               ? t(
                   msg(
                     "The app reported an error, so nothing was changed. The workflow continued without it, and this step won't ask again."
@@ -458,12 +721,22 @@ export function useResolveRecipeAction() {
       toast.success(
         !vars.apply
           ? t(msg("Action rejected"))
-          : vars.always
-            ? t(msg("Approved. This step won't ask again"))
-            : t(msg("Action applied"))
+          : downgradedFromAlways
+            ? t(
+                msg(
+                  "Approved once with passkey — purchases always require verification."
+                )
+              )
+            : wasAlways
+              ? t(msg("Approved. This step won't ask again"))
+              : t(msg("Action applied"))
       )
     },
     onError: (e, vars) => {
+      if (vars.apply && isPasskeyGuidanceError(e)) {
+        toast.error(formatPasskeyError(e, t).message)
+        return
+      }
       notifyError(e, t, {
         operation: vars.apply
           ? t(msg("Couldn't apply this action"))
@@ -480,8 +753,53 @@ export function useResolveRecipeAction() {
         queryClient.invalidateQueries({ queryKey: ["recipe-runs", vars.runId] })
       }
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
+      queryClient.invalidateQueries({ queryKey: ["workflow-status"] })
+      queryClient.invalidateQueries({ queryKey: ["workflow-runs"] })
+      queryClient.invalidateQueries({ queryKey: ["notifications", "inbox"] })
       // Drop it from the approvals inbox badge as well as the run view.
       queryClient.invalidateQueries({ queryKey: ["recipe-pending-actions"] })
     },
   }))
+}
+
+/** Single aggregated status view for one workflow (GET /api/v5/workflows/{id}/status). */
+export function useWorkflowStatus(recipeId: () => string | undefined) {
+  return useDittoQuery({
+    queryKey: () => ["workflow-status", recipeId() ?? ""],
+    url: () => workflowStatusUrl(recipeId() ?? ""),
+    schema: WorkflowStatusSchema,
+    enabled: () => !!recipeId(),
+    retry: retryUnlessGone,
+    staleTime: 15_000,
+    refetchOnWindowFocus: false,
+  })
+}
+
+/** Cross-workflow run feed (GET /api/v5/workflow-runs). */
+export function useWorkflowRuns(
+  params: () => {
+    ownerAgent?: string
+    status?: string
+    kgId?: string
+    limit?: number
+    enabled?: boolean
+  }
+) {
+  return useDittoQuery({
+    queryKey: () => {
+      const p = params()
+      return [
+        "workflow-runs",
+        p.ownerAgent ?? "",
+        p.status ?? "",
+        p.kgId ?? "",
+        p.limit ?? 25,
+      ]
+    },
+    url: () => workflowRunsUrl(params()),
+    schema: WorkflowRunsResponseSchema,
+    enabled: () => params().enabled ?? true,
+    staleTime: 15_000,
+    refetchOnWindowFocus: false,
+  })
 }

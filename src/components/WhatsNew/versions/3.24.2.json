@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connections",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Connection choices stay up to date",
+          "description": "The connection consent screen now checks your available options each time you visit. Newly available account-linking choices can appear without relying on an outdated saved view."
+        }
+      ]
+    }
+  ]
+}

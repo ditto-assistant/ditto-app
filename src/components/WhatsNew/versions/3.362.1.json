@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Resume your local computer session",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open a live view of your Mac",
+          "description": "Local computer sessions can resume more reliably, and you can open a live view from Settings. Computer controls remain available while Ditto restores permissions."
+        }
+      ]
+    }
+  ]
+}

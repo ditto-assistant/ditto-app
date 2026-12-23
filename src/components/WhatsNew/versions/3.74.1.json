@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Review your receipts in Settings",
+      "features": [
+        {
+          "type": "new",
+          "title": "Browse receipts on their own page",
+          "description": "Receipts now have a dedicated Settings page, with 7-, 30-, or 90-day filters and pages of 25 receipts. See per-call counts and move through the results with a pager."
+        },
+        {
+          "type": "fixed",
+          "title": "Read the subscription details more easily",
+          "description": "The Manage subscription row now keeps its button beside the plan-comparison note, so the note no longer gets squeezed into a narrow column."
+        }
+      ]
+    }
+  ]
+}

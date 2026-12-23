@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand archived Spaces",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Know when the owner archives a subscribed Space",
+          "description": "Settings now marks the Space as archived and explains that it stays out of memory search until its owner restores it."
+        }
+      ]
+    }
+  ]
+}

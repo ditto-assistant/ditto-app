@@ -1,8 +1,10 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { Suspense } from "solid-js"
+import { Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
 import { markRecommendationsSeen } from "@/lib/workflowRecommendations"
 import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
 import { SettingsNavCount } from "./WorkflowsNavCount"
@@ -35,12 +37,12 @@ function renderNav(tab: "workflows" | "models" = "workflows") {
   })
   return render(() => (
     <QueryClientProvider client={client}>
-      <Suspense fallback={<p data-testid="suspended" />}>
+      <Loading fallback={<p data-testid="suspended" />}>
         <button type="button">
           Workflows
           <SettingsNavCount tab={tab} />
         </button>
-      </Suspense>
+      </Loading>
     </QueryClientProvider>
   ))
 }
@@ -49,6 +51,7 @@ beforeEach(() => {
   window.localStorage.clear()
   state.list = []
   setTestFlags(WORKFLOW_FLAGS_ON)
+  flush()
 })
 afterEach(cleanup)
 
@@ -56,12 +59,16 @@ describe("SettingsNavCount", () => {
   it("counts new suggestions on Workflows and clears once they are seen", async () => {
     state.list = [open("a"), open("b")]
     const { container } = renderNav()
+
+    flush()
     expect(screen.queryByTestId("suspended")).not.toBeInTheDocument()
     await waitFor(() =>
       expect(
         container.querySelector("[data-workflows-nav-count]")
       ).toHaveTextContent("2")
     )
+
+    flush()
     expect(
       screen.getByRole("button", { name: /2 suggested workflows/ })
     ).toBeInTheDocument()
@@ -76,6 +83,8 @@ describe("SettingsNavCount", () => {
   it("shows nothing when there are no open suggestions", async () => {
     const { container } = renderNav()
     await new Promise((done) => setTimeout(done, 20))
+
+    flush()
     expect(container.querySelector("[data-workflows-nav-count]")).toBeNull()
   })
 
@@ -83,16 +92,25 @@ describe("SettingsNavCount", () => {
     state.list = [open("a")]
     const { container } = renderNav("models")
     await new Promise((done) => setTimeout(done, 20))
+
+    flush()
     expect(container.querySelector("[data-workflows-nav-count]")).toBeNull()
   })
 
   it("shows no count with workflow_recommendations off, and never suspends", async () => {
     setTestFlags({ ...WORKFLOW_FLAGS_ON, workflow_recommendations: false })
+    flush()
     state.list = [open("a"), open("b")]
     const { container } = renderNav()
     await new Promise((done) => setTimeout(done, 20))
+
+    flush()
     expect(screen.queryByTestId("suspended")).not.toBeInTheDocument()
+
+    flush()
     expect(container.querySelector("[data-workflows-nav-count]")).toBeNull()
+
+    flush()
     expect(screen.getByRole("button").textContent).toBe("Workflows")
   })
 })

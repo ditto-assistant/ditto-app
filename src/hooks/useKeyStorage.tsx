@@ -1,5 +1,11 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
-import { type Accessor, createEffect, createSignal } from "solid-js"
+import {
+  type Accessor,
+  createEffect,
+  createSignal,
+  deep,
+  snapshot,
+} from "solid-js"
 import {
   deleteUserKeys,
   KeyStorageListResponse,
@@ -13,6 +19,7 @@ import {
   upsertUserKeys,
 } from "@/api/keyStorage"
 import { useAuth } from "@/hooks/useAuth"
+import { queryData } from "@/lib/queryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 /**
@@ -24,11 +31,21 @@ export function useSavedKeys(): Accessor<KeyStorageStatus[] | undefined> {
   const [keys, setKeys] = createSignal<KeyStorageStatus[]>()
   // The query key carries the user id, so an account switch starts empty. A
   // failed background refetch keeps the last keys; effects never suspend.
-  createEffect(() => {
-    const data = query.data
-    if (data) setKeys(data.keys)
-    else if (query.isError) setKeys(undefined)
-  })
+  // Snapshot/deep detaches the live Solid Query projection proxy so callers
+  // (including cross-query options) never subscribe to or retain it.
+  createEffect(
+    () => {
+      const data = queryData(query)
+      return {
+        keys: data ? snapshot(deep(data)).keys : undefined,
+        isError: query.isError,
+      }
+    },
+    ({ keys: nextKeys, isError }) => {
+      if (nextKeys) setKeys(nextKeys)
+      else if (isError) setKeys(undefined)
+    }
+  )
   return keys
 }
 

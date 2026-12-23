@@ -1,6 +1,7 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+
 import { describe, expect, it, vi } from "vitest"
 import { AskFormSchema, pendingQuestion, type RecipeRun } from "@/api/recipes"
 
@@ -14,6 +15,7 @@ vi.mock("@/i18n", () => ({
 }))
 
 import { RunQuestionForm, shownLines } from "./RunQuestionForm"
+import type { JSX } from "@solidjs/web"
 
 const form = AskFormSchema.parse({
   prompt: "Which of these are business?",
@@ -45,11 +47,14 @@ describe("RunQuestionForm", () => {
     expect(send).toHaveProperty("disabled", true)
 
     fireEvent.click(screen.getByRole("checkbox", { name: "Lunch" }))
+    flush()
     expect(send).toHaveProperty("disabled", false)
     fireEvent.input(screen.getByLabelText("How many"), {
       target: { value: "2" },
     })
+    flush()
     fireEvent.click(send)
+    flush()
     // The untouched question goes with its usual value, already filled in.
     expect(onAnswer).toHaveBeenCalledWith({
       keep: ["lunch"],
@@ -61,10 +66,56 @@ describe("RunQuestionForm", () => {
   it("does not send while an answer is on its way", () => {
     const onAnswer = vi.fn()
     render(() => <RunQuestionForm form={form} pending onAnswer={onAnswer} />)
-    expect(screen.getByRole("button", { name: "Send answer" })).toHaveProperty(
-      "disabled",
-      true
-    )
+    expect(screen.getByRole("button", { name: "Sending…" })).toBeDisabled()
+  })
+
+  it("associates labels with the right form while the drawer and chat both show it", () => {
+    const { container } = render(() => (
+      <>
+        <RunQuestionForm
+          embedded
+          form={form}
+          pending={false}
+          onAnswer={vi.fn()}
+        />
+        <RunQuestionForm
+          embedded
+          notification
+          form={form}
+          pending={false}
+          onAnswer={vi.fn()}
+        />
+      </>
+    ))
+    const fields = screen.getAllByLabelText("How many")
+    expect(fields).toHaveLength(2)
+    expect(fields[0].id).not.toBe(fields[1].id)
+    for (const label of container.querySelectorAll("label[for]")) {
+      expect(label.closest("[data-run-question]")).toContainElement(
+        document.getElementById(label.getAttribute("for")!)
+      )
+    }
+  })
+
+  it("guards against a second submission before the UI disables", async () => {
+    let finish!: () => void
+    const request = new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    const onAnswer = vi.fn(() => request)
+    render(() => (
+      <RunQuestionForm form={form} pending={false} onAnswer={onAnswer} />
+    ))
+    fireEvent.click(screen.getByRole("checkbox", { name: "Lunch" }))
+    flush()
+    const send = screen.getByRole("button", { name: "Send answer" })
+    fireEvent.click(send)
+    fireEvent.click(send)
+    expect(onAnswer).toHaveBeenCalledTimes(1)
+    finish()
+    await request
+    fireEvent.click(send)
+    expect(onAnswer).toHaveBeenCalledTimes(2)
   })
 
   it("shows an earlier result as plain lines, capped", () => {
@@ -89,12 +140,25 @@ describe("pendingQuestion", () => {
     ...over,
   })
   const run = (stepRuns: unknown[]) =>
-    ({ stepRuns }) as unknown as Pick<RecipeRun, "stepRuns">
+    ({ status: "awaiting_input", stepRuns }) as unknown as Pick<
+      RecipeRun,
+      "status" | "stepRuns"
+    >
 
   it("finds the question a run is stopped on", () => {
     const q = pendingQuestion(run([stepRun({})]))
     expect(q?.stepRun.id).toBe("s1")
     expect(q?.form.questions[0].name).toBe("keep")
+  })
+
+  it("ignores stale steps after cancellation or while the worker resumes", () => {
+    const waiting = run([stepRun({})])
+    expect(pendingQuestion({ ...waiting, status: "cancelled" })).toBeUndefined()
+    expect(pendingQuestion({ ...waiting, status: "failed" })).toBeUndefined()
+    expect(
+      pendingQuestion(run([stepRun({ output: { keep: false } })]))
+    ).toBeUndefined()
+    expect(pendingQuestion(run([stepRun({ output: {} })]))).toBeUndefined()
   })
 
   it("ignores an answered question, another kind of step, and an unreadable form", () => {

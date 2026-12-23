@@ -24,22 +24,28 @@ vi.mock("@/api/userDrafts", () => ({
 import {
   cancelDraftWrites,
   clearAllLocalDrafts,
-  DRAFT_TOMBSTONE_TTL_MS,
   clearLocalDraft,
   discardDraft,
+  DRAFT_TOMBSTONE_TTL_MS,
   type DraftScope,
   draftStorageKey,
   flushDraftWrites,
   hasPendingDraftWrites,
+  localDraftAgentIDs,
   pruneDraftsOutsideAccount,
   readLocalDraft,
-  rememberConfirmedConnectorIntent,
   reconcileConfirmedConnectorDraft,
+  rememberConfirmedConnectorIntent,
+  REMOTE_TURN_RECOVERY_DRAFT_PREFIX,
   resolveDraftHydration,
   saveDraft,
   setDraftWriteGuard,
   writeLocalDraft,
 } from "./composerDrafts"
+import {
+  forgetAccountDrafts,
+  setActiveDraftOwner,
+} from "./draftSessionRetention"
 
 const scope = (overrides: Partial<DraftScope> = {}): DraftScope => ({
   accountVersion: 0,
@@ -56,6 +62,39 @@ beforeEach(() => {
   api.remove.mockClear()
   cancelDraftWrites()
   setDraftWriteGuard(null)
+})
+
+it("lists only valid current-account graph mirror identities", () => {
+  for (const value of [
+    scope(),
+    scope({ uid: "other" }),
+    scope({ accountVersion: 1 }),
+    scope({ kgID: "other" }),
+  ])
+    writeLocalDraft(value, { prompt: "private", updatedAt: 1 })
+  localStorage.setItem("ditto:composer-draft:v1:{malformed", "private")
+  localStorage.setItem("unrelated", "private")
+  expect(localDraftAgentIDs(scope())).toEqual(["main"])
+})
+
+it("refuses a recovery copy without evicting another unsent draft on quota failure", () => {
+  const active = scope()
+  writeLocalDraft(active, { prompt: "newer unsent input", updatedAt: 1 })
+  const blocked = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+    throw new DOMException("quota", "QuotaExceededError")
+  })
+  try {
+    expect(
+      writeLocalDraft(
+        scope({ agentID: "recovery" }),
+        { prompt: "previously submitted message", updatedAt: 2 },
+        { evictOnQuota: false }
+      )
+    ).toBe(false)
+    expect(readLocalDraft(active)?.prompt).toBe("newer unsent input")
+  } finally {
+    blocked.mockRestore()
+  }
 })
 
 it.each([false, true])(
@@ -613,6 +652,89 @@ describe("local mirror", () => {
     expect(readLocalDraft(scope({ uid: "user-a" }))?.prompt).toBe("mine")
     expect(readLocalDraft(scope({ uid: "user-b" }))).toBeNull()
   })
+
+  it("retains only the owner's unsynced draft in memory while another account is active", () => {
+    const owner = scope({ uid: "user-a" })
+    const other = scope({ uid: "user-b", accountVersion: 1 })
+    const returning = scope({ uid: "user-a", accountVersion: 2 })
+    writeLocalDraft(owner, {
+      prompt: "offline A draft",
+      updatedAt: Date.now(),
+      dirty: true,
+      meta: { replyTo: { messageId: "reply-a", preview: "private reply" } },
+    })
+    pruneDraftsOutsideAccount(other)
+    expect(localStorage.getItem(draftStorageKey(owner))).toBeNull()
+    expect(readLocalDraft(other)).toBeNull()
+    pruneDraftsOutsideAccount(returning)
+    expect(readLocalDraft(returning)).toMatchObject({
+      prompt: "offline A draft",
+      dirty: true,
+      meta: { replyTo: { messageId: "reply-a" } },
+    })
+    expect(localStorage.getItem(draftStorageKey(returning))).not.toBeNull()
+    forgetAccountDrafts("user-a")
+    expect(readLocalDraft(returning)).toBeNull()
+    pruneDraftsOutsideAccount(other)
+    pruneDraftsOutsideAccount(returning)
+    expect(readLocalDraft(returning)).toBeNull()
+  })
+})
+
+describe("retained local-only edits", () => {
+  it("does not bring back an edit whose send was confirmed while away", () => {
+    const owner = scope({ uid: "user-a", localOnly: true })
+    const other = scope({ uid: "user-b", accountVersion: 1 })
+    const returning = scope({ uid: "user-a", accountVersion: 2 })
+    writeLocalDraft(owner, {
+      prompt: "edited temporary message",
+      updatedAt: Date.now(),
+      dirty: true,
+      meta: {
+        editingMessageId: "temporary-message",
+        connectorSend: {
+          actionId: "temporary-edit",
+          payload: JSON.stringify([
+            "temporary-message",
+            "edited temporary message",
+          ]),
+        },
+      },
+    })
+    pruneDraftsOutsideAccount(other)
+    rememberConfirmedConnectorIntent(owner, "temporary-edit")
+    pruneDraftsOutsideAccount(returning)
+    expect(readLocalDraft(returning)?.prompt ?? "").toBe("")
+    expect(readLocalDraft(returning)?.meta?.connectorSend).toBeUndefined()
+  })
+})
+
+describe("discarding a retained local-only draft", () => {
+  it("does not bring back an unsynced copy kept in memory", () => {
+    const owner = scope({ uid: "user-a", localOnly: true })
+    const other = scope({ uid: "user-b", accountVersion: 1 })
+    const returning = scope({
+      uid: "user-a",
+      accountVersion: 2,
+      localOnly: true,
+    })
+    writeLocalDraft(owner, {
+      prompt: "temporary A draft",
+      updatedAt: Date.now(),
+      dirty: true,
+    })
+    pruneDraftsOutsideAccount(other)
+    // The owner is active again before its unsynced copy has been written
+    // back to storage, so the composer reads the copy kept in memory.
+    setActiveDraftOwner(returning)
+    expect(localStorage.getItem(draftStorageKey(returning))).toBeNull()
+    expect(readLocalDraft(returning)?.prompt).toBe("temporary A draft")
+    expect(discardDraft(returning)).toBe(true)
+    expect(readLocalDraft(returning)).toBeNull()
+    pruneDraftsOutsideAccount(other)
+    pruneDraftsOutsideAccount(returning)
+    expect(readLocalDraft(returning)).toBeNull()
+  })
 })
 
 describe("server sync", () => {
@@ -1010,7 +1132,11 @@ it.each(["confirmed text", "newer text"])(
 
 describe("quota preservation of unresolved connector operations", () => {
   afterEach(() => vi.unstubAllGlobals())
-  it.each(["connectorSend", "connectorRetry"] as const)(
+  it.each([
+    "connectorSend",
+    "connectorRetry",
+    "remoteRecoveryTerminal",
+  ] as const)(
     "evicts ordinary drafts without losing an older %s record",
     (marker) => {
       const protectedScope = scope({ agentID: "uncertain-operation" })
@@ -1057,7 +1183,11 @@ describe("quota preservation of unresolved connector operations", () => {
       vi.unstubAllGlobals()
     }
   )
-  it.each(["connectorSend", "connectorRetry"] as const)(
+  it.each([
+    "connectorSend",
+    "connectorRetry",
+    "remoteRecoveryTerminal",
+  ] as const)(
     "fails closed when the only quota candidates carry %s, including malformed presence",
     (marker) => {
       const first = scope({ agentID: "valid-uncertain" })
@@ -1139,5 +1269,60 @@ it.each(["unavailable", "throw", "noop", "success"])(
     expect(readLocalDraft(current)?.prompt).toBe(
       outcome === "success" ? undefined : "Keep until removed"
     )
+  }
+)
+
+it.each([false, true])(
+  "preserves an admitted remote backup during ordinary quota eviction (terminal=%s)",
+  (terminal) => {
+    const backup = scope({
+      agentID:
+        REMOTE_TURN_RECOVERY_DRAFT_PREFIX +
+        JSON.stringify(["https://preview-api", "thread", "control", "turn"]),
+      localOnly: true,
+    })
+    const ordinary = scope({ agentID: "ordinary-old" })
+    writeLocalDraft(
+      backup,
+      {
+        prompt: "Only recovery copy",
+        updatedAt: 1,
+        ...(terminal
+          ? { meta: { remoteRecoveryTerminal: true } as never }
+          : {}),
+      },
+      { evictOnQuota: false }
+    )
+    writeLocalDraft(ordinary, { prompt: "Ordinary old draft", updatedAt: 2 })
+    const original = localStorage.getItem(draftStorageKey(backup))
+    const backing = localStorage
+    let first = true
+    vi.stubGlobal("localStorage", {
+      get length() {
+        return backing.length
+      },
+      key: (index: number) => backing.key(index),
+      getItem: (key: string) => backing.getItem(key),
+      removeItem: (key: string) => backing.removeItem(key),
+      setItem: (key: string, value: string) => {
+        if (first) {
+          first = false
+          throw new DOMException("QuotaExceededError")
+        }
+        backing.setItem(key, value)
+      },
+    })
+    try {
+      expect(
+        writeLocalDraft(scope({ agentID: "active-new" }), {
+          prompt: "New input",
+          updatedAt: 3,
+        })
+      ).toBe(true)
+      expect(backing.getItem(draftStorageKey(backup))).toBe(original)
+      expect(readLocalDraft(ordinary)).toBeNull()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   }
 )

@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "More reliable message sending",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Clearer updates when your connection drops",
+          "description": "If your connection drops after the server receives your message, Ditto no longer incorrectly says it was not sent. When the outcome is still unknown, your text stays available while Ditto checks for a late confirmation, helping prevent duplicate sends."
+        },
+        {
+          "type": "fixed",
+          "title": "Stop the response you meant to stop",
+          "description": "If you press Stop while Ditto sends a message, Ditto now applies it to that message once the server identifies its response, rather than stopping another response or silently dropping the request."
+        }
+      ]
+    }
+  ]
+}

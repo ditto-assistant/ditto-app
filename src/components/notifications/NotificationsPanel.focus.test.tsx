@@ -1,0 +1,185 @@
+/// <reference lib="dom" />
+import { flush, Show } from "solid-js"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import {
+  notificationsPopoverOpen,
+  resetNotificationsForTest,
+  toggleNotificationsPopover,
+} from "@/components/notifications/notificationList"
+import {
+  cardSurfaceView,
+  showCards,
+  showChat,
+} from "@/components/files/cardSurfaceState"
+import {
+  NotificationsPopover,
+  NotificationsSurface,
+} from "./NotificationsPanel"
+
+vi.mock("@/hooks/useAgentTaskNavigation", () => ({
+  requestAgentTask: vi.fn(),
+}))
+
+vi.mock("@/hooks/useHomeScreen", () => ({
+  requestAgentTasks: vi.fn(),
+  requestFileSuggestionReview: vi.fn(),
+  requestFriends: vi.fn(),
+  requestThread: vi.fn(),
+  requestSettings: vi.fn(),
+}))
+
+vi.mock("@/hooks/activeGraphParam", () => ({
+  setActiveGraphAlias: vi.fn(),
+}))
+
+vi.mock("@/hooks/useWorkspaceDirectory", () => ({
+  workspaceLabel: (workspace: { name?: string; alias: string }) =>
+    workspace.name ?? workspace.alias,
+  useWorkspaceDirectory: () => ({
+    activeWorkspace: () => undefined,
+    error: () => null,
+    isPending: () => false,
+    workspaces: () => [],
+    selectWorkspace: vi.fn(),
+  }),
+}))
+
+afterEach(() => {
+  toggleNotificationsPopover(false)
+  showChat()
+  resetNotificationsForTest()
+  flush()
+})
+
+function Harness() {
+  return (
+    <>
+      <button type="button" class="card-indicator-toggle">
+        Bell
+      </button>
+      <NotificationsPopover />
+      <Show when={cardSurfaceView() === "cards"}>
+        <NotificationsSurface onDone={() => void showChat()} />
+      </Show>
+    </>
+  )
+}
+
+describe("Notifications full view focus (DITTO-4020)", () => {
+  it("moves focus into the full view on View all and back to the bell on Done", async () => {
+    render(() => <Harness />)
+    toggleNotificationsPopover(true)
+    flush()
+
+    const viewAll = screen.getByRole("button", { name: "View all" })
+    viewAll.focus()
+    fireEvent.click(viewAll)
+    flush()
+
+    expect(cardSurfaceView()).toBe("cards")
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute("role")).toBe("tab")
+    )
+    expect(document.activeElement?.getAttribute("aria-selected")).toBe("true")
+    expect(
+      document.activeElement?.closest("#v2-attention-card-surface")
+    ).not.toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "Done" }))
+    flush()
+
+    expect(cardSurfaceView()).toBe("chat")
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        document.querySelector("button.card-indicator-toggle")
+      )
+    )
+  })
+
+  it("leaves focus alone on Done when it already moved somewhere real", async () => {
+    render(() => (
+      <>
+        <Harness />
+        <input aria-label="Elsewhere" />
+      </>
+    ))
+    toggleNotificationsPopover(true)
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "View all" }))
+    flush()
+    await screen.findByRole("button", { name: "Done" })
+
+    const elsewhere = screen.getByLabelText("Elsewhere")
+    fireEvent.click(screen.getByRole("button", { name: "Done" }))
+    elsewhere.focus()
+    flush()
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    expect(document.activeElement).toBe(elsewhere)
+  })
+
+  it("drops a View all focus request when the view is left before it settles", async () => {
+    render(() => <Harness />)
+    toggleNotificationsPopover(true)
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "View all" }))
+    // Leave the cards view in the same task, before the tab can take focus.
+    showChat()
+    flush()
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    ;(document.activeElement as HTMLElement | null)?.blur()
+
+    showCards()
+    flush()
+    await screen.findByRole("button", { name: "Done" })
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    expect(document.activeElement).toBe(document.body)
+  })
+})
+
+describe("Notifications drawer Escape (DITTO-4089)", () => {
+  it("closes the drawer before a page-level Escape handler sees it", () => {
+    // Stands in for the Settings Escape hotkey: registered on document
+    // before the drawer opened, so in bubble phase it ran first.
+    const pageEscape = vi.fn()
+    document.addEventListener("keydown", pageEscape)
+    try {
+      render(() => <Harness />)
+      toggleNotificationsPopover(true)
+      flush()
+      const drawer = document.getElementById("header-notifications-drawer")
+      expect(drawer?.getAttribute("data-active")).toBe("true")
+
+      fireEvent.keyDown(drawer!, { key: "Escape" })
+      flush()
+
+      expect(notificationsPopoverOpen()).toBe(false)
+      expect(pageEscape).not.toHaveBeenCalled()
+    } finally {
+      document.removeEventListener("keydown", pageEscape)
+    }
+  })
+
+  it("closes from an editor that consumes Escape (chat composer)", () => {
+    render(() => (
+      <>
+        <Harness />
+        <div
+          contenteditable="true"
+          aria-label="Composer"
+          onKeyDown={(event) => {
+            if (event.key === "Escape") event.preventDefault()
+          }}
+        />
+      </>
+    ))
+    toggleNotificationsPopover(true)
+    flush()
+
+    fireEvent.keyDown(screen.getByLabelText("Composer"), { key: "Escape" })
+    flush()
+
+    expect(notificationsPopoverOpen()).toBe(false)
+  })
+})

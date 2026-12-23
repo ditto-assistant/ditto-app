@@ -4,19 +4,25 @@ import {
   Clock,
   Info,
   Loader2,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   type Component,
   createMemo,
   createSignal,
+  Errored,
   For,
+  lazy,
+  Loading,
   Match,
   onCleanup,
   Show,
   Switch,
 } from "solid-js"
-import { Dynamic } from "solid-js/web"
+import { msg, T, useT } from "@/i18n"
+import { Dynamic } from "@solidjs/web"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
+import { GmailRecall, recallSource } from "./GmailRecall"
+import { track } from "@/lib/analytics"
 import { requestGenUIResponse } from "@/lib/genUIEvents"
 import { genUIAnswerFor } from "@/lib/genUIAnswers"
 import {
@@ -38,11 +44,18 @@ import {
 } from "./genUIProtocol"
 import { GenUIField, genUIOptionLabel } from "./GenUIFields"
 import { GenUISettingControl } from "./GenUISettingControl"
-import { GenUIBillingControl } from "./GenUIBillingControl"
+
+// DITTO-2802: the billing cards (plans, top-ups, store purchases) load only
+// when a card actually carries a billing control.
+const GenUIBillingControl = lazy(() =>
+  import("./GenUIBillingControl").then((module) => ({
+    default: module.GenUIBillingControl,
+  }))
+)
 
 const ItemMark: Component<{ item: GenUIItem; picked?: boolean }> = (props) => (
   <span
-    class="v2-gen-ui-item-mark"
+    class="gen-ui-item-mark"
     data-status={props.item.status}
     aria-hidden="true"
   >
@@ -84,15 +97,15 @@ const GenUISectionView: Component<{
   isSelected?: (itemId: string) => boolean
   onToggle?: (itemId: string) => void
 }> = (props) => (
-  <section class="v2-gen-ui-section" data-gen-ui-section={props.section.type}>
+  <section class="gen-ui-section" data-gen-ui-section={props.section.type}>
     <Show when={props.section.title}>
       <h4>{props.section.title}</h4>
     </Show>
     <Show when={props.section.body}>
-      <p class="v2-gen-ui-section-body">{props.section.body}</p>
+      <p class="gen-ui-section-body">{props.section.body}</p>
     </Show>
     <Show when={props.section.items.length > 0}>
-      <div class="v2-gen-ui-items">
+      <div class="gen-ui-items">
         <For each={props.section.items}>
           {(item) => {
             // A real <button> rather than a div with a handler, so the row
@@ -128,7 +141,7 @@ const GenUISectionView: Component<{
             const body = () => (
               <>
                 <ItemMark item={item} picked={picked()} />
-                <span class="v2-gen-ui-item-copy">
+                <span class="gen-ui-item-copy">
                   <strong>{item.label}</strong>
                   <Show when={item.description}>
                     <small>{item.description}</small>
@@ -138,12 +151,12 @@ const GenUISectionView: Component<{
                   <Show
                     when={valueHref()}
                     fallback={
-                      <span class="v2-gen-ui-item-value">{item.value}</span>
+                      <span class="gen-ui-item-value">{item.value}</span>
                     }
                   >
                     {(href) => (
                       <a
-                        class="v2-gen-ui-item-value is-link"
+                        class="gen-ui-item-value is-link"
                         href={href()}
                         target="_blank"
                         rel="noopener noreferrer"
@@ -168,7 +181,7 @@ const GenUISectionView: Component<{
                   <Show
                     when={props.onItemActivate}
                     fallback={
-                      <div class="v2-gen-ui-item" data-status={item.status}>
+                      <div class="gen-ui-item" data-status={item.status}>
                         {body()}
                       </div>
                     }
@@ -176,7 +189,7 @@ const GenUISectionView: Component<{
                     {(activate) => (
                       <button
                         type="button"
-                        class="v2-gen-ui-item is-activatable"
+                        class="gen-ui-item is-activatable"
                         data-status={item.status}
                         onClick={() => activate()(item.id)}
                       >
@@ -188,10 +201,12 @@ const GenUISectionView: Component<{
               >
                 <button
                   type="button"
-                  class="v2-gen-ui-item is-selectable"
-                  classList={{ "is-picked": picked() }}
+                  class={[
+                    "gen-ui-item is-selectable",
+                    { "is-picked": picked() },
+                  ]}
                   data-status={item.status}
-                  aria-pressed={picked()}
+                  aria-pressed={picked() ? "true" : "false"}
                   onClick={() => props.onToggle?.(item.id)}
                 >
                   {body()}
@@ -222,6 +237,7 @@ const seedValuesFor = (input: GenUIInput): string[] => {
 export const GenUICard: Component<{
   value: GenUICardValue
   showHeader?: boolean
+  pageQuestions?: boolean
   conversationThreadID?: string
   onItemActivate?: (itemId: string) => void
   onSubmitted?: (result: {
@@ -346,6 +362,65 @@ export const GenUICard: Component<{
       .map(([input, answer]) => `${input.label}: ${answer}`)
       .join("\n")
 
+  const [sent, setSent] = createSignal(false)
+  const t = useT()
+  const [cursor, setCursor] = createSignal<{ uiId: string; fieldId: string }>()
+  const setPage = (position: number) => {
+    const field = props.value.inputs[position]
+    if (field) setCursor({ uiId: props.value.uiId, fieldId: field.id })
+  }
+  const paged = () =>
+    props.pageQuestions &&
+    !sent() &&
+    !props.value.settingControl &&
+    !props.value.billingControl &&
+    props.value.inputs.length > 1
+  const index = () =>
+    paged() && cursor()?.uiId === props.value.uiId
+      ? Math.max(
+          0,
+          props.value.inputs.findIndex(
+            (input) => input.id === cursor()?.fieldId
+          )
+        )
+      : 0
+  const [expandedDetails, setExpandedDetails] = createSignal(false)
+  const foldDetails = () =>
+    paged() &&
+    index() > 0 &&
+    !isResolved() &&
+    props.value.sections.length > 0 &&
+    props.value.sections.every(
+      (section) => section.type === "checklist" || section.type === "facts"
+    )
+  const last = () => !paged() || index() === props.value.inputs.length - 1
+  const move = (delta: number) => {
+    if (!paged() || sending() || sent() || activeAction()) return
+    const next = index() + delta
+    if (next < 0 || next >= props.value.inputs.length) return
+    if (delta > 0) {
+      const id = props.value.inputs[index()].id
+      const problem = validateFields()[id]
+      if (problem) {
+        setFieldErrors({ [id]: problem })
+        return
+      }
+    }
+    setError("")
+    setConfirmationAction(undefined)
+    setPage(next)
+  }
+  const [start, setStart] = createSignal<Touch>()
+  const endSwipe = (event: TouchEvent) => {
+    const from = start()
+    setStart(undefined)
+    const to = event.changedTouches[0]
+    if (!from || !to || from.identifier !== to.identifier) return
+    const dx = from.clientX - to.clientX
+    if (Math.abs(dx) > Math.max(48, Math.abs(from.clientY - to.clientY) * 2))
+      move(dx > 0 ? 1 : -1)
+  }
+
   /**
    * Fields rendered as groups: consecutive inputs sharing a `group` label sit
    * in one fieldset. This is what keeps a long form from reading as a stack
@@ -357,7 +432,8 @@ export const GenUICard: Component<{
   >(() => {
     const groups: Array<{ key: string; label: string; inputs: GenUIInput[] }> =
       []
-    for (const input of props.value.inputs) {
+    const visible = paged() ? [props.value.inputs[index()]] : props.value.inputs
+    for (const input of visible) {
       const label = input.group.trim()
       const last = groups.at(-1)
       if (last && last.label === label) last.inputs.push(input)
@@ -411,9 +487,11 @@ export const GenUICard: Component<{
     saveGenUIDraft(props.value.uiId, { reply: next })
   const [sendingReply, setSendingReply] = createSignal(false)
   const [error, setError] = createSignal("")
+  const priorAnswer = () => genUIAnswerFor(props.value.uiId)
   const isResolved = createMemo(
     () =>
-      ["complete", "failed"].includes(props.value.state) &&
+      (["complete", "failed"].includes(props.value.state) ||
+        Boolean(priorAnswer())) &&
       !props.value.actions.some((action) => action.kind === "invoke")
   )
   // `invoke` actions (a2ui/actions/registry) run client-side — approve/cancel
@@ -469,7 +547,6 @@ export const GenUICard: Component<{
     return props.value.actions.length === 1 ? props.value.actions[0] : undefined
   })
   const [sending, setSending] = createSignal(false)
-  const [sent, setSent] = createSignal(false)
 
   // A sent card keeps its answers ON SCREEN — blanking the form the instant
   // it sends reads as losing it — but must not reopen holding a form that has
@@ -479,13 +556,20 @@ export const GenUICard: Component<{
     if (sent()) clearGenUIDraft(props.value.uiId)
   })
 
-  const priorAnswer = () => genUIAnswerFor(props.value.uiId)
-
   const submit = async () => {
-    if (sending() || sent() || activeAction()) return
+    if (
+      sending() ||
+      sent() ||
+      activeAction() ||
+      (Boolean(priorAnswer()) &&
+        !props.value.actions.some((action) => action.kind === "invoke"))
+    )
+      return
     const problems = validateFields()
     setFieldErrors(problems)
     if (Object.keys(problems).length > 0) {
+      if (paged())
+        setPage(props.value.inputs.findIndex((input) => problems[input.id]))
       setError("Fill in the highlighted fields first.")
       return
     }
@@ -547,6 +631,8 @@ export const GenUICard: Component<{
       receipt.status === "completed"
     ) {
       setSent(true)
+      const source = recallSource(props.value)
+      if (source) track("Gmail Recall Follow Up", { source })
       props.onSubmitted?.({
         receipt,
         actionId: submittedAs.id,
@@ -604,7 +690,23 @@ export const GenUICard: Component<{
 
   return (
     <article
-      class="v2-gen-ui-card"
+      class="gen-ui-card"
+      data-paged={paged() && !isResolved() ? "true" : undefined}
+      onTouchStart={(event) => {
+        setStart(
+          paged() &&
+            event.touches.length === 1 &&
+            !(event.target as Element).closest(
+              "input, textarea, select, button, a, summary, [role=slider], [role=button], [contenteditable]"
+            )
+            ? event.touches[0]
+            : undefined
+        )
+      }}
+      onTouchEnd={endSwipe}
+      onTouchCancel={() => {
+        setStart(undefined)
+      }}
       data-gen-ui-presentation={props.value.presentation}
       data-gen-ui-state={props.value.state}
       aria-labelledby={
@@ -615,50 +717,89 @@ export const GenUICard: Component<{
       aria-label={props.showHeader === false ? props.value.title : undefined}
     >
       <Show when={props.showHeader !== false}>
-        <header class="v2-gen-ui-header">
+        <header class="gen-ui-header">
           <div>
             <Show when={props.value.eyebrow}>
-              <p class="v2-gen-ui-eyebrow">{props.value.eyebrow}</p>
+              <p class="gen-ui-eyebrow">{props.value.eyebrow}</p>
             </Show>
             <h3 id={`gen-ui-title-${props.value.uiId}`}>{props.value.title}</h3>
           </div>
-          <span class="v2-gen-ui-state" data-state={props.value.state}>
+          <span class="gen-ui-state" data-state={props.value.state}>
             {props.value.state}
           </span>
         </header>
       </Show>
 
       <Show when={props.value.summary}>
-        <p class="v2-gen-ui-summary">{props.value.summary}</p>
+        <p class="gen-ui-summary">{props.value.summary}</p>
       </Show>
 
       <Show when={props.value.billingControl}>
-        {(control) => <GenUIBillingControl control={control()} />}
+        {(control) => (
+          <Errored
+            fallback={
+              <p role="alert" class="text-sm text-muted-foreground">
+                <T>Couldn't load billing controls. Reload to try again.</T>
+              </p>
+            }
+          >
+            <Loading fallback={null}>
+              <GenUIBillingControl control={control()} />
+            </Loading>
+          </Errored>
+        )}
       </Show>
       <Show when={!props.value.billingControl && props.value.settingControl}>
         {(control) => <GenUISettingControl control={control()} />}
       </Show>
       <Show when={!props.value.settingControl || props.value.billingControl}>
-        <div class="v2-gen-ui-sections">
-          <For each={props.value.sections}>
-            {(section) => (
-              <GenUISectionView
-                section={section}
-                onItemActivate={
-                  props.value.billingControl ? undefined : props.onItemActivate
-                }
-                selectable={
-                  !props.value.billingControl &&
-                  isChoiceSection(section) &&
-                  !isResolved() &&
-                  !sent()
-                }
-                isSelected={(itemId) => pickedItems().includes(itemId)}
-                onToggle={togglePicked}
-              />
-            )}
-          </For>
-        </div>
+        <Dynamic
+          component={foldDetails() ? "details" : "div"}
+          class="gen-ui-sections"
+          open={foldDetails() ? expandedDetails() : undefined}
+          onToggle={(event: Event) => {
+            if (
+              event.target instanceof HTMLDetailsElement &&
+              event.target === event.currentTarget
+            ) {
+              setExpandedDetails(event.target.open)
+            }
+          }}
+        >
+          <Show when={foldDetails()}>
+            <summary class="cursor-pointer text-sm">
+              <T>Details</T>
+            </summary>
+          </Show>
+          <Show
+            keyed
+            when={recallSource(props.value) && props.value.uiId}
+            fallback={
+              <For each={props.value.sections}>
+                {(section) => (
+                  <GenUISectionView
+                    section={section}
+                    onItemActivate={
+                      props.value.billingControl
+                        ? undefined
+                        : props.onItemActivate
+                    }
+                    selectable={
+                      !props.value.billingControl &&
+                      isChoiceSection(section) &&
+                      !isResolved() &&
+                      !sent()
+                    }
+                    isSelected={(itemId) => pickedItems().includes(itemId)}
+                    onToggle={togglePicked}
+                  />
+                )}
+              </For>
+            }
+          >
+            {(uiId) => <GmailRecall uiId={uiId} card={props.value} />}
+          </Show>
+        </Dynamic>
       </Show>
 
       <Show
@@ -668,7 +809,7 @@ export const GenUICard: Component<{
           props.value.inputs.length > 0
         }
       >
-        <div class="v2-gen-ui-fields">
+        <div class="gen-ui-fields">
           <For each={fieldGroups()}>
             {(group) => (
               // A labelled group is a real <fieldset>, so a screen reader
@@ -677,9 +818,7 @@ export const GenUICard: Component<{
               // single field would announce a group that is not one.
               <Dynamic
                 component={group.label ? "fieldset" : "div"}
-                class={
-                  group.label ? "v2-gen-ui-fieldgroup" : "v2-gen-ui-fieldset"
-                }
+                class={group.label ? "gen-ui-fieldgroup" : "gen-ui-fieldset"}
               >
                 <Show when={group.label}>
                   <legend>{group.label}</legend>
@@ -707,22 +846,23 @@ export const GenUICard: Component<{
         when={
           !props.value.billingControl &&
           !isResolved() &&
+          last() &&
           props.value.actions.length > 1
         }
       >
-        <div
-          class="v2-gen-ui-choices"
-          role="group"
-          aria-label="Choose an option"
-        >
+        <div class="gen-ui-choices" role="group" aria-label="Choose an option">
           <For each={props.value.actions}>
             {(action) => (
               <button
                 type="button"
-                class="v2-gen-ui-choice"
+                class={[
+                  "gen-ui-choice",
+                  { "is-selected": selectedActionId() === action.id },
+                ]}
                 data-style={action.style}
-                aria-pressed={selectedActionId() === action.id}
-                classList={{ "is-selected": selectedActionId() === action.id }}
+                aria-pressed={
+                  selectedActionId() === action.id ? "true" : "false"
+                }
                 disabled={sending() || sent() || !!activeAction()}
                 onClick={() => {
                   setSelectedActionId(action.id)
@@ -743,30 +883,68 @@ export const GenUICard: Component<{
           (props.value.actions.length > 0 || props.value.inputs.length > 0)
         }
       >
-        <footer class="v2-gen-ui-actions">
-          <button
-            type="button"
-            class="v2-gen-ui-action"
-            data-style={selectedAction()?.style ?? "primary"}
-            disabled={sending() || sent() || !!activeAction()}
-            onClick={() => void submit()}
-          >
-            <span>
-              {sent()
-                ? "Sent"
-                : confirmationAction() === selectedAction()?.id &&
-                    confirmationAction()
-                  ? `Confirm ${selectedAction()?.label.toLowerCase()}`
-                  : sending()
-                    ? "Sending…"
-                    : props.value.actions.length === 1
-                      ? props.value.actions[0].label
-                      : "Submit"}
+        <footer class="gen-ui-actions">
+          <Show when={paged()}>
+            <button
+              type="button"
+              class="gen-ui-action"
+              disabled={
+                index() === 0 || sending() || sent() || !!activeAction()
+              }
+              onClick={() => move(-1)}
+            >
+              <T>Back</T>
+            </button>
+            <span role="status" class="gen-ui-progress">
+              {t(msg("Step {{n}} of {{total}}"), {
+                n: index() + 1,
+                total: props.value.inputs.length,
+              })}
             </span>
-            <Show when={sending()} fallback={<ArrowRight aria-hidden="true" />}>
-              <Loader2 aria-hidden="true" />
-            </Show>
-          </button>
+          </Show>
+          <Show
+            when={last()}
+            fallback={
+              <button
+                type="button"
+                class="gen-ui-action"
+                data-style="primary"
+                onClick={() => move(1)}
+              >
+                <T>Next</T>
+                <ArrowRight aria-hidden="true" />
+              </button>
+            }
+          >
+            <button
+              type="button"
+              class="gen-ui-action"
+              data-style={selectedAction()?.style ?? "primary"}
+              disabled={sending() || sent() || !!activeAction()}
+              onClick={() => void submit()}
+            >
+              <span>
+                {sent()
+                  ? recallSource(props.value)
+                    ? t(msg("Asked"))
+                    : "Sent"
+                  : confirmationAction() === selectedAction()?.id &&
+                      confirmationAction()
+                    ? `Confirm ${selectedAction()?.label.toLowerCase()}`
+                    : sending()
+                      ? "Sending…"
+                      : props.value.actions.length === 1
+                        ? props.value.actions[0].label
+                        : "Submit"}
+              </span>
+              <Show
+                when={sending()}
+                fallback={<ArrowRight aria-hidden="true" />}
+              >
+                <Loader2 aria-hidden="true" />
+              </Show>
+            </button>
+          </Show>
         </footer>
       </Show>
       {/* Free text exists only for cards that offer nothing else — a card
@@ -781,7 +959,7 @@ export const GenUICard: Component<{
         }
       >
         <form
-          class="v2-gen-ui-reply"
+          class="gen-ui-reply"
           onSubmit={(event) => {
             event.preventDefault()
             void sendReply()
@@ -792,7 +970,7 @@ export const GenUICard: Component<{
           </label>
           <textarea
             id={`gen-ui-reply-${props.value.uiId}`}
-            class="v2-gen-ui-reply-input"
+            class="gen-ui-reply-input"
             rows="1"
             value={reply()}
             placeholder="Type your answer…"
@@ -814,7 +992,7 @@ export const GenUICard: Component<{
           />
           <button
             type="submit"
-            class="v2-gen-ui-reply-send"
+            class="gen-ui-reply-send"
             disabled={!reply().trim() || sendingReply()}
             aria-label="Send reply"
           >
@@ -826,7 +1004,7 @@ export const GenUICard: Component<{
       </Show>
 
       <Show when={error()}>
-        <p class="v2-gen-ui-error" role="alert">
+        <p class="gen-ui-error" role="alert">
           {error()}
         </p>
       </Show>
@@ -835,7 +1013,7 @@ export const GenUICard: Component<{
           pair's a2ui echo) answers from before this page load. */}
       <Show when={priorAnswer()}>
         {(prior) => (
-          <p class="v2-gen-ui-prior-answer">
+          <p class="gen-ui-prior-answer">
             <strong>
               You answered{prior().label ? ` · ${prior().label}` : ""}
             </strong>

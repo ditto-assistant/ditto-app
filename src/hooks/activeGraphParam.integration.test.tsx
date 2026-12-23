@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+import { TestRouter } from "@/test/renderWithRouter"
 import {
   cleanup,
   fireEvent,
@@ -7,9 +8,11 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { Route, Router } from "@solidjs/router"
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { ChatAgent } from "@/api/chatAgents"
 import ViewUrlSync from "@/components/ViewUrlSync"
+import { setSidebarDrill, sidebarDrill } from "@/components/shell/agentPane"
 import { ThreadProvider, useThreads } from "@/hooks/useThreads"
 import {
   activeGraphAlias,
@@ -82,16 +85,18 @@ describe("graph switch routing", () => {
     render(() => (
       <QueryClientProvider client={queryClient}>
         <ThreadProvider>
-          <Router>
-            <Route
-              path="*"
-              component={() => (
-                <GraphParamProvider>
-                  <Harness />
-                </GraphParamProvider>
-              )}
-            />
-          </Router>
+          <TestRouter
+            routes={[
+              {
+                path: "*",
+                component: () => (
+                  <GraphParamProvider>
+                    <Harness />
+                  </GraphParamProvider>
+                ),
+              },
+            ]}
+          />
         </ThreadProvider>
       </QueryClientProvider>
     ))
@@ -131,16 +136,18 @@ describe("graph switch routing", () => {
       render(() => (
         <QueryClientProvider client={queryClient}>
           <ThreadProvider>
-            <Router>
-              <Route
-                path="*"
-                component={() => (
-                  <GraphParamProvider>
-                    <Harness />
-                  </GraphParamProvider>
-                )}
-              />
-            </Router>
+            <TestRouter
+              routes={[
+                {
+                  path: "*",
+                  component: () => (
+                    <GraphParamProvider>
+                      <Harness />
+                    </GraphParamProvider>
+                  ),
+                },
+              ]}
+            />
           </ThreadProvider>
         </QueryClientProvider>
       ))
@@ -187,14 +194,168 @@ describe("graph switch routing", () => {
     render(() => (
       <QueryClientProvider client={queryClient}>
         <ThreadProvider>
-          <Router>
-            <Route path="*" component={() => <ViewUrlSync />} />
-          </Router>
+          <TestRouter
+            routes={[{ path: "*", component: () => <ViewUrlSync /> }]}
+          />
         </ThreadProvider>
       </QueryClientProvider>
     ))
 
-    await waitFor(() => expect(window.location.pathname).toBe("/ai/groups"))
+    await waitFor(() =>
+      expect(window.location.pathname).toBe("/settings/groups")
+    )
     expect(window.location.search).toBe("?graph=main")
+  })
+
+  it("closes an agent's drill-in on a switch, but not an app's (DITTO-2802)", async () => {
+    const Harness = () => (
+      <>
+        <ViewUrlSync />
+        <button type="button" onClick={() => setActiveGraphAlias("main")}>
+          Switch to main
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            setActiveGraphAlias("omniaura/feedback-triager-51e1d2")
+          }
+        >
+          Switch back
+        </button>
+      </>
+    )
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <ThreadProvider>
+          <TestRouter
+            routes={[
+              {
+                path: "*",
+                component: () => (
+                  <GraphParamProvider>
+                    <Harness />
+                  </GraphParamProvider>
+                ),
+              },
+            ]}
+          />
+        </ThreadProvider>
+      </QueryClientProvider>
+    ))
+    await waitFor(() =>
+      expect(activeGraphAlias()).toBe("omniaura/feedback-triager-51e1d2")
+    )
+    const agent: ChatAgent = {
+      id: "external:feedback-triage-946a6b9b",
+      kind: "chat",
+      name: "Feedback triage",
+      mainThreadId: "external:feedback-triage-946a6b9b",
+      kgId: "app_feedback_triager",
+      status: "active",
+      pinned: false,
+      threadCount: 3,
+      lastActivityAt: null,
+      metadata: {},
+      connections: [],
+    }
+    try {
+      setSidebarDrill({ kind: "agent", agent })
+      fireEvent.click(screen.getByRole("button", { name: "Switch to main" }))
+      await waitFor(() => expect(activeGraphAlias()).toBe("main"))
+      // The pane is back on the new space's agents, not the old agent's chats.
+      expect(sidebarDrill()).toBeNull()
+
+      setSidebarDrill({ kind: "app", provider: "telegram" })
+      fireEvent.click(screen.getByRole("button", { name: "Switch back" }))
+      await waitFor(() =>
+        expect(activeGraphAlias()).toBe("omniaura/feedback-triager-51e1d2")
+      )
+      expect(sidebarDrill()).toEqual({ kind: "app", provider: "telegram" })
+    } finally {
+      setSidebarDrill(null)
+    }
+  })
+
+  it("preserves mobile nav history state and replaces in place on mobile space switch", async () => {
+    const {
+      markMobileHomeHistoryEntry,
+      mobileNavRoleFromState,
+      setMobileNavDisabledForDesktop,
+    } = await import("@/lib/mobileHomeHistory")
+    setMobileNavDisabledForDesktop(false)
+    window.history.replaceState({}, "", "/chat")
+    markMobileHomeHistoryEntry()
+    const startLength = window.history.length
+
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <ThreadProvider>
+          <TestRouter
+            routes={[
+              {
+                path: "*",
+                component: () => (
+                  <GraphParamProvider>
+                    <ViewUrlSync />
+                    <button
+                      type="button"
+                      onClick={() => setActiveGraphAlias("legal-a1b2c3")}
+                    >
+                      Switch to legal
+                    </button>
+                  </GraphParamProvider>
+                ),
+              },
+            ]}
+          />
+        </ThreadProvider>
+      </QueryClientProvider>
+    ))
+
+    await waitFor(() => expect(activeGraphAlias()).toBe("main"))
+    fireEvent.click(screen.getByRole("button", { name: "Switch to legal" }))
+    await waitFor(() => expect(activeGraphAlias()).toBe("legal-a1b2c3"))
+    expect(mobileNavRoleFromState(window.history.state)).toBe("home")
+    expect(window.history.length).toBe(startLength)
+  })
+
+  it("does not reflect optimistic agent ids into history and normalizes stale optimistic URLs", async () => {
+    window.history.replaceState({}, "", "/chat/optimistic-agent%3Astale-123")
+    let activeThreadId: (() => string | null) | undefined
+    let setActiveThreadId: ((id: string | null) => void) | undefined
+    const Harness = () => {
+      const threads = useThreads()
+      activeThreadId = threads.activeThreadId
+      setActiveThreadId = threads.setActiveThreadId
+      return <ViewUrlSync />
+    }
+
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <ThreadProvider>
+          <TestRouter
+            routes={[
+              {
+                path: "*",
+                component: () => (
+                  <GraphParamProvider>
+                    <Harness />
+                  </GraphParamProvider>
+                ),
+              },
+            ]}
+          />
+        </ThreadProvider>
+      </QueryClientProvider>
+    ))
+
+    // Stale optimistic URL normalizes back to /chat with null activeThreadId.
+    await waitFor(() => expect(window.location.pathname).toBe("/chat"))
+    expect(activeThreadId?.()).toBeNull()
+
+    // Setting an optimistic id in-app does not push an optimistic URL.
+    setActiveThreadId?.("optimistic-agent:in-flight-456")
+    await Promise.resolve()
+    expect(window.location.pathname).toBe("/chat")
   })
 })

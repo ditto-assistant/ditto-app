@@ -2,18 +2,24 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { ErrorPaymentRequired } from "@/types/errors"
 import {
   answerSessionPrompt,
+  CHAT_SESSION_PROJECT,
   CommandCatalogSchema,
   commandUnavailable,
   filterCommands,
+  HarnessNameSchema,
   HostListSchema,
+  HostSessionStartResultSchema,
   isRemoteControlTierError,
   parseCommandInput,
   placementLabel,
   RemoteControlTierError,
   type SessionCommand,
   SessionControlSchema,
+  SessionModeSchema,
   sessionPath,
+  startHostSession,
   submitSessionTurn,
+  SubmitTurnResponseSchema,
 } from "./sessionControl"
 
 const mocks = vi.hoisted(() => ({
@@ -28,12 +34,30 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
 }))
 
 describe("sessionControl API", () => {
+  it("preserves exact-session readiness separately from device presence and queued receipts", () => {
+    const parsed = SessionControlSchema.parse({
+      placement: { kind: "local", hostId: "device" },
+      host: { id: "device", name: "Mac mini", kind: "cli", online: true },
+      online: false,
+      lastTurn: { turnId: "t", status: "host_offline", queued: true },
+    })
+    expect(parsed.host?.online).toBe(true)
+    expect(parsed.online).toBe(false)
+    expect(parsed.lastTurn?.queued).toBe(true)
+    expect(
+      SubmitTurnResponseSchema.parse({
+        turnId: "t",
+        status: "host_offline",
+        queued: false,
+      }).queued
+    ).toBe(false)
+  })
   beforeEach(() => {
     mocks.fetchDittoAPI.mockReset()
     mocks.fetchDittoAPIOrThrow.mockReset()
   })
 
-  it("parses a local placement with its host and tolerates unknown statuses", () => {
+  it("parses a local placement with its host and explicit turn status", () => {
     const parsed = SessionControlSchema.parse({
       placement: { kind: "local", hostId: "h1" },
       host: {
@@ -44,16 +68,31 @@ describe("sessionControl API", () => {
         lastSeenAt: null,
       },
       mode: "tui",
-      lastTurn: { turnId: "t1", status: "something_new" },
+      lastTurn: { turnId: "t1", status: "running" },
     })
     expect(parsed.placement.kind).toBe("local")
     expect(parsed.host?.name).toBe("MacBook")
-    expect(parsed.lastTurn?.status).toBe("finished")
+    expect(parsed.lastTurn?.status).toBe("running")
     expect(placementLabel(parsed)).toBe("MacBook")
     expect(placementLabel({ placement: { kind: "cloud" } } as never)).toBe(
       "Ditto Code"
     )
   })
+
+  it.each(["something_new", undefined])(
+    "never treats an unrecognized turn status (%s) as successful completion",
+    (status) => {
+      const parsed = SessionControlSchema.parse({
+        placement: { kind: "local", hostId: "h1" },
+        lastTurn: { turnId: "t1", status },
+        pendingPrompt: { promptId: "p1", kind: "permission", text: "Allow?" },
+      })
+      expect(parsed.lastTurn?.status).toBe("unknown")
+      expect(parsed.lastTurn?.turnId).toBe("t1")
+      expect(parsed.placement).toEqual({ kind: "local", hostId: "h1" })
+      expect(parsed.pendingPrompt?.promptId).toBe("p1")
+    }
+  )
 
   it("encodes the thread id in the session path", () => {
     expect(sessionPath("external:inference-abc")).toBe(
@@ -239,5 +278,73 @@ describe("sessionControl API", () => {
     expect(commandUnavailable(catalog[2], "headless")).toBe(true)
     expect(commandUnavailable(catalog[2], "tui")).toBe(false)
     expect(commandUnavailable(catalog[1], "headless")).toBe(false)
+  })
+})
+
+it.each(["running", "finished"])(
+  "accepts an admitted %s response through the real submit schema",
+  async (status) => {
+    mocks.fetchDittoAPIOrThrow.mockImplementation(
+      async (_route: string, schema: { parse: (value: unknown) => unknown }) =>
+        schema.parse({ turnId: "already-admitted", status })
+    )
+    const result = await submitSessionTurn("thread", {
+      text: "one prompt",
+      attachmentIds: [],
+      kind: "prompt",
+    })
+    expect(result).toEqual({ turnId: "already-admitted", status })
+  }
+)
+
+describe("BYOS chat & hybrid session start schemas", () => {
+  beforeEach(() => {
+    mocks.fetchDittoAPIOrThrow.mockReset()
+  })
+
+  it("recognizes gemini alongside claude-code, codex and grok", () => {
+    for (const h of ["claude-code", "gemini", "grok", "codex"]) {
+      expect(HarnessNameSchema.parse(h)).toBe(h)
+    }
+    expect(SessionModeSchema.parse("chat")).toBe("chat")
+    expect(SessionModeSchema.parse("coding")).toBe("coding")
+  })
+
+  it("starts a BYOS chat session without a local project", async () => {
+    mocks.fetchDittoAPIOrThrow.mockResolvedValue({
+      threadId: "thread-gemini-1",
+      sessionId: "sess-gemini-1",
+      hostId: "host-1",
+      sessionMode: "chat",
+    })
+    const res = await startHostSession("host-1", {
+      harness: "gemini",
+      sessionMode: "chat",
+      project: CHAT_SESSION_PROJECT,
+      inference: "native",
+      prompt: "Check my schedule",
+      requestId: "11111111-1111-4111-8111-111111111111",
+    })
+    expect(HostSessionStartResultSchema.parse(res)).toEqual({
+      threadId: "thread-gemini-1",
+      sessionId: "sess-gemini-1",
+      hostId: "host-1",
+      sessionMode: "chat",
+    })
+    expect(mocks.fetchDittoAPIOrThrow).toHaveBeenCalledWith(
+      "/api/v5/hosts/host-1/sessions",
+      HostSessionStartResultSchema,
+      {
+        method: "POST",
+        body: {
+          harness: "gemini",
+          sessionMode: "chat",
+          project: "__ditto_chat__",
+          inference: "native",
+          prompt: "Check my schedule",
+          requestId: "11111111-1111-4111-8111-111111111111",
+        },
+      }
+    )
   })
 })

@@ -1,5 +1,7 @@
-import { ariaHideOutside } from "@kobalte/core/primitives/create-hide-outside"
+import { ariaHideOutside } from "@/lib/ariaHideOutside"
+import { afterNextPaint } from "@/lib/deferredOpen"
 import { isInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
+import { CHAT_SCROLL_SELECTOR } from "@/lib/chat/scrollController"
 
 const FOCUSABLE_SELECTOR = [
   "a[href]",
@@ -11,12 +13,22 @@ const FOCUSABLE_SELECTOR = [
   "[contenteditable='true']",
 ].join(",")
 
+const SCROLLABLE_CLASS_SELECTOR = [
+  "[class*='scroll']",
+  "[class*='overflow-y-auto']",
+  "[class*='overflow-auto']",
+  "[class*='overflow-y-scroll']",
+  "[class*='overflow-scroll']",
+  "[class*='overflow-x-auto']",
+].join(", ")
+
 const APP_ROOT_LOCK_ATTR = "data-modal-root-lock-count"
 const PREV_INERT_ATTR = "data-modal-prev-inert"
 
 let backgroundObserver: MutationObserver | null = null
 let pendingFocusRestoreTimer: number | null = null
 let pendingFocusRestoreToken = 0
+let pendingFocusRestoreExplicit = false
 const isolatedBackgroundRoots = new Map<HTMLElement, () => void>()
 
 // Scroll positions of nested scrollable elements inside background roots.
@@ -67,9 +79,12 @@ let scrollSnapshot: { element: HTMLElement; scrollTop: number }[] = []
 
 function captureScrollPositions(root: HTMLElement) {
   const scrollables = root.querySelectorAll<HTMLElement>(
-    "[class*='scroll'], [class*='overflow']"
+    SCROLLABLE_CLASS_SELECTOR
   )
   for (const el of scrollables) {
+    // The chat feed has one scroll writer (scrollController.ts) and keeps its
+    // own position under a modal; restoring it here would be a second writer.
+    if (el.matches(CHAT_SCROLL_SELECTOR)) continue
     if (el.scrollTop > 0) {
       scrollSnapshot.push({ element: el, scrollTop: el.scrollTop })
     }
@@ -101,10 +116,9 @@ function isolateBackgroundRoot(element: HTMLElement) {
   if (isolatedBackgroundRoots.has(element)) return
   captureScrollPositions(element)
   element.setAttribute(PREV_INERT_ATTR, element.inert ? "true" : "false")
-  // Share ARIA ownership with Kobalte dialogs/menus. A direct aria-hidden
-  // write makes Kobalte skip owning this root and hide its descendants instead;
-  // parking/reinserting those descendants can leak its nested refcounts.
-  // Scope to this root so late interactive overlay portals stay excluded.
+  // Share refcounted ARIA ownership with focusedDocument's isolation so either
+  // can release first. Scope to this root so late interactive overlay portals
+  // stay excluded.
   isolatedBackgroundRoots.set(element, ariaHideOutside([], element))
   element.inert = true
 }
@@ -117,12 +131,9 @@ function applyBackgroundIsolation() {
 }
 
 function isFocusable(element: HTMLElement) {
+  if (element.getAttribute("aria-hidden") === "true") return false
   const style = window.getComputedStyle(element)
-  return (
-    element.getAttribute("aria-hidden") !== "true" &&
-    style.display !== "none" &&
-    style.visibility !== "hidden"
-  )
+  return style.display !== "none" && style.visibility !== "hidden"
 }
 
 function isElementVisibleForFocus(
@@ -150,12 +161,33 @@ function isElementVisibleForFocus(
   )
 }
 
-function getDefaultReturnFocusTarget() {
-  const fallback = document.querySelector<HTMLElement>(
-    "[data-modal-return-focus-default='true']"
+/**
+ * The page's declared fallback focus target for a dialog whose opener is
+ * gone, e.g. a menu that closed itself as its dialog opened (DITTO-3830).
+ * Several layouts can declare one, so take the first a person can see. A
+ * dialog that is still closing leaves the background inert for a moment,
+ * so when none is focusable yet, take the first one that is laid out;
+ * `restoreFocusAfterModalClose` retries it once the inert is lifted.
+ */
+export function getModalReturnFocusDefault(): HTMLElement | null {
+  const candidates = Array.from(
+    document.querySelectorAll<HTMLElement>(
+      "[data-modal-return-focus-default='true']"
+    )
   )
+  return (
+    candidates.find((candidate) => isElementVisibleForFocus(candidate)) ??
+    candidates.find((candidate) => isElementLaidOut(candidate)) ??
+    null
+  )
+}
 
-  return fallback && isElementVisibleForFocus(fallback) ? fallback : null
+function isElementLaidOut(element: HTMLElement) {
+  if (!element.isConnected) return false
+  const style = window.getComputedStyle(element)
+  if (style.display === "none" || style.visibility === "hidden") return false
+  const rect = element.getBoundingClientRect()
+  return rect.width > 0 && rect.height > 0
 }
 
 function getActiveModalRoots() {
@@ -163,7 +195,10 @@ function getActiveModalRoots() {
     document.querySelectorAll<HTMLElement>("[data-modal-root='true']")
   ).filter(
     (element) =>
-      element.isConnected && element.getAttribute("aria-hidden") !== "true"
+      element.isConnected &&
+      element.getAttribute("aria-hidden") !== "true" &&
+      !element.hidden &&
+      !element.inert
   )
 }
 
@@ -200,13 +235,57 @@ function canRestoreFocusToTarget(target: HTMLElement) {
   return activeModalRoots.some((modalRoot) => modalRoot.contains(target))
 }
 
-export function restoreFocusAfterModalClose(
-  target: HTMLElement | null | undefined
-) {
-  if (!target) return
-
+export function cancelPendingModalFocusRestore() {
   pendingFocusRestoreToken += 1
+  pendingFocusRestoreExplicit = false
+  if (pendingFocusRestoreTimer !== null) {
+    window.clearTimeout(pendingFocusRestoreTimer)
+    pendingFocusRestoreTimer = null
+  }
+}
+
+function isUnownedFocus(
+  active: Element | null,
+  closingRoot: HTMLElement | null | undefined,
+  initialActive: Element | null
+) {
+  if (
+    !active ||
+    active === document.body ||
+    active === document.documentElement ||
+    !active.isConnected
+  ) {
+    return true
+  }
+  if (closingRoot?.contains(active)) return true
+  if (
+    active instanceof HTMLElement &&
+    active.closest("[aria-hidden='true'], [inert], [hidden]")
+  ) {
+    return true
+  }
+  return closingRoot ? false : active === initialActive
+}
+
+function scheduleModalFocusRestore(
+  resolveTarget: () => HTMLElement | null | undefined,
+  explicit: boolean,
+  closingRoot?: HTMLElement | null
+) {
+  // Never let a focus trap's automatic cleanup clobber an explicit
+  // restoreFocusAfterModalClose() call that the modal's owner just scheduled.
+  if (
+    !explicit &&
+    pendingFocusRestoreTimer !== null &&
+    pendingFocusRestoreExplicit
+  ) {
+    return
+  }
+  pendingFocusRestoreToken += 1
+  pendingFocusRestoreExplicit = explicit
   const currentToken = pendingFocusRestoreToken
+  const initialActive =
+    typeof document !== "undefined" ? document.activeElement : null
   let attempts = 0
 
   if (pendingFocusRestoreTimer !== null) {
@@ -218,12 +297,27 @@ export function restoreFocusAfterModalClose(
     if (currentToken !== pendingFocusRestoreToken) return
     if (typeof document === "undefined" || typeof window === "undefined") {
       pendingFocusRestoreTimer = null
+      pendingFocusRestoreExplicit = false
       return
     }
-    if (!target.isConnected) return
+    if (
+      !explicit &&
+      !isUnownedFocus(document.activeElement, closingRoot, initialActive)
+    ) {
+      pendingFocusRestoreTimer = null
+      pendingFocusRestoreExplicit = false
+      return
+    }
+    const target = resolveTarget()
+    if (!target || !target.isConnected) {
+      pendingFocusRestoreTimer = null
+      pendingFocusRestoreExplicit = false
+      return
+    }
 
     if (isElementVisibleForFocus(target) && canRestoreFocusToTarget(target)) {
       pendingFocusRestoreTimer = null
+      pendingFocusRestoreExplicit = false
       if (document.activeElement !== target) {
         target.focus({ preventScroll: true })
       }
@@ -232,6 +326,7 @@ export function restoreFocusAfterModalClose(
 
     if (attempts >= 12) {
       pendingFocusRestoreTimer = null
+      pendingFocusRestoreExplicit = false
       return
     }
 
@@ -242,10 +337,30 @@ export function restoreFocusAfterModalClose(
   pendingFocusRestoreTimer = window.setTimeout(tryRestoreFocus, 0)
 }
 
+export function restoreFocusAfterModalClose(
+  target: HTMLElement | null | undefined,
+  options?: { explicit?: boolean; closingRoot?: HTMLElement | null }
+) {
+  if (!target) return
+  scheduleModalFocusRestore(
+    () => target,
+    options?.explicit ?? true,
+    options?.closingRoot
+  )
+}
+
 function getFocusableElements(container: HTMLElement) {
   return Array.from(
     container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
   ).filter(isFocusable)
+}
+
+function findFirstFocusableElement(container: HTMLElement): HTMLElement | null {
+  const candidates = container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
+  for (const element of candidates) {
+    if (isFocusable(element)) return element
+  }
+  return null
 }
 
 function isTopmostModalElement(element: HTMLElement) {
@@ -276,9 +391,19 @@ export function activateModalFocusTrap({
   returnFocusTo,
 }: ActivateModalFocusTrapOptions) {
   const previouslyFocusedElement = getActiveElementForFocusRestore()
-  const releaseBackgroundLock = lockAppRootForModal()
+  let released = false
+  let releaseBackgroundLock: (() => void) | null = null
+  // Defer setting inert/aria-hidden on #root until after the modal paints its
+  // first frame so opening a modal does not force a full-document style recalc
+  // before the user sees the dialog. The keydown trap and modal backdrop block
+  // interaction outside the modal immediately from frame 0.
+  const cancelBackgroundLock = afterNextPaint(() => {
+    if (released) return
+    releaseBackgroundLock = lockAppRootForModal()
+  })
 
   queueMicrotask(() => {
+    if (released || !modalElement.isConnected) return
     const preferredFocusTarget =
       initialFocusTarget &&
       // A dialog can begin its entrance animation just outside the viewport.
@@ -291,7 +416,7 @@ export function activateModalFocusTrap({
         : null
     const fallbackFocusTarget =
       preferredFocusTarget ||
-      getFocusableElements(modalElement)[0] ||
+      findFirstFocusableElement(modalElement) ||
       modalElement
 
     fallbackFocusTarget.focus()
@@ -339,25 +464,31 @@ export function activateModalFocusTrap({
   window.addEventListener("keydown", handleKeyDown)
 
   return () => {
+    released = true
     window.removeEventListener("keydown", handleKeyDown)
-    releaseBackgroundLock()
-    const preferredReturnFocusTarget =
-      returnFocusTo && isElementVisibleForFocus(returnFocusTo)
-        ? returnFocusTo
-        : null
-    const previousReturnFocusTarget =
-      previouslyFocusedElement &&
-      isElementVisibleForFocus(previouslyFocusedElement)
-        ? previouslyFocusedElement
-        : null
-    const returnFocusTarget =
-      preferredReturnFocusTarget ||
-      previousReturnFocusTarget ||
-      getDefaultReturnFocusTarget()
+    cancelBackgroundLock()
+    releaseBackgroundLock?.()
+    releaseBackgroundLock = null
 
-    if (returnFocusTarget) {
-      restoreFocusAfterModalClose(returnFocusTarget)
-    }
+    // Resolve the return-focus target lazily inside the deferred restore task
+    // so tearing down a modal never forces a synchronous style/layout flush
+    // immediately after lifting inert on #root.
+    scheduleModalFocusRestore(
+      () => {
+        if (returnFocusTo && isElementVisibleForFocus(returnFocusTo)) {
+          return returnFocusTo
+        }
+        if (
+          previouslyFocusedElement &&
+          isElementVisibleForFocus(previouslyFocusedElement)
+        ) {
+          return previouslyFocusedElement
+        }
+        return getModalReturnFocusDefault()
+      },
+      false,
+      modalElement
+    )
   }
 }
 

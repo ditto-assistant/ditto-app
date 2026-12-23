@@ -1,5 +1,9 @@
 @import "./document-fonts.css";
 @import "tailwindcss";
+/* Desktop migration provenance and the Electron main process are not web UI;
+   keep Tailwind from generating utilities out of their text. */
+@source not "../../docs/desktop-migration";
+@source not "../../desktop";
 @import "./variables.css";
 @import "./brand-kit-themes.css";
 @import "./buttons.css";

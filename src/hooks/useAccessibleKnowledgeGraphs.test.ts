@@ -4,6 +4,7 @@ import {
   ACCESSIBLE_GRAPH_ACCESS_REFRESH_MS,
   accessibleGraphAccessRefetchInterval,
   findKnowledgeGraphByAlias,
+  findKnowledgeGraphByStorageKgID,
   selectedKgWritable,
 } from "@/hooks/useAccessibleKnowledgeGraphs"
 
@@ -30,6 +31,36 @@ const companyGraph = (
   companyID: "company-1",
   owned: true,
   role: canWrite ? "editor" : "viewer",
+})
+
+describe("findKnowledgeGraphByStorageKgID", () => {
+  it("maps only a listed graph's storage KG ID back to its alias", () => {
+    const ditto = {
+      ...companyGraph("omniaura/ditto", true),
+      kgID: "app_ditto_owner",
+    }
+    const list = [graph("main", true), ditto]
+    expect(findKnowledgeGraphByStorageKgID(list, "app_ditto_owner")).toBe(ditto)
+    expect(
+      findKnowledgeGraphByStorageKgID(list, "app_other_owner")
+    ).toBeUndefined()
+    expect(
+      findKnowledgeGraphByStorageKgID(list, "omniaura/ditto")
+    ).toBeUndefined()
+    expect(findKnowledgeGraphByStorageKgID(list, "main")).toBeUndefined()
+    expect(findKnowledgeGraphByStorageKgID(list, "")).toBeUndefined()
+  })
+
+  it("never treats a row whose alias is its storage id as a rename", () => {
+    const raw = {
+      ...graph("raw", true),
+      alias: "app_raw_owner",
+      kgID: "app_raw_owner",
+    }
+    expect(
+      findKnowledgeGraphByStorageKgID([raw], "app_raw_owner")
+    ).toBeUndefined()
+  })
 })
 
 describe("findKnowledgeGraphByAlias", () => {

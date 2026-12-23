@@ -18,14 +18,17 @@ export interface Section {
 }
 
 // Preserve every entry while presenting its category once per related group.
-const FeatureItem = (props: Feature) => (
-  <li class={`whats-new-feature-item feature-${props.type}`}>
-    <div class="whats-new-feature-text">
-      <h5>{props.title}</h5>
-      <p>{props.description}</p>
-    </div>
-  </li>
-)
+const FeatureItem = (props: Feature) => {
+  const t = useT()
+  return (
+    <li class={`whats-new-feature-item feature-${props.type}`}>
+      <div class="whats-new-feature-text">
+        <h5>{t(props.title)}</h5>
+        <p>{t(props.description)}</p>
+      </div>
+    </li>
+  )
+}
 
 export const VersionSection = (props: Section) => {
   const t = useT()
@@ -51,7 +54,7 @@ export const VersionSection = (props: Section) => {
 
   return (
     <section class="whats-new-section">
-      <h3>{props.title}</h3>
+      <h3>{t(props.title)}</h3>
       <For each={groups()}>
         {(group) => (
           <div class="whats-new-feature-group">

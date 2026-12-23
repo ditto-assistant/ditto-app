@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { afterEach, describe, expect, it } from "vitest"
 import type { Memory } from "@/types/memory"
 import {
@@ -18,7 +19,10 @@ const pair = (id: string, minute: number, start = false): Memory => ({
   ...(start ? { metadata: { conversationStart: "home" } } : {}),
 })
 
-afterEach(cancelQueuedConversationMove)
+afterEach(() => {
+  cancelQueuedConversationMove()
+  flush()
+})
 
 const at = (minute: number) => Date.UTC(2026, 9, 1, 12, minute)
 
@@ -48,7 +52,9 @@ describe("queued conversation move", () => {
     expect(queuedConversationMove()).toBeNull()
 
     queueConversationMove("u1::thread-1", "thread-1", "pending-1", at(10))
+    flush()
     queueConversationMove("u1::thread-2", "thread-2", null, at(20))
+    flush()
 
     expect(queuedConversationMove()).toEqual({
       scope: "u1::thread-2",
@@ -59,16 +65,20 @@ describe("queued conversation move", () => {
     expect(conversationMoveHeldIn("u1::thread-2")).toBe(true)
     expect(conversationMoveHeldIn("u1::thread-1")).toBe(false)
     cancelQueuedConversationMove()
+    flush()
     expect(queuedConversationMove()).toBeNull()
   })
 
   it("is withdrawn conditionally only when it is the request asked about", () => {
     queueConversationMove("u1::thread-1", "thread-1", "weather-1", at(10))
+    flush()
 
     cancelQueuedConversationMoveIf((queued) => queued.pairId === "hotel-1")
+    flush()
     expect(queuedConversationMove()?.pairId).toBe("weather-1")
 
     cancelQueuedConversationMoveIf((queued) => queued.pairId === "weather-1")
+    flush()
     expect(queuedConversationMove()).toBeNull()
   })
 })

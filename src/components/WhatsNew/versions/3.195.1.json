@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Polished connected-app icons",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See the full icon during hover animation",
+          "description": "The sidebar now shows connected-app logos in full as they lift on hover."
+        }
+      ]
+    }
+  ]
+}

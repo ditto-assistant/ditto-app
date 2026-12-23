@@ -5,7 +5,7 @@ import { RecipeRunDetail } from "@/components/recipes/RecipeRunDetail"
 import ArtifactsModal from "@/components/ArtifactsModal"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
 import RegionBlocked from "@/screens/RegionBlocked"
-import V2FileSuggestionsReviewDialog from "@/components/v2/V2FileSuggestionsReviewDialog"
+import FileSuggestionsReviewDialog from "@/components/files/FileSuggestionsReviewDialog"
 import {
   clearFileSuggestionReviewRequest,
   requestFileSuggestionReview,
@@ -22,9 +22,9 @@ import { AgentJobDetail } from "@/components/agent-tasks/AgentJobDetail"
 import { AgentWorkflowDetail } from "@/components/agent-tasks/AgentWorkflowDetail"
 import { AutomationDetail } from "@/components/automations/AutomationDetail"
 import { RecipeDetail } from "@/components/recipes/RecipeDetail"
-import { V2CodeProjectEditor } from "@/components/code/V2CodeProjectEditor"
+import { CodeProjectEditor } from "@/components/code/CodeProjectEditor"
 import { SubjectBrowser } from "@/components/SubjectSurface"
-import V2FilePreview from "@/components/v2/V2FilePreview"
+import FilePreview from "@/components/files/FilePreview"
 import DocxArtifactViewer from "@/components/DocxArtifactViewer"
 import TextAttachmentPreview from "@/components/TextAttachmentPreview"
 import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
@@ -43,14 +43,7 @@ import {
   updateSimulatorArtifacts,
 } from "@/simulator/mockFetchDittoAPI"
 import { DOCX_CONTENT_TYPE } from "@/lib/docx"
-import {
-  createSignal,
-  type JSX,
-  Match,
-  onCleanup,
-  onMount,
-  Switch,
-} from "solid-js"
+import { createSignal, Match, onCleanup, onSettled, Switch } from "solid-js"
 import { ChatAgentSchema } from "@/api/chatAgents"
 import { ConnectorSchema } from "@/api/connectors"
 import { FeedbackReportSchema } from "@/api/feedbackReports"
@@ -93,16 +86,11 @@ import SecretFormDialog from "@/components/modals/Settings/secrets/SecretFormDia
 import { AutomationForm } from "@/components/automations/AutomationForm"
 import { RecipeForm } from "@/components/recipes/RecipeForm"
 import { WorkflowEditor } from "@/components/workflows/WorkflowEditor"
-import AgentStep from "@/components/onboarding/steps/AgentStep"
-import AppsStep from "@/components/onboarding/steps/AppsStep"
-import DoneStep from "@/components/onboarding/steps/DoneStep"
-import HandleStep from "@/components/onboarding/steps/HandleStep"
-import NotificationsStep from "@/components/onboarding/steps/NotificationsStep"
-import RoleStep from "@/components/onboarding/steps/RoleStep"
 import TermsStep from "@/components/onboarding/steps/TermsStep"
 import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
-import ConnectorRecoveryDialog from "@/components/v2/ConnectorRecoveryDialog"
+import ConnectorRecoveryDialog from "@/components/shell/ConnectorRecoveryDialog"
 import { AIDataConsentProvider } from "@/hooks/useAIDataConsent"
+import type { JSX } from "@solidjs/web"
 
 const noop = () => undefined
 const resolved = async () => undefined
@@ -257,14 +245,14 @@ function AssistantFixture(props: { variations?: boolean }) {
 
 function Step(props: { children: JSX.Element }) {
   return (
-    <div class="onboarding-root v2-portal-scope min-h-screen bg-background text-foreground">
+    <div class="onboarding-root portal-scope min-h-screen bg-background text-foreground">
       <div class="mx-auto w-full max-w-4xl p-4 sm:p-8">{props.children}</div>
     </div>
   )
 }
 function Panel(props: { children: JSX.Element }) {
   return (
-    <div class="v2-portal-scope mx-auto min-h-screen w-full max-w-5xl bg-background p-4 text-foreground sm:p-6">
+    <div class="portal-scope mx-auto min-h-screen w-full max-w-5xl bg-background p-4 text-foreground sm:p-6">
       {props.children}
     </div>
   )
@@ -289,7 +277,7 @@ function ConnectionFixture() {
 function OpenRegisteredModal(props: { id: ModalId }) {
   const modal = useModal()
   const subject = useSubjectViewer()
-  onMount(() => {
+  onSettled(() => {
     if (props.id === ModalId.subjectViewer) {
       subject.viewSubject({
         id: "sim-subject-launch",
@@ -389,6 +377,7 @@ function RecipeDetailFixture() {
     <Panel>
       <RecipeDetail
         recipe={recipe}
+        schedules={[]}
         onBack={noop}
         onSelectRun={noop}
         onDeleted={noop}
@@ -413,7 +402,7 @@ function ProjectFixture() {
     ],
   })
   return (
-    <V2CodeProjectEditor
+    <CodeProjectEditor
       projectId={project.id}
       projects={{
         projects: () => [project],
@@ -449,7 +438,7 @@ function MemoryFixture(props: { connector?: boolean }) {
 }
 function OpenMemoryFixture(props: { connector?: boolean }) {
   const modal = useModal()
-  onMount(() => {
+  onSettled(() => {
     setNodeData({
       id: "catalog-memory",
       timestamp: new Date(fixtureDate),
@@ -490,20 +479,24 @@ function ComposeFixture() {
 }
 function OpenComposeFixture() {
   const compose = useComposeContext()
-  onMount(() => compose.openComposeModal())
+  onSettled(() => {
+    compose.openComposeModal()
+  })
   return null
 }
 function SubjectFixture() {
-  setActiveSubject({
-    id: "sim-subject-launch",
-    name: "Launch planning",
-    description: "Launch decisions, milestones, and next steps.",
+  onSettled(() => {
+    setActiveSubject({
+      id: "sim-subject-launch",
+      name: "Launch planning",
+      description: "Launch decisions, milestones, and next steps.",
+    })
   })
   onCleanup(() => setActiveSubject(null))
   return (
     <ThreadProvider directoryOnly>
       <Panel>
-        <SubjectBrowser v2 onBack={noop} />
+        <SubjectBrowser onBack={noop} />
       </Panel>
     </ThreadProvider>
   )
@@ -622,10 +615,12 @@ function ArtifactFixture(props: {
     metadata: {},
     contentIndex: null,
   }
-  updateSimulatorArtifacts((rows) => [
-    ...rows.filter((item) => item.id !== artifact.id),
-    row,
-  ])
+  onSettled(() => {
+    updateSimulatorArtifacts((rows) => [
+      ...rows.filter((item) => item.id !== artifact.id),
+      row,
+    ])
+  })
   onCleanup(() => {
     updateSimulatorArtifacts((rows) =>
       rows.filter((item) => item.id !== artifact.id)
@@ -634,13 +629,13 @@ function ArtifactFixture(props: {
   })
   return (
     <ThreadProvider directoryOnly>
-      <div class="v2-files-surface h-screen min-h-0 w-full">
+      <div class="files-surface h-screen min-h-0 w-full">
         {kind === "docx" ? (
           <Panel>
             <DocxArtifactViewer artifact={artifact} />
           </Panel>
         ) : (
-          <V2FilePreview
+          <FilePreview
             target={{ artifactId: artifact.id, agentId: "main", artifact }}
             onBack={noop}
           />
@@ -700,16 +695,16 @@ function RunFixture(props: { recipe?: boolean }) {
   )
 }
 function OrganizationReviewFixture() {
-  onMount(() =>
+  onSettled(() => {
     requestFileSuggestionReview({
       kgID: "",
-      workspaceName: "Main Memory",
+      workspaceName: "Personal Space",
       canWrite: false,
       accessState: "available",
     })
-  )
+  })
   onCleanup(clearFileSuggestionReviewRequest)
-  return <V2FileSuggestionsReviewDialog />
+  return <FileSuggestionsReviewDialog />
 }
 export const fixtureIds: string[] = [
   "workflow-run",
@@ -767,12 +762,6 @@ export const fixtureIds: string[] = [
   "model-details-full",
   "model-comparison",
   "onboarding-terms",
-  "onboarding-role",
-  "onboarding-handle",
-  "onboarding-apps",
-  "onboarding-agent",
-  "onboarding-notifications",
-  "onboarding-done",
   "workflow-editor",
   "automation-form",
   "recipe-form",
@@ -1091,64 +1080,6 @@ export default function ScreenFixtures(props: { id: string }) {
             />
           </Step>
         </AIDataConsentProvider>
-      </Match>
-      <Match when={props.id === "onboarding-role"}>
-        <Step>
-          <RoleStep
-            eyebrow="Step 2"
-            role="design"
-            roleDetail=""
-            saving={false}
-            onSubmit={noop}
-            onSkip={noop}
-          />
-        </Step>
-      </Match>
-      <Match when={props.id === "onboarding-handle"}>
-        <Step>
-          <HandleStep
-            eyebrow="Step 3"
-            currentHandle="maya"
-            onClaimed={noop}
-            onSkip={noop}
-          />
-        </Step>
-      </Match>
-      <Match when={props.id === "onboarding-apps"}>
-        <Step>
-          <AppsStep
-            eyebrow="Step 4"
-            role="design"
-            credits={null}
-            onContinue={noop}
-            onSkip={noop}
-          />
-        </Step>
-      </Match>
-      <Match when={props.id === "onboarding-agent"}>
-        <Step>
-          <AgentStep eyebrow="Step 5" onDone={noop} onSkip={noop} />
-        </Step>
-      </Match>
-      <Match when={props.id === "onboarding-notifications"}>
-        <Step>
-          <NotificationsStep eyebrow="Step 6" onDone={noop} onSkip={noop} />
-        </Step>
-      </Match>
-      <Match when={props.id === "onboarding-done"}>
-        <Step>
-          <DoneStep
-            eyebrow="Ready"
-            items={[
-              { id: "handle", label: "Handle", done: true },
-              { id: "apps", label: "Connected apps", done: true },
-              { id: "agent", label: "Agent", done: true },
-            ]}
-            credits={null}
-            finishing={false}
-            onFinish={noop}
-          />
-        </Step>
       </Match>
       <Match when={props.id === "workflow-editor"}>
         <Panel>

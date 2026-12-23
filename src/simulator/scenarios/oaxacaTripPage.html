@@ -1,0 +1,688 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#f3e8d6" />
+    <title>Oaxaca · Maya &amp; Theo</title>
+    <style>
+      :root {
+        --paper: #f3e8d6;
+        --paper-deep: #ead9bf;
+        --ink: #2b1d16;
+        --ink-soft: #6b5446;
+        --cochineal: #a32a1f;
+        --marigold: #e39a2d;
+        --rosa: #c9356b;
+        --jade: #2f6f60;
+        --indigo: #283a70;
+        --clay: #b75a35;
+        --serif:
+          "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua",
+          Georgia, serif;
+        --display:
+          "Avenir Next Condensed", "Futura Condensed ExtraBold",
+          "Roboto Condensed", "Arial Narrow", sans-serif;
+        --sans: "Avenir Next", "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        -webkit-text-size-adjust: 100%;
+        scroll-behavior: smooth;
+      }
+      body {
+        margin: 0;
+        background:
+          radial-gradient(
+            1200px 600px at 85% -10%,
+            rgba(227, 154, 45, 0.18),
+            transparent 60%
+          ),
+          radial-gradient(
+            900px 500px at -10% 30%,
+            rgba(201, 53, 107, 0.07),
+            transparent 60%
+          ),
+          var(--paper);
+        color: var(--ink);
+        font-family: var(--serif);
+        font-size: 19px;
+        line-height: 1.5;
+      }
+      .picado {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+      .wrap {
+        max-width: 1040px;
+        margin: 0 auto;
+        padding: 0 40px;
+      }
+
+      /* Masthead */
+      .masthead {
+        display: grid;
+        grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+        gap: 32px;
+        align-items: end;
+        padding: 28px 0 36px;
+        border-bottom: 2px solid var(--ink);
+      }
+      .kicker {
+        font-family: var(--sans);
+        font-size: 13px;
+        font-weight: 700;
+        letter-spacing: 0.22em;
+        text-transform: uppercase;
+        color: var(--jade);
+        margin: 0 0 6px;
+      }
+      h1 {
+        font-family: var(--display);
+        font-weight: 800;
+        font-size: clamp(88px, 13vw, 168px);
+        line-height: 0.86;
+        letter-spacing: -0.02em;
+        color: var(--cochineal);
+        margin: 0;
+      }
+      .dek {
+        font-style: italic;
+        font-size: 22px;
+        line-height: 1.35;
+        color: var(--ink);
+        margin: 18px 0 0;
+        max-width: 22em;
+      }
+      .byline {
+        font-family: var(--sans);
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--ink-soft);
+        margin: 14px 0 0;
+      }
+      .byline b {
+        color: var(--ink);
+      }
+      .art {
+        width: 100%;
+        height: auto;
+        display: block;
+        border: 2px solid var(--ink);
+        border-radius: 6px;
+        box-shadow: 8px 8px 0 var(--ink);
+        background: #f6d9a6;
+      }
+
+      /* Itinerary */
+      .days {
+        padding: 8px 0 56px;
+      }
+      .day {
+        display: grid;
+        grid-template-columns: 220px minmax(0, 1fr);
+        gap: 28px;
+        padding: 34px 0;
+        border-bottom: 1px solid rgba(43, 29, 22, 0.22);
+      }
+      .day:last-child {
+        border-bottom: 0;
+      }
+      .day h2 {
+        font-family: var(--serif);
+        font-style: italic;
+        font-weight: 600;
+        font-size: 44px;
+        line-height: 1;
+        margin: 0;
+      }
+      .day .theme {
+        font-family: var(--sans);
+        font-size: 13px;
+        font-weight: 700;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        color: var(--clay);
+        margin: 10px 0 0;
+      }
+      .stops {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .stop {
+        display: grid;
+        grid-template-columns: 132px minmax(0, 1fr);
+        gap: 18px;
+        padding: 14px 0;
+      }
+      .stop + .stop {
+        border-top: 1px dashed rgba(43, 29, 22, 0.25);
+      }
+      .when {
+        font-family: var(--sans);
+        font-size: 13px;
+        font-weight: 700;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--ink-soft);
+        padding-top: 6px;
+      }
+      .what h3 {
+        font-family: var(--serif);
+        font-weight: 700;
+        font-size: 24px;
+        line-height: 1.2;
+        margin: 0;
+      }
+      .what p {
+        margin: 4px 0 0;
+        color: var(--ink-soft);
+      }
+      .tag {
+        display: inline-block;
+        font-family: var(--sans);
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        border-radius: 999px;
+        padding: 3px 9px 2px;
+        margin-left: 8px;
+        vertical-align: 4px;
+        border: 1.5px solid currentColor;
+        color: var(--jade);
+      }
+      .tag.tradition {
+        color: #fff;
+        background: var(--rosa);
+        border-color: var(--rosa);
+        margin: 0 0 6px;
+        vertical-align: 0;
+      }
+
+      /* Saturday is the day that changed: give it the page's weight. */
+      .day.feature {
+        background: linear-gradient(
+          180deg,
+          rgba(227, 154, 45, 0.22),
+          rgba(227, 154, 45, 0.1)
+        );
+        border: 2px solid var(--ink);
+        border-radius: 6px;
+        padding: 34px 32px;
+        margin: 30px -32px;
+        box-shadow: 8px 8px 0 var(--ink);
+      }
+      .day.feature h2 {
+        color: var(--cochineal);
+      }
+      .stop.confirmed {
+        grid-template-columns: 1fr;
+        gap: 6px;
+      }
+      .stop.confirmed .when {
+        color: var(--indigo);
+        padding-top: 4px;
+      }
+      .time {
+        display: block;
+        font-family: var(--display);
+        font-weight: 800;
+        font-size: 76px;
+        line-height: 0.85;
+        letter-spacing: -0.01em;
+        color: var(--indigo);
+        text-transform: none;
+      }
+      .time small {
+        font-size: 28px;
+        letter-spacing: 0.04em;
+        margin-left: 6px;
+      }
+      .stop.confirmed h3 {
+        font-size: 30px;
+      }
+      .cup {
+        width: 64px;
+        height: 64px;
+        float: right;
+        margin: -6px 0 0 12px;
+      }
+
+      footer {
+        border-top: 2px solid var(--ink);
+        padding: 18px 0 40px;
+        display: flex;
+        justify-content: space-between;
+        gap: 16px;
+        font-family: var(--sans);
+        font-size: 13px;
+        color: var(--ink-soft);
+      }
+
+      @media (max-width: 760px) {
+        body {
+          font-size: 17px;
+        }
+        .wrap {
+          padding: 0 20px;
+        }
+        .masthead {
+          grid-template-columns: 1fr;
+          gap: 10px;
+          padding: 18px 0 26px;
+        }
+        h1 {
+          font-size: 27vw;
+        }
+        .dek {
+          font-size: 19px;
+          margin-top: 12px;
+        }
+        .art {
+          margin: 14px 0 4px;
+          width: calc(100% - 5px);
+          box-shadow: 5px 5px 0 var(--ink);
+        }
+        .day {
+          grid-template-columns: 1fr;
+          gap: 10px;
+          padding: 26px 0;
+        }
+        .day h2 {
+          font-size: 38px;
+        }
+        .day.feature {
+          margin: 22px -8px;
+          padding: 24px 18px;
+          box-shadow: 5px 5px 0 var(--ink);
+        }
+        .stop {
+          grid-template-columns: 1fr;
+          gap: 2px;
+          padding: 14px 0;
+        }
+        .when {
+          padding-top: 0;
+        }
+        .time {
+          font-size: 64px;
+        }
+        .what h3 {
+          font-size: 23px;
+        }
+        .stop.confirmed h3 {
+          font-size: 27px;
+        }
+        footer {
+          flex-direction: column;
+          gap: 4px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <svg
+      class="picado"
+      viewBox="0 0 1200 96"
+      preserveAspectRatio="xMidYMin slice"
+      aria-hidden="true"
+    >
+      <path
+        d="M0 10 Q600 34 1200 10"
+        fill="none"
+        stroke="#2b1d16"
+        stroke-width="2"
+      />
+      <g>
+        <g transform="translate(22 14) rotate(1.5)">
+          <path
+            d="M0 0h110v62l-11 10-11-10-11 10-11-10-11 10-11-10-11 10-11-10-11 10-11-10z"
+            fill="#c9356b"
+          />
+          <g fill="#f3e8d6">
+            <circle cx="55" cy="28" r="12" />
+            <path
+              d="M55 8l4 8h-8zM55 48l4-8h-8zM35 28l8 4v-8zM75 28l-8 4v-8z"
+            />
+            <circle cx="20" cy="16" r="4" />
+            <circle cx="90" cy="16" r="4" />
+            <circle cx="20" cy="44" r="4" />
+            <circle cx="90" cy="44" r="4" />
+          </g>
+        </g>
+        <g transform="translate(152 21) rotate(0.6)">
+          <path
+            d="M0 0h110v62l-11 10-11-10-11 10-11-10-11 10-11-10-11 10-11-10-11 10-11-10z"
+            fill="#e39a2d"
+          />
+          <g fill="#f3e8d6">
+            <path d="M55 12l14 18-14 18-14-18z" />
+            <circle cx="55" cy="30" r="4" fill="#e39a2d" />
+            <path
+              d="M14 10h16v6H14zM80 10h16v6H80zM14 48h16v6H14zM80 48h16v6H80z"
+            />
+          </g>
+        </g>
+        <g transform="translate(282 25)">
+          <path
+            d="M0 0h110v62l-11 10-11-10-11 10-11-10-11 10-11-10-11 10-11-10-11 10-11-10z"
+            fill="#2f6f60"
+          />
+          <g fill="#f3e8d6">
+            <circle cx="55" cy="30" r="15" />
+            <circle cx="55" cy="30" r="8" fill="#2f6f60" />
+            <circle cx="55" cy="30" r="3" />
+            <path
+              d="M18 12l8 8-8 8-8-8zM92 12l8 8-8 8-8-8zM18 34l8 8-8 8-8-8zM92 34l8 8-8 8-8-8z"
+            />
+          </g>
+        </g>
+        <g transform="translate(412 28)">
+          <path
+            d="M0 0h110v62l-11 10-11-10-11 10-11-10-11 10-11-10-11 10-11-10-11 10-11-10z"
+            fill="#283a70"
+          />
+          <g fill="#f3e8d6">
+            <path d="M55 8c10 10 10 34 0 44-10-10-10-34 0-44z" />
+            <path d="M33 30c10-10 34-10 44 0-10 10-34 10-44 0z" />
+            <circle cx="16" cy="12" r="3.5" />
+            <circle cx="94" cy="12" r="3.5" />
+            <circle cx="16" cy="50" r="3.5" />
+            <circle cx="94" cy="50" r="3.5" />
+          </g>
+        </g>
+        <g transform="translate(542 29)">
+          <path
+            d="M0 0h110v62l-11 10-11-10-11 10-11-10-11 10-11-10-11 10-11-10-11 10-11-10z"
+            fill="#a32a1f"
+          />
+          <g fill="#f3e8d6">
+            <circle cx="55" cy="30" r="13" />
+            <g transform="translate(55 30)">
+              <path
+                d="M0-24l3 8h-6zM0 24l3-8h-6zM-24 0l8 3v-6zM24 0l-8 3v-6zM-17-17l7 3-4 4zM17 17l-7-3 4-4zM17-17l-3 7-4-4zM-17 17l3-7 4 4z"
+              />
+            </g>
+            <circle cx="55" cy="30" r="5" fill="#a32a1f" />
+          </g>
+        </g>
+        <g transform="translate(672 28)">
+          <path
+            d="M0 0h110v62l-11 10-11-10-11 10-11-10-11 10-11-10-11 10-11-10-11 10-11-10z"
+            fill="#e39a2d"
+          />
+          <g fill="#f3e8d6">
+            <path d="M30 44c0-14 10-24 25-24s25 10 25 24z" />
+            <circle cx="44" cy="34" r="3" fill="#e39a2d" />
+            <circle cx="66" cy="34" r="3" fill="#e39a2d" />
+            <path d="M14 10h82v5H14z" />
+          </g>
+        </g>
+        <g transform="translate(802 25)">
+          <path
+            d="M0 0h110v62l-11 10-11-10-11 10-11-10-11 10-11-10-11 10-11-10-11 10-11-10z"
+            fill="#c9356b"
+          />
+          <g fill="#f3e8d6">
+            <path d="M55 10l20 20-20 20-20-20z" />
+            <path d="M55 20l10 10-10 10-10-10z" fill="#c9356b" />
+            <circle cx="20" cy="30" r="6" />
+            <circle cx="90" cy="30" r="6" />
+          </g>
+        </g>
+        <g transform="translate(932 21) rotate(-0.6)">
+          <path
+            d="M0 0h110v62l-11 10-11-10-11 10-11-10-11 10-11-10-11 10-11-10-11 10-11-10z"
+            fill="#2f6f60"
+          />
+          <g fill="#f3e8d6">
+            <circle cx="55" cy="30" r="12" />
+            <path
+              d="M55 6l4 9h-8zM55 54l4-9h-8zM31 30l9 4v-8zM79 30l-9 4v-8z"
+            />
+            <path d="M14 46h18v5H14zM78 46h18v5H78z" />
+          </g>
+        </g>
+        <g transform="translate(1062 14) rotate(-1.5)">
+          <path
+            d="M0 0h110v62l-11 10-11-10-11 10-11-10-11 10-11-10-11 10-11-10-11 10-11-10z"
+            fill="#283a70"
+          />
+          <g fill="#f3e8d6">
+            <path d="M55 12l14 18-14 18-14-18z" />
+            <circle cx="20" cy="18" r="5" />
+            <circle cx="90" cy="18" r="5" />
+            <circle cx="20" cy="44" r="5" />
+            <circle cx="90" cy="44" r="5" />
+          </g>
+        </g>
+      </g>
+    </svg>
+
+    <div class="wrap">
+      <header class="masthead">
+        <div>
+          <p class="kicker">A weekend in</p>
+          <h1>Oaxaca</h1>
+          <p class="dek">
+            Markets, mole, and the cup of chocolate that makes it a trip.
+          </p>
+          <p class="byline">For <b>Maya &amp; Theo</b> · Friday to Sunday</p>
+        </div>
+        <svg
+          class="art"
+          viewBox="0 0 480 360"
+          role="img"
+          aria-label="Illustration of a stone church with twin bell towers under a marigold sun, blue hills, agave, and a clay cup of hot chocolate with steam"
+        >
+          <circle cx="350" cy="112" r="74" fill="#e39a2d" />
+          <circle
+            cx="350"
+            cy="112"
+            r="74"
+            fill="none"
+            stroke="#a32a1f"
+            stroke-width="2"
+            stroke-dasharray="3 9"
+          />
+          <path
+            d="M0 232 C70 176 128 196 182 170 C240 142 292 170 344 150 C400 128 446 150 480 136 V360 H0z"
+            fill="#283a70"
+            opacity="0.85"
+          />
+          <path
+            d="M0 262 C90 224 150 244 220 222 C290 200 360 228 480 204 V360 H0z"
+            fill="#2f6f60"
+          />
+          <g fill="#b75a35">
+            <path d="M120 270 V150 l20 -26 20 26 V270z" />
+            <path d="M250 270 V150 l20 -26 20 26 V270z" />
+            <path d="M156 270 V178 h98 V270z" />
+            <path d="M168 178 c0 -38 74 -38 74 0z" />
+          </g>
+          <g fill="#7d3a22">
+            <path d="M193 270 v-44 c0 -16 24 -16 24 0 v44z" />
+            <circle cx="205" cy="202" r="8" />
+            <rect x="132" y="160" width="16" height="22" rx="8" />
+            <rect x="262" y="160" width="16" height="22" rx="8" />
+            <rect x="132" y="200" width="16" height="22" rx="8" />
+            <rect x="262" y="200" width="16" height="22" rx="8" />
+          </g>
+          <path
+            d="M140 124 v-12 M270 124 v-12"
+            stroke="#2b1d16"
+            stroke-width="3"
+          />
+          <path
+            d="M134 114 h12 M264 114 h12"
+            stroke="#2b1d16"
+            stroke-width="3"
+          />
+          <path d="M0 300 C120 280 300 292 480 276 V360 H0z" fill="#e7cfa6" />
+          <g fill="#2f6f60" transform="translate(-20 -150) scale(1.5)">
+            <path d="M44 306 c-6 -26 -2 -44 6 -58 c0 22 4 38 6 58z" />
+            <path d="M54 306 c4 -30 16 -46 30 -54 c-12 20 -16 38 -18 54z" />
+            <path d="M40 306 c-12 -18 -26 -28 -40 -30 c12 10 22 20 28 30z" />
+            <path d="M60 306 c10 -14 24 -22 40 -22 c-14 6 -24 14 -30 22z" />
+          </g>
+          <g transform="translate(334 214)">
+            <path
+              d="M18 34 c-8 -16 4 -24 0 -40 M44 30 c-8 -16 4 -24 0 -40 M70 34 c-8 -16 4 -24 0 -40"
+              fill="none"
+              stroke="#2b1d16"
+              stroke-width="3"
+              stroke-linecap="round"
+              opacity="0.55"
+            />
+            <path
+              d="M0 44 h92 l-8 62 c-2 12 -10 18 -22 18 h-32 c-12 0 -20 -6 -22 -18z"
+              fill="#b75a35"
+            />
+            <ellipse cx="46" cy="44" rx="46" ry="10" fill="#7d3a22" />
+            <ellipse cx="46" cy="44" rx="38" ry="6.5" fill="#d9b38a" />
+            <path
+              d="M92 58 c22 0 22 34 -6 34"
+              fill="none"
+              stroke="#b75a35"
+              stroke-width="9"
+              stroke-linecap="round"
+            />
+            <path
+              d="M10 72 h74 M14 88 h66"
+              stroke="#f3e8d6"
+              stroke-width="3"
+              stroke-dasharray="6 6"
+            />
+          </g>
+        </svg>
+      </header>
+
+      <main class="days">
+        <section class="day" id="friday">
+          <div>
+            <h2>Friday</h2>
+            <p class="theme">Arrive slowly</p>
+          </div>
+          <ol class="stops">
+            <li class="stop">
+              <div class="when">Arrive</div>
+              <div class="what">
+                <h3>Drop the bags, find the zócalo</h3>
+                <p>
+                  Tlayudas from a street grill and a walk under the laurel
+                  trees.
+                </p>
+              </div>
+            </li>
+            <li class="stop">
+              <div class="when">Later</div>
+              <div class="what">
+                <h3>
+                  Santo Domingo at golden hour <span class="tag">Idea</span>
+                </h3>
+                <p>The church glows orange as the light drops.</p>
+              </div>
+            </li>
+          </ol>
+        </section>
+
+        <section class="day feature" id="saturday">
+          <div>
+            <h2>Saturday</h2>
+            <p class="theme">Market, chocolate, mole</p>
+          </div>
+          <ol class="stops">
+            <li class="stop">
+              <div class="when">First</div>
+              <div class="what">
+                <h3>The market</h3>
+                <p>
+                  Quesillo, chapulines and stacks of fresh tortillas. Bring
+                  small bills.
+                </p>
+              </div>
+            </li>
+            <li class="stop" id="hot-chocolate">
+              <div class="when">After</div>
+              <div class="what">
+                <svg class="cup" viewBox="0 0 64 64" aria-hidden="true">
+                  <path
+                    d="M20 14c-4-6 3-8 0-13M32 14c-4-6 3-8 0-13M44 14c-4-6 3-8 0-13"
+                    fill="none"
+                    stroke="#2b1d16"
+                    stroke-width="2.5"
+                    stroke-linecap="round"
+                    opacity=".5"
+                  />
+                  <path
+                    d="M8 22h48l-5 30c-1 6-5 9-11 9H24c-6 0-10-3-11-9z"
+                    fill="#b75a35"
+                  />
+                  <ellipse cx="32" cy="22" rx="24" ry="5" fill="#7d3a22" />
+                  <ellipse cx="32" cy="22" rx="19" ry="3" fill="#d9b38a" />
+                </svg>
+                <span class="tag tradition">Your tradition</span>
+                <h3>Hot chocolate after the market</h3>
+                <p>
+                  Frothy, cinnamon-sweet, made with water the Oaxacan way. Pan
+                  de yema for dunking.
+                </p>
+              </div>
+            </li>
+            <li class="stop confirmed" id="cooking-class">
+              <div class="when">
+                <span class="time">10:30<small>AM</small></span>
+              </div>
+              <div class="what">
+                <h3>Cooking class</h3>
+                <p>
+                  Mole negro and tamales, start to finish. Plenty of time for
+                  chocolate first.
+                </p>
+              </div>
+            </li>
+          </ol>
+        </section>
+
+        <section class="day" id="sunday">
+          <div>
+            <h2>Sunday</h2>
+            <p class="theme">Up the mountain</p>
+          </div>
+          <ol class="stops">
+            <li class="stop">
+              <div class="when">Early</div>
+              <div class="what">
+                <h3>Monte Albán <span class="tag">Idea</span></h3>
+                <p>
+                  The old Zapotec city on the hilltop, before the sun gets
+                  strong.
+                </p>
+              </div>
+            </li>
+            <li class="stop">
+              <div class="when">Last</div>
+              <div class="what">
+                <h3>One more cup <span class="tag">Idea</span></h3>
+                <p>A last chocolate for the road.</p>
+              </div>
+            </li>
+          </ol>
+        </section>
+      </main>
+
+      <footer>
+        <span>Oaxaca · A weekend for Maya &amp; Theo</span>
+        <span>Made with Ditto</span>
+      </footer>
+    </div>
+  </body>
+</html>

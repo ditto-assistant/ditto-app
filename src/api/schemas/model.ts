@@ -43,6 +43,7 @@ const BaseModelCapabilitiesSchema = z.object({
       "anthropic",
       "chutes",
       "engy",
+      "instant",
       "google-ai",
     ])
     .optional(),
@@ -72,6 +73,7 @@ export const LLMModelSchema = BaseModelCapabilitiesSchema.extend({
     .array(z.enum(["minimal", "low", "medium", "high", "xhigh"]))
     .optional(),
   zeroDataRetentionSupported: z.boolean().optional(),
+  tee: z.boolean().optional(),
   recommended: z.boolean().optional(),
   releaseTimestamp: z.number().optional(),
   contextLength: z.number().optional(),

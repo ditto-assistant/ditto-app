@@ -1,4 +1,4 @@
-import { createMutation, useQueryClient } from "@tanstack/solid-query"
+import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import type { Accessor } from "solid-js"
 import { toast } from "@/lib/toast"
 import {
@@ -86,7 +86,7 @@ export function useSendFriendRequest() {
   const invalidate = useInvalidateFriendQueries()
   const t = useT()
 
-  return createMutation(() => ({
+  return useMutation(() => ({
     mutationFn: (input: SendFriendRequestInput) => sendFriendRequest(input),
     onSuccess: () => {
       invalidate()
@@ -108,7 +108,7 @@ export function useAcceptFriendRequest() {
   const invalidate = useInvalidateFriendQueries()
   const t = useT()
 
-  return createMutation(() => ({
+  return useMutation(() => ({
     mutationFn: (friendshipId: number) =>
       updateFriendship(friendshipId, "accepted"),
     onSuccess: () => {
@@ -130,7 +130,7 @@ export function useRemoveFriend() {
   const invalidate = useInvalidateFriendQueries()
   const t = useT()
 
-  return createMutation(() => ({
+  return useMutation(() => ({
     mutationFn: (input: { friendshipId: number; successMessage?: string }) =>
       removeFriendship(input.friendshipId),
     onSuccess: (_, input) => {

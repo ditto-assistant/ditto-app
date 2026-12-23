@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "More control over passkeys and security keys",
+      "features": [
+        {
+          "type": "new",
+          "title": "Manage passkeys in Settings",
+          "description": "Where passkeys are available for your account, you can review and manage them in the new Security Keys area in Settings. Some sensitive changes ask you to verify with a passkey before continuing."
+        },
+        {
+          "type": "improved",
+          "title": "Use a hardware security key in supported desktop flows",
+          "description": "Ditto Desktop can pass a connected security key through to supported sign-in and approval flows. When a key or passkey is needed, the app guides you through the verification step."
+        }
+      ]
+    }
+  ]
+}

@@ -17,6 +17,12 @@ export type LivePromptRequest = {
   text: string
   /** The thread the message must land in; omit for the open draft target. */
   threadId?: string
+  /**
+   * Who asked. "voice" (the default) is Live Mode, labelled "Voice Agent
+   * message" in the feed. "suggestion" is a reply the person tapped (Home's
+   * suggested replies, DITTO-3082): their own message, so it carries no label.
+   */
+  source?: "voice" | "suggestion"
 }
 
 /** What the composer gets alongside a request. */
@@ -45,6 +51,8 @@ export function requestLivePrompt(
   options: {
     /** Aborts when Live Mode ends; withdraws a message not yet taken. */
     signal?: AbortSignal
+    /** A taken prompt can no longer safely be offered for automatic retry. */
+    onTaken?: () => void
     claimTimeoutMs?: number
   } = {}
 ): Promise<ComposeSubmitReceipt> {
@@ -77,7 +85,9 @@ export function requestLivePrompt(
       control: {
         signal: cancel.signal,
         accept: () => {
+          if (accepted) return
           accepted = true
+          options.onTaken?.()
         },
       },
     }

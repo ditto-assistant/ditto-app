@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Switch chats sooner",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open chats while messages load",
+          "description": "Opening a chat no longer waits for its queued-message request before updating the conversation, so switching chats feels more responsive even when that request is slow."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Chat across graphs",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep streaming and Stop with the right chat",
+          "description": "Streaming indicators and the Stop action now apply to the chat you are viewing, even when you have conversations open in different graphs."
+        }
+      ]
+    }
+  ]
+}

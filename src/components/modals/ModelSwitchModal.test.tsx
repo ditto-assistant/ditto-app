@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import {
   cleanup,
@@ -6,9 +7,13 @@ import {
   screen,
   within,
 } from "@solidjs/testing-library"
-import { createSignal, type JSX } from "solid-js"
+import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { DEFAULT_MANUAL_MODEL, DEFAULT_MANUAL_REASONING } from "@/constants"
+import {
+  DEFAULT_MANUAL_MODEL,
+  DEFAULT_MANUAL_REASONING,
+  DEFAULT_PREFERENCES,
+} from "@/constants"
 import type { LLMModel } from "@/api/services"
 import type { BillingResources } from "@/api/billingResources"
 import { resourcesFixture } from "./Settings/resourceBilling.test.fixtures"
@@ -30,6 +35,10 @@ const mocks = vi.hoisted(() => ({
     kgID: "main",
   },
   billingError: false,
+  // Whether the setup chat can draw the provider keys (agreed, on screen).
+  keysInSetup: false,
+  // Feature flags by key; every flag is off unless a test turns it on.
+  flags: {} as Record<string, boolean>,
   fusionEnabled: false,
   fusionCanPersist: true,
   fusionToggle: vi.fn(),
@@ -54,6 +63,14 @@ const mocks = vi.hoisted(() => ({
     mainModel: "openrouter/current-model",
     reasoningEffort: "",
   },
+  preferencesLoading: false,
+  preferencesError: false,
+  servicesOptions: undefined as
+    | { teeOnly?: () => boolean; enabled?: () => boolean }
+    | undefined,
+}))
+vi.mock("@/components/onboarding/conversationalOnboardingState", () => ({
+  useProviderKeysInSetup: () => () => mocks.keysInSetup,
 }))
 vi.mock("@/hooks/useResourceBilling", () => ({
   useResourceBilling: () => ({
@@ -79,6 +96,7 @@ vi.mock("lucide-solid", () => {
   )
   return {
     Check: Icon,
+    ChevronDown: Icon,
     CircleAlert: Icon,
     Info: Icon,
     Layers: Icon,
@@ -96,7 +114,7 @@ vi.mock("@/lib/toast", () => ({
 }))
 
 vi.mock("@/hooks/useFeatures", () => ({
-  useFeature: () => () => false,
+  useFeature: (key: string) => () => mocks.flags[key] === true,
 }))
 
 vi.mock("@/components/model-preferences/AutoModelControl", () => ({
@@ -137,7 +155,7 @@ vi.mock("@/components/model-preferences/ModelDetails", () => ({
 }))
 
 vi.mock("@/components/ui/button", () => ({
-  Button: (props: JSX.ButtonHTMLAttributes<HTMLButtonElement>) => (
+  Button: (props: ComponentProps<"button">) => (
     <button {...props}>{props.children}</button>
   ),
 }))
@@ -184,15 +202,22 @@ vi.mock("@/components/model-preferences/ModelBillingSource", () => ({
 }))
 
 vi.mock("@/hooks/useAllServices", () => ({
-  useAllServices: () => ({
-    promptModels: () => mocks.promptModels,
-    isLoadingPromptModels: () => false,
-    isErrorPromptModels: () => false,
-    refetchPromptModels: vi.fn(),
-    hasNextPromptModels: () => mocks.hasNextPromptModels,
-    isFetchingNextPromptModels: () => false,
-    fetchNextPromptModels: mocks.fetchNextPromptModels,
-  }),
+  useAllServices: (options?: {
+    teeOnly?: () => boolean
+    enabled?: () => boolean
+  }) => {
+    mocks.servicesOptions = options
+    return {
+      promptModels: () =>
+        options?.enabled && !options.enabled() ? [] : mocks.promptModels,
+      isLoadingPromptModels: () => false,
+      isErrorPromptModels: () => false,
+      refetchPromptModels: vi.fn(),
+      hasNextPromptModels: () => mocks.hasNextPromptModels,
+      isFetchingNextPromptModels: () => false,
+      fetchNextPromptModels: mocks.fetchNextPromptModels,
+    }
+  },
 }))
 
 vi.mock("@/hooks/useModelPreferences", () => ({
@@ -201,6 +226,12 @@ vi.mock("@/hooks/useModelPreferences", () => ({
     return {
       preferences: mocks.preferences,
       updatePreferences: mocks.updatePreferences,
+      get isLoading() {
+        return mocks.preferencesLoading
+      },
+      get isError() {
+        return mocks.preferencesError
+      },
       isPending: false,
       pendingModel: undefined,
     }
@@ -252,6 +283,12 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   setSettingsSurfaceTab: vi.fn(),
 }))
 
+// Its own tests cover it (TrajectoryControl.test.tsx); it reads the signed-in
+// account, which this file does not provide.
+vi.mock("@/components/model-preferences/TrajectoryControl", () => ({
+  TrajectoryControl: () => null,
+}))
+
 vi.mock("@/lib/analytics", () => ({
   track: mocks.track,
 }))
@@ -276,6 +313,9 @@ vi.mock("@/lib/vendor-utils", () => ({
 }))
 
 import { ModelSwitchModal } from "./ModelSwitchModal"
+import type { ComponentProps, JSX } from "@solidjs/web"
+import { requestSettings } from "@/hooks/useHomeScreen"
+import { setSettingsHeld } from "@/lib/settingsHold"
 
 function model(
   name: string,
@@ -331,6 +371,8 @@ describe("ModelSwitchModal keyboard search navigation", () => {
       kgID: "main",
     })
     mocks.billingError = false
+    mocks.keysInSetup = false
+    mocks.flags = {}
     mocks.autoOnly = undefined
     mocks.fusionEnabled = false
     mocks.fusionCanPersist = true
@@ -365,6 +407,7 @@ describe("ModelSwitchModal keyboard search navigation", () => {
       screen.getByRole("switch", { name: "Toggle Fusion mode" })
     ).toHaveAttribute("aria-disabled", "true")
     fireEvent.click(screen.getByRole("switch", { name: "Toggle Fusion mode" }))
+    flush()
     expect(mocks.fusionToggle).not.toHaveBeenCalled()
     expect(screen.queryByText("Checking model access…")).toBeNull()
   })
@@ -385,7 +428,9 @@ describe("ModelSwitchModal keyboard search navigation", () => {
       "true"
     )
     fireEvent.click(screen.getByRole("button", { name: "auto balanced" }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "auto off" }))
+    flush()
     const modelButton = screen.getByRole("button", {
       name: "Select Model Alpha",
     })
@@ -395,6 +440,7 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     ).toHaveAttribute("aria-disabled", "true")
     expect(screen.getByText("Read-only workspace")).toBeTruthy()
     fireEvent.click(modelButton)
+    flush()
     expect(mocks.updatePreferences).not.toHaveBeenCalled()
     expect(mocks.maybeWarnBeforeModelSelect).not.toHaveBeenCalled()
   })
@@ -409,6 +455,7 @@ describe("ModelSwitchModal keyboard search navigation", () => {
       fireEvent.click(
         screen.getByRole("checkbox", { name: "Add Model Alpha to fusion" })
       )
+      flush()
       expect(mocks.fusionToggle).toHaveBeenCalledOnce()
       expect(mocks.toastError).toHaveBeenCalledWith(
         canPersist
@@ -440,6 +487,7 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     expect(screen.queryByTestId("auto-model-control")).toBeNull()
     expect(mocks.updatePreferences).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+    flush()
     expect(mocks.billingRefetch).toHaveBeenCalledOnce()
   })
   describe("Auto", () => {
@@ -464,14 +512,120 @@ describe("ModelSwitchModal keyboard search navigation", () => {
         expect(mocks.autoOnly?.()).toBe(true)
         expect(screen.queryByPlaceholderText("Search models")).toBeNull()
         fireEvent.click(screen.getByRole("button", { name: "auto off" }))
+        flush()
         expect(mocks.updatePreferences).not.toHaveBeenCalled()
         fireEvent.click(screen.getByRole("button", { name: "auto balanced" }))
+        flush()
         expect(mocks.updatePreferences).toHaveBeenCalledExactlyOnceWith({
           mainModel: "ditto/auto-balanced",
           reasoningEffort: "",
         })
       }
     )
+
+    it("offers a provider key in the setup chat instead of plans during setup (DITTO-2778)", () => {
+      mocks.billing = resourcesFixture({
+        planKey: "free",
+        billingModel: "flexible_credits",
+        features: {
+          review: true,
+          customDomains: false,
+          remoteControl: true,
+          manualModels: false,
+          paidChatConnections: true,
+        },
+      })
+      // Control: outside setup the picker offers plans, in Settings.
+      const first = open()
+      expect(screen.getByRole("button", { name: "Compare plans" })).toBeTruthy()
+      expect(
+        screen.queryByRole("button", { name: "Add a provider key" })
+      ).toBeNull()
+      first.unmount()
+
+      setSettingsHeld(true)
+      // The setup chat and its keys card ship behind inbox_first_setup.
+      mocks.flags.inbox_first_setup = true
+      mocks.keysInSetup = true
+      try {
+        const onClose = vi.fn()
+        render(() => <ModelSwitchModal isOpen onClose={onClose} />)
+        expect(
+          screen.queryByRole("button", { name: "Compare plans" })
+        ).toBeNull()
+        fireEvent.click(
+          screen.getByRole("button", { name: "Add a provider key" })
+        )
+        expect(onClose).toHaveBeenCalledOnce()
+        // The held request the setup chat answers with its keys card.
+        expect(requestSettings).toHaveBeenCalledExactlyOnceWith("models")
+      } finally {
+        setSettingsHeld(false)
+      }
+    })
+
+    it("offers no action during setup while the setup chat cannot draw the keys (before consent, say)", () => {
+      mocks.billing = resourcesFixture({
+        planKey: "free",
+        billingModel: "flexible_credits",
+        features: {
+          review: true,
+          customDomains: false,
+          remoteControl: true,
+          manualModels: false,
+          paidChatConnections: true,
+        },
+      })
+      setSettingsHeld(true)
+      mocks.flags.inbox_first_setup = true
+      mocks.keysInSetup = false
+      try {
+        render(() => <ModelSwitchModal isOpen onClose={vi.fn()} />)
+        // The plan line stays; neither Settings nor a dead keys button.
+        expect(screen.getByText(/Your plan uses Auto/)).toBeTruthy()
+        expect(
+          screen.queryByRole("button", { name: "Add a provider key" })
+        ).toBeNull()
+        expect(
+          screen.queryByRole("button", { name: "Compare plans" })
+        ).toBeNull()
+        expect(requestSettings).not.toHaveBeenCalled()
+      } finally {
+        setSettingsHeld(false)
+      }
+    })
+
+    it("keeps offering plans during setup while the setup chat is off", () => {
+      mocks.billing = resourcesFixture({
+        planKey: "free",
+        billingModel: "flexible_credits",
+        features: {
+          review: true,
+          customDomains: false,
+          remoteControl: true,
+          manualModels: false,
+          paidChatConnections: true,
+        },
+      })
+      setSettingsHeld(true)
+      // Even where the chat could draw the keys, the flag keeps main's route.
+      mocks.keysInSetup = true
+      try {
+        const onClose = vi.fn()
+        render(() => <ModelSwitchModal isOpen onClose={onClose} />)
+        // Exactly as before the setup chat: no keys route to a card that is
+        // not drawn; Compare plans asks for Settings, which setup answers
+        // with its notice.
+        expect(
+          screen.queryByRole("button", { name: "Add a provider key" })
+        ).toBeNull()
+        fireEvent.click(screen.getByRole("button", { name: "Compare plans" }))
+        expect(onClose).toHaveBeenCalledOnce()
+        expect(requestSettings).toHaveBeenCalledExactlyOnceWith()
+      } finally {
+        setSettingsHeld(false)
+      }
+    })
 
     it("lets Plus pick the models its own key runs, without Fusion", () => {
       mocks.billing = resourcesFixture({
@@ -497,6 +651,7 @@ describe("ModelSwitchModal keyboard search navigation", () => {
       fireEvent.click(
         screen.getByRole("switch", { name: "Toggle Fusion mode" })
       )
+      flush()
       expect(mocks.fusionToggle).not.toHaveBeenCalled()
     })
 
@@ -529,6 +684,7 @@ describe("ModelSwitchModal keyboard search navigation", () => {
         "off"
       )
       fireEvent.click(screen.getByRole("button", { name: "auto balanced" }))
+      flush()
 
       // Auto picks the effort per message; none is left over from before.
       expect(mocks.updatePreferences).toHaveBeenCalledExactlyOnceWith({
@@ -551,10 +707,33 @@ describe("ModelSwitchModal keyboard search navigation", () => {
       fireEvent.click(
         screen.getByRole("button", { name: "Select Model Alpha" })
       )
+      flush()
       expect(mocks.updatePreferences).toHaveBeenCalledExactlyOnceWith({
         mainModel: "openrouter/model-alpha",
         reasoningEffort: "medium",
       })
+    })
+
+    it("shows Auto and balanced on a fresh account and preserves an explicit quick choice", () => {
+      Object.assign(mocks.preferences, {
+        mainModel: DEFAULT_PREFERENCES.mainModel,
+        reasoningEffort: DEFAULT_PREFERENCES.reasoningEffort,
+      })
+      const fresh = open()
+      expect(screen.getByTestId("auto-model-control")).toHaveAttribute(
+        "data-level",
+        "balanced"
+      )
+      expect(mocks.updatePreferences).not.toHaveBeenCalled()
+      fresh.unmount()
+
+      Object.assign(mocks.preferences, { mainModel: "ditto/auto" })
+      open()
+      expect(screen.getByTestId("auto-model-control")).toHaveAttribute(
+        "data-level",
+        "quick"
+      )
+      expect(mocks.updatePreferences).not.toHaveBeenCalled()
     })
 
     it("stays reachable for someone already on Auto, and turning it off selects the manual defaults", () => {
@@ -566,6 +745,7 @@ describe("ModelSwitchModal keyboard search navigation", () => {
         "thorough"
       )
       fireEvent.click(screen.getByRole("button", { name: "auto off" }))
+      flush()
 
       expect(mocks.updatePreferences).toHaveBeenCalledExactlyOnceWith({
         mainModel: DEFAULT_MANUAL_MODEL,
@@ -595,6 +775,7 @@ describe("ModelSwitchModal keyboard search navigation", () => {
         "openrouter"
       )
       fireEvent.click(screen.getByRole("button", { name: /Anthropic/ }))
+      flush()
       expect(screen.getByTestId("billing-source")).toHaveAttribute(
         "data-provider",
         "anthropic"
@@ -623,7 +804,20 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     const input = within(picker).getByPlaceholderText("Search models")
     expect(screen.getByTestId("composer-drawer")).toContainElement(picker)
     expect(screen.queryByTestId("model-picker-dialog")).not.toBeInTheDocument()
-    expect(within(picker).getByTestId("billing-source")).toBeInTheDocument()
+    // Payment and Fusion wait behind one quiet row, so the first model is in
+    // view; expanding it reveals both.
+    const paymentToggle = within(picker).getByRole("button", {
+      name: "Payment and Fusion",
+    })
+    expect(paymentToggle).toHaveAttribute("aria-expanded", "false")
+    expect(within(picker).getByTestId("billing-source")).not.toBeVisible()
+    expect(
+      within(picker).queryByRole("switch", { name: "Toggle Fusion mode" })
+    ).not.toBeInTheDocument()
+    fireEvent.click(paymentToggle)
+    flush()
+    expect(paymentToggle).toHaveAttribute("aria-expanded", "true")
+    expect(within(picker).getByTestId("billing-source")).toBeVisible()
     expect(
       within(picker).getByRole("switch", { name: "Toggle Fusion mode" })
     ).toBeInTheDocument()
@@ -637,8 +831,10 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     fireEvent.click(
       within(picker).getByRole("button", { name: "Close model picker" })
     )
+    flush()
     expect(onClose).toHaveBeenCalledOnce()
     setIsOpen(false)
+    flush()
     expect(within(container).getByRole("region", { name: "Models" })).toBe(
       picker
     )
@@ -647,18 +843,21 @@ describe("ModelSwitchModal keyboard search navigation", () => {
 
   it("searches and selects from the inline mobile catalog through existing safeguards", () => {
     mocks.platformInfo.isMobile = true
+    const onClose = vi.fn()
     render(() => (
-      <ModelSwitchModal isOpen onClose={vi.fn()} presentation="drawer" />
+      <ModelSwitchModal isOpen onClose={onClose} presentation="drawer" />
     ))
     const picker = screen.getByRole("region", { name: "Models" })
     const input = within(picker).getByPlaceholderText("Search models")
     fireEvent.input(input, { target: { value: "Beta" } })
+    flush()
     expect(
       within(picker).queryByRole("button", { name: "Select Model Alpha" })
     ).not.toBeInTheDocument()
     fireEvent.click(
       within(picker).getByRole("button", { name: "Select Model Beta" })
     )
+    flush()
     expect(mocks.maybeWarnBeforeModelSelect).toHaveBeenCalledWith(
       mocks.promptModels[1],
       expect.any(Function)
@@ -667,8 +866,108 @@ describe("ModelSwitchModal keyboard search navigation", () => {
       mainModel: "openrouter/model-beta",
       reasoningEffort: "",
     })
+    // Picking a model ends the errand: the sheet gets out of the draft's way.
+    expect(onClose).toHaveBeenCalledOnce()
     expect(within(picker).getByPlaceholderText("Search models")).toBe(input)
     expect(input).toHaveValue("Beta")
+  })
+
+  it("keeps the mobile sheet open until a deferred data-policy warning confirms", () => {
+    mocks.platformInfo.isMobile = true
+    let confirm: (() => void) | undefined
+    mocks.maybeWarnBeforeModelSelect.mockImplementationOnce(
+      (_model: LLMModel, select: () => void) => {
+        confirm = select
+      }
+    )
+    const onClose = vi.fn()
+    render(() => (
+      <ModelSwitchModal isOpen onClose={onClose} presentation="drawer" />
+    ))
+    const picker = screen.getByRole("region", { name: "Models" })
+    fireEvent.click(
+      within(picker).getByRole("button", { name: "Select Model Beta" })
+    )
+    flush()
+    expect(mocks.updatePreferences).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+    confirm?.()
+    flush()
+    expect(mocks.updatePreferences).toHaveBeenCalledOnce()
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it("keeps the mobile sheet open when a confirmed pick turns out to change nothing", () => {
+    mocks.platformInfo.isMobile = true
+    let confirm: (() => void) | undefined
+    mocks.maybeWarnBeforeModelSelect.mockImplementationOnce(
+      (_model: LLMModel, select: () => void) => {
+        confirm = select
+      }
+    )
+    const onClose = vi.fn()
+    render(() => (
+      <ModelSwitchModal isOpen onClose={onClose} presentation="drawer" />
+    ))
+    fireEvent.click(screen.getByRole("button", { name: "Select Model Beta" }))
+    flush()
+    // Another surface switched to the same model while the warning was up.
+    mocks.preferences.mainModel = "openrouter/model-beta"
+    confirm?.()
+    flush()
+    expect(mocks.updatePreferences).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it("keeps the mobile sheet open when adjusting the family already in use", () => {
+    mocks.platformInfo.isMobile = true
+    mocks.preferences.mainModel = "openrouter/model-beta"
+    const onClose = vi.fn()
+    render(() => (
+      <ModelSwitchModal isOpen onClose={onClose} presentation="drawer" />
+    ))
+    const picker = screen.getByRole("region", { name: "Models" })
+    fireEvent.click(
+      within(picker).getByRole("button", { name: "Select Model Beta" })
+    )
+    flush()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it("keeps the mobile sheet's pinned search fail closed until entitlements resolve, as the dialog does", () => {
+    mocks.platformInfo.isMobile = true
+    mocks.billing = undefined
+    render(() => (
+      <ModelSwitchModal isOpen onClose={vi.fn()} presentation="drawer" />
+    ))
+    const picker = screen.getByRole("region", { name: "Models" })
+    expect(within(picker).queryByPlaceholderText("Search models")).toBeNull()
+    expect(within(picker).getByText("Checking model access…")).toBeTruthy()
+  })
+
+  it("pins payment and Fusion open in the mobile sheet while Fusion is on", () => {
+    mocks.platformInfo.isMobile = true
+    mocks.fusionEnabled = true
+    render(() => (
+      <ModelSwitchModal isOpen onClose={vi.fn()} presentation="drawer" />
+    ))
+    const toggle = screen.getByRole("button", {
+      name: "Payment and Fusion · Fusion is on",
+    })
+    expect(toggle).toHaveAttribute("aria-disabled", "true")
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    fireEvent.click(toggle)
+    flush()
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+  })
+
+  it("keeps the desktop dialog open after a selection", () => {
+    const onClose = vi.fn()
+    render(() => <ModelSwitchModal isOpen onClose={onClose} />)
+    fireEvent.click(screen.getByRole("button", { name: "Select Model Beta" }))
+    flush()
+    expect(mocks.updatePreferences).toHaveBeenCalledOnce()
+    expect(onClose).not.toHaveBeenCalled()
   })
 
   it("paginates from the drawer's outer scroll area", () => {
@@ -685,8 +984,10 @@ describe("ModelSwitchModal keyboard search navigation", () => {
       scrollTop: { configurable: true, value: 480 },
     })
     fireEvent.scroll(picker)
+    flush()
     expect(mocks.fetchNextPromptModels).toHaveBeenCalledOnce()
     fireEvent.scroll(picker)
+    flush()
     expect(mocks.fetchNextPromptModels).toHaveBeenCalledOnce()
   })
 
@@ -697,6 +998,7 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     const input = screen.getByPlaceholderText("Search models")
     input.focus()
     fireEvent.input(input, { target: { value: "Model" } })
+    flush()
 
     expect(document.activeElement).toBe(input)
     expect(highlightedRow(container)).toHaveTextContent("Model Alpha")
@@ -706,6 +1008,7 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     )
 
     fireEvent.keyDown(input, { key: "ArrowDown" })
+    flush()
 
     expect(document.activeElement).toBe(input)
     expect(highlightedRow(container)).toHaveTextContent("Model Beta")
@@ -715,11 +1018,14 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     )
 
     fireEvent.keyDown(input, { key: "ArrowUp" })
+    flush()
     expect(document.activeElement).toBe(input)
     expect(highlightedRow(container)).toHaveTextContent("Model Alpha")
 
     fireEvent.keyDown(input, { key: "ArrowDown" })
+    flush()
     fireEvent.keyDown(input, { key: "Enter" })
+    flush()
 
     expect(mocks.updatePreferences).toHaveBeenCalledWith({
       mainModel: "openrouter/model-beta",
@@ -738,11 +1044,27 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     const input = screen.getByPlaceholderText("Search models")
     input.focus()
     fireEvent.input(input, { target: { value: "Model" } })
+    flush()
     fireEvent.keyDown(input, { key: "ArrowDown" })
+    flush()
     fireEvent.keyDown(input, { key: "Enter" })
+    flush()
 
     expect(document.activeElement).toBe(input)
     expect(highlightedRow(container)).not.toBeInTheDocument()
     expect(mocks.updatePreferences).not.toHaveBeenCalled()
+  })
+
+  it("keeps the model catalog disabled when model preferences fail to load", () => {
+    mocks.preferencesError = true
+    try {
+      render(() => <ModelSwitchModal isOpen onClose={vi.fn()} />)
+      expect(mocks.servicesOptions?.enabled?.()).toBe(false)
+      expect(
+        screen.queryByRole("button", { name: "Select Model Alpha" })
+      ).not.toBeInTheDocument()
+    } finally {
+      mocks.preferencesError = false
+    }
   })
 })

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Switch agents more smoothly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep the animated orb responsive",
+          "description": "Switching agents is faster, and the animated orb stays active as you move between them."
+        }
+      ]
+    }
+  ]
+}

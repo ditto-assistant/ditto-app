@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Sign in with TAO",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See when your wallet needs approval",
+          "description": "Sign in with TAO now shows a clear status while your wallet connects and while you approve the sign-in request."
+        }
+      ]
+    }
+  ]
+}

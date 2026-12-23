@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { createStore, reconcile } from "solid-js/store"
+import { createStore, flush, reconcile } from "solid-js"
 import { afterEach, expect, it, vi } from "vitest"
 import ToolPicker from "./ToolPicker"
 import type { MCPTool } from "@/api/mcpTools"
@@ -26,20 +26,27 @@ it("keeps filtered group and focused tool identity when settled metadata updates
   fireEvent.input(screen.getByLabelText("Search tools"), {
     target: { value: "search" },
   })
+  flush()
   const button = screen.getByRole("button", { name: "read_file" })
   const group = button.parentElement?.parentElement
   button.focus()
-  setRecords(
-    "tools",
-    reconcile([tool("write_file"), tool("read_file", "search updated files")], {
-      key: "name",
-    })
-  )
+  setRecords((state) => {
+    reconcile(
+      [tool("write_file"), tool("read_file", "search updated files")],
+      "name"
+    )(state.tools)
+  })
+  flush()
+  flush()
   expect(screen.getByRole("button", { name: "read_file" })).toBe(button)
   expect(button.parentElement?.parentElement).toBe(group)
   expect(button).toHaveAttribute("title", "search updated files")
   expect(document.activeElement).toBe(button)
   expect(screen.getByLabelText("Search tools")).toHaveValue("search")
-  setRecords("tools", [])
+  setRecords((state) => {
+    state.tools = []
+  })
+  flush()
+  flush()
   expect(button.isConnected).toBe(false)
 })

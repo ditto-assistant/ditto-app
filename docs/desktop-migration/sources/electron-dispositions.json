@@ -1,0 +1,12 @@
+[
+  {
+    "repository": "ditto-assistant/ditto-app",
+    "revision": "004a62c060ad5a53720798557d5b7d79d6fd2ae4",
+    "author": "Nick Allen (nicktallen)",
+    "source": "scripts/tests/desktop-release-audit.mjs",
+    "destination": "scripts/tests/desktop-release-audit.mjs",
+    "sha256": "2e3c1844aab257fbc36fce71b7824e5248fe6f5f40b717f1f06ff64e2c5a7472",
+    "disposition": "replaced",
+    "reason": "Audited Nick Allen's #1494 desktop-artifacts.yml CI workflow and docs/desktop-electron.md, which this migration did not port (CI is paused under DITTO-843). Replaced in place by a focused audit of the shipped release path: stage-desktop-package.mjs --release, entitlements, the AGPL refusal and .github/workflows/desktop-release.yml. The original remains at the recorded source revision."
+  }
+]

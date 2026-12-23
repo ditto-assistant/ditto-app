@@ -1,24 +1,34 @@
+import { workflowCompletionHref } from "@/lib/workflowCompletion"
+import { queryData } from "@/lib/queryData"
 import { createEffect, createSignal } from "solid-js"
 import {
   openWorkflowTarget,
   workflowRunFromHref,
 } from "@/components/workflows/workflowNavigation"
-import { markNotificationRead } from "@/api/notifications"
+import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
+import { InboxRowSchema, markNotificationRead } from "@/api/notifications"
 import { type FileNotification, NotificationSchema } from "@/api/notifications"
 import {
   fileSuggestionTargetFromNotification,
-  ingestV2SocketNotification,
-  markV2NotificationSeen,
-} from "@/components/v2/v2Notifications"
+  ingestSocketNotification,
+  markNotificationSeen,
+  toggleNotificationsPopover,
+} from "@/components/notifications/notificationList"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { useAuth } from "@/hooks/useAuth"
+import { useCachedFeature } from "@/hooks/useFeatures"
 import {
+  type RequestedThread,
   requestFileSuggestionReview,
   requestFriends,
+  requestLocalComputerLiveView,
   requestThread,
 } from "@/hooks/useHomeScreen"
+import { msg, useT } from "@/i18n"
+import { notificationGraphId } from "@/lib/notificationPresence"
+import { toast } from "@/lib/toast"
 import { refreshNotificationInbox } from "@/hooks/useNotificationInbox"
 import { openFileNotification } from "@/hooks/useNotifications"
 import { suppressForegroundNotification } from "@/lib/foregroundNotifications"
@@ -82,7 +92,9 @@ export function parseNotification(
  * controller (service-worker clicks), so both open the same place.
  */
 export function useNotificationTapRouter() {
+  const t = useT()
   const auth = useAuth()
+  const localComputersEnabled = useCachedFeature(FLAG_LOCAL_COMPUTERS)
   const accessibleGraphs = useAccessibleKnowledgeGraphs()
   const [pendingJobTarget, setPendingJobTarget] = createSignal<{
     jobId: string
@@ -90,6 +102,8 @@ export function useNotificationTapRouter() {
   } | null>(null)
   const [pendingFileSuggestionTarget, setPendingFileSuggestionTarget] =
     createSignal<{ kgID: string } | null>(null)
+  const [pendingThreadTarget, setPendingThreadTarget] =
+    createSignal<RequestedThread | null>(null)
 
   const jobTargetFromData = (dataValue: unknown) => {
     const data = notificationData(dataValue)
@@ -125,7 +139,7 @@ export function useNotificationTapRouter() {
     if (!target.kgID) {
       setActiveGraphAlias("main")
     } else {
-      const graph = accessibleGraphs.data?.knowledgeGraphs.find(
+      const graph = queryData(accessibleGraphs)?.knowledgeGraphs.find(
         (item) => item.kgID === target.kgID
       )
       if (graph) setActiveGraphAlias(graph.alias)
@@ -151,13 +165,56 @@ export function useNotificationTapRouter() {
     }
   }
 
+  // ChatFeed opens a session only inside its own graph, so a reply from
+  // another space switches to that space first; the parked thread request is
+  // then consumed once the active graph matches.
+  const routeToThread = (raw: RequestedThread): void => {
+    const uid = auth.user()?.uid
+    if (!uid) {
+      // Park the server's id: Personal Main can only be recognised once the
+      // signed-in uid is known, so normalise on every attempt, not at tap time.
+      setPendingThreadTarget(raw)
+      return
+    }
+    const target = { ...raw, graphId: notificationGraphId(raw.graphId, uid) }
+    if (target.graphId && accessibleGraphs.isPending) {
+      setPendingThreadTarget(raw)
+      return
+    }
+    setPendingThreadTarget(null)
+    if (!target.graphId) {
+      setActiveGraphAlias("main")
+    } else {
+      const graph = accessibleGraphs.isSuccess
+        ? queryData(accessibleGraphs)?.knowledgeGraphs.find(
+            (item) => item.kgID === target.graphId
+          )
+        : undefined
+      if (!graph) {
+        // Revoked, or the graph list failed to load. A request parked for a
+        // space that is not on screen would open this conversation later, the
+        // next time the person happens to enter it, so say why nothing opened.
+        toast.info(t(msg("Couldn't open that conversation's space")))
+        return
+      }
+      if (graph.isMain) {
+        // ChatFeed scopes Main as "", whatever id the list gives it.
+        setActiveGraphAlias("main")
+        requestThread({ ...target, graphId: "" })
+        return
+      }
+      setActiveGraphAlias(graph.alias)
+    }
+    requestThread(target)
+  }
+
   const routeToFileSuggestions = (target: { kgID: string }): void => {
     if (!auth.user()?.uid || accessibleGraphs.isPending) {
       setPendingFileSuggestionTarget(target)
       return
     }
     const graph = accessibleGraphs.isSuccess
-      ? accessibleGraphs.data?.knowledgeGraphs.find((item) =>
+      ? queryData(accessibleGraphs)?.knowledgeGraphs.find((item) =>
           target.kgID === "" ? item.isMain : item.kgID === target.kgID
         )
       : undefined
@@ -166,7 +223,7 @@ export function useNotificationTapRouter() {
       ...target,
       workspaceName: graph
         ? graph.isMain
-          ? "Main Memory"
+          ? "Personal Space"
           : graph.name?.trim() || graph.alias
         : "this memory",
       canWrite: graph?.canWrite ?? false,
@@ -201,9 +258,65 @@ export function useNotificationTapRouter() {
 
     const data = notificationData(dataValue)
     const kind = dataString(data, "kind", "type", "notificationType")
+    const resourceType = dataString(data, "resourceType", "resource_type")
+    if (
+      kind === "tool_approval_requested" ||
+      resourceType === "tool_approval"
+    ) {
+      const computerId = dataString(data, "computerId", "computer_id")
+      if (localComputersEnabled() && computerId.startsWith("host:")) {
+        const parseCoord = (value: unknown): number | undefined => {
+          if (value === null || value === undefined) return undefined
+          if (typeof value === "string" && value.trim() === "") return undefined
+          const n = Number(value)
+          return Number.isFinite(n) ? n : undefined
+        }
+        const parsedX = parseCoord(data.targetX ?? data.target_x)
+        const parsedY = parseCoord(data.targetY ?? data.target_y)
+        const parsedW = parseCoord(
+          data.targetFrameWidth ?? data.target_frame_width
+        )
+        const parsedH = parseCoord(
+          data.targetFrameHeight ?? data.target_frame_height
+        )
+        const targetLabel = dataString(
+          data,
+          "targetLabel",
+          "target_label",
+          "targetApp",
+          "target_app"
+        )
+        const approvalId = dataString(
+          data,
+          "approvalId",
+          "approval_id",
+          "resourceId",
+          "resource_id"
+        )
+        const hasCoords = parsedX !== undefined && parsedY !== undefined
+        requestLocalComputerLiveView({
+          computerId,
+          computerName:
+            dataString(data, "computerName", "computer_name") || undefined,
+          focusTarget:
+            hasCoords || targetLabel || approvalId
+              ? {
+                  x: hasCoords ? parsedX : undefined,
+                  y: hasCoords ? parsedY : undefined,
+                  frameWidth: parsedW,
+                  frameHeight: parsedH,
+                  label: targetLabel || undefined,
+                  approvalId: approvalId || undefined,
+                }
+              : undefined,
+        })
+      }
+      toggleNotificationsPopover(true)
+      return true
+    }
     const agentID = dataString(data, "agentId", "agent_id")
     if (kind === "turn_completed" && agentID) {
-      requestThread({
+      routeToThread({
         graphId: dataString(data, "kgId", "kg_id"),
         sessionId: agentID,
       })
@@ -226,7 +339,9 @@ export function useNotificationTapRouter() {
     return true
   }
 
+  let latestTap = 0
   const handleNotificationTap = (tap: NotificationTap): void => {
+    const tapNumber = ++latestTap
     const parsed = parseNotification(tap.id, tap.title, tap.body, tap.data)
     const data = notificationData(tap.data)
     const notificationID =
@@ -234,8 +349,18 @@ export function useNotificationTapRouter() {
       dataString(data, "notificationId", "notification_id") ||
       tap.id ||
       ""
-    if (parsed.success) {
-      ingestV2SocketNotification(
+    const completion =
+      dataString(data, "kind", "type", "notificationType") ===
+      "workflow_run_finished"
+    const href = dataString(data, "href").trim()
+    const link =
+      completion && href && resolveNativeNotificationHref(href, window.location)
+    // Encrypted pushes omit href. Older pushes can point to Main. Use the
+    // authenticated read response, never open the stale thread in the meantime.
+    const resolveRun =
+      completion && !(link && workflowRunFromHref(new URL(link.url)))
+    if (parsed.success && !resolveRun) {
+      ingestSocketNotification(
         {
           type: "notification",
           data: parsed.data,
@@ -246,32 +371,77 @@ export function useNotificationTapRouter() {
     }
     if (notificationID) {
       suppressForegroundNotification(notificationID)
-      markV2NotificationSeen(`srv:${notificationID}`)
+      markNotificationSeen(`srv:${notificationID}`)
       // A tap made offline still refreshes the inbox; the next sync marks it.
-      void markNotificationRead(notificationID)
+      const read = markNotificationRead(notificationID)
         .catch(() => undefined)
         .finally(() => refreshNotificationInbox())
+      if (resolveRun) {
+        const uid = auth.user()?.uid
+        void read.then((result) => {
+          if (latestTap !== tapNumber || auth.user()?.uid !== uid) return
+          const row = InboxRowSchema.safeParse(result)
+          const href =
+            row.success &&
+            row.data.id === notificationID &&
+            workflowCompletionHref(row.data)
+          if (href) openNotificationFromData({ href })
+          else toggleNotificationsPopover(true)
+        })
+        return
+      }
     }
+    if (resolveRun) return toggleNotificationsPopover(true)
     openNotificationFromData(tap.data, parsed.success ? parsed.data : undefined)
   }
 
-  createEffect(() => {
-    const target = pendingFileSuggestionTarget()
-    if (!target || !auth.user()?.uid || accessibleGraphs.isPending) return
-    routeToFileSuggestions(target)
-  })
-
-  createEffect(() => {
-    const target = pendingJobTarget()
-    if (
-      !target ||
-      !auth.user()?.uid ||
-      (target.kgID && !accessibleGraphs.isSuccess)
-    ) {
-      return
+  createEffect(
+    () => ({
+      target: pendingFileSuggestionTarget(),
+      uid: auth.user()?.uid,
+      pending: accessibleGraphs.isPending,
+      graphs: accessibleGraphs.isSuccess
+        ? queryData(accessibleGraphs)
+        : undefined,
+    }),
+    ({ target, uid, pending }) => {
+      if (!target || !uid || pending) return
+      routeToFileSuggestions(target)
     }
-    routeToJob(target)
-  })
+  )
+
+  createEffect(
+    () => ({
+      target: pendingJobTarget(),
+      uid: auth.user()?.uid,
+      success: accessibleGraphs.isSuccess,
+      graphs: accessibleGraphs.isSuccess
+        ? queryData(accessibleGraphs)
+        : undefined,
+    }),
+    ({ target, uid, success }) => {
+      if (!target || !uid || (target.kgID && !success)) {
+        return
+      }
+      routeToJob(target)
+    }
+  )
+
+  createEffect(
+    () => ({
+      target: pendingThreadTarget(),
+      uid: auth.user()?.uid,
+      pending: accessibleGraphs.isPending,
+      graphs: accessibleGraphs.isSuccess
+        ? queryData(accessibleGraphs)
+        : undefined,
+    }),
+    ({ target, uid, pending }) => {
+      if (!target || !uid) return
+      if (pending && notificationGraphId(target.graphId, uid)) return
+      routeToThread(target)
+    }
+  )
 
   return {
     jobTargetFromData,

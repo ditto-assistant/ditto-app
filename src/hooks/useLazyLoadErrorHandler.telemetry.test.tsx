@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -12,6 +13,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/analytics", () => ({ track: mocks.track }))
 vi.mock("@/lib/updateService", () => ({
   handleLazyLoadError: mocks.handleLazyLoadError,
+  isOutdatedChunkError: () => false,
+  recoverFromBrokenBuild: vi.fn(() => true),
+  applyUpdate: vi.fn(),
 }))
 vi.mock("@/lib/queryClient", () => ({
   attemptPersistedCacheRecovery: mocks.attemptPersistedCacheRecovery,
@@ -20,11 +24,11 @@ vi.mock("@/lib/queryClient", () => ({
 /**
  * Throws once, then renders.
  *
- * This boundary's fallback re-renders `props.children` on purpose — it reports
- * the error through context so consumers can show their own UI — so a probe
- * that throws unconditionally just re-throws forever and escapes. A one-shot
- * throw is also the honest model of what actually reaches here: a lazy chunk
- * import that failed once.
+ * The fallback used to re-render `props.children`, so a probe that threw
+ * unconditionally re-threw and escaped the app's outermost boundary — which is
+ * exactly what a failed lazy() chunk does, and what left the app blank
+ * (DITTO-2475). The fallback now renders on its own; see
+ * useLazyLoadErrorHandler.rendered.test.tsx for the unconditional case.
  */
 let thrown = false
 const Boom = () => {
@@ -77,11 +81,19 @@ describe("app-root error boundary telemetry", () => {
     renderRoot()
 
     await waitFor(() =>
-      expect(events().some((e) => e.error === "app root exploded")).toBe(true)
+      expect(events().some((e) => e.component === "AppRoot")).toBe(true)
     )
-    const caught = events().find((e) => e.error === "app root exploded")!
-    expect(caught.component).toBe("AppRoot")
-    expect(caught.outdated).toBe(false)
+    const caught = events().find((e) => "error_type" in e)!
+    flush()
+    // Class only: the message and stack stay out of analytics (DITTO-2772).
+    expect(caught).toEqual({
+      component: "AppRoot",
+      error_type: "Error",
+      outdated: false,
+    })
+    expect(JSON.stringify(mocks.track.mock.calls)).not.toContain(
+      "app root exploded"
+    )
   })
 
   it("reports the self-reload, which the user only sees as a flash", async () => {
@@ -92,6 +104,7 @@ describe("app-root error boundary telemetry", () => {
     await waitFor(() =>
       expect(mocks.attemptPersistedCacheRecovery).toHaveBeenCalled()
     )
+    flush()
     expect(events()).toContainEqual({
       component: "AppRoot",
       action: "cache_recovery_reload",
@@ -104,12 +117,12 @@ describe("app-root error boundary telemetry", () => {
     renderRoot()
 
     await waitFor(() =>
-      expect(events().some((e) => e.error === "app root exploded")).toBe(true)
+      expect(events().some((e) => "error_type" in e)).toBe(true)
     )
-    expect(
-      events().find((e) => e.error === "app root exploded")!.outdated
-    ).toBe(true)
+    flush()
+    expect(events().find((e) => "error_type" in e)!.outdated).toBe(true)
     // An outdated chunk has its own reload path, so recovery must not also fire.
+    flush()
     expect(mocks.attemptPersistedCacheRecovery).not.toHaveBeenCalled()
   })
 })

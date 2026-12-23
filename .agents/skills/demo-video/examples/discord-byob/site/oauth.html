@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Discord | Authorize access to your account</title>
+<link rel="stylesheet" href="common.css">
+<script src="clyde.js"></script>
+<style>
+  body {
+    background:
+      radial-gradient(1200px 700px at 15% 110%, #3c45a5 0%, transparent 60%),
+      radial-gradient(900px 600px at 95% -10%, #5865f2 0%, transparent 55%),
+      linear-gradient(160deg, #23272a 0%, #2c2f6b 55%, #404eed 100%);
+    display: grid; place-items: center; height: 100vh;
+  }
+  .stars { position: fixed; inset: 0; background-image: radial-gradient(#fff 1px, transparent 1.4px); background-size: 120px 120px; opacity: .08; }
+  .logo { position: fixed; top: 34px; left: 44px; display:flex; align-items:center; gap:10px; color:#fff; font-weight:800; font-size: 22px; letter-spacing: .02em }
+  .card { position: relative; width: 480px; background: #313338; border-radius: 12px; box-shadow: 0 16px 64px rgba(0,0,0,.45); overflow: hidden; }
+  .cb { padding: 28px 28px 20px; }
+  .pair { display:flex; align-items:center; justify-content:center; gap: 12px; margin-bottom: 18px; }
+  .dots { display:flex; gap: 5px } .dots i { width: 5px; height: 5px; border-radius: 50%; background: #4e5058; display:block }
+  .ext { text-align:center; color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: .02em; }
+  .appname { text-align:center; color: #fff; font-size: 24px; font-weight: 700; margin: 4px 0 2px; display:flex; align-items:center; justify-content:center; gap: 8px }
+  .appbadge { background: var(--blurple); color:#fff; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 4px; display:inline-flex; align-items:center; gap: 3px }
+  .sub { text-align:center; color: #b5bac1; font-size: 15px; margin-bottom: 18px; }
+  .signed { display:flex; align-items:center; gap: 10px; color:#b5bac1; font-size: 14px; border-top: 1px solid #3f4147; border-bottom: 1px solid #3f4147; padding: 14px 0; margin-bottom: 18px }
+  .signed b { color:#fff } .signed a { color: var(--link); margin-left: auto; font-size: 13px }
+  .lbl { font-size: 12px; font-weight: 700; color: #b5bac1; letter-spacing: .04em; margin-bottom: 8px; text-transform: uppercase }
+  .select { height: 44px; background: #1e1f22; border-radius: 8px; display:flex; align-items:center; gap: 10px; padding: 0 12px; color: #dbdee1; font-size: 15px; position: relative; }
+  .select .chev { margin-left: auto; color: var(--muted) }
+  .menu { position: absolute; left: 0; right: 0; top: 48px; background: #2b2d31; border: 1px solid #1e1f22; border-radius: 8px; overflow: hidden; z-index: 5; box-shadow: 0 8px 24px rgba(0,0,0,.4) }
+  .opt { display:flex; align-items:center; gap: 10px; padding: 10px 12px; font-size: 15px; color:#dbdee1 }
+  .opt:hover, .opt.hl { background: #404249; color:#fff }
+  .gicon { width: 28px; height: 28px; border-radius: 50%; display:grid; place-items:center; font-size: 11px; font-weight: 700; color:#fff }
+  .note { color: var(--muted); font-size: 12px; margin-top: 8px; line-height: 1.4 }
+  .foot { background: #2b2d31; padding: 16px 28px; display:flex; justify-content: space-between; align-items:center; }
+  .perm { display:flex; align-items:center; gap: 12px; padding: 10px 0; color: #dbdee1; font-size: 15px; border-bottom: 1px solid #3f4147 }
+  .perm:last-child { border-bottom: 0 }
+  .ok { width: 22px; height: 22px; border-radius: 50%; background: var(--green-b); display:grid; place-items:center; flex-shrink: 0 }
+  .fine { color: var(--muted); font-size: 12px; line-height: 1.5; margin-top: 14px; display:flex; flex-direction: column; gap: 6px }
+  .done { text-align:center; padding: 40px 28px 36px }
+  .bigok { width: 84px; height: 84px; margin: 0 auto 18px; border-radius: 50%; background: rgba(35,165,90,.18); display:grid; place-items:center; animation: pop .35s cubic-bezier(.2,.9,.3,1.4) }
+  @keyframes pop { from { transform: scale(.4); opacity: 0 } to { transform: none; opacity: 1 } }
+</style>
+</head>
+<body>
+<div class="stars"></div>
+<div class="logo" id="logo"></div>
+<div class="card" id="card">
+  <!-- step 1 -->
+  <div id="s1">
+    <div class="cb">
+      <div class="pair"><img src="bot.svg" width="80" height="80" style="border-radius:50%"><div class="dots"><i></i><i></i><i></i></div><span id="meAv"></span></div>
+      <div class="ext">EXTERNAL APPLICATION</div>
+      <div class="appname">Northstar Helper <span class="appbadge">APP</span></div>
+      <div class="sub">wants to access your Discord account</div>
+      <div class="signed"><span id="meAv2"></span><span>Signed in as <b>maya.rivera</b></span><a>Not you?</a></div>
+      <div class="lbl">Add to server:</div>
+      <div class="select" id="sel"><span id="selText" style="color:var(--muted)">Select a server</span><span class="chev">⌄</span>
+        <div class="menu hidden" id="menu">
+          <div class="opt" data-g="nb"><span class="gicon" style="background:#c2410c">NB</span>Northstar Builders</div>
+          <div class="opt"><span class="gicon" style="background:#0f766e">DC</span>Design Crit Club</div>
+          <div class="opt"><span class="gicon" style="background:#7c3aed">WK</span>Weekend Kickabout</div>
+        </div>
+      </div>
+      <div class="note">This requires you to have <b style="color:#dbdee1">Manage Server</b> permission in this server.</div>
+    </div>
+    <div class="foot"><button class="btn link">Cancel</button><button class="btn" id="cont" style="opacity:.5">Continue</button></div>
+  </div>
+  <!-- step 2 -->
+  <div id="s2" class="hidden">
+    <div class="cb">
+      <div class="pair"><img src="bot.svg" width="80" height="80" style="border-radius:50%"><div class="dots"><i></i><i></i><i></i></div><span class="gicon" style="background:#c2410c;width:80px;height:80px;font-size:26px">NB</span></div>
+      <div class="appname">Northstar Helper <span class="appbadge">APP</span></div>
+      <div class="sub" style="margin-bottom:12px">will be added to <b style="color:#fff">Northstar Builders</b></div>
+      <div class="lbl" style="margin-top:6px">This will allow the developer of Northstar Helper to:</div>
+      <div id="perms"></div>
+      <div class="fine"><span>🔒 The developer of Northstar Helper's privacy policy and terms of service apply to this application.</span><span>🕑 Active since Dec 3, 2026</span><span>🌐 Used in 1 server</span></div>
+    </div>
+    <div class="foot"><button class="btn link" id="back">Back</button><button class="btn" id="authorize">Authorize</button></div>
+  </div>
+  <!-- done -->
+  <div id="s3" class="hidden">
+    <div class="done">
+      <div class="bigok"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#23a55a" stroke-width="3"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+      <div class="appname" style="margin-bottom:8px">Authorized</div>
+      <div class="sub" style="margin:0">Northstar Helper has been added to <b style="color:#fff">Northstar Builders</b>.</div>
+      <div class="sub" style="margin-top:6px;font-size:13px;color:var(--muted)">You may now close this window or tab.</div>
+    </div>
+  </div>
+</div>
+<script>
+  const q = (s) => document.querySelector(s)
+  q("#logo").innerHTML = clydeSvg("#fff", 34) + "<span>Discord</span>"
+  q("#meAv").innerHTML = defaultAvatar("#e8a23a", 80)
+  q("#meAv2").innerHTML = defaultAvatar("#e8a23a", 28)
+  const perms = ["View Channels", "Send Messages", "Send Messages in Threads", "Embed Links", "Attach Files", "Read Message History", "Use External Emojis", "Create commands"]
+  q("#perms").innerHTML = perms.map((p) => `<div class="perm"><span class="ok"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="4"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>${p}</div>`).join("")
+  q("#sel").onclick = (e) => { if (!e.target.closest(".opt")) q("#menu").classList.toggle("hidden") }
+  q('[data-g="nb"]').onclick = () => {
+    q("#menu").classList.add("hidden")
+    q("#selText").innerHTML = '<span style="display:flex;align-items:center;gap:10px;color:#fff"><span class="gicon" style="background:#c2410c">NB</span>Northstar Builders</span>'
+    q("#cont").style.opacity = 1
+    picked = true
+  }
+  let picked = false
+  q("#cont").onclick = () => { if (!picked) return; q("#s1").classList.add("hidden"); q("#s2").classList.remove("hidden") }
+  q("#back").onclick = () => { q("#s2").classList.add("hidden"); q("#s1").classList.remove("hidden") }
+  q("#authorize").onclick = () => { q("#s2").classList.add("hidden"); q("#s3").classList.remove("hidden") }
+</script>
+</body>
+</html>

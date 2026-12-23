@@ -2,9 +2,9 @@ import { For, Show } from "solid-js"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
-  V2SettingsEmpty,
-  V2SettingsGroup,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsEmpty,
+  SettingsGroup,
+} from "@/components/shell/SettingsPrimitives"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useRevokeGrant, useSecretGrants } from "@/hooks/useSecrets"
 import { msg, T, useT } from "@/i18n"
@@ -49,7 +49,7 @@ export default function GrantsSection() {
   }
 
   return (
-    <V2SettingsGroup
+    <SettingsGroup
       title={<T>Active unlocks</T>}
       description={
         <T>
@@ -67,7 +67,7 @@ export default function GrantsSection() {
       <Show
         when={grants().length > 0}
         fallback={
-          <V2SettingsEmpty
+          <SettingsEmpty
             title={<T>Nothing is unlocked</T>}
             description={
               <T>
@@ -78,20 +78,24 @@ export default function GrantsSection() {
           />
         }
       >
-        <ul class="v2-settings-composed-body">
+        <ul class="settings-composed-body">
           <For each={grants()}>
             {(grant) => (
-              <li class="v2-settings-row">
-                <span class="v2-settings-row-copy min-w-0">
-                  <span class="v2-settings-row-title flex flex-wrap items-center gap-2">
+              <li class="settings-row">
+                <span class="settings-row-copy min-w-0">
+                  <span class="settings-row-title flex flex-wrap items-center gap-2">
                     {sessionKindLabel(grant.sessionKind)}
+                    <Show when={grant.sessionKind === "browser_site"}>
+                      {" · "}
+                      <bdi>{grant.sessionId.split("|")[0]}</bdi>
+                    </Show>
                     <Show when={grant.sealed}>
                       <Badge variant="secondary">
                         <T>Ends if Ditto restarts</T>
                       </Badge>
                     </Show>
                   </span>
-                  <span class="v2-settings-row-description">
+                  <span class="settings-row-description">
                     {t(msg("Covers {{names}}"), {
                       names: grant.names.join(", "),
                     })}
@@ -101,7 +105,7 @@ export default function GrantsSection() {
                     })}
                   </span>
                 </span>
-                <span class="v2-settings-row-action">
+                <span class="settings-row-action">
                   <Button
                     variant="ghost"
                     size="sm"
@@ -121,6 +125,6 @@ export default function GrantsSection() {
           </For>
         </ul>
       </Show>
-    </V2SettingsGroup>
+    </SettingsGroup>
   )
 }

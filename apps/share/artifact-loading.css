@@ -1,0 +1,151 @@
+/* Scoped shared-content loader. Theme roles and font bytes are vendored from
+   brand-kit a7674893a7b5 (v2026.09.10 + 18); geometry and loading motion match
+   ditto-app DittoSweepGlyph/brand.css at 93ad3eb15444. No completion flourish:
+   content is shown as soon as the frame load has crossed a paint boundary. */
+@font-face {
+  font-family: "Ditto Display 3.1";
+  src: url("/assets/brand/DittoDisplay31-Regular.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Ditto Display 3.1";
+  src: url("/assets/brand/DittoDisplay31-Medium.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Ditto Display 3.1";
+  src: url("/assets/brand/DittoDisplay31-Bold.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+}
+
+.artifact-stage {
+  position: relative;
+  display: flex;
+  flex: 1 1 0%;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+}
+.artifact-frame-container {
+  display: flex;
+  flex: 1 1 0%;
+  min-height: 0;
+  min-width: 0;
+}
+.artifact-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  padding: 1.5rem;
+  background: var(--ditto-canvas);
+  color: var(--ditto-ink);
+  font-family:
+    "Ditto Display 3.1", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-synthesis: none;
+  text-align: center;
+}
+.artifact-stage:is(
+    [data-artifact-state="loading"],
+    [data-artifact-state="slow"]
+  )
+  .artifact-loading {
+  display: flex;
+}
+.artifact-loading-sweep {
+  display: block;
+  flex-shrink: 0;
+}
+.artifact-loading-orbit {
+  fill: none;
+  stroke: var(--ditto-ink);
+  stroke-width: 13;
+  stroke-dasharray: 50 100;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation:
+    artifact-orbit-sweep 0.8s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate,
+    artifact-orbit-turn 1.6s linear infinite;
+}
+@keyframes artifact-orbit-sweep {
+  from {
+    stroke-dasharray: 8 100;
+  }
+  to {
+    stroke-dasharray: 62 100;
+  }
+}
+@keyframes artifact-orbit-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.artifact-loading-caption {
+  margin: 0;
+  color: var(--ditto-muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.5;
+  animation: artifact-caption-in 0.4s ease-out 2.6s both;
+}
+@keyframes artifact-caption-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.artifact-loading-recovery {
+  display: none;
+  justify-items: center;
+  gap: 0.75rem;
+  color: var(--ditto-muted);
+  font-size: 1rem;
+  font-weight: 400;
+  line-height: 1.5;
+}
+.artifact-loading-recovery p {
+  margin: 0;
+}
+.artifact-stage[data-artifact-state="slow"] .artifact-loading-recovery {
+  display: grid;
+}
+.artifact-loading-reload {
+  min-height: 2.75rem;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--ditto-rule);
+  border-radius: 0.5rem;
+  background: var(--ditto-action);
+  color: var(--ditto-action-ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.artifact-loading-reload:hover {
+  background: color-mix(in oklch, var(--ditto-action) 90%, var(--ditto-canvas));
+}
+.artifact-loading-reload:focus-visible {
+  outline: 2px solid var(--ditto-ink);
+  outline-offset: 3px;
+}
+.artifact-loading ::selection {
+  background: var(--ditto-selection);
+  color: var(--ditto-ink);
+}
+@media (prefers-reduced-motion: reduce) {
+  .artifact-loading-orbit,
+  .artifact-loading-caption {
+    animation: none;
+  }
+}

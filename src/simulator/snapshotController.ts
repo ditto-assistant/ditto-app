@@ -1,3 +1,4 @@
+import type { Owner } from "solid-js"
 import { installSimulatorFeedbackReview } from "./feedbackReview"
 import { requestArtifactViewer } from "@/hooks/useArtifactViewer"
 import {
@@ -9,10 +10,9 @@ import {
   requestNewChat,
   requestSettings,
   setMemoriesTab,
-  setSettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import type { useThreads } from "@/hooks/useThreads"
-import { toggleV2NotificationsPopover } from "@/components/v2/v2Notifications"
+import { toggleNotificationsPopover } from "@/components/notifications/notificationList"
 import { getUpdateState, UPDATE_READY } from "@/lib/updateService"
 
 function markSnapshotReady() {
@@ -27,11 +27,18 @@ type ThreadsContext = ReturnType<typeof useThreads>
 
 const defaultFilesSnapshotArtifactId = "sim-artifact-markdown"
 
-export function installSimulatorSnapshotController(threads: ThreadsContext) {
+export function installSimulatorSnapshotController(
+  threads: ThreadsContext,
+  // The component owner that review views render under. Solid 2 forbids
+  // creating a root inside an onSettled owner, which is where this installs.
+  owner?: Owner | null
+) {
   if (typeof window === "undefined") return
 
   const params = new URL(window.location.href).searchParams
-  installSimulatorFeedbackReview(params.get("feedback"))
+  // Passed through as given: undefined (omitted) lets the review harness use
+  // getOwner(), and an explicit null is kept as "no owner".
+  installSimulatorFeedbackReview(params.get("feedback"), owner)
   const snapshot = params.get("snapshot")
   if (!snapshot) return
 
@@ -47,7 +54,7 @@ export function installSimulatorSnapshotController(threads: ThreadsContext) {
             detail: { ...state, status: "update-ready", needsRefresh: true },
           })
         )
-        toggleV2NotificationsPopover(true)
+        toggleNotificationsPopover(true)
       }, 300)
     }
 
@@ -86,8 +93,7 @@ export function installSimulatorSnapshotController(threads: ThreadsContext) {
       const tab = normalizeSettingsSurfaceTab(
         snapshot.slice("settings:".length)
       )
-      if (tab) setSettingsSurfaceTab(tab)
-      requestSettings()
+      requestSettings(tab ?? undefined)
       window.setTimeout(markSnapshotReady, 800)
       return
     }

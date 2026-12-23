@@ -2,9 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { z } from "zod"
 import type { User } from "firebase/auth"
 import {
+  classifyRedirectOrigin,
   consentAPIURL,
+  ConsentContextSchema,
+  ConsentProfileSchema,
   createOAuthAuthorize,
   denyOAuthAuthorize,
+  getConsentContext,
   getConsentProfile,
   isNavigableOAuthRedirect,
   OAuthAuthorizeResponseSchema,
@@ -49,6 +53,31 @@ function makeOAuthAuthorizeRequest() {
 // ============================================================================
 // Schema Tests: OAuthAuthorizeResponseSchema
 // ============================================================================
+
+describe("ConsentContextSchema", () => {
+  it("preserves consent policy when a future connector is present", () => {
+    const denied = ConsentContextSchema.parse({
+      allowed: false,
+      connectorChoices: [
+        { provider: "future", choice: "one", label: "Future" },
+      ],
+    })
+    expect(denied.allowed).toBe(false)
+  })
+  it("keeps whether the client can link accounts, absent on older backends", () => {
+    expect(
+      ConsentContextSchema.parse({ isApp: false, canLinkAccounts: false })
+        .canLinkAccounts
+    ).toBe(false)
+    expect(
+      ConsentContextSchema.parse({ isApp: false, canLinkAccounts: true })
+        .canLinkAccounts
+    ).toBe(true)
+    expect(
+      ConsentContextSchema.parse({ isApp: false }).canLinkAccounts
+    ).toBeUndefined()
+  })
+})
 
 describe("OAuthAuthorizeResponseSchema", () => {
   it("parses a valid response with redirect_url", () => {
@@ -184,6 +213,16 @@ describe("API functions", () => {
   // createOAuthAuthorize
   // --------------------------------------------------------------------------
 
+  it("encodes both connector request parameters for consent context", async () => {
+    mockFetchDittoAPI.mockResolvedValueOnce({ ok: { isApp: true } })
+    await getConsentContext("sample app", undefined, {
+      required_connectors: "google_analytics",
+      optional_connectors: "google_search_console",
+    })
+    expect(mockFetchDittoAPI.mock.calls.at(-1)?.[0]).toContain(
+      "client_id=sample%20app&required_connectors=google_analytics&optional_connectors=google_search_console"
+    )
+  })
   describe("createOAuthAuthorize", () => {
     it("pins authorization to the account displayed when consent is submitted", async () => {
       const shownUser = { uid: "shown-account" } as User
@@ -638,6 +677,21 @@ describe("OAuth grant spending details", () => {
       spendPeriod: "daily",
     })
   })
+  it("reads a connection with no expiry as lasting until revoked (DITTO-2489)", () => {
+    const grant = OAuthGrantSchema.parse({
+      id: "forever",
+      createdAt: "2026-11-07T00:00:00Z",
+      authorizationExpiresAt: null,
+    })
+    expect(grant.authorizationExpiresAt).toBeNull()
+    expect(
+      OAuthGrantSchema.parse({
+        id: "dated",
+        createdAt: "2026-11-07T00:00:00Z",
+        authorizationExpiresAt: "2026-11-14T00:00:00Z",
+      }).authorizationExpiresAt
+    ).toEqual(new Date("2026-11-14T00:00:00Z"))
+  })
   it("does not invent a cap or usage for legacy grants", () => {
     const grant = OAuthGrantSchema.parse({
       id: "legacy",
@@ -670,5 +724,52 @@ describe("consent backend consistency", () => {
     }
     await createOAuthAuthorize(req)
     expect(mockFetchDittoAPI.mock.calls[0][2].body).toEqual(req)
+  })
+})
+
+describe("classifyRedirectOrigin and ConsentProfileSchema", () => {
+  it("classifies https web redirects as non-device callbacks", () => {
+    expect(
+      classifyRedirectOrigin("https://omnisynth.app/oauth/callback?foo=1")
+    ).toEqual({
+      origin: "https://omnisynth.app",
+      isDeviceCallback: false,
+    })
+  })
+
+  it("classifies loopback and custom native schemes as device callbacks", () => {
+    expect(classifyRedirectOrigin("http://127.0.0.1:53122/callback")).toEqual({
+      origin: "http://127.0.0.1:53122",
+      isDeviceCallback: true,
+    })
+    expect(classifyRedirectOrigin("http://127.0.0.5:3000/callback")).toEqual({
+      origin: "http://127.0.0.5:3000",
+      isDeviceCallback: true,
+    })
+    expect(classifyRedirectOrigin("http://localhost:8080/cb")).toEqual({
+      origin: "http://localhost:8080",
+      isDeviceCallback: true,
+    })
+    expect(classifyRedirectOrigin("omnisynth://oauth/callback")).toEqual({
+      origin: "omnisynth://oauth/callback",
+      isDeviceCallback: true,
+    })
+    expect(
+      classifyRedirectOrigin("com.example.app:/oauth2redirect/provider")
+    ).toEqual({
+      origin: "com.example.app:/oauth2redirect/provider",
+      isDeviceCallback: true,
+    })
+  })
+
+  it("parses verified and appTrustTier on ConsentProfileSchema", () => {
+    const parsed = ConsentProfileSchema.parse({
+      appID: "omnisynth-abc123",
+      name: "OmniSynth",
+      appTrustTier: "approved",
+      verified: true,
+    })
+    expect(parsed.verified).toBe(true)
+    expect(parsed.appTrustTier).toBe("approved")
   })
 })

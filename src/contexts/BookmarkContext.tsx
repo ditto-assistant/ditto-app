@@ -1,4 +1,4 @@
-import { createContext, createEffect, type JSX, useContext } from "solid-js"
+import { createContext, createEffect, useContext } from "solid-js"
 import { toast } from "@/lib/toast"
 import { fetchSingleMemory } from "@/api/getSingleMemory"
 import {
@@ -12,6 +12,8 @@ import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
+import type { JSX } from "@solidjs/web"
 
 interface BookmarkContextType {
   /** Check if a conversation pair is bookmarked (reactive, guarded by isLoading) */
@@ -20,7 +22,7 @@ interface BookmarkContextType {
   toggleBookmark: (pairId: string) => Promise<void>
 }
 
-const BookmarkContext = createContext<BookmarkContextType>()
+const BookmarkContext = createContext<BookmarkContextType | null>(null)
 
 /**
  * Provides a single shared bookmark query + mutations for the entire app.
@@ -34,7 +36,8 @@ export function BookmarkProvider(props: { children: JSX.Element }) {
   const artifactsQuery = useAgentArtifactsInfinite(
     agentId,
     () => ({ artifactType: "bookmark" }),
-    () => 100
+    () => 100,
+    { enabled: () => !isOptimisticAgentId(agentId()) }
   )
   const createArtifact = useCreateAgentArtifact()
   const deleteArtifact = useDeleteAgentArtifact()
@@ -62,10 +65,15 @@ export function BookmarkProvider(props: { children: JSX.Element }) {
         artifact.artifactType === "bookmark" || artifact.fileType === "bookmark"
     )
 
-  createEffect(() => {
-    if (!artifactsQuery.hasNextPage || artifactsQuery.isFetchingNextPage) return
-    void artifactsQuery.fetchNextPage()
-  })
+  createEffect(
+    () =>
+      !artifactsQuery.isPending &&
+      artifactsQuery.hasNextPage &&
+      !artifactsQuery.isFetchingNextPage,
+    (fetchNext) => {
+      if (fetchNext) void artifactsQuery.fetchNextPage()
+    }
+  )
 
   const bookmarkConversationId = (artifact: {
     metadata?: Record<string, unknown>
@@ -115,27 +123,21 @@ export function BookmarkProvider(props: { children: JSX.Element }) {
         const userMessage = extractText(pair.input)
         const assistantMessage = extractText(pair.output)
 
-        createArtifact.mutate(
-          {
-            agentId: agentId(),
-            artifactType: "bookmark",
-            conversationId: pairId,
-            userMessage,
-            assistantMessage,
-            title: userMessage || assistantMessage || "Saved conversation",
-            metadata: { source: "ditto-app" },
+        await createArtifact.mutate({
+          agentId: agentId(),
+          artifactType: "bookmark",
+          conversationId: pairId,
+          userMessage,
+          assistantMessage,
+          title: userMessage || assistantMessage || "Saved conversation",
+          metadata: { source: "ditto-app" },
+        })
+        toast.success(t(msg("Saved to artifacts")), {
+          action: {
+            label: t(msg("View Library")),
+            onClick: openBookmarksLibrary,
           },
-          {
-            onSuccess: () => {
-              toast.success(t(msg("Saved to artifacts")), {
-                action: {
-                  label: t(msg("View Library")),
-                  onClick: openBookmarksLibrary,
-                },
-              })
-            },
-          }
-        )
+        })
       } catch (error) {
         console.error("Failed to bookmark:", error)
         toast.error(t(msg("Failed to bookmark conversation")))
@@ -144,9 +146,9 @@ export function BookmarkProvider(props: { children: JSX.Element }) {
   }
 
   return (
-    <BookmarkContext.Provider value={{ isBookmarked, toggleBookmark }}>
+    <BookmarkContext value={{ isBookmarked, toggleBookmark }}>
       {props.children}
-    </BookmarkContext.Provider>
+    </BookmarkContext>
   )
 }
 

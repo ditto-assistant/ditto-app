@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See what needs your attention",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Prioritize pending approvals in the sidebar",
+          "description": "When an agent is waiting for your approval, the sidebar now shows that status instead of the number of unread messages. You can spot decisions that need your attention and open the agent to review them."
+        }
+      ]
+    }
+  ]
+}

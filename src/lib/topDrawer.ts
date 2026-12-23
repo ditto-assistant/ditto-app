@@ -39,7 +39,7 @@ export function getTopDrawerPortalRoot(): HTMLElement {
   if (!root) {
     root = document.createElement("div")
     root.id = "v2-top-drawer-root"
-    root.className = "v2-portal-scope"
+    root.className = "portal-scope"
     root.setAttribute("data-modal-interactive-overlay-root", "true")
     document.body.appendChild(root)
   }
@@ -60,36 +60,64 @@ export function acquireTopDrawerDialog(): () => void {
 export function observeTopDrawerGeometry(): () => void {
   const root = getTopDrawerPortalRoot()
   // An existing portal can survive a hot reload. Remove paint tokens copied by
-  // the old observer; .v2-portal-scope already follows the selected live theme.
+  // the old observer; .portal-scope already follows the selected live theme.
   // Header-specific palettes (for example Vermilion's coral chrome) must not
   // become the notification/dialog surface palette.
   for (const property of Array.from(root.style)) {
-    if (property.startsWith("--v2-") || property.startsWith("--ditto-"))
+    if (property.startsWith("--app-") || property.startsWith("--ditto-"))
       root.style.removeProperty(property)
   }
   let header: HTMLElement | null = null
+  let composer: HTMLElement | null = null
   let frame = 0
   const measure = () => {
     frame = 0
-    const next = document.querySelector<HTMLElement>(".v2-shell-header")
+    const next = document.querySelector<HTMLElement>(".shell-header")
     if (header !== next) {
       if (header) resize.unobserve(header)
       header = next
       if (header) resize.observe(header)
     }
+    const nextComposer = document.querySelector<HTMLElement>(
+      ".composer-shell-root"
+    )
+    if (composer !== nextComposer) {
+      if (composer) resize.unobserve(composer)
+      composer = nextComposer
+      if (composer) resize.observe(composer)
+    }
     const rect = header?.getBoundingClientRect()
     const viewport = window.visualViewport
+    const viewportTop = viewport?.offsetTop ?? 0
+    const viewportBottom =
+      viewportTop + (viewport?.height ?? window.innerHeight)
     const left = rect ? rect.left : 12
-    const top = rect ? rect.bottom - 1 : (viewport?.offsetTop ?? 0) + 12
+    const top = rect ? rect.bottom - 1 : viewportTop + 12
     const width = rect?.width ?? window.innerWidth - 24
+    const composerRect = composer?.getBoundingClientRect()
+    const composerBottomDocked =
+      !!composerRect &&
+      composerRect.height > 0 &&
+      viewportBottom - composerRect.bottom < 160 &&
+      composerRect.bottom > viewportTop &&
+      composerRect.top < viewportBottom &&
+      composerRect.right > left &&
+      composerRect.left < left + width
+    const availableBottom = composerBottomDocked
+      ? Math.min(
+          viewportBottom - 16,
+          Math.max(composerRect.top, viewportTop) - 12
+        )
+      : viewportBottom - 16
     root.style.setProperty("--drawer-left", `${left}px`)
     root.style.setProperty("--drawer-top", `${top}px`)
     root.style.setProperty("--drawer-width", `${width}px`)
     // Keep a readable message column beside actions, even with a wide sidebar.
     root.dataset.layout = width >= 640 ? "wide" : "stacked"
+    const minAvailable = composerBottomDocked ? 0 : 120
     root.style.setProperty(
       "--drawer-available-height",
-      `${Math.max(120, (viewport?.height ?? window.innerHeight) - top - 16)}px`
+      `${Math.max(minAvailable, Math.round(availableBottom - top))}px`
     )
     root.dataset.attached = rect ? "true" : "false"
   }
@@ -97,7 +125,22 @@ export function observeTopDrawerGeometry(): () => void {
     if (!frame) frame = requestAnimationFrame(measure)
   }
   const resize = new ResizeObserver(schedule)
-  const observer = new MutationObserver(schedule)
+  // A transcript replacement can dirty layout for thousands of nodes.
+  // Do not synchronously measure it for an empty drawer. Portal insertion
+  // schedules a fresh measurement even if the shell changed while hidden.
+  const observer = new MutationObserver(() => {
+    if (
+      root.querySelector(
+        ':is(.top-drawer-peek, .top-drawer-backdrop, [role=dialog], [role=alertdialog]):not([inert], [hidden], [aria-hidden="true"])'
+      )
+    )
+      schedule()
+  })
+  observer.observe(root, {
+    childList: true,
+    subtree: true,
+    attributeFilter: ["inert", "hidden", "aria-hidden"],
+  })
   const app = document.getElementById("root")
   if (app) observer.observe(app, { childList: true, subtree: true })
   const theme = new MutationObserver(schedule)

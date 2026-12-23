@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep chat in sync when switching spaces",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Clear duplicate pending messages",
+          "description": "Chat now retires pending message rows when a conversation or space changes. This keeps the active conversation from showing duplicate or outdated messages."
+        }
+      ]
+    }
+  ]
+}

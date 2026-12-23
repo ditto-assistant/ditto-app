@@ -1,7 +1,8 @@
+import { Errored, flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { JSX } from "solid-js"
+
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
@@ -9,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   setEnabledMutateAsync: vi.fn(),
   byKeyData: undefined as unknown,
   byKeyPending: false,
+  byKeyError: false,
   formSpec: undefined as unknown,
   formIdempotencyKey: undefined as string | undefined,
   formOnCreated: undefined as ((automation: unknown) => void) | undefined,
@@ -21,18 +23,25 @@ vi.mock("@/hooks/useAuth", () => ({
 vi.mock("@/hooks/useAutomations", () => ({
   useCreateAutomation: () => ({
     isPending: false,
-    mutateAsync: mocks.createMutateAsync,
+    mutate: mocks.createMutateAsync,
   }),
   useSetAutomationEnabled: () => ({
     isPending: false,
-    mutateAsync: mocks.setEnabledMutateAsync,
+    mutate: mocks.setEnabledMutateAsync,
   }),
   useAutomationByKey: () => ({
     get data() {
+      if (mocks.byKeyError) throw new Error("by-key lookup failed")
       return mocks.byKeyData
     },
     get isPending() {
       return mocks.byKeyPending
+    },
+    get isError() {
+      return mocks.byKeyError
+    },
+    get isRefetchError() {
+      return false
     },
   }),
 }))
@@ -52,10 +61,9 @@ vi.mock("@/components/automations/AutomationForm", () => ({
   },
 }))
 
-import {
-  AutomationApprovalCard,
-  AutomationApprovalProposalSchema,
-} from "./AutomationApprovalCard"
+import { AutomationApprovalCard } from "./AutomationApprovalCard"
+import { AutomationApprovalProposalSchema } from "./automationApprovalCardProtocol"
+import type { JSX } from "@solidjs/web"
 
 const withQuery = (ui: () => JSX.Element) => {
   const queryClient = new QueryClient({
@@ -120,6 +128,7 @@ describe("AutomationApprovalCard self-heal", () => {
     mocks.setEnabledMutateAsync.mockReset()
     mocks.byKeyData = undefined
     mocks.byKeyPending = false
+    mocks.byKeyError = false
     mocks.formSpec = undefined
     mocks.formIdempotencyKey = undefined
     mocks.formOnCreated = undefined
@@ -173,6 +182,7 @@ describe("AutomationApprovalCard self-heal", () => {
       ))
     )
     fireEvent.click(screen.getByRole("button", { name: /^apply$/i }))
+    flush()
     await waitFor(() =>
       expect(mocks.createMutateAsync).toHaveBeenCalledTimes(1)
     )
@@ -180,9 +190,11 @@ describe("AutomationApprovalCard self-heal", () => {
       name: "Daily digest",
       idempotencyKey: "call-1",
     })
-    expect(
-      screen.getByRole("button", { name: /cancel workflow/i })
-    ).toBeTruthy()
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: /cancel workflow/i })
+      ).toBeTruthy()
+    )
   })
 
   it("passes the workspace binding (kgId) through on Apply and flags it", async () => {
@@ -198,6 +210,7 @@ describe("AutomationApprovalCard self-heal", () => {
     )
     expect(screen.getByText(/workspace-scoped/i)).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: /^apply$/i }))
+    flush()
     await waitFor(() =>
       expect(mocks.createMutateAsync).toHaveBeenCalledTimes(1)
     )
@@ -225,14 +238,16 @@ describe("AutomationApprovalCard self-heal", () => {
     expect(parsed.success && parsed.data.spec.concurrencyPolicy).toBeUndefined()
   })
 
-  it("keeps proposal identity and Main scope when Edit opens after reload", () => {
+  it("keeps proposal identity and Main scope when Edit opens after reload", async () => {
     render(
       withQuery(() => (
         <AutomationApprovalCard proposal={proposal} idempotencyKey="call-1" />
       ))
     )
     fireEvent.click(screen.getByRole("button", { name: /edit/i }))
-    expect(mocks.formSpec).toMatchObject({ kgId: "" })
+    flush()
+    // The editor loads when Edit is chosen (DITTO-2802).
+    await waitFor(() => expect(mocks.formSpec).toMatchObject({ kgId: "" }))
     expect(mocks.formIdempotencyKey).toBe("call-1")
   })
 
@@ -243,6 +258,9 @@ describe("AutomationApprovalCard self-heal", () => {
       ))
     )
     fireEvent.click(screen.getByRole("button", { name: /edit/i }))
+    flush()
+    // The editor loads when Edit is chosen (DITTO-2802).
+    await waitFor(() => expect(mocks.formOnCreated).toBeTypeOf("function"))
 
     mocks.formOnCreated?.(
       automation({
@@ -272,6 +290,7 @@ describe("AutomationApprovalCard self-heal", () => {
     )
 
     fireEvent.click(screen.getByRole("button", { name: /cancel workflow/i }))
+    flush()
     await waitFor(() =>
       expect(mocks.setEnabledMutateAsync).toHaveBeenCalledWith({
         id: "a1",
@@ -279,7 +298,22 @@ describe("AutomationApprovalCard self-heal", () => {
         idempotencyKey: "call-1",
       })
     )
-    expect(screen.getByText(/workflow cancelled/i)).toBeTruthy()
+    await waitFor(() =>
+      expect(screen.getByText(/workflow cancelled/i)).toBeTruthy()
+    )
     expect(screen.queryByRole("button", { name: /^apply$/i })).toBeNull()
+  })
+
+  it("does not crash the surrounding error boundary when the by-key lookup errors", () => {
+    mocks.byKeyError = true
+    render(
+      withQuery(() => (
+        <Errored fallback={() => <div>chat-crashed</div>}>
+          <AutomationApprovalCard proposal={proposal} idempotencyKey="call-1" />
+        </Errored>
+      ))
+    )
+    expect(screen.queryByText("chat-crashed")).toBeNull()
+    expect(screen.getByRole("button", { name: /^apply$/i })).toBeTruthy()
   })
 })

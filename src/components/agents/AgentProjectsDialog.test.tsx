@@ -66,9 +66,9 @@ describe("AgentProjectsDialog", () => {
     )
     expect(options[1]).toHaveAttribute("aria-checked", "false")
 
-    fireEvent.click(options[0])
-    fireEvent.click(options[1])
-    fireEvent.click(screen.getByTestId("agent-projects-save"))
+    await fireEvent.click(options[0])
+    await fireEvent.click(options[1])
+    await fireEvent.click(screen.getByTestId("agent-projects-save"))
     await waitFor(() =>
       expect(api.setAgentProjects).toHaveBeenCalledWith(
         "agent-1",

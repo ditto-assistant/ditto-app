@@ -15,29 +15,34 @@ import {
   createMemo,
   createSignal,
   For,
-  type JSX,
+  lazy,
+  Loading,
   Match,
-  on,
   onCleanup,
   Show,
   Switch,
+  useContext,
 } from "solid-js"
 import QRCode from "qrcode"
-import type {
-  Challenge,
-  Connection,
-  Connector,
-  ConnectorCredentials,
+import {
+  type Challenge,
+  type Connection,
+  type Connector,
+  type ConnectorAuthKind,
+  connectorAuthMethods,
+  type ConnectorCredentials,
 } from "@/api/connectors"
 import GroupMeAccountDialog from "@/components/apps/GroupMeAccountDialog"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { Button } from "@/components/ui/button"
+import { DrawerDialogContext } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { isLikelyE164, PhoneInput } from "@/components/ui/phone-input"
 import { Textarea } from "@/components/ui/textarea"
-import { formatTokens } from "@/components/onboarding/onboardingModel"
+import { formatDollarBalance } from "@/lib/billingFormat"
 import { msg, T, useT } from "@/i18n"
 import { connectorOAuthRedirectUri } from "@/lib/connectorOAuth"
+import type { DisconnectOptions } from "./useChatApps"
 import { DiscordBotPanel, SlackBotPanel } from "./AppsTabContent"
 import {
   SettingsAppDialog,
@@ -46,6 +51,7 @@ import {
   SettingsAppStatusPill,
 } from "./SettingsAppShell"
 import { formatRelative } from "./passport/formatters"
+import type { JSX } from "@solidjs/web"
 
 /** Which chat app hosts a Ditto bot you can talk to from inside it. */
 export type BotKind = "slack" | "discord"
@@ -83,6 +89,7 @@ export type ConnectStep =
   | { kind: "challenge"; challenge: Challenge }
   | { kind: "done" }
   | { kind: "error"; error?: Error }
+  | { kind: "oauth-opened" }
 
 /**
  * One app's settings: history sync on top, the in-app /ditto bot underneath.
@@ -121,7 +128,7 @@ export const ConnectionBonusOffer: Component<{ app: ChatApp }> = (props) => {
             msg(
               "Earn {{amount}} free credits when you connect {{name}} for the first time."
             ),
-            { amount: formatTokens(amount()), name: props.app.name }
+            { amount: formatDollarBalance(amount()), name: props.app.name }
           )}
         </span>
       </p>
@@ -158,13 +165,41 @@ export function connectorQRIntro(connector: QRConnector): string {
 
 export function devicePairingNeedsRestart(error?: Error): boolean {
   if (!error) return false
-  return /(?:session|qr code) expired|different backend instance/i.test(
+  return /(?:session|qr code|pairing) expired|different backend instance/i.test(
     error.message
+  )
+}
+
+const DITTO_DESKTOP_DOWNLOAD_URL = "https://heyditto.ai/downloads"
+
+function desktopGoogleMessagesBridge() {
+  if (typeof window === "undefined") return undefined
+  return window.dittoDesktop?.googleMessages
+}
+
+const TelegramPanel = lazy(() => import("./TelegramPanel"))
+function TelegramSection() {
+  const [expanded, setExpanded] = createSignal(false)
+  return (
+    <Show
+      when={expanded()}
+      fallback={
+        <Button variant="outline" onClick={() => setExpanded(true)}>
+          <T>Set up or manage bots</T>
+        </Button>
+      }
+    >
+      <Loading fallback={<T>Loading bots…</T>}>
+        <TelegramPanel />
+      </Loading>
+    </Show>
   )
 }
 
 export const ChatAppDialog: Component<{
   app: ChatApp | null
+  /** Open at one section of the app's bot panel ("own-bot" for Discord). */
+  section?: "own-bot"
   paidPlanRequired?: boolean
   billingChecking?: boolean
   billingError?: boolean
@@ -176,23 +211,40 @@ export const ChatAppDialog: Component<{
     creds: ConnectorCredentials,
     signal?: AbortSignal
   ) => Promise<ConnectStep>
-  onDisconnect: (conn: Connection) => void
+  onDisconnect: (conn: Connection, options: DisconnectOptions) => void
 }> = (props) => {
   const billingAvailable = () =>
     !props.paidPlanRequired && !props.billingChecking && !props.billingError
   const openConnectionID = createMemo(() => props.app?.connection?.id ?? null)
 
-  createEffect(
-    on(openConnectionID, (connectionID) => {
-      if (!connectionID) return
-      props.onRefresh()
-      const timer = window.setInterval(
-        props.onRefresh,
-        CONNECTION_DIAGNOSTICS_REFRESH_MS
+  createEffect(openConnectionID, (connectionID) => {
+    if (!connectionID) return
+    const refreshIfVisible = () => {
+      if (
+        typeof document !== "undefined" &&
+        document.visibilityState === "hidden"
       )
-      onCleanup(() => window.clearInterval(timer))
-    })
-  )
+        return
+      props.onRefresh()
+    }
+    props.onRefresh()
+    const timer = window.setInterval(
+      refreshIfVisible,
+      CONNECTION_DIAGNOSTICS_REFRESH_MS
+    )
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") props.onRefresh()
+    }
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibilityChange)
+    }
+    return () => {
+      window.clearInterval(timer)
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibilityChange)
+      }
+    }
+  })
 
   return (
     <>
@@ -244,8 +296,8 @@ export const ChatAppDialog: Component<{
             >
               <p role="status" class="p-3 text-sm">
                 <T>
-                  Chat connections require a paid plan. Compare plans in
-                  Settings › Usage to connect this app.
+                  This connection is unavailable for this account. Try your
+                  personal account or check with your workspace owner.
                 </T>
               </p>
             </Show>
@@ -281,12 +333,25 @@ export const ChatAppDialog: Component<{
 
             <Show when={app().id !== "groupme"}>
               <SettingsAppSection
-                title={<>/ditto in {app().name}</>}
+                title={
+                  app().id === "telegram" ? (
+                    <T>Your Telegram bots</T>
+                  ) : (
+                    <>/ditto in {app().name}</>
+                  )
+                }
                 description={
-                  <T>
-                    Talk to Ditto from inside the app. It answers from your
-                    memories, and only when you address it.
-                  </T>
+                  app().id === "telegram" ? (
+                    <T>
+                      Manage BotFather bots separately from your personal
+                      account.
+                    </T>
+                  ) : (
+                    <T>
+                      Talk to Ditto from inside the app. It answers from your
+                      memories, and only when you address it.
+                    </T>
+                  )
                 }
               >
                 <Show
@@ -329,6 +394,9 @@ export const ChatAppDialog: Component<{
                       </p>
                     }
                   >
+                    <Match when={app().id === "telegram"}>
+                      <TelegramSection />
+                    </Match>
                     <Match when={app().bot === "slack"}>
                       <SlackBotPanel
                         paidPlanRequired={props.paidPlanRequired}
@@ -339,6 +407,7 @@ export const ChatAppDialog: Component<{
                     </Match>
                     <Match when={app().bot === "discord"}>
                       <DiscordBotPanel
+                        ownBot={props.section === "own-bot"}
                         paidPlanRequired={props.paidPlanRequired}
                         billingChecking={
                           props.billingChecking || props.billingError
@@ -403,12 +472,11 @@ const ReconnectSlack: Component<{
         size="sm"
         variant="outline"
         disabled={pending()}
-        aria-busy={pending()}
+        aria-busy={pending() ? "true" : "false"}
         onClick={() => void reconnect()}
       >
         <RefreshCw
-          class="h-3.5 w-3.5"
-          classList={{ "animate-spin": pending() }}
+          class={pending() ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"}
           aria-hidden="true"
         />
         <T>Reconnect Slack</T>
@@ -422,6 +490,16 @@ const ReconnectSlack: Component<{
   )
 }
 
+/**
+ * Apps whose revoked session is reauthorized by running their own connect
+ * form again over the existing connection: a new login code for Telegram, a
+ * new linked-device QR for WhatsApp. The backend keeps the row and its history
+ * and swaps in the new credentials. Slack reauthorizes through its own OAuth
+ * button instead.
+ */
+const reauthorizesInPlace = (appId: string): boolean =>
+  appId === "telegram" || appId === "whatsapp" || appId === "googlemessages"
+
 /** The history half: connect once, then updates continue automatically. */
 const ConnectPanel: Component<{
   app: ChatApp
@@ -432,13 +510,20 @@ const ConnectPanel: Component<{
     creds: ConnectorCredentials,
     signal?: AbortSignal
   ) => Promise<ConnectStep>
-  onDisconnect: (conn: Connection) => void
+  onDisconnect: (conn: Connection, options: DisconnectOptions) => void
 }> = (props) => {
   const [reconnecting, setReconnecting] = createSignal(false)
   const t = useT()
-  createEffect(() => {
-    if (!props.app.connection?.needsReconnect) setReconnecting(false)
-  })
+  // The confirmation is raised by a hook that lives outside this drawer, so it
+  // cannot see the drawer itself. Say so here, or the question queues BEHIND
+  // the drawer and only appears once the drawer is closed.
+  const drawer = useContext(DrawerDialogContext)
+  createEffect(
+    () => props.app.connection?.needsReconnect,
+    (needsReconnect) => {
+      if (!needsReconnect) setReconnecting(false)
+    }
+  )
   return (
     <Switch
       fallback={
@@ -455,7 +540,7 @@ const ConnectPanel: Component<{
             <Show when={conn().needsReconnect || conn().lastError}>
               <p
                 class="flex items-start gap-1.5 text-xs"
-                style={{ color: "var(--v2-danger, var(--destructive))" }}
+                style={{ color: "var(--app-danger, var(--destructive))" }}
                 role="alert"
               >
                 <AlertTriangle
@@ -478,7 +563,7 @@ const ConnectPanel: Component<{
               </Show>
               <Show
                 when={
-                  props.app.id === "telegram" &&
+                  reauthorizesInPlace(props.app.id) &&
                   conn().needsReconnect &&
                   props.app.connector &&
                   props.canReconnect &&
@@ -491,14 +576,25 @@ const ConnectPanel: Component<{
                   onClick={() => setReconnecting(true)}
                 >
                   <RefreshCw class="h-3.5 w-3.5" aria-hidden="true" />
-                  <T>Reconnect Telegram</T>
+                  <Switch fallback={<T>Reconnect Telegram</T>}>
+                    <Match when={props.app.id === "whatsapp"}>
+                      <T>Reconnect WhatsApp</T>
+                    </Match>
+                    <Match when={props.app.id === "googlemessages"}>
+                      <T>Reconnect Google Messages</T>
+                    </Match>
+                  </Switch>
                 </Button>
               </Show>
               <Button
                 size="sm"
                 variant="ghost"
                 class="text-muted-foreground hover:text-destructive"
-                onClick={() => props.onDisconnect(conn())}
+                onClick={() =>
+                  props.onDisconnect(conn(), {
+                    drawerPriority: drawer?.active() ?? false,
+                  })
+                }
               >
                 <Trash2 class="h-3.5 w-3.5" aria-hidden="true" />
                 <T>Disconnect</T>
@@ -646,7 +742,7 @@ export const CONNECTION_DIAGNOSTICS_REFRESH_MS = 5_000
  * (phone), then follows any challenge rounds (e.g. Telegram's login code, then
  * 2FA password) until connected.
  */
-const ConnectForm: Component<{
+export const ConnectForm: Component<{
   connector: Connector
   onCancel: () => void
   onConnect: (
@@ -663,6 +759,11 @@ const ConnectForm: Component<{
   const [phone, setPhone] = createSignal("") // E.164 from PhoneInput
   const [cookies, setCookies] = createSignal("")
   const [qrDataUrl, setQrDataUrl] = createSignal("")
+  const [selectedMethod, setSelectedMethod] =
+    createSignal<ConnectorAuthKind | null>(null)
+  const [googleSignInStatus, setGoogleSignInStatus] = createSignal<
+    "idle" | "signing-in" | "timeout" | "failed" | "connect-failed"
+  >("idle")
 
   // Active interactive challenge (code / 2FA password) plus its answer.
   const [challenge, setChallenge] = createSignal<Challenge | null>(null)
@@ -674,6 +775,48 @@ const ConnectForm: Component<{
   let pollAbort: AbortController | undefined
   let pollGeneration = 0
   let qrGeneration = 0
+  let signInGeneration = 0
+
+  const hasDesktopGoogleSignIn = (): boolean =>
+    props.connector.id === "googlemessages" &&
+    typeof desktopGoogleMessagesBridge()?.signIn === "function"
+
+  const availableMethods = createMemo<ConnectorAuthKind[]>(() => {
+    const methods = connectorAuthMethods(props.connector)
+    if (hasDesktopGoogleSignIn()) {
+      // On Ditto Desktop, Google Account sign-in leads and legacy QR stays a
+      // secondary fallback.
+      return ["cookies", ...methods.filter((kind) => kind !== "cookies")]
+    }
+    return methods
+  })
+
+  const activeMethod = (): ConnectorAuthKind => {
+    const picked = selectedMethod()
+    if (picked && availableMethods().includes(picked)) return picked
+    return availableMethods()[0] ?? props.connector.authKind
+  }
+
+  const alternateMethods = createMemo<ConnectorAuthKind[]>(() =>
+    availableMethods().filter((kind) => kind !== activeMethod())
+  )
+
+  const usesDesktopGoogleSignIn = (): boolean =>
+    hasDesktopGoogleSignIn() && activeMethod() === "cookies"
+
+  const isWebGoogleAccountInfo = (): boolean =>
+    props.connector.id === "googlemessages" &&
+    !hasDesktopGoogleSignIn() &&
+    activeMethod() === "cookies" &&
+    props.connector.authKind !== "cookies"
+
+  const cancelDesktopGoogleSignIn = () => {
+    signInGeneration += 1
+    if (googleSignInStatus() === "signing-in") {
+      void desktopGoogleMessagesBridge()?.cancelSignIn()
+    }
+    setGoogleSignInStatus("idle")
+  }
 
   const deviceChallenge = (): Challenge | null => {
     const current = challenge()
@@ -767,28 +910,33 @@ const ConnectForm: Component<{
     }, 1800)
   }
 
-  createEffect(() => {
-    const current = deviceChallenge()
-    const payload = current?.kind === "qr" ? current.prompt : ""
-    const generation = ++qrGeneration
-    setQrDataUrl("")
-    setQrFailed(false)
-    if (!payload) return
-    void QRCode.toDataURL(payload, {
-      errorCorrectionLevel: "M",
-      margin: 2,
-      width: 240,
-    })
-      .then((url) => {
-        if (generation === qrGeneration) setQrDataUrl(url)
+  createEffect(
+    () => {
+      const current = deviceChallenge()
+      return current?.kind === "qr" ? current.prompt : ""
+    },
+    (payload) => {
+      const generation = ++qrGeneration
+      setQrDataUrl("")
+      setQrFailed(false)
+      if (!payload) return
+      void QRCode.toDataURL(payload, {
+        errorCorrectionLevel: "M",
+        margin: 2,
+        width: 240,
       })
-      .catch(() => {
-        if (generation === qrGeneration) setQrFailed(true)
-      })
-  })
+        .then((url) => {
+          if (generation === qrGeneration) setQrDataUrl(url)
+        })
+        .catch(() => {
+          if (generation === qrGeneration) setQrFailed(true)
+        })
+    }
+  )
 
   onCleanup(() => {
     stopDevicePolling()
+    cancelDesktopGoogleSignIn()
     qrGeneration += 1
   })
 
@@ -797,7 +945,7 @@ const ConnectForm: Component<{
     if (challenge?.kind === "select" && challenge.multiSelect)
       return selectedAnswers().length > 0
     if (challenge) return answer().trim() !== ""
-    switch (props.connector.authKind) {
+    switch (activeMethod()) {
       case "phone":
         return isLikelyE164(phone())
       case "oauth":
@@ -809,6 +957,8 @@ const ConnectForm: Component<{
         // The first round asks the backend to open a linked-device session.
         return true
       case "cookies":
+        if (usesDesktopGoogleSignIn()) return true
+        if (isWebGoogleAccountInfo()) return false
         return cookiesAreValid()
       default:
         return false
@@ -825,7 +975,7 @@ const ConnectForm: Component<{
             : answer().trim(),
         _state: ch.state,
       }
-    switch (props.connector.authKind) {
+    switch (activeMethod()) {
       case "phone":
         return { phone: phone() }
       case "oauth":
@@ -843,8 +993,60 @@ const ConnectForm: Component<{
     }
   }
 
+  const startDesktopGoogleSignIn = async () => {
+    const bridge = desktopGoogleMessagesBridge()
+    if (!bridge) return
+    stopDevicePolling()
+    const generation = ++signInGeneration
+    setChallenge(null)
+    setDeviceFailed(false)
+    setDeviceNeedsRestart(false)
+    setGoogleSignInStatus("signing-in")
+    setSubmitting(true)
+    try {
+      let outcome: Awaited<ReturnType<typeof bridge.signIn>>
+      try {
+        outcome = await bridge.signIn()
+      } catch {
+        if (generation === signInGeneration) setGoogleSignInStatus("failed")
+        return
+      }
+      if (generation !== signInGeneration) return
+      if (!outcome.ok) {
+        setGoogleSignInStatus(
+          outcome.code === "timeout" || outcome.code === "failed"
+            ? outcome.code
+            : "idle"
+        )
+        return
+      }
+      setGoogleSignInStatus("idle")
+      try {
+        const step = await props.onConnect(props.connector.id, {
+          method: "google",
+          cookies: JSON.stringify(outcome.cookies),
+        })
+        if (generation !== signInGeneration) return
+        if (step.kind === "error") {
+          setGoogleSignInStatus("connect-failed")
+          return
+        }
+        acceptStep(step)
+      } catch {
+        if (generation === signInGeneration)
+          setGoogleSignInStatus("connect-failed")
+      }
+    } finally {
+      if (generation === signInGeneration) setSubmitting(false)
+    }
+  }
+
   const submit = async (e: Event) => {
     e.preventDefault()
+    if (!manualChallenge() && usesDesktopGoogleSignIn()) {
+      await startDesktopGoogleSignIn()
+      return
+    }
     const creds = buildCreds()
     if (!creds || !canSubmit()) return
     stopDevicePolling()
@@ -857,7 +1059,7 @@ const ConnectForm: Component<{
         return
       }
       acceptStep(step)
-      // "done": the parent closes the dialog. "error": toast shown, stay put.
+      // After a native browser handoff, keep the form available for a retry.
     } finally {
       // Keep the button disabled while the browser navigates to the authorize
       // page; re-enabling mid-redirect invites a double connect.
@@ -865,18 +1067,39 @@ const ConnectForm: Component<{
     }
   }
 
+  const switchMethod = (kind: ConnectorAuthKind) => {
+    stopDevicePolling()
+    cancelDesktopGoogleSignIn()
+    setChallenge(null)
+    setDeviceFailed(false)
+    setDeviceNeedsRestart(false)
+    setSelectedMethod(kind)
+  }
+
   const restartDevicePairing = async () => {
     stopDevicePolling()
     setDeviceFailed(false)
     setDeviceNeedsRestart(false)
-    setChallenge(null)
+    if (usesDesktopGoogleSignIn()) {
+      setChallenge(null)
+      await startDesktopGoogleSignIn()
+      return
+    }
+    if (activeMethod() !== "qr") return
     setSubmitting(true)
     try {
-      acceptStep(
-        await props.onConnect(props.connector.id, {
-          start: "1",
-        })
-      )
+      const step = await props.onConnect(props.connector.id, {
+        start: "1",
+      })
+      if (step.kind === "error") {
+        setDeviceFailed(true)
+        setDeviceNeedsRestart(true)
+        return
+      }
+      acceptStep(step)
+    } catch {
+      setDeviceFailed(true)
+      setDeviceNeedsRestart(true)
     } finally {
       setSubmitting(false)
     }
@@ -1034,7 +1257,7 @@ const ConnectForm: Component<{
           )}
         </Match>
 
-        <Match when={!challenge() && props.connector.authKind === "phone"}>
+        <Match when={!challenge() && activeMethod() === "phone"}>
           <Field label="Phone number">
             <PhoneInput onChange={setPhone} disabled={submitting()} />
           </Field>
@@ -1046,25 +1269,99 @@ const ConnectForm: Component<{
           </p>
         </Match>
 
-        <Match when={!challenge() && props.connector.authKind === "oauth"}>
+        <Match when={!challenge() && activeMethod() === "oauth"}>
           <p class="text-xs text-muted-foreground">
-            <T>You'll authorize read-only access, then land back here.</T>
+            <Show
+              when={props.connector.id === "slack"}
+              fallback={
+                <T>You'll authorize read-only access, then land back here.</T>
+              }
+            >
+              <T>
+                Ditto can read your Slack conversations and files, send messages
+                and upload files as you, and manage conversations. Review the
+                requested permissions in Slack before connecting.
+              </T>
+            </Show>
           </p>
         </Match>
 
-        <Match when={!challenge() && props.connector.authKind === "account"}>
+        <Match when={!challenge() && activeMethod() === "account"}>
           <p class="text-xs text-muted-foreground">
             {props.connector.setupSummary}
           </p>
         </Match>
 
-        <Match when={!challenge() && props.connector.authKind === "qr"}>
+        <Match when={!challenge() && activeMethod() === "qr"}>
           <p class="text-xs text-muted-foreground">
             {connectorQRIntro(props.connector)}
           </p>
         </Match>
 
-        <Match when={!challenge() && props.connector.authKind === "cookies"}>
+        <Match when={!challenge() && usesDesktopGoogleSignIn()}>
+          <div class="space-y-2">
+            <p class="text-xs text-muted-foreground">
+              <T>
+                Sign in with the same Google Account you use in Google Messages
+                on your Android phone, then tap the matching pairing emoji on
+                your phone. Your SMS and RCS conversations sync automatically.
+              </T>
+            </p>
+            <Show when={googleSignInStatus() === "signing-in"}>
+              <p
+                class="flex items-center gap-1.5 text-xs text-muted-foreground"
+                role="status"
+                aria-live="polite"
+              >
+                <Loader2 class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                <T>
+                  Sign in to Google in the window that just opened, using the
+                  same account as your phone.
+                </T>
+              </p>
+            </Show>
+            <Show when={googleSignInStatus() === "timeout"}>
+              <p class="text-xs text-destructive" role="alert">
+                <T>Google sign-in timed out. Try again.</T>
+              </p>
+            </Show>
+            <Show when={googleSignInStatus() === "failed"}>
+              <p class="text-xs text-destructive" role="alert">
+                <T>Couldn't open the Google sign-in window. Try again.</T>
+              </p>
+            </Show>
+            <Show when={googleSignInStatus() === "connect-failed"}>
+              <p class="text-xs text-destructive" role="alert">
+                <T>Couldn't start Google Messages pairing. Try again.</T>
+              </p>
+            </Show>
+          </div>
+        </Match>
+
+        <Match when={!challenge() && isWebGoogleAccountInfo()}>
+          <div class="space-y-2 text-xs text-muted-foreground">
+            <p>
+              <T>
+                Google Account pairing signs in to Google in Ditto Desktop and
+                confirms a pairing emoji on your Android phone. The web app
+                can't capture that Google Messages session directly.
+              </T>
+            </p>
+            <p>
+              <a
+                href={DITTO_DESKTOP_DOWNLOAD_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex items-center gap-1 font-medium text-foreground underline underline-offset-2"
+              >
+                <T>Get Ditto Desktop</T>
+                <ExternalLink class="h-3 w-3" aria-hidden="true" />
+              </a>
+            </p>
+          </div>
+        </Match>
+
+        <Match when={!challenge() && activeMethod() === "cookies"}>
           <Field label="Google Messages web cookie JSON">
             <Textarea
               value={cookies()}
@@ -1101,69 +1398,122 @@ const ConnectForm: Component<{
             fallback={props.connector.setupSummary}
           >
             <T>
-              This is an unofficial WhatsApp connection. WhatsApp may disconnect
-              or restrict it. If it disconnects, reconnect it here.
+              This is an unofficial WhatsApp connection. WhatsApp may restrict
+              or ban your account. Avoid bulk or unsolicited messages. Stop if
+              you see a warning.
             </T>
           </Show>
         </p>
       </Show>
 
-      <div class="flex items-center justify-end gap-2">
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          onClick={() => {
-            stopDevicePolling()
-            props.onCancel()
-          }}
-          disabled={submitting() && !deviceChallenge()}
-        >
-          <X class="h-3.5 w-3.5" aria-hidden="true" />
-          <T>Cancel</T>
-        </Button>
-        <Show
-          when={!deviceChallenge()}
-          fallback={
-            <Show when={deviceFailed()}>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <Show when={!challenge() && alternateMethods().length > 0}>
+          <div class="flex flex-wrap items-center gap-3">
+            <For each={alternateMethods()}>
+              {(kind) => (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="link"
+                  class="h-auto p-0 text-xs"
+                  onClick={() => switchMethod(kind)}
+                  disabled={submitting()}
+                >
+                  <Show
+                    when={kind === "qr"}
+                    fallback={
+                      <Show
+                        when={hasDesktopGoogleSignIn()}
+                        fallback={<T>Use Google Account sign-in instead</T>}
+                      >
+                        <T>Sign in with Google instead</T>
+                      </Show>
+                    }
+                  >
+                    <T>Use a QR code instead</T>
+                  </Show>
+                </Button>
+              )}
+            </For>
+          </div>
+        </Show>
+        <div class="ml-auto flex items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              stopDevicePolling()
+              cancelDesktopGoogleSignIn()
+              props.onCancel()
+            }}
+            disabled={
+              submitting() &&
+              !deviceChallenge() &&
+              googleSignInStatus() !== "signing-in"
+            }
+          >
+            <X class="h-3.5 w-3.5" aria-hidden="true" />
+            <T>Cancel</T>
+          </Button>
+          <Show
+            when={!deviceChallenge()}
+            fallback={
+              <Show when={deviceFailed()}>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    const current = deviceChallenge()
+                    if (deviceNeedsRestart()) {
+                      void restartDevicePairing()
+                    } else if (current) {
+                      setDeviceFailed(false)
+                      scheduleDevicePoll(current)
+                    }
+                  }}
+                >
+                  <RefreshCw class="h-3.5 w-3.5" aria-hidden="true" />
+                  <T>Try again</T>
+                </Button>
+              </Show>
+            }
+          >
+            <Show when={!isWebGoogleAccountInfo()}>
               <Button
-                type="button"
+                type="submit"
                 size="sm"
-                onClick={() => {
-                  const current = deviceChallenge()
-                  if (deviceNeedsRestart()) {
-                    void restartDevicePairing()
-                  } else if (current) {
-                    setDeviceFailed(false)
-                    scheduleDevicePoll(current)
-                  }
-                }}
+                disabled={!canSubmit() || submitting()}
               >
-                <RefreshCw class="h-3.5 w-3.5" aria-hidden="true" />
-                <T>Try again</T>
+                <Show
+                  when={submitting()}
+                  fallback={
+                    <>
+                      <Plus class="h-3.5 w-3.5" aria-hidden="true" />
+                      <Show
+                        when={!manualChallenge() && usesDesktopGoogleSignIn()}
+                        fallback={<T>Connect</T>}
+                      >
+                        <T>Sign in with Google</T>
+                      </Show>
+                    </>
+                  }
+                >
+                  <Loader2
+                    class="h-3.5 w-3.5 animate-spin"
+                    aria-hidden="true"
+                  />
+                  <Show
+                    when={googleSignInStatus() === "signing-in"}
+                    fallback={<T>Connecting...</T>}
+                  >
+                    <T>Signing in...</T>
+                  </Show>
+                </Show>
               </Button>
             </Show>
-          }
-        >
-          <Button
-            type="submit"
-            size="sm"
-            disabled={!canSubmit() || submitting()}
-          >
-            <Show
-              when={submitting()}
-              fallback={
-                <>
-                  <Plus class="h-3.5 w-3.5" aria-hidden="true" />
-                  <T>Connect</T>
-                </>
-              }
-            >
-              <Loader2 class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-              <T>Connecting...</T>
-            </Show>
-          </Button>
-        </Show>
+          </Show>
+        </div>
       </div>
     </form>
   )

@@ -2,6 +2,7 @@ import { Blob as NodeBlob } from "node:buffer"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { simulatorArtifactContentResponse } from "./agentsArtifactContent"
+import { simulatorResponseBodyBytes } from "../simulatorLatency"
 const mocks = vi.hoisted(() => ({ artifacts: [] as AgentArtifact[] }))
 vi.mock("../mockFetchDittoAPI", () => ({
   simulatorArtifactsSnapshot: () => mocks.artifacts,
@@ -30,6 +31,36 @@ function artifact(overrides: Partial<AgentArtifact> = {}) {
   ]
 }
 describe("simulator artifact bytes", () => {
+  it.each(["inline", "blob", "bookmark", "missing"])(
+    "registers JSON bytes for the %s path without cloning",
+    async (kind) => {
+      const text = JSON.stringify({ text: "Synthetic café 🌱" })
+      artifact({
+        content: kind === "inline" ? text : "",
+        contentType: "application/json",
+        fileURL: kind === "blob" ? "blob:json-upload" : "",
+        ...(kind === "bookmark"
+          ? {
+              artifactType: "bookmark",
+              metadata: { text: "Synthetic café 🌱" },
+            }
+          : {}),
+      })
+      if (kind === "missing") mocks.artifacts = []
+      if (kind === "blob")
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(text)))
+      const response = (await simulatorArtifactContentResponse(url, "GET"))!
+      const decoded = await response.text()
+      expect(simulatorResponseBodyBytes(response)).toBe(
+        new TextEncoder().encode(decoded).byteLength
+      )
+      expect(JSON.parse(decoded)).toEqual(
+        kind === "missing"
+          ? { error: "artifact not found" }
+          : { text: "Synthetic café 🌱" }
+      )
+    }
+  )
   it.each(["blob:uploaded", "data:text/plain,uploaded"])(
     "serves a non-catalog upload backed by %s",
     async (fileURL) => {

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Install Ditto Desktop on Mac",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Get a branded installer",
+          "description": "The macOS desktop download now comes in a branded disk image, making Ditto easier to recognize during installation."
+        }
+      ]
+    }
+  ]
+}

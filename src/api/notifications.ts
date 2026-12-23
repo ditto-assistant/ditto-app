@@ -26,6 +26,9 @@ export const NotificationSchema = z.object({
   artifactId: z.string().optional().default(""),
   resourceType: z.string().optional().default(""),
   resourceId: z.string().optional().default(""),
+  // Only the REST projection can establish that a decision is still open.
+  actionable: z.boolean().optional(),
+  stepRunId: z.string().optional(),
   agentId: z.string().optional().default(""),
   kgId: z.string().optional().default(""),
   read: z.boolean().optional().default(false),
@@ -99,6 +102,9 @@ export const InboxRowSchema = z.object({
   body: z.string().optional().default(""),
   resourceType: z.string().optional().default(""),
   resourceId: z.string().optional().default(""),
+  // Only the REST projection can establish that a decision is still open.
+  actionable: z.boolean().optional(),
+  stepRunId: z.string().optional(),
   agentId: z.string().optional().default(""),
   kgId: z.string().optional().default(""),
   readAt: z.string().optional().default(""),
@@ -143,6 +149,8 @@ export function normalizeInboxRow(row: InboxRow): FileNotification {
     artifactId: row.resourceType === "agent_artifact" ? row.resourceId : "",
     resourceType: row.resourceType,
     resourceId: row.resourceId,
+    actionable: row.actionable,
+    stepRunId: row.stepRunId,
     agentId: row.agentId,
     kgId: row.kgId,
     read: row.read || row.readAt !== "",
@@ -154,7 +162,7 @@ export function normalizeInboxRow(row: InboxRow): FileNotification {
 /** `GET /api/v5/notifications` — the durable feed, newest first. */
 export function listNotifications(limit = 50) {
   return fetchDittoAPIOrThrow(
-    () => `/api/v5/notifications?limit=${limit}`,
+    () => `/api/v5/notifications?limit=${limit}&includePending=true`,
     InboxListSchema
   )
 }

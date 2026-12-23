@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Spot Ditto CLI connections",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Recognize the Ditto CLI",
+          "description": "The CLI connection now uses Ditto’s name and mark, making it easier to recognize in your connected apps."
+        }
+      ]
+    }
+  ]
+}

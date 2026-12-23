@@ -7,7 +7,7 @@
 import tailwindcss from "@tailwindcss/vite"
 import { resolve } from "path"
 import { solidTranslate } from "solid-translate/vite"
-import solidPlugin from "vite-plugin-solid"
+import solidPlugin from "@solidjs/vite-plugin"
 import { defineConfig } from "vite"
 
 import i18nConfig from "./solid-translate.config.json"

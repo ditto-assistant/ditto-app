@@ -19,12 +19,10 @@ const pr = {
   body: "QA roster body",
   closed_at: "2026-09-22T00:00:00Z",
   head: { sha, repo: { full_name: repo } },
-  labels: [{ name: "depot-preview" }],
 }
 function fixture(
   overrides: Partial<typeof pr> = {},
-  provider = "depot",
-  guarded = true,
+  provider = "github",
   comments: unknown[] = []
 ) {
   const calls: { route: string; body?: unknown }[] = []
@@ -35,12 +33,6 @@ function fixture(
     else if (route.endsWith("/contents/.github/preview-deployer.json"))
       value = {
         content: Buffer.from(JSON.stringify({ provider })).toString("base64"),
-      }
-    else if (route.includes("/contents/.github/workflows/"))
-      value = {
-        content: Buffer.from(
-          guarded ? "needs.route.outputs.provider" : "legacy GitHub workflow"
-        ).toString("base64"),
       }
     else if (route.includes("/comments")) value = body ? {} : comments
     else throw new Error(`Unexpected API call: ${route}`)
@@ -127,13 +119,11 @@ test("close and manual events validate repository and positive PR IDs", async ()
     )
 })
 
-test("reopened, foreign, paused, and legacy PRs cannot execute cleanup", async () => {
+test("reopened, foreign and paused PRs cannot execute cleanup", async () => {
   for (const f of [
     fixture({ state: "open" }),
     fixture({ head: { sha, repo: { full_name: "other/repo" } } }),
     fixture({}, "paused"),
-    fixture({}, "github", false),
-    fixture({ labels: [] }, "github"),
   ]) {
     const stages: string[] = []
     assert.equal(
@@ -171,29 +161,55 @@ test("only a Depot receipt for this exact close suppresses duplicate work", asyn
   assert.equal(
     await eligibleCleanupPR(
       123,
-      fixture({}, "depot", true, [
+      fixture({}, "github", [
         { body, performed_via_github_app: { id: 219785 } },
       ]).api
     ),
     null
   )
-  assert.ok(
-    await eligibleCleanupPR(123, fixture({}, "depot", true, [{ body }]).api)
-  )
+  assert.ok(await eligibleCleanupPR(123, fixture({}, "github", [{ body }]).api))
   assert.ok(
     await eligibleCleanupPR(
       123,
-      fixture({ closed_at: "2026-09-23T00:00:00Z" }, "depot", true, [
+      fixture({ closed_at: "2026-09-23T00:00:00Z" }, "github", [
         { body, performed_via_github_app: { id: 219785 } },
       ]).api
     )
   )
 })
 
+test("GitHub cleanup uses the same lock and rejects forged close receipts", async () => {
+  const workflow = Bun.YAML.parse(
+    readFileSync(
+      new URL("../../.github/workflows/preview-cleanup.yml", import.meta.url),
+      "utf8"
+    )
+  ) as any
+  assert.match(
+    workflow.jobs.discover.if,
+    /head.repo.full_name == github.repository/
+  )
+  assert.equal(
+    workflow.jobs.cleanup.concurrency.group,
+    "frontend-preview-${{ matrix.pr }}"
+  )
+  assert.equal(workflow.jobs.cleanup["runs-on"], "ubuntu-24.04")
+  const body = `<!-- github-preview-cleanup-v1 -->\n${sha} ${pr.closed_at}\n\nDone`
+  assert.ok(await eligibleCleanupPR(123, fixture({}, "github", [{ body }]).api))
+  assert.equal(
+    await eligibleCleanupPR(
+      123,
+      fixture({}, "github", [{ body, user: { id: 41898282 } }]).api
+    ),
+    null
+  )
+  await assert.rejects(eligibleCleanupPR(123, fixture({}, "depot").api))
+})
+
 test("cleanup uses trusted default-branch code and shares the deployment lock", () => {
   const workflow = Bun.YAML.parse(
     readFileSync(
-      new URL("../../.depot/workflows/preview-cleanup.yml", import.meta.url),
+      new URL("../../.github/workflows/preview-cleanup.yml", import.meta.url),
       "utf8"
     )
   ) as any
@@ -206,7 +222,7 @@ test("cleanup uses trusted default-branch code and shares the deployment lock", 
   assert.equal(workflow.jobs.cleanup.concurrency["cancel-in-progress"], false)
   assert.equal(workflow.jobs.cleanup.strategy["max-parallel"], 1)
   for (const job of Object.values(workflow.jobs) as any[]) {
-    assert.equal(job["runs-on"], "depot-ubuntu-24.04")
+    assert.equal(job["runs-on"], "ubuntu-24.04")
     assert.equal(
       job.steps[0].with.ref,
       "${{ github.event.repository.default_branch }}"
@@ -215,13 +231,13 @@ test("cleanup uses trusted default-branch code and shares the deployment lock", 
   }
 })
 
-test("daily reconciliation ignores old receipts and legacy heads after Depot cutover", async () => {
-  assert.ok(await eligibleCleanupPR(123, fixture({}, "depot", false).api, true))
+test("daily reconciliation ignores old receipts", async () => {
+  assert.ok(await eligibleCleanupPR(123, fixture().api, true))
   const body = `<!-- depot-preview-cleanup-v2 -->\n${sha} ${pr.closed_at}\n\nDone`
   assert.ok(
     await eligibleCleanupPR(
       123,
-      fixture({}, "depot", true, [
+      fixture({}, "github", [
         { body, performed_via_github_app: { id: 219785 } },
       ]).api,
       true

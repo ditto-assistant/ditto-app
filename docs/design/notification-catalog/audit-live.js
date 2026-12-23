@@ -385,13 +385,13 @@
     const expectedPaint = resolveToken("--ditto-surface")
     const palette = [
       "--ditto-surface",
-      "--v2-surface",
-      "--v2-ink",
-      "--v2-muted",
-      "--v2-muted-strong",
-      "--v2-line",
-      "--v2-control-rest",
-      "--v2-control-hover",
+      "--app-surface",
+      "--app-ink",
+      "--app-muted",
+      "--app-muted-strong",
+      "--app-line",
+      "--app-control-rest",
+      "--app-control-hover",
     ]
       .map(resolveToken)
       .map(rgba)

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More reliable Space settings",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Settings stays responsive while a Space loads",
+          "description": "Settings no longer freezes when you switch to a Space that is still loading, including a newly created Space."
+        }
+      ]
+    }
+  ]
+}

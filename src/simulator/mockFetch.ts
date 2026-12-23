@@ -1,14 +1,32 @@
+import { mockPersonalPR } from "./mockPersonalPR"
+import {
+  benchmarkSpaceForPath,
+  LARGE_SPACE_SPECS,
+  largeSpaceMemoryCount,
+  largeSpaceSubject,
+} from "./scenarios/largeSpace"
 /**
  * Simulator-mode replacement for @/lib/fetch.
  * Bypasses Firebase auth entirely — no TDZ issues.
  */
 
+import { applySimulatorUploadFault } from "./simulatorUploadFaults"
 import { handleMockChatSidebar } from "./mockChatSidebar"
 import {
   handleMockAgentSettings,
   isMockAgentSettingsPath,
 } from "./mockAgentSettings"
 import { matchSimulatorOverride } from "./simulatorOverrides"
+import {
+  associateSimulatorResponse,
+  awaitSimulatorLatency,
+  beginSimulatorRequest,
+  discardSimulatorRequest,
+  finishSimulatorRequest,
+  simulatorRequestPath,
+  simulatorResponseBodyBytes,
+  simulatorWireOptions,
+} from "./simulatorLatency"
 import {
   SIMULATOR_EMAIL,
   SIMULATOR_TOKEN,
@@ -27,6 +45,14 @@ import { setSimulatorProfileAvatarUploaded } from "./mockProfileState"
 import { updateSimulatorGoogleStatus } from "./mockGoogleState"
 import { isNewUserScenario } from "./simulatorScenario"
 import { handleSimulatorRoutes } from "./routes"
+import {
+  applySimulatorSubjectEdits,
+  isSimulatorPairDeleted,
+} from "./routes/memoryFixtures"
+import {
+  demoMemoryPersonaActive,
+  demoPersonaSubjects,
+} from "./demoMemoryPersona"
 import { simulatorArtifactContentResponse } from "./routes/agentsArtifactContent"
 import { recordSimulatorUpload, SIMULATOR_UPLOAD_ORIGIN } from "./mockUploads"
 import { mockPromptSuggestions } from "./mockPromptSuggestions"
@@ -42,10 +68,10 @@ const simulatorProfileUploadResponse = () => ({
   username: "mayarivera",
   avatarURL: setSimulatorProfileAvatarUploaded(),
   profileDescription:
-    "Product-minded founder using Ditto to keep launch decisions and research connected.",
+    "Product designer using Ditto to keep research, decisions and design work connected.",
   profileLinks: [
     { title: "Website", url: "https://heyditto.ai" },
-    { title: "Demo notes", url: "https://example.com/ditto-demo" },
+    { title: "Portfolio", url: "https://example.com/portfolio" },
   ],
   subscriptionStatus: "active",
   cancelAtPeriodEnd: false,
@@ -104,12 +130,16 @@ let simulatorSlackInstalls: SimulatorSlackInstall[] = isNewUserScenario()
     ]
 
 let simulatorDiscordInstalls: {
+  settings?: { discordAuthor: import("@/api/discord").DiscordAuthor }
   id: string
   provider: "discord"
   teamId: string
   teamName: string
   status: string
   createdAt: string
+  botIdentity?: "canonical" | "byob"
+  botApplicationId?: string
+  commandName?: string
 }[] = []
 
 const simulatorSlackStatus = () => ({
@@ -169,10 +199,54 @@ export const addSimulatorDiscordInstall = (
   const existing = simulatorDiscordInstalls.find(
     (candidate) => candidate.teamId === install.teamId
   )
-  if (existing) return existing
+  if (existing) {
+    if (install.settings) existing.settings = install.settings
+    return existing
+  }
   simulatorDiscordInstalls = [...simulatorDiscordInstalls, install]
   return install
 }
+
+/**
+ * The command each own bot last registered, by application id. Like the
+ * command on Discord, it outlives the bot's installs: deleting the last one
+ * and connecting again without a choice keeps it, as the backend does.
+ */
+const simulatorDiscordCommands = new Map<string, string>()
+
+/** Clears simulated Discord installs and remembered commands (tests). */
+export function resetSimulatorDiscordInstalls(): void {
+  simulatorDiscordInstalls = []
+  simulatorDiscordCommands.clear()
+}
+
+/** The command an own bot answers to now (DITTO-3532); undefined if none. */
+export const simulatorDiscordCommand = (applicationId: string) =>
+  simulatorDiscordInstalls.find(
+    (install) =>
+      install.botIdentity === "byob" &&
+      install.botApplicationId === applicationId &&
+      install.commandName
+  )?.commandName ?? simulatorDiscordCommands.get(applicationId)
+
+/**
+ * Records an own bot's command on every server it is connected to, as the
+ * backend does: the command belongs to the bot, not the server.
+ */
+export const setSimulatorDiscordCommand = (
+  applicationId: string,
+  commandName: string
+) => {
+  simulatorDiscordCommands.set(applicationId, commandName)
+  simulatorDiscordInstalls = simulatorDiscordInstalls.map((install) =>
+    install.botIdentity === "byob" && install.botApplicationId === applicationId
+      ? { ...install, commandName }
+      : install
+  )
+}
+
+export const findSimulatorDiscordInstall = (id: string) =>
+  simulatorDiscordInstalls.find((install) => install.id === id)
 
 /**
  * Paths the legacy handlers in `fetchWithDittoHeadersForUser` below answer
@@ -271,7 +345,10 @@ type SimulatorAuthUser = {
  */
 export async function fetchWithDittoHeaders(
   urlOrFn: string | ((userId: string) => string),
-  options: RequestInit & { headers?: Record<string, string> } = {}
+  options: RequestInit & {
+    headers?: Record<string, string>
+    simulatorLatencyWaitedMs?: number
+  } = {}
 ): Promise<Response> {
   return fetchWithDittoHeadersForUser(
     await waitForAuthReady(),
@@ -288,6 +365,69 @@ export async function fetchWithDittoHeaders(
 export async function fetchWithDittoHeadersForUser(
   user: SimulatorAuthUser | null,
   urlOrFn: string | ((userId: string) => string),
+  {
+    simulatorLatencyWaitedMs = 0,
+    ...options
+  }: RequestInit & {
+    headers?: Record<string, string>
+    /** Latency fetchDittoAPI already waited for this round trip, when it forwards. */
+    simulatorLatencyWaitedMs?: number
+  } = {}
+): Promise<Response> {
+  const raw =
+    typeof urlOrFn === "function"
+      ? urlOrFn(user?.uid ?? SIMULATOR_USER_ID)
+      : urlOrFn
+  const parsed = new URL(raw, "https://simulator.local")
+  const path = simulatorRequestPath(raw)
+  const record = beginSimulatorRequest(path, options.method ?? "GET")
+  // Under the benchmark transport the answer is built after the request's
+  // latency, as a server's is (DITTO-3065). A forwarded request waits only
+  // what its own latency exceeds the time already waited, so the round trip
+  // is waited once and a slower path's simSlow rule still applies.
+  await awaitSimulatorLatency(record, options.signal, simulatorLatencyWaitedMs)
+  let response: Response
+  try {
+    response =
+      (await applySimulatorUploadFault(
+        parsed.pathname,
+        options.method ?? "GET",
+        options.body,
+        options.signal
+      )) ?? (await answerSimulatorRequest(user, urlOrFn, options))
+  } catch (error) {
+    // A failed request (an unmocked path the recorder blocked, an abort) is
+    // no longer in flight; leaving it logged would stall __dittoSim.ready().
+    discardSimulatorRequest(record)
+    throw error
+  }
+  if (
+    record &&
+    simulatorWireOptions(record).enabled &&
+    response.headers.get("content-type")?.includes("application/json")
+  ) {
+    // This path already uses a real Response; instrument its actual json()
+    // decoder and the logical encoded body instead of adding a second parse.
+    const bodyBytes = simulatorResponseBodyBytes(response)
+    if (bodyBytes === undefined)
+      record.measurementError = "JSON response has no byte-count metadata"
+    else record.bodyBytes = bodyBytes
+    const json = response.json.bind(response)
+    response.json = async () => {
+      const start = performance.now()
+      const body = await json()
+      record.jsonParseMs = performance.now() - start
+      return body
+    }
+  }
+  associateSimulatorResponse(response, record)
+  await finishSimulatorRequest(record, options.signal)
+  return response
+}
+
+async function answerSimulatorRequest(
+  user: SimulatorAuthUser | null,
+  urlOrFn: string | ((userId: string) => string),
   options: RequestInit & { headers?: Record<string, string> } = {}
 ): Promise<Response> {
   const headers = new Headers(options.headers)
@@ -296,7 +436,6 @@ export async function fetchWithDittoHeadersForUser(
   headers.set("X-Platform", "web")
   if (user) {
     headers.set("Authorization", `Bearer ${await user.getIdToken()}`)
-    headers.set("X-Email", user.email ?? "")
   }
 
   let url: string
@@ -411,12 +550,20 @@ export async function fetchWithDittoHeadersForUser(
   }
 
   if (sessionsMatch) {
+    const override = matchSimulatorOverride(path, method)
+    if (override) {
+      if (override.delayMs)
+        await new Promise((resolve) => setTimeout(resolve, override.delayMs))
+      return simulatorRawResponse(override.body, { status: override.status })
+    }
     if (method === "GET" && !sessionsMatch[1]) {
       return simulatorRawResponse(listSimulatorSessions())
     }
     if (method === "POST" && !sessionsMatch[1]) {
       const body = options.body ? JSON.parse(String(options.body)) : {}
-      return simulatorRawResponse(createSimulatorSession(body), { status: 201 })
+      return simulatorRawResponse(createSimulatorSession(body), {
+        status: 201,
+      })
     }
     if (method === "PATCH" && sessionsMatch[1]) {
       const body = options.body ? JSON.parse(String(options.body)) : {}
@@ -441,13 +588,47 @@ export async function fetchWithDittoHeadersForUser(
   // Subject lookups behind the V2 "New agent" sheet's context picker. Without
   // these the sheet falls through to a real backend from inside the simulator.
   if (/^\/api\/v4\/users\/[^/]+\/kg\/subjects\/top$/.test(parsedURL.pathname)) {
+    const scenario = benchmarkSpaceForPath(
+      parsedURL.pathname + parsedURL.search
+    )
+    const limit = Math.max(
+      1,
+      Math.floor(Number(parsedURL.searchParams.get("limit")) || 15)
+    )
+    const offset = Math.max(
+      0,
+      Math.floor(Number(parsedURL.searchParams.get("offset")) || 0)
+    )
+    if (scenario) {
+      const totalCount = Math.ceil(
+        largeSpaceMemoryCount(LARGE_SPACE_SPECS[scenario]) / 10
+      )
+      const results = Array.from(
+        { length: Math.min(limit, Math.max(0, totalCount - offset)) },
+        (_, i) =>
+          applySimulatorSubjectEdits(largeSpaceSubject(scenario, offset + i)!)
+      ).map((node) => ({
+        id: node.id,
+        subjectText: node.title,
+        description: node.description,
+        pairCount: node.pairCount,
+        isKeySubject: false,
+      }))
+      return simulatorRawResponse({
+        results,
+        metadata: { limit, offset, totalCount },
+      })
+    }
+    if (demoMemoryPersonaActive()) {
+      const subjects = demoPersonaSubjects(isSimulatorPairDeleted)
+      return simulatorRawResponse({
+        results: subjects.slice(offset, offset + limit),
+        metadata: { limit, offset, totalCount: subjects.length },
+      })
+    }
     return simulatorRawResponse({
       results: simulatorTopSubjects(),
-      metadata: {
-        limit: Number(parsedURL.searchParams.get("limit") ?? 15),
-        offset: Number(parsedURL.searchParams.get("offset") ?? 0),
-        totalCount: simulatorTopSubjects().length,
-      },
+      metadata: { limit, offset, totalCount: simulatorTopSubjects().length },
     })
   }
 
@@ -455,8 +636,14 @@ export async function fetchWithDittoHeadersForUser(
     /^\/api\/v4\/users\/[^/]+\/kg\/subjects\/search$/.test(parsedURL.pathname)
   ) {
     const query = parsedURL.searchParams.get("query") ?? ""
+    const term = query.trim().toLowerCase()
     return simulatorRawResponse({
-      results: searchSimulatorSubjects(query),
+      results: demoMemoryPersonaActive()
+        ? demoPersonaSubjects(isSimulatorPairDeleted).filter(
+            (subject) =>
+              term && subject.subjectText.toLowerCase().includes(term)
+          )
+        : searchSimulatorSubjects(query),
       metadata: {
         query,
         topK: Number(parsedURL.searchParams.get("topK") ?? 5),
@@ -525,6 +712,8 @@ export async function fetchWithDittoHeadersForUser(
     return simulatorRawResponse(simulatorDiscordStatus())
   }
 
+  const pr = mockPersonalPR(parsedURL, method)
+  if (pr) return pr
   // GitHub, connected with an app installation. github.ts reaches the network
   // through this same helper, so Settings → Apps renders its connected branch
   // (login, repo picker, tool preferences) in the simulator instead of a
@@ -601,7 +790,12 @@ export async function fetchWithDittoHeadersForUser(
   // Routes no legacy handler answers (src/simulator/routes/). Consulted last
   // so the specialised handlers above keep precedence; fetchDittoAPI falls
   // back to this helper, so both fetch layers reach the same table.
-  const routed = handleSimulatorRoutes(path, method, options.body)
+  const routed = handleSimulatorRoutes(
+    path,
+    method,
+    options.body,
+    options.headers
+  )
   if (routed) {
     return simulatorRawResponse(
       routed.status === 204 ? undefined : routed.body,

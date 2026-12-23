@@ -1,5 +1,5 @@
 import { type Component, createMemo, For, Show } from "solid-js"
-import { Dynamic } from "solid-js/web"
+import { Dynamic } from "@solidjs/web"
 import { CalendarRange, History, Loader2, Tags } from "lucide-solid"
 import { type InsightReport, scopeSummary } from "@/api/insights"
 import { useInsightHistory } from "@/hooks/useInsightHistory"
@@ -39,10 +39,6 @@ const InsightHistoryList: Component<InsightHistoryListProps> = (props) => {
   const t = useT()
   const history = useInsightHistory()
   const reports = createMemo(() => history.reports())
-  const reportKeys = createMemo(() => reports().map((report) => report.id))
-  const reportsByKey = createMemo(
-    () => new Map(reports().map((report) => [report.id, report]))
-  )
 
   return (
     <Show
@@ -57,9 +53,8 @@ const InsightHistoryList: Component<InsightHistoryListProps> = (props) => {
               </h3>
             </div>
             <ul class="space-y-1.5">
-              <For each={reportKeys()}>
-                {(reportId) => {
-                  const report = () => reportsByKey().get(reportId)!
+              <For each={reports()} keyed={(report) => report.id}>
+                {(report) => {
                   const isActive = () => report().id === props.activeId
                   return (
                     <li>

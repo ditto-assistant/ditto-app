@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import {
   cleanup,
@@ -8,13 +9,17 @@ import {
   within,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { type JSX, Suspense } from "solid-js"
+import { Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
 import WorkflowsSurface from "./WorkflowsSurface"
+import { runSettingsEscapeStep } from "@/lib/settingsEscapeStep"
 import { toast } from "@/lib/toast"
 import { openWorkflowTarget } from "./workflowNavigation"
+import { DittoHTTPError } from "@/types/errors"
+import type { ComponentProps, JSX } from "@solidjs/web"
 
 type Deferred<T> = {
   promise: Promise<T>
@@ -34,6 +39,7 @@ function deferred<T>(): Deferred<T> {
 
 const state = vi.hoisted(() => ({
   automationsPending: undefined as Deferred<unknown> | undefined,
+  automationsOverride: undefined as { automations: unknown[] } | undefined,
   recipesPending: undefined as Deferred<unknown> | undefined,
   actionsPending: undefined as Deferred<unknown> | undefined,
   toolsPending: undefined as Deferred<unknown> | undefined,
@@ -42,6 +48,7 @@ const state = vi.hoisted(() => ({
   fetch: vi.fn<(url: string) => Promise<unknown>>(),
   setParams: vi.fn(),
   runAutomation: vi.fn(),
+  setRecipeArchived: vi.fn(),
   recommendations: [] as unknown[],
   draftRecommendation: vi.fn(),
   answerRecommendation: vi.fn(),
@@ -138,7 +145,7 @@ const params = vi.hoisted(() => ({
   reset: (() => {}) as (next?: Record<string, string>) => void,
 }))
 vi.mock("@solidjs/router", async () => {
-  const { createStore, reconcile } = await import("solid-js/store")
+  const { createStore, reconcile } = await import("solid-js")
   const [search, setSearch] = createStore<Record<string, string | undefined>>(
     {}
   )
@@ -148,11 +155,14 @@ vi.mock("@solidjs/router", async () => {
       search,
       (patch: Record<string, string | undefined>, options?: unknown) => {
         state.setParams(patch, options)
-        setSearch(patch)
+        flush()
+
+        setSearch((state) => Object.assign(state, patch))
       },
     ],
   }
 })
+
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "workflow-user" }) }),
 }))
@@ -179,13 +189,25 @@ vi.mock("@/api/workflowRecommendations", async (importOriginal) => ({
     return state.answerRecommendation(...args)
   },
 }))
-vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphState: () => () => ({
+const activeGraphMock = vi.hoisted(() => ({
+  set: (() => {}) as (next: {
+    alias: string
+    kgID: string
+    ready: boolean
+  }) => void,
+}))
+vi.mock("@/hooks/useActiveGraph", async () => {
+  const { createSignal } = await import("solid-js")
+  const [graph, setGraph] = createSignal({
     alias: "main",
     kgID: "",
     ready: true,
-  }),
-}))
+  })
+  activeGraphMock.set = setGraph
+  return {
+    useActiveGraphState: () => graph,
+  }
+})
 vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
   useSelectedKgWritable: () => () => true,
 }))
@@ -198,10 +220,45 @@ vi.mock("@/api/automations", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/automations")>()
   return {
     ...actual,
-    listAutomations: () =>
-      (state.automationsPending?.promise ?? Promise.resolve(automations)).then(
-        (ok) => ({ ok })
-      ),
+    listAutomations: (_userId: string, kg?: string) =>
+      (
+        state.automationsPending?.promise ??
+        Promise.resolve(
+          kg ? { automations: [] } : (state.automationsOverride ?? automations)
+        )
+      ).then((ok) => ({ ok })),
+  }
+})
+vi.mock("@/api/recipes", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/recipes")>()
+  return {
+    ...actual,
+    listRecipes: (
+      userId: string,
+      kg?: string,
+      opts?: { includeArchived?: boolean }
+    ) => {
+      const qs = new URLSearchParams()
+      if (kg && kg !== "main") qs.set("kg", kg)
+      if (opts?.includeArchived) qs.set("include_archived", "true")
+      const query = qs.toString()
+      const suffix = query ? `?${query}` : ""
+      return state
+        .fetch(`/api/v2/users/${encodeURIComponent(userId)}/recipes${suffix}`)
+        .then(
+          (ok) => ({ ok }),
+          (err: Error) => ({ err })
+        )
+    },
+    listPendingRecipeActions: (userId: string, kgId: string) =>
+      state
+        .fetch(
+          `/api/v2/users/${encodeURIComponent(userId)}/recipe-actions?kg=${encodeURIComponent(kgId)}`
+        )
+        .then(
+          (ok) => ({ ok }),
+          (err: Error) => ({ err })
+        ),
   }
 })
 vi.mock("@/hooks/useAutomations", async (importOriginal) => {
@@ -224,12 +281,14 @@ vi.mock("@/hooks/useRecipes", async (importOriginal) => {
     ...actual,
     useDeleteRecipe: mutation,
     useRunRecipeNow: mutation,
+    useSetRecipeArchived: () => ({
+      mutate: state.setRecipeArchived,
+      isPending: false,
+    }),
   }
 })
 vi.mock("@/components/ui/button", () => ({
-  Button: (props: JSX.ButtonHTMLAttributes<HTMLButtonElement>) => (
-    <button {...props} />
-  ),
+  Button: (props: ComponentProps<"button">) => <button {...props} />,
   buttonVariants: () => "",
 }))
 vi.mock("@/i18n", () => ({
@@ -240,10 +299,24 @@ vi.mock("@/i18n", () => ({
   useT: () => (value: string) => value,
 }))
 vi.mock("@/components/automations/AutomationDetail", () => ({
-  AutomationDetail: () => null,
+  AutomationDetail: (props: {
+    automation: { name: string }
+    onBack?: () => void
+  }) => (
+    <>
+      <button type="button" onClick={() => props.onBack?.()}>
+        Back to workflows
+      </button>
+      <p data-testid="automation-page">{props.automation.name}</p>
+    </>
+  ),
 }))
 vi.mock("@/components/automations/AutomationRunDetail", () => ({
-  AutomationRunDetail: () => null,
+  AutomationRunDetail: (props: { onBack: () => void }) => (
+    <button type="button" onClick={() => props.onBack()}>
+      Back to workflow
+    </button>
+  ),
 }))
 vi.mock("@/components/automations/automationsShared", () => ({
   fmtCost: (value: number) => String(value),
@@ -256,7 +329,14 @@ vi.mock("@/components/automations/cronFormat", () => ({
   formatCron: () => "Every day at 9:00 AM",
 }))
 vi.mock("@/components/recipes/RecipeDetail", () => ({
-  RecipeDetail: () => null,
+  RecipeDetail: (props: { recipe: { name: string }; onBack?: () => void }) => (
+    <>
+      <button type="button" onClick={() => props.onBack?.()}>
+        Back to workflows
+      </button>
+      <p data-testid="recipe-page">{props.recipe.name}</p>
+    </>
+  ),
 }))
 vi.mock("@/components/recipes/RecipeRunDetail", () => ({
   RecipeRunDetail: (props: {
@@ -294,6 +374,8 @@ vi.mock("./WorkflowEditor", () => ({
     entry?: string
     seedDraftId?: string
     starters?: () => unknown
+    seedPrompt?: string
+    onDescription?: (text: string) => void
     onCreated?: (recipeId: string) => void
     onDone: () => void
   }) => (
@@ -308,6 +390,11 @@ vi.mock("./WorkflowEditor", () => ({
       <button type="button" onClick={() => props.onDone()}>
         Editor cancels
       </button>
+      <textarea
+        aria-label="Describe it"
+        value={props.seedPrompt ?? ""}
+        onInput={(e) => props.onDescription?.(e.currentTarget.value)}
+      />
       <pre data-testid="editor-seed">
         {JSON.stringify({
           steps: props.seedSteps?.length ?? 0,
@@ -367,9 +454,9 @@ function renderSurface(client: QueryClient) {
   return render(() => (
     <QueryClientProvider client={client}>
       <ConfirmationDialogProvider>
-        <Suspense fallback={<p data-testid="settings-suspended">Loading</p>}>
+        <Loading fallback={<p data-testid="settings-suspended">Loading</p>}>
           <WorkflowsSurface />
-        </Suspense>
+        </Loading>
       </ConfirmationDialogProvider>
     </QueryClientProvider>
   ))
@@ -395,16 +482,20 @@ async function waitForSuccess(client: QueryClient, key: readonly unknown[]) {
 
 beforeEach(() => {
   params.reset()
+  activeGraphMock.set({ alias: "main", kgID: "", ready: true })
   state.recommendations = []
   state.events = []
+  state.setRecipeArchived.mockReset().mockResolvedValue(recipe)
   state.draftRecommendation.mockReset()
   state.answerRecommendation.mockReset().mockResolvedValue({ ok: undefined })
   state.openThread.mockReset()
   state.answerSuggestion.mockReset().mockResolvedValue({ ok: undefined })
   state.pairLookup.mockReset().mockResolvedValue({ ok: {} })
   setTestFlags(WORKFLOW_FLAGS_ON)
+  flush()
   window.localStorage.clear()
   state.automationsPending = undefined
+  state.automationsOverride = undefined
   state.recipesPending = undefined
   state.actionsPending = undefined
   state.toolsPending = undefined
@@ -438,19 +529,31 @@ describe("workflow edit loading", () => {
     const pending = deferred<unknown>()
     state.recipeDetail.mockReturnValueOnce(pending.promise)
     renderSurface(client())
+
     fireEvent.click(await configure(/Research workflow/))
+    flush()
+
+    flush()
     expect(screen.getByRole("status")).toHaveTextContent("Loading workflow")
     state.recipeDetail.mockRejectedValue(new Error("Connection unavailable"))
     pending.reject(new Error("Connection unavailable"))
+
+    flush()
     expect(
       await screen.findByRole("alert", {}, { timeout: 10000 })
     ).toHaveTextContent("Couldn't open this workflow")
     const attempts = state.recipeDetail.mock.calls.length
     state.recipeDetail.mockResolvedValue(recipe)
+
     fireEvent.click(
       screen.getByRole("button", { name: "Retry opening workflow" })
     )
+    flush()
+
+    flush()
     expect(await screen.findByText("Editor: Research workflow")).toBeVisible()
+
+    flush()
     expect(state.recipeDetail).toHaveBeenCalledTimes(attempts + 1)
   }, 15000)
 
@@ -487,10 +590,16 @@ describe("workflow edit loading", () => {
       ],
     })
     renderSurface(client())
+
     fireEvent.click(await configure(/Research workflow/))
+    flush()
+
+    flush()
     expect(await screen.findByText("Editor: Research workflow")).toBeVisible()
     // The description and each step's limits go to the editor too: it shows
     // neither, and a save that left them out cleared or reset them.
+
+    flush()
     expect(
       JSON.parse(screen.getByTestId("editor-seed").textContent ?? "")
     ).toMatchObject({
@@ -538,8 +647,14 @@ describe("workflow edit loading", () => {
       ],
     })
     renderSurface(client())
+
     fireEvent.click(await configure(/Research workflow/))
+    flush()
+
+    flush()
     expect(await screen.findByText("Editor: Research workflow")).toBeVisible()
+
+    flush()
     expect(
       JSON.parse(screen.getByTestId("editor-seed").textContent ?? "")
     ).toMatchObject({ steps: 2, graph: false })
@@ -551,8 +666,14 @@ describe("workflow edit loading", () => {
     state.showRecipes = true
     state.recipeDetail.mockResolvedValue({ ...recipe, runsInChat: true })
     renderSurface(client())
+
     fireEvent.click(await configure(/Research workflow/))
+    flush()
+
+    flush()
     expect(await screen.findByText("Editor: Research workflow")).toBeVisible()
+
+    flush()
     expect(
       JSON.parse(screen.getByTestId("editor-seed").textContent ?? "")
     ).toMatchObject({ runsInChat: true, graph: false })
@@ -580,8 +701,13 @@ describe("workflow edit loading", () => {
     ]
     state.recipeDetail.mockResolvedValue({ ...recipe, steps })
     const linear = renderSurface(client())
+
     fireEvent.click(await configure(/Research workflow/))
+    flush()
+
     await screen.findByText("Editor: Research workflow")
+
+    flush()
     expect(
       JSON.parse(screen.getByTestId("editor-seed").textContent ?? "")
     ).toMatchObject({ graph: false, nextSteps: [true, null] })
@@ -605,8 +731,13 @@ describe("workflow edit loading", () => {
       ],
     })
     renderSurface(client())
+
     fireEvent.click(await configure(/Research workflow/))
+    flush()
+
     await screen.findByText("Editor: Research workflow")
+
+    flush()
     expect(
       JSON.parse(screen.getByTestId("editor-seed").textContent ?? "")
     ).toMatchObject({ graph: true, nextSteps: [true, null] })
@@ -631,8 +762,12 @@ describe("workflow edit loading", () => {
     params.reset({ draft: "recipe-edit" })
     renderSurface(client())
     await screen.findByText("Editor: Research workflow")
+
+    flush()
     expect(lists).toBeGreaterThanOrEqual(2)
     // The link is used once: it is taken off the address.
+
+    flush()
     expect(state.setParams).toHaveBeenCalledWith(
       { draft: undefined },
       { replace: true }
@@ -654,6 +789,8 @@ describe("workflow edit loading", () => {
     params.reset({ draft: "recipe-edit" })
     renderSurface(client())
     await screen.findByText("Editor: Research workflow")
+
+    flush()
     expect(
       JSON.parse(screen.getByTestId("editor-seed").textContent ?? "")
     ).toMatchObject({ schedule: { runMode: "cron", cronExpr: "0 9 * * 1" } })
@@ -669,7 +806,12 @@ describe("workflow edit loading", () => {
         { replace: true }
       )
     )
+    flush()
+
+    flush()
     expect(screen.queryByText(/^Editor:/)).toBeNull()
+
+    flush()
     expect(said).toHaveBeenCalledWith(
       "That workflow isn't in your list anymore."
     )
@@ -684,13 +826,20 @@ describe("workflow edit loading", () => {
       state.recipeDetail.mockReturnValueOnce(pending.promise)
       const queryClient = client()
       renderSurface(queryClient)
+
       fireEvent.click(await configure(/Research workflow/))
+      flush()
+
       fireEvent.click(
         destination === "New"
           ? screen.getByRole("button", { name: /New/ })
           : await configure(new RegExp(destination))
       )
+      flush()
+
       const expected = destination === "New" ? "New workflow" : destination
+
+      flush()
       expect(screen.getByText(`Editor: ${expected}`)).toBeVisible()
       // Starting from scratch offers the templates; an edit does not.
       if (destination === "New")
@@ -699,7 +848,11 @@ describe("workflow edit loading", () => {
       pending.resolve(recipe)
       await pending.promise
       await new Promise((done) => setTimeout(done, 0))
+
+      flush()
       expect(screen.getByText(`Editor: ${expected}`)).toBeVisible()
+
+      flush()
       expect(screen.queryByText("Editor: Research workflow")).toBeNull()
     }
   )
@@ -723,18 +876,27 @@ describe("WorkflowsSurface query resets", () => {
         },
       ],
     })
+    flush()
+
+    flush()
     expect(await screen.findByText("Last run")).toBeVisible()
+
+    flush()
     expect(screen.getByText("Edit")).toBeVisible()
+
+    flush()
     expect(screen.getByRole("button", { name: "Run now" })).toHaveTextContent(
       "Run now"
     )
+
+    flush()
     expect(
       document.querySelector('time[datetime="2026-09-20T12:00:00Z"]')
     ).toBeInTheDocument()
     client.clear()
   })
 
-  it("keeps the focused row, list, approval, and cap through delayed resets", async () => {
+  it("keeps the focused row, list, approval, and skips catalog downloads through delayed resets", async () => {
     const client = new QueryClient({
       defaultOptions: {
         queries: { retry: false },
@@ -748,8 +910,13 @@ describe("WorkflowsSurface query resets", () => {
     })
     row.focus()
     const originalRow = row
+
+    flush()
     expect(screen.getByText("Send report")).toBeVisible()
 
+    expect(state.fetch).not.toHaveBeenCalledWith(
+      "/api/v2/users/workflow-user/automation-tools"
+    )
     const resets = [
       {
         key: ["automations", "", "workflow-user"],
@@ -757,19 +924,14 @@ describe("WorkflowsSurface query resets", () => {
         body: automations,
       },
       {
-        key: ["recipes", "workflow-user"],
+        key: ["recipes", "", "workflow-user"],
         set: (value: Deferred<unknown>) => (state.recipesPending = value),
         body: recipes,
       },
       {
-        key: ["recipe-pending-actions", "workflow-user"],
+        key: ["recipe-pending-actions", "", "workflow-user"],
         set: (value: Deferred<unknown>) => (state.actionsPending = value),
         body: actions,
-      },
-      {
-        key: ["automation-tools", "workflow-user"],
-        set: (value: Deferred<unknown>) => (state.toolsPending = value),
-        body: tools,
       },
     ] as const
 
@@ -779,22 +941,38 @@ describe("WorkflowsSurface query resets", () => {
       void client.resetQueries({ queryKey: reset.key, exact: true })
       await waitForPending(client, reset.key)
 
+      flush()
       expect(screen.queryByTestId("settings-suspended")).toBeNull()
+
+      flush()
       expect(screen.queryByText("Loading…")).toBeNull()
+
+      flush()
       expect(screen.getByRole("button", { name: /Daily project brief/ })).toBe(
         originalRow
       )
+
+      flush()
       expect(document.activeElement).toBe(originalRow)
+
+      flush()
       expect(screen.getByText("Send report")).toBeVisible()
 
       pending.resolve(reset.body)
       await waitForSuccess(client, reset.key)
+
+      flush()
       expect(screen.getByRole("button", { name: /Daily project brief/ })).toBe(
         originalRow
       )
+
+      flush()
       expect(document.activeElement).toBe(originalRow)
     }
 
+    expect(state.fetch).not.toHaveBeenCalledWith(
+      "/api/v2/users/workflow-user/automation-tools"
+    )
     const updated = deferred<unknown>()
     state.automationsPending = updated
     void client.resetQueries({
@@ -812,9 +990,13 @@ describe("WorkflowsSurface query resets", () => {
       ],
     })
     await waitForSuccess(client, ["automations", "", "workflow-user"])
+
+    flush()
     expect(screen.getByRole("button", { name: /Updated project brief/ })).toBe(
       originalRow
     )
+
+    flush()
     expect(document.activeElement).toBe(originalRow)
 
     const settledEmpty = deferred<unknown>()
@@ -824,6 +1006,8 @@ describe("WorkflowsSurface query resets", () => {
       exact: true,
     })
     await waitForPending(client, ["automations", "", "workflow-user"])
+
+    flush()
     expect(screen.getByRole("button", { name: /Updated project brief/ })).toBe(
       originalRow
     )
@@ -840,6 +1024,8 @@ describe("WorkflowsSurface query resets", () => {
 describe("WorkflowsSurface row actions", () => {
   beforeEach(() => {
     state.setParams.mockReset()
+    flush()
+
     state.runAutomation.mockReset()
   })
 
@@ -847,33 +1033,103 @@ describe("WorkflowsSurface row actions", () => {
     renderSurface(
       new QueryClient({ defaultOptions: { queries: { retry: false } } })
     )
+
     fireEvent.click(
       await screen.findByRole("button", { name: /Daily project brief/ })
     )
+    flush()
+
+    flush()
     expect(state.setParams).toHaveBeenCalledWith(
       { a: "automation-1", r: undefined, run: undefined },
       { replace: true }
     )
+
+    flush()
     expect(screen.queryByText(/Editor:/)).toBeNull()
   })
 
-  it("lands on the live run after Run now", async () => {
-    state.runAutomation.mockImplementation(
-      (_id: string, opts: { onSuccess: (run: unknown) => void }) =>
-        opts.onSuccess({ id: "run-1", recipeRunId: "" })
+  it("returns focus to New workflow when the editor it opened closes", async () => {
+    renderSurface(
+      new QueryClient({ defaultOptions: { queries: { retry: false } } })
     )
+
+    const newWorkflow = await screen.findByRole("button", {
+      name: "New workflow",
+    })
+    newWorkflow.focus()
+    fireEvent.click(newWorkflow)
+    flush()
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Editor cancels" })
+    )
+    flush()
+
+    // The list re-renders the button as a new node; focus finds it anyway.
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "New workflow" })
+      )
+    )
+  })
+
+  it("backs out of a new workflow on Escape and keeps what was typed", async () => {
+    renderSurface(
+      new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    )
+    const open = async () => {
+      const button = await screen.findByRole("button", {
+        name: "New workflow",
+      })
+      button.focus()
+      fireEvent.click(button)
+      flush()
+      return screen.findByLabelText<HTMLTextAreaElement>("Describe it")
+    }
+
+    // Nothing is open, so Escape is left to Settings.
+    await screen.findByRole("button", { name: "New workflow" })
+    expect(runSettingsEscapeStep()).toBe(false)
+
+    fireEvent.input(await open(), { target: { value: "Email me on Mondays" } })
+    expect(runSettingsEscapeStep()).toBe(true)
+    flush()
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "New workflow" })
+      )
+    )
+    expect(runSettingsEscapeStep()).toBe(false)
+
+    // Reopening has the description; Cancel lets it go.
+    expect((await open()).value).toBe("Email me on Mondays")
+    fireEvent.click(screen.getByRole("button", { name: "Editor cancels" }))
+    flush()
+    expect((await open()).value).toBe("")
+  })
+
+  it("lands on the live run after Run now", async () => {
+    state.runAutomation.mockImplementation(async (_id: string) => ({
+      id: "run-1",
+      recipeRunId: "",
+    }))
     renderSurface(
       new QueryClient({ defaultOptions: { queries: { retry: false } } })
     )
     await screen.findByRole("button", { name: /Daily project brief/ })
+
     fireEvent.click(screen.getByRole("button", { name: "Run now" }))
-    expect(state.runAutomation).toHaveBeenCalledWith(
-      "automation-1",
-      expect.anything()
-    )
-    expect(state.setParams).toHaveBeenCalledWith(
-      { a: "automation-1", r: undefined, run: "run-1" },
-      { replace: true }
+    flush()
+
+    flush()
+    expect(state.runAutomation).toHaveBeenCalledWith("automation-1")
+
+    flush()
+    await waitFor(() =>
+      expect(state.setParams).toHaveBeenCalledWith(
+        { a: "automation-1", r: undefined, run: "run-1" },
+        { replace: true }
+      )
     )
   })
 })
@@ -913,7 +1169,11 @@ describe("WorkflowsSurface drafts from chat", () => {
           toolsNotInTrace: ["notify_me"],
         },
       })
+
+      flush()
       expect(await screen.findByText("Editor: Weekly PR digest")).toBeVisible()
+
+      flush()
       expect(
         JSON.parse(screen.getByTestId("editor-seed").textContent ?? "")
       ).toEqual({
@@ -923,8 +1183,12 @@ describe("WorkflowsSurface drafts from chat", () => {
         fromChat: true,
       })
       // Reviewing a draft from chat: no template gallery above it.
+
+      flush()
       expect(screen.queryByText("Start from a template")).toBeNull()
       // A new workflow, not a detail page left open underneath.
+
+      flush()
       expect(state.setParams).toHaveBeenCalledWith(
         { a: undefined, r: undefined, run: undefined },
         { replace: true }
@@ -954,6 +1218,8 @@ describe("WorkflowsSurface drafts from chat", () => {
       },
     })
     await screen.findByText("Editor: Weekly PR digest")
+
+    flush()
     expect(
       JSON.parse(screen.getByTestId("editor-seed").textContent ?? "").schedule
     ).toEqual({
@@ -1037,10 +1303,14 @@ describe("suggested workflows", () => {
       }
     })
     renderSurface(client())
+
+    flush()
     expect(
       await screen.findByRole("heading", { name: "Suggested for you" })
     ).toBeVisible()
     // Seeing the page is what clears the nav count.
+
+    flush()
     expect(
       JSON.parse(
         window.localStorage.getItem(
@@ -1050,41 +1320,74 @@ describe("suggested workflows", () => {
     ).toEqual(["rec-digest"])
 
     fireEvent.click(screen.getByRole("button", { name: "Review" }))
+    flush()
+
+    flush()
     expect(
       await screen.findByText("Editor: Weekly backend PR digest")
     ).toBeVisible()
     const seed = JSON.parse(screen.getByTestId("editor-seed").textContent ?? "")
+
+    flush()
     expect(seed.fromChat).toBe(true)
+
+    flush()
     expect(seed.source).toEqual({ sessionId: "chat-2", pairIds: ["p2"] })
+
+    flush()
     expect(seed.schedule).toEqual({
       runMode: "cron",
       cronExpr: "0 9 * * 1",
       timezone: "",
       suggestedNote: "Mondays at 9:00",
     })
+
+    flush()
     expect(seed.entry).toBe("recommendation")
     // Opening the draft is not an answer.
+
+    flush()
     expect(state.events).toEqual(["draft"])
+
+    flush()
     expect(state.answerRecommendation).not.toHaveBeenCalled()
 
     // Cancelled: the suggestion is still there, untouched.
+
     fireEvent.click(screen.getByRole("button", { name: "Editor cancels" }))
+    flush()
+
+    flush()
     expect(
       await screen.findByRole("heading", { name: "Weekly PR digest" })
     ).toBeVisible()
+
+    flush()
     expect(state.answerRecommendation).not.toHaveBeenCalled()
 
     // Created: now it is accepted, and gone from the list.
+
     fireEvent.click(screen.getByRole("button", { name: "Review" }))
+    flush()
+
     await screen.findByText("Editor: Weekly backend PR digest")
+
     fireEvent.click(screen.getByRole("button", { name: "Editor creates it" }))
+    flush()
+
+    flush()
     expect(state.events).toEqual(["draft", "draft", "status:accepted"])
+
+    flush()
     expect(state.answerRecommendation).toHaveBeenCalledExactlyOnceWith(
       "workflow-user",
       "rec-digest",
       "accepted"
     )
+
     fireEvent.click(screen.getByRole("button", { name: "Editor cancels" }))
+    flush()
+
     await waitFor(() =>
       expect(
         screen.queryByRole("heading", { name: "Weekly PR digest" })
@@ -1123,27 +1426,44 @@ describe("suggested workflows", () => {
     })
     await screen.findByText("Editor: Weekly PR digest")
     const seed = JSON.parse(screen.getByTestId("editor-seed").textContent ?? "")
+
+    flush()
     expect(seed.entry).toBe("chip")
     // A draft kept while the person was elsewhere is continued, not copied.
+
+    flush()
     expect(seed.draftId).toBe("kept-1")
+
+    flush()
     expect(state.answerSuggestion).not.toHaveBeenCalled()
+
     fireEvent.click(screen.getByRole("button", { name: "Editor creates it" }))
+    flush()
+
+    flush()
     expect(state.answerSuggestion).toHaveBeenCalledExactlyOnceWith(
       "workflow-user",
       "pair-7",
       "accepted"
     )
+
+    flush()
     expect(state.answerRecommendation).not.toHaveBeenCalled()
   })
 
   it("shows no suggestions with workflow_recommendations off", async () => {
     setTestFlags({ ...WORKFLOW_FLAGS_ON, workflow_recommendations: false })
+    flush()
     state.recommendations = [digest]
     renderSurface(client())
     await screen.findByRole("button", { name: /Daily project brief/ })
+
+    flush()
     expect(
       screen.queryByRole("heading", { name: "Suggested for you" })
     ).not.toBeInTheDocument()
+
+    flush()
     expect(
       state.fetch.mock.calls.some(([url]) =>
         String(url).includes("workflow-recommendations")
@@ -1154,10 +1474,15 @@ describe("suggested workflows", () => {
   it("opens a chat a suggestion came from, imported ones included", async () => {
     state.recommendations = [digest]
     renderSurface(client())
+
     fireEvent.click(await screen.findByRole("button", { name: /Show chats/ }))
+    flush()
+
     fireEvent.click(
       screen.getByRole("button", { name: /PR digest \(ChatGPT\)/ })
     )
+    flush()
+
     await waitFor(() =>
       expect(state.openThread).toHaveBeenCalledWith("imported-1")
     )
@@ -1172,6 +1497,8 @@ describe("suggested workflows", () => {
     state.recommendations = [...more, digest]
     renderSurface(client())
     await screen.findByRole("heading", { name: "Suggestion 1" })
+
+    flush()
     expect(
       screen.queryByRole("heading", { name: "Weekly PR digest" })
     ).not.toBeInTheDocument()
@@ -1194,8 +1521,14 @@ describe("a run's page", () => {
     state.showRecipes = true
     params.reset({ r: "recipe-edit", run: "run-9" })
     renderSurface(client())
+
+    flush()
     expect(await screen.findByText("Run run-9")).toBeVisible()
+
     fireEvent.click(screen.getByRole("button", { name: "Back to workflow" }))
+    flush()
+
+    flush()
     expect(state.setParams).toHaveBeenLastCalledWith(
       { run: undefined },
       { replace: true }
@@ -1208,8 +1541,14 @@ describe("a run's page", () => {
     state.showRecipes = true
     params.reset({ r: "recipe-edit", run: "run-9" })
     renderSurface(client())
+
     fireEvent.click(await screen.findByRole("button", { name: "Fix it" }))
+    flush()
+
+    flush()
     expect(await screen.findByText("Editor: Research workflow")).toBeVisible()
+
+    flush()
     expect(
       JSON.parse(screen.getByTestId("editor-seed").textContent ?? "")
         .revisePrompt
@@ -1220,7 +1559,140 @@ describe("a run's page", () => {
     state.showRecipes = true
     renderSurface(client())
     openWorkflowTarget({ fixRecipeId: "recipe-edit" })
+
+    flush()
     expect(await screen.findByText("Editor: Research workflow")).toBeVisible()
+  })
+})
+
+// DITTO-1227: a chat card's "Open workflow" names a workflow by id. One this
+// list doesn't hold (another space's, or deleted) fell through to the list, so
+// the button looked like it did nothing.
+describe("opening a workflow the list doesn't hold", () => {
+  const client = () =>
+    new QueryClient({ defaultOptions: { queries: { retry: false } } })
+
+  it("opens it when the account can read it", async () => {
+    params.reset({ r: "recipe-edit" })
+    renderSurface(client())
+
+    flush()
+    expect(await screen.findByTestId("recipe-page")).toHaveTextContent(
+      "Research workflow"
+    )
+  })
+
+  it("still opens it when the list itself failed to load", async () => {
+    const listFails = state.fetch.getMockImplementation()!
+    state.fetch.mockImplementation((url) =>
+      url === "/api/v2/users/workflow-user/recipes"
+        ? Promise.reject(new Error("list unavailable"))
+        : listFails(url)
+    )
+    params.reset({ r: "recipe-edit" })
+    renderSurface(client())
+
+    flush()
+    expect(
+      await screen.findByTestId("recipe-page", {}, { timeout: 10000 })
+    ).toHaveTextContent("Research workflow")
+  }, 15000)
+
+  it("says it is gone, with its reference, when it can't be opened", async () => {
+    state.recipeDetail.mockRejectedValue(
+      new DittoHTTPError(404, "Workflow not found", {
+        referenceId: "dbcg9j7rfp5mkh68b6u0",
+      })
+    )
+    params.reset({ r: "recipe-edit" })
+    renderSurface(client())
+
+    flush()
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This workflow was deleted, or it isn't in this account."
+    )
+    expect(screen.getByText(/dbcg9j7rfp5mkh68b6u0/)).toBeInTheDocument()
+    expect(screen.queryByTestId("recipe-page")).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
+    flush()
+    expect(state.setParams).toHaveBeenLastCalledWith(
+      { r: undefined, a: undefined, run: undefined },
+      { replace: true }
+    )
+  })
+})
+
+// DITTO-4238: the same for a scheduled workflow's link (?a=).
+describe("opening a scheduled workflow the list doesn't hold", () => {
+  const unlistedUrl = "/api/v2/users/workflow-user/automations/automation-9"
+  const answer = (reply: () => Promise<unknown>) => {
+    const rest = state.fetch.getMockImplementation()!
+    state.fetch.mockImplementation((url) =>
+      url === unlistedUrl ? reply() : rest(url)
+    )
+  }
+  const lookups = () =>
+    state.fetch.mock.calls.filter(([url]) => url === unlistedUrl).length
+
+  it("opens it when the account can read it", async () => {
+    answer(() =>
+      Promise.resolve({
+        ...automation,
+        id: "automation-9",
+        name: "Team brief",
+      })
+    )
+    params.reset({ a: "automation-9" })
+    renderSurface(new QueryClient())
+
+    flush()
+    expect(await screen.findByTestId("automation-page")).toHaveTextContent(
+      "Team brief"
+    )
+  })
+
+  it("says it is gone after one lookup, and Dismiss clears the link", async () => {
+    answer(() =>
+      Promise.reject(
+        new DittoHTTPError(404, "automation not found", {
+          referenceId: "dbcg9j7rfp5mkh68b6u0",
+        })
+      )
+    )
+    params.reset({ a: "automation-9" })
+    renderSurface(new QueryClient())
+
+    flush()
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This workflow was deleted, or it isn't in this account."
+    )
+    expect(screen.getByText(/dbcg9j7rfp5mkh68b6u0/)).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: /Daily project brief/ })
+    ).toBeVisible()
+    expect(lookups()).toBe(1)
+
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
+    flush()
+    expect(state.setParams).toHaveBeenLastCalledWith(
+      { a: undefined, r: undefined, run: undefined },
+      { replace: true }
+    )
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+  })
+
+  it("doesn't look up a workflow the list holds", async () => {
+    params.reset({ a: "automation-1" })
+    renderSurface(new QueryClient())
+
+    flush()
+    expect(await screen.findByTestId("automation-page")).toHaveTextContent(
+      "Daily project brief"
+    )
+    expect(
+      state.fetch.mock.calls.some(([url]) => url.includes("/automations/"))
+    ).toBe(false)
   })
 })
 
@@ -1252,7 +1724,11 @@ describe("a workflow whose last run found nothing", () => {
     const row = (
       await screen.findByRole("button", { name: /Research workflow/ })
     ).closest(".workflow-directory-row") as HTMLElement
+
+    flush()
     expect(within(row).getByText("Last run found nothing")).toBeVisible()
+
+    flush()
     expect(row.querySelector('[data-run-outcome="empty"]')).not.toBeNull()
   })
 })
@@ -1279,8 +1755,297 @@ describe("suggested workflows switched off", () => {
       new QueryClient({ defaultOptions: { queries: { retry: false } } })
     )
     await screen.findByRole("button", { name: /Daily project brief/ })
+
+    flush()
     expect(screen.queryByText("Suggested for you")).toBeNull()
+
+    flush()
     expect(screen.queryByRole("alert")).toBeNull()
+
+    flush()
     expect(screen.queryByText(/not available/)).toBeNull()
+  })
+})
+
+// DITTO-4239: these buttons go away with the view they were on.
+describe("focus after the pressed button goes away", () => {
+  const press = async (name: string) => {
+    const button = await screen.findByRole("button", { name })
+    button.focus()
+    fireEvent.click(button)
+    flush()
+  }
+  const focusLandsOn = (name: string) =>
+    waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("button", { name }))
+    )
+  const nothingHeld = () => {
+    const rest = state.fetch.getMockImplementation()!
+    const gone = () =>
+      Promise.reject(new DittoHTTPError(404, "Workflow not found"))
+    state.fetch.mockImplementation((url) =>
+      url.endsWith("/automations/automation-9") ? gone() : rest(url)
+    )
+    state.recipeDetail.mockImplementation(gone)
+  }
+
+  it.each<Record<string, string>>([
+    { a: "automation-9" },
+    { r: "recipe-edit" },
+  ])("Dismiss moves it to New workflow (%o)", async (link) => {
+    nothingHeld()
+    params.reset(link)
+    renderSurface(new QueryClient())
+    flush()
+
+    await press("Dismiss")
+    await focusLandsOn("New workflow")
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it.each<Record<string, string>>([
+    { a: "automation-9", run: "run-9" },
+    { r: "recipe-edit", run: "run-9" },
+  ])(
+    "Back from a run of a missing workflow moves it to Dismiss (%o)",
+    async (link) => {
+      nothingHeld()
+      params.reset(link)
+      renderSurface(new QueryClient())
+      flush()
+
+      await press("Back to workflow")
+      await focusLandsOn("Dismiss")
+    }
+  )
+
+  it.each<Record<string, string>>([
+    { a: "automation-1", run: "run-9" },
+    { r: "recipe-edit", run: "run-9" },
+  ])("Back from a run moves it to the workflow's page (%o)", async (link) => {
+    params.reset(link)
+    renderSurface(new QueryClient())
+    flush()
+
+    await press("Back to workflow")
+    await focusLandsOn("Back to workflows")
+  })
+})
+
+describe("workflow space isolation", () => {
+  it("clears previous space workflows when switching spaces and lists only the active space", async () => {
+    const personalRecipe = {
+      ...recipe,
+      id: "recipe-personal",
+      kgId: "",
+      name: "Morning lead outreach",
+    }
+    const workRecipe = {
+      ...recipe,
+      id: "recipe-work",
+      kgId: "app_work_workflow-user",
+      name: "Overdue Jira issue",
+    }
+    state.fetch.mockImplementation((url) => {
+      if (url === "/api/v2/users/workflow-user/recipes")
+        return Promise.resolve({ recipes: [personalRecipe] })
+      if (
+        url === "/api/v2/users/workflow-user/recipes?kg=app_work_workflow-user"
+      )
+        return Promise.resolve({ recipes: [workRecipe] })
+      if (url.startsWith("/api/v2/users/workflow-user/recipe-actions"))
+        return Promise.resolve({ actions: [] })
+      if (url === "/api/v2/users/workflow-user/automation-tools")
+        return Promise.resolve(tools)
+      if (url === "/api/v2/users/workflow-user/workflow-recommendations")
+        return Promise.resolve({ recommendations: [] })
+      return Promise.reject(new Error(`Unexpected request ${url}`))
+    })
+
+    renderSurface(
+      new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    )
+
+    expect(
+      await screen.findByRole("button", { name: /Morning lead outreach/ })
+    ).toBeVisible()
+    expect(
+      screen.queryByRole("button", { name: /Overdue Jira issue/ })
+    ).toBeNull()
+
+    activeGraphMock.set({
+      alias: "work-7e683d",
+      kgID: "app_work_workflow-user",
+      ready: true,
+    })
+    flush()
+
+    expect(
+      await screen.findByRole("button", { name: /Overdue Jira issue/ })
+    ).toBeVisible()
+    expect(
+      screen.queryByRole("button", { name: /Morning lead outreach/ })
+    ).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: /Daily project brief/ })
+    ).toBeNull()
+  })
+})
+
+describe("archived workflows toggle", () => {
+  it("hides archived workflows by default and reveals them when Show archived is toggled", async () => {
+    const activeRecipe = {
+      ...recipe,
+      id: "recipe-active",
+      name: "Active digest",
+    }
+    const archivedRecipe = {
+      ...recipe,
+      id: "recipe-archived",
+      name: "Retired digest",
+      enabled: false,
+      archivedAt: "2026-12-10T10:00:00Z",
+    }
+    state.fetch.mockImplementation((url) => {
+      if (url === "/api/v2/users/workflow-user/recipes")
+        return Promise.resolve({ recipes: [activeRecipe] })
+      if (url === "/api/v2/users/workflow-user/recipes?include_archived=true")
+        return Promise.resolve({ recipes: [activeRecipe, archivedRecipe] })
+      if (url.startsWith("/api/v2/users/workflow-user/recipe-actions"))
+        return Promise.resolve({ actions: [] })
+      if (url === "/api/v2/users/workflow-user/automation-tools")
+        return Promise.resolve(tools)
+      if (url === "/api/v2/users/workflow-user/workflow-recommendations")
+        return Promise.resolve({ recommendations: [] })
+      return Promise.reject(new Error(`Unexpected request ${url}`))
+    })
+
+    renderSurface(
+      new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    )
+
+    expect(
+      await screen.findByRole("button", { name: /Active digest/ })
+    ).toBeVisible()
+    expect(screen.queryByRole("button", { name: /Retired digest/ })).toBeNull()
+
+    const toggle = screen.getByRole("checkbox", { name: "Show archived" })
+    fireEvent.click(toggle)
+    flush()
+
+    const archivedOpen = await screen.findByRole("button", {
+      name: /Retired digest/,
+    })
+    expect(archivedOpen).toBeVisible()
+    const archivedRow = archivedOpen.closest(
+      ".workflow-directory-row"
+    ) as HTMLElement
+    expect(
+      within(archivedRow).getByTestId("workflow-archived-chip")
+    ).toHaveTextContent("Archived")
+    expect(
+      within(archivedRow).queryByRole("button", { name: "Run now" })
+    ).toBeNull()
+
+    const restoreBtn = within(archivedRow).getByRole("button", {
+      name: "Restore workflow",
+    })
+    fireEvent.click(restoreBtn)
+    expect(state.setRecipeArchived).toHaveBeenCalledWith({
+      id: "recipe-archived",
+      archived: false,
+    })
+
+    fireEvent.click(toggle)
+    flush()
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: /Retired digest/ })
+      ).toBeNull()
+    )
+  })
+
+  it("hides scheduled workflows whose linked recipe is archived until Show archived is toggled", async () => {
+    const scheduledArchivedRecipe = {
+      ...recipe,
+      id: "recipe-scheduled-archived",
+      name: "Scheduled retired brief",
+      enabled: false,
+      archivedAt: "2026-12-10T10:00:00Z",
+    }
+    const scheduledArchivedAutomation = {
+      ...automation,
+      id: "automation-archived-recipe",
+      name: "Scheduled retired brief",
+      enabled: false,
+      executionMode: "recipe" as const,
+      recipeId: scheduledArchivedRecipe.id,
+    }
+    state.automationsOverride = {
+      automations: [automation, scheduledArchivedAutomation],
+    }
+    state.fetch.mockImplementation((url) => {
+      if (url === "/api/v2/users/workflow-user/recipes")
+        return Promise.resolve({ recipes: [] })
+      if (url === "/api/v2/users/workflow-user/recipes?include_archived=true")
+        return Promise.resolve({ recipes: [scheduledArchivedRecipe] })
+      if (url.startsWith("/api/v2/users/workflow-user/recipe-actions"))
+        return Promise.resolve({ actions: [] })
+      if (url === "/api/v2/users/workflow-user/automation-tools")
+        return Promise.resolve(tools)
+      if (url === "/api/v2/users/workflow-user/workflow-recommendations")
+        return Promise.resolve({ recommendations: [] })
+      return Promise.reject(new Error(`Unexpected request ${url}`))
+    })
+
+    renderSurface(
+      new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    )
+
+    expect(
+      await screen.findByRole("button", { name: /Daily project brief/ })
+    ).toBeVisible()
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: /Scheduled retired brief/ })
+      ).toBeNull()
+    )
+
+    const toggle = screen.getByRole("checkbox", { name: "Show archived" })
+    fireEvent.click(toggle)
+    flush()
+
+    const archivedOpen = await screen.findByRole("button", {
+      name: /Scheduled retired brief/,
+    })
+    expect(archivedOpen).toBeVisible()
+    const archivedRow = archivedOpen.closest(
+      ".workflow-directory-row"
+    ) as HTMLElement
+    expect(
+      within(archivedRow).getByTestId("workflow-archived-chip")
+    ).toHaveTextContent("Archived")
+    expect(
+      within(archivedRow).queryByRole("button", { name: "Run now" })
+    ).toBeNull()
+    expect(
+      within(archivedRow).queryByRole("button", { name: "Resume workflow" })
+    ).toBeNull()
+
+    fireEvent.click(
+      within(archivedRow).getByRole("button", { name: "Restore workflow" })
+    )
+    expect(state.setRecipeArchived).toHaveBeenCalledWith({
+      id: "recipe-scheduled-archived",
+      archived: false,
+    })
+
+    fireEvent.click(toggle)
+    flush()
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: /Scheduled retired brief/ })
+      ).toBeNull()
+    )
   })
 })

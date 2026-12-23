@@ -11,7 +11,7 @@ import {
   Type,
   Video,
 } from "lucide-solid"
-import { Component, createMemo, createSignal, For, JSX, Show } from "solid-js"
+import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import {
   Collapsible,
   CollapsibleContent,
@@ -28,6 +28,7 @@ import { normalizeProviderFilterOptions } from "@/lib/model-filter-options"
 import { cn } from "@/lib/utils"
 import { getModelIcon } from "@/lib/vendor-utils"
 import { Vendor } from "@/types/llm"
+import type { JSX } from "@solidjs/web"
 
 interface ModelFiltersProps {
   activeFilters: FilterValues
@@ -164,7 +165,7 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
     <button
       type="button"
       onClick={chipProps.onClick}
-      aria-pressed={!!chipProps.selected}
+      aria-pressed={chipProps.selected ? "true" : "false"}
       data-selected={chipProps.selected ? "" : undefined}
       class={cn(
         "flex h-11 items-center gap-2 whitespace-nowrap rounded-full border px-4 text-sm transition-colors",
@@ -198,7 +199,7 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
     <button
       type="button"
       aria-label={segmentProps.ariaLabel}
-      aria-pressed={segmentProps.selected}
+      aria-pressed={segmentProps.selected ? "true" : "false"}
       onClick={segmentProps.onClick}
       data-selected={segmentProps.selected ? "" : undefined}
       class={cn(
@@ -348,7 +349,9 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
                             onClick={() => toggleFilter("vendor", provider.id)}
                             aria-label={filterOptionLabel(provider)}
                             aria-pressed={
-                              !!(props.activeFilters.vendor === provider.id)
+                              props.activeFilters.vendor === provider.id
+                                ? "true"
+                                : "false"
                             }
                             data-selected={
                               props.activeFilters.vendor === provider.id
@@ -403,7 +406,9 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
                               "data-[selected]:border-primary data-[selected]:bg-primary data-[selected]:text-primary-foreground"
                             )}
                             aria-pressed={
-                              !!(props.activeFilters.capability === item.id)
+                              props.activeFilters.capability === item.id
+                                ? "true"
+                                : "false"
                             }
                             data-selected={
                               props.activeFilters.capability === item.id
@@ -443,7 +448,9 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
           <div class="grid grid-cols-2 gap-2">
             <button
               type="button"
-              aria-pressed={!!(props.activeFilters.pricing === "free")}
+              aria-pressed={
+                props.activeFilters.pricing === "free" ? "true" : "false"
+              }
               data-selected={
                 props.activeFilters.pricing === "free" ? "" : undefined
               }
@@ -459,7 +466,9 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
             </button>
             <button
               type="button"
-              aria-pressed={!!(props.activeFilters.pricing === "paid")}
+              aria-pressed={
+                props.activeFilters.pricing === "paid" ? "true" : "false"
+              }
               data-selected={
                 props.activeFilters.pricing === "paid" ? "" : undefined
               }
@@ -488,7 +497,9 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
                   onClick={() => toggleFilter("inputModality", option.id)}
                   aria-label={filterOptionLabel(option)}
                   aria-pressed={
-                    !!(props.activeFilters.inputModality === option.id)
+                    props.activeFilters.inputModality === option.id
+                      ? "true"
+                      : "false"
                   }
                   data-selected={
                     props.activeFilters.inputModality === option.id
@@ -522,7 +533,9 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
                 type="button"
                 onClick={() => toggleFilter("minContextLength", option.id)}
                 aria-pressed={
-                  !!(props.activeFilters.minContextLength === option.id)
+                  props.activeFilters.minContextLength === option.id
+                    ? "true"
+                    : "false"
                 }
                 data-selected={
                   props.activeFilters.minContextLength === option.id
@@ -549,7 +562,7 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
           <button
             type="button"
             onClick={() => toggleFilter("zdrOnly", true)}
-            aria-pressed={!!props.activeFilters.zdrOnly}
+            aria-pressed={props.activeFilters.zdrOnly ? "true" : "false"}
             data-selected={props.activeFilters.zdrOnly ? "" : undefined}
             class={cn(
               "w-full flex min-h-11 items-center gap-3 px-4 py-2 text-sm font-medium transition-colors rounded-xl",
@@ -575,7 +588,9 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
                 type="button"
                 onClick={() => toggleFilter("vendor", provider.id)}
                 aria-label={filterOptionLabel(provider)}
-                aria-pressed={!!(props.activeFilters.vendor === provider.id)}
+                aria-pressed={
+                  props.activeFilters.vendor === provider.id ? "true" : "false"
+                }
                 data-selected={
                   props.activeFilters.vendor === provider.id ? "" : undefined
                 }
@@ -607,7 +622,9 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
                   onClick={() => toggleFilter("capability", option.id)}
                   aria-label={filterOptionLabel(option)}
                   aria-pressed={
-                    !!(props.activeFilters.capability === option.id)
+                    props.activeFilters.capability === option.id
+                      ? "true"
+                      : "false"
                   }
                   data-selected={
                     props.activeFilters.capability === option.id

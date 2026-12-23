@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Sidebar",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See which agent is selected",
+          "description": "The selected agent and chat now have a clearer highlight in the sidebar, making it easier to tell which conversation is open."
+        }
+      ]
+    }
+  ]
+}

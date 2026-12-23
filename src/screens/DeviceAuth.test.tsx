@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+import { flush } from "solid-js"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import {
   cleanup,
@@ -7,11 +8,16 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import DeviceAuth, { formatUserCode } from "./DeviceAuth"
+import type { JSX } from "@solidjs/web"
 
 const mocks = vi.hoisted(() => ({
+  chatChoices: {
+    data: { enabled: false, connections: [] as unknown[] } as unknown,
+    isSuccess: true,
+  },
   navigate: vi.fn(),
   searchParams: {} as Record<string, string>,
   location: {
@@ -51,6 +57,9 @@ const mocks = vi.hoisted(() => ({
   context: {
     data: undefined as Record<string, unknown> | undefined,
     isSuccess: false,
+    isError: false,
+    isLoading: false,
+    refetch: vi.fn(),
   },
   endpoints: {
     data: undefined as Record<string, unknown> | undefined,
@@ -67,6 +76,7 @@ vi.mock("lucide-solid", () => {
   return {
     CheckCircle: Icon,
     ChevronDown: Icon,
+    Link2: Icon,
     Loader2: Icon,
     Lock: Icon,
     Plus: Icon,
@@ -96,7 +106,8 @@ vi.mock("@/hooks/useAuth", () => ({
 
 vi.mock("@/hooks/useMCPKeys", () => ({
   useDeviceCodeContext: () => mocks.context,
-  useVerifyDeviceCode: () => ({ mutateAsync: mocks.verify }),
+  useVerifyDeviceCode: () => ({ mutate: mocks.verify }),
+  useChatAppChoices: () => mocks.chatChoices,
 }))
 
 vi.mock("@/hooks/useInferenceEndpoints", () => ({
@@ -147,6 +158,8 @@ describe("DeviceAuth", () => {
     mocks.searchParams = {}
     mocks.context.data = undefined
     mocks.context.isSuccess = false
+    mocks.context.isError = false
+    mocks.context.isLoading = false
     mocks.endpoints.data = {
       baseUrl: "https://api.test/v1",
       endpoints: [
@@ -158,6 +171,7 @@ describe("DeviceAuth", () => {
     }
     mocks.endpoints.isLoading = false
     mocks.endpoints.isError = false
+    mocks.createEndpoint.mockResolvedValue(endpoint({ id: "new-endpoint" }))
     mocks.verify.mockResolvedValue({ success: true, message: "ok" })
     mocks.addAccount.mockResolvedValue(undefined)
     mocks.switchAccount.mockResolvedValue(undefined)
@@ -175,6 +189,29 @@ describe("DeviceAuth", () => {
     expect(
       screen.getByRole("button", { name: "Authorize" })
     ).toBeInTheDocument()
+  })
+
+  it("tells the approver a keys sign-in can manage their provider keys", () => {
+    mocks.searchParams = { code: "ABCD-1234", intent: "keys" }
+    renderPage()
+    expect(
+      screen.getByRole("heading", {
+        name: "Sign in with access to your provider keys",
+      })
+    ).toBeInTheDocument()
+    expect(screen.getByTestId("device-key-access")).toHaveTextContent(
+      "It can't read them back."
+    )
+    expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Authorize" })
+    ).toBeInTheDocument()
+  })
+
+  it("does not mention key access on a plain login", () => {
+    mocks.searchParams = { code: "ABCD-1234" }
+    renderPage()
+    expect(screen.queryByTestId("device-key-access")).not.toBeInTheDocument()
   })
 
   it("renders the harness and host from query params, then prefers the stored context", async () => {
@@ -218,7 +255,9 @@ describe("DeviceAuth", () => {
     expect(alpha).toHaveAttribute("aria-checked", "true")
 
     fireEvent.click(screen.getByRole("radio", { name: /beta/ }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Connect" }))
+    flush()
 
     await waitFor(() => expect(mocks.verify).toHaveBeenCalledTimes(1))
     expect(mocks.verify.mock.calls[0][0]).toEqual({
@@ -238,7 +277,9 @@ describe("DeviceAuth", () => {
       .find((el) => el.tagName === "INPUT")
     expect(toggleInput).toBeTruthy()
     fireEvent.click(toggleInput!)
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Connect" }))
+    flush()
     await waitFor(() => expect(mocks.verify).toHaveBeenCalledTimes(1))
     expect(mocks.verify.mock.calls[0][0].setDefault).toBe(false)
   })
@@ -277,6 +318,7 @@ describe("DeviceAuth", () => {
     expect(screen.getByText(/No endpoints yet/)).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Connect" })).toBeDisabled()
     fireEvent.click(screen.getByRole("button", { name: "New endpoint" }))
+    flush()
     expect(mocks.createEndpoint).toHaveBeenCalledTimes(1)
     expect(mocks.createEndpoint.mock.calls[0][0]).toEqual({})
   })
@@ -303,6 +345,7 @@ describe("DeviceAuth", () => {
     ).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "Connect" }))
+    flush()
     await waitFor(() => expect(mocks.verify).toHaveBeenCalledTimes(1))
     expect(mocks.verify.mock.calls[0][0]).toEqual({
       userCode: "ABCD-1234",
@@ -365,6 +408,191 @@ describe("DeviceAuth", () => {
     expect(screen.getByRole("button", { name: "Connect" })).toBeDisabled()
   })
 
+  it("links an account to an MCP connection without the CLI or endpoint steps", async () => {
+    mocks.searchParams = {
+      code: "ABCD-1234",
+      intent: "mcp_link",
+      client: "ditto-mcp",
+    }
+    renderPage()
+    // First frame, from query params only: no endpoint step, no CLI copy.
+    expect(
+      screen.getByRole("heading", { name: "Link a Ditto account" })
+    ).toBeInTheDocument()
+    expect(screen.getByText(/your Ditto MCP connection/)).toBeInTheDocument()
+    expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument()
+    expect(screen.queryByText(/terminal/)).not.toBeInTheDocument()
+
+    mocks.context.data = {
+      user_code: "ABCD-1234",
+      status: "pending",
+      intent: "mcp_link",
+      client: "ditto-mcp",
+      client_version: "",
+      hostname: "the Ditto MCP connection of @alice",
+      expires_in: 540,
+      wants_endpoint: false,
+    }
+    mocks.context.isSuccess = true
+    cleanup()
+    renderPage()
+    expect(
+      screen.getByText(/to the Ditto MCP connection of @alice/)
+    ).toBeInTheDocument()
+    expect(screen.getByText("Account to link")).toBeInTheDocument()
+    expect(
+      screen.getByText(/other than the one the connection/)
+    ).toBeInTheDocument()
+    // Chats are not part of a link until picked; disclosed only to accounts
+    // that may use them.
+    expect(screen.queryByTestId("device-link-chat-disclosure")).toBeNull()
+    expect(
+      screen.getByTestId("device-account-link-warning")
+    ).toBeInTheDocument()
+
+    // P2-7: intent=mcp_link must NEVER prefill the device code from ?code=...
+    const codeInput = screen.getByLabelText(
+      "Device verification code"
+    ) as HTMLInputElement
+    expect(codeInput.value).toBe("")
+    expect(screen.getByRole("button", { name: "Link account" })).toBeDisabled()
+
+    fireEvent.input(codeInput, { target: { value: "ABCD-1234" } })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Link account" }))
+    flush()
+    await waitFor(() => expect(mocks.verify).toHaveBeenCalledTimes(1))
+    expect(mocks.verify.mock.calls[0][0]).toEqual({ userCode: "ABCD-1234" })
+    await screen.findByRole("heading", { name: "Account linked" })
+    expect(screen.getByText(/next Ditto tool call/)).toBeInTheDocument()
+    expect(screen.queryByText(/terminal/)).not.toBeInTheDocument()
+  })
+
+  it("shows a prominent phishing warning when client is unverified or from another network", () => {
+    mocks.searchParams = { code: "ABCD-1234", intent: "login" }
+    mocks.context.data = {
+      user_code: "ABCD-1234",
+      status: "pending",
+      intent: "login",
+      client: "Ditto CLI",
+      client_version: "",
+      hostname: "suspicious-host",
+      expires_in: 540,
+      wants_endpoint: false,
+      client_unverified: true,
+      network_mismatch: true,
+    }
+    mocks.context.isSuccess = true
+    renderPage()
+    expect(
+      screen.getByTestId("device-unverified-client-warning")
+    ).toHaveTextContent(/different network/)
+  })
+
+  it("points an expired account link back at the agent", () => {
+    mocks.searchParams = { code: "ABCD-1234", intent: "mcp_link" }
+    mocks.context.data = {
+      user_code: "ABCD-1234",
+      status: "expired",
+      intent: "mcp_link",
+      client: "ditto-mcp",
+      client_version: "",
+      hostname: "the Ditto MCP connection of @alice",
+      expires_in: 0,
+      wants_endpoint: false,
+    }
+    mocks.context.isSuccess = true
+    renderPage()
+    expect(screen.getByText(/call link_account again/)).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Link account" })).toBeDisabled()
+  })
+
+  it("requires the owner's connection details before approving inbox recovery", async () => {
+    mocks.searchParams = { code: "ABCD-1234", intent: "mcp_inbox_recovery" }
+    renderPage()
+    expect(
+      screen.getByRole("heading", { name: "Reconnect an inbox" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Reconnect inbox" })
+    ).toBeDisabled()
+    cleanup()
+
+    mocks.context.data = {
+      user_code: "ABCD-1234",
+      status: "pending",
+      intent: "mcp_inbox_recovery",
+      client: "ditto-mcp-inbox",
+      client_version: "",
+      hostname: "",
+      expires_in: 540,
+      wants_endpoint: false,
+      previous_inbox: { name: "Grok Bot", address: "oauth_old" },
+      current_inbox: { name: "Grok", address: "oauth_new" },
+    }
+    mocks.context.isSuccess = true
+    renderPage()
+    const details = screen.getByTestId("inbox-recovery-details")
+    expect(details).toHaveTextContent("Grok Bot")
+    expect(details).toHaveTextContent("oauth_old")
+    expect(details).toHaveTextContent("oauth_new")
+    expect(details).toHaveTextContent("previous connection will lose access")
+    fireEvent.click(screen.getByRole("button", { name: "Reconnect inbox" }))
+    flush()
+    await waitFor(() =>
+      expect(mocks.verify).toHaveBeenCalledWith({
+        userCode: "ABCD-1234",
+        inboxRecovery: {
+          previousAddress: "oauth_old",
+          currentAddress: "oauth_new",
+        },
+      })
+    )
+    await screen.findByRole("heading", { name: "Inbox reconnected" })
+  })
+
+  it("shows that inbox recovery details are loading", () => {
+    mocks.searchParams = { code: "ABCD-1234", intent: "mcp_inbox_recovery" }
+    mocks.context.isLoading = true
+    renderPage()
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Loading inbox details"
+    )
+    expect(
+      screen.getByRole("button", { name: "Reconnect inbox" })
+    ).toBeDisabled()
+  })
+
+  it("explains when inbox recovery details cannot be loaded", () => {
+    mocks.searchParams = { code: "ABCD-1234", intent: "mcp_inbox_recovery" }
+    mocks.context.isError = true
+    renderPage()
+    expect(screen.getByRole("alert")).toHaveTextContent("right Ditto account")
+    expect(
+      screen.getByRole("button", { name: "Reconnect inbox" })
+    ).toBeDisabled()
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(mocks.context.refetch).toHaveBeenCalledOnce()
+  })
+
+  it("explains incomplete inbox recovery details", () => {
+    mocks.searchParams = { code: "ABCD-1234", intent: "mcp_inbox_recovery" }
+    mocks.context.data = {
+      user_code: "ABCD-1234",
+      status: "pending",
+      intent: "mcp_inbox_recovery",
+      wants_endpoint: false,
+    }
+    mocks.context.isSuccess = true
+    renderPage()
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Ask your agent to restart"
+    )
+    expect(
+      screen.getByRole("button", { name: "Reconnect inbox" })
+    ).toBeDisabled()
+  })
+
   it("shows which account the CLI connects as", () => {
     mocks.searchParams = { code: "ABCD-1234", intent: "claude" }
     renderPage()
@@ -378,7 +606,9 @@ describe("DeviceAuth", () => {
     mocks.searchParams = { code: "ABCD-1234", intent: "claude" }
     renderPage()
     fireEvent.click(screen.getByRole("button", { name: "Switch account" }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Use Alt Account" }))
+    flush()
     await waitFor(() => expect(mocks.switchAccount).toHaveBeenCalledWith("alt"))
   })
 
@@ -386,11 +616,34 @@ describe("DeviceAuth", () => {
     mocks.searchParams = { code: "ABCD-1234", intent: "claude" }
     renderPage()
     fireEvent.click(screen.getByRole("button", { name: "Switch account" }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Add account" }))
+    flush()
     await waitFor(() => expect(mocks.addAccount).toHaveBeenCalledOnce())
     await waitFor(() => expect(mocks.navigate).toHaveBeenCalledTimes(1))
     expect(mocks.navigate.mock.calls[0][0]).toBe(
       `/login?redirect=${encodeURIComponent("/device?code=ABCD-1234&intent=claude")}`
     )
+  })
+})
+
+describe("account link chat disclosure (DITTO-2804)", () => {
+  it("says chats are not included when the account may use them", () => {
+    mocks.searchParams = { code: "ABCD-1234", intent: "mcp_link" }
+    mocks.chatChoices = {
+      data: { enabled: true, connections: [] },
+      isSuccess: true,
+    }
+    try {
+      renderPage()
+      expect(
+        screen.getByTestId("device-link-chat-disclosure")
+      ).toHaveTextContent(/not included/)
+    } finally {
+      mocks.chatChoices = {
+        data: { enabled: false, connections: [] },
+        isSuccess: true,
+      }
+    }
   })
 })

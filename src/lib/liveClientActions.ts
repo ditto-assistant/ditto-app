@@ -1,15 +1,14 @@
 import {
   type Accessor,
-  createComputed,
   createEffect,
+  createRenderEffect,
   createRoot,
   createSignal,
-  on,
   onCleanup,
+  runWithOwner,
 } from "solid-js"
 import { parseThreadTopic } from "@/api/chatSocket"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
-import type { LiveView } from "@/contexts/LiveModeContext"
 import { getMemoryText } from "@/lib/memory-utils"
 import type { Memory } from "@/types/memory"
 import {
@@ -39,7 +38,6 @@ import {
  * the protocol logic testable without the app around it.
  */
 
-export type { LiveView }
 export type LiveHistoryDirection = "back" | "forward"
 
 /** The slice of the Navigation API (`window.navigation`) history steps read. */
@@ -96,7 +94,6 @@ export type LiveClientAction =
       text: string
       awaitReply: boolean
     }
-  | { kind: "set_live_view"; view: LiveView }
 
 export type LiveActionErrorCode =
   | "unknown_destination"
@@ -198,6 +195,8 @@ export interface LiveActionDriver {
   history: (direction: LiveHistoryDirection) => Promise<string | null>
   /** `null` agent id means the active agent. */
   resolveAgent: (agentId: string | null) => LiveAgentRef | null
+  /** Changes when an in-flight lookup must no longer act in the same scope. */
+  agentScope?: () => string
   /**
    * Refetch the agent list (and the sidebar that shows it). The server may
    * name an agent it just created — `create_agent` then `open_agent` — before
@@ -233,7 +232,7 @@ const [activeDriver, setActiveDriver] = createSignal<LiveActionDriver | null>(
 export function registerLiveActionDriver(driver: LiveActionDriver): () => void {
   setActiveDriver(() => driver)
   return () => {
-    if (activeDriver() === driver) setActiveDriver(null)
+    setActiveDriver((current) => (current === driver ? null : current))
   }
 }
 
@@ -319,10 +318,6 @@ export function parseClientAction(data: unknown): ParsedClientAction | null {
         },
       }
     }
-    case "set_live_view":
-      return action.view === "orb" || action.view === "expanded"
-        ? { ok: true, id, action: { kind: "set_live_view", view: action.view } }
-        : unsupported("That view is not one Live Mode has.")
     default:
       return unsupported("Live Mode can't do that in this version of the app.")
   }
@@ -367,8 +362,6 @@ const sessionEnded = () => failure("timeout", "Live Mode ended first.")
 
 export interface LiveActionEnvironment {
   driver: () => LiveActionDriver | null
-  /** The provider's `setLiveView`, when the orb UI supplies one. */
-  setLiveView?: () => ((view: LiveView) => void) | undefined
   promptCapMs?: number
 }
 
@@ -382,6 +375,7 @@ async function resolveAgentFresh(
   driver: LiveActionDriver,
   agentId: string | null
 ): Promise<LiveAgentRef | null> {
+  const scope = driver.agentScope?.()
   const known = driver.resolveAgent(agentId)
   if (known || agentId === null) return known
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -392,6 +386,7 @@ async function resolveAgentFresh(
     }),
   ])
   clearTimeout(timer)
+  if (driver.agentScope?.() !== scope) return null
   return driver.resolveAgent(agentId)
 }
 
@@ -403,20 +398,6 @@ export async function executeLiveAction(
   /** Aborts when the Live session ends; nothing more is sent after that. */
   signal: AbortSignal = new AbortController().signal
 ): Promise<Outcome> {
-  if (action.kind === "set_live_view") {
-    const setLiveView = env.setLiveView?.()
-    if (typeof setLiveView !== "function")
-      return failure("unsupported", "This app can't change the Live view yet.")
-    setLiveView(action.view)
-    return {
-      ok: true,
-      summary:
-        action.view === "expanded"
-          ? "Expanded Live Mode to full screen."
-          : "Minimized Live Mode to the orb.",
-    }
-  }
-
   const driver = env.driver()
   if (!driver)
     return failure("unsupported", "The app isn't ready to be controlled yet.")
@@ -630,23 +611,20 @@ export function createLiveClientActions(
   }
 
   createEffect(
-    on(
-      () => {
-        const current = snapshot()
-        return current
-          ? `${current.route}\n${current.surface}\n${current.activeAgentId}\n${current.activeThreadId}`
-          : ""
-      },
-      (key) => {
-        if (!key || !options.sessionReady()) return
-        if (contextTimer) clearTimeout(contextTimer)
-        contextTimer = setTimeout(
-          () => flushContext(false),
-          options.debounceMs ?? CLIENT_CONTEXT_DEBOUNCE_MS
-        )
-      },
-      { defer: true }
-    )
+    () => {
+      const current = snapshot()
+      return current
+        ? `${current.route}\n${current.surface}\n${current.activeAgentId}\n${current.activeThreadId}`
+        : ""
+    },
+    (key, previous) => {
+      if (previous === undefined || !key || !options.sessionReady()) return
+      if (contextTimer) clearTimeout(contextTimer)
+      contextTimer = setTimeout(
+        () => flushContext(false),
+        options.debounceMs ?? CLIENT_CONTEXT_DEBOUNCE_MS
+      )
+    }
   )
   // Back/Forward is a navigation the server did not ask for. Resend the
   // context once the router and shell have applied it — even if the snapshot
@@ -803,14 +781,14 @@ export function followClientEvents<Frame>(
   } | null>,
   listener: (frame: Frame) => void
 ): () => void {
-  return createRoot((dispose) => {
-    createComputed(() => {
-      const current = client()
-      if (!current) return
-      onCleanup(current.onEvent(listener))
+  return runWithOwner(null, () =>
+    createRoot((dispose) => {
+      createRenderEffect(client, (current) => {
+        if (current) return current.onEvent(listener)
+      })
+      return dispose
     })
-    return dispose
-  })
+  )
 }
 
 /**

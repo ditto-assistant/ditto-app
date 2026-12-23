@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Sign in with an email link",
+      "features": [
+        {
+          "type": "new",
+          "title": "Create an account or sign in without a password",
+          "description": "On the web, sign up with an emailed link to verify your address and sign in in one step, or request a link when signing in. You can still choose password signup; native, desktop, and installed web apps continue to use passwords."
+        }
+      ]
+    }
+  ]
+}

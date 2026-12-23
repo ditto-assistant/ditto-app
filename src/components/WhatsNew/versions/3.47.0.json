@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Chat",
+      "features": [
+        {
+          "type": "new",
+          "title": "Forward a message to another agent",
+          "description": "Choose “Send to another agent” from a message's More menu to open another agent's chat with the message ready in its composer. Review or edit it there, then decide whether to send it."
+        }
+      ]
+    }
+  ]
+}

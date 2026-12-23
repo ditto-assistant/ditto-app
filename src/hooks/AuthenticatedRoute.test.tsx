@@ -72,7 +72,13 @@ describe("AuthenticatedRoute", () => {
     )
   })
 
-  it.each(["/connections/apps", "/settings/apps", "/connections"])(
+  it.each([
+    "/connections/apps",
+    "/settings/apps",
+    "/connections",
+    // Retired Customize alias (DITTO-2472).
+    "/customize/apps",
+  ])(
     "preserves connector selection through sign-in at %s",
     async (pathname) => {
       const search = "?connect=groupme&tab=x"
@@ -86,6 +92,40 @@ describe("AuthenticatedRoute", () => {
       await waitFor(() =>
         expect(mocks.navigate).toHaveBeenCalledWith(
           `/login?authReason=signed-out&redirect=${encodeURIComponent(destination)}`
+        )
+      )
+    }
+  )
+
+  it("returns to a to-do link after sign-in", async () => {
+    mocks.location = { pathname: "/todos", search: "?issue=LIFE-2" }
+    render(() => (
+      <AuthenticatedRoute preserveRedirect={false}>
+        <div>To-dos</div>
+      </AuthenticatedRoute>
+    ))
+    await waitFor(() =>
+      expect(mocks.navigate).toHaveBeenCalledWith(
+        "/login?authReason=signed-out&redirect=%2Ftodos%3Fissue%3DLIFE-2"
+      )
+    )
+  })
+
+  // The backend writes /connections/mcp; MCP is a Settings page now
+  // (DITTO-2472), so its own URL and the /customize alias are kept too.
+  it.each(["/connections/mcp", "/settings/mcp", "/customize/mcp"])(
+    "preserves an MCP reconnect notice's server through sign-in at %s",
+    async (pathname) => {
+      const search = "?reconnect=srv-1"
+      mocks.location = { pathname, search }
+      render(() => (
+        <AuthenticatedRoute preserveRedirect={false}>
+          <div>MCP servers</div>
+        </AuthenticatedRoute>
+      ))
+      await waitFor(() =>
+        expect(mocks.navigate).toHaveBeenCalledWith(
+          `/login?authReason=signed-out&redirect=${encodeURIComponent(pathname + search)}`
         )
       )
     }
@@ -107,4 +147,37 @@ describe("AuthenticatedRoute", () => {
       )
     }
   )
+
+  // FB-114: a Space link keeps its Space, and only its Space, through
+  // sign-in; the stale path (a thread id) is still dropped.
+  it("keeps a Space link's Space through sign-in after logout", async () => {
+    mocks.location = {
+      pathname: "/chat/thread-1",
+      search: "?graph=acme%2Feng&artifact=a1",
+    }
+    render(() => (
+      <AuthenticatedRoute preserveRedirect={false}>
+        <div>Space</div>
+      </AuthenticatedRoute>
+    ))
+    await waitFor(() =>
+      expect(mocks.navigate).toHaveBeenCalledWith(
+        `/login?authReason=signed-out&redirect=${encodeURIComponent("/?graph=acme%2Feng")}`
+      )
+    )
+  })
+
+  it("does not carry Personal Space through sign-in", async () => {
+    mocks.location = { pathname: "/", search: "?graph=main" }
+    render(() => (
+      <AuthenticatedRoute preserveRedirect={false}>
+        <div>Main</div>
+      </AuthenticatedRoute>
+    ))
+    await waitFor(() =>
+      expect(mocks.navigate).toHaveBeenCalledWith(
+        "/login?authReason=signed-out"
+      )
+    )
+  })
 })

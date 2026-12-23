@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Chat follow-ups",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Remember sent and dismissed follow-ups",
+          "description": "Follow-up cards now remember your choice after a reload or when you open the chat on another device, so Ditto won't offer a follow-up you've already sent."
+        }
+      ]
+    }
+  ]
+}

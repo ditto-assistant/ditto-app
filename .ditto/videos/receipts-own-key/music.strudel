@@ -1,0 +1,119 @@
+// @samples vcsl
+// @meter 7/8
+// "Ledger in Seven" (v3, cleared): score for "What did my AI actually cost?" (receipts-own-key).
+// Moody jazz fusion in 7/8 (2+2+3), 84 quarter-note bpm, C dorian.
+// Cleared sources only: VCSL (CC0 1.0) acoustic drums/cymbals, FluidR3_GM (MIT)
+// Rhodes & vibraphone, GeneralUser GS v2.0 electric bass, and built-in Strudel synths.
+//
+// One cycle = one bar of 7/8 = 3.5 quarters = 2.5 s, so bar N (from 1)
+// starts at (N-1) * 2.5 s of the final video (the logo intro starts at 0 s).
+setcpm(84 / 3.5)
+
+// Bars: 1-2 intro, 3-8 A, 9-13 A2, 14-18 B, 19-23 B2 (ride + brighter comp),
+// 23 pullback (bass and a brush swell only), 24-27 payoff lift,
+// 28-31 coda (groove thins, resolves, rings out).
+const BARS = 32
+const on = (from, to) =>
+  '<' + Array.from({ length: BARS }, (_, i) => (i + 1 >= from && i + 1 <= to ? 1 : 0)).join(' ') + '>'
+const bars = (...ranges) =>
+  '<' + Array.from({ length: BARS }, (_, i) => (ranges.some(([a, b]) => i + 1 >= a && i + 1 <= b) ? 1 : 0)).join(' ') + '>'
+const groove = bars([3, 22], [24, 29])
+const fills = bars([2, 2], [8, 8], [13, 13], [18, 18], [23, 23])
+
+// ------------------------------------------------------------------ harmony (FluidR3_GM MIT)
+const progA = "<Cm11 Fm9 Cm11 Ab^7#11>"
+const progA2 = "<Cm11 Bb13sus Ab^7#11 G7b9>"
+const progB = "<Cm11 Fm9 Ab^7#11 G7b9>"
+const progB2 = "<Eb^9 Fm9 Db^7#11 G7b9>"
+const progLift = "<Eb^9 Ab^7#11 Fm9 G7sus>"
+const progCoda = "<Cm9 Ab^9 Cm9 Cm9>"
+
+// Rhodes comp on the 2+2+3 accents with a velocity contour and a late "3".
+const comp = (prog, mask, g, anchor = "g4", rhythm = "x ~ x ~ ~ x ~") => chord(prog).anchor(anchor).voicing()
+  .struct(rhythm).s("gm_epiano1:1")
+  .velocity("1 0.45 0.7 0.45 0.6 0.95 0.5").velocity(perlin.range(0.75, 1).slow(3))
+  .late(rand.range(0, 0.014))
+  .attack(0.008).decay(0.7).sustain(0.22).release(0.7)
+  .hpf(200).lpf(2600).pan(sine.range(0.22, 0.42).slow(4)).room(0.35)
+  .gain(g).mask(mask).orbit(3)
+
+// Rhodes swell for the intro and coda, high-passed so it is not a low-mid pad.
+const swell = (prog, mask, g) => chord(prog).anchor("g4").voicing()
+  .s("gm_epiano1:1").attack(0.12).release(2.2).hpf(260).lpf(3600)
+  .pan(0.38).room(0.55).gain(g).mask(mask).orbit(3)
+
+// ------------------------------------------------------------------ warm bass (GeneralUser GS v2.0 + triangle synth)
+// 7 eighths per bar, grouped 2+2+3. The finger bass carries the warm low body; a quiet
+// saturated triangle layer carries 400 Hz-1.2 kHz so the line reads on phones.
+const bassA = "<[c2 ~ g2 ~ bb2 ~ g2] [f1 ~ c2 ~ eb2 f2 ab2] [c2 ~ g2 ~ bb2 c3 bb2] [ab1 ~ eb2 ~ g2 ~ eb2]>"
+const bassA2 = "<[c2 ~ g2 ~ bb2 ~ d3] [bb1 ~ f2 ~ ab2 bb2 c3] [ab1 ~ eb2 ~ g2 ~ c3] [g1 ~ d2 ~ f2 ab2 b1]>"
+const bassB = "<[c2 ~ g2 eb2 bb2 ~ g2] [f1 ~ c2 ~ eb2 f2 ab2] [ab1 ~ eb2 ~ g2 bb2 c3] [g1 ~ d2 ~ f2 ab2 b1]>"
+const bassB2 = "<[eb2 ~ bb2 ~ d3 ~ bb2] [f1 ~ c2 ~ eb2 f2 ab2] [db2 ~ ab2 ~ c3 ~ ab2] [g1 ~ d2 f2 g2 ab2 b1]>"
+const bassLift = "<[eb2 ~ bb2 ~ d3 ~ bb2] [ab1 ~ eb2 ~ g2 ~ c3] [f1 ~ c2 ~ eb2 f2 ab2] [g1 ~ d2 ~ g2 f2 d2]>"
+const bassCoda = "<[c2 ~ g2 ~ bb2 ~ g2] [ab1 ~ eb2 ~ g2 ~ eb2] [c2 ~ ~ ~ g2 ~ ~] [c2 ~ ~ ~ ~ ~ ~]>"
+const bassVel = "0.95 0.6 0.75 0.55 0.8 0.6 0.7"
+const fretless = (line, mask, g) => stack(
+  note(line).s("gm_electric_bass_finger:3").velocity(bassVel).late(rand.range(0, 0.01))
+    .attack(0.02).release(0.2).legato(0.7).hpf(50).lpf(650).shape(0.12).gain(g),
+  note(line).add(note(12)).s("triangle").velocity(bassVel)
+    .attack(0.02).decay(0.25).sustain(0.2).hpf(250).lpf(800).lpq(2).shape(0.35).gain(g * 0.26),
+).mask(mask).orbit(2)
+
+// ------------------------------------------------------------------ kit (VCSL CC0 + pure synth)
+// Kick on 1 and the "3" group: VCSL bassdrum1 plus a short noise beater tick.
+const kick = stack(
+  s("bassdrum1 ~ ~ ~ bassdrum1 ~ ~").velocity("1 0.85").lpf(4200).shape(0.3).gain(1.35),
+  s("white ~ ~ ~ white ~ ~").attack(0).decay(0.012).sustain(0).hpf(1200).lpf(4000).gain(0.28),
+).mask(groove).orbit(1)
+// Brush swirl: band-passed noise swelling through each 2+2+3 group.
+const swirl = s("white*7").attack("0.05 0.02 0.05 0.02 0.08 0.02 0.03").decay(0.2).sustain(0)
+  .bpf(3800).bpq(1).lpf(4500).velocity("0.9 0.4 0.8 0.4 1 0.45 0.6").late(rand.range(0, 0.01))
+  .pan(sine.range(0.4, 0.6).slow(2)).room(0.3).gain(0.13).mask(groove).orbit(1)
+// Brush taps and ghost notes; the backbeat lands on the "3" group.
+const taps = s("~ snare_low:1 snare_low:1 ~ snare_low:1 ~ snare_low:1")
+  .velocity("0 0.3 0.75 0 0.35 0 0.95").late(rand.range(0, 0.012))
+  .hpf(250).lpf(7000).room(0.25).gain(0.5).mask(bars([3, 22], [24, 29])).orbit(1)
+// Mallet ride carries the time: soft through A and B, open in B2 and the lift.
+const rideHits = s("sus_cymbal:2 ~ sus_cymbal:2 sus_cymbal:2 ~ sus_cymbal:2 sus_cymbal:2")
+  .speed(1.25).velocity("1 0 0.55 0.45 0 0.8 0.4").late(rand.range(0, 0.01))
+  .hpf(2500).lpf(9000).decay(0.6).room(0.25).pan(0.6)
+const ride = stack(
+  rideHits.gain(0.16).mask(bars([3, 18], [28, 29])),
+  rideHits.gain(0.26).mask(bars([19, 22], [24, 27])),
+).orbit(1)
+// Brush swell fills into each section and one soft crash on the payoff.
+const fill = s("white*14").attack(0.04).decay(0.08).sustain(0)
+  .bpf(6500).bpq(1.2).velocity(saw.range(0.2, 1)).gain(0.3).mask(fills).orbit(1)
+const crash = s("sus_cymbal:8").hpf(1500).gain(0.14).room(0.4).pan(0.62).mask(on(24, 24)).orbit(1)
+
+// ------------------------------------------------------------------ vibes (FluidR3_GM MIT)
+const vibesA = note("<~ ~ ~ [~ ~ ~ ~ g4 bb4 c5]>")
+const vibesB = note("<~ [~ ~ ~ ~ g4 bb4 c5] ~ [~ ~ ~ ~ eb5 ~ d5]>")
+const vibesB2 = note("<~ [~ ~ ~ ~ bb4 c5 eb5] ~ [~ ~ ~ ~ f5 ~ eb5]>")
+const vibesLift = note("<[g5 ~ ~ ~ eb5 ~ d5] [~ ~ ~ ~ g4 bb4 c5] [eb5 ~ ~ ~ d5 ~ c5] [~ ~ ~ ~ b4 ~ d5]>")
+const vibes = (p, mask, g = 0.14) => p.s("gm_vibraphone:3").attack(0.015).decay(0.9).sustain(0)
+  .hpf(500).lpf(2400).pan(0.66).room(0.45).delay(0.15).delaytime(0.357)
+  .velocity("0.7 0.8 0.9").gain(g).mask(mask).orbit(4)
+
+stack(
+  swell("<Cm9 Cm9>", on(1, 2), 0.3),
+  comp(progA, on(3, 8), 0.44, "g4", "x ~ ~ ~ x ~ ~"),
+  comp(progA2, on(9, 13), 0.44, "g4", "x ~ x ~ x ~ x"),
+  comp(progB, on(14, 18), 0.44),
+  comp(progB2, on(19, 22), 0.46, "bb4"),
+  comp(progLift, on(24, 27), 0.5, "c5", "x ~ x x ~ x ~"),
+  comp(progCoda, on(28, 29), 0.4),
+  swell(progCoda, on(30, 31), 0.28),
+  swell("<G7b9>", on(23, 23), 0.32),
+  fretless(bassA, on(2, 8), 0.38),
+  fretless(bassA2, on(9, 13), 0.38),
+  fretless(bassB, on(14, 18), 0.38),
+  fretless(bassB2, on(19, 23), 0.38),
+  fretless(bassLift, on(24, 27), 0.4),
+  fretless(bassCoda, on(28, 31), 0.34),
+  kick, swirl, taps, ride, fill, crash,
+  vibes(vibesA, on(6, 13)),
+  vibes(vibesB, on(14, 18)),
+  vibes(vibesB2, on(19, 23)),
+  vibes(vibesLift, on(24, 27), 0.175),
+)

@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, render, screen } from "@solidjs/testing-library"
 import { afterEach, expect, it, vi } from "vitest"
 import { ModelPreferencesModal } from "./ModelPreferencesModal"
@@ -11,6 +12,7 @@ vi.mock("@/hooks/useKeyStorage", () => ({
   useUserKeyStorage: () => ({ isPending: true }),
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => "main",
   useActiveGraphState: () => () => ({
     ready: state.graphStatus === "main",
     status: state.graphStatus,
@@ -33,6 +35,7 @@ it("keeps pending idle model-access queries in loading instead of failure", () =
   state.graphStatus = "main"
   state.pending = true
   render(() => <ModelPreferencesModal />)
+  flush()
   expect(screen.getByText("Checking model access…")).toBeVisible()
   expect(screen.queryByRole("button", { name: "Retry" })).toBeNull()
 })
@@ -40,6 +43,7 @@ it("shows retry after a settled model-access failure", () => {
   state.graphStatus = "main"
   state.pending = false
   render(() => <ModelPreferencesModal />)
+  flush()
   expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled()
   expect(screen.queryByText("Checking model access…")).toBeNull()
 })
@@ -50,6 +54,7 @@ it.each(["loading", "missing"])(
     state.graphStatus = status
     state.pending = true
     render(() => <ModelPreferencesModal />)
+    flush()
     expect(screen.getByRole("status")).toHaveTextContent(
       status === "missing"
         ? "This workspace is unavailable. Choose another workspace."

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See your Mac Compute account activity",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Sync Mac Compute status and Ditto Credits",
+          "description": "Mac Compute now syncs your enrolled Mac with your Ditto account. Check your registration status, pending and lifetime Ditto Credits, and when your Mac last synced in Mac Compute settings."
+        }
+      ]
+    }
+  ]
+}

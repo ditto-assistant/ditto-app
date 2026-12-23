@@ -1,14 +1,13 @@
 import { AlertTriangle, RefreshCw } from "lucide-solid"
 import {
   createContext,
-  ErrorBoundary,
-  Index,
-  JSX,
+  Errored,
+  For,
+  Loading,
   Show,
-  Suspense,
   useContext,
 } from "solid-js"
-import { createStore, reconcile } from "solid-js/store"
+import { createStore, reconcile } from "solid-js"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -25,6 +24,7 @@ import {
   updateApplyError,
   updateApplying,
 } from "@/lib/updateService"
+import type { JSX } from "@solidjs/web"
 
 // Numeric const-enum pattern for O(1) array access
 export const ModalId = {
@@ -116,17 +116,21 @@ export function ModalProvider(props: ModalProviderProps) {
             return
           }
           // Store the component factory function to be called during render
-          setModals(id, {
-            component: registration.component,
-            zIndex: getMaxZIndex() + 1,
-            initialTabId: tabId,
-            // Always write this key so a normal reopen clears agent copy.
-            openingContext,
+          setModals((draft) => {
+            draft[id] = {
+              component: registration.component,
+              zIndex: getMaxZIndex() + 1,
+              initialTabId: tabId,
+              // Always write this key so a normal reopen clears agent copy.
+              openingContext,
+            }
           })
         },
         close: () => {
           triggerHaptic(HapticPattern.Medium)
-          setModals(id, undefined)
+          setModals((draft) => {
+            draft[id] = undefined
+          })
         },
         bringToFront: () => {
           const currentModal = modals[id]
@@ -141,7 +145,10 @@ export function ModalProvider(props: ModalProviderProps) {
 
           if (currentModal.zIndex >= maxZIndex) return
 
-          setModals(id, "zIndex", maxZIndex + 1)
+          setModals((draft) => {
+            const modal = draft[id]
+            if (modal) modal.zIndex = maxZIndex + 1
+          })
         },
       })
     }
@@ -184,8 +191,8 @@ export function ModalProvider(props: ModalProviderProps) {
   }
 
   // Error fallback for modal chunk load failures
-  const modalErrorFallback = (error: Error, reset: () => void) => {
-    console.error("[ModalProvider] Modal render error:", error)
+  const modalErrorFallback = (error: () => unknown, reset: () => void) => {
+    console.error("[ModalProvider] Modal render error:", error())
     return (
       <Dialog
         open
@@ -198,7 +205,7 @@ export function ModalProvider(props: ModalProviderProps) {
       >
         <DialogContent
           hideCloseButton={updateApplying()}
-          aria-busy={updateApplying()}
+          aria-busy={updateApplying() ? "true" : "false"}
           tabindex="-1"
           onEscapeKeyDown={(event) => {
             if (updateApplying()) event.preventDefault()
@@ -226,7 +233,7 @@ export function ModalProvider(props: ModalProviderProps) {
           </DialogHeader>
           <Show when={updateApplyError()}>
             {(error) => (
-              <p role="alert" class="v2-feedback-callout">
+              <p role="alert" class="feedback-callout">
                 {error()}
               </p>
             )}
@@ -235,7 +242,7 @@ export function ModalProvider(props: ModalProviderProps) {
             <Button
               variant="outline"
               disabled={updateApplying()}
-              aria-busy={updateApplying()}
+              aria-busy={updateApplying() ? "true" : "false"}
               onClick={(event) => {
                 event.currentTarget
                   .closest<HTMLElement>('[data-slot="dialog-content"]')
@@ -243,7 +250,7 @@ export function ModalProvider(props: ModalProviderProps) {
                 applyUpdate()
               }}
             >
-              <span class="v2-notification-action-label">
+              <span class="notification-action-label">
                 <span class="is-reserved" aria-hidden="true">
                   {t(msg("Reload Ditto"))}
                 </span>
@@ -268,19 +275,19 @@ export function ModalProvider(props: ModalProviderProps) {
   }
 
   return (
-    <ModalContext.Provider value={contextValue}>
+    <ModalContext value={contextValue}>
       {props.children}
       {/* Render modals with ErrorBoundary to catch chunk load failures*/}
-      <ErrorBoundary fallback={modalErrorFallback}>
-        <Index each={modals}>
+      <Errored fallback={modalErrorFallback}>
+        <For keyed={false} each={modals}>
           {(modal) => (
             <Show when={modal()}>
-              {(m) => <Suspense>{m().component()}</Suspense>}
+              {(m) => <Loading>{m().component()}</Loading>}
             </Show>
           )}
-        </Index>
-      </ErrorBoundary>
-    </ModalContext.Provider>
+        </For>
+      </Errored>
+    </ModalContext>
   )
 }
 

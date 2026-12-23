@@ -10,13 +10,34 @@ export function parseGroupMeReactionKey(value: string) {
   return { pack, index }
 }
 
+/** Discord custom emoji key: `discord:<name>:<id>` or `discord:a:<name>:<id>`. */
+export function parseDiscordReactionKey(value: string) {
+  const match = /^discord:(a:)?([A-Za-z0-9_~]{1,64}):(\d{5,25})$/.exec(value)
+  if (!match || match[0] !== value) return undefined
+  return {
+    animated: Boolean(match[1]),
+    name: match[2],
+    id: match[3],
+  }
+}
+
+export function discordReactionImageUrl(
+  reaction: Pick<ConnectorReaction, "customEmojiId">
+): string | undefined {
+  const parsed = parseDiscordReactionKey(reaction.customEmojiId ?? "")
+  if (!parsed) return undefined
+  const ext = parsed.animated ? "gif" : "webp"
+  return `https://cdn.discordapp.com/emojis/${parsed.id}.${ext}?size=48`
+}
+
 /** Custom identity must survive canonical acknowledgements and optimistic rows. */
 export const connectorReactionIdentity = (reaction: ConnectorReaction) =>
   reaction.customEmojiId || reaction.emoji
 
 export const connectorReactionCanAdd = (reaction: ConnectorReaction) =>
   reaction.customEmojiId
-    ? !!parseGroupMeReactionKey(reaction.customEmojiId)
+    ? !!parseGroupMeReactionKey(reaction.customEmojiId) ||
+      !!parseDiscordReactionKey(reaction.customEmojiId)
     : !!reaction.emoji
 
 // Observed contiguous cells in GroupMe's native More reactions catalog.

@@ -163,7 +163,7 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
                   <div
                     class="rounded-lg border border-border/60 bg-muted/20 p-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
                     role={jobId() ? "button" : undefined}
-                    tabIndex={jobId() ? 0 : undefined}
+                    tabindex={jobId() ? 0 : undefined}
                     onClick={() => {
                       const id = jobId()
                       if (id) props.onSelectJob?.(id)
@@ -219,8 +219,8 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
 
       {/* Error */}
       <Show when={props.workflow.errorMessage}>
-        <div class="rounded-xl border border-[var(--v2-danger,var(--status-danger))]/30 bg-[var(--v2-danger,var(--status-danger))]/5 p-4">
-          <div class="flex items-center gap-2 text-[13px] font-medium text-[var(--v2-danger,var(--status-danger))]">
+        <div class="rounded-xl border border-[var(--app-danger,var(--status-danger))]/30 bg-[var(--app-danger,var(--status-danger))]/5 p-4">
+          <div class="flex items-center gap-2 text-[13px] font-medium text-[var(--app-danger,var(--status-danger))]">
             <AlertTriangle class="h-4 w-4" />
             <T>Error</T>
           </div>

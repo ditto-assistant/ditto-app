@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer sign-in restrictions",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Know when your region prevents Google sign-in",
+          "description": "When Google sign-in isn't available in your region, Ditto now explains the restriction on the sign-in screen instead of showing an unclear Google error."
+        }
+      ]
+    }
+  ]
+}

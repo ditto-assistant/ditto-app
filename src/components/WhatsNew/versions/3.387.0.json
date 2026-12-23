@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Review messages before sending",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Edit grouped send approvals in one place",
+          "description": "When Ditto asks you to approve several messages, you can review them together and edit each draft inline before sending. Your review stays organized as you expand or collapse the group, and the destination remains selected if a send needs another try."
+        }
+      ]
+    }
+  ]
+}

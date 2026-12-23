@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest"
-import { renderReleaseNotesMarkdown } from "./release-notes-pr-body"
+import {
+  renderReleaseNotesMarkdown,
+  renderReleaseNotesPrBody,
+} from "./release-notes-pr-body"
 
 describe("renderReleaseNotesMarkdown", () => {
   it("renders each section as a heading with a bullet per feature", () => {
@@ -35,5 +38,33 @@ describe("renderReleaseNotesMarkdown", () => {
         "- **Search** — Finds more.",
       ].join("\n")
     )
+  })
+
+  it("caps multi-release PR bodies under the configured character limit", () => {
+    const sample = {
+      sections: [
+        {
+          title: "Chat",
+          features: [
+            {
+              type: "new" as const,
+              title: "Feature",
+              description: "A".repeat(120),
+            },
+          ],
+        },
+      ],
+    }
+    const body = renderReleaseNotesPrBody(
+      [
+        { version: "1.0.0", notes: sample },
+        { version: "1.1.0", notes: sample },
+        { version: "1.2.0", notes: sample },
+      ],
+      300
+    )
+    expect(body.length).toBeLessThanOrEqual(300)
+    expect(body).toContain("## v1.0.0")
+    expect(body).toContain("more release(s) included in this PR")
   })
 })

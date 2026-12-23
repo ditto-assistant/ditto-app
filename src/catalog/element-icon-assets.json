@@ -34,27 +34,27 @@
   },
   {
     "id": "icon-dafb23dc277ec2",
-    "label": "V2FileStarIcon",
+    "label": "FileStarIcon",
     "group": "Custom brand and product glyphs",
-    "source": "src/components/v2/V2FileDirectoryControls.tsx#V2FileStarIcon",
-    "url": "http://localhost:3000/src/components/v2/V2FileDirectoryControls.tsx#V2FileStarIcon",
+    "source": "src/components/files/FileDirectoryControls.tsx#FileStarIcon",
+    "url": "http://localhost:3000/src/components/files/FileDirectoryControls.tsx#FileStarIcon",
     "type": "icon",
     "variants": ["filled", "outline"]
   },
   {
     "id": "icon-2d1c5a60422044",
-    "label": "V2Glyph",
+    "label": "Glyph",
     "group": "Custom brand and product glyphs",
-    "source": "src/components/v2/V2Brand.tsx#V2Glyph",
-    "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Glyph",
+    "source": "src/components/shell/Brand.tsx#Glyph",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#Glyph",
     "type": "icon"
   },
   {
     "id": "icon-29fa1be06776ab",
-    "label": "V2Icon",
+    "label": "BrandIcon",
     "group": "Custom brand and product glyphs",
-    "source": "src/components/v2/V2Brand.tsx#V2Icon",
-    "url": "http://localhost:3000/src/components/v2/V2Brand.tsx#V2Icon",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
     "type": "icon",
     "variants": [
       "account-settings",
@@ -175,10 +175,10 @@
   },
   {
     "id": "icon-4995b4df62107b",
-    "label": "V2ResponseActionIcon",
+    "label": "ResponseActionIcon",
     "group": "Custom brand and product glyphs",
-    "source": "src/components/v2/V2ResponseActions.tsx#V2ResponseActionIcon",
-    "url": "http://localhost:3000/src/components/v2/V2ResponseActions.tsx#V2ResponseActionIcon",
+    "source": "src/components/shell/ResponseActions.tsx#ResponseActionIcon",
+    "url": "http://localhost:3000/src/components/shell/ResponseActions.tsx#ResponseActionIcon",
     "type": "icon",
     "variants": [
       "check",
@@ -194,7 +194,7 @@
     "id": "svg-73577b9f814f5c",
     "label": "Folder Share Icon",
     "group": "Inline SVG assets",
-    "source": "src/components/v2/V2MemoryGraphFiles.tsx#FolderShareIcon",
+    "source": "src/components/files/MemoryGraphFiles.tsx#FolderShareIcon",
     "url": "data:image/svg+xml,%3Csvg%0A%20%20%20%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%0A%20%20%20%20viewBox%3D%220%200%2024%2024%22%0A%20%20%20%20width%3D%2224%22%0A%20%20%20%20height%3D%2224%22%0A%20%20%20%20fill%3D%22none%22%0A%20%20%20%20stroke%3D%22currentColor%22%0A%20%20%20%20stroke-width%3D%221.5%22%0A%20%20%20%20aria-hidden%3D%22true%22%0A%20%20%3E%0A%20%20%20%20%3Cpath%20d%3D%22M18.1574%2014.171C18.4037%2014.6625%2018.9124%2015%2019.4999%2015C20.3288%2015%2021.0007%2014.3284%2021.0007%2013.5C21.0007%2012.6716%2020.3288%2012%2019.4999%2012C18.6711%2012%2017.9992%2012.6716%2017.9992%2013.5C17.9992%2013.7412%2018.0561%2013.9691%2018.1574%2014.171ZM18.1574%2014.171L14.8395%2015.829M14.8395%2015.829C14.5931%2015.3375%2014.0844%2015%2013.4969%2015C12.668%2015%2011.9961%2015.6716%2011.9961%2016.5C11.9961%2017.3284%2012.668%2018%2013.4969%2018C14.0844%2018%2014.5931%2017.6625%2014.8395%2017.171M14.8395%2015.829C14.9407%2016.0309%2014.9976%2016.2588%2014.9976%2016.5C14.9976%2016.7412%2014.9407%2016.9691%2014.8395%2017.171M14.8395%2017.171L18.1574%2018.829M18.1574%2018.829C18.0561%2019.0309%2017.9992%2019.2588%2017.9992%2019.5C17.9992%2020.3284%2018.6711%2021%2019.4999%2021C20.3288%2021%2021.0007%2020.3284%2021.0007%2019.5C21.0007%2018.6716%2020.3288%2018%2019.4999%2018C18.9124%2018%2018.4037%2018.3375%2018.1574%2018.829Z%22%20/%3E%0A%20%20%20%20%3Cpath%0A%20%20%20%20%20%20d%3D%22M13.0244%2021H12.0222C7.29769%2021%204.93543%2021%203.46772%2019.5355C2%2018.0711%202%2015.714%202%2011V7.94427C2%206.1278%202%205.21956%202.38116%204.53806C2.65287%204.05227%203.0546%203.65142%203.54148%203.38032C4.22449%203%205.13474%203%206.95525%203C8.12158%203%208.70475%203%209.21524%203.19101C10.3808%203.62712%2010.8614%204.68358%2011.3874%205.73313L12.0222%207M8.01332%207H16.7827C18.8941%207%2019.9498%207%2020.7081%207.50559C21.0364%207.72447%2021.3183%208.00572%2021.5377%208.33329C21.8193%208.75388%2021.9444%209.26614%2022%2010%22%0A%20%20%20%20%20%20stroke-linecap%3D%22round%22%0A%20%20%20%20/%3E%0A%20%20%3C/svg%3E",
     "type": "svg"
   },

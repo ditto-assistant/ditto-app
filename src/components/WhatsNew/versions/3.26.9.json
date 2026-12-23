@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connections",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Show account linking only when a connection supports it",
+          "description": "The consent screen now offers to connect additional Ditto accounts only for clients that can link them, avoiding an option that the connection would reject."
+        }
+      ]
+    }
+  ]
+}

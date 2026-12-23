@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep chat replies focused",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Remove inline memory verification",
+          "description": "Chat replies no longer include inline memory-verification text, keeping the conversation focused on the response."
+        }
+      ]
+    }
+  ]
+}

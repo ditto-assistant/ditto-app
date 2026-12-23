@@ -1,4 +1,4 @@
-import type { DittoAppIcon } from "@/components/v2/V2AppIcons"
+import type { DittoAppIcon } from "@/components/shell/AppIcons"
 import {
   ArrowDown,
   ArrowUp,
@@ -17,7 +17,7 @@ import {
   Search,
   Sparkles,
   Target,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   Component,
   createMemo,
@@ -27,7 +27,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import { createStore } from "solid-js/store"
+import { createStore } from "solid-js"
 import {
   Collapsible,
   CollapsibleContent,
@@ -39,8 +39,19 @@ import {
   buildMemoryResultPreview,
   formatMemoryDate,
 } from "./memory-result-preview"
+import {
+  getDisambiguationHints,
+  getProvenanceBadge,
+  getTemporalBadge,
+  hasChronologicalTrailContext,
+} from "./memoryProvenance"
+import type {
+  DisambiguatedName,
+  MemoryMatchKind,
+  MemoryTemporalState,
+} from "@/types/memory"
 
-interface SeedMemory {
+export interface SeedMemory {
   pairID: string
   parent?: string
   preview?: string
@@ -75,9 +86,18 @@ interface SeedMemory {
   // those sentinels — it can never carry HTML into the DOM.
   lexicalSnippet?: string
   lexicalTerms?: number
+  // Multi-hop retrieval provenance & chronological trail state (optional)
+  matchKind?: MemoryMatchKind
+  bridgeTerm?: string
+  linkedDate?: string
+  temporalState?: MemoryTemporalState
+  supersededBy?: string
+  correctsMemoryID?: string
+  correctedByMemoryID?: string
+  disambiguated_names?: DisambiguatedName[]
 }
 
-interface RetrievalInfo {
+export interface RetrievalInfo {
   w1Similarity: number
   w2Recency: number
   w3Frequency: number
@@ -101,6 +121,7 @@ interface RetrievalInfo {
   hybrid?: boolean
   // How many of the recalled memories the keyword arm surfaced.
   lexicalHits?: number
+  multiHopHits?: number
 }
 
 interface SeedMemoriesDisplayProps {
@@ -131,6 +152,14 @@ interface MemoryNodeData {
   lexicalRank?: number
   lexicalSnippet?: string
   lexicalTerms?: number
+  matchKind?: MemoryMatchKind
+  bridgeTerm?: string
+  linkedDate?: string
+  temporalState?: MemoryTemporalState
+  supersededBy?: string
+  correctsMemoryID?: string
+  correctedByMemoryID?: string
+  disambiguated_names?: DisambiguatedName[]
   children: string[]
 }
 
@@ -144,6 +173,7 @@ interface MemoryNodeProps {
   onViewMemory: (pairID: string) => void
   showScores: boolean
   isV2: boolean
+  hasTrailContext: boolean
   retrieval?: RetrievalInfo
 }
 
@@ -492,12 +522,30 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
     if (!n || !props.isV2) return []
     return memoryReasonTags(n, props.retrieval)
   })
+  const provenanceBadge = createMemo(() => {
+    const n = node()
+    return n ? getProvenanceBadge(n, t) : undefined
+  })
+  const temporalBadge = createMemo(() => {
+    const n = node()
+    return n ? getTemporalBadge(n, props.hasTrailContext, t) : undefined
+  })
+  const disambiguationHints = createMemo(() => {
+    const n = node()
+    return n ? getDisambiguationHints(n, t) : []
+  })
 
   return (
     <Show when={node()}>
       {(nodeData) => (
         <div class={props.depth > 0 ? "ml-4 mt-2" : ""}>
-          <div class="flex items-start gap-2 p-2 bg-background/50 rounded border border-green-300/30 hover:bg-background/70 transition-colors overflow-hidden">
+          <div
+            class={
+              temporalBadge()?.muted
+                ? "flex items-start gap-2 p-2 bg-background/40 rounded border border-border/50 hover:bg-background/70 transition-colors overflow-hidden opacity-80"
+                : "flex items-start gap-2 p-2 bg-background/50 rounded border border-green-300/30 hover:bg-background/70 transition-colors overflow-hidden"
+            }
+          >
             <Show when={hasChildren()}>
               <button
                 onClick={() => props.onToggleExpansion(props.pairID)}
@@ -507,7 +555,7 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
                     ? t(msg("Collapse children"))
                     : t(msg("Expand children"))
                 }
-                aria-expanded={isNodeExpanded()}
+                aria-expanded={isNodeExpanded() ? "true" : "false"}
               >
                 <Show
                   when={isNodeExpanded()}
@@ -519,9 +567,16 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
             </Show>
             <div class="flex-1 min-w-0">
               <button
-                onClick={() => props.onViewMemory(props.pairID)}
-                disabled={isNodeLoading()}
-                class="text-sm text-blue-600 dark:text-blue-400 underline hover:decoration-2 flex items-center gap-1 disabled:opacity-50 w-full text-left min-w-0"
+                type="button"
+                onClick={() => {
+                  if (isNodeLoading()) return
+                  props.onViewMemory(props.pairID)
+                }}
+                // aria-disabled keeps keyboard focus here while the memory
+                // loads, so the viewer can return focus on close.
+                aria-disabled={isNodeLoading() ? "true" : undefined}
+                aria-busy={isNodeLoading() ? "true" : undefined}
+                class="text-sm text-blue-600 dark:text-blue-400 underline hover:decoration-2 flex items-center gap-1 aria-disabled:opacity-50 w-full text-left min-w-0"
                 aria-label={t(msg("View memory details"))}
               >
                 <Eye size={14} class="shrink-0" />
@@ -568,6 +623,46 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
                           vectorRank={nodeData().vectorRank}
                           lexicalRank={nodeData().lexicalRank}
                         />
+                      )}
+                    </Show>
+                    <Show when={provenanceBadge()}>
+                      {(badge) => (
+                        <span
+                          class="shrink-0 inline-flex items-center gap-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-cyan-100/70 dark:bg-cyan-900/30 text-cyan-700 dark:text-cyan-300"
+                          title={badge().tooltip}
+                          data-testid="seed-memory-provenance"
+                        >
+                          <Link2 size={10} />
+                          {badge().label}
+                        </span>
+                      )}
+                    </Show>
+                    <For each={disambiguationHints()}>
+                      {(hint) => (
+                        <span
+                          class="shrink-0 inline-flex items-center gap-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-indigo-100/60 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300"
+                          title={hint.tooltip}
+                          data-testid="seed-memory-disambiguation"
+                        >
+                          {hint.label}
+                        </span>
+                      )}
+                    </For>
+                    <Show when={temporalBadge()}>
+                      {(badge) => (
+                        <span
+                          class={
+                            badge().muted
+                              ? "shrink-0 inline-flex items-center gap-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-muted text-muted-foreground"
+                              : "shrink-0 inline-flex items-center gap-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-emerald-100/60 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300"
+                          }
+                          title={badge().tooltip}
+                          data-testid="seed-memory-temporal"
+                          data-correction-link={badge().correctionLink}
+                        >
+                          <Clock size={10} />
+                          {badge().label}
+                        </span>
                       )}
                     </Show>
                   </div>
@@ -671,6 +766,7 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
                     onViewMemory={props.onViewMemory}
                     showScores={props.showScores}
                     isV2={props.isV2}
+                    hasTrailContext={props.hasTrailContext}
                     retrieval={props.retrieval}
                   />
                 )}
@@ -705,6 +801,9 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
   )
 
   const isV2 = createMemo(() => props.retrieval?.variant === "v2")
+  const hasTrailContext = createMemo(() =>
+    hasChronologicalTrailContext(props.memories)
+  )
 
   // Grouped weights: collapse 7 v2 weights into 3 categories
   const groupedWeights = createMemo(() => {
@@ -756,6 +855,14 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
         lexicalRank: mem.lexicalRank,
         lexicalSnippet: mem.lexicalSnippet,
         lexicalTerms: mem.lexicalTerms,
+        matchKind: mem.matchKind,
+        bridgeTerm: mem.bridgeTerm,
+        linkedDate: mem.linkedDate,
+        temporalState: mem.temporalState,
+        supersededBy: mem.supersededBy,
+        correctsMemoryID: mem.correctsMemoryID,
+        correctedByMemoryID: mem.correctedByMemoryID,
+        disambiguated_names: mem.disambiguated_names,
         children: [],
       })
     })
@@ -776,7 +883,9 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
   })
 
   const toggleNodeExpansion = (pairID: string) => {
-    setExpandedNodes(pairID, (prev) => !prev)
+    setExpandedNodes((nodes) => {
+      nodes[pairID] = !nodes[pairID]
+    })
   }
 
   // Create accessor for memoryMap to pass to child components
@@ -938,6 +1047,7 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
                     onViewMemory={viewMemory}
                     showScores={hasScores()}
                     isV2={isV2()}
+                    hasTrailContext={hasTrailContext()}
                     retrieval={props.retrieval}
                   />
                 )}

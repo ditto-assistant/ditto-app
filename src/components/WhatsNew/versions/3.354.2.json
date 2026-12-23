@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find folders in your Library",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Search folders by name or details",
+          "description": "Library search now filters folders as well as other items. If nothing matches, clear the search right from the empty state."
+        }
+      ]
+    }
+  ]
+}

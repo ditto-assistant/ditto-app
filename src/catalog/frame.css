@@ -8,13 +8,13 @@ body {
   background: var(--background);
   color: var(--foreground);
 }
-.catalog-element-root.v2-product-shell {
+.catalog-element-root.product-shell {
   display: block;
   min-height: 100dvh;
   height: auto;
   padding: 72px 48px;
-  background: var(--v2-surface);
-  color: var(--v2-ink);
+  background: var(--app-surface);
+  color: var(--app-ink);
   overflow: visible;
 }
 .catalog-element-root > div {
@@ -61,7 +61,7 @@ body {
   color: var(--foreground);
 }
 @media (max-width: 767px) {
-  .catalog-element-root.v2-product-shell {
+  .catalog-element-root.product-shell {
     padding: 32px 18px;
   }
   .catalog-asset {

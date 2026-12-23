@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import {
   QueryClient,
@@ -27,6 +28,7 @@ vi.mock("@/hooks/useAuth", () => ({
       mocks.signedIn
         ? {
             uid: mocks.uid,
+            email: "reader@example.com",
             emailVerified: mocks.verified,
             providerData: [{ providerId: mocks.provider }],
           }
@@ -89,6 +91,7 @@ describe("newsletter offer", () => {
       })
       await waitFor(() => expect(button).toBeEnabled())
       fireEvent.click(button)
+      flush()
       await waitFor(() => expect(mocks.claim).toHaveBeenCalledOnce())
       if (change === "sign-out") mocks.signedIn = false
       else mocks.uid = "incoming"
@@ -113,6 +116,7 @@ describe("newsletter offer", () => {
     })
     await waitFor(() => expect(button).toBeEnabled())
     fireEvent.click(button)
+    flush()
     await waitFor(() => expect(mocks.plan).toHaveBeenCalledTimes(2))
     expect(
       client.getQueryState(["billingResources", "reader", "personal"])
@@ -176,8 +180,9 @@ describe("newsletter offer", () => {
     await waitFor(() => expect(button).toBeEnabled())
     expect(mocks.claim).not.toHaveBeenCalled()
     fireEvent.click(button)
+    flush()
     await waitFor(() => expect(mocks.claim).toHaveBeenCalledTimes(1))
-    expect(mocks.claim).toHaveBeenCalledWith("solo", expect.anything())
+    expect(mocks.claim).toHaveBeenCalledWith("solo")
     await screen.findByText("Your discount has already been applied.")
   })
   it("reports an unapplied claim while still refreshing authoritative eligibility", async () => {
@@ -188,6 +193,7 @@ describe("newsletter offer", () => {
     })
     await waitFor(() => expect(button).toBeEnabled())
     fireEvent.click(button)
+    flush()
     await waitFor(() => expect(mocks.notify).toHaveBeenCalledOnce())
     await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(2))
     expect(
@@ -210,6 +216,7 @@ describe("newsletter offer", () => {
       })
       await waitFor(() => expect(button).toBeEnabled())
       fireEvent.click(button)
+      flush()
       await waitFor(() => expect(mocks.notify).toHaveBeenCalledOnce())
       expect(window.location.href).toBe(previousLocation)
       expect(
@@ -272,6 +279,7 @@ describe("newsletter offer", () => {
     })
     await waitFor(() => expect(button).toBeEnabled())
     fireEvent.click(button)
+    flush()
     await screen.findByText(/This offer is unavailable for this account/)
     expect(button).toBeDisabled()
     expect(mocks.get).toHaveBeenCalledTimes(2)
@@ -315,9 +323,8 @@ describe("newsletter offer", () => {
       screen.queryByRole("button", { name: "Continue with monthly Plus" })
     ).toBeNull()
     fireEvent.click(button)
-    await waitFor(() =>
-      expect(mocks.claim).toHaveBeenCalledWith("pro", expect.anything())
-    )
+    flush()
+    await waitFor(() => expect(mocks.claim).toHaveBeenCalledWith("pro"))
   })
   it("keeps unsupported annual and legacy subscriptions held", async () => {
     mocks.plan.mockResolvedValue({

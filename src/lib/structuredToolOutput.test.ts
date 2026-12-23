@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import {
   findStructuredOutputRecord,
   parseStructuredRecord,
@@ -18,6 +18,21 @@ describe("parseStructuredRecord", () => {
     expect(parseStructuredRecord([])).toBeNull()
     expect(parseStructuredRecord(7)).toBeNull()
     expect(parseStructuredRecord("not-json")).toBeNull()
+  })
+
+  it("returns null for plain tool text without attempting a parse", () => {
+    const parse = vi.spyOn(JSON, "parse")
+    try {
+      expect(parseStructuredRecord("Found 3 files in src/")).toBeNull()
+      expect(parseStructuredRecord("[1, 2]")).toBeNull()
+      expect(parseStructuredRecord("  true  ")).toBeNull()
+      expect(parse).not.toHaveBeenCalled()
+      expect(
+        parseStructuredRecord('Result:\n```json\n{"kind":"ui_action"}\n```')
+      ).toEqual({ kind: "ui_action" })
+    } finally {
+      parse.mockRestore()
+    }
   })
 })
 

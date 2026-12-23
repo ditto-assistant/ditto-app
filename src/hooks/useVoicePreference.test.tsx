@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -7,6 +8,7 @@ import { useVoicePreference } from "./useVoicePreference"
 const mocks = vi.hoisted(() => ({
   authUser: { uid: "user-1" } as { uid: string } | null,
   userQuery: {
+    isSuccess: true,
     data: undefined as User | undefined,
     isLoading: false,
     isError: false,
@@ -127,6 +129,7 @@ describe("useVoicePreference", () => {
     const preference = renderVoicePreference()
 
     await waitFor(() => {
+      flush()
       expect(preference().voice()).toBe("en-US-Chirp3-HD-Kore")
     })
   })
@@ -139,13 +142,17 @@ describe("useVoicePreference", () => {
     const preference = renderVoicePreference()
 
     preference().setVoice("en-US-Chirp3-HD-Kore")
+    flush()
 
+    flush()
     expect(preference().voice()).toBe("en-US-Chirp3-HD-Kore")
     await waitFor(() => {
+      flush()
       expect(mocks.updateUserPreferences).toHaveBeenCalledWith({
         voice: { readAloudVoice: "en-US-Chirp3-HD-Kore" },
       })
     })
+    flush()
     expect(mocks.updateUserPreferences).not.toHaveBeenCalledWith(
       expect.objectContaining({ preferred_read_aloud_voice: expect.anything() })
     )
@@ -165,29 +172,38 @@ describe("useVoicePreference", () => {
     const preference = renderVoicePreference()
 
     preference().setVoice("en-US-Chirp3-HD-Kore")
+    flush()
     preference().setVoice("en-US-Chirp3-HD-Puck")
+    flush()
 
+    flush()
     expect(preference().voice()).toBe("en-US-Chirp3-HD-Puck")
     await waitFor(() => {
+      flush()
       expect(mocks.updateUserPreferences).toHaveBeenCalledTimes(1)
     })
 
     firstSave.resolve(makeUser("en-US-Chirp3-HD-Kore"))
 
     await waitFor(() => {
+      flush()
       expect(mocks.updateUserPreferences).toHaveBeenCalledTimes(2)
     })
+    flush()
     expect(
       queryClient.getQueryData<User>(["user", "user-1"])?.preferences.voice
         ?.readAloudVoice
     ).toBe("en-US-Chirp3-HD-Puck")
+    flush()
     expect(preference().voice()).toBe("en-US-Chirp3-HD-Puck")
 
     secondSave.resolve(makeUser("en-US-Chirp3-HD-Puck"))
 
     await waitFor(() => {
+      flush()
       expect(preference().isPending()).toBe(false)
     })
+    flush()
     expect(
       queryClient.getQueryData<User>(["user", "user-1"])?.preferences.voice
         ?.readAloudVoice
@@ -209,16 +225,20 @@ describe("useVoicePreference", () => {
     const preference = renderVoicePreference()
 
     preference().setVoice("en-US-Chirp3-HD-Kore")
+    flush()
     mocks.authUser = { uid: "user-2" }
     save.resolve(makeUser("en-US-Chirp3-HD-Kore"))
 
     await waitFor(() => {
+      flush()
       expect(preference().isPending()).toBe(false)
     })
+    flush()
     expect(
       queryClient.getQueryData<User>(["user", "user-1"])?.preferences.voice
         ?.readAloudVoice
     ).toBe("en-US-Chirp3-HD-Kore")
+    flush()
     expect(
       queryClient.getQueryData<User>(["user", "user-2"])?.preferences.voice
         ?.readAloudVoice

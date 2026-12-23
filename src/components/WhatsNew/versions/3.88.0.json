@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Spaces for every plan",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Create Spaces without a plan limit",
+          "description": "Every plan now includes unlimited Spaces. Storage, rather than the number of Spaces you create, is what counts toward usage."
+        }
+      ]
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 import { Collapsible as CollapsiblePrimitive } from "@kobalte/core/collapsible"
-import { ComponentProps, JSX } from "solid-js"
+
+import type { ComponentProps, JSX } from "@solidjs/web"
 
 function Collapsible(
   props: ComponentProps<typeof CollapsiblePrimitive> & {

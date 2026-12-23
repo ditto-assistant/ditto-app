@@ -310,7 +310,7 @@ async function run(page: Page, result: Result) {
   )
 
   // An old telemetry-only record never claims success/failure or offers an
-  // empty response to copy/rate/save. Reporting remains available.
+  // empty response to copy/save. Remaining menu actions stay available.
   const unknown = page.locator(
     `[data-message-id="${unknownID}"] .chat-message-row.has-response-layout`
   )
@@ -333,18 +333,27 @@ async function run(page: Page, result: Result) {
       .count(),
     0
   )
+  for (const removed of ["Helpful response", "Unhelpful response"]) {
+    assert.equal(
+      await unknownMenu
+        .getByRole("menuitem", { name: removed, exact: true })
+        .count(),
+      0
+    )
+  }
   assert.equal(
     await unknownMenu
-      .getByRole("menuitem", { name: "Helpful response", exact: true })
+      .getByRole("menuitem", { name: "Report response", exact: true })
       .count(),
-    0
+    1,
+    "An AI message with no visible answer can still be reported"
   )
   await unknownMenu
-    .getByRole("menuitem", { name: "Report response", exact: true })
+    .getByRole("menuitem", { name: "Bookmark", exact: true })
     .waitFor({ state: "visible" })
   await page.keyboard.press("Escape")
   result.assertions.push(
-    "Historical activity without an answer is explicitly unknown; no empty Copy/rating/Save actions."
+    "Historical activity without an answer is explicitly unknown; no empty Copy/Save actions."
   )
 
   // This uses the actual create mutation and artifact viewer against the
@@ -353,9 +362,19 @@ async function run(page: Page, result: Result) {
     page,
     response.getByRole("button", { name: "More actions", exact: true })
   )
-  await menu
-    .getByRole("menuitem", { name: "Helpful response", exact: true })
-    .waitFor({ state: "visible" })
+  for (const removed of ["Helpful response", "Unhelpful response"]) {
+    assert.equal(
+      await menu.getByRole("menuitem", { name: removed, exact: true }).count(),
+      0
+    )
+  }
+  assert.equal(
+    await menu
+      .getByRole("menuitem", { name: "Report response", exact: true })
+      .count(),
+    1,
+    "Every AI message offers Report response"
+  )
   await menu
     .getByRole("menuitem", { name: "Save as document", exact: true })
     .click()
@@ -386,7 +405,7 @@ async function run(page: Page, result: Result) {
     .getByRole("button", { name: "Open document", exact: true })
     .click()
 
-  const preview = page.locator(".v2-file-preview:visible").last()
+  const preview = page.locator(".file-preview:visible").last()
   const editor = preview.getByRole("textbox", {
     name: "Markdown artifact content",
     exact: true,
@@ -418,7 +437,7 @@ async function run(page: Page, result: Result) {
   await editor.pressSequentially(suffix)
   const dirtyText = await editor.innerText()
   assert(dirtyText.includes(suffix))
-  const back = preview.locator(".v2-preview-back")
+  const back = preview.locator(".preview-back")
   await back.click()
   const leave = page.getByRole("dialog", {
     name: "Save changes before leaving?",

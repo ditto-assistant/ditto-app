@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Try Fast tools with pilot access",
+      "features": [
+        {
+          "type": "new",
+          "title": "Let Fast tools plan memory reads",
+          "description": "If Fast tools is available for your account, turn it on in the model picker to coordinate searches of your memories without changing them before your selected model answers. Set a model-spend limit and choose whether to allow a main-model check; normal credit pricing applies, and you can review the tools’ steps and spend in the reply’s usage details."
+        }
+      ]
+    }
+  ]
+}

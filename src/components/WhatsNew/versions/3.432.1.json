@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find unavailable workflows",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Get a clear message when a workflow link is unavailable",
+          "description": "Opening a scheduled-workflow link now looks up the workflow directly. If someone deleted it or it is not available in your account, Ditto explains why instead of silently returning to the list; missing scheduled runs also show a clear notice."
+        }
+      ]
+    }
+  ]
+}

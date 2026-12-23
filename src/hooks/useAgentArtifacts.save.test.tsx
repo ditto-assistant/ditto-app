@@ -153,7 +153,7 @@ describe("company artifact save acknowledgement", () => {
       .mockResolvedValueOnce(artifact(3))
     const mutation = renderMutation()
 
-    await mutation().mutateAsync({
+    await mutation().mutate({
       agentId: "main",
       artifactId: "artifact-1",
       content: "v2",
@@ -161,7 +161,7 @@ describe("company artifact save acknowledgement", () => {
       kg: "app_company_owner",
       silent: true,
     })
-    await mutation().mutateAsync({
+    await mutation().mutate({
       agentId: "main",
       artifactId: "artifact-1",
       content: "v3",
@@ -201,7 +201,7 @@ describe("company artifact save acknowledgement", () => {
     queryClient.setQueryData(companyKey, read("app_company_owner", 1, "v1"))
     const mutation = renderMutation()
 
-    const pending = mutation().mutateAsync({
+    const pending = mutation().mutate({
       agentId: "main",
       artifactId: "artifact-1",
       content: "v2",
@@ -240,7 +240,7 @@ describe("company artifact save acknowledgement", () => {
       })
     )
     const mutation = renderMutation()
-    const pending = mutation().mutateAsync({
+    const pending = mutation().mutate({
       agentId: "main",
       artifactId: "artifact-1",
       content: "A edits",
@@ -286,7 +286,7 @@ describe("company artifact save acknowledgement", () => {
           <Harness />
         </QueryClientProvider>
       ))
-      const pending = mutation.mutateAsync({
+      const pending = mutation.mutate({
         agentId: "main",
         path: "answer.md",
         content: "Answer",
@@ -362,7 +362,7 @@ describe("company artifact save acknowledgement", () => {
     )
     mocks.update.mockResolvedValueOnce({ ...artifact(2), content: "After" })
     const mutation = renderMutation()
-    await mutation().mutateAsync({
+    await mutation().mutate({
       agentId: "main",
       artifactId: "artifact-1",
       content: "After",

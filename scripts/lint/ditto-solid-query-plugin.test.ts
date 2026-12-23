@@ -59,12 +59,23 @@ tester.run("require-guarded-query-data", rule("require-guarded-query-data"), {
          return pending ? [] : (query.data?.items ?? [])
        })`,
     "const view = () => (<Show when={query.isSuccess}><List items={query.data} /></Show>)",
-    "const Todos = () => (<ErrorBoundary fallback={<ErrorPanel />}><Suspense fallback={<TodosSkeleton />}><List items={query.data} /></Suspense></ErrorBoundary>)",
+    "const Todos = () => (<Errored fallback={<ErrorPanel />}><Loading fallback={<TodosSkeleton />}><List items={query.data} /></Loading></Errored>)",
     "const count = () => workflowCount()",
-    "createEffect(() => { if (query.data) doThing(query.data) })",
+    "const items = createMemo(() => queryData(query)?.items ?? [])",
+    "createEffect(() => query.isPending ? [] : query.data, (rows) => persist(rows))",
+    "createRenderEffect(() => queryData(query), (data) => paint(data))",
+    "createEffect(() => queryData(query), (data) => { if (data) doThing(data) })",
     "const handleSave = () => query.isLoading ? undefined : query.data",
   ],
   invalid: [
+    {
+      code: "createEffect(() => query.data?.items ?? [], (items) => persist(items))",
+      errors: [{ messageId: "missingGuard" }],
+    },
+    {
+      code: "createRenderEffect(() => query.data, (data) => paint(data))",
+      errors: [{ messageId: "missingGuard" }],
+    },
     {
       code: "const items = createMemo(() => query.isLoading ? [] : (query.data?.items ?? []))",
       errors: [{ messageId: "missingGuard" }],
@@ -174,15 +185,15 @@ tester.run(
         const query = useDittoQuery({ queryKey: "chart", url: "/chart", schema })
         return <div ref={(el) => renderChart(el, query.data)} />
       }`,
-      // Intentional inner <Suspense> isolates the read.
+      // Intentional inner <Loading> isolates the read.
       `function Todos() {
         const query = useDittoQuery({ queryKey: "todos", url: "/todos", schema })
         return (
-          <ErrorBoundary fallback={<ErrorPanel />}>
-            <Suspense fallback={<TodosSkeleton />}>
+          <Errored fallback={<ErrorPanel />}>
+            <Loading fallback={<TodosSkeleton />}>
               <List items={query.data} />
-            </Suspense>
-          </ErrorBoundary>
+            </Loading>
+          </Errored>
         )
       }`,
       // placeholderData means .data is defined from first render.
@@ -248,11 +259,11 @@ tester.run(
         const handleSave = () => save(query.data)
         return <button onClick={handleSave}>Save</button>
       }`,
-      // createEffect / onMount callbacks never suspend.
+      // createEffect / onSettled callbacks never suspend.
       `function Sync() {
         const query = useDittoQuery({ queryKey: "doc", url: "/doc", schema })
-        createEffect(() => { if (query.data) persist(query.data) })
-        onMount(() => { hydrate(query.data) })
+        createEffect(() => queryData(query), (data) => { if (data) persist(data) })
+        onSettled(() => { hydrate(query.data) })
         return <div />
       }`,
       // Async functions never suspend render tracking.
@@ -463,6 +474,408 @@ tester.run(
     ],
   }
 )
+
+tester.run(
+  "no-unsnapshotted-query-signal",
+  rule("no-unsnapshotted-query-signal"),
+  {
+    valid: [
+      `function Panel() {
+        const userQuery = useUser()
+        const [retained, setRetained] = createSignal(snapshot(queryData(userQuery)))
+        return <button onClick={() => setRetained(snapshot(queryData(userQuery)))}>{retained()?.name}</button>
+      }`,
+      `function Panel() {
+        const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+        const [retained, setRetained] = createSignal()
+        createEffect(() => deepData(queryData(query)), (next) => { if (next) setRetained(next) })
+        return <div />
+      }`,
+      `function Panel() {
+        const plain = { data: "hello" }
+        const [value, setValue] = createSignal(plain.data)
+        return <button onClick={() => setValue(plain.data)}>{value()}</button>
+      }`,
+      `function Panel() {
+        const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+        const [count, setCount] = createSignal(0)
+        return <button onClick={() => setCount(query.data.length)}>{count()}</button>
+      }`,
+      `function Panel() {
+        const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+        const [retained, setRetained] = createSignal()
+        return <button onClick={() => setRetained(deep(queryData(query)))} />
+      }`,
+      `function Panel() {
+        const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+        const [retained, setRetained] = createSignal()
+        return <button onClick={() => setRetained(snapshot([queryData(query)]))} />
+      }`,
+    ],
+    invalid: [
+      {
+        code: `function BillingTab() {
+          const userQuery = useUser()
+          const [retained, setRetained] = createSignal(userQuery.isPending ? undefined : queryData(userQuery))
+          return <div />
+        }`,
+        errors: [{ messageId: "unsnapshottedQuerySignal" }],
+      },
+      {
+        code: `function Panel() {
+          const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+          const [retained, setRetained] = createSignal()
+          return <button onClick={() => setRetained(queryData(query))} />
+        }`,
+        errors: [{ messageId: "unsnapshottedQuerySignal" }],
+      },
+      {
+        code: `function Panel() {
+          const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+          const [retained, setRetained] = createSignal()
+          return <button onClick={() => setRetained(() => query.data)} />
+        }`,
+        errors: [{ messageId: "unsnapshottedQuerySignal" }],
+      },
+      {
+        code: `function Panel() {
+          const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+          const [retained, setRetained] = createSignal()
+          return <button onClick={() => setRetained(() => { return queryData(query) })} />
+        }`,
+        errors: [{ messageId: "unsnapshottedQuerySignal" }],
+      },
+      {
+        code: `function Panel() {
+          const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+          const [retained, setRetained] = createSignal()
+          return <button onClick={() => setRetained(structuredClone(queryData(query)))} />
+        }`,
+        errors: [{ messageId: "unsnapshottedQuerySignal" }],
+      },
+      {
+        code: `function Panel() {
+          const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+          const [retained, setRetained] = createSignal(ready && queryData(query))
+          return <div />
+        }`,
+        errors: [{ messageId: "unsnapshottedQuerySignal" }],
+      },
+      {
+        code: `function Panel() {
+          const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+          const [items, setItems] = createSignal()
+          return <button onClick={() => setItems(query.data.items)} />
+        }`,
+        errors: [{ messageId: "unsnapshottedQuerySignal" }],
+      },
+      {
+        code: `function Panel() {
+          const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+          const [retained, setRetained] = createSignal()
+          return <button onClick={() => setRetained(deep([queryData(query)]))} />
+        }`,
+        errors: [{ messageId: "unsnapshottedQuerySignal" }],
+      },
+      {
+        code: `function Panel() {
+          const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+          const [retained, setRetained] = createSignal()
+          return <button onClick={() => setRetained(deepData({ data: query.data }))} />
+        }`,
+        errors: [{ messageId: "unsnapshottedQuerySignal" }],
+      },
+      {
+        code: `function Panel() {
+          const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+          const [items, setItems] = createSignal()
+          return <button onClick={() => setItems(queryData(query).map((item) => item))} />
+        }`,
+        errors: [{ messageId: "unsnapshottedQuerySignal" }],
+      },
+      {
+        code: `function Panel() {
+          const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+          const [items, setItems] = createSignal()
+          return <button onClick={() => setItems([...query.data])} />
+        }`,
+        errors: [{ messageId: "unsnapshottedQuerySignal" }],
+      },
+      {
+        code: `function Panel() {
+          const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+          const [retained, setRetained] = createSignal()
+          return <button onClick={() => setRetained({ data: queryData(query) })} />
+        }`,
+        errors: [{ messageId: "unsnapshottedQuerySignal" }],
+      },
+    ],
+  }
+)
+
+tester.run("no-for-key-map-lookup", rule("no-for-key-map-lookup"), {
+  valid: [
+    // Keyed <For> binds each row and its value to the same lifetime.
+    `function Feed(props) {
+      const timeline = createMemo(() => buildTimeline(props.messages))
+      return <For each={timeline()} keyed={(row) => row.key}>{(row) => <Row entry={row()} />}</For>
+    }`,
+    // Optional enrichment lookup on an independent ID list (not a .map() key
+    // projection and not non-null asserted).
+    `function FolderList(props) {
+      return (
+        <For each={props.group.threadIds}>
+          {(threadId) => <span>{sessionById().get(threadId)?.title || "Chat"}</span>}
+        </For>
+      )
+    }`,
+    // Independent ID list (not a .map() key projection), even with a non-null assertion
+    // against an unrelated stable lookup map.
+    {
+      filename: "MemberList.tsx",
+      code: `function MemberList(props: { ids: string[] }) {
+        return (
+          <For each={props.ids}>
+            {(id) => <MemberCard member={members().get(id)!} />}
+          </For>
+        )
+      }`,
+    },
+    // Key-list bindings are lexically scoped: another component reusing the same name
+    // for a non-projection accessor must not be flagged.
+    `function ComponentA(props) {
+      const ids = createMemo(() => props.items.map((item) => item.id))
+      return <For each={ids()} keyed={(id) => id}>{(id) => <span>{id()}</span>}</For>
+    }
+    function ComponentB(props) {
+      const ids = () => props.rawIds
+      return <For each={ids()}>{(id) => <span>{byId().get(id)?.label}</span>}</For>
+    }`,
+    // Reassigned let bindings are no longer guaranteed to hold a key projection.
+    `function Reassigned(props) {
+      let ids = createMemo(() => props.items.map((item) => item.id))
+      ids = () => props.fallbackIds
+      return <For each={ids()}>{(id) => <span>{byId().get(id)?.label}</span>}</For>
+    }`,
+    // Static lookup map (not a reactive accessor).
+    `function Badges(props) {
+      const ids = createMemo(() => props.items.map((item) => item.id))
+      return <For each={ids()}>{(id) => <span>{STATIC_LABELS.get(id)}</span>}</For>
+    }`,
+    // Shadowed parameter inside a nested callback does not reference the <For> key.
+    `function List(props) {
+      const ids = createMemo(() => props.items.map((item) => item.id))
+      return <For each={ids()}>{(id) => <Row onLookup={(id) => byId().get(id)} />}</For>
+    }`,
+  ],
+  invalid: [
+    // Regression fixture: ChatFeed.tsx pre-PR #5403 (DITTO-2275).
+    {
+      code: `function ServerMessages(props) {
+        const timeline = createMemo(() => buildChatTimeline(props.messages))
+        const timelineKeys = createMemo(() => timeline().map((entry) => entry.key))
+        const timelineByKey = createMemo(() => new Map(timeline().map((entry) => [entry.key, entry])))
+        return (
+          <For each={timelineKeys()}>
+            {(entryKey) => {
+              const entry = () => timelineByKey().get(entryKey)
+              return <Show when={entry()}>{(e) => <Row entry={e()} />}</Show>
+            }}
+          </For>
+        )
+      }`,
+      errors: [{ messageId: "forKeyMapLookup" }],
+    },
+    // keyed={false} is still unkeyed (index-based); Solid 2 passes an accessor param.
+    {
+      code: `function UnkeyedAccessor(props) {
+        const keys = createMemo(() => props.items.map((item) => item.id))
+        const byKey = createMemo(() => new Map(props.items.map((item) => [item.id, item])))
+        return (
+          <For each={keys()} keyed={false}>
+            {(key) => <ItemRow item={byKey().get(key())} />}
+          </For>
+        )
+      }`,
+      errors: [{ messageId: "forKeyMapLookup" }],
+    },
+    // keyed={false} with bare key identifier lookup.
+    {
+      code: `function UnkeyedBare(props) {
+        const keys = createMemo(() => props.items.map((item) => item.id))
+        const byKey = createMemo(() => new Map(props.items.map((item) => [item.id, item])))
+        return (
+          <For each={keys()} keyed={false}>
+            {(key) => <ItemRow item={byKey().get(key)} />}
+          </For>
+        )
+      }`,
+      errors: [{ messageId: "forKeyMapLookup" }],
+    },
+    // Inline .map() key projection with Map lookup.
+    {
+      code: `function Items(props) {
+        const itemsByKey = createMemo(() => new Map(props.items.map((item) => [item.id, item])))
+        return (
+          <For each={props.items.map((item) => item.id)}>
+            {(key) => {
+              const item = () => itemsByKey().get(key)
+              return <ItemRow item={item()} />
+            }}
+          </For>
+        )
+      }`,
+      errors: [{ messageId: "forKeyMapLookup" }],
+    },
+  ],
+})
+
+tester.run("no-local-focus-restore", rule("no-local-focus-restore"), {
+  valid: [
+    {
+      filename: "src/components/workflows/WorkflowEditor.tsx",
+      code: `import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
+        onSettled(() => scheduleRestoreFocusIfDropped(() => viewHeading))`,
+    },
+    {
+      filename: "src/lib/restoreFocusIfDropped.ts",
+      code: `export function isFocusDropped() {
+        const active = document.activeElement
+        return !active || active === document.body
+      }`,
+    },
+    {
+      filename: "src/components/QuickSearch.tsx",
+      code: `const active = document.activeElement
+        if (active instanceof HTMLElement && active !== document.body) keep(active)`,
+    },
+    {
+      filename: "src/components/files/FilePreview.tsx",
+      code: `function rowReady(active, row) {
+        if (active !== document.body && row.isConnected) return true
+        return false
+      }`,
+    },
+    {
+      filename: "packages/video-engine/src/record-lib.ts",
+      code: `const el = document.activeElement
+        if (!el || el === document.body) return null`,
+    },
+    {
+      filename: "src/components/files/FilePreview.tsx",
+      code: `const active = document.activeElement
+        function handler(active, row) {
+          if (active !== document.body && row.isConnected) return true
+          return false
+        }`,
+    },
+    {
+      filename: "src/components/ui/popover.tsx",
+      code: `if (event.target.closest(".menu") || document.activeElement === document.body) {
+          trigger.focus()
+        }`,
+    },
+    {
+      filename: "src/components/files/FilePreview.tsx",
+      code: `function stillConnected(row) {
+          return document.activeElement !== document.body && row.isConnected
+        }`,
+    },
+    {
+      filename: "src/components/files/FilePreview.tsx",
+      code: `const active = document.activeElement
+        if (!active || active === document.body) {
+          button.addEventListener("click", () => other.focus())
+        }`,
+    },
+    {
+      filename: "src/components/files/FilePreview.tsx",
+      code: `const active = document.activeElement
+        function handler({ active }) {
+          return !active || active === document.body
+        }`,
+    },
+  ],
+  invalid: [
+    {
+      filename: "src/components/workflows/WorkflowEditor.tsx",
+      code: `onSettled(() => {
+        const frame = requestAnimationFrame(() => {
+          const active = document.activeElement
+          if (active && active !== document.body && active.isConnected) return
+          if (viewHeading?.isConnected) viewHeading.focus({ preventScroll: true })
+        })
+        return () => cancelAnimationFrame(frame)
+      })`,
+      errors: [{ messageId: "localFocusRestore" }],
+    },
+    {
+      filename: "src/components/notifications/NotificationsPanel.tsx",
+      code: `function focusWasDropped() {
+        const active = document.activeElement
+        return !active || active === document.body || !!active.closest("[inert]")
+      }`,
+      errors: [
+        { messageId: "localFocusRestore" },
+        { messageId: "localFocusRestore" },
+      ],
+    },
+    {
+      filename: "src/components/SubjectSurface.tsx",
+      code: `function subjectFocusWasDropped() {
+        const active = document.activeElement
+        return !active || active === document.body
+      }`,
+      errors: [
+        { messageId: "localFocusRestore" },
+        { messageId: "localFocusRestore" },
+      ],
+    },
+    {
+      filename: "src/components/notifications/NotificationsPanel.tsx",
+      code: `function isFocusDropped() {
+        const active = document.activeElement
+        return !active || active === document.body || !!active.closest("[inert]")
+      }`,
+      errors: [
+        { messageId: "localFocusRestore" },
+        { messageId: "localFocusRestore" },
+      ],
+    },
+    {
+      filename: "src/components/files/FilePreview.tsx",
+      code: `const active = document.activeElement
+        if (!active || active === document.body || active === document.documentElement) {
+          rootRef.focus({ preventScroll: true })
+        }`,
+      errors: [{ messageId: "localFocusRestore" }],
+    },
+    {
+      filename: "src/components/files/FilePreview.tsx",
+      code: `const active = document.activeElement
+        if (!active || active === document.body) {
+          requestAnimationFrame(() => rootRef.focus({ preventScroll: true }))
+        }`,
+      errors: [{ messageId: "localFocusRestore" }],
+    },
+    {
+      filename: "src/components/files/FilePreview.tsx",
+      code: `const active = document.activeElement
+        if (!active || active === document.body) {
+          ;(() => rootRef.focus({ preventScroll: true }))()
+        }`,
+      errors: [{ messageId: "localFocusRestore" }],
+    },
+    {
+      filename: "src/components/workflows/WorkflowEditor.tsx",
+      code: `function focusStillLive() {
+          const active = document.activeElement
+          return active !== document.body && active.isConnected
+        }`,
+      errors: [{ messageId: "localFocusRestore" }],
+    },
+  ],
+})
 
 it("keeps the old pending-guard rule name as a compatibility alias", () => {
   expect(plugin.rules["require-pending-guarded-query-data"]).toBe(

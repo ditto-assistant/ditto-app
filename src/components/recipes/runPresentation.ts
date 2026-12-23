@@ -1,5 +1,11 @@
 import {
+  type DecisionOutcome,
+  decisionOutcome,
+  FAILURE_APP_RECONNECT,
+  FAILURE_DECISION_INVALID,
   FAILURE_OUTPUT_FORMAT,
+  FAILURE_WALLET_RESERVED,
+  foundNothing,
   type Recipe,
   type RecipeProposedAction,
   type RecipeRun,
@@ -423,7 +429,8 @@ const hasOutput = (sr: RecipeStepRun) => outputToMarkdown(sr.output) !== ""
 /**
  * The result a person came for: the output of the last step that produced
  * one. Routers and skipped steps are passed over — a router's "output" is its
- * branch decision, not the workflow's answer.
+ * branch decision, not the workflow's answer. So is a decision step that took
+ * a branch: its answer chose the path, and the path made the result.
  */
 export function selectFinalOutput(
   steps: RecipeStepRun[]
@@ -431,6 +438,7 @@ export function selectFinalOutput(
   for (let i = steps.length - 1; i >= 0; i--) {
     const sr = steps[i]
     if (sr.status === "skipped" || sr.kind === "router") continue
+    if (sr.kind === "decision" && sr.edgeTaken) continue
     if (hasOutput(sr)) return sr
   }
   return null
@@ -785,7 +793,10 @@ export interface RunFailure {
 const STEP_ERROR = /^step (\d+) \((.*?)\) failed:\s*/
 
 /** The step's place in the workflow as the editor lists it, from 1. */
-function stepNumber(sr: RecipeStepRun, recipe: Recipe | undefined): number {
+export function stepNumber(
+  sr: RecipeStepRun,
+  recipe: Recipe | undefined
+): number {
   if (recipe && sr.stepId) {
     const i = [...recipe.steps]
       .sort((a, b) => a.position - b.position)
@@ -827,7 +838,106 @@ export function runFailure(
  * fixing, the answer just didn't come out in shape this time.
  */
 export const runAgainFixes = (failure: Pick<RunFailure, "code">): boolean =>
-  failure.code === FAILURE_OUTPUT_FORMAT
+  failure.code === FAILURE_OUTPUT_FORMAT ||
+  failure.code === FAILURE_WALLET_RESERVED ||
+  failure.code === FAILURE_DECISION_INVALID
+
+// --- A run whose decision step decided what happened ------------------------
+
+export interface RunDecision {
+  /**
+   * "unusable": the decision had no usable answer, so nothing that depended
+   * on it ran. "no_action": it answered, and the path it chose had nothing
+   * to do.
+   */
+  outcome: DecisionOutcome
+  /** The decision step's run, when the step runs are attached. */
+  step: RecipeStepRun | null
+  /**
+   * For "unusable": the backend's plain reason (the step's failureReason),
+   * or "" when it has none.
+   */
+  reason: string
+}
+
+/**
+ * What a completed run's decision step did, when that is why the run has
+ * nothing to show: the backend's outcome reason when it recorded one, else (a
+ * run detail from an older backend) the step runs themselves. A failed
+ * decision step in a completed run had no usable answer: it took no branch
+ * rather than fail the run. A completed decision that was the last step to
+ * run chose a path with nothing on it. A run with a result is left alone: a
+ * failed decision on one path does not explain what another path produced,
+ * and its own step row already says why it failed.
+ */
+export function runDecision(
+  run: Pick<RecipeRun, "status" | "outcome" | "outcomeReason">,
+  steps: RecipeStepRun[]
+): RunDecision | null {
+  if (run.status !== "completed" || !foundNothing(run)) return null
+  const decisions = steps.filter((s) => s.kind === "decision")
+  const failed = decisions.find((s) => s.status === "failed") ?? null
+  const ran = steps.filter((s) => s.status !== "skipped")
+  const last = ran[ran.length - 1]
+  const chose =
+    last?.kind === "decision" && last.status === "completed" ? last : null
+  const recorded = decisionOutcome(run)
+  const outcome: DecisionOutcome | null =
+    recorded ?? (failed ? "unusable" : chose ? "no_action" : null)
+  if (!outcome) return null
+  const step = outcome === "unusable" ? failed : (chose ?? null)
+  return {
+    outcome,
+    step,
+    reason: outcome === "unusable" ? (failed?.failureReason ?? "").trim() : "",
+  }
+}
+
+// The backend stores a reconnect failure as
+// "app_reconnect_required[<connection>:<app>:<need>]: <message> (reference <ref>)",
+// where the connection is the native Google account or a Composio app.
+const RECONNECT_TARGET =
+  /app_reconnect_required\[(google|composio):([a-z]+):[a-z]*\]/
+
+const RECONNECT_APP_NAMES: Record<string, string> = {
+  gmail: "Gmail",
+  googlecalendar: "Google Calendar",
+  googledocs: "Google Docs",
+  googlesheets: "Google Sheets",
+  googledrive: "Google Drive",
+}
+
+/** Where a run that needs an app reconnected sends the person. */
+export interface ReconnectTarget {
+  /** The app's connection panel in Apps & services. */
+  href: string
+  /** The app to name on the button ("Gmail"), or "" when it isn't known. */
+  app: string
+}
+
+/**
+ * The connection to reconnect, when the run failed because a connected app
+ * refused a call for a missing permission; undefined for any other failure.
+ * A Composio app opens its own panel; the native Google connection opens the
+ * Google Workspace account panel, since one grant covers all its services.
+ */
+export function reconnectTarget(
+  failure: Pick<RunFailure, "code" | "detail">
+): ReconnectTarget | undefined {
+  if (failure.code !== FAILURE_APP_RECONNECT) return undefined
+  const m = RECONNECT_TARGET.exec(failure.detail)
+  if (!m) return { href: "/settings/apps", app: "" }
+  const [, source, app] = m
+  if (source === "google")
+    return {
+      href: "/settings/apps?connect=google&connectSource=ditto",
+      app: "Google",
+    }
+  return {
+    href: `/settings/apps?connect=${encodeURIComponent(app)}&connectSource=composio`,
+    app: RECONNECT_APP_NAMES[app] ?? "",
+  }
+}
 
 /** "Stopped at step 2: Write the digest.", or "" when no step can be named. */
 export function stoppedAtLine(
@@ -851,4 +961,56 @@ export function runInputs(
 ): Record<string, unknown> | undefined {
   const inputs = asRecord(asRecord(run.context)?.inputs)
   return inputs && Object.keys(inputs).length > 0 ? inputs : undefined
+}
+
+/** How the run history is ordered. Newest first is the default. */
+export type RunSortOrder = "newest" | "oldest" | "status"
+
+/** When a run happened, as the history shows it: started, else queued. */
+export function runTime(run: {
+  startedAt?: string | null
+  createdAt: string
+}): string {
+  return run.startedAt || run.createdAt
+}
+
+// Sorting by status puts what needs the person first, then what is still
+// moving, then how finished runs ended. Runs with the same status stay
+// newest first. Workflow runs and scheduled-automation runs share these.
+const STATUS_SORT_RANK: Record<string, number> = {
+  awaiting_approval: 0,
+  awaiting_input: 1,
+  failed: 2,
+  running: 3,
+  awaiting_child: 4,
+  pending: 5,
+  completed: 6,
+  cancelled: 7,
+}
+
+type SortableRun = {
+  id: string
+  status: string
+  startedAt?: string | null
+  createdAt: string
+}
+
+/**
+ * The run history in the chosen order, without touching the list given.
+ * `time` is the moment the history shows for a run.
+ */
+export function sortRuns<R extends SortableRun>(
+  runs: readonly R[],
+  order: RunSortOrder,
+  time: (run: R) => string = runTime
+): R[] {
+  const at = (r: R) => Date.parse(time(r)) || 0
+  const newestFirst = (a: R, b: R) =>
+    at(b) - at(a) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0)
+  const rank = (r: R) => STATUS_SORT_RANK[r.status] ?? 99
+  return [...runs].sort((a, b) => {
+    if (order === "oldest") return -newestFirst(a, b)
+    if (order === "status") return rank(a) - rank(b) || newestFirst(a, b)
+    return newestFirst(a, b)
+  })
 }

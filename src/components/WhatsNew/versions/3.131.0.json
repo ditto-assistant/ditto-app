@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use saved logins while browsing",
+      "features": [
+        {
+          "type": "new",
+          "title": "Unlock saved logins from chat",
+          "description": "When a browser task needs a saved login, enter its passphrase in the chat to unlock that login for the current conversation. If no login is available, you can save one for the site or set up your vault, then continue with the page."
+        }
+      ]
+    }
+  ]
+}

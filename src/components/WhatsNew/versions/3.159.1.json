@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Open notification replies in the right Space",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Go straight to the reply’s Space",
+          "description": "Selecting a reply notification now switches to the Space containing that conversation before opening it. If the Space is unavailable, Ditto tells you instead of leaving a reply request to open unexpectedly later."
+        }
+      ]
+    }
+  ]
+}

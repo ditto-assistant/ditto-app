@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Start a mention more smoothly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Insert the first @ without interrupting your flow",
+          "description": "Starting an @ mention now avoids extra layout work while opening the picker. Keep typing and using the composer normally as you choose who to mention."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Read agent message details",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Easier-to-read tables in message details",
+          "description": "Tables in agent message details now expand to the available dialog width, making their contents easier to read."
+        }
+      ]
+    }
+  ]
+}

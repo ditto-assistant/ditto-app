@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Improve local computer browsing",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Handle browser and computer edge cases more smoothly",
+          "description": "Local computer sessions now handle more edge cases when choosing a computer, viewing its live screen, and using browser controls."
+        }
+      ]
+    }
+  ]
+}

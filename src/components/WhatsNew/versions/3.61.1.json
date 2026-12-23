@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A smoother Live voice experience",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Prepare your agents when Live starts",
+          "description": "Your agent list is ready for voice actions when you start a Live session, while the app avoids fetching it when Live is idle."
+        }
+      ]
+    }
+  ]
+}

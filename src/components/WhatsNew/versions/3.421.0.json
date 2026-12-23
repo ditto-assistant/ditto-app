@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect YouTube",
+      "features": [
+        {
+          "type": "new",
+          "title": "Choose YouTube analytics and publishing access",
+          "description": "Connect YouTube to view its analytics without granting publishing access. Grant publishing access separately, and retry opening YouTube if we can’t verify your account status."
+        }
+      ]
+    }
+  ]
+}

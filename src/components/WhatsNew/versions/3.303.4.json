@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Load older chat history",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep loading history at the top of a conversation",
+          "description": "Chat now continues requesting older messages when you reach the top of the conversation, even if the page does not scroll further. Newly loaded history can trigger the next page while you remain there."
+        }
+      ]
+    }
+  ]
+}

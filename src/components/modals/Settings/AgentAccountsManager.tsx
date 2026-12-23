@@ -6,18 +6,19 @@ import {
   Play,
   Search,
   Trash2,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   Component,
   createEffect,
   createMemo,
   createSignal,
+  deep,
   For,
   Match,
   Switch as MatchSwitch,
   Show,
 } from "solid-js"
-import { createStore, reconcile } from "solid-js/store"
+import { createStore, reconcile } from "solid-js"
 import { AgentAccount, AgentStatus } from "@/api/agentAccounts"
 import { msg, T, useT, Var } from "@/i18n"
 import { Badge } from "@/components/ui/badge"
@@ -106,28 +107,31 @@ export const ReadableThreadsPicker: Component<{
   const [retainedThreadIds, setRetainedThreadIds] = createStore<string[]>([])
   const [hasRetainedThreads, setHasRetainedThreads] = createSignal(false)
   let retainedScope = `${user()?.uid ?? ""}:${agentId()}`
-  createEffect(() => {
-    const scope = `${user()?.uid ?? ""}:${agentId()}`
-    if (scope !== retainedScope || !user()?.uid) {
-      retainedScope = scope
-      setRetainedThreadIds(reconcile([], { key: null }))
-      setHasRetainedThreads(false)
+  createEffect(
+    () => ({ scope: `${user()?.uid ?? ""}:${agentId()}`, uid: user()?.uid }),
+    ({ scope, uid }) => {
+      if (scope !== retainedScope || !uid) {
+        retainedScope = scope
+        setRetainedThreadIds(reconcile([], () => undefined))
+        setHasRetainedThreads(false)
+      }
     }
-  })
-  createEffect(() => {
-    if (
-      hasErrorStatus(threadsQuery.error, 401) ||
-      hasErrorStatus(threadsQuery.error, 403)
-    ) {
-      setRetainedThreadIds(reconcile([], { key: null }))
-      setHasRetainedThreads(false)
-    } else if (threadsQuery.isSuccess && threadsQuery.data) {
-      setRetainedThreadIds(
-        reconcile(threadsQuery.data.threadIds, { key: null })
-      )
-      setHasRetainedThreads(true)
+  )
+  createEffect(
+    () => ({
+      error: threadsQuery.error,
+      data: threadsQuery.isSuccess ? deep(threadsQuery.data) : undefined,
+    }),
+    ({ error, data }) => {
+      if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
+        setRetainedThreadIds(reconcile([], () => undefined))
+        setHasRetainedThreads(false)
+      } else if (data) {
+        setRetainedThreadIds(reconcile(data.threadIds, () => undefined))
+        setHasRetainedThreads(true)
+      }
     }
-  })
+  )
   const selectedIds = () => retainedThreadIds
 
   const selectedSet = createMemo(() => new Set(selectedIds()))
@@ -271,7 +275,7 @@ export const ReadableThreadsPicker: Component<{
                         <button
                           type="button"
                           role="option"
-                          aria-selected={checked()}
+                          aria-selected={checked() ? "true" : "false"}
                           disabled={!threadsQuery.isSuccess}
                           class="flex w-full items-center justify-between gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
                           onClick={() => toggleThread(session.id)}
@@ -502,22 +506,26 @@ const AgentAccountsManager: Component = () => {
 
   const [agents, setAgents] = createStore<AgentAccount[]>([])
   let retainedUserID = user()?.uid
-  createEffect(() => {
-    const userID = user()?.uid
-    if (retainedUserID !== userID || !userID) {
-      retainedUserID = userID
-      setAgents(reconcile([], { key: "id" }))
+  createEffect(
+    () => user()?.uid,
+    (userID) => {
+      if (retainedUserID !== userID || !userID) {
+        retainedUserID = userID
+        setAgents(reconcile([], (item) => item.id))
+      }
     }
-  })
-  createEffect(() => {
-    if (
-      hasErrorStatus(agentsQuery.error, 401) ||
-      hasErrorStatus(agentsQuery.error, 403)
-    )
-      setAgents(reconcile([], { key: "id" }))
-    else if (agentsQuery.isSuccess && agentsQuery.data)
-      setAgents(reconcile(agentsQuery.data.agents, { key: "id" }))
-  })
+  )
+  createEffect(
+    () => ({
+      error: agentsQuery.error,
+      data: agentsQuery.isSuccess ? deep(agentsQuery.data) : undefined,
+    }),
+    ({ error, data }) => {
+      if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403))
+        setAgents(reconcile([], (item) => item.id))
+      else if (data) setAgents(reconcile(data.agents, (item) => item.id))
+    }
+  )
 
   return (
     <Card>

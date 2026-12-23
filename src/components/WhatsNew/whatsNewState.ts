@@ -1,4 +1,4 @@
-import { batch, createSignal } from "solid-js"
+import { createSignal } from "solid-js"
 
 export type WhatsNewReviewState =
   | "loading"
@@ -17,16 +17,12 @@ export function openWhatsNewVersion(
   version: string,
   preview?: WhatsNewReviewState
 ): void {
-  batch(() => {
-    // Review overrides are unavailable in production builds.
-    setReviewState(import.meta.env.VITE_SIMULATOR ? preview : undefined)
-    setSelectedVersion(version)
-  })
+  // Review overrides are unavailable in production builds.
+  setReviewState(import.meta.env.VITE_SIMULATOR ? preview : undefined)
+  setSelectedVersion(version)
 }
 
 export function closeWhatsNew(): void {
-  batch(() => {
-    setSelectedVersion(null)
-    setReviewState(undefined)
-  })
+  setSelectedVersion(null)
+  setReviewState(undefined)
 }

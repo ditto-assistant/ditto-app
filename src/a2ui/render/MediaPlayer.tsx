@@ -185,7 +185,7 @@ export default function MediaPlayer(props: MediaPlayerProps) {
             <button
               type="button"
               class="dt-media-mute"
-              aria-pressed={muted()}
+              aria-pressed={muted() ? "true" : "false"}
               aria-label={muted() ? "Unmute" : "Mute"}
               onClick={() => {
                 if (!media) return

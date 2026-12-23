@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "A simpler chat header",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep the header focused",
+          "description": "The chat header now keeps its right side focused on notifications. Temporary chat remains available from the Launcher and menus, and chat search is available in Chat details."
+        },
+        {
+          "type": "new",
+          "title": "Open chat search with a shortcut",
+          "description": "Press Mod+F while viewing a chat to open its search field. You can rebind the shortcut in Keyboard Shortcuts settings."
+        }
+      ]
+    }
+  ]
+}

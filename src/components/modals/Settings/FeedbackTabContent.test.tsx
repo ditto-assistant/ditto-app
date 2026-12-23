@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import {
   cleanup,
@@ -6,7 +7,7 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import FeedbackTabContent from "./FeedbackTabContent"
 import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
@@ -21,9 +22,14 @@ const mocks = vi.hoisted(() => ({
   setActiveThreadId: vi.fn(),
   uid: "feedback-user",
   queuePrefill: vi.fn(),
+  searchParams: {} as Record<string, string | undefined>,
+  setSearchParams: vi.fn(),
+  reportId: undefined as (() => string | undefined) | undefined,
   reports: {
     isSuccess: true,
     isPending: false,
+
+    isRefetchError: false,
     isError: false,
     data: [] as unknown[],
     error: undefined as Error | undefined,
@@ -61,15 +67,31 @@ vi.mock("@/lib/pendingComposerPrefill", () => ({
   queueComposerPrefill: mocks.queuePrefill,
 }))
 
+vi.mock("@solidjs/router", () => ({
+  useSearchParams: () => [mocks.searchParams, mocks.setSearchParams],
+}))
+
 vi.mock("@/hooks/useFeedbackReports", () => ({
-  useFeedbackReport: () => ({ isSuccess: false, data: undefined }),
+  useFeedbackReport: (id: () => string | undefined) => {
+    mocks.reportId = id
+    return { isSuccess: false, data: undefined }
+  },
   useFeedbackReports: () => mocks.reports,
   useFeedbackSummary: () => mocks.summary,
 }))
 
 vi.mock("@/components/chat-message/FeedbackReportDialog", () => ({
-  FeedbackEngineeringBadge: () => null,
-  FeedbackReportDialog: () => null,
+  // Renders its state so the list's badge rule is observable.
+  FeedbackEngineeringBadge: (props: { state?: string }) =>
+    props.state ? (
+      <span data-testid="engineering-badge">{props.state}</span>
+    ) : null,
+  // A Solid component runs once: read `open` inside JSX so it stays reactive.
+  FeedbackReportDialog: (props: { open: boolean }) => (
+    <Show when={props.open}>
+      <div data-testid="feedback-report-dialog" />
+    </Show>
+  ),
   FeedbackStatusBadge: () => null,
 }))
 
@@ -84,9 +106,14 @@ describe("FeedbackTabContent empty state", () => {
     mocks.activeThreadId = null
     mocks.setActiveThreadId.mockClear()
     mocks.queuePrefill.mockClear()
+    mocks.searchParams = {}
+    mocks.setSearchParams.mockClear()
+    mocks.reportId = undefined
     mocks.reports = {
       isSuccess: true,
       isPending: false,
+
+      isRefetchError: false,
       isError: false,
       data: [],
       error: undefined,
@@ -101,6 +128,29 @@ describe("FeedbackTabContent empty state", () => {
 
   afterEach(() => cleanup())
 
+  it("opens the report a feedback notification links to and consumes the link", async () => {
+    mocks.searchParams = { report: "rep-42" }
+    render(() => <FeedbackTabContent />)
+    flush()
+
+    await waitFor(() =>
+      expect(screen.getByTestId("feedback-report-dialog")).toBeInTheDocument()
+    )
+    expect(mocks.reportId?.()).toBe("rep-42")
+    expect(mocks.setSearchParams).toHaveBeenCalledWith(
+      { report: undefined },
+      { replace: true, scroll: false }
+    )
+  })
+
+  it("opens no report without a report link", () => {
+    render(() => <FeedbackTabContent />)
+    flush()
+
+    expect(screen.queryByTestId("feedback-report-dialog")).toBeNull()
+    expect(mocks.setSearchParams).not.toHaveBeenCalled()
+  })
+
   it("starts a report draft in chat without sending it", async () => {
     render(() => <FeedbackTabContent />)
 
@@ -114,6 +164,7 @@ describe("FeedbackTabContent empty state", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Start a report in chat" })
     )
+    flush()
 
     expect(mocks.requestNewChat).toHaveBeenCalledOnce()
     expect(mocks.setMessage).toHaveBeenCalledWith(
@@ -130,6 +181,7 @@ describe("FeedbackTabContent empty state", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Start a report in chat" })
     )
+    flush()
 
     expect(mocks.requestNewChat).toHaveBeenCalledOnce()
     expect(mocks.setMessage).not.toHaveBeenCalled()
@@ -144,6 +196,7 @@ describe("FeedbackTabContent empty state", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Start a report in chat" })
     )
+    flush()
     expect(mocks.queuePrefill).not.toHaveBeenCalled()
     expect(mocks.setActiveThreadId).not.toHaveBeenCalled()
     expect(mocks.requestNewChat).not.toHaveBeenCalled()
@@ -157,6 +210,7 @@ describe("FeedbackTabContent empty state", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Start a report in chat" })
     )
+    flush()
 
     expect(mocks.queuePrefill).toHaveBeenCalledWith(
       "feedback-user",
@@ -203,6 +257,7 @@ describe("FeedbackTabContent empty state", () => {
         await fireEvent.click(
           screen.getByRole("button", { name: "Start a report in chat" })
         )
+        flush()
         expect(beforeLeave).toHaveBeenCalledOnce()
         expectUnchanged()
         decide!(allowed)
@@ -257,14 +312,20 @@ describe("FeedbackTabContent empty state", () => {
       get: reports,
     })
     render(() => <FeedbackTabContent />)
+    expect(
+      screen.getByRole("button", { name: "Start a report in chat" })
+    ).toBeVisible()
     fireEvent.click(screen.getByRole("button", { name: "Open" }))
+    flush()
     setReports([])
+    flush()
     await waitFor(() =>
       expect(
         screen.getByText("Nothing here for this filter.")
       ).toBeInTheDocument()
     )
     fireEvent.click(screen.getByRole("button", { name: "All" }))
+    flush()
     expect(
       screen.getByRole("button", { name: "Start a report in chat" })
     ).toBeInTheDocument()
@@ -275,5 +336,75 @@ describe("FeedbackTabContent empty state", () => {
 
     expect(screen.getByText(/2 open · 1 drafts · 3 closed/)).toBeInTheDocument()
     expect(screen.queryByText(/resolved/i)).toBeNull()
+  })
+
+  it("keeps settled reports on screen when a background refresh fails", () => {
+    // The list polls every minute; a failed refetch must not swap the rows
+    // the user is reading for the first-load error state.
+    mocks.reports = {
+      isSuccess: false,
+      isPending: false,
+      isRefetchError: true,
+      isError: true,
+      data: [
+        {
+          id: "r1",
+          status: "in_progress",
+          title: "Still visible after a failed refresh",
+          summary: "s",
+          category: "bug",
+          createdAt: "2026-10-01T00:00:00Z",
+          attachments: [],
+        },
+      ],
+      error: new Error("network"),
+      refetch: vi.fn(),
+    }
+    render(() => <FeedbackTabContent />)
+
+    expect(
+      screen.getByText("Still visible after a failed refresh")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("group", { name: "Filter feedback" })
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Couldn't load your feedback")).toBeNull()
+  })
+
+  it("hides the engineering badge only on a resolved report whose fix shipped", () => {
+    const report = (id: string, status: string, state?: string) => ({
+      id,
+      status,
+      title: `Report ${id}`,
+      summary: "s",
+      category: "bug",
+      createdAt: "2026-10-01T00:00:00Z",
+      attachments: [],
+      ...(state ? { engineering: { state } } : {}),
+    })
+    mocks.reports = {
+      isSuccess: true,
+      isPending: false,
+      isRefetchError: false,
+      isError: false,
+      data: [
+        // Would read "Resolved Resolved".
+        report("shipped-resolved", "resolved", "shipped"),
+        report("shipped-open", "in_progress", "shipped"),
+        report("working-resolved", "resolved", "in_progress"),
+      ],
+      error: undefined,
+      refetch: vi.fn(),
+    }
+    render(() => <FeedbackTabContent />)
+
+    const badgeFor = (id: string) =>
+      screen
+        .getByText(`Report ${id}`)
+        .closest("button")!
+        .querySelector('[data-testid="engineering-badge"]')
+    expect(badgeFor("shipped-resolved")).toBeNull()
+    expect(badgeFor("shipped-open")).toHaveTextContent("shipped")
+    expect(badgeFor("working-resolved")).toHaveTextContent("in_progress")
   })
 })

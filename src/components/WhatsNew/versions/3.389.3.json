@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Navigate Library filters with your keyboard",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep focus in the filter and sort menu",
+          "description": "Open Library filters and use Tab to move through the controls without the menu closing. When you’re done, closing it returns focus to the button that opened it."
+        }
+      ]
+    }
+  ]
+}

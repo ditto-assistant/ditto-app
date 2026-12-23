@@ -7,8 +7,9 @@ import type {
 } from "@/hooks/useHomeScreen"
 import { studioPreviewEnabled } from "@/lib/studioPreview"
 import {
-  getSettingsTabSpace,
-  NAVIGATION_SPACE_TABS,
+  navigationPathForTab,
+  SETTINGS_TABS,
+  settingsTabLayout,
 } from "@/lib/navigationSpaces"
 
 /**
@@ -60,7 +61,10 @@ type TabCopy = { label: string; description: string; aliases: string[] }
  * typecheck. `dev` is staff-only and `friends`/`archived` are surfaces.
  */
 const TAB_DESTINATIONS: Record<
-  Exclude<SettingsSurfaceTab, "friends" | "archived" | "dev">,
+  Exclude<
+    SettingsSurfaceTab,
+    "friends" | "archived" | "dev" | "local-computer"
+  >,
   TabCopy
 > = {
   general: {
@@ -93,6 +97,17 @@ const TAB_DESTINATIONS: Record<
     description: "Subscription plan, billing, balance, tokens and usage.",
     aliases: ["billing", "plan", "subscription", "usage", "balance", "tokens"],
   },
+  receipts: {
+    label: "Receipts",
+    description: "Every billed call, by billing type and app, page by page.",
+    aliases: [
+      "receipts",
+      "spend",
+      "charges",
+      "usage history",
+      "billing history",
+    ],
+  },
   referrals: {
     label: "Referrals",
     description: "Invite friends and see referral rewards.",
@@ -107,6 +122,31 @@ const TAB_DESTINATIONS: Record<
     label: "Export and backup",
     description: "Export or back up your Ditto data.",
     aliases: ["export", "backup", "download my data", "passport"],
+  },
+  "security-keys": {
+    label: "Security keys and passkeys",
+    description:
+      "Hardware security key passthrough for the cloud browser and passkeys for purchase approvals.",
+    aliases: [
+      "security keys",
+      "hardware security keys",
+      "yubikey",
+      "passkeys",
+      "passkey",
+      "fido2",
+    ],
+  },
+  approvals: {
+    label: "Standing approvals",
+    description:
+      "Review and revoke actions you chose to always approve for specific targets.",
+    aliases: [
+      "approvals",
+      "always approve",
+      "always allow",
+      "standing approvals",
+      "revoke approval",
+    ],
   },
   danger: {
     label: "Privacy and account controls",
@@ -129,14 +169,27 @@ const TAB_DESTINATIONS: Record<
     aliases: ["about", "version", "what's new", "release notes"],
   },
   agents: {
-    label: "Agent integrations",
+    label: "Agents",
     description: "Connect coding agents and other agents to Ditto.",
     aliases: ["agent settings", "integrations", "claude code", "codex"],
   },
   groups: {
-    label: "Memory settings",
-    description: "Memory spaces, groups and how memory is shared.",
-    aliases: ["memory settings", "memory spaces", "groups", "graphs"],
+    label: "Spaces & sharing",
+    description: "Your personal Space, other Spaces and who can access them.",
+    aliases: [
+      "memory settings",
+      "spaces",
+      "sharing",
+      "memory spaces",
+      "groups",
+      "graphs",
+    ],
+  },
+  "email-sequences": {
+    label: "Email sequences",
+    description:
+      "Cold email outreach from your own Google inboxes, with an approval queue.",
+    aliases: ["cold email", "outreach", "email outreach", "sequences"],
   },
   workflows: {
     label: "Workflows",
@@ -145,13 +198,26 @@ const TAB_DESTINATIONS: Record<
   },
   models: {
     label: "Models",
-    description: "Choose the AI models Ditto uses.",
+    description:
+      "Choose the AI models Ditto uses and manage your own provider keys.",
     aliases: ["model", "ai model", "llm", "choose model"],
   },
   instructions: {
-    label: "Custom instructions",
-    description: "Custom instructions for how Ditto should respond.",
-    aliases: ["instructions", "custom instructions", "system prompt"],
+    label: "Instructions and style",
+    description:
+      "Custom instructions and response style (tone, length, formatting, emoji) for how Ditto should respond.",
+    aliases: [
+      "instructions",
+      "custom instructions",
+      "system prompt",
+      "response style",
+    ],
+  },
+  skills: {
+    label: "Skills",
+    description:
+      "Install Markdown skills from Claude Code, Codex and Cursor plugin stores, and review updates.",
+    aliases: ["skills", "plugins", "plugin store", "plugin marketplace"],
   },
   apps: {
     label: "Apps and services",
@@ -159,24 +225,50 @@ const TAB_DESTINATIONS: Record<
     aliases: ["apps", "connected apps", "integrations", "services"],
   },
   mcp: {
-    label: "MCP servers and tools",
-    description: "MCP servers, tools and API keys.",
+    label: "Custom tools (MCP)",
+    description: "Third-party MCP servers whose tools Ditto can use.",
     aliases: ["mcp", "tools", "mcp servers"],
   },
+  "ditto-mcp": {
+    label: "Use Ditto in other apps",
+    description:
+      "Connect ChatGPT, Claude, Codex, Cursor and other MCP clients to Ditto, and manage personal MCP keys.",
+    aliases: [
+      "mcp keys",
+      "mcp url",
+      "ditto mcp server",
+      "connect chatgpt",
+      "connect claude",
+      "connect cursor",
+    ],
+  },
   "ditto-code": {
-    label: "Ditto Code settings",
-    description: "Repositories and settings for Ditto Code.",
-    aliases: ["code settings", "github", "repositories"],
+    label: "Ditto Code defaults",
+    description: "Default coding harness and model for Ditto Code runs.",
+    aliases: ["code settings", "coding model", "coding harness", "ditto code"],
   },
   teleport: {
     label: "Teleport",
-    description: "Move sessions between devices with Teleport.",
-    aliases: ["teleport", "capsules"],
+    description:
+      "Move coding sessions and repositories between your machines and Ditto Cloud.",
+    aliases: [
+      "teleport",
+      "capsules",
+      "offload",
+      "cloud session",
+      "github",
+      "repositories",
+    ],
   },
   storage: {
     label: "Private storage",
     description: "Private storage providers for your data.",
     aliases: ["storage", "private storage", "hippius"],
+  },
+  security: {
+    label: "Encryption",
+    description: "Encrypt a Space's memories and check encryption status.",
+    aliases: ["encryption", "privacy", "security", "encrypt memories"],
   },
   secrets: {
     label: "Secrets",
@@ -187,16 +279,22 @@ const TAB_DESTINATIONS: Record<
 
 function tabDestinations(): LiveDestination[] {
   const destinations: LiveDestination[] = []
-  for (const tabs of Object.values(NAVIGATION_SPACE_TABS)) {
-    for (const tab of tabs as readonly SettingsSurfaceTab[]) {
-      if (tab === "dev" || tab === "friends" || tab === "archived") continue
-      const space = getSettingsTabSpace(tab)
-      destinations.push({
-        key: `${space}.${tab}`,
-        ...TAB_DESTINATIONS[tab],
-        target: view(`/${space}/${tab}`),
-      })
-    }
+  for (const tab of SETTINGS_TABS) {
+    if (
+      tab === "dev" ||
+      tab === "friends" ||
+      tab === "archived" ||
+      tab === "local-computer"
+    )
+      continue
+    // Keys are a wire contract, so the former Customize pages keep their
+    // `ai.` / `connections.` keys although every page is in Settings now
+    // (DITTO-2472).
+    destinations.push({
+      key: `${settingsTabLayout(tab)}.${tab}`,
+      ...TAB_DESTINATIONS[tab],
+      target: view(navigationPathForTab(tab)),
+    })
   }
   return destinations
 }
@@ -298,21 +396,31 @@ const SURFACE_DESTINATIONS: LiveDestination[] = [
     label: "Settings",
     description: "App settings, starting with the profile page.",
     aliases: ["preferences", "options"],
-    target: view("/settings/general"),
+    target: view("/settings/account"),
   },
   {
+    // Customize was folded into Settings (DITTO-2472); the key stays for
+    // servers holding an older list.
     key: "ai",
-    label: "Agents and AI",
-    description: "Agents, memory spaces, workflows, models and instructions.",
-    aliases: ["agents", "my agents", "agent list", "ai settings"],
-    target: view("/ai"),
+    label: "Settings: Ditto",
+    description:
+      "How Ditto behaves: instructions, memory spaces, models, workflows and agent integrations.",
+    aliases: [
+      "customize",
+      "agents and ai",
+      "agents",
+      "my agents",
+      "agent list",
+      "ai settings",
+    ],
+    target: view("/settings/instructions"),
   },
   {
     key: "connections",
-    label: "Connections",
+    label: "Settings: Connections",
     description: "Connected apps, MCP tools, devices and storage.",
-    aliases: ["connected apps", "integrations"],
-    target: view("/connections"),
+    aliases: ["connections", "connected apps", "integrations"],
+    target: view("/settings/apps"),
   },
 ]
 
@@ -363,7 +471,15 @@ export function liveDestinations(): LiveDestination[] {
 
 export function findLiveDestination(key: unknown): LiveDestination | null {
   if (typeof key !== "string") return null
-  return liveDestinations().find((entry) => entry.key === key) ?? null
+  const exact = liveDestinations().find((entry) => entry.key === key)
+  if (exact) return exact
+  // A key from before a tab moved between groups (an older
+  // client context, say "connections.secrets") resolves to the tab's home.
+  const raw = key.slice(key.indexOf(".") + 1)
+  if (!key.includes(".") || !raw) return null
+  return (
+    liveDestinations().find((entry) => entry.key.endsWith(`.${raw}`)) ?? null
+  )
 }
 
 function clip(value: string, max: number): string {
@@ -401,10 +517,13 @@ const ROUTE_PREFIXES = [
   "/agent/claim",
   "/apps/invite",
   "/companies/join",
+  "/build",
   "/apps/tryout",
   "/graphs/transfers",
   "/kg/claim",
   "/apps/consent",
+  "/talk",
+  "/auth",
 ]
 
 /** Whether the shell's catch-all route owns this router path. */
@@ -453,17 +572,15 @@ export function currentLiveSurfaceKey(state: LiveShellState): string {
       if (state.filesMemoryView === "list") return "memories.subjects"
       return "files"
     case "settings":
-    case "ai":
-    case "connections":
       if (state.settingsTab === "friends") return "friends"
       if (state.settingsTab === "archived") return "chats.archived"
-      return `${getSettingsTabSpace(state.settingsTab)}.${state.settingsTab}`
+      return `${settingsTabLayout(state.settingsTab)}.${state.settingsTab}`
     case "chat":
       // Main's chat has a registry key. Another agent's chat has none (agents
       // are opened with open_agent); `activeAgentId` names it.
       return state.mainChat ? "chat.main" : "chat"
     default:
-      // friends, temporary, browser, studio
+      // friends, temporary, browser, studio, todos
       return state.surface
   }
 }

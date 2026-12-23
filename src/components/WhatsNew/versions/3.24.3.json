@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Getting started",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Retry a terms acceptance without crowding the welcome screen",
+          "description": "If saving your terms acceptance fails, the welcome screen now keeps its retry prompt compact, especially on a phone. The full guidance remains available if another attempt also fails."
+        }
+      ]
+    }
+  ]
+}

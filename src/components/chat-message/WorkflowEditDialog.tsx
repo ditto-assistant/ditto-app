@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import {
   Component,
   createEffect,
@@ -9,7 +10,7 @@ import {
 import type { Automation } from "@/api/automations"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
-import { Loader2 } from "@/components/v2/V2AppIcons"
+import { Loader2 } from "@/components/shell/AppIcons"
 import { WorkflowEditor } from "@/components/workflows/WorkflowEditor"
 import {
   workflowEditSeed,
@@ -34,17 +35,18 @@ const WorkflowEditDialog: Component<{
   // Seeded once, from an effect: a refetch must not reset an edit in progress,
   // and a render-time read would suspend the chat this card sits in.
   const [seed, setSeed] = createSignal<WorkflowEditSeed>()
-  createEffect(() => {
-    if (seed() || !recipe.isSuccess) return
-    const r = recipe.data
-    if (r && r.id === props.recipeId)
-      setSeed(
-        workflowEditSeed(
-          r,
-          untrack(() => props.automation)
+  createEffect(
+    () => ({ recipe: queryData(recipe), recipeId: props.recipeId }),
+    ({ recipe: r, recipeId }) => {
+      if (!seed() && r && r.id === recipeId)
+        setSeed(
+          workflowEditSeed(
+            r,
+            untrack(() => props.automation)
+          )
         )
-      )
-  })
+    }
+  )
 
   // Through the leave guard, like the editor's own Cancel: a save in flight
   // finishes before the editor goes away.
@@ -61,7 +63,7 @@ const WorkflowEditDialog: Component<{
         hideCloseButton
         // On a phone the editor takes the whole screen, clear of the notch
         // and home bar, the way the Workflows page gives it the full width.
-        class="v2-portal-scope max-h-[90dvh] overflow-y-auto overscroll-contain sm:max-w-3xl max-sm:top-0 max-sm:left-0 max-sm:h-dvh max-sm:max-h-none max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:content-start max-sm:rounded-none max-sm:border-0 max-sm:px-4 max-sm:pt-[calc(1rem+env(safe-area-inset-top,0px))] max-sm:pb-[calc(1rem+env(safe-area-inset-bottom,0px))]"
+        class="portal-scope max-h-[90dvh] overflow-y-auto overscroll-contain sm:max-w-3xl max-sm:top-0 max-sm:left-0 max-sm:h-dvh max-sm:max-h-none max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:content-start max-sm:rounded-none max-sm:border-0 max-sm:px-4 max-sm:pt-[calc(1rem+env(safe-area-inset-top,0px))] max-sm:pb-[calc(1rem+env(safe-area-inset-bottom,0px))]"
         // A stray click beside the editor must not throw away an edit.
         onInteractOutside={(e) => e.preventDefault()}
       >

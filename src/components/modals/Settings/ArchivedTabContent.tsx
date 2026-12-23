@@ -1,31 +1,40 @@
+import { queryData } from "@/lib/queryData"
 import {
   ArchiveRestore,
   LoaderCircle,
   Search,
   Trash2,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   Component,
   createEffect,
   createMemo,
   createSignal,
+  deep,
   For,
   Match,
   Show,
   Switch,
 } from "solid-js"
-import { createStore, reconcile } from "solid-js/store"
+import { createStore, reconcile } from "solid-js"
 import { toast } from "@/lib/toast"
+import { isLegacyInstructionKeeperSession } from "@/api/instructionExtensions"
 import type { Session } from "@/api/sessions"
 import { SessionListSchema } from "@/api/sessions"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
 import {
-  V2SettingsEmpty,
-  V2SettingsGroup,
-  V2SettingsPage,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsEmpty,
+  SettingsGroup,
+  SettingsPage,
+} from "@/components/shell/SettingsPrimitives"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
@@ -69,30 +78,46 @@ const ArchivedTabContent: Component = () => {
   const [archivedSessions, setArchivedSessions] = createStore<Session[]>([])
   let retainedScope: string | undefined
 
-  createEffect(() => {
-    const userID = user()?.uid
-    const graph = activeGraph()
-    const scope =
-      userID === undefined ? undefined : `${userID}:${graph.alias || "main"}`
+  createEffect(
+    () => {
+      const data = queryData(archivedQuery)
+      return {
+        userID: user()?.uid,
+        graph: activeGraph(),
+        error: archivedQuery.error,
+        items: data?.items.map((session) => deep(session)),
+      }
+    },
+    ({ userID, graph, error, items }) => {
+      const scope =
+        userID === undefined ? undefined : `${userID}:${graph.alias || "main"}`
 
-    if (scope !== retainedScope) {
-      retainedScope = scope
-      setArchivedSessions(reconcile([], { key: "id" }))
-    }
+      if (scope !== retainedScope) {
+        retainedScope = scope
+        setArchivedSessions(reconcile([], "id"))
+      }
 
-    if (
-      !scope ||
-      graph.status === "missing" ||
-      hasErrorStatus(archivedQuery.error, 401) ||
-      hasErrorStatus(archivedQuery.error, 403)
-    ) {
-      setArchivedSessions(reconcile([], { key: "id" }))
-    } else if (archivedQuery.isSuccess && archivedQuery.data) {
-      setArchivedSessions(
-        reconcile([...archivedQuery.data.items], { key: "id" })
-      )
+      if (
+        !scope ||
+        graph.status === "missing" ||
+        hasErrorStatus(error, 401) ||
+        hasErrorStatus(error, 403)
+      ) {
+        setArchivedSessions(reconcile([], "id"))
+      } else if (items) {
+        // The legacy Instruction keeper is not offered for unarchiving:
+        // learning is Main Ditto's now (DITTO-3245). Its history is kept.
+        setArchivedSessions(
+          reconcile(
+            items.filter(
+              (session) => !isLegacyInstructionKeeperSession(session)
+            ),
+            "id"
+          )
+        )
+      }
     }
-  })
+  )
 
   const filteredSessions = createMemo(() => {
     const term = search().trim().toLowerCase()
@@ -114,7 +139,9 @@ const ArchivedTabContent: Component = () => {
 
   const handleDeleteForever = (session: Session) => {
     showConfirmationDialog({
-      title: t(msg("Delete forever?")),
+      title: t(msg("Delete “{{name}}” forever?"), {
+        name: session.title || t(msg("Untitled Agent")),
+      }),
       content: t(
         msg(
           "This agent and its messages will be permanently deleted. This can't be undone."
@@ -146,17 +173,17 @@ const ArchivedTabContent: Component = () => {
     })
 
   return (
-    <V2SettingsPage>
-      <V2SettingsGroup
+    <SettingsPage>
+      <SettingsGroup
         title={<T>Archived agents</T>}
-        bodyClass="v2-settings-composed-body"
+        bodyClass="settings-composed-body"
         action={
-          <Show when={archivedQuery.isFetching && !archivedQuery.isPending}>
+          <Show when={!archivedQuery.isPending && archivedQuery.isFetching}>
             <LoaderCircle class="h-4 w-4 animate-spin text-muted-foreground" />
           </Show>
         }
       >
-        <div class="v2-settings-toolbar relative">
+        <div class="settings-toolbar relative">
           <Search class="pointer-events-none absolute left-6 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={search()}
@@ -167,6 +194,11 @@ const ArchivedTabContent: Component = () => {
           />
         </div>
 
+        <Show when={archivedSessions.length >= 100}>
+          <p class="text-sm text-muted-foreground">
+            <T>Search covers only the 100 archived agents shown here.</T>
+          </p>
+        </Show>
         <Switch>
           {/* Error state — gated on "nothing to show" so a failed background
                 refetch keeps the last-known list on screen. */}
@@ -184,18 +216,15 @@ const ArchivedTabContent: Component = () => {
           {/* Skeleton only while nothing is on screen yet — a background
               refetch must not blank the settled list (#2623). */}
           <Match
-            when={
-              archivedSessions.length === 0 &&
-              (archivedQuery.isLoading || archivedQuery.isPending)
-            }
+            when={archivedSessions.length === 0 && archivedQuery.isPending}
           >
-            <V2SettingsEmpty
+            <SettingsEmpty
               icon={<LoaderCircle class="h-5 w-5 animate-spin" />}
               title={<T>Loading archived agents</T>}
             />
           </Match>
           <Match when={archivedSessions.length === 0}>
-            <V2SettingsEmpty
+            <SettingsEmpty
               icon={<ArchiveRestore class="h-5 w-5" />}
               title={<T>No archived agents</T>}
               description={
@@ -210,7 +239,7 @@ const ArchivedTabContent: Component = () => {
             <Show
               when={filteredSessions().length > 0}
               fallback={
-                <V2SettingsEmpty
+                <SettingsEmpty
                   icon={<Search class="h-5 w-5" />}
                   title={<T>No archived agents match this search</T>}
                   description={<T>Try another name.</T>}
@@ -220,7 +249,7 @@ const ArchivedTabContent: Component = () => {
               <div>
                 <For each={filteredSessions()}>
                   {(session) => (
-                    <div class="v2-settings-row">
+                    <div class="settings-row">
                       <div class="min-w-0 flex-1">
                         <div class="truncate text-sm font-medium text-foreground">
                           {session.title || t(msg("Untitled Agent"))}
@@ -243,18 +272,28 @@ const ArchivedTabContent: Component = () => {
                             <ArchiveRestore class="h-4 w-4" />
                             <T>Unarchive</T>
                           </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            class="text-destructive hover:text-destructive"
-                            onClick={() => handleDeleteForever(session)}
-                            aria-label={t(msg("Delete {{name}} forever"), {
-                              name: session.title || t(msg("agent")),
-                            })}
-                          >
-                            <Trash2 class="h-4 w-4" />
-                            <T>Delete forever</T>
-                          </Button>
+                          <DropdownMenu placement="bottom-end">
+                            <DropdownMenuTrigger
+                              class="flex size-11 items-center justify-center rounded-lg hover:bg-accent focus-visible:ring-2"
+                              aria-label={t(msg("More actions for {{name}}"), {
+                                name: session.title || t(msg("Untitled Agent")),
+                              })}
+                            >
+                              <span aria-hidden="true">•••</span>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent class="portal-scope">
+                              <DropdownMenuItem
+                                variant="destructive"
+                                onSelect={() => handleDeleteForever(session)}
+                                aria-label={t(msg("Delete {{name}} forever"), {
+                                  name: session.title || t(msg("agent")),
+                                })}
+                              >
+                                <Trash2 class="h-4 w-4" />
+                                <T>Delete forever</T>
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
                         </div>
                       </Show>
                     </div>
@@ -264,8 +303,8 @@ const ArchivedTabContent: Component = () => {
             </Show>
           </Match>
         </Switch>
-      </V2SettingsGroup>
-    </V2SettingsPage>
+      </SettingsGroup>
+    </SettingsPage>
   )
 }
 

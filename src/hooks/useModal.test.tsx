@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { createResource, Suspense } from "solid-js"
+import { createMemo, flush, Loading } from "solid-js"
 import { ModalId, ModalProvider, useModal } from "./useModal"
 
 const updateMocks = vi.hoisted(() => ({
@@ -48,6 +48,7 @@ function EditorProbe() {
 function EntryPoints() {
   const modal = useModal()
   const openDitto = modal.createOpenHandler(ModalId.newThread)
+  flush()
   expect(modal.createOpenHandler(ModalId.newThread)).toBe(openDitto)
   return (
     <>
@@ -70,13 +71,13 @@ describe("modal opening context", () => {
   it("keeps the app attached while a newly opened modal loads", async () => {
     let finish!: (value: string) => void
     const LoadingEditor = () => {
-      const [data] = createResource(
+      const data = createMemo(
         () => new Promise<string>((resolve) => (finish = resolve))
       )
       return <div role="dialog">{data()}</div>
     }
     render(() => (
-      <Suspense fallback={<div>App loading</div>}>
+      <Loading fallback={<div>App loading</div>}>
         <ModalProvider
           registry={{ [ModalId.newThread]: { component: LoadingEditor } }}
         >
@@ -85,17 +86,21 @@ describe("modal opening context", () => {
             <EntryPoints />
           </main>
         </ModalProvider>
-      </Suspense>
+      </Loading>
     ))
     const draft = screen.getByRole("textbox", { name: "Draft" })
     fireEvent.input(draft, { target: { value: "Keep this draft" } })
     for (let i = 0; i < 2; i++) {
       fireEvent.click(screen.getByRole("button", { name: "New agent" }))
       await Promise.resolve()
+      flush()
       expect(screen.queryByText("App loading")).not.toBeInTheDocument()
+      flush()
       expect(draft.isConnected).toBe(true)
+      flush()
       expect(draft).toHaveValue("Keep this draft")
       finish("Editor ready")
+      flush()
       expect(await screen.findByRole("dialog")).toHaveTextContent(
         "Editor ready"
       )
@@ -112,13 +117,17 @@ describe("modal opening context", () => {
       </ModalProvider>
     ))
     fireEvent.click(screen.getByRole("button", { name: "New agent" }))
+    flush()
     expect(screen.getByRole("dialog")).toHaveTextContent("agent")
     fireEvent.click(screen.getByRole("button", { name: "New Ditto" }))
+    flush()
     expect(screen.getByRole("dialog")).toHaveTextContent("ditto")
     fireEvent.click(screen.getByRole("button", { name: "New agent" }))
     fireEvent.click(screen.getByRole("button", { name: "Close editor" }))
+    flush()
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "New Ditto" }))
+    flush()
     expect(screen.getByRole("dialog")).toHaveTextContent("ditto")
   })
 
@@ -141,17 +150,25 @@ describe("modal opening context", () => {
       fireEvent.click(screen.getByRole("button", { name: "New Ditto" }))
       const reload = await screen.findByRole("button", { name: "Reload Ditto" })
       fireEvent.click(reload)
+      flush()
       expect(updateMocks.applyUpdate).toHaveBeenCalledTimes(1)
+      flush()
       expect(screen.getByRole("dialog")).toHaveAttribute("aria-busy", "true")
+      flush()
       expect(screen.getByRole("button", { name: "Reloading…" })).toBeDisabled()
+      flush()
       expect(screen.getByRole("button", { name: "Try again" })).toBeDisabled()
+      flush()
       expect(screen.queryByRole("button", { name: "Close" })).toBeNull()
       updateMocks.setError("Ditto couldn’t restart. Drafts are kept.")
       updateMocks.setApplying(false)
+      flush()
       expect(screen.getByRole("alert")).toHaveTextContent(
         "Ditto couldn’t restart. Drafts are kept."
       )
+      flush()
       expect(screen.getByRole("button", { name: "Reload Ditto" })).toBeEnabled()
+      flush()
       expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled()
     } finally {
       log.mockRestore()

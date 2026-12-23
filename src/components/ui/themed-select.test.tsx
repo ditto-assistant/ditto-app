@@ -6,7 +6,7 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { ThemedSelect } from "./themed-select"
 
@@ -40,6 +40,7 @@ describe("ThemedSelect disabled state", () => {
     })
     expect(change).not.toHaveBeenCalled()
     setDisabled(false)
+    flush()
     trigger.focus()
     await fireEvent.keyDown(trigger, { key: "ArrowDown" })
     const option = await screen.findByRole("menuitemradio", { name: "Second" })

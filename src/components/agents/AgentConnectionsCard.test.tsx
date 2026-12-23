@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
-import { createStore } from "solid-js/store"
+import { createSignal, flush } from "solid-js"
+import { createStore } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { DittoHTTPError } from "@/types/errors"
 import AgentConnectionsCard from "./AgentConnectionsCard"
@@ -18,6 +18,12 @@ const mocks = vi.hoisted(() => ({
   keys: {} as QueryState,
   grants: {} as QueryState,
   agents: {} as QueryState,
+  chats: {
+    data: { enabled: false, connections: [] as unknown[] },
+    isSuccess: true,
+    isRefetchError: false,
+    refetch: () => Promise.resolve(undefined),
+  },
   uid: () => "user-1" as string | undefined,
 }))
 
@@ -26,6 +32,7 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 vi.mock("@/hooks/useMCPKeys", () => ({
   useMCPKeysList: () => mocks.keys,
+  useChatAppChoices: () => mocks.chats,
   useRevokeMCPKey: () => ({ mutate: vi.fn() }),
   getMCPKeyDisplayName: (name: string) => name,
 }))
@@ -33,8 +40,8 @@ vi.mock("@/hooks/useChatAgents", () => ({
   useOAuthGrants: () => mocks.grants,
   useChatAgents: () => mocks.agents,
   useRevokeOAuthGrant: () => ({ mutate: vi.fn() }),
-  useUpdateOAuthGrant: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useCreateChatAgent: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useUpdateOAuthGrant: () => ({ mutate: vi.fn(), isPending: false }),
+  useCreateChatAgent: () => ({ mutate: vi.fn(), isPending: false }),
 }))
 vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({ showConfirmationDialog: vi.fn() }),
@@ -79,7 +86,26 @@ function setup() {
   mocks.grants = grants
   mocks.agents = agents
   mocks.uid = uid
-  return { setKeys, setGrants, setUid }
+  const patchKeys = (patch: Partial<QueryState>) => {
+    setKeys((state) => {
+      Object.assign(state, patch)
+    })
+    flush()
+  }
+  const patchGrants = (patch: Partial<QueryState>) => {
+    setGrants((state) => {
+      Object.assign(state, patch)
+    })
+    flush()
+  }
+  return {
+    setKeys: patchKeys,
+    setGrants: patchGrants,
+    setUid: (uid: string) => {
+      setUid(uid)
+      flush()
+    },
+  }
 }
 const failed = {
   isSuccess: false,
@@ -88,12 +114,12 @@ const failed = {
   error: new Error("Network unavailable"),
 }
 
-describe("MCP connections loading and recovery", () => {
+describe("Apps connected to your memory: loading and recovery", () => {
   beforeEach(() => vi.clearAllMocks())
 
   it.each(["partner:guide offline_access", "partner:guide memory:read"])(
     "classifies partner-only grants narrowly (%s)",
-    (scope) => {
+    async (scope) => {
       const { setGrants } = setup()
       setGrants({ data: { grants: [{ ...grant, scope }] } })
       render(() => <AgentConnectionsCard />)
@@ -108,14 +134,46 @@ describe("MCP connections loading and recovery", () => {
     }
   )
 
-  it("shows setup advice only after both sources succeed empty", () => {
+  it("displays separate handles and revoke actions for each shared account", () => {
+    const { setGrants } = setup()
+    setGrants({
+      data: {
+        grants: [
+          {
+            ...grant,
+            scope: "openid",
+            connectorAccounts: [
+              { provider: "google_analytics", id: "aaaaaaaa-1111" },
+              { provider: "google_analytics", id: "aaaaaaaa-2222" },
+            ],
+          },
+        ],
+      },
+    })
+    render(() => <AgentConnectionsCard />)
+    expect(screen.getByText("aaaaaaaa-1111")).toBeVisible()
+    expect(screen.getByText("aaaaaaaa-2222")).toBeVisible()
+    expect(
+      screen.getByRole("button", {
+        name: /Stop sharing account aaaaaaaa-1111 with/,
+      })
+    ).toBeVisible()
+    expect(
+      screen.getByRole("button", {
+        name: /Stop sharing account aaaaaaaa-2222 with/,
+      })
+    ).toBeVisible()
+    expect(screen.queryByText(/Writes into/)).toBeNull()
+  })
+
+  it("shows setup advice only after both sources succeed empty", async () => {
     setup()
     render(() => <AgentConnectionsCard />)
     expect(screen.getByText(/No connections yet/)).toBeTruthy()
     expect(screen.queryByRole("alert")).toBeNull()
   })
 
-  it("keeps a pending source distinct from an empty result", () => {
+  it("keeps a pending source distinct from an empty result", async () => {
     const { setGrants } = setup()
     setGrants({ isSuccess: false, isPending: true })
     render(() => <AgentConnectionsCard />)
@@ -182,7 +240,7 @@ describe("MCP connections loading and recovery", () => {
     expect(screen.getByRole("alert")).toBeTruthy()
   })
 
-  it("clears retained rows on account change and authorization failure", () => {
+  it("clears retained rows on account change and authorization failure", async () => {
     const { setGrants, setUid } = setup()
     setGrants({ data: { grants: [grant] } })
     render(() => <AgentConnectionsCard />)
@@ -195,7 +253,7 @@ describe("MCP connections loading and recovery", () => {
     expect(screen.queryByText("Claude Desktop")).toBeNull()
   })
 
-  it("renders and sorts dates restored as strings from the query cache", () => {
+  it("renders and sorts dates restored as strings from the query cache", async () => {
     const { setKeys, setGrants } = setup()
     setKeys({
       data: {
@@ -222,5 +280,67 @@ describe("MCP connections loading and recovery", () => {
     expect(rows[0].textContent).toContain("Codex key")
     expect(rows[0].textContent).toContain("2026")
     expect(rows[1].textContent).toContain("Claude Desktop")
+  })
+})
+
+describe("Apps connected to your memory: chat apps (DITTO-2804)", () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it("offers a chat picker for keys and chats:read connections only while the account may use chats", () => {
+    const { setKeys, setGrants } = setup()
+    mocks.chats = {
+      data: { enabled: false, connections: [] },
+      isSuccess: true,
+      isRefetchError: false,
+      refetch: () => Promise.resolve(undefined),
+    }
+    setKeys({ data: { keys: [{ ...key, tools: [], chatConnections: [] }] } })
+    setGrants({
+      data: {
+        grants: [
+          {
+            ...grant,
+            scope: "mcp:read chats:read",
+            chatConnections: [
+              {
+                connection_id: "tg",
+                account_binding:
+                  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                platform: "telegram",
+              },
+            ],
+          },
+          {
+            ...grant,
+            id: "grant-2",
+            name: "Cursor",
+            scope: "mcp:read",
+            chatConnections: [],
+          },
+        ],
+      },
+    })
+    const off = render(() => <AgentConnectionsCard />)
+    expect(screen.queryByRole("button", { name: /Chat apps for/ })).toBeNull()
+    off.unmount()
+
+    mocks.chats = {
+      data: { enabled: true, connections: [] },
+      isSuccess: true,
+      isRefetchError: false,
+      refetch: () => Promise.resolve(undefined),
+    }
+    render(() => <AgentConnectionsCard />)
+    expect(
+      screen.getByRole("button", { name: "Chat apps for Codex key" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Chat apps for Claude Desktop" })
+    ).toBeInTheDocument()
+    // A connection approved without chats:read needs a fresh consent.
+    expect(
+      screen.queryByRole("button", { name: "Chat apps for Cursor" })
+    ).toBeNull()
+    expect(screen.getByText(/Reads 1 chat apps/)).toBeInTheDocument()
   })
 })

@@ -207,30 +207,6 @@ window.DITTO_FEEDBACK_REVIEW_CASES = [
     source: "src/components/UpdateNotification.tsx",
   },
   {
-    id: "update-completed",
-    label: "Update installed",
-    title: "Update installed",
-    group: "updates",
-    caption: "Installed version with release notes.",
-    timing: "Installed version with release notes.",
-    timed: true,
-    hold: false,
-    source: "src/components/UpdateNotification.tsx",
-  },
-  {
-    id: "history-updates",
-    label: "Available and installed updates in history",
-    title: "Available and installed updates in history",
-    group: "updates",
-    caption:
-      "Both production update entries in the bell drawer: Update now and release notes.",
-    timing:
-      "Both production update entries in the bell drawer: Update now and release notes. Held for review; use Next to continue.",
-    timed: false,
-    hold: true,
-    source: "src/components/UpdateNotification.tsx",
-  },
-  {
     id: "history-update-applying",
     label: "Update activating in history",
     title: "Update activating in history",

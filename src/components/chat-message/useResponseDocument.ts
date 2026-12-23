@@ -74,6 +74,7 @@ export function useResponseDocument(source: () => ResponseDocumentSource) {
   const [pending, setPending] = createSignal(false)
   const [saved, setSaved] = createSignal<SavedResponseDocument | null>(null)
   const [error, setError] = createSignal(false)
+  let saving = false
   let disposed = false
   onCleanup(() => {
     disposed = true
@@ -109,7 +110,8 @@ export function useResponseDocument(source: () => ResponseDocumentSource) {
     if (document) viewArtifact(document.id, document.agentId)
   }
   const save = async (): Promise<void> => {
-    if (!canSave() || pending() || savedHere()) return
+    if (!canSave() || saving || pending() || savedHere()) return
+    saving = true
     const current = source()
     // Freeze every write destination and the body before awaiting anything.
     const snapshot = {
@@ -121,7 +123,7 @@ export function useResponseDocument(source: () => ResponseDocumentSource) {
     setPending(true)
     setError(false)
     try {
-      const artifact = await createArtifact.mutateAsync({
+      const artifact = await createArtifact.mutate({
         ...responseDocumentInput(snapshot, crypto.randomUUID()),
         suppressErrorToast: true,
       })
@@ -133,6 +135,7 @@ export function useResponseDocument(source: () => ResponseDocumentSource) {
     } catch {
       if (sameScope({ ...snapshot, id: "", agentId: "main" })) setError(true)
     } finally {
+      saving = false
       if (!disposed) setPending(false)
     }
   }

@@ -47,7 +47,7 @@ const initialGoogleStatus = (): SimulatorGoogleStatus => ({
     : [
         {
           id: "sim-google-primary",
-          email: "maya@omniaura.ai",
+          email: "maya@northstar.example",
           givenName: "Maya",
           familyName: "Rivera",
           nickname: "Work",
@@ -79,7 +79,7 @@ export const connectSimulatorGoogle = (): SimulatorGoogleStatus => {
     simulatorGoogleStatus.accounts = [
       {
         id: "sim-google-primary",
-        email: "maya@omniaura.ai",
+        email: "maya@northstar.example",
         givenName: "Maya",
         familyName: "Rivera",
         nickname: "Work",

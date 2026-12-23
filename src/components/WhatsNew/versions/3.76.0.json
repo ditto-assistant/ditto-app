@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Restore an encrypted Passport export",
+      "features": [
+        {
+          "type": "new",
+          "title": "Unlock and restore encrypted downloads",
+          "description": "You can now restore an encrypted Passport download in Settings using your vault credentials. Ditto checks that you’re restoring into the intended account and explains when a restore can’t continue."
+        }
+      ]
+    }
+  ]
+}

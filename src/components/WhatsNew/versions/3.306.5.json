@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect your X account",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Complete X sign-in when profile lookups change",
+          "description": "Connecting X now handles accounts whose profile is not returned by older lookup routes. If a profile name is unavailable, Ditto identifies the connected account by its account ID."
+        }
+      ]
+    }
+  ]
+}

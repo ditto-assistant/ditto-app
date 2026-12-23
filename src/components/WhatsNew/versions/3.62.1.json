@@ -1,0 +1,34 @@
+{
+  "sections": [
+    {
+      "title": "Clearer answers from Home",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Read formatted answers and dated evidence",
+          "description": "Home answers now display simple bold, italic, and inline-code formatting. When a search about recent activity finds only older memories, Home gives their dates and clarifies that they may not reflect your latest activity."
+        }
+      ]
+    },
+    {
+      "title": "Feedback and issue reports",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep feedback reports up to date",
+          "description": "Issue reports refresh their status and summary while keeping the list, details, and drafts visible if a background refresh fails. If sending a feedback draft fails, the error explanation now appears whether you send it from its card or from Review."
+        }
+      ]
+    },
+    {
+      "title": "A more responsive agent list",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Browse large agent lists more smoothly",
+          "description": "The sidebar now renders large agent lists in smaller batches, helping the app stay responsive when opening accounts with many agents and chats."
+        }
+      ]
+    }
+  ]
+}

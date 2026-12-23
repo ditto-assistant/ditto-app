@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Open Ditto from Home",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open the Ditto pane from the Home header",
+          "description": "You can now open the Ditto pane directly from the Home header when using its compact layout."
+        }
+      ]
+    }
+  ]
+}

@@ -30,15 +30,15 @@ const WORKFLOW_STATUS_STYLES: Record<
     label: msg("Awaiting approval"),
   },
   fanning_out: {
-    dot: "bg-[var(--v2-warning,var(--status-warning))] animate-pulse",
-    text: "text-[var(--v2-warning,var(--status-warning))]",
-    bg: "bg-[color-mix(in_oklch,var(--v2-warning,var(--status-warning))_10%,var(--card))]",
+    dot: "bg-[var(--app-warning,var(--status-warning))] animate-pulse",
+    text: "text-[var(--app-warning,var(--status-warning))]",
+    bg: "bg-[color-mix(in_oklch,var(--app-warning,var(--status-warning))_10%,var(--card))]",
     label: msg("Starting"),
   },
   running: {
-    dot: "bg-[var(--v2-warning,var(--status-warning))] animate-pulse",
-    text: "text-[var(--v2-warning,var(--status-warning))]",
-    bg: "bg-[color-mix(in_oklch,var(--v2-warning,var(--status-warning))_10%,var(--card))]",
+    dot: "bg-[var(--app-warning,var(--status-warning))] animate-pulse",
+    text: "text-[var(--app-warning,var(--status-warning))]",
+    bg: "bg-[color-mix(in_oklch,var(--app-warning,var(--status-warning))_10%,var(--card))]",
     label: msg("Running"),
   },
   synthesizing: {
@@ -48,15 +48,15 @@ const WORKFLOW_STATUS_STYLES: Record<
     label: msg("Putting it together"),
   },
   completed: {
-    dot: "bg-[var(--v2-positive,var(--status-positive))]",
-    text: "text-[var(--v2-positive,var(--status-positive))]",
-    bg: "bg-[color-mix(in_oklch,var(--v2-positive,var(--status-positive))_10%,var(--card))]",
+    dot: "bg-[var(--app-positive,var(--status-positive))]",
+    text: "text-[var(--app-positive,var(--status-positive))]",
+    bg: "bg-[color-mix(in_oklch,var(--app-positive,var(--status-positive))_10%,var(--card))]",
     label: msg("Completed"),
   },
   failed: {
-    dot: "bg-[var(--v2-danger,var(--status-danger))]",
-    text: "text-[var(--v2-danger,var(--status-danger))]",
-    bg: "bg-[color-mix(in_oklch,var(--v2-danger,var(--status-danger))_10%,var(--card))]",
+    dot: "bg-[var(--app-danger,var(--status-danger))]",
+    text: "text-[var(--app-danger,var(--status-danger))]",
+    bg: "bg-[color-mix(in_oklch,var(--app-danger,var(--status-danger))_10%,var(--card))]",
     label: msg("Failed"),
   },
   cancelled: {
@@ -183,7 +183,7 @@ export function AgentWorkflowCard(props: AgentWorkflowCardProps) {
           type="button"
           onClick={handleCancel}
           disabled={acting()}
-          class="absolute right-2 top-2 flex h-11 w-11 items-center justify-center rounded-lg text-[var(--v2-warning,var(--status-warning))]! transition-colors hover:bg-[var(--v2-warning,var(--status-warning))]/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-40"
+          class="absolute right-2 top-2 flex h-11 w-11 items-center justify-center rounded-lg text-[var(--app-warning,var(--status-warning))]! transition-colors hover:bg-[var(--app-warning,var(--status-warning))]/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-40"
           aria-label={t(msg("Cancel workflow"))}
         >
           <StopCircle class="h-4 w-4" />

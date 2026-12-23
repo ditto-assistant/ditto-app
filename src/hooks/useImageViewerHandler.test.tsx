@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -103,8 +104,10 @@ describe("image viewer opener focus", () => {
     opener.focus()
     fireEvent.click(opener)
     await screen.findByRole("dialog", { name: "First.png" })
+    flush()
     expect(viewer.returnFocusTo()).toBe(opener)
     fireEvent.click(screen.getByRole("button", { name: "Next image" }))
+    flush()
     expect(viewer.returnFocusTo()).toBe(opener)
     fireEvent.keyDown(
       screen.getByRole("button", { name: "Close image viewer" }),
@@ -114,6 +117,7 @@ describe("image viewer opener focus", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     )
     await waitFor(() => expect(opener).toHaveFocus())
+    flush()
     expect(viewer.returnFocusTo()).toBeNull()
   })
   it("returns to the durable trigger when a menu item opens the viewer", async () => {
@@ -158,6 +162,7 @@ describe("image viewer opener focus", () => {
     item.focus()
     fireEvent.click(item)
     await screen.findByRole("dialog", { name: "Photo.png" })
+    flush()
     expect(item).not.toBeInTheDocument()
     fireEvent.keyDown(
       screen.getByRole("button", { name: "Close image viewer" }),

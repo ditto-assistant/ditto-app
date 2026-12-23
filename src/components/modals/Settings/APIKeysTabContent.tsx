@@ -1,24 +1,25 @@
-import "./V2UsageSettings.css"
+import { queryData } from "@/lib/queryData"
+import "./UsageSettings.css"
 import {
   ExternalLink,
   KeyRound,
   Loader2,
   ShieldCheck,
   Trash2,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   Component,
   createEffect,
   createMemo,
   createSignal,
   createUniqueId,
+  deep,
   For,
   Match,
-  on,
   Show,
   Switch,
 } from "solid-js"
-import { createStore, reconcile } from "solid-js/store"
+import { createStore, reconcile } from "solid-js"
 import { toast } from "@/lib/toast"
 import type { KeyStorageProvider, KeyStorageStatus } from "@/api/keyStorage"
 import KeyShareControl from "@/components/modals/Settings/KeyShareControl"
@@ -26,9 +27,9 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
-  V2SettingsEmpty,
-  V2SettingsGroup,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsEmpty,
+  SettingsGroup,
+} from "@/components/shell/SettingsPrimitives"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT, Var } from "@/i18n"
@@ -41,10 +42,14 @@ import {
 } from "@/hooks/useKeyStorage"
 import { validateProviderBaseURLDraft } from "@/lib/provider-url-validation"
 import { validateProviderAPIKeyDraft } from "@/lib/provider-key-validation"
+import {
+  normalizeProviderBaseURL,
+  providerPresetsFor,
+} from "@/lib/provider-presets"
 import { notifyError } from "@/lib/errors/notifyError"
 import { hasErrorStatus } from "@/types/errors"
 import { cn } from "@/lib/utils"
-import { getModelIcon, VENDOR_COLORS } from "@/lib/vendor-utils"
+import { ProviderMark } from "./ProviderMark"
 
 const CATEGORY_LABELS: Record<KeyStorageProvider["category"], string> = {
   llm: msg("Models"),
@@ -86,10 +91,10 @@ const ProviderRow: Component<{
     <button
       type="button"
       onClick={props.onSelect}
-      aria-pressed={props.selected}
+      aria-pressed={props.selected ? "true" : "false"}
       aria-controls={props.detailID}
       class={cn(
-        "v2-usage-provider-option flex cursor-pointer min-h-11 w-full min-w-0 items-center justify-between gap-3 rounded-md border px-3 py-2 text-left transition-colors",
+        "usage-provider-option flex cursor-pointer min-h-11 w-full min-w-0 items-center justify-between gap-3 rounded-md border px-3 py-2 text-left transition-colors",
         props.selected
           ? "border-primary/60 bg-accent text-foreground"
           : "border-foreground/50 bg-secondary hover:bg-accent"
@@ -116,7 +121,7 @@ const ProviderRow: Component<{
         class={cn(
           "shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium",
           props.status?.enabled
-            ? "border-[var(--v2-positive,var(--status-positive))]/30 bg-card text-[var(--v2-positive,var(--status-positive))]"
+            ? "border-[var(--app-positive,var(--status-positive))]/30 bg-card text-[var(--app-positive,var(--status-positive))]"
             : "border-border bg-muted text-muted-foreground"
         )}
       >
@@ -126,23 +131,10 @@ const ProviderRow: Component<{
   )
 }
 
-const ProviderMark: Component<{ providerID: string }> = (props) => (
-  <span
-    class="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-primary-foreground"
-    style={{
-      "background-color":
-        VENDOR_COLORS[props.providerID] || "var(--muted-foreground)",
-    }}
-  >
-    {getModelIcon(props.providerID, props.providerID, "h-4 w-4") ?? (
-      <KeyRound class="h-4 w-4" />
-    )}
-  </span>
-)
-
 const APIKeysTabContent: Component<{
   embedded?: boolean
   focusProvider?: string
+  onProviderFocused?: () => void
   onProviderReady?: (provider: string) => void
 }> = (props) => {
   const t = useT()
@@ -178,42 +170,61 @@ const APIKeysTabContent: Component<{
   const [providersLoaded, setProvidersLoaded] = createSignal(false)
   const [keysLoaded, setKeysLoaded] = createSignal(false)
   let retainedUserID: string | undefined
-  createEffect(() => {
-    const nextUserID = authUser()?.uid
-    if (retainedUserID !== nextUserID || !nextUserID) {
-      retainedUserID = nextUserID
-      setRetained("keys", [])
-      setKeysLoaded(false)
-      setKeyDraft("")
-      setParamsDraft({})
-      setBaseUrlDraft("")
-      setEnabledDraft(true)
-      setConnectionDraftDirty(false)
+  createEffect(
+    () => authUser()?.uid,
+    (nextUserID) => {
+      if (retainedUserID !== nextUserID || !nextUserID) {
+        retainedUserID = nextUserID
+        setRetained((state) => {
+          state.keys = []
+        })
+        setKeysLoaded(false)
+        setKeyDraft("")
+        setParamsDraft({})
+        setBaseUrlDraft("")
+        setEnabledDraft(true)
+        setConnectionDraftDirty(false)
+      }
     }
-  })
-  createEffect(() => {
-    if (providersQuery.data !== undefined) {
-      setRetained(
-        "providers",
-        reconcile(providersQuery.data.providers, { key: "id" })
-      )
-      setProvidersLoaded(true)
+  )
+  createEffect(
+    () => {
+      const data = queryData(providersQuery)
+      return data === undefined ? undefined : deep(data)
+    },
+    (data) => {
+      if (data !== undefined) {
+        setRetained((state) => {
+          reconcile(data.providers, (item) => item.id)(state.providers)
+        })
+        setProvidersLoaded(true)
+      }
     }
-  })
-  createEffect(() => {
-    if (
-      hasErrorStatus(keysQuery.error, 401) ||
-      hasErrorStatus(keysQuery.error, 403)
-    ) {
-      setRetained("keys", [])
-      setKeysLoaded(false)
-      return
+  )
+  createEffect(
+    () => {
+      const data = queryData(keysQuery)
+      return {
+        error: keysQuery.error,
+        data: data === undefined ? undefined : deep(data),
+      }
+    },
+    ({ error, data }) => {
+      if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
+        setRetained((state) => {
+          state.keys = []
+        })
+        setKeysLoaded(false)
+        return
+      }
+      if (data !== undefined) {
+        setRetained((state) => {
+          reconcile(data.keys, (item) => item.provider)(state.keys)
+        })
+        setKeysLoaded(true)
+      }
     }
-    if (keysQuery.data !== undefined) {
-      setRetained("keys", reconcile(keysQuery.data.keys, { key: "provider" }))
-      setKeysLoaded(true)
-    }
-  })
+  )
 
   const providers = () => retained.providers
   const statusesByProvider = createMemo(() => {
@@ -230,6 +241,14 @@ const APIKeysTabContent: Component<{
   const selectedProvider = createMemo(() =>
     providers().find((provider) => provider.id === selectedProviderID())
   )
+  const selectedPresets = createMemo(() =>
+    providerPresetsFor(selectedProviderID())
+  )
+  const providerAcceptsBaseUrl = (provider?: KeyStorageProvider) =>
+    Boolean(
+      provider &&
+      (provider.acceptsBaseUrl || providerPresetsFor(provider.id).length > 0)
+    )
   const selectedStatus = createMemo(() =>
     statusesByProvider().get(selectedProviderID())
   )
@@ -243,56 +262,67 @@ const APIKeysTabContent: Component<{
     return validateProviderAPIKeyDraft(provider.id, keyDraft())
   })
 
-  createEffect(() => {
-    const requested = props.focusProvider
-    if (
-      requested &&
-      providers().some((provider) => provider.id === requested)
-    ) {
-      setActiveCategory("llm")
-      setSelectedProviderID(requested)
-      if (focusedProviderID !== requested) {
-        focusedProviderID = requested
-        requestAnimationFrame(() => {
-          detailHeading
-            ?.closest(".v2-usage-provider-disclosure")
-            ?.scrollIntoView({ block: "start" })
-          detailHeading?.focus({ preventScroll: true })
-        })
-      }
-      return
-    }
-    const first = visibleProviders()[0]
-    if (!selectedProviderID() && first) {
-      setSelectedProviderID(first.id)
-    }
-  })
-
   createEffect(
-    on(selectedProviderID, () => {
-      setKeyDraft("")
-    })
+    () => ({
+      requested: props.focusProvider,
+      providers: providers(),
+      visible: visibleProviders(),
+      selected: selectedProviderID(),
+    }),
+    ({ requested, providers: available, visible, selected }) => {
+      if (
+        requested &&
+        available.some((provider) => provider.id === requested)
+      ) {
+        props.onProviderFocused?.()
+        setActiveCategory("llm")
+        setSelectedProviderID(requested)
+        if (focusedProviderID !== requested) {
+          focusedProviderID = requested
+          requestAnimationFrame(() => {
+            detailHeading
+              ?.closest(".usage-provider-disclosure")
+              ?.scrollIntoView({ block: "start" })
+            detailHeading?.focus({ preventScroll: true })
+          })
+        }
+        return
+      }
+      const first = visible[0]
+      if (!selected && first) {
+        setSelectedProviderID(first.id)
+      }
+    }
   )
+
+  createEffect(selectedProviderID, () => {
+    setKeyDraft("")
+  })
 
   // Prefill connection parameters from the stored key when one exists.
   let initializedProviderID = ""
-  createEffect(() => {
-    const providerID = selectedProviderID()
-    const status = selectedStatus()
-    const providerChanged = providerID !== initializedProviderID
-    if (providerChanged) {
-      initializedProviderID = providerID
-      setConnectionDraftDirty(false)
+  createEffect(
+    () => ({
+      providerID: selectedProviderID(),
+      status: selectedStatus() ? deep(selectedStatus()!) : undefined,
+      dirty: connectionDraftDirty(),
+    }),
+    ({ providerID, status, dirty }) => {
+      const providerChanged = providerID !== initializedProviderID
+      if (providerChanged) {
+        initializedProviderID = providerID
+        setConnectionDraftDirty(false)
+      }
+      if (providerChanged || !dirty) {
+        setParamsDraft({ ...(status?.templateParams ?? {}) })
+        setBaseUrlDraft(status?.baseUrlOverride ?? "")
+        setConnectionBaseline({
+          templateParams: { ...(status?.templateParams ?? {}) },
+          baseUrlOverride: status?.baseUrlOverride ?? "",
+        })
+      }
     }
-    if (providerChanged || !connectionDraftDirty()) {
-      setParamsDraft({ ...(status?.templateParams ?? {}) })
-      setBaseUrlDraft(status?.baseUrlOverride ?? "")
-      setConnectionBaseline({
-        templateParams: { ...(status?.templateParams ?? {}) },
-        baseUrlOverride: status?.baseUrlOverride ?? "",
-      })
-    }
-  })
+  )
   const missingParams = createMemo(() => {
     const provider = selectedProvider()
     if (!provider) return []
@@ -311,7 +341,7 @@ const APIKeysTabContent: Component<{
     return errors
   })
   const overrideURLError = createMemo(() =>
-    selectedProvider()?.acceptsBaseUrl
+    providerAcceptsBaseUrl(selectedProvider())
       ? validateProviderBaseURLDraft(baseUrlDraft())
       : null
   )
@@ -331,8 +361,8 @@ const APIKeysTabContent: Component<{
       }
       extras.templateParams = params
     }
-    if (provider?.acceptsBaseUrl && baseUrlDraft().trim()) {
-      extras.baseUrlOverride = baseUrlDraft().trim().replace(/\/+$/, "")
+    if (providerAcceptsBaseUrl(provider) && baseUrlDraft().trim()) {
+      extras.baseUrlOverride = normalizeProviderBaseURL(baseUrlDraft())
     }
     return extras
   }
@@ -340,11 +370,10 @@ const APIKeysTabContent: Component<{
     const provider = selectedProvider()
     const status = connectionBaseline()
     if (!provider || !selectedStatus()?.configured) return false
-    const normalizeURL = (value: string) => value.trim().replace(/\/+$/, "")
     return (
-      (provider.acceptsBaseUrl &&
-        normalizeURL(baseUrlDraft()) !==
-          normalizeURL(status.baseUrlOverride ?? "")) ||
+      (providerAcceptsBaseUrl(provider) &&
+        normalizeProviderBaseURL(baseUrlDraft()) !==
+          normalizeProviderBaseURL(status.baseUrlOverride ?? "")) ||
       provider.params.some(
         (param) =>
           (paramsDraft()[param.name] ?? "").trim() !==
@@ -368,10 +397,10 @@ const APIKeysTabContent: Component<{
   // resolved status (not just the provider id) so it updates when the key
   // query finishes loading after a provider has already been auto-selected.
   createEffect(
-    on(
-      () => selectedStatus()?.enabled,
-      (enabled) => setEnabledDraft(enabled ?? true)
-    )
+    () => selectedStatus()?.enabled,
+    (enabled) => {
+      setEnabledDraft(enabled ?? true)
+    }
   )
 
   const selectCategory = (category: APIKeyCategory) => {
@@ -414,7 +443,7 @@ const APIKeysTabContent: Component<{
           return
         }
         const extras = connectionExtras()
-        const saved = await upsertMutation.mutateAsync([
+        const saved = await upsertMutation.mutate([
           {
             provider: provider.id,
             key,
@@ -432,7 +461,9 @@ const APIKeysTabContent: Component<{
           })
           if (keyDraft().trim() === key) setKeyDraft("")
         }
-        setRetained("keys", reconcile(saved.keys, { key: "provider" }))
+        setRetained((state) => {
+          reconcile(saved.keys, (item) => item.provider)(state.keys)
+        })
         toast.success(
           t(msg("{{name}} key saved"), { name: provider.displayName })
         )
@@ -449,7 +480,7 @@ const APIKeysTabContent: Component<{
         return
       }
       if (selectedStatus()?.configured) {
-        const updated = await updateMutation.mutateAsync([
+        const updated = await updateMutation.mutate([
           {
             provider: provider.id,
             enabled: enabledDraft(),
@@ -492,7 +523,7 @@ const APIKeysTabContent: Component<{
       variant: "destructive",
       onConfirm: async () => {
         try {
-          await deleteMutation.mutateAsync([provider.id])
+          await deleteMutation.mutate([provider.id])
           setKeyDraft("")
           toast.success(
             t(msg("{{name}} key removed"), { name: provider.displayName })
@@ -509,9 +540,9 @@ const APIKeysTabContent: Component<{
   }
 
   return (
-    <V2SettingsGroup
+    <SettingsGroup
       class={cn(
-        "v2-api-keys-settings min-w-0",
+        "api-keys-settings min-w-0",
         props.focusProvider && "is-harness-setup"
       )}
       bodyClass={cn(
@@ -540,9 +571,9 @@ const APIKeysTabContent: Component<{
         )
       }
     >
-      <div class="v2-usage-provider-toolbar v2-settings-toolbar min-w-0 overflow-x-auto">
+      <div class="settings-toolbar min-w-0 overflow-x-auto">
         <div
-          class="v2-usage-provider-categories flex min-w-0 rounded-md border bg-muted/30 p-1"
+          class="usage-provider-categories flex min-w-0 rounded-md border bg-muted/30 p-1"
           role="group"
           aria-label={t(msg("Provider category"))}
         >
@@ -551,7 +582,7 @@ const APIKeysTabContent: Component<{
               <button
                 type="button"
                 onClick={() => selectCategory(category)}
-                aria-pressed={activeCategory() === category}
+                aria-pressed={activeCategory() === category ? "true" : "false"}
                 class={cn(
                   "min-h-11 cursor-pointer flex-1 rounded px-3 py-1.5 text-sm font-medium transition-colors",
                   activeCategory() === category
@@ -569,12 +600,11 @@ const APIKeysTabContent: Component<{
       <Switch>
         <Match
           when={
-            ((providersQuery.isLoading || providersQuery.isPending) &&
-              !providersLoaded()) ||
-            ((keysQuery.isLoading || keysQuery.isPending) && !keysLoaded())
+            (providersQuery.isPending && !providersLoaded()) ||
+            (keysQuery.isPending && !keysLoaded())
           }
         >
-          <div class="v2-usage-provider-layout grid min-w-0 gap-4 p-4 md:p-6">
+          <div class="usage-provider-layout grid min-w-0 gap-4 p-4 md:p-6">
             <Skeleton class="h-80 rounded-lg" />
             <Skeleton class="h-80 rounded-lg" />
           </div>
@@ -585,7 +615,7 @@ const APIKeysTabContent: Component<{
             (keysQuery.isError && !keysLoaded())
           }
         >
-          <V2SettingsEmpty
+          <SettingsEmpty
             class="flex-1"
             title={<T>Couldn't load API keys</T>}
             description={<T>Check your connection and try again.</T>}
@@ -603,12 +633,12 @@ const APIKeysTabContent: Component<{
           />
         </Match>
         <Match when={true}>
-          <div class="v2-usage-provider-layout grid min-h-0 min-w-0 flex-1 gap-4 p-4 md:p-6">
+          <div class="usage-provider-layout grid min-h-0 min-w-0 flex-1 gap-4 p-4 md:p-6">
             <div
-              class="v2-usage-provider-list min-h-0 min-w-0 overflow-y-auto"
+              class="usage-provider-list min-h-0 min-w-0 overflow-y-auto"
               role="region"
               aria-label={t(msg("Available providers"))}
-              tabIndex={0}
+              tabindex={0}
               data-scroll-reset-guard
             >
               <div class="flex flex-col gap-2">
@@ -637,10 +667,10 @@ const APIKeysTabContent: Component<{
                   id={detailID}
                   role="region"
                   aria-label={provider().displayName}
-                  class="v2-usage-provider-detail min-h-0 min-w-0 overflow-y-auto rounded-lg border bg-card/70"
+                  class="usage-provider-detail min-h-0 min-w-0 overflow-y-auto rounded-lg border bg-card/70"
                   data-scroll-reset-guard
                 >
-                  <div class="v2-usage-provider-heading flex min-w-0 items-start justify-between gap-3 border-b p-4">
+                  <div class="usage-provider-heading flex min-w-0 items-start justify-between gap-3 border-b p-4">
                     <div class="min-w-0">
                       <div class="flex min-w-0 flex-wrap items-center gap-2">
                         <ProviderMark providerID={provider().id} />
@@ -648,7 +678,7 @@ const APIKeysTabContent: Component<{
                           ref={(element) => {
                             detailHeading = element
                           }}
-                          tabIndex={-1}
+                          tabindex={-1}
                           class="truncate text-base font-semibold focus-visible:outline-2 focus-visible:outline-ring"
                         >
                           {provider().displayName}
@@ -657,7 +687,7 @@ const APIKeysTabContent: Component<{
                           class={cn(
                             "rounded-full border px-2 py-0.5 text-[11px] font-medium",
                             selectedStatus()?.enabled
-                              ? "border-[var(--v2-positive,var(--status-positive))]/30 bg-card text-[var(--v2-positive,var(--status-positive))]"
+                              ? "border-[var(--app-positive,var(--status-positive))]/30 bg-card text-[var(--app-positive,var(--status-positive))]"
                               : "border-border bg-muted text-muted-foreground"
                           )}
                         >
@@ -720,7 +750,9 @@ const APIKeysTabContent: Component<{
                           spellcheck={false}
                           data-1p-ignore="true"
                           data-lpignore="true"
-                          aria-invalid={!!keyDraftValidationError()}
+                          aria-invalid={
+                            keyDraftValidationError() ? "true" : "false"
+                          }
                           aria-describedby={
                             keyDraftValidationError()
                               ? "api-key-validation-error"
@@ -803,7 +835,7 @@ const APIKeysTabContent: Component<{
                     <Show
                       when={
                         provider().params.length > 0 ||
-                        provider().acceptsBaseUrl
+                        providerAcceptsBaseUrl(provider())
                       }
                     >
                       <div
@@ -813,6 +845,137 @@ const APIKeysTabContent: Component<{
                         <label class="block text-xs font-medium uppercase tracking-wide text-muted-foreground">
                           <T>Connection</T>
                         </label>
+                        <Show when={selectedPresets().length > 0}>
+                          <div
+                            class="space-y-3"
+                            data-testid="provider-region-presets"
+                          >
+                            <For each={selectedPresets()}>
+                              {(preset) => {
+                                const isPresetApplied = () =>
+                                  normalizeProviderBaseURL(baseUrlDraft()) ===
+                                  normalizeProviderBaseURL(preset.baseUrl)
+                                return (
+                                  <div class="space-y-2.5 rounded-md border bg-muted/30 p-3">
+                                    <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                                      <div class="min-w-0">
+                                        <div class="text-xs font-semibold text-foreground">
+                                          <T>
+                                            <Var>{t(preset.label)}</Var> preset
+                                            (optional)
+                                          </T>
+                                        </div>
+                                        <div class="text-xs text-muted-foreground">
+                                          {preset.region}
+                                        </div>
+                                      </div>
+                                      <Button
+                                        type="button"
+                                        variant={
+                                          isPresetApplied()
+                                            ? "secondary"
+                                            : "outline"
+                                        }
+                                        size="sm"
+                                        class="w-full sm:w-auto"
+                                        aria-pressed={
+                                          isPresetApplied() ? "true" : "false"
+                                        }
+                                        onClick={() => {
+                                          setConnectionDraftDirty(true)
+                                          setBaseUrlDraft(preset.baseUrl)
+                                        }}
+                                      >
+                                        <Show
+                                          when={isPresetApplied()}
+                                          fallback={
+                                            <T>
+                                              Use <Var>{t(preset.label)}</Var>{" "}
+                                              preset
+                                            </T>
+                                          }
+                                        >
+                                          <T>
+                                            <Var>{t(preset.label)}</Var> preset
+                                            applied
+                                          </T>
+                                        </Show>
+                                      </Button>
+                                    </div>
+                                    <p class="text-xs text-muted-foreground">
+                                      {t(preset.keyNote)}
+                                    </p>
+                                    <div class="space-y-1.5">
+                                      <div class="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                                        <T>Suggested Qwen models</T>
+                                      </div>
+                                      <ul class="space-y-1 text-xs">
+                                        <For each={preset.suggestedModels}>
+                                          {(model) => (
+                                            <li class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                                              <code class="rounded bg-background px-1.5 py-0.5 font-mono text-[11px] text-foreground border">
+                                                {model.id}
+                                              </code>
+                                              <span class="text-muted-foreground">
+                                                {t(model.summary)}
+                                              </span>
+                                            </li>
+                                          )}
+                                        </For>
+                                      </ul>
+                                    </div>
+                                    <div class="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5 text-xs">
+                                      <a
+                                        href={preset.apiKeysUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        class="inline-flex items-center gap-1 font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                                      >
+                                        <T>Get API key</T>
+                                      </a>
+                                      <a
+                                        href={preset.docsUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        class="inline-flex items-center gap-1 font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                                      >
+                                        <T>Docs</T>
+                                      </a>
+                                      <a
+                                        href={preset.modelsUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        class="inline-flex items-center gap-1 font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                                      >
+                                        <T>Model catalog</T>
+                                      </a>
+                                      <span class="text-muted-foreground">
+                                        <T>Platform:</T>{" "}
+                                        <a
+                                          href={preset.internationalUrl}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          class="underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                                        >
+                                          <T>International</T>
+                                        </a>
+                                        {" · "}
+                                        <a
+                                          href={preset.chinaUrl}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          class="underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                                        >
+                                          <T>China</T>
+                                        </a>
+                                      </span>
+                                    </div>
+                                  </div>
+                                )
+                              }}
+                            </For>
+                          </div>
+                        </Show>
                         <For each={provider().params}>
                           {(param) => (
                             <div class="space-y-1">
@@ -830,7 +993,9 @@ const APIKeysTabContent: Component<{
                               <Input
                                 id={`provider-param-${param.name}`}
                                 aria-invalid={
-                                  !!parameterURLErrors()[param.name]
+                                  parameterURLErrors()[param.name]
+                                    ? "true"
+                                    : "false"
                                 }
                                 aria-describedby={
                                   parameterURLErrors()[param.name]
@@ -864,14 +1029,16 @@ const APIKeysTabContent: Component<{
                             </div>
                           )}
                         </For>
-                        <Show when={provider().acceptsBaseUrl}>
+                        <Show when={providerAcceptsBaseUrl(provider())}>
                           <div class="space-y-1">
                             <label class="text-sm" for="provider-base-url">
                               <T>Base URL</T>
                             </label>
                             <Input
                               id="provider-base-url"
-                              aria-invalid={!!overrideURLError()}
+                              aria-invalid={
+                                overrideURLError() ? "true" : "false"
+                              }
                               aria-describedby={
                                 overrideURLError()
                                   ? "provider-base-url-error"
@@ -881,7 +1048,10 @@ const APIKeysTabContent: Component<{
                               autocomplete="off"
                               spellcheck={false}
                               value={baseUrlDraft()}
-                              placeholder="https://gateway.example.com/v1"
+                              placeholder={
+                                selectedPresets()[0]?.baseUrl ||
+                                "https://gateway.example.com/v1"
+                              }
                               onInput={(event) => (
                                 setConnectionDraftDirty(true),
                                 setBaseUrlDraft(event.currentTarget.value)
@@ -899,11 +1069,24 @@ const APIKeysTabContent: Component<{
                               )}
                             </Show>
                             <p class="text-xs text-muted-foreground">
-                              <T>
-                                Any public host that speaks the OpenAI
-                                chat-completions API, including another Ditto
-                                endpoint.
-                              </T>
+                              <Show
+                                when={selectedPresets().length > 0}
+                                fallback={
+                                  <T>
+                                    Any public host that speaks the OpenAI
+                                    chat-completions API, including another
+                                    Ditto endpoint.
+                                  </T>
+                                }
+                              >
+                                <T>
+                                  Optional. Leave blank to use the default
+                                  Singapore OpenAI-compatible endpoint when
+                                  configuring a key, or enter another regional
+                                  base URL. To stop using a saved custom URL,
+                                  remove this key first.
+                                </T>
+                              </Show>
                             </p>
                           </div>
                         </Show>
@@ -948,7 +1131,7 @@ const APIKeysTabContent: Component<{
           </div>
         </Match>
       </Switch>
-    </V2SettingsGroup>
+    </SettingsGroup>
   )
 }
 

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep pull request evidence together",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Recover review history and avoid duplicate evidence",
+          "description": "Pull request chats now recover more reliably when review history is out of date, and repeated evidence is combined instead of shown twice."
+        }
+      ]
+    }
+  ]
+}

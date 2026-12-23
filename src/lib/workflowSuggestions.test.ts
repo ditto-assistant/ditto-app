@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { QueryClient } from "@tanstack/solid-query"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { WorkflowSuggestion } from "@/api/workflowSuggestions"
@@ -27,7 +28,10 @@ const open: WorkflowSuggestion = {
   signature: "github__list_pull_requests,gmail_send",
 }
 
-afterEach(() => clearWorkflowSuggestions())
+afterEach(() => {
+  clearWorkflowSuggestions()
+  flush()
+})
 
 describe("conversation history", () => {
   it("keeps a pair's metadata, with the typed workflow suggestion", () => {
@@ -77,6 +81,7 @@ describe("applyWorkflowSuggestion", () => {
       pairId: "pair-live",
       suggestion: open,
     })
+    flush()
     expect(workflowSuggestionFor("pair-live")).toEqual(open)
   })
 
@@ -226,6 +231,7 @@ describe("who is offered it", () => {
     expect(newestOpenSuggestionPairId(rows, viewer)).toBe("pair-1")
     // The chip mounted: taking it away now would move the page.
     markWorkflowSuggestionAsked("pair-1")
+    flush()
     expect(
       newestOpenSuggestionPairId(rows, viewer, { newerTurnPending: true })
     ).toBe("pair-1")
@@ -276,10 +282,10 @@ describe("an answer survives a quick reload", () => {
 
 describe("the Details-row save action follows the work a turn did", () => {
   const source = { sessionId: "s1", pairId: "pair-1" }
-  const call = (name: string) => ({
+  const call = (name: string, id = `call-${name}`) => ({
     type: "tool_call" as const,
     content: "",
-    toolCall: { id: `call-${name}`, name, args: "{}" },
+    toolCall: { id, name, args: "{}" },
   })
   const text = { type: "text" as const, content: "Hi Nick!" }
 
@@ -292,6 +298,7 @@ describe("the Details-row save action follows the work a turn did", () => {
 
   it("is not offered on a turn that only made, showed or looked things up", () => {
     for (const name of [
+      "import_skill",
       "create_workflow",
       "show_workflow",
       "update_workflow",
@@ -306,6 +313,31 @@ describe("the Details-row save action follows the work a turn did", () => {
   it("is not offered on a turn that only asked a question, under either name", () => {
     for (const name of ["ask_user", "AskUserQuestion"])
       expect(turnDidRepeatableWork([call(name), text])).toBe(false)
+  })
+
+  const importReceipt = {
+    type: "tool_result" as const,
+    content: "",
+    toolCallResponse: {
+      id: "code:run:import:12",
+      originToolName: "import_skill",
+      output: "{}",
+    },
+  }
+
+  it("excludes only the Code Mode call that imported the skill", () => {
+    const imported = call("run_code", "run:import")
+    expect(turnDidRepeatableWork([imported, importReceipt])).toBe(false)
+    expect(turnDidRepeatableWork([imported])).toBe(true)
+    for (const other of [call("search_web"), call("run_code", "run")]) {
+      expect(
+        detailsRowSaveSource(source, undefined, undefined, [
+          imported,
+          other,
+          importReceipt,
+        ])
+      ).toEqual(source)
+    }
   })
 
   it("is offered on a turn that called a tool worth repeating", () => {

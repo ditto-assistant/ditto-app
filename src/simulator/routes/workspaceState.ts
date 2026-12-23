@@ -113,8 +113,22 @@ export interface SimCredits {
 }
 
 export interface SimMetrics {
+  activity?: Array<{
+    date: string
+    joined: number
+    departed: number
+    reached: number
+    agents: number
+    searches: number
+    fetches: number
+  }>
   currentSubscribers: number
-  series: Array<{ date: string; new: number; cumulative: number }>
+  series: Array<{
+    date: string
+    new: number
+    agents?: number
+    cumulative: number
+  }>
 }
 
 export interface SimAppMetadata {
@@ -146,6 +160,8 @@ export interface SimApp {
   isMain: boolean
   enabled: boolean
   archived: boolean
+  /** When the Space was archived (archive/unarchive simulator routes). */
+  archivedAt?: string
   createdAt: string
   metadata: SimAppMetadata
 }
@@ -168,6 +184,11 @@ export interface SimGraphShare {
   subjectEmail: string
   subjectUsername: string
   subjectName: string
+}
+
+export interface SimSpacePrivacySettings {
+  adminCanViewPrivateThreads: boolean
+  privateMemberThreads: boolean
 }
 
 export interface SimOutgoingTransfer {
@@ -396,9 +417,29 @@ const seedInviteLinks = (): Record<string, SimInviteLink[]> => ({
 const seedMetrics = (): Record<string, SimMetrics> => ({
   "sim-company": {
     currentSubscribers: 7,
+    activity: [
+      {
+        date: "2026-04-03",
+        joined: 1,
+        departed: 1,
+        reached: 5,
+        agents: 2,
+        searches: 11,
+        fetches: 4,
+      },
+      {
+        date: "2026-04-02",
+        joined: 5,
+        departed: 0,
+        reached: 3,
+        agents: 1,
+        searches: 7,
+        fetches: 2,
+      },
+    ],
     series: [
-      { date: "2026-04-01", new: 2, cumulative: 2 },
-      { date: "2026-04-02", new: 5, cumulative: 7 },
+      { date: "2026-04-01", new: 2, agents: 1, cumulative: 2 },
+      { date: "2026-04-02", new: 5, agents: 2, cumulative: 7 },
     ],
   },
 })
@@ -491,7 +532,7 @@ const seedIncomingTransfers = (): SimIncomingTransfer[] => [
     appID: "sim-launch-retro",
     graphName: "Launch retro",
     fromUsername: "priya",
-    fromEmail: "priya@northstarlabs.ai",
+    fromEmail: "priya@northstar.example",
     targetType: "user",
     companyName: "",
     createdAt: "2026-09-25T15:30:00.000Z",
@@ -619,6 +660,7 @@ export const workspace = {
   apps: seedApps(),
   graphKeys: seedGraphKeys(),
   graphShares: {} as Record<string, SimGraphShare[]>,
+  spacePrivacySettings: {} as Record<string, SimSpacePrivacySettings>,
   outgoingTransfers: {} as Record<string, SimOutgoingTransfer>,
   incomingTransfers: seedIncomingTransfers(),
   publishRequests: {} as Record<string, SimPublishRequest>,
@@ -628,6 +670,26 @@ export const workspace = {
   inferenceKeys: seedInferenceKeys(),
   mcpKeys: seedMcpKeys(),
   keyShares: {} as Record<string, string[]>,
+  spaceMcpServers: {} as Record<
+    string,
+    Array<{
+      grantId: string
+      spaceAppId: string
+      spaceKgId: string
+      serverId: string
+      name: string
+      description: string
+      prefix: string
+      ownerUid: string
+      sharedByHandle: string
+      sharedByName: string
+      enabled: boolean
+      authType: string
+      oauthStatus: string
+      canRevoke: boolean
+      createdAt: string
+    }>
+  >,
 }
 
 /** Restore every seed (tests). */
@@ -646,6 +708,7 @@ export function resetWorkspaceSimulatorState(): void {
   workspace.apps = seedApps()
   workspace.graphKeys = seedGraphKeys()
   workspace.graphShares = {}
+  workspace.spacePrivacySettings = {}
   workspace.outgoingTransfers = {}
   workspace.incomingTransfers = seedIncomingTransfers()
   workspace.publishRequests = {}
@@ -655,6 +718,7 @@ export function resetWorkspaceSimulatorState(): void {
   workspace.inferenceKeys = seedInferenceKeys()
   workspace.mcpKeys = seedMcpKeys()
   workspace.keyShares = {}
+  workspace.spaceMcpServers = {}
 }
 
 // ---------------------------------------------------------------------------
@@ -669,6 +733,27 @@ export const isManager = (company: SimCompany) =>
 
 export const findApp = (appID: string) =>
   workspace.apps.find((a) => a.appID === appID)
+
+export const isLiveSimulatorSpaceKG = (kgID: string): boolean =>
+  !!kgID &&
+  workspace.apps.some(
+    (app) =>
+      app.kind === "graph" &&
+      !app.archived &&
+      app.kgID === kgID &&
+      !workspace.deletedKnowledgeGraphs.has(app.appID)
+  )
+
+export const isLiveSimulatorPersonalSpaceKG = (kgID: string): boolean =>
+  !!kgID &&
+  workspace.apps.some(
+    (app) =>
+      app.kind === "graph" &&
+      !app.archived &&
+      !app.companyId &&
+      app.kgID === kgID &&
+      !workspace.deletedKnowledgeGraphs.has(app.appID)
+  )
 
 export const companyGraphs = (companyId: string) =>
   workspace.apps
@@ -763,8 +848,9 @@ const kgRole = (companyRole: string) =>
  */
 export function accessibleKnowledgeGraphs() {
   const hidden = workspace.deletedKnowledgeGraphs
+  // Archived Spaces leave every picker, as on the backend.
   const personal = personalGraphs()
-    .filter((g) => !hidden.has(g.appID))
+    .filter((g) => !hidden.has(g.appID) && !g.archived)
     .map((g) => ({
       alias: g.slug || g.appID,
       kgID: g.kgID,
@@ -799,7 +885,7 @@ export function accessibleKnowledgeGraphs() {
     const role = kgRole(c.role)
     const canWrite = role !== "viewer"
     return companyGraphs(c.id)
-      .filter((g) => !hidden.has(g.appID))
+      .filter((g) => !hidden.has(g.appID) && !g.archived)
       .map((g) => ({
         alias: g.isMain ? c.slug : `${c.slug}/${g.path || g.slug}`,
         kgID: g.kgID,
@@ -835,4 +921,14 @@ export function accessibleKnowledgeGraphs() {
       canWrite: g.role === "editor",
     }))
   return [...personal, main, ...company, ...provisioned]
+}
+
+/** Removes a Space or app and everything the workspace keeps about it. */
+export function removeApp(appID: string) {
+  workspace.apps = workspace.apps.filter((a) => a.appID !== appID)
+  workspace.graphKeys = workspace.graphKeys.filter((k) => k.appID !== appID)
+  delete workspace.graphShares[appID]
+  delete workspace.spacePrivacySettings[appID]
+  delete workspace.outgoingTransfers[appID]
+  delete workspace.publishRequests[appID]
 }

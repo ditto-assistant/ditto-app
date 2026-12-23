@@ -1,11 +1,21 @@
+import type { MessageContext } from "@/types/messageContext"
 /**
  * Shared memory type definitions for the Ditto app.
  * Single source of truth for memory-related types used across API and components.
  */
 
-import type { TokenUsage } from "@/api/LLM"
+import type {
+  MentionChain,
+  MessageMention,
+  RespondingAgent,
+  TokenUsage,
+} from "@/api/LLM"
 import type { PairMetadata } from "@/api/workflowSuggestions"
 import { StoredContentType } from "@/types/content"
+import type {
+  FeedPartMarkers,
+  FeedSummary,
+} from "@/api/conversationFeedSummary"
 
 // ============================================================================
 // Content Types (shared across memories API)
@@ -60,6 +70,15 @@ export interface ContentV2 {
   // (gen_ui) card. Stamped by the backend at save time — see backend#2224 —
   // so the sent bubble's link back to its card survives reloads.
   a2ui?: A2UIPairProvenance
+  // Bounded v5 feed markers (DITTO-2802): the part's index in the stored
+  // array, and whether its body was cut (`truncated`) or left out
+  // (`deferred`). Absent on v2 history and on streamed parts.
+  index?: FeedPartMarkers["index"]
+  truncated?: FeedPartMarkers["truncated"]
+  deferred?: FeedPartMarkers["deferred"]
+  // On a kept tool result whose call the feed left out: that call's name.
+  callName?: FeedPartMarkers["callName"]
+  callIndex?: FeedPartMarkers["callIndex"]
 }
 
 // Which generated card a user turn answered. cardTitle/actionLabel are
@@ -77,9 +96,37 @@ export interface A2UIPairProvenance {
 // Memory Types
 // ============================================================================
 
+export type MemoryMatchKind =
+  | "direct"
+  | "entity_bridge"
+  | "graph_hop"
+  | "date_backlink"
+  | "descriptive_echo"
+  | "relationship_chain"
+  | "fuzzy_match"
+  | "entity_timeline"
+  | "temporal_anchor"
+  | "taxonomic_match"
+  | "canonical_gloss"
+
+export interface DisambiguatedName {
+  mention: string
+  resolved_full_name: string
+}
+
+export type MemoryTemporalState =
+  | "current"
+  | "historical"
+  | "superseded"
+  | "rival"
+
 export interface Memory {
   id: string
   timestamp: Date
+  // Client-only: the reply failed after part of it streamed. The partial
+  // answer stays where the reader saw it, with a Retry, until the server's
+  // copy of the conversation replaces it.
+  interrupted?: boolean
   // UID of the member who authored this turn. Populated by the v2 conversations
   // feed on kg-scoped SHARED (company) feeds so group chats can attribute each
   // message; absent ("" / undefined) means the feed owner authored it (legacy
@@ -94,6 +141,14 @@ export interface Memory {
   // rather than typed chat. Always present on new backends (false is
   // authoritative); absent only on pre-flag backends.
   agentSaved?: boolean
+  // Server-owned delivery provenance: "mcp" for a turn sent through Ditto MCP,
+  // "app_connected" for the turn Ditto runs right after an app is connected
+  // (drawn as a marker, not a user bubble), "agent_welcome" for a new agent's
+  // greeting (likewise a marker), "system_notification" for Ditto speaking
+  // first from account state (likewise a marker). Absent for an ordinary
+  // typed turn.
+  messageContext?: MessageContext
+  messageOrigin?: string
   // Content arrays - use getMemoryText() from @/lib/memory-utils to extract text
   input?: ContentV2[]
   output?: ContentV2[]
@@ -122,6 +177,15 @@ export interface Memory {
     // The matched span, matched terms wrapped in U+E000/U+E001 (not markup).
     lexicalSnippet?: string
     lexicalTerms?: number
+    // Optional multi-hop discovery provenance & chronological trail state.
+    matchKind?: MemoryMatchKind
+    bridgeTerm?: string
+    linkedDate?: string
+    temporalState?: MemoryTemporalState
+    supersededBy?: string
+    correctsMemoryID?: string
+    correctedByMemoryID?: string
+    disambiguated_names?: DisambiguatedName[]
   }> // Seed memory IDs with optional composite + rerank scores
   retrievalMetadata?: {
     w1Similarity: number
@@ -134,6 +198,7 @@ export interface Memory {
     // semantic one; lexicalHits is how many recalled memories it surfaced.
     hybrid?: boolean
     lexicalHits?: number
+    multiHopHits?: number
   }
   // Persisted per-message token/cost snapshot (same shape as the chat.usage
   // SSE event) — populated by the conversations endpoint for pairs saved after
@@ -145,6 +210,12 @@ export interface Memory {
   // workflow?" offer as `workflowSuggestion`; agent saves may carry anything,
   // so read other keys through a helper that checks the shape.
   metadata?: PairMetadata
+  // Structured @agent / @user mentions validated server-side.
+  mentions?: MessageMention[]
+  // Server-resolved agent that produced this turn's assistant reply.
+  respondingAgent?: RespondingAgent
+  // Server-resolved agent-to-agent mention hop metadata.
+  mentionChain?: MentionChain
   // Feedback data (populated by conversations endpoint)
   feedbackType?: "like" | "dislike"
   feedbackComment?: string
@@ -156,9 +227,21 @@ export interface Memory {
   lexicalSnippet?: string
   lexicalRank?: number
   lexicalTerms?: number
+  matchKind?: MemoryMatchKind
+  bridgeTerm?: string
+  linkedDate?: string
+  temporalState?: MemoryTemporalState
+  supersededBy?: string
+  correctsMemoryID?: string
+  correctedByMemoryID?: string
+  disambiguated_names?: DisambiguatedName[]
   // Fields populated by memory search endpoints (not single memory fetch)
   score?: number
   vector_distance?: number
   depth?: number
   children?: Memory[]
+  // Present only on a turn read from the bounded v5 feed (DITTO-2802): what
+  // it left out (counts, activity summary, revision) and where to read it.
+  // A turn without it carries every part, as v2 history and live streams do.
+  feed?: FeedSummary
 }

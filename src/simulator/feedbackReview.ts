@@ -2,23 +2,37 @@
  * service APIs, while its actions stay inside this simulator session. */
 import {
   createComponent,
+  createRoot,
   createSignal,
+  flush,
   getOwner,
-  type JSX,
-  onCleanup,
+  runWithOwner,
 } from "solid-js"
-import { render } from "solid-js/web"
+import { insert } from "@solidjs/web"
 import {
   prepareWhatsAppApprovalReview,
   WhatsAppApprovalReview,
 } from "./WhatsAppApprovalReview"
+import {
+  GroupMeApprovalReview,
+  prepareGroupMeApprovalReview,
+} from "./GroupMeApprovalReview"
+import {
+  prepareTelegramApprovalReview,
+  TelegramApprovalReview,
+} from "./TelegramApprovalReview"
+import {
+  ConnectedSendReview,
+  prepareConnectedSendReview,
+} from "./ConnectedSendReview"
+import type { ConnectedSendVariant } from "./connectedSendReviewRequests"
 import AIDataConsentDialog from "@/components/AIDataConsentDialog"
 import PersonalityInfoDialog from "@/components/PersonalityInfoDialog"
 import FeedbackFlagDialog from "@/components/chat-message/FeedbackFlagDialog"
 import { NativeNotificationPermissionDialog } from "@/components/NativeNotificationPermissionPrompt"
 import { LiveModeApprovalDialog } from "@/components/LiveModeApprovalDialog"
-import { runV2NotificationApproval } from "@/components/v2/V2NotificationsPanel"
-import { addV2CardReceipt } from "@/components/v2/v2CardSurfaceState"
+import { runNotificationApproval } from "@/components/notifications/NotificationsPanel"
+import { addCardReceipt } from "@/components/files/cardSurfaceState"
 import {
   clearSimulatorOverride,
   setSimulatorOverride,
@@ -43,29 +57,29 @@ import {
   openWhatsNewVersion,
 } from "@/components/WhatsNew/whatsNewState"
 import {
-  dismissV2NotificationPeek,
-  getV2Notification,
-  getV2NotificationIds,
-  removeV2Notification,
-  runV2NotificationAction,
-  runV2NotificationTask,
-  setV2NotificationPeekPaused,
-  setV2NotificationRuntime,
-  toggleV2NotificationsPopover,
-  upsertV2Notification,
-  v2NotificationPeek,
-  v2NotificationPeekQueue,
-  v2Notifications,
-  type V2Notification,
-} from "@/components/v2/v2Notifications"
+  dismissNotificationPeek,
+  getNotification,
+  getNotificationIds,
+  type Notification,
+  notificationList,
+  notificationPeek,
+  notificationPeekQueue,
+  removeNotification,
+  runNotificationAction,
+  runNotificationTask,
+  setNotificationPeekPaused,
+  setNotificationRuntime,
+  toggleNotificationsPopover,
+  upsertNotification,
+} from "@/components/notifications/notificationList"
 import { toast, type ToastId, toastNotificationId } from "@/lib/toast"
 import {
   getUpdateState,
   setUpdateActivationReviewState,
-  UPDATE_COMPLETED,
   UPDATE_ERROR,
   UPDATE_READY,
 } from "@/lib/updateService"
+import type { JSX } from "@solidjs/web"
 
 export type FeedbackReviewCatalogEntry = {
   id: string
@@ -112,10 +126,12 @@ declare global {
   }
 }
 
-export function installSimulatorFeedbackReview(initial?: string | null): void {
+export function installSimulatorFeedbackReview(
+  initial?: string | null,
+  owner = getOwner()
+): (() => void) | undefined {
   if (!import.meta.env.VITE_SIMULATOR || typeof window === "undefined") return
   const confirmations = useConfirmationDialog()
-  const owner = getOwner()
   let disposeView: (() => void) | undefined
   let caseId: FeedbackReviewState | undefined
   let ready = false
@@ -126,8 +142,20 @@ export function installSimulatorFeedbackReview(initial?: string | null): void {
   const mountView = (view: () => JSX.Element): void => {
     const mount = document.createElement("div")
     mount.dataset.feedbackReviewMount = "true"
-    document.body.append(mount)
-    const dispose = render(view, mount, undefined, { owner })
+    // Inside the app's render root, whose delegated event listeners are what
+    // make the view's buttons and fields work; the review sections are fixed.
+    ;(document.getElementById("root") ?? document.body).append(mount)
+    // Mount under the app's owner for its providers, but flush outside it:
+    // a flush inside an owned scope makes every effect it runs an owned
+    // write, which Solid 2 refuses. (render() would do both, and registers
+    // its own container for event delegation; the app root already is one.)
+    const dispose = runWithOwner(owner, () =>
+      createRoot((release) => {
+        insert(mount, view)
+        return release
+      })
+    )
+    flush()
     disposeView = () => {
       dispose()
       mount.remove()
@@ -146,14 +174,14 @@ export function installSimulatorFeedbackReview(initial?: string | null): void {
     clearFeedbackReviewRequests()
     clearSimulatorOverride(approvalPath)
     clearSimulatorOverride(/^\/api\/v5\/notifications(?:\?|$)/)
+    clearSimulatorOverride(/^\/api\/v5\/notifications\/preferences(?:\?|$)/)
     clearSimulatorOverride(/^\/api\/v5\/notifications\/errors(?:\?|$)/)
     clearSimulatorOverride(/^\/api\/v5\/tool-approvals(?:\?|$)/)
     setUpdateActivationReviewState(undefined)
     // Reset the production controller's previous fixture before changing its
-    // activation signals again; otherwise a completed row can reappear in the
-    // next scenario simply because applying/error changed.
+    // activation signals again.
     window.dispatchEvent(
-      new CustomEvent(UPDATE_COMPLETED, {
+      new CustomEvent(UPDATE_READY, {
         detail: {
           ...getUpdateState(),
           status: "idle",
@@ -170,15 +198,15 @@ export function installSimulatorFeedbackReview(initial?: string | null): void {
     pendingPreviews.clear()
     catalogRevision += 1
     catalogConfirmation = undefined
-    toggleV2NotificationsPopover(false)
+    toggleNotificationsPopover(false)
     closeWhatsNew()
     confirmations.hideConfirmationDialog()
-    for (const id of [...v2NotificationPeekQueue()])
-      dismissV2NotificationPeek(id, "action")
+    for (const id of [...notificationPeekQueue()])
+      dismissNotificationPeek(id, "action")
     // This controller exists only in the simulator. A review starts with a
     // clean local inbox so seeded scenario rows cannot obscure its target.
-    for (const id of getV2NotificationIds()) removeV2Notification(id)
-    setV2NotificationPeekPaused(false)
+    for (const id of getNotificationIds()) removeNotification(id)
+    setNotificationPeekPaused(false)
     actions.splice(0)
   }
   const prepareState = async (
@@ -236,7 +264,7 @@ export function installSimulatorFeedbackReview(initial?: string | null): void {
         await waitFor(() =>
           name === "workflow-pending"
             ? visible('[data-run-question] button[aria-busy="true"]')
-            : v2Notifications().find((entry) => entry.kind === "error")
+            : notificationList().find((entry) => entry.kind === "error")
         )
       }
     } else if (
@@ -246,7 +274,7 @@ export function installSimulatorFeedbackReview(initial?: string | null): void {
       const button = await waitFor(() =>
         [
           ...document.querySelectorAll<HTMLButtonElement>(
-            ".v2-confirmation-drawer .v2-confirmation-actions button"
+            ".confirmation-drawer .confirmation-actions button"
           ),
         ].find(
           (entry) =>
@@ -260,21 +288,17 @@ export function installSimulatorFeedbackReview(initial?: string | null): void {
       await waitFor(() =>
         visible(
           name === "confirmation-pending"
-            ? '.v2-confirmation-drawer[aria-busy="true"]'
-            : ".v2-confirmation-drawer .v2-feedback-dialog-error"
+            ? '.confirmation-drawer[aria-busy="true"]'
+            : ".confirmation-drawer .feedback-dialog-error"
         )
       )
     } else if (name === "history-expanded" || name === "history-pending") {
       const row = await waitFor(() =>
-        visible(
-          '.v2-top-drawer-history .v2-notification-row[aria-expanded="false"]'
-        )
+        visible('.top-drawer-history .notification-row[aria-expanded="false"]')
       )
       row?.click()
       await waitFor(() =>
-        visible(
-          '.v2-top-drawer-history .v2-notification-row[aria-expanded="true"]'
-        )
+        visible('.top-drawer-history .notification-row[aria-expanded="true"]')
       )
     }
     // Capture only after the real drawer's entrance transition can settle.
@@ -308,6 +332,66 @@ export function installSimulatorFeedbackReview(initial?: string | null): void {
       case "whatsapp-uncertain": {
         const id = prepareWhatsAppApprovalReview(name === "whatsapp-uncertain")
         mountView(() => createComponent(WhatsAppApprovalReview, { id }))
+        break
+      }
+      case "telegram-approval":
+      case "telegram-contact":
+      case "telegram-reply":
+      case "telegram-unknown":
+      case "telegram-long-name":
+      case "telegram-review-changed":
+      case "telegram-uncertain": {
+        const variants = {
+          "telegram-approval": "self",
+          "telegram-contact": "contact",
+          "telegram-reply": "reply",
+          "telegram-unknown": "unknown",
+          "telegram-long-name": "long-name",
+          "telegram-review-changed": "review-changed",
+          "telegram-uncertain": "uncertain",
+        } as const
+        const id = prepareTelegramApprovalReview(variants[name])
+        mountView(() => createComponent(TelegramApprovalReview, { id }))
+        break
+      }
+      case "send-whatsapp":
+      case "send-slack-self":
+      case "send-gmail":
+      case "send-gmail-html":
+      case "send-gmail-html-images":
+      case "send-gmail-sender-unknown":
+      case "send-gmail-contacts-off":
+      case "send-gmail-contacts-failing":
+      case "send-gmail-uncertain":
+      case "send-gmail-sender-changed":
+      case "send-outlook":
+      case "send-outlook-reply":
+      case "send-outlook-draft":
+      case "send-gmail-reply":
+      case "send-slack-channel":
+      case "send-slack-blocks":
+      case "send-gmail-compose":
+      case "send-gmail-alias":
+      case "send-gmail-cc-only":
+      case "send-gmail-head-style":
+      case "send-gmail-remote-style":
+      case "send-outlook-reply-unknown": {
+        const variant = name.slice("send-".length) as ConnectedSendVariant
+        const id = prepareConnectedSendReview(variant)
+        mountView(() => createComponent(ConnectedSendReview, { id, variant }))
+        break
+      }
+      case "groupme-delivered":
+      case "groupme-failed":
+      case "groupme-uncertain": {
+        const id = prepareGroupMeApprovalReview(
+          name === "groupme-delivered"
+            ? "delivered"
+            : name === "groupme-failed"
+              ? "failed"
+              : "uncertain"
+        )
+        mountView(() => createComponent(GroupMeApprovalReview, { id }))
         break
       }
       case "dialog-feedback-flag":
@@ -355,7 +439,7 @@ export function installSimulatorFeedbackReview(initial?: string | null): void {
         })
         break
       case "card-receipt":
-        addV2CardReceipt(
+        addCardReceipt(
           {
             id: "review:card-receipt",
             title: "Saved to chat",
@@ -414,17 +498,17 @@ export function installSimulatorFeedbackReview(initial?: string | null): void {
           action: { label: "Try again", onClick: holdPreviewAction },
           cancel: { label: "Copy details", onClick: () => record("copy") },
         })
-        void runV2NotificationAction(toastNotificationId(id), "action")
+        void runNotificationAction(toastNotificationId(id), "action")
         break
       }
       case "history-empty":
-        toggleV2NotificationsPopover(true)
+        toggleNotificationsPopover(true)
         break
       case "history":
       case "history-expanded":
       case "history-pending": {
         const id = `review:expanded-error:${catalogRevision}`
-        setV2NotificationRuntime(id, {
+        setNotificationRuntime(id, {
           actions: {
             primary:
               name === "history-pending"
@@ -433,7 +517,7 @@ export function installSimulatorFeedbackReview(initial?: string | null): void {
             copy: () => record("copy"),
           },
         })
-        upsertV2Notification({
+        upsertNotification({
           id,
           kind: "error",
           serverKind: "error",
@@ -461,9 +545,9 @@ export function installSimulatorFeedbackReview(initial?: string | null): void {
             retryable: true,
           },
         })
-        toggleV2NotificationsPopover(true)
+        toggleNotificationsPopover(true)
         if (name === "history-pending")
-          void runV2NotificationAction(id, "primary")
+          void runNotificationAction(id, "primary")
         break
       }
       case "warning":
@@ -475,7 +559,39 @@ export function installSimulatorFeedbackReview(initial?: string | null): void {
           action: { label: "Reconnect", onClick: () => record("reconnect") },
         })
         break
-      case "update-ready":
+      case "update-ready": {
+        const readyRevision = catalogRevision
+        setUpdateActivationReviewState("ready")
+        window.dispatchEvent(
+          new CustomEvent(UPDATE_READY, {
+            detail: {
+              ...getUpdateState(),
+              status: "update-ready",
+              needsRefresh: true,
+              justUpdated: false,
+            },
+          })
+        )
+        queueMicrotask(() => {
+          if (readyRevision !== catalogRevision) return
+          upsertNotification({
+            id: "app-update:pending",
+            kind: "system",
+            title: "Update available",
+            body: "New version ready. Drafts are kept.",
+            timestamp: Date.now(),
+            action: "apply_update",
+            severity: "info",
+            feedback: {
+              status: "info",
+              retention: "history",
+              duration,
+              dismissible: true,
+            },
+          })
+        })
+        break
+      }
       case "update-applying":
       case "update-error":
       case "history-update-applying":
@@ -483,9 +599,7 @@ export function installSimulatorFeedbackReview(initial?: string | null): void {
         setUpdateActivationReviewState(
           name === "update-applying" || name === "history-update-applying"
             ? "applying"
-            : name === "update-error" || name === "history-update-error"
-              ? "error"
-              : "ready"
+            : "error"
         )
         window.dispatchEvent(
           new CustomEvent(UPDATE_READY, {
@@ -496,7 +610,7 @@ export function installSimulatorFeedbackReview(initial?: string | null): void {
             },
           })
         )
-        if (name.startsWith("history-")) toggleV2NotificationsPopover(true)
+        if (name.startsWith("history-")) toggleNotificationsPopover(true)
         break
       case "update-required":
       case "update-required-applying":
@@ -510,46 +624,6 @@ export function installSimulatorFeedbackReview(initial?: string | null): void {
         )
         window.dispatchEvent(
           new CustomEvent(UPDATE_ERROR, { detail: { outdated: true } })
-        )
-        break
-      case "history-updates":
-        setUpdateActivationReviewState("ready")
-        window.dispatchEvent(
-          new CustomEvent(UPDATE_COMPLETED, {
-            detail: {
-              ...getUpdateState(),
-              status: "idle",
-              needsRefresh: false,
-              justUpdated: true,
-            },
-          })
-        )
-        // Give the production controller a turn to retain the completed row
-        // before delivering the separate available-update event.
-        preparation = Promise.resolve().then(() => {
-          window.dispatchEvent(
-            new CustomEvent(UPDATE_READY, {
-              detail: {
-                ...getUpdateState(),
-                status: "update-ready",
-                needsRefresh: true,
-                justUpdated: false,
-              },
-            })
-          )
-          toggleV2NotificationsPopover(true)
-        })
-        break
-      case "update-completed":
-        window.dispatchEvent(
-          new CustomEvent(UPDATE_COMPLETED, {
-            detail: {
-              ...getUpdateState(),
-              status: "idle",
-              needsRefresh: false,
-              justUpdated: true,
-            },
-          })
         )
         break
       case "approval":
@@ -582,7 +656,7 @@ export function installSimulatorFeedbackReview(initial?: string | null): void {
                   toolTitle: "Update README",
                 },
         })
-        const entry: V2Notification = {
+        const entry: Notification = {
           id,
           kind: "tool_approval",
           serverKind: "tool_approval_requested",
@@ -600,9 +674,9 @@ export function installSimulatorFeedbackReview(initial?: string | null): void {
             dismissible: true,
           },
         }
-        upsertV2Notification(entry)
+        upsertNotification(entry)
         if (name === "approval-pending" || name === "approval-declining")
-          void runV2NotificationTask(
+          void runNotificationTask(
             id,
             name === "approval-pending" ? "approve" : "reject",
             holdPreviewAction
@@ -612,21 +686,21 @@ export function installSimulatorFeedbackReview(initial?: string | null): void {
           name !== "approval-pending" &&
           name !== "approval-declining"
         )
-          toggleV2NotificationsPopover(true)
+          toggleNotificationsPopover(true)
         if (name === "approval-uncertain")
-          preparation = runV2NotificationApproval(entry, "approve").then(() => {
+          preparation = runNotificationApproval(entry, "approve").then(() => {
             if (approvalRevision !== catalogRevision) return
-            for (const other of getV2NotificationIds())
-              if (other !== id) removeV2Notification(other)
+            for (const other of getNotificationIds())
+              if (other !== id) removeNotification(other)
           })
         if (name === "approval-approved" || name === "approval-declined")
-          preparation = runV2NotificationApproval(
+          preparation = runNotificationApproval(
             entry,
             name === "approval-approved" ? "approve" : "reject"
           ).then(() => {
             if (approvalRevision !== catalogRevision) return
-            dismissV2NotificationPeek(id, "action")
-            toggleV2NotificationsPopover(false)
+            dismissNotificationPeek(id, "action")
+            toggleNotificationsPopover(false)
           })
         break
       }
@@ -714,16 +788,24 @@ export function installSimulatorFeedbackReview(initial?: string | null): void {
                 ? "pending"
                 : "failure"
         )
-        upsertV2Notification({
+        upsertNotification({
           id: `review:workflow:${catalogRevision}`,
           kind: "workflow",
           serverKind: "workflow_needs_you",
+          actionable: true,
+          workflowQuestion: {
+            recipeId: "review-workflow",
+            runId,
+            // Review runs are served by feedbackReviewRequests.questionRun
+            // before the simulator's general recipe routes.
+            stepRunId: `${runId}-ask`,
+          },
           title: "Project summary needs your answer",
           body: "Choose how to prepare the summary.",
           href: `/ai/workflows?r=review-workflow&run=${runId}`,
           timestamp: Date.now(),
         })
-        toggleV2NotificationsPopover(true)
+        toggleNotificationsPopover(true)
         break
       }
       case "confirmation":
@@ -867,7 +949,7 @@ export function installSimulatorFeedbackReview(initial?: string | null): void {
         await waitFor(
           () =>
             !visible(
-              ".v2-top-drawer-peek, .v2-top-drawer-history, .v2-top-drawer-dialog"
+              ".top-drawer-peek, .top-drawer-history, .top-drawer-dialog"
             ),
           "all feedback dismissed"
         )
@@ -893,7 +975,7 @@ export function installSimulatorFeedbackReview(initial?: string | null): void {
           },
         })
         await waitFor(() => {
-          const drawer = visible(".v2-confirmation-drawer")
+          const drawer = visible(".confirmation-drawer")
           return (
             !!drawer &&
             normalize(
@@ -915,11 +997,11 @@ export function installSimulatorFeedbackReview(initial?: string | null): void {
       })
       const notificationId = toastNotificationId(id)
       if (entry.actions?.length) {
-        const notification = getV2Notification(notificationId)
+        const notification = getNotification(notificationId)
         if (!notification?.feedback)
           throw new Error(`Catalog notification ${entry.id} was not published`)
         const labels = [...entry.actions]
-        setV2NotificationRuntime(notificationId, {
+        setNotificationRuntime(notificationId, {
           actions: Object.fromEntries(
             labels.map((label, index) => [
               `catalog-action-${index}`,
@@ -927,7 +1009,7 @@ export function installSimulatorFeedbackReview(initial?: string | null): void {
             ])
           ),
         })
-        upsertV2Notification({
+        upsertNotification({
           ...notification,
           feedback: {
             ...notification.feedback,
@@ -942,12 +1024,12 @@ export function installSimulatorFeedbackReview(initial?: string | null): void {
         })
       }
       await waitFor(() => {
-        const peek = visible(".v2-top-drawer-peek")
+        const peek = visible(".top-drawer-peek")
         return (
-          v2NotificationPeek()?.id === notificationId &&
+          notificationPeek()?.id === notificationId &&
           !!peek &&
           normalize(
-            peek.querySelector(".v2-top-drawer-feedback-title")?.textContent
+            peek.querySelector(".top-drawer-feedback-title")?.textContent
           ) === normalize(entry.title)
         )
       }, "requested notification title visible")
@@ -968,7 +1050,7 @@ export function installSimulatorFeedbackReview(initial?: string | null): void {
     clear,
     cases: feedbackReviewCases,
     whenReady: () => preparation,
-    pause: setV2NotificationPeekPaused,
+    pause: setNotificationPeekPaused,
     resolveLoading: () => {
       if (loadingId !== undefined)
         toast.success("Memories imported", {
@@ -977,16 +1059,16 @@ export function installSimulatorFeedbackReview(initial?: string | null): void {
           duration: 60000,
         })
     },
-    openHistory: () => toggleV2NotificationsPopover(true),
+    openHistory: () => toggleNotificationsPopover(true),
     snapshot: () => ({
       caseId,
       ready,
       preparationError,
-      activeId: v2NotificationPeek()?.id ?? catalogConfirmation?.id,
-      activeTitle: v2NotificationPeek()?.title ?? catalogConfirmation?.title,
-      queue: v2NotificationPeekQueue(),
+      activeId: notificationPeek()?.id ?? catalogConfirmation?.id,
+      activeTitle: notificationPeek()?.title ?? catalogConfirmation?.title,
+      queue: notificationPeekQueue(),
       actions: [...actions],
-      rows: v2Notifications().map((entry) => ({
+      rows: notificationList().map((entry) => ({
         id: entry.id,
         title: entry.title,
         status: entry.feedback?.status,
@@ -995,13 +1077,18 @@ export function installSimulatorFeedbackReview(initial?: string | null): void {
     }),
   }
   const installed = window.__dittoFeedbackReview
-  onCleanup(() => {
+  let initialTimer: number | undefined
+  if (feedbackReviewStates.includes(initial as FeedbackReviewState)) {
+    // Let the actual shell, translations, and update listener finish mounting.
+    initialTimer = window.setTimeout(
+      () => show(initial as FeedbackReviewState),
+      900
+    )
+  }
+  return () => {
+    window.clearTimeout(initialTimer)
     if (window.__dittoFeedbackReview !== installed) return
     clear()
     delete window.__dittoFeedbackReview
-  })
-  if (feedbackReviewStates.includes(initial as FeedbackReviewState)) {
-    // Let the actual shell, translations, and update listener finish mounting.
-    window.setTimeout(() => show(initial as FeedbackReviewState), 900)
   }
 }

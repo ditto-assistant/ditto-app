@@ -16,6 +16,7 @@ import {
   companyGraphs,
   companyLifecycle,
   dropCompany,
+  findApp,
   findCompany,
   isManager,
   MAIN_KG_ID,
@@ -125,7 +126,8 @@ export const workspaceCompanyRoutes: SimulatorRoute[] = [
   route("GET", "/api/v5/entitlements", () => ({
     tier: 3,
     entitlements: [
-      { resource: "dedicated_graph", limit: 10, used: 1 },
+      // Spaces are unlimited on every plan (DITTO-2668).
+      { resource: "dedicated_graph", limit: -1, used: 1 },
       {
         resource: "company",
         limit: SIM_COMPANY_LIMIT,
@@ -264,16 +266,42 @@ export const workspaceCompanyRoutes: SimulatorRoute[] = [
   route("GET", "/api/v5/companies/:companyId/lifecycle", ({ params }) =>
     companyLifecycle(params.companyId)
   ),
+  route("GET", "/api/v5/me/metrics/subscribers", () => ({
+    kgID: MAIN_KG_ID,
+    currentSubscribers: 0,
+    activity: [],
+    series: [],
+  })),
+  route("GET", "/api/v5/graphs/:appId/metrics/subscribers", ({ params }) => {
+    const graph = findApp(params.appId)
+    if (!graph || graph.kind !== "graph" || graph.archived)
+      return failure(404, "Space not found")
+    if (graph.companyId) {
+      const { error } = managed(graph.companyId)
+      if (error) return error
+    }
+    const metrics = graph.isMain
+      ? workspace.metrics[graph.companyId]
+      : undefined
+    return {
+      kgID: graph.kgID,
+      currentSubscribers: metrics?.currentSubscribers ?? 0,
+      series: metrics?.series ?? [],
+      activity: metrics?.activity ?? [],
+    }
+  }),
   route(
     "GET",
     "/api/v5/companies/:companyId/metrics/subscribers",
     ({ params }) => {
-      const company = findCompany(params.companyId)
+      const { company, error } = managed(params.companyId)
+      if (error) return error
       const metrics = workspace.metrics[params.companyId]
       return {
         kgID: company?.mainKgID ?? "",
         currentSubscribers: metrics?.currentSubscribers ?? 0,
         series: metrics?.series ?? [],
+        activity: metrics?.activity ?? [],
       }
     }
   ),
@@ -554,7 +582,7 @@ export const workspaceCompanyRoutes: SimulatorRoute[] = [
       .replace(/^@/, "")
       .replace(/^https?:\/\//, "")
     if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain))
-      return failure(422, "Enter a domain like northstarlabs.ai")
+      return failure(422, "Enter a domain like northstar.example")
     const domains = (workspace.domains[company.id] ??= [])
     if (domains.some((d) => d.domain === domain))
       return failure(409, `${domain} is already added`)

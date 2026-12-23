@@ -20,6 +20,11 @@ export type NotifyErrorOptions = {
   onRetry?: () => void
   /** Stable toast id: re-raising the same failure updates in place. */
   id?: string
+  /**
+   * Show as a transient toast only: do not persist to the notification drawer,
+   * unread count, or `/api/v5/notifications/errors` (DITTO-3586).
+   */
+  transient?: boolean
 }
 
 export function errorActionLabel(
@@ -30,10 +35,15 @@ export function errorActionLabel(
     case "sign_in":
       return t(msg("Sign in again"))
     case "add_credits":
-    case "upgrade":
       return t(msg("Add credits"))
+    // A plan limit (Spaces, workflows, org funding) is lifted by a plan, not
+    // by credits.
+    case "upgrade":
+      return t(msg("See plans"))
     case "update_settings":
       return t(msg("Open settings"))
+    case "update_app":
+      return t(msg("Update Ditto"))
     case "reconnect":
       return t(msg("Reconnect"))
     case "retry":
@@ -75,6 +85,7 @@ export function notifyError(
   fileErrorNotification(ue, {
     where: options.where,
     id: options.id,
+    retention: options.transient ? "transient" : "history",
     actions: [
       ...(primary
         ? [{ id: "primary", label: primary.label, role: "primary" as const }]
@@ -101,7 +112,9 @@ export function errorPrimaryAction(
   t: TranslateFn,
   options: { where?: string; when?: Date; onRetry?: () => void } = {}
 ): { label: string; onClick: () => void } | undefined {
-  if (ue.action === "retry" && options.onRetry) {
+  // "Wait" errors clear on their own; the caller's retry is how the person
+  // tries again once they have waited.
+  if ((ue.action === "retry" || ue.action === "wait") && options.onRetry) {
     return { label: t(msg("Try again")), onClick: options.onRetry }
   }
   const handler = errorActionHandler(ue.action)

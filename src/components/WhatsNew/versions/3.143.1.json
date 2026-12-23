@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Keep drafts and file details clear",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Refresh the right draft when switching accounts",
+          "description": "The composer now refreshes its saved draft for the account you switch to, so a draft from another account is not left in the composer."
+        },
+        {
+          "type": "improved",
+          "title": "Understand why a linked file won’t open",
+          "description": "When a file link is broken or the file is no longer available, the Files pane now explains the reason when it can, instead of showing only a generic error."
+        }
+      ]
+    }
+  ]
+}

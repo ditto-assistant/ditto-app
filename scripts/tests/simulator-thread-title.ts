@@ -56,8 +56,8 @@ const OVERRIDE_TITLE = "Delayed launch planning"
 const AGENT = "Main Ditto"
 
 const ROW_TITLE =
-  ".v2-chat-contact-conversations button[data-chat-thread-id] strong"
-const SHIMMER = ".v2-thread-title-pending__bar"
+  ".chat-contact-conversations button[data-chat-thread-id] strong"
+const SHIMMER = ".thread-title-pending__bar"
 
 const root = (page: Page) =>
   page.getByRole("region", { name: "Dittos and chats", exact: true })
@@ -90,7 +90,7 @@ async function watchForWriterDefaults(page: Page) {
       w.__titleScans++
       if (w.__leakStop) return
       for (const node of document.querySelectorAll(
-        ".v2-chat-contact-conversations button[data-chat-thread-id] strong"
+        ".chat-contact-conversations button[data-chat-thread-id] strong"
       )) {
         const text = (node.textContent ?? "").trim().toLowerCase()
         if (text === "new thread" || text === "new chat")

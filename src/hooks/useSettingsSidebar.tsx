@@ -3,10 +3,10 @@ import {
   createContext,
   createEffect,
   createSignal,
-  JSX,
   Setter,
   useContext,
 } from "solid-js"
+import type { JSX } from "@solidjs/web"
 
 interface SettingsSidebarContextType {
   // Sidebar open/close state
@@ -38,10 +38,10 @@ export function SettingsSidebarProvider(props: { children: JSX.Element }) {
     localStorage.getItem("ditto:left-sidebar-compact") === "true"
   )
 
-  createEffect(() => {
+  createEffect(leftSidebarCompact, (compact) => {
     localStorage.setItem(
       "ditto:left-sidebar-compact",
-      leftSidebarCompact() ? "true" : "false"
+      compact ? "true" : "false"
     )
   })
 
@@ -52,7 +52,7 @@ export function SettingsSidebarProvider(props: { children: JSX.Element }) {
   const [mobileDrawerOpen, setMobileDrawerOpen] = createSignal(false)
 
   return (
-    <SettingsSidebarContext.Provider
+    <SettingsSidebarContext
       value={{
         leftSidebarOpen,
         setLeftSidebarOpen,
@@ -65,7 +65,7 @@ export function SettingsSidebarProvider(props: { children: JSX.Element }) {
       }}
     >
       {props.children}
-    </SettingsSidebarContext.Provider>
+    </SettingsSidebarContext>
   )
 }
 

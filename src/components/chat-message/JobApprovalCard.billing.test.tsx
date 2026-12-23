@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 import { render, screen } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { JSX } from "solid-js"
+
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 // The card is still actionable (awaiting approval) so the billing line reflects
@@ -20,6 +20,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
 }))
+vi.mock("@/hooks/useFeatures", () => ({ useFeature: () => () => true }))
+vi.mock("@/hooks/useKeyStorage", () => ({
+  useUserKeyStorage: () => ({ isPending: false, data: { keys: [] } }),
+}))
 vi.mock("@/hooks/useAgentJobs", () => ({
   invalidateAgentJobScope: vi.fn(),
   useAgentJobDetail: () => ({
@@ -31,9 +35,13 @@ vi.mock("@/hooks/useAgentJobs", () => ({
     },
   }),
   useAgentJobScope: () => ({ isSuccess: false, data: undefined }),
+  useAgentJobArtifacts: () => ({ isPending: true, data: undefined }),
+}))
+vi.mock("@/hooks/useArtifactViewer", () => ({
+  useArtifactViewer: () => ({ viewArtifact: vi.fn() }),
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphState: () => () => mocks.graph,
+  useActiveGraphState: () => () => ({ ...mocks.graph, canWrite: true }),
 }))
 vi.mock("@/hooks/useAgentTaskNavigation", () => ({
   requestAgentTask: vi.fn(),
@@ -44,6 +52,7 @@ vi.mock("@/api/agentJobs", () => ({
 }))
 
 import { JobApprovalCard } from "./JobApprovalCard"
+import type { JSX } from "@solidjs/web"
 
 const withQuery = (ui: () => JSX.Element) => {
   const queryClient = new QueryClient({

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect QwenCloud with your own key",
+      "features": [
+        {
+          "type": "new",
+          "title": "Use the QwenCloud provider preset",
+          "description": "Add your QwenCloud API key in Settings with a ready-to-use provider preset. The quick-setup option configures the Singapore endpoint, and you can still adjust the provider URL if needed."
+        }
+      ]
+    }
+  ]
+}

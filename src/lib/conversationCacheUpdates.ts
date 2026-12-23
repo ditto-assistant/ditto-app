@@ -14,6 +14,7 @@
  */
 
 import type { InfiniteData } from "@tanstack/solid-query"
+import { rememberMessageRenderKey } from "./messageRenderKeys"
 import type { ContentV2 } from "@/api/getMemories"
 import type { Memory } from "@/api/memories"
 
@@ -51,6 +52,40 @@ export function knownMemoryInsertionIndex(
   return afterNewer
 }
 
+const isSyntheticTurnId = (id: string) =>
+  id.startsWith("sending-") ||
+  id.startsWith("remote-") ||
+  id.startsWith("pending-")
+
+const finiteTimestampMs = (
+  value: Date | string | undefined
+): number | undefined => {
+  const ms = value instanceof Date ? value.getTime() : Date.parse(value ?? "")
+  return Number.isFinite(ms) ? ms : undefined
+}
+
+/**
+ * Find where to insert a row on page 0 (newest-first) without jumping it ahead
+ * of already-queued synthetic rows whose send timestamp is strictly newer.
+ */
+function pendingInsertionIndex(
+  items: readonly Memory[],
+  incoming: Memory
+): number {
+  const incomingMs = finiteTimestampMs(incoming.timestamp)
+  if (incomingMs === undefined) return 0
+  let index = 0
+  while (index < items.length && isSyntheticTurnId(items[index]!.id)) {
+    const existingMs = finiteTimestampMs(items[index]!.timestamp)
+    if (existingMs !== undefined && existingMs > incomingMs) {
+      index += 1
+      continue
+    }
+    break
+  }
+  return index
+}
+
 /**
  * Prepend a freshly-created pending pair to page 0 (creating the first page if
  * the cache is empty). Mirrors addOptimisticMessage's setQueryData updater.
@@ -73,12 +108,18 @@ export function insertPendingPair(
     }
   }
 
+  const firstItems = oldData.pages[0].items
+  const index = pendingInsertionIndex(firstItems, pendingMessage)
   return {
     ...oldData,
     pages: [
       {
         ...oldData.pages[0],
-        items: [pendingMessage, ...oldData.pages[0].items],
+        items: [
+          ...firstItems.slice(0, index),
+          pendingMessage,
+          ...firstItems.slice(index),
+        ],
       },
       ...oldData.pages.slice(1),
     ],
@@ -196,12 +237,18 @@ export function finalizePendingPairOutput(
 
   if (foundPending) return nextData
 
+  const firstItems = nextData.pages[0]?.items ?? []
+  const index = pendingInsertionIndex(firstItems, finalizedMessage)
   return {
     ...nextData,
     pages: [
       {
         ...nextData.pages[0],
-        items: [finalizedMessage, ...(nextData.pages[0]?.items ?? [])],
+        items: [
+          ...firstItems.slice(0, index),
+          finalizedMessage,
+          ...firstItems.slice(index),
+        ],
       },
       ...nextData.pages.slice(1),
     ],
@@ -310,6 +357,8 @@ export function swapPendingPairId(
   finalizedPairId: string
 ): ConversationInfiniteData | undefined {
   if (!oldData) return oldData
+  // The row keeps its first key, so the finished turn is not rebuilt.
+  rememberMessageRenderKey(finalizedPairId, pendingId)
   return {
     ...oldData,
     pages: oldData.pages.map((page, idx) => {

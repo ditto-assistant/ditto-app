@@ -1,4 +1,4 @@
-import { Route, Router } from "@solidjs/router"
+import { TestRouter } from "@/test/renderWithRouter"
 import {
   cleanup,
   fireEvent,
@@ -8,10 +8,8 @@ import {
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { setTestFlags } from "@/test/featureFlags"
-import {
-  ChatAppConnectionsCard,
-  parseChatAppDiscoveryApps,
-} from "./ChatAppConnectionsCard"
+import { ChatAppConnectionsCard } from "./ChatAppConnectionsCard"
+import { parseChatAppDiscoveryApps } from "./chatAppConnectionsCardProtocol"
 
 vi.mock(
   "@/hooks/useFeatures",
@@ -19,14 +17,26 @@ vi.mock(
 )
 vi.mock("@/hooks/useComposioApps", () => ({
   useComposioApps: () => ({ isPending: true }),
-  useConnectComposioApp: () => ({ mutateAsync: vi.fn() }),
+  useConnectComposioApp: () => ({ mutate: vi.fn() }),
+}))
+vi.mock("@/hooks/useMCPServers", () => ({
+  useMCPServersList: () => ({ isPending: true, isPlaceholderData: true }),
+}))
+vi.mock("@/api/brandedConnectors", () => ({
+  useBrandedConnectors: () => ({ isPending: true }),
+}))
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({ activeThreadId: () => "romanee-thread" }),
+}))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => () => ({ ready: true, canWrite: true, kgID: "" }),
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "tile-user" }) }),
 }))
 beforeEach(() => {
   window.history.replaceState(null, "", "/")
-  setTestFlags({ chat_app_discovery: true })
+  setTestFlags({})
 })
 afterEach(() => {
   cleanup()
@@ -38,28 +48,30 @@ it("uses the router's native-anchor interception to reach the exact app review w
   const href = "/connections/apps?connect=github&connectSource=ditto"
   const push = vi.spyOn(window.history, "pushState")
   render(() => (
-    <Router>
-      <Route
-        path="/"
-        component={() => (
-          <ChatAppConnectionsCard
-            apps={[
-              {
-                slug: "github",
-                name: "GitHub",
-                source: "ditto",
-                connectionStatus: "available",
-                connectUrl: href,
-              },
-            ]}
-          />
-        )}
-      />
-      <Route
-        path="/connections/apps"
-        component={() => <div>GitHub connection review route</div>}
-      />
-    </Router>
+    <TestRouter
+      routes={[
+        {
+          path: "/",
+          component: () => (
+            <ChatAppConnectionsCard
+              apps={[
+                {
+                  slug: "github",
+                  name: "GitHub",
+                  source: "ditto",
+                  connectionStatus: "available",
+                  connectUrl: href,
+                },
+              ]}
+            />
+          ),
+        },
+        {
+          path: "/connections/apps",
+          component: () => <div>GitHub connection review route</div>,
+        },
+      ]}
+    />
   ))
   fireEvent.click(screen.getByRole("link", { name: "Connect GitHub" }), {
     button: 0,
@@ -94,6 +106,34 @@ it("puts the app identity inside the single semantic connection control", () => 
   expect(tile.querySelector("img")).toHaveAttribute("alt", "")
   expect(screen.queryByRole("link", { name: "Connect Outlook" })).toBeNull()
   expect(tile.querySelector("button,a")).toBeNull()
+})
+
+it("labels setup guidance and hides it for connected apps", () => {
+  render(() => (
+    <ChatAppConnectionsCard
+      apps={[
+        {
+          slug: "highlevel_mcp",
+          name: "HighLevel MCP",
+          source: "composio",
+          connectionStatus: "available",
+          connectUrl:
+            "/connections/apps?connect=highlevel_mcp&connectSource=composio",
+          setupInstructions: "Create a token",
+        },
+        {
+          slug: "notion",
+          name: "Notion",
+          source: "composio",
+          connectionStatus: "connected",
+          setupInstructions: "Already connected guidance",
+        },
+      ]}
+    />
+  ))
+  expect(screen.getByText("Create a token")).toBeVisible()
+  expect(screen.getByText("HighLevel MCP:")).toBeVisible()
+  expect(screen.queryByText("Already connected guidance")).toBeNull()
 })
 
 it("shows connected apps beside available apps without an OAuth action", () => {
@@ -176,10 +216,51 @@ it("admits connected snapshots without trusting a supplied connect URL", () => {
   ])
 })
 
-it("keeps connected-only panels behind the existing flag", () => {
+it("keeps a valid app when its setup instructions are long", () => {
+  const instructions = "x".repeat(2001)
+  const apps = parseChatAppDiscoveryApps({
+    kind: "chat_discovery",
+    showConnectActions: true,
+    apps: [
+      {
+        slug: "highlevel_mcp",
+        name: "HighLevel MCP",
+        source: "composio",
+        connectionStatus: "available",
+        connectUrl:
+          "/connections/apps?connect=highlevel_mcp&connectSource=composio",
+        setupInstructions: instructions,
+      },
+    ],
+  })
+  expect(apps).toHaveLength(1)
+  expect(apps[0].setupInstructions).toBe(instructions)
+})
+
+it("shows connected-only panels with an empty feature map", () => {
   setTestFlags({})
   render(() => (
     <ChatAppConnectionsCard
+      apps={[
+        {
+          slug: "slack",
+          name: "Slack",
+          source: "ditto",
+          connectionStatus: "connected",
+        },
+      ]}
+    />
+  ))
+  expect(
+    screen.getByRole("group", { name: "Slack, connected" })
+  ).toBeInTheDocument()
+})
+
+it("still honors a rollout flag a caller passes (setup's own)", () => {
+  setTestFlags({})
+  render(() => (
+    <ChatAppConnectionsCard
+      flag="inbox_first_setup"
       apps={[
         {
           slug: "slack",
@@ -228,4 +309,50 @@ it("presents the email screenshot's attention state without discarding valid app
   })
   expect(attention.querySelector("a,button")).toBeNull()
   expect(screen.getByRole("button", { name: "Connect Mixmax" })).toBeVisible()
+})
+
+// DITTO-2572: Slack showed the generic storefront glyph when its tile came
+// from Composio and the catalog icon did not load. Both sources must draw the
+// bundled Slack mark (its #36C5F0 path) and never fetch the catalog icon.
+it.each(["composio", "ditto"] as const)(
+  "draws the bundled Slack mark for a %s Slack tile",
+  (source) => {
+    render(() => (
+      <ChatAppConnectionsCard
+        apps={[
+          {
+            slug: "slack",
+            name: "Slack",
+            source,
+            connectionStatus: "available",
+            connectUrl: `/connections/apps?connect=slack&connectSource=${source}`,
+          },
+        ]}
+      />
+    ))
+    const card = screen.getByTestId("chat-app-connections")
+    expect(card.querySelector('path[fill="#36C5F0"]')).not.toBeNull()
+    expect(card.querySelector("img")).toBeNull()
+    expect(card.querySelector(".lucide-store")).toBeNull()
+  }
+)
+
+it("keeps the catalog icon for a Composio app with no bundled mark", () => {
+  render(() => (
+    <ChatAppConnectionsCard
+      apps={[
+        {
+          slug: "gmail",
+          name: "Gmail",
+          source: "composio",
+          connectionStatus: "available",
+          connectUrl: "/connections/apps?connect=gmail&connectSource=composio",
+        },
+      ]}
+    />
+  ))
+  const img = screen.getByTestId("chat-app-connections").querySelector("img")
+  expect(img?.getAttribute("src")).toMatch(
+    /\/api\/v2\/composio\/apps\/gmail\/icon$/
+  )
 })

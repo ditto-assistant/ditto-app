@@ -14,6 +14,7 @@ import {
   createSignal,
   For,
   Match,
+  onCleanup,
   Show,
   Switch,
 } from "solid-js"
@@ -27,7 +28,12 @@ import {
 import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
-import { useMemoryFacts } from "@/hooks/useMemoryFacts"
+import { PrivateRecall } from "./PrivateRecall"
+import { SovereignFactsUnlock } from "./SovereignFactsUnlock"
+import {
+  type MemoryFactsController,
+  useMemoryFacts,
+} from "@/hooks/useMemoryFacts"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { msg, T, type TranslateFn, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
@@ -110,13 +116,36 @@ interface FactGroup {
 /**
  * About you: what Ditto knows about the person right now, grouped by topic.
  * Each fact says when they said it and links to the memory it came from; they
- * can correct it, remove it, or add one themselves. Ditto carries these facts
- * into every chat, so a change here is in the very next reply.
+ * can correct it, remove it, or add one themselves. Sovereign facts are
+ * available only in the unlocked view and never enter cloud chat context.
  */
 const AboutYouView: Component = () => {
-  const t = useT()
   const facts = useMemoryFacts()
+  // Discard drafts and editing ids on lock or account/protection changes.
+  return (
+    <Show when={facts.scope() + String(facts.locked())} keyed>
+      {(_scope) => <FactsBody facts={facts} />}
+    </Show>
+  )
+}
+
+const FactsBody: Component<{ facts: MemoryFactsController }> = ({ facts }) => {
+  const t = useT()
   const memoryViewer = useMemoryViewer()
+  const [syncing, setSyncing] = createSignal(false)
+  const sync = async () => {
+    if (syncing()) return
+    setSyncing(true)
+    try {
+      await facts.sync()
+    } catch (error) {
+      notifyError(error, t, {
+        operation: t(msg("Couldn't sync encrypted facts")),
+      })
+    } finally {
+      setSyncing(false)
+    }
+  }
   const [adding, setAdding] = createSignal(false)
   const [editingId, setEditingId] = createSignal<string | null>(null)
   const [busyId, setBusyId] = createSignal<string | null>(null)
@@ -140,6 +169,12 @@ const AboutYouView: Component = () => {
   const topics = () => facts.list()?.topics ?? []
   const topicFor = (key: string) => topics().find((topic) => topic.key === key)
 
+  const undoToasts = new Set<ReturnType<typeof toast>>()
+  let mounted = true
+  onCleanup(() => {
+    mounted = false
+    for (const id of undoToasts) toast.dismiss(id)
+  })
   const undoRemove = async (removalId: string) => {
     try {
       await facts.undoRemove(removalId)
@@ -152,15 +187,26 @@ const AboutYouView: Component = () => {
     setBusyId(fact.id)
     try {
       const removalId = await facts.remove(fact.id)
-      track("memories", { action: "fact_remove", topic: fact.topic })
-      toast(t(msg("Removed. Ditto won't use this any more.")), {
-        action: removalId
-          ? {
-              label: t(msg("Undo")),
-              onClick: () => void undoRemove(removalId),
-            }
-          : undefined,
-      })
+      track("memories", { action: "fact_remove" })
+      if (!mounted) return
+      const scope = facts.scope()
+      const toastId = toast(
+        facts.sovereign()
+          ? t(msg("Removed from Sovereign Memory."))
+          : t(msg("Removed. Ditto won't use this any more.")),
+        {
+          action: removalId
+            ? {
+                label: t(msg("Undo")),
+                onClick: () => {
+                  if (mounted && scope === facts.scope())
+                    void undoRemove(removalId)
+                },
+              }
+            : undefined,
+        }
+      )
+      if (facts.sovereign()) undoToasts.add(toastId)
     } catch (error) {
       notifyError(error, t, { operation: t(msg("Couldn't remove that")) })
     } finally {
@@ -176,8 +222,10 @@ const AboutYouView: Component = () => {
     }
     setBusyId(fact.id)
     try {
-      await facts.save({ topic: fact.topic, entity: fact.entity, value: next })
-      track("memories", { action: "fact_correct", topic: fact.topic })
+      const input = { topic: fact.topic, entity: fact.entity, value: next }
+      if (facts.sovereign()) await facts.save(input, fact.id)
+      else await facts.save(input)
+      track("memories", { action: "fact_correct" })
       setEditingId(null)
     } catch (error) {
       notifyError(error, t, { operation: t(msg("Couldn't save that")) })
@@ -191,6 +239,7 @@ const AboutYouView: Component = () => {
       // Unless the save already replaced it: a change of case alone matches
       // the same fact, and the old id is then no longer in the list.
       if (
+        !facts.sovereign() &&
         topicFor(fact.topic)?.multiple &&
         facts.list()?.facts.some((current) => current.id === fact.id)
       )
@@ -236,14 +285,45 @@ const AboutYouView: Component = () => {
               </For>
             </div>
           </Match>
+          <Match when={facts.locked()}>
+            <SovereignFactsUnlock unlock={facts.unlock} />
+          </Match>
           <Match when={facts.list()}>
-            <div class="flex items-start justify-between gap-3">
-              <p class="text-sm leading-relaxed text-muted-foreground">
-                <T>
-                  This is what Ditto knows about you right now, and it uses it
-                  in every chat. Correct anything that's wrong, or remove it.
-                </T>
+            <Show when={facts.recall?.()} keyed>
+              {(session) => <PrivateRecall session={session} />}
+            </Show>
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <p class="min-w-40 flex-1 text-sm leading-relaxed text-muted-foreground">
+                <Show
+                  when={facts.sovereign()}
+                  fallback={
+                    <T>
+                      This is what Ditto knows about you right now, and it uses
+                      it in every chat. Correct anything that's wrong, or remove
+                      it.
+                    </T>
+                  }
+                >
+                  <T>
+                    Your devices sync these facts in encrypted form. In private
+                    chat, this device picks the few excerpts that fit your
+                    question and shares only those with the model.
+                  </T>
+                </Show>
               </p>
+              <Show when={facts.sovereign()}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={syncing()}
+                  onClick={() => void sync()}
+                >
+                  <T>Sync</T>
+                </Button>
+                <Button variant="outline" size="sm" onClick={facts.lock}>
+                  <T>Lock</T>
+                </Button>
+              </Show>
               <Show when={!adding()}>
                 <Button
                   size="sm"
@@ -277,10 +357,7 @@ const AboutYouView: Component = () => {
                 onSave={async (input) => {
                   try {
                     await facts.save(input)
-                    track("memories", {
-                      action: "fact_add",
-                      topic: input.topic,
-                    })
+                    track("memories", { action: "fact_add" })
                     setAdding(false)
                   } catch (error) {
                     notifyError(error, t, {
@@ -300,11 +377,18 @@ const AboutYouView: Component = () => {
                       <UserRound class="h-6 w-6" />
                     </div>
                     <p class="max-w-sm text-sm text-muted-foreground">
-                      <T>
-                        Nothing here yet. As you chat, Ditto notes lasting
-                        things about you, like where you live or what you
-                        prefer. You can also add them yourself.
-                      </T>
+                      <Show
+                        when={facts.sovereign()}
+                        fallback={
+                          <T>
+                            Nothing here yet. As you chat, Ditto notes lasting
+                            things about you, like where you live or what you
+                            prefer. You can also add them yourself.
+                          </T>
+                        }
+                      >
+                        <T>Add your first encrypted fact.</T>
+                      </Show>
                     </p>
                   </div>
                 </Show>
@@ -508,7 +592,7 @@ const FactRow: Component<{
               })
             }
             value={draft()}
-            maxLength={200}
+            maxlength={200}
             aria-label={t(msg("Corrected value"))}
             onInput={(event) => setDraft(event.currentTarget.value)}
             onKeyDown={(event) => {
@@ -588,7 +672,7 @@ const AddFactForm: Component<{
           <T>Who or what it's about</T>
           <Input
             value={entity()}
-            maxLength={60}
+            maxlength={60}
             placeholder={t(msg("Me (or: my daughter, my dog, coffee)"))}
             onInput={(event) => setEntity(event.currentTarget.value)}
           />
@@ -599,7 +683,7 @@ const AddFactForm: Component<{
         <Input
           ref={(el) => queueMicrotask(() => el.focus())}
           value={value()}
-          maxLength={200}
+          maxlength={200}
           placeholder={t(msg("For example: Denver"))}
           onInput={(event) => setValue(event.currentTarget.value)}
         />

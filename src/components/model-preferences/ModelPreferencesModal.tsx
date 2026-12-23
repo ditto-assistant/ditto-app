@@ -4,7 +4,9 @@ import {
   Globe,
   LayoutGrid,
   List,
+  ListFilter,
   RefreshCw,
+  ShieldCheck,
   SlidersHorizontal,
   X,
 } from "lucide-solid"
@@ -14,17 +16,23 @@ import {
   createMemo,
   createSignal,
   createUniqueId,
+  deep,
   For,
   Show,
+  snapshot,
+  untrack,
 } from "solid-js"
-import { Dynamic } from "solid-js/web"
+import { Dynamic } from "@solidjs/web"
+import { queryData } from "@/lib/queryData"
 import { Button } from "@/components/ui/button"
 import { manualModelAccess } from "@/api/billingResources"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
-import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useAutoModel } from "@/hooks/useAutoModel"
-import { DEFAULT_AUTO_LEVEL } from "@/lib/autoModel"
+import { useModelPreferences } from "@/hooks/useModelPreferences"
+import { autoModelId, DEFAULT_AUTO_LEVEL, isAutoModel } from "@/lib/autoModel"
+import { isTEECatalogProvider, isTEEModel, isTEEModelId } from "@/lib/tee"
 import { ThemedSelect } from "@/components/ui/themed-select"
 import {
   Dialog,
@@ -41,10 +49,10 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { V2Icon } from "@/components/v2/V2Brand"
+import { BrandIcon } from "@/components/shell/Brand"
 import { setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { serviceURL } from "@/lib/previewEnvironment"
-import { V2DirectorySearch } from "@/components/v2/V2DirectorySearch"
+import { DirectorySearch } from "@/components/files/DirectorySearch"
 import { useFusionModels } from "@/hooks/useFusionModels"
 import { useSavedKeys, useUserKeyStorage } from "@/hooks/useKeyStorage"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
@@ -61,6 +69,7 @@ import {
   SiEngy,
   SiGM,
   SiGoogleColor,
+  SiInstant,
   SiOpenai,
   SiOpenrouter,
 } from "@/lib/brand-icons"
@@ -74,9 +83,14 @@ import {
 import { cn } from "@/lib/utils"
 import { track } from "@/lib/analytics"
 import { AutoModelControl } from "./AutoModelControl"
+import { TrajectoryControl } from "./TrajectoryControl"
 import { FusionModeControl } from "./FusionModeControl"
+import { TeeOnlyModeControl } from "./TeeOnlyModeControl"
 import { ModelFilters } from "./ModelFilters"
 import { ModelBillingSource } from "./ModelBillingSource"
+import { ProviderKeysSection } from "./ProviderKeysSection"
+import { providerKeysRevealPending } from "@/lib/providerKeys"
+import { harnessSetupFor } from "@/lib/harnessSetupFlow"
 import { ModelList } from "./ModelList"
 import { SelectedModel } from "./SelectedModel"
 import { ModelComparison } from "./ModelComparison"
@@ -84,6 +98,7 @@ import { ModelComparison } from "./ModelComparison"
 const catalogIcons: Record<ProviderCatalogID, typeof SiOpenrouter> = {
   openrouter: SiOpenrouter,
   engy: SiEngy,
+  instant: SiInstant,
   gm: SiGM,
   chutes: SiChutes,
   openai: SiOpenai,
@@ -160,6 +175,7 @@ export const ModelPreferencesModal: Component = () => {
             fallback={
               <AutoOnlyModelPreferences
                 billingKGID={billingKGID()}
+                readOnly={() => activeGraph().ready && !activeGraph().canWrite}
                 canWrite={() => activeGraph().canWrite}
               />
             }
@@ -184,14 +200,29 @@ export const ModelPreferencesModal: Component = () => {
 
 const AutoOnlyModelPreferences: Component<{
   billingKGID?: string
+  readOnly: () => boolean
   canWrite: () => boolean
 }> = (props) => {
+  const t = useT()
   const auto = useAutoModel(
     () => props.billingKGID,
     () => true
   )
+  const modelPrefs = useModelPreferences(
+    () => props.billingKGID,
+    () => true
+  )
+  const teeOnly = () => modelPrefs.preferences.teeOnly === true
+  const toggleTeeOnly = () => {
+    if (!props.canWrite()) return
+    track("settings", { action: "update", context: "model" })
+    modelPrefs.updatePreferences({ teeOnly: !teeOnly() })
+  }
   return (
     <section class="space-y-4 p-4" data-model-preferences="true">
+      <Show when={!teeOnly()}>
+        <TrajectoryControl disabled={!props.canWrite()} />
+      </Show>
       <Show
         when={!auto.isLoading && !auto.isError}
         fallback={
@@ -215,12 +246,35 @@ const AutoOnlyModelPreferences: Component<{
         <AutoModelControl
           level={auto.level() ?? DEFAULT_AUTO_LEVEL}
           lockedToAuto
+          teeOnly={teeOnly()}
           disabled={!props.canWrite()}
           onChange={(level) => {
             if (props.canWrite() && level) auto.setLevel(level)
           }}
         />
       </Show>
+      <details
+        class="rounded-lg border border-border p-3"
+        open={teeOnly() || undefined}
+      >
+        <summary class="cursor-pointer text-sm font-medium text-foreground">
+          <T>Advanced</T>
+        </summary>
+        <div class="mt-3">
+          <TeeOnlyModeControl
+            enabled={teeOnly()}
+            disabled={!props.canWrite()}
+            disabledReason={
+              props.readOnly()
+                ? t(msg("Read-only workspace"))
+                : !props.canWrite()
+                  ? t(msg("Checking model access…"))
+                  : undefined
+            }
+            onToggle={toggleTeeOnly}
+          />
+        </div>
+      </details>
       <p class="text-sm text-muted-foreground">
         <T>
           Auto chooses the model for you. Add your own provider key to pick its
@@ -230,6 +284,9 @@ const AutoOnlyModelPreferences: Component<{
       <Button variant="outline" onClick={() => setSettingsSurfaceTab("usage")}>
         <T>Compare plans</T>
       </Button>
+      {/* Adding a key is what unlocks picking models on these plans, so the
+          keys must be reachable from the Auto-only view too (DITTO-2127). */}
+      <ProviderKeysSection />
     </section>
   )
 }
@@ -253,27 +310,64 @@ const ManualModelPreferences: Component<{
   let comparisonTrigger: HTMLButtonElement | undefined
   let optionsTrigger: HTMLButtonElement | undefined
   let filtersTrigger: HTMLButtonElement | undefined
-  const [setupOpen, setSetupOpen] = createSignal(false)
+  // The options panel holds the provider keys, so a request to show them (or
+  // a coding task waiting on an execution key) opens it.
+  // Only this account and graph's coding-task setup counts.
+  const setupAuth = useAuth()
+  const setupKgID = useActiveGraphKgID()
+  const keysWanted = () =>
+    providerKeysRevealPending() ||
+    !!harnessSetupFor(setupAuth.user()?.uid, setupKgID())
+  const [setupOpen, setSetupOpen] = createSignal(untrack(keysWanted))
+  createEffect(keysWanted, (wanted) => {
+    if (wanted) setSetupOpen(true)
+  })
   const [catalogOpen, setCatalogOpen] = createSignal(false)
+  const [keysOpen, setKeysOpen] = createSignal(false)
   const catalogLabelId = createUniqueId()
   const region = useRegionStatus()
   const autoModel = useAutoModel(() => props.billingKGID)
+  const modelPrefs = useModelPreferences(() => props.billingKGID)
+  const teeOnly = () => modelPrefs.preferences.teeOnly === true
+  const setTeeOnly = (next: boolean) => {
+    if (!props.canWrite()) return
+    track("settings", { action: "update", context: "model" })
+    const currentMain = modelPrefs.preferences.mainModel
+    const matchedModel = promptModels().find(
+      (model) => model.name === currentMain
+    )
+    const preserveCurrent =
+      !next ||
+      isAutoModel(currentMain) ||
+      (matchedModel ? isTEEModel(matchedModel) : isTEEModelId(currentMain))
+    modelPrefs.updatePreferences(
+      preserveCurrent
+        ? { teeOnly: next }
+        : {
+            teeOnly: true,
+            mainModel: autoModelId(DEFAULT_AUTO_LEVEL),
+            reasoningEffort: "",
+          }
+    )
+  }
   const storedFusion = useFusionModels(
     () => props.billingKGID,
-    () => props.canWrite() && !props.ownKeysOnly()
+    () => props.canWrite() && !props.ownKeysOnly() && !teeOnly()
   )
-  // Fusion is Pro (and legacy) only: an own-keys payer who still has it stored
-  // on sees it off, so model clicks pick models instead of toggling Fusion.
+  // Fusion is Pro (and legacy) only and unavailable in TEE-only mode: an
+  // ineligible payer who still has it stored on sees it off, so model clicks
+  // pick models instead of toggling Fusion.
   const fusion = {
     ...storedFusion,
     get isPending() {
       return storedFusion.isPending
     },
-    enabled: () => !props.ownKeysOnly() && storedFusion.enabled(),
+    enabled: () => !props.ownKeysOnly() && !teeOnly() && storedFusion.enabled(),
   }
   const curation = useModelCuration({ fallbackOnError: false })
 
   const {
+    promptModels,
     filteredPromptModels,
     isLoadingPromptModels,
     isErrorPromptModels,
@@ -287,6 +381,8 @@ const ManualModelPreferences: Component<{
   } = useAllServices({
     openRouterOnly: true,
     fallbackPromptCatalog: true,
+    teeOnly,
+    enabled: () => !modelPrefs.isLoading && !modelPrefs.isError,
   })
   const keyStorageQuery = useUserKeyStorage()
 
@@ -325,21 +421,32 @@ const ManualModelPreferences: Component<{
         item.catalogProvider === model.catalogProvider
     )
   const collectionLoadError = () =>
-    collection() !== "all" && curation.isError && !curation.data
-  createEffect(() => {
-    const loaded = filteredPromptModels()
-    const current = comparison()
-    const refreshed = current.map(
-      (selected) =>
-        loaded.find(
+    collection() !== "all" && curation.isError && !queryData(curation)
+  createEffect(
+    () => {
+      const current = comparison()
+      if (current.length === 0) return { current, refreshed: current }
+      const loaded = filteredPromptModels()
+      const refreshed = current.map((selected) => {
+        const match = loaded.find(
           (model) =>
             model.name === selected.name &&
             model.catalogProvider === selected.catalogProvider
-        ) || selected
-    )
-    if (refreshed.some((model, index) => model !== current[index]))
-      setComparison(refreshed)
-  })
+        )
+        return match ? snapshot(deep(match)) : selected
+      })
+      return { current, refreshed }
+    },
+    ({ current, refreshed }) => {
+      if (
+        refreshed.some(
+          (model, index) =>
+            JSON.stringify(model) !== JSON.stringify(current[index])
+        )
+      )
+        setComparison(refreshed)
+    }
+  )
   const toggleCompare = (model: LLMModel) =>
     setComparison((items) =>
       isCompared(model)
@@ -349,7 +456,7 @@ const ManualModelPreferences: Component<{
               item.catalogProvider !== model.catalogProvider
           )
         : items.length < 3
-          ? [...items, model]
+          ? [...items, snapshot(model)]
           : items
     )
   // Favorites and picks can live beyond the first page. Bound background scans
@@ -383,45 +490,64 @@ const ManualModelPreferences: Component<{
   })
 
   let lastScanIdentity = ""
-  createEffect(() => {
-    const identity = `${paginationKey()}:${collection()}`
-    if (lastScanIdentity !== identity) {
-      lastScanIdentity = identity
-      lastScanRequest = ""
-      setFavoriteLoadError(false)
-      setAutoScannedPages(0)
+  createEffect(
+    () => ({
+      identity: `${paginationKey()}:${collection()}`,
+      count: filteredPromptModels().length,
+      collection: collection(),
+      favorites: favoriteIds().size,
+      missing: missingFavorite(),
+      pages: autoScannedPages(),
+      error: favoriteLoadError(),
+      blocked:
+        curation.isPending ||
+        curation.isError ||
+        isLoadingPromptModels() ||
+        isErrorPromptModels() ||
+        isFetchingNextPromptModels() ||
+        !hasNextPromptModels(),
+    }),
+    (state) => {
+      const changed = lastScanIdentity !== state.identity
+      if (changed) {
+        lastScanIdentity = state.identity
+        lastScanRequest = ""
+        setFavoriteLoadError(false)
+        setAutoScannedPages(0)
+      }
+      const pages = changed ? 0 : state.pages
+      const shouldScan =
+        pages < MAX_COLLECTION_AUTO_PAGES &&
+        (state.collection === "recommended" ||
+          (state.collection === "favorites" &&
+            state.favorites > 0 &&
+            state.missing))
+      const scanKey = `${state.identity}:${state.count}`
+      if (
+        !shouldScan ||
+        state.blocked ||
+        (!changed && state.error) ||
+        scanKey === lastScanRequest
+      )
+        return
+      lastScanRequest = scanKey
+      setAutoScannedPages(pages + 1)
+      void fetchNextPromptModels()
+        .then(() => {
+          if (
+            `${paginationKey()}:${collection()}` === state.identity &&
+            lastScanRequest === scanKey &&
+            hasNextPromptModels() &&
+            filteredPromptModels().length === state.count
+          )
+            setFavoriteLoadError(true)
+        })
+        .catch(() => {
+          if (`${paginationKey()}:${collection()}` === state.identity)
+            setFavoriteLoadError(true)
+        })
     }
-    const scanKey = `${identity}:${filteredPromptModels().length}`
-    if (
-      !shouldScanCollection() ||
-      curation.isPending ||
-      curation.isError ||
-      isLoadingPromptModels() ||
-      isErrorPromptModels() ||
-      isFetchingNextPromptModels() ||
-      !hasNextPromptModels() ||
-      favoriteLoadError() ||
-      scanKey === lastScanRequest
-    )
-      return
-    lastScanRequest = scanKey
-    setAutoScannedPages((pages) => pages + 1)
-    const count = filteredPromptModels().length
-    void fetchNextPromptModels()
-      .then(() => {
-        if (
-          `${paginationKey()}:${collection()}` === identity &&
-          lastScanRequest === scanKey &&
-          hasNextPromptModels() &&
-          filteredPromptModels().length === count
-        )
-          setFavoriteLoadError(true)
-      })
-      .catch(() => {
-        if (`${paginationKey()}:${collection()}` === identity)
-          setFavoriteLoadError(true)
-      })
-  })
+  )
 
   // Group models by family for the grid view
   const groupedModels = createMemo(() => {
@@ -450,6 +576,7 @@ const ManualModelPreferences: Component<{
     return PROVIDER_CATALOG_ORDER.filter(
       (id) =>
         enabled.has(id) &&
+        (!teeOnly() || isTEECatalogProvider(id)) &&
         (!props.ownKeysOnly() || providerCatalogHasOwnKey(keys, id))
     ).map((id) => ({
       id,
@@ -457,20 +584,30 @@ const ManualModelPreferences: Component<{
     }))
   })
 
-  createEffect(() => {
-    const active = filters().catalogProvider || "openrouter"
-    if (catalogOptions().some((option) => option.id === active)) return
-    const fallback = catalogOptions()[0]?.id ?? "openrouter"
-    if (fallback === active) return
-    setFilters({ ...filters(), catalogProvider: fallback, vendor: null })
-  })
+  createEffect(
+    () => ({ filters: filters(), options: catalogOptions() }),
+    ({ filters: current, options }) => {
+      const active = current.catalogProvider || "openrouter"
+      if (options.some((option) => option.id === active)) return
+      const fallback = options[0]?.id ?? "openrouter"
+      if (fallback === active) return
+      setFilters({ ...current, catalogProvider: fallback, vendor: null })
+    }
+  )
 
-  createEffect(() => {
-    if (!fusion.enabled()) return
-    if (viewMode() !== "list") setViewMode("list")
-    if (filters().catalogProvider === "openrouter") return
-    setFilters({ ...filters(), catalogProvider: "openrouter", vendor: null })
-  })
+  createEffect(
+    () => ({ enabled: fusion.enabled(), view: viewMode(), filters: filters() }),
+    (state) => {
+      if (!state.enabled) return
+      if (state.view !== "list") setViewMode("list")
+      if (state.filters.catalogProvider === "openrouter") return
+      setFilters({
+        ...state.filters,
+        catalogProvider: "openrouter",
+        vendor: null,
+      })
+    }
+  )
 
   const selectCatalog = (catalogProvider: ProviderCatalogID) => {
     if (fusion.enabled() && catalogProvider !== "openrouter") return
@@ -496,8 +633,8 @@ const ManualModelPreferences: Component<{
       current.capability,
     ].filter(Boolean).length
   })
-  const resetFilters = () =>
-    setFilters({
+  const clearedFilters = () =>
+    ({
       search: filters().search,
       speed: null,
       pricing: null,
@@ -511,13 +648,31 @@ const ManualModelPreferences: Component<{
       vendor: null,
       modelFamily: null,
       capability: null,
-    } satisfies FilterValues)
+    }) satisfies FilterValues
+  const resetFilters = () => setFilters(clearedFilters())
 
   return (
     <div
       class="flex h-full min-h-0 w-full flex-col overflow-x-hidden overflow-y-auto bg-background text-foreground lg:overflow-hidden"
       data-model-preferences="true"
       data-model-browser="true"
+      onKeyDown={(event) => {
+        if (
+          event.key !== "Escape" ||
+          event.defaultPrevented ||
+          event.isComposing ||
+          !isDesktop() ||
+          !filtersOpen() ||
+          catalogOpen() ||
+          comparisonOpen() ||
+          !event.currentTarget.contains(event.target as Node)
+        )
+          return
+        event.preventDefault()
+        event.stopPropagation()
+        setFiltersOpen(false)
+        filtersTrigger?.focus({ preventScroll: true })
+      }}
     >
       <section
         class="shrink-0 border-b px-4 py-2 md:px-6"
@@ -543,19 +698,26 @@ const ManualModelPreferences: Component<{
               optionsTrigger = element
             }}
             aria-label={t(msg("Model options"))}
-            aria-expanded={setupOpen()}
+            aria-expanded={setupOpen() ? "true" : "false"}
             aria-controls="model-setup-options"
             onClick={() => setSetupOpen(!setupOpen())}
           >
             <SlidersHorizontal class="size-4" aria-hidden="true" />
-            <span class="hidden sm:inline">
+            {/* Payment, keys and Fusion live behind this button, so it says
+                so at every width rather than sharing an unlabeled icon with
+                Filters. */}
+            <span>
               <T>Options</T>
             </span>
           </Button>
         </div>
+        <Show when={!teeOnly()}>
+          <TrajectoryControl disabled={!props.canWrite()} />
+        </Show>
         <AutoModelControl
           class="mt-2"
           level={autoModel.level()}
+          teeOnly={teeOnly()}
           disabled={!props.canWrite()}
           onChange={(level) => {
             if (!props.canWrite()) return
@@ -563,15 +725,54 @@ const ManualModelPreferences: Component<{
             autoModel.setLevel(level)
           }}
         />
+        <Show when={teeOnly()}>
+          <div
+            class="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-foreground"
+            role="status"
+            data-testid="tee-only-active-banner"
+          >
+            <div class="flex min-w-0 items-center gap-2">
+              <ShieldCheck
+                class="size-4 shrink-0 text-primary"
+                aria-hidden="true"
+              />
+              <span>
+                <T>
+                  TEE-only mode is on. Only confidential TEE models are shown,
+                  and Auto routes strictly to TEE inference.
+                </T>
+              </span>
+            </div>
+            <Show when={props.canWrite()}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                class="h-7 shrink-0 px-2 text-xs"
+                onClick={() => setTeeOnly(false)}
+              >
+                <T>Turn off</T>
+              </Button>
+            </Show>
+          </div>
+        </Show>
         <div
           id="model-setup-options"
           hidden={!setupOpen()}
           inert={!setupOpen()}
           style={{ display: !setupOpen() ? "none" : undefined }}
-          class="mt-2 flex max-h-[36dvh] flex-wrap items-center gap-3 overflow-y-auto border-t pt-3"
+          class={[
+            "mt-2 flex flex-wrap items-center gap-3 overflow-y-auto border-t pt-3",
+            // The provider key editor needs room; the model list yields it
+            // only while the keys are open (DITTO-2127).
+            keysOpen() ? "max-h-[70dvh]" : "max-h-[36dvh]",
+          ]}
         >
           <Show
-            when={(filters().catalogProvider || "openrouter") === "openrouter"}
+            when={
+              !teeOnly() &&
+              (filters().catalogProvider || "openrouter") === "openrouter"
+            }
           >
             <FusionModeControl
               disabled={!props.canWrite() || props.ownKeysOnly()}
@@ -591,7 +792,22 @@ const ManualModelPreferences: Component<{
               class="w-full min-w-0 shrink-0 sm:w-64"
             />
           </Show>
-          {/* Ditto Router endpoints are managed in the Developer console. */}
+          <TeeOnlyModeControl
+            compact
+            enabled={teeOnly()}
+            disabled={!props.canWrite()}
+            disabledReason={
+              props.readOnly()
+                ? t(msg("Read-only workspace"))
+                : !props.canWrite()
+                  ? t(msg("Checking model access…"))
+                  : undefined
+            }
+            onToggle={() => setTeeOnly(!teeOnly())}
+            class="w-full"
+          />
+          {/* Ditto Router endpoints are managed in the Developer console;
+              this is a plain link out, not a routing control (DITTO-2127). */}
           <Button
             as="a"
             variant="ghost"
@@ -600,9 +816,9 @@ const ManualModelPreferences: Component<{
             rel="noopener noreferrer"
             class="inline-flex h-11 min-h-11 gap-2 rounded-full"
           >
-            <V2Icon name="connections-settings" size={18} />
-            <T>Model routing</T>
-            <V2Icon name="forward" size={14} />
+            <BrandIcon name="connections-settings" size={18} />
+            <T>Router endpoints (developer console)</T>
+            <BrandIcon name="forward" size={14} />
           </Button>
           <div class="w-full">
             <ModelBillingSource
@@ -610,6 +826,7 @@ const ManualModelPreferences: Component<{
               provider={filters().catalogProvider || "openrouter"}
             />
           </div>
+          <ProviderKeysSection class="w-full" onOpenChange={setKeysOpen} />
           <label class="model-browser-mobile-view w-full text-sm">
             <span>
               <T>Model view</T>
@@ -636,7 +853,7 @@ const ManualModelPreferences: Component<{
       </section>
       <div class="model-browser-toolbar flex shrink-0 flex-col gap-2 border-b px-4 py-2 md:px-6 lg:flex-row lg:items-center">
         <div class="model-browser-search-controls flex min-w-0 items-center gap-2 lg:flex-1">
-          <V2DirectorySearch
+          <DirectorySearch
             value={filters().search || ""}
             onInput={(search) => setFilters({ ...filters(), search })}
             placeholder={t(msg("Search models"))}
@@ -651,14 +868,14 @@ const ManualModelPreferences: Component<{
             }}
             aria-label={t(msg("Filters: filter and sort models"))}
             aria-haspopup={!isDesktop() ? "dialog" : undefined}
-            aria-expanded={filtersOpen()}
+            aria-expanded={filtersOpen() ? "true" : "false"}
             aria-controls={filtersOpen() ? "model-filter-panel" : undefined}
             onClick={() => {
               setFiltersOpen(!filtersOpen())
               if (!isDesktop()) setSetupOpen(false)
             }}
           >
-            <SlidersHorizontal class="size-4" aria-hidden="true" />
+            <ListFilter class="size-4" aria-hidden="true" />
             <span class="model-browser-filter-label">
               <T>Filters</T>
             </span>
@@ -716,7 +933,7 @@ const ManualModelPreferences: Component<{
               </DropdownMenuTrigger>
               <DropdownMenuContent
                 aria-label={t(msg("Model catalog"))}
-                class="v2-portal-scope w-64 min-w-0 max-w-[calc(100vw-24px)] rounded-2xl p-1.5"
+                class="portal-scope w-64 min-w-0 max-w-[calc(100vw-24px)] rounded-2xl p-1.5"
                 gapSize={8}
               >
                 <DropdownMenuRadioGroup
@@ -784,7 +1001,7 @@ const ManualModelPreferences: Component<{
                 )}
                 title={t(msg("List view"))}
                 aria-label={t(msg("List view"))}
-                aria-pressed={viewMode() === "list"}
+                aria-pressed={viewMode() === "list" ? "true" : "false"}
                 onPointerDown={() => triggerHaptic(HapticPattern.Light)}
                 onClick={() => setViewMode("list")}
               >
@@ -802,7 +1019,7 @@ const ManualModelPreferences: Component<{
                     : t(msg("Card view"))
                 }
                 aria-label={t(msg("Card view"))}
-                aria-pressed={viewMode() === "grid"}
+                aria-pressed={viewMode() === "grid" ? "true" : "false"}
                 disabled={fusion.enabled()}
                 onPointerDown={() => triggerHaptic(HapticPattern.Light)}
                 onClick={() => setViewMode("grid")}
@@ -821,21 +1038,21 @@ const ManualModelPreferences: Component<{
         >
           <button
             type="button"
-            aria-pressed={collection() === "all"}
+            aria-pressed={collection() === "all" ? "true" : "false"}
             onClick={() => selectCollection("all")}
           >
             <T>All models</T>
           </button>
           <button
             type="button"
-            aria-pressed={collection() === "recommended"}
+            aria-pressed={collection() === "recommended" ? "true" : "false"}
             onClick={() => selectCollection("recommended")}
           >
             <T>Ditto picks</T>
           </button>
           <button
             type="button"
-            aria-pressed={collection() === "favorites"}
+            aria-pressed={collection() === "favorites" ? "true" : "false"}
             onClick={() => selectCollection("favorites")}
           >
             <T>Favorites</T>
@@ -1037,8 +1254,7 @@ const ManualModelPreferences: Component<{
               comparisonFull={comparison().length >= 3}
               onResetFilters={() => {
                 selectCollection("all")
-                resetFilters()
-                setFilters({ ...filters(), search: "" })
+                setFilters({ ...clearedFilters(), search: "" })
               }}
             />
           </Show>

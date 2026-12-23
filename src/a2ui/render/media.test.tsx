@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 import { cleanup, render, screen } from "@solidjs/testing-library"
+import { flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { createSurface } from "../runtime/surface"
 import type { A2UIComponent } from "../runtime/types"
@@ -229,6 +230,7 @@ describe("streaming", () => {
     })
     const { container } = render(() => <A2UISurface surface={surface} />)
     surface.finalize()
+    flush()
 
     // A reference that never arrived is a genuine bug and must be visible.
     expect(container.querySelector(".dt-render-error")).toBeTruthy()
@@ -256,11 +258,13 @@ describe("local functions", () => {
     surface.dispatch({
       functionCall: { call: "toggleData", args: { path: "/open" } },
     })
+    flush()
     expect(surface.getData("/open")).toBe(true)
 
     surface.dispatch({
       functionCall: { call: "setData", args: { path: "/open", value: false } },
     })
+    flush()
     expect(surface.getData("/open")).toBe(false)
 
     // The whole point: the agent is never consulted for local UI state.
@@ -294,6 +298,52 @@ describe("local functions", () => {
     surface.dispatch({
       functionCall: { call: "toggleData", args: { path: "/open" } },
     })
+    flush()
     expect(screen.getByText("hidden detail")).toBeTruthy()
   })
+})
+
+it("dispatches the current selection before the deferred render commits", () => {
+  const onEvent = vi.fn()
+  const surface = createSurface({ onEvent })
+  surface.apply({
+    version: "v0.9",
+    createSurface: { surfaceId: "s", catalogId: "c", sendDataModel: true },
+  })
+  surface.setData("/selected", "new")
+  surface.dispatch({
+    event: { name: "choose", context: { selected: { path: "/selected" } } },
+  })
+  expect(onEvent).toHaveBeenCalledWith({
+    surfaceId: "s",
+    name: "choose",
+    context: { selected: "new" },
+    dataModel: { selected: "new" },
+  })
+})
+
+it("stops the next-item countdown when its surface unmounts", () => {
+  vi.useFakeTimers()
+  try {
+    const { surface, unmount } = mount([
+      {
+        id: "root",
+        component: "WhatsNextItem",
+        title: "Next item",
+        countdownSeconds: 2,
+        openAction: { functionCall: { call: "open" } },
+      },
+    ])
+    const open = vi.fn()
+    surface.functions.open = open
+    flush()
+    vi.advanceTimersByTime(1000)
+    flush()
+    expect(screen.getByText("Opens in 1s")).toBeTruthy()
+    unmount()
+    vi.advanceTimersByTime(3000)
+    expect(open).not.toHaveBeenCalled()
+  } finally {
+    vi.useRealTimers()
+  }
 })

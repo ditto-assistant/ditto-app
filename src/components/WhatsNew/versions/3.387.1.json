@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Improve screen reader navigation",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Identify navigation links accurately",
+          "description": "Links that let you jump directly to the main content no longer announce themselves as the current page, making their purpose clearer to screen reader users."
+        }
+      ]
+    }
+  ]
+}

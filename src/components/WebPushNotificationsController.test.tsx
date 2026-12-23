@@ -1,5 +1,5 @@
 import { render, waitFor } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   nativeNotificationPermission,
@@ -59,6 +59,7 @@ beforeEach(async () => {
   mocks.deleteToken.mockResolvedValue(undefined)
   mocks.registerDevice.mockResolvedValue(undefined)
   setUID("qa")
+  flush()
   browserPermission = "granted"
   vi.stubGlobal("Notification", {
     get permission() {
@@ -109,6 +110,7 @@ describe("installed web app push", () => {
         appVersion: "9.9.9",
       })
     )
+    flush()
     expect(mocks.registerDevice).toHaveBeenCalledTimes(1)
   })
 
@@ -117,9 +119,12 @@ describe("installed web app push", () => {
     await refreshNativeNotificationPermission()
     mount()
     await Promise.resolve()
+    flush()
     expect(nativeNotificationPermission()).toBe("prompt")
+    flush()
     expect(mocks.getToken).not.toHaveBeenCalled()
 
+    flush()
     expect(await requestNativeNotificationPermission()).toBe("granted")
     await waitFor(() => expect(mocks.registerDevice).toHaveBeenCalledTimes(1))
   })
@@ -127,6 +132,7 @@ describe("installed web app push", () => {
   it("never registers a browser tab, but still routes taps in it", async () => {
     mocks.supported = false
     await refreshNativeNotificationPermission()
+    flush()
     expect(nativeNotificationPermission()).toBe("unavailable")
     const tap = { id: "n-3", title: "Ada", body: "Shared", data: { a: "b" } }
     window.history.replaceState(
@@ -136,55 +142,71 @@ describe("installed web app push", () => {
     )
     // The worker may open a browser tab with the tap in the URL.
     captureWebPushLaunchTap()
+    flush()
     expect(window.location.search).toBe("")
     mount()
     render(() => <WebPushLaunchTap />)
     await waitFor(() => expect(mocks.handleTap).toHaveBeenCalledWith(tap))
 
     const reply = await probe()
+    flush()
     expect(reply).toEqual({ installed: false })
     serviceWorker.dispatchEvent(
       new MessageEvent("message", {
         data: { type: WEB_PUSH_CLICK_MESSAGE, tap },
       })
     )
+    flush()
     expect(mocks.handleTap).toHaveBeenCalledTimes(2)
+    flush()
     expect(mocks.getToken).not.toHaveBeenCalled()
+    flush()
     expect(mocks.deleteToken).not.toHaveBeenCalled()
+    flush()
     expect(mocks.registerDevice).not.toHaveBeenCalled()
   })
 
   it("tells the worker it is the installed app when asked", async () => {
     mount()
+    flush()
     expect(await probe()).toEqual({ installed: true })
   })
 
   it("keeps the token when auth restores on launch", async () => {
     // Every launch starts signed out until Firebase Auth restores the user.
     setUID("")
+    flush()
     mount()
     await Promise.resolve()
     setUID("qa")
+    flush()
     await waitFor(() => expect(mocks.registerDevice).toHaveBeenCalledTimes(1))
+    flush()
     expect(mocks.deleteToken).not.toHaveBeenCalled()
   })
 
   it("drops the previous account's token before registering the next one", async () => {
     mount()
     await waitFor(() => expect(mocks.registerDevice).toHaveBeenCalledTimes(1))
+    flush()
     expect(mocks.deleteToken).not.toHaveBeenCalled()
 
     mocks.getToken.mockResolvedValue("second-token")
     setUID("other")
+    flush()
     await waitFor(() => expect(mocks.registerDevice).toHaveBeenCalledTimes(2))
+    flush()
     expect(mocks.deleteToken).toHaveBeenCalledTimes(1)
+    flush()
     expect(mocks.registerDevice).toHaveBeenLastCalledWith(
       "device-1",
       expect.objectContaining({ token: "second-token", platform: "web" })
     )
 
     setUID("")
+    flush()
     await waitFor(() => expect(mocks.deleteToken).toHaveBeenCalledTimes(2))
+    flush()
     expect(mocks.registerDevice).toHaveBeenCalledTimes(2)
   })
 
@@ -193,21 +215,26 @@ describe("installed web app push", () => {
     mocks.getToken.mockRejectedValueOnce(new Error("offline"))
     mount()
     await waitFor(() => expect(warn).toHaveBeenCalled())
+    flush()
     expect(mocks.registerDevice).not.toHaveBeenCalled()
 
     // Same account and an unchanged grant: only the recovery path can retry.
     window.dispatchEvent(new Event("online"))
+    flush()
     await waitFor(() => expect(mocks.registerDevice).toHaveBeenCalledTimes(1))
 
     // Registered now, so neither signal registers again.
     window.dispatchEvent(new Event("online"))
+    flush()
     Object.defineProperty(document, "visibilityState", {
       configurable: true,
       value: "visible",
     })
     document.dispatchEvent(new Event("visibilitychange"))
     await new Promise((resolve) => setTimeout(resolve, 0))
+    flush()
     expect(mocks.getToken).toHaveBeenCalledTimes(2)
+    flush()
     expect(mocks.registerDevice).toHaveBeenCalledTimes(1)
     warn.mockRestore()
   })
@@ -233,14 +260,19 @@ describe("installed web app push", () => {
     try {
       mount()
       await vi.advanceTimersByTimeAsync(0)
+      flush()
       expect(mocks.registerDevice).toHaveBeenCalledTimes(1)
       await vi.advanceTimersByTimeAsync(5_000)
+      flush()
       expect(mocks.registerDevice).toHaveBeenCalledTimes(2)
       await vi.advanceTimersByTimeAsync(30_000)
+      flush()
       expect(mocks.registerDevice).toHaveBeenCalledTimes(3)
       await vi.advanceTimersByTimeAsync(120_000)
+      flush()
       expect(mocks.registerDevice).toHaveBeenCalledTimes(4)
       await vi.advanceTimersByTimeAsync(60 * 60_000)
+      flush()
       expect(mocks.registerDevice).toHaveBeenCalledTimes(4)
     } finally {
       warn.mockRestore()
@@ -269,13 +301,18 @@ describe("installed web app push", () => {
     )
 
     setUID("")
+    flush()
     setUID("other")
+    flush()
     await new Promise((resolve) => setTimeout(resolve, 0))
+    flush()
     expect(mocks.deleteToken).toHaveBeenCalledTimes(1)
+    flush()
     expect(mocks.registerDevice).toHaveBeenCalledTimes(1)
 
     finishDeletion()
     await waitFor(() => expect(mocks.registerDevice).toHaveBeenCalledTimes(2))
+    flush()
     expect(mocks.registerDevice).toHaveBeenLastCalledWith(
       "device-1",
       expect.objectContaining({ token: "fresh-token", platform: "web" })
@@ -293,14 +330,20 @@ describe("installed web app push", () => {
     // Switch accounts while the first account's request is still on the wire.
     mocks.getToken.mockResolvedValue("fresh-token")
     setUID("")
+    flush()
     setUID("other")
+    flush()
     await new Promise((resolve) => setTimeout(resolve, 0))
+    flush()
     expect(mocks.deleteToken).not.toHaveBeenCalled()
+    flush()
     expect(mocks.registerDevice).toHaveBeenCalledTimes(1)
 
     finishRequest()
     await waitFor(() => expect(mocks.registerDevice).toHaveBeenCalledTimes(2))
+    flush()
     expect(mocks.deleteToken).toHaveBeenCalledTimes(1)
+    flush()
     expect(mocks.registerDevice).toHaveBeenLastCalledWith(
       "device-1",
       expect.objectContaining({ token: "fresh-token", platform: "web" })
@@ -323,7 +366,9 @@ describe("installed web app push", () => {
     serviceWorker.dispatchEvent(
       new MessageEvent("message", { data: { type: "other" } })
     )
+    flush()
     expect(mocks.handleTap).toHaveBeenCalledTimes(1)
+    flush()
     expect(mocks.handleTap).toHaveBeenCalledWith(tap)
   })
 
@@ -336,17 +381,20 @@ describe("installed web app push", () => {
     )
     // Startup takes the tap out of the URL before anything renders.
     captureWebPushLaunchTap()
+    flush()
     expect(window.location.search).toBe("?keep=1")
     // The controller sits outside the router, where routing would be undone
     // by the shell's startup path hydration; the launch tap waits for it.
     mount()
     await Promise.resolve()
+    flush()
     expect(mocks.handleTap).not.toHaveBeenCalled()
     render(() => <WebPushLaunchTap />)
     await waitFor(() => expect(mocks.handleTap).toHaveBeenCalledWith(tap))
     // Handed out once: a later mount of the signed-in shell does not replay it.
     render(() => <WebPushLaunchTap />)
     await Promise.resolve()
+    flush()
     expect(mocks.handleTap).toHaveBeenCalledTimes(1)
   })
 })

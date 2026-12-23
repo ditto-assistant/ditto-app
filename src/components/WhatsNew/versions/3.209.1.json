@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find and mention agents in chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Mention Ditto agents more easily",
+          "description": "Type @ to find Ditto agents, with names that include spaces supported in search. Press Escape to dismiss the suggestions when you’re done."
+        }
+      ]
+    }
+  ]
+}

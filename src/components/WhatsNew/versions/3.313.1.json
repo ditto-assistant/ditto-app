@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect Instagram on Desktop",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Complete Instagram sign-in in your browser",
+          "description": "Instagram sign-in in Ditto Desktop now recognizes your existing browser session and can open the sign-in page reliably, so you can finish connecting your account."
+        }
+      ]
+    }
+  ]
+}

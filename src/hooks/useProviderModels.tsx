@@ -7,7 +7,13 @@ import type { Accessor } from "solid-js"
 import type { OpenRouterModelQueryFilters } from "./useOpenRouterModels"
 
 export function useProviderModelsInfinite(
-  provider: "openai" | "anthropic" | "chutes" | "engy" | "google-ai",
+  provider:
+    | "openai"
+    | "anthropic"
+    | "chutes"
+    | "engy"
+    | "instant"
+    | "google-ai",
   pageSize = 50,
   includeLegacy: Accessor<boolean> = () => false,
   filters: Accessor<OpenRouterModelQueryFilters> = () => ({}),
@@ -28,6 +34,7 @@ export function useProviderModelsInfinite(
         filters().search?.trim() ?? "",
         filters().pricing ?? "",
         filters().zdrOnly === true,
+        filters().teeOnly === true,
         filters().minContextLength ?? "",
         filters().inputModality ?? "",
         filters().releaseSort ?? "release_desc",
@@ -51,6 +58,7 @@ export function useProviderModelsInfinite(
           query.set("pricing", activeFilters.pricing)
         }
         if (activeFilters.zdrOnly) query.set("zdr", "true")
+        if (activeFilters.teeOnly) query.set("tee", "true")
         if (activeFilters.minContextLength) {
           query.set("minContextLength", activeFilters.minContextLength)
         }
@@ -70,12 +78,11 @@ export function useProviderModelsInfinite(
       },
       initialPageParam: 1,
       getNextPageParam: (lastPage) => lastPage.nextPage || undefined,
-      placeholderData: (previousData) => previousData,
       enabled: !!userId && enabled(),
       staleTime: 5 * 60 * 1000,
       // Plans without manual models are served only what their own keys run,
       // so a list cached before a key changed elsewhere is stale while fresh.
-      // Ask again whenever a picker mounts; placeholderData keeps rows visible.
+      // Ask again whenever a picker mounts; Solid keeps stale rows visible.
       refetchOnMount: "always",
       retry: 2,
     }

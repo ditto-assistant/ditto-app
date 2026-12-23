@@ -23,6 +23,7 @@ export type ConnectorPlatform =
   | "discord"
   | "whatsapp"
   | "groupme"
+  | "googlemessages"
   | "unknown"
 
 export interface ConnectorSource {
@@ -50,6 +51,7 @@ const PLATFORMS: readonly ConnectorPlatform[] = [
   "discord",
   "whatsapp",
   "groupme",
+  "googlemessages",
 ]
 
 /**
@@ -104,11 +106,99 @@ const escapeMarkdownLabel = (text: string): string =>
     .replace(/[\\`*_{}[\]()<>#!|]/g, "\\$&")
     .replace(/\r?\n/g, " ")
 
-function platformEntity(entity: string, platform: string): string {
+function formatDiscordTimestampToken(
+  unixSeconds: number,
+  style?: string
+): string {
+  const date = new Date(unixSeconds * 1000)
+  if (!Number.isFinite(date.getTime())) return ""
+  try {
+    switch (style) {
+      case "t":
+        return new Intl.DateTimeFormat(undefined, {
+          hour: "numeric",
+          minute: "2-digit",
+        }).format(date)
+      case "T":
+        return new Intl.DateTimeFormat(undefined, {
+          hour: "numeric",
+          minute: "2-digit",
+          second: "2-digit",
+        }).format(date)
+      case "d":
+        return new Intl.DateTimeFormat(undefined, {
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+        }).format(date)
+      case "D":
+        return new Intl.DateTimeFormat(undefined, {
+          year: "numeric",
+          month: "long",
+          day: "numeric",
+        }).format(date)
+      case "F":
+        return new Intl.DateTimeFormat(undefined, {
+          weekday: "long",
+          year: "numeric",
+          month: "long",
+          day: "numeric",
+          hour: "numeric",
+          minute: "2-digit",
+        }).format(date)
+      case "R": {
+        const diffSec = Math.round((date.getTime() - Date.now()) / 1000)
+        const abs = Math.abs(diffSec)
+        if (typeof Intl.RelativeTimeFormat === "function") {
+          const rtf = new Intl.RelativeTimeFormat(undefined, {
+            numeric: "auto",
+          })
+          if (abs < 60) return rtf.format(diffSec, "second")
+          if (abs < 3600) return rtf.format(Math.round(diffSec / 60), "minute")
+          if (abs < 86400) return rtf.format(Math.round(diffSec / 3600), "hour")
+          if (abs < 2592000)
+            return rtf.format(Math.round(diffSec / 86400), "day")
+          if (abs < 31536000)
+            return rtf.format(Math.round(diffSec / 2592000), "month")
+          return rtf.format(Math.round(diffSec / 31536000), "year")
+        }
+        return new Intl.DateTimeFormat(undefined, {
+          year: "numeric",
+          month: "short",
+          day: "numeric",
+          hour: "numeric",
+          minute: "2-digit",
+        }).format(date)
+      }
+      case "f":
+      default:
+        return new Intl.DateTimeFormat(undefined, {
+          year: "numeric",
+          month: "long",
+          day: "numeric",
+          hour: "numeric",
+          minute: "2-digit",
+        }).format(date)
+    }
+  } catch {
+    return date.toISOString()
+  }
+}
+
+function platformEntity(
+  entity: string,
+  platform: string,
+  mentionNames?: Readonly<Record<string, string>>
+): string {
   if (platform === "slack") {
     const mention = entity.match(/^<([@#])([A-Z][A-Z0-9]*)(?:\|([^>]*))?>$/)
     if (mention) {
-      return `${mention[1]}${escapeMarkdownLabel(decodeSlackText(mention[3] || mention[2]))}`
+      const resolved =
+        mention[1] === "@" ? mentionNames?.[mention[2]] : undefined
+      const label = mention[3]
+        ? decodeSlackText(mention[3])
+        : resolved?.trim() || mention[2]
+      return `${mention[1]}${escapeMarkdownLabel(label)}`
     }
     const broadcast = entity.match(/^<!(here|channel|everyone)>$/)
     if (broadcast) return `@${broadcast[1]}`
@@ -147,13 +237,21 @@ function platformEntity(entity: string, platform: string): string {
   }
   if (platform === "discord") {
     const user = entity.match(/^<@!?(\d+)>$/)
-    if (user) return `@${user[1]}`
+    if (user) {
+      const resolved = mentionNames?.[user[1]]?.trim()
+      return `@${escapeMarkdownLabel(resolved || user[1])}`
+    }
     const role = entity.match(/^<@&(\d+)>$/)
     if (role) return `@role:${role[1]}`
     const channel = entity.match(/^<#(\d+)>$/)
     if (channel) return `#${channel[1]}`
     const emoji = entity.match(/^<a?:([A-Za-z0-9_]+):\d+>$/)
     if (emoji) return escapeMarkdownLabel(`:${emoji[1]}:`)
+    const ts = entity.match(/^<t:(-?\d{1,12})(?::([tTdDfFR]))?>$/)
+    if (ts) {
+      const formatted = formatDiscordTimestampToken(Number(ts[1]), ts[2])
+      if (formatted) return escapeMarkdownLabel(formatted)
+    }
   }
   return entity
 }
@@ -168,7 +266,7 @@ const connectorMarkdown = new Marked({
       start: (source) => source.indexOf("<"),
       tokenizer(source) {
         const match = source.match(
-          /^<(?:[@#!]|a?:|https?:\/\/|mailto:)[^<>\n]*>/i
+          /^<(?:t:-?\d{1,12}(?::[tTdDfFR])?|(?:[@#!]|a?:|https?:\/\/|mailto:)[^<>\n]*)>/i
         )
         if (match) return { type: "connectorEntity", raw: match[0] }
       },
@@ -176,10 +274,14 @@ const connectorMarkdown = new Marked({
   ],
 })
 
-function normalizeInlineMarkup(text: string, platform: string): string {
+function normalizeInlineMarkup(
+  text: string,
+  platform: string,
+  mentionNames?: Readonly<Record<string, string>>
+): string {
   const normalizeToken = (token: Token): string => {
     if (token.type === "connectorEntity")
-      return platformEntity(token.raw, platform)
+      return platformEntity(token.raw, platform, mentionNames)
     // Preserve the original delimiters while visiting formatted text. Links,
     // images, HTML, escapes and code spans remain opaque to this formatter.
     if (
@@ -194,7 +296,8 @@ function normalizeInlineMarkup(text: string, platform: string): string {
           : 1
       const content = normalizeInlineMarkup(
         token.raw.slice(width, -width),
-        platform
+        platform,
+        mentionNames
       )
       // Slack mrkdwn uses one asterisk for bold and one tilde for strike.
       if (platform === "slack" && token.type === "em" && token.raw[0] === "*") {
@@ -241,14 +344,15 @@ function nextCodeFence(
  */
 export function normalizePlatformMarkup(
   text: string,
-  platform: string
+  platform: string,
+  mentionNames?: Readonly<Record<string, string>>
 ): string {
   if (platform !== "slack" && platform !== "discord") return text
   let result = ""
   let prose = ""
   let fence: CodeFence | undefined
   const flush = () => {
-    result += normalizeInlineMarkup(prose, platform)
+    result += normalizeInlineMarkup(prose, platform, mentionNames)
     prose = ""
   }
   for (const line of text.match(/[^\n]*\n|[^\n]+$/g) ?? []) {

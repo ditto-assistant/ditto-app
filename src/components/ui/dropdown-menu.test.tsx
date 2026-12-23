@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -32,6 +33,7 @@ describe("DropdownMenu within an open modal", () => {
   afterEach(() => {
     cleanup()
     vi.runOnlyPendingTimers()
+    flush()
     vi.useRealTimers()
     document.body.innerHTML = ""
   })
@@ -58,9 +60,13 @@ describe("DropdownMenu within an open modal", () => {
     // Open the menu the way a user taps the toolbar's "more actions" button.
     const trigger = screen.getByText("Open menu")
     fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" })
+    flush()
     fireEvent.pointerUp(trigger, { button: 0, pointerType: "mouse" })
+    flush()
     fireEvent.click(trigger)
+    flush()
     vi.runAllTimers()
+    flush()
 
     const item = screen.getByText("Unpublish")
     const overlayRoot = getInteractiveOverlayRoot()
@@ -99,15 +105,22 @@ describe("DropdownMenu within an open modal", () => {
       ))
       const trigger = screen.getByRole("button", { name: "Old menu" })
       fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" })
+      flush()
       fireEvent.pointerUp(trigger, { button: 0, pointerType: "mouse" })
+      flush()
       fireEvent.click(trigger)
+      flush()
       vi.runAllTimers()
+      flush()
       fireEvent.keyDown(screen.getByText("Old item"), { key: "Escape" })
+      flush()
       const next = screen.getByRole("button", {
         name: destination === "content" ? "Next item" : "Next trigger",
       })
       next.focus()
+      flush()
       vi.runAllTimers()
+      flush()
       expect(next).toHaveFocus()
     }
   )

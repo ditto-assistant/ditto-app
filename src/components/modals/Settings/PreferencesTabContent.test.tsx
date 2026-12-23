@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -23,6 +24,10 @@ const mocks = vi.hoisted(() => ({
   promptAutocompleteReady: true,
   promptAutocompletePending: false,
   setPromptAutocomplete: vi.fn(),
+  setInline: vi.fn(),
+  remoteControlMode: "queue" as "queue" | "steer",
+  remoteControlReady: true,
+  setRemoteControlMode: vi.fn(),
   requestSettings: vi.fn(),
   setSettingsSurfaceTab: vi.fn(),
   onTabChange: vi.fn(),
@@ -61,10 +66,25 @@ vi.mock("@/components/appearance-provider", async () => {
             ? { ...current.agentChat, ...patch.agentChat }
             : current.agentChat,
         }))
+        flush()
+      },
+      setCustomPaletteColor: (key: string, value: string) => {
+        mocks.setAppearance({
+          customPalette: {
+            ...(appearance().customPalette ?? {}),
+            [key]: value,
+          },
+        })
+        setAppearanceSignal((current) => ({
+          ...current,
+          customPalette: { ...(current.customPalette ?? {}), [key]: value },
+        }))
+        flush()
       },
       resetAppearance: () => {
         mocks.resetAppearance()
         setAppearanceSignal(DEFAULT_APPEARANCE)
+        flush()
       },
     }),
   }
@@ -96,11 +116,24 @@ vi.mock("@/hooks/useFeatures", () => ({
 }))
 
 vi.mock("@/hooks/usePromptAutocompletePreference", () => ({
+  useInlineCompletion: () => ({
+    enabled: () => true,
+    setEnabled: mocks.setInline,
+  }),
   usePromptAutocompletePreference: () => ({
     enabled: () => mocks.promptAutocompleteEnabled,
     ready: () => mocks.promptAutocompleteReady,
     isPending: () => mocks.promptAutocompletePending,
     setEnabled: mocks.setPromptAutocomplete,
+  }),
+}))
+
+vi.mock("@/hooks/useRemoteControlDeliveryPreference", () => ({
+  useRemoteControlDeliveryPreference: () => ({
+    mode: () => mocks.remoteControlMode,
+    ready: () => mocks.remoteControlReady,
+    isPending: () => false,
+    setMode: mocks.setRemoteControlMode,
   }),
 }))
 
@@ -126,6 +159,7 @@ vi.mock("@/i18n", async () => {
 describe("PreferencesTabContent", () => {
   beforeEach(() => {
     setInterfaceMotionEnabled(true)
+    flush()
     mocks.locale = "en"
     mocks.reducedMotion = false
     mocks.enterKeyPending = false
@@ -135,6 +169,10 @@ describe("PreferencesTabContent", () => {
     mocks.promptAutocompletePending = false
     mocks.setPromptAutocomplete.mockReset()
     mocks.setPromptAutocomplete.mockResolvedValue(undefined)
+    mocks.remoteControlMode = "queue"
+    mocks.remoteControlReady = true
+    mocks.setRemoteControlMode.mockReset()
+    mocks.setRemoteControlMode.mockResolvedValue(undefined)
     mocks.requestSettings.mockClear()
     mocks.setSettingsSurfaceTab.mockClear()
     mocks.onTabChange.mockClear()
@@ -153,7 +191,7 @@ describe("PreferencesTabContent", () => {
   it("hides prompt autocomplete before rollout access is granted", () => {
     render(() => <PreferencesTabContent onTabChange={mocks.onTabChange} />)
     expect(
-      screen.queryByRole("switch", { name: "Prompt autocomplete" })
+      screen.queryByRole("switch", { name: "Suggest my next message" })
     ).toBeNull()
   })
 
@@ -161,9 +199,22 @@ describe("PreferencesTabContent", () => {
     mocks.promptAutocompleteAvailable = true
     render(() => <PreferencesTabContent onTabChange={mocks.onTabChange} />)
 
-    const toggle = screen.getByRole("switch", { name: "Prompt autocomplete" })
+    const toggle = screen.getByRole("switch", {
+      name: "Suggest my next message",
+    })
     expect(toggle).toHaveAttribute("aria-checked", "true")
-    expect(screen.getByText(/Suggestions use credits/)).toBeInTheDocument()
+    expect(
+      screen.getByText(/Suggestions use credits. Saved to your account/)
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/Suggestions use credits. Saved on this device/)
+    ).toBeInTheDocument()
+    const inline = screen.getByRole("switch", {
+      name: "Finish my sentence",
+    })
+    expect(inline).toHaveAttribute("aria-checked", "true")
+    fireEvent.click(inline)
+    expect(mocks.setInline).toHaveBeenCalledWith(false)
     fireEvent.click(toggle)
     await waitFor(() =>
       expect(mocks.setPromptAutocomplete).toHaveBeenCalledExactlyOnceWith(false)
@@ -175,7 +226,7 @@ describe("PreferencesTabContent", () => {
     mocks.promptAutocompleteReady = false
     render(() => <PreferencesTabContent onTabChange={mocks.onTabChange} />)
     expect(
-      screen.getByRole("switch", { name: "Prompt autocomplete" })
+      screen.getByRole("switch", { name: "Suggest my next message" })
     ).toBeDisabled()
   })
 
@@ -218,6 +269,29 @@ describe("PreferencesTabContent", () => {
     expect(mocks.setAppearance).toHaveBeenLastCalledWith({
       customPalette: { "--accent": "#123456" },
     })
+  })
+
+  it("edits one palette colour at a time and shows defaults for invalid values", async () => {
+    mocks.setAppearanceState?.({
+      theme: "custom",
+      customPalette: { "--background": "not-a-color", "--border": "#607080" },
+    })
+    render(() => <PreferencesTabContent onTabChange={mocks.onTabChange} />)
+    await fireEvent.click(screen.getByText("More themes").closest("summary")!)
+
+    expect(screen.getByLabelText("Background")).toHaveValue("#f7f7f8")
+    expect(screen.getByLabelText("Border")).toHaveValue("#607080")
+
+    await fireEvent.input(screen.getByLabelText("Muted"), {
+      target: { value: "#445566" },
+    })
+    await fireEvent.input(screen.getByLabelText("Accent"), {
+      target: { value: "#667788" },
+    })
+    expect(screen.getByLabelText("Muted")).toHaveValue("#445566")
+    expect(screen.getByLabelText("Accent")).toHaveValue("#667788")
+    expect(screen.getByLabelText("Border")).toHaveValue("#607080")
+    expect(screen.getByLabelText("Text")).toHaveValue("#2a2a2c")
   })
 
   it("moves and selects theme radios with arrows, Home, and End", async () => {
@@ -282,7 +356,7 @@ describe("PreferencesTabContent", () => {
       <PreferencesTabContent onTabChange={mocks.onTabChange} />
     ))
 
-    const preview = container.querySelector(".v2-personalization-preview-stage")
+    const preview = container.querySelector(".personalization-preview-stage")
     const disclosure = preview?.closest("details")
     expect(preview).toBeInTheDocument()
     expect(preview).not.toBeVisible()
@@ -291,7 +365,7 @@ describe("PreferencesTabContent", () => {
     disclosure!.open = true
     expect(preview).toBeVisible()
     disclosure!.open = false
-    expect(container.querySelector(".v2-personalization-preview-stage")).toBe(
+    expect(container.querySelector(".personalization-preview-stage")).toBe(
       preview
     )
     expect(
@@ -317,10 +391,42 @@ describe("PreferencesTabContent", () => {
       enter.getByRole("radio", { name: "Enter starts a line" })
     )
     expect(mocks.setEnterKeyBehavior).toHaveBeenCalledWith("newline")
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Enter key behavior changed on this device"
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Enter key behavior changed on this device"
+      )
     )
     expect(screen.getByRole("status")).not.toHaveTextContent(/saved|updated/i)
+  })
+
+  it("saves the Remote Control default to the account, normal send first", async () => {
+    render(() => <PreferencesTabContent onTabChange={mocks.onTabChange} />)
+    const group = within(
+      screen.getByRole("radiogroup", { name: "Remote Control default" })
+    )
+    expect(group.getByRole("radio", { name: "Send normally" })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    )
+    await fireEvent.click(group.getByRole("radio", { name: "Send now" }))
+    expect(mocks.setRemoteControlMode).toHaveBeenCalledExactlyOnceWith("steer")
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Remote Control default updated"
+      )
+    )
+  })
+
+  it("shows no Remote Control default until the account preference loads", () => {
+    mocks.remoteControlReady = false
+    render(() => <PreferencesTabContent onTabChange={mocks.onTabChange} />)
+    const group = within(
+      screen.getByRole("radiogroup", { name: "Remote Control default" })
+    )
+    for (const radio of group.getAllByRole("radio")) {
+      expect(radio).toHaveAttribute("aria-checked", "false")
+      expect(radio).toBeDisabled()
+    }
   })
 
   it("keeps density, radius, font size, and text spacing persisted", async () => {
@@ -390,7 +496,7 @@ describe("PreferencesTabContent", () => {
       <>
         <button
           type="button"
-          class="v2-personalization-advanced-theme"
+          class="personalization-advanced-theme"
           data-value="high-contrast"
         >
           Decoy outside advanced appearance
@@ -417,14 +523,23 @@ describe("PreferencesTabContent", () => {
   it("confirms before resetting and announces the completed reset", async () => {
     render(() => <PreferencesTabContent onTabChange={mocks.onTabChange} />)
 
+    // The click handler has no reactive owner; content built there with <T>
+    // throws NoOwnerError in production Solid and only warns in dev.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     await fireEvent.click(
       screen.getByRole("button", { name: "Reset appearance and layout" })
     )
+    const ownerless = warn.mock.calls.filter((args) =>
+      args.some((arg) => String(arg).includes("NO_OWNER"))
+    )
+    warn.mockRestore()
+    expect(ownerless).toEqual([])
     expect(mocks.resetAppearance).not.toHaveBeenCalled()
     expect(mocks.showConfirmationDialog).toHaveBeenCalledTimes(1)
 
     const config = mocks.showConfirmationDialog.mock.calls[0][0]
     expect(config.title).toBe("Reset appearance and layout?")
+    expect(config.content).toBeTypeOf("function")
     config.onConfirm()
 
     expect(mocks.resetAppearance).toHaveBeenCalledTimes(1)

@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -20,6 +21,12 @@ const mocks = vi.hoisted(() => {
     actor: { uid: "user-1" },
     userQueryState,
     userQuery: {
+      get isSuccess() {
+        return !userQueryState.isPending && !userQueryState.isError
+      },
+      get isRefetchError() {
+        return userQueryState.isError && !!userQueryState.data
+      },
       get data() {
         if (userQueryState.throwOnDataRead) {
           throw new Error("pending data read")
@@ -158,16 +165,21 @@ describe("useModelPreferences", () => {
           .preferredModels.mainModel
       ).toBe("updated-model")
     )
+    flush()
     expect(queryClient.getQueryData(["user", "incoming"])).toEqual(incoming)
   })
   it("uses defaults before the first user profile payload arrives", () => {
     const preferences = renderPreferences()
 
+    flush()
     expect(preferences().preferences.mainModel).toBe(
       DEFAULT_PREFERENCES.mainModel
     )
-    expect(preferences().preferences.mainModel).toBe("ditto/auto")
+    flush()
+    expect(preferences().preferences.mainModel).toBe("ditto/auto-balanced")
+    flush()
     expect(preferences().preferences.reasoningEffort).toBe("")
+    flush()
     expect(preferences().isLoading).toBe(true)
   })
 
@@ -176,20 +188,54 @@ describe("useModelPreferences", () => {
 
     const preferences = renderPreferences()
 
+    flush()
     expect(preferences().preferences).toEqual(DEFAULT_PREFERENCES)
+    flush()
     expect(preferences().preferences).not.toBe(DEFAULT_PREFERENCES)
-    expect(preferences().preferences.mainModel).toBe("ditto/auto")
+    flush()
+    expect(preferences().preferences.mainModel).toBe("ditto/auto-balanced")
+    flush()
     expect(preferences().preferences.reasoningEffort).toBe("")
     preferences().preferences.mainModel = "mutated-local-copy"
-    expect(DEFAULT_PREFERENCES.mainModel).toBe("ditto/auto")
-    expect(renderPreferences()().preferences.mainModel).toBe("ditto/auto")
+    flush()
+    expect(DEFAULT_PREFERENCES.mainModel).toBe("ditto/auto-balanced")
+    flush()
+    expect(renderPreferences()().preferences.mainModel).toBe(
+      "ditto/auto-balanced"
+    )
   })
 
-  it("uses Auto while the profile is pending under restricted model access", () => {
+  it("uses Auto Balanced while the profile is pending under restricted model access", () => {
     mocks.userQueryState.throwOnDataRead = true
     const preferences = renderPreferences(() => true)
-    expect(preferences().preferences.mainModel).toBe("ditto/auto")
+    flush()
+    expect(preferences().preferences.mainModel).toBe("ditto/auto-balanced")
+    flush()
     expect(preferences().preferences.reasoningEffort).toBe("")
+    flush()
+    expect(mocks.updateUserPreferences).not.toHaveBeenCalled()
+  })
+
+  it("defaults to Auto Balanced when a loaded profile has no saved main model", () => {
+    mocks.userQueryState.data = makeUser("   ")
+    mocks.userQueryState.isLoading = false
+    mocks.userQueryState.isPending = false
+
+    const preferences = renderPreferences()
+    flush()
+    expect(preferences().preferences.mainModel).toBe("ditto/auto-balanced")
+    expect(autoLevelOf(preferences().preferences.mainModel)).toBe("balanced")
+  })
+
+  it("preserves an explicit Auto Quick choice without overwriting it with the default", () => {
+    mocks.userQueryState.data = makeUser("ditto/auto")
+    mocks.userQueryState.isLoading = false
+    mocks.userQueryState.isPending = false
+
+    const preferences = renderPreferences()
+    flush()
+    expect(preferences().preferences.mainModel).toBe("ditto/auto")
+    expect(autoLevelOf(preferences().preferences.mainModel)).toBe("quick")
     expect(mocks.updateUserPreferences).not.toHaveBeenCalled()
   })
 
@@ -200,18 +246,23 @@ describe("useModelPreferences", () => {
 
     const preferences = renderPreferences()
 
+    flush()
     expect(preferences().preferences.mainModel).toBe(
       "openrouter/deepseek/deepseek-v3.2"
     )
+    flush()
     expect(preferences().preferences.reasoningEffort).toBe("medium")
+    flush()
     expect(preferences().isLoading).toBe(false)
   })
   it("uses the picker default while an Auto-only profile is still pending", () => {
     mocks.userQueryState.throwOnDataRead = true
     const preferences = renderPreferences(() => true)
+    flush()
     expect(preferences().preferences.mainModel).toBe(
       autoModelId(DEFAULT_AUTO_LEVEL)
     )
+    flush()
     expect(preferences().preferences.reasoningEffort).toBe("")
   })
   it("projects stored manual preferences to Auto only for the scoped flexible license", () => {
@@ -219,22 +270,28 @@ describe("useModelPreferences", () => {
     mocks.userQueryState.isLoading = false
     mocks.userQueryState.isPending = false
     const preferences = renderPreferences(() => true)
+    flush()
     expect(preferences().preferences.mainModel).toBe(
       autoModelId(DEFAULT_AUTO_LEVEL)
     )
+    flush()
     expect(autoLevelOf(preferences().preferences.mainModel)).toBe(
       DEFAULT_AUTO_LEVEL
     )
+    flush()
     expect(preferences().preferences.reasoningEffort).toBe("")
+    flush()
     expect(
       mocks.userQueryState.data.preferences.preferredModels.mainModel
     ).toBe("openrouter/deepseek/deepseek-v3.2")
+    flush()
     expect(mocks.updateUserPreferences).not.toHaveBeenCalled()
   })
   it("retains an explicit Auto level under an Auto-only license", () => {
     mocks.userQueryState.data = makeUser("ditto/auto-thorough")
     mocks.userQueryState.isLoading = false
     mocks.userQueryState.isPending = false
+    flush()
     expect(renderPreferences(() => true)().preferences.mainModel).toBe(
       "ditto/auto-thorough"
     )

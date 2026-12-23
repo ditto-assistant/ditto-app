@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { cleanup, render } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -120,6 +121,7 @@ describe("useMoveConversation", () => {
 
     await api.move("weather-1", "what is the weather tomorrow")
 
+    flush()
     expect(mocks.move).toHaveBeenCalledExactlyOnceWith(
       "main",
       "thread-trip",
@@ -127,14 +129,19 @@ describe("useMoveConversation", () => {
       ""
     )
     // The old chat keeps what came before; the new one holds the conversation.
+    flush()
     expect(idsAt(sourceKey)).toEqual(["trip-1"])
+    flush()
     expect(idsAt(["conversations", "user-1", "", "thread-new"])).toEqual([
       "weather-2",
       "weather-1",
     ])
+    flush()
     expect(mocks.registerThreadMetadata).toHaveBeenCalledWith(newThread)
+    flush()
     expect(mocks.openThread).toHaveBeenCalledExactlyOnceWith("thread-new")
     // Named from the conversation's first message, like any new chat.
+    flush()
     expect(mocks.markPending).toHaveBeenCalledWith(
       "thread-new",
       "what is the weather tomorrow"
@@ -145,6 +152,7 @@ describe("useMoveConversation", () => {
         "Weather check"
       )
     )
+    flush()
     expect(api.movingPairId()).toBeNull()
   })
 
@@ -154,14 +162,17 @@ describe("useMoveConversation", () => {
 
     await api.move("weather-1", "", { sourceThreadId: "thread-trip" })
 
+    flush()
     expect(mocks.move).toHaveBeenCalledExactlyOnceWith(
       "main",
       "thread-trip",
       "weather-1",
       ""
     )
+    flush()
     expect(idsAt(sourceKey)).toEqual(["trip-1"])
     // The reader is not in that chat, so nothing is opened for them.
+    flush()
     expect(mocks.openThread).not.toHaveBeenCalled()
   })
 
@@ -171,6 +182,7 @@ describe("useMoveConversation", () => {
 
     await api.move("weather-1", "")
 
+    flush()
     expect(mocks.move).toHaveBeenCalledExactlyOnceWith(
       "main",
       "main",
@@ -178,7 +190,9 @@ describe("useMoveConversation", () => {
       ""
     )
     // No first message to name it from: the title is left to the backend.
+    flush()
     expect(mocks.markPending).not.toHaveBeenCalled()
+    flush()
     expect(mocks.openThread).toHaveBeenCalledWith("thread-new")
   })
 
@@ -190,6 +204,7 @@ describe("useMoveConversation", () => {
 
       await api.move("weather-1", "")
 
+      flush()
       expect(mocks.move).toHaveBeenCalledExactlyOnceWith(
         "thread-trip",
         "thread-trip",
@@ -208,14 +223,19 @@ describe("useMoveConversation", () => {
 
     await api.move("weather-1", "what is the weather tomorrow")
 
+    flush()
     expect(idsAt(sourceKey)).toEqual(["weather-2", "weather-1", "trip-1"])
+    flush()
     expect(mocks.openThread).not.toHaveBeenCalled()
+    flush()
     expect(mocks.registerThreadMetadata).not.toHaveBeenCalled()
+    flush()
     expect(mocks.notifyError).toHaveBeenCalledExactlyOnceWith(
       refusal,
       expect.any(Function),
       expect.objectContaining({ operation: "Couldn't move the conversation" })
     )
+    flush()
     expect(api.movingPairId()).toBeNull()
   })
 
@@ -229,13 +249,16 @@ describe("useMoveConversation", () => {
     const api = mount()
 
     const pending = api.move("weather-1", "what is the weather tomorrow")
+    flush()
     expect(api.movingPairId()).toBe("weather-1")
     mocks.activeThreadId = "thread-elsewhere"
     finish({ ok: { thread: newThread, movedPairs: 2 } })
     await pending
 
+    flush()
     expect(mocks.openThread).not.toHaveBeenCalled()
     // The move itself still happened and the caches reflect it.
+    flush()
     expect(idsAt(sourceKey)).toEqual(["trip-1"])
   })
 
@@ -253,6 +276,7 @@ describe("useMoveConversation", () => {
     finish({ ok: { thread: newThread, movedPairs: 2 } })
     await first
 
+    flush()
     expect(mocks.move).toHaveBeenCalledOnce()
   })
 })
@@ -276,8 +300,11 @@ describe("useMoveConversation: moving as the reply finishes", () => {
     await vi.runAllTimersAsync()
     await pending
 
+    flush()
     expect(mocks.move).toHaveBeenCalledTimes(3)
+    flush()
     expect(mocks.notifyError).not.toHaveBeenCalled()
+    flush()
     expect(mocks.openThread).toHaveBeenCalledExactlyOnceWith("thread-new")
   })
 
@@ -289,9 +316,13 @@ describe("useMoveConversation: moving as the reply finishes", () => {
     await vi.runAllTimersAsync()
     await pending
 
+    flush()
     expect(mocks.move).toHaveBeenCalledTimes(5)
+    flush()
     expect(mocks.notifyError).toHaveBeenCalledOnce()
+    flush()
     expect(mocks.openThread).not.toHaveBeenCalled()
+    flush()
     expect(api.movingPairId()).toBeNull()
   })
 
@@ -301,7 +332,9 @@ describe("useMoveConversation: moving as the reply finishes", () => {
 
     await api.move("weather-1", "")
 
+    flush()
     expect(mocks.move).toHaveBeenCalledOnce()
+    flush()
     expect(mocks.notifyError).toHaveBeenCalledOnce()
   })
 })
@@ -346,25 +379,31 @@ describe("useMoveConversation: moving back", () => {
 
     await api.moveBack()
 
+    flush()
     expect(mocks.moveBack).toHaveBeenCalledExactlyOnceWith(
       "main",
       "thread-weather",
       ""
     )
     // Back between the messages it was said between.
+    flush()
     expect(idsAt(sourceKey)).toEqual([
       "trip-2",
       "weather-2",
       "weather-1",
       "trip-1",
     ])
+    flush()
     expect(mocks.openThread).toHaveBeenCalledExactlyOnceWith("thread-trip")
+    flush()
     expect(mocks.forgetThread).toHaveBeenCalledExactlyOnceWith("thread-weather")
     // The origin is opened before the emptied chat goes, so the reader never
     // falls through to Main on the way.
+    flush()
     expect(mocks.openThread.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.forgetThread.mock.invocationCallOrder[0]!
     )
+    flush()
     expect(api.movingBack()).toBe(false)
   })
 
@@ -376,8 +415,11 @@ describe("useMoveConversation: moving back", () => {
 
     await api.moveBack()
 
+    flush()
     expect(mocks.openMainAgent).toHaveBeenCalledOnce()
+    flush()
     expect(mocks.openThread).not.toHaveBeenCalled()
+    flush()
     expect(mocks.forgetThread).toHaveBeenCalledWith("thread-weather")
   })
 
@@ -388,10 +430,15 @@ describe("useMoveConversation: moving back", () => {
 
     await api.moveBack()
 
+    flush()
     expect(idsAt(sourceKey)).toEqual(["trip-2", "trip-1"])
+    flush()
     expect(idsAt(movedKey)).toEqual(["weather-2", "weather-1"])
+    flush()
     expect(mocks.openThread).not.toHaveBeenCalled()
+    flush()
     expect(mocks.forgetThread).not.toHaveBeenCalled()
+    flush()
     expect(mocks.notifyError).toHaveBeenCalledExactlyOnceWith(
       refusal,
       expect.any(Function),
@@ -399,6 +446,7 @@ describe("useMoveConversation: moving back", () => {
         operation: "Couldn't move the conversation back",
       })
     )
+    flush()
     expect(api.movingBack()).toBe(false)
   })
 
@@ -412,6 +460,7 @@ describe("useMoveConversation: moving back", () => {
     const api = mount()
 
     const pending = api.moveBack()
+    flush()
     expect(api.movingBack()).toBe(true)
     // A second request, and a move out, are both ignored meanwhile.
     await api.moveBack()
@@ -420,10 +469,14 @@ describe("useMoveConversation: moving back", () => {
     finish({ ok: { originThreadID: "thread-trip", movedPairs: 2 } })
     await pending
 
+    flush()
     expect(mocks.moveBack).toHaveBeenCalledOnce()
+    flush()
     expect(mocks.move).not.toHaveBeenCalled()
+    flush()
     expect(mocks.openThread).not.toHaveBeenCalled()
     // The move back itself still happened.
+    flush()
     expect(mocks.forgetThread).toHaveBeenCalledWith("thread-weather")
   })
 
@@ -433,6 +486,7 @@ describe("useMoveConversation: moving back", () => {
 
     await api.moveBack()
 
+    flush()
     expect(mocks.moveBack).not.toHaveBeenCalled()
   })
 })

@@ -17,9 +17,14 @@ import {
   setFeedbackAttachmentIncluded,
   submitFeedbackDraft,
 } from "@/api/feedbackReports"
+import { setChatCardStatus } from "@/api/recipes"
 import { track } from "@/lib/analytics"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
+import { getErrorStatus, isTerminalPollError } from "@/types/errors"
+
+const isFeedbackReportNotFound = (error: unknown): boolean =>
+  getErrorStatus(error) === 404
 
 /** unwrap throws the Result error so mutations surface it via onError. */
 function unwrap<T>(r: { ok?: T; err?: Error }): T {
@@ -43,6 +48,10 @@ const messagesKey = (uid: string | undefined, id: string) => [
   uid ?? "",
 ]
 const summaryKey = (uid: string | undefined) => ["feedback-summary", uid ?? ""]
+
+// Only mounted feedback views observe these queries. Pause polling in a hidden
+// browser tab; draft details stay stable while the user edits them.
+const FEEDBACK_REFRESH_MS = 60_000
 
 function useInvalidateFeedback() {
   const queryClient = useQueryClient()
@@ -78,7 +87,7 @@ export function useCreateFeedbackReport() {
       unwrap(await createFeedbackReport(user()!.uid, spec)),
     onSuccess: (report, spec) => {
       invalidate(report, spec.sourceToolCallId)
-      track("feedback_report", { action: "send", context: report.id })
+      track("feedback_report", { action: "send" })
       toast.success(t(msg("Feedback sent to the Ditto team")))
     },
     onError: (e) => toast.error(e.message || t(msg("Failed to send feedback"))),
@@ -113,20 +122,37 @@ export function useFeedbackReportByToolCall(
   })
 }
 
-/** One report (draft or submitted) with attachments and engineering state. */
+/** One report (draft or submitted) with attachments and engineering state, or null when 404. */
 export function useFeedbackReport(
   id: () => string | undefined,
   enabled?: () => boolean
 ) {
   const { user } = useAuth()
-  return useQuery<FeedbackReport>(() => {
+  return useQuery<FeedbackReport | null>(() => {
     const uid = user()?.uid
     const reportId = id()
     return {
       queryKey: reportKey(uid, reportId ?? ""),
-      queryFn: () => getFeedbackReport(uid as string, reportId as string),
+      queryFn: async () => {
+        try {
+          return await getFeedbackReport(uid as string, reportId as string)
+        } catch (error) {
+          if (isFeedbackReportNotFound(error)) return null
+          throw error
+        }
+      },
       enabled: !!uid && !!reportId && (enabled ? enabled() : true),
-      staleTime: 5_000,
+      staleTime: (query) => (query.state.data === null ? Infinity : 5_000),
+      refetchInterval: (query) =>
+        query.state.data === null || query.state.data?.status === "draft"
+          ? false
+          : FEEDBACK_REFRESH_MS,
+      refetchIntervalInBackground: false,
+      refetchOnWindowFocus: (query) =>
+        query.state.data !== null && query.state.data?.status !== "draft",
+      refetchOnReconnect: (query) =>
+        query.state.data !== null && query.state.data?.status !== "draft",
+      refetchOnMount: (query) => query.state.data !== null,
       retry: false,
     }
   })
@@ -143,6 +169,10 @@ export function useFeedbackReports(status?: () => string | undefined) {
       queryFn: () => listFeedbackReports(uid as string, filter),
       enabled: !!uid,
       staleTime: 15_000,
+      refetchInterval: (query) =>
+        isTerminalPollError(query.state.error) ? false : FEEDBACK_REFRESH_MS,
+      refetchIntervalInBackground: false,
+      refetchOnWindowFocus: (query) => !isTerminalPollError(query.state.error),
     }
   })
 }
@@ -156,6 +186,10 @@ export function useFeedbackSummary() {
       queryFn: () => getFeedbackSummary(uid as string),
       enabled: !!uid,
       staleTime: 15_000,
+      refetchInterval: (query) =>
+        isTerminalPollError(query.state.error) ? false : FEEDBACK_REFRESH_MS,
+      refetchIntervalInBackground: false,
+      refetchOnWindowFocus: (query) => !isTerminalPollError(query.state.error),
     }
   })
 }
@@ -170,6 +204,13 @@ export function useFeedbackMessages(id: () => string | undefined) {
       queryFn: () => listFeedbackMessages(uid as string, reportId as string),
       enabled: !!uid && !!reportId,
       staleTime: 5_000,
+      retry: (failureCount, error) =>
+        !isFeedbackReportNotFound(error) && failureCount < 3,
+      refetchOnWindowFocus: (query) =>
+        !isFeedbackReportNotFound(query.state.error),
+      refetchOnReconnect: (query) =>
+        !isFeedbackReportNotFound(query.state.error),
+      refetchOnMount: (query) => !isFeedbackReportNotFound(query.state.error),
     }
   })
 }
@@ -187,7 +228,7 @@ export function useSubmitFeedbackDraft() {
     mutationFn: ({ reportId }) => submitFeedbackDraft(user()!.uid, reportId),
     onSuccess: (report, vars) => {
       invalidate(report, vars.toolCallId)
-      track("feedback_report", { action: "send", context: report.id })
+      track("feedback_report", { action: "send" })
       toast.success(t(msg("Feedback sent to the Ditto team")))
     },
     onError: (e) => toast.error(e.message || t(msg("Failed to send feedback"))),
@@ -200,12 +241,9 @@ export function useDeleteFeedbackDraft() {
   const t = useT()
   return useMutation<void, Error, { reportId: string }>(() => ({
     mutationFn: ({ reportId }) => deleteFeedbackDraft(user()!.uid, reportId),
-    onSuccess: (_, vars) => {
+    onSuccess: () => {
       invalidate()
-      track("feedback_report", {
-        action: "discard_draft",
-        context: vars.reportId,
-      })
+      track("feedback_report", { action: "discard_draft" })
     },
     onError: (e) => toast.error(e.message || t(msg("Failed to discard draft"))),
   }))
@@ -254,6 +292,57 @@ export function useAddFeedbackAttachment() {
   }))
 }
 
+/** A follow-up card's decision this session: sent ("applied") or dismissed. */
+export type FeedbackFollowUpCardDecision = "applied" | "dismissed"
+
+const followUpCardKey = (uid: string | undefined, toolCallId: string) => [
+  "feedback-followup-card",
+  toolCallId,
+  uid ?? "",
+]
+
+/**
+ * The decision made on a follow-up card earlier in this session. The stored
+ * card (its tool result) carries the decision after a reload, but the chat
+ * history already in memory does not, so a card that remounts reads it here.
+ * Never fetches: it is only written by the send and dismiss below.
+ */
+export function useFeedbackFollowUpCardDecision(
+  toolCallId: () => string | undefined
+) {
+  const { user } = useAuth()
+  return useQuery<FeedbackFollowUpCardDecision | null>(() => ({
+    queryKey: followUpCardKey(user()?.uid, toolCallId() ?? ""),
+    queryFn: () => null,
+    // Always has data, so reading it never suspends the card (a pending
+    // query's .data holds every later update back under Solid 2).
+    initialData: null,
+    enabled: false,
+    staleTime: Infinity,
+  }))
+}
+
+/**
+ * Dismiss a follow-up card: remembered for this session, and recorded on the
+ * stored card so a reload or another device shows it dismissed too.
+ */
+export function useDismissFeedbackFollowUp() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return async (toolCallId: string | undefined) => {
+    const uid = user()?.uid
+    if (!uid || !toolCallId) return
+    const key = followUpCardKey(uid, toolCallId)
+    if (queryClient.getQueryData(key) === "applied") return
+    queryClient.setQueryData(key, "dismissed")
+    const res = await setChatCardStatus(uid, toolCallId, {
+      status: "dismissed",
+    })
+    if (res.err)
+      console.warn("could not record feedback follow-up dismissal", res.err)
+  }
+}
+
 export function useSendFeedbackFollowUp() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
@@ -261,12 +350,18 @@ export function useSendFeedbackFollowUp() {
   return useMutation<
     FeedbackMessage,
     Error,
-    { reportId: string; body: string }
+    { reportId: string; body: string; sourceToolCallId?: string }
   >(() => ({
-    mutationFn: ({ reportId, body }) =>
-      sendFeedbackFollowUp(user()!.uid, reportId, body),
+    mutationFn: ({ reportId, body, sourceToolCallId }) =>
+      sendFeedbackFollowUp(user()!.uid, reportId, body, sourceToolCallId),
     onSuccess: (_, vars) => {
       const uid = user()?.uid
+      if (vars.sourceToolCallId) {
+        queryClient.setQueryData(
+          followUpCardKey(uid, vars.sourceToolCallId),
+          "applied"
+        )
+      }
       void queryClient.invalidateQueries({
         queryKey: messagesKey(uid, vars.reportId),
       })
@@ -274,7 +369,7 @@ export function useSendFeedbackFollowUp() {
         queryKey: reportKey(uid, vars.reportId),
       })
       void queryClient.invalidateQueries({ queryKey: ["feedback-reports"] })
-      track("feedback_report", { action: "follow_up", context: vars.reportId })
+      track("feedback_report", { action: "follow_up" })
       toast.success(t(msg("Follow-up sent to the Ditto team")))
     },
     onError: (e) =>

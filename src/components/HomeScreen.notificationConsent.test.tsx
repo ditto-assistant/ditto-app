@@ -5,7 +5,7 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { TranslationProvider } from "solid-translate"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import HomeScreen from "./HomeScreen"
@@ -65,9 +65,11 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({ sessions: () => [], activeThreadId: () => "main" }),
 }))
-vi.mock("@/hooks/useSessionControl", () => ({
-  useSessionControl: () => ({ control: () => null }),
-  isRemoteControlled: () => false,
+vi.mock("@/hooks/useRemoteSession", () => ({
+  useRemoteSession: () => ({
+    control: () => undefined,
+    query: { isPending: false, isError: false },
+  }),
 }))
 vi.mock("@/hooks/useWhatsNew", () => ({
   default: () => ({ openWhatsNew: vi.fn() }),
@@ -75,10 +77,10 @@ vi.mock("@/hooks/useWhatsNew", () => ({
 vi.mock("@/lib/platform", () => ({ isNativePlatform: () => true }))
 vi.mock("@/lib/prefetchModals", () => ({ prefetchModals: vi.fn() }))
 vi.mock("@/lib/updateService", () => ({ getUpdateState: () => ({}) }))
-vi.mock("@/components/v2/V2FilesDirectory", () => ({
-  V2FilesDirectoryProvider: (props: any) => props.children,
+vi.mock("@/components/files/FilesDirectory", () => ({
+  FilesDirectoryProvider: (props: any) => props.children,
 }))
-vi.mock("@/components/v2/V2Shell", () => ({ default: () => null }))
+vi.mock("@/components/shell/Shell", () => ({ default: () => null }))
 vi.mock("@/components/PendingOnboardingSetups", () => ({ default: () => null }))
 vi.mock("@/components/ChatFeed", () => ({ default: () => null }))
 vi.mock("@/components/ChatFeedErrorBoundary", () => ({
@@ -119,22 +121,28 @@ it("waits for loaded, accepted consent and both dialogs to close without spendin
     </TranslationProvider>
   ))
   await waitFor(() => expect(mocks.check).toHaveBeenCalled())
+  flush()
   expect(screen.queryByRole("dialog")).toBeNull()
 
   setTosLoading(false)
   setAiLoading(false)
+  flush()
   expect(screen.queryByRole("dialog")).toBeNull()
   setTosOpen(true)
   setTosAccepted(true)
+  flush()
   expect(screen.queryByRole("dialog")).toBeNull()
   // Terms save first. AI consent may still be pending or fail at this point.
   setTosOpen(false)
+  flush()
   expect(screen.queryByRole("dialog")).toBeNull()
   setAiOpen(true)
   setAiAccepted(true)
+  flush()
   expect(screen.queryByRole("dialog")).toBeNull()
   setTosOpen(true)
   setAiOpen(false)
+  flush()
   expect(screen.queryByRole("dialog")).toBeNull()
   setTosOpen(false)
   expect(
@@ -143,5 +151,6 @@ it("waits for loaded, accepted consent and both dialogs to close without spendin
   fireEvent.click(screen.getByRole("button", { name: "Not now" }))
   setTosOpen(true)
   setTosOpen(false)
+  flush()
   expect(screen.queryByRole("dialog")).toBeNull()
 })

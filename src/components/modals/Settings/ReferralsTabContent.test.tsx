@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import {
   cleanup,
@@ -143,6 +144,7 @@ describe("ReferralsTabContent", () => {
     renderTab()
     expect(screen.getByRole("alert")).toHaveTextContent("Referrals unavailable")
     fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    flush()
     expect(mocks.refetch).toHaveBeenCalled()
   })
 
@@ -169,7 +171,7 @@ describe("ReferralsTabContent", () => {
     const row = screen.getByRole("row", { name: /Pro.*\$97\/mo/ })
     expect(row).toHaveTextContent("$12.50")
     expect(row).toHaveTextContent("$18.75")
-    expect(screen.getAllByText("Legacy or native plan").length).toBe(2)
+    expect(screen.getAllByText("Other plan").length).toBe(2)
     expect(screen.getByRole("list", { name: "Referrals" })).toHaveTextContent(
       "Pro"
     )
@@ -303,6 +305,7 @@ describe("ReferralsTabContent", () => {
   it("copies the link", async () => {
     renderTab()
     fireEvent.click(screen.getByRole("button", { name: "Copy" }))
+    flush()
     await waitFor(() =>
       expect(mocks.copy).toHaveBeenCalledWith("https://heyditto.ai/r/abcd-2345")
     )
@@ -324,6 +327,7 @@ describe("ReferralsTabContent", () => {
     try {
       renderTab()
       fireEvent.click(screen.getByRole("button", { name: "Share" }))
+      flush()
       await waitFor(() =>
         expect(share).toHaveBeenCalledWith(
           expect.objectContaining({ url: "https://heyditto.ai/r/abcd-2345" })

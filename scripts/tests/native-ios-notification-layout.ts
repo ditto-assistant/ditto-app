@@ -29,7 +29,7 @@ try {
 
 const settleLayout = async (page: Page): Promise<void> => {
   await page.evaluate(async () => {
-    const drawer = document.querySelector(".v2-top-drawer-peek")
+    const drawer = document.querySelector(".top-drawer-peek")
     if (!drawer) throw new Error("The production drawer did not render")
     void drawer.getBoundingClientRect()
     await Promise.all(
@@ -82,7 +82,7 @@ try {
           ready.ready && !ready.preparationError,
           `${state}: ${ready.preparationError ?? "fixture not ready"}`
         )
-        const drawer = page.locator("#v2-top-drawer-root .v2-top-drawer-peek")
+        const drawer = page.locator("#v2-top-drawer-root .top-drawer-peek")
         await drawer.waitFor({ state: "visible" })
         await settleLayout(page)
         const geometry = await drawer.evaluate((node) => {
@@ -97,11 +97,11 @@ try {
               height: rect.height,
             }
           }
-          const header = document.querySelector(".v2-shell-header")
+          const header = document.querySelector(".shell-header")
           if (!header) throw new Error("The actual app header is missing")
-          const close = node.querySelector(".v2-top-drawer-dismiss")
+          const close = node.querySelector(".top-drawer-dismiss")
           const actions = [
-            ...node.querySelectorAll(".v2-top-drawer-feedback-actions button"),
+            ...node.querySelectorAll(".top-drawer-feedback-actions button"),
           ]
             .filter((element) => element.getClientRects().length > 0)
             .map(box)

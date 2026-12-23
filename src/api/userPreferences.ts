@@ -4,9 +4,11 @@ import { z } from "zod"
 import type { AppearancePatch } from "@/lib/appearance"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import {
+  ChatAppsPreferences,
   DittoCodePreferences,
   EnterKeyBehavior,
   PreferredModels,
+  RemoteControlDeliveryMode,
   SidebarPreferences,
   ToolPreferences,
   UserSchema,
@@ -50,6 +52,7 @@ export const UserPreferencesUpdateSchema = z
       .optional(),
     enterKeyBehavior: z.enum(["send", "newline"]).optional(),
     promptAutocomplete: z.boolean().optional(),
+    teeOnly: z.boolean().optional(),
     preferredModels: z
       .object({
         mainModel: z.string().optional(),
@@ -77,6 +80,15 @@ export const UserPreferencesUpdateSchema = z
         sort: z.enum(["priority", "updated", "manual"]).optional(),
       })
       .optional(),
+    telegramAgentLabel: z
+      .object({ key: z.string().regex(/^[a-f0-9]{64}$/), enabled: z.boolean() })
+      .optional(),
+    chatApps: z
+      .object({
+        order: z.array(z.string()),
+        hiddenApps: z.array(z.string()),
+      })
+      .optional(),
     tools: z
       .object({
         imageGeneration: z.boolean().optional(),
@@ -87,7 +99,17 @@ export const UserPreferencesUpdateSchema = z
         codeMode: z.boolean().optional(),
       })
       .optional(),
+    remoteControlDeliveryMode: z.enum(["queue", "steer"]).optional(),
     timezone: z.string().optional(),
+    byokFallback: z
+      .object({
+        enabled: z.boolean().optional(),
+        targetKind: z.enum(["all", "provider", "model"]).optional(),
+        targetValue: z.string().optional(),
+        monthlyLimitCents: z.number().int().min(100).max(50_000).optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict()
 
@@ -98,13 +120,27 @@ export type UserPreferencesUpdate = {
   appearance?: AppearancePatch
   tools?: Partial<ToolPreferences>
   enterKeyBehavior?: EnterKeyBehavior
+  remoteControlDeliveryMode?: RemoteControlDeliveryMode
   promptAutocomplete?: boolean
+  teeOnly?: boolean
   voice?: Partial<VoicePreferences>
   dittoCode?: DittoCodePreferences
   sidebar?: SidebarPreferences
+  telegramAgentLabel?: { key: string; enabled: boolean }
+  chatApps?: Required<ChatAppsPreferences>
   reasoningEffort?: ReasoningEffort
   /** IANA timezone name. Omit to leave the stored zone unchanged. */
   timezone?: string
+  /**
+   * Opt-in Ditto-billed fallback when the person's own API key fails. Turning
+   * it on spends Ditto credits, so only send it from a person's explicit tap.
+   */
+  byokFallback?: {
+    enabled?: boolean
+    targetKind?: "all" | "provider" | "model"
+    targetValue?: string
+    monthlyLimitCents?: number
+  }
 }
 
 export type ReasoningEffort =

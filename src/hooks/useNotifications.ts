@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { createSignal } from "solid-js"
 import type { ChatSocketEvent } from "@/api/chatSocket"
 import {
@@ -14,7 +15,7 @@ import { setFilesSurfaceWorkspaceId } from "@/hooks/useFilesSurfaceSelection"
 import { presentForegroundNotification } from "@/lib/foregroundNotifications"
 import { isViewedTurnCompletion } from "@/lib/notificationPresence"
 import { queryClient } from "@/lib/queryClient"
-import { requestV2FilePreview } from "@/lib/v2FilePreview"
+import { requestFilePreview } from "@/lib/filePreview"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 /**
@@ -83,7 +84,7 @@ export function openFileNotification(notification: FileNotification) {
   // has, so this must not depend on the file being in the current listing.
   requestArtifactViewer(notification.artifactId || null, agentId)
   const artifactId = notification.artifactId?.trim()
-  if (artifactId) requestV2FilePreview(artifactId, agentId)
+  if (artifactId) requestFilePreview(artifactId, agentId)
   void markFileNotificationRead(notification.notificationId)
 }
 
@@ -120,13 +121,6 @@ export async function markAllFileNotificationsRead() {
     refreshUnreadCount()
   }
 }
-
-/**
- * Server notification kind for "a queued turn finished". Unlike a file share,
- * this one is a COME-BACK-TO-THIS reminder, so it is only worth surfacing when
- * the user isn't already looking at the conversation it belongs to.
- */
-const TURN_COMPLETED = "turn_completed"
 
 /**
  * Is the user currently watching the thread this notification is about?
@@ -200,9 +194,7 @@ export function handleIncomingNotification(
     })
     return true
   }
-  const watching =
-    (notification.kind || notification.type) === TURN_COMPLETED &&
-    isWatchingNotifiedThread(notification, activeSessionId)
+  const watching = isWatchingNotifiedThread(notification, activeSessionId)
   if (!storeNotification(notification, notification.read || watching))
     return false
   if (watching) {
@@ -291,7 +283,7 @@ export function useNotifications() {
   })
 
   const fileNotificationsUnreadCount = () =>
-    query.isPending ? 0 : (query.data?.count ?? 0)
+    query.isPending ? 0 : (queryData(query)?.count ?? 0)
 
   return {
     fileNotificationsUnreadCount,

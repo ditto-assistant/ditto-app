@@ -52,7 +52,7 @@ export const MovedFromMarker: Component<MovedFromMarkerProps> = (props) => {
               type="button"
               onClick={() => onMoveBack()()}
               disabled={props.moving}
-              aria-busy={props.moving}
+              aria-busy={props.moving ? "true" : "false"}
               title={t(
                 msg("Put everything in this chat back where it came from")
               )}

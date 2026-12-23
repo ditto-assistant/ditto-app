@@ -1,4 +1,4 @@
-import { Loader2 } from "@/components/v2/V2AppIcons"
+import { Loader2 } from "@/components/shell/AppIcons"
 import { type Component, Show } from "solid-js"
 import { FLAG_WORKFLOW_FROM_CHAT } from "@/api/features"
 import { TextAction } from "@/components/workflows/WorkflowActions"
@@ -32,11 +32,11 @@ export const SaveAsWorkflowButton: Component<
       <span
         class="inline-flex items-center gap-x-3"
         data-save-as-workflow-slot
-        aria-busy={working()}
+        aria-busy={working() ? "true" : "false"}
       >
         <TextAction
           data-save-as-workflow
-          aria-busy={working()}
+          aria-busy={working() ? "true" : "false"}
           disabled={working()}
           onClick={() =>
             void save({

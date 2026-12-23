@@ -1,0 +1,29 @@
+{
+  "sections": [
+    {
+      "title": "Connect and publish apps with less setup",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Verify app domains with Cloudflare",
+          "description": "For accounts with custom domains, connect a domain through Cloudflare verification and choose a free heyditto.app address or additional paid domains for your app."
+        }
+      ]
+    },
+    {
+      "title": "Create videos with a local agent",
+      "features": [
+        {
+          "type": "new",
+          "title": "Let a local model help build a video",
+          "description": "When the local Video Studio agent is available, it can work through scenes, recording, editing, and quality checks on your Mac. If the local model can’t complete a step, Video Studio can fall back to Ditto Router."
+        },
+        {
+          "type": "improved",
+          "title": "Check a video before public delivery",
+          "description": "Video Studio checks a public video against its feature-flag audit before delivery. It holds back a public cut if the audit fails or Video Studio can’t complete the check; private delivery remains available."
+        }
+      ]
+    }
+  ]
+}

@@ -64,8 +64,8 @@ for (const platform of ["android", "ios"] as const) {
         // phone padding so a top-edge snap cannot pass as smooth bottom motion.
         await page.addStyleTag({
           content: `
-            body.platform-native.platform-ios .v2-product-shell .v2-mobile-command-region { padding-bottom: 34px; }
-            body.platform-native.platform-ios.ios-keyboard-open .v2-product-shell .v2-mobile-command-region { padding-bottom: 12px; }
+            body.platform-native.platform-ios .product-shell .mobile-command-region { padding-bottom: 34px; }
+            body.platform-native.platform-ios.ios-keyboard-open .product-shell .mobile-command-region { padding-bottom: 12px; }
           `,
         })
       }
@@ -96,7 +96,7 @@ for (const platform of ["android", "ios"] as const) {
       // drifting from the keyboard for the whole first opening.
       await page.evaluate(async () => {
         const footer = document.querySelector<HTMLElement>(
-          ".v2-mobile-command-region"
+          ".mobile-command-region"
         )!
         const settleMs = 150
         const deadline = performance.now() + 2000
@@ -143,10 +143,9 @@ for (const platform of ["android", "ios"] as const) {
           async ({ from, to, selector, initial, platform }) => {
             const input = document.querySelector(selector)
             const footer = document.querySelector<HTMLElement>(
-              ".v2-mobile-command-region"
+              ".mobile-command-region"
             )!
-            const shell =
-              document.querySelector<HTMLElement>(".v2-product-shell")!
+            const shell = document.querySelector<HTMLElement>(".product-shell")!
             const feed = document.querySelector<HTMLElement>(
               ".messages-scroll-view"
             )!
@@ -333,14 +332,14 @@ for (const platform of ["android", "ios"] as const) {
         send(844, 508, 240)
         await new Promise((resolve) => setTimeout(resolve, 100))
         const current = document
-          .querySelector(".v2-mobile-command-region")!
+          .querySelector(".mobile-command-region")!
           .getBoundingClientRect().bottom
         send(current, 844, 150)
         await new Promise((resolve) => setTimeout(resolve, 200))
         send(844, 508, 240, 120)
       })
       const delayed = await page
-        .locator(".v2-mobile-command-region")
+        .locator(".mobile-command-region")
         .evaluate((el) => el.getBoundingClientRect().bottom)
       assert.ok(
         delayed < 720,
@@ -357,7 +356,7 @@ for (const platform of ["android", "ios"] as const) {
         const { paddingErrors, bottomErrors } = await page.evaluate(
           async () => {
             const footer = document.querySelector<HTMLElement>(
-              ".v2-mobile-command-region"
+              ".mobile-command-region"
             )!
             const paddingErrors: number[] = []
             const bottomErrors: number[] = []

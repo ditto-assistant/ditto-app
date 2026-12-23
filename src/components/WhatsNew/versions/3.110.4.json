@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep long conversations running smoothly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Use less memory while chatting",
+          "description": "Ditto now frees older conversation history from memory as you move between chats or return to the latest message. Scroll back whenever you need it, and the earlier messages load again without interrupting an active response."
+        }
+      ]
+    }
+  ]
+}

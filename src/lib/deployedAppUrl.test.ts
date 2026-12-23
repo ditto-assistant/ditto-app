@@ -5,6 +5,31 @@ const openDeployedApp = vi.fn()
 vi.mock("@/api/deployedApps", () => ({
   openDeployedApp: (service: string) => openDeployedApp(service),
 }))
+// A member of another space, as the backend words it.
+const notMember = () =>
+  new DittoHTTPError(404, "app not found", {
+    payload: { code: "deployed_app_not_found" },
+  })
+const platform = vi.hoisted(() => ({ desktop: false, native: false }))
+vi.mock("@/lib/platform", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/platform")>()),
+  isDesktopApp: () => platform.desktop,
+  isNativePlatform: () => platform.native,
+}))
+const openOnDesktop = vi.fn()
+vi.mock("@/lib/desktop", () => ({
+  openURLForCurrentPlatform: (url: string) => openOnDesktop(url),
+}))
+const openOnNative = vi.fn()
+vi.mock("@capacitor/inappbrowser", () => ({
+  InAppBrowser: {
+    openInExternalBrowser: (options: { url: string }) => openOnNative(options),
+  },
+}))
+const notifyError = vi.fn()
+vi.mock("@/lib/errors", () => ({
+  notifyError: (...args: unknown[]) => notifyError(...args),
+}))
 const toastError = vi.fn()
 const toastInfo = vi.fn()
 const toastSuccess = vi.fn()
@@ -86,6 +111,11 @@ afterEach(() => {
   toastInfo.mockReset()
   toastSuccess.mockReset()
   copyText.mockReset()
+  openOnDesktop.mockReset()
+  openOnNative.mockReset()
+  notifyError.mockReset()
+  platform.desktop = false
+  platform.native = false
   forgetAllDeployedApps()
   auth.uid = "member-a"
   auth.listeners = new Set()
@@ -98,9 +128,13 @@ describe("deployedAppServiceName", () => {
   it.each([
     [RUN_APP, "ditto-app-0123456789ab"],
     [
-      "https://api.heyditto.ai/api/v2/apps/ditto-app-abcdefabcdef/",
+      "https://ditto-app-abcdefabcdef-1234.us-central1.run.app/deals?x=1",
       "ditto-app-abcdefabcdef",
     ],
+    // File metadata is editable: naming an app in another site's address
+    // must not pass for that app.
+    ["https://example.com/ditto-app-0123456789ab", undefined],
+    ["https://ditto-app-0123456789ab.example.com", undefined],
     ["https://ditto-app-short.a.run.app", undefined],
     ["https://example.com", undefined],
     [undefined, undefined],
@@ -146,9 +180,38 @@ describe("resolveDeployedAppUrl", () => {
   })
 
   it("reports an app the caller may not open instead of its refusing URL", async () => {
-    openDeployedApp.mockRejectedValue(new DittoHTTPError(404, "app not found"))
+    openDeployedApp.mockRejectedValue(notMember())
     await expect(resolveDeployedAppUrl(RUN_APP)).resolves.toBeNull()
   })
+
+  it("keeps public apps opening on a backend without the open route", async () => {
+    openDeployedApp.mockRejectedValue(
+      new DittoHTTPError(404, "404 page not found")
+    )
+    await expect(resolveDeployedAppUrl(RUN_APP)).resolves.toBe(RUN_APP)
+    // Settled: a preview does not wait on the missing route at every mount.
+    await expect(resolveDeployedAppUrl(RUN_APP)).resolves.toBe(RUN_APP)
+    expect(openDeployedApp).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps public apps opening while app access is switched off", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    openDeployedApp.mockRejectedValue(
+      new DittoHTTPError(503, "off", {
+        payload: { code: "deployed_apps_unavailable" },
+      })
+    )
+    await expect(resolveDeployedAppUrl(RUN_APP)).resolves.toBe(RUN_APP)
+  })
+
+  it.each(["javascript:alert(1)", "data:text/html,x", "/relative", ""])(
+    "never uses %s as a session address",
+    async (url) => {
+      vi.spyOn(console, "warn").mockImplementation(() => {})
+      openDeployedApp.mockResolvedValue({ url, access: "space" })
+      await expect(resolveDeployedAppUrl(RUN_APP)).resolves.toBe(RUN_APP)
+    }
+  )
 
   it("does not call the backend for a URL that is not a deployed app", async () => {
     await expect(resolveDeployedAppUrl("https://example.com/x")).resolves.toBe(
@@ -159,9 +222,16 @@ describe("resolveDeployedAppUrl", () => {
 })
 
 describe("openDeployedAppInNewTab", () => {
+  const blankTab = () => ({
+    opener: {} as unknown,
+    closed: false,
+    close: vi.fn(),
+    location: { replace: vi.fn() },
+  })
+
   it("opens the tab inside the click, then points it at the session", async () => {
     openDeployedApp.mockResolvedValue({ url: SESSION, access: "space" })
-    const tab = { opener: {} as unknown, location: { href: "about:blank" } }
+    const tab = blankTab()
     const open = vi
       .spyOn(window, "open")
       .mockReturnValue(tab as unknown as Window)
@@ -171,13 +241,14 @@ describe("openDeployedAppInNewTab", () => {
     expect(open).toHaveBeenCalledWith("about:blank", "_blank")
     expect(tab.opener).toBeNull()
     await pending
-    expect(tab.location.href).toBe(SESSION)
+    // Replaced: the blank page is not left behind in the tab's history.
+    expect(tab.location.replace).toHaveBeenCalledWith(SESSION)
     expect(tab.opener).toBeNull()
   })
 
   it("closes the tab and says why when the app is private to another space", async () => {
-    openDeployedApp.mockRejectedValue(new DittoHTTPError(404, "app not found"))
-    const tab = { close: vi.fn(), location: { href: "about:blank" } }
+    openDeployedApp.mockRejectedValue(notMember())
+    const tab = blankTab()
     vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window)
     await openDeployedAppInNewTab(RUN_APP, t)
     expect(tab.close).toHaveBeenCalled()
@@ -185,7 +256,7 @@ describe("openDeployedAppInNewTab", () => {
   })
 
   it("still navigates the tab when a shared lookup rejects", async () => {
-    const tab = { opener: {} as unknown, location: { href: "about:blank" } }
+    const tab = blankTab()
     vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window)
     // The preview started the lookup; this click joins it.
     let fail: (e: unknown) => void = () => {}
@@ -195,21 +266,43 @@ describe("openDeployedAppInNewTab", () => {
     fail(new Error("network"))
     await first
     await pending
-    expect(tab.location.href).toBe(RUN_APP)
+    expect(tab.location.replace).toHaveBeenCalledWith(RUN_APP)
   })
 
   it("leaves a tab the person closed during the lookup alone", async () => {
     let release: (v: unknown) => void = () => {}
     openDeployedApp.mockReturnValue(new Promise((r) => (release = r)))
-    const location = {} as { href?: string }
-    const tab = { opener: {} as unknown, closed: false, location }
+    const tab = blankTab()
     vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window)
     const pending = openDeployedAppInNewTab(RUN_APP, t)
     tab.closed = true
     release({ url: SESSION, access: "space" })
     await expect(pending).resolves.toBeUndefined()
-    expect(location.href).toBeUndefined()
+    expect(tab.location.replace).not.toHaveBeenCalled()
     expect(toastError).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["desktop", openOnDesktop, SESSION],
+    ["native", openOnNative, { url: SESSION }],
+  ] as const)(
+    "hands the address to the system browser in the %s app",
+    async (kind, opener, want) => {
+      platform[kind] = true
+      openDeployedApp.mockResolvedValue({ url: SESSION, access: "space" })
+      const open = vi.spyOn(window, "open")
+      await openDeployedAppInNewTab(RUN_APP, t)
+      expect(opener).toHaveBeenCalledWith(want)
+      expect(open).not.toHaveBeenCalled()
+    }
+  )
+
+  it("reports a system browser that would not open", async () => {
+    platform.desktop = true
+    openDeployedApp.mockResolvedValue({ url: "x", access: "public" })
+    openOnDesktop.mockRejectedValue(new Error("no browser"))
+    await openDeployedAppInNewTab(RUN_APP, t)
+    expect(notifyError).toHaveBeenCalledOnce()
   })
 
   it("asks for pop-ups instead of opening outside the click", async () => {
@@ -263,7 +356,7 @@ describe("cached addresses", () => {
     await resolveDeployedAppUrl(RUN_APP)
     // An in-app account switch: the next account must open its own.
     auth.uid = "member-b"
-    openDeployedApp.mockRejectedValue(new DittoHTTPError(404, "not a member"))
+    openDeployedApp.mockRejectedValue(notMember())
     await expect(resolveDeployedAppUrl(RUN_APP)).resolves.toBeNull()
     expect(openDeployedApp).toHaveBeenCalledTimes(2)
     // Switching back reuses the first account's own session.
@@ -368,7 +461,7 @@ describe("watchDeployedAppUrl", () => {
     await new Promise((r) => setTimeout(r, 0))
     expect(urls).toEqual([SESSION])
     // Another account that is not a member: member-a's session goes first.
-    openDeployedApp.mockRejectedValue(new DittoHTTPError(404, "app not found"))
+    openDeployedApp.mockRejectedValue(notMember())
     switchAccount("member-b")
     expect(urls).toEqual([SESSION, undefined])
     await new Promise((r) => setTimeout(r, 0))
@@ -388,7 +481,7 @@ describe("watchDeployedAppUrl", () => {
     const stop = watchDeployedAppUrl(RUN_APP, (url) => urls.push(url))
     await new Promise((r) => setTimeout(r, 0))
     // member-b is not a member: member-a's session goes at once.
-    openDeployedApp.mockRejectedValue(new DittoHTTPError(404, "app not found"))
+    openDeployedApp.mockRejectedValue(notMember())
     const previous = selectAccount("member-b")
     expect(urls).toEqual([SESSION, undefined])
     // Only the selected instance is watched from now on.
@@ -525,10 +618,22 @@ describe("copyDeployedAppLink", () => {
     )
   })
 
-  it("does not copy a space app's refusing link", async () => {
+  it("copies inside the click, before the access lookup answers", () => {
+    // Safari refuses a clipboard write that follows a request.
+    openDeployedApp.mockReturnValue(new Promise(() => {}))
+    copyText.mockResolvedValue(true)
+    void copyDeployedAppLink(RUN_APP, t)
+    expect(copyText).toHaveBeenCalledWith(RUN_APP)
+  })
+
+  it("never copies a member's session, and says the link will not open", async () => {
     openDeployedApp.mockResolvedValue({ url: SESSION, access: "space" })
+    copyText.mockResolvedValue(true)
     await copyDeployedAppLink(RUN_APP, t)
-    expect(copyText).not.toHaveBeenCalled()
-    expect(toastInfo).toHaveBeenCalled()
+    expect(copyText.mock.calls).toEqual([[RUN_APP]])
+    expect(toastSuccess).not.toHaveBeenCalled()
+    expect(toastInfo).toHaveBeenCalledWith(
+      expect.stringContaining("private to its Space")
+    )
   })
 })

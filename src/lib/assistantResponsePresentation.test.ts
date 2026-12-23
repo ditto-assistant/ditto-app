@@ -14,6 +14,52 @@ describe("assistant response presentation evidence", () => {
       kind: "unknown",
       copyableText: "",
       hasVisibleOutput: false,
+      hasUnsupportedPart: false,
+    })
+  })
+
+  it("tells a saved reply it cannot show apart from no reply", () => {
+    const result = assistantResponsePresentation({
+      parts: [{ type: "hologram/v9" as ContentV2["type"], content: "x" }],
+    })
+    expect(result).toMatchObject({
+      kind: "unknown",
+      hasVisibleOutput: false,
+      hasUnsupportedPart: true,
+    })
+  })
+
+  it("counts a system notification's card as drawn, beside its text (DITTO-2777)", () => {
+    const result = assistantResponsePresentation({
+      parts: [
+        { type: "text", content: "No problem. Do you chat on any of these?" },
+        {
+          type: "ditto_card",
+          content: '{"kind":"messaging_apps","data":{"apps":["slack"]}}',
+        },
+      ],
+    })
+    expect(result).toMatchObject({
+      kind: "output",
+      hasVisibleOutput: true,
+      hasUnsupportedPart: false,
+    })
+  })
+
+  it("treats a reply hidden by a setting as saved, not missing", () => {
+    const genUI: ContentV2 = {
+      type: "tool_call",
+      content: "",
+      toolCall: { name: "gen_ui", args: {} },
+    } as ContentV2
+    const result = assistantResponsePresentation({
+      parts: [genUI],
+      isHiddenPart: (part) => part === genUI,
+    })
+    expect(result).toMatchObject({
+      kind: "unknown",
+      hasVisibleOutput: false,
+      hasUnsupportedPart: true,
     })
   })
 
@@ -76,5 +122,20 @@ describe("assistant response presentation evidence", () => {
         parts: [...metadata, { type: "text", content: "Useful **answer**." }],
       }).copyableText
     ).toBe("Useful **answer**.")
+  })
+
+  it("counts tool results a bounded feed summarized as saved output", () => {
+    expect(
+      assistantResponsePresentation({
+        parts: metadata,
+        feedHiddenToolResults: 5,
+      }).kind
+    ).toBe("output")
+    expect(
+      assistantResponsePresentation({
+        parts: metadata,
+        feedHiddenToolResults: 0,
+      }).kind
+    ).toBe("unknown")
   })
 })

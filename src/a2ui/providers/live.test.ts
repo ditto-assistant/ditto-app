@@ -12,6 +12,13 @@ afterEach(clearCardProviders)
 const card = { kind: "gen_ui" } as never
 
 describe("provider registry", () => {
+  it("answers an app-control prompt from the capability catalogue", async () => {
+    // The catalogue loads on demand (DITTO-2802); the card still comes back.
+    expect((await provideCard("show me github settings"))?.text).toBe(
+      "Here's GitHub."
+    )
+  })
+
   it("returns nothing when no provider has an answer", async () => {
     registerCardProvider(() => null)
     expect(await provideCard("anything")).toBeNull()

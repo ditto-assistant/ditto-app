@@ -7,7 +7,7 @@ import {
   documentProjectForArtifact,
   recentStudioDocumentDrafts,
 } from "./studioDocumentDrafts"
-import { recordV2RecentFile } from "./v2RecentFiles"
+import { recordRecentFile } from "./recentFiles"
 
 const scope = { uid: "member-a", graphKgID: "app_42_owner" }
 const artifact = {
@@ -75,7 +75,7 @@ describe("Studio document drafts", () => {
   it("discovers only the current account and graph's recent canonical drafts", () => {
     const storage = memoryStorage()
     const project = documentProjectForArtifact(scope.graphKgID, artifact, 100)!
-    recordV2RecentFile(scope.uid, scope.graphKgID, artifact, 101, storage)
+    recordRecentFile(scope.uid, scope.graphKgID, artifact, 101, storage)
     expect(
       writeCreativeProjectDraft(
         { ...scope, projectId: artifact.id },
@@ -100,7 +100,7 @@ describe("Studio document drafts", () => {
 
   it("rejects a corrupt local note without blocking its Library recent file", () => {
     const storage = memoryStorage()
-    recordV2RecentFile(scope.uid, scope.graphKgID, artifact, 101, storage)
+    recordRecentFile(scope.uid, scope.graphKgID, artifact, 101, storage)
     storage.setItem(
       creativeProjectDraftKey({ ...scope, projectId: artifact.id }),
       "{broken"

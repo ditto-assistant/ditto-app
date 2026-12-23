@@ -397,4 +397,40 @@ describe("getToken", () => {
       expect(result2.ok).toBeDefined()
     })
   })
+
+  // --------------------------------------------------------------------------
+  // Cancellation
+  // --------------------------------------------------------------------------
+
+  describe("when the caller aborts", () => {
+    it("reports the abort instead of a token that arrives afterwards", async () => {
+      let resolveToken!: (token: string) => void
+      const mockUser = createMockUser({
+        getIdToken: () =>
+          new Promise<string>((resolve) => (resolveToken = resolve)),
+      })
+      const controller = new AbortController()
+      const pending = getToken(mockUser as unknown as User, controller.signal)
+      await Promise.resolve()
+      const reason = new DOMException("cancelled", "AbortError")
+      controller.abort(reason)
+      resolveToken("late-token")
+      const result = await pending
+      expect(result.ok).toBeUndefined()
+      expect(result.err).toBe(reason)
+    })
+
+    it("reports the abort while still waiting for auth to be ready", async () => {
+      let settleAuth!: (user: null) => void
+      mockWaitForAuthReady.mockReturnValue(
+        new Promise((resolve) => (settleAuth = resolve))
+      )
+      const controller = new AbortController()
+      const pending = getToken(undefined, controller.signal)
+      const reason = new DOMException("cancelled", "AbortError")
+      controller.abort(reason)
+      settleAuth(null)
+      expect((await pending).err).toBe(reason)
+    })
+  })
 })

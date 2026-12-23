@@ -7,7 +7,7 @@ const mainViewController = readFileSync(
   resolve("ios/App/App/MainViewController.swift"),
   "utf8"
 )
-const v2Styles = readFileSync(resolve("src/components/v2/v2.css"), "utf8")
+const styles = readFileSync(resolve("src/components/shell/app.css"), "utf8")
 
 // These are cross-platform source contracts, not UIKit gesture tests. Real
 // drag/reversal and first-touch behavior must also be verified on an iPhone.
@@ -63,8 +63,8 @@ describe("iOS interactive keyboard dismissal source contracts", () => {
     expect(mainViewController).toContain(
       "webView?.scrollView.canCancelContentTouches = true"
     )
-    expect(v2Styles).toMatch(
-      /\.v2-product-shell \.v2-mobile-command-region button\s*\{[\s\S]*?touch-action:\s*none;/
+    expect(styles).toMatch(
+      /\.product-shell \.mobile-command-region button\s*\{[\s\S]*?touch-action:\s*none;/
     )
     expect(mainViewController).not.toContain("resignFirstResponder")
     expect(mainViewController).not.toContain("endEditing")

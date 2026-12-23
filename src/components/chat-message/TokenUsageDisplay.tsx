@@ -1,11 +1,17 @@
-import { ChevronDown } from "@/components/v2/V2AppIcons"
-import { createMemo, createSignal, For, type JSX, Show } from "solid-js"
+import { ChevronDown } from "@/components/shell/AppIcons"
+import { createMemo, createSignal, For, Show } from "solid-js"
 
 import type { TokenUsage } from "@/api/LLM"
 import { msg, T, type TranslateFn, useT, Var } from "@/i18n"
 import { formatCompactTokens, formatMessageCost } from "@/lib/billingFormat"
 import { autoEffortName, autoTierLevel, autoTierName } from "@/lib/autoDecision"
+import { bittensorProviderLabel } from "@/lib/bittensorProviders"
 import { cn } from "@/lib/utils"
+import type { JSX } from "@solidjs/web"
+import { BlockedSideEffectsPill } from "./BlockedSideEffectsPill"
+import { ExcludedToolsPill } from "./ExcludedToolsPill"
+import { MemoryComputationPill } from "./MemoryComputationPill"
+import { RoutedToolGroupsInspector } from "./RoutedToolGroupsInspector"
 
 interface TokenUsageDisplayProps {
   usage: TokenUsage
@@ -31,6 +37,11 @@ export function usageCostLabel(usage: TokenUsage, t: TranslateFn): string {
 const exactCountFormatter = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 0,
 })
+
+const modelSpend = (nanoUsd: number) =>
+  nanoUsd > 0 && nanoUsd < 10_000
+    ? "<$0.00001"
+    : `$${(nanoUsd / 1e9).toFixed(5)}`
 
 /**
  * Per-message token + cost transparency footer, fed by the terminal
@@ -58,6 +69,12 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
 
   const breakdown = () => props.usage.estimatedInputBreakdown
   const execution = () => props.usage.execution
+  const timings = () => props.usage.timings
+  const routedToolGroups = () => props.usage.routedToolGroups
+  const excludedToolGroups = () => props.usage.excludedToolGroups
+  const revokedTools = () => props.usage.revokedTools
+  const blockedSideEffects = () => props.usage.blockedSideEffects
+  const memoryComputation = () => props.usage.memoryComputation
   // Only a turn whose model Auto chose. Routing metadata in any other mode is
   // not Auto's and is not labelled as such.
   const routing = () => {
@@ -134,6 +151,23 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
       provenance.requestedModel !== provenance.finalModel
     )
   })
+  // A different model answered than the one asked for: the selected model
+  // failed before it said anything and the backend fell back. Said beside the
+  // cost, not only in the details, or the reply reads as if the model setting
+  // was ignored (backend#2306). Under Auto it replaces the Auto label, which
+  // would otherwise credit Auto with the fallback model. A model mismatch
+  // alone is not proof: the attempts must record the fallback, so a requested
+  // alias such as "ditto/auto" is never reported as one.
+  const shortModel = (model: string) => model.slice(model.lastIndexOf("/") + 1)
+  const fallbackModel = createMemo(() => {
+    if (!requestedMismatch()) return ""
+    const fellBack = (execution()?.attempts ?? []).some(
+      (attempt) =>
+        attempt.fallbackReason === "model_fallback" ||
+        attempt.routeKind === "stable_cross_model"
+    )
+    return fellBack ? shortModel(execution()?.finalModel ?? "") : ""
+  })
   // The single model line repeats what one clean attempt would say, so the
   // attempt list appears only when there is a story to tell: a retry, a
   // failure, a fallback, or attempts the backend did not list.
@@ -151,6 +185,52 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
   const answeredModel = () => execution()?.finalModel ?? props.usage.model
   const seconds = (ms: number) =>
     t(msg("{{seconds}} s"), { seconds: (ms / 1000).toFixed(1) })
+  const formatDuration = (ms: number) =>
+    ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`
+  const timingSummaryPhases = createMemo(() => {
+    const tm = timings()
+    if (!tm) return []
+    const phases: { label: string; value: string }[] = []
+    if ((tm.queueWaitMs ?? 0) > 0)
+      phases.push({
+        label: t(msg("queue")),
+        value: formatDuration(tm.queueWaitMs!),
+      })
+    if ((tm.preModelMs ?? 0) > 0)
+      phases.push({
+        label: t(msg("prep")),
+        value: formatDuration(tm.preModelMs!),
+      })
+    if ((tm.ttftTotalMs ?? 0) > 0)
+      phases.push({
+        label: t(msg("TTFT")),
+        value: formatDuration(tm.ttftTotalMs!),
+      })
+    if ((tm.reasoningMs ?? 0) > 0)
+      phases.push({
+        label: t(msg("reasoning")),
+        value: formatDuration(tm.reasoningMs!),
+      })
+    if ((tm.decodeMs ?? 0) > 0)
+      phases.push({
+        label: t(msg("decode")),
+        value: formatDuration(tm.decodeMs!),
+      })
+    if ((tm.toolMs ?? 0) > 0)
+      phases.push({
+        label: t(msg("tools")),
+        value: formatDuration(tm.toolMs!),
+      })
+    if ((tm.postStreamMs ?? 0) > 0)
+      phases.push({
+        label: t(msg("save")),
+        value: formatDuration(tm.postStreamMs!),
+      })
+    return phases
+  })
+  const topTimingStages = createMemo(() =>
+    [...(timings()?.stages ?? [])].sort((a, b) => b.ms - a.ms).slice(0, 4)
+  )
 
   return (
     <div
@@ -165,7 +245,7 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
       <Show when={!props.detailsOnly}>
         <button
           type="button"
-          aria-expanded={expanded()}
+          aria-expanded={expanded() ? "true" : "false"}
           onClick={() => setExpanded((v) => !v)}
           class="chat-token-usage-trigger relative -mx-1 flex max-w-[calc(100%+0.5rem)] min-w-0 items-center gap-1 rounded px-1 py-0.5 text-left whitespace-nowrap transition-colors before:absolute before:inset-x-0 before:-inset-y-2 before:content-[''] hover:bg-muted/40 hover:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
           title={t(msg("Token usage and billing for this message"))}
@@ -173,7 +253,27 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
           <span class="chat-token-usage-summary min-w-0 truncate font-medium tabular-nums text-muted-foreground">
             {costLabel()}
           </span>
-          <Show when={routing()}>
+          <Show when={fallbackModel()}>
+            {(model) => (
+              <span
+                class="chat-token-usage-fallback min-w-0 shrink-[999] truncate text-amber-700 dark:text-amber-400"
+                data-testid="token-usage-fallback-summary"
+                title={t(
+                  msg(
+                    "{{requested}} couldn't start this reply, so {{model}} answered instead."
+                  ),
+                  {
+                    requested: execution()?.requestedModel ?? "",
+                    model: execution()?.finalModel ?? "",
+                  }
+                )}
+              >
+                {"· "}
+                {t(msg("Answered by {{model}}"), { model: model() })}
+              </span>
+            )}
+          </Show>
+          <Show when={routing() && !fallbackModel()}>
             {/* Only the model's name: the composer already says Auto is on,
               and the details say why it chose. It gives way first on a
               narrow rail so the cost stays whole. */}
@@ -207,7 +307,7 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
             aria-label={t(msg("Model execution attempts"))}
             class="space-y-1.5"
           >
-            <Show when={requestedMismatch() && execution()}>
+            <Show when={fallbackModel() ? execution() : undefined}>
               {(provenance) => (
                 <div class="text-muted-foreground">
                   <T>
@@ -235,9 +335,25 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
                   </Show>
                 }
               >
-                {(provider) => (
-                  <span class="text-muted-foreground/60"> · {provider()}</span>
-                )}
+                {(provider) => {
+                  // Factual provenance, so shown whatever the flags: a
+                  // reply a Bittensor provider served says so.
+                  const bittensor = () => bittensorProviderLabel(provider())
+                  return (
+                    <span
+                      class="text-muted-foreground/60"
+                      data-testid="token-usage-provider"
+                      data-network={bittensor() ? "bittensor" : undefined}
+                    >
+                      {" · "}
+                      {bittensor()
+                        ? t(msg("On Bittensor · {{provider}}"), {
+                            provider: bittensor() ?? "",
+                          })
+                        : provider()}
+                    </span>
+                  )
+                }}
               </Show>
             </DetailRow>
             <Show when={routing()}>
@@ -329,14 +445,177 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
               )}
             </Show>
           </section>
+          <Show when={execution()?.orchestration}>
+            {(trace) => (
+              <section
+                class="space-y-2 rounded-lg border p-3"
+                aria-label={t(msg("Tool orchestration"))}
+              >
+                <div class="font-medium">
+                  <T>Fast tools</T> ·{" "}
+                  {trace().mode === "main_only"
+                    ? t(msg("Selected model only"))
+                    : trace().mode === "mercury"
+                      ? "Mercury"
+                      : "Mercury + Jev"}
+                </div>
+                <div class="text-muted-foreground">
+                  <T>Selected final model</T>: {trace().mainModel}
+                </div>
+                <div class="tabular-nums">
+                  {trace().steps.some((step) => step.role === "tool")
+                    ? t(msg("Model and tool spend"))
+                    : t(msg("Model spend"))}
+                  : {modelSpend(trace().costNanoUsd)} / $
+                  {(trace().limitNanoUsd / 1e9).toFixed(2)}
+                </div>
+                <Show when={trace().steps.length > 0}>
+                  <DetailRow
+                    label={
+                      trace().steps.some((step) => step.role === "tool")
+                        ? t(msg("Model and tool time"))
+                        : t(msg("Model time"))
+                    }
+                  >
+                    <span class="tabular-nums">
+                      {seconds(
+                        trace().steps.reduce(
+                          (ms, step) => ms + step.elapsedMs,
+                          0
+                        )
+                      )}
+                    </span>
+                  </DetailRow>
+                  <UsageRow
+                    label={t(msg("Model calls"))}
+                    value={
+                      trace().steps.filter((step) => step.role !== "tool")
+                        .length
+                    }
+                  />
+                </Show>
+                <ol class="space-y-1">
+                  <For each={trace().steps}>
+                    {(step) => (
+                      <li class="flex flex-wrap justify-between gap-x-2 text-muted-foreground">
+                        <span>
+                          {step.role} · {step.model}
+                        </span>
+                        <span class="tabular-nums">
+                          {step.elapsedMs} ms ·{" "}
+                          {step.usagePending
+                            ? t(msg("Usage pending"))
+                            : modelSpend(step.costNanoUsd)}
+                        </span>
+                      </li>
+                    )}
+                  </For>
+                </ol>
+                <p class="text-xs text-muted-foreground">
+                  <T>
+                    Usage is priced from provider receipts and current rates.
+                    This is not a measured savings comparison.
+                  </T>
+                </p>
+              </section>
+            )}
+          </Show>
+          <Show when={(routedToolGroups()?.length ?? 0) > 0}>
+            <RoutedToolGroupsInspector groups={routedToolGroups()} />
+          </Show>
+          <Show
+            when={
+              (excludedToolGroups()?.length ?? 0) > 0 ||
+              (revokedTools()?.length ?? 0) > 0
+            }
+          >
+            <section
+              aria-label={t(msg("Paused tools for this turn"))}
+              class="space-y-1"
+            >
+              <ExcludedToolsPill
+                excludedToolGroups={excludedToolGroups()}
+                revokedTools={revokedTools()}
+              />
+            </section>
+          </Show>
+          <Show when={(blockedSideEffects()?.length ?? 0) > 0}>
+            <section
+              aria-label={t(msg("Blocked unrequested actions"))}
+              class="space-y-1"
+            >
+              <BlockedSideEffectsPill
+                blockedSideEffects={blockedSideEffects()}
+              />
+            </section>
+          </Show>
+          <Show
+            when={
+              memoryComputation()?.verified &&
+              (memoryComputation()?.memoriesAnalyzed ?? 0) > 0
+            }
+          >
+            <section
+              aria-label={t(msg("Memory verification"))}
+              class="space-y-1"
+            >
+              <MemoryComputationPill
+                computation={memoryComputation()}
+                class="mt-0"
+              />
+            </section>
+          </Show>
           <div class="space-y-1">
             {/* A measured 0ms is still a time; only a turn with none is hidden. */}
-            <Show when={totalDurationMs() !== undefined}>
+            <Show
+              when={timings() !== undefined || totalDurationMs() !== undefined}
+            >
               <DetailRow label={t(msg("Time"))} testId="token-usage-time">
                 <span class="tabular-nums">
-                  {seconds(totalDurationMs() ?? 0)}
+                  {seconds(timings()?.wallMs ?? totalDurationMs() ?? 0)}
+                  <Show when={(timings()?.firstVisibleTextMs ?? 0) > 0}>
+                    <span class="text-muted-foreground/60">
+                      {" · "}
+                      {t(msg("first text"))}{" "}
+                      {formatDuration(timings()!.firstVisibleTextMs!)}
+                    </span>
+                  </Show>
+                  <Show when={(timings()?.tokensPerSec ?? 0) > 0}>
+                    <span class="text-muted-foreground/60">
+                      {" · "}
+                      {timings()!.tokensPerSec!.toFixed(1)} tok/s
+                    </span>
+                  </Show>
                 </span>
               </DetailRow>
+            </Show>
+            <Show when={timingSummaryPhases().length > 0}>
+              <div
+                class="pt-0.5 text-muted-foreground/60"
+                data-testid="token-usage-pipeline-timings"
+              >
+                <div class="flex flex-wrap gap-x-3 gap-y-0.5 tabular-nums">
+                  <For each={timingSummaryPhases()}>
+                    {(phase) => (
+                      <span>
+                        {phase.label} {phase.value}
+                      </span>
+                    )}
+                  </For>
+                </div>
+                <Show when={topTimingStages().length > 0}>
+                  <div class="mt-0.5 flex flex-wrap gap-x-2.5 gap-y-0.5 text-[10px] text-muted-foreground/50 tabular-nums">
+                    <For each={topTimingStages()}>
+                      {(stage) => (
+                        <span>
+                          {stage.name} {formatDuration(stage.ms)}
+                          {(stage.calls ?? 1) > 1 ? ` (×${stage.calls})` : ""}
+                        </span>
+                      )}
+                    </For>
+                  </div>
+                </Show>
+              </div>
             </Show>
             <UsageRow label={t(msg("Total tokens"))} value={totalTokens()} />
             <UsageRow
@@ -416,7 +695,12 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
                 <T>$0 · Covered by Ditto</T>
               </DetailRow>
             </Show>
-            <Show when={props.usage.agentTurns > 1}>
+            <Show
+              when={
+                !execution()?.orchestration?.steps.length &&
+                props.usage.agentTurns > 1
+              }
+            >
               <div class="text-muted-foreground/60">
                 <T>
                   <Var>{props.usage.agentTurns}</Var> model calls, with input

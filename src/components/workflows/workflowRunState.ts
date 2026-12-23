@@ -1,5 +1,9 @@
 import type { Automation } from "@/api/automations"
-import type { Recipe } from "@/api/recipes"
+import {
+  type DecisionOutcome,
+  decisionOutcome,
+  type Recipe,
+} from "@/api/recipes"
 
 /**
  * What a workflow row should say about its most recent run.
@@ -14,6 +18,9 @@ export interface WorkflowRunState {
   pendingActions: number
   // "empty" when the last completed run found nothing; null when unknown.
   outcome: "ok" | "empty" | null
+  // Why it got that outcome, when the backend recorded it (a class such as
+  // "decision_no_action"); absent or null when unknown.
+  outcomeReason?: string | null
 }
 
 /**
@@ -40,6 +47,7 @@ export function runStateForAutomation(
     lastRunAt: automation.lastRunAt ?? null,
     pendingActions: 0,
     outcome: null,
+    outcomeReason: null,
   }
   if (automation.executionMode !== "recipe" || !recipe) return own
   // An older backend omits these; treat that as "no better information" and
@@ -52,6 +60,7 @@ export function runStateForAutomation(
     lastRunAt: recipe.lastRunAt ?? null,
     pendingActions: recipe.pendingActionsCount,
     outcome: recipe.lastRunOutcome ?? null,
+    outcomeReason: recipe.lastRunOutcomeReason ?? null,
   }
 }
 
@@ -62,6 +71,7 @@ export function runStateForRecipe(recipe: Recipe): WorkflowRunState {
     lastRunAt: recipe.lastRunAt ?? null,
     pendingActions: recipe.pendingActionsCount,
     outcome: recipe.lastRunOutcome ?? null,
+    outcomeReason: recipe.lastRunOutcomeReason ?? null,
   }
 }
 
@@ -74,7 +84,22 @@ export function needsApproval(s: WorkflowRunState): boolean {
   )
 }
 
+/**
+ * What the last run's decision step did, when that is why it has nothing to
+ * show: no usable decision, or a decision that nothing needed doing. Neither
+ * is "found nothing", so the row says which.
+ */
+export function lastRunDecision(s: WorkflowRunState): DecisionOutcome | null {
+  return decisionOutcome({
+    status: s.status,
+    outcome: s.outcome,
+    outcomeReason: s.outcomeReason,
+  })
+}
+
 /** The last run completed but found nothing: the row says so, not "Completed". */
 export function lastRunFoundNothing(s: WorkflowRunState): boolean {
-  return s.status === "completed" && s.outcome === "empty"
+  return (
+    s.status === "completed" && s.outcome === "empty" && !lastRunDecision(s)
+  )
 }

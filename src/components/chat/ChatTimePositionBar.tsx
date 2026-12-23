@@ -3,11 +3,10 @@ import {
   createMemo,
   createSignal,
   For,
-  onCleanup,
-  onMount,
+  onSettled,
   Show,
 } from "solid-js"
-import { ArrowDown, ArrowUp, ChevronDown } from "@/components/v2/V2AppIcons"
+import { ArrowDown, ChevronDown } from "@/components/shell/AppIcons"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,7 +14,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import type { ScrollOverlayControls } from "@/components/CustomScrollToBottom"
+import type { ScrollOverlayControls } from "@/components/chat/ChatScroller"
+import { readChatScroll } from "@/lib/chat/scrollController"
 import { msg, T, useAppLocale, useT } from "@/i18n"
 import {
   formatChatDayDetail,
@@ -39,15 +39,7 @@ interface ChatDay {
   messageId: string
 }
 
-export interface OlderMessagesAction {
-  available: boolean
-  activate: () => void
-}
-
-interface ChatTimePositionBarProps extends ScrollOverlayControls {
-  /** Read when the menu opens, never while rendering. */
-  olderMessages: () => OlderMessagesAction
-}
+type ChatTimePositionBarProps = ScrollOverlayControls
 
 const timeOf = (row: HTMLElement) => Number(row.dataset.messageTime)
 
@@ -106,15 +98,14 @@ export const ChatTimePositionBar: Component<ChatTimePositionBarProps> = (
   const [readingAt, setReadingAt] = createSignal<number | null>(null)
   const [open, setOpen] = createSignal(false)
   const [days, setDays] = createSignal<ChatDay[]>([])
-  const [older, setOlder] = createSignal<OlderMessagesAction | null>(null)
 
   let frame: number | undefined
   const measure = () => {
     frame = undefined
     const container = props.container()
     if (!container) return
-    const fromLatest =
-      container.scrollHeight - container.scrollTop - container.clientHeight
+    // column-reverse feed: distance from the latest is -scrollTop.
+    const { fromLatest } = readChatScroll(container)
     if (fromLatest < AWAY_FROM_LATEST_PX) {
       setReadingAt(null)
       return
@@ -128,7 +119,7 @@ export const ChatTimePositionBar: Component<ChatTimePositionBarProps> = (
     frame = requestAnimationFrame(measure)
   }
 
-  onMount(() => {
+  onSettled(() => {
     const container = props.container()
     if (!container) return
     container.addEventListener("scroll", scheduleMeasure, { passive: true })
@@ -139,11 +130,11 @@ export const ChatTimePositionBar: Component<ChatTimePositionBarProps> = (
       observer.observe(container.firstElementChild)
     }
     scheduleMeasure()
-    onCleanup(() => {
+    return () => {
       container.removeEventListener("scroll", scheduleMeasure)
       observer.disconnect()
       if (frame !== undefined) cancelAnimationFrame(frame)
-    })
+    }
   })
 
   const position = createMemo(() => {
@@ -155,7 +146,6 @@ export const ChatTimePositionBar: Component<ChatTimePositionBarProps> = (
     if (next) {
       const container = props.container()
       setDays(container ? loadedDays(container) : [])
-      setOlder(props.olderMessages())
     }
     setOpen(next)
   }
@@ -234,13 +224,6 @@ export const ChatTimePositionBar: Component<ChatTimePositionBarProps> = (
             class="max-h-80 min-w-[13rem]"
             data-testid="chat-time-position-menu"
           >
-            <Show when={older()?.available}>
-              <DropdownMenuItem onSelect={() => older()?.activate()}>
-                <ArrowUp aria-hidden="true" />
-                <T>Load older messages</T>
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-            </Show>
             <For each={days()}>
               {(day) => (
                 <DropdownMenuItem

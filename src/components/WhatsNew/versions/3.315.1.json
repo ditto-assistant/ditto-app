@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Open the right page from a link",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See a clear message when a chat or memory page is missing",
+          "description": "If you cannot open a chat from its link, its notice stays visible while notifications load. A link to a memory topic that does not exist now shows a Page not found message instead of silently opening the memory list."
+        }
+      ]
+    }
+  ]
+}

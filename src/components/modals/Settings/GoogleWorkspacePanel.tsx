@@ -5,7 +5,7 @@ import {
   Plus,
   Trash2,
   Unlink,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   Component,
   createEffect,
@@ -24,7 +24,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
-import { createStore, reconcile } from "solid-js/store"
+import { createStore, reconcile } from "solid-js"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useRetainedQueryData } from "@/hooks/useRetainedQueryData"
 import {
@@ -99,9 +99,12 @@ const ConnectedAccountRow: Component<{
   const t = useT()
   const [nickname, setNickname] = createSignal(props.account.nickname)
 
-  createEffect(() => {
-    setNickname(props.account.nickname)
-  })
+  createEffect(
+    () => props.account.nickname,
+    (nickname) => {
+      setNickname(nickname)
+    }
+  )
 
   const displayName = createMemo(() => {
     const fullName = [props.account.givenName, props.account.familyName]
@@ -207,9 +210,14 @@ export const GoogleWorkspacePanel: Component = () => {
   const googleStatusData = useRetainedQueryData(googleStatus)
   const status = () => googleStatusData() ?? null
   const [accounts, setAccounts] = createStore<GoogleAccount[]>([])
-  createEffect(() => {
-    setAccounts(reconcile(status()?.accounts ?? [], { key: "id" }))
-  })
+  createEffect(
+    () => [...(status()?.accounts ?? [])],
+    (accounts) => {
+      setAccounts((state) => {
+        reconcile([...accounts], "id")(state)
+      })
+    }
+  )
 
   const handleToggle = (app: AppInfo, enabled: boolean) => {
     track("apps", { action: enabled ? "enable" : "disable", app: app.id })
@@ -228,7 +236,7 @@ export const GoogleWorkspacePanel: Component = () => {
       confirmLabel: t(msg("Disconnect")),
       cancelLabel: t(msg("Cancel")),
       onConfirm: () => {
-        track("apps", { action: "disconnect", email: account.email })
+        track("apps", { action: "disconnect" })
         disconnectAccount.mutate(account.id)
       },
       variant: "destructive",
@@ -236,12 +244,12 @@ export const GoogleWorkspacePanel: Component = () => {
   }
 
   const handleMakeActive = (account: GoogleAccount) => {
-    track("apps", { action: "select_google_account", email: account.email })
+    track("apps", { action: "select_google_account" })
     updateSettings.mutate({ googleTokenId: account.id })
   }
 
   const handleSaveNickname = (account: GoogleAccount, nickname: string) => {
-    track("apps", { action: "nickname_google_account", email: account.email })
+    track("apps", { action: "nickname_google_account" })
     updateAccount.mutate({
       accountId: account.id,
       update: { nickname: nickname || null },

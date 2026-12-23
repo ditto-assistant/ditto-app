@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find actions from the sidebar and chat",
+      "features": [
+        {
+          "type": "new",
+          "title": "Open context menus with a right-click",
+          "description": "Right-click messages, agents, and sidebar items to open menus with relevant actions, making common tasks easier to reach while you work."
+        }
+      ]
+    }
+  ]
+}

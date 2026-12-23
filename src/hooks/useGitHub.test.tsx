@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -586,6 +587,7 @@ describe("useGitHubOAuth", () => {
     const oauth = renderOAuth()
 
     const firstDisconnect = oauth().disconnect()
+    flush()
     expect(oauth().isDisconnecting()).toBe(true)
     await oauth().disconnect()
     expect(mocks.disconnectGitHub).toHaveBeenCalledTimes(1)

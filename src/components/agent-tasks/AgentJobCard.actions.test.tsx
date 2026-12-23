@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, render } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { AgentJob } from "@/api/agentJobs"
@@ -32,9 +33,16 @@ describe("task metadata action clearance", () => {
         />
       ))
       const metadata = container.querySelector("button > div")!
+      flush()
       expect(metadata).not.toBeNull()
-      if (reserved) expect(metadata.classList.contains(reserved)).toBe(true)
-      else expect(metadata.className).not.toMatch(/pr-(12|24)/)
+      if (reserved) {
+        flush()
+        expect(metadata.classList.contains(reserved)).toBe(true)
+      } else {
+        flush()
+        expect(metadata.className).not.toMatch(/pr-(12|24)/)
+      }
+      flush()
       expect(
         container.querySelectorAll(
           '[aria-label="Stop task"], [aria-label="Delete task"]'

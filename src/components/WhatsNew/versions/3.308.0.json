@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect API-key apps",
+      "features": [
+        {
+          "type": "new",
+          "title": "Set a key for supported connectors",
+          "description": "For supported API-key connectors, enter or replace your key in the app manager instead of signing in through an OAuth window. Availability depends on the connector."
+        }
+      ]
+    }
+  ]
+}

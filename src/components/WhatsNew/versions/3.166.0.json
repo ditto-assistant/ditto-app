@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A more polished mobile chat header",
+      "features": [
+        {
+          "type": "improved",
+          "title": "A glass-style header for agent chats",
+          "description": "The mobile chat header now has a lighter glass look, with the agent’s name and avatar together and the main chat actions grouped nearby. Tap the agent’s name to open chat details."
+        }
+      ]
+    }
+  ]
+}

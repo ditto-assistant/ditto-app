@@ -4,15 +4,16 @@ import {
   reportErrorNotification,
 } from "@/api/notifications"
 import {
-  getV2NotificationScopeRevision,
-  onV2NotificationScopeReset,
-  removeV2Notification,
-  replaceV2NotificationIdentity,
-  setV2NotificationRuntime,
-  upsertV2Notification,
-  type V2Notification,
-  type V2NotificationRuntime,
-} from "@/components/v2/v2Notifications"
+  getNotification,
+  getNotificationScopeRevision,
+  type Notification,
+  type NotificationRuntime,
+  onNotificationScopeReset,
+  removeNotification,
+  replaceNotificationIdentity,
+  setNotificationRuntime,
+  upsertNotification,
+} from "@/components/notifications/notificationList"
 import type { UserErrorAction, UserFacingError } from "./userFacingError"
 
 /**
@@ -44,7 +45,7 @@ import type { UserErrorAction, UserFacingError } from "./userFacingError"
 
 type ErrorInboxSink = {
   /** The store entry for a server row (the inbox hook's own mapping). */
-  toEntry: (row: InboxRow) => V2Notification
+  toEntry: (row: InboxRow) => Notification
   /** Re-fetch the durable list so an in-flight refetch cannot drop the row. */
   refresh: () => void
 }
@@ -62,7 +63,46 @@ export function setErrorInboxSink(next: ErrorInboxSink | null): void {
  */
 const COALESCE_MS = 30_000
 const MAX_DETAIL_CHARS = 2_000
-const recentlyFiled = new Map<string, number>()
+const recentlyFiled = new Map<
+  string,
+  { at: number; retention: "transient" | "history" }
+>()
+// Maps coalesceKey -> live durable notification id (updated when server
+// promotion re-keys the local id via replaceNotificationIdentity), so a later
+// transient filing cannot duplicate or downgrade a durable row even after
+// COALESCE_MS expires or when an explicit context.id was used.
+const durableIdsByKey = new Map<string, string>()
+
+function isDurableEntry(entry: Notification | undefined): boolean {
+  return !!entry && entry.feedback?.retention !== "transient"
+}
+
+function hasLiveDurableEntry(key: string, localId: string): boolean {
+  if (isDurableEntry(getNotification(localId))) return true
+  const trackedId = durableIdsByKey.get(key)
+  if (!trackedId) return false
+  if (isDurableEntry(getNotification(trackedId))) return true
+  durableIdsByKey.delete(key)
+  return false
+}
+
+function rememberDurableId(key: string, id: string): void {
+  durableIdsByKey.delete(key)
+  durableIdsByKey.set(key, id)
+  if (durableIdsByKey.size > 200) {
+    for (const [staleKey, staleId] of durableIdsByKey) {
+      if (!isDurableEntry(getNotification(staleId))) {
+        durableIdsByKey.delete(staleKey)
+      }
+      if (durableIdsByKey.size <= 200) break
+    }
+    while (durableIdsByKey.size > 200) {
+      const oldest = durableIdsByKey.keys().next().value
+      if (oldest === undefined) break
+      durableIdsByKey.delete(oldest)
+    }
+  }
+}
 
 function coalesceKey(ue: UserFacingError, where: string | undefined): string {
   return ue.referenceId
@@ -70,13 +110,22 @@ function coalesceKey(ue: UserFacingError, where: string | undefined): string {
     : `local:${ue.title}|${ue.code ?? ""}|${where ?? ""}`
 }
 
-function seenRecently(key: string, now: number): boolean {
-  const last = recentlyFiled.get(key)
-  if (last !== undefined && now - last < COALESCE_MS) return true
-  recentlyFiled.set(key, now)
+function shouldCoalesce(
+  key: string,
+  retention: "transient" | "history",
+  now: number
+): boolean {
+  const prev = recentlyFiled.get(key)
+  if (prev !== undefined && now - prev.at < COALESCE_MS) {
+    // A durable filing must still upgrade an earlier transient filing for the
+    // same reference, while a later transient filing must never suppress or
+    // downgrade an already-filed durable entry.
+    if (prev.retention === "history" || retention === "transient") return true
+  }
+  recentlyFiled.set(key, { at: now, retention })
   if (recentlyFiled.size > 200) {
-    for (const [staleKey, at] of recentlyFiled) {
-      if (now - at >= COALESCE_MS) recentlyFiled.delete(staleKey)
+    for (const [staleKey, entry] of recentlyFiled) {
+      if (now - entry.at >= COALESCE_MS) recentlyFiled.delete(staleKey)
     }
   }
   return false
@@ -113,19 +162,24 @@ export function fileErrorNotification(
   context: {
     where?: string
     id?: string
-    runtime?: V2NotificationRuntime
+    retention?: "transient" | "history"
+    runtime?: NotificationRuntime
     actions?: { id: string; label: string; role: "primary" | "secondary" }[]
   } = {}
 ): void {
   try {
     const now = Date.now()
+    const retention = context.retention ?? "history"
     const key = coalesceKey(ue, context.where)
-    if (seenRecently(key, now)) return
-
-    const revision = getV2NotificationScopeRevision()
     const localId = context.id ? `err:${context.id}` : `err:${key}`
-    if (context.runtime) setV2NotificationRuntime(localId, context.runtime)
-    upsertV2Notification({
+    if (retention === "transient" && hasLiveDurableEntry(key, localId)) {
+      return
+    }
+    if (shouldCoalesce(key, retention, now)) return
+
+    const revision = getNotificationScopeRevision()
+    if (context.runtime) setNotificationRuntime(localId, context.runtime)
+    upsertNotification({
       id: localId,
       kind: "error",
       serverKind: "error",
@@ -135,7 +189,7 @@ export function fileErrorNotification(
       timestamp: now,
       feedback: {
         status: "error",
-        retention: "history",
+        retention,
         duration: 8000,
         dismissible: true,
         actions: context.actions,
@@ -151,21 +205,28 @@ export function fileErrorNotification(
       },
     })
 
+    if (retention === "transient") return
+    rememberDurableId(key, localId)
+
     const durable = sink
     if (!durable) return
     void reportErrorNotification(errorReportFor(ue, context.where))
       .then((response) => {
-        if (revision !== getV2NotificationScopeRevision()) return
+        if (revision !== getNotificationScopeRevision()) return
         // The server's row replaces the local one either way: stored, or not
         // stored because the person muted errors (respect that here too).
         if (response.notification) {
-          replaceV2NotificationIdentity(
-            localId,
-            durable.toEntry(response.notification)
-          )
+          const serverEntry = durable.toEntry(response.notification)
+          if (durableIdsByKey.get(key) === localId) {
+            rememberDurableId(key, serverEntry.id)
+          }
+          replaceNotificationIdentity(localId, serverEntry)
           durable.refresh()
         } else {
-          removeV2Notification(localId)
+          if (durableIdsByKey.get(key) === localId) {
+            durableIdsByKey.delete(key)
+          }
+          removeNotification(localId)
         }
       })
       .catch((error: unknown) => {
@@ -182,9 +243,7 @@ export function fileErrorNotification(
  * Rebuild the classified error behind an entry, for its buttons and "Copy
  * details". `technical` is empty: the drawer never had it.
  */
-export function userFacingErrorFromEntry(
-  entry: V2Notification
-): UserFacingError {
+export function userFacingErrorFromEntry(entry: Notification): UserFacingError {
   const detail = entry.error
   return {
     title: entry.title,
@@ -203,6 +262,7 @@ export function userFacingErrorFromEntry(
 export function resetErrorInboxForTest(): void {
   sink = null
   recentlyFiled.clear()
+  durableIdsByKey.clear()
 }
 
-onV2NotificationScopeReset(resetErrorInboxForTest)
+onNotificationScopeReset(resetErrorInboxForTest)

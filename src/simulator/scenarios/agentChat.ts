@@ -17,6 +17,7 @@ import {
 } from "@omniaura/scenario-sim"
 import {
   addSimulatorPartsConversation,
+  simulatorChatAgentRows,
   simulatorSessions,
 } from "@/simulator/mockChatState"
 import {
@@ -25,6 +26,7 @@ import {
   simulatorAgentJobList,
   updateSimulatorAgentJob,
 } from "@/simulator/simulatorAgentData"
+import { simulatorSeedMemories } from "@/simulator/mockChatState"
 import { SIMULATOR_USER_ID } from "@/simulator/simulatorConfig"
 import type { ContentV2 } from "@/types/memory"
 
@@ -79,6 +81,12 @@ interface Timing {
   dropAfterChunk: number
   /** Answer enqueue with stream.error instead of a reply. */
   failStream: boolean
+  /** Optional failure code when failStream is true (default: generation_failed). */
+  failCode?: string
+  /** Optional failure message when failStream is true. */
+  failError?: string
+  /** Optional retryable flag when failStream is true (default: true). */
+  failRetryable?: boolean
 }
 
 /** What the backend's queue worker emits when a running turn is cancelled. */
@@ -99,10 +107,33 @@ interface SimTurn {
   failed: boolean
   /** Retried attempts stream normally, so the error variant can recover. */
   retried: boolean
+  /** Its reply has begun: the thread is this turn's until it ends. */
+  claimed: boolean
+  /** Queue position: submit order. A retry keeps it (re-queued in place). */
+  order: number
+}
+
+const isLiveTurn = (turn: SimTurn) =>
+  !turn.finished && !turn.canceled && !turn.failed
+
+/**
+ * The queue worker runs one turn per thread, oldest first: a turn may start
+ * when no other live turn holds the thread and none older is waiting. One rule
+ * for submits and retries, so neither can overtake the other and nothing
+ * waits on a turn that is waiting on it.
+ */
+function mayStartTurn(turns: Map<string, SimTurn>, turn: SimTurn): boolean {
+  for (const other of turns.values()) {
+    if (other === turn || other.threadID !== turn.threadID) continue
+    if (!isLiveTurn(other)) continue
+    if (other.claimed || other.order < turn.order) return false
+  }
+  return true
 }
 
 function agentChatStreams(timing: Timing) {
   const turns = new Map<string, SimTurn>()
+  let nextTurnOrder = 0
   return [
     ws(AGENT_CHAT_WS_PATH, {
       protocols: ["ditto-agent-chat"],
@@ -210,19 +241,22 @@ function agentChatStreams(timing: Timing) {
               const streamID = String(r.streamID ?? "")
               const lastSeq = Number(r.lastSeq ?? 0)
               let replayed = 0
+              let known = false
               for (const topic of socket.subscriptions.keys()) {
                 const { events } = ctx.streams.topics.replay(topic, "0")
                 for (const e of events) {
-                  if (
-                    e.data.streamID !== streamID ||
-                    Number(e.data.seq ?? 0) <= lastSeq
-                  )
-                    continue
+                  if (e.data.streamID !== streamID) continue
+                  known = true
+                  if (Number(e.data.seq ?? 0) <= lastSeq) continue
                   socket.send({ ...e.data, topic, eventID: e.eventID })
                   replayed++
                 }
               }
-              if (replayed === 0) {
+              // As the backend's broker.ReplayStream: a stream it holds that
+              // has nothing after lastSeq is caught up, not missed. Only an
+              // unknown stream is a resume.miss (the client then drops the
+              // live row and rehydrates over REST).
+              if (!known) {
                 socket.send({
                   type: "resume.miss",
                   streamID,
@@ -293,7 +327,9 @@ function agentChatStreams(timing: Timing) {
                 canceled: false,
                 failed: false,
                 retried: true,
+                claimed: false,
               })
+              const retryWaits = !mayStartTurn(turns, turn)
               const requeued = {
                 type: "message",
                 id: turn.messageID,
@@ -307,6 +343,7 @@ function agentChatStreams(timing: Timing) {
                 authorUID: SIMULATOR_USER_ID,
                 createdAt: ctx.clock.iso(),
               }
+              ctx.streams.publish(userTopic(SIMULATOR_USER_ID), requeued)
               const published = ctx.streams.publish(turn.topic, requeued) as {
                 eventID?: string
               }
@@ -318,7 +355,7 @@ function agentChatStreams(timing: Timing) {
                 data: {
                   turnID: turn.messageID,
                   messageID: turn.messageID,
-                  disposition: "starting",
+                  disposition: retryWaits ? "queued" : "starting",
                   revision: 3,
                   queuePosition: 0,
                   message: {
@@ -328,16 +365,27 @@ function agentChatStreams(timing: Timing) {
                   },
                 },
               })
-              reply(
-                ctx,
-                socket,
-                turn.topic,
-                turn.threadID,
-                turn.content,
-                timing,
-                turn.messageID,
-                turn
-              )
+              // Mirrors the submit path: a retry waits its turn behind a reply
+              // already running in the thread rather than streaming beside it.
+              const startRetry = () => {
+                if (turn.canceled) return
+                if (!mayStartTurn(turns, turn)) {
+                  ctx.clock.after(timing.chunkMs, startRetry, "retried turn")
+                  return
+                }
+                turn.claimed = true
+                reply(
+                  ctx,
+                  socket,
+                  turn.topic,
+                  turn.threadID,
+                  turn.content,
+                  timing,
+                  turn.messageID,
+                  turn
+                )
+              }
+              startRetry()
               return
             }
             if (name !== "turn.submit") {
@@ -354,9 +402,30 @@ function agentChatStreams(timing: Timing) {
             const topic = threadTopic(SIMULATOR_USER_ID, threadID)
             if (!socket.subscriptions.has(topic))
               socket.subscribe(topic, { since: null })
+            // turn.submit's depth: a turn starts at once only when no other
+            // turn in its thread is still queued or running. Otherwise it
+            // waits in the queue, and its row stays `queued`, until they end.
+            const threadBusy = [...turns.values()].some(
+              (turn) => turn.threadID === threadID && isLiveTurn(turn)
+            )
             // The backend uses one id for the queue row and its turn.
             const messageID = ctx.rng.id("msg")
             const turnID = messageID
+            // A Ditto Code task's follow-up starts a continuation job, whose
+            // turn streams from Ditto Router rather than the chat queue
+            // worker; while a run is going it steers it.
+            const routerThread = isRouterCodeThread(threadID)
+            const routerStarts =
+              routerThread && !routerRunsByThread.has(threadID)
+            const starting = routerThread ? routerStarts : !threadBusy
+            const baseMetadata =
+              (payload.metadata as Record<string, unknown> | undefined) ?? null
+            // Non-router simulator turns wait in startWhenFree rather than
+            // preempting a running turn; only router follow-ups steer.
+            const steering = routerThread && !starting
+            const metadata = steering
+              ? { ...(baseMetadata ?? {}), steer: true }
+              : baseMetadata
             const message = {
               type: "message",
               id: messageID,
@@ -368,19 +437,14 @@ function agentChatStreams(timing: Timing) {
               role: "user",
               status: "queued",
               content: String(payload.content ?? ""),
-              metadata:
-                (payload.metadata as Record<string, unknown> | undefined) ??
-                null,
+              metadata,
               createdAt: ctx.clock.iso(),
             }
+            // The backend publishes the inserted row to the user topic and the
+            // thread topic before it answers the command.
+            ctx.streams.publish(userTopic(SIMULATOR_USER_ID), message)
             const published = ctx.streams.publish(topic, message)
-            // A Ditto Code task's follow-up starts a continuation job, whose
-            // turn streams from Ditto Router rather than the chat queue
-            // worker; while a run is going it waits in the queue.
-            const routerThread = isRouterCodeThread(threadID)
-            const routerStarts =
-              routerThread && !routerRunsByThread.has(threadID)
-            socket.send({
+            const ack = {
               type: "command.ack",
               commandID,
               topic,
@@ -388,12 +452,21 @@ function agentChatStreams(timing: Timing) {
               data: {
                 turnID,
                 messageID,
-                disposition: routerStarts ? "starting" : "queued",
+                disposition: starting
+                  ? "starting"
+                  : steering
+                    ? "steering"
+                    : "queued",
                 revision: 1,
                 queuePosition: 0,
                 message: { ...message, topic, eventID: published.eventID },
               },
-            })
+            }
+            // A real acknowledgement is a network round trip away;
+            // `window.__dittoSimCommandAckMs` puts one in (default: none).
+            const ackMs = commandAckMs()
+            if (ackMs > 0) ctx.clock.after(ackMs, () => socket.send(ack))
+            else socket.send(ack)
             if (routerThread) {
               routerTurn(ctx, {
                 threadID,
@@ -419,18 +492,29 @@ function agentChatStreams(timing: Timing) {
               canceled: false,
               failed: false,
               retried: false,
+              claimed: false,
+              order: nextTurnOrder++,
             }
             turns.set(turnID, turn)
-            reply(
-              ctx,
-              socket,
-              topic,
-              threadID,
-              String(payload.content ?? ""),
-              timing,
-              turnID,
-              turn
-            )
+            const startWhenFree = () => {
+              if (turn.canceled) return
+              if (!mayStartTurn(turns, turn)) {
+                ctx.clock.after(timing.chunkMs, startWhenFree, "queued turn")
+                return
+              }
+              turn.claimed = true
+              reply(
+                ctx,
+                socket,
+                topic,
+                threadID,
+                String(payload.content ?? ""),
+                timing,
+                turnID,
+                turn
+              )
+            }
+            startWhenFree()
             return
           }
           default:
@@ -442,6 +526,56 @@ function agentChatStreams(timing: Timing) {
       },
     }),
   ]
+}
+
+function scriptedReplyMarkdown(): string {
+  if (typeof window === "undefined") return ""
+  const value = (window as { __dittoSimReplyMarkdown?: unknown })
+    .__dittoSimReplyMarkdown
+  return typeof value === "string" ? value : ""
+}
+
+/** Split a scripted reply into stream deltas of about 24 characters. */
+function chunkScriptedReply(markdown: string): string[] {
+  const chunks: string[] = []
+  for (let index = 0; index < markdown.length; index += 24)
+    chunks.push(markdown.slice(index, index + 24))
+  return chunks
+}
+
+/**
+ * Mirrors publishPromptStreamStatusForGraph: the queue worker announces each
+ * turn's stream starting and ending on the user topic and the thread topic.
+ * The composer leaves Stop on the `false` frame for a turn it was told was
+ * starting.
+ */
+function publishPromptStatus(
+  streams: { publish(topic: string, data: Record<string, unknown>): unknown },
+  topic: string,
+  threadID: string,
+  isStreaming: boolean
+) {
+  const event = {
+    type: "prompt.status",
+    agentID: threadID,
+    authorUID: SIMULATOR_USER_ID,
+    data: {
+      isStreaming,
+      sessionID: threadID,
+      authorUID: SIMULATOR_USER_ID,
+      graphID: "",
+    },
+  }
+  streams.publish(userTopic(SIMULATOR_USER_ID), event)
+  streams.publish(topic, event)
+}
+
+const SIM_CANVA_APP = {
+  slug: "canva",
+  name: "Canva",
+  source: "composio",
+  connectionStatus: "available",
+  connectUrl: "/connections/apps?connect=canva&connectSource=composio",
 }
 
 function reply(
@@ -470,14 +604,22 @@ function reply(
   if (turn) turn.streamID = streamID
   // A cancelled turn's pending frames must never publish.
   const live = () => !turn?.canceled
-  const words = [
-    ...REPLY_WORDS,
-    ...prompt
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 6)
-      .map((w) => `“${w}”`),
-  ]
+  // A page may script the reply's markdown (`window.__dittoSimReplyMarkdown`,
+  // e.g. a long multi-block answer for render measurements). It then streams
+  // in small chunks and is saved as a pair (pair.created) before stream.done,
+  // as the backend's queue worker records it, so the post-turn refetch reads
+  // the same turn back.
+  const scripted = scriptedReplyMarkdown()
+  const words = scripted
+    ? chunkScriptedReply(scripted)
+    : [
+        ...REPLY_WORDS,
+        ...prompt
+          .split(/\s+/)
+          .filter(Boolean)
+          .slice(0, 6)
+          .map((w) => `“${w}”`),
+      ]
   ctx.clock.after(
     timing.startMs,
     () => {
@@ -485,6 +627,22 @@ function reply(
       if (turn) {
         turn.started = true
         turn.seq = 1
+        // The queue worker claims the row (running) before the stream opens.
+        const running = {
+          type: "message",
+          id: turn.messageID,
+          messageID: turn.messageID,
+          turnID: turn.messageID,
+          threadID,
+          graphID: "",
+          role: "user",
+          status: "running",
+          content: turn.content,
+          authorUID: SIMULATOR_USER_ID,
+          createdAt: ctx.clock.iso(),
+        }
+        ctx.streams.publish(userTopic(SIMULATOR_USER_ID), running)
+        ctx.streams.publish(topic, running)
       }
       ctx.streams.publish(topic, {
         type: "stream.start",
@@ -493,7 +651,10 @@ function reply(
         threadID,
         graphID: "",
         seq: 1,
+        // The queue worker opens a turn's stream with its prompt.
+        content: prompt,
       })
+      if (turn) publishPromptStatus(ctx.streams, topic, threadID, true)
       // Auto's decision, as the backend announces it before the first token
       // (`model.routing`), so the reply shows the choice while it streams.
       ctx.streams.publish(topic, {
@@ -517,6 +678,16 @@ function reply(
           decisionMs: 140,
         },
       })
+      // The memories Ditto recalled before the prompt went out, as the
+      // backend sends them ahead of the first token (`seed.memories`).
+      ctx.streams.publish(topic, {
+        type: "seed.memories",
+        streamID,
+        turnID,
+        threadID,
+        graphID: "",
+        data: { memories: simulatorSeedMemories },
+      })
       if (timing.failStream && !turn?.retried) {
         ctx.clock.after(
           timing.chunkMs,
@@ -533,14 +704,15 @@ function reply(
               threadID,
               graphID: "",
               seq: 2,
-              error: "simulated upstream failure",
-              retryable: true,
+              code: timing.failCode ?? "generation_failed",
+              error: timing.failError ?? "simulated upstream failure",
+              retryable: timing.failRetryable ?? true,
             })
+            if (turn) publishPromptStatus(ctx.streams, topic, threadID, false)
             // Mirrors failAgentChatQueueMessage: the queue row turns `failed`
-            // with the default retryable failure, which is what renders the
-            // Retry card.
+            // with the configured failure, which is what renders the Retry card.
             if (turn) {
-              ctx.streams.publish(topic, {
+              const failedEvent = {
                 type: "message",
                 id: turn.messageID,
                 messageID: turn.messageID,
@@ -551,33 +723,106 @@ function reply(
                 status: "failed",
                 content: turn.content,
                 authorUID: SIMULATOR_USER_ID,
-                code: "generation_failed",
+                code: timing.failCode ?? "generation_failed",
                 error:
+                  timing.failError ??
                   "Ditto couldn't generate a response. Your message is saved and can be retried.",
-                retryable: true,
+                retryable: timing.failRetryable ?? true,
                 createdAt: ctx.clock.iso(),
-                failedAt: ctx.clock.iso(),
-              })
+                // Live failure toasts check failedAt against wall-clock Date.now().
+                failedAt: new Date().toISOString(),
+              }
+              ctx.streams.publish(userTopic(SIMULATOR_USER_ID), failedEvent)
+              ctx.streams.publish(topic, failedEvent)
             }
           },
           "stream.error"
         )
         return
       }
-      words.forEach((word, i) => {
+      // A "sim:tools" prompt calls tools first, as a real tool turn does:
+      // three frames per call, then the answer. Like the queue worker, it
+      // records the pair under its own thread only when the turn completes,
+      // so a refetch after that finds the steps and one mid-turn does not.
+      const toolOutput: ContentV2[] = []
+      const toolFrames: Array<{ type: string; data: Record<string, unknown> }> =
+        []
+      // "sim:connector-panel" replays FB-135's production turn: a catalog
+      // lookup, then the direct present_connector_panel card, then the reply.
+      const connectorPanel = /sim:connector-panel/i.test(prompt)
+      const toolCount = /sim:tools/i.test(prompt) ? 4 : connectorPanel ? 2 : 0
+      for (let i = 0; i < toolCount; i++) {
+        const id = `${streamID}-tool-${i + 1}`
+        const name = connectorPanel
+          ? i
+            ? "present_connector_panel"
+            : "search_tools"
+          : i % 2
+            ? "run_code"
+            : "search_web"
+        const args = connectorPanel
+          ? JSON.stringify(
+              i ? { app_ids: ["composio:canva"] } : { query: "canva" }
+            )
+          : JSON.stringify({ query: `${threadID} step ${i + 1}` })
+        const output = connectorPanel
+          ? JSON.stringify({
+              kind: i ? "connector_panel" : "chat_discovery",
+              showConnectActions: i === 1,
+              apps: [SIM_CANVA_APP],
+            })
+          : JSON.stringify({ result: `${threadID} result ${i + 1}` })
+        toolOutput.push(
+          { type: "tool_call", content: "", toolCall: { id, name, args } },
+          {
+            type: "tool_result",
+            content: "",
+            toolCallResponse: { id, output },
+          }
+        )
+        toolFrames.push(
+          {
+            type: "tool.call.progress",
+            data: { id, name, arguments: args },
+          },
+          { type: "tool.call.completed", data: { id, name } },
+          { type: "tool.result", data: { id, output } }
+        )
+      }
+      toolFrames.forEach((toolFrame, i) => {
         ctx.clock.after(
           timing.chunkMs * (i + 1),
           () => {
             if (!live()) return
             if (turn) turn.seq = i + 2
             ctx.streams.publish(topic, {
-              type: "chat.content",
+              type: toolFrame.type,
               streamID,
               turnID,
               threadID,
               graphID: "",
               seq: i + 2,
-              content: (i ? " " : "") + word,
+              data: toolFrame.data,
+            })
+          },
+          `${toolFrame.type} ${i + 1}`
+        )
+      })
+      const offset = toolFrames.length
+      words.forEach((word, i) => {
+        ctx.clock.after(
+          timing.chunkMs * (offset + i + 1),
+          () => {
+            if (!live()) return
+            if (turn) turn.seq = offset + i + 2
+            ctx.streams.publish(topic, {
+              type: "chat.content",
+              streamID,
+              turnID,
+              threadID,
+              graphID: "",
+              seq: offset + i + 2,
+              content: scripted ? word : (i ? " " : "") + word,
             })
             if (timing.dropAfterChunk && i + 1 === timing.dropAfterChunk) {
               ctx.log("dropping agent-chat socket mid-stream", {
@@ -594,20 +839,71 @@ function reply(
         )
       })
       ctx.clock.after(
-        timing.chunkMs * (words.length + 1),
+        timing.chunkMs * (offset + words.length + 1),
         () => {
           if (!live()) return
           if (turn) turn.finished = true
           const messageID = ctx.rng.id("msg")
+          let pairID = ""
+          if (scripted) {
+            const pair = addSimulatorPartsConversation(
+              threadID,
+              [{ type: "text", content: prompt }],
+              [...toolOutput, { type: "text", content: scripted }]
+            )
+            ctx.streams.publish(topic, {
+              type: "pair.created",
+              id: pair.id,
+              streamID,
+              turnID,
+              threadID,
+              graphID: "",
+              // After the last chunk (seq offset + words.length + 1).
+              seq: offset + words.length + 2,
+              data: { pairID: pair.id },
+            })
+            pairID = pair.id
+          } else if (toolOutput.length > 0) {
+            addSimulatorPartsConversation(
+              threadID || "main",
+              [{ type: "text", content: prompt }],
+              [...toolOutput, { type: "text", content: words.join(" ") }],
+              messageID
+            )
+            pairID = messageID
+          }
           ctx.streams.publish(topic, {
             type: "stream.done",
             streamID,
             turnID,
             threadID,
             graphID: "",
-            seq: words.length + 2,
+            seq: offset + words.length + (scripted ? 3 : 2),
             messageID,
+            // The backend's stream.done carries the persisted pair id.
+            ...(pairID ? { data: { pairID } } : {}),
           })
+          if (turn) {
+            // The worker completes the user's queue row too (a preview's
+            // frames: message:user:completed after stream.done). Rows match
+            // by id, not turn id, so without it the row stays `running`.
+            const completed = {
+              type: "message",
+              id: turn.messageID,
+              messageID: turn.messageID,
+              turnID: turn.messageID,
+              threadID,
+              graphID: "",
+              role: "user",
+              status: "completed",
+              content: turn.content,
+              authorUID: SIMULATOR_USER_ID,
+              createdAt: ctx.clock.iso(),
+            }
+            ctx.streams.publish(userTopic(SIMULATOR_USER_ID), completed)
+            ctx.streams.publish(topic, completed)
+            publishPromptStatus(ctx.streams, topic, threadID, false)
+          }
           ctx.streams.publish(topic, {
             type: "message",
             id: messageID,
@@ -616,7 +912,7 @@ function reply(
             threadID,
             role: "assistant",
             status: "completed",
-            content: words.join(" "),
+            content: scripted || words.join(" "),
             createdAt: ctx.clock.iso(),
           })
         },
@@ -702,6 +998,7 @@ function cancelTurn(
         seq: turn.seq + 1,
         error: AGENT_CHAT_NO_PAIR_ERROR,
       })
+      publishPromptStatus(ctx.streams, topic, turn.threadID, false)
       ctx.streams.publish(topic, message("canceled"))
     },
     "turn.cancel terminal"
@@ -715,6 +1012,14 @@ function isRouterCodeThread(threadID: string): boolean {
   )?.metadata
   const inference = metadata?.inference as Record<string, unknown> | undefined
   return !!metadata?.codeTask && inference?.systemKind === "ditto-code"
+}
+
+function commandAckMs(): number {
+  const configured =
+    typeof window === "undefined"
+      ? undefined
+      : (window as { __dittoSimCommandAckMs?: unknown }).__dittoSimCommandAckMs
+  return typeof configured === "number" && configured > 0 ? configured : 0
 }
 
 function routerFollowUpStartMs(): number {
@@ -1135,6 +1440,15 @@ function routerTurn(
   return { streamID, pairID }
 }
 
+/** The agents `agentsWorking` puts to work when none are named. */
+const WORKING_AGENTS = [
+  "main",
+  "sim-chat-agent",
+  "sim-chat-agent-ops",
+  "sim-chat-agent-planning",
+  "sim-chat-agent-empty",
+]
+
 const actions: ScenarioDefinition["actions"] = {
   /**
    * Play one Ditto Router turn on a code task's thread (a task's run, no
@@ -1151,6 +1465,48 @@ const actions: ScenarioDefinition["actions"] = {
       chunkMs:
         typeof ctx.args.chunkMs === "number" ? ctx.args.chunkMs : undefined,
     }),
+  /**
+   * Publish one raw frame on a topic, through the server's event log (so it
+   * has an eventID and replays on resume): `{ topic, frame }`. For fault
+   * fixtures — out-of-order, duplicated or truncated stream frames.
+   */
+  publishFrame: ({ streams, args }) =>
+    streams.publish(
+      String(args.topic ?? ""),
+      (args.frame as Record<string, unknown> | undefined) ?? {}
+    ),
+  /**
+   * Several agents busy at once, announced the way the backend does it: one
+   * `prompt.status` per agent's main thread on the personal topic, naming the
+   * chat agent. `{ agents?: string[], working?: boolean }`; they stay busy
+   * until called again with `working: false`.
+   */
+  agentsWorking: ({ args, streams }) => {
+    const ids = Array.isArray(args.agents)
+      ? args.agents.map(String)
+      : WORKING_AGENTS
+    const working = args.working !== false
+    const announced: string[] = []
+    for (const id of ids) {
+      const row = simulatorChatAgentRows.find((agent) => agent.id === id)
+      if (!row) continue
+      const sessionID = row.kind === "main" ? "main" : row.mainThreadId
+      streams.publish(userTopic(SIMULATOR_USER_ID), {
+        type: "prompt.status",
+        agentID: sessionID,
+        chatAgentID: row.id,
+        authorUID: SIMULATOR_USER_ID,
+        data: {
+          isStreaming: working,
+          sessionID,
+          authorUID: SIMULATOR_USER_ID,
+          graphID: row.kgId ?? "",
+        },
+      })
+      announced.push(row.id)
+    }
+    return { working, agents: announced }
+  },
   /** Hard-drop every agent-chat socket (1006); the client must reconnect and resume. */
   dropSocket: ({ streams }) => ({
     dropped: streams.disconnect({ path: AGENT_CHAT_WS_PATH }, { drop: true }),
@@ -1212,6 +1568,21 @@ export const agentChatVariants: AgentChatVariant[] = [
     description:
       "Every first attempt ends in stream.error and a failed queue row; Retry re-runs the same turn, which then streams normally.",
     timing: { startMs: 120, chunkMs: 40, dropAfterChunk: 0, failStream: true },
+  },
+  {
+    name: "agent-chat-out-of-credits",
+    label: "Out of credits",
+    description:
+      "Every first attempt fails with wallet_funds_exhausted (even with legacy retryable: false); Retry re-runs the same turn after credits or an API key are added.",
+    timing: {
+      startMs: 120,
+      chunkMs: 40,
+      dropAfterChunk: 0,
+      failStream: true,
+      failCode: "wallet_funds_exhausted",
+      failError: "You're out of credits. Add credits to keep going.",
+      failRetryable: false,
+    },
   },
   {
     name: "agent-chat-manual",

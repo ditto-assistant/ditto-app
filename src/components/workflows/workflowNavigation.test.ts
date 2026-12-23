@@ -8,9 +8,14 @@ import {
 describe("workflowDraftFromHref", () => {
   const at = (href: string) => new URL(href, window.location.href)
 
-  it("reads the draft a notification links to", () => {
-    expect(workflowDraftFromHref(at("/ai/workflows?draft=rec-1"))).toBe("rec-1")
-  })
+  // The backend writes /ai/workflows; Workflows is a Settings page now
+  // (DITTO-2472), so its own URL and the /customize alias count too.
+  it.each(["/ai/workflows", "/settings/workflows", "/customize/workflows"])(
+    "reads the draft a notification links to at %s",
+    (path) => {
+      expect(workflowDraftFromHref(at(`${path}?draft=rec-1`))).toBe("rec-1")
+    }
+  )
 
   it("is not fooled by other links", () => {
     expect(workflowDraftFromHref(at("/ai/workflows"))).toBeUndefined()
@@ -33,6 +38,18 @@ describe("workflowRunFromHref", () => {
       recipeId: "r1",
       runId: "run-1",
     })
+    for (const path of [
+      "/settings/workflows",
+      "/settings/recipes",
+      "/customize/workflows",
+    ])
+      expect(workflowRunFromHref(at(`${path}?r=r1&run=run-1`)), path).toEqual({
+        recipeId: "r1",
+        runId: "run-1",
+      })
+    expect(workflowRunFromHref(at("/settings/models?r=r1&run=run-1"))).toBe(
+      undefined
+    )
     expect(workflowRunFromHref(at("/ai/workflows?r=r1"))).toBeUndefined()
     expect(
       workflowRunFromHref(

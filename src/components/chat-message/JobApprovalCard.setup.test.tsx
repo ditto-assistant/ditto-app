@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
@@ -17,12 +18,20 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphState: () => () => ({ ready: true, kgID: "graph-1" }),
+  useActiveGraphState: () => () => ({
+    ready: true,
+    canWrite: true,
+    kgID: "graph-1",
+  }),
 }))
 vi.mock("@/hooks/useAgentJobs", () => ({
   invalidateAgentJobScope: vi.fn(),
   useAgentJobDetail: () => ({ isPending: false, data: undefined }),
   useAgentJobScope: () => ({ isSuccess: false, data: undefined }),
+  useAgentJobArtifacts: () => ({ isPending: true, data: undefined }),
+}))
+vi.mock("@/hooks/useArtifactViewer", () => ({
+  useArtifactViewer: () => ({ viewArtifact: vi.fn() }),
 }))
 vi.mock("@/hooks/useAgentTaskNavigation", () => ({ requestAgentTask: vi.fn() }))
 vi.mock("@/hooks/useFeatures", () => ({ useFeature: () => () => true }))
@@ -76,11 +85,13 @@ describe("JobApprovalCard harness setup", () => {
           target: { value: harness },
         }
       )
+      flush()
       fireEvent.click(
         screen.getByRole("button", { name: `Configure ${label}` })
       )
-      expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("usage")
-      expect(mocks.requestSettings).toHaveBeenCalledOnce()
+      flush()
+      // Execution keys are provider keys, which live on Models (DITTO-2127).
+      expect(mocks.requestSettings).toHaveBeenCalledExactlyOnceWith("models")
       expect(harnessSetupRequest()).toMatchObject({
         userId: "u1",
         kgID: "graph-1",

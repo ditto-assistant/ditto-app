@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use the composer with confidence",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Hear which agent you're messaging",
+          "description": "The chat composer now names the agent in its accessible label, matching the message prompt shown on screen."
+        }
+      ]
+    }
+  ]
+}

@@ -3,6 +3,7 @@ import { mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import { createHash } from "node:crypto"
 import { join, relative, resolve } from "node:path"
 import { chromium } from "playwright"
+import { readComposerValue } from "./composerLocator"
 import { preview } from "vite"
 import { cacheSnapshot, init, instrument } from "./mobile-sidebar-performance"
 const buildDir = resolve(process.env.BUILD_DIR ?? "build")
@@ -69,7 +70,7 @@ try {
       !!(window as any).__dittoSimulator &&
       !!document.querySelector("#main-content")
   )
-  await page.locator("button.v2-profile-menu-trigger").click()
+  await page.locator("button.profile-menu-trigger").click()
   const drawer = page.getByRole("dialog", {
     name: "Chats sidebar",
     exact: true,
@@ -169,7 +170,7 @@ try {
   )
   await page.waitForTimeout(500)
 
-  const typed = await composer.inputValue()
+  const typed = await readComposerValue(composer)
   assert(typed.includes("mobile latency sample"))
   if (baseline) {
     const probe = await page.evaluate(() => (window as any).__mobileProbe)
@@ -205,7 +206,7 @@ try {
     )
   } else {
     await page.evaluate(() => (window as any).__mobilePhase("old-search/open"))
-    await page.locator("button.v2-profile-menu-trigger").click()
+    await page.locator("button.profile-menu-trigger").click()
     await drawer.waitFor({ state: "visible" })
     await drawer
       .getByRole("button", { name: "Load older chats", exact: true })
@@ -269,7 +270,7 @@ try {
       "5"
     )
     assert.equal(errors.length, 0)
-    await page.locator("button.v2-profile-menu-trigger").click()
+    await page.locator("button.profile-menu-trigger").click()
     await drawer.waitFor({ state: "visible" })
     await page.evaluate(() =>
       (window as any).__dittoSimulator.selectDittosGraph("omniaura")

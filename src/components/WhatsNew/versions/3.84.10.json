@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Recognize external chats in search",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See which app your chats come from",
+          "description": "Search results for external chats now show the person's or group's photo when available, alongside an app badge. When no photo is available, the app's logo helps distinguish chats at a glance."
+        }
+      ]
+    }
+  ]
+}

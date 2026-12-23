@@ -12,8 +12,12 @@ import type { LLMModel } from "@/api/services"
 import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
+import { useAllServices } from "@/hooks/useAllServices"
+import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useModelsSync } from "@/hooks/useModelsSync"
 import { msg, T, useT } from "@/i18n"
+import { isAutoModel } from "@/lib/autoModel"
+import { isTEEModel, isTEEModelId } from "@/lib/tee"
 import { cn } from "@/lib/utils"
 
 /**
@@ -78,6 +82,7 @@ export const ModelPicker: Component<{
   value: string
   onSelect: (name: string) => void
   toolsOnly?: boolean
+  teeOnly?: boolean
   defaultLabel?: string
   // Hide the "Selected model" summary box (when the caller already shows the
   // current selection above the picker). A compact reset-to-default control is
@@ -85,11 +90,36 @@ export const ModelPicker: Component<{
   hideSelectedSummary?: boolean
 }> = (props) => {
   const t = useT()
+  const modelPrefs = useModelPreferences()
+  const prefsPending = () => props.teeOnly === undefined && modelPrefs.isLoading
+  const prefsError = () => props.teeOnly === undefined && modelPrefs.isError
+  const teeOnly = () =>
+    props.teeOnly ?? modelPrefs.preferences?.teeOnly === true
   const models = useModelsSync()
+  const teeServices = useAllServices({
+    teeOnly: () => true,
+    enabled: () => teeOnly() && !prefsPending() && !prefsError(),
+  })
   const [search, setSearch] = createSignal("")
 
+  const availableModels = createMemo(() => {
+    if (prefsPending() || prefsError()) return []
+    if (!teeOnly()) return models.allModels()
+    const merged: LLMModel[] = []
+    const seen = new Set<string>()
+    for (const model of [
+      ...teeServices.promptModels(),
+      ...models.allModels(),
+    ]) {
+      if (!isTEEModel(model) || seen.has(model.name)) continue
+      seen.add(model.name)
+      merged.push(model)
+    }
+    return merged
+  })
+
   const ranked = createMemo(() => {
-    let list = models.allModels()
+    let list = availableModels()
     if (props.toolsOnly) list = list.filter((m) => m.supportsTools)
     return list
       .map((model, index) => ({
@@ -116,8 +146,46 @@ export const ModelPicker: Component<{
   })
 
   const selectedModel = createMemo(() =>
-    models.allModels().find((m) => m.name === props.value)
+    availableModels().find((m) => m.name === props.value)
   )
+
+  const handleSelect = (name: string) => {
+    if (teeOnly() && name && !isAutoModel(name)) {
+      const matched = availableModels().find((m) => m.name === name)
+      if (!(matched ? isTEEModel(matched) : isTEEModelId(name))) return
+    }
+    props.onSelect(name)
+  }
+
+  const catalogLoading = () => {
+    if (prefsPending()) return true
+    if (teeOnly()) {
+      return (
+        availableModels().length === 0 && teeServices.isLoadingPromptModels()
+      )
+    }
+    return models.isLoading()
+  }
+
+  const catalogError = () => {
+    if (prefsError()) return true
+    if (teeOnly()) {
+      return availableModels().length === 0 && teeServices.isErrorPromptModels()
+    }
+    return models.isError() && models.allModels().length === 0
+  }
+
+  const retryCatalog = () => {
+    if (prefsError()) {
+      void modelPrefs.refetch()
+      return
+    }
+    if (teeOnly()) {
+      teeServices.refetchPromptModels()
+      return
+    }
+    void models.refetch()
+  }
 
   return (
     <div class="flex flex-col gap-2">
@@ -128,7 +196,7 @@ export const ModelPicker: Component<{
             <button
               type="button"
               class="flex w-fit items-center gap-1.5 text-xs font-medium text-primary underline hover:decoration-2"
-              onClick={() => props.onSelect("")}
+              onClick={() => handleSelect("")}
             >
               <RotateCcw class="h-3.5 w-3.5" /> <T>Reset to default</T>
             </button>
@@ -154,7 +222,7 @@ export const ModelPicker: Component<{
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => props.onSelect("")}
+              onClick={() => handleSelect("")}
             >
               <RotateCcw class="mr-1.5 h-3.5 w-3.5" />
               <T>Default</T>
@@ -175,7 +243,7 @@ export const ModelPicker: Component<{
       </div>
 
       <Switch>
-        <Match when={models.isError() && models.allModels().length === 0}>
+        <Match when={catalogError()}>
           <ErrorState
             title={t(msg("Failed to load models"))}
             message={t(
@@ -183,15 +251,23 @@ export const ModelPicker: Component<{
                 "Could not load the model catalog. Check your connection and try again."
               )
             )}
-            onRetry={() => models.refetch()}
+            onRetry={retryCatalog}
             class="py-4"
           />
         </Match>
-        <Match when={models.isLoading()}>
+        <Match when={catalogLoading()}>
           <div class="flex items-center gap-2 px-1 py-4 text-sm text-muted-foreground">
             <Loader2 class="h-4 w-4 animate-spin" />
             <T>Loading models…</T>
           </div>
+        </Match>
+        <Match when={teeOnly() && visible().length === 0}>
+          <p class="px-1 py-3 text-xs text-muted-foreground" role="status">
+            <T>
+              No TEE models match right now. Leave on Auto to route
+              confidentially to TEE inference.
+            </T>
+          </p>
         </Match>
         <Match when={true}>
           <div class="flex max-h-72 flex-col gap-1.5 overflow-auto pr-1">
@@ -200,7 +276,7 @@ export const ModelPicker: Component<{
                 <ModelPickRow
                   model={model}
                   selected={props.value === model.name}
-                  onSelect={() => props.onSelect(model.name)}
+                  onSelect={() => handleSelect(model.name)}
                 />
               )}
             </For>

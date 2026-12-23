@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Work with recalled memories in chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open recalled memories without losing your place",
+          "description": "Expand recalled memories directly below the reply to browse the list in context. Open a memory to view it, and menus and other overlays opened from an agent message now stay above its details dialog."
+        }
+      ]
+    },
+    {
+      "title": "View attachments on desktop",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Restore attachment previews",
+          "description": "Attachment previews that use temporary file links now display correctly in the desktop app."
+        }
+      ]
+    }
+  ]
+}

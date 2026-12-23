@@ -1,6 +1,12 @@
-import { cleanup, render } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { createSignal, flush } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import {
@@ -21,6 +27,21 @@ vi.mock("@/lib/deployedAppUrl", async (importOriginal) => ({
   },
 }))
 
+const mocks = vi.hoisted(() => ({
+  download: vi.fn(),
+  mintStreamToken: vi.fn(),
+}))
+
+vi.mock("@/api/agentArtifacts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/agentArtifacts")>()),
+  mintAgentArtifactStreamToken: mocks.mintStreamToken,
+}))
+
+vi.mock("@/firebaseConfig", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/firebaseConfig")>()),
+  getAPIBaseURL: () => "https://api.example.test",
+}))
+
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({ sessions: () => [], sidebarAgents: () => [] }),
 }))
@@ -33,7 +54,7 @@ vi.mock("@/hooks/useImageViewerHandler", () => ({
 
 vi.mock("@/hooks/useArtifactFileDownload", () => ({
   useArtifactFileDownload: () => ({
-    download: vi.fn(),
+    download: mocks.download,
     downloading: () => false,
   }),
 }))
@@ -42,6 +63,11 @@ vi.mock("@/hooks/useActiveGraph", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/useActiveGraph")>()),
   useActiveGraphKgID: () => () => "",
 }))
+
+beforeEach(() => {
+  mocks.download.mockReset()
+  mocks.mintStreamToken.mockReset()
+})
 
 afterEach(() => {
   cleanup()
@@ -83,6 +109,8 @@ function renderBody(artifact: () => AgentArtifact, edit = false) {
       editorRestoreToken={0}
       imageHydrationToken={0}
       editorFocusToken={0}
+      onRedeployProject={vi.fn()}
+      onUnpublishProject={vi.fn()}
       twoPane={false}
     />
   ))
@@ -147,6 +175,18 @@ describe("legacy ArtifactBody HTML preview sandbox (DITTO-400)", () => {
     }
   )
 
+  it("explains missing project files and restores actions when metadata loads", () => {
+    const [artifact, setArtifact] = createSignal(
+      htmlArtifact({ serviceUrl: LIVE_APP })
+    )
+    renderBody(artifact)
+    expect(screen.getByText(/Project folder missing/)).toBeTruthy()
+    setArtifact(htmlArtifact({ serviceUrl: LIVE_APP, projectDir: "page" }))
+    flush()
+    expect(screen.queryByText(/Project folder missing/)).toBeNull()
+    expect(onlyFrame().src.replace(/\/$/, "")).toBe(LIVE_APP)
+  })
+
   it("loads a deployed app on its own origin, never the app's", () => {
     renderBody(() => htmlArtifact({ serviceUrl: LIVE_APP }))
     const frame = onlyFrame()
@@ -158,7 +198,7 @@ describe("legacy ArtifactBody HTML preview sandbox (DITTO-400)", () => {
     expectLiveAppSandbox(frame)
   })
 
-  it("loads a Space-only app's session URL on its own origin too", () => {
+  it("loads a Space-only app's session URL without the API's origin", () => {
     const session =
       new URL(getAPIBaseURL()).origin +
       "/api/v2/apps/ditto-app-0123456789ab/~s." +
@@ -168,9 +208,8 @@ describe("legacy ArtifactBody HTML preview sandbox (DITTO-400)", () => {
     renderBody(() => htmlArtifact({ serviceUrl: LIVE_APP }))
     const frame = onlyFrame()
     expect(frame.getAttribute("src")).toBe(session)
-    expect(new URL(session).origin).not.toBe(window.location.origin)
-    expect(frame.getAttribute("sandbox")).toBe(legacyHtmlFrameSandbox(session))
-    expect(sandboxTokens(frame)).toContain("allow-same-origin")
+    expect(sandboxTokens(frame)).toContain("allow-scripts")
+    expect(sandboxTokens(frame)).not.toContain("allow-same-origin")
   })
 
   it("keeps inline HTML opaque while a deployed app keeps its origin", () => {
@@ -213,10 +252,12 @@ describe("legacy ArtifactBody HTML preview sandbox (DITTO-400)", () => {
     expectLiveAppSandbox(onlyFrame())
 
     setArtifact(htmlArtifact({ serviceUrl: "https://attacker.example/app" }))
+    flush()
     expect(document.querySelector(".cm-editor")).not.toBeNull()
     expect(frames()).toHaveLength(0)
 
     setArtifact(htmlArtifact({ serviceUrl: LIVE_APP }))
+    flush()
     expect(document.querySelector(".cm-editor")).toBeNull()
     expectLiveAppSandbox(onlyFrame())
   })
@@ -229,6 +270,7 @@ describe("legacy ArtifactBody HTML preview sandbox (DITTO-400)", () => {
     const inline = onlyFrame()
 
     setArtifact(htmlArtifact({ serviceUrl: LIVE_APP }))
+    flush()
     const live = onlyFrame()
     expect(live).not.toBe(inline)
     expect(inline.isConnected).toBe(false)
@@ -236,9 +278,152 @@ describe("legacy ArtifactBody HTML preview sandbox (DITTO-400)", () => {
     expectLiveAppSandbox(live)
 
     setArtifact(htmlArtifact())
+    flush()
     const inlineAgain = onlyFrame()
     expect(inlineAgain).not.toBe(live)
     expect(live.isConnected).toBe(false)
     expectOpaqueInlineFrame(inlineAgain)
+  })
+})
+
+describe("legacy ArtifactBody audio loading and error states (DITTO-3138)", () => {
+  const audioArtifact = () =>
+    ({
+      id: "audio-1",
+      agentId: "main",
+      userId: "space-member",
+      path: "course/lecture-1.mp3",
+      title: "Lecture 1",
+      artifactType: "attachment",
+      fileType: "mp3",
+      contentType: "audio/mpeg",
+      revision: 1,
+      createdAt: "2026-10-15T00:00:00Z",
+      updatedAt: "2026-10-15T00:00:00Z",
+    }) as unknown as AgentArtifact
+
+  it("renders the audio loading state instead of shadowing it with ArtifactAudioPlayer", () => {
+    render(() => (
+      <ArtifactBody
+        artifact={audioArtifact()}
+        readLoading={true}
+        readError={null}
+        viewMode="preview"
+        content=""
+        setContent={vi.fn()}
+        onSave={vi.fn()}
+        canEdit={false}
+        canDownloadAudio={false}
+        editorRestoreToken={0}
+        imageHydrationToken={0}
+        editorFocusToken={0}
+        twoPane={false}
+      />
+    ))
+
+    expect(screen.getByText(/loading audio attachment/i)).toBeVisible()
+    expect(document.querySelector("audio")).toBeNull()
+  })
+
+  it("renders the audio read-error state instead of shadowing it with ArtifactAudioPlayer", () => {
+    render(() => (
+      <ArtifactBody
+        artifact={audioArtifact()}
+        readLoading={false}
+        readError={new Error("failed to load metadata")}
+        viewMode="preview"
+        content=""
+        setContent={vi.fn()}
+        onSave={vi.fn()}
+        canEdit={false}
+        canDownloadAudio={false}
+        editorRestoreToken={0}
+        imageHydrationToken={0}
+        editorFocusToken={0}
+        twoPane={false}
+      />
+    ))
+
+    expect(screen.getByText(/audio did not load/i)).toBeVisible()
+    expect(document.querySelector("audio")).toBeNull()
+  })
+
+  it("lets the Download button work when stale client canDownloadAudio is false but the server returns canDownload true", async () => {
+    mocks.mintStreamToken.mockResolvedValue({
+      streamURL: "/api/v5/artifact-streams/admin-modal-tok",
+      expiresAt: new Date(Date.now() + 300_000).toISOString(),
+      ttlSeconds: 300,
+      canDownload: true,
+      contentType: "audio/mpeg",
+      sizeBytes: 10_000,
+    })
+    const artifact = audioArtifact()
+    const onVerdict = vi.fn()
+
+    render(() => (
+      <ArtifactBody
+        artifact={artifact}
+        readLoading={false}
+        readError={null}
+        viewMode="preview"
+        content=""
+        setContent={vi.fn()}
+        onSave={vi.fn()}
+        canEdit={false}
+        canDownloadAudio={false}
+        onAudioCanDownloadChange={onVerdict}
+        editorRestoreToken={0}
+        imageHydrationToken={0}
+        editorFocusToken={0}
+        twoPane={false}
+      />
+    ))
+
+    const downloadBtn = await screen.findByRole("button", {
+      name: /download/i,
+    })
+    expect(onVerdict).toHaveBeenLastCalledWith(true)
+    await fireEvent.click(downloadBtn)
+    expect(mocks.download).toHaveBeenCalledExactlyOnceWith(artifact)
+  })
+
+  it("hides Download when the server returns canDownload false even if client canDownloadAudio is true", async () => {
+    mocks.mintStreamToken.mockResolvedValue({
+      streamURL: "/api/v5/artifact-streams/viewer-modal-tok",
+      expiresAt: new Date(Date.now() + 300_000).toISOString(),
+      ttlSeconds: 300,
+      canDownload: false,
+      contentType: "audio/mpeg",
+      sizeBytes: 10_000,
+    })
+    const onVerdict = vi.fn()
+
+    render(() => (
+      <ArtifactBody
+        artifact={audioArtifact()}
+        readLoading={false}
+        readError={null}
+        viewMode="preview"
+        content=""
+        setContent={vi.fn()}
+        onSave={vi.fn()}
+        canEdit={false}
+        canDownloadAudio={true}
+        onAudioCanDownloadChange={onVerdict}
+        editorRestoreToken={0}
+        imageHydrationToken={0}
+        editorFocusToken={0}
+        twoPane={false}
+      />
+    ))
+
+    await waitFor(() =>
+      expect(document.querySelector("audio")).toHaveAttribute(
+        "src",
+        "https://api.example.test/api/v5/artifact-streams/viewer-modal-tok"
+      )
+    )
+    expect(onVerdict).toHaveBeenLastCalledWith(false)
+    expect(screen.queryByRole("button", { name: /download/i })).toBeNull()
   })
 })

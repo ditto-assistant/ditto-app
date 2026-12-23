@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Sign in with a browser wallet",
+      "features": [
+        {
+          "type": "new",
+          "title": "Use a Substrate wallet to sign in",
+          "description": "When Sign in with TAO is available, Ditto can detect compatible browser wallet extensions and guide you through connecting one. Wallet connection status and errors are clearer, including when a wallet becomes available after the page opens."
+        }
+      ]
+    }
+  ]
+}

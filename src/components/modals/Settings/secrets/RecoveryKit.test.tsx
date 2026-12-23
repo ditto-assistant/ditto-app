@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -9,11 +10,16 @@ import { createSignal } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import RecoveryKit from "./RecoveryKit"
 const mocks = vi.hoisted(() => ({
+  user: vi.fn(() => ({ uid: "one", email: "paper+test6@example.org" })),
+  sessions: vi.fn((): { uid: string; profile: { handle: string } }[] => []),
   qr: vi.fn(),
   pdf: vi.fn(),
   download: vi.fn(),
   native: vi.fn(),
   toastError: vi.fn(),
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: mocks.user, accountSessions: mocks.sessions }),
 }))
 vi.mock("@/lib/vaultRecoveryKit", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/vaultRecoveryKit")>()),
@@ -35,9 +41,11 @@ describe("RecoveryKit", () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch")
     try {
       render(() => <RecoveryKit code="synthetic-code" />)
+      flush()
       const button = screen.getByRole("button", { name: "Save QR image" })
       await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false))
       fireEvent.click(button)
+      flush()
       await waitFor(() => expect(mocks.download).toHaveBeenCalledTimes(1))
       const [blob, filename] = mocks.download.mock.calls[0]
       expect(blob.type).toBe("image/png")
@@ -53,17 +61,48 @@ describe("RecoveryKit", () => {
     mocks.qr.mockResolvedValue("data:image/png;base64,test")
     mocks.pdf.mockResolvedValue(new Uint8Array([1, 2]))
     render(() => <RecoveryKit code="synthetic-code" />)
+    flush()
     const button = screen.getByRole("button", {
       name: "Download recovery kit (PDF)",
     })
     await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false))
     fireEvent.click(button)
+    flush()
     await waitFor(() => expect(mocks.download).toHaveBeenCalledTimes(1))
     expect(mocks.pdf).toHaveBeenCalledWith(
       "synthetic-code",
-      "data:image/png;base64,test"
+      "data:image/png;base64,test",
+      { accountLabel: "pa...st6@example.org" }
     )
-    expect(mocks.download.mock.calls[0][1]).toBe("ditto-recovery-kit.pdf")
+    expect(mocks.download.mock.calls[0][1]).toBe(
+      "ditto-recovery-kit-pa...st6@example.org.pdf"
+    )
+  })
+  it("uses only the owner's handle and cancels a pending save on account switch", async () => {
+    mocks.sessions.mockReturnValue([
+      { uid: "two", profile: { handle: "wrong" } },
+      { uid: "one", profile: { handle: "@paper_boat" } },
+    ])
+    mocks.qr.mockResolvedValue("data:image/png;base64,test")
+    mocks.pdf.mockResolvedValue(new Uint8Array([1]))
+    render(() => <RecoveryKit code="synthetic-code" />)
+    const button = screen.getByRole("button", {
+      name: "Download recovery kit (PDF)",
+    })
+    await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false))
+    await fireEvent.click(button)
+    await waitFor(() => expect(mocks.download).toHaveBeenCalledOnce())
+    expect(mocks.pdf.mock.calls[0][2]).toEqual({ accountLabel: "@paper_boat" })
+    expect(mocks.download.mock.calls[0][1]).toBe(
+      "ditto-recovery-kit-@paper_boat.pdf"
+    )
+    mocks.pdf.mockImplementationOnce(async () => {
+      mocks.user.mockReturnValue({ uid: "two", email: "second@example.org" })
+      return new Uint8Array([2])
+    })
+    await fireEvent.click(button)
+    expect(mocks.pdf).toHaveBeenCalledTimes(2)
+    expect(mocks.download).toHaveBeenCalledOnce()
   })
   it("does not download an old code after the account/card is removed", async () => {
     mocks.qr.mockResolvedValue("data:image/png;base64/test")
@@ -79,6 +118,7 @@ describe("RecoveryKit", () => {
     })
     await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false))
     fireEvent.click(button)
+    flush()
     view.unmount()
     resolve(new Uint8Array([1]))
     await Promise.resolve()
@@ -95,7 +135,9 @@ describe("RecoveryKit", () => {
       .mockResolvedValueOnce("data:image/png;base64,new")
     const [code, setCode] = createSignal("old")
     render(() => <RecoveryKit code={code()} />)
+    flush()
     setCode("new")
+    flush()
     await waitFor(() =>
       expect(screen.getByRole("img").getAttribute("src")).toBe(
         "data:image/png;base64,new"
@@ -110,6 +152,7 @@ describe("RecoveryKit", () => {
   it("keeps a retry and readable-code fallback when QR generation fails", async () => {
     mocks.qr.mockRejectedValue(new Error("offline chunk"))
     render(() => <RecoveryKit code="synthetic-code" />)
+    flush()
     await screen.findByRole("alert")
     expect(screen.getByRole("button", { name: "Try QR again" })).toBeTruthy()
     expect(mocks.download).not.toHaveBeenCalled()
@@ -125,14 +168,16 @@ describe("RecoveryKit", () => {
     Object.assign(navigator, { canShare: () => true, share })
     try {
       render(() => <RecoveryKit code="synthetic-code" />)
+      flush()
       const button = screen.getByRole("button", {
         name: "Download recovery kit (PDF)",
       })
       await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false))
       fireEvent.click(button)
+      flush()
       await waitFor(() => expect(share).toHaveBeenCalledTimes(1))
       const file = share.mock.calls[0][0].files[0] as File
-      expect(file.name).toBe("ditto-recovery-kit.pdf")
+      expect(file.name).toBe("ditto-recovery-kit-pa...st6@example.org.pdf")
       expect(mocks.download).not.toHaveBeenCalled()
       expect(mocks.toastError).not.toHaveBeenCalled()
     } finally {
@@ -146,11 +191,13 @@ describe("RecoveryKit", () => {
     mocks.qr.mockResolvedValue("data:image/png;base64,test")
     mocks.pdf.mockResolvedValue(new Uint8Array([1, 2]))
     render(() => <RecoveryKit code="synthetic-code" />)
+    flush()
     const button = screen.getByRole("button", {
       name: "Download recovery kit (PDF)",
     })
     await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false))
     fireEvent.click(button)
+    flush()
     await waitFor(() => expect(mocks.toastError).toHaveBeenCalledTimes(1))
     expect(mocks.toastError.mock.calls[0][0]).toMatch(/can't save files/)
     expect(mocks.download).not.toHaveBeenCalled()

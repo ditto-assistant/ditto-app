@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep workflow ownership with your proposal",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Save the workflow owner from its approval card",
+          "description": "Workflow proposals now keep and display their owner when you review and save them, making it clearer who a workflow belongs to."
+        }
+      ]
+    }
+  ]
+}

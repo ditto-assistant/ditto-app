@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -107,6 +108,7 @@ const sight = (ratio: number) => {
 
 beforeEach(() => {
   setTestFlags(WORKFLOW_FLAGS_ON)
+  flush()
   observers = []
   vi.stubGlobal(
     "IntersectionObserver",
@@ -186,6 +188,7 @@ describe("WorkflowSuggestionChip", () => {
   it("Not now records dismissed and closes the chip", async () => {
     renderChip()
     fireEvent.click(button(/Not now/))
+    flush()
     expect(button(/Not now/)).toHaveAttribute("aria-busy", "true")
     await vi.waitFor(() =>
       expect(screen.queryByRole("group")).not.toBeInTheDocument()
@@ -204,6 +207,7 @@ describe("WorkflowSuggestionChip", () => {
   it("Don't suggest this records muted and settles into a one-line receipt", async () => {
     renderChip()
     fireEvent.click(button(/Don't suggest this/))
+    flush()
     expect(
       await screen.findByText("Won't suggest tasks like this one again.")
     ).toBeInTheDocument()
@@ -216,14 +220,20 @@ describe("WorkflowSuggestionChip", () => {
     renderChip()
     const more = button(/More options/)
     fireEvent.pointerDown(more, { button: 0, pointerType: "mouse" })
+    flush()
     fireEvent.pointerUp(more, { button: 0, pointerType: "mouse" })
+    flush()
     fireEvent.click(more)
+    flush()
     const item = await screen.findByRole("menuitem", {
       name: /Don't suggest this\s*for tasks like this one/,
     })
     fireEvent.pointerDown(item, { button: 0, pointerType: "mouse" })
+    flush()
     fireEvent.pointerUp(item, { button: 0, pointerType: "mouse" })
+    flush()
     fireEvent.click(item)
+    flush()
     expect(
       await screen.findByText("Won't suggest tasks like this one again.")
     ).toBeInTheDocument()
@@ -235,6 +245,7 @@ describe("WorkflowSuggestionChip", () => {
     mocks.setStatus.mockImplementation(() => echo("accepted"))
     renderChip()
     fireEvent.click(button(/Don't suggest this/))
+    flush()
     await vi.waitFor(() =>
       expect(screen.queryByRole("group")).not.toBeInTheDocument()
     )
@@ -247,6 +258,7 @@ describe("WorkflowSuggestionChip", () => {
     mocks.setStatus.mockResolvedValue({ err })
     renderChip()
     fireEvent.click(button(/Not now/))
+    flush()
     await vi.waitFor(() => expect(mocks.notifyError).toHaveBeenCalledOnce())
     expect(mocks.notifyError.mock.calls[0][0]).toBe(err)
     expect(button(/Not now/)).not.toBeDisabled()
@@ -265,6 +277,7 @@ describe("WorkflowSuggestionChip", () => {
     })
     renderChip()
     fireEvent.click(button(/Save as workflow/))
+    flush()
     await vi.waitFor(() => expect(mocks.openTarget).toHaveBeenCalledOnce())
     expect(mocks.synthesize.mock.calls[0].slice(0, 2)).toEqual([
       "user-1",
@@ -294,10 +307,12 @@ describe("WorkflowSuggestionChip", () => {
     )
     renderChip()
     fireEvent.click(button(/Save as workflow/))
+    flush()
     expect(button(/Drafting/)).toBeDisabled()
     // The answers give way to the way out.
     expect(screen.queryByRole("button", { name: /Not now/ })).toBeNull()
     fireEvent.click(button(/^Cancel$/))
+    flush()
     await vi.waitFor(() =>
       expect(button(/Save as workflow/)).not.toBeDisabled()
     )
@@ -356,6 +371,7 @@ describe("WorkflowSuggestionChip", () => {
   it("is not there with workflow_inline_suggestions off, whatever the metadata says", async () => {
     vi.useFakeTimers()
     setTestFlags({ ...WORKFLOW_FLAGS_ON, workflow_inline_suggestions: false })
+    flush()
     const { container } = renderChip()
     expect(screen.queryByRole("group")).toBeNull()
     expect(screen.queryByRole("button")).toBeNull()
@@ -367,6 +383,7 @@ describe("WorkflowSuggestionChip", () => {
 
   it("is not there with workflow_from_chat off (its one action could not work)", () => {
     setTestFlags({ ...WORKFLOW_FLAGS_ON, workflow_from_chat: false })
+    flush()
     for (const status of ["open", "dismissed"] as const) {
       const { container, unmount } = renderChip({ ...open, status })
       expect(screen.queryByRole("button")).toBeNull()
@@ -379,6 +396,7 @@ describe("WorkflowSuggestionChip", () => {
     mocks.synthesize.mockResolvedValue({ err: new Error("boom") })
     renderChip()
     fireEvent.click(button(/Save as workflow/))
+    flush()
     await vi.waitFor(() => expect(mocks.notifyError).toHaveBeenCalledOnce())
     expect(mocks.setStatus).not.toHaveBeenCalled()
     expect(button(/Save as workflow/)).not.toBeDisabled()

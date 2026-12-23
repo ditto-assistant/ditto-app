@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Get clearer results from social posts",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See the final outcome of an approved post",
+          "description": "Approval cards now report the final result more reliably and avoid creating duplicate social posts when an action is repeated."
+        }
+      ]
+    }
+  ]
+}

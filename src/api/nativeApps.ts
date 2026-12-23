@@ -60,6 +60,18 @@ export const NativeAppSchema = z.object({
 export type NativeApp = z.infer<typeof NativeAppSchema>
 export const NativeAppsSchema = z.object({ apps: z.array(NativeAppSchema) })
 
+/**
+ * Ditto holds the credential (or none is needed), so the app is usable without
+ * a connection. Mirrors the backend's availability rule for these auth models.
+ */
+export const isBuiltInNativeApp = (app: Pick<NativeApp, "providers">) =>
+  app.providers.length > 0 &&
+  app.providers.every(
+    (provider) =>
+      provider.authModel === "managed_credentials" ||
+      provider.authModel === "none"
+  )
+
 const appBase = (app: string, provider: string) =>
   `/api/v5/connected-apps/${encodeURIComponent(app)}/providers/${encodeURIComponent(provider)}`
 const connectionBase = (app: string, connection: NativeAppConnection) =>

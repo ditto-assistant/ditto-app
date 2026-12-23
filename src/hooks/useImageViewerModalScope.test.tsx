@@ -1,6 +1,7 @@
+import { flush } from "solid-js"
 import { readFileSync } from "node:fs"
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
-import { type Component, createSignal, Show } from "solid-js"
+import { type Component, createSignal, onSettled, Show } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { LazyShow } from "@/lib/LazyShow"
 import {
@@ -25,7 +26,9 @@ describe("eager media viewer modal lifetime", () => {
       let viewer!: ReturnType<typeof useMediaViewer>
       const Harness = () => {
         viewer = useMediaViewer()
-        viewer.setMediaUrl("blob:cold-preview", { ownedObjectURL: owned })
+        onSettled(() => {
+          viewer.setMediaUrl("blob:cold-preview", { ownedObjectURL: owned })
+        })
         return (
           <Show when={opened()}>
             <MediaViewerModalScope>
@@ -44,13 +47,18 @@ describe("eager media viewer modal lifetime", () => {
           <Harness />
         </MediaViewerProvider>
       ))
+      flush()
       expect(screen.getByText("Loading viewer")).toBeInTheDocument()
       setOpened(false)
       if (owned) {
+        flush()
         expect(revoke).toHaveBeenCalledExactlyOnceWith("blob:cold-preview")
+        flush()
         expect(viewer.mediaUrl()).toBe("")
       } else {
+        flush()
         expect(revoke).not.toHaveBeenCalled()
+        flush()
         expect(viewer.mediaUrl()).toBe("blob:cold-preview")
       }
     }
@@ -65,8 +73,9 @@ describe("eager media viewer modal lifetime", () => {
         resolveModule = resolve
       })
     const Harness = () => {
-      useMediaViewer().setMediaUrl("blob:loaded-preview", {
-        ownedObjectURL: true,
+      const viewer = useMediaViewer()
+      onSettled(() => {
+        viewer.setMediaUrl("blob:loaded-preview", { ownedObjectURL: true })
       })
       return (
         <Show when={opened()}>
@@ -83,9 +92,11 @@ describe("eager media viewer modal lifetime", () => {
         <Harness />
       </MediaViewerProvider>
     ))
+    flush()
     expect(screen.getByText("Loading viewer")).toBeInTheDocument()
     resolveModule({ default: () => <div>Loaded viewer</div> })
     await screen.findByText("Loaded viewer")
+    flush()
     expect(revoke).not.toHaveBeenCalled()
     setOpened(false)
     await waitFor(() =>
@@ -100,9 +111,12 @@ it("installs the eager ownership scope around the simulator lazy image viewer", 
     source.indexOf("[ModalId.imageViewer]:"),
     source.indexOf("[ModalId.memoryNodeViewer]:")
   )
+  flush()
   expect(registryEntry.indexOf("<MediaViewerModalScope>")).toBeGreaterThan(0)
+  flush()
   expect(registryEntry.indexOf("<MediaViewerModalScope>")).toBeLessThan(
     registryEntry.indexOf("<LazyShow")
   )
+  flush()
   expect(registryEntry).toContain("</MediaViewerModalScope>")
 })

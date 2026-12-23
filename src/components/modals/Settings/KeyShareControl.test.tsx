@@ -1,9 +1,11 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import type { JSX } from "solid-js"
+
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import KeyShareControl from "./KeyShareControl"
+import type { JSX } from "@solidjs/web"
 
 const mocks = vi.hoisted(() => ({
   shareUserKey: vi.fn(),
@@ -102,6 +104,7 @@ describe("KeyShareControl", () => {
       screen.queryByRole("button", { name: /Share with Other/ })
     ).toBeNull()
     fireEvent.click(button)
+    flush()
     await waitFor(() =>
       expect(mocks.shareUserKey).toHaveBeenCalledWith("openrouter", "c1")
     )
@@ -119,6 +122,7 @@ describe("KeyShareControl", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Withdraw share with Acme/ })
     )
+    flush()
     await waitFor(() =>
       expect(mocks.unshareUserKey).toHaveBeenCalledWith("openrouter", "c1")
     )

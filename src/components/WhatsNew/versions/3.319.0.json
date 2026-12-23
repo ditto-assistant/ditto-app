@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Start coding sessions from Ditto Desktop",
+      "features": [
+        {
+          "type": "new",
+          "title": "Use coding tools available on your computer",
+          "description": "When you enable session starts, Ditto Desktop can start coding sessions using supported tools and subscriptions on this computer. Choose which harnesses to share, review recent sessions in Settings, and stop a session when you are done."
+        },
+        {
+          "type": "improved",
+          "title": "Set a permission limit for local sessions",
+          "description": "Choose how much permission a session can use on this computer, from asking first to allowing file edits or skipping permission checks. Desktop enforces your chosen limit when a session starts."
+        }
+      ]
+    }
+  ]
+}

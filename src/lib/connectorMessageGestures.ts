@@ -34,6 +34,18 @@ export const CONNECTOR_TAP_SLOP_PX = 10
  */
 export const CONNECTOR_DOUBLE_TAP_MS = 260
 
+/**
+ * How long a still finger must stay down before the press opens the menu.
+ *
+ * The row runs its own timer instead of waiting for the browser's
+ * `contextmenu`: WebKit on iPhone (Safari and the home-screen app) never fires
+ * `contextmenu` for a touch hold, so a hold there did nothing until release,
+ * or lost the touch to native text selection. Shorter than the ~500ms iOS
+ * text-selection delay so the menu wins wherever selection is still allowed,
+ * and long enough that a deliberate tap (well under 300ms) never reaches it.
+ */
+export const CONNECTOR_LONG_PRESS_MS = 450
+
 /** Two taps further apart than this are two separate taps, not a double tap. */
 export const CONNECTOR_DOUBLE_TAP_SLOP_PX = 32
 
@@ -262,7 +274,7 @@ export function connectorGestureTargetIsInteractive(
  * set, and the allowed list is the provider's.
  *
  * This function does NOT decide take-backs. Toggling off a reaction the
- * account already made is `quickReact`'s job in V2ConnectorChatSurface: it
+ * account already made is `quickReact`'s job in ConnectorChatSurface: it
  * checks `mine` itself and sends "" to remove. Wire a new caller through that
  * same check before trusting this helper alone, or a message the user already
  * reacted to gets a duplicate 👍 instead of a removal.

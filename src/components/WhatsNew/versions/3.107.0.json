@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Review Telegram messages before sending",
+      "features": [
+        {
+          "type": "new",
+          "title": "Edit a Telegram draft in its approval card",
+          "description": "When Ditto asks you to approve a Telegram message, you can edit the draft right in the card before sending it. Your edits stay with the approval if you refresh or come back later, and sending is available only after Ditto confirms the recipient."
+        }
+      ]
+    }
+  ]
+}

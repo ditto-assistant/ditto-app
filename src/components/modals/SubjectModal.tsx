@@ -9,6 +9,8 @@ import { msg, T, useT } from "@/i18n"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { subjectViewerData } from "@/hooks/useSubjectViewer"
 import Modal from "./Modal"
+import { queryData } from "@/lib/queryData"
+import { displaySubjectDescription } from "@/lib/subjectDescription"
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000
 const MEMORY_LIMIT = 25
@@ -129,9 +131,9 @@ export default function SubjectModal() {
                   {subject().name}
                 </h2>
               </div>
-              <Show when={subject().description}>
+              <Show when={displaySubjectDescription(subject().description)}>
                 <p class="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-foreground/80">
-                  {subject().description}
+                  {displaySubjectDescription(subject().description)}
                 </p>
               </Show>
             </header>
@@ -151,7 +153,7 @@ export default function SubjectModal() {
                 }
               >
                 <Show
-                  when={memoriesQuery.data && memoriesQuery.data.length > 0}
+                  when={(queryData(memoriesQuery)?.length ?? 0) > 0}
                   fallback={
                     <Show
                       when={!memoriesQuery.error}
@@ -168,14 +170,28 @@ export default function SubjectModal() {
                   }
                 >
                   <ul class="space-y-2">
-                    <For each={memoriesQuery.data}>
+                    <For each={queryData(memoriesQuery)}>
                       {(memory) => (
                         <li>
                           <button
                             type="button"
-                            disabled={isMemoryLoading(memory.pairId)}
-                            onClick={() => viewMemory(memory.pairId)}
-                            class="group flex w-full flex-col gap-1 rounded-lg border border-border bg-card/30 px-3 py-2.5 text-left transition-all hover:border-primary/30 hover:bg-muted disabled:cursor-wait disabled:opacity-60"
+                            // aria-disabled keeps keyboard focus here while
+                            // the memory loads, so the viewer can return it.
+                            aria-disabled={
+                              isMemoryLoading(memory.pairId)
+                                ? "true"
+                                : undefined
+                            }
+                            aria-busy={
+                              isMemoryLoading(memory.pairId)
+                                ? "true"
+                                : undefined
+                            }
+                            onClick={() => {
+                              if (isMemoryLoading(memory.pairId)) return
+                              void viewMemory(memory.pairId)
+                            }}
+                            class="group flex w-full flex-col gap-1 rounded-lg border border-border bg-card/30 px-3 py-2.5 text-left transition-all hover:border-primary/30 hover:bg-muted aria-disabled:cursor-wait aria-disabled:opacity-60"
                             aria-label={t(msg("View memory: {{headline}}"), {
                               headline: memory.headline,
                             })}

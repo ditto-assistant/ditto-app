@@ -1,8 +1,10 @@
+import { flush } from "solid-js"
 import { cleanup, render } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal } from "solid-js"
-import { createComponent } from "solid-js/web"
+import { createComponent } from "@solidjs/web"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
 import {
   CLIENT_CONTEXT_DEBOUNCE_MS,
@@ -45,6 +47,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/toast", () => ({
   toast: { error: vi.fn(), success: vi.fn(), info: vi.fn(), warning: vi.fn() },
 }))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => "",
+}))
+
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: () => ({ uid: "user-1" }),
@@ -67,7 +73,12 @@ vi.mock("@/hooks/useUser", () => ({
   useUser: () => ({ data: undefined, isLoading: false, isPending: false }),
 }))
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
-vi.mock("@/lib/platform", () => ({ isNativePlatform: () => false }))
+vi.mock("@/lib/platform", () => ({
+  isNativePlatform: () => false,
+  isNativeIOSPlatform: () => false,
+  isNativeAndroidPlatform: () => false,
+  getPlatformString: () => "web",
+}))
 vi.mock("@/lib/nativeAppSettings", () => ({
   openNativeAppSettings: vi.fn(),
 }))
@@ -103,16 +114,20 @@ function sent(socket: MockWebSocket, type: string): Record<string, unknown>[] {
 
 function receive(socket: MockWebSocket, data: Record<string, unknown>) {
   socket.onmessage?.({ data: JSON.stringify(data) } as MessageEvent)
+  flush()
 }
 
 function start(socket: MockWebSocket, resumed = false) {
   socket.readyState = MockWebSocket.OPEN
   socket.onopen?.()
+  flush()
+
   receive(socket, {
     type: "session_started",
     resumeToken: "resume-token",
     resumed,
   })
+  flush()
 }
 
 function renderProvider() {
@@ -148,7 +163,7 @@ function installDriver() {
     snapshot,
     navigate: vi.fn(async () => {
       setSnapshot({
-        route: "/ai/groups",
+        route: "/settings/groups",
         surface: "ai.groups",
         activeAgentId: "main",
         activeThreadId: null,
@@ -199,6 +214,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  flush()
   unregister?.()
   unregister = undefined
   vi.useRealTimers()
@@ -210,6 +226,7 @@ describe("LiveModeProvider client actions", () => {
     const { setSnapshot } = installDriver()
     const live = renderProvider()
     await live().startLiveMode()
+
     const socket = sockets[0]
     // Nothing goes out before the session exists.
     socket.readyState = MockWebSocket.OPEN
@@ -219,10 +236,16 @@ describe("LiveModeProvider client actions", () => {
       activeAgentId: null,
       activeThreadId: null,
     })
+
     await vi.advanceTimersByTimeAsync(CLIENT_CONTEXT_DEBOUNCE_MS)
+    flush()
+
+    flush()
     expect(sent(socket, "client_context")).toHaveLength(0)
 
     start(socket)
+
+    flush()
     expect(sent(socket, "client_context")).toEqual([
       expect.objectContaining({ route: "/friends", surface: "friends" }),
     ])
@@ -232,7 +255,11 @@ describe("LiveModeProvider client actions", () => {
       activeAgentId: "agent-1",
       activeThreadId: "t-1",
     })
+
     await vi.advanceTimersByTimeAsync(CLIENT_CONTEXT_DEBOUNCE_MS)
+    flush()
+
+    flush()
     expect(sent(socket, "client_context").at(-1)).toMatchObject({
       activeAgentId: "agent-1",
       activeThreadId: "t-1",
@@ -243,53 +270,56 @@ describe("LiveModeProvider client actions", () => {
     const { driver } = installDriver()
     const live = renderProvider()
     await live().startLiveMode()
+
     const socket = sockets[0]
     start(socket)
+
     receive(socket, {
       type: "client_action",
       id: "a-1",
       action: { kind: "navigate", destination: "ai.groups" },
     })
+    flush()
+
     await vi.waitFor(() =>
       expect(sent(socket, "client_action_result")).toEqual([
         {
           type: "client_action_result",
           id: "a-1",
           ok: true,
-          summary: "Opened Memory settings.",
+          summary: "Opened Spaces & sharing.",
           error: null,
           reply: null,
         },
       ])
     )
+
+    flush()
     expect(driver.navigate).toHaveBeenCalledOnce()
+
+    flush()
     expect(live().isActive()).toBe(true)
   })
 
-  it("set_live_view drives the orb/expanded view without ending the call", async () => {
+  it("rejects a fullscreen request while keeping the call connected", async () => {
     installDriver()
     const live = renderProvider()
     await live().startLiveMode()
+
     const socket = sockets[0]
     start(socket)
-    expect(live().liveView()).toBe("orb")
     receive(socket, {
       type: "client_action",
       id: "v-1",
       action: { kind: "set_live_view", view: "expanded" },
     })
+    flush()
+
     await vi.waitFor(() =>
       expect(sent(socket, "client_action_result")).toEqual([
-        expect.objectContaining({ id: "v-1", ok: true, error: null }),
+        expect.objectContaining({ id: "v-1", ok: false, error: "unsupported" }),
       ])
     )
-    expect(live().liveView()).toBe("expanded")
-    receive(socket, {
-      type: "client_action",
-      id: "v-2",
-      action: { kind: "set_live_view", view: "orb" },
-    })
-    await vi.waitFor(() => expect(live().liveView()).toBe("orb"))
     expect(live().isActive()).toBe(true)
     expect(sockets).toHaveLength(1)
   })
@@ -299,6 +329,7 @@ describe("LiveModeProvider client actions", () => {
     const { driver, finishSubmit } = installDriver()
     const live = renderProvider()
     await live().startLiveMode()
+
     const first = sockets[0]
     start(first)
     const prompt = {
@@ -306,32 +337,60 @@ describe("LiveModeProvider client actions", () => {
       id: "p-1",
       action: { kind: "prompt_agent", agentId: null, text: "Ship it" },
     }
+
     receive(first, prompt)
+    flush()
+
     await vi.advanceTimersByTimeAsync(0)
+    flush()
+
+    flush()
     expect(driver.submit).toHaveBeenCalledOnce()
 
     // The socket drops mid-prompt; the server times the action out.
     first.readyState = MockWebSocket.CLOSED
     first.onclose?.({ code: 1006 } as CloseEvent)
+    flush()
+
     await vi.advanceTimersByTimeAsync(LIVE_MODE_MIN_RECONNECT_DELAY_MS)
+    flush()
+
     const resumed = sockets[1]
     start(resumed, true)
     // A server that re-sends the same action id must not send the message twice.
-    receive(resumed, prompt)
-    finishSubmit({ status: "queued", turnID: "turn-1" })
-    await vi.advanceTimersByTimeAsync(0)
 
+    receive(resumed, prompt)
+    flush()
+
+    finishSubmit({ status: "queued", turnID: "turn-1" })
+
+    await vi.advanceTimersByTimeAsync(0)
+    flush()
+
+    flush()
     expect(driver.submit).toHaveBeenCalledOnce()
     // The dead socket gets nothing; the socket that re-delivered the id gets
     // the one result, preceded by the post-action context.
+
+    flush()
     expect(sent(first, "client_action_result")).toHaveLength(0)
+
+    flush()
     expect(sent(resumed, "client_action_result")).toEqual([
       expect.objectContaining({ id: "p-1", ok: true, reply: "It is done." }),
     ])
+
+    flush()
     expect(sent(resumed, "client_context")).toHaveLength(2)
     // Once finished, a repeat of the id is answered from the ledger.
+
     receive(resumed, prompt)
+    flush()
+
+    flush()
     expect(sent(resumed, "client_action_result")).toHaveLength(2)
+
+    flush()
     expect(driver.submit).toHaveBeenCalledOnce()
   })
 
@@ -340,6 +399,7 @@ describe("LiveModeProvider client actions", () => {
     installDriver()
     const live = renderProvider()
     await live().startLiveMode()
+
     const socket = sockets[0]
     start(socket)
     const routes = ["/chat/cursor", "/chat/codex", "/settings/voice"]
@@ -351,12 +411,24 @@ describe("LiveModeProvider client actions", () => {
       if (step === "back") history.back()
       else history.forward()
       window.dispatchEvent(new PopStateEvent("popstate"))
+
       await vi.advanceTimersByTimeAsync(CLIENT_CONTEXT_DEBOUNCE_MS)
+      flush()
     }
+
+    flush()
     expect(live().isActive()).toBe(true)
+
+    flush()
     expect(live().state()).toBe("listening")
+
+    flush()
     expect(socket.close).not.toHaveBeenCalled()
+
+    flush()
     expect(sockets).toHaveLength(1)
+
+    flush()
     expect(mocks.audio.stopCapture).not.toHaveBeenCalled()
   })
 
@@ -365,14 +437,25 @@ describe("LiveModeProvider client actions", () => {
     installDriver()
     const live = renderProvider()
     await live().startLiveMode()
+
     const socket = sockets[0]
     start(socket)
+
+    flush()
     expect(sent(socket, "client_context")).toHaveLength(1)
     window.dispatchEvent(new PopStateEvent("popstate"))
     window.dispatchEvent(new PopStateEvent("popstate"))
+
     await vi.advanceTimersByTimeAsync(CLIENT_CONTEXT_DEBOUNCE_MS - 1)
+    flush()
+
+    flush()
     expect(sent(socket, "client_context")).toHaveLength(1)
+
     await vi.advanceTimersByTimeAsync(1)
+    flush()
+
+    flush()
     expect(sent(socket, "client_context")).toHaveLength(2)
   })
 
@@ -380,26 +463,34 @@ describe("LiveModeProvider client actions", () => {
     installDriver()
     const live = renderProvider()
     await live().startLiveMode()
+
     const socket = sockets[0]
     start(socket)
     socket.send.mockClear()
+
     receive(socket, {
       type: "client_action",
       id: "a-2",
       action: { kind: "navigate", destination: "ai.groups" },
     })
+    flush()
+
     await vi.waitFor(() =>
       expect(sent(socket, "client_action_result")).toHaveLength(1)
     )
     const frames = socket.send.mock.calls.map(
       ([raw]) => JSON.parse(raw as string) as Record<string, unknown>
     )
+
+    flush()
     expect(frames.map((frame) => frame.type)).toEqual([
       "client_context",
       "client_action_result",
     ])
+
+    flush()
     expect(frames[0]).toMatchObject({
-      route: "/ai/groups",
+      route: "/settings/groups",
       surface: "ai.groups",
     })
   })
@@ -412,12 +503,23 @@ describe("LiveModeProvider client actions", () => {
       window.dispatchEvent(event)
       return event.defaultPrevented
     }
+
+    flush()
     expect(unload()).toBe(false)
     await live().startLiveMode()
+
     start(sockets[0])
+
+    flush()
     expect(unload()).toBe(true)
+
     live().stopLiveMode()
+    flush()
+
+    flush()
     expect(live().isActive()).toBe(false)
+
+    flush()
     expect(unload()).toBe(false)
   })
 
@@ -430,15 +532,25 @@ describe("LiveModeProvider client actions", () => {
     })
     const live = renderProvider()
     await live().startLiveMode()
+
     start(sockets[0])
+
     receive(sockets[0], {
       type: "client_action",
       id: "p-stop",
       action: { kind: "prompt_agent", agentId: null, text: "never send" },
     })
+    flush()
+
     await vi.waitFor(() => expect(submitSignal).toBeDefined())
+
+    flush()
     expect(submitSignal!.aborted).toBe(false)
+
     live().stopLiveMode()
+    flush()
+
+    flush()
     expect(submitSignal!.aborted).toBe(true)
   })
 })

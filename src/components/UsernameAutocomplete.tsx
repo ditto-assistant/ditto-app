@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import {
   type Accessor,
   Component,
@@ -13,7 +14,9 @@ import { cn } from "@/lib/utils"
 
 /** A search hook compatible with useUserSearch: takes a term, returns results. */
 type SuggestionSource = (term: Accessor<string>) => {
-  data?: FriendUser[]
+  data: FriendUser[] | undefined
+  isSuccess: boolean
+  isRefetchError: boolean
   isLoading: boolean
   isPending: boolean
 }
@@ -52,9 +55,7 @@ export const UsernameAutocomplete: Component<{
   // status:pending/fetchStatus:idle where isLoading is false but the .data read
   // still suspends, unmounting the input mid-typing (focus loss).
   const results = createMemo<FriendUser[]>(() =>
-    term().length >= 2 && !search.isLoading && !search.isPending
-      ? (search.data ?? [])
-      : []
+    term().length >= 2 && !search.isPending ? (queryData(search) ?? []) : []
   )
   const show = () =>
     open() && term().length >= MIN_CHARS && results().length > 0
