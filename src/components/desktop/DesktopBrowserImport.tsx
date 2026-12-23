@@ -109,6 +109,7 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
   const [launchingBrowser, setLaunchingBrowser] = createSignal(false)
   const [openingExtId, setOpeningExtId] = createSignal<string | null>(null)
   const [openingFda, setOpeningFda] = createSignal(false)
+  const [accessRechecked, setAccessRechecked] = createSignal(false)
   const [progress, setProgress] =
     createSignal<DesktopBrowserImportProgress | null>(null)
   const [lastResult, setLastResult] =
@@ -130,6 +131,12 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
     () =>
       Boolean(selectedProfile()?.requiresFullDiskAccess) ||
       errorCode() === "full_disk_access_required"
+  )
+
+  const selectedRequiresBrowserAccess = createMemo(
+    () =>
+      Boolean(selectedProfile()?.requiresBrowserDataAccess) ||
+      errorCode() === "browser_data_access_required"
   )
 
   const needsKeychainPrompt = createMemo(() => {
@@ -178,6 +185,9 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
   })
 
   let refreshSeq = 0
+  // Set when we send the user to System Settings, so returning rechecks once.
+  let recheckOnFocus = false
+  let accessGuidance: HTMLDivElement | undefined
 
   const refresh = async () => {
     const browserApi = api()
@@ -202,7 +212,11 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
         setDiscovery(discVal)
         const existingMatch = discVal.profiles.find((p) => p.id === currentId)
         if (!existingMatch) {
-          const first = discVal.profiles[0]
+          // Allowing access can reveal real profiles in place of the placeholder.
+          const first =
+            discVal.profiles.find(
+              (p) => p.browserId === prevMatch?.browserId
+            ) ?? discVal.profiles[0]
           if (first) {
             selectProfile(first)
           } else {
@@ -211,8 +225,10 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
             setCategories({ ...DEFAULT_CATEGORIES })
           }
         } else if (
-          prevMatch?.requiresFullDiskAccess &&
-          !existingMatch.requiresFullDiskAccess
+          (prevMatch?.requiresFullDiskAccess &&
+            !existingMatch.requiresFullDiskAccess) ||
+          (prevMatch?.requiresBrowserDataAccess &&
+            !existingMatch.requiresBrowserDataAccess)
         ) {
           selectProfile(existingMatch)
         } else {
@@ -274,11 +290,26 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
     return () => dispose()
   })
 
+  const recheckAccess = async () => {
+    recheckOnFocus = false
+    await refresh()
+    setAccessRechecked(true)
+  }
+
+  onSettled(() => {
+    const onFocus = () => {
+      if (recheckOnFocus && !importing() && !clearing()) void recheckAccess()
+    }
+    window.addEventListener("focus", onFocus)
+    return () => window.removeEventListener("focus", onFocus)
+  })
+
   const selectProfile = (profile: DesktopBrowserImportProfile) => {
     setSelectedProfileId(profile.id)
     setConsentChecked(false)
     setErrorMessage(null)
     setErrorCode(null)
+    setAccessRechecked(false)
     setCategories({
       cookies: profile.available.cookies,
       bookmarks: profile.available.bookmarks,
@@ -291,6 +322,29 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
   const toggleCategory = (key: keyof DesktopBrowserImportCategories) => {
     setCategories((prev) => ({ ...prev, [key]: !prev[key] }))
     setConsentChecked(false)
+  }
+
+  const openFilesAndFoldersSettings = async () => {
+    const browserApi = api()
+    if (!browserApi?.openFilesAndFoldersSettings || openingFda()) return
+    const failed = () =>
+      toast.error(
+        t(
+          msg(
+            "Could not open System Settings. Open Privacy & Security › Files & Folders manually."
+          )
+        )
+      )
+    setOpeningFda(true)
+    try {
+      const res = await browserApi.openFilesAndFoldersSettings()
+      if (res.ok) recheckOnFocus = true
+      else failed()
+    } catch {
+      failed()
+    } finally {
+      setOpeningFda(false)
+    }
   }
 
   const openFullDiskAccessSettings = async () => {
@@ -329,6 +383,7 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
       !browserApi?.runImport ||
       !profile ||
       selectedRequiresFullDiskAccess() ||
+      selectedRequiresBrowserAccess() ||
       importing() ||
       clearing() ||
       !consentChecked() ||
@@ -351,8 +406,28 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
         categories: effectiveCategories(),
       })
       if (!res.ok) {
-        const code = res.code ?? null
+        const rawCode = res.code ?? null
+        const isFileError = rawCode === "EPERM" || rawCode === "EACCES"
+        // Desktop builds without the Settings shortcut report the refused
+        // copy as a plain EPERM. Newer builds return a dedicated code.
+        const code =
+          rawCode === "EPERM" &&
+          !browserApi.openFilesAndFoldersSettings &&
+          res.error?.includes("copyfile") &&
+          discovery()?.platform === "darwin" &&
+          profile.browserId !== "safari"
+            ? "browser_data_access_required"
+            : rawCode
         setErrorCode(code)
+        // The permission steps replace the form, so no separate error is needed.
+        if (code === "browser_data_access_required") {
+          setAccessRechecked(false)
+          // The shorter steps can land above the button that was just clicked.
+          requestAnimationFrame(() =>
+            accessGuidance?.scrollIntoView?.({ block: "center" })
+          )
+          return
+        }
         const errText =
           code === "full_disk_access_required"
             ? t(
@@ -390,7 +465,7 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
                           "Saved password import requires a supported browser target (Chrome, Brave, or Edge)."
                         )
                       )
-                    : res.error ||
+                    : (!isFileError && res.error) ||
                       t(msg("Browser import did not complete. Try again."))
         setErrorMessage(errText)
         toast.error(errText)
@@ -677,14 +752,15 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
                           </Show>
                         </div>
                         <div class="truncate text-xs text-muted-foreground">
-                          {profile.browserName}
-                          {profile.requiresFullDiskAccess
-                            ? ` · ${t(msg("Full Disk Access required"))}`
-                            : profile.browserId === "safari"
-                              ? ` · ${t(msg("Bookmarks & history"))}`
-                              : profile.email
-                                ? ` · ${profile.email}`
-                                : ` · ${profile.profileDirName}`}
+                          {profile.requiresBrowserDataAccess
+                            ? t(msg("Permission needed"))
+                            : `${profile.browserName} · ${
+                                profile.requiresFullDiskAccess
+                                  ? t(msg("Full Disk Access required"))
+                                  : profile.browserId === "safari"
+                                    ? t(msg("Bookmarks & history"))
+                                    : profile.email || profile.profileDirName
+                              }`}
                         </div>
                       </div>
                     </button>
@@ -695,7 +771,100 @@ export default function DesktopBrowserImport(props: DesktopBrowserImportProps) {
           </div>
 
           {/* Step 2: Explicit per-category consent */}
-          <Show when={selectedProfile()}>
+          <Show when={selectedRequiresBrowserAccess() && selectedProfile()}>
+            {(profile) => (
+              <div
+                ref={(el) => {
+                  accessGuidance = el
+                }}
+                class="space-y-3 rounded-lg border border-border/70 bg-muted/15 p-4 text-sm"
+                role="status"
+                data-testid="browser-import-access-guidance"
+              >
+                <div class="flex items-center gap-2 font-semibold text-foreground">
+                  <Lock
+                    class="h-4 w-4 shrink-0 text-primary"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    {t(msg("Allow Ditto to read {{browser}}"), {
+                      browser: profile().browserName,
+                    })}
+                  </span>
+                </div>
+                <p class="text-muted-foreground">
+                  {t(
+                    msg(
+                      "macOS protects {{browser}} data and needs your permission before Ditto can import it. Your data stays on this Mac."
+                    ),
+                    { browser: profile().browserName }
+                  )}
+                </p>
+                <ol class="list-decimal space-y-1.5 pl-5 text-foreground">
+                  <li>
+                    <T>
+                      Open System Settings › Privacy &amp; Security › Files
+                      &amp; Folders.
+                    </T>
+                  </li>
+                  <li>
+                    {t(msg("Find Ditto in the list and turn on {{browser}}."), {
+                      browser: profile().browserName,
+                    })}
+                  </li>
+                  <li>
+                    <T>Come back here to continue your import.</T>
+                  </li>
+                </ol>
+                <Show when={accessRechecked() && !loading()}>
+                  <p
+                    class="text-foreground"
+                    data-testid="browser-import-access-still-blocked"
+                  >
+                    {t(
+                      msg(
+                        "Ditto still can't read {{browser}}. If the switch is already on, quit and reopen Ditto, then check again."
+                      ),
+                      { browser: profile().browserName }
+                    )}
+                  </p>
+                </Show>
+                <div class="flex flex-wrap items-center gap-2">
+                  <Show when={Boolean(api()?.openFilesAndFoldersSettings)}>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={openingFda()}
+                      onClick={() => void openFilesAndFoldersSettings()}
+                      data-testid="browser-import-open-files-folders"
+                    >
+                      <ExternalLink
+                        class="mr-1.5 h-3.5 w-3.5"
+                        aria-hidden="true"
+                      />
+                      <T>Open System Settings</T>
+                    </Button>
+                  </Show>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={loading()}
+                    onClick={() => void recheckAccess()}
+                    data-testid="browser-import-access-recheck"
+                  >
+                    <RefreshCw
+                      class={`mr-1.5 h-3.5 w-3.5 ${loading() ? "animate-spin" : ""}`}
+                      aria-hidden="true"
+                    />
+                    <T>Check again</T>
+                  </Button>
+                </div>
+              </div>
+            )}
+          </Show>
+
+          <Show when={!selectedRequiresBrowserAccess() && selectedProfile()}>
             {(profile) => (
               <div
                 class="space-y-3 rounded-lg border border-border/70 bg-muted/15 p-3.5"
