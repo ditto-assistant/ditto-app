@@ -50,6 +50,19 @@ const mocks = vi.hoisted(() => ({
   },
 }))
 
+// Without a provider, Plural leaves "{n}" in the text; fill it in so tests can
+// read the announced count.
+vi.mock("@/i18n", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/i18n")>()),
+  Plural: (props: { n: number; one: string; other: string }) => (
+    <>
+      {(props.n === 1 ? props.one : props.other).replace(
+        "{n}",
+        String(props.n)
+      )}
+    </>
+  ),
+}))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: mocks.uid }) }),
 }))
@@ -407,6 +420,48 @@ describe("Todos", () => {
     render(() => <Todos />)
     expect(screen.getByTestId("todos-empty")).toBeTruthy()
     expect(screen.queryByText(/Ditto adds to-dos/)).toBeNull()
+  })
+
+  it("announces how many to-dos a search or project leaves", () => {
+    mocks.query.data = {
+      extractionEnabled: false,
+      items: [
+        todo({ id: "a", title: "Book flights" }),
+        todo({ id: "b", title: "Book hotel" }),
+        todo({ id: "c", title: "Ship it", key: "ENG-1", projectKey: "ENG" }),
+      ],
+    }
+    render(() => <Todos />)
+    // The same element throughout: a live region that mounts with its text may
+    // not be announced.
+    const status = screen.getByTestId("todos-result-count")
+    expect(status.getAttribute("role")).toBe("status")
+    expect(status.textContent).toBe("")
+
+    const search = screen.getByLabelText("Search to-dos")
+    const type = (value: string) => {
+      fireEvent.input(search, { target: { value } })
+      flush()
+      expect(screen.getByTestId("todos-result-count")).toBe(status)
+    }
+    type("book")
+    expect(status.textContent).toBe("2 results")
+    type("hotel")
+    expect(status.textContent).toBe("1 result")
+    type("zzqx")
+    expect(status.textContent).toBe("0 results")
+    expect(screen.getByTestId("todos-empty")).toBeTruthy()
+    type("")
+    expect(status.textContent).toBe("")
+
+    const pick = (value: string) => {
+      fireEvent.change(screen.getByLabelText("Project"), { target: { value } })
+      flush()
+    }
+    pick("ENG")
+    expect(status.textContent).toBe("1 result")
+    pick("+")
+    expect(status.textContent).toBe("")
   })
 })
 

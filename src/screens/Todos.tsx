@@ -46,7 +46,7 @@ import {
   useTodos,
   useUpdateTodo,
 } from "@/hooks/useTodos"
-import { msg, T, useT } from "@/i18n"
+import { msg, Plural, T, useT } from "@/i18n"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { todoBoardRequests } from "@/hooks/useHomeScreen"
@@ -324,6 +324,10 @@ function Board(props: {
     () => grouped().open.length + grouped().doing.length + grouped().done.length
   )
 
+  // "+" is the new project form, which doesn't filter the board.
+  const filtering = () =>
+    !!filter().trim() || (!!project() && project() !== "+")
+
   const changePage = (delta: number) => {
     setProject("")
     setParent("")
@@ -483,6 +487,12 @@ function Board(props: {
                 onInput={(e) => setFilter(e.currentTarget.value)}
               />
             </div>
+            {/* Stays mounted so a changed count is announced. */}
+            <p class="sr-only" role="status" data-testid="todos-result-count">
+              <Show when={filtering() && todos.isSuccess && !todos.isError}>
+                <Plural n={total()} one="1 result" other="{n} results" />
+              </Show>
+            </p>
             <Show when={!props.writable}>
               <Badge variant="outline">
                 <T>Read only</T>
