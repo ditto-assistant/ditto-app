@@ -81497,6 +81497,74 @@
     "Return focus after leaving a workflow": {
       "hash": "85de585d99099f7b",
       "source": "Return focus after leaving a workflow"
+    },
+    "{0} preset (optional)": {
+      "hash": "fa2343d1f4e08c2a",
+      "source": "{0} preset (optional)"
+    },
+    "{0} preset applied": {
+      "hash": "5fa118d9c9c10a33",
+      "source": "{0} preset applied"
+    },
+    "Add your QwenCloud API key in Settings with a ready-to-use provider preset. The quick-setup option configures the Singapore endpoint, and you can still adjust the provider URL if needed.": {
+      "hash": "bde5fe41fe304d24",
+      "source": "Add your QwenCloud API key in Settings with a ready-to-use provider preset. The quick-setup option configures the Singapore endpoint, and you can still adjust the provider URL if needed."
+    },
+    "Balanced performance, speed, and cost": {
+      "hash": "f2e369ee964161f0",
+      "source": "Balanced performance, speed, and cost"
+    },
+    "China": {
+      "hash": "10436829032f361a",
+      "source": "China"
+    },
+    "Complex reasoning and coding": {
+      "hash": "aaf22fe5d3dee95f",
+      "source": "Complex reasoning and coding"
+    },
+    "Connect QwenCloud with your own key": {
+      "hash": "6b7186ccdc3fe7dc",
+      "source": "Connect QwenCloud with your own key"
+    },
+    "Fast and cost-effective": {
+      "hash": "12e312a705155bf4",
+      "source": "Fast and cost-effective"
+    },
+    "Get API key": {
+      "hash": "90f754bf8d332be5",
+      "source": "Get API key"
+    },
+    "International": {
+      "hash": "93202df2ec7081b2",
+      "source": "International"
+    },
+    "Optional. Leave blank to use the default Singapore OpenAI-compatible endpoint when configuring a key, or enter another regional base URL. To stop using a saved custom URL, remove this key first.": {
+      "hash": "00f1d65436ddac42",
+      "source": "Optional. Leave blank to use the default Singapore OpenAI-compatible endpoint when configuring a key, or enter another regional base URL. To stop using a saved custom URL, remove this key first."
+    },
+    "Platform:": {
+      "hash": "dcff04119612cad2",
+      "source": "Platform:"
+    },
+    "Singapore": {
+      "hash": "c96dd81db196cca5",
+      "source": "Singapore"
+    },
+    "Suggested Qwen models": {
+      "hash": "7e1b84e8f042eb3f",
+      "source": "Suggested Qwen models"
+    },
+    "The Singapore preset uses a Singapore-issued QwenCloud API key. Keys from other QwenCloud regions require their matching regional endpoint.": {
+      "hash": "5f74e5ef207ad1c7",
+      "source": "The Singapore preset uses a Singapore-issued QwenCloud API key. Keys from other QwenCloud regions require their matching regional endpoint."
+    },
+    "Use {0} preset": {
+      "hash": "2150eeb7adc73517",
+      "source": "Use {0} preset"
+    },
+    "Use the QwenCloud provider preset": {
+      "hash": "6f3df47e6dea4df5",
+      "source": "Use the QwenCloud provider preset"
     }
   }
 }
