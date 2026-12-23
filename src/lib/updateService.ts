@@ -335,12 +335,34 @@ const safeLocalStorage = {
   },
 }
 
+/** Worker and controller state, logged with a failed check to diagnose it. */
+const workerStateForLog = (registration: ServiceWorkerRegistration) => ({
+  installing: registration.installing?.state ?? null,
+  waiting: registration.waiting?.state ?? null,
+  active: registration.active?.state ?? null,
+  controlled: Boolean(navigator.serviceWorker?.controller),
+})
+
 // Attempt to check for updates with retry logic
 const checkForUpdatesWithRetry = (
   registration: ServiceWorkerRegistration,
   onError?: (error: Error) => void
 ) => {
   const executeCheck = async () => {
+    // A worker that is still installing is itself the newest build being
+    // fetched, so a check now has nothing to find. It also cannot answer in
+    // time: `update()` schedules a job on the registration's job queue, and
+    // that queue is still running the job installing the worker until the
+    // install event (the whole precache download) settles. On a cold first
+    // load that routinely outlasts UPDATE_TIMEOUT_MS, so every first visit
+    // logged "Update check timeout" against a healthy install (#2726). The
+    // install reports itself through onNeedRefresh; the next periodic or
+    // visibility check covers anything deployed after it.
+    if (registration.installing) {
+      logger.info("Update check skipped while a worker is installing")
+      return
+    }
+    const startedAt = Date.now()
     try {
       // Set a timeout for the update check
       const checkPromise = registration.update()
@@ -356,7 +378,11 @@ const checkForUpdatesWithRetry = (
       logger.info("Update check successful")
     } catch (error) {
       const err = error instanceof Error ? error : new Error(String(error))
-      logger.error("Update check failed", err.message)
+      logger.error("Update check failed", {
+        message: err.message,
+        elapsedMs: Date.now() - startedAt,
+        ...workerStateForLog(registration),
+      })
 
       if (retryState.retries < CONFIG.MAX_RETRIES) {
         retryState.retries++
